@@ -1037,8 +1037,8 @@ values (`v1-before-themes` still reads back).
 
 The data a copied figure carries inside its SVG or PNG bytes
 (`src/graph_payload.rs`). It lives in documents for years, so invariant 12
-covers it. Written by Copy Graph with Data
-(`application/graph.md`); nothing in the application reads it back yet.
+covers it. Written by Copy Graph with Data and by Export Graph with Include
+data; read back by File ▸ Open and by a drop (`application/graph.md`).
 
 ```text
 envelope  "SFGP" | PAYLOAD_VERSION u32 LE (1) | a complete .stf
@@ -1063,7 +1063,12 @@ PNG       one iTXt chunk, keyword "StokesForge Graph", uncompressed,
   tables, correction traces (as for any copy).
 - `embed_svg` / `embed_png` leave the image as it is; `extract` returns the
   envelope of a file, `None` when it carries none; `decode` returns the project
-  and the `LoadReport` of what was dropped.
+  and the `LoadReport` of what was dropped (`decode_named` names the user's file
+  in the errors).
+- Reading back: the client decodes and hands the project to
+  `SessionHandle::load_decoded`, which replaces the project like a load (same
+  macro guard, history cleared, new epoch, formulas recalculated, load
+  normaliser), with no view tables and no file.
 - Cap: `MAX_OBJECT_CLIPBOARD_BYTES` (64 MiB) on the base64 text; `build` stops
   its serializer there (`TooLarge`).
 - **Versions.** `PAYLOAD_VERSION` is the envelope's own number, the `.stf`

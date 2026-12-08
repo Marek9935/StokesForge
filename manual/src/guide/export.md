@@ -6,12 +6,19 @@ This page shows how to get a graph out of StokesForge: as a file (SVG, PDF or PN
 
 1. Bring the graph window to the front.
 2. Choose **Graph ▸ Export ▸ Export Graph…**, or press <kbd>Ctrl</kbd>+<kbd>E</kbd> (<kbd>Cmd</kbd>+<kbd>E</kbd> on macOS). You can also right-click the plot area and use **Export ▸ Export Graph…**, or use the export button of the toolbar.
-3. In the dialog **Export Graph**, pick a folder and a file name. The dialog starts in the default folder set in **File ▸ Preferences… ▸ Folders**, then in the last folder you exported to. The dialog offers the filters **SVG**, **PDF** and **PNG**.
-4. Confirm. The status bar shows "Graph exported to" followed by the path.
+3. In the window **Export Graph**, choose the **Format** (**SVG**, **PNG** or **PDF**), tick **Include data** if you want it (see below), then click **Export…**.
+4. In the file window of your system, pick a folder and a file name. It starts in the default folder set in **File ▸ Preferences… ▸ Folders**, then in the last folder you exported to.
+5. Confirm. The status bar shows "Graph exported to" followed by the path.
 
 The format comes from the **extension** of the file name: `.svg`, `.pdf` or `.png`. Any other extension is refused with a message that lists the three valid ones. If you type a name with no extension, StokesForge adds `.svg` and asks before replacing a file of that name.
 
-The suggested file name is the name of the graph in the project.
+The suggested file name is the name of the graph in the project, with the extension of the chosen format.
+
+### Include the data in the file
+
+Tick **Include data** to save an SVG or a PNG that also holds the graph and its data, the same as [Copy Graph with Data](#copy-a-graph-with-its-data): the graph, every workbook it reads, whole, and those they depend on. The picture looks the same. You can insert the file in a document, and later [open it again in StokesForge](projects-and-workbooks.md#open-the-data-of-an-image).
+
+**The data travel with the file**: anyone who receives it can read all of it. The box is off each time the window opens. It is greyed out for **PDF**, which cannot carry data. If the data are larger than 64 MiB, the file is written without them and an orange message says so.
 
 ### What the file contains
 

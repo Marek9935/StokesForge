@@ -54,7 +54,7 @@ The toolbars sit under the menu bar. Their content and place are fixed: you cann
 | <img class="icon" src="../images/icons/chart-line.graph.svg" alt=""> | **Add Graph** | Adds an empty graph with one plot area |
 | <img class="icon" src="../images/icons/folder-simple.folder.svg" alt=""> | **Add Folder** | Adds an empty folder, then lets you name it |
 | <img class="icon" src="../images/icons/download-simple.neutral.svg" alt=""> | **Import…** | Reads instrument files into sheets |
-| <img class="icon" src="../images/icons/folder-open.neutral.svg" alt=""> | **Open…** | Opens a project |
+| <img class="icon" src="../images/icons/folder-open.neutral.svg" alt=""> | **Open…** | Opens a project, or an image saved with its data |
 | <img class="icon" src="../images/icons/floppy-disk.neutral.svg" alt=""> | **Save** | Saves the project |
 | <img class="icon" src="../images/icons/floppy-disk-back.neutral.svg" alt=""> | **Save As…** | Saves the project under another name |
 | <img class="icon" src="../images/icons/export.neutral.svg" alt=""> | **Export Graph…** | Exports the graph in SVG, PDF or PNG, at the current zoom. Available when a graph is in the foreground |

@@ -283,6 +283,17 @@ If the project engine stops, the alert **Session Stopped** says "The project eng
 | "Could not read the script file …" | The file moved, was deleted or cannot be opened. Check the path in the message, or pick the file again with **Run File…**. |
 | "Drop one script at a time. None was run" | You dropped several `.py` files together. Drop them one by one. |
 | "Close the import window before dropping a script" | Finish or cancel the import, then drop the script again. |
+
+## Opening an image with its data
+
+| Message | What to do |
+|---|---|
+| "… is an image without data. Only an SVG or PNG saved with its data can be opened" | Export the graph again with **Include data** ticked. A program that converts or compresses a picture drops the data. |
+| "… carries data from a newer version of StokesForge: update StokesForge to open it" | Update StokesForge. |
+| "The data in … are damaged" | The file was changed or cut. Use another copy of the image. |
+| "Drop an image with data on its own" | Drop that image alone, then the other files. |
+| "Finish what is open or running, then drop the image again" | Close the import or analysis window, or wait for the script or import to end. |
+| "Graph exported to … without its data" | The file is a plain image. The message says why: the data are larger than 64 MiB, or the file is a PDF. |
 | "Wait for the script to finish before saving" | **Save** is not available while a script runs. |
 | "The column changed while it was being edited. Try again" | You edited the column by hand between the read and the write of the script. Run it again. |
 | "The script engine has stopped. Run the script again" | Run the script again. If it repeats, restart StokesForge. |

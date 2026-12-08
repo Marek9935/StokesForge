@@ -20,6 +20,7 @@ A few things to know:
 - A column that mixes numbers and text is **not** an error. StokesForge keeps it, with the type **Mixed**.
 - Origin projects (`.opj`, `.opju`, even renamed) are not text files. They open their own window, described in [Origin projects (.opj and .opju)](#origin-projects-opj-and-opju).
 - Project files (`.stf`) are never imported. If you drop one on the window, it opens as a project in a new window.
+- An SVG or PNG [saved with its data](projects-and-workbooks.md#open-the-data-of-an-image) is not imported either: dropped alone, it opens as a project.
 
 ## Open the Import window
 

@@ -444,6 +444,22 @@ the PNG, at the physical size of the figure. Impress and Draw re-encode a pasted
 `image/svg+xml` or `image/png`, data lost, but keep the picture of a pasted
 drawing byte for byte. macOS has no such type.
 
+**Export with data** (#576): every Export Graph… entry opens the Export Graph
+window (`Action::AskExportGraph`, `export_window.rs`), then the system picker.
+With Include data, `Action::ExportGraph { data: Some(graph), .. }` writes the
+same payload as the copy, with the framing of the exported image. Over the cap,
+or a `.pdf` typed in the picker, writes the plain file with an orange message.
+
+**Opening an image** (`state/figure_file.rs`): `Action::OpenProject` of an
+`.svg` or `.png` checks the data before anything is asked, then goes through the
+same unsaved-work question as a `.stf`. It gives an untitled, clean project
+(Save asks where; the image is never written) and the shell shows its graph
+window. A drop of such an image, alone, queues it
+(`take_figure_to_open`) and the shell sends the same `OpenProject`, in the same
+window; a dropped image without data stays data to import. Several files, or an
+import, analysis or script in the way, refuse the drop. Nothing is recorded as
+recent: there is no recent-projects list.
+
 **Tabs** (`state::PlotSettingsTab`, `plot-tab-*` keys, in English):
 "General" (title and its color, background, Text color and Axes color, Font and Text scale), "Plot Area" (layer title,
 grid lines), "Axes" (one side of the cell at a time, chosen in the vertical
