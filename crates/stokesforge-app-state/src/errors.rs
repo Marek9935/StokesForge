@@ -347,6 +347,54 @@ pub mod session {
     }
 }
 
+/// Errors of the data a figure carries (#576, `stokesforge-persistence`).
+pub mod graph_payload {
+    use stokesforge_persistence::graph_payload::GraphPayloadError;
+
+    use crate::tr;
+
+    /// The sentence of a [`GraphPayloadError`].
+    pub fn error_message(error: &GraphPayloadError) -> String {
+        match error {
+            GraphPayloadError::NewerVersion { .. } => tr!("error-graph-data-newer"),
+            GraphPayloadError::TooLarge { limit } => tr!(
+                "error-graph-data-too-large",
+                limit = i64::try_from(limit >> 20).unwrap_or(i64::MAX)
+            ),
+            GraphPayloadError::Malformed(detail) => {
+                tr!("error-graph-data-damaged", detail = detail.to_string())
+            }
+            GraphPayloadError::Build(source) => super::model::error_message(source),
+            GraphPayloadError::Content(source) => super::file::error_message(source),
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn every_variant_has_its_sentence_and_no_jargon() {
+            for error in [
+                GraphPayloadError::NewerVersion {
+                    found: 2,
+                    supported: 1,
+                },
+                GraphPayloadError::TooLarge { limit: 64 << 20 },
+                GraphPayloadError::Malformed("truncated envelope"),
+                GraphPayloadError::Build(stokesforge_core::CoreError::IdentifiersExhausted),
+                GraphPayloadError::Content(
+                    stokesforge_persistence::PersistenceError::NotAStokesForgeFile {
+                        path: "Figure.svg".into(),
+                    },
+                ),
+            ] {
+                crate::errors::tests_support::check(&error, &error_message(&error));
+            }
+        }
+    }
+}
+
 /// Read and write errors of a `.stf` file (`stokesforge-persistence`).
 pub mod file {
     use stokesforge_persistence::PersistenceError;

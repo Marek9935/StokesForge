@@ -45,6 +45,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Columns | Colonnes |
 | Copy | Copier |
 | Copy Graph | Copier le graphique |
+| Copy Graph with Data | Copier le graphique avec les données |
 | Copy Theme | Copier le thème |
 | Copy with Header | Copier avec l'en-tête |
 | Cut | Couper |

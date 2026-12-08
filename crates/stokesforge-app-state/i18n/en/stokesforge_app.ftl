@@ -264,6 +264,9 @@ action-export-graph = Export Graph…
 action-copy-graph = Copy Graph
     .hint = Copies the graph as an image (SVG, PNG and PDF) to paste into another application. Ctrl+C does the same when no object is selected
     .disabled = Bring a graph window to the front first
+action-copy-graph-with-data = Copy Graph with Data
+    .hint = Copies the graph as an image whose SVG and PNG carry its data: every workbook it reads travels with the image
+    .disabled = Turn on SVG or PNG in Preferences, under Export
 
 menu-window-show-metadata-row = Show Metadata Row
     .hint = Shows the metadata of imported files in the column headers
@@ -411,6 +414,9 @@ status-paste-fields-dropped =
 status-formula-comma-rewritten = Read as the range from { $from } to { $to } and rewritten { $rewritten }. For the number { $decimal }, write it with a point
 status-graph-copied = Graph copied as { $formats }
 status-graph-copied-partly = Graph copied as { $formats }; { $missing } could not be prepared
+status-graph-copied-data = Graph copied with its data as { $formats }
+status-graph-copied-data-partly = Graph copied with its data as { $formats }; { $missing } could not be prepared
+status-graph-copied-without-data = Graph copied as { $formats } without its data: { $cause }
 status-language-not-saved = Could not save the language choice: { $detail }
 
 ## Import window (#44)
@@ -673,6 +679,9 @@ error-file-too-large = { $path } is too large to open ({ $size } MB, limit { $li
 error-file-corrupt = { $path } is damaged: { $detail }
 error-file-invalid-project = { $path } does not contain a valid project: { $detail }
 error-file-unknown-feature = { $path } uses features from a newer version of StokesForge ({ $detail })
+error-graph-data-newer = This image was made by a newer version of StokesForge
+error-graph-data-too-large = The data are larger than { $limit } MiB
+error-graph-data-damaged = The data in this image are damaged: { $detail }
 error-file-changed = { $path } was modified elsewhere since it was opened or saved. Reload it before saving
 error-file-unreadable-target = Cannot save over { $path }: it is a StokesForge file that cannot be read ({ $detail }). Use Save As with another name, or move that file first
 

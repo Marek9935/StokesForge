@@ -786,7 +786,9 @@ impl AppState {
     /// out-of-date calculations it shows.
     pub fn pending_stale_export(&self) -> Option<usize> {
         let spec = match self.pending_stale_export.as_ref()? {
-            Action::ExportGraph { spec, .. } | Action::CopyGraphFigure { spec } => spec,
+            Action::ExportGraph { spec, .. }
+            | Action::CopyGraphFigure { spec }
+            | Action::CopyGraphWithData { spec, .. } => spec,
             _ => return None,
         };
         Some(self.stale_calculations_in(spec).len())
@@ -796,7 +798,9 @@ impl AppState {
     /// puts the action on hold and lets the window ask (#198).
     pub(super) fn export_unless_stale(&mut self, action: Action) {
         let stale = match &action {
-            Action::ExportGraph { spec, .. } | Action::CopyGraphFigure { spec } => {
+            Action::ExportGraph { spec, .. }
+            | Action::CopyGraphFigure { spec }
+            | Action::CopyGraphWithData { spec, .. } => {
                 !self.stale_calculations_in(spec).is_empty()
             }
             _ => false,
@@ -811,7 +815,8 @@ impl AppState {
     fn run_export(&mut self, action: Action) {
         match action {
             Action::ExportGraph { path, spec } => self.export_graph(path, &spec),
-            Action::CopyGraphFigure { spec } => self.copy_graph_figure(&spec),
+            Action::CopyGraphFigure { spec } => self.copy_graph_figure(&spec, None),
+            Action::CopyGraphWithData { graph, spec } => self.copy_graph_figure(&spec, Some(graph)),
             _ => {}
         }
     }
@@ -825,17 +830,18 @@ impl AppState {
             StaleExport::Cancel => return,
             StaleExport::Anyway => {}
             StaleExport::WithoutWarning => {
-                if let Action::ExportGraph { spec, .. } | Action::CopyGraphFigure { spec } =
-                    &mut action
+                if let Action::ExportGraph { spec, .. }
+                | Action::CopyGraphFigure { spec }
+                | Action::CopyGraphWithData { spec, .. } = &mut action
                 {
                     spec.stale_warning = false;
                 }
             }
             StaleExport::Recalculate => {
                 let stale = match &action {
-                    Action::ExportGraph { spec, .. } | Action::CopyGraphFigure { spec } => {
-                        self.stale_calculations_in(spec)
-                    }
+                    Action::ExportGraph { spec, .. }
+                    | Action::CopyGraphFigure { spec }
+                    | Action::CopyGraphWithData { spec, .. } => self.stale_calculations_in(spec),
                     _ => Vec::new(),
                 };
                 self.recalculate_calculations(&stale);

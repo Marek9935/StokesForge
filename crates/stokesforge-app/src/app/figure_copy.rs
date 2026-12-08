@@ -131,6 +131,24 @@ impl StokesForgeApp {
         });
     }
 
+    /// The "Copy Graph with Data" entry (#576): same framing, and the graph
+    /// whose data travel with the image.
+    pub(super) fn request_graph_copy_with_data(
+        &mut self,
+        graph: NodeId,
+        actions: &mut Vec<Action>,
+    ) {
+        let tree = self.state.snapshot().tree.clone();
+        self.with_graph_view(graph, |view| {
+            if let Some(spec) = stokesforge_core::compose::current_plot_spec(&tree, graph) {
+                actions.push(Action::CopyGraphWithData {
+                    graph,
+                    spec: Box::new(view.framed_spec(&spec)),
+                });
+            }
+        });
+    }
+
     /// Captures, once, what offers a figure to the system clipboard, from the
     /// window of the root (the only pass that has the `Frame`). A detached
     /// window's pass has none: it offers through this capture (#475).
@@ -145,15 +163,17 @@ impl StokesForgeApp {
     }
 
     /// Offers to the system the representations that [`Action::CopyGraphFigure`]
-    /// has just prepared, from whichever window's pass applied the action. A
+    /// or [`Action::CopyGraphWithData`] has just prepared, from whichever window's pass applied the action. A
     /// refusal replaces the "copied" message with its cause.
     pub(super) fn offer_figure(&mut self) {
         let Some(figures) = self.state.take_figure_clipboard() else {
             return;
         };
+        let drawing = self.state.take_figure_drawing();
         let representations: Vec<Representation> = figures
             .into_iter()
             .map(|figure| Representation::new(mime_of(figure.format), figure.bytes))
+            .chain(drawing.map(|bytes| Representation::new(mime::DRAWING, bytes)))
             .collect();
         let offered = match &self.figure_offer {
             Some(offer) => offer.offer(&representations),
@@ -403,6 +423,40 @@ mod tests {
         let (actions, remaining) = paint_field(&mut app, copy_events(), false);
         assert!(actions.is_empty(), "{actions:?}");
         assert!(is_copy(&remaining), "the event must stay with the field");
+        session.shutdown().unwrap();
+    }
+
+    /// #576: only the copy with data offers the LibreOffice drawing, after the
+    /// images.
+    #[test]
+    fn only_a_copy_with_data_offers_the_drawing() {
+        use std::sync::{Arc, Mutex};
+        struct Types(Arc<Mutex<Vec<Vec<&'static str>>>>);
+        impl FigureOffer for Types {
+            fn offer(&self, representations: &[Representation]) -> Result<(), ClipboardError> {
+                let types = representations.iter().map(|rep| rep.mime).collect();
+                self.0.lock().unwrap().push(types);
+                Ok(())
+            }
+        }
+        let (session, mut app, graph) = bench();
+        let offered = Arc::new(Mutex::new(Vec::new()));
+        app.set_figure_offer(Box::new(Types(Arc::clone(&offered))));
+        let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+        let spec = Box::new(spec);
+        for action in [
+            Action::CopyGraphWithData {
+                graph,
+                spec: spec.clone(),
+            },
+            Action::CopyGraphFigure { spec },
+        ] {
+            app.state.dispatch(action);
+            app.offer_figure();
+        }
+        let images = vec![mime::SVG, mime::PNG, mime::PDF];
+        let with_drawing = [images.clone(), vec![mime::DRAWING]].concat();
+        assert_eq!(*offered.lock().unwrap(), [with_drawing, images]);
         session.shutdown().unwrap();
     }
 

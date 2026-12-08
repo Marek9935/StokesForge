@@ -39,6 +39,7 @@ pub mod creation_folder;
 pub mod default_folders;
 pub mod errors;
 pub mod face_gaps;
+pub mod figure_drawing;
 pub mod figure_texts;
 pub mod file_picker;
 pub mod font_search;

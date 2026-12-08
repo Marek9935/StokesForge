@@ -13,11 +13,11 @@ use stokesforge_analysis::model::Model;
 use stokesforge_analysis::ops::Operation;
 use stokesforge_core::{
     CalculationDraft, Column, ColumnMeta, ColumnValues, NodeId, NodeKind, OutputDraft, Project,
-    ResultValue, SeriesRef, SeriesResult,
+    ResultValue, SeriesRef, SeriesResult, WindowMeta,
 };
 use stokesforge_persistence::clipboard::MAX_OBJECT_CLIPBOARD_BYTES;
 use stokesforge_persistence::graph_payload::{
-    build, build_with_limit, decode, embed_png, embed_svg, extract, GraphPayloadError,
+    build, build_graph, build_with_limit, decode, embed_png, embed_svg, extract, GraphPayloadError,
     PAYLOAD_VERSION,
 };
 use stokesforge_persistence::PersistenceError;
@@ -170,6 +170,138 @@ fn the_book_travels_whole_with_its_formula_and_its_fit() {
     let output = calculations[0].outputs[0].column.expect("output");
     assert!(project.tree().node(output).is_some());
     assert!(project.resolve_path("[Other]").is_err());
+}
+
+/// A new book `name` whose columns A and B hold `values`.
+fn book_of(project: &mut Project, name: &str, values: [f64; 3]) -> (NodeId, [NodeId; 2]) {
+    let root = project.root();
+    let book = project.add_workbook(root, Some(name)).expect("book");
+    let sheet = project.tree().children(book).expect("sheet")[0];
+    let columns = ["A", "B"].map(|column| {
+        project
+            .add_column(sheet, None, Some(column), Column::from_f64(&values))
+            .expect("column")
+    });
+    (book, columns)
+}
+
+fn set_formula(project: &mut Project, column: NodeId, letters: &str) {
+    let formula = project
+        .tree()
+        .formula_from_letters(column, letters)
+        .expect("formula");
+    let meta = ColumnMeta {
+        formula: Some(formula),
+        ..Default::default()
+    };
+    project.set_column_meta(column, meta).expect("formula set");
+}
+
+/// The plotted book reads, by a formula, a book that reads another; its Fit
+/// takes its X from a third one, and it holds a sheet transposed from a fourth.
+/// All travel, hidden ones hidden; a book that only reads them does not.
+#[test]
+fn a_copied_figure_carries_every_book_its_books_depend_on() {
+    let mut project = Project::new("Source").expect("project");
+    book_of(&mut project, "Deep", [1.0, 2.0, 3.0]);
+    let (mid, mid_columns) = book_of(&mut project, "Mid", [4.0, 5.0, 6.0]);
+    set_formula(&mut project, mid_columns[1], "[Deep]Sheet1!A");
+    let (data, columns) = book_of(&mut project, "Data", [7.0, 8.0, 9.0]);
+    set_formula(&mut project, columns[1], "[Mid]Sheet1!B");
+    let (_, abscissa) = book_of(&mut project, "Abscissa", [0.0, 1.0, 2.0]);
+    let (turned, _) = book_of(&mut project, "Turned", [1.0, 1.0, 1.0]);
+    let (_, reader) = book_of(&mut project, "Reader", [0.0, 0.0, 0.0]);
+    set_formula(&mut project, reader[1], "[Data]Sheet1!A");
+
+    let source_sheet = project.tree().children(turned).expect("sheet")[0];
+    let transposed = project
+        .transpose_rows(source_sheet, &[0])
+        .expect("transposed");
+    project
+        .move_node(transposed, data, 1)
+        .expect("moved into the plotted book");
+    project
+        .add_calculation(CalculationDraft {
+            operation: fit(),
+            series: vec![SeriesRef {
+                x: Some(abscissa[0]),
+                y: columns[0],
+                sigma: None,
+            }],
+            aux: None,
+            outputs: vec![OutputDraft {
+                series: 0,
+                key: "fit".into(),
+                index: None,
+                meta: ColumnMeta::default(),
+                data: vec![7.0, 8.0, 9.0],
+            }],
+            results: Vec::new(),
+            keep_results: true,
+            auto_recalc: true,
+            low_r2_dialog: false,
+        })
+        .expect("calculation");
+    let hidden = WindowMeta {
+        hidden: true,
+        ..Default::default()
+    };
+    project.set_window_meta(mid, hidden).expect("hidden");
+    let root = project.root();
+    let shown = spec(columns[0], columns[1]);
+    let graph = project
+        .add_graph(root, Some("Figure"), shown.clone())
+        .expect("graph");
+
+    let payload =
+        build_graph(project.tree(), graph, &shown, MAX_OBJECT_CLIPBOARD_BYTES).expect("payload");
+    let (carried, report) = decode(&payload).expect("decode");
+    assert!(report.is_clean(), "{report:?}");
+    for book in ["Deep", "Mid", "Data", "Abscissa", "Turned"] {
+        assert!(carried.resolve_path(&format!("[{book}]")).is_ok(), "{book}");
+    }
+    assert!(carried.resolve_path("[Reader]").is_err());
+    let (read, _) = column(&carried, "[Mid]Sheet1!B");
+    assert_eq!(
+        carried.tree().formula_letters(read).as_deref(),
+        Some("[Deep]Sheet1!A")
+    );
+    assert_eq!(carried.tree().calculations().len(), 1);
+    assert_eq!(carried.tree().transposes().len(), 1);
+    let hidden = carried.resolve_path("[Mid]").expect("Mid");
+    assert!(matches!(
+        carried.tree().get(hidden).expect("book").kind(),
+        NodeKind::Workbook { meta, .. } if meta.hidden
+    ));
+}
+
+/// The columns the legend and the color bar read for row series are renumbered
+/// with the series, never left on an identifier of the source project.
+#[test]
+fn the_row_text_columns_are_renumbered_with_the_data() {
+    let mut project = Project::new("Source").expect("project");
+    book_of(&mut project, "Other", [0.0, 0.0, 0.0]);
+    let (_, columns) = book_of(&mut project, "Data", [1.0, 2.0, 3.0]);
+    let (_, names) = book_of(&mut project, "Names", [4.0, 5.0, 6.0]);
+    let mut shown = spec(columns[0], columns[1]);
+    if let Some(panel) = shown.panels.get_mut(0) {
+        panel.legend.text.row_column = Some(names[0]);
+    }
+    let root = project.root();
+    let graph = project
+        .add_graph(root, Some("Figure"), shown.clone())
+        .expect("graph");
+    let payload =
+        build_graph(project.tree(), graph, &shown, MAX_OBJECT_CLIPBOARD_BYTES).expect("payload");
+    let (carried, _) = decode(&payload).expect("decode");
+    let (renumbered, _) = column(&carried, "[Names]Sheet1!A");
+    let graph = carried.resolve_path("[Figure]").expect("graph");
+    match carried.tree().get(graph).expect("node").kind() {
+        NodeKind::Graph { spec, .. } => {
+            assert_eq!(spec.panels[0].legend.text.row_column, Some(renumbered));
+        }
+        other => panic!("expected a graph, got {other:?}"),
+    }
 }
 
 #[test]

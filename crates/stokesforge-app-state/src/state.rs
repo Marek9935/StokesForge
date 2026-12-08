@@ -1580,6 +1580,16 @@ pub enum Action {
         /// Framed spec to copy.
         spec: Box<PlotSpec>,
     },
+    /// [`Action::CopyGraphFigure`] whose SVG and PNG also carry `graph` and the
+    /// workbooks it reads or depends on (#576), framed like the image. The
+    /// LibreOffice drawing is prepared too
+    /// ([`AppState::take_figure_drawing`]). No command, no history.
+    CopyGraphWithData {
+        /// Graph whose data travel with the image.
+        graph: NodeId,
+        /// Framed spec to copy.
+        spec: Box<PlotSpec>,
+    },
     /// Sets the scale of PNG exports ([`PNG_EXPORT_SCALES`]); remembered from one
     /// session to the next (#148).
     SetPngExportScale(f32),
@@ -3822,6 +3832,10 @@ pub struct AppState {
     /// The representations of the figure to offer to the system, prepared by
     /// [`Action::CopyGraphFigure`] and picked up by the window (#149).
     figure_clipboard: Option<Vec<FigureBytes>>,
+    /// The LibreOffice drawing of a copy with data (#576), picked up with it.
+    figure_drawing: Option<Vec<u8>>,
+    /// Cap of the data a copied figure carries, in bytes of base64 text.
+    graph_data_limit: usize,
     copied_objects: Vec<(NodeId, NodeId, bool)>,
     object_manager_open: bool,
     object_manager_preferences: Preferences,
@@ -4185,6 +4199,8 @@ impl AppState {
             cut_mark: None,
             consumed_cut: None,
             figure_clipboard: None,
+            figure_drawing: None,
+            graph_data_limit: stokesforge_persistence::clipboard::MAX_OBJECT_CLIPBOARD_BYTES,
             copied_objects: Vec::new(),
             selected_sheets: std::collections::HashMap::new(),
             path,
@@ -7777,9 +7793,9 @@ impl AppState {
                 self.replace_saved_colors(target, next);
             }
             Action::PickFile(_) => {}
-            Action::ExportGraph { .. } | Action::CopyGraphFigure { .. } => {
-                self.export_unless_stale(action)
-            }
+            Action::ExportGraph { .. }
+            | Action::CopyGraphFigure { .. }
+            | Action::CopyGraphWithData { .. } => self.export_unless_stale(action),
             Action::SetAnnotation {
                 graph,
                 target,
@@ -10250,14 +10266,53 @@ impl AppState {
         }
     }
 
-    /// See [`Action::CopyGraphFigure`]. Same size, measurement and fonts as
+    /// Can a copied figure carry data? Only SVG and PNG can (#576), so one of
+    /// them must be among the copied formats.
+    pub fn can_copy_graph_with_data(&self) -> bool {
+        use crate::preferences::CopyFormat;
+        self.copy_formats()
+            .iter()
+            .any(|entry| entry.on && matches!(entry.format, CopyFormat::Svg | CopyFormat::Png))
+    }
+
+    /// Lowers the cap of the data a copied figure carries (tests).
+    #[doc(hidden)]
+    pub fn set_graph_data_limit(&mut self, limit: usize) {
+        self.graph_data_limit = limit;
+    }
+
+    /// The data of the figure of `graph` as `shown`. The warning switched off
+    /// for this one image stays on in the carried graph.
+    fn graph_data(
+        &self,
+        graph: NodeId,
+        shown: &PlotSpec,
+    ) -> Result<Vec<u8>, stokesforge_persistence::graph_payload::GraphPayloadError> {
+        let tree = &self.snapshot.tree;
+        let mut carried = shown.clone();
+        if let Some(stored) = stokesforge_core::compose::current_plot_spec(tree, graph) {
+            carried.stale_warning = stored.stale_warning;
+        }
+        stokesforge_persistence::graph_payload::build_graph(
+            tree,
+            graph,
+            &carried,
+            self.graph_data_limit,
+        )
+    }
+
+    /// See [`Action::CopyGraphFigure`] and, with `data`,
+    /// [`Action::CopyGraphWithData`]. Same size, measurement and fonts as
     /// the export to a file; the figure is composed only once for the three
     /// formats. A format that fails alone is omitted and named in the
-    /// message; if none is ready, nothing is offered.
-    fn copy_graph_figure(&mut self, spec: &PlotSpec) {
+    /// message; if none is ready, nothing is offered. Data that cannot travel
+    /// leave a plain image and a warning.
+    fn copy_graph_figure(&mut self, spec: &PlotSpec, data: Option<NodeId>) {
         use crate::preferences::CopyFormat;
+        use stokesforge_persistence::graph_payload::{embed_png, embed_svg};
         use stokesforge_render_svg::ExportFormat;
 
+        let payload = data.map(|graph| self.graph_data(graph, spec));
         let texts = self.figure_texts();
         let spec = &*stokesforge_render::bind_spec(&self.snapshot.tree, spec, &texts);
         let plot = stokesforge_core::resolve::resolve_spec(&self.snapshot.tree, spec);
@@ -10288,13 +10343,9 @@ impl AppState {
             .collect();
         let formats: Vec<ExportFormat> = wanted.iter().map(|(_, format)| *format).collect();
         let choice = stokesforge_render_svg::FontChoice::default();
+        let size = stokesforge_render_svg::figure_size(spec, &measurer, &choice);
         let results = match stokesforge_render_svg::export_bytes_many_with_texts(
-            &plot,
-            stokesforge_render_svg::figure_size(spec, &measurer, &choice),
-            &measurer,
-            &choice,
-            &formats,
-            &texts,
+            &plot, size, &measurer, &choice, &formats, &texts,
         ) {
             Ok(results) => results,
             Err(err) => {
@@ -10325,8 +10376,60 @@ impl AppState {
             self.fail(errors::export::error_message(&err));
             return;
         }
+        let mut data_error = None;
+        let mut drawing = None;
+        let mut carries_data = false;
+        match payload {
+            Some(Ok(payload)) => {
+                for figure in &mut figures {
+                    let embedded = match figure.format {
+                        ExportFormat::Svg { .. } => embed_svg(&figure.bytes, &payload),
+                        ExportFormat::Png { .. } => embed_png(&figure.bytes, &payload),
+                        ExportFormat::Pdf => continue,
+                    };
+                    match embedded {
+                        Ok(bytes) => {
+                            figure.bytes = bytes;
+                            carries_data = true;
+                        }
+                        Err(err) => data_error = Some(err),
+                    }
+                }
+                // The SVG if it is there, else the PNG.
+                let picture = figures
+                    .iter()
+                    .find(|figure| matches!(figure.format, ExportFormat::Svg { .. }))
+                    .or_else(|| {
+                        figures
+                            .iter()
+                            .find(|figure| matches!(figure.format, ExportFormat::Png { .. }))
+                    });
+                if let Some(picture) = picture.filter(|_| carries_data) {
+                    let mime = match picture.format {
+                        ExportFormat::Svg { .. } => "image/svg+xml",
+                        _ => "image/png",
+                    };
+                    drawing = Some(crate::figure_drawing::drawing_document(
+                        mime,
+                        &picture.bytes,
+                        size,
+                    ));
+                }
+            }
+            Some(Err(err)) => data_error = Some(err),
+            None => {}
+        }
         self.figure_clipboard = Some(figures);
-        let text = if missing.is_empty() {
+        self.figure_drawing = drawing;
+        let text = if carries_data && missing.is_empty() {
+            tr!("status-graph-copied-data", formats = offered.join(", "))
+        } else if carries_data {
+            tr!(
+                "status-graph-copied-data-partly",
+                formats = offered.join(", "),
+                missing = missing.join(", ")
+            )
+        } else if missing.is_empty() {
             tr!("status-graph-copied", formats = offered.join(", "))
         } else {
             tr!(
@@ -10336,6 +10439,19 @@ impl AppState {
             )
         };
         self.notice(text);
+        if let Some(err) = data_error {
+            self.warn(tr!(
+                "status-graph-copied-without-data",
+                formats = offered.join(", "),
+                cause = errors::graph_payload::error_message(&err)
+            ));
+        }
+    }
+
+    /// The LibreOffice drawing of the copy with data just prepared, to offer
+    /// next to [`AppState::take_figure_clipboard`]; read only once.
+    pub fn take_figure_drawing(&mut self) -> Option<Vec<u8>> {
+        self.figure_drawing.take()
     }
 
     /// The shapes of the figure that [`Action::CopyGraphFigure`] has just

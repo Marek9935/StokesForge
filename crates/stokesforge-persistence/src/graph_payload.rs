@@ -16,8 +16,9 @@ use std::path::Path;
 
 use serde::Serialize;
 use stokesforge_core::{
-    same_name_ignoring_case, CopyInsertion, CoreError, NodeCopy, NodeId, Project,
+    same_name_ignoring_case, CopyInsertion, CoreError, NodeCopy, NodeId, Project, Tree,
 };
+use stokesforge_plot::PlotSpec;
 
 use crate::clipboard::MAX_OBJECT_CLIPBOARD_BYTES;
 use crate::schema::{FORMAT_VERSION, MAGIC};
@@ -82,13 +83,39 @@ pub fn build_with_limit(
     ids: &[NodeId],
     limit: usize,
 ) -> Result<Vec<u8>, GraphPayloadError> {
+    build_from(project.tree(), ids, None, limit)
+}
+
+/// The payload of a copied figure: `graph` with `shown` as its spec (the
+/// framing of the image) and every workbook it reads or depends on
+/// ([`Tree::books_read_by_graph`]).
+pub fn build_graph(
+    tree: &Tree,
+    graph: NodeId,
+    shown: &PlotSpec,
+    limit: usize,
+) -> Result<Vec<u8>, GraphPayloadError> {
+    let mut ids = vec![graph];
+    ids.extend(tree.books_read_by_graph(graph));
+    build_from(tree, &ids, Some((graph, shown)), limit)
+}
+
+fn build_from(
+    tree: &Tree,
+    ids: &[NodeId],
+    shown: Option<(NodeId, &PlotSpec)>,
+    limit: usize,
+) -> Result<Vec<u8>, GraphPayloadError> {
     if ids.is_empty() {
         return Err(GraphPayloadError::Malformed("no node to carry"));
     }
     let mut carried = Project::new(ROOT_NAME)?;
     let parent = carried.root();
     let mut items: Vec<CopyInsertion> = Vec::with_capacity(ids.len());
-    for copy in NodeCopy::capture_all(project.tree(), ids)? {
+    for mut copy in NodeCopy::capture_all(tree, ids)? {
+        if let Some((graph, spec)) = shown {
+            copy = copy.with_graph_spec(graph, spec.clone());
+        }
         let name = free_name(copy.root().name(), &items);
         items.push(CopyInsertion {
             parent,
@@ -376,7 +403,8 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-fn base64_encode(bytes: &[u8]) -> String {
+/// Standard padded base64.
+pub fn base64_encode(bytes: &[u8]) -> String {
     let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for group in bytes.chunks(3) {
         let byte = |i: usize| u32::from(group.get(i).copied().unwrap_or(0));

@@ -64,6 +64,10 @@ pub mod mime {
     pub const PNG: &str = "image/png";
     /// PDF document.
     pub const PDF: &str = "application/pdf";
+    /// LibreOffice drawing (#576), under the spelling LibreOffice matches,
+    /// parameter included: the clipboards take it as an opaque name.
+    pub const DRAWING: &str =
+        r#"application/x-openoffice-drawing;windows_formatname="Drawing Format""#;
 }
 
 /// One form of the offered content: its bytes under a MIME type.
@@ -210,14 +214,15 @@ fn display_name(display: &RawDisplayHandle) -> &'static str {
 }
 
 /// The Windows clipboard format name for a MIME type: the format
-/// registered by applications is `PNG` (Office, browsers, GIMP); the
-/// others keep their MIME type as name, Inkscape's convention for SVG.
+/// registered by applications is `PNG` (Office, browsers, GIMP); LibreOffice
+/// names its drawing `Drawing Format`; the others keep their MIME type as
+/// name, Inkscape's convention for SVG.
 #[cfg(any(windows, test))]
 fn windows_format_name(mime: &str) -> &str {
-    if mime == mime::PNG {
-        "PNG"
-    } else {
-        mime
+    match mime {
+        mime::PNG => "PNG",
+        mime::DRAWING => "Drawing Format",
+        other => other,
     }
 }
 
@@ -267,6 +272,7 @@ mod tests {
         assert_eq!(windows_format_name(mime::PNG), "PNG");
         assert_eq!(windows_format_name(mime::SVG), "image/svg+xml");
         assert_eq!(windows_format_name(mime::PDF), "application/pdf");
+        assert_eq!(windows_format_name(mime::DRAWING), "Drawing Format");
         assert_eq!(macos_uti(mime::PNG), Some("public.png"));
         assert_eq!(macos_uti(mime::SVG), Some("public.svg-image"));
         assert_eq!(macos_uti(mime::PDF), Some("com.adobe.pdf"));

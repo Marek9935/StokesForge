@@ -11,6 +11,7 @@
 
 use crate::{Calculation, CoreResult, Node, NodeId, NodeKind, TransposeLink, Tree, WindowMeta};
 use std::collections::HashSet;
+use stokesforge_plot::PlotSpec;
 
 /// Content frozen at the moment of the Copy gesture, independent of the source project.
 #[derive(Debug, Clone, PartialEq)]
@@ -91,12 +92,8 @@ impl NodeCopy {
         let mut graph_data = Vec::new();
         for node in &nodes {
             if let NodeKind::Graph { spec, .. } = node.kind() {
-                let mut referenced: HashSet<_> = spec
-                    .panels
-                    .iter()
-                    .flat_map(|p| &p.series)
-                    .flat_map(|s| s.referenced_columns())
-                    .collect();
+                let mut referenced: HashSet<_> = spec.referenced_columns().into_iter().collect();
+                referenced.extend(row_text_columns(spec));
                 // A "row" series (#166) reads all the x' columns of the
                 // sheet of its anchor, not only the anchor.
                 for series in spec.panels.iter().flat_map(|p| &p.series) {
@@ -223,6 +220,21 @@ impl NodeCopy {
         })
     }
 
+    /// Replaces the spec of `graph` in the copy, with identifiers of the
+    /// source: a figure that carries its data keeps the framing it shows
+    /// (#576), without the source project changing.
+    pub fn with_graph_spec(mut self, graph: NodeId, spec: PlotSpec) -> Self {
+        let slot = self
+            .nodes
+            .iter_mut()
+            .find(|node| node.id() == graph)
+            .and_then(|node| node.kind_mut().plot_spec_mut());
+        if let Some(slot) = slot {
+            *slot = spec;
+        }
+        self
+    }
+
     /// The folders of the copy (source identifiers) that were in manual order
     /// (#425): the paste puts the copies of those in manual order too.
     pub fn manual_folders(&self) -> &[NodeId] {
@@ -282,6 +294,79 @@ impl NodeCopy {
     /// Root of the copied content.
     pub fn root(&self) -> &Node {
         &self.nodes[0]
+    }
+}
+
+/// The columns the legend and the color bar read for the text of a row series.
+fn row_text_columns(spec: &PlotSpec) -> impl Iterator<Item = NodeId> + '_ {
+    spec.panels.iter().flat_map(|panel| {
+        panel
+            .legend
+            .text
+            .row_column
+            .into_iter()
+            .chain(panel.color_bar.as_ref().and_then(|bar| bar.row_column))
+    })
+}
+
+impl Tree {
+    /// The workbooks `graph` reads, and every workbook those depend on,
+    /// through formulas, calculations and transposed sheets, in project order
+    /// (#576). A calculation with an output in one of them brings all its
+    /// outputs and inputs, so that it stays whole.
+    pub fn books_read_by_graph(&self, graph: NodeId) -> Vec<NodeId> {
+        let Some(NodeKind::Graph { spec, .. }) = self.node(graph).map(Node::kind) else {
+            return Vec::new();
+        };
+        let mut books = HashSet::new();
+        let mut queue = Vec::new();
+        let mut needed = spec.referenced_columns();
+        needed.extend(row_text_columns(spec));
+        loop {
+            for id in needed.drain(..) {
+                if let Some(book) = self.book_holding(id) {
+                    if books.insert(book) {
+                        queue.push(book);
+                    }
+                }
+            }
+            let Some(book) = queue.pop() else {
+                break;
+            };
+            for id in self.walk(book).unwrap_or_default() {
+                if let Some(link) = self.transpose_link(id) {
+                    needed.push(link.source);
+                }
+                let formula = self
+                    .node(id)
+                    .and_then(Node::as_column)
+                    .and_then(|column| column.meta().formula.as_ref());
+                // Whatever a formula reads is in its own sheet or in one of these.
+                if let Some(formula) = formula {
+                    needed.extend(formula.remote_sheets().into_values());
+                }
+            }
+            for calc in self.calculations().values() {
+                let outputs = || calc.outputs.iter().filter_map(|output| output.column);
+                if outputs().any(|column| self.book_holding(column) == Some(book)) {
+                    needed.extend(outputs());
+                    needed.extend(calc.input_columns());
+                }
+            }
+        }
+        self.walk_all()
+            .into_iter()
+            .filter(|id| books.contains(id))
+            .collect()
+    }
+
+    /// The workbook that is `id` or holds it.
+    fn book_holding(&self, id: NodeId) -> Option<NodeId> {
+        let mut current = self.node(id)?;
+        while !matches!(current.kind(), NodeKind::Workbook { .. }) {
+            current = self.node(current.parent()?)?;
+        }
+        Some(current.id())
     }
 }
 

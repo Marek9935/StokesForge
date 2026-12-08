@@ -263,6 +263,9 @@ action-export-graph = Exporter le graphique…
 action-copy-graph = Copier le graphique
     .hint = Copie le graphique comme image (SVG, PNG et PDF) pour le coller dans une autre application. Ctrl+C fait de même quand aucun objet n'est sélectionné
     .disabled = Mettez d'abord une fenêtre de graphique au premier plan
+action-copy-graph-with-data = Copier le graphique avec les données
+    .hint = Copie le graphique comme image dont le SVG et le PNG portent ses données : chaque classeur qu'il lit voyage avec l'image
+    .disabled = Activez SVG ou PNG dans les Préférences, rubrique Export
 
 menu-window-show-metadata-row = Afficher la ligne Métadonnées
     .hint = Affiche les métadonnées des fichiers importés dans les en-têtes de colonnes
@@ -413,6 +416,9 @@ status-paste-fields-dropped =
 status-formula-comma-rewritten = Lu comme la plage de { $from } à { $to } et réécrit { $rewritten }. Pour le nombre { $decimal }, l'écrire avec un point
 status-graph-copied = Graphique copié en { $formats }
 status-graph-copied-partly = Graphique copié en { $formats } ; { $missing } n'a pas pu être préparé
+status-graph-copied-data = Graphique copié avec ses données en { $formats }
+status-graph-copied-data-partly = Graphique copié avec ses données en { $formats } ; { $missing } n'a pas pu être préparé
+status-graph-copied-without-data = Graphique copié en { $formats } sans ses données : { $cause }
 status-language-not-saved = Impossible d'enregistrer le choix de la langue : { $detail }
 
 ## Fenêtre d'import (#44)
@@ -672,6 +678,9 @@ error-file-too-large = { $path } est trop volumineux pour être ouvert ({ $size 
 error-file-corrupt = { $path } est endommagé : { $detail }
 error-file-invalid-project = { $path } ne contient pas de projet valide : { $detail }
 error-file-unknown-feature = { $path } utilise des fonctions d'une version plus récente de StokesForge ({ $detail })
+error-graph-data-newer = Cette image vient d'une version plus récente de StokesForge
+error-graph-data-too-large = Les données dépassent { $limit } Mio
+error-graph-data-damaged = Les données de cette image sont abîmées : { $detail }
 error-file-changed = { $path } a été modifié ailleurs depuis son ouverture ou son enregistrement. Le recharger avant d'enregistrer
 error-file-unreadable-target = Impossible d'enregistrer sur { $path } : c'est un fichier StokesForge illisible ({ $detail }). Utilisez Enregistrer sous avec un autre nom, ou déplacez d'abord ce fichier
 

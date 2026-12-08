@@ -13782,6 +13782,166 @@ fn copying_a_zoomed_figure_copies_what_is_seen() {
     assert_ne!(svg(&mut state, &zoomed), svg(&mut state, &whole));
 }
 
+/// The figures of a copy, by format: SVG, PNG, PDF.
+fn copied(state: &mut AppState, action: Action) -> Vec<Vec<u8>> {
+    state.dispatch(action);
+    let figures = state.take_figure_clipboard().expect("the figure is ready");
+    figures.into_iter().map(|figure| figure.bytes).collect()
+}
+
+/// The graph and the project inside the SVG or PNG `figure`.
+fn carried_graph(figure: &[u8]) -> (stokesforge_core::Project, stokesforge_plot::PlotSpec) {
+    use stokesforge_persistence::graph_payload::{decode, extract};
+    let payload = extract(figure).expect("readable").expect("data inside");
+    let (project, report) = decode(&payload).expect("decode");
+    assert!(report.is_clean(), "{report:?}");
+    let graph = project.resolve_path("[Graph1]").expect("graph");
+    let spec = stokesforge_core::compose::current_plot_spec(project.tree(), graph).expect("spec");
+    (project, spec)
+}
+
+/// #576: Copy Graph with Data puts the data in the SVG and the PNG, leaves the
+/// PDF identical, and prepares a LibreOffice drawing that holds exactly the SVG
+/// at the size of the figure. Copy Graph carries nothing and prepares no
+/// drawing.
+#[test]
+fn copy_with_data_carries_the_graph_in_svg_and_png_only() {
+    use stokesforge_persistence::graph_payload::{base64_encode, extract};
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (_session, mut state, graph) = demo_with_graph(dir.path());
+    let spec = Box::new(graph_spec(&state, graph));
+    let revision = state.snapshot().revision;
+
+    let plain = copied(&mut state, Action::CopyGraphFigure { spec: spec.clone() });
+    assert!(state.take_figure_drawing().is_none(), "no drawing");
+    assert_eq!(extract(&plain[0]).expect("svg"), None);
+    assert_eq!(extract(&plain[1]).expect("png"), None);
+
+    let with_data = copied(&mut state, Action::CopyGraphWithData { graph, spec });
+    assert_eq!(
+        state.status().expect("a message").text,
+        stokesforge_app_state::tr!("status-graph-copied-data", formats = "SVG, PNG, PDF")
+    );
+    for figure in &with_data[..2] {
+        let (project, _) = carried_graph(figure);
+        assert!(project.resolve_path("[Book1]Sheet1!Signal").is_ok());
+    }
+    assert_eq!(with_data[2], plain[2], "the PDF is the plain one");
+    let drawing = state.take_figure_drawing().expect("drawing");
+    assert!(state.take_figure_drawing().is_none(), "picked up once");
+    let drawing = String::from_utf8(drawing).expect("XML");
+    assert!(drawing.contains(&format!(
+        "<office:binary-data>{}</office:binary-data>",
+        base64_encode(&with_data[0])
+    )));
+    assert!(drawing.contains(r#"draw:mime-type="image/svg+xml""#));
+    let svg = String::from_utf8_lossy(&with_data[0]);
+    let size = |name: &str| {
+        let value = svg.split_once(&format!(" {name}=\"")).expect(name).1;
+        value.split_once('"').expect("quoted").0.to_owned()
+    };
+    assert!(drawing.contains(&format!(
+        r#"svg:width="{}pt" svg:height="{}pt""#,
+        size("width"),
+        size("height")
+    )));
+    assert_eq!(state.snapshot().revision, revision, "a command was emitted");
+}
+
+/// #576: only PDF ticked, nothing can carry the data; with the PNG alone the
+/// drawing holds the PNG.
+#[test]
+fn copy_with_data_needs_svg_or_png() {
+    use stokesforge_app_state::preferences::{CopyFormat, CopyFormatEntry};
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (_session, mut state, graph) = demo_with_graph(dir.path());
+    let only = |wanted: CopyFormat| {
+        Action::SetCopyFormats(
+            [CopyFormat::Svg, CopyFormat::Png, CopyFormat::Pdf]
+                .map(|format| CopyFormatEntry {
+                    format,
+                    on: format == wanted,
+                })
+                .to_vec(),
+        )
+    };
+    state.dispatch(only(CopyFormat::Pdf));
+    assert!(!state.can_copy_graph_with_data());
+    state.dispatch(only(CopyFormat::Png));
+    assert!(state.can_copy_graph_with_data());
+    let spec = Box::new(graph_spec(&state, graph));
+    state.dispatch(Action::CopyGraphWithData { graph, spec });
+    let drawing = String::from_utf8(state.take_figure_drawing().expect("drawing")).unwrap();
+    assert!(drawing.contains(r#"draw:mime-type="image/png""#));
+}
+
+/// #576: a zoomed image reopens as it was seen; without a zoom the axes stay
+/// automatic. The project keeps its own axes.
+#[test]
+fn copy_with_data_keeps_the_framing_of_the_image() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (_session, mut state, graph) = demo_with_graph(dir.path());
+    let whole = graph_spec(&state, graph);
+    let figures = copied(
+        &mut state,
+        Action::CopyGraphWithData {
+            graph,
+            spec: Box::new(whole.clone()),
+        },
+    );
+    assert_eq!(
+        carried_graph(&figures[0]).1.panels[0].bottom,
+        whole.panels[0].bottom
+    );
+    let mut zoomed = whole.clone();
+    if let Some(panel) = zoomed.panels.get_mut(0) {
+        panel.bottom.auto_range = false;
+        panel.bottom.range_min = Some(0.5);
+        panel.bottom.range_max = Some(1.0);
+    }
+    let figures = copied(
+        &mut state,
+        Action::CopyGraphWithData {
+            graph,
+            spec: Box::new(zoomed),
+        },
+    );
+    let carried = carried_graph(&figures[0]).1;
+    let axis = &carried.panels[0].bottom;
+    assert_eq!(
+        (axis.auto_range, axis.range_min, axis.range_max),
+        (false, Some(0.5), Some(1.0))
+    );
+    assert_eq!(graph_spec(&state, graph), whole, "the model changed");
+}
+
+/// #576: data over the cap stay behind, the image is copied and an orange
+/// message says so.
+#[test]
+fn copy_with_data_over_the_cap_copies_the_plain_image() {
+    use stokesforge_persistence::graph_payload::GraphPayloadError;
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (_session, mut state, graph) = demo_with_graph(dir.path());
+    let spec = Box::new(graph_spec(&state, graph));
+    let plain = copied(&mut state, Action::CopyGraphFigure { spec: spec.clone() });
+    state.set_graph_data_limit(64);
+    let figures = copied(&mut state, Action::CopyGraphWithData { graph, spec });
+    assert_eq!(figures, plain);
+    assert!(state.take_figure_drawing().is_none(), "no drawing");
+    let status = state.status().expect("a message");
+    assert_eq!(status.level, StatusLevel::Warning, "{status:?}");
+    assert_eq!(
+        status.text,
+        stokesforge_app_state::tr!(
+            "status-graph-copied-without-data",
+            formats = "SVG, PNG, PDF",
+            cause = stokesforge_app_state::errors::graph_payload::error_message(
+                &GraphPayloadError::TooLarge { limit: 64 }
+            )
+        )
+    );
+}
+
 /// A system refusal replaces the "copied" message with its cause. The sentence
 /// is put by the window (`clipboard_error_message`, tested in
 /// `app/figure_copy.rs`); the state shows it as is, as an error.

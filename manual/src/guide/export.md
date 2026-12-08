@@ -110,6 +110,24 @@ The SVG on the clipboard always keeps its text as text (the **Text** choice). Th
 
 The change applies right away.
 
+### Copy a graph with its data
+
+**Graph ▸ Export ▸ Copy Graph with Data**, also under **Export** of the plot area's right-click menu, copies the same image and puts the data inside it. It has no shortcut: <kbd>Ctrl</kbd>+<kbd>C</kbd> and **Copy Graph** copy the image alone.
+
+What travels with the image:
+
+- the graph and its look (themes of the project are not carried, only what they look like);
+- every workbook the graph reads, **whole**, including the columns and sheets that are not plotted;
+- every workbook those depend on, through formulas, fits and other linked calculations, or transposed sheets. Hidden workbooks travel too and stay hidden.
+
+Anyone who receives the document can read all of it. Use **Copy Graph** when the data must not leave your computer.
+
+If you zoomed or panned, the axis limits kept with the data are those of the image; otherwise the axes stay automatic. Your project does not change.
+
+Only the **SVG** and the **PNG** carry data, never the PDF. If only PDF is ticked in the formats above, the entry is greyed out. If the data are larger than 64 MiB, the image is copied without them and an orange message says so. A program that converts or compresses the picture drops the data.
+
+LibreOffice Impress and Draw keep them when you paste: for them the copy also offers a LibreOffice drawing that holds the picture unchanged.
+
 ### Notes by system
 
 | System | What to know |

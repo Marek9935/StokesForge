@@ -1801,3 +1801,57 @@ fn an_analysis_result_beyond_the_ranges_widens_them_in_a_second_step() {
         "the second Ctrl+Z removes the result"
     );
 }
+
+/// #576: the data of an out-of-date graph are taken after the answer, so a
+/// recalculation travels; "without warning" concerns the image only.
+#[test]
+fn the_data_of_a_copied_figure_are_taken_after_the_answer() {
+    use stokesforge_app_state::state::StaleExport;
+    use stokesforge_persistence::graph_payload::{decode, extract};
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = setup(dir.path());
+    s.state.dispatch(Action::PlotColumns {
+        sheet: s.sheet,
+        columns: vec![s.x, s.y],
+        plot_type: stokesforge_plot::PlotType::Line,
+    });
+    let graph = s.state.graphs()[0].0;
+    open(&mut s, Preset::Fit(Model::Linear));
+    {
+        let form = s.state.analysis_form_mut().unwrap();
+        form.auto_recalc = false;
+        form.auto_recalc_chosen = true;
+        form.add_to_graph = true;
+        form.graph = Some(graph);
+    }
+    s.state.dispatch(Action::ApplyAnalysis);
+    s.state.dispatch(Action::CommitCell {
+        column: s.y,
+        row: 0,
+        text: "50".into(),
+    });
+    let spec = stokesforge_core::compose::current_plot_spec(s.state.tree(), graph).unwrap();
+    for (choice, still_stale) in [
+        (StaleExport::WithoutWarning, true),
+        (StaleExport::Recalculate, false),
+    ] {
+        s.state.dispatch(Action::CopyGraphWithData {
+            graph,
+            spec: Box::new(spec.clone()),
+        });
+        assert_eq!(s.state.pending_stale_export(), Some(1));
+        assert!(s.state.take_figure_clipboard().is_none(), "asked first");
+        s.state.dispatch(Action::ConfirmStaleExport(choice));
+        let figures = s.state.take_figure_clipboard().expect("copied");
+        let payload = extract(&figures[0].bytes).unwrap().expect("data");
+        let (carried, _) = decode(&payload).unwrap();
+        let tree = carried.tree();
+        let stale = tree.calculations().values().any(|c| c.stale.is_some());
+        assert_eq!(stale, still_stale, "{choice:?}");
+        let warned = tree.walk_all().into_iter().any(|id| {
+            matches!(tree.node(id).map(|n| n.kind()),
+                Some(stokesforge_core::NodeKind::Graph { spec, .. }) if spec.stale_warning)
+        });
+        assert!(warned, "the carried graph keeps its warning");
+    }
+}
