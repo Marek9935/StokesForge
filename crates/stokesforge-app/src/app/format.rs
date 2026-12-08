@@ -18,9 +18,10 @@ use stokesforge_render_egui::{GraphView, TextTarget};
 
 use crate::toolbar::ToolbarRequest;
 use stokesforge_app_state::state::{active_graph, Action, ActiveTabKind};
+use stokesforge_app_state::tr;
 
 use super::graph_text_edit::{
-    annotation_editor_id, pending_format_id, pending_zone_font_id, text_editor_id,
+    annotation_editor_id, field_selection, pending_format_id, pending_zone_font_id, text_editor_id,
     AnnotationEditor, TextEditTarget, TextEditor,
 };
 use super::tab::active_tab_kind;
@@ -443,6 +444,7 @@ impl StokesForgeApp {
                     .and_then(|spec| target.text(&spec))
             {
                 let length = text.chars().count();
+                self.warn_if_face_missing(ctx, active_tab, &text, 0..length, format);
                 actions.push(Action::SetTextContent {
                     graph,
                     target,
@@ -501,6 +503,80 @@ impl StokesForgeApp {
         true
     }
 
+    /// The text and the field id of the text being edited in place on graph
+    /// `graph` (a title or legend name, or a free text), if any.
+    fn editing_field(&self, ctx: &egui::Context, graph: NodeId) -> Option<(String, egui::Id)> {
+        self.read_graph_view(graph, |view| {
+            let annotation = annotation_editor_id(view);
+            if let Some(editor) = ctx.data(|data| data.get_temp::<AnnotationEditor>(annotation)) {
+                return Some((editor.draft.text, annotation.with("field")));
+            }
+            let title = text_editor_id(view);
+            ctx.data(|data| data.get_temp::<TextEditor>(title))
+                .map(|editor| (editor.buffer, title.with("field")))
+        })
+        .flatten()
+    }
+
+    /// Says, in orange, that a click on Bold or Italic asks for a face the
+    /// family of the text does not have (#584, S-M4 / S-R18: done, but not as
+    /// asked). Decided at the click, on the text as it will be: `format`
+    /// applied to `range` of `text`, then the style of the result at the
+    /// selection it leaves. Nothing when the click removes the style, when the
+    /// family is not known (a hand-typed `#text(font:)`) or has the face.
+    fn warn_if_face_missing(
+        &mut self,
+        ctx: &egui::Context,
+        active_tab: Option<Tab>,
+        text: &str,
+        range: std::ops::Range<usize>,
+        format: &stokesforge_app_state::text_format::TextFormat,
+    ) {
+        use stokesforge_app_state::text_format::{apply, styles_in, TextFormat};
+        if !matches!(format, TextFormat::Bold | TextFormat::Italic) {
+            return;
+        }
+        // Read before the text changes: the family of the zone being formatted.
+        let Some(family) = self.text_format_state(ctx, active_tab).family else {
+            return;
+        };
+        let done = apply(text, range, format);
+        // The click removes the style: nothing to say.
+        if done.text.len() <= text.len() {
+            return;
+        }
+        let asked = |&(bold, italic): &(bool, bool)| match format {
+            TextFormat::Bold => bold,
+            _ => italic,
+        };
+        let gap = styles_in(&done.text, done.selection)
+            .into_iter()
+            .filter(asked)
+            .find_map(|(bold, italic)| {
+                stokesforge_render_egui::formula::face_gap(&family, bold, italic)
+                    .map(|gap| (bold, italic, gap))
+            });
+        let Some((bold, italic, gap)) = gap else {
+            return;
+        };
+        let face = match (bold, italic) {
+            (true, true) => "bold-italic",
+            (true, false) => "bold",
+            _ => "italic",
+        };
+        let shown = match (gap.shown_bold, gap.shown_italic) {
+            (_, true) => "italic",
+            (true, false) => "bold",
+            (false, false) => "regular",
+        };
+        self.state.warn(tr!(
+            "status-font-face-missing",
+            family = family.as_str(),
+            face = face,
+            shown = shown
+        ));
+    }
+
     /// Formats the targeted text: in the field being edited (the field places
     /// the tags at its next paint, see `apply_pending_format`
     /// (`graph_text_edit.rs`)), or on the whole selected free text — a single
@@ -521,6 +597,13 @@ impl StokesForgeApp {
         match self.format_target(ctx, active_tab) {
             crate::toolbar::FormatTarget::None | crate::toolbar::FormatTarget::Zone => {}
             crate::toolbar::FormatTarget::Field => {
+                if let Some(graph) = active_graph(active_tab_kind(active_tab)) {
+                    if let Some((text, field)) = self.editing_field(ctx, graph) {
+                        let length = text.chars().count();
+                        let selection = field_selection(ctx, field, length);
+                        self.warn_if_face_missing(ctx, active_tab, &text, selection, &format);
+                    }
+                }
                 ctx.data_mut(|data| data.insert_temp(pending_format_id(), Some(format)));
             }
             crate::toolbar::FormatTarget::Block => {
@@ -553,6 +636,13 @@ impl StokesForgeApp {
                     }
                     _ => {
                         let length = annotation.text.chars().count();
+                        self.warn_if_face_missing(
+                            ctx,
+                            active_tab,
+                            &annotation.text,
+                            0..length,
+                            &format,
+                        );
                         annotation.text = apply(&annotation.text, 0..length, &format).text;
                     }
                 }
@@ -1465,6 +1555,105 @@ mod tests {
             Some(TextAlign::Center)
         );
         session.shutdown().unwrap();
+    }
+
+    /// The font of the title zone, set through the model like the bar's font
+    /// list does.
+    fn set_title_family(app: &mut StokesForgeApp, graph: NodeId, family: &str) {
+        app.state.dispatch(Action::SetTextFont {
+            graph,
+            target: TextTarget::Title,
+            font: TextFont {
+                family: family.into(),
+                ..Default::default()
+            },
+        });
+    }
+
+    /// The orange message about a missing face, if the status line says it.
+    fn face_warning(app: &StokesForgeApp) -> Option<String> {
+        app.state
+            .status()
+            .filter(|message| message.level == stokesforge_app_state::state::StatusLevel::Warning)
+            .map(|message| message.text.clone())
+    }
+
+    /// #584: a click on B that leaves a selected title asking for a face its
+    /// family lacks (Libertinus Sans has no Bold Italic) is said in orange;
+    /// the same click in Fira Sans, which has it, is not; a click that removes
+    /// the style says nothing.
+    #[test]
+    fn a_missing_face_is_said_in_orange_on_a_selected_title() {
+        for (family, warned) in [("Libertinus Sans", true), ("Fira Sans", false)] {
+            let (session, mut app, graph, ctx) = setup();
+            set_title_family(&mut app, graph, family);
+            app.state.dispatch(Action::SetTextContent {
+                graph,
+                target: TextTarget::Title,
+                text: "#emph[x]".into(),
+            });
+            let spec =
+                stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+            app.with_graph_view(graph, |view| {
+                view.select_text(Some(TextTarget::Title), &spec)
+            });
+            request_format(&mut app, &ctx, graph, TextFormat::Bold);
+            match (warned, face_warning(&app)) {
+                (true, Some(text)) => assert!(text.contains(family), "{text}"),
+                (false, None) => {}
+                (warned, other) => panic!("{family}: warned {warned}, status {other:?}"),
+            }
+            session.shutdown().unwrap();
+        }
+        // Removing the style never warns, even in a family that lacks a face.
+        let (session, mut app, graph, ctx) = setup();
+        set_title_family(&mut app, graph, "Libertinus Sans");
+        app.state.dispatch(Action::SetTextContent {
+            graph,
+            target: TextTarget::Title,
+            text: "#emph[#strong[Title]]".into(),
+        });
+        let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+        app.with_graph_view(graph, |view| {
+            view.select_text(Some(TextTarget::Title), &spec)
+        });
+        request_format(&mut app, &ctx, graph, TextFormat::Italic);
+        assert_eq!(face_warning(&app), None);
+        session.shutdown().unwrap();
+    }
+
+    /// #584: in a title being edited, the check reads the selection the field
+    /// kept, before the field applies the tags.
+    #[test]
+    fn a_missing_face_is_said_in_orange_in_a_field_being_edited() {
+        // (selection, warned): the letters inside the italic, or outside it.
+        for (selection, warned) in [((6, 9), true), ((11, 14), false)] {
+            let (session, mut app, graph, ctx) = setup();
+            set_title_family(&mut app, graph, "Libertinus Sans");
+            edit_the_title(&mut app, &ctx, graph);
+            let editor_id = app.read_graph_view(graph, text_editor_id).unwrap();
+            let mut editor = ctx
+                .data(|data| data.get_temp::<TextEditor>(editor_id))
+                .expect("editor");
+            editor.buffer = "#emph[abc] def".into();
+            ctx.data_mut(|data| data.insert_temp(editor_id, editor));
+            let field = editor_id.with("field");
+            let mut state = egui::TextEdit::load_state(&ctx, field).unwrap_or_default();
+            state
+                .cursor
+                .set_char_range(Some(egui::text::CCursorRange::two(
+                    egui::text::CCursor::new(selection.0),
+                    egui::text::CCursor::new(selection.1),
+                )));
+            state.store(&ctx, field);
+            request_format(&mut app, &ctx, graph, TextFormat::Bold);
+            match (warned, face_warning(&app)) {
+                (true, Some(text)) => assert!(text.contains("Libertinus Sans"), "{text}"),
+                (false, None) => {}
+                (warned, other) => panic!("{selection:?}: warned {warned}, status {other:?}"),
+            }
+            session.shutdown().unwrap();
+        }
     }
 
     /// A selected title outside editing (#243): B / I wrap all its text in a

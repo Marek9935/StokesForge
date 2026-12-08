@@ -97,6 +97,28 @@ fn apply_pending_zone_font(ctx: &egui::Context, font: &mut String) {
     }
 }
 
+/// The selection a click on the format bar applies to in field `field`, in
+/// characters, clamped to `length`: egui shrinks the selection of a field
+/// painted without focus (#242), so we take the one the field had while it had
+/// it. One read for [`apply_pending_format`] and for the check of the click
+/// (`format_text`, #584).
+pub(super) fn field_selection(
+    ctx: &egui::Context,
+    field: egui::Id,
+    length: usize,
+) -> std::ops::Range<usize> {
+    let kept = ctx.data(|data| data.get_temp::<SelectionKept>(field.with("selection_kept")));
+    let selection = kept.map(|SelectionKept(range)| range).unwrap_or_else(|| {
+        egui::TextEdit::load_state(ctx, field)
+            .and_then(|state| state.cursor.char_range())
+            .map_or(length..length, |range| {
+                let [start, end] = range.sorted_cursors();
+                start.index.0..end.index.0
+            })
+    });
+    selection.start.min(length)..selection.end.min(length)
+}
+
 /// Applies the formatting requested by the format bar to `buffer`, according to
 /// the selection that field `field` kept (egui keeps it when the
 /// field loses focus on the click on the bar), then gives the field focus back with
@@ -132,16 +154,7 @@ fn apply_pending_format(ctx: &egui::Context, field: egui::Id, buffer: &mut Strin
     };
     let mut state = egui::TextEdit::load_state(ctx, field).unwrap_or_default();
     let length = buffer.chars().count();
-    // egui shrinks the selection of a field painted without focus (#242): we
-    // take the one the field had while it had it.
-    let kept = ctx.data(|data| data.get_temp::<SelectionKept>(field.with("selection_kept")));
-    let selection = kept.map(|SelectionKept(range)| range).unwrap_or_else(|| {
-        state.cursor.char_range().map_or(length..length, |range| {
-            let [start, end] = range.sorted_cursors();
-            start.index.0..end.index.0
-        })
-    });
-    let selection = selection.start.min(length)..selection.end.min(length);
+    let selection = field_selection(ctx, field, length);
     let done = stokesforge_app_state::text_format::apply(buffer, selection, &format);
     *buffer = done.text;
     state.cursor.set_char_range(Some(CCursorRange::two(

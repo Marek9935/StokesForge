@@ -249,7 +249,11 @@ Regular, Bold and Italic (#584; `FontSet::sans_faces`, Regular first), and the
 `World` knows them all: `#strong` and `#emph` draw real faces on screen and
 in the three exports, with or without a `#text(font:)`. Libertinus Sans has
 **no Bold Italic**: bold and italic together draw the Italic at regular weight
-(Typst picks the style before the weight). An installed family brings **all**
+(Typst picks the style before the weight), and the click on **Bold** or
+**Italic** that leaves the selection asking for a face its family does not have
+says it in the status bar, in orange (`status-font-face-missing`; decided at the
+click by `formula::face_gap` and `text_format::styles_in`, S-M4 / S-R18 of
+`docs/interface-standard.md`). An installed family brings **all**
 its faces (`fonts::family_faces`: Regular, Bold, Italic, Bold Italic, Light,
 ...) and Typst picks by style and weight, so `#strong` / `#emph` on a system
 font use its real Bold / Italic (#574); a family with only a Regular face stays

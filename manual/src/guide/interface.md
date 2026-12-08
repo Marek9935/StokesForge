@@ -108,8 +108,8 @@ Its buttons format the text of a graph. They are greyed out until a text is sele
 | <img class="icon" src="../images/icons/text-align-left.neutral.svg" alt=""> | **Left** | Aligns the text to the left of its box |
 | <img class="icon" src="../images/icons/text-align-center.neutral.svg" alt=""> | **Center** | Centers the text in its box |
 | <img class="icon" src="../images/icons/text-align-right.neutral.svg" alt=""> | **Right** | Aligns the text to the right of its box |
-| <img class="icon" src="../images/icons/text-b.neutral.svg" alt=""> | **Bold** | Makes the selected text bold; press again to remove it |
-| <img class="icon" src="../images/icons/text-italic.neutral.svg" alt=""> | **Italic** | Makes the selected text italic; press again to remove it |
+| <img class="icon" src="../images/icons/text-b.neutral.svg" alt=""> | **Bold** | Makes the selected text bold; press again to remove it. If the font has no bold face, the status bar says so in orange |
+| <img class="icon" src="../images/icons/text-italic.neutral.svg" alt=""> | **Italic** | Makes the selected text italic; press again to remove it. Libertinus Sans has no bold italic face: bold and italic together show italic only, and the status bar says « Libertinus Sans has no bold italic face: shown in italic. » in orange |
 | <img class="icon" src="../images/icons/text-subscript.neutral.svg" alt=""> | **Subscript** | Lowers the selected text |
 | <img class="icon" src="../images/icons/text-superscript.neutral.svg" alt=""> | **Superscript** | Raises the selected text |
 | <img class="icon" src="../images/icons/function.neutral.svg" alt=""> | **Math** | Writes the selected text as math |

@@ -2375,6 +2375,16 @@ busy-stop = Stop
 status-import-stopped = Import stopped. Nothing was imported
 status-recalculating = Recalculating…
 status-figure-grew = The image grew beyond the room kept by the Fixed figure size. The plot area kept its size
+status-font-face-missing =
+    { $family } has no { $face ->
+        [bold] bold
+        [italic] italic
+       *[bold-italic] bold italic
+    } face: shown { $shown ->
+        [regular] in regular
+        [bold] in bold
+       *[italic] in italic
+    }.
 status-ranges-written =
     { $count ->
         [one] The axis range of { $count } graph was written from the data. Save to keep it
