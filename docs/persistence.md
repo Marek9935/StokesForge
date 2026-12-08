@@ -1033,6 +1033,41 @@ did not move.** A 1.1 reader that saves the file again drops them without a
 message. Witness `tests/witnesses/v1/project.stf` regenerated with non-default
 values (`v1-before-themes` still reads back).
 
+## Graph payload (#576)
+
+The data a copied figure carries inside its SVG or PNG bytes
+(`src/graph_payload.rs`). It lives in documents for years, so invariant 12
+covers it. Pure bytes; no interface uses it yet.
+
+```text
+envelope  "SFGP" | PAYLOAD_VERSION u32 LE (1) | a complete .stf
+SVG       <metadata id="stokesforge-graph-payload">base64(envelope)</metadata>,
+          first child of the root <svg>
+PNG       one iTXt chunk, keyword "StokesForge Graph", uncompressed,
+          text = base64(envelope), just before IEND
+```
+
+- `build(project, ids)` returns the envelope. The caller chooses the nodes
+  (graph and books, none nested in another). They are copied
+  (`NodeCopy::capture_all`, `insert_copies`) to the root of a new project named
+  `Project`, as an external paste: what is inside the choice reads the copy; a
+  column a graph reads outside travels frozen in a hidden workbook; a formula
+  that reads outside shows `#REF`. Two chosen nodes with one name get a number.
+- Not carried: project themes (the graph keeps its look), saved colors, view
+  tables, correction traces (as for any copy).
+- `embed_svg` / `embed_png` leave the image as it is; `extract` returns the
+  envelope of a file, `None` when it carries none; `decode` returns the project
+  and the `LoadReport` of what was dropped.
+- Cap: `MAX_OBJECT_CLIPBOARD_BYTES` (64 MiB) on the base64 text; `build` stops
+  its serializer there (`TooLarge`).
+- **Versions.** `PAYLOAD_VERSION` is the envelope's own number, the `.stf`
+  inside keeps `FORMAT_VERSION` and its version rule. A newer envelope is
+  `NewerVersion`; a newer `.stf` inside is `UnsupportedVersion`. Changing the
+  magic, the element id, the chunk keyword or the text encoding raises
+  `PAYLOAD_VERSION` and keeps the old reading.
+- Witnesses: `tests/witnesses/graph-payload-v1/figure.{svg,png}`, read back by
+  `tests/graph_payload.rs` (which also holds the regeneration command).
+
 ## Accepted limits (2026-10-20, after #302-#305)
 
 Do not re-raise: import recipes stored with `"data_end":"Auto"` keep cutting (no migration); a Stop after a no-effect command ends in `Done` with no status message (no `RecalcEnd::Interrupted`).

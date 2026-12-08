@@ -16,3 +16,6 @@ vendor/python/licenses-linux/LICENSE.libX11.txt whitespace=-blank-at-eof
 
 # The witness files of the .stf format are binary.
 *.stf binary
+
+# The witness figures of the graph payload are read byte for byte.
+crates/stokesforge-persistence/tests/witnesses/graph-payload-v1/* binary
