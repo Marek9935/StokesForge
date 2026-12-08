@@ -988,7 +988,7 @@ mod tests {
     fn every_warning_round_trips_through_the_records() {
         let all = all_warnings();
         let ranks: std::collections::BTreeSet<usize> = all.iter().map(rank).collect();
-        assert_eq!(ranks.len(), 10, "all the variants are exercised");
+        assert_eq!(ranks.len(), 11, "all the variants are exercised");
         for w in &all {
             assert_eq!(record_to_warning(&warning_to_record(w)).as_ref(), Some(w));
         }
