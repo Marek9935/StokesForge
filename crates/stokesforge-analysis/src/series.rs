@@ -241,10 +241,11 @@ mod tests {
 
     #[test]
     fn interpolate_next_to_the_last_x_never_leaves_the_y_range() {
-        // `t` rounds to 1 and `1 + 1 * (-1e-30 - 1)` is 0, above the last Y.
+        // `t` rounds to 1 and `y0 + 1 * (y1 - y0)` rounds above the last Y.
         let at = 1e308_f64.next_down();
-        let v = interpolate(&[-1e308, 1e308], &[1.0, -1e-30], at).unwrap();
-        assert!((-1e-30..=1.0).contains(&v), "{v}");
+        let (y0, y1) = (-0.005507562651072507, 0.0008610088608533248);
+        let v = interpolate(&[-1e308, 1e308], &[y0, y1], at).unwrap();
+        assert!(v <= y1, "{v} above {y1}");
     }
 
     #[test]
