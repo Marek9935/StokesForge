@@ -542,30 +542,6 @@ fn deconvolution_of_a_non_uniform_signal_raises_the_warning_and_covers_the_last_
     assert!(!o.warnings.contains(&Warning::SignalStepNotUniform));
 }
 
-#[test]
-fn deconvolution_of_a_huge_signal_raises_the_rescaling_warning() {
-    let aux = AuxInput {
-        x: (0..40).map(|i| i as f64 * 0.1).collect(),
-        y: (0..40)
-            .map(|i| libm::exp(-(i as f64 * 0.1 - 1.0).powi(2) / 0.18))
-            .collect(),
-    };
-    let dir = Operation::DirectDeconvolution {
-        method: DirectMethod::Wiener { noise: Some(0.01) },
-        shift: 0.0,
-    };
-    let at = |scale: f64| SeriesInput {
-        x: (0..30).map(|i| i as f64 * 0.1).collect(),
-        y: (0..30).map(|i| scale * (1.0 + (i % 4) as f64)).collect(),
-        sigma: None,
-    };
-    let o = &run(&dir, &[at(1e300)], Some(&aux)).unwrap()[0];
-    assert!(o.warnings.contains(&Warning::SignalRescaled));
-    assert!(col(o, "deconvolved").data.iter().all(|v| v.is_finite()));
-    let o = &run(&dir, &[at(1.0)], Some(&aux)).unwrap()[0];
-    assert!(!o.warnings.contains(&Warning::SignalRescaled));
-}
-
 // ── C3, C5 (#313): reference gaps, divisions by zero ───────────
 
 fn correction(op: CorrectOp) -> Operation {

@@ -11,6 +11,11 @@
 //!    (`validate`) is not refused by `run` as an invalid parameter: a setting
 //!    judged acceptable up front is not judged unacceptable later.
 //!
+//! What each operation must return on a huge or tiny X and Y (scaled result,
+//! warning, refusal, documented `NaN`) is the deterministic table of
+//! `stokesforge-analysis/tests/extreme_values.rs` (#592); this battery only
+//! checks that nothing panics.
+//!
 //! The draw is deterministic like `b14`; `SF_PROPTEST_SEED` and
 //! `SF_PROPTEST_SCALE` replace the seed and multiply the cases.
 
