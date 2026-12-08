@@ -116,10 +116,12 @@ impl StokesForgeApp {
             if viewport.minimized == Some(true) || viewport.fullscreen == Some(true) {
                 return None;
             }
+            // The size of the painted area, never `viewport.inner_rect`: egui
+            // fills that one only where the system gives the window's position,
+            // which native Wayland never does (the size was never seen there).
+            let size = input.viewport_rect().size();
             Some(Seen {
-                size: viewport
-                    .inner_rect
-                    .map(|rect| [rect.width(), rect.height()]),
+                size: (size.x > 0.0 && size.y > 0.0).then_some([size.x, size.y]),
                 maximized: viewport.maximized.unwrap_or(false),
             })
         });
