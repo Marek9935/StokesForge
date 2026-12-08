@@ -283,6 +283,9 @@ fn series_dict<'py>(
                 "very large Y values: calculated at another scale, the result is exact"
                     .to_string()
             }
+            Warning::ReducedChi2TooLarge => {
+                "the reduced chi-squared is too large to be stored: left empty".to_string()
+            }
             Warning::ShiftedX => {
                 "the polynomial was fitted with constraints on X values far from 0: precision may be low (center X, e.g. subtract its mean)"
                     .to_string()

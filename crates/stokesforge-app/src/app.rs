@@ -21,7 +21,7 @@
 //!   never covered by the floating windows nor covers them. This order also
 //!   gives `viewport_rect` its extent: what the fixed panels leave — the
 //!   *visible* portion of the workspace, to be told apart from its fixed
-//!   logical size (`WORKSPACE_SIZE`). Held by
+//!   logical extent (`workspace_extent`, no fixed size). Held by
 //!   `fixed_panels_are_placed_in_the_order_of_ui`;
 //! - **the disjoint borrows**: a `&mut self` method called in a closure that
 //!   already borrows fields no longer compiles, hence the fields passed one by
@@ -179,6 +179,7 @@ mod layout_window;
 mod list_row;
 #[cfg(test)]
 mod main_dialogs;
+mod main_window_memory;
 #[cfg(test)]
 mod manual_pages;
 #[cfg(test)]
@@ -421,6 +422,9 @@ pub struct StokesForgeApp {
     /// the single source; `panel_memory.rs` reads them and sends
     /// `Action::RememberPanelLayout` on every change.
     panel_memory: panel_memory::PanelMemory,
+    /// What the main window last looked like (size, maximized) and what was
+    /// handed to the preferences (#582, `main_window_memory.rs`).
+    main_window_memory: main_window_memory::MainWindowMemory,
     /// The detached window of each panel, in [`PanelKind::ALL`] order (#475, L3):
     /// the flag of Reattach, whether it registers itself, its sender identity.
     /// Reached by the window's own pass under the application lock.
@@ -450,7 +454,7 @@ pub struct StokesForgeApp {
     released_windows: Vec<egui::ViewportId>,
     /// Position of each floating window, in logical coordinates of the
     /// workspace, moved by the house title bar and bounded by
-    /// `clamp_to_workspace` — sole source of truth of the position.
+    /// `clamp_to_workspace` and `bound_drag` — sole source of truth of the position.
     window_positions: HashMap<Tab, egui::Pos2>,
     /// Logical size of each floating window, modified by the house resize
     /// handles ([`floating_resize_handles`](crate::app::window_chrome::floating_resize_handles),
@@ -462,8 +466,8 @@ pub struct StokesForgeApp {
     /// (#394). Window geometry: stays in the shell (invariant 2). Cleared with
     /// the windows when a project is opened, so that opening resizes nothing.
     figure_follow: HashMap<NodeId, window_placement::FigureFollow>,
-    /// Current scroll of the workspace (MDI area, fixed size
-    /// [`WORKSPACE_SIZE`](crate::app::window_placement::WORKSPACE_SIZE)) — see its doc. `window_positions`/`window_sizes`
+    /// Current scroll of the workspace (MDI area, no fixed size: its extent is
+    /// [`workspace_extent`](crate::app::window_placement::workspace_extent)) — see its doc. `window_positions`/`window_sizes`
     /// above, and the geometry persisted in the project, are expressed
     /// in the logical coordinates of this space, not in screen pixels;
     /// [`StokesForgeApp::ui`](eframe::App::ui) applies this offset at painting. Transient, like the scroll position of an
@@ -590,6 +594,7 @@ impl StokesForgeApp {
             pm_detached: false,
             script_collapsed: true,
             panel_memory: panel_memory::PanelMemory::default(),
+            main_window_memory: main_window_memory::MainWindowMemory::default(),
             panel_windows: Default::default(),
             panels_seen: None,
             detached_books: HashMap::new(),
@@ -1180,6 +1185,7 @@ impl eframe::App for StokesForgeApp {
     /// change of their state (#148).
     fn on_exit(&mut self) {
         self.flush_panel_layout();
+        self.flush_main_window();
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
@@ -1267,6 +1273,7 @@ impl eframe::App for StokesForgeApp {
             self.windows_close_themselves = wayland;
         }
         self.sync_panel_layout(&mut actions);
+        self.sync_main_window(&ctx, &mut actions);
         self.drain_layout_actions(&mut actions);
         actions.extend(history);
         self.dispatch_actions(&ctx, actions);

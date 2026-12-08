@@ -12,6 +12,7 @@
 
 use crate::error::AnalysisError;
 use crate::model::peak_guess;
+use crate::scale::{back, back_opt, back_square, rescale_exponent, scaled_down};
 use crate::series::Series;
 use crate::solver::{solve_problem, Options, Slot, Term};
 use crate::voigt;
@@ -244,10 +245,48 @@ pub struct PeaksFit {
     /// Stop on a plateau (#281) or solver blocked without an accepted step (C1, #313):
     /// not on a minimum.
     pub plateau: bool,
+    /// Y was very large (above 2^400): the decomposition ran on Y divided by
+    /// an exact power of two, the Y-unit results were multiplied back (#588).
+    /// A tiny Y is scaled up the same way, without this flag.
+    pub signal_rescaled: bool,
+    /// The unweighted reduced χ² overflowed once scaled back: `NaN` (#588).
+    pub reduced_chi2_too_large: bool,
 }
 
-/// Decomposes `series` into peaks according to `spec`.
+/// Decomposes `series` into peaks according to `spec`. A Y beyond `2^400`
+/// (or below `2^-400`) is divided by an exact power of two, the heights, the
+/// background and the areas are multiplied back (#588).
 pub fn decompose(series: &Series, spec: &PeaksSpec) -> Result<PeaksFit, AnalysisError> {
+    let Some(e) = rescale_exponent(&series.y) else {
+        return decompose_unscaled(series, spec);
+    };
+    let scaled = Series::new(series.x.clone(), scaled_down(&series.y, e));
+    let mut scaled_spec = spec.clone();
+    for seed in &mut scaled_spec.seeds {
+        seed.height = seed.height.map(|h| libm::scalbn(h, -e));
+    }
+    let mut r = decompose_unscaled(&scaled, &scaled_spec)?;
+    for p in &mut r.peaks {
+        p.height = back(p.height, e)?;
+        p.height_error = back_opt(p.height_error, e)?;
+        p.area = back(p.area, e)?;
+    }
+    for (v, err) in &mut r.background {
+        *v = back(*v, e)?;
+        *err = back_opt(*err, e)?;
+    }
+    for bg in &mut r.model.bg {
+        *bg = back(*bg, e)?;
+    }
+    for (h, _, _) in &mut r.model.peaks {
+        *h = back(*h, e)?;
+    }
+    (r.reduced_chi2, r.reduced_chi2_too_large) = back_square(r.reduced_chi2, e);
+    r.signal_rescaled = e > 0;
+    Ok(r)
+}
+
+fn decompose_unscaled(series: &Series, spec: &PeaksSpec) -> Result<PeaksFit, AnalysisError> {
     let np = spec.seeds.len();
     if np == 0 {
         return Err(AnalysisError::InvalidParameter {
@@ -427,6 +466,8 @@ pub fn decompose(series: &Series, spec: &PeaksSpec) -> Result<PeaksFit, Analysis
         dof: sol.dof,
         undetermined: sol.undetermined.iter().filter(|u| **u).count(),
         plateau: sol.plateau || sol.stalled,
+        signal_rescaled: false,
+        reduced_chi2_too_large: false,
     })
 }
 
