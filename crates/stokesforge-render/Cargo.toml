@@ -39,7 +39,7 @@ fontdb = "0.23"
 # all title and legend text goes through Typst (issue #28) — a build without
 # it would draw a different figure. Versions pinned exactly (`=0.15.1`) as
 # the rest of the repository does for its sensitive dependencies (cf.
-# `svg2pdf`, `eframe`): the Typst API is not stable from one minor version to
+# `krilla`, `eframe`): the Typst API is not stable from one minor version to
 # the next (checked while writing the `World`, R0).
 typst = "=0.15.1"
 # `PagedDocument` and the layout function come from this crate, not from

@@ -13,7 +13,7 @@ Rendering is where a bug can be silent: the rules below guard against a wrong fi
 stokesforge-render            all rendering, generic over DrawingBackend
    ↑                       ↑
 stokesforge-render-egui   stokesforge-render-svg
-   (screen)                (SVG → PDF, PNG)
+   (screen)                (SVG → PDF via krilla-svg, PNG via resvg)
 ```
 
 ## Steps
