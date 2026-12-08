@@ -2,9 +2,9 @@
 //! SVG it comes from.
 //!
 //! "Opens" means: a PDF parser independent of ours — `lopdf`,
-//! which shares no code with `svg2pdf` — re-parses the document without
+//! which shares no code with `krilla` — re-parses the document without
 //! error. A mere byte search in our own output would prove nothing more
-//! than "`svg2pdf` wrote the bytes we asked it to write"; `lopdf` proves
+//! than "`krilla` wrote the bytes we asked it to write"; `lopdf` proves
 //! that the PDF structure itself (object table, page dictionary, `MediaBox`)
 //! is valid.
 //!
@@ -39,7 +39,7 @@ fn numeric_attribute(document: &str, name: &str) -> f64 {
 }
 
 /// The `MediaBox` of the first page of a PDF, `(width, height)` in
-/// points — read by `lopdf`, independently of `svg2pdf`.
+/// points — read by `lopdf`, independently of `krilla`.
 fn media_box(pdf: &[u8]) -> (f64, f64) {
     let document = lopdf::Document::load_mem(pdf).expect("the PDF must open without error");
     let pages = document.get_pages();

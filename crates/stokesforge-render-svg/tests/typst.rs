@@ -175,17 +175,10 @@ fn the_grouped_export_returns_the_same_bytes_as_the_isolated_export() {
     for (format, bytes) in formats.iter().zip(&grouped) {
         let isolated =
             export_bytes(&plot, (480, 360), &measurer, &choice, *format).expect("export");
-        if matches!(format, ExportFormat::Pdf) {
-            // `svg2pdf` does not number the fonts reproducibly
-            // as soon as the PDF carries text (#162): two exports of the same
-            // SVG differ by identifier bytes, not by content.
-            assert_eq!(isolated.len(), bytes.len(), "Pdf: different length");
-        } else {
-            assert_eq!(
-                &isolated, bytes,
-                "{format:?} differs from the isolated export"
-            );
-        }
+        assert_eq!(
+            &isolated, bytes,
+            "{format:?} differs from the isolated export"
+        );
     }
     let empty = export_bytes_many(&plot, (480, 360), &measurer, &choice, &[]).expect("drawing");
     assert!(empty.is_empty());
@@ -604,5 +597,225 @@ fn a_bold_title_in_an_embedded_family_is_exported_bold() {
     assert!(
         attribute(tag, "font-family").unwrap().contains("Fira Sans"),
         "{tag}"
+    );
+}
+
+/// #586: the weight written in Text mode is the one Typst draws: a bold word in
+/// the default variable font (file weight 400) is exported as 700.
+#[test]
+fn a_bold_title_in_the_default_font_is_exported_bold() {
+    use stokesforge_render_svg::SvgTextMode::Text;
+    let mut spec = rich_spec();
+    spec.title = "#strong[Boldtitle]".into();
+    let svg = svg_mode(&spec, Text);
+    let tag = text_tag(&svg, "Boldtitle").expect("title missing");
+    assert_eq!(attribute(tag, "font-weight"), Some("700"), "{tag}");
+}
+
+/// #586: a plain title in the default font writes no weight and no style.
+#[test]
+fn a_plain_title_in_the_default_font_writes_no_weight() {
+    use stokesforge_render_svg::SvgTextMode::Text;
+    let mut spec = rich_spec();
+    spec.title = "Plaintitle".into();
+    let svg = svg_mode(&spec, Text);
+    let tag = text_tag(&svg, "Plaintitle").expect("title missing");
+    assert_eq!(attribute(tag, "font-weight"), None, "{tag}");
+    assert_eq!(attribute(tag, "font-style"), None, "{tag}");
+}
+
+/// #586: bold italic keeps both (the italic comes from a separate file).
+#[test]
+fn a_bold_italic_title_in_the_default_font_keeps_weight_and_style() {
+    use stokesforge_render_svg::SvgTextMode::Text;
+    let mut spec = rich_spec();
+    spec.title = "#strong[#emph[Bolditalic]]".into();
+    let svg = svg_mode(&spec, Text);
+    let tag = text_tag(&svg, "Bolditalic").expect("title missing");
+    assert_eq!(attribute(tag, "font-weight"), Some("700"), "{tag}");
+    assert_eq!(attribute(tag, "font-style"), Some("italic"), "{tag}");
+}
+
+/// #586: an intermediate weight is written as such, not rounded to bold/regular.
+#[test]
+fn a_light_title_in_the_default_font_is_exported_with_weight_300() {
+    use stokesforge_render_svg::SvgTextMode::Text;
+    let mut spec = rich_spec();
+    spec.title = "#text(weight: \"light\")[Lighttitle]".into();
+    let svg = svg_mode(&spec, Text);
+    let tag = text_tag(&svg, "Lighttitle").expect("title missing");
+    assert_eq!(attribute(tag, "font-weight"), Some("300"), "{tag}");
+}
+
+// ── #586: variable-font weight reaches the PDF ───────────────────────────
+
+/// The PDF of a figure whose title is `title` (default font).
+fn pdf_with_title(title: &str) -> Vec<u8> {
+    use stokesforge_render_svg::{export_bytes, ExportFormat};
+    let project = Project::new("PDF weight").expect("project");
+    let mut spec = rich_spec();
+    spec.title = title.into();
+    let plot = resolve_spec(project.tree(), &spec);
+    export_bytes(
+        &plot,
+        (480, 360),
+        &TextMeasurer::default(),
+        &FontChoice::default(),
+        ExportFormat::Pdf,
+    )
+    .expect("PDF")
+}
+
+/// The text fonts of a PDF whose name says Noto Sans (the math font, which is
+/// another font, is left out), each as its width per character: the `/W` widths
+/// of its CID font read through its `/ToUnicode` map.
+fn noto_fonts(pdf: &[u8]) -> Vec<std::collections::HashMap<char, i64>> {
+    use lopdf::Object;
+    let doc = lopdf::Document::load_mem(pdf).expect("readable PDF");
+    let mut fonts = Vec::new();
+    for object in doc.objects.values() {
+        let Ok(font) = object.as_dict() else { continue };
+        if font.get(b"Subtype").ok().and_then(|s| s.as_name().ok()) != Some(b"Type0") {
+            continue;
+        }
+        let name = font
+            .get(b"BaseFont")
+            .ok()
+            .and_then(|n| n.as_name().ok())
+            .map(|n| String::from_utf8_lossy(n).into_owned())
+            .unwrap_or_default();
+        if !name.contains("NotoSans") || name.contains("Math") {
+            continue;
+        }
+        let deref = |object: &Object| doc.dereference(object).expect("reference").1.clone();
+        let descendant = match font.get(b"DescendantFonts").expect("descendant") {
+            Object::Array(items) => deref(&items[0]),
+            other => deref(other),
+        };
+        let widths = descendant
+            .as_dict()
+            .and_then(|d| d.get(b"W"))
+            .expect("/W")
+            .as_array()
+            .expect("/W array")
+            .clone();
+        // `/W`: either `first [w w w]` or `first last w`.
+        let mut by_cid = std::collections::HashMap::new();
+        let mut at = 0;
+        while at < widths.len() {
+            let first = widths[at].as_i64().expect("first CID");
+            match &widths[at + 1] {
+                Object::Array(list) => {
+                    for (offset, width) in list.iter().enumerate() {
+                        by_cid.insert(first + offset as i64, width.as_i64().expect("width"));
+                    }
+                    at += 2;
+                }
+                last => {
+                    let last = last.as_i64().expect("last CID");
+                    let width = widths[at + 2].as_i64().expect("width");
+                    for cid in first..=last {
+                        by_cid.insert(cid, width);
+                    }
+                    at += 3;
+                }
+            }
+        }
+        let map = deref(font.get(b"ToUnicode").expect("/ToUnicode"));
+        let map = String::from_utf8_lossy(
+            &map.as_stream()
+                .expect("stream")
+                .decompressed_content()
+                .expect("decoded"),
+        )
+        .into_owned();
+        let mut by_char = std::collections::HashMap::new();
+        for line in map.lines() {
+            // `<0001> <0042>`: the CID, then one BMP character.
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            if let [cid, unicode] = parts[..] {
+                let hex = |text: &str| {
+                    text.strip_prefix('<')
+                        .and_then(|t| t.strip_suffix('>'))
+                        .filter(|t| t.len() == 4)
+                        .and_then(|t| u32::from_str_radix(t, 16).ok())
+                };
+                if let (Some(cid), Some(unicode)) = (hex(cid), hex(unicode)) {
+                    if let (Some(width), Some(c)) =
+                        (by_cid.get(&(cid as i64)), char::from_u32(unicode))
+                    {
+                        by_char.insert(c, *width);
+                    }
+                }
+            }
+        }
+        fonts.push(by_char);
+    }
+    fonts
+}
+
+/// #586: a bold word in the default variable font reaches the PDF as a second
+/// Noto Sans face (the bold instance), wider than the regular one for each
+/// letter, and both words stay selectable text. `svg2pdf` embedded the default
+/// instance whatever the weight.
+#[test]
+fn a_bold_title_in_the_default_font_is_bold_in_the_pdf() {
+    let pdf = pdf_with_title("Bold *Bold*");
+    let fonts = noto_fonts(&pdf);
+    assert_eq!(fonts.len(), 2, "regular and bold instances: {fonts:?}");
+    for letter in ['B', 'o', 'l', 'd'] {
+        let (a, b) = (fonts[0][&letter], fonts[1][&letter]);
+        assert_ne!(a, b, "'{letter}' has the same width in both fonts");
+    }
+    let wider = |i: usize| {
+        ['B', 'o', 'l', 'd']
+            .iter()
+            .all(|l| fonts[i][l] > fonts[1 - i][l])
+    };
+    assert!(
+        wider(0) || wider(1),
+        "one font must be wider than the other for every letter: {fonts:?}"
+    );
+    let document = lopdf::Document::load_mem(&pdf).expect("readable PDF");
+    let page = *document.get_pages().keys().next().expect("one page");
+    // `lopdf` yields one line per glyph run: squeeze the whitespace.
+    let extracted: String = document
+        .extract_text(&[page])
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect();
+    assert_eq!(
+        extracted.matches("Bold").count(),
+        2,
+        "both words must be extractable: {extracted:?}"
+    );
+}
+
+/// #586: a plain title adds no second face: the PDF embeds the one instance.
+#[test]
+fn a_plain_title_in_the_default_font_embeds_one_noto_face() {
+    let fonts = noto_fonts(&pdf_with_title("Plain Plain"));
+    assert_eq!(fonts.len(), 1, "one regular instance: {fonts:?}");
+}
+
+/// #584 on top of #586: a bold italic word in the embedded Fira Sans reaches
+/// the PDF with its own face, not the regular one (Fira Sans is not installed
+/// on the test machines, so only the embedded faces can provide it).
+#[test]
+fn a_bold_italic_fira_word_embeds_the_bold_italic_face_in_the_pdf() {
+    let pdf = pdf_with_title("#text(font: \"Fira Sans\")[#strong[#emph[Boldtitle]]]");
+    let doc = lopdf::Document::load_mem(&pdf).expect("readable PDF");
+    let names: Vec<String> = doc
+        .objects
+        .values()
+        .filter_map(|object| object.as_dict().ok())
+        .filter_map(|font| font.get(b"BaseFont").ok()?.as_name().ok())
+        .map(|name| String::from_utf8_lossy(name).into_owned())
+        .collect();
+    assert!(
+        names
+            .iter()
+            .any(|name| name.contains("FiraSans-BoldItalic")),
+        "{names:?}"
     );
 }

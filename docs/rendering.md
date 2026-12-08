@@ -857,7 +857,7 @@ needed; they lack only `estimate_text_size`, and that is precisely the one that
 matters.
 
 PDF and PNG are **not backends**: they are conversions of the
-`String` that `render_to_string` already returns — `usvg` + `svg2pdf` for one,
+`String` that `render_to_string` already returns — `usvg` + `krilla-svg` for one (krilla, #586),
 `usvg` + `resvg` for the other. The PNG takes a multiplicative scale factor,
 not a size in pixels: the document stays vector until
 rasterization.
@@ -869,6 +869,14 @@ become zero. An export without a single title or axis label is not a
 minor fidelity defect, it is a mute graph. Fallback on the embedded Noto safety net
 if no system font fits; the PNG reuses the same
 policy as is.
+
+The PDF engine is `krilla-svg` (#586), which replaced the archived `svg2pdf`.
+It reads `font-weight` and `font-style` of each `<text>` and embeds a variable
+font **at that instance**: a bold word in the default font (variable Noto Sans)
+is a real bold face in the PDF, still selectable text (the SVG Text mode writes
+the weight Typst draws, from the font instance). The PDF has no `/Producer` and
+no date. Locked by `tests/typst.rs`
+(`a_bold_title_in_the_default_font_is_bold_in_the_pdf`).
 
 **Export from the application** (issue #34) goes through `export::export_to_file`
 (`ExportFormat` read from the extension: `.svg`, `.pdf`, `.png` at a given
@@ -1016,7 +1024,11 @@ outlines; to keep a figure editable (Inkscape, Illustrator), the
 one `<text>` per run, one character per glyph with the position (`x`/`y`) that
 Typst computed, `font-family` naming the family followed by a generic
 family (`'Noto Sans', sans-serif`), never an `@font-face` nor a subset —
-the reader must have the font, otherwise their software substitutes. A glyph that the
+the reader must have the font, otherwise their software substitutes. The
+`font-weight` and `font-style` come from the font **instance Typst draws** (#586):
+the `wght`, `ital` and `slnt` coordinates of a variable font (embedded Noto Sans
+bold: 700 although the file says 400), else the file's own variant (static
+families, Noto Italic file); nothing is written for 400 and normal. A glyph that the
 `cmap` table does not link exactly to its character (stretched delimiter, math
 variant, ligature) goes back **to outline, that glyph alone**; shapes
 (fraction bar, root) stay `<path>`s. The witnesses and `splice` are
@@ -1035,9 +1047,9 @@ fonts. `export_bytes_many` composes one SVG per requested mode. On the
 application side: "Graph › Export › SVG Text" (`Action::SetSvgTextMode`),
 preference kept in `preferences.json` (`svg_text`), never in the `.stf` (also set in
 Preferences › Export);
-the copy to the clipboard (#149) always takes Text. `svg2pdf` does not
-number its fonts reproducibly when the PDF carries text:
-two PDFs of the same SVG have the same lengths but not the same bytes.
+the copy to the clipboard (#149) always takes Text. The PDF is
+reproducible: two exports of the same SVG give the same bytes (locked by
+`the_grouped_export_returns_the_same_bytes_as_the_isolated_export`).
 
 Typst is no longer a Cargo feature (issue #29): `typst`, `typst-layout`,
 `typst-render` and `typst-svg` (all `=0.15.1`) are firm dependencies of the
