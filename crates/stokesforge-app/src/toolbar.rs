@@ -302,9 +302,22 @@ pub struct TextFormatState {
     /// Alignment of the targeted box (#244); `None` with no target. Lights up the
     /// matching button.
     pub align: Option<TextAlign>,
+    /// Every character of the range B acts on is bold (#587): the button is
+    /// pressed. The range is the field selection while editing, else the whole
+    /// text of the selected zone.
+    pub bold: bool,
+    /// The same for I and italic.
+    pub italic: bool,
 }
 
 impl TextFormatState {
+    /// The B and I state of `range` of `text` (character indices), read like
+    /// the click does (`stokesforge_app_state::text_format::styles_at`).
+    pub fn with_styles(mut self, text: &str, range: std::ops::Range<usize>) -> Self {
+        (self.bold, self.italic) = stokesforge_app_state::text_format::styles_at(text, range);
+        self
+    }
+
     /// A passage set in the markup does not boil down to the format of the area.
     pub fn with_markup(mut self, text: &str) -> Self {
         let overrides = stokesforge_render_egui::formula::local_text_overrides(text);
@@ -1135,7 +1148,15 @@ fn text_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<Tool
             } else {
                 format!("{hint}\n{}", text_disabled_hint(env))
             };
-            if tool_button(ui, icon, label, Some(hint), usable, false) {
+            // Bold and italic show whether the range is already bold / italic
+            // (#587): the click then takes the style off.
+            let pressed = usable
+                && match format {
+                    TextFormat::Bold => env.text_style.bold,
+                    TextFormat::Italic => env.text_style.italic,
+                    _ => false,
+                };
+            if tool_button(ui, icon, label, Some(hint), usable, pressed) {
                 requests.push(ToolbarRequest::FormatText(format));
             }
         }

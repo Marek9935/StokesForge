@@ -118,6 +118,17 @@ is ignored on reading. The `//!` of the module says why the panel is an
   on a whole **selected** title, axis title or layer title outside editing
   (#243, `format_zone`: one `Action::SetTextContent`, toggle like
   `text_format::apply`); the legend, having no text of its own, takes none.
+  **B and I show their state** (#587): `TextFormatState::{bold, italic}`,
+  filled by `text_format_state` (`app/format.rs`) from `text_format::styles_at`
+  on the field selection while editing (`field_selection`, the detached window
+  included) or on the whole text of a selected title or free text; the buttons
+  of `toolbar.rs` are drawn pressed (same look as the graph tools), a partly
+  bold range is not pressed. A click on a pressed button takes the style off
+  exactly that range (a split of a longer tag, a cursor inside bold closes and
+  reopens the tag); on an unpressed one it makes the whole range bold, once.
+  The rules are in `docs/gestures.md`; the style read is the Typst syntax tree
+  (`stokesforge_render::markup_nodes`), so hand-typed `*x*` and
+  `#text(weight: "bold")` count.
   Width of a free text (#244): without a width, the text fits on one line;
   the two handles of the selected text (middles of the left and right edges,
   `GraphView::width_handles`) set `AnnotationSpec::width`, as a fraction of the
