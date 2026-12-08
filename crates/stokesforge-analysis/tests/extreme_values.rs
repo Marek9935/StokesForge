@@ -195,19 +195,23 @@ const AREA_DOC: &str = "integrate.rs: an overflowing area is NaN (#275)";
 fn expect(subject: Subject, class: Class) -> Expect {
     use Class::*;
     use Expect::*;
-    // The three nonlinear fits share one X defect (#599): X is never rescaled.
+    // The three nonlinear fits scale X by a power of two beyond 2^±32 (#599).
+    // A Y beyond 2^400 is rescaled too (a warning, and an unweighted reduced
+    // chi2 that overflows beyond 2^512 is left empty, #588): `HugeY*` and
+    // `TinyXHugeY` (Y = 2^1023) are the chi2 case, the two `Product*` classes
+    // (Y = 2^506 and 2^511, chi2 still finite) only carry the warning.
     let nonlinear = |class: Class, rescaled_chi2: Expect| match class {
-        HugeY600 | HugeY1020 => rescaled_chi2,
-        TinyY600 | TinyY1030 | TinyResponse => Scaled,
-        HugeX600
+        HugeY600 | HugeY1020 | TinyXHugeY => rescaled_chi2,
+        ProductNearOverflow | ProductOverflow => Warned(RESCALED),
+        TinyY600
+        | TinyY1030
+        | TinyResponse
+        | HugeX600
         | HugeX1020
         | TinyX600
         | TinyX1030
         | HugeXTinyY
-        | TinyXHugeY
-        | DifferenceNearOverflow
-        | ProductNearOverflow
-        | ProductOverflow => Defect(599),
+        | DifferenceNearOverflow => Scaled,
     };
     match subject {
         Subject::BaselineSegments => match class {
@@ -844,33 +848,6 @@ defect_tests! {
     defect_fit_linear_huge_x_tiny_y: FitLinear, HugeXTinyY, 598, "a huge X gives ModelNotEvaluable";
     defect_fit_linear_difference_near_overflow: FitLinear, DifferenceNearOverflow, 598, "a huge X gives ModelNotEvaluable";
     defect_fit_linear_product_overflow: FitLinear, ProductOverflow, 598, "a huge X gives ModelNotEvaluable";
-    defect_fit_gaussian_huge_x600: FitGaussian, HugeX600, 599, "X is never rescaled";
-    defect_fit_gaussian_huge_x1020: FitGaussian, HugeX1020, 599, "X is never rescaled";
-    defect_fit_gaussian_tiny_x600: FitGaussian, TinyX600, 599, "X is never rescaled";
-    defect_fit_gaussian_tiny_x1030: FitGaussian, TinyX1030, 599, "X is never rescaled";
-    defect_fit_gaussian_huge_x_tiny_y: FitGaussian, HugeXTinyY, 599, "X is never rescaled";
-    defect_fit_gaussian_tiny_x_huge_y: FitGaussian, TinyXHugeY, 599, "X is never rescaled";
-    defect_fit_gaussian_difference_near_overflow: FitGaussian, DifferenceNearOverflow, 599, "X is never rescaled";
-    defect_fit_gaussian_product_near_overflow: FitGaussian, ProductNearOverflow, 599, "X is never rescaled";
-    defect_fit_gaussian_product_overflow: FitGaussian, ProductOverflow, 599, "X is never rescaled";
-    defect_peaks_huge_x600: Peaks, HugeX600, 599, "X is never rescaled";
-    defect_peaks_huge_x1020: Peaks, HugeX1020, 599, "X is never rescaled";
-    defect_peaks_tiny_x600: Peaks, TinyX600, 599, "X is never rescaled";
-    defect_peaks_tiny_x1030: Peaks, TinyX1030, 599, "X is never rescaled";
-    defect_peaks_huge_x_tiny_y: Peaks, HugeXTinyY, 599, "X is never rescaled";
-    defect_peaks_tiny_x_huge_y: Peaks, TinyXHugeY, 599, "X is never rescaled";
-    defect_peaks_difference_near_overflow: Peaks, DifferenceNearOverflow, 599, "X is never rescaled";
-    defect_peaks_product_overflow: Peaks, ProductOverflow, 599, "X is never rescaled";
-    defect_peaks_product_near_overflow: Peaks, ProductNearOverflow, 599, "X is never rescaled";
-    defect_reconvolution_huge_x600: Reconvolution, HugeX600, 599, "X is never rescaled";
-    defect_reconvolution_huge_x1020: Reconvolution, HugeX1020, 599, "X is never rescaled";
-    defect_reconvolution_tiny_x600: Reconvolution, TinyX600, 599, "X is never rescaled";
-    defect_reconvolution_tiny_x1030: Reconvolution, TinyX1030, 599, "X is never rescaled";
-    defect_reconvolution_huge_x_tiny_y: Reconvolution, HugeXTinyY, 599, "X is never rescaled";
-    defect_reconvolution_tiny_x_huge_y: Reconvolution, TinyXHugeY, 599, "X is never rescaled";
-    defect_reconvolution_difference_near_overflow: Reconvolution, DifferenceNearOverflow, 599, "X is never rescaled";
-    defect_reconvolution_product_near_overflow: Reconvolution, ProductNearOverflow, 599, "X is never rescaled";
-    defect_reconvolution_product_overflow: Reconvolution, ProductOverflow, 599, "X is never rescaled";
 }
 
 #[test]

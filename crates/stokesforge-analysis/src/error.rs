@@ -49,6 +49,10 @@ pub enum AnalysisError {
     LengthMismatch,
     #[error("Y values are too large for a custom formula (divide Y first)")]
     CustomModelYTooLarge,
+    #[error("X values are too large or too small for this model (rescale X first)")]
+    ModelXOutOfRange,
+    #[error("a fitted value is beyond the range of numbers (rescale X or Y first)")]
+    FittedValueOutOfRange,
     #[error("an output column no longer accepts the result")]
     OutputUnwritable,
 }

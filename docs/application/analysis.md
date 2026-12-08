@@ -190,7 +190,9 @@ The mathematical processing interface is split as follows:
   A Y below 2^-400 is scaled up the same way without a warning, and a huge IRF
   is scaled before its kernel is normalized (also for the reconvolution). A
   result that overflows once scaled back is refused as a whole
-  (`InvalidParameter` "signal"). The fit, the decomposition into peaks and the
+  (`InvalidParameter` "signal" for a direct deconvolution,
+  `AnalysisError::FittedValueOutOfRange` for a fit, a decomposition and a
+  reconvolution, #599). The fit, the decomposition into peaks and the
   reconvolution do the same (#588): `fit::fit`, `peaks::decompose` and
   `reconvolve` divide Y (and σ) by `2^e`, one `e` for all the curves of a
   global fit (from the largest), with the Y-unit settings of the parameters
@@ -208,6 +210,30 @@ The mathematical processing interface is split as follows:
   reference is bridged by interpolation and the data points that fall
   there are counted (`Warning::BridgedReferenceGap(n)`); a reference row
   without X, or a `NaN` at the end of the reference, does not count.
+  X is scaled the same way by the fits (#599): `fit::fit`, `peaks::decompose`
+  and `reconvolve` divide X by `2^ex` (ONE exponent for all the curves of a
+  global fit, and for the signal and the IRF of a reconvolution) when the
+  largest finite |x| is above 2^32 or below 2^-32 (about 4.3e9 and 2.3e-10:
+  X between the two is never touched, the results stay identical to the bit).
+  The exponent comes from the largest |x|, never from the extent (which can
+  overflow while every X is finite). Bounds, starting values and fixed values
+  stay in the user's units: they go in divided, and every parameter comes back
+  by ONE `2^(kx·ex + ky·ey)` (`scale::rescale_back`; Y then X separately could
+  overflow in between), `kx` and `ky` being the powers of X and Y of its unit
+  (`CompiledModel::param_units`): slope X⁻¹Y, polynomial `c_n` X⁻ⁿY, centre,
+  width and decay time X, amplitude and offset Y, area XY, the means of tau X.
+  The `Auto` estimate (`FitSpec::auto_initial`) guesses on the scaled X and
+  brings the guesses back. R², the degrees of freedom, χ² and the standard
+  errors in relative terms do not depend on X. Two refusals: a value that
+  leaves the range of `f64` once brought back (overflow, or a non-zero value
+  that underflows to 0; a subnormal is accepted) refuses the whole fit with
+  `AnalysisError::FittedValueOutOfRange` ("A fitted value is beyond the range
+  of numbers. Rescale X or Y first"); a free model, a power law `a·x^b` and a
+  logarithm, whose parameters do not carry an exact power of X, are never
+  scaled and refuse an X beyond 2^±400 with `AnalysisError::ModelXOutOfRange`
+  ("X values are too large or too small for this model. Rescale X first"),
+  below that they are unchanged. No new warning: the `.stf`, `pyst` and the
+  output names do not change.
   `Warning::DivisionByZero(n)` counts the divisions by zero (correction by
   reference, baseline in Divide) returned as `NaN`; an overflow with a
   non-zero divisor is not counted. The mean durations of the reconvolution

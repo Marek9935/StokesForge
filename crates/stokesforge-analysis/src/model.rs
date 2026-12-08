@@ -193,6 +193,27 @@ impl CompiledModel {
         }
     }
 
+    /// For each parameter, its units as powers `(x, y)`: the parameter scales
+    /// as `X^x · Y^y` (slope `(-1, 1)`, polynomial `c_n` `(-n, 1)`, a centre,
+    /// a width or a decay time `(1, 0)`, an amplitude or an offset `(0, 1)`).
+    /// What a fit needs to bring a result back after X was divided by a power
+    /// of two (#599). `None` when the powers of X are not exact: a power law
+    /// `a·x^b` and `a + b·ln x` mix the exponent with the amplitude, and a free
+    /// model tells nothing about its parameters.
+    pub fn param_units(&self) -> Option<Vec<(i32, i32)>> {
+        match &self.model {
+            Model::Linear => Some(vec![(0, 1), (-1, 1)]),
+            Model::Polynomial { .. } => {
+                Some((0..self.params.len()).map(|n| (-(n as i32), 1)).collect())
+            }
+            Model::Exponential => Some(vec![(0, 1), (1, 0)]),
+            Model::ExponentialOffset => Some(vec![(0, 1), (0, 1), (1, 0)]),
+            Model::Exponential2 => Some(vec![(0, 1), (0, 1), (1, 0), (0, 1), (1, 0)]),
+            Model::Gaussian | Model::Lorentzian => Some(vec![(0, 1), (0, 1), (1, 0), (1, 0)]),
+            Model::Logarithm | Model::Power | Model::Custom { .. } => None,
+        }
+    }
+
     /// For each parameter, the scale that sets the floor of its difference
     /// step in the solver (#591): Y for what [`Self::y_unit_params`] marks, X
     /// for centres, widths and decay times, otherwise unknown (`Other`: the
