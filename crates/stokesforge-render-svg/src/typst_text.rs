@@ -69,7 +69,6 @@ fn write_frame(out: &mut String, frame: &Frame) {
     }
 }
 
-/// A short SVG number: no trailing zeros, never `NaN` or `inf`.
 /// The weight and style Typst actually draws (#586). A variable font is one
 /// file whose static info says 400/normal; the instance carries the real
 /// `wght`, `ital` and `slnt` coordinates. Without such an axis, the file's
@@ -95,6 +94,7 @@ fn drawn_weight_and_style(text: &TextItem) -> (u16, FontStyle) {
     (weight.to_number(), style)
 }
 
+/// A short SVG number: no trailing zeros, never `NaN` or `inf`.
 fn num(value: f64) -> String {
     if !value.is_finite() {
         return "0".to_owned();
