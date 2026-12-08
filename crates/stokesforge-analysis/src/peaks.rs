@@ -732,11 +732,8 @@ mod tests {
         // An infinite width: the center has its own finite step since #591, so
         // the flat peak is no longer a non-finite slope for the whole problem;
         // the result is flagged (plateau, undetermined slots), never silent.
-        let r = decompose(&s, &seed_spec(None, Some(f64::INFINITY)));
-        match r {
-            Err(e) => assert_eq!(e, AnalysisError::ModelNotEvaluable),
-            Ok(r) => assert!(r.plateau && r.undetermined > 0, "{r:?}"),
-        }
+        let r = decompose(&s, &seed_spec(None, Some(f64::INFINITY))).unwrap();
+        assert!(r.plateau && r.undetermined > 0, "{r:?}");
     }
 
     #[test]

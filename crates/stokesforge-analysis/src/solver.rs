@@ -546,9 +546,8 @@ fn jacobian(
     let (mut plus, mut minus) = (Vec::new(), Vec::new());
     let mut work = values.to_vec();
     for (k, &i) in free.iter().enumerate() {
-        // Step relative to the scale of the parameters; the absolute fallback is only used if
-        // all are zero (never a floor that would crush values at 1e-12).
-        // A scale that is 0 or not finite falls back to the largest parameter.
+        // Step relative to the value, floored by a scale; the absolute fallback is only used
+        // if every scale is zero (never a floor that would crush values at 1e-12).
         let pmax_h = |v: f64, floor: f64| {
             1e-6 * v.abs().max(floor).max(if floor > 0.0 { 0.0 } else { 1e-9 })
         };
@@ -593,8 +592,7 @@ fn jacobian(
                 }
             }
         };
-        let coarse = col;
-        for (row, d) in coarse.values.iter().enumerate() {
+        for (row, d) in col.values.iter().enumerate() {
             jac.set(row, k, *d);
         }
     }
