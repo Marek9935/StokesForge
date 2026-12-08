@@ -212,6 +212,10 @@ The mathematical processing interface is split as follows:
   reference, baseline in Divide) returned as `NaN`; an overflow with a
   non-zero divisor is not counted. The mean durations of the reconvolution
   are `NaN` (never ±∞) when the sum of the amplitudes is zero.
+  The spline baseline through anchors scales X and Y by a power of two (#595,
+  `PointScaling` in `scale.rs`); a Y that no longer fits once scaled back is
+  infinite. Known limit: anchor spacings whose ratio exceeds the double
+  range (1e-310 next to 1) are not handled.
 - Length of a series (#313): a calculation reads **the length of the X column**
   if given, otherwise that of Y; Y and σ are truncated or padded with
   empties to this length. The Y rows beyond X have no abscissa:

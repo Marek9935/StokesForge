@@ -238,8 +238,13 @@ fn expect(subject: Subject, class: Class) -> Expect {
             | TinyX1030
             | HugeXTinyY
             | TinyXHugeY
-            | DifferenceNearOverflow => Defect(595),
-            HugeY600 | HugeY1020 | TinyY600 | TinyY1030 | ProductNearOverflow | ProductOverflow
+            | DifferenceNearOverflow
+            | HugeY600
+            | HugeY1020
+            | TinyY600
+            | TinyY1030
+            | ProductNearOverflow
+            | ProductOverflow
             | TinyResponse => Scaled,
         },
         Subject::Correct => match class {
@@ -831,13 +836,6 @@ defect_tests! {
     defect_baseline_line_huge_x_tiny_y: BaselineLine, HugeXTinyY, 594, "the slope dy/dx overflows or underflows";
     defect_baseline_line_tiny_x_huge_y: BaselineLine, TinyXHugeY, 594, "the slope dy/dx overflows or underflows";
     defect_baseline_line_difference_near_overflow: BaselineLine, DifferenceNearOverflow, 594, "the slope dy/dx overflows or underflows";
-    defect_baseline_spline_huge_x600: BaselineSpline, HugeX600, 595, "the anchor spacing overflows or underflows";
-    defect_baseline_spline_huge_x1020: BaselineSpline, HugeX1020, 595, "the anchor spacing overflows or underflows";
-    defect_baseline_spline_tiny_x600: BaselineSpline, TinyX600, 595, "the anchor spacing overflows or underflows";
-    defect_baseline_spline_tiny_x1030: BaselineSpline, TinyX1030, 595, "the anchor spacing overflows or underflows";
-    defect_baseline_spline_huge_x_tiny_y: BaselineSpline, HugeXTinyY, 595, "the anchor spacing overflows or underflows";
-    defect_baseline_spline_tiny_x_huge_y: BaselineSpline, TinyXHugeY, 595, "the anchor spacing overflows or underflows";
-    defect_baseline_spline_difference_near_overflow: BaselineSpline, DifferenceNearOverflow, 595, "the anchor spacing overflows or underflows";
     defect_fit_linear_tiny_x600: FitLinear, TinyX600, 597, "the rank test is scale dependent on a tiny X";
     defect_fit_linear_tiny_x1030: FitLinear, TinyX1030, 597, "the rank test is scale dependent on a tiny X";
     defect_fit_linear_tiny_x_huge_y: FitLinear, TinyXHugeY, 597, "the rank test is scale dependent on a tiny X";

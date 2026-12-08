@@ -9,6 +9,7 @@
 
 use crate::error::AnalysisError;
 use crate::linalg::{least_squares, Matrix};
+use crate::scale::PointScaling;
 use crate::series::Series;
 
 /// Interpolation between anchor points.
@@ -63,9 +64,12 @@ enum Shape {
     /// Segments: points sorted by X.
     Segments(Vec<(f64, f64)>),
     /// Natural cubic spline: sorted points, second derivatives.
+    /// The points and second derivatives are scaled by a power of two
+    /// (#595), so extreme anchors neither overflow nor underflow.
     Spline {
         points: Vec<(f64, f64)>,
         second: Vec<f64>,
+        scaling: PointScaling,
     },
 }
 
@@ -82,7 +86,11 @@ impl Baseline {
                 coeffs.iter().rev().fold(0.0, |acc, c| acc * t + c)
             }
             Shape::Segments(pts) => eval_segments(pts, x),
-            Shape::Spline { points, second } => eval_spline(points, second, x),
+            Shape::Spline {
+                points,
+                second,
+                scaling,
+            } => scaling.up_y(eval_spline(points, second, scaling.down_x(x))),
         }
     }
 
@@ -327,10 +335,13 @@ pub fn build(method: &BaselineMethod, series: &Series) -> Result<Baseline, Analy
             let shape = match interpolation {
                 Interpolation::Segments => Shape::Segments(pts),
                 Interpolation::Spline => {
-                    let second = spline_second_derivatives(&pts);
+                    let scaling = PointScaling::of(&pts);
+                    let points = scaling.points_down(&pts);
+                    let second = spline_second_derivatives(&points);
                     Shape::Spline {
-                        points: pts,
+                        points,
                         second,
+                        scaling,
                     }
                 }
             };
@@ -708,7 +719,23 @@ mod tests {
             (0.5, 0.6875),
             (1.5, 0.6875),
         ] {
-            assert!((sp.eval(x) - y).abs() < 1e-12, "x={x}");
+            // Exact in the normal range: locks that no scaling is applied.
+            assert_eq!(sp.eval(x), y, "x={x}");
+        }
+    }
+
+    #[test]
+    fn spline_through_subnormal_spaced_anchors_is_the_scaled_clean_spline() {
+        let s = Series::new(vec![0.0, 1.0], vec![0.0, 0.0]);
+        let k = libm::scalbn(1.0, -1030);
+        let clean = [(0.0, 0.0), (1.0, 1.0), (2.0, 0.0), (3.0, 2.0)];
+        let tiny: Vec<(f64, f64)> = clean.iter().map(|p| (p.0 * k, p.1)).collect();
+        let a = build(&anchors(clean.to_vec(), Interpolation::Spline), &s).unwrap();
+        let b = build(&anchors(tiny, Interpolation::Spline), &s).unwrap();
+        for x in [0.0, 0.5, 1.0, 1.5, 2.5, 3.0, 4.0, -1.0] {
+            let got = b.eval(x * k);
+            assert!(got.is_finite(), "x={x}");
+            assert_eq!(got, a.eval(x), "x={x}");
         }
     }
 

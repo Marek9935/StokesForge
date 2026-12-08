@@ -40,6 +40,47 @@ pub(crate) fn scaled_down(v: &[f64], e: i32) -> Vec<f64> {
     v.iter().map(|x| libm::scalbn(*x, -e)).collect()
 }
 
+/// Exact power-of-two scaling of the X and Y of a point set (#595): the
+/// points are brought to `(x·2^-ex, y·2^-ey)` before a calculation that
+/// squares or divides them, and a Y result is multiplied back by `2^ey`.
+/// An exponent of 0 (normal range) leaves every number untouched, so the
+/// ordinary results stay bit-identical.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PointScaling {
+    pub(crate) ex: i32,
+    pub(crate) ey: i32,
+}
+
+impl PointScaling {
+    /// One exponent for the X of `pts`, one for their Y (0 when in range).
+    pub(crate) fn of(pts: &[(f64, f64)]) -> Self {
+        let xs: Vec<f64> = pts.iter().map(|p| p.0).collect();
+        let ys: Vec<f64> = pts.iter().map(|p| p.1).collect();
+        PointScaling {
+            ex: rescale_exponent(&xs).unwrap_or(0),
+            ey: rescale_exponent(&ys).unwrap_or(0),
+        }
+    }
+
+    /// `x · 2^-ex`.
+    pub(crate) fn down_x(self, x: f64) -> f64 {
+        libm::scalbn(x, -self.ex)
+    }
+
+    /// `y · 2^ey`: a Y result brought back to the original units. A value
+    /// too large to be stored becomes infinite, like any other overflow.
+    pub(crate) fn up_y(self, y: f64) -> f64 {
+        libm::scalbn(y, self.ey)
+    }
+
+    /// The points scaled down.
+    pub(crate) fn points_down(self, pts: &[(f64, f64)]) -> Vec<(f64, f64)> {
+        pts.iter()
+            .map(|p| (libm::scalbn(p.0, -self.ex), libm::scalbn(p.1, -self.ey)))
+            .collect()
+    }
+}
+
 /// `v · 2^e`, a finite value that becomes infinite refusing the whole
 /// calculation (the same refusal as #575: the result no longer fits).
 pub(crate) fn back(v: f64, e: i32) -> Result<f64, AnalysisError> {
