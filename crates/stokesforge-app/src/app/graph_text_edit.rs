@@ -135,7 +135,13 @@ fn apply_pending_format(ctx: &egui::Context, field: egui::Id, buffer: &mut Strin
     // Escape: with the selection the field kept, since egui shrank the one of
     // a field painted without focus (#242) and a plain focus request would keep
     // the shrunk one.
-    if crate::font_list::take_return_focus(ctx, field) {
+    // A click on the bar applies its format in the frame of the click itself,
+    // and the field, painted after, drops the focus it was just given because
+    // that click is "elsewhere" for it (#587): ask again in the next frame.
+    let again = ctx
+        .data_mut(|data| data.remove_temp::<Refocus>(field.with("refocus")))
+        .is_some();
+    if crate::font_list::take_return_focus(ctx, field) || again {
         let kept = ctx.data(|data| data.get_temp::<SelectionKept>(field.with("selection_kept")));
         if let Some(SelectionKept(range)) = kept {
             let length = buffer.chars().count();
@@ -175,7 +181,14 @@ fn apply_pending_format(ctx: &egui::Context, field: egui::Id, buffer: &mut Strin
         )
     });
     ctx.memory_mut(|memory| memory.request_focus(field));
+    ctx.data_mut(|data| data.insert_temp(field.with("refocus"), Refocus));
+    ctx.request_repaint();
 }
+
+/// Set by [`apply_pending_format`]: the field takes the focus again in the next
+/// frame, once the click on the bar is no longer "elsewhere" for it.
+#[derive(Clone, Default)]
+struct Refocus;
 
 /// The last selection of the field when it had focus, in characters.
 #[derive(Clone)]
@@ -838,6 +851,31 @@ mod tests {
         // The request is consumed: a second frame does not replay it.
         apply_pending_format(&ctx, field, &mut buffer);
         assert_eq!(buffer, "Abs #strong[280] nm");
+    }
+
+    /// #587: the click on the bar is "elsewhere" for the field in the frame that
+    /// applies the format, and egui drops the focus the field was just given;
+    /// the next frame asks for it again, with the selection kept, so that the
+    /// typing goes on. Witness: without `Refocus` the field stays unfocused.
+    #[test]
+    fn the_field_gets_its_focus_back_the_frame_after_the_format() {
+        let field = egui::Id::new("field");
+        let ctx = context_with_selection(field, 4..7);
+        ctx.data_mut(|data| data.insert_temp(pending_format_id(), Some(TextFormat::Bold)));
+        let mut buffer = "Abs 280 nm".to_owned();
+        apply_pending_format(&ctx, field, &mut buffer);
+        ctx.memory_mut(|memory| memory.surrender_focus(field));
+        assert!(!ctx.memory(|memory| memory.has_focus(field)));
+        apply_pending_format(&ctx, field, &mut buffer);
+        assert!(ctx.memory(|memory| memory.has_focus(field)));
+        assert_eq!(buffer, "Abs #strong[280] nm");
+        let state = egui::text_edit::TextEditState::load(&ctx, field).unwrap();
+        let [start, end] = state.cursor.char_range().unwrap().sorted_cursors();
+        assert_eq!((start.index.0, end.index.0), (12, 15));
+        // Once only.
+        ctx.memory_mut(|memory| memory.surrender_focus(field));
+        apply_pending_format(&ctx, field, &mut buffer);
+        assert!(!ctx.memory(|memory| memory.has_focus(field)));
     }
 
     #[test]
