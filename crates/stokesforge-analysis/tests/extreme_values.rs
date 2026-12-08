@@ -188,8 +188,8 @@ const CHI2_DOC: &str =
 /// (docs/application/analysis.md, calculation warnings, #313).
 const DIVISION_DOC: &str =
     "docs/application/analysis.md: an overflow with a non-zero divisor is not counted";
-/// An infinite area is `NaN` (integrate.rs, #275); the per-range `area` row
-/// keeps the infinity (described in #596).
+/// An infinite area is `NaN` (integrate.rs, #275), in total and per range
+/// (#596).
 const AREA_DOC: &str = "integrate.rs: an overflowing area is NaN (#275)";
 
 fn expect(subject: Subject, class: Class) -> Expect {
@@ -610,16 +610,7 @@ fn tolerance(subject: Subject) -> f64 {
 
 /// One scalar against its oracle; `scale` is the magnitude the tolerance is
 /// relative to.
-fn compare(
-    got: f64,
-    clean: f64,
-    e: i32,
-    scale_ref: Option<f64>,
-    tol: f64,
-    // The per-range `area` row keeps the infinity of a true overflow while
-    // the total is NaN (the inconsistency is described in #596).
-    inf_ok: bool,
-) -> Result<bool, String> {
+fn compare(got: f64, clean: f64, e: i32, scale_ref: Option<f64>, tol: f64) -> Result<bool, String> {
     let want = p2(clean, e);
     if clean.is_nan() {
         return if got.is_nan() {
@@ -629,7 +620,7 @@ fn compare(
         };
     }
     if !want.is_finite() {
-        return if got.is_nan() || (inf_ok && got.is_infinite()) {
+        return if got.is_nan() {
             Ok(true)
         } else {
             Err(format!("true value overflows, expected NaN, got {got:e}"))
@@ -670,7 +661,7 @@ fn judge_outcome(subject: Subject, e: Exps, clean: &Outcome, got: &Outcome) -> V
             return Verdict::Mismatch(format!("value {} #{:?} missing", v.key, v.index));
         };
         let s = exp_of(&v.key);
-        match compare(w.value, v.value, s, None, tol, v.key == "area") {
+        match compare(w.value, v.value, s, None, tol) {
             Ok(true) => nan.push(v.key.clone()),
             Ok(false) => {}
             Err(m) => return Verdict::Mismatch(format!("value {} #{:?}: {m}", v.key, v.index)),
@@ -678,7 +669,7 @@ fn judge_outcome(subject: Subject, e: Exps, clean: &Outcome, got: &Outcome) -> V
         match (v.error, w.error) {
             (None, None) => {}
             (Some(a), Some(b)) => {
-                if let Err(m) = compare(b, a, s, None, tol.max(1e-4), false) {
+                if let Err(m) = compare(b, a, s, None, tol.max(1e-4)) {
                     return Verdict::Mismatch(format!("error of {} #{:?}: {m}", v.key, v.index));
                 }
             }
@@ -711,7 +702,7 @@ fn judge_outcome(subject: Subject, e: Exps, clean: &Outcome, got: &Outcome) -> V
                 overflowed = true;
                 continue;
             }
-            match compare(*b, *a, s, Some(top), tol, false) {
+            match compare(*b, *a, s, Some(top), tol) {
                 Ok(o) => overflowed |= o,
                 Err(m) => return Verdict::Mismatch(format!("column {} row {i}: {m}", c.key)),
             }

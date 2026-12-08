@@ -4,7 +4,7 @@
 //!
 //! The area is that of the series **sorted by increasing X**: it is positive
 //! for a positive Y whatever the recording direction of the spectrum.
-//! The area is NaN only for a TRUE overflow: a representable area is returned
+//! The area (per range and total) is NaN only for a TRUE overflow: a representable area is returned
 //! even when `y0 + y1` overflows (#596).
 
 use crate::error::AnalysisError;
@@ -125,11 +125,12 @@ pub fn integrate(series: &Series, spec: &IntegrateSpec) -> Result<Integrated, An
         areas.push(RangeArea {
             from: lo.max(xmin),
             to: hi.min(xmax),
-            area,
+            // A TRUE overflow of one range is NaN too (#596).
+            area: if area.is_finite() { area } else { f64::NAN },
             points,
         });
     }
-    // A TRUE overflow (infinite area) is not an area: NaN, like the other
+    // A TRUE overflow (infinite area, per range or in total) is not an area: NaN, like the other
     // non-finite values of the module (#275), so that normalization does not
     // give a misleading 0 (`y / inf`).
     let total: f64 = areas.iter().map(|a| a.area).sum();
@@ -517,7 +518,7 @@ mod tests {
         let s = Series::new(vec![0.0, 1.0, 2.0, 12.0], vec![1.0, 1.0, 1e308, 1e308]);
         let r = integrate(&s, &with_ranges(vec![(0.0, 1.0), (2.0, 12.0)])).unwrap();
         assert_eq!(r.areas[0].area, 1.0);
-        assert!(r.areas[1].area.is_infinite());
+        assert!(r.areas[1].area.is_nan());
         assert!(r.total.is_nan());
     }
 
