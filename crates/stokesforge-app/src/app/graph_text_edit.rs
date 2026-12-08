@@ -82,6 +82,12 @@ pub(super) fn pending_format_id() -> egui::Id {
     egui::Id::new("stokesforge_pending_text_format")
 }
 
+/// The orange message about a face the font lacks, said once the command of
+/// the Bold or Italic click is done (#584).
+pub(super) fn pending_face_warning_id() -> egui::Id {
+    egui::Id::new("stokesforge_pending_face_warning")
+}
+
 /// The font requested by the bar for the free text being edited: it
 /// applies to the editor's draft, not to the content (issue #78).
 pub(super) fn pending_zone_font_id() -> egui::Id {

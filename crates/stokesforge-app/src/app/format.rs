@@ -21,8 +21,8 @@ use stokesforge_app_state::state::{active_graph, Action, ActiveTabKind};
 use stokesforge_app_state::tr;
 
 use super::graph_text_edit::{
-    annotation_editor_id, field_selection, pending_format_id, pending_zone_font_id, text_editor_id,
-    AnnotationEditor, TextEditTarget, TextEditor,
+    annotation_editor_id, field_selection, pending_face_warning_id, pending_format_id,
+    pending_zone_font_id, text_editor_id, AnnotationEditor, TextEditTarget, TextEditor,
 };
 use super::tab::active_tab_kind;
 use super::tab::Tab;
@@ -444,7 +444,7 @@ impl StokesForgeApp {
                     .and_then(|spec| target.text(&spec))
             {
                 let length = text.chars().count();
-                self.warn_if_face_missing(ctx, active_tab, &text, 0..length, format);
+                self.warn_if_face_missing(ctx, active_tab, &text, 0..length, format, true);
                 actions.push(Action::SetTextContent {
                     graph,
                     target,
@@ -531,6 +531,7 @@ impl StokesForgeApp {
         text: &str,
         range: std::ops::Range<usize>,
         format: &stokesforge_app_state::text_format::TextFormat,
+        deferred: bool,
     ) {
         use stokesforge_app_state::text_format::{apply, styles_in, TextFormat};
         if !matches!(format, TextFormat::Bold | TextFormat::Italic) {
@@ -569,12 +570,30 @@ impl StokesForgeApp {
             (true, false) => "bold",
             (false, false) => "regular",
         };
-        self.state.warn(tr!(
+        let text = tr!(
             "status-font-face-missing",
             family = family.as_str(),
             face = face,
             shown = shown
-        ));
+        );
+        if deferred {
+            // The command of the click comes next and says its own plain line
+            // (`Edit Graph`), which would replace this orange one: it is said
+            // once the command is done (`say_pending_face_warning`).
+            ctx.data_mut(|data| data.insert_temp(pending_face_warning_id(), text));
+        } else {
+            self.state.warn(text);
+        }
+    }
+
+    /// Says the orange message a click on B or I left for after its command
+    /// (see `warn_if_face_missing`), if there is one.
+    pub(super) fn say_pending_face_warning(&mut self, ctx: &egui::Context) {
+        if let Some(text) =
+            ctx.data_mut(|data| data.remove_temp::<String>(pending_face_warning_id()))
+        {
+            self.state.warn(text);
+        }
     }
 
     /// Formats the targeted text: in the field being edited (the field places
@@ -601,7 +620,9 @@ impl StokesForgeApp {
                     if let Some((text, field)) = self.editing_field(ctx, graph) {
                         let length = text.chars().count();
                         let selection = field_selection(ctx, field, length);
-                        self.warn_if_face_missing(ctx, active_tab, &text, selection, &format);
+                        self.warn_if_face_missing(
+                            ctx, active_tab, &text, selection, &format, false,
+                        );
                     }
                 }
                 ctx.data_mut(|data| data.insert_temp(pending_format_id(), Some(format)));
@@ -642,6 +663,7 @@ impl StokesForgeApp {
                             &annotation.text,
                             0..length,
                             &format,
+                            true,
                         );
                         annotation.text = apply(&annotation.text, 0..length, &format).text;
                     }
@@ -1570,6 +1592,15 @@ mod tests {
         });
     }
 
+    /// Dispatches what a format click asked for, then says the orange message
+    /// it left, as the application does.
+    fn dispatch_then_say(app: &mut StokesForgeApp, ctx: &egui::Context, actions: Vec<Action>) {
+        for action in actions {
+            app.state.dispatch(action);
+        }
+        app.say_pending_face_warning(ctx);
+    }
+
     /// The orange message about a missing face, if the status line says it.
     fn face_warning(app: &StokesForgeApp) -> Option<String> {
         app.state
@@ -1597,7 +1628,8 @@ mod tests {
             app.with_graph_view(graph, |view| {
                 view.select_text(Some(TextTarget::Title), &spec)
             });
-            request_format(&mut app, &ctx, graph, TextFormat::Bold);
+            let actions = request_format(&mut app, &ctx, graph, TextFormat::Bold);
+            dispatch_then_say(&mut app, &ctx, actions);
             match (warned, face_warning(&app)) {
                 (true, Some(text)) => assert!(text.contains(family), "{text}"),
                 (false, None) => {}
@@ -1617,7 +1649,8 @@ mod tests {
         app.with_graph_view(graph, |view| {
             view.select_text(Some(TextTarget::Title), &spec)
         });
-        request_format(&mut app, &ctx, graph, TextFormat::Italic);
+        let actions = request_format(&mut app, &ctx, graph, TextFormat::Italic);
+        dispatch_then_say(&mut app, &ctx, actions);
         assert_eq!(face_warning(&app), None);
         session.shutdown().unwrap();
     }
