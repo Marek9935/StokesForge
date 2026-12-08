@@ -170,6 +170,47 @@ impl DialogGeometry {
     }
 }
 
+/// Size of the main window (inner size, in points) and whether it was
+/// maximized, remembered between two launches (#582, F1). The position is not
+/// kept: Wayland cannot place a window. `width`/`height` are the size of the
+/// window when it was **not** maximized, so that un-maximizing after a launch
+/// finds the same window.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct MainWindowGeometry {
+    pub width: f32,
+    pub height: f32,
+    pub maximized: bool,
+}
+
+impl MainWindowGeometry {
+    /// The size the window opens at when nothing is remembered.
+    pub const DEFAULT_SIZE: [f32; 2] = [1100.0, 700.0];
+    /// Bounds of a believable window size, in points.
+    pub const MIN_SIZE: f32 = 320.0;
+    pub const MAX_SIZE: f32 = 16384.0;
+
+    /// A usable geometry: finite numbers within the bounds.
+    pub fn is_valid(&self) -> bool {
+        [self.width, self.height]
+            .iter()
+            .all(|value| value.is_finite() && (Self::MIN_SIZE..=Self::MAX_SIZE).contains(value))
+    }
+
+    pub fn size(&self) -> [f32; 2] {
+        [self.width, self.height]
+    }
+}
+
+impl Default for MainWindowGeometry {
+    fn default() -> Self {
+        Self {
+            width: Self::DEFAULT_SIZE[0],
+            height: Self::DEFAULT_SIZE[1],
+            maximized: false,
+        }
+    }
+}
+
 /// The number of dialog kinds whose geometry is kept: beyond it, the oldest key
 /// (in key order) gives way. A graph-specific kind of dialog (object properties)
 /// therefore does not fill the file.
@@ -316,6 +357,10 @@ struct PreferencesFile {
     /// [`PanelLayout::from_json`].
     #[serde(default)]
     panels: Option<serde_json::Value>,
+    /// Size and maximized state of the main window (#582); read whole, an
+    /// invalid block is dropped.
+    #[serde(default)]
+    main_window: Option<serde_json::Value>,
     /// Default folders of the file dialogs (#148), by [`FolderKind`]. A value of the
     /// wrong type or an empty string: none (the last folder used).
     #[serde(default, deserialize_with = "lenient")]
@@ -393,6 +438,7 @@ pub struct Preferences {
     new_graph_theme: Option<crate::user_themes::ThemeRef>,
     analysis_keep_by_operation: BTreeMap<String, bool>,
     panels: PanelLayout,
+    main_window: Option<MainWindowGeometry>,
     default_folders: [Option<String>; 3],
     path: Option<PathBuf>,
 }
@@ -479,6 +525,10 @@ impl Preferences {
                 .filter(|theme| !matches!(theme, crate::user_themes::ThemeRef::Project(_))),
             analysis_keep_by_operation: read_keep_by_operation(file.analysis_keep_by_operation),
             panels: PanelLayout::from_json(file.panels.as_ref()),
+            main_window: file
+                .main_window
+                .and_then(|value| serde_json::from_value::<MainWindowGeometry>(value).ok())
+                .filter(MainWindowGeometry::is_valid),
             default_folders: [
                 file.folder_projects.filter(|folder| !folder.is_empty()),
                 file.folder_import.filter(|folder| !folder.is_empty()),
@@ -613,6 +663,30 @@ impl Preferences {
             return Ok(());
         }
         self.save_field("panels", layout.to_json())
+    }
+
+    /// The remembered size and maximized state of the main window (#582); `None`
+    /// when nothing valid is kept (the window then opens at
+    /// [`MainWindowGeometry::DEFAULT_SIZE`]).
+    pub fn main_window(&self) -> Option<MainWindowGeometry> {
+        self.main_window
+    }
+
+    /// Remembers the main window's size and maximized state without replacing
+    /// the other preferences. Nothing is written if it did not change, nor for
+    /// an invalid geometry.
+    pub fn save_main_window(&mut self, geometry: MainWindowGeometry) -> std::io::Result<()> {
+        if !geometry.is_valid() || self.main_window == Some(geometry) {
+            return Ok(());
+        }
+        self.main_window = Some(geometry);
+        if self.path.is_none() {
+            return Ok(());
+        }
+        self.save_field(
+            "main_window",
+            serde_json::to_value(geometry).map_err(std::io::Error::other)?,
+        )
     }
 
     /// Magnification of PNG exports, one of [`PNG_EXPORT_SCALES`]; ×4 by default.
@@ -1621,6 +1695,52 @@ mod tests {
         let preferences = Preferences::load_from(Some(path));
         assert_eq!(preferences.panel_layout(), PanelLayout::default());
         assert_eq!(preferences.language(), Some("fr"));
+    }
+
+    // -- Main window size (#582, F1) --
+
+    #[test]
+    fn the_main_window_size_and_state_round_trip() {
+        let (_dir, path) = written(r#"{"language":"fr"}"#);
+        let mut preferences = Preferences::load_from(Some(path.clone()));
+        assert_eq!(preferences.main_window(), None);
+        let geometry = MainWindowGeometry {
+            width: 1600.0,
+            height: 900.0,
+            maximized: true,
+        };
+        preferences.save_main_window(geometry).unwrap();
+        let reread = Preferences::load_from(Some(path));
+        assert_eq!(reread.main_window(), Some(geometry));
+        assert_eq!(reread.language(), Some("fr"), "the other fields are kept");
+    }
+
+    #[test]
+    fn an_invalid_or_missing_main_window_block_means_the_default() {
+        for text in [
+            r#"{"language":"fr"}"#,
+            r#"{"main_window":{"width":"wide","height":700,"maximized":false}}"#,
+            r#"{"main_window":{"width":10,"height":700,"maximized":false}}"#,
+            r#"{"main_window":{"width":1100,"height":99999999,"maximized":false}}"#,
+            r#"{"main_window":{"width":1100,"height":700}}"#,
+            r#"{"main_window":[1]}"#,
+        ] {
+            let (_dir, path) = written(text);
+            assert_eq!(
+                Preferences::load_from(Some(path)).main_window(),
+                None,
+                "{text}"
+            );
+        }
+        // An invalid geometry is not written either.
+        let (_dir, path) = written(r#"{"language":"fr"}"#);
+        let mut preferences = Preferences::load_from(Some(path.clone()));
+        let bad = MainWindowGeometry {
+            width: f32::NAN,
+            ..MainWindowGeometry::default()
+        };
+        preferences.save_main_window(bad).unwrap();
+        assert_eq!(Preferences::load_from(Some(path)).main_window(), None);
     }
 
     // -- Default folders (#148, lot C) --

@@ -28,13 +28,26 @@ frame had to reconcile the requested rectangle with the one egui re-adjusted —
 hence the bugs of shifted outline and of overflow onto the panels
 (feedback of 2026-09-24, points 1 and 2 — report deleted, in the git history).
 
-The area that carries them has a **fixed** logical size (`WORKSPACE_SIZE`,
-1920×1080), independent of the size of the main window: below that size,
-it scrolls (`StokesForgeApp::workspace_scroll`) rather than crushing the windows
-it contains against its edges. `window_positions`/`window_sizes` and the
-geometry persisted in the project are expressed in these logical
-coordinates, bounded to the workspace by `clamp_to_workspace` (the only
-bound), then converted to screen coordinates when painting. The rendering is
+The area that carries them has **no fixed size** (#582). Its extent is the
+union of the visible area (what the fixed panels and the scroll bars leave) and
+the rectangles of the open windows, in logical coordinates with the origin at
+(0, 0) (`workspace_extent`), computed each frame from the positions of the
+previous one. On a big screen the whole screen is workspace, and with no window
+past the visible edge there are no scroll bars; a window past the edge
+(dragged there, or saved on a bigger screen) makes the canvas grow and the
+workspace scrolls (`StokesForgeApp::workspace_scroll`); closing it or moving it
+back shrinks both. `window_positions`/`window_sizes` and the geometry persisted
+in the project are expressed in these logical coordinates, bounded by
+`clamp_to_workspace` (top-left corner never above or left of the origin, no
+right or bottom bound, the only clamp), then converted to screen coordinates
+when painting. A title-bar drag may take the window past the right and bottom
+edges (Origin/MDI style) as long as the point held under the pointer stays in
+the visible area (`bound_drag`, so the title bar stays reachable); an edge
+resize follows the pointer but stops at the visible edge (`bound_resize`). A
+gesture is bounded by the visible area, never by the extent, which contains the
+window itself. A geometry saved on a big screen is kept as is on a smaller one
+(no pull-in, no cap on the size): scrolling and the Project Manager reveal
+reach it. Shrinking the main window never moves a window. The rendering is
 clipped to the visible part of the workspace (outside the fixed panels and
 the scroll bars), for drawing as for clicks: a window
 straddling the edge of the view paints and captures nothing under the Project
@@ -42,9 +55,14 @@ Manager or the console. Entirely out of view, it is not painted at
 all, and scrolling back makes it reappear at its unchanged logical position. Reopening from the Project Manager an entry that is already open
 but scrolled out of view scrolls the workspace to it. A
 newly opened window appears cascaded relative to the previous one
-rather than stacked on top of it. The fixed size is for now a constant
-of the code, not yet adjustable by the user (persistence, settings UI) —
-to do.
+rather than stacked on top of it.
+
+The main window reopens at its last inner size and maximized state (#582):
+`Preferences::main_window` (`main_window` key of `preferences.json`, not the
+`.stf`), read by `main.rs`, written by `app/main_window_memory.rs` once the
+size has stayed still for half a second and at exit. The size kept is the one
+of the window when it was not maximized; the position is not kept (Wayland
+cannot place a window). Missing or invalid: 1100×700.
 
 One tab per **open** window, whatever its kind: `StokesForgeApp::
 open_tab` is the only place that decides "open" vs "focus" (clicking

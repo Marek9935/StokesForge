@@ -104,10 +104,14 @@ fn main() -> anyhow::Result<()> {
 
     // The logo of an official build, read once (#388); `None` without it.
     let logo = stokesforge_app::app_logo::load();
+    // The last size and maximized state of the main window (#582); the default
+    // when nothing valid is kept.
+    let window = preferences.main_window().unwrap_or_default();
     let options = eframe::NativeOptions {
         viewport: stokesforge_app::app_logo::main_viewport(logo.as_ref())
             .with_title(state.window_title())
-            .with_inner_size([1100.0, 700.0]),
+            .with_inner_size(window.size())
+            .with_maximized(window.maximized),
         event_loop_builder: Some(Box::new(configure_window_backend)),
         // egui-wgpu queues two frames by default (maximum throughput); a
         // single one (low latency) removes a frame of delay between the
