@@ -377,7 +377,30 @@ fail; without the undamped verification step,
 indetermination threshold (1e-6), `the_issue_case_gives_the_linear_model_uncertainties`
 fails. Beyond X ≈ 3e7, the slope of a free line is declared undetermined
 (uncertainty omitted, warning): the noise of the finite differences (≈ 2e-10)
-no longer separates the weak direction there.
+no longer separates the weak direction there. The floor of the step is per kind
+of slot, see "Difference step (#591)" below.
+
+### Difference step (#591)
+
+The floor of the difference step of a slot no longer comes from the largest free
+parameter: a Y-unit slot reads the scale of Y, an X-unit slot (center, width, decay
+time) the span of X, and a slot of unknown kind (power exponent, free model) its own
+relative step, falling back to the largest parameter when its value is 0 or its
+column is lost in rounding. A step never reaches a bound the value is strictly
+inside of. The Levenberg-Marquardt step equilibrates the columns before the QR
+(a Gaussian of height 1e15 has columns of 1e15 and 1). `stokesforge-analysis/tests/jacobian_step.rs`:
+Gaussian at A = 1 vs 1e15 (automatic start and started off-center), center exactly
+at 0, exponential, global fit of a small and a huge curve, peak decomposition,
+reconvolution, Y x 1e-12, free-model Gaussian at 1e15, free line started at 0.
+Witnesses by mutation: the common largest-parameter floor for Y and X slots fails
+the Gaussian, center-at-0, exponential (1e30), global, peaks and reconvolution tests;
+the largest-parameter floor for slots of unknown kind fails the free-model Gaussian
+and `the_held_offsets_stay_consistent_with_the_linear_model` (`x_offset.rs`); removing the bound cap fails
+`the_difference_step_never_reaches_a_bound` (`solver.rs`). Not separable by a
+witness: tagging only (an untagged slot now takes its own step), the zero-value
+fallback (the lost-column check also catches it), the Y x 1e-12 case, and the offset
+of `x_offset.rs` (up to 6e6, same result under both rules). Tests of the #294
+refinement above stay green unchanged.
 
 ### Numerical determinism of analysis (#332)
 

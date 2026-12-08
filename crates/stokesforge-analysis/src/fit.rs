@@ -279,6 +279,7 @@ fn fit_one(
         }
     }
     let guess = model.guess(&input.series);
+    let scales = model.param_scales();
     let slots: Vec<Slot> = (0..k)
         .map(|j| {
             let s = setting(spec, j);
@@ -289,6 +290,7 @@ fn fit_one(
                 fixed: s.fixed,
                 min: s.min.unwrap_or(def.min),
                 max: s.max.unwrap_or(def.max),
+                step: scales[j],
             }
         })
         .collect();
@@ -411,6 +413,7 @@ fn fit_together(
 ) -> Result<FitReport, AnalysisError> {
     let k = model.param_count();
     let guesses: Vec<Vec<f64>> = inputs.iter().map(|i| model.guess(&i.series)).collect();
+    let scales = model.param_scales();
     let mut slots: Vec<Slot> = Vec::new();
     // map[series][param] = slot index.
     let mut map = vec![vec![0usize; k]; inputs.len()];
@@ -423,6 +426,7 @@ fn fit_together(
             fixed: s.fixed,
             min: s.min.unwrap_or(def.min),
             max: s.max.unwrap_or(def.max),
+            step: scales[j],
         };
         if s.shared {
             // Starting value: mean of the estimates of the curves.
