@@ -583,6 +583,23 @@ fn a_bold_title_in_a_system_font_is_exported_bold() {
     assert_eq!(attribute(tag, "font-weight"), None, "{tag}");
 }
 
+/// #584: a bold title in the embedded Fira Sans (the graph font, no
+/// `#text(font:)`) is written with weight 700 and the family Fira Sans.
+#[test]
+fn a_bold_title_in_an_embedded_family_is_exported_bold() {
+    use stokesforge_render_svg::SvgTextMode::Text;
+    let mut spec = rich_spec();
+    spec.text_font = "Fira Sans".to_owned();
+    spec.title = "#strong[Boldtitle]".to_owned();
+    let svg = svg_mode(&spec, Text);
+    let tag = text_tag(&svg, "Boldtitle").expect("title missing");
+    assert_eq!(attribute(tag, "font-weight"), Some("700"), "{tag}");
+    assert!(
+        attribute(tag, "font-family").unwrap().contains("Fira Sans"),
+        "{tag}"
+    );
+}
+
 /// #586: the weight written in Text mode is the one Typst draws: a bold word in
 /// the default variable font (file weight 400) is exported as 700.
 #[test]
@@ -779,4 +796,26 @@ fn a_bold_title_in_the_default_font_is_bold_in_the_pdf() {
 fn a_plain_title_in_the_default_font_embeds_one_noto_face() {
     let fonts = noto_fonts(&pdf_with_title("Plain Plain"));
     assert_eq!(fonts.len(), 1, "one regular instance: {fonts:?}");
+}
+
+/// #584 on top of #586: a bold italic word in the embedded Fira Sans reaches
+/// the PDF with its own face, not the regular one (Fira Sans is not installed
+/// on the test machines, so only the embedded faces can provide it).
+#[test]
+fn a_bold_italic_fira_word_embeds_the_bold_italic_face_in_the_pdf() {
+    let pdf = pdf_with_title("#text(font: \"Fira Sans\")[#strong[#emph[Boldtitle]]]");
+    let doc = lopdf::Document::load_mem(&pdf).expect("readable PDF");
+    let names: Vec<String> = doc
+        .objects
+        .values()
+        .filter_map(|object| object.as_dict().ok())
+        .filter_map(|font| font.get(b"BaseFont").ok()?.as_name().ok())
+        .map(|name| String::from_utf8_lossy(name).into_owned())
+        .collect();
+    assert!(
+        names
+            .iter()
+            .any(|name| name.contains("FiraSans-BoldItalic")),
+        "{names:?}"
+    );
 }

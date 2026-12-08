@@ -22486,3 +22486,110 @@ fn a_malformed_crlf_text_is_kept_with_lf_and_stays_refused() {
     let view = state.settings_view(settings).expect("view");
     assert_eq!(view.error.expect("refused").line, 2);
 }
+
+// -- Issue #584: the orange message of a missing face after a font gesture --
+
+/// The text of the status line when it is orange, else `None`.
+fn orange(state: &AppState) -> Option<String> {
+    state
+        .status()
+        .filter(|message| message.level == StatusLevel::Warning)
+        .map(|message| message.text.clone())
+}
+
+/// #584 S2: picking a font for a title that already has bold italic runs
+/// warns when the new family lacks the face, not when it has it, and not on
+/// Undo. Witness: dropping the check after `SetTextFont` loses the first
+/// warning; warning on any gap rather than a new one, or on Undo, fails the
+/// later asserts.
+#[test]
+fn a_font_pick_under_bold_italic_text_says_the_missing_face() {
+    use stokesforge_plot::{TextFont, TextTarget};
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (_session, mut state, graph) = demo_with_graph(dir.path());
+    let pick = |state: &mut AppState, family: &str| {
+        state.dispatch(Action::SetTextFont {
+            graph,
+            target: TextTarget::Title,
+            font: TextFont {
+                family: family.into(),
+                ..Default::default()
+            },
+        });
+    };
+    state.dispatch(Action::SetTextContent {
+        graph,
+        target: TextTarget::Title,
+        text: "#strong[#emph[x]]".into(),
+    });
+    pick(&mut state, "Fira Sans");
+    assert_eq!(orange(&state), None);
+    pick(&mut state, "Libertinus Sans");
+    let said = orange(&state).expect("orange message");
+    assert!(said.contains("Libertinus Sans"), "{said}");
+    // The gap is already there: the next gesture on the same family is quiet.
+    state.dispatch(Action::SetTextFont {
+        graph,
+        target: TextTarget::Title,
+        font: TextFont {
+            family: "Libertinus Sans".into(),
+            size: Some(30.0),
+            ..Default::default()
+        },
+    });
+    assert_eq!(orange(&state), None);
+    pick(&mut state, "Fira Sans");
+    assert_eq!(orange(&state), None);
+    pick(&mut state, "Libertinus Sans");
+    assert!(orange(&state).is_some());
+    state.dispatch(Action::Undo);
+    assert_eq!(orange(&state), None);
+}
+
+/// #584 S3: the font of the whole graph (what the Graph Properties window
+/// commits) warns when a text that asks for bold italic inherits it.
+/// Witness: a check limited to `SetTextFont` says nothing here.
+#[test]
+fn the_graph_font_under_bold_italic_text_says_the_missing_face() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (_session, mut state, graph) = demo_with_graph(dir.path());
+    let mut spec = graph_spec(&state, graph);
+    spec.title = "#strong[#emph[x]]".into();
+    state.dispatch(Action::SetPlotSpec { graph, spec });
+    assert_eq!(orange(&state), None);
+    let mut spec = graph_spec(&state, graph);
+    spec.text_font = "Libertinus Sans".into();
+    state.dispatch(Action::SetPlotSpec { graph, spec });
+    let said = orange(&state).expect("orange message");
+    assert!(said.contains("Libertinus Sans"), "{said}");
+    // Same gap, another edit of the graph: quiet.
+    let mut spec = graph_spec(&state, graph);
+    spec.text_scale = Some(1.2);
+    state.dispatch(Action::SetPlotSpec { graph, spec });
+    assert_eq!(orange(&state), None);
+    // A font that has the face: quiet.
+    let mut spec = graph_spec(&state, graph);
+    spec.text_font = "Fira Sans".into();
+    state.dispatch(Action::SetPlotSpec { graph, spec });
+    assert_eq!(orange(&state), None);
+}
+
+/// #584 S3 in the Graph Properties window: the window's history macro ends
+/// with its own notice ("Edit Graph Properties"), which hides the orange line
+/// of the font change, so it is said again when the window closes. Witness:
+/// without the second saying, the status after `close_plot_settings` is plain.
+#[test]
+fn the_missing_face_of_a_graph_font_survives_the_window_close() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (_session, mut state, graph) = demo_with_graph(dir.path());
+    let mut spec = graph_spec(&state, graph);
+    spec.title = "#strong[#emph[x]]".into();
+    state.dispatch(Action::SetPlotSpec { graph, spec });
+    state.dispatch(PlotTarget::Title.open_settings(graph));
+    state.plot_edit_mut().expect("draft").spec.text_font = "Libertinus Sans".into();
+    state.commit_plot_edit();
+    assert!(orange(&state).is_some(), "said at the commit");
+    state.close_plot_settings();
+    let said = orange(&state).expect("said again at the close");
+    assert!(said.contains("Libertinus Sans"), "{said}");
+}

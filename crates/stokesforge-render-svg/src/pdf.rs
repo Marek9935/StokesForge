@@ -191,7 +191,9 @@ pub(crate) fn ensure_embedded_fallback(fontdb: &mut fontdb::Database) {
     // (`font-family="'Noto Sans', sans-serif"`): without these fonts in the
     // database, `usvg` silently drops the text instead of falling back.
     for set in FontSet::ALL {
-        fontdb.load_font_data(set.sans_bytes().to_vec());
+        for face in set.sans_faces() {
+            fontdb.load_font_data(face.to_vec());
+        }
         fontdb.load_font_data(set.math_bytes().to_vec());
     }
 }
@@ -289,6 +291,34 @@ mod tests {
             fontdb.query(&sans_serif_query()).is_some(),
             "the fallback must guarantee a resolution of `sans-serif`"
         );
+    }
+
+    /// #584: the bold and italic faces of Fira Sans and Libertinus Sans are in
+    /// the database too, so a Text-mode SVG with `font-weight="700"` finds a
+    /// real face in the PNG and PDF exports.
+    #[test]
+    fn the_fallback_loads_the_bold_and_italic_faces() {
+        use fontdb::{Family, Query, Style, Weight};
+        let mut fontdb = fontdb::Database::new();
+        ensure_embedded_fallback(&mut fontdb);
+        for set in [FontSet::Fira, FontSet::Libertinus] {
+            let name = set.sans_family_name();
+            let face = |weight: Weight, style: Style| {
+                let id = fontdb
+                    .query(&Query {
+                        families: &[Family::Name(name)],
+                        weight,
+                        style,
+                        ..Query::default()
+                    })
+                    .expect("family loaded");
+                fontdb.face(id).expect("face info").clone()
+            };
+            let bold = face(Weight::BOLD, Style::Normal);
+            assert_eq!(bold.weight, Weight::BOLD, "{name}: bold");
+            let italic = face(Weight::NORMAL, Style::Italic);
+            assert_eq!(italic.style, Style::Italic, "{name}: italic");
+        }
     }
 
     #[test]
