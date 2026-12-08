@@ -1195,5 +1195,24 @@
     ],
     "source_url": "https://raw.githubusercontent.com/LaurenzV/krilla/3ffdf0588cf98050aad6edba51ca70162e1fb5b5/LICENSE_MIT",
     "sha256": "9d1eb142840c7acfd5511b4dd298cece3f0053f5809228906445cd8a3365592f"
+  },
+  {
+    "repository": "LaurenzV/krilla",
+    "commit": "3ffdf0588cf98050aad6edba51ca70162e1fb5b5",
+    "license": "MIT OR Apache-2.0 (acknowledgements of adapted code: resvg, typst, svg2pdf, vello)",
+    "crates": [
+      {
+        "name": "krilla",
+        "version": "0.8.2",
+        "path_in_vcs": "crates/krilla"
+      },
+      {
+        "name": "krilla-svg",
+        "version": "0.8.1",
+        "path_in_vcs": "crates/krilla-svg"
+      }
+    ],
+    "source_url": "https://raw.githubusercontent.com/LaurenzV/krilla/3ffdf0588cf98050aad6edba51ca70162e1fb5b5/NOTICE.md",
+    "sha256": "7aa87a70e18c9c160b5a14e24b46a8e407858b21fed635920c701657b4bd7976"
   }
 ]
