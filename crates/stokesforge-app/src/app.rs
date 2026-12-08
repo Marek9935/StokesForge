@@ -2018,6 +2018,7 @@ impl StokesForgeApp {
             _ => None,
         };
         self.state.dispatch(action);
+        self.say_pending_face_warning(ctx);
         if let Some(text) = self.state.take_object_clipboard_text() {
             ctx.copy_text(text);
         }

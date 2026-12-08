@@ -2375,6 +2375,16 @@ busy-stop = Arrêter
     .hint = Arrête le travail en cours
 status-import-stopped = Import arrêté. Rien n'a été importé
 status-figure-grew = L'image a dépassé la place gardée par la taille de figure Fixe. La zone de tracé a gardé sa taille
+status-font-face-missing =
+    { $family } n'existe pas en { $face ->
+        [bold] gras
+        [italic] italique
+       *[bold-italic] gras italique
+    } : affiché { $shown ->
+        [regular] en romain
+        [bold] en gras
+       *[italic] en italique
+    }.
 status-ranges-written =
     { $count ->
         [one] La plage des axes de { $count } graphique a été écrite d'après les données. Enregistrez pour la conserver

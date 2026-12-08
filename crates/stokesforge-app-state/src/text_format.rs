@@ -163,6 +163,124 @@ pub fn apply(text: &str, selection: Range<usize>, format: &TextFormat) -> Format
     }
 }
 
+/// Whether the whole of `range` (character indices; `n..n` is a cursor) sits
+/// inside a `#strong[…]` and inside a `#emph[…]`, as `(bold, italic)` (#584).
+///
+/// A lexical read of the markup, like [`apply`]: it counts the `#strong[` and
+/// `#emph[` calls around the range, matching every other `[` with its `]`
+/// (a `\[` is skipped). A range that starts or ends outside the tag does not
+/// count; hand-typed `#text(weight: …)` is not read.
+pub fn styles_at(text: &str, range: Range<usize>) -> (bool, bool) {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Kind {
+        Strong,
+        Emph,
+        Other,
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let (start, end) = if range.start <= range.end {
+        (range.start, range.end)
+    } else {
+        (range.end, range.start)
+    };
+    let starts_with = |at: usize, word: &str| {
+        word.chars()
+            .enumerate()
+            .all(|(offset, c)| chars.get(at + offset) == Some(&c))
+    };
+    // (kind, first index inside the brackets) of the open tags.
+    let mut open: Vec<(Kind, usize)> = Vec::new();
+    let (mut bold, mut italic) = (false, false);
+    let mut judge = |kind: Kind, from: usize, to: usize| {
+        if from <= start && end <= to {
+            match kind {
+                Kind::Strong => bold = true,
+                Kind::Emph => italic = true,
+                Kind::Other => {}
+            }
+        }
+    };
+    let mut at = 0;
+    while at < chars.len() {
+        match chars[at] {
+            '\\' => at += 1,
+            '[' => {
+                let kind = if at >= 7 && starts_with(at - 7, "#strong") {
+                    Kind::Strong
+                } else if at >= 5 && starts_with(at - 5, "#emph") {
+                    Kind::Emph
+                } else {
+                    Kind::Other
+                };
+                open.push((kind, at + 1));
+            }
+            ']' => {
+                if let Some((kind, from)) = open.pop() {
+                    judge(kind, from, at);
+                }
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    for (kind, from) in open {
+        judge(kind, from, chars.len());
+    }
+    (bold, italic)
+}
+
+/// Every `(bold, italic)` combination in effect on the characters of `range`
+/// (character indices), in order of first appearance and without duplicates
+/// (#584). Like [`styles_at`] a lexical read, but per character: a selection
+/// that holds an `#emph[…]` inside a `#strong[…]` it was wrapped in has the
+/// combination `(true, true)` there, which [`styles_at`] does not see (the
+/// range as a whole is not inside the `#emph`). An empty range is a cursor:
+/// the result is [`styles_at`] of it.
+pub fn styles_in(text: &str, range: Range<usize>) -> Vec<(bool, bool)> {
+    let (start, end) = if range.start <= range.end {
+        (range.start, range.end)
+    } else {
+        (range.end, range.start)
+    };
+    if start == end {
+        return vec![styles_at(text, start..end)];
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let starts_with = |at: usize, word: &str| {
+        word.chars()
+            .enumerate()
+            .all(|(offset, c)| chars.get(at + offset) == Some(&c))
+    };
+    // 's' strong, 'e' emph, 'o' any other bracket.
+    let mut open: Vec<char> = Vec::new();
+    let mut found: Vec<(bool, bool)> = Vec::new();
+    let mut at = 0;
+    while at < chars.len() && at < end {
+        if at >= start {
+            let style = (open.contains(&'s'), open.contains(&'e'));
+            if !found.contains(&style) {
+                found.push(style);
+            }
+        }
+        match chars[at] {
+            '\\' => at += 1,
+            '[' => open.push(if at >= 7 && starts_with(at - 7, "#strong") {
+                's'
+            } else if at >= 5 && starts_with(at - 5, "#emph") {
+                'e'
+            } else {
+                'o'
+            }),
+            ']' => {
+                open.pop();
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,6 +288,35 @@ mod tests {
     fn applied(text: &str, selection: Range<usize>, format: TextFormat) -> (String, Range<usize>) {
         let done = apply(text, selection, &format);
         (done.text, done.selection)
+    }
+
+    /// #584: the bold and italic a range sits in, read from the tags.
+    #[test]
+    fn styles_at_counts_the_tags_around_the_range() {
+        let text = "#strong[#emph[x]]";
+        assert_eq!(styles_at(text, 14..15), (true, true));
+        assert_eq!(styles_at("#emph[a] #strong[b]", 17..18), (true, false));
+        assert_eq!(styles_at("#emph[a] #strong[b]", 6..7), (false, true));
+        // A cursor between the tags.
+        assert_eq!(styles_at("#strong[]", 8..8), (true, false));
+        // The whole range must be inside: a selection across the tag is not.
+        assert_eq!(styles_at("a #strong[b] c", 0..14), (false, false));
+        assert_eq!(styles_at("a #strong[b] c", 0..1), (false, false));
+        // Another call or an escaped bracket does not count.
+        assert_eq!(styles_at("#sub[x]", 5..6), (false, false));
+        assert_eq!(styles_at("#strong[\\]x]", 10..11), (true, false));
+        assert_eq!(styles_at("#strong[x", 8..9), (true, false));
+    }
+
+    /// #584: a selection wrapped around an `#emph` has the combined style on
+    /// the letter, which the whole-range read misses.
+    #[test]
+    fn styles_in_sees_each_character_of_the_range() {
+        let text = "#strong[#emph[x]] y";
+        assert_eq!(styles_at(text, 8..16), (true, false));
+        assert!(styles_in(text, 8..16).contains(&(true, true)));
+        assert_eq!(styles_in("#emph[a] #strong[b]", 0..19).len(), 3);
+        assert_eq!(styles_in("#strong[]", 8..8), vec![(true, false)]);
     }
 
     #[test]

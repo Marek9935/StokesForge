@@ -81,6 +81,7 @@ use stokesforge_session::{RecalcEnd, SessionHandle, SessionResult, Snapshot};
 
 use crate::cell_sides;
 use crate::errors;
+use crate::face_gaps;
 use crate::history_text::history_text;
 use crate::preferences::{ObjectManagerGroup, ObjectManagerSettings, Preferences};
 use crate::selection::{ColumnRanks, GridCursor, Selection};
@@ -3841,6 +3842,9 @@ pub struct AppState {
     gesture_id: u64,
     /// How deep the `dispatch` calls nest: the outermost call is the gesture.
     gesture_depth: u32,
+    /// A font gesture is being checked for missing faces (#584): the inner
+    /// dispatches of the same gesture do not check again.
+    face_check_active: bool,
     /// Above zero while a background pass runs (poll, autosave): its messages
     /// belong to no gesture (#453).
     background_depth: u32,
@@ -3890,6 +3894,10 @@ pub struct AppState {
     /// ("Edit Graph Properties"), which would hide the warning, so the warning
     /// is given again when the window closes.
     figure_grew_in_window: bool,
+    /// The same for a missing face (#584): a font change made in the window
+    /// that gave bold or italic text a family without that face, said again
+    /// at close if the gap is still there.
+    face_gap_in_window: Option<(NodeId, face_gaps::FaceGapNote)>,
     /// Colors saved for the user, outside the project (see
     /// [`crate::user_colors`]).
     user_colors: UserColors,
@@ -4188,6 +4196,7 @@ impl AppState {
             recorded_count: 0,
             gesture_id: 0,
             gesture_depth: 0,
+            face_check_active: false,
             background_depth: 0,
             last_error_gesture: None,
             status_history_open: false,
@@ -4208,6 +4217,7 @@ impl AppState {
             plot_settings: None,
             plot_macro_open: false,
             figure_grew_in_window: false,
+            face_gap_in_window: None,
             user_colors: UserColors::load(),
             // Next to the preferences actually in use: a test that injects a
             // preferences file never reads the real library of the machine.
@@ -6518,6 +6528,7 @@ impl AppState {
         if self.plot_macro_open {
             self.plot_macro_open = false;
             self.figure_grew_in_window = false;
+            self.face_gap_in_window = None;
             if let Err(err) = self.handle.abort_macro() {
                 self.fail(tr!(
                     "error-plot-settings-cancel",
@@ -6560,6 +6571,15 @@ impl AppState {
         // figure: say it again (#405).
         if std::mem::take(&mut self.figure_grew_in_window) {
             self.warn(tr!("status-figure-grew"));
+        }
+        // Same for a missing face (#584), if it is still there.
+        if let Some((graph, note)) = self.face_gap_in_window.take() {
+            let still = self
+                .plot_spec(graph)
+                .is_some_and(|spec| face_gaps::face_gaps(&spec).contains(&note));
+            if still {
+                self.warn(note.message());
+            }
         }
     }
 
@@ -6837,7 +6857,64 @@ impl AppState {
     /// Python script" at the top of this module. This is what makes this method
     /// safe to call from the rendering loop for any action.
     pub fn dispatch(&mut self, action: Action) {
-        self.gesture(|state| state.dispatch_action(action));
+        let graphs = self.font_gesture_graphs(&action);
+        self.gesture(|state| {
+            if graphs.is_empty() || state.face_check_active {
+                state.dispatch_action(action);
+            } else {
+                state.with_face_check(&graphs, |state| state.dispatch_action(action));
+            }
+        });
+    }
+
+    /// The graphs whose fonts `action` may change under existing text (#584):
+    /// the font of a zone or of a free text, the whole spec of the graph (the
+    /// Graph Properties window), a theme. Undo and Redo are not among them.
+    fn font_gesture_graphs(&self, action: &Action) -> Vec<NodeId> {
+        match action {
+            Action::SetTextFont { graph, .. }
+            | Action::SetAnnotation { graph, .. }
+            | Action::SetPlotSpec { graph, .. } => vec![*graph],
+            Action::ApplyTheme { graphs, .. } | Action::PasteTheme { graphs } => graphs.clone(),
+            Action::ConfirmApplyTheme => self
+                .apply_theme_window
+                .as_ref()
+                .filter(|window| !window.into_draft())
+                .map(|window| window.graphs().to_vec())
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Runs `change`, then says in orange, once, the first face a text of one
+    /// of `graphs` asks for and its font lacks, if the change caused it (a gap
+    /// that was already there says nothing) (#584, S-R18: the line comes after
+    /// the command's own).
+    fn with_face_check(&mut self, graphs: &[NodeId], change: impl FnOnce(&mut Self)) {
+        let before: Vec<_> = graphs
+            .iter()
+            .map(|graph| {
+                let gaps = self
+                    .plot_spec(*graph)
+                    .map(|spec| face_gaps::face_gaps(&spec));
+                (*graph, gaps.unwrap_or_default())
+            })
+            .collect();
+        self.face_check_active = true;
+        change(self);
+        self.face_check_active = false;
+        for (graph, before) in before {
+            let Some(spec) = self.plot_spec(graph) else {
+                continue;
+            };
+            if let Some(note) = face_gaps::first_new_gap(&before, &face_gaps::face_gaps(&spec)) {
+                self.warn(note.message());
+                if self.plot_macro_open {
+                    self.face_gap_in_window = Some((graph, note));
+                }
+                return;
+            }
+        }
     }
 
     /// Runs `body` as one gesture (#453): the messages it says belong

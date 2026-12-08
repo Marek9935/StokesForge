@@ -108,19 +108,34 @@ impl FontSet {
         }
     }
 
-    /// The raw bytes of the text font file, embedded in the binary at compile
-    /// time.
+    /// The raw bytes of the text font file (the Regular face), embedded in the
+    /// binary at compile time: the first of [`FontSet::sans_faces`].
     pub fn sans_bytes(self) -> &'static [u8] {
+        self.sans_faces()[0]
+    }
+
+    /// Every embedded face of the text font, Regular first (#584): the bold
+    /// and italic faces the text format bar asks for through `#strong` and
+    /// `#emph`. Libertinus Sans has no Bold Italic file; Noto Sans is two
+    /// variable files (upright, italic). The only place that embeds a text
+    /// font file.
+    pub fn sans_faces(self) -> &'static [&'static [u8]] {
         match self {
-            FontSet::Libertinus => {
-                include_bytes!("../../../vendor/fonts/libertinus-sans/LibertinusSans-Regular.otf")
-            }
-            FontSet::Fira => {
-                include_bytes!("../../../vendor/fonts/fira-sans/FiraSans-Regular.ttf")
-            }
-            FontSet::Noto => {
-                include_bytes!("../../../vendor/fonts/noto-sans/NotoSans-Variable.ttf")
-            }
+            FontSet::Libertinus => &[
+                include_bytes!("../../../vendor/fonts/libertinus-sans/LibertinusSans-Regular.otf"),
+                include_bytes!("../../../vendor/fonts/libertinus-sans/LibertinusSans-Bold.otf"),
+                include_bytes!("../../../vendor/fonts/libertinus-sans/LibertinusSans-Italic.otf"),
+            ],
+            FontSet::Fira => &[
+                include_bytes!("../../../vendor/fonts/fira-sans/FiraSans-Regular.ttf"),
+                include_bytes!("../../../vendor/fonts/fira-sans/FiraSans-Bold.ttf"),
+                include_bytes!("../../../vendor/fonts/fira-sans/FiraSans-Italic.ttf"),
+                include_bytes!("../../../vendor/fonts/fira-sans/FiraSans-BoldItalic.ttf"),
+            ],
+            FontSet::Noto => &[
+                include_bytes!("../../../vendor/fonts/noto-sans/NotoSans-Variable.ttf"),
+                include_bytes!("../../../vendor/fonts/noto-sans/NotoSans-Italic-Variable.ttf"),
+            ],
         }
     }
 
@@ -524,9 +539,10 @@ mod tests {
     /// placeholder: each must parse with `skrifa`, the same library `epaint`
     /// uses to lay them out.
     #[test]
-    fn the_six_embedded_files_are_valid_fonts() {
+    fn the_embedded_files_are_valid_fonts() {
         for set in FontSet::ALL {
-            for bytes in [set.sans_bytes(), set.math_bytes()] {
+            let all = set.sans_faces().iter().copied().chain([set.math_bytes()]);
+            for bytes in all {
                 assert!(!bytes.is_empty(), "{set:?}: empty file");
                 skrifa::FontRef::new(bytes)
                     .unwrap_or_else(|err| panic!("{set:?}: invalid font ({err})"));
@@ -544,10 +560,12 @@ mod tests {
         use skrifa::string::StringId;
 
         for set in FontSet::ALL {
-            for (bytes, expected) in [
-                (set.sans_bytes(), set.sans_family_name()),
-                (set.math_bytes(), set.math_family_name()),
-            ] {
+            let files = set
+                .sans_faces()
+                .iter()
+                .map(|bytes| (*bytes, set.sans_family_name()))
+                .chain([(set.math_bytes(), set.math_family_name())]);
+            for (bytes, expected) in files {
                 let font = skrifa::FontRef::new(bytes)
                     .unwrap_or_else(|err| panic!("{set:?}: invalid font ({err})"));
                 let name = font.name().unwrap_or_else(|err| {
@@ -572,5 +590,35 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// #584: each set embeds exactly the faces the format bar can use, as
+    /// (weight, italic) pairs. Libertinus has no Bold Italic; Noto's two
+    /// files are variable (`wght` axis, weight 400 by default).
+    #[test]
+    fn each_set_embeds_the_expected_faces() {
+        fn faces(set: FontSet) -> Vec<(u16, bool)> {
+            set.sans_faces()
+                .iter()
+                .map(|bytes| {
+                    let font = typst::text::Font::new(typst::foundations::Bytes::new(*bytes), 0)
+                        .expect("readable");
+                    let variant = font.info().variant;
+                    (
+                        variant.weight.to_number(),
+                        variant.style != typst::text::FontStyle::Normal,
+                    )
+                })
+                .collect()
+        }
+        assert_eq!(
+            faces(FontSet::Fira),
+            [(400, false), (700, false), (400, true), (700, true)]
+        );
+        assert_eq!(
+            faces(FontSet::Libertinus),
+            [(400, false), (700, false), (400, true)]
+        );
+        assert_eq!(faces(FontSet::Noto), [(400, false), (400, true)]);
     }
 }

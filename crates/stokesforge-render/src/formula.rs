@@ -492,6 +492,7 @@ impl FormulaWorld {
     /// Math) resolved by [`crate::fonts::resolve`].
     fn new(markup: String, sans: Font, math: Font, extras: Vec<Font>) -> Result<Self, String> {
         let mut fonts = vec![sans, math];
+        fonts.extend(sibling_faces(&fonts[0]));
         fonts.extend(noto_italic());
         fonts.extend(extras);
         let book = FontBook::from_fonts(&fonts);
@@ -757,21 +758,42 @@ fn compile_markup(
     Ok(Compiled { document })
 }
 
+/// The readable faces of the embedded text font of `set`, Regular first,
+/// built once (#584). A face that does not parse is skipped, never an error
+/// (invariant 10).
+fn embedded_faces(set: FontSet) -> &'static [Font] {
+    static FACES: [OnceLock<Vec<Font>>; 3] = [OnceLock::new(), OnceLock::new(), OnceLock::new()];
+    let at = FontSet::ALL
+        .iter()
+        .position(|candidate| *candidate == set)
+        .unwrap_or(0);
+    FACES[at].get_or_init(|| {
+        set.sans_faces()
+            .iter()
+            .filter_map(|bytes| Font::new(Bytes::new(*bytes), 0))
+            .collect()
+    })
+}
+
+/// The other faces (Bold, Italic, ...) of `sans` when it is the embedded
+/// Regular of Fira Sans or Libertinus Sans, so that `#strong` and `#emph`
+/// find them without any `#text(font:)` (#584). Noto's italic is
+/// [`noto_italic`]; a system font brings its own faces.
+fn sibling_faces(sans: &Font) -> Vec<Font> {
+    let data: &[u8] = sans.data();
+    FontSet::ALL
+        .iter()
+        .filter(|set| **set != FontSet::Noto)
+        .find(|set| std::ptr::eq(data.as_ptr(), set.sans_bytes().as_ptr()))
+        .map(|set| embedded_faces(*set).iter().skip(1).cloned().collect())
+        .unwrap_or_default()
+}
+
 /// The italic face of Noto Sans, always known to the `World`: Typst does not
 /// fabricate italics, and the "italic" button of the text format bar (issue
 /// #63) would have no effect with the upright face alone.
 fn noto_italic() -> Option<Font> {
-    static ITALIC: OnceLock<Option<Font>> = OnceLock::new();
-    ITALIC
-        .get_or_init(|| {
-            Font::new(
-                Bytes::new(include_bytes!(
-                    "../../../vendor/fonts/noto-sans/NotoSans-Italic-Variable.ttf"
-                )),
-                0,
-            )
-        })
-        .clone()
+    embedded_faces(FontSet::Noto).get(1).cloned()
 }
 
 /// The family names a text requests itself, through `#text(font: "Name")`
@@ -824,14 +846,84 @@ fn requested_fonts(text: &str) -> Vec<Font> {
         .collect()
 }
 
+/// The face Typst would actually draw for a family when the text format bar
+/// asked for bold and/or italic and the family lacks it (#584).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FaceGap {
+    /// The face drawn is bold.
+    pub shown_bold: bool,
+    /// The face drawn is italic.
+    pub shown_italic: bool,
+}
+
+/// Whether `font` is bold for our purposes: a real bold face, or a variable
+/// font with a `wght` axis (which Typst drives to the requested weight).
+fn font_is_bold(font: &Font) -> bool {
+    font.info().variant.weight.to_number() >= 600
+        || font
+            .info()
+            .axes
+            .iter()
+            .any(|axis| axis.tag == typst::text::Tag::from_bytes(b"wght"))
+}
+
+/// Says whether `family` has no face for the asked `bold` / `italic`
+/// combination, and what Typst draws instead (`None`: the face exists, the
+/// family is unknown, or nothing was asked). The face is selected the way
+/// Typst does it (`FontBook::select`: style first, then weight), among the
+/// faces [`load_named_font`] knows — embedded or system. Memoized by family.
+pub fn face_gap(family: &str, bold: bool, italic: bool) -> Option<FaceGap> {
+    if !bold && !italic {
+        return None;
+    }
+    type Entry = Option<std::sync::Arc<(FontBook, Vec<Font>)>>;
+    static KNOWN: OnceLock<std::sync::Mutex<std::collections::HashMap<String, Entry>>> =
+        OnceLock::new();
+    let entry = {
+        let mut known = KNOWN
+            .get_or_init(Default::default)
+            .lock()
+            .unwrap_or_else(|err| err.into_inner());
+        known
+            .entry(family.to_owned())
+            .or_insert_with(|| {
+                let fonts = load_named_font(family);
+                (!fonts.is_empty()).then(|| {
+                    let book = FontBook::from_fonts(&fonts);
+                    std::sync::Arc::new((book, fonts))
+                })
+            })
+            .clone()
+    }?;
+    let (book, fonts) = &*entry;
+    let variant = typst::text::FontVariant::new(
+        if italic {
+            typst::text::FontStyle::Italic
+        } else {
+            typst::text::FontStyle::Normal
+        },
+        if bold {
+            typst::text::FontWeight::BOLD
+        } else {
+            typst::text::FontWeight::REGULAR
+        },
+        typst::text::FontStretch::NORMAL,
+    );
+    let font = fonts.get(book.select(&family.to_lowercase(), variant)?)?;
+    let shown_italic = font.info().variant.style != typst::text::FontStyle::Normal;
+    let shown_bold = font_is_bold(font);
+    ((italic && !shown_italic) || (bold && !shown_bold)).then_some(FaceGap {
+        shown_bold,
+        shown_italic,
+    })
+}
+
 fn load_named_font(name: &str) -> Vec<Font> {
     if let Some(set) = FontSet::ALL
         .iter()
         .find(|set| set.sans_family_name() == name)
     {
-        return embedded_font(set.sans_bytes(), "sans")
-            .into_iter()
-            .collect();
+        return embedded_faces(*set).to_vec();
     }
     // A Math font (the one `math_family_for` associates).
     if let Some(set) = FontSet::ALL
@@ -1362,6 +1454,76 @@ mod tests {
         let (sans, math) = noto();
         let compiled = compile(markup, 14.0, BLACK_INK, sans, math).expect("does not compile");
         find(&compiled.page().expect("no page").frame).expect("no text run")
+    }
+
+    /// (family, weight) of the first text run of an already compiled formula.
+    fn first_run_in(compiled: &Compiled) -> (String, u16) {
+        fn find(frame: &typst::layout::Frame) -> Option<(String, u16)> {
+            frame.items().find_map(|(_, item)| match item {
+                typst::layout::FrameItem::Text(run) => {
+                    let info = run.font.info();
+                    Some((info.family.clone(), info.variant.weight.to_number()))
+                }
+                typst::layout::FrameItem::Group(group) => find(&group.frame),
+                _ => None,
+            })
+        }
+        find(&compiled.page().expect("no page").frame).expect("no text run")
+    }
+
+    /// #584: the embedded Fira Sans and Libertinus Sans have real bold and
+    /// italic faces, found by `#strong` and `#emph`.
+    #[test]
+    fn embedded_families_draw_their_bold_and_italic_faces() {
+        let face = |family: &str, body: &str| {
+            first_run_face(&format!("#text(font: \"{family}\")[{body}]"))
+        };
+        let (name, weight, italic) = face("Fira Sans", "#strong[x]");
+        assert_eq!((name.as_str(), weight, italic), ("Fira Sans", 700, false));
+        let (_, weight, italic) = face("Fira Sans", "#emph[x]");
+        assert_eq!((weight, italic), (400, true));
+        let (_, weight, italic) = face("Fira Sans", "#strong[#emph[x]]");
+        assert_eq!((weight, italic), (700, true));
+        let (name, weight, italic) = face("Libertinus Sans", "#strong[x]");
+        assert_eq!(
+            (name.as_str(), weight, italic),
+            ("Libertinus Sans", 700, false)
+        );
+        let (_, weight, italic) = face("Libertinus Sans", "#emph[x]");
+        assert_eq!((weight, italic), (400, true));
+        // No Bold Italic file: Typst picks the style first, so italic Regular.
+        let (_, weight, italic) = face("Libertinus Sans", "#strong[#emph[x]]");
+        assert_eq!((weight, italic), (400, true));
+    }
+
+    /// #584: with the family chosen as the graph font (no `#text(font:)`), the
+    /// world still knows the sibling faces.
+    #[test]
+    fn the_graph_font_brings_its_bold_face() {
+        for set in [FontSet::Fira, FontSet::Libertinus] {
+            let (sans, math) = resolve_fonts(&FontChoice::Embedded(set)).expect("fonts");
+            let compiled = compile("#strong[x]", 14.0, BLACK_INK, sans, math).expect("compiles");
+            let text = first_run_in(&compiled);
+            assert_eq!(text, (set.sans_family_name().to_owned(), 700), "{set:?}");
+        }
+    }
+
+    #[test]
+    fn face_gap_names_only_the_missing_faces() {
+        let gap = face_gap("Libertinus Sans", true, true).expect("no bold italic file");
+        assert_eq!(
+            gap,
+            FaceGap {
+                shown_bold: false,
+                shown_italic: true
+            }
+        );
+        assert_eq!(face_gap("Libertinus Sans", true, false), None);
+        assert_eq!(face_gap("Libertinus Sans", false, true), None);
+        assert_eq!(face_gap("Fira Sans", true, true), None);
+        assert_eq!(face_gap("Noto Sans", true, true), None);
+        assert_eq!(face_gap("Fira Sans", false, false), None);
+        assert_eq!(face_gap("StokesForge Nonexistent Font", true, true), None);
     }
 
     /// #574: bold and italic on a system font use the family's real faces.
