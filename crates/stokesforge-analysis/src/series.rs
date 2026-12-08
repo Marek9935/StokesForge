@@ -107,36 +107,55 @@ pub fn interpolate(xs: &[f64], ys: &[f64], at: f64) -> Option<f64> {
     // Here `x0 < at < x1`, so `x1 > x0`.
     let (x0, x1) = (xs[hi - 1], xs[hi]);
     let (y0, y1) = (ys[hi - 1], ys[hi]);
-    let dx = x1 - x0;
-    let r = y0 + (y1 - y0) * (at - x0) / dx;
-    if dx.is_finite() && r.is_finite() {
-        return Some(r);
-    }
-    if [x0, x1, y0, y1].iter().all(|v| v.is_finite()) {
-        return Some(interpolate_without_overflow(x0, x1, y0, y1, at));
-    }
-    Some(r)
+    Some(lerp(x0, x1, y0, y1, at))
 }
 
-/// The same interpolation for finite points whose `x1 - x0`, `y1 - y0` or the
-/// product `(y1 - y0) * (at - x0)` overflows (#585): the fraction `t` is
-/// divided first and the result stays between `y0` and `y1`. Halving (exact
-/// except near the subnormals) is done only on the branch that needs it.
-fn interpolate_without_overflow(x0: f64, x1: f64, y0: f64, y1: f64, at: f64) -> f64 {
+/// The line through `(x0, y0)` and `(x1, y1)` at `at` (`x0 < x1`), shared by
+/// `interpolate` and the anchor baselines (#585). The fast path is the plain
+/// expression, bit for bit. It falls back to a divide-first form when
+/// `x1 - x0`, the result or the product overflows, or when the product
+/// underflows and loses its value. A point or `at` that is not finite keeps
+/// the plain result. Inside `[x0, x1]` the result stays within `[y0, y1]`;
+/// outside (extrapolation) it is neither clamped nor bounded.
+pub(crate) fn lerp(x0: f64, x1: f64, y0: f64, y1: f64, at: f64) -> f64 {
     let dx = x1 - x0;
-    let t = if dx.is_finite() {
+    let p = (y1 - y0) * (at - x0);
+    let r = y0 + p / dx;
+    let lost = p.abs() < f64::MIN_POSITIVE && y1 != y0 && at != x0;
+    if dx.is_finite() && r.is_finite() && !lost {
+        return r;
+    }
+    if [x0, x1, y0, y1, at].iter().all(|v| v.is_finite()) {
+        return lerp_divide_first(x0, x1, y0, y1, at);
+    }
+    r
+}
+
+/// Divide first: the fraction `t` is a ratio, so nothing overflows or
+/// underflows on the way. Halving (exact except near the subnormals) is done
+/// only on the branches that need it.
+fn lerp_divide_first(x0: f64, x1: f64, y0: f64, y1: f64, at: f64) -> f64 {
+    let dx = x1 - x0;
+    let mut t = if dx.is_finite() {
         (at - x0) / dx
     } else {
         (at / 2.0 - x0 / 2.0) / (x1 / 2.0 - x0 / 2.0)
     };
-    let t = t.clamp(0.0, 1.0);
+    let inside = x0 <= at && at <= x1;
+    if inside {
+        t = t.clamp(0.0, 1.0);
+    }
     let dy = y1 - y0;
     let res = if dy.is_finite() {
         y0 + t * dy
     } else {
         2.0 * (y0 / 2.0 + t * (y1 / 2.0 - y0 / 2.0))
     };
-    res.max(y0.min(y1)).min(y0.max(y1))
+    if inside {
+        res.max(y0.min(y1)).min(y0.max(y1))
+    } else {
+        res
+    }
 }
 
 /// Mean of the `count` Y values closest (in X) to `x0`: the "local mean"
@@ -243,6 +262,19 @@ mod tests {
         let (y0, y1) = (-0.005507562651072507, 0.0008610088608533248);
         let v = interpolate(&[-1e308, 1e308], &[y0, y1], at).unwrap();
         assert!(v <= y1, "{v} above {y1}");
+    }
+
+    #[test]
+    fn interpolate_keeps_a_product_that_underflows() {
+        let v = interpolate(&[0.0, 1e-200], &[0.0, 1e-200], 0.5e-200).unwrap();
+        assert!((v - 0.5e-200).abs() <= 0.5e-200 * 1e-15, "{v}");
+    }
+
+    #[test]
+    fn interpolate_is_exact_when_the_product_is_subnormal() {
+        // The product is 1e-320, subnormal: dividing it loses ~4 digits.
+        let v = interpolate(&[0.0, 2e-160], &[0.0, 1e-160], 1e-160).unwrap();
+        assert!((v - 0.5e-160).abs() <= 0.5e-160 * 1e-15, "{v}");
     }
 
     #[test]
