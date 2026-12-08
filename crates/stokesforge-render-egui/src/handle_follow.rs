@@ -108,7 +108,7 @@ impl AxisFollow {
         };
         let span = self.sign * (edge - self.anchor);
         let extent = length + self.lead + self.reserve;
-        (span > 0.0 && extent > 0.0).then(|| span / extent)
+        (span > 0.0 && extent > 0.0).then_some(span / extent)
     }
 }
 
