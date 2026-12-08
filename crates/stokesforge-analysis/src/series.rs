@@ -107,7 +107,36 @@ pub fn interpolate(xs: &[f64], ys: &[f64], at: f64) -> Option<f64> {
     // Here `x0 < at < x1`, so `x1 > x0`.
     let (x0, x1) = (xs[hi - 1], xs[hi]);
     let (y0, y1) = (ys[hi - 1], ys[hi]);
-    Some(y0 + (y1 - y0) * (at - x0) / (x1 - x0))
+    let dx = x1 - x0;
+    let r = y0 + (y1 - y0) * (at - x0) / dx;
+    if dx.is_finite() && r.is_finite() {
+        return Some(r);
+    }
+    if [x0, x1, y0, y1].iter().all(|v| v.is_finite()) {
+        return Some(interpolate_without_overflow(x0, x1, y0, y1, at));
+    }
+    Some(r)
+}
+
+/// The same interpolation for finite points whose `x1 - x0`, `y1 - y0` or the
+/// product `(y1 - y0) * (at - x0)` overflows (#585): the fraction `t` is
+/// divided first and the result stays between `y0` and `y1`. Halving (exact
+/// except near the subnormals) is done only on the branch that needs it.
+fn interpolate_without_overflow(x0: f64, x1: f64, y0: f64, y1: f64, at: f64) -> f64 {
+    let dx = x1 - x0;
+    let t = if dx.is_finite() {
+        (at - x0) / dx
+    } else {
+        (at / 2.0 - x0 / 2.0) / (x1 / 2.0 - x0 / 2.0)
+    };
+    let t = t.clamp(0.0, 1.0);
+    let dy = y1 - y0;
+    let res = if dy.is_finite() {
+        y0 + t * dy
+    } else {
+        2.0 * (y0 / 2.0 + t * (y1 / 2.0 - y0 / 2.0))
+    };
+    res.max(y0.min(y1)).min(y0.max(y1))
 }
 
 /// Mean of the `count` Y values closest (in X) to `x0`: the "local mean"
@@ -146,6 +175,76 @@ mod tests {
         let c = clean(&[1.0, 2.0, 3.0], &[1.0, 2.0]);
         assert_eq!(c.series.len(), 2);
         assert_eq!(c.skipped, 0);
+    }
+
+    fn pow2(e: i32) -> f64 {
+        let mut v = 1.0_f64;
+        let step = if e >= 0 { 2.0 } else { 0.5 };
+        for _ in 0..e.abs() {
+            v *= step;
+        }
+        v
+    }
+
+    #[test]
+    fn interpolate_survives_an_overflowing_x_difference() {
+        let (xs, ys) = ([-1e308, 1e308], [0.0, 2.0]);
+        let v = interpolate(&xs, &ys, -0.5e308).unwrap();
+        assert!((v - 0.5).abs() <= 0.5 * 1e-15, "{v}");
+        assert_eq!(interpolate(&xs, &ys, 0.0), Some(1.0));
+    }
+
+    #[test]
+    fn interpolate_is_exact_on_powers_of_two_when_x_overflows() {
+        let (xs, ys) = ([-pow2(1023), pow2(1023)], [0.0, 2.0]);
+        assert_eq!(interpolate(&xs, &ys, -pow2(1022)), Some(0.5));
+        // Halving Y would lose a bit on subnormals: 0.25 * 5 eps = 1 eps.
+        let eps = f64::from_bits(1);
+        let ys = [0.0, 5.0 * eps];
+        assert_eq!(interpolate(&xs, &ys, -pow2(1022)), Some(eps));
+    }
+
+    #[test]
+    fn interpolate_survives_an_overflowing_y_difference() {
+        assert_eq!(
+            interpolate(&[0.0, 1.0], &[-1e308, 1e308], 0.5),
+            Some(0.0)
+        );
+    }
+
+    #[test]
+    fn interpolate_survives_an_overflowing_product() {
+        let v = interpolate(&[0.0, 1e300], &[0.0, 1e300], 0.5e300).unwrap();
+        assert!((v - 0.5e300).abs() <= 0.5e300 * 1e-15, "{v}");
+    }
+
+    #[test]
+    fn interpolate_across_the_whole_range_stays_finite_bounded_and_monotone() {
+        let xs = [-f64::MAX, f64::MAX];
+        for ys in [[-f64::MAX, f64::MAX], [f64::MAX, -f64::MAX]] {
+            let mut prev: Option<f64> = None;
+            for k in 1..100 {
+                let at = (k as f64 / 50.0 - 1.0) * f64::MAX;
+                let v = interpolate(&xs, &ys, at).unwrap();
+                assert!(v.is_finite() && v.abs() <= f64::MAX, "{at}: {v}");
+                if let Some(p) = prev {
+                    if ys[0] < ys[1] {
+                        assert!(v >= p, "{p} then {v}");
+                    } else {
+                        assert!(v <= p, "{p} then {v}");
+                    }
+                }
+                prev = Some(v);
+            }
+        }
+    }
+
+    #[test]
+    fn interpolate_with_a_non_finite_y_is_not_repaired() {
+        for ys in [[f64::NAN, 1.0], [f64::INFINITY, 1.0]] {
+            let v = interpolate(&[0.0, 1.0], &ys, 0.5).unwrap();
+            assert!(!v.is_finite(), "{ys:?} gave {v}");
+        }
     }
 
     #[test]
