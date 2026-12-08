@@ -1053,11 +1053,6 @@ mod tests {
     fn grid_refuses_a_uniform_grid_whose_last_node_rounds_to_infinity() {
         // Uniform, extent exactly f64::MAX, but `0 + 3 * (MAX / 3)` rounds to
         // infinity in the identity branch.
-        let x: Vec<f64> = (0..4).map(|i| f64::MAX / 3.0 * i as f64).collect();
-        let last = x[0] + 3.0 * ((x[3] - x[0]) / 3.0);
-        if !last.is_finite() {
-            assert_eq!(grid_of(&x, &mut warns()).err().unwrap(), invalid_signal());
-        }
         let x = [0.0, f64::MAX / 3.0, f64::MAX / 3.0 * 2.0, f64::MAX];
         let mean = (x[3] - x[0]) / 3.0;
         assert!(!(x[0] + 3.0 * mean).is_finite());
