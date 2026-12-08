@@ -244,7 +244,11 @@ Typst falls back to the document font, the text does not disappear — but the
 figure changes from one machine to another, since only the embedded fonts
 travel. Bold comes from the `wght` axis of Noto Sans; italic from the
 italic face of Noto Sans embedded with it (Typst does not fake italics);
-Fira and Libertinus have only the regular.
+Fira and Libertinus have only the regular. An installed family brings **all**
+its faces (`fonts::family_faces`: Regular, Bold, Italic, Bold Italic, Light,
+...) and Typst picks by style and weight, so `#strong` / `#emph` on a system
+font use its real Bold / Italic (#574); a family with only a Regular face stays
+regular (no faked bold).
 
 `formula::diagnose(texte)` returns the Typst error message of a rich text (or
 `None`), memoized per text: rendering falls back to plain text by itself, and the interface

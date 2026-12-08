@@ -5357,6 +5357,7 @@ dependencies = [
 name = "stokesforge-render-svg"
 version = "1.2.0"
 dependencies = [
+ "fontdb",
  "lopdf",
  "plotters",
  "plotters-backend",
