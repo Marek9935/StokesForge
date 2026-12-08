@@ -697,3 +697,26 @@ fn smoothing_aligns_its_output_on_the_rows_and_warns_of_an_irregular_step() {
         Err(AnalysisError::InvalidParameter { .. })
     ));
 }
+
+/// Divide by a line through points whose X difference overflows a double
+/// (#594): the corrected curve is the clean one, not a flat baseline.
+#[test]
+fn a_line_baseline_divide_with_huge_x_and_y_matches_the_clean_value() {
+    let ky = libm::scalbn(1.0, 1000);
+    let op = Operation::Baseline {
+        method: BaselineMethod::Line {
+            p1: (-1e308, ky),
+            p2: (1e308, 3.0 * ky),
+        },
+        op: BaselineOp::Divide,
+        keep_baseline: false,
+    };
+    let x: Vec<f64> = (-5..=5).map(|k| k as f64 * 2e307).collect();
+    // Twice the baseline everywhere: the quotient is 2.
+    let y = x.iter().map(|&v| 2.0 * ky * (2.0 + v / 1e308)).collect();
+    let input = SeriesInput { x, y, sigma: None };
+    let o = &run(&op, &[input], None).unwrap()[0];
+    for v in &col(o, "corrected").data {
+        assert!((v - 2.0).abs() < 1e-12, "{v}");
+    }
+}

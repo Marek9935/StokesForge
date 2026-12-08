@@ -19,8 +19,8 @@
 //! exhaustive `match` on both enums with no `_` arm: a new subject or class
 //! does not compile without its cells.
 //!
-//! A cell is `Scaled`, `Warned`, `DocumentedNan` or `Defect(n)` (a `Refused`
-//! variant comes with the first cell that refuses).
+//! A cell is `Scaled`, `Warned`, `DocumentedNan`, `Refused` (the calculation
+//! is refused with `InvalidParameter` on the signal) or `Defect(n)`.
 //! A defect cell names its bug issue, is skipped by the kind test and has a
 //! generated `#[ignore]` test that states the minimal contract: the right
 //! scaled value, or a clear `InvalidParameter` refusal. Lifting an `#[ignore]`
@@ -173,6 +173,10 @@ enum Expect {
     /// (the documented policy; the string says where).
     #[allow(dead_code)] // the reference is read by humans and through `Debug`
     DocumentedNan(&'static str, &'static [Warning]),
+    /// The whole calculation is refused with `InvalidParameter { "signal" }`
+    /// because a result cannot be represented (the string says where).
+    #[allow(dead_code)] // the reference is read by humans and through `Debug`
+    Refused(&'static str),
     /// A known bug: the issue number. The cell is not run by the kind test.
     Defect(u32),
 }
@@ -188,6 +192,10 @@ const CHI2_DOC: &str =
 /// (docs/application/analysis.md, calculation warnings, #313).
 const DIVISION_DOC: &str =
     "docs/application/analysis.md: an overflow with a non-zero divisor is not counted";
+/// A line baseline whose slope or intercept does not fit in a double refuses
+/// the calculation (docs/application/analysis.md, #594).
+const LINE_DOC: &str =
+    "docs/application/analysis.md: a line baseline whose slope or intercept does not fit is refused";
 /// An infinite area is `NaN` (integrate.rs, #275), in total and per range
 /// (#596).
 const AREA_DOC: &str = "integrate.rs: an overflowing area is NaN (#275)";
@@ -227,9 +235,19 @@ fn expect(subject: Subject, class: Class) -> Expect {
             | TinyResponse => Scaled,
         },
         Subject::BaselineLine => match class {
-            TinyX1030 | HugeXTinyY | TinyXHugeY | DifferenceNearOverflow => Defect(594),
-            HugeY600 | HugeY1020 | TinyY600 | TinyY1030 | HugeX600 | HugeX1020 | TinyX600
-            | ProductNearOverflow | ProductOverflow | TinyResponse => Scaled,
+            TinyX1030 | TinyXHugeY => Refused(LINE_DOC),
+            HugeY600
+            | HugeY1020
+            | TinyY600
+            | TinyY1030
+            | HugeX600
+            | HugeX1020
+            | TinyX600
+            | HugeXTinyY
+            | DifferenceNearOverflow
+            | ProductNearOverflow
+            | ProductOverflow
+            | TinyResponse => Scaled,
         },
         Subject::BaselineSpline => match class {
             HugeX600
@@ -757,6 +775,11 @@ fn meets(expect: Expect, verdict: &Verdict) -> Result<(), String> {
         {
             Ok(())
         }
+        (Expect::Refused(_), Verdict::Refused(AnalysisError::InvalidParameter { name }))
+            if name == "signal" =>
+        {
+            Ok(())
+        }
         _ => bad(),
     }
 }
@@ -832,10 +855,6 @@ macro_rules! defect_tests {
 }
 
 defect_tests! {
-    defect_baseline_line_tiny_x1030: BaselineLine, TinyX1030, 594, "the slope dy/dx overflows or underflows";
-    defect_baseline_line_huge_x_tiny_y: BaselineLine, HugeXTinyY, 594, "the slope dy/dx overflows or underflows";
-    defect_baseline_line_tiny_x_huge_y: BaselineLine, TinyXHugeY, 594, "the slope dy/dx overflows or underflows";
-    defect_baseline_line_difference_near_overflow: BaselineLine, DifferenceNearOverflow, 594, "the slope dy/dx overflows or underflows";
     defect_fit_linear_tiny_x600: FitLinear, TinyX600, 597, "the rank test is scale dependent on a tiny X";
     defect_fit_linear_tiny_x1030: FitLinear, TinyX1030, 597, "the rank test is scale dependent on a tiny X";
     defect_fit_linear_tiny_x_huge_y: FitLinear, TinyXHugeY, 597, "the rank test is scale dependent on a tiny X";
