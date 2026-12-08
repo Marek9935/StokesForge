@@ -366,13 +366,11 @@ pub fn build(method: &BaselineMethod, series: &Series) -> Result<Baseline, Analy
                 Interpolation::Spline => {
                     let scaling = PointScaling::of(&pts);
                     let points = scaling.points_down(&pts);
-                    // Anchors that collide once scaled (X spread over more than the
-                    // double range), or a curve that leaves the doubles: refused
-                    // instead of a silent NaN (#605).
-                    if points.windows(2).any(|w| w[0].0 == w[1].0) {
-                        return Err(AnalysisError::SplineOutOfRange);
-                    }
                     let second = spline_second_derivatives(&points);
+                    // Anchors that collide once scaled (X spread over more than the
+                    // double range: a zero gap next to an interior anchor makes a
+                    // second derivative NaN or infinite), or a curve that leaves
+                    // the doubles: refused instead of a silent NaN (#605).
                     if second.iter().any(|v| !v.is_finite()) {
                         return Err(AnalysisError::SplineOutOfRange);
                     }
