@@ -84,6 +84,38 @@ pub(super) fn take_list_selection(ctx: &egui::Context) -> Option<ListSelection> 
         .flatten()
 }
 
+/// A range written in the Axes page: the graph, the layer and the field of
+/// that layer whose zoom the app removes (#583).
+pub(super) type RangeWrite = (NodeId, usize, AxisSide);
+
+pub(super) fn publish_range_write(ctx: &egui::Context, write: RangeWrite) {
+    ctx.data_mut(|d| {
+        let id = egui::Id::new("axis_range_writes");
+        let mut list = d.get_temp::<Vec<RangeWrite>>(id).unwrap_or_default();
+        if !list.contains(&write) {
+            list.push(write);
+        }
+        d.insert_temp(id, list);
+    });
+}
+
+/// The ranges written in the Axes page since the last call. Their zoom is
+/// removed so the range shows at once (#583).
+pub(super) fn take_range_writes(ctx: &egui::Context) -> Vec<RangeWrite> {
+    ctx.data_mut(|d| d.remove_temp::<Vec<RangeWrite>>(egui::Id::new("axis_range_writes")))
+        .unwrap_or_default()
+}
+
+fn range_touched_id() -> egui::Id {
+    egui::Id::new("stokesforge_axis_range_touched")
+}
+
+/// Did From, To or Auto of an axis page act since the last call?
+fn take_range_touched(ctx: &egui::Context) -> bool {
+    ctx.data_mut(|data| data.remove_temp::<bool>(range_touched_id()))
+        .unwrap_or(false)
+}
+
 /// Properties window of a graph: a floating dialog (same family
 /// as `import_window`), opened by the right-click on a component of the
 /// graph or by the "Graph" menu, and organized into thematic tabs
@@ -407,6 +439,13 @@ fn plot_settings_contents(
                 published_axis_bounds(ui.ctx(), settings.graph, edit.selected_panel),
                 &mut env,
             );
+            // A range typed or asked for removes the zoom of that axis (#583),
+            // unless a field refused its draft this pass (#498).
+            if take_range_touched(ui.ctx()) && crate::field_state::pick_allowed(ui.ctx()) {
+                if let Some(field) = range_field(spec, edit.selected_panel, chosen_axis) {
+                    publish_range_write(ui.ctx(), (settings.graph, edit.selected_panel, field));
+                }
+            }
             // The Auto button computes once and writes (#529).
             if take_auto_asked(ui.ctx()) {
                 if let Some(before) = before {
@@ -548,6 +587,18 @@ fn target_axis(spec: &mut PlotSpec, layer: usize, place: PlotAxis) -> Option<&mu
     } else {
         panel.axis_mut(field)
     })
+}
+
+/// The field of layer `layer` that the page of `place` writes, the one
+/// [`target_axis`] edits: an overlaid layer's top / right page writes its own
+/// bottom / left (`SideUse::field`, `cell_sides`). `None` for a mirror side or
+/// one that is not available.
+fn range_field(spec: &PlotSpec, layer: usize, place: PlotAxis) -> Option<AxisSide> {
+    cell_sides::sides(spec, layer)
+        .into_iter()
+        .find(|side| side.place == place.side())
+        .filter(|side| side.available() && !side.mirror)?
+        .field
 }
 
 /// The Auto button (#529): the axis takes the range the automatic framing
@@ -1991,6 +2042,9 @@ fn axis_editor(
                 {
                     auto_asked = true;
                     ui.data_mut(|data| data.insert_temp(auto_asked_id(), true));
+                }
+                if changed || auto_asked {
+                    ui.data_mut(|data| data.insert_temp(range_touched_id(), true));
                 }
             });
         });
@@ -4553,6 +4607,88 @@ mod tests {
         harness.state.close_plot_settings();
         harness.state.dispatch(Action::Undo);
         assert_eq!(harness.model(), original, "a single history entry");
+    }
+
+    /// Clicks the Auto button of the From / To row of the open page.
+    fn click_auto(context: &egui::Context, harness: &mut Harness) {
+        let painted = paint_window(context, &mut harness.state, Vec::new());
+        let at = in_the_row(
+            &painted,
+            &tr!("plot-axes-from"),
+            &tr!("plot-axes-from-auto"),
+        )
+        .center;
+        click(context, at, egui::PointerButton::Primary, |ui| {
+            plot_settings_window(ui.ctx(), &mut harness.state, &mut None)
+        });
+    }
+
+    /// #583: a typed From / To is published as a range written on that field
+    /// of that layer, for the app to drop its zoom.
+    #[test]
+    fn a_typed_bound_publishes_a_range_write_on_its_axis() {
+        let context = test_support::context();
+        let mut harness = harness(|_| {});
+        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        publish_bottom_bounds(&context, &harness, (5.0, 20.0));
+        paint_window(&context, &mut harness.state, Vec::new());
+        assert!(
+            super::take_range_writes(&context).is_empty(),
+            "nothing typed yet"
+        );
+        type_into(&context, &mut harness, "5", "3");
+        assert_eq!(
+            super::take_range_writes(&context),
+            vec![(harness.graph, 0, stokesforge_plot::AxisSide::Bottom)]
+        );
+        harness.state.close_plot_settings();
+    }
+
+    /// #583: the Auto button publishes too, even when the range it writes is
+    /// the one already stored (no history entry, but the zoom goes).
+    #[test]
+    fn the_auto_button_publishes_even_when_nothing_changes() {
+        let context = test_support::context();
+        let mut harness = harness(|_| {});
+        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        click_auto(&context, &mut harness);
+        assert_eq!(super::take_range_writes(&context).len(), 1, "first click");
+        let before = harness.model();
+        click_auto(&context, &mut harness);
+        assert_eq!(harness.model(), before, "witness: nothing changed");
+        assert_eq!(
+            super::take_range_writes(&context),
+            vec![(harness.graph, 0, stokesforge_plot::AxisSide::Bottom)]
+        );
+        harness.state.close_plot_settings();
+    }
+
+    /// #583: any other setting of the page keeps the zoom.
+    #[test]
+    fn another_axis_setting_publishes_no_range_write() {
+        let context = test_support::context();
+        let mut harness = harness(|_| {});
+        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        let before = harness.model();
+        click_label(&context, &mut harness.state, &tr!("plot-axes-show-axis"));
+        assert_ne!(harness.model(), before, "witness: the setting committed");
+        assert!(super::take_range_writes(&context).is_empty());
+        harness.state.close_plot_settings();
+    }
+
+    /// #583: on the Top page of an overlaid layer with its own scale, the range
+    /// is that layer's bottom one, whose zoom is the one to drop.
+    #[test]
+    fn the_range_of_an_overlaid_layers_top_page_is_its_own_bottom() {
+        let context = test_support::context();
+        let overlay = stokesforge_plot::OverlaySpec::new(true, true);
+        let mut harness = open_with_overlay(overlay, 1, Some(PlotAxis::Top), |_| {});
+        click_auto(&context, &mut harness);
+        assert_eq!(
+            super::take_range_writes(&context),
+            vec![(harness.graph, 1, stokesforge_plot::AxisSide::Bottom)]
+        );
+        harness.state.close_plot_settings();
     }
 
     /// #344: the "Advanced" settings (length of tick marks, width) are written

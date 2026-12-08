@@ -1591,6 +1591,19 @@ impl GraphView {
         self.view.reset();
     }
 
+    /// Removes the zoom of one axis of layer `panel` (#583), the other axes
+    /// keep theirs: a range written for the axis (Axes page, script) must
+    /// show at once. Not a model mutation: no command, no history.
+    pub fn clear_axis_framing(&mut self, panel: usize, side: stokesforge_plot::AxisSide) {
+        self.view.clear_scale(panel, side);
+    }
+
+    /// Sets the zoom of layer `panel` scale by scale, as a gesture would.
+    /// For application tests, which have no drawn plot to gesture on.
+    pub fn set_framing(&mut self, panel: usize, framing: stokesforge_render::view::Framing) {
+        self.view.set_framing(panel, framing);
+    }
+
     /// Forgets the shapes and frames tied to the surface where the view was
     /// painted.
     ///

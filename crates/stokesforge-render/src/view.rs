@@ -127,6 +127,30 @@ impl ViewState {
         self.generation += 1;
     }
 
+    /// Removes the framing of **one scale** of layer `panel` (#583): the axis
+    /// `side` goes back to its stored range while the other scales keep their
+    /// zoom (Bottom and Top share the abscissa framing, Left is the main
+    /// ordinate, Right the secondary one). The panel entry is dropped when no
+    /// scale is left, so [`Self::is_empty`] keeps the fast path of
+    /// [`Self::apply`]. Advances the generation only if something was removed.
+    pub fn clear_scale(&mut self, panel: usize, side: stokesforge_plot::AxisSide) {
+        let Some(entry) = self.framings.get_mut(&panel) else {
+            return;
+        };
+        let slot = match side {
+            stokesforge_plot::AxisSide::Bottom | stokesforge_plot::AxisSide::Top => &mut entry.x,
+            stokesforge_plot::AxisSide::Left => &mut entry.y,
+            stokesforge_plot::AxisSide::Right => &mut entry.y2,
+        };
+        if slot.take().is_none() {
+            return;
+        }
+        if *entry == Framing::default() {
+            self.framings.remove(&panel);
+        }
+        self.generation += 1;
+    }
+
     /// Moves the framings to the new index of their layer after layers were
     /// removed (#357): `map[old]` is the new index, `None` if the layer is
     /// gone (its framing goes with it). Advances the generation.
@@ -292,6 +316,40 @@ mod tests {
     fn spec_with_two_panels() -> PlotSpec {
         PlotSpec::empty("View")
             .with_panels(Panels::new(vec![PanelSpec::at(0, 0), PanelSpec::at(0, 1)]))
+    }
+
+    #[test]
+    fn clearing_one_scale_keeps_the_others() {
+        let mut view = ViewState::new();
+        view.set_framing(0, Framing::xy((1.0, 2.0), (3.0, 4.0)));
+        let before = view.generation();
+        view.clear_scale(0, stokesforge_plot::AxisSide::Bottom);
+        assert_eq!(
+            view.framing(0).map(|f| (f.x, f.y)),
+            Some((None, Some((3.0, 4.0))))
+        );
+        assert_eq!(view.generation(), before + 1);
+    }
+
+    #[test]
+    fn clearing_an_unframed_scale_changes_nothing() {
+        let mut view = ViewState::new();
+        view.clear_scale(0, stokesforge_plot::AxisSide::Left);
+        assert_eq!(view.generation(), 0);
+        view.set_framing(0, Framing::xy((1.0, 2.0), (3.0, 4.0)));
+        let before = view.generation();
+        view.clear_scale(0, stokesforge_plot::AxisSide::Right);
+        view.clear_scale(1, stokesforge_plot::AxisSide::Bottom);
+        assert_eq!(view.generation(), before);
+    }
+
+    #[test]
+    fn clearing_the_last_scale_empties_the_view() {
+        let mut view = ViewState::new();
+        view.set_framing(2, Framing::xy((1.0, 2.0), (3.0, 4.0)));
+        view.clear_scale(2, stokesforge_plot::AxisSide::Top);
+        view.clear_scale(2, stokesforge_plot::AxisSide::Left);
+        assert!(view.is_empty());
     }
 
     #[test]

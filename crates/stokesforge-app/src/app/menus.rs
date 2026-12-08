@@ -677,9 +677,7 @@ impl StokesForgeApp {
                     .on_hover_text(tr!("action-reset-zoom", "hint"))
                     .clicked()
                 {
-                    if let Some(view) = self.graph_views.get_mut(&graph) {
-                        view.reset_view();
-                    }
+                    self.with_graph_view(graph, stokesforge_render_egui::GraphView::reset_view);
                     ui.close();
                 }
             });
