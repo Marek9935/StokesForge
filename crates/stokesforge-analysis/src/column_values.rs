@@ -49,6 +49,7 @@
 //! index reproduces its bounds exactly (interpolated ends, points strictly
 //! inside) from a cumulative trapezoid sum, to rounding.
 
+use crate::integrate::trapezoid_step;
 use crate::series::interpolate;
 
 /// A statistic of a column.
@@ -306,7 +307,7 @@ impl ColumnIndex {
         }
         let mut cum = vec![0.0; n];
         for k in 1..n {
-            cum[k] = cum[k - 1] + 0.5 * (ys[k] + ys[k - 1]) * (xs[k] - xs[k - 1]);
+            cum[k] = cum[k - 1] + trapezoid_step(ys[k - 1], ys[k], xs[k] - xs[k - 1]);
         }
         ColumnIndex {
             xs,
@@ -369,7 +370,7 @@ impl ColumnIndex {
     /// zero-width range between equal finite bounds is `0` when the bound lies
     /// within the X values (`min <= a <= max`), empty outside. `None` for no point, a `NaN` bound, fewer than two
     /// points on a range of positive width, an empty range or a non-finite
-    /// area.
+    /// area (a TRUE overflow: a representable area is returned, #596).
     pub fn integral(&self, lo: f64, hi: f64) -> Option<f64> {
         let n = self.xs.len();
         if lo.is_nan() || hi.is_nan() {
@@ -392,12 +393,12 @@ impl ColumnIndex {
         let first = self.xs.partition_point(|&x| x <= lo);
         let end = self.xs.partition_point(|&x| x < hi);
         let area = if first >= end {
-            0.5 * (ylo + yhi) * (hi - lo)
+            trapezoid_step(ylo, yhi, hi - lo)
         } else {
             let last = end - 1;
-            0.5 * (ylo + self.ys[first]) * (self.xs[first] - lo)
+            trapezoid_step(ylo, self.ys[first], self.xs[first] - lo)
                 + (self.cum[last] - self.cum[first])
-                + 0.5 * (self.ys[last] + yhi) * (hi - self.xs[last])
+                + trapezoid_step(self.ys[last], yhi, hi - self.xs[last])
         };
         area.is_finite().then_some(area)
     }
@@ -613,6 +614,30 @@ mod tests {
             .ok()
             .map(|r| r.total)
             .filter(|t| t.is_finite())
+    }
+
+    #[test]
+    fn integral_survives_a_sum_of_y_that_overflows() {
+        let x: Vec<f64> = (0..5).map(|k| k as f64 * 1e-10).collect();
+        let y = vec![1.5e308; 5];
+        let index = ColumnIndex::new(&x, &y);
+        let near = |got: Option<f64>, want: f64, range: Option<(f64, f64)>| {
+            let got = got.expect("finite area");
+            assert!(((got - want) / want).abs() < 1e-12, "{got} vs {want}");
+            let tool = tool_integral(&x, &y, range).expect("finite tool area");
+            assert!(((got - tool) / tool).abs() < 1e-12, "{got} vs tool {tool}");
+        };
+        near(index.integral_all(), 6e298, None);
+        near(
+            index.integral(0.5e-10, 3.5e-10),
+            4.5e298,
+            Some((0.5e-10, 3.5e-10)),
+        );
+        near(
+            index.integral(0.2e-10, 0.7e-10),
+            7.5e297,
+            Some((0.2e-10, 0.7e-10)),
+        );
     }
 
     #[test]
