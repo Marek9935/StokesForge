@@ -19,8 +19,7 @@
 //! exhaustive `match` on both enums with no `_` arm: a new subject or class
 //! does not compile without its cells.
 //!
-//! A cell is `Scaled`, `Warned`, `DocumentedNan` or `Defect(n)` (a `Refused`
-//! variant comes with the first cell that refuses).
+//! A cell is `Scaled`, `Warned`, `DocumentedNan`, `Refused` or `Defect(n)`.
 //! A defect cell names its bug issue, is skipped by the kind test and has a
 //! generated `#[ignore]` test that states the minimal contract: the right
 //! scaled value, or a clear `InvalidParameter` refusal. Lifting an `#[ignore]`
@@ -173,6 +172,12 @@ enum Expect {
     /// (the documented policy; the string says where).
     #[allow(dead_code)] // the reference is read by humans and through `Debug`
     DocumentedNan(&'static str, &'static [Warning]),
+    /// The whole operation is refused with `FittedValueOutOfRange` because a
+    /// true result does not fit in a double (the string says which): the
+    /// scaled run is right, but the value brought back overflows or
+    /// underflows to 0 (#599).
+    #[allow(dead_code)] // the reason is read by humans and through `Debug`
+    Refused(&'static str),
     /// A known bug: the issue number. The cell is not run by the kind test.
     Defect(u32),
 }
@@ -191,6 +196,11 @@ const DIVISION_DOC: &str =
 /// An infinite area is `NaN` (integrate.rs, #275), in total and per range
 /// (#596).
 const AREA_DOC: &str = "integrate.rs: an overflowing area is NaN (#275)";
+
+/// The slope of the line is `0.1·2^(ky-kx)`: for `HugeXTinyY` (X·2^600,
+/// Y·2^-600) it is `0.1·2^-1200`, below the smallest double, so the fit is
+/// refused rather than returning 0 (#599, `FittedValueOutOfRange`).
+const SLOPE_UNDERFLOWS: &str = "the true slope 0.1·2^-1200 underflows to 0";
 
 fn expect(subject: Subject, class: Class) -> Expect {
     use Class::*;
@@ -279,10 +289,9 @@ fn expect(subject: Subject, class: Class) -> Expect {
             HugeY600 | HugeY1020 => DocumentedNan(CHI2_DOC, RESCALED_CHI2),
             TinyY600 | TinyY1030 | TinyResponse => Scaled,
             TinyX600 | TinyX1030 | TinyXHugeY => Defect(597),
-            HugeX600 | HugeX1020 | HugeXTinyY | DifferenceNearOverflow | ProductOverflow => {
-                Defect(598)
-            }
-            ProductNearOverflow => Warned(RESCALED),
+            HugeX600 | HugeX1020 | DifferenceNearOverflow => Scaled,
+            ProductNearOverflow | ProductOverflow => Warned(RESCALED),
+            HugeXTinyY => Refused(SLOPE_UNDERFLOWS),
         },
         Subject::DirectDeconvolution => match class {
             HugeY600 | HugeY1020 | TinyXHugeY | ProductNearOverflow | ProductOverflow => {
@@ -761,6 +770,7 @@ fn meets(expect: Expect, verdict: &Verdict) -> Result<(), String> {
         {
             Ok(())
         }
+        (Expect::Refused(_), Verdict::Refused(AnalysisError::FittedValueOutOfRange)) => Ok(()),
         _ => bad(),
     }
 }
@@ -843,11 +853,6 @@ defect_tests! {
     defect_fit_linear_tiny_x600: FitLinear, TinyX600, 597, "the rank test is scale dependent on a tiny X";
     defect_fit_linear_tiny_x1030: FitLinear, TinyX1030, 597, "the rank test is scale dependent on a tiny X";
     defect_fit_linear_tiny_x_huge_y: FitLinear, TinyXHugeY, 597, "the rank test is scale dependent on a tiny X";
-    defect_fit_linear_huge_x600: FitLinear, HugeX600, 598, "a huge X gives ModelNotEvaluable";
-    defect_fit_linear_huge_x1020: FitLinear, HugeX1020, 598, "a huge X gives ModelNotEvaluable";
-    defect_fit_linear_huge_x_tiny_y: FitLinear, HugeXTinyY, 598, "a huge X gives ModelNotEvaluable";
-    defect_fit_linear_difference_near_overflow: FitLinear, DifferenceNearOverflow, 598, "a huge X gives ModelNotEvaluable";
-    defect_fit_linear_product_overflow: FitLinear, ProductOverflow, 598, "a huge X gives ModelNotEvaluable";
 }
 
 #[test]

@@ -2110,4 +2110,104 @@ mod x_scaling {
             assert!(close(tau, p2(2.0, k), 1e-6), "k={k}: tau {tau:e}");
         }
     }
+
+    /// `y = 0.4 + 0.1·x + 0.02·x²` (plus a little noise) on `[-5, 5]`, the X
+    /// multiplied by `2^kx`.
+    fn parabola(kx: i32) -> FitInput {
+        let x: Vec<f64> = (0..40).map(|i| -5.0 + 10.0 * i as f64 / 39.0).collect();
+        let y = x
+            .iter()
+            .enumerate()
+            .map(|(i, &v)| 0.4 + 0.1 * v + 0.02 * v * v + 0.01 * libm::sin(7.0 * i as f64))
+            .collect();
+        FitInput {
+            series: Series::new(x.iter().map(|&v| p2(v, kx)).collect(), y),
+            sigma: None,
+        }
+    }
+
+    #[test]
+    fn a_polynomial_on_a_huge_x_gives_its_coefficients_with_their_power_of_x() {
+        // c_n has the unit Y / X^n: on X·2^300 it is the clean c_n·2^(-300 n).
+        let clean = fit(&[parabola(0)], &spec(Model::Polynomial { degree: 2 })).unwrap();
+        let c = &clean.series[0];
+        let r = fit(&[parabola(300)], &spec(Model::Polynomial { degree: 2 })).unwrap();
+        let s = &r.series[0];
+        for n in 0..3 {
+            let k = -300 * n as i32;
+            assert!(close(s.values[n], p2(c.values[n], k), 1e-9), "c{n}");
+            assert!(
+                close(s.errors[n].unwrap(), p2(c.errors[n].unwrap(), k), 1e-6),
+                "error of c{n}"
+            );
+        }
+        assert!(close(s.r_squared, c.r_squared, 1e-12) && s.dof == c.dof);
+        // A line too, up to the largest exponent a slope can carry.
+        let line = |kx| {
+            fit(&[parabola(kx)], &spec(Model::Linear))
+                .unwrap()
+                .series
+                .remove(0)
+        };
+        let (a, b) = (line(0), line(900));
+        assert!(close(b.values[1], p2(a.values[1], -900), 1e-9));
+        assert!(close(b.values[0], a.values[0], 1e-9));
+    }
+
+    #[test]
+    fn a_coefficient_that_underflows_refuses_the_fit_with_its_own_error() {
+        // On X·2^600 the true c2 is 0.02·2^-1200, below the smallest double:
+        // the result is refused, never returned as 0.
+        let e = fit(&[parabola(600)], &spec(Model::Polynomial { degree: 2 })).unwrap_err();
+        assert_eq!(e, AnalysisError::FittedValueOutOfRange);
+        // A coefficient that overflows, on the other side.
+        let e = fit(&[parabola(-600)], &spec(Model::Polynomial { degree: 2 })).unwrap_err();
+        assert_eq!(e, AnalysisError::FittedValueOutOfRange);
+    }
+
+    #[test]
+    fn a_constrained_polynomial_on_a_huge_x_keeps_its_fixed_coefficient() {
+        // c0 fixed: Levenberg-Marquardt, no centring.
+        let mut sp = spec(Model::Polynomial { degree: 2 });
+        sp.params = vec![
+            ParamSetting {
+                fixed: true,
+                initial: Some(0.4),
+                ..Default::default()
+            },
+            ParamSetting::default(),
+            ParamSetting::default(),
+        ];
+        let clean = fit(&[parabola(0)], &sp).unwrap();
+        let r = fit(&[parabola(300)], &sp).unwrap();
+        let (c, s) = (&clean.series[0], &r.series[0]);
+        assert_eq!(s.values[0], 0.4);
+        assert!(s.errors[0].is_none());
+        for n in 1..3 {
+            let k = -300 * n as i32;
+            assert!(close(s.values[n], p2(c.values[n], k), 1e-6), "c{n}");
+        }
+    }
+
+    #[test]
+    fn a_fixed_slope_on_a_tiny_x_comes_back_bit_for_bit() {
+        // c1 = 0.3·2^200 fixed on X·2^-200: it goes in multiplied by 2^-200
+        // (units 1/X) and comes back, exactly.
+        let mut sp = spec(Model::Polynomial { degree: 2 });
+        let fixed_c1 = p2(0.3, 200);
+        sp.params = vec![
+            ParamSetting::default(),
+            ParamSetting {
+                fixed: true,
+                initial: Some(fixed_c1),
+                ..Default::default()
+            },
+            ParamSetting::default(),
+        ];
+        let r = fit(&[parabola(-200)], &sp).unwrap();
+        assert_eq!(r.series[0].values[1].to_bits(), fixed_c1.to_bits());
+        assert!(r.series[0].errors[1].is_none());
+        // The free ones remain finite and sensible: c0 in Y, c2 in Y/X².
+        assert!(r.series[0].values[2].is_finite() && r.series[0].values[2] > 0.0);
+    }
 }
