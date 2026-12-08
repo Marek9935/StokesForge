@@ -47,7 +47,10 @@
 //! returns for the same range on the raw cleaned series (not deduplicated;
 //! sorted by increasing X, so the recording direction does not matter): the
 //! index reproduces its bounds exactly (interpolated ends, points strictly
-//! inside) from a cumulative trapezoid sum, to rounding.
+//! inside) from a cumulative trapezoid sum, to rounding. A second cumulative
+//! sum, on X and Y divided by exact powers of two, takes over when the plain
+//! one is not finite (an end step, an X difference or the sum overflows), so
+//! both forms of a formula agree on a representable area (#604).
 
 use crate::integrate::trapezoid_step;
 use crate::series::interpolate;
@@ -282,6 +285,12 @@ pub struct ColumnIndex {
     anchor: f64,
     /// `cum[k]`: trapezoid area from the first point to point `k`.
     cum: Vec<f64>,
+    /// The same sum on X divided by `2^ex` and Y divided by `2^ey`: it never
+    /// overflows, so an area whose plain sum is not finite can still be read
+    /// (#604).
+    cum_scaled: Vec<f64>,
+    ex: i32,
+    ey: i32,
 }
 
 impl ColumnIndex {
@@ -309,12 +318,25 @@ impl ColumnIndex {
         for k in 1..n {
             cum[k] = cum[k - 1] + trapezoid_step(ys[k - 1], ys[k], xs[k] - xs[k - 1]);
         }
+        let (ex, ey) = (scale_exponent(&xs), scale_exponent(&ys));
+        let mut cum_scaled = vec![0.0; n];
+        for k in 1..n {
+            cum_scaled[k] = cum_scaled[k - 1]
+                + trapezoid_step(
+                    libm::scalbn(ys[k - 1], -ey),
+                    libm::scalbn(ys[k], -ey),
+                    libm::scalbn(xs[k], -ex) - libm::scalbn(xs[k - 1], -ex),
+                );
+        }
         ColumnIndex {
             xs,
             ys,
             tree,
             anchor,
             cum,
+            cum_scaled,
+            ex,
+            ey,
         }
     }
 
@@ -370,7 +392,8 @@ impl ColumnIndex {
     /// zero-width range between equal finite bounds is `0` when the bound lies
     /// within the X values (`min <= a <= max`), empty outside. `None` for no point, a `NaN` bound, fewer than two
     /// points on a range of positive width, an empty range or a non-finite
-    /// area (a TRUE overflow: a representable area is returned, #596).
+    /// area (a TRUE overflow: a representable area is returned, #596, also
+    /// when the cumulative sum or an X difference overflows, #604).
     pub fn integral(&self, lo: f64, hi: f64) -> Option<f64> {
         let n = self.xs.len();
         if lo.is_nan() || hi.is_nan() {
@@ -400,7 +423,39 @@ impl ColumnIndex {
                 + (self.cum[last] - self.cum[first])
                 + trapezoid_step(self.ys[last], yhi, hi - self.xs[last])
         };
+        let area = if area.is_finite() {
+            area
+        } else {
+            self.scaled_integral(lo, hi, ylo, yhi, first, end)
+        };
         area.is_finite().then_some(area)
+    }
+
+    /// The area of `integral` recomputed in scaled units (X by `2^ex`, Y by
+    /// `2^ey`), then scaled back: an end step, a difference of X or the
+    /// cumulative sum that overflows does not lose a representable area
+    /// (#604). Still not finite after the scale back: a TRUE overflow. A query
+    /// stays `O(1)` after the binary searches.
+    fn scaled_integral(
+        &self,
+        lo: f64,
+        hi: f64,
+        ylo: f64,
+        yhi: f64,
+        first: usize,
+        end: usize,
+    ) -> f64 {
+        let sx = |v: f64| libm::scalbn(v, -self.ex);
+        let sy = |v: f64| libm::scalbn(v, -self.ey);
+        let area = if first >= end {
+            trapezoid_step(sy(ylo), sy(yhi), sx(hi) - sx(lo))
+        } else {
+            let last = end - 1;
+            trapezoid_step(sy(ylo), sy(self.ys[first]), sx(self.xs[first]) - sx(lo))
+                + (self.cum_scaled[last] - self.cum_scaled[first])
+                + trapezoid_step(sy(self.ys[last]), sy(yhi), sx(hi) - sx(self.xs[last]))
+        };
+        libm::scalbn(area, self.ex + self.ey)
     }
 
     /// Area under the whole curve.
@@ -638,6 +693,33 @@ mod tests {
             7.5e297,
             Some((0.2e-10, 0.7e-10)),
         );
+    }
+
+    #[test]
+    fn integral_reads_a_range_after_a_cumulative_sum_that_overflowed() {
+        // `cum` is infinite from point 2 on: the plain `cum[last] - cum[first]` is inf - inf (#604).
+        let x: Vec<f64> = (0..5).map(f64::from).collect();
+        let y = vec![1.5e308, 1.5e308, 1.0, 1.0, 1.0];
+        let index = ColumnIndex::new(&x, &y);
+        let want = tool_integral(&x, &y, Some((1.5, 3.5))).expect("finite tool area");
+        let got = index.integral(1.5, 3.5).expect("finite area");
+        assert!(((got - want) / want).abs() < 1e-12, "{got} vs tool {want}");
+        let all = tool_integral(&x, &y, None);
+        assert_eq!(all.is_some(), index.integral_all().is_some());
+    }
+
+    #[test]
+    fn integral_survives_an_end_step_that_overflows() {
+        // X from -1e308 to 1e308: the end steps and `hi - lo` overflow, the area 1e308 does not.
+        let index = ColumnIndex::new(&[-1e308, 0.9e308, 1e308], &[0.5, 0.5, 0.5]);
+        let got = index.integral_all().expect("finite area");
+        assert!(((got - 1e308) / 1e308).abs() < 1e-12, "{got}");
+        let two = ColumnIndex::new(&[-1e308, 1e308], &[0.5, 0.5]);
+        let got = two.integral_all().expect("finite area");
+        assert!(((got - 1e308) / 1e308).abs() < 1e-12, "{got}");
+        // A TRUE overflow stays empty.
+        let over = ColumnIndex::new(&[-1e308, 1e308], &[1.5, 1.5]);
+        assert_eq!(over.integral_all(), None);
     }
 
     #[test]
