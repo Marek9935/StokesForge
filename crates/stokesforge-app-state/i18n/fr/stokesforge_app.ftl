@@ -1627,6 +1627,7 @@ error-analysis-empty-range = La plage ne contient aucun point. Élargissez-la
 error-analysis-invalid-parameter = La valeur de { $name } est invalide
 error-analysis-length-mismatch = Une série et sa colonne X n'ont pas le même nombre de lignes
 error-analysis-custom-model-y-too-large = Valeurs de Y trop grandes pour un modèle libre. Divisez d'abord Y
+error-analysis-baseline-out-of-range = La pente ou l'ordonnée à l'origine de la ligne de base dépasse la plage des nombres. Rapprochez les deux points des données ou changez d'abord l'échelle de X ou Y
 error-analysis-model-x-out-of-range = Valeurs de X trop grandes ou trop petites pour ce modèle. Changez d'abord l'échelle de X
 error-analysis-fitted-value-out-of-range = Une valeur ajustée sort de la plage des nombres. Changez d'abord l'échelle de X ou de Y
 error-analysis-output-unwritable = Une colonne de résultat n'accepte plus le résultat. Supprimez cette colonne ou détachez le calcul
