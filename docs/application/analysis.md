@@ -109,6 +109,10 @@ The mathematical processing interface is split as follows:
   follows the scale of the data); an area is displayed with the product of the units of
   X and Y when both exist (`value_unit`); the peaks window bounds
   the centers (`center_window`, also `pyst.analysis.peaks`).
+- Integration overflow (#275, #596): the trapezoid area is returned whenever it is
+  representable, even if `y0 + y1` overflows (`integrate::trapezoid_step`, also used
+  by the column integral). Only a TRUE overflow is `NaN`, for each range area, the
+  total and a cumulative cell alike.
 - Finishing touches (#200): "Add to graph" (checkbox of the output, visible when a
   graph shows the curve; `AppState::graphs_plotting`) creates the calculation **and**
   plots its columns (except residuals, `PanelSpec::push_series_batch` via
