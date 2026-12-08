@@ -14,7 +14,7 @@ use crate::error::AnalysisError;
 use crate::fit::ParamSetting;
 use crate::scale::{back, back_opt, back_square, rescale_exponent, scaled_down};
 use crate::series::{interpolate, Series};
-use crate::solver::{solve_problem, Options, Slot, Term};
+use crate::solver::{solve_problem, Options, Slot, StepScale, Term};
 
 /// Relative step gap beyond which a warning is given (M15 a A).
 pub const STEP_TOLERANCE: f64 = 0.01;
@@ -616,6 +616,11 @@ pub fn reconvolve(
                     f64::NEG_INFINITY
                 }),
                 max: s.max.unwrap_or(f64::INFINITY),
+                step: if is_tau || is_shift {
+                    StepScale::X
+                } else {
+                    StepScale::Y
+                },
             }
         })
         .collect();
