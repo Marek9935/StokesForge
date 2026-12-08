@@ -178,7 +178,15 @@ The mathematical processing interface is split as follows:
   silently); a parameter stuck to its bound stays converged. A non-finite
   slope (e.g. `sqrt(a)` at a = 0) is the `ModelNotEvaluable` error. In
   deconvolution, `Warning::IrfTruncated` signals a response cut above
-  1% of its peak at the chosen shift (the kernel stays renormalized). In
+  1% of its peak at the chosen shift (the kernel stays renormalized).
+  `Warning::SignalRescaled` (#575) says that a direct deconvolution (Richardson-Lucy
+  or Wiener) divided Y by an exact power of two because max|Y| exceeded 2^400
+  (before the resampling onto the grid), then multiplied the values back;
+  `noise_ratio` is never scaled, and data between 2^-400 and 2^400 are untouched.
+  A Y below 2^-400 is scaled up the same way without a warning, and a huge IRF
+  is scaled before its kernel is normalized (also for the reconvolution). A
+  result that overflows once scaled back is refused as a whole
+  (`InvalidParameter` "signal"). In
   correction by reference, an empty or non-finite cell in the middle of the
   reference is bridged by interpolation and the data points that fall
   there are counted (`Warning::BridgedReferenceGap(n)`); a reference row

@@ -226,6 +226,9 @@ pub enum Warning {
     /// Constrained polynomial fitted on an X very far from 0, without centering:
     /// the precision may have degraded (A2, #296).
     ShiftedX,
+    /// Y was very large (above 2^400): the direct deconvolution was done on
+    /// Y divided by an exact power of two, then scaled back (#575).
+    SignalRescaled,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -408,6 +411,9 @@ fn deconv_warnings(w: deconv::DeconvWarnings) -> Vec<Warning> {
     }
     if w.irf_truncated {
         out.push(Warning::IrfTruncated);
+    }
+    if w.signal_rescaled {
+        out.push(Warning::SignalRescaled);
     }
     if w.negative_clipped > 0 {
         out.push(Warning::NegativeClipped(w.negative_clipped));
