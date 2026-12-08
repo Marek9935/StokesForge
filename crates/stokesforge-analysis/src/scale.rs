@@ -1,20 +1,37 @@
-//! Exact scaling of Y by a power of two (#575, #588).
+//! Exact scaling of Y and X by a power of two (#575, #588, #599).
 //!
 //! A Y whose largest finite magnitude is above `2^400` or below `2^-400`
 //! is divided by `2^e` before a calculation (the sums of squares would
 //! overflow to infinity, or underflow into the fixed floors), then the
 //! results in Y units are multiplied back. A power of two changes only the
 //! exponent of a float, so the scaling is exact.
+//!
+//! The fits (`fit`, `peaks`, reconvolution) scale X the same way, from a
+//! much lower threshold, `2^±`[`X_RESCALE_ABOVE_EXPONENT`]: X in about
+//! `[2.3e-10, 4.3e9]` is never touched, so its results stay identical to the
+//! bit. A parameter that has units of X and Y (`xc`, `fwhm`, `tau`, a slope,
+//! a polynomial coefficient `c_n`, an area…) is brought back by ONE
+//! `scalbn(v, kx·ex + ky·ey)` ([`rescale_back`]): scaling Y then X separately
+//! could overflow in between. A brought-back value that leaves the range of
+//! `f64` refuses the fit ([`AnalysisError::FittedValueOutOfRange`]).
 
 use crate::deconv::RESCALE_ABOVE_EXPONENT;
 use crate::error::AnalysisError;
 
-/// The exponent `e` such that `y · 2^-e` brings the largest finite `|y|` of
-/// `ys` into `[1, 2)`, when it is above `2^RESCALE_ABOVE_EXPONENT` (`e > 0`)
-/// or below `2^-RESCALE_ABOVE_EXPONENT` (`e < 0`); `None` otherwise (including
-/// no finite non-zero value).
-pub(crate) fn rescale_exponent_of<'a>(ys: impl IntoIterator<Item = &'a [f64]>) -> Option<i32> {
-    let max = ys
+/// X is scaled by the fits only when its largest finite magnitude is above
+/// `2^32` or below `2^-32` (#599).
+pub(crate) const X_RESCALE_ABOVE_EXPONENT: i32 = 32;
+
+/// The exponent `e` such that `v · 2^-e` brings the largest finite `|v|` of
+/// `series` into `[1, 2)`, when it is above `2^limit` (`e > 0`) or below
+/// `2^-limit` (`e < 0`); `None` otherwise (including no finite non-zero
+/// value). The extent of X is never read, only its largest magnitude (the
+/// extent can overflow while every X is finite).
+pub(crate) fn rescale_exponent_beyond<'a>(
+    series: impl IntoIterator<Item = &'a [f64]>,
+    limit: i32,
+) -> Option<i32> {
+    let max = series
         .into_iter()
         .flatten()
         .filter(|v| v.is_finite())
@@ -22,12 +39,22 @@ pub(crate) fn rescale_exponent_of<'a>(ys: impl IntoIterator<Item = &'a [f64]>) -
     if max == 0.0 {
         return None;
     }
-    let limit = RESCALE_ABOVE_EXPONENT;
     if max > libm::scalbn(1.0, limit) || max < libm::scalbn(1.0, -limit) {
         Some(libm::ilogb(max))
     } else {
         None
     }
+}
+
+/// [`rescale_exponent_beyond`] of Y, past `2^RESCALE_ABOVE_EXPONENT`.
+pub(crate) fn rescale_exponent_of<'a>(ys: impl IntoIterator<Item = &'a [f64]>) -> Option<i32> {
+    rescale_exponent_beyond(ys, RESCALE_ABOVE_EXPONENT)
+}
+
+/// [`rescale_exponent_beyond`] of the X of a fit, past
+/// `2^`[`X_RESCALE_ABOVE_EXPONENT`].
+pub(crate) fn x_rescale_exponent_of<'a>(xs: impl IntoIterator<Item = &'a [f64]>) -> Option<i32> {
+    rescale_exponent_beyond(xs, X_RESCALE_ABOVE_EXPONENT)
 }
 
 /// [`rescale_exponent_of`] for one series.
@@ -82,21 +109,57 @@ impl PointScaling {
 }
 
 /// `v · 2^e`, a finite value that becomes infinite refusing the whole
-/// calculation (the same refusal as #575: the result no longer fits).
+/// calculation (the result no longer fits). For a value that may
+/// legitimately underflow (a fitted curve); a parameter goes through
+/// [`rescale_back`].
 pub(crate) fn back(v: f64, e: i32) -> Result<f64, AnalysisError> {
     let r = libm::scalbn(v, e);
     if v.is_finite() && !r.is_finite() {
-        Err(AnalysisError::InvalidParameter {
-            name: "signal".into(),
-        })
+        Err(AnalysisError::FittedValueOutOfRange)
     } else {
         Ok(r)
     }
 }
 
-/// [`back`] of an optional value (a standard error).
-pub(crate) fn back_opt(v: Option<f64>, e: i32) -> Result<Option<f64>, AnalysisError> {
-    v.map(|x| back(x, e)).transpose()
+/// A parameter of a fit done on `x · 2^-ex`, `y · 2^-ey` brought back to the
+/// user's units: `v · 2^(kx·ex + ky·ey)` in ONE scaling, `kx` and `ky` being
+/// the powers of X and Y in the unit of the parameter. A finite value that
+/// overflows, or a non-zero value that underflows to 0, refuses the fit
+/// ([`AnalysisError::FittedValueOutOfRange`]); a subnormal result is accepted.
+pub(crate) fn rescale_back(
+    v: f64,
+    kx: i32,
+    ex: i32,
+    ky: i32,
+    ey: i32,
+) -> Result<f64, AnalysisError> {
+    let e = kx.saturating_mul(ex).saturating_add(ky.saturating_mul(ey));
+    let r = libm::scalbn(v, e);
+    if v.is_finite() && (!r.is_finite() || (v != 0.0 && r == 0.0)) {
+        Err(AnalysisError::FittedValueOutOfRange)
+    } else {
+        Ok(r)
+    }
+}
+
+/// [`rescale_back`] of an optional value (a standard error).
+pub(crate) fn rescale_back_opt(
+    v: Option<f64>,
+    kx: i32,
+    ex: i32,
+    ky: i32,
+    ey: i32,
+) -> Result<Option<f64>, AnalysisError> {
+    v.map(|x| rescale_back(x, kx, ex, ky, ey)).transpose()
+}
+
+/// A setting given in the user's units, brought to the scaled units: the
+/// inverse of [`rescale_back`] (no refusal: an infinite bound stays infinite).
+pub(crate) fn rescale_down(v: f64, kx: i32, ex: i32, ky: i32, ey: i32) -> f64 {
+    libm::scalbn(
+        v,
+        -kx.saturating_mul(ex).saturating_add(ky.saturating_mul(ey)),
+    )
 }
 
 /// A statistic of degree 2 in Y (an unweighted χ²) brought back: `v · 4^e`.
@@ -151,5 +214,77 @@ mod tests {
         assert_eq!(rescale_exponent(&[f64::NAN, f64::INFINITY]), None);
         // A subnormal maximum is read with its true exponent.
         assert_eq!(rescale_exponent(&[5e-324]), Some(-1074));
+    }
+
+    #[test]
+    fn the_x_threshold_is_two_to_the_32_and_its_inverse() {
+        let up = libm::scalbn(1.0, 32);
+        let down = libm::scalbn(1.0, -32);
+        // The threshold itself is inside; one ulp beyond is scaled.
+        assert_eq!(x_rescale_exponent_of([&[up, 1.0][..]]), None);
+        assert_eq!(x_rescale_exponent_of([&[-up][..]]), None);
+        assert_eq!(x_rescale_exponent_of([&[up.next_up()][..]]), Some(32));
+        assert_eq!(x_rescale_exponent_of([&[down, 0.0][..]]), None);
+        assert_eq!(x_rescale_exponent_of([&[down.next_down()][..]]), Some(-33));
+        assert_eq!(
+            x_rescale_exponent_of([&[libm::scalbn(1.0, -33)][..]]),
+            Some(-33)
+        );
+        // The ordinary range, 2.3e-10 to 4.3e9, is never scaled.
+        assert_eq!(x_rescale_exponent_of([&[1e-9, 4.0e9][..]]), None);
+        // The exponent comes from the largest |x| of ALL the series, not from
+        // the span (which overflows while every x is finite).
+        let big = libm::scalbn(1.0, 1021);
+        assert_eq!(
+            x_rescale_exponent_of([&[-big, 1.0][..], &[big][..]]),
+            Some(1021)
+        );
+        assert_eq!(
+            x_rescale_exponent_of([&[f64::NAN, f64::INFINITY, 0.0][..]]),
+            None
+        );
+    }
+
+    #[test]
+    fn a_value_comes_back_by_one_combined_exponent() {
+        assert_eq!(rescale_back(3.0, 1, 4, 1, 2), Ok(3.0 * 64.0));
+        assert_eq!(
+            rescale_back(3.0, -2, 5, 1, 4),
+            Ok(3.0 * libm::scalbn(1.0, -6))
+        );
+        // Y then X separately would overflow in between: 2^1000 · 2^-1000.
+        assert_eq!(rescale_back(1.5, -1, 1000, 1, 1000), Ok(1.5));
+        assert_eq!(rescale_back(0.0, 3, 900, 1, 900), Ok(0.0));
+        assert!(rescale_back(f64::NAN, 1, 5, 0, 0).is_ok_and(f64::is_nan));
+        assert_eq!(rescale_back(f64::INFINITY, 1, 5, 0, 0), Ok(f64::INFINITY));
+    }
+
+    #[test]
+    fn a_value_that_leaves_the_range_is_refused_but_a_subnormal_is_accepted() {
+        let out = Err(AnalysisError::FittedValueOutOfRange);
+        // Overflow.
+        assert_eq!(rescale_back(1.5, 1, 1024, 0, 0), out);
+        assert_eq!(rescale_back(-1.5, 0, 0, 1, 1100), out);
+        // A non-zero value that underflows to 0.
+        assert_eq!(rescale_back(1.5, 1, -1100, 0, 0), out);
+        assert_eq!(rescale_back(5e-324, 1, -1, 0, 0), out);
+        // A subnormal result is accepted, the largest one included.
+        assert_eq!(rescale_back(1.0, 1, -1074, 0, 0), Ok(5e-324));
+        assert!(rescale_back(1.5, 1, -1060, 0, 0).is_ok_and(|v| v > 0.0 && v < f64::MIN_POSITIVE));
+        assert_eq!(
+            rescale_back(1.0, 1, 1023, 0, 0),
+            Ok(libm::scalbn(1.0, 1023))
+        );
+    }
+
+    #[test]
+    fn a_setting_goes_down_by_the_inverse_exponent() {
+        assert_eq!(rescale_down(8.0, 1, 3, 0, 0), 1.0);
+        assert_eq!(rescale_down(8.0, -1, 3, 1, 4), 4.0);
+        assert_eq!(rescale_down(f64::INFINITY, 1, 3, 0, 0), f64::INFINITY);
+        assert_eq!(
+            rescale_down(f64::NEG_INFINITY, 2, 9, 1, 1),
+            f64::NEG_INFINITY
+        );
     }
 }

@@ -20,7 +20,8 @@
 //! does not compile without its cells.
 //!
 //! A cell is `Scaled`, `Warned`, `DocumentedNan`, `Refused` (the calculation
-//! is refused with `InvalidParameter` on the signal) or `Defect(n)`.
+//! is refused with a clear error, see `is_clear_refusal`: `BaselineOutOfRange`
+//! for a line baseline, `FittedValueOutOfRange` for a fit) or `Defect(n)`.
 //! A defect cell names its bug issue, is skipped by the kind test and has a
 //! generated `#[ignore]` test that states the minimal contract: the right
 //! scaled value, or a clear `InvalidParameter` refusal. Lifting an `#[ignore]`
@@ -173,11 +174,16 @@ enum Expect {
     /// (the documented policy; the string says where).
     #[allow(dead_code)] // the reference is read by humans and through `Debug`
     DocumentedNan(&'static str, &'static [Warning]),
-    /// The whole calculation is refused with `InvalidParameter { "signal" }`
-    /// because a result cannot be represented (the string says where).
-    #[allow(dead_code)] // the reference is read by humans and through `Debug`
+    /// The whole calculation is refused because a true result does not fit
+    /// in a double (the string says which): `BaselineOutOfRange` for a line
+    /// baseline (#594), `FittedValueOutOfRange` for a fit, peaks or a
+    /// reconvolution, whose scaled run is right but whose value brought back
+    /// overflows or underflows to 0 (#599). See `is_clear_refusal`.
+    #[allow(dead_code)] // the reason is read by humans and through `Debug`
     Refused(&'static str),
     /// A known bug: the issue number. The cell is not run by the kind test.
+    /// No cell is a defect since #602; the variant stays for the next one.
+    #[allow(dead_code)]
     Defect(u32),
 }
 
@@ -200,22 +206,36 @@ const LINE_DOC: &str =
 /// (#596).
 const AREA_DOC: &str = "integrate.rs: an overflowing area is NaN (#275)";
 
+/// The slope of the line is `0.1·2^(ky-kx)`: for `HugeXTinyY` (X·2^600,
+/// Y·2^-600) it is `0.1·2^-1200`, below the smallest double, so the fit is
+/// refused rather than returning 0 (#599, `FittedValueOutOfRange`).
+const SLOPE_UNDERFLOWS: &str = "the true slope 0.1·2^-1200 underflows to 0";
+
+/// The slope of the line is `0.1·2^(ky-kx)`: for `TinyX1030` (X·2^-1030) it
+/// is `0.1·2^1030` and for `TinyXHugeY` (X·2^-600, Y·2^1023) `0.1·2^1623`,
+/// above the largest double (#599).
+const SLOPE_OVERFLOWS: &str = "the true slope 0.1·2^1030 or 0.1·2^1623 overflows";
+
 fn expect(subject: Subject, class: Class) -> Expect {
     use Class::*;
     use Expect::*;
-    // The three nonlinear fits share one X defect (#599): X is never rescaled.
+    // The three nonlinear fits scale X by a power of two beyond 2^±32 (#599).
+    // A Y beyond 2^400 is rescaled too (a warning, and an unweighted reduced
+    // chi2 that overflows beyond 2^512 is left empty, #588): `HugeY*` and
+    // `TinyXHugeY` (Y = 2^1023) are the chi2 case, the two `Product*` classes
+    // (Y = 2^506 and 2^511, chi2 still finite) only carry the warning.
     let nonlinear = |class: Class, rescaled_chi2: Expect| match class {
-        HugeY600 | HugeY1020 => rescaled_chi2,
-        TinyY600 | TinyY1030 | TinyResponse => Scaled,
-        HugeX600
+        HugeY600 | HugeY1020 | TinyXHugeY => rescaled_chi2,
+        ProductNearOverflow | ProductOverflow => Warned(RESCALED),
+        TinyY600
+        | TinyY1030
+        | TinyResponse
+        | HugeX600
         | HugeX1020
         | TinyX600
         | TinyX1030
         | HugeXTinyY
-        | TinyXHugeY
-        | DifferenceNearOverflow
-        | ProductNearOverflow
-        | ProductOverflow => Defect(599),
+        | DifferenceNearOverflow => Scaled,
     };
     match subject {
         Subject::BaselineSegments => match class {
@@ -292,11 +312,10 @@ fn expect(subject: Subject, class: Class) -> Expect {
         Subject::FitLinear => match class {
             HugeY600 | HugeY1020 => DocumentedNan(CHI2_DOC, RESCALED_CHI2),
             TinyY600 | TinyY1030 | TinyResponse => Scaled,
-            TinyX600 | TinyX1030 | TinyXHugeY => Defect(597),
-            HugeX600 | HugeX1020 | HugeXTinyY | DifferenceNearOverflow | ProductOverflow => {
-                Defect(598)
-            }
-            ProductNearOverflow => Warned(RESCALED),
+            TinyX600 | HugeX600 | HugeX1020 | DifferenceNearOverflow => Scaled,
+            TinyX1030 | TinyXHugeY => Refused(SLOPE_OVERFLOWS),
+            ProductNearOverflow | ProductOverflow => Warned(RESCALED),
+            HugeXTinyY => Refused(SLOPE_UNDERFLOWS),
         },
         Subject::DirectDeconvolution => match class {
             HugeY600 | HugeY1020 | TinyXHugeY | ProductNearOverflow | ProductOverflow => {
@@ -775,11 +794,7 @@ fn meets(expect: Expect, verdict: &Verdict) -> Result<(), String> {
         {
             Ok(())
         }
-        (Expect::Refused(_), Verdict::Refused(AnalysisError::InvalidParameter { name }))
-            if name == "signal" =>
-        {
-            Ok(())
-        }
+        (Expect::Refused(_), Verdict::Refused(e)) if is_clear_refusal(e) => Ok(()),
         _ => bad(),
     }
 }
@@ -798,12 +813,25 @@ fn run_subject(subject: Subject) {
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
 }
 
+/// A clear refusal: `InvalidParameter` on the signal (deconvolution, #575),
+/// `BaselineOutOfRange` (line baseline, #594) or `FittedValueOutOfRange` (fit,
+/// peaks, reconvolution, #599). Another package adds its own here.
+fn is_clear_refusal(e: &AnalysisError) -> bool {
+    match e {
+        AnalysisError::InvalidParameter { name } => name == "signal",
+        AnalysisError::BaselineOutOfRange | AnalysisError::FittedValueOutOfRange => true,
+        _ => false,
+    }
+}
+
 /// The minimal contract of a defect cell: the right scaled value, or a clear
-/// refusal on the signal. It never imposes a fix.
+/// refusal (`is_clear_refusal`). It never imposes a fix. Unused while no
+/// cell is a defect (#602).
+#[allow(dead_code)]
 fn assert_defect_contract(subject: Subject, class: Class) {
     match judge(subject, class) {
         Verdict::Scaled { .. } => {}
-        Verdict::Refused(AnalysisError::InvalidParameter { name }) if name == "signal" => {}
+        Verdict::Refused(e) if is_clear_refusal(&e) => {}
         other => panic!("[{subject:?} x {class:?}] {other:?}"),
     }
 }
@@ -854,43 +882,7 @@ macro_rules! defect_tests {
     };
 }
 
-defect_tests! {
-    defect_fit_linear_tiny_x600: FitLinear, TinyX600, 597, "the rank test is scale dependent on a tiny X";
-    defect_fit_linear_tiny_x1030: FitLinear, TinyX1030, 597, "the rank test is scale dependent on a tiny X";
-    defect_fit_linear_tiny_x_huge_y: FitLinear, TinyXHugeY, 597, "the rank test is scale dependent on a tiny X";
-    defect_fit_linear_huge_x600: FitLinear, HugeX600, 598, "a huge X gives ModelNotEvaluable";
-    defect_fit_linear_huge_x1020: FitLinear, HugeX1020, 598, "a huge X gives ModelNotEvaluable";
-    defect_fit_linear_huge_x_tiny_y: FitLinear, HugeXTinyY, 598, "a huge X gives ModelNotEvaluable";
-    defect_fit_linear_difference_near_overflow: FitLinear, DifferenceNearOverflow, 598, "a huge X gives ModelNotEvaluable";
-    defect_fit_linear_product_overflow: FitLinear, ProductOverflow, 598, "a huge X gives ModelNotEvaluable";
-    defect_fit_gaussian_huge_x600: FitGaussian, HugeX600, 599, "X is never rescaled";
-    defect_fit_gaussian_huge_x1020: FitGaussian, HugeX1020, 599, "X is never rescaled";
-    defect_fit_gaussian_tiny_x600: FitGaussian, TinyX600, 599, "X is never rescaled";
-    defect_fit_gaussian_tiny_x1030: FitGaussian, TinyX1030, 599, "X is never rescaled";
-    defect_fit_gaussian_huge_x_tiny_y: FitGaussian, HugeXTinyY, 599, "X is never rescaled";
-    defect_fit_gaussian_tiny_x_huge_y: FitGaussian, TinyXHugeY, 599, "X is never rescaled";
-    defect_fit_gaussian_difference_near_overflow: FitGaussian, DifferenceNearOverflow, 599, "X is never rescaled";
-    defect_fit_gaussian_product_near_overflow: FitGaussian, ProductNearOverflow, 599, "X is never rescaled";
-    defect_fit_gaussian_product_overflow: FitGaussian, ProductOverflow, 599, "X is never rescaled";
-    defect_peaks_huge_x600: Peaks, HugeX600, 599, "X is never rescaled";
-    defect_peaks_huge_x1020: Peaks, HugeX1020, 599, "X is never rescaled";
-    defect_peaks_tiny_x600: Peaks, TinyX600, 599, "X is never rescaled";
-    defect_peaks_tiny_x1030: Peaks, TinyX1030, 599, "X is never rescaled";
-    defect_peaks_huge_x_tiny_y: Peaks, HugeXTinyY, 599, "X is never rescaled";
-    defect_peaks_tiny_x_huge_y: Peaks, TinyXHugeY, 599, "X is never rescaled";
-    defect_peaks_difference_near_overflow: Peaks, DifferenceNearOverflow, 599, "X is never rescaled";
-    defect_peaks_product_overflow: Peaks, ProductOverflow, 599, "X is never rescaled";
-    defect_peaks_product_near_overflow: Peaks, ProductNearOverflow, 599, "X is never rescaled";
-    defect_reconvolution_huge_x600: Reconvolution, HugeX600, 599, "X is never rescaled";
-    defect_reconvolution_huge_x1020: Reconvolution, HugeX1020, 599, "X is never rescaled";
-    defect_reconvolution_tiny_x600: Reconvolution, TinyX600, 599, "X is never rescaled";
-    defect_reconvolution_tiny_x1030: Reconvolution, TinyX1030, 599, "X is never rescaled";
-    defect_reconvolution_huge_x_tiny_y: Reconvolution, HugeXTinyY, 599, "X is never rescaled";
-    defect_reconvolution_tiny_x_huge_y: Reconvolution, TinyXHugeY, 599, "X is never rescaled";
-    defect_reconvolution_difference_near_overflow: Reconvolution, DifferenceNearOverflow, 599, "X is never rescaled";
-    defect_reconvolution_product_near_overflow: Reconvolution, ProductNearOverflow, 599, "X is never rescaled";
-    defect_reconvolution_product_overflow: Reconvolution, ProductOverflow, 599, "X is never rescaled";
-}
+defect_tests! {}
 
 #[test]
 fn every_operation_kind_has_a_subject() {
