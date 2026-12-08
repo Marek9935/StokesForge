@@ -253,7 +253,14 @@ in the three exports, with or without a `#text(font:)`. Libertinus Sans has
 **Italic** that leaves the selection asking for a face its family does not have
 says it in the status bar, in orange (`status-font-face-missing`; decided at the
 click by `formula::face_gap` and `text_format::styles_in`, S-M4 / S-R18 of
-`docs/interface-standard.md`). The same message follows a gesture that changes a
+`docs/interface-standard.md`). What counts as bold or italic is read from the
+Typst syntax tree by one function, `markup_nodes::markup_nodes` (#587): the
+wrapper nodes of a text (`#strong[…]`, `*…*`, `#text(weight: "bold")[…]`, any
+other call with a content block, math and raw as indivisible nodes) with their
+character ranges. The Bold / Italic buttons (state and removal), `styles_in` and
+therefore this message all go through it, so a hand-typed `*x*` asks for the
+bold face like `#strong[x]`, and math `$a_b$` or an escaped `\*` ask for
+nothing. The same message follows a gesture that changes a
 **font** under text that already has the tags (the Font list of the bar, the
 font of the whole graph in Graph Properties, a theme): `AppState::dispatch`
 compares `face_gaps::face_gaps` of the graph before and after `SetTextFont`,

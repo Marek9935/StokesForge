@@ -163,4 +163,29 @@ mod tests {
         );
         assert_eq!(first_new_gap(&after, &after), None);
     }
+
+    /// #587: the missing-face message reads the markup like the buttons do,
+    /// so a hand-typed bold italic (`*_x_*`, `#text(weight: …, style: …)`)
+    /// asks for the bold italic face as `#strong[#emph[x]]` does, and a math
+    /// `_` or an escaped `\*` asks for nothing.
+    #[test]
+    fn hand_typed_bold_italic_asks_for_the_face_like_the_tags() {
+        for title in [
+            "*_x_*",
+            "_*x*_",
+            "#strong[_x_]",
+            "#text(weight: \"bold\", style: \"italic\")[x]",
+            "#text(weight: 700)[#emph[x]]",
+        ] {
+            let gaps = face_gaps(&spec_with_title(title, "Libertinus Sans"));
+            assert_eq!(gaps.len(), 1, "{title}: {gaps:?}");
+            assert!(gaps[0].bold && gaps[0].italic, "{title}");
+        }
+        for title in ["$a_b$", "\\*_x_\\*", "a_b_c", "`*_x_*`"] {
+            assert!(
+                face_gaps(&spec_with_title(title, "Libertinus Sans")).is_empty(),
+                "{title}"
+            );
+        }
+    }
 }

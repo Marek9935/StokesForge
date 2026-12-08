@@ -33,6 +33,18 @@ fn edit_field_of(editor: egui::Id, detached: bool) -> Option<egui::Id> {
     (!detached).then(|| editor.with("field"))
 }
 
+/// The range B and I read and act on (#587): the selection of the field being
+/// edited (`field`), else the whole text of the selected zone. Unlike
+/// [`edit_field_of`] this is the field in a detached window too: its selection
+/// is kept in the shared context like any other.
+fn style_range(ctx: &egui::Context, field: Option<egui::Id>, text: &str) -> std::ops::Range<usize> {
+    let length = text.chars().count();
+    match field {
+        Some(field) => field_selection(ctx, field, length),
+        None => 0..length,
+    }
+}
+
 impl StokesForgeApp {
     /// What the contextual bar shows for the foreground window.
     pub(super) fn tools_context(&self, active_tab: Option<Tab>) -> crate::toolbar::ToolsContext {
@@ -155,8 +167,20 @@ impl StokesForgeApp {
                                 .as_ref()
                                 .and_then(|_| edit_field_of(annotation_editor_id(view), detached)),
                             align: Some(annotation.align),
+                            bold: false,
+                            italic: false,
                         }
-                        .with_markup(&annotation.text),
+                        .with_markup(&annotation.text)
+                        .with_styles(
+                            &annotation.text,
+                            style_range(
+                                ctx,
+                                annotation_editor
+                                    .as_ref()
+                                    .map(|_| annotation_editor_id(view).with("field")),
+                                &annotation.text,
+                            ),
+                        ),
                     );
                 }
                 let editor = ctx.data(|data| data.get_temp::<TextEditor>(text_editor_id(view)));
@@ -209,8 +233,18 @@ impl StokesForgeApp {
                             .as_ref()
                             .and_then(|_| edit_field_of(text_editor_id(view), detached)),
                         align: Some(font.align),
+                        bold: false,
+                        italic: false,
                     }
-                    .with_markup(&text),
+                    .with_markup(&text)
+                    .with_styles(
+                        &text,
+                        style_range(
+                            ctx,
+                            editor.as_ref().map(|_| text_editor_id(view).with("field")),
+                            &text,
+                        ),
+                    ),
                 )
             })
             .flatten();
@@ -533,7 +567,7 @@ impl StokesForgeApp {
         deferred: bool,
     ) {
         use stokesforge_app_state::face_gaps::note_for;
-        use stokesforge_app_state::text_format::{apply, styles_in, TextFormat};
+        use stokesforge_app_state::text_format::{apply, styles_at, styles_in, TextFormat};
         if !matches!(format, TextFormat::Bold | TextFormat::Italic) {
             return;
         }
@@ -541,11 +575,17 @@ impl StokesForgeApp {
         let Some(family) = self.text_format_state(ctx, active_tab).family else {
             return;
         };
-        let done = apply(text, range, format);
-        // The click removes the style: nothing to say.
-        if done.text.len() <= text.len() {
+        // The click removes the style (the button shows pressed): nothing to
+        // say. Read from the state, not from the length of the result: a split
+        // makes the text longer (#587).
+        let (bold, italic) = styles_at(text, range.clone());
+        if match format {
+            TextFormat::Bold => bold,
+            _ => italic,
+        } {
             return;
         }
+        let done = apply(text, range, format);
         let asked = |&(bold, italic): &(bool, bool)| match format {
             TextFormat::Bold => bold,
             _ => italic,
@@ -1740,8 +1780,181 @@ mod tests {
             });
             text_of(request_format(&mut app, &ctx, graph, TextFormat::Bold))
         };
-        assert_eq!(set_title_text("#strong[a] b"), "#strong[#strong[a] b]");
+        // Two bold passages and a plain one in between: all bold, once (#587).
+        assert_eq!(set_title_text("#strong[a] b"), "#strong[a b]");
         assert_eq!(set_title_text("#strong[Title]"), "Title");
+        session.shutdown().unwrap();
+    }
+
+    /// The bold and italic of a selected title, as the bar reads them (#587).
+    fn title_style(app: &StokesForgeApp, ctx: &egui::Context, graph: NodeId) -> (bool, bool) {
+        let state = app.text_format_state(ctx, Some(Tab::Graph(graph)));
+        (state.bold, state.italic)
+    }
+
+    fn select_title_with(app: &mut StokesForgeApp, graph: NodeId, text: &str) {
+        app.state.dispatch(Action::SetTextContent {
+            graph,
+            target: TextTarget::Title,
+            text: text.into(),
+        });
+        let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+        app.with_graph_view(graph, |view| {
+            view.select_text(Some(TextTarget::Title), &spec)
+        });
+    }
+
+    /// #587: a selected title that is entirely bold shows B pressed; one click
+    /// takes the bold off in a single command, and a second click on the
+    /// result puts it back. Witness: `text_format_state` without the styles
+    /// leaves `bold` false.
+    #[test]
+    fn a_selected_title_shows_bold_and_one_click_toggles_it() {
+        let (session, mut app, graph, ctx) = setup();
+        select_title_with(&mut app, graph, "#strong[Title]");
+        assert_eq!(title_style(&app, &ctx, graph), (true, false));
+        let actions = request_format(&mut app, &ctx, graph, TextFormat::Bold);
+        assert_eq!(actions.len(), 1, "one click, one command: {actions:?}");
+        for action in actions {
+            app.state.dispatch(action);
+        }
+        assert_eq!(title_style(&app, &ctx, graph), (false, false));
+        app.state.dispatch(Action::Undo);
+        assert_eq!(title_style(&app, &ctx, graph), (true, false));
+        // Partly bold: not pressed; bold + italic are independent.
+        select_title_with(&mut app, graph, "#strong[A] B");
+        assert_eq!(title_style(&app, &ctx, graph), (false, false));
+        select_title_with(&mut app, graph, "#strong[#emph[Title]]");
+        assert_eq!(title_style(&app, &ctx, graph), (true, true));
+        let actions = request_format(&mut app, &ctx, graph, TextFormat::Bold);
+        assert!(matches!(
+            actions.as_slice(),
+            [Action::SetTextContent { text, .. }] if text == "#emph[Title]"
+        ));
+        session.shutdown().unwrap();
+    }
+
+    /// #587: a hand-typed `*x*` shows B pressed and a click removes it.
+    #[test]
+    fn hand_typed_markup_shows_pressed_and_is_removed() {
+        let (session, mut app, graph, ctx) = setup();
+        select_title_with(&mut app, graph, "*Title*");
+        assert_eq!(title_style(&app, &ctx, graph), (true, false));
+        let actions = request_format(&mut app, &ctx, graph, TextFormat::Bold);
+        assert!(matches!(
+            actions.as_slice(),
+            [Action::SetTextContent { text, .. }] if text == "Title"
+        ));
+        session.shutdown().unwrap();
+    }
+
+    /// #587: a selected free text reads and toggles like a title.
+    #[test]
+    fn a_selected_free_text_shows_bold_too() {
+        let (session, mut app, graph, ctx) = setup();
+        let mut annotation = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph)
+            .unwrap()
+            .panels[0]
+            .annotations[0]
+            .clone();
+        annotation.text = "#strong[Text]".into();
+        app.state.dispatch(Action::SetAnnotation {
+            graph,
+            target: FREE_TEXT,
+            annotation: Box::new(annotation),
+        });
+        let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+        app.with_graph_view(graph, |view| view.select_annotation(Some(FREE_TEXT), &spec));
+        assert!(app.text_format_state(&ctx, Some(Tab::Graph(graph))).bold);
+        let actions = request_format(&mut app, &ctx, graph, TextFormat::Bold);
+        assert!(matches!(
+            actions.as_slice(),
+            [Action::SetAnnotation { annotation, .. }] if annotation.text == "Text"
+        ));
+        session.shutdown().unwrap();
+    }
+
+    /// #587: in a field being edited the state follows the field's selection:
+    /// the letters inside the italic show I pressed, those outside do not.
+    #[test]
+    fn the_state_of_an_edited_field_follows_its_selection() {
+        for (selection, italic) in [((6, 9), true), ((11, 14), false), ((0, 14), false)] {
+            let (session, mut app, graph, ctx) = setup();
+            edit_the_title(&mut app, &ctx, graph);
+            let editor_id = app.read_graph_view(graph, text_editor_id).unwrap();
+            let mut editor = ctx
+                .data(|data| data.get_temp::<TextEditor>(editor_id))
+                .expect("editor");
+            editor.buffer = "#emph[abc] def".into();
+            ctx.data_mut(|data| data.insert_temp(editor_id, editor));
+            let field = editor_id.with("field");
+            let mut state = egui::TextEdit::load_state(&ctx, field).unwrap_or_default();
+            state
+                .cursor
+                .set_char_range(Some(egui::text::CCursorRange::two(
+                    egui::text::CCursor::new(selection.0),
+                    egui::text::CCursor::new(selection.1),
+                )));
+            state.store(&ctx, field);
+            assert_eq!(
+                title_style(&app, &ctx, graph),
+                (false, italic),
+                "{selection:?}"
+            );
+            session.shutdown().unwrap();
+        }
+    }
+
+    /// #587: the bar of a detached window is painted by the root; the state it
+    /// reads for a selected title is the same.
+    #[test]
+    fn a_detached_graph_shows_the_same_state() {
+        let (session, mut app, graph, ctx) = setup();
+        select_title_with(&mut app, graph, "#strong[Title]");
+        app.detach_tab(Tab::Graph(graph));
+        assert!(!app.graph_views.contains_key(&graph));
+        assert_eq!(title_style(&app, &ctx, graph), (true, false));
+        let actions = request_format(&mut app, &ctx, graph, TextFormat::Bold);
+        assert!(matches!(
+            actions.as_slice(),
+            [Action::SetTextContent { text, .. }] if text == "Title"
+        ));
+        session.shutdown().unwrap();
+    }
+
+    /// #587: taking a style off, even by a split that lengthens the text,
+    /// never says the missing-face message (the old test compared lengths).
+    #[test]
+    fn a_split_that_removes_bold_says_nothing_about_faces() {
+        let (session, mut app, graph, ctx) = setup();
+        set_title_family(&mut app, graph, "Libertinus Sans");
+        select_title_with(&mut app, graph, "#strong[#emph[Title]]");
+        let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+        app.with_graph_view(graph, |view| {
+            view.select_text(Some(TextTarget::Title), &spec)
+        });
+        let actions = request_format(&mut app, &ctx, graph, TextFormat::Bold);
+        dispatch_then_say(&mut app, &ctx, actions);
+        assert_eq!(face_warning(&app), None);
+        // Editing: a word out of a bold-italic passage, a split.
+        edit_the_title(&mut app, &ctx, graph);
+        let editor_id = app.read_graph_view(graph, text_editor_id).unwrap();
+        let mut editor = ctx
+            .data(|data| data.get_temp::<TextEditor>(editor_id))
+            .expect("editor");
+        editor.buffer = "#strong[#emph[abc def]]".into();
+        ctx.data_mut(|data| data.insert_temp(editor_id, editor));
+        let field = editor_id.with("field");
+        let mut state = egui::TextEdit::load_state(&ctx, field).unwrap_or_default();
+        state
+            .cursor
+            .set_char_range(Some(egui::text::CCursorRange::two(
+                egui::text::CCursor::new(14),
+                egui::text::CCursor::new(17),
+            )));
+        state.store(&ctx, field);
+        request_format(&mut app, &ctx, graph, TextFormat::Bold);
+        assert_eq!(face_warning(&app), None);
         session.shutdown().unwrap();
     }
 
