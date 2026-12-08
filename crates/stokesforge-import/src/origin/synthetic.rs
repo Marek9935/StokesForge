@@ -6,7 +6,9 @@
 //! offsets are those the reader takes from liborigin 3.0.3; the `.opju`
 //! writer follows the grammar in the docs of `opju.rs` and `opju_cells.rs`
 //! (its FPC encoder and zero-run encoder are written independently of the
-//! decoders). Not part of the product API.
+//! decoders). It also writes the rarer byte forms (bare numeric block,
+//! value-spec singles, stored or blob annotation block 2, non-empty closing
+//! blob). Not part of the product API.
 
 use super::OriginDesignation;
 
@@ -47,6 +49,30 @@ pub enum OpjuNumbers {
     Runs,
     /// One `00 00 value` item per cell.
     Single,
+    /// As `Auto`, but a distinct segment of one value is written as a value
+    /// spec (`-1 value`), without the FPC marker.
+    ValueSpecSingles,
+    /// A numeric column as a bare block: the segments directly after the row
+    /// count, no run header, and no `CE FA` after the cells. Other columns
+    /// (text, mixed, empty) are written as `Auto`.
+    Bare,
+}
+
+/// An `.opju` annotation form written in the first layer of the first book,
+/// after the basic forms of [`Project::opju_annotations`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpjuAnnotationForm {
+    /// A non-empty first closing blob (as a legend has).
+    Legend,
+    /// Block 2 is an LZ4 value stored raw (`csz == dsz`, not valid LZ4).
+    StoredBlock2,
+    /// Block 2 is a blob of 129 bytes: its size starts with `0x81`.
+    BlobBlock2,
+    /// Block 2 reads both as an LZ4 value and as a blob; the LZ4 reading is
+    /// the right one.
+    AmbiguousBlock2,
+    /// Block 2 is `81` with a declared size of 2^40 and no such bytes.
+    DeclaredHugeBlock2,
 }
 
 #[derive(Debug, Clone)]
@@ -159,6 +185,8 @@ pub struct Project {
     /// `.opju` only: annotations of each block form in the first layer of
     /// the first book.
     pub opju_annotations: bool,
+    /// `.opju` only: more annotation forms after those of `opju_annotations`.
+    pub opju_extra_annotations: Vec<OpjuAnnotationForm>,
     /// `.opju` only: an annotation of an unknown form in the first layer of
     /// this book (the window section cannot be read from there).
     pub opju_bad_annotation: Option<usize>,
@@ -190,6 +218,7 @@ impl Default for Project {
             graphs: Vec::new(),
             annotation_nesting: 0,
             opju_annotations: false,
+            opju_extra_annotations: Vec::new(),
             opju_bad_annotation: None,
             opju_preview_len: 0,
             opju_utf8: false,
@@ -662,12 +691,40 @@ fn put_text_line(out: &mut Vec<u8>, bytes: &[u8]) {
     out.push(0x0A);
 }
 
+/// An LZ4 value whose data is compressed (`csz < dsz`) when `bytes` is one
+/// byte repeated at least 10 times, else stored raw (`csz == dsz`).
 fn put_lz4_value(out: &mut Vec<u8>, bytes: &[u8]) {
+    match bytes {
+        [first, rest @ ..] if bytes.len() >= 10 && rest.iter().all(|b| b == first) => {
+            // One literal, a match of offset 1, then the last 5 bytes literal.
+            let extra = bytes.len() - 6 - 4;
+            let mut block = vec![0x10 | extra.min(15) as u8, *first, 1, 0];
+            if extra >= 15 {
+                let mut left = extra - 15;
+                while left >= 255 {
+                    block.push(255);
+                    left -= 255;
+                }
+                block.push(left as u8);
+            }
+            block.push(0x50);
+            block.extend_from_slice(&bytes[bytes.len() - 5..]);
+            put_lz4_head(out, bytes.len(), &block);
+        }
+        _ => put_lz4_stored(out, bytes),
+    }
+}
+
+fn put_lz4_head(out: &mut Vec<u8>, dsz: usize, block: &[u8]) {
     out.push(0x81);
-    put_leb(out, bytes.len() as u64);
-    let block = lz4_literal(bytes);
+    put_leb(out, dsz as u64);
     put_leb(out, block.len() as u64);
-    out.extend_from_slice(&block);
+    out.extend_from_slice(block);
+}
+
+/// An LZ4 value stored raw: `csz == dsz`, the bytes as they are.
+fn put_lz4_stored(out: &mut Vec<u8>, bytes: &[u8]) {
+    put_lz4_head(out, bytes.len(), bytes);
 }
 
 /// `u32 dsz` + an LZ4 block, the payload of a compressed property.
@@ -784,9 +841,18 @@ fn put_numbers(out: &mut Vec<u8>, bits: &[u64], mode: OpjuNumbers) {
     out.extend_from_slice(&[0xFF, 0xFF]);
     put_leb(out, bits.len() as u64);
     out.push(0);
+    put_segments(out, bits, mode);
+}
+
+/// The segments of a numbers run (without its `FF FF m 00` header).
+fn put_segments(out: &mut Vec<u8>, bits: &[u64], mode: OpjuNumbers) {
     let mut distinct: Vec<u64> = Vec::new();
     let flush = |out: &mut Vec<u8>, distinct: &mut Vec<u64>| {
-        if !distinct.is_empty() {
+        if distinct.len() == 1 && mode == OpjuNumbers::ValueSpecSingles {
+            put_zigzag(out, -1);
+            out.extend_from_slice(&value_spec(distinct[0]));
+            distinct.clear();
+        } else if !distinct.is_empty() {
             put_zigzag(out, -(distinct.len() as i64));
             out.push(0x0C);
             out.extend_from_slice(&fpc_encode(distinct));
@@ -874,8 +940,24 @@ fn put_texts(out: &mut Vec<u8>, texts: &[String], mode: OpjuNumbers, writer: &mu
 }
 
 /// The cell block of a column and its string table (empty when inline).
-fn opju_cell_block(column: &Column, utf8: bool) -> (Vec<u8>, Vec<String>) {
+fn opju_cell_block(column: &Column, utf8: bool) -> (Vec<u8>, Vec<String>, bool) {
     let cells = opju_cells(column);
+    if column.opju_numbers == OpjuNumbers::Bare
+        && !cells.is_empty()
+        && cells.iter().all(|c| matches!(c, OpjuCell::Number(_)))
+    {
+        let bits: Vec<u64> = cells
+            .iter()
+            .filter_map(|c| match c {
+                OpjuCell::Number(b) => Some(*b),
+                OpjuCell::Text(_) => None,
+            })
+            .collect();
+        let mut out = vec![5];
+        put_leb(&mut out, bits.len() as u64);
+        put_segments(&mut out, &bits, OpjuNumbers::Auto);
+        return (out, Vec::new(), true);
+    }
     let has_text = cells
         .iter()
         .any(|c| matches!(c, OpjuCell::Text(t) if !t.is_empty()));
@@ -916,7 +998,7 @@ fn opju_cell_block(column: &Column, utf8: bool) -> (Vec<u8>, Vec<String>) {
         }
         i = end;
     }
-    (out, table)
+    (out, table, false)
 }
 
 /// The column-properties blob: the string table among other bytes.
@@ -952,6 +1034,15 @@ pub fn put_opju_dataset(out: &mut Vec<u8>, header_code: &[u8], cells: &[u8], pro
     out.extend_from_slice(&[0, 0, 0]);
 }
 
+/// As [`put_opju_dataset`] for a bare cell block: no `CE FA` marker.
+pub fn put_opju_dataset_bare(out: &mut Vec<u8>, header_code: &[u8], cells: &[u8], props: &[u8]) {
+    put_packed_code(out, header_code);
+    out.push(0);
+    out.extend_from_slice(cells);
+    put_blob(out, props);
+    out.extend_from_slice(&[0, 0, 0]);
+}
+
 fn opju_dataset_header(name: &str, data_type: u16) -> Vec<u8> {
     let mut header = vec![0u8; 147];
     put_at(&mut header, 0x16, &data_type.to_le_bytes());
@@ -961,14 +1052,14 @@ fn opju_dataset_header(name: &str, data_type: u16) -> Vec<u8> {
 }
 
 fn put_opju_column(out: &mut Vec<u8>, dataset_name: &str, column: &Column, utf8: bool) {
-    let (cells, table) = opju_cell_block(column, utf8);
+    let (cells, table, bare) = opju_cell_block(column, utf8);
     let header = opju_dataset_header(dataset_name, 0x6001);
-    put_opju_dataset(
-        out,
-        &zero_run(&header),
-        &cells,
-        &opju_column_properties(&table),
-    );
+    let props = opju_column_properties(&table);
+    if bare {
+        put_opju_dataset_bare(out, &zero_run(&header), &cells, &props);
+    } else {
+        put_opju_dataset(out, &zero_run(&header), &cells, &props);
+    }
 }
 
 fn opju_window_header(name: &str) -> Vec<u8> {
@@ -983,7 +1074,7 @@ fn put_opju_annotation_forms(out: &mut Vec<u8>) {
     put_packed(out, &[1u8; 8]);
     put_blob(out, &[]);
     put_packed(out, &[5, 0, 0, 0, 0, 7]);
-    put_lz4_value(out, b"lz4 block");
+    put_lz4_value(out, &[b'z'; 40]);
     put_blob(out, b"abc");
     out.extend_from_slice(&[0, 0]);
     // `00` + legacy block 1, legacy block 2, empty legacy block 3.
@@ -1003,6 +1094,47 @@ fn put_opju_annotation_forms(out: &mut Vec<u8>) {
     out.extend_from_slice(&[0, 0]);
 }
 
+fn put_opju_extra_annotation(out: &mut Vec<u8>, form: OpjuAnnotationForm) {
+    put_packed(out, &[4u8; 8]);
+    put_blob(out, &[]);
+    put_packed(out, &[5, 0, 0, 0, 0, 7]);
+    let mut closing: &[u8] = &[];
+    match form {
+        OpjuAnnotationForm::Legend => {
+            put_blob(out, &[]);
+            put_blob(out, &[]);
+            closing = b"legend text";
+        }
+        OpjuAnnotationForm::StoredBlock2 => {
+            put_lz4_stored(
+                out,
+                &[
+                    0x70, 0x11, 0x11, 0x11, 0x20, 0x21, 0x22, 0x23, 0x30, 1, 2, 3, 4, 5, 6, 7,
+                ],
+            );
+            put_blob(out, &[]);
+        }
+        OpjuAnnotationForm::BlobBlock2 => {
+            put_blob(out, &[0x41; 129]);
+            put_blob(out, &[]);
+        }
+        OpjuAnnotationForm::DeclaredHugeBlock2 => {
+            out.push(0x81);
+            put_leb(out, 1 << 40);
+            put_leb(out, 1 << 40);
+            put_blob(out, &[]);
+        }
+        OpjuAnnotationForm::AmbiguousBlock2 => {
+            // `81 02 02 aa bb`: as a blob its size would be 257, and the byte
+            // after those 257 bytes is `0A` (the end of block 3).
+            put_lz4_stored(out, &[0xAA, 0xBB]);
+            put_blob(out, &[0x41; 252]);
+        }
+    }
+    put_blob(out, closing);
+    put_blob(out, &[]);
+}
+
 #[derive(Clone, Copy)]
 enum Annotations {
     None,
@@ -1014,6 +1146,8 @@ enum Annotations {
 struct OpjuLayer<'a> {
     name: &'a str,
     annotations: Annotations,
+    /// More annotation forms after those of `annotations`.
+    extras: &'a [OpjuAnnotationForm],
     /// `(name, text)` annotations after the others.
     texts: &'a [(String, String)],
     legacy_form: bool,
@@ -1065,6 +1199,9 @@ fn put_opju_layer(out: &mut Vec<u8>, layer: &OpjuLayer, utf8: bool) {
             out.push(0x42); // no such annotation form
         }
     }
+    for &form in layer.extras {
+        put_opju_extra_annotation(out, form);
+    }
     for (name, text) in layer.texts {
         put_opju_text_annotation(out, name, text, layer.legacy_form, utf8);
     }
@@ -1110,13 +1247,14 @@ fn put_opju_graph_windows(out: &mut Vec<u8>, project: &Project, utf8: bool) {
     for graph in &project.graph_windows {
         put_blob(out, &[1, 2, 3, 4]); // a graph window carries a blob
         put_packed(out, &opju_window_header(&graph.short_name));
-        put_text_line(out, &encode_text(&graph.long_name, utf8));
+        put_blob(out, &encode_text(&graph.long_name, utf8));
         put_blob(out, &[0x01, 0x02]);
         for layer in &graph.layers {
             out.push(0);
             let spec = OpjuLayer {
                 name: &layer.name,
                 annotations: Annotations::None,
+                extras: &[],
                 texts: &[],
                 legacy_form: false,
                 body: Body::Graph(&layer.curves),
@@ -1131,7 +1269,7 @@ fn put_opju_graph_windows(out: &mut Vec<u8>, project: &Project, utf8: bool) {
 fn put_opju_matrices(out: &mut Vec<u8>, project: &Project, utf8: bool) {
     for matrix in &project.matrices {
         let column = Column::numbers("M", OriginDesignation::Y, &[1.0, 2.0, 3.0, 4.0]);
-        let (cells, _) = opju_cell_block(&column, utf8);
+        let (cells, _, _) = opju_cell_block(&column, utf8);
         let header = opju_dataset_header(matrix, 0x6001);
         put_opju_dataset(out, &zero_run(&header), &cells, &[]);
     }
@@ -1184,7 +1322,7 @@ pub fn write_opju(project: &Project) -> Vec<u8> {
     for (index, book) in project.books.iter().enumerate() {
         out.push(0); // a book carries no blob here
         put_packed(&mut out, &opju_window_header(&book.short_name));
-        put_text_line(&mut out, &encode_text(&book.long_name, utf8));
+        put_blob(&mut out, &encode_text(&book.long_name, utf8));
         let storage = match &book.horiba_xml {
             Some(xml) => {
                 let tree = format!("<OriginStorage>{xml}</OriginStorage>");
@@ -1211,6 +1349,11 @@ pub fn write_opju(project: &Project) -> Vec<u8> {
             let spec = OpjuLayer {
                 name: &sheet.name,
                 annotations,
+                extras: if (index, n) == (0, 0) {
+                    &project.opju_extra_annotations
+                } else {
+                    &[]
+                },
                 texts: &texts,
                 legacy_form: project.opju_legacy_formulas,
                 body: Body::Sheet(sheet),
@@ -1223,12 +1366,13 @@ pub fn write_opju(project: &Project) -> Vec<u8> {
     for name in project.matrices.iter().chain(&project.graphs) {
         put_blob(&mut out, &[1, 2, 3, 4]); // a graph window carries a blob
         put_packed(&mut out, &opju_window_header(name));
-        put_text_line(&mut out, b"");
+        put_blob(&mut out, b"");
         put_blob(&mut out, &[0x01, 0x02]);
         out.push(0);
         let spec = OpjuLayer {
             name: "",
             annotations: Annotations::None,
+            extras: &[],
             texts: &[],
             legacy_form: false,
             body: Body::Empty,
@@ -1253,6 +1397,18 @@ pub fn write_opju_with_dataset(header_code: &[u8], cells: &[u8], props: &[u8]) -
     let mut out = Vec::new();
     put_opju_preamble(&mut out, 9.5, 0);
     put_opju_dataset(&mut out, header_code, cells, props);
+    out.extend_from_slice(&LIST_END);
+    out.push(0);
+    out.extend_from_slice(&LIST_END);
+    out
+}
+
+/// As [`write_opju_with_dataset`] for a bare cell block: the dataset has no
+/// `CE FA` marker.
+pub fn write_opju_with_bare_dataset(header_code: &[u8], cells: &[u8], props: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    put_opju_preamble(&mut out, 9.5, 0);
+    put_opju_dataset_bare(&mut out, header_code, cells, props);
     out.extend_from_slice(&LIST_END);
     out.push(0);
     out.extend_from_slice(&LIST_END);
@@ -1311,6 +1467,7 @@ mod tests {
         let mut x = Column::numbers("A", OriginDesignation::X, &[400.0, 401.0, 402.0]);
         x.long_name = "Wavelength".into();
         x.unit = "nm".into();
+        x.opju_numbers = OpjuNumbers::Bare;
         let mut y = Column::numbers("B", OriginDesignation::Y, &[1.5, 2.5, 3.5]);
         y.long_name = "Signal".into();
         y.unit = "CPS".into();
@@ -1352,6 +1509,12 @@ mod tests {
                 }],
             }],
             opju_annotations: true,
+            opju_extra_annotations: vec![
+                OpjuAnnotationForm::Legend,
+                OpjuAnnotationForm::StoredBlock2,
+                OpjuAnnotationForm::BlobBlock2,
+                OpjuAnnotationForm::AmbiguousBlock2,
+            ],
             ..Project::default()
         }
     }

@@ -229,22 +229,26 @@ fn private_formulas_and_graphs_resolve_and_twins_agree() {
     let (mut graphs, mut curves, mut resolved, mut twins) = (0, 0, 0, 0);
     let mut windows_without_data = 0;
     let mut by_path = std::collections::BTreeMap::new();
+    let mut opju_complete = 0;
     for (path, tolerant) in &files {
+        let is_opju = path.extension().and_then(|e| e.to_str()) == Some("opju");
         let bytes = std::fs::read(path).expect("readable file");
         let project = match read_project(&bytes) {
             Ok(project) => project,
             Err(_) => {
-                assert!(tolerant, "a top-level file does not read");
+                // No tolerance for an `.opju` (#580): the reader covers them all.
+                assert!(*tolerant && !is_opju, "a file does not read");
                 unreadable += 1;
                 continue;
             }
         };
         if project.partial {
-            assert!(tolerant, "a top-level file reads partially");
+            assert!(*tolerant && !is_opju, "a file reads partially");
             partial += 1;
             continue;
         }
         complete += 1;
+        opju_complete += usize::from(is_opju);
         let n = formulas_of(&project).iter().flatten().count();
         formulas += n;
         formula_files += usize::from(n > 0);
@@ -283,7 +287,7 @@ fn private_formulas_and_graphs_resolve_and_twins_agree() {
     }
     eprintln!(
         "formulas and graphs: {} files, {complete} complete, {partial} partial, \
-         {unreadable} unreadable; {formulas} formulas in {formula_files} files; \
+         {unreadable} unreadable, {opju_complete} complete .opju; {formulas} formulas in {formula_files} files; \
          {graphs} graphs of {windows_without_data} windows without data, {curves} curves, {resolved} resolved; {twins} twin pairs equal",
         files.len()
     );
