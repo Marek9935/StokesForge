@@ -240,6 +240,14 @@ mod tests {
     }
 
     #[test]
+    fn interpolate_next_to_the_last_x_never_leaves_the_y_range() {
+        // `t` rounds to 1 and `1 + 1 * (-1e-30 - 1)` is 0, above the last Y.
+        let at = 1e308_f64.next_down();
+        let v = interpolate(&[-1e308, 1e308], &[1.0, -1e-30], at).unwrap();
+        assert!((-1e-30..=1.0).contains(&v), "{v}");
+    }
+
+    #[test]
     fn interpolate_with_a_non_finite_y_is_not_repaired() {
         for ys in [[f64::NAN, 1.0], [f64::INFINITY, 1.0]] {
             let v = interpolate(&[0.0, 1.0], &ys, 0.5).unwrap();
