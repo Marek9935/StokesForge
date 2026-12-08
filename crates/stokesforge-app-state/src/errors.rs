@@ -1358,6 +1358,7 @@ pub mod analysis {
                 other => tr!("error-analysis-invalid-parameter", name = other),
             },
             AnalysisError::LengthMismatch => tr!("error-analysis-length-mismatch"),
+            AnalysisError::CustomModelYTooLarge => tr!("error-analysis-custom-model-y-too-large"),
             AnalysisError::OutputUnwritable => tr!("error-analysis-output-unwritable"),
         }
     }
@@ -1452,6 +1453,7 @@ pub mod analysis {
                     name: "peaks".into(),
                 },
                 AnalysisError::LengthMismatch,
+                AnalysisError::CustomModelYTooLarge,
                 AnalysisError::OutputUnwritable,
             ];
             // A `match` without `_`: a variant with no example does not compile.
@@ -1474,11 +1476,12 @@ pub mod analysis {
                     | AnalysisError::EmptyRange
                     | AnalysisError::InvalidParameter { .. }
                     | AnalysisError::LengthMismatch
+                    | AnalysisError::CustomModelYTooLarge
                     | AnalysisError::OutputUnwritable => {}
                 }
                 crate::errors::tests_support::check(sample, &error_message(sample));
             }
-            assert_eq!(samples.len(), 18);
+            assert_eq!(samples.len(), 19);
         }
 
         /// #438: a number literal beyond the f64 range of a model has the

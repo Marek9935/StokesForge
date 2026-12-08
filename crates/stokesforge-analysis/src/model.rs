@@ -175,6 +175,23 @@ impl CompiledModel {
         self.params.len()
     }
 
+    /// For each parameter, whether it is in the units of Y (amplitudes,
+    /// offsets, slopes, polynomial coefficients: they scale with Y) as opposed
+    /// to the units of X or none (centres, widths, decay times, exponents).
+    /// `None` for a free model: nothing is known about its parameters, so Y
+    /// cannot be rescaled around it (#588).
+    pub fn y_unit_params(&self) -> Option<Vec<bool>> {
+        match &self.model {
+            Model::Linear | Model::Logarithm => Some(vec![true, true]),
+            Model::Polynomial { .. } => Some(vec![true; self.params.len()]),
+            Model::Exponential | Model::Power => Some(vec![true, false]),
+            Model::ExponentialOffset => Some(vec![true, true, false]),
+            Model::Exponential2 => Some(vec![true, true, false, true, false]),
+            Model::Gaussian | Model::Lorentzian => Some(vec![true, true, false, false]),
+            Model::Custom { .. } => None,
+        }
+    }
+
     /// `f(x; p)`. An invalid domain gives `NaN`.
     pub fn eval(&self, p: &[f64], x: f64) -> f64 {
         match &self.model {

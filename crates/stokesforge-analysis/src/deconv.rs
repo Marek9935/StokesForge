@@ -12,6 +12,7 @@
 
 use crate::error::AnalysisError;
 use crate::fit::ParamSetting;
+use crate::scale::{back, back_opt, back_square, rescale_exponent, scaled_down};
 use crate::series::{interpolate, Series};
 use crate::solver::{solve_problem, Options, Slot, Term};
 
@@ -37,6 +38,9 @@ pub struct DeconvWarnings {
     /// `2^-`[`RESCALE_ABOVE_EXPONENT`]) is scaled up the same way, without
     /// this warning.
     pub signal_rescaled: bool,
+    /// Reconvolution: the unweighted reduced χ² overflowed once scaled
+    /// back (it grows with the square of Y): left empty (`NaN`) (#588).
+    pub reduced_chi2_too_large: bool,
 }
 
 /// Y whose largest finite magnitude is above `2^RESCALE_ABOVE_EXPONENT` or
@@ -344,26 +348,6 @@ pub struct Deconvolved {
     pub noise_ratio: Option<f64>,
 }
 
-/// The exponent `e` such that `y · 2^-e` brings the largest finite `|y|` into
-/// `[1, 2)`, when it is above `2^RESCALE_ABOVE_EXPONENT` (`e > 0`) or below
-/// `2^-RESCALE_ABOVE_EXPONENT` (`e < 0`); `None` otherwise (including no
-/// finite non-zero value).
-fn rescale_exponent(y: &[f64]) -> Option<i32> {
-    let max = y
-        .iter()
-        .filter(|v| v.is_finite())
-        .fold(0.0_f64, |m, v| m.max(v.abs()));
-    if max == 0.0 {
-        return None;
-    }
-    let limit = RESCALE_ABOVE_EXPONENT;
-    if max > libm::scalbn(1.0, limit) || max < libm::scalbn(1.0, -limit) {
-        Some(libm::ilogb(max))
-    } else {
-        None
-    }
-}
-
 pub fn deconvolve(
     signal: &Series,
     irf: &Series,
@@ -548,13 +532,27 @@ pub fn reconvolve(
     if irf.is_empty() {
         return Err(AnalysisError::EmptyResponse);
     }
-    let sig = signal.sorted();
+    let mut sig = signal.sorted();
     let irf = irf.sorted();
     let mut warnings = DeconvWarnings::default();
     let grid = grid_of(&sig.x, &mut warnings)?;
     warnings.irf_step_mismatch = irf_step_mismatch(&irf, &grid);
     let n = sig.len();
     let nc = spec.components;
+    // Exact power-of-two scaling of Y before anything reads it (the starting
+    // background, the `1e-12` floor, the sums of squares); the Y-unit values
+    // (`bkg`, the `A_i`) are multiplied back at the end (#588). Tau, shift
+    // and the means of tau are not in Y units.
+    let rescale = rescale_exponent(&sig.y);
+    if let Some(e) = rescale {
+        warnings.signal_rescaled = e > 0;
+        sig.y = scaled_down(&sig.y, e);
+    }
+    let y_unit = |j: usize| j == 0 || (j <= 2 * nc && j % 2 == 1);
+    let scale_setting = |j: usize, v: Option<f64>| match (rescale, y_unit(j)) {
+        (Some(e), true) => v.map(|v| libm::scalbn(v, -e)),
+        _ => v,
+    };
 
     // Indices of the points of the fit window.
     let (wlo, whi) = spec
@@ -602,7 +600,10 @@ pub fn reconvolve(
         .iter()
         .enumerate()
         .map(|(j, name)| {
-            let s = spec.params.get(j).cloned().unwrap_or_default();
+            let mut s = spec.params.get(j).cloned().unwrap_or_default();
+            s.initial = scale_setting(j, s.initial);
+            s.min = scale_setting(j, s.min);
+            s.max = scale_setting(j, s.max);
             let is_tau = name.starts_with("tau");
             let is_shift = name == "shift";
             Slot {
@@ -660,15 +661,29 @@ pub fn reconvolve(
         sat += a * t;
         sat2 += a * t * t;
     }
+    // Back to the units of Y: a result that no longer fits refuses the whole
+    // calculation, an unweighted reduced χ² (degree 2 in Y) is left empty.
+    let (mut values, mut errors, mut fitted) = (sol.values, sol.errors, fitted);
+    let mut reduced_chi2 = sol.reduced_chi2;
+    if let Some(e) = rescale {
+        for j in (0..values.len()).filter(|&j| y_unit(j)) {
+            values[j] = back(values[j], e)?;
+            errors[j] = back_opt(errors[j], e)?;
+        }
+        for f in &mut fitted {
+            *f = back(*f, e)?;
+        }
+        (reduced_chi2, warnings.reduced_chi2_too_large) = back_square(reduced_chi2, e);
+    }
     Ok(Reconvolution {
         names,
-        values: sol.values,
-        errors: sol.errors,
+        values,
+        errors,
         fitted,
         x: sig.x.clone(),
         points: sol.terms[0].points,
         r_squared: sol.terms[0].r_squared,
-        reduced_chi2: sol.reduced_chi2,
+        reduced_chi2,
         dof: sol.dof,
         undetermined: sol.undetermined.iter().filter(|u| **u).count(),
         plateau: sol.plateau || sol.stalled,

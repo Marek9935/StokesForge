@@ -46,6 +46,10 @@ fn phrases(language: Language) -> Vec<(&'static str, String)> {
             "analysis-warning-signal-rescaled",
             tr!(in &loader; "analysis-warning-signal-rescaled"),
         ),
+        (
+            "analysis-warning-reduced-chi2-too-large",
+            tr!(in &loader; "analysis-warning-reduced-chi2-too-large"),
+        ),
     ]
 }
 
