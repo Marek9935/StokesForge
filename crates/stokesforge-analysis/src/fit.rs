@@ -425,7 +425,12 @@ fn fit_linear(input: &FitInput, model: &CompiledModel) -> Option<(FittedSeries, 
     // the original axis; the residual is computed in the centerd axis (without the catastrophic
     // cancellation of large powers of X).
     let shift = model.x_shift(&s.x);
-    let xs: Vec<f64> = s.x.iter().map(|v| v - shift).collect();
+    let centred: Vec<f64> = s.x.iter().map(|v| v - shift).collect();
+    // The centred X is then divided by an exact power of two so that its
+    // largest |x| is in [1, 2): the rank test of the QR no longer depends on
+    // the extent of X (#597); the coefficients come back by `2^(-n·e2)`.
+    let e2 = model.centred_exponent(&centred);
+    let xs = scaled_down(&centred, e2);
     let mut a = model.design_matrix(&xs)?;
     let mut y = s.y.clone();
     if let Some(sig) = &input.sigma {
@@ -450,12 +455,14 @@ fn fit_linear(input: &FitInput, model: &CompiledModel) -> Option<(FittedSeries, 
         .sum();
     let dof = n - k;
     let scale = if dof > 0 { chi2 / dof as f64 } else { f64::NAN };
+    let (coefficients, covariance) =
+        model.unscale_centred(&ls.coefficients, &ls.unscaled_covariance, e2);
     let (values, cov) = match model.unshift_matrix(shift) {
         Some(t) => (
-            t.mul_vec(&ls.coefficients),
-            t.mul(&ls.unscaled_covariance).mul(&t.transpose()),
+            t.mul_vec(&coefficients),
+            t.mul(&covariance).mul(&t.transpose()),
         ),
-        None => (ls.coefficients, ls.unscaled_covariance),
+        None => (coefficients, covariance),
     };
     let errors = (0..k)
         .map(|j| {
@@ -1560,7 +1567,7 @@ mod tests {
             i.sigma = Some(sig.clone());
             let y = i.series.y.clone();
             let (c, e_t, chi2) = hand_line(&tt, &y, &w);
-            let r = fit(&[i.clone()], &spec(Model::Linear)).unwrap();
+            let r = fit(std::slice::from_ref(&i), &spec(Model::Linear)).unwrap();
             let s = &r.series[0];
             let ctx = format!("shift {off:e}");
             assert!((s.values[1] - c[1]).abs() <= 1e-9 * c[1].abs(), "{ctx}");
@@ -2209,5 +2216,87 @@ mod x_scaling {
         assert!(r.series[0].errors[1].is_none());
         // The free ones remain finite and sensible: c0 in Y, c2 in Y/X².
         assert!(r.series[0].values[2].is_finite() && r.series[0].values[2] > 0.0);
+    }
+
+    #[test]
+    fn a_line_on_a_tiny_extent_is_not_judged_rank_deficient() {
+        // x = 1 + i·2^-46, y = i: the largest |x| is 1, so X is never scaled,
+        // but the extent (29·2^-46, 4e-13) is far below 1e-13 of the constant
+        // column's pivot. The centred X is normalised before the QR, so the
+        // slope 2^46 is found (the data are exact, nothing is lost to rounding).
+        let x: Vec<f64> = (0..30).map(|i| 1.0 + i as f64 * p2(1.0, -46)).collect();
+        let y: Vec<f64> = (0..30).map(|i| i as f64).collect();
+        let i = FitInput {
+            series: Series::new(x.clone(), y),
+            sigma: None,
+        };
+        let r = fit(std::slice::from_ref(&i), &spec(Model::Linear)).unwrap();
+        let s = &r.series[0];
+        assert!(
+            close(s.values[1], p2(1.0, 46), 1e-9),
+            "slope {}",
+            s.values[1]
+        );
+        assert!(
+            close(s.values[0], -p2(1.0, 46), 1e-9),
+            "intercept {}",
+            s.values[0]
+        );
+        assert!(s.r_squared > 1.0 - 1e-9 && !s.plateau && s.undetermined == 0);
+        // The QR path itself answers (no fallback to Levenberg-Marquardt).
+        let line = Model::Linear.compile().unwrap();
+        assert!(fit_linear(&i, &line).is_some());
+        // The same for a parabola, y = i²: c2 = 2^92.
+        let y2: Vec<f64> = (0..30).map(|i| (i * i) as f64).collect();
+        let i2 = FitInput {
+            series: Series::new(x, y2),
+            sigma: None,
+        };
+        let parabola = Model::Polynomial { degree: 2 }.compile().unwrap();
+        let (fitted, _) = fit_linear(&i2, &parabola).expect("QR must not give up");
+        assert!(
+            close(fitted.values[2], p2(1.0, 92), 1e-6),
+            "c2 {}",
+            fitted.values[2]
+        );
+    }
+
+    #[test]
+    fn the_qr_path_normalises_the_centred_x_by_a_power_of_two() {
+        // fit_linear on the raw X·2^300 (no X scaling before it): the columns
+        // [1, x, x²] would span 2^600 and the rank test would give up.
+        let model = Model::Polynomial { degree: 2 }.compile().unwrap();
+        let clean = fit_linear(&parabola(0), &model).unwrap().0;
+        let (huge, _) = fit_linear(&parabola(300), &model).expect("QR must not give up");
+        for n in 0..3 {
+            let k = -300 * n as i32;
+            assert!(close(huge.values[n], p2(clean.values[n], k), 1e-9), "c{n}");
+            // (The variance of c2, 2^-1200 times the clean one, underflows in
+            // the covariance of this direct call; `fit` scales X first and
+            // brings the standard errors back one by one.)
+            if n < 2 {
+                let (e, e0) = (huge.errors[n].unwrap(), p2(clean.errors[n].unwrap(), k));
+                assert!(close(e, e0, 1e-6), "error of c{n}: {e:e} against {e0:e}");
+            }
+        }
+        // And on a tiny X, on the other side.
+        let (tiny, _) = fit_linear(&parabola(-300), &model).expect("QR must not give up");
+        for n in 0..3 {
+            let k = 300 * n as i32;
+            assert!(close(tiny.values[n], p2(clean.values[n], k), 1e-9), "c{n}");
+        }
+        assert!(close(huge.r_squared, clean.r_squared, 1e-12));
+        assert_eq!(huge.chi2, clean.chi2);
+    }
+
+    #[test]
+    fn the_starting_guess_of_a_polynomial_reads_an_extreme_x_too() {
+        // `guess` solves the same linear problem as the QR path.
+        let model = Model::Polynomial { degree: 2 }.compile().unwrap();
+        let clean = model.guess(&parabola(0).series);
+        let huge = model.guess(&parabola(300).series);
+        for n in 0..3 {
+            assert!(close(huge[n], p2(clean[n], -300 * n as i32), 1e-9), "c{n}");
+        }
     }
 }

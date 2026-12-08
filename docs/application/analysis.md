@@ -233,7 +233,18 @@ The mathematical processing interface is split as follows:
   scaled and refuse an X beyond 2^±400 with `AnalysisError::ModelXOutOfRange`
   ("X values are too large or too small for this model. Rescale X first"),
   below that they are unchanged. No new warning: the `.stf`, `pyst` and the
-  output names do not change.
+  output names do not change. The exact least squares of a line and of a
+  polynomial (QR path) adds one more power-of-two step on the X it has
+  already centred (#283): `CompiledModel::centred_exponent` divides the
+  centred X by `2^ilogb(max|x - mean|)` so that it lies in [1, 2) whatever the
+  extent, and `unscale_centred` brings `c_n` back by `2^(-n·e2)` (and the
+  covariance by `2^(-(i+j)·e2)`) before the shift is undone. The rank test of
+  the QR compares each pivot with the largest one, so an extent under about
+  1e-13 of the constant column (X = 1 + i·2^-46) used to be taken for a
+  dependence and the Levenberg-Marquardt fallback returned a wrong fit
+  (#597). A power of two commutes with the Householder QR, the Horner
+  evaluation and the mean: no ordinary result moves. The starting guess of a
+  line or a polynomial (`CompiledModel::guess`) does the same.
   `Warning::DivisionByZero(n)` counts the divisions by zero (correction by
   reference, baseline in Divide) returned as `NaN`; an overflow with a
   non-zero divisor is not counted. The mean durations of the reconvolution

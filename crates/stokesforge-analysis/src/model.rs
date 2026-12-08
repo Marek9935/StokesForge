@@ -9,6 +9,7 @@ use crate::error::AnalysisError;
 use crate::expr::Expr;
 use crate::linalg::{least_squares, Matrix};
 use crate::ops::MAX_DEGREE;
+use crate::scale::scaled_down;
 use crate::series::Series;
 use crate::solver::StepScale;
 
@@ -301,6 +302,68 @@ impl CompiledModel {
         }
     }
 
+    /// Exponent `e2` of the power-of-two normalisation of the centred X of a
+    /// line or a polynomial (#597): `ilogb(max |x - shift|)`, so that
+    /// `xs · 2^-e2` lies in `[1, 2)` whatever the extent of X. Without it the
+    /// rank test of the QR compares the pivot of `x` (the extent) with the
+    /// largest pivot of the constant column, and an extent under about
+    /// `1e-13` is taken for a dependence. A power of two commutes with the
+    /// Householder QR, the Horner evaluation and the mean: nothing moves
+    /// except where the QR used to give up. 0 for the other models (a
+    /// logarithm reads `ln x`, which a scaling would not commute with) and
+    /// when the centred X are all 0 or not finite.
+    pub(crate) fn centred_exponent(&self, centred: &[f64]) -> i32 {
+        if !matches!(self.model, Model::Linear | Model::Polynomial { .. }) {
+            return 0;
+        }
+        let max = centred
+            .iter()
+            .filter(|v| v.is_finite())
+            .fold(0.0_f64, |m, v| m.max(v.abs()));
+        if max == 0.0 {
+            0
+        } else {
+            libm::ilogb(max)
+        }
+    }
+
+    /// The coefficients and the unscaled covariance of a fit made on the
+    /// centred X divided by `2^e2` ([`Self::centred_exponent`]) brought back to
+    /// the centred X: `c_n · 2^(-n·e2)`, and entry `(i, j)` of the covariance
+    /// by `2^(-(i+j)·e2)`, to be taken to the original axis by
+    /// [`Self::unshift_matrix`] afterwards.
+    pub(crate) fn unscale_centred(
+        &self,
+        coefficients: &[f64],
+        covariance: &Matrix,
+        e2: i32,
+    ) -> (Vec<f64>, Matrix) {
+        if e2 == 0 {
+            return (coefficients.to_vec(), covariance.clone());
+        }
+        let values = self.unscale_centred_coefficients(coefficients, e2);
+        let mut cov = covariance.clone();
+        for i in 0..cov.rows() {
+            for j in 0..cov.cols() {
+                cov.set(
+                    i,
+                    j,
+                    libm::scalbn(cov.get(i, j), -(i as i32 + j as i32) * e2),
+                );
+            }
+        }
+        (values, cov)
+    }
+
+    /// [`Self::unscale_centred`] of the coefficients alone.
+    pub(crate) fn unscale_centred_coefficients(&self, coefficients: &[f64], e2: i32) -> Vec<f64> {
+        coefficients
+            .iter()
+            .enumerate()
+            .map(|(n, c)| libm::scalbn(*c, -(n as i32) * e2))
+            .collect()
+    }
+
     /// Is X so far from 0, relative to its extent, that a basis of
     /// uncenterd powers loses its precision (#296)? True only for
     /// a line or a polynomial (the other models are not centerd) whose
@@ -355,13 +418,17 @@ impl CompiledModel {
             Model::Linear | Model::Polynomial { .. } | Model::Logarithm => {
                 // Linear in the parameters: the starting point matters little.
                 let shift = self.x_shift(x);
-                let xs: Vec<f64> = x.iter().map(|v| v - shift).collect();
+                let centred: Vec<f64> = x.iter().map(|v| v - shift).collect();
+                let e2 = self.centred_exponent(&centred);
+                let xs = scaled_down(&centred, e2);
                 if let Some(a) = self.design_matrix(&xs) {
                     if x.iter().all(|v| self.model != Model::Logarithm || *v > 0.0) {
                         if let Some(ls) = least_squares(&a, y) {
+                            let coefficients =
+                                self.unscale_centred_coefficients(&ls.coefficients, e2);
                             return match self.unshift_matrix(shift) {
-                                Some(t) => t.mul_vec(&ls.coefficients),
-                                None => ls.coefficients,
+                                Some(t) => t.mul_vec(&coefficients),
+                                None => coefficients,
                             };
                         }
                     }

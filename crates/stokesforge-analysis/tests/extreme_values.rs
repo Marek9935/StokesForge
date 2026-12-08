@@ -202,6 +202,11 @@ const AREA_DOC: &str = "integrate.rs: an overflowing area is NaN (#275)";
 /// refused rather than returning 0 (#599, `FittedValueOutOfRange`).
 const SLOPE_UNDERFLOWS: &str = "the true slope 0.1·2^-1200 underflows to 0";
 
+/// The slope of the line is `0.1·2^(ky-kx)`: for `TinyX1030` (X·2^-1030) it
+/// is `0.1·2^1030` and for `TinyXHugeY` (X·2^-600, Y·2^1023) `0.1·2^1623`,
+/// above the largest double (#599).
+const SLOPE_OVERFLOWS: &str = "the true slope 0.1·2^1030 or 0.1·2^1623 overflows";
+
 fn expect(subject: Subject, class: Class) -> Expect {
     use Class::*;
     use Expect::*;
@@ -288,8 +293,8 @@ fn expect(subject: Subject, class: Class) -> Expect {
         Subject::FitLinear => match class {
             HugeY600 | HugeY1020 => DocumentedNan(CHI2_DOC, RESCALED_CHI2),
             TinyY600 | TinyY1030 | TinyResponse => Scaled,
-            TinyX600 | TinyX1030 | TinyXHugeY => Defect(597),
-            HugeX600 | HugeX1020 | DifferenceNearOverflow => Scaled,
+            TinyX600 | HugeX600 | HugeX1020 | DifferenceNearOverflow => Scaled,
+            TinyX1030 | TinyXHugeY => Refused(SLOPE_OVERFLOWS),
             ProductNearOverflow | ProductOverflow => Warned(RESCALED),
             HugeXTinyY => Refused(SLOPE_UNDERFLOWS),
         },
@@ -850,9 +855,6 @@ defect_tests! {
     defect_baseline_line_huge_x_tiny_y: BaselineLine, HugeXTinyY, 594, "the slope dy/dx overflows or underflows";
     defect_baseline_line_tiny_x_huge_y: BaselineLine, TinyXHugeY, 594, "the slope dy/dx overflows or underflows";
     defect_baseline_line_difference_near_overflow: BaselineLine, DifferenceNearOverflow, 594, "the slope dy/dx overflows or underflows";
-    defect_fit_linear_tiny_x600: FitLinear, TinyX600, 597, "the rank test is scale dependent on a tiny X";
-    defect_fit_linear_tiny_x1030: FitLinear, TinyX1030, 597, "the rank test is scale dependent on a tiny X";
-    defect_fit_linear_tiny_x_huge_y: FitLinear, TinyXHugeY, 597, "the rank test is scale dependent on a tiny X";
 }
 
 #[test]
