@@ -14,7 +14,7 @@ use eframe::egui;
 use stokesforge_core::NodeId;
 use stokesforge_session::WindowGeometry;
 
-use super::window_chrome::MIN_CONTENT_WINDOW_SIZE;
+use super::window_chrome::{MIN_CONTENT_WINDOW_SIZE, WINDOW_HEADER_HEIGHT};
 
 /// Default size of floating windows that do not show a graph — see the
 /// module's top doc, § Confined floating windows. Trimmed to the available
@@ -189,13 +189,15 @@ pub(super) fn clamp_to_workspace(rect: egui::Rect) -> egui::Rect {
 /// the visible area, never by the extent that contains the window (see
 /// [`workspace_extent`]).
 pub(super) fn bound_drag(pointer: egui::Pos2, grab: egui::Vec2, visible: egui::Rect) -> egui::Pos2 {
+    // Vertically the whole title bar stays in view: the part of it below the
+    // held point (`WINDOW_HEADER_HEIGHT - grab.y`) must not be clipped.
+    let below = (WINDOW_HEADER_HEIGHT - grab.y).max(0.0);
+    let bottom = (visible.max.y - below).max(visible.min.y);
     let held = egui::pos2(
         pointer
             .x
             .clamp(visible.min.x, visible.max.x.max(visible.min.x)),
-        pointer
-            .y
-            .clamp(visible.min.y, visible.max.y.max(visible.min.y)),
+        pointer.y.clamp(visible.min.y, bottom),
     );
     held - grab
 }
@@ -542,7 +544,11 @@ mod tests {
         // Far past the right and bottom edges: the held point stops at the edge,
         // the window goes past it.
         let at_edge = bound_drag(egui::pos2(5000.0, 4000.0), grab, visible);
-        assert_eq!(at_edge, egui::pos2(900.0, 686.0));
+        assert_eq!(
+            at_edge,
+            egui::pos2(900.0, 672.0),
+            "the whole title bar stays in view"
+        );
         assert!(
             at_edge.x + 400.0 > visible.max.x,
             "the window passes the edge"
