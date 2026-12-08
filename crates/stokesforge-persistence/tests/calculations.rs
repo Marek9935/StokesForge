@@ -71,6 +71,7 @@ fn project_with_operation(operation: Operation) -> Project {
                     Warning::IrfTruncated,
                     Warning::BridgedReferenceGap(3),
                     Warning::DivisionByZero(2),
+                    Warning::SignalRescaled,
                 ],
             }],
             keep_results: true,

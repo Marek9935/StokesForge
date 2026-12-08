@@ -279,6 +279,10 @@ fn series_dict<'py>(
                 format!("{n} point(s) were interpolated across an empty cell of the reference")
             }
             Warning::DivisionByZero(n) => format!("{n} division(s) by zero were left empty"),
+            Warning::SignalRescaled => {
+                "Y was very large: the calculation was done on Y scaled down by a power of two, then scaled back"
+                    .to_string()
+            }
             Warning::ShiftedX => {
                 "the polynomial was fitted with constraints on X values far from 0: precision may be low (center X, e.g. subtract its mean)"
                     .to_string()
