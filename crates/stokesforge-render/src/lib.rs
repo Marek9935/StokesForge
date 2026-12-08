@@ -81,6 +81,7 @@ pub mod grid_gesture;
 pub mod hit;
 pub mod interact;
 pub mod legend;
+pub mod markup_nodes;
 pub mod paint;
 pub mod pipeline;
 pub mod sample;

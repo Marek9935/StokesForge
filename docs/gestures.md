@@ -59,6 +59,7 @@ Source: `render-egui/lib.rs` (navigation, objects), `render-egui/shape_tools.rs`
 | Ctrl + click | plot area, Text or shape tool | — (no text placed, no shape, no return to the Pointer) |
 | Right-click | any object or the area | selects the target and opens its menu; on the background it carries Copy Theme · Paste Theme · Apply Theme… (#541) |
 | Shift + wheel | — | — |
+| Click | **Bold** or **Italic** button of the Text bar (#587) | a **toggle that shows its state**: pressed when every character of the range is bold (italic), a partly bold range is not pressed. Range: the selection of the field being edited, the whole text of a selected title or free text outside editing; a selected legend has no text, never pressed. Click on an unpressed button: everything in the range becomes bold, once (the bold pieces inside are unwrapped, then one `#strong[…]`). Click on a pressed one: the bold goes off **exactly that range**, a longer `#strong[Spectre Raman brut]` is split around "Raman"; `#strong[#emph[x]]` loses only the bold. A cursor with no selection inside bold: what is typed next is not bold (the tag is closed and reopened at the cursor); outside bold it opens an empty tag as before. B and I are independent. Hand-typed `*x*`, `_x_`, `#text(weight: "bold")[…]`, `#text(style: "italic")[…]` count and are removed the same way (only the bold-making argument of a `#text(…)`); math, raw and `\*` do not. A selection that cuts a tag's code is widened to the whole tag. One click, one undo step |
 
 ### The graph in the Page Layout Mode (#426)
 
