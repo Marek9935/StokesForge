@@ -172,6 +172,9 @@ fn a_series_beyond_the_top_widens_only_the_top_in_a_second_step() {
     close(left(&restored), (3.98, 6.2));
     bench.state.dispatch(Action::Undo);
     assert_eq!(spec(&bench).panels[0].series.len(), 1, "then it goes");
+    // #583: neither the widening nor the undo is "a range written by a
+    // script": the zoom of the view stays.
+    assert!(bench.state.take_script_range_writes().is_empty());
 }
 
 /// Inside the ranges: one entry, no message, nothing moves.

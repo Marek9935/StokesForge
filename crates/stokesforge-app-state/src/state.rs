@@ -4086,6 +4086,12 @@ pub struct AppState {
     /// `Some` until [`AppState::poll_script`] has received a reply.
     #[cfg(feature = "python")]
     pending_script: Option<mpsc::Receiver<PendingScriptResult>>,
+    /// The axis ranges of every graph when the running script started (#583).
+    #[cfg(feature = "python")]
+    script_ranges_before: Option<GraphRanges>,
+    /// The (graph, layer, axis) whose range a script wrote, until the app
+    /// drains them with [`AppState::take_script_range_writes`] (#583).
+    script_range_writes: Vec<(NodeId, usize, stokesforge_plot::AxisSide)>,
 }
 
 /// Shared slot holding the script engine once the run thread has created it.
@@ -4267,6 +4273,9 @@ impl AppState {
             script_stop_pending: false,
             #[cfg(feature = "python")]
             pending_script: None,
+            #[cfg(feature = "python")]
+            script_ranges_before: None,
+            script_range_writes: Vec::new(),
         };
         state.seed_low_r2();
         state.refresh_low_r2_groups();
@@ -4341,6 +4350,12 @@ impl AppState {
     #[must_use]
     pub fn replace_session_identity(&mut self, handle: SessionHandle) -> SessionHandle {
         std::mem::replace(&mut self.handle, handle)
+    }
+
+    /// The (graph, layer, axis) whose range a script wrote since the last
+    /// call (#583): the app removes their zoom so the range shows at once.
+    pub fn take_script_range_writes(&mut self) -> Vec<(NodeId, usize, stokesforge_plot::AxisSide)> {
+        std::mem::take(&mut self.script_range_writes)
     }
 
     /// Last snapshot received.
@@ -13919,6 +13934,7 @@ impl AppState {
             return false;
         };
         let slot = Arc::clone(&self.engine);
+        self.script_ranges_before = Some(graph_ranges(self.snapshot().tree.as_ref()));
         self.script_stop_pending = false;
         // Identity of the script's own: a macro opened by the interface
         // (graph properties) does not absorb it and does not undo it (#21).
@@ -14015,6 +14031,11 @@ impl AppState {
             });
         }
         self.refresh();
+        if let Some(before) = self.script_ranges_before.take() {
+            let after = graph_ranges(self.snapshot().tree.as_ref());
+            self.script_range_writes
+                .extend(range_writes_between(&before, &after));
+        }
     }
 
     /// Refuses to interrupt a script: this binary does not embed the Python
@@ -14062,6 +14083,63 @@ impl AppState {
             self.script_stop_pending = false;
         }
     }
+}
+
+#[cfg(feature = "python")]
+/// The axes of a graph that a script wrote a range on (#583), per layer and
+/// field, for the app to remove their zoom. Undo, redo and the widening of an
+/// added curve do not feed it: only a script run does.
+type GraphRanges = std::collections::HashMap<NodeId, Vec<[(bool, Option<f64>, Option<f64>); 4]>>;
+
+#[cfg(feature = "python")]
+const RANGE_SIDES: [stokesforge_plot::AxisSide; 4] = [
+    stokesforge_plot::AxisSide::Bottom,
+    stokesforge_plot::AxisSide::Left,
+    stokesforge_plot::AxisSide::Right,
+    stokesforge_plot::AxisSide::Top,
+];
+
+#[cfg(feature = "python")]
+fn graph_ranges(tree: &Tree) -> GraphRanges {
+    let mut out = GraphRanges::new();
+    for (id, node) in tree.iter() {
+        if let NodeKind::Graph { spec, .. } = node.kind() {
+            let layers = spec
+                .panels
+                .iter()
+                .map(|panel| {
+                    RANGE_SIDES.map(|side| {
+                        let axis = panel.axis(side);
+                        (axis.auto_range, axis.range_min, axis.range_max)
+                    })
+                })
+                .collect();
+            out.insert(id, layers);
+        }
+    }
+    out
+}
+
+#[cfg(feature = "python")]
+fn range_writes_between(
+    before: &GraphRanges,
+    after: &GraphRanges,
+) -> Vec<(NodeId, usize, stokesforge_plot::AxisSide)> {
+    let mut out = Vec::new();
+    for (graph, layers) in after {
+        let Some(old) = before.get(graph) else {
+            continue;
+        };
+        for (layer, sides) in layers.iter().enumerate() {
+            let Some(old) = old.get(layer) else { continue };
+            for (i, side) in RANGE_SIDES.iter().enumerate() {
+                if sides[i] != old[i] {
+                    out.push((*graph, layer, *side));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Workbooks referenced by a graph; usable from all viewports.
