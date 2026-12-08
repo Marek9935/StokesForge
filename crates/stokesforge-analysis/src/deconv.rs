@@ -167,7 +167,7 @@ fn grid_of(x: &[f64], w: &mut DeconvWarnings) -> Result<Grid, AnalysisError> {
     if x.windows(2)
         .all(|p| ((p[1] - p[0]) - mean).abs() <= STEP_TOLERANCE * mean)
     {
-        return Ok(Grid {
+        return checked_last_node(Grid {
             start: x[0],
             step: mean,
             n,
@@ -198,12 +198,26 @@ fn grid_of(x: &[f64], w: &mut DeconvWarnings) -> Result<Grid, AnalysisError> {
             name: "signal".into(),
         });
     }
-    Ok(Grid {
+    checked_last_node(Grid {
         start: x[0],
         step,
         n: nodes,
         identity: false,
     })
+}
+
+/// Refuses a grid whose last node overflows. The readers (`read_back`,
+/// `kernel`, `irf_truncated`) compute the nodes as `start + j * step`, so the
+/// check uses the same expression: a rounding can push even a uniform grid
+/// whose last X is near `f64::MAX` to infinity. It runs last, after every
+/// other refusal, so the order of errors is unchanged.
+fn checked_last_node(g: Grid) -> Result<Grid, AnalysisError> {
+    if !(g.start + (g.n - 1) as f64 * g.step).is_finite() {
+        return Err(AnalysisError::InvalidParameter {
+            name: "signal".into(),
+        });
+    }
+    Ok(g)
 }
 
 impl Grid {
@@ -280,7 +294,12 @@ fn irf_step_mismatch(irf: &Series, grid: &Grid) -> bool {
     if irf.len() < 2 {
         return false;
     }
-    let step = (irf.x[irf.len() - 1] - irf.x[0]) / (irf.len() - 1) as f64;
+    let m = (irf.len() - 1) as f64;
+    let mut step = (irf.x[irf.len() - 1] - irf.x[0]) / m;
+    if !step.is_finite() {
+        // The extent overflows although the steps may be finite: divide first.
+        step = irf.x[irf.len() - 1] / m - irf.x[0] / m;
+    }
     (step - grid.step).abs() > STEP_TOLERANCE * grid.step
 }
 
@@ -994,6 +1013,7 @@ mod tests {
             vec![-1.7e308, 0.0, 0.0, 1.7e308],
             vec![-1.7e308, 2.0, 1.0, 1.7e308],
             vec![f64::NAN, 0.0, 1.0],
+            vec![0.0, 1e308, 1e308, 1.7e308],
         ] {
             assert_eq!(
                 grid_of(&x, &mut warns()).err().unwrap(),
@@ -1001,6 +1021,61 @@ mod tests {
                 "{x:?}"
             );
         }
+    }
+
+    #[test]
+    fn grid_refuses_a_last_node_that_overflows() {
+        // Median step 1e308, 3 nodes: `0 + 2 * 1e308` is infinite.
+        assert_eq!(
+            grid_of(&[0.0, 1e308, 1.7e308], &mut warns()).err().unwrap(),
+            invalid_signal()
+        );
+        // The true last node (1e308) is finite, but `start + 2 * step` is not.
+        assert_eq!(
+            grid_of(&[-1e308, 0.0, 0.5e308], &mut warns())
+                .err()
+                .unwrap(),
+            invalid_signal()
+        );
+    }
+
+    #[test]
+    fn grid_accepts_a_huge_last_node_that_stays_finite() {
+        let x = [0.0, 0.5e308, 1e308, 1.2e308];
+        let g = grid_of(&x, &mut warns()).unwrap();
+        assert_eq!(g.n, 4);
+        assert!((g.start + (g.n - 1) as f64 * g.step).is_finite());
+        let back = g.read_back(&x, &[1.0, 2.0, 3.0, 4.0]);
+        assert!(back[3].is_finite());
+    }
+
+    #[test]
+    fn grid_refuses_a_uniform_grid_whose_last_node_rounds_to_infinity() {
+        // Uniform, extent exactly f64::MAX, but `0 + 3 * (MAX / 3)` rounds to
+        // infinity in the identity branch.
+        let x: Vec<f64> = (0..4).map(|i| f64::MAX / 3.0 * i as f64).collect();
+        let last = x[0] + 3.0 * ((x[3] - x[0]) / 3.0);
+        if !last.is_finite() {
+            assert_eq!(grid_of(&x, &mut warns()).err().unwrap(), invalid_signal());
+        }
+        let x = [0.0, f64::MAX / 3.0, f64::MAX / 3.0 * 2.0, f64::MAX];
+        let mean = (x[3] - x[0]) / 3.0;
+        assert!(!(x[0] + 3.0 * mean).is_finite());
+        assert_eq!(grid_of(&x, &mut warns()).err().unwrap(), invalid_signal());
+    }
+
+    #[test]
+    fn irf_step_mismatch_survives_an_overflowing_irf_extent() {
+        let h = 0.8e308;
+        let mut w = warns();
+        let g = grid_of(&[-h, 0.0, h], &mut w).unwrap();
+        let ok = Series::new(vec![-h, 0.0, h, 2.0 * h], vec![0.0, 1.0, 0.5, 0.0]);
+        assert!(!irf_step_mismatch(&ok, &g));
+        let bad = Series::new(
+            vec![-h, 0.0, h, 1.0 * h + 0.5 * h],
+            vec![0.0, 1.0, 0.5, 0.0],
+        );
+        assert!(irf_step_mismatch(&bad, &g));
     }
 
     #[test]
@@ -1028,6 +1103,7 @@ mod tests {
             vec![0.0, 1.0, 2.0, 3.0, 1e300],
             vec![-1.7e308, 0.0, 1.0, 2.0, 3.0, 1.7e308],
             vec![0.0, 5e-324, 1e-323, 1.5e-323, 1.0],
+            vec![0.0, 1e308, 1.7e308],
         ] {
             let y = vec![1.0; x.len()];
             let signal = Series::new(x, y);
