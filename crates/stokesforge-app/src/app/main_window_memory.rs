@@ -71,9 +71,10 @@ impl MainWindowMemory {
             return None;
         }
         self.latest = Some(current);
-        // Nothing remembered and the window is as it opens by default: nothing
-        // to say yet.
-        let baseline = self.saved.unwrap_or_default();
+        // Nothing remembered: the window as it opened is the baseline, so only a
+        // change made after it is written (and a window that never changes,
+        // a test bench included, never waits to settle nor keeps the root awake).
+        let baseline = *self.saved.get_or_insert(current);
         if current == baseline {
             self.pending = None;
             return None;
@@ -177,9 +178,11 @@ mod tests {
             None
         );
         assert_eq!(memory.at_exit(), None);
-        // The default size with nothing remembered writes nothing either.
+        // With nothing remembered, the window as it opened writes nothing
+        // either, whatever its size (a test bench), and does not wait to settle.
         let mut fresh = MainWindowMemory::default();
-        assert_eq!(fresh.step(now, seen(1100.0, 700.0, false), None), None);
+        assert_eq!(fresh.step(now, seen(1400.0, 900.0, false), None), None);
+        assert!(!fresh.is_waiting());
         assert_eq!(fresh.at_exit(), None);
     }
 
@@ -218,6 +221,7 @@ mod tests {
     fn the_last_size_is_written_at_exit_even_unsettled() {
         let mut memory = MainWindowMemory::default();
         let now = Instant::now();
+        memory.step(now, seen(1100.0, 700.0, false), None);
         memory.step(now, seen(1234.0, 777.0, false), None);
         let written = memory.at_exit().expect("a change was seen");
         assert_eq!((written.width, written.height), (1234.0, 777.0));
