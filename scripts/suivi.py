@@ -123,7 +123,9 @@ or tells a new session which issues hold unread answers; it always exits 0.
 STATUS (#593). `status [<n>] [--json]` prints the LIVE state of each work package, computed from the files and never from the
 agent's declared `--state`: after the colour line, `| form 593-1 3/6 answered` (or `finished (unread)`), `trial: 2 ok, 1 todo,
 1 retour (1 unsettled)`, `merge: agent prepares | message stored, waits for the user's click | click received | running |
-delivered as <sha> | failed: <reason>` and `next: user|agent|none`; then ONE line `done (2 d): #<n> <sha> <time>, ...` (newest first) for the
+delivered as <sha> | failed: <reason>` and `next: user|agent|none`; then one line `overlap: #<a> \u2194 #<b>: <k> files (<3 paths>, \u2026)` per pair of work packages (parent + sub-issues = one) that change a file
+in common (files vs the merge-base of local main, worktree incl. uncommitted tracked changes, else the branch tip; `--json` key `overlaps`, #600);
+then ONE line `done (2 d): #<n> <sha> <time>, ...` (newest first) for the
 issues done in the last 2 days (the run of `deliver/<root>.json`, else the entries' commit, else the `Merge #<n>` commit of main).
 `status <n>` prints only that issue (a done one as `done: #<n> <name> merged as <sha> at <time>`), whatever its state (held, paused, done, or `unknown`). `--json` adds `live`, `merged`,
 `recent` and `query` keys, none of the old ones changes (the page's /api/state is built apart). Read-only: it never
@@ -1061,8 +1063,77 @@ def done_text(e):
                                                e["merged"]["at"] or e["done_at"])
 
 
+OVERLAP_SHOWN = 3           # paths named on an `overlap:` line
+
+
+def package_files(recs):
+    """{package root: set of files it changes against the merge-base of local `main`} (#600). A package is the
+    parent and all its sub-issues: the files of all its worktrees (committed and uncommitted tracked changes) are
+    merged. A paused package without a folder reads its branch tip. A git failure skips that worktree or branch,
+    never the command: `status` is read-only and runs often. One merge-base and one diff per worktree, no network."""
+    m = main_dir()
+    files = {}
+    if not m:
+        return files
+
+    def diff_of(where, tip):
+        base = git("-C", where, "merge-base", "main", tip)
+        if not base:
+            return None
+        rc, out = git_rc("-C", where, "diff", "--name-only", base, *([] if tip == "HEAD" else [tip]))
+        return set(out.split("\n")) - {""} if rc == 0 else None
+
+    live = {r["issue"] for r in recs.values() if not r.get("done_at")}
+    with_wt = set()
+    for w in worktrees():
+        n = issue_of(w) if not is_line_wt(w) else None
+        if n not in live or not os.path.isdir(w):
+            continue
+        with_wt.add(n)
+        try:
+            got = diff_of(w, "HEAD")
+        except Exception:
+            got = None
+        if got is not None:
+            files.setdefault(group_of(recs[n]), set()).update(got)
+    branches = {}
+    for b in git("-C", m, "for-each-ref", "--format=%(refname:short)", "refs/heads/feature/").splitlines():
+        mt = re.match(r"^feature/(\d+)-", b)
+        if mt:
+            branches.setdefault(int(mt.group(1)), b)
+    for n in sorted(live - with_wt):
+        if n in branches and not held_by(recs[n]):
+            try:
+                got = diff_of(m, branches[n])
+            except Exception:
+                got = None
+            if got is not None:
+                files.setdefault(group_of(recs[n]), set()).update(got)
+    return {g: f for g, f in files.items() if f}
+
+
+def overlaps_of(recs):
+    """Pairs of work packages that change a file in common (#600): [{"issues": [a, b], "files": [...]}], by issue numbers."""
+    files = package_files(recs)
+    out = []
+    for a in sorted(files):
+        for b in sorted(files):
+            if a < b and files[a] & files[b]:
+                out.append({"issues": [a, b], "files": sorted(files[a] & files[b])})
+    return out
+
+
+def overlap_text(o):
+    fs = o["files"]
+    more = ", \u2026" if len(fs) > OVERLAP_SHOWN else ""
+    return "overlap: #%d \u2194 #%d: %d file%s (%s%s)" % (o["issues"][0], o["issues"][1], len(fs), "" if len(fs) == 1 else "s",
+                                                      ", ".join(fs[:OVERLAP_SHOWN]), more)
+
+
 def status_decorate(s, recs):
-    """New keys only: `live` on every held colour and paused entry; `merged` and `recent` on every done entry."""
+    """New keys only: `live` on every held colour and paused entry; `merged` and `recent` on every done entry;
+    `overlaps` (#600) for the work packages that change the same files."""
+    s["overlaps"] = overlaps_of(recs)
     for e in s["colours"]:
         if not e["free"]:
             e["live"] = live_view(recs, e["issue"])
@@ -1078,11 +1149,11 @@ def status_filter(s, recs, n):
     """Only what concerns issue `n`: its colour (held directly or through its package), its pause, its done line."""
     r = recs.get(n)
     if r is None:
-        return dict(s, colours=[], paused=[], colourless=[w for w in s["colourless"] if issue_of(w) == n], done=[],
+        return dict(s, colours=[], paused=[], overlaps=[o for o in s["overlaps"] if n in o["issues"]], colourless=[w for w in s["colourless"] if issue_of(w) == n], done=[],
                     query={"issue": n, "found": False})
     root = group_of(r)
     cols = [e for e in s["colours"] if not e["free"] and (e["issue"] == root or n in e["issues"])]
-    return dict(s, colours=cols, paused=[p for p in s["paused"] if p["issue"] in (n, root)],
+    return dict(s, colours=cols, overlaps=[o for o in s["overlaps"] if root in o["issues"]], paused=[p for p in s["paused"] if p["issue"] in (n, root)],
                 colourless=[], done=[d for d in s["done"] if d["issue"] == n], query={"issue": n, "found": True})
 
 
@@ -1118,6 +1189,8 @@ def cmd_status(a):
         what = "package #%d" % p["issue"] if p["kind"] == "package" else "#%d" % p["issue"]
         print("paused: %s %s since %s (%d d) %s | %s" % (what, p["name"], p["since"], p["days"], " ".join(p["worktrees"]),
                                                        live_text(p["live"])))
+    for o in s["overlaps"]:
+        print(overlap_text(o))
     if a.issue is not None:
         for d in s["done"]:
             print(done_text(d))
@@ -4328,7 +4401,7 @@ def parser():
     p.add_argument("line")
     p = add("line", cmd_line, "the integration line of an issue (main if none); reads the records only")
     p.add_argument("issue", type=int)
-    p = add("status", cmd_status, "the LIVE state of each work package (read-only); `status <n>`: only that issue")
+    p = add("status", cmd_status, "the LIVE state of each work package and the packages that change the same files (read-only); `status <n>`: only that issue")
     p.add_argument("issue", type=int, nargs="?")
     p.add_argument("--json", action="store_true")
     p = add("set", cmd_set, "state of an issue")
