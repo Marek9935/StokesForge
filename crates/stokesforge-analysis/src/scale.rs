@@ -96,4 +96,19 @@ mod tests {
         assert!(v.is_nan() && too_large);
         assert!(back_square(f64::NAN, 3).0.is_nan() && !back_square(f64::NAN, 3).1);
     }
+
+    #[test]
+    fn the_rescaling_thresholds_are_two_to_the_400_and_its_inverse() {
+        let up = libm::scalbn(1.0, 400);
+        let down = libm::scalbn(1.0, -400);
+        assert_eq!(rescale_exponent(&[up, 0.5, f64::NAN, f64::INFINITY]), None);
+        assert_eq!(rescale_exponent(&[-up]), None);
+        assert_eq!(rescale_exponent(&[up.next_up()]), Some(400));
+        assert_eq!(rescale_exponent(&[down, 0.0]), None);
+        assert_eq!(rescale_exponent(&[down.next_down()]), Some(-401));
+        assert_eq!(rescale_exponent(&[0.0, 0.0]), None);
+        assert_eq!(rescale_exponent(&[f64::NAN, f64::INFINITY]), None);
+        // A subnormal maximum is read with its true exponent.
+        assert_eq!(rescale_exponent(&[5e-324]), Some(-1074));
+    }
 }

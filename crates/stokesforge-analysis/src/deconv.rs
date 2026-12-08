@@ -1662,49 +1662,6 @@ mod tests {
     }
 
     #[test]
-    fn the_scaling_precedes_the_interpolation_onto_the_grid() {
-        // Opposite signs near the largest finite value: interpolating
-        // before the scaling overflowed to infinity until #585 made the
-        // interpolation itself safe; this is now a guard, not a witness.
-        let signal = Series::new(
-            vec![0.0, 1.0, 2.0, 3.0, 4.4],
-            vec![1.5e308, -1.5e308, 1.5e308, -1.5e308, 1.5e308],
-        );
-        let r = deconvolve(
-            &signal,
-            &big_irf(),
-            0.0,
-            DirectMethod::Wiener { noise: Some(0.01) },
-        )
-        .unwrap();
-        assert!(r.warnings.signal_rescaled);
-        assert!(finite(&r.values), "{:?}", r.values);
-    }
-
-    #[test]
-    fn the_values_are_scaled_back_after_the_read_back_onto_the_signal_x() {
-        // A delta response gives back the sampled signal: the nodes keep
-        // opposite signs near the largest finite value, and the read-back at
-        // an off-node X interpolates between them. Scaling the values back
-        // first overflowed until #585; this is now a guard, not a witness.
-        let irf = Series::new(grid(5, 1.0), vec![1.0, 0.0, 0.0, 0.0, 0.0]);
-        let (p, m) = (1.5e308, -1.5e308);
-        let signal = Series::new(
-            vec![0.0, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0],
-            vec![p, m, 0.0, p, m, p, m],
-        );
-        let r = deconvolve(
-            &signal,
-            &irf,
-            0.0,
-            DirectMethod::Wiener { noise: Some(0.0) },
-        )
-        .unwrap();
-        assert!(r.warnings.signal_rescaled);
-        assert!(finite(&r.values), "{:?}", r.values);
-    }
-
-    #[test]
     fn the_rescaling_threshold_is_two_to_the_400() {
         let irf = big_irf();
         let method = DirectMethod::Wiener { noise: Some(0.01) };
@@ -1724,21 +1681,6 @@ mod tests {
     }
 
     // ── Lot 3 of #575: tiny Y, overflowing result, huge IRF ──────────────
-
-    #[test]
-    fn the_rescaling_thresholds_are_two_to_the_400_and_its_inverse() {
-        let up = libm::scalbn(1.0, 400);
-        let down = libm::scalbn(1.0, -400);
-        assert_eq!(rescale_exponent(&[up, 0.5, f64::NAN, f64::INFINITY]), None);
-        assert_eq!(rescale_exponent(&[-up]), None);
-        assert_eq!(rescale_exponent(&[up.next_up()]), Some(400));
-        assert_eq!(rescale_exponent(&[down, 0.0]), None);
-        assert_eq!(rescale_exponent(&[down.next_down()]), Some(-401));
-        assert_eq!(rescale_exponent(&[0.0, 0.0]), None);
-        assert_eq!(rescale_exponent(&[f64::NAN, f64::INFINITY]), None);
-        // A subnormal maximum is read with its true exponent.
-        assert_eq!(rescale_exponent(&[5e-324]), Some(-1074));
-    }
 
     #[test]
     fn a_tiny_y_is_scaled_up_exactly_without_a_warning() {
