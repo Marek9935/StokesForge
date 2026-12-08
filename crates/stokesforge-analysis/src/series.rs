@@ -206,10 +206,7 @@ mod tests {
 
     #[test]
     fn interpolate_survives_an_overflowing_y_difference() {
-        assert_eq!(
-            interpolate(&[0.0, 1.0], &[-1e308, 1e308], 0.5),
-            Some(0.0)
-        );
+        assert_eq!(interpolate(&[0.0, 1.0], &[-1e308, 1e308], 0.5), Some(0.0));
     }
 
     #[test]
