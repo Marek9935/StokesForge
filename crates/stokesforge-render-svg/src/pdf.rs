@@ -254,7 +254,9 @@ mod tests {
 
     /// Number of `Tj` operators (string display) in the content stream of
     /// the first page — the same measure as the one cited at the head of
-    /// the module for the R6 bug (599 → 0).
+    /// the module for the R6 bug (599 → 0). `krilla` writes the operator
+    /// right after the closing parenthesis, where `svg2pdf` put a space before
+    /// it (#586).
     fn count_tj(pdf: &[u8]) -> usize {
         let document = lopdf::Document::load_mem(pdf).expect("the PDF must open without error");
         let (_, page_id) = document
@@ -263,7 +265,7 @@ mod tests {
             .next()
             .expect("at least one page");
         let content = document.get_page_content(page_id);
-        content.windows(3).filter(|f| *f == b" Tj").count()
+        content.windows(3).filter(|f| *f == b")Tj").count()
     }
 
     /// Witness, as in the module documentation: an empty font database
