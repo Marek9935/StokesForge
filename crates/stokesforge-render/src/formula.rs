@@ -800,11 +800,12 @@ fn requested_families(text: &str) -> Vec<String> {
 
 /// The fonts that `text` names and that the `World` must know in addition to
 /// the text and Math ones: an embedded font by its family name, otherwise a
-/// system font. Not found ⇒ absent: Typst then falls back to the document's
-/// font, without error (the text does not disappear). Memoized by name, since
-/// reading a system font costs more than a compilation.
+/// system font, with **all** its faces (Bold, Italic, ... so that `#strong` and
+/// `#emph` use the real ones, #574). Not found ⇒ absent: Typst then falls back
+/// to the document's font, without error (the text does not disappear).
+/// Memoized by name, since reading a system font costs more than a compilation.
 fn requested_fonts(text: &str) -> Vec<Font> {
-    static KNOWN: OnceLock<std::sync::Mutex<std::collections::HashMap<String, Option<Font>>>> =
+    static KNOWN: OnceLock<std::sync::Mutex<std::collections::HashMap<String, Vec<Font>>>> =
         OnceLock::new();
     let names = requested_families(text);
     if names.is_empty() {
@@ -814,7 +815,7 @@ fn requested_fonts(text: &str) -> Vec<Font> {
     let mut known = known.lock().unwrap_or_else(|err| err.into_inner());
     names
         .into_iter()
-        .filter_map(|name| {
+        .flat_map(|name| {
             known
                 .entry(name.clone())
                 .or_insert_with(|| load_named_font(&name))
@@ -823,21 +824,28 @@ fn requested_fonts(text: &str) -> Vec<Font> {
         .collect()
 }
 
-fn load_named_font(name: &str) -> Option<Font> {
+fn load_named_font(name: &str) -> Vec<Font> {
     if let Some(set) = FontSet::ALL
         .iter()
         .find(|set| set.sans_family_name() == name)
     {
-        return embedded_font(set.sans_bytes(), "sans").ok();
+        return embedded_font(set.sans_bytes(), "sans")
+            .into_iter()
+            .collect();
     }
     // A Math font (the one `math_family_for` associates).
     if let Some(set) = FontSet::ALL
         .iter()
         .find(|set| set.math_family_name() == name)
     {
-        return embedded_font(set.math_bytes(), "Math").ok();
+        return embedded_font(set.math_bytes(), "Math")
+            .into_iter()
+            .collect();
     }
-    crate::fonts::load_system_font(name).and_then(|data| system_font(data, "sans").ok())
+    crate::fonts::system_family_faces(name)
+        .into_iter()
+        .filter_map(|(bytes, index)| Font::new(Bytes::new(bytes), index))
+        .collect()
 }
 
 /// The family name of an already loaded Typst `Font` — to write it in the
@@ -1297,6 +1305,95 @@ mod tests {
         );
         assert!(requested_families("font: no quotes").is_empty());
         assert!(requested_families("font: \"open").is_empty());
+    }
+
+    /// A system family with a regular face and a bold one (and whether it has
+    /// an italic one), read from the machine at run time. `None`: skip.
+    fn system_family_with_bold() -> Option<(String, bool)> {
+        let mut database = fontdb::Database::new();
+        database.load_system_fonts();
+        let mut names: Vec<String> = database
+            .faces()
+            .filter_map(|face| face.families.first().map(|(name, _)| name.clone()))
+            .collect();
+        names.sort();
+        names.dedup();
+        names.into_iter().find_map(|name| {
+            let faces: Vec<_> = database
+                .faces()
+                .filter(|face| face.families.iter().any(|(family, _)| *family == name))
+                .collect();
+            let regular = faces
+                .iter()
+                .any(|f| f.weight.0 <= 400 && f.style == fontdb::Style::Normal);
+            let bold = faces
+                .iter()
+                .any(|f| f.weight.0 >= 600 && f.style == fontdb::Style::Normal);
+            let italic = faces.iter().any(|f| f.style != fontdb::Style::Normal);
+            // Proportional only: a monospaced bold has the regular's width.
+            let proportional = faces.iter().all(|f| !f.monospaced);
+            (regular && bold && proportional).then_some((name, italic))
+        })
+    }
+
+    /// (family, weight, italic) of the first text run of the compiled page.
+    fn first_run_face(markup: &str) -> (String, u16, bool) {
+        fn find(frame: &typst::layout::Frame) -> Option<(String, u16, bool)> {
+            for (_, item) in frame.items() {
+                match item {
+                    typst::layout::FrameItem::Text(run) => {
+                        let info = run.font.info();
+                        return Some((
+                            info.family.clone(),
+                            info.variant.weight.to_number(),
+                            info.variant.style != typst::text::FontStyle::Normal,
+                        ));
+                    }
+                    typst::layout::FrameItem::Group(group) => {
+                        if let Some(found) = find(&group.frame) {
+                            return Some(found);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            None
+        }
+        let (sans, math) = noto();
+        let compiled = compile(markup, 14.0, BLACK_INK, sans, math).expect("does not compile");
+        find(&compiled.page().expect("no page").frame).expect("no text run")
+    }
+
+    /// #574: bold and italic on a system font use the family's real faces.
+    #[test]
+    fn bold_and_italic_use_the_real_faces_of_a_system_font() {
+        let Some((family, has_italic)) = system_family_with_bold() else {
+            eprintln!("no system family with a bold face: test skipped");
+            return;
+        };
+        eprintln!("system family used: {family}");
+        let (name, weight, _) = first_run_face(&format!("#text(font: \"{family}\")[#strong[x]]"));
+        assert_eq!(name, family);
+        assert!(weight >= 600, "bold drawn with weight {weight}");
+        let (_, weight, _) = first_run_face(&format!("#text(font: \"{family}\")[x]"));
+        assert!(weight <= 400, "regular drawn with weight {weight}");
+        if has_italic {
+            let (name, _, italic) = first_run_face(&format!("#text(font: \"{family}\")[#emph[x]]"));
+            assert_eq!(name, family);
+            assert!(italic, "italic not drawn with an italic face");
+        }
+    }
+
+    /// #574: the bold of a system font is wider than its regular.
+    #[test]
+    fn bold_changes_the_width_with_a_system_font() {
+        let Some((family, _)) = system_family_with_bold() else {
+            eprintln!("no system family with a bold face: test skipped");
+            return;
+        };
+        let normal = width_of(&format!("#text(font: \"{family}\")[Absorbance]"));
+        let bold = width_of(&format!("#text(font: \"{family}\")[#strong[Absorbance]]"));
+        assert!((normal - bold).abs() > 1e-3, "bold = normal: {bold}");
     }
 
     /// The B and I buttons of the bar (issue #63) must change the rendering

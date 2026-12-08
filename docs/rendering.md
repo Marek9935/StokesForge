@@ -244,7 +244,11 @@ Typst falls back to the document font, the text does not disappear — but the
 figure changes from one machine to another, since only the embedded fonts
 travel. Bold comes from the `wght` axis of Noto Sans; italic from the
 italic face of Noto Sans embedded with it (Typst does not fake italics);
-Fira and Libertinus have only the regular.
+Fira and Libertinus have only the regular. An installed family brings **all**
+its faces (`fonts::family_faces`: Regular, Bold, Italic, Bold Italic, Light,
+...) and Typst picks by style and weight, so `#strong` / `#emph` on a system
+font use its real Bold / Italic (#574); a family with only a Regular face stays
+regular (no faked bold).
 
 `formula::diagnose(texte)` returns the Typst error message of a rich text (or
 `None`), memoized per text: rendering falls back to plain text by itself, and the interface
@@ -600,6 +604,21 @@ rename — and nobody wants to undo a zoom with `Ctrl+Z`.
 data; `ViewState::apply` sets `auto_range = false` and the two bounds on
 a **clone** of the spec, just before resolving. Only the trigger is
 new.
+
+**A range written replaces the zoom of its axis (#583).** The framing wins
+over the stored `AxisSpec`, so a From / To typed in the Axes page, its Auto
+button, or a range written by a script would stay invisible until Reset Zoom.
+`ViewState::clear_scale` removes the framing of that one scale (the other axes
+keep theirs; the panel entry goes when none is left, the generation moves only
+if something was removed) through `GraphView::clear_axis_framing`. The Axes
+page publishes `(graph, layer, field)` for a typed From / To or an Auto click,
+even when the model does not change (`plot_settings::take_range_writes`;
+an overlaid layer with its own scale writes its own bottom / left), and
+`AppState::take_script_range_writes` reports the ranges a script run changed
+(compared before and after the run). `StokesForgeApp::drop_zoom_of_written_ranges`
+drains both through `with_graph_view`, docked and detached alike. Undo and the
+widening of an added curve do not feed them, and nothing goes into the history:
+the zoom stays out of it.
 
 **Overlaid layers (#167).** A `PanelSpec` carrying `overlay: Some(OverlaySpec
 { x_top, y_right })` covers the last ordinary layer of its cell (same

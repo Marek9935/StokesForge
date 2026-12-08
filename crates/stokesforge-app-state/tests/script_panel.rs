@@ -937,3 +937,48 @@ fn a_stop_with_nothing_running_does_not_leak_into_the_next_run() {
     let output = state.script_output().unwrap();
     assert!(!output.interrupted && output.error.is_none(), "{output:?}");
 }
+
+// --- A range written by a script replaces the zoom (#583) ---------------------
+
+/// A script that writes an axis range is reported (graph, layer, side) for the
+/// application to drop that axis' zoom; one that writes anything else, or
+/// writes the range a graph has already, is not.
+#[test]
+fn a_script_writing_an_axis_range_is_reported_with_its_axis() {
+    use stokesforge_plot::AxisSide;
+    let (_session, mut state, _sheet) = start();
+    run_and_wait(
+        &mut state,
+        "y = pyst.resolve('[Book1]Sheet1!Time')\npyst.plot(y, y, name='G')",
+    );
+    assert!(
+        state.take_script_range_writes().is_empty(),
+        "a graph the script made has no zoom to drop"
+    );
+    let graph = state
+        .graphs()
+        .into_iter()
+        .find(|(_, name)| name == "G")
+        .map(|(id, _)| id)
+        .expect("graph G");
+    run_and_wait(&mut state, "pyst.set_graph(pyst.resolve('[G]'), title='T')");
+    assert!(state.script_output().unwrap().error.is_none());
+    assert!(
+        state.take_script_range_writes().is_empty(),
+        "a title is no range"
+    );
+    run_and_wait(
+        &mut state,
+        "pyst.set_graph(pyst.resolve('[G]'), x_from=-3.0, x_to=7.0)",
+    );
+    assert!(
+        state.script_output().unwrap().error.is_none(),
+        "{:?}",
+        state.script_output()
+    );
+    assert_eq!(
+        state.take_script_range_writes(),
+        vec![(graph, 0, AxisSide::Bottom)]
+    );
+    assert!(state.take_script_range_writes().is_empty(), "drained");
+}

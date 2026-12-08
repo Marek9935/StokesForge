@@ -31,7 +31,19 @@ pub struct DeconvWarnings {
     /// chosen shift (C2, #313): the missing tail is 0 then the kernel is
     /// renormalized, which distorts the lifetimes without anything saying so.
     pub irf_truncated: bool,
+    /// Y was divided by an exact power of two before the calculation (and
+    /// the values multiplied back after): its largest finite magnitude
+    /// exceeded `2^`[`RESCALE_ABOVE_EXPONENT`] (#575). A tiny Y (below
+    /// `2^-`[`RESCALE_ABOVE_EXPONENT`]) is scaled up the same way, without
+    /// this warning.
+    pub signal_rescaled: bool,
 }
+
+/// Y whose largest finite magnitude is above `2^RESCALE_ABOVE_EXPONENT` or
+/// below `2^-RESCALE_ABOVE_EXPONENT` is scaled by a power of two before the
+/// calculation: the FFT sums and the squared spectrum would overflow to
+/// infinity, then `NaN` (or underflow into the fixed floors) (#575).
+pub const RESCALE_ABOVE_EXPONENT: i32 = 400;
 
 /// Share of the IRF peak above which a cut (end of the IRF, or
 /// points outside the signal window) is reported: 1 %.
@@ -167,7 +179,7 @@ fn grid_of(x: &[f64], w: &mut DeconvWarnings) -> Result<Grid, AnalysisError> {
     if x.windows(2)
         .all(|p| ((p[1] - p[0]) - mean).abs() <= STEP_TOLERANCE * mean)
     {
-        return Ok(Grid {
+        return checked_last_node(Grid {
             start: x[0],
             step: mean,
             n,
@@ -198,12 +210,26 @@ fn grid_of(x: &[f64], w: &mut DeconvWarnings) -> Result<Grid, AnalysisError> {
             name: "signal".into(),
         });
     }
-    Ok(Grid {
+    checked_last_node(Grid {
         start: x[0],
         step,
         n: nodes,
         identity: false,
     })
+}
+
+/// Refuses a grid whose last node overflows. The readers (`read_back`,
+/// `kernel`, `irf_truncated`) compute the nodes as `start + j * step`, so the
+/// check uses the same expression: a rounding can push even a uniform grid
+/// whose last X is near `f64::MAX` to infinity. It runs last, after every
+/// other refusal, so the order of errors is unchanged.
+fn checked_last_node(g: Grid) -> Result<Grid, AnalysisError> {
+    if !(g.start + (g.n - 1) as f64 * g.step).is_finite() {
+        return Err(AnalysisError::InvalidParameter {
+            name: "signal".into(),
+        });
+    }
+    Ok(g)
 }
 
 impl Grid {
@@ -240,10 +266,16 @@ impl Grid {
 
 /// The normalized IRF (sum 1) at the times `start + j·step − shift`.
 fn kernel(irf: &Series, grid: &Grid, n: usize, shift: f64) -> Result<Vec<f64>, AnalysisError> {
+    // A huge IRF would overflow the sum below: the kernel is normalized to
+    // sum 1, so an exact power-of-two scaling changes nothing (#575).
+    let scaled: Option<Vec<f64>> = rescale_exponent(&irf.y)
+        .filter(|e| *e > 0)
+        .map(|e| irf.y.iter().map(|v| libm::scalbn(*v, -e)).collect());
+    let irf_y = scaled.as_deref().unwrap_or(&irf.y);
     let mut h: Vec<f64> = (0..n)
         .map(|j| {
             let t = grid.start + j as f64 * grid.step - shift;
-            interpolate(&irf.x, &irf.y, t).unwrap_or(0.0).max(0.0)
+            interpolate(&irf.x, irf_y, t).unwrap_or(0.0).max(0.0)
         })
         .collect();
     let sum: f64 = h.iter().sum();
@@ -280,7 +312,12 @@ fn irf_step_mismatch(irf: &Series, grid: &Grid) -> bool {
     if irf.len() < 2 {
         return false;
     }
-    let step = (irf.x[irf.len() - 1] - irf.x[0]) / (irf.len() - 1) as f64;
+    let m = (irf.len() - 1) as f64;
+    let mut step = (irf.x[irf.len() - 1] - irf.x[0]) / m;
+    if !step.is_finite() {
+        // The extent overflows although the steps may be finite: divide first.
+        step = irf.x[irf.len() - 1] / m - irf.x[0] / m;
+    }
     (step - grid.step).abs() > STEP_TOLERANCE * grid.step
 }
 
@@ -307,6 +344,26 @@ pub struct Deconvolved {
     pub noise_ratio: Option<f64>,
 }
 
+/// The exponent `e` such that `y · 2^-e` brings the largest finite `|y|` into
+/// `[1, 2)`, when it is above `2^RESCALE_ABOVE_EXPONENT` (`e > 0`) or below
+/// `2^-RESCALE_ABOVE_EXPONENT` (`e < 0`); `None` otherwise (including no
+/// finite non-zero value).
+fn rescale_exponent(y: &[f64]) -> Option<i32> {
+    let max = y
+        .iter()
+        .filter(|v| v.is_finite())
+        .fold(0.0_f64, |m, v| m.max(v.abs()));
+    if max == 0.0 {
+        return None;
+    }
+    let limit = RESCALE_ABOVE_EXPONENT;
+    if max > libm::scalbn(1.0, limit) || max < libm::scalbn(1.0, -limit) {
+        Some(libm::ilogb(max))
+    } else {
+        None
+    }
+}
+
 pub fn deconvolve(
     signal: &Series,
     irf: &Series,
@@ -316,7 +373,7 @@ pub fn deconvolve(
     if irf.is_empty() {
         return Err(AnalysisError::EmptyResponse);
     }
-    let sig = signal.sorted();
+    let mut sig = signal.sorted();
     let irf = irf.sorted();
     let mut warnings = DeconvWarnings::default();
     let grid = grid_of(&sig.x, &mut warnings)?;
@@ -324,6 +381,31 @@ pub fn deconvolve(
     warnings.irf_truncated = irf_truncated(&irf, &grid, shift);
     let n = grid.n;
     let h = kernel(&irf, &grid, n, shift)?;
+    // Exact power-of-two scaling, before `sample` (its interpolation can
+    // overflow too); `noise_ratio` is a ratio of powers, never scaled.
+    let rescale = rescale_exponent(&sig.y);
+    if let Some(e) = rescale {
+        warnings.signal_rescaled = e > 0;
+        for v in &mut sig.y {
+            *v = libm::scalbn(*v, -e);
+        }
+    }
+    let input_is_finite = sig.y.iter().all(|v| v.is_finite());
+    // A result that overflows once scaled back is refused as a whole (the
+    // same refusal as a huge X), never returned with infinities.
+    let scale_back = |mut values: Vec<f64>| {
+        if let Some(e) = rescale {
+            for v in &mut values {
+                *v = libm::scalbn(*v, e);
+            }
+            if input_is_finite && values.iter().any(|v| v.is_infinite()) {
+                return Err(AnalysisError::InvalidParameter {
+                    name: "signal".into(),
+                });
+            }
+        }
+        Ok(values)
+    };
     let gy = grid.sample(&sig.x, &sig.y);
     match method {
         DirectMethod::RichardsonLucy { iterations } => {
@@ -358,7 +440,7 @@ pub fn deconvolve(
                 }
             }
             Ok(Deconvolved {
-                values: grid.read_back(&sig.x, &u),
+                values: scale_back(grid.read_back(&sig.x, &u))?,
                 warnings,
                 noise_ratio: None,
             })
@@ -379,7 +461,7 @@ pub fn deconvolve(
             fft(&mut ur, &mut ui, true);
             ur.truncate(n);
             Ok(Deconvolved {
-                values: grid.read_back(&sig.x, &ur),
+                values: scale_back(grid.read_back(&sig.x, &ur))?,
                 warnings,
                 noise_ratio: Some(k),
             })
@@ -994,6 +1076,7 @@ mod tests {
             vec![-1.7e308, 0.0, 0.0, 1.7e308],
             vec![-1.7e308, 2.0, 1.0, 1.7e308],
             vec![f64::NAN, 0.0, 1.0],
+            vec![0.0, 1e308, 1e308, 1.7e308],
         ] {
             assert_eq!(
                 grid_of(&x, &mut warns()).err().unwrap(),
@@ -1001,6 +1084,56 @@ mod tests {
                 "{x:?}"
             );
         }
+    }
+
+    #[test]
+    fn grid_refuses_a_last_node_that_overflows() {
+        // Median step 1e308, 3 nodes: `0 + 2 * 1e308` is infinite.
+        assert_eq!(
+            grid_of(&[0.0, 1e308, 1.7e308], &mut warns()).err().unwrap(),
+            invalid_signal()
+        );
+        // The true last node (1e308) is finite, but `start + 2 * step` is not.
+        assert_eq!(
+            grid_of(&[-1e308, 0.0, 0.5e308], &mut warns())
+                .err()
+                .unwrap(),
+            invalid_signal()
+        );
+    }
+
+    #[test]
+    fn grid_accepts_a_huge_last_node_that_stays_finite() {
+        let x = [0.0, 0.5e308, 1e308, 1.2e308];
+        let g = grid_of(&x, &mut warns()).unwrap();
+        assert_eq!(g.n, 4);
+        assert!((g.start + (g.n - 1) as f64 * g.step).is_finite());
+        let back = g.read_back(&x, &[1.0, 2.0, 3.0, 4.0]);
+        assert!(back[3].is_finite());
+    }
+
+    #[test]
+    fn grid_refuses_a_uniform_grid_whose_last_node_rounds_to_infinity() {
+        // Uniform, extent exactly f64::MAX, but `0 + 3 * (MAX / 3)` rounds to
+        // infinity in the identity branch.
+        let x = [0.0, f64::MAX / 3.0, f64::MAX / 3.0 * 2.0, f64::MAX];
+        let mean = (x[3] - x[0]) / 3.0;
+        assert!(!(x[0] + 3.0 * mean).is_finite());
+        assert_eq!(grid_of(&x, &mut warns()).err().unwrap(), invalid_signal());
+    }
+
+    #[test]
+    fn irf_step_mismatch_survives_an_overflowing_irf_extent() {
+        let h = 0.8e308;
+        let mut w = warns();
+        let g = grid_of(&[-h, 0.0, h], &mut w).unwrap();
+        let ok = Series::new(vec![-h, 0.0, h, 2.0 * h], vec![0.0, 1.0, 0.5, 0.0]);
+        assert!(!irf_step_mismatch(&ok, &g));
+        let bad = Series::new(
+            vec![-h, 0.0, h, 1.0 * h + 0.5 * h],
+            vec![0.0, 1.0, 0.5, 0.0],
+        );
+        assert!(irf_step_mismatch(&bad, &g));
     }
 
     #[test]
@@ -1028,6 +1161,7 @@ mod tests {
             vec![0.0, 1.0, 2.0, 3.0, 1e300],
             vec![-1.7e308, 0.0, 1.0, 2.0, 3.0, 1.7e308],
             vec![0.0, 5e-324, 1e-323, 1.5e-323, 1.0],
+            vec![0.0, 1e308, 1.7e308],
         ] {
             let y = vec![1.0; x.len()];
             let signal = Series::new(x, y);
@@ -1401,5 +1535,274 @@ mod tests {
         };
         let r = reconvolve(&signal, &irf, &spec).unwrap();
         assert!(r.tau_amplitude_weighted.is_nan(), "{r:?}");
+    }
+
+    // ── Huge Y: exact power-of-two rescaling (#575) ─────────────────────
+
+    fn big_irf() -> Series {
+        irf_series(40, 0.1, 1.0, 0.3)
+    }
+
+    fn finite(v: &[f64]) -> bool {
+        v.iter().all(|x| x.is_finite())
+    }
+
+    /// Decay whose largest value is in [1, 2): `x` uniform or not.
+    fn decay(uniform: bool) -> Series {
+        let mut x = grid(60, 0.1);
+        if !uniform {
+            x[20] += 0.04;
+            x[21] += 0.07;
+            x[40] -= 0.03;
+        }
+        let y = x
+            .iter()
+            .enumerate()
+            .map(|(i, t)| 1.5 * libm::exp(-t / 2.0) + 0.01 * ((i % 5) as f64))
+            .collect();
+        Series::new(x, y)
+    }
+
+    fn scaled(s: &Series, e: i32) -> Series {
+        Series::new(
+            s.x.clone(),
+            s.y.iter().map(|v| libm::scalbn(*v, e)).collect(),
+        )
+    }
+
+    #[test]
+    fn richardson_lucy_on_huge_y_stays_finite_and_warns() {
+        let signal = Series::new(vec![0.0, 1.0, 2.0], vec![1e308; 3]);
+        let irf = Series::new(vec![0.0, 1.0, 2.0], vec![1.0, 0.0, 0.0]);
+        let r = deconvolve(
+            &signal,
+            &irf,
+            0.0,
+            DirectMethod::RichardsonLucy { iterations: 5 },
+        )
+        .unwrap();
+        assert!(r.warnings.signal_rescaled);
+        assert!(finite(&r.values), "{:?}", r.values);
+        for v in &r.values {
+            assert!((v - 1e308).abs() <= 1e-9 * 1e308, "{v}");
+        }
+    }
+
+    #[test]
+    fn wiener_on_huge_y_keeps_the_noise_ratio_of_the_unscaled_signal() {
+        let irf = big_irf();
+        let method = DirectMethod::Wiener { noise: None };
+        // 2^700 is an exact power of two: the scaled signal is exactly Y = 1.
+        let top = libm::scalbn(1.0, 700);
+        let huge = deconvolve(&Series::new(grid(8, 1.0), vec![top; 8]), &irf, 0.0, method).unwrap();
+        let plain = deconvolve(
+            &Series::new(grid(8, 1.0), vec![1e200; 8]),
+            &irf,
+            0.0,
+            method,
+        )
+        .unwrap();
+        assert!(plain.warnings.signal_rescaled && finite(&plain.values));
+        let one = deconvolve(&Series::new(grid(8, 1.0), vec![1.0; 8]), &irf, 0.0, method).unwrap();
+        assert!(huge.warnings.signal_rescaled);
+        assert!(finite(&huge.values));
+        assert!(huge.noise_ratio.unwrap().is_finite());
+        assert_eq!(
+            huge.noise_ratio.unwrap().to_bits(),
+            one.noise_ratio.unwrap().to_bits()
+        );
+    }
+
+    #[test]
+    fn rescaling_is_exactly_homogeneous() {
+        let irf = big_irf();
+        for uniform in [true, false] {
+            let small = decay(uniform);
+            let big = scaled(&small, 1000);
+            for method in [
+                DirectMethod::RichardsonLucy { iterations: 20 },
+                DirectMethod::Wiener { noise: None },
+                DirectMethod::Wiener { noise: Some(1e-4) },
+            ] {
+                let a = deconvolve(&small, &irf, 0.0, method).unwrap();
+                let b = deconvolve(&big, &irf, 0.0, method).unwrap();
+                assert!(!a.warnings.signal_rescaled);
+                assert!(b.warnings.signal_rescaled);
+                assert_eq!(a.values.len(), b.values.len());
+                for (s, l) in a.values.iter().zip(&b.values) {
+                    assert_eq!(libm::scalbn(*s, 1000).to_bits(), l.to_bits());
+                }
+                assert_eq!(
+                    a.noise_ratio.map(f64::to_bits),
+                    b.noise_ratio.map(f64::to_bits),
+                    "{method:?} uniform={uniform}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_scaling_precedes_the_interpolation_onto_the_grid() {
+        // Opposite signs near the largest finite value: interpolating
+        // before the scaling would overflow to infinity.
+        let signal = Series::new(
+            vec![0.0, 1.0, 2.0, 3.0, 4.4],
+            vec![1.5e308, -1.5e308, 1.5e308, -1.5e308, 1.5e308],
+        );
+        let r = deconvolve(
+            &signal,
+            &big_irf(),
+            0.0,
+            DirectMethod::Wiener { noise: Some(0.01) },
+        )
+        .unwrap();
+        assert!(r.warnings.signal_rescaled);
+        assert!(finite(&r.values), "{:?}", r.values);
+    }
+
+    #[test]
+    fn the_values_are_scaled_back_after_the_read_back_onto_the_signal_x() {
+        // A delta response gives back the sampled signal: the nodes keep
+        // opposite signs near the largest finite value, and the read-back at
+        // an off-node X interpolates between them. It would overflow if the
+        // values were scaled back first.
+        let irf = Series::new(grid(5, 1.0), vec![1.0, 0.0, 0.0, 0.0, 0.0]);
+        let (p, m) = (1.5e308, -1.5e308);
+        let signal = Series::new(
+            vec![0.0, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0],
+            vec![p, m, 0.0, p, m, p, m],
+        );
+        let r = deconvolve(
+            &signal,
+            &irf,
+            0.0,
+            DirectMethod::Wiener { noise: Some(0.0) },
+        )
+        .unwrap();
+        assert!(r.warnings.signal_rescaled);
+        assert!(finite(&r.values), "{:?}", r.values);
+    }
+
+    #[test]
+    fn the_rescaling_threshold_is_two_to_the_400() {
+        let irf = big_irf();
+        let method = DirectMethod::Wiener { noise: Some(0.01) };
+        let at = libm::scalbn(1.0, 400);
+        let mk = |top: f64| {
+            let mut y = vec![0.5 * top; 30];
+            y[3] = top;
+            Series::new(grid(30, 0.1), y)
+        };
+        let r = deconvolve(&mk(at), &irf, 0.0, method).unwrap();
+        assert!(!r.warnings.signal_rescaled);
+        let r = deconvolve(&mk(at.next_up()), &irf, 0.0, method).unwrap();
+        assert!(r.warnings.signal_rescaled);
+        // Ordinary data are untouched.
+        let r = deconvolve(&decay(true), &irf, 0.0, method).unwrap();
+        assert!(!r.warnings.signal_rescaled);
+    }
+
+    // ── Lot 3 of #575: tiny Y, overflowing result, huge IRF ──────────────
+
+    #[test]
+    fn the_rescaling_thresholds_are_two_to_the_400_and_its_inverse() {
+        let up = libm::scalbn(1.0, 400);
+        let down = libm::scalbn(1.0, -400);
+        assert_eq!(rescale_exponent(&[up, 0.5, f64::NAN, f64::INFINITY]), None);
+        assert_eq!(rescale_exponent(&[-up]), None);
+        assert_eq!(rescale_exponent(&[up.next_up()]), Some(400));
+        assert_eq!(rescale_exponent(&[down, 0.0]), None);
+        assert_eq!(rescale_exponent(&[down.next_down()]), Some(-401));
+        assert_eq!(rescale_exponent(&[0.0, 0.0]), None);
+        assert_eq!(rescale_exponent(&[f64::NAN, f64::INFINITY]), None);
+        // A subnormal maximum is read with its true exponent.
+        assert_eq!(rescale_exponent(&[5e-324]), Some(-1074));
+    }
+
+    #[test]
+    fn a_tiny_y_is_scaled_up_exactly_without_a_warning() {
+        let irf = big_irf();
+        for uniform in [true, false] {
+            let normal = decay(uniform);
+            let tiny = scaled(&normal, -600);
+            for method in [
+                DirectMethod::RichardsonLucy { iterations: 20 },
+                DirectMethod::Wiener { noise: None },
+                DirectMethod::Wiener { noise: Some(1e-4) },
+            ] {
+                let a = deconvolve(&normal, &irf, 0.0, method).unwrap();
+                let b = deconvolve(&tiny, &irf, 0.0, method).unwrap();
+                assert!(!a.warnings.signal_rescaled && !b.warnings.signal_rescaled);
+                for (s, l) in a.values.iter().zip(&b.values) {
+                    assert_eq!(libm::scalbn(*s, -600).to_bits(), l.to_bits());
+                }
+                assert_eq!(
+                    a.noise_ratio.map(f64::to_bits),
+                    b.noise_ratio.map(f64::to_bits),
+                    "{method:?} uniform={uniform}"
+                );
+            }
+        }
+        // A plain 1e-160 signal: finite, no message.
+        let r = deconvolve(
+            &Series::new(grid(8, 1.0), vec![1e-160; 8]),
+            &irf,
+            0.0,
+            DirectMethod::Wiener { noise: None },
+        )
+        .unwrap();
+        assert!(!r.warnings.signal_rescaled && finite(&r.values));
+    }
+
+    #[test]
+    fn a_result_that_overflows_once_scaled_back_is_refused() {
+        // A Wiener filter without regularization amplifies the flat
+        // spectrum of a spike by 1/|H| (about 4000 for this Gaussian response).
+        let irf = big_irf();
+        let y: Vec<f64> = (0..32).map(|i| if i == 0 { 1e308 } else { 0.0 }).collect();
+        let signal = Series::new(grid(32, 0.1), y);
+        let err = deconvolve(
+            &signal,
+            &irf,
+            0.0,
+            DirectMethod::Wiener { noise: Some(0.0) },
+        )
+        .err()
+        .unwrap();
+        assert_eq!(err, invalid_signal());
+        // The same shape at a size that does not overflow is accepted.
+        let ok = deconvolve(
+            &scaled(&signal, -900),
+            &irf,
+            0.0,
+            DirectMethod::Wiener { noise: Some(0.0) },
+        );
+        assert!(ok.is_ok());
+    }
+
+    #[test]
+    fn a_huge_irf_gives_the_same_kernel_and_results() {
+        let shape = big_irf();
+        let huge = scaled(&shape, 1022);
+        let signal = decay(true);
+        for method in [
+            DirectMethod::RichardsonLucy { iterations: 20 },
+            DirectMethod::Wiener { noise: None },
+        ] {
+            let a = deconvolve(&signal, &shape, 0.0, method).unwrap();
+            let b = deconvolve(&signal, &huge, 0.0, method).unwrap();
+            assert_eq!(a, b, "{method:?}");
+            assert!(!b.warnings.signal_rescaled);
+        }
+        let spec = ReconvSpec {
+            components: 1,
+            params: vec![],
+            shift_initial: 0.0,
+            fit_shift: false,
+            window: None,
+        };
+        let a = reconvolve(&signal, &shape, &spec).unwrap();
+        let b = reconvolve(&signal, &huge, &spec).unwrap();
+        assert_eq!(a, b);
     }
 }

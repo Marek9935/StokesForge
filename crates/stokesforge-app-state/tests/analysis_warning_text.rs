@@ -42,6 +42,10 @@ fn phrases(language: Language) -> Vec<(&'static str, String)> {
             "analysis-warning-division-by-zero",
             tr!(in &loader; "analysis-warning-division-by-zero", count = 2_i64),
         ),
+        (
+            "analysis-warning-signal-rescaled",
+            tr!(in &loader; "analysis-warning-signal-rescaled"),
+        ),
     ]
 }
 

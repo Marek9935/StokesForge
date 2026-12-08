@@ -45,6 +45,8 @@ typst-svg = "=0.15.1"
 ttf-parser = "0.25"
 
 [dev-dependencies]
+# Finds, at run time, a system family with a real bold face (#574).
+fontdb = "0.23"
 tempfile = "3"
 toml = "0.8"
 # Re-reads the produced PDF with a parser independent of ours — task 6.2:

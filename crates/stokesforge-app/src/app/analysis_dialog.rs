@@ -140,6 +140,7 @@ pub(super) fn warning_text(warning: &Warning) -> String {
             count = i64::try_from(*count).unwrap_or(i64::MAX)
         ),
         Warning::ShiftedX => tr!("analysis-warning-shifted-x"),
+        Warning::SignalRescaled => tr!("analysis-warning-signal-rescaled"),
     }
 }
 
@@ -475,6 +476,10 @@ mod tests {
             (
                 Warning::ShiftedX,
                 tr!(in &loader; "analysis-warning-shifted-x"),
+            ),
+            (
+                Warning::SignalRescaled,
+                tr!(in &loader; "analysis-warning-signal-rescaled"),
             ),
         ];
         for (warning, text) in &expected {
