@@ -1360,6 +1360,10 @@ pub mod analysis {
             AnalysisError::LengthMismatch => tr!("error-analysis-length-mismatch"),
             AnalysisError::CustomModelYTooLarge => tr!("error-analysis-custom-model-y-too-large"),
             AnalysisError::BaselineOutOfRange => tr!("error-analysis-baseline-out-of-range"),
+            AnalysisError::ModelXOutOfRange => tr!("error-analysis-model-x-out-of-range"),
+            AnalysisError::FittedValueOutOfRange => {
+                tr!("error-analysis-fitted-value-out-of-range")
+            }
             AnalysisError::OutputUnwritable => tr!("error-analysis-output-unwritable"),
         }
     }
@@ -1456,6 +1460,8 @@ pub mod analysis {
                 AnalysisError::LengthMismatch,
                 AnalysisError::CustomModelYTooLarge,
                 AnalysisError::BaselineOutOfRange,
+                AnalysisError::ModelXOutOfRange,
+                AnalysisError::FittedValueOutOfRange,
                 AnalysisError::OutputUnwritable,
             ];
             // A `match` without `_`: a variant with no example does not compile.
@@ -1486,11 +1492,37 @@ pub mod analysis {
                     | AnalysisError::LengthMismatch
                     | AnalysisError::CustomModelYTooLarge
                     | AnalysisError::BaselineOutOfRange
+                    | AnalysisError::ModelXOutOfRange
+                    | AnalysisError::FittedValueOutOfRange
                     | AnalysisError::OutputUnwritable => {}
                 }
                 crate::errors::tests_support::check(sample, &error_message(sample));
             }
-            assert_eq!(samples.len(), 20);
+            assert_eq!(samples.len(), 22);
+        }
+
+        /// #599: the two refusals of a fit on an extreme X have their own
+        /// sentences, not the deconvolution one of `InvalidParameter("signal")`.
+        #[test]
+        fn the_fit_range_refusals_have_their_own_sentences() {
+            {
+                let _language = crate::i18n::test_language(crate::i18n::Language::English);
+                assert_eq!(
+                    error_message(&AnalysisError::ModelXOutOfRange),
+                    "X values are too large or too small for this model. Rescale X first"
+                );
+                assert_eq!(
+                    error_message(&AnalysisError::FittedValueOutOfRange),
+                    "A fitted value is beyond the range of numbers. Rescale X or Y first"
+                );
+                let deconvolution = error_message(&AnalysisError::InvalidParameter {
+                    name: "signal".into(),
+                });
+                assert!(deconvolution.starts_with("This signal cannot be deconvolved"));
+            }
+            let _language = crate::i18n::test_language(crate::i18n::Language::French);
+            assert!(error_message(&AnalysisError::ModelXOutOfRange).contains("modèle"));
+            assert!(error_message(&AnalysisError::FittedValueOutOfRange).contains("plage"));
         }
 
         /// #438: a number literal beyond the f64 range of a model has the

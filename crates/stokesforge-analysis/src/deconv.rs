@@ -12,7 +12,10 @@
 
 use crate::error::AnalysisError;
 use crate::fit::ParamSetting;
-use crate::scale::{back, back_opt, back_square, rescale_exponent, scaled_down};
+use crate::scale::{
+    back, back_square, rescale_back, rescale_back_opt, rescale_down, rescale_exponent, scaled_down,
+    x_rescale_exponent_of,
+};
 use crate::series::{interpolate, Series};
 use crate::solver::{solve_problem, Options, Slot, StepScale, Term};
 
@@ -533,32 +536,52 @@ pub fn reconvolve(
         return Err(AnalysisError::EmptyResponse);
     }
     let mut sig = signal.sorted();
-    let irf = irf.sorted();
+    let mut irf = irf.sorted();
     let mut warnings = DeconvWarnings::default();
+    // Exact power-of-two scaling of X before anything reads it, ONE exponent
+    // for the signal and the IRF (they share the time axis): the grid, the
+    // kernel, the window and the starting values read the scaled X, and every
+    // parameter in X units (`tau`, `shift`) and the means of tau are brought
+    // back at the end (#599). `Reconvolution::x` stays the raw sorted X.
+    let raw_x = sig.x.clone();
+    let rescale_x = x_rescale_exponent_of([sig.x.as_slice(), irf.x.as_slice()]);
+    let ex = rescale_x.unwrap_or(0);
+    if rescale_x.is_some() {
+        sig.x = scaled_down(&sig.x, ex);
+        irf.x = scaled_down(&irf.x, ex);
+    }
     let grid = grid_of(&sig.x, &mut warnings)?;
     warnings.irf_step_mismatch = irf_step_mismatch(&irf, &grid);
     let n = sig.len();
     let nc = spec.components;
     // Exact power-of-two scaling of Y before anything reads it (the starting
     // background, the `1e-12` floor, the sums of squares); the Y-unit values
-    // (`bkg`, the `A_i`) are multiplied back at the end (#588). Tau, shift
-    // and the means of tau are not in Y units.
+    // (`bkg`, the `A_i`) are multiplied back at the end (#588).
     let rescale = rescale_exponent(&sig.y);
+    let ey = rescale.unwrap_or(0);
     if let Some(e) = rescale {
         warnings.signal_rescaled = e > 0;
         sig.y = scaled_down(&sig.y, e);
     }
-    let y_unit = |j: usize| j == 0 || (j <= 2 * nc && j % 2 == 1);
-    let scale_setting = |j: usize, v: Option<f64>| match (rescale, y_unit(j)) {
-        (Some(e), true) => v.map(|v| libm::scalbn(v, -e)),
-        _ => v,
+    // Powers `(x, y)` of each setting: `bkg` and the `A_i` are in Y, the
+    // `tau_i` and the shift in X.
+    let units = |j: usize| -> (i32, i32) {
+        if j == 0 || (j <= 2 * nc && j % 2 == 1) {
+            (0, 1)
+        } else {
+            (1, 0)
+        }
+    };
+    let scale_setting = |j: usize, v: Option<f64>| {
+        let (kx, ky) = units(j);
+        v.map(|v| rescale_down(v, kx, ex, ky, ey))
     };
 
     // Indices of the points of the fit window.
     let (wlo, whi) = spec
         .window
         .map_or((f64::NEG_INFINITY, f64::INFINITY), |(a, b)| {
-            (a.min(b), a.max(b))
+            (libm::scalbn(a.min(b), -ex), libm::scalbn(a.max(b), -ex))
         });
     let win: Vec<usize> = (0..n)
         .filter(|&i| sig.x[i] >= wlo && sig.x[i] <= whi)
@@ -593,7 +616,7 @@ pub fn reconvolve(
         init.push(tau_guess * (0.4 + 1.2 * i as f64));
     }
     names.push("shift".to_string());
-    init.push(spec.shift_initial);
+    init.push(libm::scalbn(spec.shift_initial, -ex));
 
     let span = (sig.x[n - 1] - sig.x[0]).abs();
     let slots: Vec<Slot> = names
@@ -666,34 +689,43 @@ pub fn reconvolve(
         sat += a * t;
         sat2 += a * t * t;
     }
-    // Back to the units of Y: a result that no longer fits refuses the whole
-    // calculation, an unweighted reduced χ² (degree 2 in Y) is left empty.
+    // The means of tau are ratios of sums in the scaled units: they are in X.
+    let mut tau_amplitude = ratio_or_nan(sat, sa);
+    let mut tau_intensity = ratio_or_nan(sat2, sat);
+    // Back to the user's units: a result that no longer fits refuses the
+    // whole calculation, an unweighted reduced χ² (degree 2 in Y) is left
+    // empty.
     let (mut values, mut errors, mut fitted) = (sol.values, sol.errors, fitted);
     let mut reduced_chi2 = sol.reduced_chi2;
-    if let Some(e) = rescale {
-        for j in (0..values.len()).filter(|&j| y_unit(j)) {
-            values[j] = back(values[j], e)?;
-            errors[j] = back_opt(errors[j], e)?;
+    if rescale.is_some() || rescale_x.is_some() {
+        for j in 0..values.len() {
+            let (kx, ky) = units(j);
+            values[j] = rescale_back(values[j], kx, ex, ky, ey)?;
+            errors[j] = rescale_back_opt(errors[j], kx, ex, ky, ey)?;
         }
+        tau_amplitude = rescale_back(tau_amplitude, 1, ex, 0, 0)?;
+        tau_intensity = rescale_back(tau_intensity, 1, ex, 0, 0)?;
         for f in &mut fitted {
-            *f = back(*f, e)?;
+            *f = back(*f, ey)?;
         }
-        (reduced_chi2, warnings.reduced_chi2_too_large) = back_square(reduced_chi2, e);
+    }
+    if rescale.is_some() {
+        (reduced_chi2, warnings.reduced_chi2_too_large) = back_square(reduced_chi2, ey);
     }
     Ok(Reconvolution {
         names,
         values,
         errors,
         fitted,
-        x: sig.x.clone(),
+        x: raw_x,
         points: sol.terms[0].points,
         r_squared: sol.terms[0].r_squared,
         reduced_chi2,
         dof: sol.dof,
         undetermined: sol.undetermined.iter().filter(|u| **u).count(),
         plateau: sol.plateau || sol.stalled,
-        tau_amplitude_weighted: ratio_or_nan(sat, sa),
-        tau_intensity_weighted: ratio_or_nan(sat2, sat),
+        tau_amplitude_weighted: tau_amplitude,
+        tau_intensity_weighted: tau_intensity,
         warnings,
     })
 }
@@ -1191,10 +1223,14 @@ mod tests {
                     .unwrap(),
                 invalid_signal()
             );
-            assert_eq!(
-                reconvolve(&signal, &irf, &spec).err().unwrap(),
-                invalid_signal()
-            );
+            // X beyond 2^32 is scaled by a power of two (#599): a signal whose
+            // last grid node only overflowed in the raw X (the last vector)
+            // is fitted on the scaled X.
+            let fits_when_scaled = signal.x == [0.0, 1e308, 1.7e308];
+            match reconvolve(&signal, &irf, &spec) {
+                Ok(r) => assert!(fits_when_scaled && r.values.iter().all(|v| v.is_finite())),
+                Err(e) => assert!(!fits_when_scaled && e == invalid_signal()),
+            }
         }
     }
 
@@ -1767,5 +1803,99 @@ mod tests {
         let a = reconvolve(&signal, &shape, &spec).unwrap();
         let b = reconvolve(&signal, &huge, &spec).unwrap();
         assert_eq!(a, b);
+    }
+}
+
+/// Reconvolution on an X far from 1 (#599): one exponent for the signal and
+/// the IRF, the window, the shift and the bounds in the user's units.
+#[cfg(test)]
+mod x_scaling {
+    use super::*;
+    use crate::fit::ParamSetting;
+
+    fn p2(v: f64, e: i32) -> f64 {
+        libm::scalbn(v, e)
+    }
+
+    fn scaled(s: &Series, k: i32) -> Series {
+        Series::new(s.x.iter().map(|&v| p2(v, k)).collect(), s.y.clone())
+    }
+
+    /// An IRF centred at `c` and a signal made with it (one decay `tau`).
+    fn pair(c: f64, tau: f64) -> (Series, Series) {
+        let step = 0.05;
+        let n = 400;
+        let x: Vec<f64> = (0..n).map(|i| i as f64 * step).collect();
+        let g = |t: f64, c: f64| libm::exp(-(t - c).powi(2) / (2.0 * 0.15 * 0.15));
+        let irf = Series::new(x.clone(), x.iter().map(|t| g(*t, 2.0)).collect());
+        let shifted: Vec<f64> = x.iter().map(|t| g(*t, c)).collect();
+        let sum: f64 = shifted.iter().sum();
+        let h: Vec<f64> = shifted.iter().map(|v| v / sum).collect();
+        let u: Vec<f64> = x.iter().map(|t| 60.0 * libm::exp(-t / tau)).collect();
+        let d = convolve(&h, &u);
+        (irf, Series::new(x, d.iter().map(|v| v + 1.0).collect()))
+    }
+
+    fn spec(k: i32) -> ReconvSpec {
+        ReconvSpec {
+            components: 1,
+            params: vec![],
+            shift_initial: 0.0,
+            fit_shift: false,
+            window: Some((p2(3.0, k), p2(19.0, k))),
+        }
+    }
+
+    fn close(got: f64, want: f64, tol: f64) -> bool {
+        (got - want).abs() <= tol * want.abs()
+    }
+
+    #[test]
+    fn the_window_and_the_tau_bounds_are_read_in_the_users_units() {
+        let (irf, signal) = pair(2.0, 2.5);
+        let clean = reconvolve(&signal, &irf, &spec(0)).unwrap();
+        for k in [-600, 600] {
+            let mut sp = spec(k);
+            // A tau between 2 and 3 in user units: the true 2.5 lies inside.
+            sp.params = vec![
+                ParamSetting::default(),
+                ParamSetting::default(),
+                ParamSetting {
+                    min: Some(p2(2.0, k)),
+                    max: Some(p2(3.0, k)),
+                    ..Default::default()
+                },
+            ];
+            let r = reconvolve(&scaled(&signal, k), &scaled(&irf, k), &sp)
+                .unwrap_or_else(|e| panic!("k={k}: {e:?}"));
+            let tau = r.values[2];
+            assert!(close(tau, p2(2.5, k), 1e-3), "k={k}: tau {tau:e}");
+            assert!(tau >= p2(2.0, k) && tau <= p2(3.0, k));
+            // The window kept the same points, the Y parameters did not move.
+            assert_eq!(r.points, clean.points, "k={k}");
+            assert!(close(r.values[0], clean.values[0], 1e-3));
+            assert!(close(r.values[1], clean.values[1], 1e-3));
+            // The means of tau are in X, the returned X is the raw one.
+            assert!(close(r.tau_amplitude_weighted, p2(2.5, k), 1e-3));
+            assert!(close(r.tau_intensity_weighted, p2(2.5, k), 1e-3));
+            assert_eq!(r.x[1], p2(0.05, k));
+            assert_eq!(r.fitted.len(), signal.len());
+        }
+    }
+
+    #[test]
+    fn the_fitted_shift_is_in_the_users_units() {
+        // The signal was made with an IRF shifted by +0.3.
+        let (irf, signal) = pair(2.3, 2.0);
+        for k in [-600, 600] {
+            let mut sp = spec(k);
+            sp.window = None;
+            sp.fit_shift = true;
+            sp.shift_initial = p2(0.1, k);
+            let r = reconvolve(&scaled(&signal, k), &scaled(&irf, k), &sp)
+                .unwrap_or_else(|e| panic!("k={k}: {e:?}"));
+            let shift = *r.values.last().unwrap();
+            assert!(close(shift, p2(0.3, k), 2e-2), "k={k}: shift {shift:e}");
+        }
     }
 }

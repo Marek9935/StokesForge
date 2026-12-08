@@ -87,6 +87,11 @@ Warnings appear above the values. The warnings you may meet are:
 | Reduced χ² too large to be stored: cell left empty | The reduced χ² of an unweighted calculation on huge Y does not fit in a number; the other results are right. |
 | The constrained polynomial was fitted on X values far from 0 | Precision may be low. Subtract the mean of X first. |
 
+Fits, peaks and reconvolution also work on a very large or very small X: X is divided by a power of two before the calculation and the results (centres, widths, decay times, slopes, areas) are given back in your units, with no warning. Two refusals remain:
+
+- **A fitted value is beyond the range of numbers. Rescale X or Y first**: a result would be larger than a number can hold, or so small that it would be stored as 0. Change the unit of X or Y (divide or multiply the column) and run the analysis again.
+- **X values are too large or too small for this model. Rescale X first**: a custom model, a power law or a logarithm cannot be scaled automatically; this appears only when X is beyond about 1e120 or below 1e-120. Below that, nothing changes.
+
 Rows without a valid X, Y or error value are ignored, and the window says how many (**N rows without a valid X, Y or error were ignored**).
 
 ## Output settings

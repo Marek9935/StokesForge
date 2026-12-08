@@ -51,6 +51,10 @@ pub enum AnalysisError {
     CustomModelYTooLarge,
     #[error("the slope or intercept of the line baseline is beyond the range of f64")]
     BaselineOutOfRange,
+    #[error("X values are too large or too small for this model (rescale X first)")]
+    ModelXOutOfRange,
+    #[error("a fitted value is beyond the range of numbers (rescale X or Y first)")]
+    FittedValueOutOfRange,
     #[error("an output column no longer accepts the result")]
     OutputUnwritable,
 }
