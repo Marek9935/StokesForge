@@ -51,6 +51,7 @@ enum Subject {
     BaselineSpline,
     Correct,
     Integrate,
+    IntegrateLine,
     FitGaussian,
     FitLinear,
     Peaks,
@@ -59,12 +60,13 @@ enum Subject {
     Smooth,
 }
 
-const SUBJECTS: [Subject; 11] = [
+const SUBJECTS: [Subject; 12] = [
     Subject::BaselineSegments,
     Subject::BaselineLine,
     Subject::BaselineSpline,
     Subject::Correct,
     Subject::Integrate,
+    Subject::IntegrateLine,
     Subject::FitGaussian,
     Subject::FitLinear,
     Subject::Peaks,
@@ -80,7 +82,7 @@ impl Subject {
                 OperationKind::Baseline
             }
             Subject::Correct => OperationKind::Correct,
-            Subject::Integrate => OperationKind::Integrate,
+            Subject::Integrate | Subject::IntegrateLine => OperationKind::Integrate,
             Subject::FitGaussian | Subject::FitLinear => OperationKind::Fit,
             Subject::Peaks => OperationKind::Peaks,
             Subject::Reconvolution => OperationKind::Reconvolution,
@@ -306,6 +308,23 @@ fn expect(subject: Subject, class: Class) -> Expect {
             HugeY600 | HugeY1020 | TinyY600 | TinyY1030 | HugeX600 | HugeX1020 | TinyX600
             | HugeXTinyY | TinyXHugeY | ProductNearOverflow | TinyResponse => Scaled,
         },
+        // The area above the line, probed for real (#603): the areas that overflow cancel.
+        Subject::IntegrateLine => match class {
+            TinyX1030 => DocumentedNan(AREA_DOC, &[]),
+            HugeY600
+            | HugeY1020
+            | TinyY600
+            | TinyY1030
+            | HugeX600
+            | HugeX1020
+            | TinyX600
+            | HugeXTinyY
+            | TinyXHugeY
+            | ProductNearOverflow
+            | TinyResponse
+            | DifferenceNearOverflow
+            | ProductOverflow => Scaled,
+        },
         Subject::FitGaussian | Subject::Reconvolution | Subject::Peaks => {
             nonlinear(class, DocumentedNan(CHI2_DOC, RESCALED_CHI2))
         }
@@ -401,7 +420,7 @@ fn clean_data(subject: Subject) -> Clean {
             c.aux = Some((ax, ay));
             c
         }
-        Subject::Integrate => curve(&|v, _| 1.2 + 0.05 * v - 0.02 * v * v),
+        Subject::Integrate | Subject::IntegrateLine => curve(&|v, _| 1.2 + 0.05 * v - 0.02 * v * v),
         Subject::FitGaussian | Subject::Peaks => {
             curve(&|v, i| gauss(v, 0.1, 1.2, 0.5, 1.0) + noise(i))
         }
@@ -489,6 +508,14 @@ fn scene(subject: Subject, e: Exps) -> Scene {
                 ranges: vec![(px(-4.0), px(4.0))],
                 under: Under::Zero,
                 cumulative: true,
+                normalize: true,
+            },
+        },
+        Subject::IntegrateLine => Operation::Integrate {
+            spec: IntegrateSpec {
+                ranges: vec![(px(-4.0), px(4.0))],
+                under: Under::Line,
+                cumulative: false,
                 normalize: true,
             },
         },
@@ -850,6 +877,7 @@ subject_test!(baseline_line_on_extreme_values, Subject::BaselineLine);
 subject_test!(baseline_spline_on_extreme_values, Subject::BaselineSpline);
 subject_test!(correct_on_extreme_values, Subject::Correct);
 subject_test!(integrate_on_extreme_values, Subject::Integrate);
+subject_test!(integrate_line_on_extreme_values, Subject::IntegrateLine);
 subject_test!(fit_gaussian_on_extreme_values, Subject::FitGaussian);
 subject_test!(fit_linear_on_extreme_values, Subject::FitLinear);
 subject_test!(peaks_on_extreme_values, Subject::Peaks);
@@ -1371,5 +1399,31 @@ mod interpolation_overflow {
             Err(AnalysisError::EmptyResponse) => panic!("the kernel is empty"),
             Err(e) => panic!("unexpected refusal: {e:?}"),
         }
+    }
+}
+
+mod integral_step_overflow {
+    use stokesforge_analysis::integrate::{integrate, IntegrateSpec, Under};
+    use stokesforge_analysis::series::Series;
+
+    fn spec(under: Under) -> IntegrateSpec {
+        IntegrateSpec {
+            ranges: vec![],
+            under,
+            cumulative: false,
+            normalize: false,
+        }
+    }
+
+    #[test]
+    fn an_x_step_wider_than_f64_max_gives_the_finite_area() {
+        let s = Series::new(vec![-1e308, 1e308], vec![0.5, 0.5]);
+        assert_eq!(integrate(&s, &spec(Under::Zero)).unwrap().total, 1e308);
+    }
+
+    #[test]
+    fn a_true_overflow_is_still_nan() {
+        let s = Series::new(vec![-1e308, 1e308], vec![1.5, 1.5]);
+        assert!(integrate(&s, &spec(Under::Zero)).unwrap().total.is_nan());
     }
 }

@@ -175,7 +175,7 @@ impl Agg {
 
 /// The power of two `e` such that the values divided by `2^e` are below 1 in
 /// absolute value (0 when they are all 0).
-fn scale_exponent(values: &[f64]) -> i32 {
+pub(crate) fn scale_exponent(values: &[f64]) -> i32 {
     let max = values.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
     if max == 0.0 || !max.is_finite() {
         0
