@@ -22,15 +22,18 @@ plotters = { version = "0.3", default-features = false, features = [
 ] }
 plotters-backend = "0.3"
 thiserror = "2"
-# SVG → PDF conversion (R6): comes from the Typst organization, hence from
-# the family already adopted. No third backend: this crate re-parses the SVG
-# it has just written (architecture-choisie.md §5).
-svg2pdf = "0.13.0"
-# PNG export: same pattern as PDF (conversion of the SVG already produced),
-# through `resvg` — `png` module. Pinned exactly to the version `svg2pdf`
-# already pulls in internally (see Cargo.lock) so that two `usvg` do not
-# coexist in the dependency tree.
-resvg = "=0.45.1"
+# SVG → PDF conversion (R6, krilla since #586): the successor of the archived
+# `svg2pdf`, by the same author. No third backend: this crate re-parses the
+# SVG it has just written (architecture-choisie.md §5). Unlike `svg2pdf`,
+# `krilla-svg` embeds a variable font at the instance the SVG asks for
+# (`font-weight="700"` gives a real bold face), as selectable text.
+krilla = { version = "=0.8.2", default-features = false }
+krilla-svg = "=0.8.1"
+# SVG parsing (`resvg::usvg`, the tree `krilla-svg` draws) and PNG export
+# (`png` module). Pinned exactly to the `usvg` that `krilla-svg` and Typst
+# already pull in (see Cargo.lock) so that two `usvg` do not coexist in the
+# dependency tree.
+resvg = "=0.47.0"
 # R8, export path (8.4): the `Font` type of `TypstExport` and the SVG
 # fragment of a compiled page, inlined in the Plotters SVG. `stokesforge-render`
 # provides the `World`, the compilation and the generic cache; this crate

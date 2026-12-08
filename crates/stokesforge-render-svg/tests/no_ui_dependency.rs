@@ -18,8 +18,9 @@ const ALLOWED_DIRECT_DEPENDENCIES: &[&str] = &[
     "plotters",           // feature svg_backend
     "plotters-backend",
     "thiserror",
-    "svg2pdf", // R6: SVG → PDF conversion, expected by architecture-choisie.md §8
-    "resvg",   // PNG export (post-roadmap addition): same pattern, SVG → PNG conversion
+    "krilla",     // R6, #586: SVG → PDF conversion (document, page, surface)
+    "krilla-svg", // R6, #586: draws a usvg tree into a krilla page
+    "resvg",      // SVG parsing (`usvg`) and PNG export: SVG → PNG conversion
     // R8, feature `typst` (optional, absent from `default`): the SVG
     // fragment of a compiled formula (8.4). `typst` and `typst-svg` enter
     // the real tree only with `--features typst`; their mere presence

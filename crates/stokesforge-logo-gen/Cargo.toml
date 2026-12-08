@@ -11,8 +11,9 @@ workspace = true
 
 # No workspace dependency: the packaging scripts build and run it alone.
 [dependencies]
-# Pinned to the version `stokesforge-render-svg` already locks, so that no
-# second `usvg` appears in `Cargo.lock`.
+# Pinned to the version `egui_extras` already locks (`stokesforge-render-svg`
+# moved on to 0.47 with krilla, #586), so that no third `usvg` appears in
+# `Cargo.lock`. The logo changes only on the user's order.
 resvg = { version = "=0.45.1", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "ico"] }
 

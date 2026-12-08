@@ -31,7 +31,7 @@ use std::fmt::Write;
 
 use ttf_parser::{GlyphId, OutlineBuilder};
 use typst::layout::{Frame, FrameItem, Point};
-use typst::text::{FontStyle, TextItem};
+use typst::text::{AxisValue, FontStyle, FontWeight, Tag, TextItem};
 use typst::visualize::{Color, CurveItem, FillRule, FixedStroke, Geometry, Paint, Shape};
 
 /// The SVG fragment of `frame`: everything that would go in an `<svg>`,
@@ -67,6 +67,31 @@ fn write_frame(out: &mut String, frame: &Frame) {
             FrameItem::Image(..) | FrameItem::Link(..) | FrameItem::Tag(..) => {}
         }
     }
+}
+
+/// The weight and style Typst actually draws (#586). A variable font is one
+/// file whose static info says 400/normal; the instance carries the real
+/// `wght`, `ital` and `slnt` coordinates. Without such an axis, the file's
+/// own variant applies (static families, separate italic files).
+fn drawn_weight_and_style(text: &TextItem) -> (u16, FontStyle) {
+    let info = text.font.info();
+    let axis = |name: &[u8; 4]| -> Option<AxisValue> {
+        let tag = Tag::from_bytes(name);
+        text.font
+            .variations()
+            .0
+            .iter()
+            .rev()
+            .find(|(t, _)| *t == tag)
+            .map(|(_, v)| *v)
+    };
+    let weight = axis(b"wght").map_or(info.variant.weight, FontWeight::from_wght);
+    let style = match (axis(b"ital"), axis(b"slnt")) {
+        (Some(i), _) if i.0 > 0.0 => FontStyle::Italic,
+        (_, Some(s)) if s.0 != 0.0 => FontStyle::Oblique,
+        _ => info.variant.style,
+    };
+    (weight.to_number(), style)
 }
 
 /// A short SVG number: no trailing zeros, never `NaN` or `inf`.
@@ -157,7 +182,7 @@ fn write_text(out: &mut String, pos: Point, text: &TextItem) {
     if !chars.is_empty() {
         let info = text.font.info();
         let (family, generic) = (&info.family, generic_family(&info.family));
-        let weight = info.variant.weight.to_number();
+        let (weight, style) = drawn_weight_and_style(text);
         let _ = write!(
             out,
             "<text font-family=\"'{}', {generic}\" font-size=\"{}\" {fill}",
@@ -167,7 +192,7 @@ fn write_text(out: &mut String, pos: Point, text: &TextItem) {
         if weight != 400 {
             let _ = write!(out, " font-weight=\"{weight}\"");
         }
-        match info.variant.style {
+        match style {
             FontStyle::Normal => {}
             FontStyle::Italic => out.push_str(" font-style=\"italic\""),
             FontStyle::Oblique => out.push_str(" font-style=\"oblique\""),

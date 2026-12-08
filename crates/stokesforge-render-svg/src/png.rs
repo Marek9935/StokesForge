@@ -4,10 +4,10 @@
 //! (`roadmap-rendu.md`, phase R6) holds word for word for the PNG: this module
 //! draws nothing. It takes the document already produced by
 //! [`crate::render_to_string`] — hence already measured with the shared
-//! `epaint::Fonts` — and runs it through `usvg` then `resvg`, which comes from
-//! the same family as `svg2pdf` (`resvg` is in fact already pulled in,
-//! internally, by `svg2pdf` — see `Cargo.toml` and `Cargo.lock`, a single
-//! version of `usvg` in the tree for both exports).
+//! `epaint::Fonts` — and runs it through `usvg` then `resvg`. The PDF export
+//! parses with the `usvg` that `resvg` re-exports (`resvg::usvg`) and
+//! `krilla-svg` draws that tree: a single version of `usvg` for both exports
+//! (`Cargo.toml`, `Cargo.lock`; #586).
 //!
 //! # Resolution: a scale factor, not a pixel size
 //!
