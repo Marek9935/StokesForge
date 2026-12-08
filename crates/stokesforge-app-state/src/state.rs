@@ -1600,6 +1600,9 @@ pub enum Action {
     /// and position of their window (#148). Application preference: no command,
     /// no history, no `.stf`.
     RememberPanelLayout(crate::panel_layout::PanelLayout),
+    /// Remembers the size and maximized state of the main window (#582).
+    /// Application preference: no command, no history, no `.stf`.
+    RememberMainWindow(crate::preferences::MainWindowGeometry),
     /// New graphs write their numbers with a decimal comma (R9, #148); the
     /// graphs that exist keep their own setting.
     SetNewGraphDecimalComma(bool),
@@ -7868,6 +7871,14 @@ impl AppState {
                     ));
                 }
             }
+            Action::RememberMainWindow(geometry) => {
+                if let Err(error) = self.object_manager_preferences.save_main_window(geometry) {
+                    self.fail(tr!(
+                        "error-preferences-not-saved",
+                        cause = errors::io::error_message(&error)
+                    ));
+                }
+            }
             Action::SetDefaultFolder { kind, folder } => self.set_default_folder(kind, &folder),
             Action::OpenFolder(_) => {}
             Action::SetShowFormulaHelp(show) => {
@@ -10062,6 +10073,11 @@ impl AppState {
             "error-folder-open",
             cause = errors::io::error_message(error)
         ));
+    }
+
+    /// The remembered size and maximized state of the main window (#582).
+    pub fn main_window(&self) -> Option<crate::preferences::MainWindowGeometry> {
+        self.object_manager_preferences.main_window()
     }
 
     /// The remembered layout of the three fixed panels (#148).

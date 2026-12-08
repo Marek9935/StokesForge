@@ -571,6 +571,12 @@ mod tests {
     }
 
     #[test]
+    fn at_interpolates_across_an_overflowing_x_difference() {
+        let t = AtTable::new(&[-1e308, 1e308], &[0.0, 2.0]);
+        assert_eq!(t.at(0.0), Some(1.0));
+    }
+
+    #[test]
     fn at_sorts_the_pairs() {
         let t = AtTable::new(&[3.0, 1.0, 2.0], &[30.0, 10.0, 20.0]);
         assert_eq!(t.at(2.5), Some(25.0));

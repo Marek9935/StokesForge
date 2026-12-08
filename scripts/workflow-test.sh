@@ -1572,6 +1572,16 @@ set +e; FAKE_RED=fmt ta; rc=$?; set -e
 [ "$rc" -ne 0 ] && [ ! -e "$tstamp" ] || fail "test-all: a fmt failure must fail and leave no stamp"
 set +e; FAKE_RED=french ta; rc=$?; set -e
 [ "$rc" -ne 0 ] && [ ! -e "$tstamp" ] || fail "test-all: a French-guard failure must fail and leave no stamp"
+# #589: license supplements that no longer match their files fail before any test.
+mkdir -p "$tas/vendor/crate-license-notices"; echo v1 > "$tas/Cargo.lock"
+(cd "$tas" && sha256sum Cargo.lock > vendor/crate-license-notices/checksums.sha256)
+ta || fail "test-all: matching license supplements, exit code"
+echo v2 > "$tas/Cargo.lock"
+rm -rf "$tas/.git/sf-tested"
+set +e; ta; rc=$?; set -e
+[ "$rc" -ne 0 ] && [ ! -e "$tstamp" ] || fail "test-all: stale license supplements must fail and leave no stamp"
+eq "$(grep -v -- '--version' "$tmp/fake.log")" "fmt --all -- --check" "test-all: stale license supplements run no test"
+rm -r "$tas/vendor" "$tas/Cargo.lock"
 echo x > "$tas/tracked"; git -C "$tas" add tracked; git -C "$tas" commit -q -m t
 tstamp="$tas/.git/sf-tested/$(git -C "$tas" rev-parse HEAD)"
 echo y >> "$tas/tracked"   # a modified tracked file

@@ -183,7 +183,9 @@ Closing a window does not delete anything. The workbook, graph or note stays in 
 
 The position and size of your windows are saved in the project file.
 
-The workspace has a fixed size. If the main window is smaller, the workspace scrolls.
+The workspace fills the whole area of the main window, whatever the size of your screen. Scroll bars appear only when a window goes past the visible edge: you can drag a window by its title bar a little past the right or bottom edge, and the workspace grows to hold it (the title bar always stays within reach). A window saved on a bigger screen keeps its place on a smaller one: scroll to reach it, or open it again from the Project Manager.
+
+The main window reopens at the size it had when you closed it, maximized or not.
 
 ### Maximize and restore
 

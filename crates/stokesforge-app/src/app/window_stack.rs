@@ -33,25 +33,38 @@
 //! reports. Now this module alone owns the geometry: frame, outline,
 //! clipping, handles and persisted geometry come from the same rectangle.
 //!
-//! **Scrollable workspace**: the area that carries the floating
-//! windows has a **fixed** logical size (`WORKSPACE_SIZE`), independent
-//! of the `eframe` window — before this task, that area was the `ui.max_rect()`
-//! of the `CentralPanel`, so it shrank with the main window and
-//! crushed the floating windows against its edges. `window_positions`/
+//! **Scrollable workspace** (#582): the area that carries the floating
+//! windows has **no fixed size**. Its extent is the union of the visible area
+//! (`viewport_rect`: what the fixed panels leave) and the rectangles of the
+//! open windows, in logical coordinates with the origin at (0, 0)
+//! (`workspace_extent`), computed each frame from the positions of the
+//! previous one. On a big screen the whole screen is workspace; with no window
+//! past the visible edge there are no scroll bars. `window_positions`/
 //! `window_sizes` (below) and the geometry persisted in the project are
 //! expressed in these logical coordinates; [`StokesForgeApp::ui`](eframe::App::ui) converts them
 //! to screen coordinates just before painting (`workspace_to_screen`), from
 //! `viewport_rect` (what the fixed panels and the scroll bars leave) and from
-//! [`StokesForgeApp::workspace_scroll`] (0,0 at startup). Below
-//! `WORKSPACE_SIZE`, `viewport_rect` thus shows only a portion of the
-//! workspace — an invisible `egui::ScrollArea` (nothing painted in its
-//! content, only reserved to `WORKSPACE_SIZE`) gives scroll handles/wheel
+//! [`StokesForgeApp::workspace_scroll`] (0,0 at startup). A window past the
+//! visible edge (dragged there, or saved on a bigger screen) makes the extent
+//! grow: an invisible `egui::ScrollArea` (nothing painted in its
+//! content, only reserved to the extent) gives scroll handles/wheel
 //! for free and feeds `workspace_scroll`; the floating windows each paint
 //! on their own layer and cannot live inside that scroll area, hence the
-//! manual conversion.
+//! manual conversion. Closing a window or moving it back shrinks the extent,
+//! and the scroll offset with it.
+//!
+//! **Bounds of a gesture**: dragging a window by its title bar may take it past
+//! the right and bottom edges (the canvas grows, Origin/MDI style) as long as
+//! the point held under the pointer stays inside the visible area
+//! (`bound_drag`), so the title bar stays reachable; an edge resize follows
+//! the pointer but stops at the visible edge (`bound_resize`). Both are
+//! bounded by the visible area, never by the extent, which contains the
+//! window itself. A geometry saved on a big screen is kept as is on a small
+//! one (no pull-in): scrolling, or the Project Manager reveal, reaches it.
 //!
 //! **Confinement**: each window's logical position is clamped to the
-//! workspace by [`clamp_to_workspace`], and rewritten as is —
+//! workspace by [`clamp_to_workspace`] (top-left corner never above or left of
+//! the origin; no right or bottom bound), and rewritten as is —
 //! that is the only clamp. The rendering, in turn, is clipped to `viewport_rect` by
 //! [`show_floating_window`], for the drawing **and** for the clicks: a
 //! window can thus neither paint over the Project Manager, the console
@@ -63,7 +76,7 @@
 //! **Cascade**: a newly opened window (not a mere refocus) gets a default
 //! position offset from the previous one
 //! ([`StokesForgeApp::next_cascade`], reset to zero every eight
-//! tabs so as not to drift out of `WORKSPACE_SIZE`) — the user
+//! tabs so as not to drift out of the visible area) — the user
 //! immediately sees that a new window appeared rather than finding it
 //! exactly stacked on the previous one.
 //!
@@ -135,10 +148,10 @@ use super::window_chrome::{
     FLOATING_WINDOW_ORDER, MIN_CONTENT_WINDOW_SIZE, WINDOW_HEADER_HEIGHT,
 };
 use super::window_placement::{
-    clamp_to_workspace, floating_room, floating_window_display_size,
-    floating_window_geometry_to_persist, geometry_rect, workspace_scroll_to_reveal,
-    workspace_to_screen, FigureFollow, BOOK_WINDOW_WIDTH, CASCADE_STEP, CASCADE_WRAP,
-    FLOATING_WINDOW_SIZE, GRAPH_WINDOW_SIZE, WORKSPACE_SIZE,
+    bound_drag, bound_resize, clamp_to_workspace, floating_room, floating_window_display_size,
+    floating_window_geometry_to_persist, geometry_rect, workspace_extent,
+    workspace_scroll_to_reveal, workspace_to_screen, FigureFollow, BOOK_WINDOW_WIDTH, CASCADE_STEP,
+    CASCADE_WRAP, FLOATING_WINDOW_SIZE, GRAPH_WINDOW_SIZE,
 };
 use super::StokesForgeApp;
 
@@ -351,18 +364,17 @@ impl Workspace<'_> {
     fn show_floating(&mut self, ui: &mut egui::Ui, active_tab: Option<Tab>) {
         // What the fixed panels painted above (menu, tools,
         // status, script, Project Manager) leave — see the top
-        // doc of the module, § Confined floating windows. The workspace
-        // has a fixed size (`WORKSPACE_SIZE`), independent
-        // of `viewport_rect`: below this size, it scrolls
-        // (`self.workspace_scroll`) rather than crushing the windows
-        // it carries against the edges of the `CentralPanel`.
+        // doc of the module, § Scrollable workspace. The workspace
+        // has no fixed size: its extent is the union of
+        // `viewport_rect` and of the open windows (`workspace_extent`),
+        // and it scrolls (`self.workspace_scroll`) only where a window
+        // goes past the visible area.
         // `self.window_positions`/`self.window_sizes`, and the geometry
-        // persisted in the project, are thus in logical
-        // coordinates of this space — clamped to it by
+        // persisted in the project, are in logical
+        // coordinates of this space — clamped to its origin by
         // `clamp_to_workspace`, then converted to screen coordinates
         // just before painting (`workspace_to_screen`). A
-        // window thus never leaves the workspace; it
-        // may leave its visible portion, in which case it is
+        // window may leave its visible portion, in which case it is
         // clipped at the edge of the view, or not painted at all if it
         // leaves it entirely (`show_floating_window`).
         let viewport_rect = ui.max_rect();
@@ -385,8 +397,25 @@ impl Workspace<'_> {
             }
         }
 
+        // The extent, from the positions of the previous frame (a window not
+        // placed yet counts next frame, asked for below).
+        let rects: Vec<egui::Rect> = self
+            .floating_tabs
+            .iter()
+            .filter_map(|tab| {
+                Some(egui::Rect::from_min_size(
+                    *self.window_positions.get(tab)?,
+                    *self.window_sizes.get(tab)?,
+                ))
+            })
+            .collect();
+        if rects.len() < self.floating_tabs.len() {
+            ui.ctx().request_repaint();
+        }
+        let extent = workspace_extent(viewport_rect.size(), rects);
+
         // An invisible `egui::ScrollArea` (nothing is painted in its
-        // content, just reserved to `WORKSPACE_SIZE`) rather than a
+        // content, just reserved to the extent) rather than a
         // home-made scroll: it gives drag handles, wheel
         // and clamping for free, in the common style of the scroll bars
         // (`theme::scroll_style`, set globally). The floating windows are
@@ -400,7 +429,7 @@ impl Workspace<'_> {
             .auto_shrink([false, false])
             .scroll_offset(*self.workspace_scroll)
             .show(ui, |ui| {
-                ui.allocate_exact_size(WORKSPACE_SIZE, egui::Sense::hover());
+                ui.allocate_exact_size(extent, egui::Sense::hover());
             });
         *self.workspace_scroll = workspace_scroll_output.state.offset;
         // What stays visible once the scroll bars are
@@ -471,7 +500,7 @@ impl Workspace<'_> {
             Tab::Graph(_) => GRAPH_WINDOW_SIZE,
             _ => FLOATING_WINDOW_SIZE,
         };
-        let default_size = natural_size.min(WORKSPACE_SIZE);
+        let default_size = natural_size;
         // The last floating rectangle known to the application
         // takes precedence over the snapshot (stale after a move).
         let saved_rect = self
@@ -488,12 +517,11 @@ impl Workspace<'_> {
         let saved_pos = saved_rect.map_or(default_pos, |rect| rect.min);
         let saved_size = saved_rect
             .map_or(default_size, |rect| rect.size())
-            .max(MIN_CONTENT_WINDOW_SIZE)
-            .min(WORKSPACE_SIZE);
+            .max(MIN_CONTENT_WINDOW_SIZE);
         self.window_positions.entry(tab).or_insert(saved_pos);
         let current_size = *self.window_sizes.entry(tab).or_insert(saved_size);
         // Only source of truth for the position: clamped here, to
-        // the workspace, and rewritten as is. egui no longer
+        // the origin of the workspace, and rewritten as is. egui no longer
         // readjusts anything on its side (no more `constrain_to` on
         // the workspace), so the painted rectangle, the
         // outline, the handles and the persisted geometry
@@ -523,8 +551,9 @@ impl Workspace<'_> {
             WINDOW_HEADER_HEIGHT,
             frame.inner_margin.sum(),
         );
+        let scroll = *self.workspace_scroll;
         let window_rect = egui::Rect::from_min_size(
-            workspace_to_screen(logical_rect.min, viewport_rect.min, *self.workspace_scroll),
+            workspace_to_screen(logical_rect.min, viewport_rect.min, scroll),
             display_size,
         );
         let title = tab_title(self.state, tab);
@@ -564,7 +593,15 @@ impl Workspace<'_> {
                     self.window_positions.get_mut(&tab),
                     self.window_sizes.get_mut(&tab),
                 ) {
+                    let before = egui::Rect::from_min_size(*position, *size);
                     floating_resize_handles(ui, tab, rect, position, size);
+                    // An edge resize follows the pointer but stops at the
+                    // visible edge (#582).
+                    let after = egui::Rect::from_min_size(*position, *size);
+                    if after != before {
+                        let far = scroll + viewport_rect.size();
+                        *size = bound_resize(before, after, far);
+                    }
                 }
             },
         );
@@ -593,9 +630,32 @@ impl Workspace<'_> {
         if header_actions.detach {
             self.detach_requests.push(tab);
         }
-        if header_actions.drag_delta != egui::Vec2::ZERO {
+        let grab_id = egui::Id::new(("window_grab", tab));
+        if header_actions.drag_delta != egui::Vec2::ZERO || header_actions.title_drag_started {
             if let Some(position) = self.window_positions.get_mut(&tab) {
-                *position += header_actions.drag_delta;
+                let pointer = ui
+                    .ctx()
+                    .input(|input| input.pointer.latest_pos())
+                    .map(|p| (p - viewport_rect.min).to_pos2() + scroll);
+                if header_actions.title_drag_started {
+                    // The point held, from the position before this frame's move.
+                    if let Some(pointer) = pointer {
+                        let grab =
+                            pointer.to_vec2() - header_actions.drag_delta - position.to_vec2();
+                        ui.ctx().data_mut(|data| data.insert_temp(grab_id, grab));
+                    }
+                }
+                let grab: Option<egui::Vec2> = ui.ctx().data(|data| data.get_temp(grab_id));
+                *position = match (pointer, grab) {
+                    // The point held under the pointer stays in the visible
+                    // area (#582, W3).
+                    (Some(pointer), Some(grab)) => bound_drag(
+                        pointer,
+                        grab,
+                        egui::Rect::from_min_size(scroll.to_pos2(), viewport_rect.size()),
+                    ),
+                    _ => *position + header_actions.drag_delta,
+                };
             }
         }
         // Persisted geometry: this frame's clamped logical
@@ -1345,6 +1405,10 @@ mod tests {
 
     impl FollowBench {
         fn new(position: egui::Pos2, size: egui::Vec2) -> Self {
+            Self::on_screen(position, size, egui::vec2(1920.0, 1080.0))
+        }
+
+        fn on_screen(position: egui::Pos2, size: egui::Vec2, screen: egui::Vec2) -> Self {
             let (session, graph) = crate::app::graph_window::tests::plotted_graph();
             let state = AppState::new(session.handle(), String::new()).unwrap();
             let tab = Tab::Graph(graph);
@@ -1360,7 +1424,7 @@ mod tests {
                 session,
                 tab,
                 graph,
-                screen: egui::vec2(1920.0, 1080.0),
+                screen,
             };
             bench.settle();
             bench
@@ -1715,11 +1779,22 @@ mod tests {
         bench.session.shutdown().unwrap();
     }
 
-    /// #394: the window never leaves the workspace to the right.
+    /// #394, #582: the workspace has no fixed size. On a 2560 x 1440 screen a
+    /// window at x = 2000 stays there, and a window that follows its figure
+    /// grows past the old 1920 limit, up to the visible edge.
     #[test]
-    fn the_window_stops_at_the_edge_of_the_workspace() {
+    fn on_a_big_screen_a_window_stays_and_grows_past_1920() {
+        let big = egui::vec2(2560.0, 1440.0);
+        let bench = FollowBench::on_screen(egui::pos2(2000.0, 30.0), egui::vec2(380.0, 560.0), big);
+        assert_eq!(
+            bench.app.window_positions[&bench.tab],
+            egui::pos2(2000.0, 30.0),
+            "not pulled back into a 1920 x 1080 workspace"
+        );
+        bench.session.shutdown().unwrap();
+
         let position = egui::pos2(1500.0, 30.0);
-        let mut bench = FollowBench::new(position, egui::vec2(380.0, 560.0));
+        let mut bench = FollowBench::on_screen(position, egui::vec2(380.0, 560.0), big);
         bench.app.state.dispatch(Action::AddCell {
             graph: bench.graph,
             panel: 0,
@@ -1727,7 +1802,124 @@ mod tests {
             columns: Vec::new(),
         });
         bench.settle();
-        assert!(position.x + bench.size().x <= WORKSPACE_SIZE.x);
+        let right = position.x + bench.size().x;
+        assert!(right > 1920.0, "grew past 1920: right edge {right}");
+        assert!(right <= big.x, "but not past the visible edge: {right}");
+        assert_eq!(
+            bench.app.workspace_scroll,
+            egui::Vec2::ZERO,
+            "nothing to scroll"
+        );
+        bench.session.shutdown().unwrap();
+    }
+
+    /// #582 (W4): a geometry saved on a big screen is kept as is on a small one,
+    /// size included, and reached by scrolling.
+    #[test]
+    fn a_geometry_saved_on_a_big_screen_is_kept_on_a_small_one() {
+        let mut bench = FollowBench::on_screen(
+            egui::pos2(0.0, 0.0),
+            egui::vec2(560.0, 460.0),
+            egui::vec2(1100.0, 700.0),
+        );
+        let tab = bench.tab;
+        bench.app.window_positions.remove(&tab);
+        bench.app.window_sizes.remove(&tab);
+        bench.app.remember_window_geometry(
+            tab,
+            egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(2500.0, 800.0)),
+        );
+        bench.settle();
+        assert_eq!(
+            bench.size(),
+            egui::vec2(2500.0, 800.0),
+            "no cap on the size"
+        );
+        assert_eq!(bench.app.window_positions[&tab], egui::pos2(0.0, 0.0));
+        // The Project Manager reveal scrolls to the far side of it.
+        bench.app.focus_next = Some(tab);
+        bench
+            .app
+            .window_positions
+            .insert(tab, egui::pos2(2400.0, 0.0));
+        bench.settle();
+        assert!(
+            bench.app.workspace_scroll.x > 1000.0,
+            "scrolled to the window: {:?}",
+            bench.app.workspace_scroll
+        );
+        bench.session.shutdown().unwrap();
+    }
+
+    /// #582 (W3): dragging the title bar far past the visible edge takes the
+    /// window past it (the canvas grows), but the point held under the pointer
+    /// stays inside the visible area.
+    #[test]
+    fn a_title_drag_past_the_edge_extends_the_canvas_but_keeps_the_title_reachable() {
+        let screen = egui::vec2(1100.0, 700.0);
+        let mut bench =
+            FollowBench::on_screen(egui::pos2(100.0, 100.0), egui::vec2(400.0, 300.0), screen);
+        let tab = bench.tab;
+        let area = bench
+            .context
+            .memory(|memory| memory.area_rect(egui::Id::new(tab)))
+            .expect("the window is painted");
+        let grab = egui::vec2(area.width() / 2.0, 14.0);
+        let start = area.min + grab;
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let step = |bench: &mut FollowBench, events: Vec<egui::Event>| {
+            let ctx = bench.context.clone();
+            let FollowBench { app, tab, .. } = bench;
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, screen)),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let active = Some(*tab);
+                    app.show_workspace(
+                        ui,
+                        active,
+                        &mut Vec::new(),
+                        &mut Vec::new(),
+                        &mut Vec::new(),
+                        &mut Vec::new(),
+                    );
+                },
+            )
+            .textures_delta
+            .clear();
+        };
+        step(&mut bench, vec![egui::Event::PointerMoved(start)]);
+        step(&mut bench, vec![button(start, true)]);
+        for k in 1..=8 {
+            let to = start + egui::vec2(400.0 * k as f32, 250.0 * k as f32);
+            step(&mut bench, vec![egui::Event::PointerMoved(to)]);
+        }
+        let position = bench.app.window_positions[&tab];
+        let size = bench.size();
+        assert!(
+            position.x + size.x > screen.x && position.y + size.y > screen.y,
+            "the window passes the visible edge: {position:?}"
+        );
+        assert!(
+            position.x + grab.x <= screen.x + 1.0 && position.y + grab.y <= screen.y + 1.0,
+            "the held point stays inside the visible area: {position:?}"
+        );
+        assert!(position.x > 100.0, "it did move: {position:?}");
+        // The canvas grew to cover it: there is something to scroll now.
+        step(&mut bench, vec![button(start, false)]);
+        step(&mut bench, vec![]);
+        assert!(
+            bench.app.window_positions[&tab].x + size.x > screen.x,
+            "still past the edge after the release"
+        );
         bench.session.shutdown().unwrap();
     }
 
