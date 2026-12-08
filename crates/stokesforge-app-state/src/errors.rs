@@ -1359,6 +1359,7 @@ pub mod analysis {
             },
             AnalysisError::LengthMismatch => tr!("error-analysis-length-mismatch"),
             AnalysisError::CustomModelYTooLarge => tr!("error-analysis-custom-model-y-too-large"),
+            AnalysisError::BaselineOutOfRange => tr!("error-analysis-baseline-out-of-range"),
             AnalysisError::OutputUnwritable => tr!("error-analysis-output-unwritable"),
         }
     }
@@ -1454,9 +1455,16 @@ pub mod analysis {
                 },
                 AnalysisError::LengthMismatch,
                 AnalysisError::CustomModelYTooLarge,
+                AnalysisError::BaselineOutOfRange,
                 AnalysisError::OutputUnwritable,
             ];
             // A `match` without `_`: a variant with no example does not compile.
+            {
+                let _language = crate::i18n::test_language(crate::i18n::Language::English);
+                let text = error_message(&AnalysisError::BaselineOutOfRange);
+                assert!(text.contains("baseline"), "{text}");
+                assert!(!text.contains("deconvolved"), "{text}");
+            }
             for sample in &samples {
                 match sample {
                     AnalysisError::NotEnoughPoints { .. }
@@ -1477,11 +1485,12 @@ pub mod analysis {
                     | AnalysisError::InvalidParameter { .. }
                     | AnalysisError::LengthMismatch
                     | AnalysisError::CustomModelYTooLarge
+                    | AnalysisError::BaselineOutOfRange
                     | AnalysisError::OutputUnwritable => {}
                 }
                 crate::errors::tests_support::check(sample, &error_message(sample));
             }
-            assert_eq!(samples.len(), 19);
+            assert_eq!(samples.len(), 20);
         }
 
         /// #438: a number literal beyond the f64 range of a model has the

@@ -20,7 +20,7 @@
 //! does not compile without its cells.
 //!
 //! A cell is `Scaled`, `Warned`, `DocumentedNan`, `Refused` (the calculation
-//! is refused with `InvalidParameter` on the signal) or `Defect(n)`.
+//! is refused with a clear refusal, see `is_clear_refusal`) or `Defect(n)`.
 //! A defect cell names its bug issue, is skipped by the kind test and has a
 //! generated `#[ignore]` test that states the minimal contract: the right
 //! scaled value, or a clear `InvalidParameter` refusal. Lifting an `#[ignore]`
@@ -173,8 +173,8 @@ enum Expect {
     /// (the documented policy; the string says where).
     #[allow(dead_code)] // the reference is read by humans and through `Debug`
     DocumentedNan(&'static str, &'static [Warning]),
-    /// The whole calculation is refused with `InvalidParameter { "signal" }`
-    /// because a result cannot be represented (the string says where).
+    /// The whole calculation is refused with a clear refusal
+    /// (see `is_clear_refusal`) because a result cannot be represented (the string says where).
     #[allow(dead_code)] // the reference is read by humans and through `Debug`
     Refused(&'static str),
     /// A known bug: the issue number. The cell is not run by the kind test.
@@ -775,11 +775,7 @@ fn meets(expect: Expect, verdict: &Verdict) -> Result<(), String> {
         {
             Ok(())
         }
-        (Expect::Refused(_), Verdict::Refused(AnalysisError::InvalidParameter { name }))
-            if name == "signal" =>
-        {
-            Ok(())
-        }
+        (Expect::Refused(_), Verdict::Refused(e)) if is_clear_refusal(e) => Ok(()),
         _ => bad(),
     }
 }
@@ -798,12 +794,22 @@ fn run_subject(subject: Subject) {
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
 }
 
+/// A clear refusal: `InvalidParameter` on the signal (deconvolution, #575) or
+/// `BaselineOutOfRange` (line baseline, #594). Another package adds its own here.
+fn is_clear_refusal(e: &AnalysisError) -> bool {
+    match e {
+        AnalysisError::InvalidParameter { name } => name == "signal",
+        AnalysisError::BaselineOutOfRange => true,
+        _ => false,
+    }
+}
+
 /// The minimal contract of a defect cell: the right scaled value, or a clear
-/// refusal on the signal. It never imposes a fix.
+/// refusal (`is_clear_refusal`). It never imposes a fix.
 fn assert_defect_contract(subject: Subject, class: Class) {
     match judge(subject, class) {
         Verdict::Scaled { .. } => {}
-        Verdict::Refused(AnalysisError::InvalidParameter { name }) if name == "signal" => {}
+        Verdict::Refused(e) if is_clear_refusal(&e) => {}
         other => panic!("[{subject:?} x {class:?}] {other:?}"),
     }
 }
