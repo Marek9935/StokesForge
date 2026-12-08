@@ -720,3 +720,27 @@ fn a_line_baseline_divide_with_huge_x_and_y_matches_the_clean_value() {
         assert!((v - 2.0).abs() < 1e-12, "{v}");
     }
 }
+
+/// #605: colliding scaled anchors refuse the spline baseline, in both modes.
+#[test]
+fn a_spline_baseline_on_colliding_scaled_anchors_is_refused() {
+    for mode in [BaselineOp::Subtract, BaselineOp::Divide] {
+        let inp = SeriesInput {
+            x: vec![0.0, 1.0, 2.0],
+            y: vec![1.0, 2.0, 3.0],
+            sigma: None,
+        };
+        let op = Operation::Baseline {
+            method: BaselineMethod::Anchors {
+                points: vec![(0.0, 0.0), (1e-300, 0.0), (1e300, 1.0)],
+                interpolation: Interpolation::Spline,
+            },
+            op: mode,
+            keep_baseline: false,
+        };
+        assert_eq!(
+            run(&op, &[inp], None).unwrap_err(),
+            AnalysisError::SplineOutOfRange
+        );
+    }
+}
