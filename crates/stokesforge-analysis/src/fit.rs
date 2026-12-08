@@ -2,10 +2,14 @@
 //! and bounded parameters, weighting by a Y standard deviation, and **global fit**
 //! (parameters shared between curves, M13 b).
 
+use crate::deconv::RESCALE_ABOVE_EXPONENT;
 use crate::error::AnalysisError;
 use crate::linalg::least_squares;
 use crate::model::{CompiledModel, Model};
-use crate::scale::{back, back_opt, back_square, rescale_exponent_of, scaled_down};
+use crate::scale::{
+    back_square, rescale_back, rescale_back_opt, rescale_down, rescale_exponent_beyond,
+    rescale_exponent_of, scaled_down, x_rescale_exponent_of,
+};
 use crate::series::Series;
 use crate::solver::{solve_problem, Options, Slot, Term};
 
@@ -42,7 +46,27 @@ impl FitSpec {
             return;
         };
         let (lo, hi) = range.unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
-        let guess = compiled.guess(&series.restricted(lo, hi));
+        let part = series.restricted(lo, hi);
+        // An extreme X is guessed on X divided by a power of two (#599), the
+        // guesses are brought back; a guess that no longer fits is not filled.
+        let units = compiled.param_units();
+        let ex = x_rescale_exponent_of([part.x.as_slice()]).filter(|_| units.is_some());
+        let guess = match (ex, &units) {
+            (Some(ex), Some(units)) => {
+                let scaled = Series::new(scaled_down(&part.x, ex), part.y.clone());
+                let guess: Result<Vec<f64>, AnalysisError> = compiled
+                    .guess(&scaled)
+                    .into_iter()
+                    .zip(units)
+                    .map(|(v, &(kx, ky))| rescale_back(v, kx, ex, ky, 0))
+                    .collect();
+                match guess {
+                    Ok(g) => g,
+                    Err(_) => return,
+                }
+            }
+            _ => compiled.guess(&part),
+        };
         self.params
             .resize(compiled.param_count(), ParamSetting::default());
         for (setting, value) in self.params.iter_mut().zip(guess) {
@@ -118,14 +142,71 @@ fn setting(spec: &FitSpec, j: usize) -> ParamSetting {
     spec.params.get(j).cloned().unwrap_or_default()
 }
 
+/// The binary exponents `(ex, ey)` a fit is done at: X is divided by `2^ex`
+/// beyond `2^±32`, Y by `2^ey` beyond `2^±400` (0: untouched).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FitScaling {
+    ex: Option<i32>,
+    ey: Option<i32>,
+}
+
+impl FitScaling {
+    /// Reads the exponents from the curves, or refuses a model that cannot
+    /// be scaled around: a free model (never scaled; Y beyond `2^400` and X
+    /// beyond `2^±400` are refused), a power law, a logarithm (X beyond
+    /// `2^±400` is refused).
+    fn of(inputs: &[FitInput], model: &CompiledModel) -> Result<Self, AnalysisError> {
+        let xs = || inputs.iter().map(|i| i.series.x.as_slice());
+        let ex = match x_rescale_exponent_of(xs()) {
+            Some(e) if model.param_units().is_some() => Some(e),
+            Some(_) if rescale_exponent_beyond(xs(), RESCALE_ABOVE_EXPONENT).is_some() => {
+                return Err(AnalysisError::ModelXOutOfRange);
+            }
+            _ => None,
+        };
+        let ey = match rescale_exponent_of(inputs.iter().map(|i| i.series.y.as_slice())) {
+            Some(e) if model.y_unit_params().is_some() => Some(e),
+            Some(e) if e > 0 => return Err(AnalysisError::CustomModelYTooLarge),
+            _ => None,
+        };
+        Ok(FitScaling { ex, ey })
+    }
+
+    fn any(self) -> bool {
+        self.ex.is_some() || self.ey.is_some()
+    }
+
+    /// The powers `(kx, ky)` of each parameter (all 0 for what is not scaled).
+    fn units(self, model: &CompiledModel) -> Vec<(i32, i32)> {
+        let k = model.param_count();
+        let x = model.param_units();
+        let y = model.y_unit_params();
+        (0..k)
+            .map(|j| {
+                let kx = if self.ex.is_some() {
+                    x.as_ref().map_or(0, |u| u[j].0)
+                } else {
+                    0
+                };
+                let ky = i32::from(self.ey.is_some() && y.as_ref().is_some_and(|u| u[j]));
+                (kx, ky)
+            })
+            .collect()
+    }
+}
+
 /// Fits the model. Without a shared parameter, each curve is fitted
 /// separately; as soon as a parameter is shared, all are fitted together.
 ///
 /// A Y beyond `2^400` (or below `2^-400`, silently) is divided by an exact
-/// power of two `2^e` (one for all the curves, from the largest), together
+/// power of two `2^ey` (one for all the curves, from the largest), together
 /// with the σ and the Y-unit settings, then the Y-unit results are multiplied
-/// back (#588). A free model, whose parameters are not known, refuses the
-/// huge Y instead.
+/// back (#588). X is divided the same way by `2^ex` beyond `2^32` or below
+/// `2^-32` (#599): the bounds, starting and fixed values (user units) go in
+/// scaled, every parameter that carries a power of X comes back with its
+/// standard error; a value that leaves the double range refuses the fit
+/// ([`AnalysisError::FittedValueOutOfRange`]). A free model, a power law and a
+/// logarithm are not scaled: they refuse an X or Y beyond `2^400`.
 pub fn fit(inputs: &[FitInput], spec: &FitSpec) -> Result<FitReport, AnalysisError> {
     let model = spec.model.compile()?;
     if inputs.is_empty() {
@@ -137,21 +218,16 @@ pub fn fit(inputs: &[FitInput], spec: &FitSpec) -> Result<FitReport, AnalysisErr
     for i in inputs {
         validate_sigma(i)?;
     }
-    let Some(e) = rescale_exponent_of(inputs.iter().map(|i| i.series.y.as_slice())) else {
+    let scaling = FitScaling::of(inputs, &model)?;
+    if !scaling.any() {
         return fit_unscaled(inputs, spec, &model);
-    };
-    let Some(y_unit) = model.y_unit_params() else {
-        return if e > 0 {
-            Err(AnalysisError::CustomModelYTooLarge)
-        } else {
-            fit_unscaled(inputs, spec, &model)
-        };
-    };
+    }
+    let (ex, ey) = (scaling.ex.unwrap_or(0), scaling.ey.unwrap_or(0));
     let scaled_inputs: Vec<FitInput> = inputs
         .iter()
         .map(|i| FitInput {
-            series: Series::new(i.series.x.clone(), scaled_down(&i.series.y, e)),
-            sigma: i.sigma.as_deref().map(|s| scaled_down(s, e)),
+            series: Series::new(scaled_down(&i.series.x, ex), scaled_down(&i.series.y, ey)),
+            sigma: i.sigma.as_deref().map(|s| scaled_down(s, ey)),
         })
         .collect();
     // A σ that no longer holds once scaled (underflow to 0, overflow) is an
@@ -159,9 +235,10 @@ pub fn fit(inputs: &[FitInput], spec: &FitSpec) -> Result<FitReport, AnalysisErr
     for i in &scaled_inputs {
         validate_sigma(i)?;
     }
-    let scale_opt = |j: usize, v: Option<f64>| match (y_unit.get(j), v) {
-        (Some(true), Some(v)) => Some(libm::scalbn(v, -e)),
-        (_, v) => v,
+    let units = scaling.units(&model);
+    let scale_opt = |j: usize, v: Option<f64>| {
+        let (kx, ky) = units.get(j).copied().unwrap_or((0, 0));
+        v.map(|v| rescale_down(v, kx, ex, ky, ey))
     };
     let scaled_spec = FitSpec {
         model: spec.model.clone(),
@@ -179,37 +256,45 @@ pub fn fit(inputs: &[FitInput], spec: &FitSpec) -> Result<FitReport, AnalysisErr
     };
     let report = fit_unscaled(&scaled_inputs, &scaled_spec, &model)?;
     let global = (0..model.param_count()).any(|j| setting(spec, j).shared) && inputs.len() > 1;
-    scale_report_back(report, inputs, e, &y_unit, global)
+    scale_report_back(report, inputs, scaling, &units, global)
 }
 
-/// Multiplies the Y-unit results of a fit done on `Y · 2^-e` back by `2^e`.
-/// A finite value or error that no longer fits refuses the whole fit; an
-/// unweighted χ² (degree 2 in Y) is left `NaN` and flagged.
+/// Brings the results of a fit done on `x · 2^-ex`, `y · 2^-ey` back to the
+/// user's units: each parameter and its error by `2^(kx·ex + ky·ey)` in one
+/// scaling. A value or error that leaves the double range refuses the whole
+/// fit; an unweighted χ² (degree 2 in Y) is left `NaN` and flagged.
 fn scale_report_back(
     mut report: FitReport,
     inputs: &[FitInput],
-    e: i32,
-    y_unit: &[bool],
+    scaling: FitScaling,
+    units: &[(i32, i32)],
     global: bool,
 ) -> Result<FitReport, AnalysisError> {
+    let (ex, ey) = (scaling.ex.unwrap_or(0), scaling.ey.unwrap_or(0));
     let mut chi2_sum = 0.0;
     let mut chi2_overflow = false;
     for (s, input) in report.series.iter_mut().zip(inputs) {
-        for j in (0..s.values.len()).filter(|&j| y_unit[j]) {
-            s.values[j] = back(s.values[j], e)?;
-            s.errors[j] = back_opt(s.errors[j], e)?;
+        for (j, &(kx, ky)) in units.iter().enumerate() {
+            s.values[j] = rescale_back(s.values[j], kx, ex, ky, ey)?;
+            s.errors[j] = rescale_back_opt(s.errors[j], kx, ex, ky, ey)?;
         }
-        // Weighted by a σ scaled together with Y: invariant.
-        if input.sigma.is_none() {
-            let (c, overflow) = back_square(s.chi2, e);
-            s.chi2 = c;
-            chi2_overflow |= overflow;
-            if !global {
-                (s.reduced_chi2, s.reduced_chi2_too_large) = back_square(s.reduced_chi2, e);
+        if scaling.ey.is_some() {
+            // Weighted by a σ scaled together with Y: invariant.
+            if input.sigma.is_none() {
+                let (c, overflow) = back_square(s.chi2, ey);
+                s.chi2 = c;
+                chi2_overflow |= overflow;
+                if !global {
+                    (s.reduced_chi2, s.reduced_chi2_too_large) = back_square(s.reduced_chi2, ey);
+                }
             }
+            s.signal_rescaled = ey > 0;
         }
         chi2_sum += s.chi2;
-        s.signal_rescaled = e > 0;
+    }
+    if scaling.ey.is_none() {
+        // Only X was scaled: χ², R² and the degrees of freedom do not move.
+        return Ok(report);
     }
     let all_weighted = inputs.iter().all(|i| i.sigma.is_some());
     if !(all_weighted && global) {
@@ -340,7 +425,12 @@ fn fit_linear(input: &FitInput, model: &CompiledModel) -> Option<(FittedSeries, 
     // the original axis; the residual is computed in the centerd axis (without the catastrophic
     // cancellation of large powers of X).
     let shift = model.x_shift(&s.x);
-    let xs: Vec<f64> = s.x.iter().map(|v| v - shift).collect();
+    let centred: Vec<f64> = s.x.iter().map(|v| v - shift).collect();
+    // The centred X is then divided by an exact power of two so that its
+    // largest |x| is in [1, 2): the rank test of the QR no longer depends on
+    // the extent of X (#597); the coefficients come back by `2^(-n·e2)`.
+    let e2 = model.centred_exponent(&centred);
+    let xs = scaled_down(&centred, e2);
     let mut a = model.design_matrix(&xs)?;
     let mut y = s.y.clone();
     if let Some(sig) = &input.sigma {
@@ -365,12 +455,14 @@ fn fit_linear(input: &FitInput, model: &CompiledModel) -> Option<(FittedSeries, 
         .sum();
     let dof = n - k;
     let scale = if dof > 0 { chi2 / dof as f64 } else { f64::NAN };
+    let (coefficients, covariance) =
+        model.unscale_centred(&ls.coefficients, &ls.unscaled_covariance, e2);
     let (values, cov) = match model.unshift_matrix(shift) {
         Some(t) => (
-            t.mul_vec(&ls.coefficients),
-            t.mul(&ls.unscaled_covariance).mul(&t.transpose()),
+            t.mul_vec(&coefficients),
+            t.mul(&covariance).mul(&t.transpose()),
         ),
-        None => (ls.coefficients, ls.unscaled_covariance),
+        None => (coefficients, covariance),
     };
     let errors = (0..k)
         .map(|j| {
@@ -1475,7 +1567,7 @@ mod tests {
             i.sigma = Some(sig.clone());
             let y = i.series.y.clone();
             let (c, e_t, chi2) = hand_line(&tt, &y, &w);
-            let r = fit(&[i.clone()], &spec(Model::Linear)).unwrap();
+            let r = fit(std::slice::from_ref(&i), &spec(Model::Linear)).unwrap();
             let s = &r.series[0];
             let ctx = format!("shift {off:e}");
             assert!((s.values[1] - c[1]).abs() <= 1e-9 * c[1].abs(), "{ctx}");
@@ -1769,5 +1861,442 @@ mod tests {
         let scale = 7.891 / 3.0;
         assert!(close(s.errors[0].unwrap(), (scale / 5.0_f64).sqrt()));
         assert!(close(s.errors[1].unwrap(), (scale / 10.0_f64).sqrt()));
+    }
+}
+
+/// Fits on an X far from 1 (#599): X is divided by an exact power of two
+/// beyond `2^±32`, every parameter in X units comes back in the user's units.
+#[cfg(test)]
+mod x_scaling {
+    use super::*;
+
+    fn p2(v: f64, e: i32) -> f64 {
+        libm::scalbn(v, e)
+    }
+
+    fn gauss(x: f64, y0: f64, a: f64, xc: f64, w: f64) -> f64 {
+        y0 + a * libm::exp(-4.0 * std::f64::consts::LN_2 * ((x - xc) / w).powi(2))
+    }
+
+    /// A noisy Gaussian `y0 = 0.5, A = 4, xc = 4, fwhm = 2` on `[0, 10]`,
+    /// the X multiplied by `2^kx`.
+    fn gaussian(kx: i32) -> FitInput {
+        let noise = 0.01;
+        let x: Vec<f64> = (0..100).map(|i| i as f64 * 10.0 / 99.0).collect();
+        let y = x
+            .iter()
+            .enumerate()
+            .map(|(i, &v)| gauss(v, 0.5, 4.0, 4.0, 2.0) + noise * libm::sin(7.0 * i as f64))
+            .collect();
+        FitInput {
+            series: Series::new(x.iter().map(|&v| p2(v, kx)).collect(), y),
+            sigma: None,
+        }
+    }
+
+    fn spec(model: Model) -> FitSpec {
+        FitSpec {
+            model,
+            params: vec![],
+        }
+    }
+
+    fn close(got: f64, want: f64, tol: f64) -> bool {
+        (got - want).abs() <= tol * want.abs()
+    }
+
+    #[test]
+    fn a_gaussian_on_an_extreme_x_gives_the_clean_fit_in_the_users_units() {
+        let clean = fit(&[gaussian(0)], &spec(Model::Gaussian)).unwrap();
+        let c = &clean.series[0];
+        for k in [600, -600, 1000, -1000] {
+            let r = fit(&[gaussian(k)], &spec(Model::Gaussian)).unwrap();
+            let s = &r.series[0];
+            // The parameters in Y do not move; centre and width carry 2^k.
+            assert!(close(s.values[0], c.values[0], 1e-6), "k={k} y0");
+            assert!(close(s.values[1], c.values[1], 1e-6), "k={k} A");
+            assert!(close(s.values[2], p2(c.values[2], k), 1e-6), "k={k} xc");
+            assert!(close(s.values[3], p2(c.values[3], k), 1e-6), "k={k} fwhm");
+            assert!(close(
+                s.errors[2].unwrap(),
+                p2(c.errors[2].unwrap(), k),
+                1e-3
+            ));
+            assert!(close(
+                s.errors[3].unwrap(),
+                p2(c.errors[3].unwrap(), k),
+                1e-3
+            ));
+            // R², χ² and the degrees of freedom do not depend on X.
+            assert!(close(s.r_squared, c.r_squared, 1e-9) && s.dof == c.dof);
+            assert!(!s.signal_rescaled);
+        }
+    }
+
+    #[test]
+    fn x_inside_the_threshold_is_not_touched_to_the_bit() {
+        // X up to 2^32 (4.3e9) is below the threshold: no scaling at all.
+        let at_edge = gaussian(0);
+        let big = FitInput {
+            series: Series::new(
+                at_edge.series.x.iter().map(|v| p2(*v, 28)).collect(),
+                at_edge.series.y.clone(),
+            ),
+            sigma: None,
+        };
+        assert!(big.series.x.iter().all(|v| v.abs() <= p2(1.0, 32)));
+        let model = Model::Gaussian.compile().unwrap();
+        let scaling = FitScaling::of(std::slice::from_ref(&big), &model).unwrap();
+        assert_eq!(scaling, FitScaling { ex: None, ey: None });
+        let direct = fit_unscaled(std::slice::from_ref(&big), &spec(Model::Gaussian), &model);
+        let through = fit(std::slice::from_ref(&big), &spec(Model::Gaussian));
+        assert_eq!(direct, through);
+    }
+
+    #[test]
+    fn a_bound_in_the_users_units_is_respected_on_an_extreme_x() {
+        // Bounds written for X·2^k (centre in [3, 5]·2^k, width at most
+        // 3·2^k) are bounds on the raw X: the true values (4 and 2) lie
+        // inside, so the fit finds them. Left unscaled, a bound of 3·2^600
+        // would sit far above every scaled centre.
+        for k in [0, 600, -600] {
+            let mut sp = spec(Model::Gaussian);
+            sp.params = vec![
+                ParamSetting::default(),
+                ParamSetting::default(),
+                ParamSetting {
+                    min: Some(p2(3.0, k)),
+                    max: Some(p2(5.0, k)),
+                    ..Default::default()
+                },
+                ParamSetting {
+                    max: Some(p2(3.0, k)),
+                    ..Default::default()
+                },
+            ];
+            let r = fit(&[gaussian(k)], &sp).unwrap_or_else(|e| panic!("k={k}: {e:?}"));
+            let v = &r.series[0].values;
+            assert!(close(v[2], p2(4.0, k), 1e-3), "k={k}: xc {:e}", v[2]);
+            assert!(close(v[3], p2(2.0, k), 1e-3), "k={k}: fwhm {:e}", v[3]);
+            assert!(v[2] >= p2(3.0, k) && v[2] <= p2(5.0, k) && v[3] <= p2(3.0, k));
+        }
+    }
+
+    #[test]
+    fn a_fixed_value_in_the_users_units_comes_back_unchanged() {
+        let mut sp = spec(Model::Gaussian);
+        sp.params = vec![
+            ParamSetting::default(),
+            ParamSetting::default(),
+            ParamSetting::default(),
+            ParamSetting {
+                fixed: true,
+                initial: Some(p2(2.0, -600)),
+                ..Default::default()
+            },
+        ];
+        let r = fit(&[gaussian(-600)], &sp).unwrap();
+        assert_eq!(r.series[0].values[3], p2(2.0, -600));
+        assert!(r.series[0].errors[3].is_none());
+        assert!(close(r.series[0].values[2], p2(4.0, -600), 1e-2));
+    }
+
+    #[test]
+    fn a_global_fit_uses_one_exponent_for_curves_at_two_scales() {
+        // Two Gaussians centred on 0, one on X·2^600, one on X·2^590: the
+        // shared centre is one value, one exponent serves both.
+        let curve = |kx: i32, a: f64| {
+            let x: Vec<f64> = (0..101).map(|i| (i as f64 - 50.0) / 10.0).collect();
+            let y = x
+                .iter()
+                .enumerate()
+                .map(|(i, &v)| gauss(v, 0.2, a, 0.0, 2.0) + 0.01 * libm::sin(5.0 * i as f64))
+                .collect();
+            FitInput {
+                series: Series::new(x.iter().map(|&v| p2(v, kx)).collect(), y),
+                sigma: None,
+            }
+        };
+        let mut sp = spec(Model::Gaussian);
+        sp.params = vec![
+            ParamSetting::default(),
+            ParamSetting::default(),
+            ParamSetting {
+                shared: true,
+                ..Default::default()
+            },
+            ParamSetting::default(),
+        ];
+        let r = fit(&[curve(600, 3.0), curve(590, 5.0)], &sp).unwrap();
+        assert_eq!(r.series[0].values[2], r.series[1].values[2]);
+        assert!(r.series[0].values[2].abs() < p2(1.0, 590) * 1e-3);
+        assert!(close(r.series[0].values[3], p2(2.0, 600), 1e-2));
+        assert!(close(r.series[1].values[3], p2(2.0, 590), 1e-2));
+        assert!(close(r.series[0].values[1], 3.0, 1e-2));
+        assert!(close(r.series[1].values[1], 5.0, 1e-2));
+    }
+
+    #[test]
+    fn the_auto_estimate_reads_an_extreme_x_in_the_users_units() {
+        for k in [600, -600, 1000] {
+            let i = gaussian(k);
+            let mut sp = spec(Model::Gaussian);
+            sp.auto_initial(&i.series, None);
+            let xc = sp.params[2].initial.unwrap();
+            let w = sp.params[3].initial.unwrap();
+            assert!(close(xc, p2(4.0, k), 0.1), "k={k} xc {xc:e}");
+            assert!(w > 0.0 && w < p2(10.0, k), "k={k} fwhm {w:e}");
+            // The starting values lead the fit to the right answer.
+            let r = fit(&[i], &sp).unwrap();
+            assert!(close(r.series[0].values[2], p2(4.0, k), 1e-3));
+        }
+    }
+
+    #[test]
+    fn a_free_model_is_not_scaled_and_refuses_an_x_beyond_two_to_the_400() {
+        let free = |kx: i32| {
+            let x: Vec<f64> = (1..=40).map(|i| p2(i as f64 / 4.0, kx)).collect();
+            let y = x.iter().map(|&v| 2.0 * p2(v, -kx) + 1.0).collect();
+            FitInput {
+                series: Series::new(x, y),
+                sigma: None,
+            }
+        };
+        let model = Model::Custom {
+            formula: "a*x+b".into(),
+        };
+        assert_eq!(
+            fit(&[free(500)], &spec(model.clone())).unwrap_err(),
+            AnalysisError::ModelXOutOfRange
+        );
+        assert_eq!(
+            fit(&[free(-500)], &spec(model.clone())).unwrap_err(),
+            AnalysisError::ModelXOutOfRange
+        );
+        // Below 2^400 the model is evaluated on the raw X, as before.
+        let r = fit(&[free(-50)], &spec(model)).unwrap();
+        let v = &r.series[0].values;
+        assert!(
+            close(v[0], p2(2.0, 50), 1e-6) && close(v[1], 1.0, 1e-6),
+            "{v:?}"
+        );
+    }
+
+    #[test]
+    fn a_power_law_and_a_logarithm_refuse_an_x_beyond_two_to_the_400_too() {
+        for model in [Model::Power, Model::Logarithm] {
+            let x: Vec<f64> = (1..=30).map(|i| p2(i as f64, 450)).collect();
+            let y = vec![1.0; 30];
+            let e = fit(
+                &[FitInput {
+                    series: Series::new(x, y),
+                    sigma: None,
+                }],
+                &spec(model),
+            )
+            .unwrap_err();
+            assert_eq!(e, AnalysisError::ModelXOutOfRange);
+        }
+    }
+
+    #[test]
+    fn the_auto_estimate_of_a_decay_reads_an_extreme_x_in_the_users_units() {
+        // An exponential on X·2^±800: unscaled, its squares overflow or its
+        // slope falls under the floors of the regression.
+        for k in [800, -800] {
+            let x: Vec<f64> = (0..60).map(|i| p2(i as f64 / 6.0, k)).collect();
+            let y: Vec<f64> = x
+                .iter()
+                .map(|&v| 3.0 * libm::exp(-p2(v, -k) / 2.0))
+                .collect();
+            let series = Series::new(x, y);
+            let mut sp = spec(Model::Exponential);
+            sp.auto_initial(&series, None);
+            let (a, tau) = (sp.params[0].initial.unwrap(), sp.params[1].initial.unwrap());
+            assert!(close(a, 3.0, 1e-6), "k={k}: A {a:e}");
+            assert!(close(tau, p2(2.0, k), 1e-6), "k={k}: tau {tau:e}");
+        }
+    }
+
+    /// `y = 0.4 + 0.1·x + 0.02·x²` (plus a little noise) on `[-5, 5]`, the X
+    /// multiplied by `2^kx`.
+    fn parabola(kx: i32) -> FitInput {
+        let x: Vec<f64> = (0..40).map(|i| -5.0 + 10.0 * i as f64 / 39.0).collect();
+        let y = x
+            .iter()
+            .enumerate()
+            .map(|(i, &v)| 0.4 + 0.1 * v + 0.02 * v * v + 0.01 * libm::sin(7.0 * i as f64))
+            .collect();
+        FitInput {
+            series: Series::new(x.iter().map(|&v| p2(v, kx)).collect(), y),
+            sigma: None,
+        }
+    }
+
+    #[test]
+    fn a_polynomial_on_a_huge_x_gives_its_coefficients_with_their_power_of_x() {
+        // c_n has the unit Y / X^n: on X·2^300 it is the clean c_n·2^(-300 n).
+        let clean = fit(&[parabola(0)], &spec(Model::Polynomial { degree: 2 })).unwrap();
+        let c = &clean.series[0];
+        let r = fit(&[parabola(300)], &spec(Model::Polynomial { degree: 2 })).unwrap();
+        let s = &r.series[0];
+        for n in 0..3 {
+            let k = -300 * n as i32;
+            assert!(close(s.values[n], p2(c.values[n], k), 1e-9), "c{n}");
+            assert!(
+                close(s.errors[n].unwrap(), p2(c.errors[n].unwrap(), k), 1e-6),
+                "error of c{n}"
+            );
+        }
+        assert!(close(s.r_squared, c.r_squared, 1e-12) && s.dof == c.dof);
+        // A line too, up to the largest exponent a slope can carry.
+        let line = |kx| {
+            fit(&[parabola(kx)], &spec(Model::Linear))
+                .unwrap()
+                .series
+                .remove(0)
+        };
+        let (a, b) = (line(0), line(900));
+        assert!(close(b.values[1], p2(a.values[1], -900), 1e-9));
+        assert!(close(b.values[0], a.values[0], 1e-9));
+    }
+
+    #[test]
+    fn a_coefficient_that_underflows_refuses_the_fit_with_its_own_error() {
+        // On X·2^600 the true c2 is 0.02·2^-1200, below the smallest double:
+        // the result is refused, never returned as 0.
+        let e = fit(&[parabola(600)], &spec(Model::Polynomial { degree: 2 })).unwrap_err();
+        assert_eq!(e, AnalysisError::FittedValueOutOfRange);
+        // A coefficient that overflows, on the other side.
+        let e = fit(&[parabola(-600)], &spec(Model::Polynomial { degree: 2 })).unwrap_err();
+        assert_eq!(e, AnalysisError::FittedValueOutOfRange);
+    }
+
+    #[test]
+    fn a_constrained_polynomial_on_a_huge_x_keeps_its_fixed_coefficient() {
+        // c0 fixed: Levenberg-Marquardt, no centring.
+        let mut sp = spec(Model::Polynomial { degree: 2 });
+        sp.params = vec![
+            ParamSetting {
+                fixed: true,
+                initial: Some(0.4),
+                ..Default::default()
+            },
+            ParamSetting::default(),
+            ParamSetting::default(),
+        ];
+        let clean = fit(&[parabola(0)], &sp).unwrap();
+        let r = fit(&[parabola(300)], &sp).unwrap();
+        let (c, s) = (&clean.series[0], &r.series[0]);
+        assert_eq!(s.values[0], 0.4);
+        assert!(s.errors[0].is_none());
+        for n in 1..3 {
+            let k = -300 * n as i32;
+            assert!(close(s.values[n], p2(c.values[n], k), 1e-6), "c{n}");
+        }
+    }
+
+    #[test]
+    fn a_fixed_slope_on_a_tiny_x_comes_back_bit_for_bit() {
+        // c1 = 0.3·2^200 fixed on X·2^-200: it goes in multiplied by 2^-200
+        // (units 1/X) and comes back, exactly.
+        let mut sp = spec(Model::Polynomial { degree: 2 });
+        let fixed_c1 = p2(0.3, 200);
+        sp.params = vec![
+            ParamSetting::default(),
+            ParamSetting {
+                fixed: true,
+                initial: Some(fixed_c1),
+                ..Default::default()
+            },
+            ParamSetting::default(),
+        ];
+        let r = fit(&[parabola(-200)], &sp).unwrap();
+        assert_eq!(r.series[0].values[1].to_bits(), fixed_c1.to_bits());
+        assert!(r.series[0].errors[1].is_none());
+        // The free ones remain finite and sensible: c0 in Y, c2 in Y/X².
+        assert!(r.series[0].values[2].is_finite() && r.series[0].values[2] > 0.0);
+    }
+
+    #[test]
+    fn a_line_on_a_tiny_extent_is_not_judged_rank_deficient() {
+        // x = 1 + i·2^-46, y = i: the largest |x| is 1, so X is never scaled,
+        // but the extent (29·2^-46, 4e-13) is far below 1e-13 of the constant
+        // column's pivot. The centred X is normalised before the QR, so the
+        // slope 2^46 is found (the data are exact, nothing is lost to rounding).
+        let x: Vec<f64> = (0..30).map(|i| 1.0 + i as f64 * p2(1.0, -46)).collect();
+        let y: Vec<f64> = (0..30).map(|i| i as f64).collect();
+        let i = FitInput {
+            series: Series::new(x.clone(), y),
+            sigma: None,
+        };
+        let r = fit(std::slice::from_ref(&i), &spec(Model::Linear)).unwrap();
+        let s = &r.series[0];
+        assert!(
+            close(s.values[1], p2(1.0, 46), 1e-9),
+            "slope {}",
+            s.values[1]
+        );
+        assert!(
+            close(s.values[0], -p2(1.0, 46), 1e-9),
+            "intercept {}",
+            s.values[0]
+        );
+        assert!(s.r_squared > 1.0 - 1e-9 && !s.plateau && s.undetermined == 0);
+        // The QR path itself answers (no fallback to Levenberg-Marquardt).
+        let line = Model::Linear.compile().unwrap();
+        assert!(fit_linear(&i, &line).is_some());
+        // The same for a parabola, y = i²: c2 = 2^92.
+        let y2: Vec<f64> = (0..30).map(|i| (i * i) as f64).collect();
+        let i2 = FitInput {
+            series: Series::new(x, y2),
+            sigma: None,
+        };
+        let parabola = Model::Polynomial { degree: 2 }.compile().unwrap();
+        let (fitted, _) = fit_linear(&i2, &parabola).expect("QR must not give up");
+        assert!(
+            close(fitted.values[2], p2(1.0, 92), 1e-6),
+            "c2 {}",
+            fitted.values[2]
+        );
+    }
+
+    #[test]
+    fn the_qr_path_normalises_the_centred_x_by_a_power_of_two() {
+        // fit_linear on the raw X·2^300 (no X scaling before it): the columns
+        // [1, x, x²] would span 2^600 and the rank test would give up.
+        let model = Model::Polynomial { degree: 2 }.compile().unwrap();
+        let clean = fit_linear(&parabola(0), &model).unwrap().0;
+        let (huge, _) = fit_linear(&parabola(300), &model).expect("QR must not give up");
+        for n in 0..3 {
+            let k = -300 * n as i32;
+            assert!(close(huge.values[n], p2(clean.values[n], k), 1e-9), "c{n}");
+            // (The variance of c2, 2^-1200 times the clean one, underflows in
+            // the covariance of this direct call; `fit` scales X first and
+            // brings the standard errors back one by one.)
+            if n < 2 {
+                let (e, e0) = (huge.errors[n].unwrap(), p2(clean.errors[n].unwrap(), k));
+                assert!(close(e, e0, 1e-6), "error of c{n}: {e:e} against {e0:e}");
+            }
+        }
+        // And on a tiny X, on the other side.
+        let (tiny, _) = fit_linear(&parabola(-300), &model).expect("QR must not give up");
+        for n in 0..3 {
+            let k = 300 * n as i32;
+            assert!(close(tiny.values[n], p2(clean.values[n], k), 1e-9), "c{n}");
+        }
+        assert!(close(huge.r_squared, clean.r_squared, 1e-12));
+        assert_eq!(huge.chi2, clean.chi2);
+    }
+
+    #[test]
+    fn the_starting_guess_of_a_polynomial_reads_an_extreme_x_too() {
+        // `guess` solves the same linear problem as the QR path.
+        let model = Model::Polynomial { degree: 2 }.compile().unwrap();
+        let clean = model.guess(&parabola(0).series);
+        let huge = model.guess(&parabola(300).series);
+        for n in 0..3 {
+            assert!(close(huge[n], p2(clean[n], -300 * n as i32), 1e-9), "c{n}");
+        }
     }
 }

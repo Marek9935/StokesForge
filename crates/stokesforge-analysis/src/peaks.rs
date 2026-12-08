@@ -12,7 +12,10 @@
 
 use crate::error::AnalysisError;
 use crate::model::peak_guess;
-use crate::scale::{back, back_opt, back_square, rescale_exponent, scaled_down};
+use crate::scale::{
+    back_square, rescale_back, rescale_back_opt, rescale_exponent, scaled_down,
+    x_rescale_exponent_of,
+};
 use crate::series::Series;
 use crate::solver::{solve_problem, Options, Slot, StepScale, Term};
 use crate::voigt;
@@ -254,35 +257,62 @@ pub struct PeaksFit {
 }
 
 /// Decomposes `series` into peaks according to `spec`. A Y beyond `2^400`
-/// (or below `2^-400`) is divided by an exact power of two, the heights, the
-/// background and the areas are multiplied back (#588).
+/// (or below `2^-400`) is divided by an exact power of two `2^ey`, an X beyond
+/// `2^32` (or below `2^-32`) by `2^ex` (#599): the seeds, the window and
+/// the settings go in scaled, then the heights, the centres, the widths, the
+/// areas (X·Y) and the background (`y0` in Y, the slope in Y/X) are brought
+/// back in one scaling each (#588). A value that leaves the range of numbers
+/// refuses the decomposition.
 pub fn decompose(series: &Series, spec: &PeaksSpec) -> Result<PeaksFit, AnalysisError> {
-    let Some(e) = rescale_exponent(&series.y) else {
+    let ex_opt = x_rescale_exponent_of([series.x.as_slice()]);
+    let ey_opt = rescale_exponent(&series.y);
+    if ex_opt.is_none() && ey_opt.is_none() {
         return decompose_unscaled(series, spec);
-    };
-    let scaled = Series::new(series.x.clone(), scaled_down(&series.y, e));
+    }
+    let (ex, ey) = (ex_opt.unwrap_or(0), ey_opt.unwrap_or(0));
+    let scaled = Series::new(scaled_down(&series.x, ex), scaled_down(&series.y, ey));
     let mut scaled_spec = spec.clone();
     for seed in &mut scaled_spec.seeds {
-        seed.height = seed.height.map(|h| libm::scalbn(h, -e));
+        seed.center = libm::scalbn(seed.center, -ex);
+        seed.height = seed.height.map(|h| libm::scalbn(h, -ey));
+        seed.fwhm = seed.fwhm.map(|w| libm::scalbn(w, -ex));
     }
+    scaled_spec.center_window = spec.center_window.map(|w| libm::scalbn(w, -ex));
     let mut r = decompose_unscaled(&scaled, &scaled_spec)?;
+    let (h, c, w, area) = ((0, 1), (1, 0), (1, 0), (1, 1));
+    let up = |v: f64, (kx, ky): (i32, i32)| rescale_back(v, kx, ex, ky, ey);
+    let up_opt = |v: Option<f64>, (kx, ky): (i32, i32)| rescale_back_opt(v, kx, ex, ky, ey);
     for p in &mut r.peaks {
-        p.height = back(p.height, e)?;
-        p.height_error = back_opt(p.height_error, e)?;
-        p.area = back(p.area, e)?;
+        p.height = up(p.height, h)?;
+        p.height_error = up_opt(p.height_error, h)?;
+        p.center = up(p.center, c)?;
+        p.center_error = up_opt(p.center_error, c)?;
+        p.fwhm = up(p.fwhm, w)?;
+        p.fwhm_error = up_opt(p.fwhm_error, w)?;
+        p.fwhm_gauss = up_opt(p.fwhm_gauss, w)?;
+        p.fwhm_lorentz = up_opt(p.fwhm_lorentz, w)?;
+        p.area = up(p.area, area)?;
     }
-    for (v, err) in &mut r.background {
-        *v = back(*v, e)?;
-        *err = back_opt(*err, e)?;
+    // The constant `y0` is in Y, the slope in Y per X.
+    let bg_units = [(0, 1), (-1, 1)];
+    for (i, (v, err)) in r.background.iter_mut().enumerate() {
+        *v = up(*v, bg_units[i])?;
+        *err = up_opt(*err, bg_units[i])?;
     }
-    for bg in &mut r.model.bg {
-        *bg = back(*bg, e)?;
+    for (i, bg) in r.model.bg.iter_mut().enumerate() {
+        *bg = up(*bg, bg_units[i])?;
     }
-    for (h, _, _) in &mut r.model.peaks {
-        *h = back(*h, e)?;
+    for (height, center, widths) in &mut r.model.peaks {
+        *height = up(*height, h)?;
+        *center = up(*center, c)?;
+        for v in widths.iter_mut() {
+            *v = up(*v, w)?;
+        }
     }
-    (r.reduced_chi2, r.reduced_chi2_too_large) = back_square(r.reduced_chi2, e);
-    r.signal_rescaled = e > 0;
+    if ey_opt.is_some() {
+        (r.reduced_chi2, r.reduced_chi2_too_large) = back_square(r.reduced_chi2, ey);
+        r.signal_rescaled = ey > 0;
+    }
     Ok(r)
 }
 
@@ -927,5 +957,123 @@ mod tests {
             decompose(&s, &spec),
             Err(AnalysisError::InvalidParameter { .. })
         ));
+    }
+}
+
+/// Decomposition on an X far from 1 (#599).
+#[cfg(test)]
+mod x_scaling {
+    use super::*;
+
+    fn p2(v: f64, e: i32) -> f64 {
+        libm::scalbn(v, e)
+    }
+
+    fn gauss(x: f64, h: f64, c: f64, w: f64) -> f64 {
+        h * libm::exp(-4.0 * std::f64::consts::LN_2 * ((x - c) / w).powi(2))
+    }
+
+    /// A Gaussian (height 6, centre 20, fwhm 4) on a line `0.5 + 0.01·x`,
+    /// X multiplied by `2^k` (the slope is then `0.01·2^-k`).
+    fn curve(k: i32) -> Series {
+        let noise = 1e-4;
+        let x: Vec<f64> = (0..300).map(|i| i as f64 * 40.0 / 299.0).collect();
+        let y = x
+            .iter()
+            .enumerate()
+            .map(|(i, &v)| {
+                0.5 + 0.01 * v + gauss(v, 6.0, 20.0, 4.0) + noise * libm::sin(3.0 * i as f64)
+            })
+            .collect();
+        Series::new(x.iter().map(|&v| p2(v, k)).collect(), y)
+    }
+
+    fn spec(k: i32, window: Option<f64>) -> PeaksSpec {
+        PeaksSpec {
+            shape: PeakShape::Gaussian,
+            background: PeakBackground::Linear,
+            seeds: vec![PeakSeed {
+                center: p2(19.0, k),
+                height: None,
+                fwhm: None,
+            }],
+            link_widths: false,
+            center_window: window,
+        }
+    }
+
+    fn close(got: f64, want: f64, tol: f64) -> bool {
+        (got - want).abs() <= tol * want.abs()
+    }
+
+    #[test]
+    fn a_linear_background_on_an_extreme_x_has_its_slope_in_y_per_x() {
+        let clean = decompose(&curve(0), &spec(0, None)).unwrap();
+        for k in [600, -600] {
+            let r = decompose(&curve(k), &spec(k, None)).unwrap();
+            let (v, c) = (&r.background, &clean.background);
+            assert!(close(v[0].0, c[0].0, 1e-6), "k={k}: y0 {:e}", v[0].0);
+            assert!(
+                close(v[1].0, p2(c[1].0, -k), 1e-6),
+                "k={k}: slope {:e}",
+                v[1].0
+            );
+            assert!(close(v[1].1.unwrap(), p2(c[1].1.unwrap(), -k), 1e-3));
+            let (p, q) = (&r.peaks[0], &clean.peaks[0]);
+            assert!(close(p.height, q.height, 1e-6));
+            assert!(close(p.center, p2(q.center, k), 1e-6));
+            assert!(close(p.fwhm, p2(q.fwhm, k), 1e-6));
+            assert!(close(p.area, p2(q.area, k), 1e-6));
+            assert!(close(
+                p.center_error.unwrap(),
+                p2(q.center_error.unwrap(), k),
+                1e-3
+            ));
+            // The evaluable model is in the user's units too.
+            let x = p2(20.0, k);
+            assert!(close(r.model.total(x), clean.model.total(20.0), 1e-6));
+            assert!(close(
+                r.model.background(x),
+                clean.model.background(20.0),
+                1e-6
+            ));
+        }
+    }
+
+    #[test]
+    fn the_center_window_is_read_in_the_users_units() {
+        // A pure Gaussian: the true centre (20) is outside 18 ± 0.5, the fit
+        // stays inside the window whatever the scale of X.
+        for k in [0, 600, -600] {
+            let x: Vec<f64> = (0..300).map(|i| i as f64 * 40.0 / 299.0).collect();
+            let y = x.iter().map(|&v| gauss(v, 6.0, 20.0, 4.0)).collect();
+            let s = Series::new(x.iter().map(|&v| p2(v, k)).collect(), y);
+            let sp = PeaksSpec {
+                shape: PeakShape::Gaussian,
+                background: PeakBackground::None,
+                seeds: vec![PeakSeed {
+                    center: p2(18.0, k),
+                    height: Some(5.0),
+                    fwhm: Some(p2(4.0, k)),
+                }],
+                link_widths: false,
+                center_window: Some(p2(0.5, k)),
+            };
+            let r = decompose(&s, &sp).unwrap_or_else(|e| panic!("k={k}: {e:?}"));
+            let c = r.peaks[0].center;
+            assert!(c <= p2(18.5, k) * (1.0 + 1e-12), "k={k}: centre {c:e}");
+            assert!(c >= p2(17.5, k) * (1.0 - 1e-12), "k={k}: centre {c:e}");
+            // Sitting on the edge of the window, not drifting inside it.
+            assert!(close(c, p2(18.5, k), 1e-6), "k={k}: centre {c:e}");
+        }
+    }
+
+    #[test]
+    fn a_seed_width_is_read_in_the_users_units() {
+        // An imposed width of 4·2^600 is a width of 4 on the scaled X.
+        let mut sp = spec(600, None);
+        sp.seeds[0].fwhm = Some(p2(4.0, 600));
+        let r = decompose(&curve(600), &sp).unwrap();
+        assert!(close(r.peaks[0].fwhm, p2(4.0, 600), 1e-3));
     }
 }
