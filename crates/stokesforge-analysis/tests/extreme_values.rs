@@ -259,10 +259,9 @@ fn expect(subject: Subject, class: Class) -> Expect {
             | ProductOverflow => Scaled,
         },
         Subject::Integrate => match class {
-            TinyXHugeY => Defect(596),
             TinyX1030 | DifferenceNearOverflow | ProductOverflow => DocumentedNan(AREA_DOC, &[]),
             HugeY600 | HugeY1020 | TinyY600 | TinyY1030 | HugeX600 | HugeX1020 | TinyX600
-            | HugeXTinyY | ProductNearOverflow | TinyResponse => Scaled,
+            | HugeXTinyY | TinyXHugeY | ProductNearOverflow | TinyResponse => Scaled,
         },
         Subject::FitGaussian | Subject::Reconvolution | Subject::Peaks => {
             nonlinear(class, DocumentedNan(CHI2_DOC, RESCALED_CHI2))
@@ -848,7 +847,6 @@ defect_tests! {
     defect_baseline_spline_huge_x_tiny_y: BaselineSpline, HugeXTinyY, 595, "the anchor spacing overflows or underflows";
     defect_baseline_spline_tiny_x_huge_y: BaselineSpline, TinyXHugeY, 595, "the anchor spacing overflows or underflows";
     defect_baseline_spline_difference_near_overflow: BaselineSpline, DifferenceNearOverflow, 595, "the anchor spacing overflows or underflows";
-    defect_integrate_tiny_x_huge_y: Integrate, TinyXHugeY, 596, "y0 + y1 overflows while the area is finite";
     defect_fit_linear_tiny_x600: FitLinear, TinyX600, 597, "the rank test is scale dependent on a tiny X";
     defect_fit_linear_tiny_x1030: FitLinear, TinyX1030, 597, "the rank test is scale dependent on a tiny X";
     defect_fit_linear_tiny_x_huge_y: FitLinear, TinyXHugeY, 597, "the rank test is scale dependent on a tiny X";
