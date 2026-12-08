@@ -159,6 +159,7 @@ mod detached_keys;
 mod detached_panel;
 mod dialogs;
 pub(crate) mod empty_state;
+mod export_graph_window;
 mod figure_copy;
 mod file_drop;
 mod form;
@@ -929,9 +930,9 @@ impl StokesForgeApp {
                     });
                 }
             }
-            PickRequest::ExportGraph { spec, .. } => {
+            PickRequest::ExportGraph { spec, data, .. } => {
                 if let Some(path) = first {
-                    actions.push(Action::ExportGraph { path, spec });
+                    actions.push(Action::ExportGraph { path, spec, data });
                 }
             }
             PickRequest::ExportImportRecipe { .. } => {
@@ -1555,6 +1556,7 @@ impl StokesForgeApp {
             actions,
         );
         save_theme_window::save_theme_window(ctx, &mut self.state, actions);
+        export_graph_window::export_graph_window(ctx, &mut self.state, actions);
         rename_theme_window::rename_theme_window(ctx, &mut self.state, actions);
         confirmations::theme_delete_window(ctx, &self.state, actions);
         // Graph properties window: same family of transient
@@ -1885,6 +1887,15 @@ impl StokesForgeApp {
         // graph draws: the root and each detached window look again.
         let margins_changed = matches!(action, Action::SetAutoMargins(_));
         let stop = self.dispatch_action(ctx, action);
+        // A dropped image with data (#576) opens like File ▸ Open, so that the
+        // open entries and the unsaved work are protected the same way.
+        if let Some(path) = self.state.take_figure_to_open() {
+            let open = Action::OpenProject {
+                path: path.display().to_string(),
+                pending_edits: false,
+            };
+            return self.dispatch_one(ctx, open, origin);
+        }
         if margins_changed {
             ctx.request_repaint();
             for viewport in self.open_viewports() {
@@ -2098,6 +2109,10 @@ impl StokesForgeApp {
             self.forget_project_views(ctx);
             // The new project's windows come back as at startup (#513).
             self.restore_project_windows(true);
+            // An image with data (#576) holds no window states: show its graph.
+            if let Some(graph) = self.state.take_opened_figure_graph() {
+                self.open_tab(Tab::Graph(graph));
+            }
         }
         if self.state.blocking_dialog() {
             ctx.request_repaint();
@@ -3684,6 +3699,44 @@ mod tests {
             assert!(!self.app.collapsed_tabs.contains(&Tab::Book(book)));
             assert_eq!(self.app.floating_rects[&graph], self.rect);
         }
+    }
+
+    /// #576: a dropped image with data replaces the project and shows its
+    /// graph, with no path; unsaved work is asked about first. Witness: remove
+    /// the `take_figure_to_open` or the `take_opened_figure_graph` of
+    /// `dispatch_one` / `dispatch_action`.
+    #[test]
+    fn a_dropped_image_with_data_opens_and_shows_its_graph() {
+        let (session, graph) = plotted_graph();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("figure.svg");
+        let state = AppState::new(session.handle(), String::new()).unwrap();
+        let mut app = StokesForgeApp::new(state);
+        let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+        app.state.dispatch(Action::ExportGraph {
+            path: path.clone(),
+            spec: Box::new(spec),
+            data: Some(graph),
+        });
+        let root = app.state.tree().root();
+        app.state.dispatch(Action::AddFolder { parent: root });
+        let ctx = egui::Context::default();
+        let dropped = Action::DropFiles {
+            paths: vec![path],
+            target_book: None,
+        };
+        app.dispatch_actions(&ctx, vec![dropped]);
+        assert!(app.state.unsaved_pending().is_some(), "asked first");
+        app.dispatch_actions(
+            &ctx,
+            vec![Action::ConfirmUnsaved(
+                stokesforge_app_state::state::UnsavedChoice::Discard,
+            )],
+        );
+        let opened = app.state.graphs()[0].0;
+        assert_eq!(app.floating_tabs, vec![Tab::Graph(opened)]);
+        assert_eq!(app.state.path(), "");
+        session.shutdown().unwrap();
     }
 
     /// #513: File > Open in a running app restores the windows as startup

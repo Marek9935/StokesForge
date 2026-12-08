@@ -25,8 +25,8 @@ use stokesforge_app_state::object_manager::{AxisRef, VisibilityTarget};
 use stokesforge_app_state::quantities;
 use stokesforge_app_state::spring_load::{spring_load_remaining, spring_load_step};
 use stokesforge_app_state::state::{
-    drop_payload_action, drop_rows_action, export_file_name, Action, AppState, ColumnDragPayload,
-    PlotAxis, PlotSettingsTab, PlotTarget, RowDragPayload,
+    drop_payload_action, drop_rows_action, Action, AppState, ColumnDragPayload, PlotAxis,
+    PlotSettingsTab, PlotTarget, RowDragPayload,
 };
 use stokesforge_app_state::tr;
 
@@ -1368,8 +1368,8 @@ fn annotation_interactions(
     }
 }
 
-/// Asks where to export the graph, then hands the export to
-/// [`AppState::dispatch`] (issue #34). The exported spec is the one the view
+/// Opens the **Export Graph** window (#576), whose answer asks where to export
+/// the graph (issue #34). The exported spec is the one the view
 /// shows, zoom included ([`GraphView::framed_spec`]); without a view (graph not
 /// yet painted), the saved framing. The format is read from the chosen
 /// extension.
@@ -1386,12 +1386,10 @@ pub(super) fn request_graph_export(
         Some(view) => view.framed_spec(&spec),
         None => spec,
     };
-    actions.push(Action::PickFile(
-        stokesforge_app_state::file_picker::PickRequest::ExportGraph {
-            spec: Box::new(spec),
-            file_name: export_file_name(tree, graph),
-        },
-    ));
+    actions.push(Action::AskExportGraph {
+        graph,
+        spec: Box::new(spec),
+    });
 }
 
 /// The rendered rank may differ from the rank in the spec (omitted panels):

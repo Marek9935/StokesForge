@@ -174,6 +174,15 @@ fn write_envelope(project: &Project, out: &mut Bounded) -> Result<(), GraphPaylo
 /// Reads envelope bytes (from [`extract`]) back into a project, with the
 /// report of what the reading had to drop.
 pub fn decode(payload: &[u8]) -> Result<(Project, LoadReport), GraphPayloadError> {
+    decode_named(payload, Path::new(SOURCE))
+}
+
+/// [`decode`] with the file the payload came from, named by the errors of the
+/// content.
+pub fn decode_named(
+    payload: &[u8],
+    source: &Path,
+) -> Result<(Project, LoadReport), GraphPayloadError> {
     if payload.len() > envelope_limit(MAX_OBJECT_CLIPBOARD_BYTES) {
         return Err(GraphPayloadError::TooLarge {
             limit: MAX_OBJECT_CLIPBOARD_BYTES,
@@ -195,8 +204,7 @@ pub fn decode(payload: &[u8]) -> Result<(Project, LoadReport), GraphPayloadError
             supported: PAYLOAD_VERSION,
         });
     }
-    let (project, _view, report, _counter) =
-        read_stf(content, Path::new(SOURCE), DEFAULT_MAX_CELLS)?;
+    let (project, _view, report, _counter) = read_stf(content, source, DEFAULT_MAX_CELLS)?;
     Ok((project, report))
 }
 

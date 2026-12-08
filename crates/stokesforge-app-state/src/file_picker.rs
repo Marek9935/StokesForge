@@ -29,6 +29,7 @@ use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use stokesforge_plot::PlotSpec;
 
 use crate::default_folders::{FolderCandidates, FolderKind};
+use crate::export_window::ExportKind;
 use crate::tr;
 
 /// What the user is asked to choose, with what is needed to apply the
@@ -39,10 +40,13 @@ pub enum PickRequest {
     OpenProject,
     /// File › Save As: the project's destination (suggested name).
     SaveProjectAs { suggested: String },
-    /// Graph export: spec already framed by the view, suggested name.
+    /// Graph export: spec already framed by the view, suggested name (with the
+    /// extension of `kind`), and the graph whose data travel in the file.
     ExportGraph {
         spec: Box<PlotSpec>,
         file_name: String,
+        kind: ExportKind,
+        data: Option<stokesforge_core::NodeId>,
     },
     /// Import wizard: save the recipe to a JSON file.
     ExportImportRecipe { file_name: String },
@@ -101,18 +105,20 @@ impl PickRequest {
     fn dialog(&self) -> rfd::FileDialog {
         let dialog = rfd::FileDialog::new();
         match self {
+            // #576: an SVG or PNG that carries data opens too.
             Self::OpenProject => dialog
                 .set_title(tr!("project-open-title"))
+                .add_filter(tr!("project-open-filter"), &["stf", "svg", "png"])
                 .add_filter(tr!("project-file-filter"), &["stf"]),
             Self::SaveProjectAs { suggested } => dialog
                 .set_title(tr!("project-save-title"))
                 .add_filter(tr!("project-file-filter"), &["stf"])
                 .set_file_name(suggested),
-            Self::ExportGraph { file_name, .. } => dialog
+            Self::ExportGraph {
+                file_name, kind, ..
+            } => dialog
                 .set_title(tr!("export-dialog-title"))
-                .add_filter("SVG", &["svg"])
-                .add_filter("PDF", &["pdf"])
-                .add_filter("PNG", &["png"])
+                .add_filter(kind.name(), &[kind.extension()])
                 .set_file_name(file_name),
             Self::ExportImportRecipe { file_name } => dialog
                 .set_title(tr!("import-files-export-title"))
@@ -358,6 +364,8 @@ mod tests {
                 PickRequest::ExportGraph {
                     spec: spec(),
                     file_name: "g.svg".into(),
+                    kind: crate::export_window::ExportKind::Svg,
+                    data: None,
                 },
                 FolderKind::Export,
                 true,

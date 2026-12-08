@@ -93,6 +93,7 @@ use crate::user_themes::UserThemes;
 mod analysis;
 mod autosave;
 mod column_use;
+mod figure_file;
 mod graph_themes;
 mod import_advanced;
 mod import_apply;
@@ -135,6 +136,7 @@ mod transpose;
 pub use analysis::{CalculationDelete, StaleExport};
 pub use autosave::{AutosaveJob, Garbage, RecoveryRow, ServerTick, AUTOSAVE_RETRY};
 pub use column_use::FullColumnsCopy;
+pub use figure_file::is_figure_path;
 pub use import_apply::ImportRun;
 pub use origin_formulas::OriginFormulaRow;
 pub use origin_import::{
@@ -1566,7 +1568,20 @@ pub enum Action {
         path: PathBuf,
         /// Framed spec to export.
         spec: Box<PlotSpec>,
+        /// Graph whose data travel in the file (#576, `Include data`); only
+        /// SVG and PNG can carry them.
+        data: Option<NodeId>,
     },
+    /// Opens the **Export Graph** window (#576): format and `Include data`,
+    /// before the file picker. `spec` is the framed spec of the view.
+    AskExportGraph {
+        /// Graph to export.
+        graph: NodeId,
+        /// Framed spec to export.
+        spec: Box<PlotSpec>,
+    },
+    /// Closes the **Export Graph** window.
+    CloseExportGraph,
     /// Copies the graph to an external application (issue #149): SVG, PNG
     /// then PDF of the **same** figure, offered together to the system
     /// clipboard — the receiving application chooses.
@@ -3799,7 +3814,13 @@ pub struct AppState {
     /// Serious failure waiting to be read (S-M8).
     alert: Option<Alert>,
     /// Export that would overwrite a file the picker has not seen (S-F3).
-    pending_overwrite: Option<(PathBuf, Box<PlotSpec>)>,
+    pending_overwrite: Option<(PathBuf, Box<PlotSpec>, Option<NodeId>)>,
+    /// The **Export Graph** window (#576), when open.
+    export_graph_window: Option<crate::export_window::ExportGraphWindow>,
+    /// An image with data a drop asks to open (#576).
+    figure_to_open: Option<PathBuf>,
+    /// The graph of the image just opened (#576).
+    opened_figure_graph: Option<NodeId>,
     /// Nodes selected in the Project Manager, kept by the shell (#425): a new
     /// window is created in their folder ([`AppState::creation_folder`]).
     pm_selection: Vec<NodeId>,
@@ -4181,6 +4202,9 @@ impl AppState {
             quit_ready: false,
             alert: None,
             pending_overwrite: None,
+            export_graph_window: None,
+            figure_to_open: None,
+            opened_figure_graph: None,
             pm_selection: Vec::new(),
             discarded_source: None,
             pending_discarded_save: None,
@@ -4630,6 +4654,7 @@ impl AppState {
             || self.analysis.is_some()
             || self.apply_theme_window.is_some()
             || self.save_theme_window.is_some()
+            || self.export_graph_window.is_some()
             || self.rename_theme_window.is_some()
             || self.pending_theme_delete.is_some()
     }
@@ -6986,7 +7011,11 @@ impl AppState {
             Action::OpenProject {
                 path,
                 pending_edits,
-            } => self.request_unsaved(UnsavedGesture::Open(path), pending_edits),
+            } => {
+                if !is_figure_path(Path::new(&path)) || self.check_figure(Path::new(&path)) {
+                    self.request_unsaved(UnsavedGesture::Open(path), pending_edits);
+                }
+            }
             Action::Quit { pending_edits } => {
                 if self.session_lost {
                     // Nothing to save or to ask: the model no longer exists.
@@ -7009,9 +7038,9 @@ impl AppState {
                 self.alert = None;
             }
             Action::ConfirmOverwrite(accept) => {
-                if let Some((path, spec)) = self.pending_overwrite.take() {
+                if let Some((path, spec, data)) = self.pending_overwrite.take() {
                     if accept {
-                        self.write_graph_export(&path, &spec);
+                        self.write_graph_export(&path, &spec, data);
                     }
                 }
             }
@@ -7746,6 +7775,11 @@ impl AppState {
             Action::ConfirmApplyTheme => self.confirm_apply_theme(),
             Action::OpenSaveTheme { graph } => self.open_save_theme(graph),
             Action::CloseSaveTheme => self.save_theme_window = None,
+            Action::AskExportGraph { graph, spec } => {
+                self.export_graph_window =
+                    Some(crate::export_window::ExportGraphWindow::new(graph, spec));
+            }
+            Action::CloseExportGraph => self.export_graph_window = None,
             Action::OpenRenameTheme { theme } => self.open_rename_theme(theme),
             Action::CloseRenameTheme => self.rename_theme_window = None,
             Action::RenameTheme { theme, name } => self.rename_theme(theme, name),
@@ -8301,6 +8335,9 @@ impl AppState {
         // the import would be absorbed into it if this gesture were not refused here.
         if self.plot_settings.is_some() {
             self.fail(tr!("error-drop-plot-settings-open"));
+            return;
+        }
+        if !self.drop_figure(&paths) {
             return;
         }
         let plan = file_drop_plan(&paths, target_book);
@@ -10219,19 +10256,26 @@ impl AppState {
     /// The native picker asks before overwriting the typed name; the extension
     /// added here gives another file, which it has not seen: if it exists, the
     /// export waits for confirmation (S-F3, [`Action::ConfirmOverwrite`]).
-    fn export_graph(&mut self, mut path: PathBuf, spec: &PlotSpec) {
+    fn export_graph(&mut self, mut path: PathBuf, spec: &PlotSpec, data: Option<NodeId>) {
         if path.extension().is_none() {
             path.set_extension("svg");
             if path.exists() {
-                self.pending_overwrite = Some((path, Box::new(spec.clone())));
+                self.pending_overwrite = Some((path, Box::new(spec.clone()), data));
                 return;
             }
         }
-        self.write_graph_export(&path, spec);
+        self.write_graph_export(&path, spec, data);
     }
 
-    /// The write of the export, with no further question.
-    fn write_graph_export(&mut self, path: &std::path::Path, spec: &PlotSpec) {
+    /// The write of the export, with no further question. With `data`, an SVG
+    /// or PNG also carries that graph and its books (#576); data that cannot
+    /// travel leave a plain image and a warning.
+    fn write_graph_export(
+        &mut self,
+        path: &std::path::Path,
+        spec: &PlotSpec,
+        data: Option<NodeId>,
+    ) {
         let Some(format) = stokesforge_render_svg::ExportFormat::from_path(
             path,
             self.png_export_scale(),
@@ -10243,14 +10287,15 @@ impl AppState {
             ));
             return;
         };
+        // The stored spec, before the variables of its texts are bound.
+        let payload = data.map(|graph| self.graph_data(graph, spec));
         // #501: the variables of the texts, before the resolution and the size.
         let texts = self.figure_texts();
         let spec = &*stokesforge_render::bind_spec(&self.snapshot.tree, spec, &texts);
         let plot = stokesforge_core::resolve::resolve_spec(&self.snapshot.tree, spec);
         let measurer = stokesforge_render_svg::SvgTextMeasurer::default();
         let choice = stokesforge_render_svg::FontChoice::default();
-        match stokesforge_render_svg::export_to_file_with_texts(
-            path,
+        let bytes = match stokesforge_render_svg::export_bytes_with_texts(
             &plot,
             stokesforge_render_svg::figure_size(spec, &measurer, &choice),
             &measurer,
@@ -10258,11 +10303,51 @@ impl AppState {
             format,
             &texts,
         ) {
-            Ok(()) => self.notice(tr!(
-                "status-graph-exported",
-                path = path.display().to_string()
-            )),
-            Err(err) => self.fail(errors::export::error_message(&err)),
+            Ok(bytes) => bytes,
+            Err(err) => {
+                self.fail(errors::export::error_message(&err));
+                return;
+            }
+        };
+        use stokesforge_persistence::graph_payload::{embed_png, embed_svg};
+        use stokesforge_render_svg::ExportFormat;
+        // Why the file goes without the data that were asked for.
+        let mut without = None;
+        let mut carrying = None;
+        match (payload, format) {
+            (None, _) => {}
+            (Some(_), ExportFormat::Pdf) => without = Some(tr!("export-data-pdf")),
+            (Some(payload), _) => {
+                let embedded = payload.and_then(|payload| match format {
+                    ExportFormat::Svg { .. } => embed_svg(&bytes, &payload),
+                    _ => embed_png(&bytes, &payload),
+                });
+                match embedded {
+                    Ok(embedded) => carrying = Some(embedded),
+                    Err(err) => without = Some(errors::graph_payload::error_message(&err)),
+                }
+            }
+        }
+        let path_text = path.display().to_string();
+        if let Err(source) = std::fs::write(path, carrying.as_ref().unwrap_or(&bytes)) {
+            self.fail(errors::export::error_message(
+                &stokesforge_render_svg::ExportError::Write {
+                    path: path_text,
+                    source,
+                },
+            ));
+            return;
+        }
+        if let Some(cause) = without {
+            self.warn(tr!(
+                "status-graph-exported-without-data",
+                path = path_text,
+                cause = cause
+            ));
+        } else if carrying.is_some() {
+            self.notice(tr!("status-graph-exported-data", path = path_text));
+        } else {
+            self.notice(tr!("status-graph-exported", path = path_text));
         }
     }
 
@@ -10470,13 +10555,15 @@ impl AppState {
         self.fail(message);
     }
 
-    /// Reloads the current file. A read failure is a serious failure (S-M8):
-    /// blocking dialog; returns `false`.
-    fn load(&mut self) -> bool {
-        let path = PathBuf::from(&self.path);
-        let limits = self.object_manager_preferences.load_limits();
-        // #529: an old file's Auto axes are written once, with the user's
-        // margins, after the formulas were recalculated; no history.
+    /// #529: an old file's Auto axes are written once, with the user's
+    /// margins, after the formulas were recalculated; no history. The counter
+    /// says how many were written.
+    fn load_normaliser(
+        &self,
+    ) -> (
+        stokesforge_session::LoadNormaliser,
+        std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    ) {
         let frozen = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let normaliser: stokesforge_session::LoadNormaliser = {
             let frozen = std::sync::Arc::clone(&frozen);
@@ -10486,6 +10573,15 @@ impl AppState {
                 frozen.store(count, std::sync::atomic::Ordering::Relaxed);
             })
         };
+        (normaliser, frozen)
+    }
+
+    /// Reloads the current file. A read failure is a serious failure (S-M8):
+    /// blocking dialog; returns `false`.
+    fn load(&mut self) -> bool {
+        let path = PathBuf::from(&self.path);
+        let limits = self.object_manager_preferences.load_limits();
+        let (normaliser, frozen) = self.load_normaliser();
         match self.handle.load_normalised(&path, limits, Some(normaliser)) {
             Ok((_, report)) => {
                 // The identifiers of the file have nothing to do with those of
@@ -10525,6 +10621,10 @@ impl AppState {
     /// Opens `path`; an unreadable file leaves the current project **and**
     /// path (a following Ctrl+S does not overwrite the chosen file).
     fn open_project(&mut self, path: String) {
+        if is_figure_path(Path::new(&path)) {
+            self.open_figure(Path::new(&path));
+            return;
+        }
         let previous = std::mem::replace(&mut self.path, path);
         if !self.load() {
             self.path = previous;
@@ -10570,7 +10670,7 @@ impl AppState {
     pub fn pending_overwrite(&self) -> Option<&std::path::Path> {
         self.pending_overwrite
             .as_ref()
-            .map(|(path, _)| path.as_path())
+            .map(|(path, ..)| path.as_path())
     }
 
     /// Is a blocking dialog of the application waiting for an answer
@@ -10699,34 +10799,40 @@ impl AppState {
         }
         match self.handle.new_project() {
             Ok(_) => {
-                self.path.clear();
-                self.saved_revision = None;
-                self.discarded_source = None;
-                self.selected_sheets.clear();
-                self.selection.clear();
-                self.editing = None;
-                self.header_editing = None;
-                self.note_editing = None;
-                self.settings_editing = None;
-                self.plot_edit = None;
-                self.plot_settings = None;
-                self.metadata_view = None;
-                self.analysis = None;
-                self.import_state = None;
-                self.last_import = None;
-                self.last_origin_import = None;
-                self.origin_import = None;
-                self.delete_repeat = None;
-                self.applied_revision = 0;
-                self.refresh();
-                self.saved_revision =
-                    Some((self.snapshot.revision, self.snapshot.geometry_revision));
-                self.autosave_remove_slot();
-                self.autosave_mark_clean();
+                self.start_untitled_project();
                 self.notice(tr!("action-new-project"));
             }
             Err(err) => self.fail(errors::session::error_message(&err)),
         }
+    }
+
+    /// The actor has just replaced the project with one that has no file:
+    /// forgets what belonged to the old one. The new one is clean.
+    fn start_untitled_project(&mut self) {
+        self.path.clear();
+        self.saved_revision = None;
+        self.discarded_source = None;
+        self.selected_sheets.clear();
+        self.selection.clear();
+        self.editing = None;
+        self.header_editing = None;
+        self.note_editing = None;
+        self.settings_editing = None;
+        self.plot_edit = None;
+        self.plot_settings = None;
+        self.metadata_view = None;
+        self.analysis = None;
+        self.import_state = None;
+        self.last_import = None;
+        self.last_origin_import = None;
+        self.origin_import = None;
+        self.delete_repeat = None;
+        self.export_graph_window = None;
+        self.applied_revision = 0;
+        self.refresh();
+        self.saved_revision = Some((self.snapshot.revision, self.snapshot.geometry_revision));
+        self.autosave_remove_slot();
+        self.autosave_mark_clean();
     }
 
     fn select_sheet(&mut self, id: NodeId) {

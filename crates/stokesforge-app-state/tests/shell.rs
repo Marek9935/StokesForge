@@ -11855,6 +11855,7 @@ fn exporting_a_zoomed_graph_does_not_touch_the_model() {
         state.dispatch(Action::ExportGraph {
             path: path.clone(),
             spec: Box::new(spec.clone()),
+            data: None,
         });
         let status = state.status().expect("a message");
         assert!(!status.is_error(), "{}", status.text);
@@ -11890,6 +11891,7 @@ fn an_axis_title_with_variables_follows_the_column_header_and_its_undo() {
         state.dispatch(Action::ExportGraph {
             path: path.clone(),
             spec: spec.clone(),
+            data: None,
         });
         let status = state.status().expect("a message");
         assert!(!status.is_error(), "{}", status.text);
@@ -11934,6 +11936,7 @@ fn a_variable_title_of_a_deleted_column_shows_the_broken_reference() {
     state.dispatch(Action::ExportGraph {
         path: path.clone(),
         spec,
+        data: None,
     });
     let svg = std::fs::read_to_string(path).expect("exported file");
     // The title is the first drawn group, before the legend (which names the
@@ -11965,6 +11968,7 @@ fn an_export_that_would_overwrite_an_unseen_file_asks_for_confirmation() {
         state.dispatch(Action::ExportGraph {
             path: dir.path().join(name),
             spec: spec.clone(),
+            data: None,
         });
     };
 
@@ -11997,6 +12001,7 @@ fn the_export_format_follows_the_extension() {
         state.dispatch(Action::ExportGraph {
             path: dir.path().join(name),
             spec: spec.clone(),
+            data: None,
         });
         state.status().expect("a message").clone()
     };
@@ -12040,6 +12045,7 @@ fn the_svg_text_mode_follows_the_preference_and_touches_neither_model_nor_histor
         state.dispatch(Action::ExportGraph {
             path: dir.path().join(name),
             spec: spec.clone(),
+            data: None,
         });
         let status = state.status().expect("a message");
         assert!(!status.is_error(), "{}", status.text);
@@ -16102,6 +16108,8 @@ fn the_folders_follow_their_kind_and_save_as_uses_the_files_own_folder() {
     let export = PickRequest::ExportGraph {
         spec: Box::new(stokesforge_plot::PlotSpec::default()),
         file_name: "g.svg".to_owned(),
+        kind: stokesforge_app_state::export_window::ExportKind::Svg,
+        data: None,
     };
     state.remember_picked_folder(&export, &[PathBuf::from("/figures/g.svg")]);
     assert_eq!(
@@ -16210,6 +16218,8 @@ fn choosing_a_default_starts_in_the_current_one_and_feeds_no_memory() {
         &PickRequest::ExportGraph {
             spec: Box::new(stokesforge_plot::PlotSpec::default()),
             file_name: "g.svg".to_owned(),
+            kind: stokesforge_app_state::export_window::ExportKind::Svg,
+            data: None,
         },
         &[PathBuf::from("/elsewhere/g.svg")],
     );
@@ -22752,4 +22762,256 @@ fn the_missing_face_of_a_graph_font_survives_the_window_close() {
     state.close_plot_settings();
     let said = orange(&state).expect("said again at the close");
     assert!(said.contains("Libertinus Sans"), "{said}");
+}
+
+/// Exports `graph` to `name` in `dir`, with its data when asked.
+fn export_file(
+    state: &mut AppState,
+    graph: stokesforge_core::NodeId,
+    dir: &std::path::Path,
+    name: &str,
+    with_data: bool,
+) -> std::path::PathBuf {
+    let spec = Box::new(graph_spec(state, graph));
+    let path = dir.join(name);
+    state.dispatch(Action::ExportGraph {
+        path: path.clone(),
+        spec,
+        data: with_data.then_some(graph),
+    });
+    path
+}
+
+fn open(state: &mut AppState, path: &std::path::Path) {
+    state.dispatch(Action::OpenProject {
+        path: path.display().to_string(),
+        pending_edits: false,
+    });
+}
+
+/// #576: with `Include data` the exported SVG and PNG carry the graph and its
+/// books; without it they carry nothing; a PDF typed anyway is written without
+/// and says so in orange.
+#[test]
+fn an_export_carries_the_data_only_when_asked() {
+    use stokesforge_persistence::graph_payload::extract;
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (_session, mut state, graph) = demo_with_graph(dir.path());
+    for name in ["a.svg", "a.png"] {
+        let plain = export_file(&mut state, graph, dir.path(), name, false);
+        let plain = std::fs::read(plain).unwrap();
+        assert_eq!(extract(&plain).expect("readable"), None, "{name}");
+        let carrying = export_file(&mut state, graph, dir.path(), name, true);
+        let (project, _) = carried_graph(&std::fs::read(&carrying).unwrap());
+        assert!(project.resolve_path("[Book1]Sheet1!Signal").is_ok());
+        assert_eq!(
+            state.status().expect("a message").text,
+            stokesforge_app_state::tr!(
+                "status-graph-exported-data",
+                path = carrying.display().to_string()
+            )
+        );
+    }
+    let pdf = export_file(&mut state, graph, dir.path(), "a.pdf", true);
+    assert!(std::fs::read(pdf).unwrap().starts_with(b"%PDF"));
+    assert_eq!(state.status().expect("message").level, StatusLevel::Warning);
+
+    state.set_graph_data_limit(64);
+    let over = export_file(&mut state, graph, dir.path(), "b.svg", true);
+    let bytes = std::fs::read(over).unwrap();
+    assert_eq!(extract(&bytes).expect("readable"), None, "over the cap");
+    assert_eq!(state.status().expect("message").level, StatusLevel::Warning);
+}
+
+/// #576: the window opens with the box off, and a PDF carries nothing even
+/// with the box ticked for another format.
+#[test]
+fn the_export_window_opens_without_data_and_a_pdf_carries_none() {
+    use stokesforge_app_state::export_window::ExportKind;
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (_session, mut state, graph) = demo_with_graph(dir.path());
+    let spec = Box::new(graph_spec(&state, graph));
+    state.dispatch(Action::AskExportGraph {
+        graph,
+        spec: spec.clone(),
+    });
+    let window = state.export_graph_window_mut().expect("open");
+    assert_eq!(window.data(), None, "off at each opening");
+    window.include_data = true;
+    assert_eq!(window.data(), Some(graph));
+    window.kind = ExportKind::Pdf;
+    assert_eq!(window.data(), None);
+    state.dispatch(Action::CloseExportGraph);
+    state.dispatch(Action::AskExportGraph { graph, spec });
+    assert!(!state.export_graph_window().expect("open").include_data);
+}
+
+/// #576: File ▸ Open of an image with data gives a new untitled project with
+/// the graph and its books, clean and without a path, so Save asks where.
+#[test]
+fn opening_an_image_with_data_gives_an_untitled_project() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (_session, mut state, graph) = demo_with_graph(dir.path());
+    let image = export_file(&mut state, graph, dir.path(), "figure.PNG", true);
+    state.dispatch(Action::SaveAs {
+        path: dir.path().join("source.stf").display().to_string(),
+    });
+    state.dispatch(Action::AddFolder {
+        parent: state.tree().root(),
+    });
+    state.dispatch(Action::Save);
+
+    open(&mut state, &image);
+    assert!(state.alert().is_none(), "{:?}", state.alert());
+    assert!(state.unsaved_pending().is_none());
+    assert_eq!(state.path(), "", "Save must ask for a path");
+    assert_eq!(state.graphs().len(), 1);
+    assert_eq!(state.take_opened_figure_graph(), Some(state.graphs()[0].0));
+    assert!(
+        state
+            .tree()
+            .node(state.tree().root())
+            .unwrap()
+            .children()
+            .len()
+            == 2
+    );
+    // Clean: nothing to ask before leaving it.
+    state.dispatch(Action::NewProject {
+        pending_edits: false,
+    });
+    assert!(state.unsaved_pending().is_none(), "opened clean");
+}
+
+/// #576: unsaved work is protected as when opening a project.
+#[test]
+fn opening_an_image_with_data_asks_about_unsaved_work() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (_session, mut state, graph) = demo_with_graph(dir.path());
+    let image = export_file(&mut state, graph, dir.path(), "figure.svg", true);
+    let root_children = |state: &AppState| {
+        state
+            .tree()
+            .node(state.tree().root())
+            .unwrap()
+            .children()
+            .len()
+    };
+    state.dispatch(Action::AddFolder {
+        parent: state.tree().root(),
+    });
+    let before = root_children(&state);
+    open(&mut state, &image);
+    assert!(state.unsaved_pending().is_some());
+    assert_eq!(root_children(&state), before, "nothing replaced yet");
+    state.dispatch(Action::ConfirmUnsaved(
+        stokesforge_app_state::state::UnsavedChoice::Discard,
+    ));
+    assert_eq!(root_children(&state), 2);
+}
+
+/// #576: an image that cannot be opened says why, names the user's file, and
+/// leaves the project and its unsaved work alone: no data, a newer envelope, a
+/// newer project inside, a damaged block.
+#[test]
+fn an_image_that_cannot_be_opened_says_why_and_changes_nothing() {
+    use stokesforge_app_state::tr;
+    use stokesforge_persistence::graph_payload::{embed_svg, extract};
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (_session, mut state, graph) = demo_with_graph(dir.path());
+    let plain = export_file(&mut state, graph, dir.path(), "plain.svg", false);
+    let full = export_file(&mut state, graph, dir.path(), "full.svg", true);
+    let svg = std::fs::read(&plain).unwrap();
+    let payload = extract(&std::fs::read(&full).unwrap()).unwrap().unwrap();
+    let write = |name: &str, bytes: Vec<u8>| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path
+    };
+    let mut newer = payload.clone();
+    newer[4] = 9;
+    let newer = write("newer.svg", embed_svg(&svg, &newer).unwrap());
+    // Envelope header (8 bytes), then the .stf magic and its version.
+    let mut newer_inside = payload.clone();
+    assert_eq!(&newer_inside[8..12], b"STKF");
+    newer_inside[12..16].copy_from_slice(&9999u32.to_le_bytes());
+    let newer_inside = write("newer-inside.svg", embed_svg(&svg, &newer_inside).unwrap());
+    let cut = write(
+        "cut.svg",
+        embed_svg(&svg, &payload[..payload.len() / 2]).unwrap(),
+    );
+    state.dispatch(Action::AddFolder {
+        parent: state.tree().root(),
+    });
+    let revision = state.snapshot().revision;
+    let message = |state: &mut AppState, path: &std::path::Path| {
+        open(state, path);
+        assert!(state.unsaved_pending().is_none(), "nothing to ask");
+        let alert = state.alert().expect("an alert").message.clone();
+        state.dispatch(Action::DismissAlert);
+        assert_eq!(state.snapshot().revision, revision);
+        alert
+    };
+    let name = |path: &std::path::Path| path.display().to_string();
+    assert_eq!(
+        message(&mut state, &plain),
+        tr!("error-figure-no-data", path = name(&plain))
+    );
+    assert_eq!(
+        message(&mut state, &newer),
+        tr!("error-figure-newer", path = name(&newer))
+    );
+    let inside = message(&mut state, &newer_inside);
+    assert!(
+        inside.contains(&name(&newer_inside)) && inside.contains("update StokesForge"),
+        "{inside}"
+    );
+    let damaged = message(&mut state, &cut);
+    assert!(
+        damaged.contains(&name(&cut)) && !damaged.contains("graph payload"),
+        "{damaged}"
+    );
+}
+
+/// #576: a dropped image with data asks to be opened (never imported); without
+/// data it stays data to import; with other files it is refused.
+#[test]
+fn a_dropped_image_with_data_is_opened_and_without_data_imported() {
+    let _recipes = isolate_recipe_store();
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (_session, mut state, graph) = demo_with_graph(dir.path());
+    let plain = export_file(&mut state, graph, dir.path(), "plain.png", false);
+    let full = export_file(&mut state, graph, dir.path(), "full.png", true);
+    let drop = |state: &mut AppState, paths: Vec<std::path::PathBuf>| {
+        state.dispatch(Action::DropFiles {
+            paths,
+            target_book: None,
+        });
+    };
+    drop(&mut state, vec![full.clone()]);
+    assert_eq!(state.take_figure_to_open(), Some(full.clone()));
+    assert!(state.import_state().is_none(), "not imported");
+
+    drop(&mut state, vec![full.clone(), plain.clone()]);
+    assert_eq!(state.take_figure_to_open(), None);
+    assert_eq!(
+        state.status().expect("message").text,
+        stokesforge_app_state::tr!("error-figure-drop-several")
+    );
+    assert!(state.import_state().is_none(), "nothing done");
+
+    drop(&mut state, vec![plain]);
+    assert_eq!(state.take_figure_to_open(), None);
+    wait_import(&mut state);
+    assert!(
+        state.import_state().is_some(),
+        "as before: the import window"
+    );
+
+    drop(&mut state, vec![full]);
+    assert_eq!(state.take_figure_to_open(), None, "import window open");
+    assert_eq!(
+        state.dialog_error(),
+        Some(stokesforge_app_state::tr!("error-figure-drop-busy").as_str())
+    );
 }

@@ -20,6 +20,7 @@ window-title-detached = StokesForge — { $name }
 project-open-title = Open Project
 project-save-title = Save Project
 project-file-filter = StokesForge project
+project-open-filter = Project or image with data
 
 ## Menus and actions (#42)
 ## One label per action, shared by the menu bar, the context menus and the
@@ -682,6 +683,13 @@ error-file-unknown-feature = { $path } uses features from a newer version of Sto
 error-graph-data-newer = This image was made by a newer version of StokesForge
 error-graph-data-too-large = The data are larger than { $limit } MiB
 error-graph-data-damaged = The data in this image are damaged: { $detail }
+error-figure-newer = { $path } carries data from a newer version of StokesForge: update StokesForge to open it
+error-figure-too-large = The data in { $path } are larger than { $limit } MiB
+error-figure-damaged = The data in { $path } are damaged: { $detail }
+error-figure-no-data = { $path } is an image without data. Only an SVG or PNG saved with its data can be opened
+error-figure-drop-several = Drop an image with data on its own
+error-figure-drop-busy = Finish what is open or running, then drop the image again
+status-figure-opened = Opened the data of { $path } as a new project
 error-file-changed = { $path } was modified elsewhere since it was opened or saved. Reload it before saving
 error-file-unreadable-target = Cannot save over { $path }: it is a StokesForge file that cannot be read ({ $detail }). Use Save As with another name, or move that file first
 
@@ -1227,6 +1235,13 @@ plot-layer-choice-disabled = This page applies to the whole graph, not to a laye
 # Export
 
 export-dialog-title = Export Graph
+export-format = Format
+export-include-data = Include data
+    .hint = The graph and the workbooks it reads travel with the file: whoever gets the file can open them
+export-data-pdf = A PDF cannot carry data. Choose SVG or PNG
+disabled-export-include-data = A PDF cannot carry data. Choose SVG or PNG
+export-choose-file = Export…
+    .hint = Chooses where to write the file
 
 ## Workbook, Project Manager, notes, colors, console (#45)
 
@@ -2013,6 +2028,8 @@ status-template-deleted = Template “{ $name }” deleted
 error-import-choose-file-first = Choose a file before detecting the header
 error-export-unknown-format = Unknown export format for { $path }. Choose .svg, .pdf or .png
 status-graph-exported = Graph exported to { $path }
+status-graph-exported-data = Graph and its data exported to { $path }
+status-graph-exported-without-data = Graph exported to { $path } without its data: { $cause }
 error-sheet-gone = This sheet is no longer in the project
 error-sheet-no-workbook = This sheet is not in a workbook
 error-column-gone = This column is no longer in the project

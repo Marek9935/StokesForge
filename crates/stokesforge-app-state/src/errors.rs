@@ -369,6 +369,35 @@ pub mod graph_payload {
         }
     }
 
+    /// The sentence of a [`GraphPayloadError`] met while opening the image
+    /// `path`: it names the user's file.
+    pub fn open_message(error: &GraphPayloadError, path: &std::path::Path) -> String {
+        let path = path.display().to_string();
+        match error {
+            GraphPayloadError::NewerVersion { .. } => tr!("error-figure-newer", path = path),
+            GraphPayloadError::TooLarge { limit } => tr!(
+                "error-figure-too-large",
+                path = path,
+                limit = i64::try_from(limit >> 20).unwrap_or(i64::MAX)
+            ),
+            GraphPayloadError::Malformed(detail) => tr!(
+                "error-figure-damaged",
+                path = path,
+                detail = detail.to_string()
+            ),
+            // The image is there; what is inside is not a project.
+            GraphPayloadError::Content(
+                stokesforge_persistence::PersistenceError::NotAStokesForgeFile { .. },
+            ) => tr!(
+                "error-figure-damaged",
+                path = path,
+                detail = "unreadable content"
+            ),
+            GraphPayloadError::Build(source) => super::model::error_message(source),
+            GraphPayloadError::Content(source) => super::file::error_message(source),
+        }
+    }
+
     #[cfg(test)]
     mod tests {
         use super::*;
@@ -390,6 +419,8 @@ pub mod graph_payload {
                 ),
             ] {
                 crate::errors::tests_support::check(&error, &error_message(&error));
+                let opening = open_message(&error, std::path::Path::new("Figure.svg"));
+                crate::errors::tests_support::check(&error, &opening);
             }
         }
     }

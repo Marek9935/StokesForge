@@ -20,6 +20,7 @@ window-title-detached = StokesForge — { $name }
 project-open-title = Ouvrir un projet
 project-save-title = Enregistrer le projet
 project-file-filter = Projet StokesForge
+project-open-filter = Projet ou image avec données
 
 ## Menus et actions (#42)
 
@@ -681,6 +682,13 @@ error-file-unknown-feature = { $path } utilise des fonctions d'une version plus 
 error-graph-data-newer = Cette image vient d'une version plus récente de StokesForge
 error-graph-data-too-large = Les données dépassent { $limit } Mio
 error-graph-data-damaged = Les données de cette image sont abîmées : { $detail }
+error-figure-newer = { $path } contient des données d’une version plus récente de StokesForge : mettez StokesForge à jour pour l’ouvrir
+error-figure-too-large = Les données de { $path } dépassent { $limit } Mio
+error-figure-damaged = Les données de { $path } sont abîmées : { $detail }
+error-figure-no-data = { $path } est une image sans données. Seul un SVG ou un PNG enregistré avec ses données peut être ouvert
+error-figure-drop-several = Déposez seule une image avec données
+error-figure-drop-busy = Terminez ce qui est ouvert ou en cours, puis déposez l’image à nouveau
+status-figure-opened = Données de { $path } ouvertes dans un nouveau projet
 error-file-changed = { $path } a été modifié ailleurs depuis son ouverture ou son enregistrement. Le recharger avant d'enregistrer
 error-file-unreadable-target = Impossible d'enregistrer sur { $path } : c'est un fichier StokesForge illisible ({ $detail }). Utilisez Enregistrer sous avec un autre nom, ou déplacez d'abord ce fichier
 
@@ -1226,6 +1234,13 @@ plot-layer-choice-disabled = Cette page vaut pour tout le graphique, pas pour un
 # Export
 
 export-dialog-title = Exporter le graphique
+export-format = Format
+export-include-data = Inclure les données
+    .hint = Le graphique et les classeurs qu’il lit voyagent avec le fichier : qui reçoit le fichier peut les ouvrir
+export-data-pdf = Un PDF ne peut pas porter de données. Choisissez SVG ou PNG
+disabled-export-include-data = Un PDF ne peut pas porter de données. Choisissez SVG ou PNG
+export-choose-file = Exporter…
+    .hint = Choisit où écrire le fichier
 
 ## Classeur, gestionnaire de projet, notes, couleurs, console (#45)
 
@@ -2012,6 +2027,8 @@ status-template-deleted = Modèle « { $name } » supprimé
 error-import-choose-file-first = Choisir un fichier avant de détecter l'en-tête
 error-export-unknown-format = Format d'export inconnu pour { $path }. Choisir .svg, .pdf ou .png
 status-graph-exported = Graphique exporté dans { $path }
+status-graph-exported-data = Graphique et ses données exportés vers { $path }
+status-graph-exported-without-data = Graphique exporté vers { $path } sans ses données : { $cause }
 error-sheet-gone = Cette feuille n'est plus dans le projet
 error-sheet-no-workbook = Cette feuille n'est dans aucun classeur
 error-column-gone = Cette colonne n'est plus dans le projet

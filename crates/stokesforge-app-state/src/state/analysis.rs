@@ -814,7 +814,7 @@ impl AppState {
 
     fn run_export(&mut self, action: Action) {
         match action {
-            Action::ExportGraph { path, spec } => self.export_graph(path, &spec),
+            Action::ExportGraph { path, spec, data } => self.export_graph(path, &spec, data),
             Action::CopyGraphFigure { spec } => self.copy_graph_figure(&spec, None),
             Action::CopyGraphWithData { graph, spec } => self.copy_graph_figure(&spec, Some(graph)),
             _ => {}
