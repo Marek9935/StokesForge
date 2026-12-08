@@ -6,8 +6,9 @@
 
 use stokesforge_import::origin::synthetic::{
     fpc_encode, lz4_literal, opju_header_code, put_leb, put_zigzag, write_opju,
-    write_opju_with_dataset, write_project, Annotation, Book, Cell, Cells, Column, GraphCurve,
-    GraphLayer, GraphWindow, OpjuNumbers, Project, Sheet, OPJU_TRAILER_LEN, STRING_TABLE_KEY,
+    write_opju_with_bare_dataset, write_opju_with_dataset, write_project, Annotation, Book, Cell,
+    Cells, Column, GraphCurve, GraphLayer, GraphWindow, OpjuAnnotationForm, OpjuNumbers, Project,
+    Sheet, OPJU_TRAILER_LEN, STRING_TABLE_KEY,
 };
 use stokesforge_import::origin::{read_project, OriginDesignation, OriginError, OriginProject};
 
@@ -102,6 +103,9 @@ fn awkward_values() -> Vec<f64> {
     v
 }
 
+/// Distinct values of one between repeated groups.
+const SPEC_SINGLES: [f64; 11] = [1.0, 1.0, 1.0, 7.5, 2.0, 2.0, 2.0, 9.25, 3.0, 3.0, 3.0];
+
 fn rich_project() -> Project {
     let mut x = numbers("A", OriginDesignation::X, &awkward_values());
     x.long_name = "Wavelength".into();
@@ -146,6 +150,10 @@ fn rich_project() -> Project {
     numeric_storage.storage = Cells::Numeric;
     numeric_storage.cells.push(Cell::Text("lost".into()));
     numeric_storage.formula = Some("H/Max(H)".into());
+    let mut spec_singles = numbers("J", OriginDesignation::Y, &SPEC_SINGLES);
+    spec_singles.opju_numbers = OpjuNumbers::ValueSpecSingles;
+    let mut bare = numbers("K", OriginDesignation::Y, &SPEC_SINGLES);
+    bare.opju_numbers = OpjuNumbers::Bare;
     let mut empty = numbers("I", OriginDesignation::Disregard, &[]);
     empty.long_name = "No rows".into();
     let mut horiba = book(
@@ -168,7 +176,7 @@ fn rich_project() -> Project {
                 vec![
                     sheet("Data", vec![x, y, single, mixed]),
                     sheet("Strings", vec![by_reference, singles, text_only]),
-                    sheet("Misc", vec![numeric_storage, empty]),
+                    sheet("Misc", vec![numeric_storage, empty, spec_singles, bare]),
                     sheet("Nothing", vec![]),
                 ],
             ),
@@ -177,6 +185,16 @@ fn rich_project() -> Project {
                 "My_Book",
                 vec![sheet("S", vec![numbers("Z", OriginDesignation::Y, &[9.0])])],
             ),
+            Book {
+                long_name: String::new(),
+                ..book(
+                    "NoLabel",
+                    vec![sheet(
+                        "Plain",
+                        vec![numbers("Q", OriginDesignation::Y, &[4.0])],
+                    )],
+                )
+            },
         ],
         matrices: vec!["Matrix1".into(), "Matrix2".into()],
         graphs: vec!["Graph1".into(), "Graph2".into(), "Graph3".into()],
@@ -193,9 +211,17 @@ fn rich_project() -> Project {
             }],
         }],
         opju_annotations: true,
+        opju_extra_annotations: ALL_FORMS.to_vec(),
         ..Project::default()
     }
 }
+
+const ALL_FORMS: [OpjuAnnotationForm; 4] = [
+    OpjuAnnotationForm::Legend,
+    OpjuAnnotationForm::StoredBlock2,
+    OpjuAnnotationForm::BlobBlock2,
+    OpjuAnnotationForm::AmbiguousBlock2,
+];
 
 #[test]
 fn the_opj_and_the_opju_of_the_same_project_read_equal() {
@@ -204,7 +230,7 @@ fn the_opj_and_the_opju_of_the_same_project_read_equal() {
     let from_opju = read_project(&write_opju(&project)).unwrap();
     assert_eq!(flat(&from_opju), flat(&from_opj));
     assert!(!from_opju.partial);
-    assert_eq!(from_opju.books.len(), 3);
+    assert_eq!(from_opju.books.len(), 4);
     assert_eq!(from_opju.skipped.graphs, 4);
     assert_eq!(from_opju.skipped.matrices, 2);
     // Formulas and graphs are in the twin comparison above, not vacuous.
@@ -555,12 +581,22 @@ fn malformed_cell_blocks_are_errors() {
     put_zigzag(&mut item, 1);
     item.push(0x66);
     assert_unsupported(&block(5, 1, &item), "unknown value tag");
+    // A distinct segment of one value reads a value spec: `0D` is no tag.
     let mut item = run(1, 0);
     put_zigzag(&mut item, -1);
     item.extend_from_slice(&[0x0D, 0x01, 0x05]);
-    assert_unsupported(&block(5, 1, &item), "FPC segment marker");
+    assert_unsupported(&block(5, 1, &item), "unknown value tag");
+    // A longer distinct segment needs the FPC marker `0C`.
+    let mut item = run(2, 0);
+    put_zigzag(&mut item, -2);
+    item.extend_from_slice(&[0x0D, 0x01, 0x05]);
+    assert_unsupported(&block(5, 2, &item), "FPC segment marker");
     assert_unsupported(&block(5, 1, &run(1, 2)), "unknown run kind");
-    assert_unsupported(&block(5, 1, &[0x02, 0x00]), "unknown cell item");
+    // An unknown item is a bare block only as the first item.
+    assert_unsupported(
+        &block(5, 2, &[0x00, 0x00, 0x64, 0x02, 0x00]),
+        "unknown cell item",
+    );
     assert_unsupported(&block(5, 1, &run(5, 0)), "run overruns");
 }
 
@@ -859,4 +895,103 @@ fn an_fpc_segment_is_decoded_by_the_reader_the_same_as_the_writer_encodes_it() {
         })
         .collect();
     assert!(fpc_encode(&pair).len() < pair.len() * 3);
+}
+
+fn values(project: &OriginProject, column: usize) -> Vec<f64> {
+    project.books[0].sheets[0].columns[column].values.clone()
+}
+
+fn bits(values: &[f64]) -> Vec<u64> {
+    values.iter().map(|v| v.to_bits()).collect()
+}
+
+#[test]
+fn a_distinct_segment_of_one_value_is_a_value_spec() {
+    let mut col = numbers("A", OriginDesignation::Y, &SPEC_SINGLES);
+    col.opju_numbers = OpjuNumbers::ValueSpecSingles;
+    let read = read_project(&write_opju(&one_column(col))).unwrap();
+    assert!(!read.partial);
+    assert_eq!(bits(&values(&read, 0)), bits(&SPEC_SINGLES));
+}
+
+#[test]
+fn a_bare_numeric_block_has_no_run_header_and_no_ce_fa() {
+    let mut x = numbers("A", OriginDesignation::X, &SPEC_SINGLES);
+    x.opju_numbers = OpjuNumbers::Bare;
+    let y = numbers("B", OriginDesignation::Y, &[5.0, 6.0]);
+    let project = one_column(x);
+    let mut project = project;
+    project.books[0].sheets[0].columns.push(y);
+    let read = read_project(&write_opju(&project)).unwrap();
+    assert!(!read.partial);
+    assert_eq!(bits(&values(&read, 0)), bits(&SPEC_SINGLES));
+    assert_eq!(values(&read, 1), vec![5.0, 6.0]);
+}
+
+#[test]
+fn a_bare_block_written_by_hand_reads_and_needs_no_marker() {
+    let mut items = Vec::new();
+    put_zigzag(&mut items, 2);
+    items.push(0x64);
+    let cells = block(5, 2, &items);
+    let bytes = write_opju_with_bare_dataset(&opju_header_code("Book1_A"), &cells, &[]);
+    assert!(read_project(&bytes).is_ok());
+    // The same bytes with the marker of a regular dataset are not a dataset.
+    assert!(read_project(&dataset_with_cells(&cells)).is_err());
+}
+
+fn formula_project(forms: &[OpjuAnnotationForm]) -> Project {
+    let mut y = numbers("B", OriginDesignation::Y, &[1.0, 2.0]);
+    y.formula = Some("col(A)*2".into());
+    let mut project = one_column(numbers("A", OriginDesignation::X, &[1.0, 2.0]));
+    project.books[0].sheets[0].columns.push(y);
+    project.opju_annotations = true;
+    project.opju_extra_annotations = forms.to_vec();
+    project
+}
+
+#[test]
+fn every_annotation_form_leaves_the_next_formula_readable() {
+    for form in ALL_FORMS {
+        let read = read_project(&write_opju(&formula_project(&[form]))).unwrap();
+        assert!(!read.partial, "{form:?}");
+        assert!(
+            read.books[0].sheets[0].columns[1].formula.is_some(),
+            "{form:?}"
+        );
+    }
+    let read = read_project(&write_opju(&formula_project(&ALL_FORMS))).unwrap();
+    assert!(!read.partial);
+}
+
+#[test]
+fn a_block_2_that_reads_both_ways_is_the_lz4_value() {
+    // Read as a blob it would swallow block 3 and the formula after it.
+    let read = read_project(&write_opju(&formula_project(&[
+        OpjuAnnotationForm::AmbiguousBlock2,
+    ])))
+    .unwrap();
+    assert!(!read.partial);
+    assert!(read.books[0].sheets[0].columns[1].formula.is_some());
+}
+
+#[test]
+fn an_empty_window_label_is_the_single_byte_zero() {
+    let mut project = one_column(numbers("A", OriginDesignation::X, &[1.0]));
+    project.books[0].long_name = String::new();
+    project.books[0].sheets[0].columns[0].unit = "nm".into();
+    project.graph_windows = vec![GraphWindow {
+        short_name: "G".into(),
+        long_name: String::new(),
+        layers: vec![GraphLayer {
+            name: "L".into(),
+            curves: vec![GraphCurve::new(1, 1)],
+        }],
+    }];
+    let read = read_project(&write_opju(&project)).unwrap();
+    assert!(!read.partial);
+    assert_eq!(read.books[0].long_name, "");
+    assert_eq!(read.books[0].sheets[0].name, "Data");
+    assert_eq!(read.books[0].sheets[0].columns[0].unit, "nm");
+    assert_eq!(read.graphs.len(), 1);
 }

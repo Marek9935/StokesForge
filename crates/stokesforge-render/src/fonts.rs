@@ -313,6 +313,54 @@ pub(crate) fn load_system_font(name: &str) -> Option<FontData> {
     })
 }
 
+/// Every face of the system family `name` (Regular, Bold, Italic, Bold Italic,
+/// and also Light, Condensed, ...) as shared raw bytes plus the face index
+/// inside the file (#574).
+///
+/// Typst's own font picker chooses among them by style, stretch and weight,
+/// so `#strong[...]` and `#emph[...]` on a system font reach the real Bold and
+/// Italic faces. [`load_system_font`] returns a single face (the Regular one)
+/// and stays the loader of the screen side. A family with only a Regular face
+/// gives a single entry (no faked bold). The bytes of one file are read once
+/// and shared by all its faces; an unreadable face is skipped, never an error
+/// (invariant 10). Unknown name: empty.
+pub(crate) fn family_faces(database: &fontdb::Database, name: &str) -> Vec<(Arc<[u8]>, u32)> {
+    let mut by_file: Vec<(std::path::PathBuf, Option<Arc<[u8]>>)> = Vec::new();
+    let mut faces = Vec::new();
+    for info in database
+        .faces()
+        .filter(|face| face.families.iter().any(|(family, _)| family == name))
+    {
+        let path = match &info.source {
+            fontdb::Source::File(path) => Some(path.clone()),
+            fontdb::Source::SharedFile(path, _) => Some(path.clone()),
+            fontdb::Source::Binary(_) => None,
+        };
+        let cached = path
+            .as_ref()
+            .and_then(|path| by_file.iter().find(|(known, _)| known == path));
+        let bytes = match cached {
+            Some((_, bytes)) => bytes.clone(),
+            None => {
+                let bytes = database.with_face_data(info.id, |bytes, _| Arc::<[u8]>::from(bytes));
+                if let Some(path) = path {
+                    by_file.push((path, bytes.clone()));
+                }
+                bytes
+            }
+        };
+        if let Some(bytes) = bytes {
+            faces.push((bytes, info.index));
+        }
+    }
+    faces
+}
+
+/// [`family_faces`] on the system database of the process.
+pub(crate) fn system_family_faces(name: &str) -> Vec<(Arc<[u8]>, u32)> {
+    family_faces(system_database(), name)
+}
+
 /// The system font database, scanned **once** per process: the scan costs
 /// from a few tens of milliseconds to a second, and serves both the
 /// resolution of a font by its name and the list offered by the text format
@@ -371,6 +419,38 @@ pub struct FamilyEntry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn noto_database() -> fontdb::Database {
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/fonts/noto-sans");
+        let mut database = fontdb::Database::new();
+        database
+            .load_font_file(dir.join("NotoSans-Variable.ttf"))
+            .unwrap();
+        database
+            .load_font_file(dir.join("NotoSans-Italic-Variable.ttf"))
+            .unwrap();
+        database
+    }
+
+    /// #574: a family brings all its faces (here the upright and italic files).
+    #[test]
+    fn a_family_brings_all_its_faces() {
+        let database = noto_database();
+        let faces = family_faces(&database, "Noto Sans");
+        assert_eq!(faces.len(), 2);
+        let italics = database
+            .faces()
+            .filter(|face| face.style == fontdb::Style::Italic)
+            .count();
+        assert_eq!(italics, 1);
+    }
+
+    /// An unknown family has no face and does not panic.
+    #[test]
+    fn an_unknown_family_has_no_face() {
+        assert!(family_faces(&noto_database(), "No Such Family 574").is_empty());
+    }
 
     /// Point 1 of the user request: with nothing specified, it is Noto.
     #[test]
