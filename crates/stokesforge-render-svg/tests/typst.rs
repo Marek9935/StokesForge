@@ -539,3 +539,53 @@ fn a_larger_text_scale_thins_the_ticks_out() {
     assert!(scaled < plain, "{scaled} texts at 300 %, {plain} at 100 %");
     assert!(scaled <= 10, "{scaled} texts at 300 %");
 }
+
+/// A proportional system family with a regular and a bold face, if the machine
+/// has one (#574).
+fn system_family_with_bold() -> Option<String> {
+    let mut database = fontdb::Database::new();
+    database.load_system_fonts();
+    let mut names: Vec<String> = database
+        .faces()
+        .filter_map(|face| face.families.first().map(|(name, _)| name.clone()))
+        .collect();
+    names.sort();
+    names.dedup();
+    names.into_iter().find(|name| {
+        let faces: Vec<_> = database
+            .faces()
+            .filter(|face| face.families.iter().any(|(family, _)| family == name))
+            .collect();
+        faces
+            .iter()
+            .any(|f| f.weight.0 <= 400 && f.style == fontdb::Style::Normal)
+            && faces
+                .iter()
+                .any(|f| f.weight.0 >= 600 && f.style == fontdb::Style::Normal)
+    })
+}
+
+/// #574: a bold title in an installed system font is written with weight 700
+/// in the SVG text, not 400 (only the Regular face used to reach Typst).
+#[test]
+fn a_bold_title_in_a_system_font_is_exported_bold() {
+    use stokesforge_render_svg::SvgTextMode::Text;
+    let Some(family) = system_family_with_bold() else {
+        eprintln!("no system family with a bold face: test skipped");
+        return;
+    };
+    eprintln!("system family used: {family}");
+    let mut spec = rich_spec();
+    spec.title = format!("#text(font: \"{family}\")[#strong[Boldtitle]]");
+    let svg = svg_mode(&spec, Text);
+    let tag = text_tag(&svg, "Boldtitle").expect("title missing");
+    assert_eq!(attribute(tag, "font-weight"), Some("700"), "{tag}");
+    assert!(
+        attribute(tag, "font-family").unwrap().contains(&family),
+        "{tag}"
+    );
+    spec.title = format!("#text(font: \"{family}\")[Plaintitle]");
+    let svg = svg_mode(&spec, Text);
+    let tag = text_tag(&svg, "Plaintitle").expect("title missing");
+    assert_eq!(attribute(tag, "font-weight"), None, "{tag}");
+}
