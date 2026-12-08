@@ -589,3 +589,20 @@ fn a_bold_title_in_a_system_font_is_exported_bold() {
     let tag = text_tag(&svg, "Plaintitle").expect("title missing");
     assert_eq!(attribute(tag, "font-weight"), None, "{tag}");
 }
+
+/// #584: a bold title in the embedded Fira Sans (the graph font, no
+/// `#text(font:)`) is written with weight 700 and the family Fira Sans.
+#[test]
+fn a_bold_title_in_an_embedded_family_is_exported_bold() {
+    use stokesforge_render_svg::SvgTextMode::Text;
+    let mut spec = rich_spec();
+    spec.text_font = "Fira Sans".to_owned();
+    spec.title = "#strong[Boldtitle]".to_owned();
+    let svg = svg_mode(&spec, Text);
+    let tag = text_tag(&svg, "Boldtitle").expect("title missing");
+    assert_eq!(attribute(tag, "font-weight"), Some("700"), "{tag}");
+    assert!(
+        attribute(tag, "font-family").unwrap().contains("Fira Sans"),
+        "{tag}"
+    );
+}
