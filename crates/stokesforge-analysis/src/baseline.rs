@@ -365,12 +365,8 @@ mod tests {
     }
 
     #[test]
-    fn segments_survive_an_overflowing_x_difference() {
+    fn segments_survive_an_overflowing_x_or_y_difference() {
         assert_eq!(segments(&[(-1e308, 0.0), (1e308, 2.0)], 0.0), 1.0);
-    }
-
-    #[test]
-    fn segments_survive_an_overflowing_y_difference() {
         assert_eq!(segments(&[(0.0, -1e308), (1.0, 1e308)], 0.5), 0.0);
     }
 
