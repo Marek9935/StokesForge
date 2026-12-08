@@ -26,6 +26,7 @@ without a message, see `docs/persistence.md`).
 
 ### Fixed
 
+- A bold or italic word in the default font (Noto Sans) stays bold or italic in the exported SVG with selectable text, in Copy Graph, and in the PDF (#586). The PDF export now goes through krilla, the successor of the archived svg2pdf; the PDF text stays selectable and the file has no producer name.
 - More Origin `.opju` files open completely (#580): five byte forms of the format that were refused or cut the windows short are read (a distinct numeric segment of one value, a numeric block without a run header, a non-empty tail on legend annotations, a stored or blob second block, an empty window label). Imports of such files now bring their sheet names, units and formulas.
 - Stop works during the very first script run of a session, console or file (#552); a Stop clicked while Python is still starting takes effect as soon as the script runs and does not carry over to the next run.
 - On Linux the embedded Python runs in UTF-8 mode (#552): a script in a folder with accents can import its sibling modules, and `open()` without `encoding=` reads UTF-8 text. Windows is unchanged.

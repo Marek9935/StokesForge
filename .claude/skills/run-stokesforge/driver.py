@@ -385,7 +385,7 @@ def type_text(text):
     names = {" ": "space", ".": "period", ",": "comma", "-": "minus", "_": "underscore",
              "=": "equal", "(": "parenleft", ")": "parenright", "\n": "Return", "/": "slash",
              "#": "numbersign", '"': "quotedbl", ":": "colon", "[": "bracketleft",
-             "]": "bracketright", "!": "exclam"}
+             "]": "bracketright", "!": "exclam", "*": "asterisk", "$": "dollar", "^": "asciicircum"}
     for c in text:
         press(d, names.get(c, c))
     time.sleep(0.8)

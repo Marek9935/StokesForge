@@ -19,7 +19,7 @@
 //!
 //! # PDF and PNG
 //!
-//! PDF export (`svg2pdf`, module [`pdf`]) is phase R6: a conversion of the
+//! PDF export (`krilla-svg`, module [`pdf`]) is phase R6: a conversion of the
 //! `String` that [`render_to_string`] already returns, not a third
 //! backend — see the module documentation for what that implies.
 //! PNG export (`resvg`, module [`png`], added after the roadmap) follows
