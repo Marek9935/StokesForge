@@ -192,6 +192,10 @@ fn warning_to_record(w: &Warning) -> WarningRecord {
             kind: "signal_rescaled".into(),
             count: 0,
         },
+        Warning::ReducedChi2TooLarge => WarningRecord {
+            kind: "reduced_chi2_too_large".into(),
+            count: 0,
+        },
     }
 }
 
@@ -207,6 +211,7 @@ fn record_to_warning(r: &WarningRecord) -> Option<Warning> {
         "division_by_zero" => Some(Warning::DivisionByZero(r.count as usize)),
         "shifted_x" => Some(Warning::ShiftedX),
         "signal_rescaled" => Some(Warning::SignalRescaled),
+        "reduced_chi2_too_large" => Some(Warning::ReducedChi2TooLarge),
         _ => None,
     }
 }
@@ -956,6 +961,7 @@ mod tests {
             Warning::DivisionByZero(_) => 7,
             Warning::ShiftedX => 8,
             Warning::SignalRescaled => 9,
+            Warning::ReducedChi2TooLarge => 10,
         }
     }
 
@@ -967,6 +973,7 @@ mod tests {
             Warning::IrfTruncated,
             Warning::ShiftedX,
             Warning::SignalRescaled,
+            Warning::ReducedChi2TooLarge,
         ];
         for n in [0, 1, 2, 3, 17, u32::MAX as usize, usize::MAX] {
             all.push(Warning::NegativeClipped(n));
@@ -1001,6 +1008,7 @@ mod tests {
             (Warning::DivisionByZero(1), "division_by_zero", 1),
             (Warning::ShiftedX, "shifted_x", 0),
             (Warning::SignalRescaled, "signal_rescaled", 0),
+            (Warning::ReducedChi2TooLarge, "reduced_chi2_too_large", 0),
         ];
         for (w, kind, count) in expected {
             let r = warning_to_record(&w);

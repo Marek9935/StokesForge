@@ -141,6 +141,7 @@ pub(super) fn warning_text(warning: &Warning) -> String {
         ),
         Warning::ShiftedX => tr!("analysis-warning-shifted-x"),
         Warning::SignalRescaled => tr!("analysis-warning-signal-rescaled"),
+        Warning::ReducedChi2TooLarge => tr!("analysis-warning-reduced-chi2-too-large"),
     }
 }
 
@@ -480,6 +481,10 @@ mod tests {
             (
                 Warning::SignalRescaled,
                 tr!(in &loader; "analysis-warning-signal-rescaled"),
+            ),
+            (
+                Warning::ReducedChi2TooLarge,
+                tr!(in &loader; "analysis-warning-reduced-chi2-too-large"),
             ),
         ];
         for (warning, text) in &expected {
