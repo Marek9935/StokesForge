@@ -8,7 +8,8 @@
 //! peaks is a linked width (#189). The engine knows neither model nor peak.
 //!
 //! Derivatives by central differences (step relative to the parameter, **refined** as long
-//! as the derivatives at `h` and `h/4` diverge beyond rounding, #294): free
+//! as the derivatives at `h` and `h/4` diverge beyond rounding, #294; the floor of
+//! the step comes from the scale of the slot's own kind, Y or X, #591): free
 //! models have no analytic derivative, and a single calculation path
 //! is better than two (built-in model, free model). Bounds are enforced
 //! by projecting the step.
@@ -23,6 +24,18 @@
 use crate::error::AnalysisError;
 use crate::linalg::{invert, least_squares, Matrix};
 
+/// Which scale sets the floor of the difference step of a slot (#591).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum StepScale {
+    /// In the units of Y (amplitude, offset, slope): scale of the Y values.
+    Y,
+    /// In the units of X (center, width, decay time): span of the X values.
+    X,
+    /// Unknown units (exponent, free model): the largest free parameter.
+    #[default]
+    Other,
+}
+
 /// A parameter slot.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Slot {
@@ -31,6 +44,8 @@ pub struct Slot {
     pub fixed: bool,
     pub min: f64,
     pub max: f64,
+    /// Scale of the difference-step floor (#591).
+    pub step: StepScale,
 }
 
 impl Slot {
@@ -41,7 +56,14 @@ impl Slot {
             fixed: false,
             min: f64::NEG_INFINITY,
             max: f64::INFINITY,
+            step: StepScale::Other,
         }
+    }
+
+    /// The same slot, with the scale of its difference step.
+    pub fn with_step(mut self, step: StepScale) -> Self {
+        self.step = step;
+        self
     }
 }
 
@@ -215,6 +237,7 @@ pub fn solve_problem(
         })
         .sum();
 
+    let scales = Scales::of(terms);
     let mut lambda = 1e-3;
     let mut iterations = 0;
     let mut converged = false;
@@ -226,7 +249,7 @@ pub fn solve_problem(
     let mut jac = Matrix::zeros(m, free.len());
     while iterations < opts.max_iterations {
         iterations += 1;
-        jacobian(terms, &values, slots, &free, &mut jac, &mut buf);
+        jacobian(terms, &values, slots, &free, &scales, &mut jac, &mut buf);
         let a = jac.gram();
         let g = jac.transpose_mul(&r);
         // A non-finite value in the gradient or the Gram matrix would escape the `max` fold
@@ -263,20 +286,44 @@ pub fn solve_problem(
             // of each parameter, with no absolute floor (the Jacobian
             // columns can differ by twenty orders of magnitude); a zero
             // column takes 1.
+            //
+            // The columns are **equilibrated** (divided by their norm, #591):
+            // a Gaussian of height 1e15 has columns of 1e15 for its center
+            // and width and of 1 for its amplitude and offset, and `least_squares`
+            // refuses a diagonal below 1e-13 of the largest. The step is the
+            // same, only the arithmetic is scaled.
             let n = free.len();
+            let col_norm: Vec<f64> = (0..n)
+                .map(|k| {
+                    let d = a.get(k, k).sqrt();
+                    if d.is_finite() && d > 0.0 {
+                        d
+                    } else {
+                        1.0
+                    }
+                })
+                .collect();
             let mut aug = Matrix::zeros(m + n, n);
             let mut rhs = vec![0.0; m + n];
             for row in 0..m {
                 for k in 0..n {
-                    aug.set(row, k, jac.get(row, k));
+                    aug.set(row, k, jac.get(row, k) / col_norm[k]);
                 }
                 rhs[row] = -r[row];
             }
             for i in 0..n {
                 let d = if a.get(i, i) > 0.0 { a.get(i, i) } else { 1.0 };
-                aug.set(m + i, i, (lambda * d).sqrt());
+                aug.set(m + i, i, (lambda * d).sqrt() / col_norm[i]);
             }
-            let Some(step) = least_squares(&aug, &rhs).map(|ls| ls.coefficients) else {
+            let Some(step) = least_squares(&aug, &rhs)
+                .map(|ls| ls.coefficients)
+                .map(|c| {
+                    c.iter()
+                        .zip(&col_norm)
+                        .map(|(c, s)| c / s)
+                        .collect::<Vec<f64>>()
+                })
+            else {
                 lambda *= 10.0;
                 continue;
             };
@@ -345,7 +392,7 @@ pub fn solve_problem(
     }
 
     // Covariance at the point found.
-    jacobian(terms, &values, slots, &free, &mut jac, &mut buf);
+    jacobian(terms, &values, slots, &free, &scales, &mut jac, &mut buf);
     let dof = m.saturating_sub(free.len());
     let reduced_chi2 = if dof > 0 { chi2 / dof as f64 } else { f64::NAN };
     let mut errors = vec![None; slots.len()];
@@ -475,11 +522,23 @@ fn determined_columns(jac: &Matrix) -> Vec<bool> {
 /// step is therefore **refined**: as long as the derivative at `h` and the one at `h/4`
 /// diverge, the finer step is kept. A model that is smooth at the scale of the step
 /// keeps its original step, identically.
+///
+/// The floor of the step (`1e-2` of a scale) used to be the largest free
+/// parameter for every slot (#591): a Gaussian of height 1e9 got a step of 10
+/// on its width, cut by the bound to 0 (`0/0`, `ModelNotEvaluable`), and a step
+/// wider than the peak on its center. The floor now comes from the scale of the
+/// slot's own kind ([`StepScale`]): Y for an amplitude, the span of X for a center
+/// or a width; a scale that is 0 or not finite falls back to the largest
+/// parameter. A slot of unknown kind takes its own relative step first, the
+/// largest-parameter rule only when its value is 0 or its column is lost in
+/// rounding. A step never reaches a bound the value is strictly inside of.
+/// Never an absolute floor.
 fn jacobian(
     terms: &[Term<'_>],
     values: &[f64],
     slots: &[Slot],
     free: &[usize],
+    scales: &Scales,
     jac: &mut Matrix,
     buf: &mut Vec<f64>,
 ) {
@@ -487,40 +546,125 @@ fn jacobian(
     let (mut plus, mut minus) = (Vec::new(), Vec::new());
     let mut work = values.to_vec();
     for (k, &i) in free.iter().enumerate() {
-        // Step relative to the scale of the parameters; the absolute fallback is only used if
-        // all are zero (never a floor that would crush values at 1e-12).
-        let mut h = 1e-6
-            * values[i]
-                .abs()
-                .max(1e-2 * pmax)
-                .max(if pmax > 0.0 { 0.0 } else { 1e-9 });
-        let mut coarse = column(terms, &mut work, slots, i, h, buf, &mut plus, &mut minus);
-        for _ in 0..MAX_STEP_REFINEMENTS {
-            // Refining a step does not make a non-finite derivative fine.
-            if !h.is_finite() || coarse.values.iter().any(|v| !v.is_finite()) {
-                break;
+        // Step relative to the value, floored by a scale; the absolute fallback is only used
+        // if every scale is zero (never a floor that would crush values at 1e-12).
+        let pmax_h = |v: f64, floor: f64| {
+            1e-6 * v.abs().max(floor).max(if floor > 0.0 { 0.0 } else { 1e-9 })
+        };
+        let col = match slots[i].step {
+            StepScale::Y | StepScale::X => {
+                let scale = scales.of_slot(&slots[i]).unwrap_or(pmax);
+                let h = pmax_h(values[i], 1e-2 * scale);
+                refined_column(terms, &mut work, slots, i, h, buf, &mut plus, &mut minus)
             }
-            let fine_h = h / STEP_REFINEMENT_RATIO;
-            let fine = column(
-                terms, &mut work, slots, i, fine_h, buf, &mut plus, &mut minus,
-            );
-            // A difference explained by rounding is not a disagreement: without
-            // this, a start at zero (step of 1e-15) would go down into the noise.
-            let gap = (coarse.values.iter().zip(&coarse.noise))
-                .zip(fine.values.iter().zip(&fine.noise))
-                .map(|((c, nc), (f, nf))| ((c - f).abs() - nc - nf).max(0.0).powi(2))
-                .sum::<f64>();
-            let scale = (coarse.values.iter().chain(&fine.values))
-                .map(|v| v * v)
-                .sum::<f64>();
-            if gap <= STEP_AGREEMENT * STEP_AGREEMENT * scale {
-                break;
+            StepScale::Other => {
+                // Unknown kind (#591): the slot's own relative step first; the
+                // largest-parameter rule when the value is 0 or when the
+                // column is lost in rounding. The only place of this rule.
+                let fallback = pmax_h(values[i], 1e-2 * pmax);
+                if values[i] == 0.0 {
+                    refined_column(
+                        terms, &mut work, slots, i, fallback, buf, &mut plus, &mut minus,
+                    )
+                } else {
+                    let own = refined_column(
+                        terms,
+                        &mut work,
+                        slots,
+                        i,
+                        1e-6 * values[i].abs(),
+                        buf,
+                        &mut plus,
+                        &mut minus,
+                    );
+                    let lost = own
+                        .values
+                        .iter()
+                        .zip(&own.noise)
+                        .all(|(d, n)| d.abs() <= *n);
+                    if lost {
+                        refined_column(
+                            terms, &mut work, slots, i, fallback, buf, &mut plus, &mut minus,
+                        )
+                    } else {
+                        own
+                    }
+                }
             }
-            (h, coarse) = (fine_h, fine);
-        }
-        for (row, d) in coarse.values.iter().enumerate() {
+        };
+        for (row, d) in col.values.iter().enumerate() {
             jac.set(row, k, *d);
         }
+    }
+}
+
+/// Column of slot `i` from the step `h`, refined while the derivatives at `h`
+/// and `h/4` disagree beyond rounding (#294).
+#[allow(clippy::too_many_arguments)]
+fn refined_column(
+    terms: &[Term<'_>],
+    work: &mut [f64],
+    slots: &[Slot],
+    i: usize,
+    mut h: f64,
+    buf: &mut Vec<f64>,
+    plus: &mut Vec<f64>,
+    minus: &mut Vec<f64>,
+) -> Column {
+    let mut coarse = column(terms, work, slots, i, h, buf, plus, minus);
+    for _ in 0..MAX_STEP_REFINEMENTS {
+        // Refining a step does not make a non-finite derivative fine.
+        if !h.is_finite() || coarse.values.iter().any(|v| !v.is_finite()) {
+            break;
+        }
+        let fine_h = h / STEP_REFINEMENT_RATIO;
+        let fine = column(terms, work, slots, i, fine_h, buf, plus, minus);
+        // A difference explained by rounding is not a disagreement: without
+        // this, a start at zero (step of 1e-15) would go down into the noise.
+        let gap = (coarse.values.iter().zip(&coarse.noise))
+            .zip(fine.values.iter().zip(&fine.noise))
+            .map(|((c, nc), (f, nf))| ((c - f).abs() - nc - nf).max(0.0).powi(2))
+            .sum::<f64>();
+        let scale = (coarse.values.iter().chain(&fine.values))
+            .map(|v| v * v)
+            .sum::<f64>();
+        if gap <= STEP_AGREEMENT * STEP_AGREEMENT * scale {
+            break;
+        }
+        (h, coarse) = (fine_h, fine);
+    }
+    coarse
+}
+
+/// Scales of Y and of X of a problem, read from its terms (#591).
+struct Scales {
+    y: f64,
+    x: f64,
+}
+
+impl Scales {
+    fn of(terms: &[Term<'_>]) -> Self {
+        let y = (terms.iter().flat_map(|t| t.y))
+            .filter(|v| v.is_finite())
+            .fold(0.0_f64, |a, v| a.max(v.abs()));
+        let (lo, hi) = (terms.iter().flat_map(|t| t.x))
+            .filter(|v| v.is_finite())
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), &v| {
+                (l.min(v), h.max(v))
+            });
+        Self { y, x: hi - lo }
+    }
+
+    /// Scale of the kind of `slot`; `None` (largest-parameter rule) for an
+    /// unknown kind or a scale that is 0 or not finite.
+    fn of_slot(&self, slot: &Slot) -> Option<f64> {
+        let scale = match slot.step {
+            StepScale::Y => self.y,
+            StepScale::X => self.x,
+            // The only place of the rule for slots of unknown kind (#591).
+            StepScale::Other => return None,
+        };
+        (scale.is_finite() && scale > 0.0).then_some(scale)
     }
 }
 
@@ -550,6 +694,15 @@ fn column(
     minus: &mut Vec<f64>,
 ) -> Column {
     let value = work[i];
+    // Strictly inside a bound, the step never reaches it (it would turn a
+    // width into 0, #591); at a bound, off-center difference.
+    let mut h = h;
+    if value > slots[i].min {
+        h = h.min((value - slots[i].min) / 2.0);
+    }
+    if value < slots[i].max {
+        h = h.min((slots[i].max - value) / 2.0);
+    }
     // The step does not leave the bounds: at a bound, off-center difference.
     let hi = (value + h).min(slots[i].max);
     let lo = (value - h).max(slots[i].min);
@@ -1190,5 +1343,40 @@ mod tests {
             solve_problem(&[Slot::new("a", 0.0)], &[term], Options::default()).unwrap_err(),
             AnalysisError::ModelNotEvaluable
         );
+    }
+
+    /// #591: a step that would reach a bound the value is strictly inside of
+    /// (here a width, `0/0` at its bound) is cut to half the distance.
+    #[test]
+    fn the_difference_step_never_reaches_a_bound() {
+        let x = vec![4.0, 5.0, 6.0];
+        let y = vec![0.1, 1.0, 0.1];
+        let term = Term {
+            x: &x,
+            y: &y,
+            sigma: None,
+            eval: Box::new(|p: &[f64], out: &mut [f64]| {
+                for (o, v) in out.iter_mut().zip(&x) {
+                    *o = libm::exp(-((v - 5.0) / p[0]).powi(2));
+                }
+            }),
+        };
+        let mut w = Slot::new("w", 1.0);
+        w.min = 0.0;
+        let slots = vec![w];
+        let (mut buf, mut plus, mut minus) = (Vec::new(), Vec::new(), Vec::new());
+        // A step of 10 would clamp the lower point to the bound: 0/0 at x = 5.
+        let mut work = vec![1.0];
+        let col = column(
+            &[term],
+            &mut work,
+            &slots,
+            0,
+            10.0,
+            &mut buf,
+            &mut plus,
+            &mut minus,
+        );
+        assert!(col.values.iter().all(|v| v.is_finite()), "{:?}", col.values);
     }
 }

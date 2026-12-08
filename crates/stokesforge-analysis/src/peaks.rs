@@ -14,7 +14,7 @@ use crate::error::AnalysisError;
 use crate::model::peak_guess;
 use crate::scale::{back, back_opt, back_square, rescale_exponent, scaled_down};
 use crate::series::Series;
-use crate::solver::{solve_problem, Options, Slot, Term};
+use crate::solver::{solve_problem, Options, Slot, StepScale, Term};
 use crate::voigt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -322,10 +322,10 @@ fn decompose_unscaled(series: &Series, spec: &PeaksSpec) -> Result<PeaksFit, Ana
     let mut slots: Vec<Slot> = Vec::new();
     match spec.background {
         PeakBackground::None => {}
-        PeakBackground::Constant => slots.push(Slot::new("y0", ymin)),
+        PeakBackground::Constant => slots.push(Slot::new("y0", ymin).with_step(StepScale::Y)),
         PeakBackground::Linear => {
-            slots.push(Slot::new("y0", ymin));
-            slots.push(Slot::new("slope", 0.0));
+            slots.push(Slot::new("y0", ymin).with_step(StepScale::Y));
+            slots.push(Slot::new("slope", 0.0).with_step(StepScale::Y));
         }
     }
     let bg_n = spec.background.param_count();
@@ -357,9 +357,9 @@ fn decompose_unscaled(series: &Series, spec: &PeaksSpec) -> Result<PeaksFit, Ana
             .unwrap_or_else(|| s.y.get(near).copied().unwrap_or(0.0) - base_guess);
         let fwhm0 = seed.fwhm.unwrap_or(default_width);
         let h_slot = slots.len();
-        slots.push(Slot::new(format!("A{}", i + 1), h0));
+        slots.push(Slot::new(format!("A{}", i + 1), h0).with_step(StepScale::Y));
         let c_slot = slots.len();
-        let mut cs = Slot::new(format!("xc{}", i + 1), seed.center);
+        let mut cs = Slot::new(format!("xc{}", i + 1), seed.center).with_step(StepScale::X);
         if let Some(win) = spec.center_window {
             cs.min = seed.center - win.abs();
             cs.max = seed.center + win.abs();
@@ -384,6 +384,7 @@ fn decompose_unscaled(series: &Series, spec: &PeaksSpec) -> Result<PeaksFit, Ana
                     fwhm0
                 },
             );
+            w.step = StepScale::X;
             w.min = min_width;
             slots.push(w);
             ws.push(slots.len() - 1);
@@ -721,18 +722,18 @@ mod tests {
         // without returning a wrong fit (current behavior pinned). An
         // infinite width gives a non-finite slope: model not evaluable (C6).
         let s = a_gaussian();
-        for fwhm in [f64::MIN_POSITIVE, 1e-300, 1e-9, f64::NAN, f64::INFINITY] {
-            let expected = if fwhm.is_infinite() {
-                AnalysisError::ModelNotEvaluable
-            } else {
-                AnalysisError::SingularSystem
-            };
+        for fwhm in [f64::MIN_POSITIVE, 1e-300, 1e-9, f64::NAN] {
             assert_eq!(
                 decompose(&s, &seed_spec(None, Some(fwhm))).unwrap_err(),
-                expected,
+                AnalysisError::SingularSystem,
                 "fwhm = {fwhm:e}"
             );
         }
+        // An infinite width: the center has its own finite step since #591, so
+        // the flat peak is no longer a non-finite slope for the whole problem;
+        // the result is flagged (plateau, undetermined slots), never silent.
+        let r = decompose(&s, &seed_spec(None, Some(f64::INFINITY))).unwrap();
+        assert!(r.plateau && r.undetermined > 0, "{r:?}");
     }
 
     #[test]

@@ -453,3 +453,13 @@ fn a_free_degree_two_polynomial_reaches_the_chi2_of_the_polynomial_model() {
         );
     }
 }
+
+/// #591: the center and the width take their step floor from the span of X
+/// and not from the largest parameter (the offset itself). No offset tells the
+/// two rules apart (the relative step of the center already follows the
+/// offset): this pins that the new rule keeps the offsets that held, up to
+/// 6e6 (1e7 and above stall, as before).
+#[test]
+fn a_gaussian_offset_by_six_million_recovers_its_parameters() {
+    check_gaussian(6e6);
+}

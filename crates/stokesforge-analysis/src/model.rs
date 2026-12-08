@@ -10,6 +10,7 @@ use crate::expr::Expr;
 use crate::linalg::{least_squares, Matrix};
 use crate::ops::MAX_DEGREE;
 use crate::series::Series;
+use crate::solver::StepScale;
 
 /// A curve model `y = f(x; p)`.
 #[derive(Debug, Clone, PartialEq)]
@@ -189,6 +190,24 @@ impl CompiledModel {
             Model::Exponential2 => Some(vec![true, true, false, true, false]),
             Model::Gaussian | Model::Lorentzian => Some(vec![true, true, false, false]),
             Model::Custom { .. } => None,
+        }
+    }
+
+    /// For each parameter, the scale that sets the floor of its difference
+    /// step in the solver (#591): Y for what [`Self::y_unit_params`] marks, X
+    /// for centres, widths and decay times, otherwise unknown (`Other`: the
+    /// exponent of a power law, every parameter of a free model).
+    pub fn param_scales(&self) -> Vec<StepScale> {
+        use StepScale::{Other, X, Y};
+        match &self.model {
+            Model::Linear | Model::Logarithm => vec![Y, Y],
+            Model::Polynomial { .. } => vec![Y; self.params.len()],
+            Model::Exponential => vec![Y, X],
+            Model::Power => vec![Y, Other],
+            Model::ExponentialOffset => vec![Y, Y, X],
+            Model::Exponential2 => vec![Y, Y, X, Y, X],
+            Model::Gaussian | Model::Lorentzian => vec![Y, Y, X, X],
+            Model::Custom { .. } => vec![Other; self.params.len()],
         }
     }
 
