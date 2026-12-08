@@ -63,6 +63,13 @@ enum Shape {
     },
     /// Segments: points sorted by X.
     Segments(Vec<(f64, f64)>),
+    /// Line through two points, stored scaled by a power of two (#594): the
+    /// first point and the slope are those of the scaled points.
+    Line {
+        p1: (f64, f64),
+        slope: f64,
+        scaling: PointScaling,
+    },
     /// Natural cubic spline: sorted points, second derivatives.
     /// The points and second derivatives are scaled by a power of two
     /// (#595), so extreme anchors neither overflow nor underflow.
@@ -86,6 +93,9 @@ impl Baseline {
                 coeffs.iter().rev().fold(0.0, |acc, c| acc * t + c)
             }
             Shape::Segments(pts) => eval_segments(pts, x),
+            Shape::Line { p1, slope, scaling } => {
+                scaling.up_y(p1.1 + slope * (scaling.down_x(x) - p1.0))
+            }
             Shape::Spline {
                 points,
                 second,
@@ -105,6 +115,13 @@ impl Baseline {
                 let c1 = coeffs.get(1).copied().unwrap_or(0.0) / scale;
                 let intercept = coeffs[0] - c1 * center;
                 Some((c1, intercept))
+            }
+            Shape::Line { p1, slope, scaling } => {
+                let intercept = p1.1 - slope * p1.0;
+                Some((
+                    libm::scalbn(*slope, scaling.ey - scaling.ex),
+                    libm::scalbn(intercept, scaling.ey),
+                ))
             }
             _ => None,
         }
@@ -258,15 +275,27 @@ pub fn build(method: &BaselineMethod, series: &Series) -> Result<Baseline, Analy
             if p1.0 == p2.0 {
                 return Err(AnalysisError::DuplicateAnchor);
             }
-            let slope = (p2.1 - p1.1) / (p2.0 - p1.0);
-            Ok(Baseline {
-                shape: Shape::Poly {
-                    coeffs: vec![p1.1, slope],
-                    center: p1.0,
-                    scale: 1.0,
+            let scaling = PointScaling::of(&[*p1, *p2]);
+            let pts = scaling.points_down(&[*p1, *p2]);
+            let slope = (pts[1].1 - pts[0].1) / (pts[1].0 - pts[0].0);
+            let baseline = Baseline {
+                shape: Shape::Line {
+                    p1: pts[0],
+                    slope,
+                    scaling,
                 },
                 points_used: 2,
-            })
+            };
+            // A slope or intercept that does not fit in a double refuses the
+            // whole calculation (#594), like a result that overflows (#575).
+            if let Some((a, b)) = baseline.as_line() {
+                if !a.is_finite() || !b.is_finite() {
+                    return Err(AnalysisError::InvalidParameter {
+                        name: "signal".into(),
+                    });
+                }
+            }
+            Ok(baseline)
         }
         BaselineMethod::Zones { zones, degree } => {
             let mut xs = Vec::new();
@@ -447,11 +476,27 @@ mod tests {
             &Series::default(),
         )
         .unwrap();
-        assert!((b.eval(0.0) - 2.0).abs() < 1e-12);
-        assert!((b.eval(100.0) - 7.0).abs() < 1e-12);
-        assert!((b.eval(40.0) - 4.0).abs() < 1e-12);
+        // Exact values lock the normal range (not a scaling witness).
+        assert_eq!(b.eval(0.0), 2.0);
+        assert_eq!(b.eval(100.0), 7.0);
+        assert_eq!(b.eval(40.0), 4.0);
         let (slope, intercept) = b.as_line().unwrap();
-        assert!((slope - 0.05).abs() < 1e-12 && (intercept - 2.0).abs() < 1e-12);
+        assert_eq!((slope, intercept), (0.05, 2.0));
+    }
+
+    #[test]
+    fn a_line_between_huge_x_has_a_finite_slope_and_the_right_value() {
+        let b = build(
+            &BaselineMethod::Line {
+                p1: (-1e308, 0.0),
+                p2: (1e308, 2.0),
+            },
+            &Series::default(),
+        )
+        .unwrap();
+        assert_eq!(b.eval(0.0), 1.0);
+        let (slope, _) = b.as_line().unwrap();
+        assert!(slope.is_finite() && slope != 0.0);
     }
 
     #[test]
