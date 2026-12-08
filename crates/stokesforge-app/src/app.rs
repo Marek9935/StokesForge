@@ -1009,6 +1009,19 @@ impl StokesForgeApp {
         });
     }
 
+    /// A range written in the Axes page, or by a script, replaces the zoom of
+    /// that axis only (#583), so it shows at once. Not a model change: the
+    /// zoom stays out of the history. Same path for docked and detached views.
+    fn drop_zoom_of_written_ranges(&mut self, ctx: &egui::Context) {
+        let writes = plot_settings::take_range_writes(ctx)
+            .into_iter()
+            .chain(self.state.take_script_range_writes())
+            .collect::<Vec<_>>();
+        for (graph, layer, side) in writes {
+            self.with_graph_view(graph, |view| view.clear_axis_framing(layer, side));
+        }
+    }
+
     /// Same selection view for floating and detached graphs.
     fn with_graph_view<R>(
         &mut self,
@@ -1541,6 +1554,7 @@ impl StokesForgeApp {
         // dialog as the import window, painted as long as
         // `self.state.plot_settings()` is `Some`.
         plot_settings_window(ctx, &mut self.state, &mut self.theme_drawings);
+        self.drop_zoom_of_written_ranges(ctx);
         // A row chosen in the Series list selects it on the graph (#510).
         if let Some((graph, target)) = plot_settings::take_list_selection(ctx) {
             if let Some(spec) =
@@ -3256,6 +3270,46 @@ mod tests {
                     "{gesture}: the file holds the detached entry"
                 );
             }
+            session.shutdown().unwrap();
+        }
+    }
+
+    /// #583: a range written for one axis replaces that axis' zoom at once and
+    /// leaves the other axis zoomed, docked and detached alike.
+    #[test]
+    fn a_written_range_drops_the_zoom_of_its_axis_only() {
+        use stokesforge_plot::AxisSide;
+        use stokesforge_render::view::Framing;
+        for detached in [false, true] {
+            let (session, graph) = plotted_graph();
+            let state = AppState::new(session.handle(), String::new()).unwrap();
+            let mut app = StokesForgeApp::new(state);
+            app.open_tab(Tab::Graph(graph));
+            if detached {
+                app.detach_tab(Tab::Graph(graph));
+            }
+            let spec =
+                stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+            app.with_graph_view(graph, |view| {
+                view.set_framing(0, Framing::xy((2.0, 3.0), (-1.0, 1.0)))
+            });
+            let context = egui::Context::default();
+            plot_settings::publish_range_write(&context, (graph, 0, AxisSide::Bottom));
+            app.drop_zoom_of_written_ranges(&context);
+            let framed = app
+                .with_graph_view(graph, |view| view.framed_spec(&spec))
+                .unwrap();
+            let panel = &framed.panels[0];
+            assert_eq!(
+                panel.bottom.auto_range, spec.panels[0].bottom.auto_range,
+                "detached {detached}: the bottom zoom is gone"
+            );
+            assert_eq!(panel.bottom.range_min, spec.panels[0].bottom.range_min);
+            assert_eq!(
+                (panel.left.range_min, panel.left.range_max),
+                (Some(-1.0), Some(1.0)),
+                "detached {detached}: the left zoom stays"
+            );
             session.shutdown().unwrap();
         }
     }

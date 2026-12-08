@@ -539,6 +539,8 @@ To go back to the original view, use any of these:
 
 Zoom and pan only change what you see. They are not part of the graph settings and do not change the range you typed in the **Axes** tab. An exported figure uses the current view.
 
+When you type **From** or **To** in the **Axes** tab, or click **Auto** there, the range you wrote replaces the zoom of that axis at once. The other axes keep their zoom. A range written by a script does the same. Any other setting of the dialog keeps the zoom.
+
 For all mouse actions, see [Mouse gestures](../reference/gestures.md).
 
 ## Overlay layers
