@@ -2847,7 +2847,8 @@ class TestServer(ServerBase):
 
     def test_state_colours_match_status_json(self):
         st = json.loads(self.req("GET", "/api/state")[2])
-        self.assertEqual(st["colours"], self.status()["colours"])
+        cli = [{k: v for k, v in e.items() if k != "live"} for e in self.status()["colours"]]     # `live` is the CLI's (#593)
+        self.assertEqual(st["colours"], cli)
         self.assertEqual(st["paused"], self.status()["paused"])
         self.assertEqual(st["pending"], 1)
 
@@ -5819,6 +5820,148 @@ class TestLine(Base):
         self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
         st = json.loads(self.run_cli("status", "--json").stdout)
         self.assertEqual(st["colourless"], [])
+
+
+class TestStatusLive(WaitBase):
+    """`status` tells the LIVE state of each work package from the files (#593), read-only."""
+
+    def form(self, qid, n, cards, answers, finished=False):
+        d = os.path.join(self.state, "qcm", qid)
+        os.makedirs(os.path.join(d, "answers"), exist_ok=True)
+        with open(os.path.join(d, "meta.json"), "w") as f:
+            json.dump({"issue": n, "cards": cards, "finished": finished}, f)
+        for k in range(answers):
+            with open(os.path.join(d, "answers", "c%d.json" % k), "w") as f:
+                json.dump({"statut": "ok"}, f)
+
+    def deliver(self, root=1, run=None, stored=True):
+        os.makedirs(os.path.join(self.state, "deliver"), exist_ok=True)
+        rec = {"issue": root, "msg": os.path.join(self.state, "deliver", "%d.msg" % root), "wait_tag": "", "head": "h",
+               "branch": "b", "stored_at": 1.0, "run": run}
+        with open(os.path.join(self.state, "deliver", "%d.json" % root), "w") as f:
+            json.dump(rec, f)
+
+    def click(self, n=1):
+        with mock.patch.dict(os.environ, {"SF_SUIVI_DIR": self.state}):
+            items, _, _ = suivi.scan_group([n], n)
+            key = suivi.merge_key(items)
+        os.makedirs(os.path.join(self.state, "merge"), exist_ok=True)
+        with open(os.path.join(self.state, "merge", "%d.json" % n), "w") as f:
+            json.dump({"at": "t", "key": key}, f)
+
+    def line(self, *args):
+        r = self.run_cli("status", *args)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def live(self, n=1):
+        return self.status()["colours"][C.index(C[0])]["live"]
+
+    def test_an_open_form_shows_its_answers(self):
+        self.owned(1)
+        self.form("1-1", 1, 6, 3)
+        self.assertIn("form 1-1 3/6 answered", self.line())
+        self.assertEqual(self.live()["forms"], [{"id": "1-1", "answered": 3, "total": 6, "finished": False}])
+        self.assertEqual(self.live()["next"], "user")
+
+    def test_a_finished_unread_form_says_finished_and_the_agent_is_next(self):
+        self.owned(1)
+        self.form("1-1", 1, 6, 6, finished=True)
+        out = self.line()
+        self.assertIn("form 1-1 finished (unread)", out)
+        self.assertIn("next: agent", out)
+        self.assertEqual(self.run_cli("news", "1", env=self.as_session("S1")).returncode, 0)    # the agent read it
+        self.assertNotIn("form 1-1", self.line())
+
+    def test_trial_counts_ok_todo_retour_and_unsettled(self):
+        self.owned(1)
+        self.entry("1-1", "ok")
+        self.entry("1-2", "ok")
+        self.entry("1-3")
+        self.entry("1-4", "retour", "x")
+        self.entry("1-5", "retour", "y", settled={"at": "t", "by": "agent"})
+        out = self.line()
+        self.assertIn("trial: 2 ok, 1 todo, 2 retour (1 unsettled)", out)
+        self.assertIn("next: user", out)
+
+    def test_merge_steps_follow_the_files(self):
+        self.owned(1)
+        self.entry("1-1", "ok")
+        self.assertIn("merge: agent prepares; next: agent", self.line())
+        self.deliver()
+        self.assertIn("merge: message stored, waits for the user's click; next: user", self.line())
+        self.click()
+        self.assertIn("merge: click received; next: agent", self.line())
+        self.deliver(run={"state": "running", "launched": time.time(), "pid": os.getpid(), "pid_start": suivi.pid_start(os.getpid())})
+        self.assertIn("merge: running; next: none", self.line())
+        self.deliver(run={"state": "ok", "merge": "0123456789abcdef", "reason": ""})
+        self.assertIn("merge: delivered as 01234567; next: agent", self.line())
+        self.deliver(run={"state": "failed", "reason": "tests are red"})
+        self.assertIn("merge: failed: tests are red; next: agent", self.line())
+
+    def test_a_declared_state_does_not_hide_the_real_one(self):
+        self.owned(1, state="fusion", waiting="merge waits for you", wait_kind="you")
+        self.entry("1-1", "ok")
+        self.deliver()
+        self.click()
+        out = self.line()
+        self.assertIn("click received", out)
+        self.assertNotIn("waits for the user", out)
+
+    def test_done_issues_are_listed_for_two_days_only(self):
+        self.put(1, name="Fresh", done_at="2026-11-02")
+        self.put(2, name="Stale", done_at="2026-10-30")
+        self.deliver(1, run={"state": "ok", "merge": "abcdef0123456789", "ended": time.mktime((2026, 11, 2, 9, 30, 0, 0, 0, -1))})
+        out = self.line()
+        self.assertIn("done (%d d): #1 abcdef01 2026-11-02 09:30" % suivi.DONE_WINDOW_DAYS, out)
+        self.assertNotIn("#2", out)
+        self.assertIn("done: #2 Stale", self.line("2"))                  # whatever its age, when asked
+
+    def test_status_of_one_issue(self):
+        self.owned(1)
+        self.entry("1-1")
+        self.put(2, name="Slept", owner=None, colour=None, since="2026-11-01")
+        self.put(3, name="Over", done_at="2026-10-01")
+        held, paused, done, unknown = self.line("1"), self.line("2"), self.line("3"), self.line("9")
+        self.assertIn("#1 N1", held)
+        self.assertNotIn("#2", held)
+        self.assertIn("paused: #2 Slept", paused)
+        self.assertNotIn("#1", paused)
+        self.assertTrue(done.startswith("done: #3 Over merged as"), done)
+        self.assertEqual(unknown.strip(), "#9: unknown (no record, no worktree)")
+        j = json.loads(self.run_cli("status", "9", "--json").stdout)
+        self.assertEqual(j["query"], {"issue": 9, "found": False})
+
+    def test_status_json_keeps_its_old_keys(self):
+        self.owned(1)
+        s = self.status()
+        for k in ("colours", "paused", "colourless", "done"):
+            self.assertIn(k, s)
+        self.assertTrue({"colour", "free", "issue", "issues", "package", "name", "state", "held_by", "worktrees"} <= set(s["colours"][0]))
+
+    def test_status_writes_nothing_and_arms_nothing(self):
+        self.owned(1)
+        self.entry("1-1", "retour", "x")
+        self.form("1-1", 1, 2, 1, finished=True)
+        before = self.tree()
+        self.line()
+        self.line("1")
+        self.assertEqual(self.tree(), before)
+        self.assertFalse(os.path.exists(os.path.join(self.state, "heard")))
+        self.assertFalse(os.path.exists(os.path.join(self.state, "waits")))
+
+    def tree(self):
+        out = {}
+        for d, _, files in os.walk(self.state):
+            for f in files:
+                p = os.path.join(d, f)
+                out[p] = (os.stat(p).st_mtime_ns, slurp(p))
+            out[d] = None
+        return out
+
+    def test_the_status_command_arms_no_wait(self):
+        self.assertIsNone(suivi.hook_issue("python3 scripts/suivi.py status 593"))
+        self.assertIsNone(suivi.hook_issue("python3 scripts/suivi.py status"))
 
 
 class TestHelp(Base):

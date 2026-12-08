@@ -120,6 +120,15 @@ child, no systemd-run), SF_SUIVI_WAIT_POLL (seconds), SF_SUIVI_WAIT_SETTLE (dela
 session owns: exit 2 with the text on stderr for an event, exit 0 silent otherwise. `hook-news` (SessionStart / UserPromptSubmit hooks) prints and records an owning session's unseen events,
 or tells a new session which issues hold unread answers; it always exits 0.
 
+STATUS (#593). `status [<n>] [--json]` prints the LIVE state of each work package, computed from the files and never from the
+agent's declared `--state`: after the colour line, `| form 593-1 3/6 answered` (or `finished (unread)`), `trial: 2 ok, 1 todo,
+1 retour (1 unsettled)`, `merge: agent prepares | message stored, waits for the user's click | click received | running |
+delivered as <sha> | failed: <reason>` and `next: user|agent|none`; then ONE line `done (2 d): #<n> <sha> <time>, ...` (newest first) for the
+issues done in the last 2 days (the run of `deliver/<root>.json`, else the entries' commit, else the `Merge #<n>` commit of main).
+`status <n>` prints only that issue (a done one as `done: #<n> <name> merged as <sha> at <time>`), whatever its state (held, paused, done, or `unknown`). `--json` adds `live`, `merged`,
+`recent` and `query` keys, none of the old ones changes (the page's /api/state is built apart). Read-only: it never
+records what was heard, never arms a wait, and `hook_issue` ignores it. A note from another session is a snapshot: run it.
+
 PAUSE (#563). `chantier.sh --pause <n>` pushes the branch, removes the worktree and calls `pause <n> --full --removed
 dir:branch:head ...`: owner dropped, colour freed EVEN with a trial entry or a form open (nothing else changes), the
 record carries `paused`, a stored merge message is dropped. The entries and forms stay in « En attente »: read-time,
@@ -940,13 +949,156 @@ def build_status():
             "colourless": sorted(colourless), "done": done}
 
 
+DONE_WINDOW_DAYS = 2        # `status` lists a done issue for this many days (done_at is a date: about 48 h)
+
+
+def short_sha(sha):
+    return str(sha or "")[:8]
+
+
+def live_view(recs, root):
+    """The LIVE state of a work package (#593), computed from the files only (never from the agent's declared
+    `--state`): open and unread forms, trial entry counts, the merge step, and who acts next. Read-only: it
+    reads the heard file but never records anything, and arms no wait. Same notion of who acts as the page's cardLine."""
+    members = members_of(recs, root)
+    items, open_forms, todos = scan_group(members, root)
+    sid = owner_session(recs.get(root))
+    unseen = {e["id"] for e in unseen_events(items, load_heard(root, sid))}
+    forms = []
+    for qid in open_forms:
+        pr = qcm_progress(qid, read_json(os.path.join(qcm_dir(qid), "meta.json")) or {})
+        forms.append({"id": qid, "answered": pr["answered"], "total": pr["total"], "finished": False})
+    for it in items.values():
+        if it["kind"] == "form" and it["id"] in unseen:
+            forms.append({"id": it["id"][len("qcm:"):], "answered": None, "total": None, "finished": True})
+    tests = [it for it in items.values() if it["kind"] == "test"]
+    counts = {"ok": sum(1 for t in tests if t["status"] == "ok"), "todo": len(todos),
+              "retour": sum(1 for t in tests if t["status"] == "retour"),
+              "unsettled": sum(1 for t in tests if t["status"] == "retour" and not t["settled"])}
+    ready = merge_ready(items)
+    drec = deliver_record(root)
+    run = effective_run(drec)
+    paused = group_paused(recs, root)
+    clicked = any(it["kind"] == "merge" for it in items.values())
+    merge = None
+    if run:
+        st = run["state"]
+        if st in RUN_LIVE:
+            merge = ("running", "running")
+        elif st == "ok":
+            merge = ("delivered", "delivered as %s" % (short_sha(run.get("merge")) or "?"))
+        else:
+            merge = ("failed", "failed: %s" % (run.get("reason") or "unknown"))
+    elif ready and paused:
+        merge = ("paused", "paused, resume the issue to merge")
+    elif ready and clicked:
+        merge = ("click", "click received")
+    elif ready and drec:
+        merge = ("stored", "message stored, waits for the user's click")
+    elif ready:
+        merge = ("preparing", "agent prepares")
+    user_open = any(not f["finished"] for f in forms) or counts["todo"] > 0 or (merge is not None and merge[0] == "stored")
+    if user_open:
+        nxt = "user"
+    elif merge is not None and merge[0] == "running":
+        nxt = "none"
+    else:
+        nxt = "agent"
+    return {"forms": forms, "trial": counts if tests else None,
+            "merge": {"step": merge[0], "text": merge[1]} if merge else None, "next": nxt}
+
+
+def live_text(v):
+    parts = []
+    for f in v["forms"]:
+        parts.append("form %s finished (unread)" % f["id"] if f["finished"]
+                     else "form %s %d/%d answered" % (f["id"], f["answered"], f["total"]))
+    t = v["trial"]
+    if t:
+        bits = ["%d ok" % t["ok"], "%d todo" % t["todo"]]
+        if t["retour"]:
+            bits.append("%d retour (%d unsettled)" % (t["retour"], t["unsettled"]))
+        parts.append("trial: " + ", ".join(bits))
+    if v["merge"]:
+        parts.append("merge: " + v["merge"]["text"])
+    parts.append("next: " + v["next"])
+    return "; ".join(parts)
+
+
+def done_view(r):
+    """How a done issue was merged: {merge: sha or "", at: "YYYY-MM-DD HH:MM" or ""}. Sources, in order: the stored
+    run of the package (`deliver/<root>.json`), the `commit` of its merged trial entries, the `Merge #<n>` commit of main."""
+    root = group_of(r)
+    run = effective_run(deliver_record(root))
+    sha, at = "", ""
+    if run and run.get("state") == "ok":
+        sha = run.get("merge") or ""
+        ts = run.get("ended")
+        if ts is None:
+            try:
+                ts = os.stat(deliver_log_path(root)).st_mtime
+            except OSError:
+                ts = run.get("launched")
+        if ts:
+            at = datetime.datetime.fromtimestamp(float(ts)).strftime("%Y-%m-%d %H:%M")
+    if not sha:
+        sha = next((str(t["commit"]) for t in load_tests(r["issue"]) if t.get("commit")), "")
+    if not sha:         # a merge older than the stored runs: the `Merge #<n>` commit on main
+        m = main_dir()
+        out = git("log", "main", "--first-parent", "-1", "--extended-regexp", "--grep=^Merge #%d[: ]" % r["issue"],
+                  "--format=%H %cI", cwd=m) if m else ""
+        if out:
+            sha, when = out.split(" ", 1)
+            try:
+                at = datetime.datetime.fromisoformat(when).strftime("%Y-%m-%d %H:%M")
+            except ValueError:
+                pass
+    return {"merge": sha, "at": at}
+
+
+def done_text(e):
+    return "done: #%d %s merged as %s at %s" % (e["issue"], e["name"], short_sha(e["merged"]["merge"]) or "unknown sha",
+                                               e["merged"]["at"] or e["done_at"])
+
+
+def status_decorate(s, recs):
+    """New keys only: `live` on every held colour and paused entry; `merged` and `recent` on every done entry."""
+    for e in s["colours"]:
+        if not e["free"]:
+            e["live"] = live_view(recs, e["issue"])
+    for p in s["paused"]:
+        p["live"] = live_view(recs, group_of(recs[p["issue"]]))
+    for d in s["done"]:
+        d["merged"] = done_view(recs[d["issue"]])
+        d["recent"] = days_since(d["done_at"])[1] <= DONE_WINDOW_DAYS
+    return s
+
+
+def status_filter(s, recs, n):
+    """Only what concerns issue `n`: its colour (held directly or through its package), its pause, its done line."""
+    r = recs.get(n)
+    if r is None:
+        return dict(s, colours=[], paused=[], colourless=[w for w in s["colourless"] if issue_of(w) == n], done=[],
+                    query={"issue": n, "found": False})
+    root = group_of(r)
+    cols = [e for e in s["colours"] if not e["free"] and (e["issue"] == root or n in e["issues"])]
+    return dict(s, colours=cols, paused=[p for p in s["paused"] if p["issue"] in (n, root)],
+                colourless=[], done=[d for d in s["done"] if d["issue"] == n], query={"issue": n, "found": True})
+
+
 def cmd_status(a):
-    s = build_status()
+    recs = load_all()
+    s = status_decorate(build_status(), recs)
+    if a.issue is not None:
+        s = status_filter(s, recs, a.issue)
     if a.json:
         s = dict(s, labels=read_json(labels_path()))
         json.dump(s, sys.stdout, ensure_ascii=False, indent=1)
         print()
         return 0
+    if a.issue is not None and not (s["colours"] or s["paused"] or s["done"] or s["colourless"]):
+        print("#%d: %s" % (a.issue, "unknown (no record, no worktree)" if not s["query"]["found"]
+                           else "no colour, not paused, not done (nothing recorded)"))
     for e in s["colours"]:
         if e["free"]:
             print(e["colour"], "free")
@@ -958,15 +1110,26 @@ def cmd_status(a):
         flag = "  CONFLICT: " + ", ".join("#%d" % i for i in e["issues"]) if len(e["issues"]) > 1 else ""
         parts = [e["colour"], who, e["name"], "[%s]" % e["state"] if e["state"] else "",
                  "held by " + "+".join(e["held_by"]), " ".join(e["worktrees"]),
-                 "since", e["since"], "(%d d)" % e["days"] + flag]
+                 "since", e["since"], "(%d d)" % e["days"] + flag, "| " + live_text(e["live"])]
         print(" ".join(p for p in parts if p))
     if s["colourless"]:
         print("no colour:", " ".join(s["colourless"]))
     for p in s["paused"]:
         what = "package #%d" % p["issue"] if p["kind"] == "package" else "#%d" % p["issue"]
-        print("paused: %s %s since %s (%d d) %s" % (what, p["name"], p["since"], p["days"], " ".join(p["worktrees"])))
-    for l in labels_status_lines():
-        print(l)
+        print("paused: %s %s since %s (%d d) %s | %s" % (what, p["name"], p["since"], p["days"], " ".join(p["worktrees"]),
+                                                       live_text(p["live"])))
+    if a.issue is not None:
+        for d in s["done"]:
+            print(done_text(d))
+    else:           # one line, newest first: the relaying session reads it at every call
+        recent = sorted((d for d in s["done"] if d["recent"]), key=lambda d: d["merged"]["at"] or d["done_at"], reverse=True)
+        if recent:
+            print("done (%d d): %s" % (DONE_WINDOW_DAYS, ", ".join(
+                "#%d %s %s" % (d["issue"], short_sha(d["merged"]["merge"]) or "?", d["merged"]["at"] or d["done_at"])
+                for d in recent)))
+    if a.issue is None:
+        for l in labels_status_lines():
+            print(l)
     return 0
 
 
@@ -1461,7 +1624,7 @@ def deliver_loop(root, rec):
 
 
 def deliver_end(root, state, reason, **extra):
-    deliver_patch(root, dict({"state": state, "reason": reason}, **extra))
+    deliver_patch(root, dict({"state": state, "reason": reason, "ended": time.time()}, **extra))
     return 0 if state == "ok" else 1
 
 
@@ -4165,7 +4328,8 @@ def parser():
     p.add_argument("line")
     p = add("line", cmd_line, "the integration line of an issue (main if none); reads the records only")
     p.add_argument("issue", type=int)
-    p = add("status", cmd_status, "the six colours, paused issues, worktrees without a record")
+    p = add("status", cmd_status, "the LIVE state of each work package (read-only); `status <n>`: only that issue")
+    p.add_argument("issue", type=int, nargs="?")
     p.add_argument("--json", action="store_true")
     p = add("set", cmd_set, "state of an issue")
     p.add_argument("issue", type=int)
