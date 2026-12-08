@@ -589,3 +589,50 @@ fn a_bold_title_in_a_system_font_is_exported_bold() {
     let tag = text_tag(&svg, "Plaintitle").expect("title missing");
     assert_eq!(attribute(tag, "font-weight"), None, "{tag}");
 }
+
+/// #586: the weight written in Text mode is the one Typst draws: a bold word in
+/// the default variable font (file weight 400) is exported as 700.
+#[test]
+fn a_bold_title_in_the_default_font_is_exported_bold() {
+    use stokesforge_render_svg::SvgTextMode::Text;
+    let mut spec = rich_spec();
+    spec.title = "#strong[Boldtitle]".into();
+    let svg = svg_mode(&spec, Text);
+    let tag = text_tag(&svg, "Boldtitle").expect("title missing");
+    assert_eq!(attribute(tag, "font-weight"), Some("700"), "{tag}");
+}
+
+/// #586: a plain title in the default font writes no weight and no style.
+#[test]
+fn a_plain_title_in_the_default_font_writes_no_weight() {
+    use stokesforge_render_svg::SvgTextMode::Text;
+    let mut spec = rich_spec();
+    spec.title = "Plaintitle".into();
+    let svg = svg_mode(&spec, Text);
+    let tag = text_tag(&svg, "Plaintitle").expect("title missing");
+    assert_eq!(attribute(tag, "font-weight"), None, "{tag}");
+    assert_eq!(attribute(tag, "font-style"), None, "{tag}");
+}
+
+/// #586: bold italic keeps both (the italic comes from a separate file).
+#[test]
+fn a_bold_italic_title_in_the_default_font_keeps_weight_and_style() {
+    use stokesforge_render_svg::SvgTextMode::Text;
+    let mut spec = rich_spec();
+    spec.title = "#strong[#emph[Bolditalic]]".into();
+    let svg = svg_mode(&spec, Text);
+    let tag = text_tag(&svg, "Bolditalic").expect("title missing");
+    assert_eq!(attribute(tag, "font-weight"), Some("700"), "{tag}");
+    assert_eq!(attribute(tag, "font-style"), Some("italic"), "{tag}");
+}
+
+/// #586: an intermediate weight is written as such, not rounded to bold/regular.
+#[test]
+fn a_light_title_in_the_default_font_is_exported_with_weight_300() {
+    use stokesforge_render_svg::SvgTextMode::Text;
+    let mut spec = rich_spec();
+    spec.title = "#text(weight: \"light\")[Lighttitle]".into();
+    let svg = svg_mode(&spec, Text);
+    let tag = text_tag(&svg, "Lighttitle").expect("title missing");
+    assert_eq!(attribute(tag, "font-weight"), Some("300"), "{tag}");
+}

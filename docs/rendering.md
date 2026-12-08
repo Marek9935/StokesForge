@@ -1006,7 +1006,11 @@ outlines; to keep a figure editable (Inkscape, Illustrator), the
 one `<text>` per run, one character per glyph with the position (`x`/`y`) that
 Typst computed, `font-family` naming the family followed by a generic
 family (`'Noto Sans', sans-serif`), never an `@font-face` nor a subset —
-the reader must have the font, otherwise their software substitutes. A glyph that the
+the reader must have the font, otherwise their software substitutes. The
+`font-weight` and `font-style` come from the font **instance Typst draws** (#586):
+the `wght`, `ital` and `slnt` coordinates of a variable font (embedded Noto Sans
+bold: 700 although the file says 400), else the file's own variant (static
+families, Noto Italic file); nothing is written for 400 and normal. A glyph that the
 `cmap` table does not link exactly to its character (stretched delimiter, math
 variant, ligature) goes back **to outline, that glyph alone**; shapes
 (fraction bar, root) stay `<path>`s. The witnesses and `splice` are
