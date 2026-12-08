@@ -14,6 +14,7 @@ Each folder holds a `SKILL.md`: its `description` is the trigger, its body the s
 | [`stokesforge-ui-texts`](stokesforge-ui-texts/SKILL.md) | visible texts by the glossary | any label, tooltip or message |
 | [`stokesforge-verification`](stokesforge-verification/SKILL.md) | test placement, checks, commit | « vérifie », « commit », end of a task |
 | [`run-stokesforge`](run-stokesforge/SKILL.md) | launch, drive and capture the real app on an invisible screen | « lance l'app », « screenshot » |
+| [`stokesforge-orchestration`](stokesforge-orchestration/SKILL.md) | general orchestrator: one session per package, relay, overlaps | « lance #N dans une autre session », a package's note |
 | [`stokesforge-explain`](stokesforge-explain/SKILL.md) | answer a chemist: features and architecture | « est-ce que je peux… », « comment ça marche » |
 
 ## How they chain
@@ -21,6 +22,7 @@ Each folder holds a `SKILL.md`: its `description` is the trigger, its body the s
 ```text
 question ──► stokesforge-explain
 symptom  ──► stokesforge-bug-report ──(explicit request)──► stokesforge-bug-fix ──┐
+launch in another session ──► stokesforge-orchestration ──(one session per package)──► stokesforge-feature
 request  ──► stokesforge-feature ──► command / rendering / import / python / ui-texts ──┴─► stokesforge-verification ──► pre-trial if a gesture or drawing changes ──► merge (green, or the user's word after a trial all OK)
 ```
 
