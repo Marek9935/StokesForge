@@ -83,7 +83,7 @@ Warnings appear above the values. The warnings you may meet are:
 | The response has a different X step than the data | Check that the signal and the response use the same scale. |
 | N point(s) were interpolated across an empty cell of the reference column | A hole in the reference was bridged. |
 | N division(s) by zero were left empty | The corresponding cells stay empty. |
-| Y values were very large: the calculation was done on Y scaled down by a power of two, then scaled back | Direct deconvolution only; the values are returned at their original scale. |
+| Very large Y values: calculated at another scale, the result is exact | Direct deconvolution only; Y was divided by a power of two, then the values were multiplied back. |
 | The constrained polynomial was fitted on X values far from 0 | Precision may be low. Subtract the mean of X first. |
 
 Rows without a valid X, Y or error value are ignored, and the window says how many (**N rows without a valid X, Y or error were ignored**).

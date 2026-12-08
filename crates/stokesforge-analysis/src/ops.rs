@@ -227,7 +227,7 @@ pub enum Warning {
     /// the precision may have degraded (A2, #296).
     ShiftedX,
     /// Y was very large (above 2^400): the direct deconvolution was done on
-    /// Y divided by a power of two, then scaled back (#575).
+    /// Y divided by an exact power of two, then scaled back (#575).
     SignalRescaled,
 }
 

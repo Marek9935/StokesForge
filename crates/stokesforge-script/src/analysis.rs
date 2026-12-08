@@ -280,7 +280,7 @@ fn series_dict<'py>(
             }
             Warning::DivisionByZero(n) => format!("{n} division(s) by zero were left empty"),
             Warning::SignalRescaled => {
-                "Y was very large: the calculation was done on Y scaled down by a power of two, then scaled back"
+                "very large Y values: calculated at another scale, the result is exact"
                     .to_string()
             }
             Warning::ShiftedX => {
