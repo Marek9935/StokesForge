@@ -1037,7 +1037,8 @@ values (`v1-before-themes` still reads back).
 
 The data a copied figure carries inside its SVG or PNG bytes
 (`src/graph_payload.rs`). It lives in documents for years, so invariant 12
-covers it. Pure bytes; no interface uses it yet.
+covers it. Written by Copy Graph with Data
+(`application/graph.md`); nothing in the application reads it back yet.
 
 ```text
 envelope  "SFGP" | PAYLOAD_VERSION u32 LE (1) | a complete .stf
@@ -1053,6 +1054,11 @@ PNG       one iTXt chunk, keyword "StokesForge Graph", uncompressed,
   `Project`, as an external paste: what is inside the choice reads the copy; a
   column a graph reads outside travels frozen in a hidden workbook; a formula
   that reads outside shows `#REF`. Two chosen nodes with one name get a number.
+- `build_graph(tree, graph, shown, limit)` is what a copied figure uses: the
+  graph with `shown` as its spec (the framing of the image) and
+  `Tree::books_read_by_graph`, the books the graph reads and, transitively,
+  those their formulas, calculations and transposed sheets read. Hidden books
+  stay hidden.
 - Not carried: project themes (the graph keeps its look), saved colors, view
   tables, correction traces (as for any copy).
 - `embed_svg` / `embed_png` leave the image as it is; `extract` returns the

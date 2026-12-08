@@ -424,6 +424,26 @@ select a graph in the foreground with nothing selected in it, Ctrl+C, then
 `wl-paste -l` must list `image/svg+xml`, `image/png` and `application/pdf`
 (`wl-paste -t image/png > figure.png` to read a representation).
 
+**Copy Graph with Data** (#576): "Graph" → "Export" and the right-click "Export",
+after "Copy Graph", no shortcut. `Action::CopyGraphWithData { graph, spec }`
+runs the same chain, including the question about an out-of-date calculation,
+so the data are taken after a recalculation. The SVG and the PNG then carry the
+graph payload (`persistence.md`, "Graph payload"); the PDF is byte for byte the
+one of "Copy Graph". The carried graph takes the framing of the image (a view
+neither zoomed nor panned leaves the axes on Auto) and keeps its stale warning
+even when the image is copied without it; the project does not change. Greyed
+out when neither SVG nor PNG is among the copied formats
+(`AppState::can_copy_graph_with_data`; the right-click of a detached window
+reads what `publish_data_copy` published). Data over 64 MiB, or that cannot be
+built, leave the plain image and an orange message.
+
+This copy also offers a LibreOffice drawing
+(`stokesforge_clipboard::mime::DRAWING`, `Drawing Format` on Windows,
+`figure_drawing::drawing_document`): a flat ODF drawing holding the SVG, else
+the PNG, at the physical size of the figure. Impress and Draw re-encode a pasted
+`image/svg+xml` or `image/png`, data lost, but keep the picture of a pasted
+drawing byte for byte. macOS has no such type.
+
 **Tabs** (`state::PlotSettingsTab`, `plot-tab-*` keys, in English):
 "General" (title and its color, background, Text color and Axes color, Font and Text scale), "Plot Area" (layer title,
 grid lines), "Axes" (one side of the cell at a time, chosen in the vertical
