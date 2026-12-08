@@ -186,7 +186,20 @@ The mathematical processing interface is split as follows:
   A Y below 2^-400 is scaled up the same way without a warning, and a huge IRF
   is scaled before its kernel is normalized (also for the reconvolution). A
   result that overflows once scaled back is refused as a whole
-  (`InvalidParameter` "signal"). In
+  (`InvalidParameter` "signal"). The fit, the decomposition into peaks and the
+  reconvolution do the same (#588): `fit::fit`, `peaks::decompose` and
+  `reconvolve` divide Y (and σ) by `2^e`, one `e` for all the curves of a
+  global fit (from the largest), with the Y-unit settings of the parameters
+  (initial value, bounds, fixed value; `CompiledModel::y_unit_params`:
+  amplitudes, offsets, slopes, coefficients, but not centres, widths or decay
+  times); the values, standard errors and the Y-unit results are multiplied
+  back, R², the dof and a weighted χ² are unchanged, an unweighted χ² is
+  multiplied by `4^e` (module `scale.rs`, the same thresholds). A free model
+  has unknown parameters: a Y beyond 2^400 is refused with
+  `AnalysisError::CustomModelYTooLarge` ("divide Y first"), a tiny Y is left
+  as it is. An unweighted reduced χ² that overflows once scaled back is left
+  empty (`NaN`) with `Warning::ReducedChi2TooLarge` (a new row in the four
+  tables of the warnings, and in the `.stf`). In
   correction by reference, an empty or non-finite cell in the middle of the
   reference is bridged by interpolation and the data points that fall
   there are counted (`Warning::BridgedReferenceGap(n)`); a reference row
