@@ -9,8 +9,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use stokesforge_import::origin::read_project;
 use stokesforge_import::origin::synthetic::{
-    lz4_literal, opju_header_code, put_leb, put_zigzag, write_opju_with_dataset, STRING_TABLE_KEY,
+    lz4_literal, opju_header_code, put_leb, put_zigzag, write_opju, write_opju_with_bare_dataset,
+    write_opju_with_dataset, Book, Column, OpjuAnnotationForm, Project, Sheet, STRING_TABLE_KEY,
 };
+use stokesforge_import::origin::OriginDesignation;
 
 struct Counting;
 
@@ -93,6 +95,13 @@ fn declared_sizes_and_counts_allocate_nothing() {
     put_leb(&mut reference, 1);
     cases.push(("LZ4 size", file(&block(4, 1, &reference), &props)));
 
+    let mut bare = put_zigzag_vec(1 << 50);
+    bare.push(0x64);
+    cases.push((
+        "bare row count",
+        write_opju_with_bare_dataset(&opju_header_code("Book1_A"), &block(5, 1 << 50, &bare), &[]),
+    ));
+
     cases.push((
         "zero-run",
         write_opju_with_dataset(&vec![0xBFu8; 20_000], &block(5, 0, &[]), &[]),
@@ -107,4 +116,44 @@ fn declared_sizes_and_counts_allocate_nothing() {
         largest <= 4 << 20,
         "largest single allocation: {largest} bytes"
     );
+
+    // Beside the loop above, which expects errors: this one is a partial read.
+    let bytes = stored_lz4_value_with_a_huge_declared_size();
+    LARGEST.store(0, Ordering::Relaxed);
+    let read = read_project(&bytes).unwrap();
+    assert!(read.partial);
+    let largest = LARGEST.load(Ordering::Relaxed);
+    assert!(
+        largest <= 4 << 20,
+        "largest single allocation (stored LZ4): {largest} bytes"
+    );
+}
+
+fn put_zigzag_vec(value: i64) -> Vec<u8> {
+    let mut v = Vec::new();
+    put_zigzag(&mut v, value);
+    v
+}
+
+/// A stored LZ4 value that declares 2^40 bytes of data on a short file is
+/// not an error of the read: the window section is cut and the file is
+/// partial, with nothing allocated from the declared size.
+fn stored_lz4_value_with_a_huge_declared_size() -> Vec<u8> {
+    let mut y = Column::numbers("B", OriginDesignation::Y, &[1.0]);
+    y.formula = Some("col(A)".into());
+    let project = Project {
+        books: vec![Book {
+            short_name: "Book1".into(),
+            long_name: "Book".into(),
+            sheets: vec![Sheet {
+                name: "Data".into(),
+                columns: vec![Column::numbers("A", OriginDesignation::X, &[1.0]), y],
+            }],
+            horiba_xml: None,
+        }],
+        opju_annotations: true,
+        opju_extra_annotations: vec![OpjuAnnotationForm::DeclaredHugeBlock2],
+        ..Project::default()
+    };
+    write_opju(&project)
 }

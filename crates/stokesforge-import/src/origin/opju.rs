@@ -17,20 +17,26 @@
 //! ```text
 //! file     = "CPYUA <ver> <build>\n"  blob  "PrvwOPJU"  u64
 //!            legacy(global header)  legacy(empty)  datasets  windows  ...
-//! datasets = (packed(header) blob cells CE FA blob(properties) 00 00 00)*
-//!            LISTEND
+//! datasets = (packed(header) blob cells [CE FA] blob(properties) 00 00 00)*
+//!            LISTEND                       (no CE FA after a bare block)
 //! windows  = (blob  window)*  blob  LISTEND
-//! window   = packed(header)  textline(label)  blob(storage)
+//! window   = packed(header)  blob(label)  blob(storage)
 //!            (blob  layer)*  blob  LISTEND
 //! layer    = packed(header)  textline(sheet name)  blob  blob(properties)
 //!            annotation* LISTEND  curve* LISTEND  (packed* LISTEND){4}
 //! curve    = packed(header)  blob(column properties)
 //!            blob(zero-run code of "LongName\r\nUnit\r\nComment\0")  blob
-//! annot.   = packed(header) blob block1 block2 block3 00 00
+//! annot.   = packed(header) blob block1 block2 block3 blob blob
 //!            block1 = packed | 00 legacy
 //!            block2 = legacy | LZ4 value (0x81) | blob
 //!            block3 = legacy | blob
 //! ```
+//!
+//! Block 2 starting with `0x81` is read as an LZ4 value (stored raw when
+//! `csz == dsz`); when that fails the same bytes are read again as a blob
+//! (a text of 129 bytes or more has a size that starts with `0x81`). The
+//! LZ4 reading comes first because both fit some bytes and it is the right
+//! one. The window label is a blob (empty: the single byte `00`).
 //!
 //! Annotation header and formulas: in a sheet layer of a book, the header
 //! (after unpacking) holds at 0x46, 41 bytes, a name; block 1 holds a
@@ -112,7 +118,9 @@ fn read_datasets(cur: &mut Cursor, ctx: &mut Context) -> Result<Vec<Dataset>, Or
         let header = cur.packed()?;
         cur.blob()?; // always empty so far
         let mut cells = read_cells(cur, ctx)?;
-        cur.expect(&[0xCE, 0xFA], "column properties expected")?;
+        if !cells.bare {
+            cur.expect(&[0xCE, 0xFA], "column properties expected")?;
+        }
         let props_at = cur.pos();
         let props = cur.blob()?;
         resolve_refs(&mut cells, ctx, props, props_at)?;
@@ -159,7 +167,7 @@ fn read_windows(cur: &mut Cursor, out: &mut Vec<Window>) -> Result<(), OriginErr
 fn read_window(cur: &mut Cursor) -> Result<Window, OriginError> {
     let header = cur.packed()?;
     let name = text(header.get(2..).unwrap_or(&[]).get(..25).unwrap_or(&[]));
-    let label = text(cur.text_line()?);
+    let label = text(cur.blob()?);
     let storage = tree_text(cur.blob()?, cur.pos())?;
     let mut layers = Vec::new();
     loop {
@@ -234,14 +242,21 @@ fn read_annotation(cur: &mut Cursor, out: &mut Vec<Formula>) -> Result<(), Origi
     if let (Some(column), Some(text)) = (column, formula_text(&block1, text)) {
         out.push(Formula { column, text });
     }
-    // Block 2 may also be an LZ4 value.
+    // Block 2 may also be an LZ4 value, or a blob whose size starts with 0x81.
     if cur.peek()? == 0x81 {
-        cur.lz4_value()?;
+        let at = cur.pos();
+        if let Err(lz4_error) = cur.lz4_value() {
+            cur.set_pos(at);
+            cur.blob().map_err(|_| lz4_error)?;
+        }
     } else {
         legacy_or_blob(cur)?;
     }
     legacy_or_blob(cur)?;
-    cur.expect(&[0, 0], "annotation end expected")
+    // Two blobs, usually empty (a legend carries text in the second).
+    cur.blob()?;
+    cur.blob()?;
+    Ok(())
 }
 
 /// A legacy object when the bytes look like one, else a blob.

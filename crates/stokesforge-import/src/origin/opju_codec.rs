@@ -20,8 +20,11 @@
 //!   byte `c < 0x80`: `c` literal bytes follow; `c >= 0x80`: a run of
 //!   `(c & 0x3F) + 3` bytes of value 0, or of the next byte when `c & 0x40`.
 //!   A packed object decodes to the bytes of the matching `.opj` header.
-//! - **LZ4 value**: `0x81`, `LEB dsz`, `LEB csz`, `csz` bytes of an LZ4
-//!   *block* (no frame) that decompress to exactly `dsz` bytes.
+//! - **LZ4 value**: `0x81`, `LEB dsz`, `LEB csz`, `csz` bytes. When
+//!   `csz < dsz` they are an LZ4 *block* (no frame) that decompress to
+//!   exactly `dsz` bytes; when `csz == dsz` the data is stored raw; `csz >
+//!   dsz` is an error (the bytes are then a blob whose size starts with
+//!   `0x81`, see `opju`).
 //! - **List end**: the six bytes `00 00 00 00 00 0A`.
 //! - **FPC**: two 4096-entry tables, 4-bit codes packed two per control byte
 //!   (low nibble first); bit 3 selects the DFCM prediction, bits 0-2 the
@@ -228,6 +231,19 @@ impl<'a> Cursor<'a> {
         let dsz = self.leb_usize()?;
         let csz = self.leb_usize()?;
         let src = self.take(csz)?;
+        if csz > dsz {
+            return Err(Self::unsupported_at(
+                at,
+                "LZ4 value larger than its content",
+            ));
+        }
+        if csz == dsz {
+            // Stored raw: the data is not compressed when it would not shrink.
+            if dsz > MAX_LZ4 {
+                return Err(Self::unsupported_at(at, "LZ4 block too large"));
+            }
+            return Ok(src.to_vec());
+        }
         lz4_block(src, dsz).map_err(|what| Self::unsupported_at(at, what))
     }
 

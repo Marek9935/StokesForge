@@ -16,12 +16,16 @@
 //! item    = FF FF  LEB m  00  numbers(m)    m numbers
 //!         | FF FF  LEB m  01  texts(m)      m text cells
 //!         | 01 00  text-cell                one text cell
-//!         | 00 00  value-spec               one number
-//! numbers = (zigzag(-k) 0C FPC(k) | zigzag(+k) value-spec)*   until m values
+//!         | numbers(rows)                   bare block, first item only
+//! numbers = (zigzag(-k) 0C FPC(k) | zigzag(-1) value-spec
+//!            | zigzag(+k) value-spec)*   until m values
 //! texts   = (zigzag(-k) text-cell^k | zigzag(+k) text-cell)* until m cells
 //! ```
 //!
-//! A negative segment `-k` is `k` distinct values; a positive segment `+k` is
+//! A bare block (the first item is none of the three item forms) is one numbers run
+//! of all the rows without a run header; the dataset then has no `CE FA`
+//! marker (`Cells::bare`). A distinct segment of one value (`-1`) has no `0C`
+//! marker: a value spec follows. A negative segment `-k` is `k` distinct values; a positive segment `+k` is
 //! one value repeated `k` times; 0 is an error. A value spec is the tag
 //! `0x64` (0.0), `0x65` (Origin's missing value) or a tag `t` with
 //! `(t - 8) % 9 == 0` and `k = (t - 8) / 9` in 1..=8 followed by `k` bytes
@@ -97,6 +101,8 @@ pub(super) struct Cells {
     pub(super) column: ColumnBuilder,
     /// `(row, reference)` of the text cells stored by reference.
     refs: Vec<(usize, usize)>,
+    /// The block was bare (no run header): no `CE FA` marker follows.
+    pub(super) bare: bool,
 }
 
 enum TextCell {
@@ -193,14 +199,22 @@ fn numbers(
         let (distinct, k) = segment(cur, m - done)?;
         if distinct {
             let at = cur.pos();
-            if cur.u8()? != 0x0C {
+            let marker = cur.u8()?;
+            if marker == 0x0C {
+                ctx.take_cells(k)?;
+                let column = &mut cells.column;
+                cur.fpc(&mut ctx.fpc, k, |bits| {
+                    column.push(number_from_bits(bits), None)
+                })?;
+            } else if k == 1 {
+                // A distinct segment of one value has no FPC marker: a value spec.
+                cur.set_pos(at);
+                let value = number_from_bits(value_spec(cur)?);
+                ctx.take_cells(1)?;
+                cells.column.push(value, None);
+            } else {
                 return Err(Cursor::unsupported_at(at, "FPC segment marker expected"));
             }
-            ctx.take_cells(k)?;
-            let column = &mut cells.column;
-            cur.fpc(&mut ctx.fpc, k, |bits| {
-                column.push(number_from_bits(bits), None)
-            })?;
         } else {
             let value = number_from_bits(value_spec(cur)?);
             ctx.take_cells(k)?;
@@ -249,10 +263,23 @@ pub(super) fn read_cells(cur: &mut Cursor, ctx: &mut Context) -> Result<Cells, O
     let mut cells = Cells {
         column: ColumnBuilder::new(),
         refs: Vec::new(),
+        bare: false,
     };
+    let mut at_first = true;
     while cells.column.len() < rows {
         let at = cur.pos();
         let room = rows - cells.column.len();
+        if at_first
+            && !matches!(
+                cur.peek_bytes(2),
+                Some([0xFF, 0xFF] | [0x01, 0x00] | [0x00, 0x00])
+            )
+        {
+            numbers(cur, ctx, &mut cells, rows)?;
+            cells.bare = true;
+            break;
+        }
+        at_first = false;
         match *cur.take(2)? {
             [0xFF, 0xFF] => {
                 let m = cur.leb_usize()?;
