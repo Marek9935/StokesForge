@@ -123,9 +123,9 @@ or tells a new session which issues hold unread answers; it always exits 0.
 STATUS (#593). `status [<n>] [--json]` prints the LIVE state of each work package, computed from the files and never from the
 agent's declared `--state`: after the colour line, `| form 593-1 3/6 answered` (or `finished (unread)`), `trial: 2 ok, 1 todo,
 1 retour (1 unsettled)`, `merge: agent prepares | message stored, waits for the user's click | click received | running |
-delivered as <sha> | failed: <reason>` and `next: user|agent|none`; then one `done: #<n> <name> merged as <sha> at <time>` line per
-issue done in the last 2 days (the run of `deliver/<root>.json`, else the entries' commit, else the `Merge #<n>` commit of main).
-`status <n>` prints only that issue, whatever its state (held, paused, done, or `unknown`). `--json` adds `live`, `merged`,
+delivered as <sha> | failed: <reason>` and `next: user|agent|none`; then ONE line `done (2 d): #<n> <sha> <time>, ...` (newest first) for the
+issues done in the last 2 days (the run of `deliver/<root>.json`, else the entries' commit, else the `Merge #<n>` commit of main).
+`status <n>` prints only that issue (a done one as `done: #<n> <name> merged as <sha> at <time>`), whatever its state (held, paused, done, or `unknown`). `--json` adds `live`, `merged`,
 `recent` and `query` keys, none of the old ones changes (the page's /api/state is built apart). Read-only: it never
 records what was heard, never arms a wait, and `hook_issue` ignores it. A note from another session is a snapshot: run it.
 
@@ -1118,9 +1118,15 @@ def cmd_status(a):
         what = "package #%d" % p["issue"] if p["kind"] == "package" else "#%d" % p["issue"]
         print("paused: %s %s since %s (%d d) %s | %s" % (what, p["name"], p["since"], p["days"], " ".join(p["worktrees"]),
                                                        live_text(p["live"])))
-    for d in s["done"]:
-        if a.issue is not None or d["recent"]:
+    if a.issue is not None:
+        for d in s["done"]:
             print(done_text(d))
+    else:           # one line, newest first: the relaying session reads it at every call
+        recent = sorted((d for d in s["done"] if d["recent"]), key=lambda d: d["merged"]["at"] or d["done_at"], reverse=True)
+        if recent:
+            print("done (%d d): %s" % (DONE_WINDOW_DAYS, ", ".join(
+                "#%d %s %s" % (d["issue"], short_sha(d["merged"]["merge"]) or "?", d["merged"]["at"] or d["done_at"])
+                for d in recent)))
     if a.issue is None:
         for l in labels_status_lines():
             print(l)

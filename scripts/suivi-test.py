@@ -5913,7 +5913,7 @@ class TestStatusLive(WaitBase):
         self.put(2, name="Stale", done_at="2026-10-30")
         self.deliver(1, run={"state": "ok", "merge": "abcdef0123456789", "ended": time.mktime((2026, 11, 2, 9, 30, 0, 0, 0, -1))})
         out = self.line()
-        self.assertIn("done: #1 Fresh merged as abcdef01 at 2026-11-02 09:30", out)
+        self.assertIn("done (%d d): #1 abcdef01 2026-11-02 09:30" % suivi.DONE_WINDOW_DAYS, out)
         self.assertNotIn("#2", out)
         self.assertIn("done: #2 Stale", self.line("2"))                  # whatever its age, when asked
 
