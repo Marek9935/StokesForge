@@ -1644,7 +1644,8 @@ mod tests {
     #[test]
     fn the_scaling_precedes_the_interpolation_onto_the_grid() {
         // Opposite signs near the largest finite value: interpolating
-        // before the scaling would overflow to infinity.
+        // before the scaling overflowed to infinity until #585 made the
+        // interpolation itself safe; this is now a guard, not a witness.
         let signal = Series::new(
             vec![0.0, 1.0, 2.0, 3.0, 4.4],
             vec![1.5e308, -1.5e308, 1.5e308, -1.5e308, 1.5e308],
@@ -1664,8 +1665,8 @@ mod tests {
     fn the_values_are_scaled_back_after_the_read_back_onto_the_signal_x() {
         // A delta response gives back the sampled signal: the nodes keep
         // opposite signs near the largest finite value, and the read-back at
-        // an off-node X interpolates between them. It would overflow if the
-        // values were scaled back first.
+        // an off-node X interpolates between them. Scaling the values back
+        // first overflowed until #585; this is now a guard, not a witness.
         let irf = Series::new(grid(5, 1.0), vec![1.0, 0.0, 0.0, 0.0, 0.0]);
         let (p, m) = (1.5e308, -1.5e308);
         let signal = Series::new(

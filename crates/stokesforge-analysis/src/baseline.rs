@@ -113,7 +113,7 @@ fn eval_segments(pts: &[(f64, f64)], x: f64) -> f64 {
     if x == x1 {
         return y1;
     }
-    y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+    crate::series::lerp(x0, x1, y0, y1, x)
 }
 
 fn spline_second_derivatives(pts: &[(f64, f64)]) -> Vec<f64> {
@@ -359,6 +359,26 @@ pub fn apply(op: BaselineOp, y: f64, baseline: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn segments(pts: &[(f64, f64)], x: f64) -> f64 {
+        eval_segments(pts, x)
+    }
+
+    #[test]
+    fn segments_survive_an_overflowing_x_difference() {
+        assert_eq!(segments(&[(-1e308, 0.0), (1e308, 2.0)], 0.0), 1.0);
+    }
+
+    #[test]
+    fn segments_survive_an_overflowing_y_difference() {
+        assert_eq!(segments(&[(0.0, -1e308), (1.0, 1e308)], 0.5), 0.0);
+    }
+
+    #[test]
+    fn segments_extrapolate_across_an_overflowing_x_difference() {
+        let v = segments(&[(-1e308, 0.0), (1e308, 2.0)], 1.5e308);
+        assert!((v - 2.5).abs() <= 2.5 * 1e-15, "{v}");
+    }
 
     fn line_series() -> Series {
         let x: Vec<f64> = (0..101).map(|i| i as f64).collect();
