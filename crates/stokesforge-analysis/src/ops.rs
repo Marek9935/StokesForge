@@ -226,9 +226,13 @@ pub enum Warning {
     /// Constrained polynomial fitted on an X very far from 0, without centering:
     /// the precision may have degraded (A2, #296).
     ShiftedX,
-    /// Y was very large (above 2^400): the direct deconvolution was done on
-    /// Y divided by an exact power of two, then scaled back (#575).
+    /// Y was very large (above 2^400): the direct deconvolution, the fit, the
+    /// decomposition into peaks or the reconvolution was done on Y divided by
+    /// an exact power of two, then scaled back (#575, #588).
     SignalRescaled,
+    /// The unweighted reduced χ² (it grows with the square of Y) overflowed
+    /// once scaled back: the statistic is left empty (#588).
+    ReducedChi2TooLarge,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -263,6 +267,17 @@ impl Outcome {
     fn warn_undetermined(&mut self, count: usize) {
         if count > 0 {
             self.warnings.push(Warning::Undetermined(count));
+        }
+    }
+
+    /// The Y was rescaled by a power of two (only a huge Y says so) and the
+    /// unweighted reduced χ² that no longer fits (#588).
+    fn warn_rescaled(&mut self, rescaled: bool, reduced_chi2_too_large: bool) {
+        if rescaled {
+            self.warnings.push(Warning::SignalRescaled);
+        }
+        if reduced_chi2_too_large {
+            self.warnings.push(Warning::ReducedChi2TooLarge);
         }
     }
 
@@ -414,6 +429,9 @@ fn deconv_warnings(w: deconv::DeconvWarnings) -> Vec<Warning> {
     }
     if w.signal_rescaled {
         out.push(Warning::SignalRescaled);
+    }
+    if w.reduced_chi2_too_large {
+        out.push(Warning::ReducedChi2TooLarge);
     }
     if w.negative_clipped > 0 {
         out.push(Warning::NegativeClipped(w.negative_clipped));
@@ -862,6 +880,7 @@ fn run_fit(
         o.warn_undetermined(fs.undetermined);
         o.warn_plateau(fs.plateau);
         o.warn_shifted_x(fs.shifted_x);
+        o.warn_rescaled(fs.signal_rescaled, fs.reduced_chi2_too_large);
         let fitted = a.eval_in(range, |x| model.eval(&fs.values, x));
         if residuals {
             let y = a.y_rows(&inputs[k]);
@@ -926,6 +945,7 @@ fn run_peaks(
     o.stats(r.points, r.r_squared, r.reduced_chi2, r.dof);
     o.warn_undetermined(r.undetermined);
     o.warn_plateau(r.plateau);
+    o.warn_rescaled(r.signal_rescaled, r.reduced_chi2_too_large);
     for i in 0..r.model.peak_count() {
         o.column(
             "peak",

@@ -30,6 +30,7 @@ pub mod linalg;
 pub mod model;
 pub mod ops;
 pub mod peaks;
+mod scale;
 pub mod series;
 pub mod smooth;
 pub mod solver;

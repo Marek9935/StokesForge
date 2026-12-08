@@ -5,6 +5,7 @@
 use crate::error::AnalysisError;
 use crate::linalg::least_squares;
 use crate::model::{CompiledModel, Model};
+use crate::scale::{back, back_opt, back_square, rescale_exponent_of, scaled_down};
 use crate::series::Series;
 use crate::solver::{solve_problem, Options, Slot, Term};
 
@@ -83,6 +84,13 @@ pub struct FittedSeries {
     /// far from 0, without the centering of the QR path: the precision may have
     /// degraded (#296, warn rather than center).
     pub shifted_x: bool,
+    /// Y was very large (above 2^400): the fit ran on Y divided by an exact
+    /// power of two, the Y-unit results were multiplied back (#588). A tiny
+    /// Y is scaled up the same way, without this flag.
+    pub signal_rescaled: bool,
+    /// The unweighted reduced χ² overflowed once scaled back (it grows with
+    /// the square of Y): `reduced_chi2` (and `chi2`) are `NaN` (#588).
+    pub reduced_chi2_too_large: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -112,6 +120,12 @@ fn setting(spec: &FitSpec, j: usize) -> ParamSetting {
 
 /// Fits the model. Without a shared parameter, each curve is fitted
 /// separately; as soon as a parameter is shared, all are fitted together.
+///
+/// A Y beyond `2^400` (or below `2^-400`, silently) is divided by an exact
+/// power of two `2^e` (one for all the curves, from the largest), together
+/// with the σ and the Y-unit settings, then the Y-unit results are multiplied
+/// back (#588). A free model, whose parameters are not known, refuses the
+/// huge Y instead.
 pub fn fit(inputs: &[FitInput], spec: &FitSpec) -> Result<FitReport, AnalysisError> {
     let model = spec.model.compile()?;
     if inputs.is_empty() {
@@ -123,16 +137,112 @@ pub fn fit(inputs: &[FitInput], spec: &FitSpec) -> Result<FitReport, AnalysisErr
     for i in inputs {
         validate_sigma(i)?;
     }
+    let Some(e) = rescale_exponent_of(inputs.iter().map(|i| i.series.y.as_slice())) else {
+        return fit_unscaled(inputs, spec, &model);
+    };
+    let Some(y_unit) = model.y_unit_params() else {
+        return if e > 0 {
+            Err(AnalysisError::CustomModelYTooLarge)
+        } else {
+            fit_unscaled(inputs, spec, &model)
+        };
+    };
+    let scaled_inputs: Vec<FitInput> = inputs
+        .iter()
+        .map(|i| FitInput {
+            series: Series::new(i.series.x.clone(), scaled_down(&i.series.y, e)),
+            sigma: i.sigma.as_deref().map(|s| scaled_down(s, e)),
+        })
+        .collect();
+    // A σ that no longer holds once scaled (underflow to 0, overflow) is an
+    // invalid σ, like any other.
+    for i in &scaled_inputs {
+        validate_sigma(i)?;
+    }
+    let scale_opt = |j: usize, v: Option<f64>| match (y_unit.get(j), v) {
+        (Some(true), Some(v)) => Some(libm::scalbn(v, -e)),
+        (_, v) => v,
+    };
+    let scaled_spec = FitSpec {
+        model: spec.model.clone(),
+        params: spec
+            .params
+            .iter()
+            .enumerate()
+            .map(|(j, s)| ParamSetting {
+                initial: scale_opt(j, s.initial),
+                min: scale_opt(j, s.min),
+                max: scale_opt(j, s.max),
+                ..s.clone()
+            })
+            .collect(),
+    };
+    let report = fit_unscaled(&scaled_inputs, &scaled_spec, &model)?;
+    let global = (0..model.param_count()).any(|j| setting(spec, j).shared) && inputs.len() > 1;
+    scale_report_back(report, inputs, e, &y_unit, global)
+}
+
+/// Multiplies the Y-unit results of a fit done on `Y · 2^-e` back by `2^e`.
+/// A finite value or error that no longer fits refuses the whole fit; an
+/// unweighted χ² (degree 2 in Y) is left `NaN` and flagged.
+fn scale_report_back(
+    mut report: FitReport,
+    inputs: &[FitInput],
+    e: i32,
+    y_unit: &[bool],
+    global: bool,
+) -> Result<FitReport, AnalysisError> {
+    let mut chi2_sum = 0.0;
+    let mut chi2_overflow = false;
+    for (s, input) in report.series.iter_mut().zip(inputs) {
+        for j in (0..s.values.len()).filter(|&j| y_unit[j]) {
+            s.values[j] = back(s.values[j], e)?;
+            s.errors[j] = back_opt(s.errors[j], e)?;
+        }
+        // Weighted by a σ scaled together with Y: invariant.
+        if input.sigma.is_none() {
+            let (c, overflow) = back_square(s.chi2, e);
+            s.chi2 = c;
+            chi2_overflow |= overflow;
+            if !global {
+                (s.reduced_chi2, s.reduced_chi2_too_large) = back_square(s.reduced_chi2, e);
+            }
+        }
+        chi2_sum += s.chi2;
+        s.signal_rescaled = e > 0;
+    }
+    let all_weighted = inputs.iter().all(|i| i.sigma.is_some());
+    if !(all_weighted && global) {
+        report.reduced_chi2 = if report.dof > 0 {
+            chi2_sum / report.dof as f64
+        } else {
+            f64::NAN
+        };
+    }
+    if global {
+        for s in &mut report.series {
+            s.reduced_chi2 = report.reduced_chi2;
+            s.reduced_chi2_too_large = chi2_overflow && report.dof > 0;
+        }
+    }
+    Ok(report)
+}
+
+fn fit_unscaled(
+    inputs: &[FitInput],
+    spec: &FitSpec,
+    model: &CompiledModel,
+) -> Result<FitReport, AnalysisError> {
     let k = model.param_count();
     let global = (0..k).any(|j| setting(spec, j).shared) && inputs.len() > 1;
     if global {
-        return fit_together(inputs, spec, &model);
+        return fit_together(inputs, spec, model);
     }
     // Independent curves: aggregated report (dof and reduced χ² summed).
     let mut series = Vec::new();
     let (mut dof, mut chi2_sum, mut iterations) = (0usize, 0.0, 0usize);
     for input in inputs {
-        let (one, d, it) = fit_one(input, spec, &model)?;
+        let (one, d, it) = fit_one(input, spec, model)?;
         dof += d;
         chi2_sum += one.chi2;
         iterations = iterations.max(it);
@@ -208,6 +318,8 @@ fn fit_one(
             undetermined: sol.undetermined.iter().filter(|u| **u).count(),
             plateau: sol.plateau || sol.stalled,
             shifted_x: model.x_shift_is_large(x),
+            signal_rescaled: false,
+            reduced_chi2_too_large: false,
         },
         sol.dof,
         sol.iterations,
@@ -283,6 +395,8 @@ fn fit_linear(input: &FitInput, model: &CompiledModel) -> Option<(FittedSeries, 
             undetermined: 0,
             plateau: false,
             shifted_x: false,
+            signal_rescaled: false,
+            reduced_chi2_too_large: false,
         },
         dof,
     ))
@@ -357,6 +471,8 @@ fn fit_together(
             undetermined: map[i].iter().filter(|&&s| sol.undetermined[s]).count(),
             plateau: sol.plateau || sol.stalled,
             shifted_x: false,
+            signal_rescaled: false,
+            reduced_chi2_too_large: false,
             chi2: {
                 // χ² of the curve alone.
                 let t = &terms[i];

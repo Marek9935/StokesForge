@@ -47,6 +47,8 @@ pub enum AnalysisError {
     InvalidParameter { name: String },
     #[error("a series has a different number of rows than its X column")]
     LengthMismatch,
+    #[error("Y values are too large for a custom formula (divide Y first)")]
+    CustomModelYTooLarge,
     #[error("an output column no longer accepts the result")]
     OutputUnwritable,
 }
