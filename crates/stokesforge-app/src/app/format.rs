@@ -18,7 +18,6 @@ use stokesforge_render_egui::{GraphView, TextTarget};
 
 use crate::toolbar::ToolbarRequest;
 use stokesforge_app_state::state::{active_graph, Action, ActiveTabKind};
-use stokesforge_app_state::tr;
 
 use super::graph_text_edit::{
     annotation_editor_id, field_selection, pending_face_warning_id, pending_format_id,
@@ -533,6 +532,7 @@ impl StokesForgeApp {
         format: &stokesforge_app_state::text_format::TextFormat,
         deferred: bool,
     ) {
+        use stokesforge_app_state::face_gaps::note_for;
         use stokesforge_app_state::text_format::{apply, styles_in, TextFormat};
         if !matches!(format, TextFormat::Bold | TextFormat::Italic) {
             return;
@@ -550,32 +550,14 @@ impl StokesForgeApp {
             TextFormat::Bold => bold,
             _ => italic,
         };
-        let gap = styles_in(&done.text, done.selection)
+        let note = styles_in(&done.text, done.selection)
             .into_iter()
             .filter(asked)
-            .find_map(|(bold, italic)| {
-                stokesforge_render_egui::formula::face_gap(&family, bold, italic)
-                    .map(|gap| (bold, italic, gap))
-            });
-        let Some((bold, italic, gap)) = gap else {
+            .find_map(|(bold, italic)| note_for(&family, bold, italic));
+        let Some(note) = note else {
             return;
         };
-        let face = match (bold, italic) {
-            (true, true) => "bold-italic",
-            (true, false) => "bold",
-            _ => "italic",
-        };
-        let shown = match (gap.shown_bold, gap.shown_italic) {
-            (_, true) => "italic",
-            (true, false) => "bold",
-            (false, false) => "regular",
-        };
-        let text = tr!(
-            "status-font-face-missing",
-            family = family.as_str(),
-            face = face,
-            shown = shown
-        );
+        let text = note.message();
         if deferred {
             // The command of the click comes next and says its own plain line
             // (`Edit Graph`), which would replace this orange one: it is said
@@ -1653,6 +1635,45 @@ mod tests {
         dispatch_then_say(&mut app, &ctx, actions);
         assert_eq!(face_warning(&app), None);
         session.shutdown().unwrap();
+    }
+
+    /// #584 S2: a pick in the Font list of the bar for a selected title that
+    /// has bold italic runs says the missing face of the new family, and a
+    /// family that has it says nothing. Witness: no check after the dispatch
+    /// loses the Libertinus Sans warning.
+    #[test]
+    fn a_font_pick_under_bold_italic_text_is_said_in_orange() {
+        for (family, warned) in [("Libertinus Sans", true), ("Fira Sans", false)] {
+            let (session, mut app, graph, ctx) = setup();
+            // The other family first, so the gap (or its absence) is the pick's.
+            set_title_family(
+                &mut app,
+                graph,
+                if warned {
+                    "Fira Sans"
+                } else {
+                    "Libertinus Sans"
+                },
+            );
+            app.state.dispatch(Action::SetTextContent {
+                graph,
+                target: TextTarget::Title,
+                text: "#strong[#emph[x]]".into(),
+            });
+            let spec =
+                stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+            app.with_graph_view(graph, |view| {
+                view.select_text(Some(TextTarget::Title), &spec)
+            });
+            let actions = request_format(&mut app, &ctx, graph, TextFormat::Font(family.into()));
+            dispatch_then_say(&mut app, &ctx, actions);
+            match (warned, face_warning(&app)) {
+                (true, Some(text)) => assert!(text.contains(family), "{text}"),
+                (false, None) => {}
+                (warned, other) => panic!("{family}: warned {warned}, status {other:?}"),
+            }
+            session.shutdown().unwrap();
+        }
     }
 
     /// #584: in a title being edited, the check reads the selection the field

@@ -253,7 +253,15 @@ in the three exports, with or without a `#text(font:)`. Libertinus Sans has
 **Italic** that leaves the selection asking for a face its family does not have
 says it in the status bar, in orange (`status-font-face-missing`; decided at the
 click by `formula::face_gap` and `text_format::styles_in`, S-M4 / S-R18 of
-`docs/interface-standard.md`). An installed family brings **all**
+`docs/interface-standard.md`). The same message follows a gesture that changes a
+**font** under text that already has the tags (the Font list of the bar, the
+font of the whole graph in Graph Properties, a theme): `AppState::dispatch`
+compares `face_gaps::face_gaps` of the graph before and after `SetTextFont`,
+`SetAnnotation`, `SetPlotSpec` and the theme applies, and says the first gap the
+gesture created (a gap already there, Undo and Redo, a hand-typed
+`#text(font:)` say nothing). In the Graph Properties window the history macro's
+own notice ("Edit Graph Properties") hides the line, so `end_plot_macro` says it
+again at close if the gap is still there. An installed family brings **all**
 its faces (`fonts::family_faces`: Regular, Bold, Italic, Bold Italic, Light,
 ...) and Typst picks by style and weight, so `#strong` / `#emph` on a system
 font use its real Bold / Italic (#574); a family with only a Regular face stays
