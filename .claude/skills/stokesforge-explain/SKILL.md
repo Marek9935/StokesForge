@@ -1,6 +1,6 @@
 ---
 name: stokesforge-explain
-description: Answer a chemist coming from Origin about StokesForge — what the software can do and how it is built — with gestures and Python analogies. Use for « est-ce que je peux… » (can I…), « comment je fais… » (how do I…), « ça existe ? » (does it exist?), « comment ça marche » (how does it work), « pourquoi ce découpage » (why this split), « où vit X » (where does X live).
+description: "Explain StokesForge to a chemist coming from Origin: what the software can do, how it is built, and any concept met in the work, in plain words, with gestures, Python analogies and step-by-step diagrams. Use for « vulgarise », « explique-moi simplement », « c'est quoi … », « je ne comprends pas … », « fais-moi un schéma », « est-ce que je peux… », « comment je fais… », « ça existe ? », « comment ça marche », « où vit X ». Not for a choice to decide (decision form) nor a change to make (stokesforge-feature)."
 ---
 
 The user is a **chemist**: good Python, no Rust, limited software practice, comes from **OriginLab**. They grasp engineering ideas given as concepts rather than vocabulary. Answer in the interaction language (`CLAUDE.md`), interface names as on screen with the other language in brackets the first time: « Add Text » (« Ajouter un texte »).
@@ -8,6 +8,8 @@ The user is a **chemist**: good Python, no Rust, limited software practice, come
 ## Pick the branch
 
 - **What it can do** (« est-ce que je peux », « comment je fais », « pourquoi pas comme dans Origin »): describe **gestures** — « clic droit sur la rangée des lettres → Plot → Line » — not functions; give the keyboard shortcut when there is one; compare with Origin when it helps. File names only if they want to look.
+- **A concept** (« vulgarise », « c'est quoi », « je ne comprends pas »: a Fit, a baseline, a worktree, a merge, the CI): a concrete example first, taken from their data or their last gesture, then the idea in one sentence, then the one trap. No word from the list at the end without its translation.
+- **A diagram** (« fais-moi un schéma », or a mechanism with several actors or steps): a step-by-step scenario — one gesture, what each actor does at each step — never bare `A -> B -> C` arrows (same rule as `.claude/skills/stokesforge-bug-report/references/decision-form.md` § When to ask). Draw it inline when the session can, else a short text sketch.
 - **How it is built** (« comment ça marche », « pourquoi », « où vit X »): one Python analogy per Rust concept, saying at once where it breaks ([references/rust-for-pythonistas.md](references/rust-for-pythonistas.md) — pick one word, never unroll the table). No code unless asked (then 3 to 10 lines, commented in French). Paths as `path:line`.
 
 ## Steps
