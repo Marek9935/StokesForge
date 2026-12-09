@@ -287,12 +287,10 @@ pub fn build(method: &BaselineMethod, series: &Series) -> Result<Baseline, Analy
                 points_used: 2,
             };
             // A slope or intercept that does not fit in a double refuses the
-            // whole calculation (#594), like a result that overflows (#575).
+            // whole calculation (#594), with its own baseline error.
             if let Some((a, b)) = baseline.as_line() {
                 if !a.is_finite() || !b.is_finite() {
-                    return Err(AnalysisError::InvalidParameter {
-                        name: "signal".into(),
-                    });
+                    return Err(AnalysisError::BaselineOutOfRange);
                 }
             }
             Ok(baseline)
@@ -497,6 +495,18 @@ mod tests {
         assert_eq!(b.eval(0.0), 1.0);
         let (slope, _) = b.as_line().unwrap();
         assert!(slope.is_finite() && slope != 0.0);
+    }
+
+    #[test]
+    fn a_line_whose_slope_overflows_is_refused_as_out_of_range() {
+        let r = build(
+            &BaselineMethod::Line {
+                p1: (0.0, 0.0),
+                p2: (libm::scalbn(1.0, -1074), 1e300),
+            },
+            &Series::default(),
+        );
+        assert_eq!(r.unwrap_err(), AnalysisError::BaselineOutOfRange);
     }
 
     #[test]

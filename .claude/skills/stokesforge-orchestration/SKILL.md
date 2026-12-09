@@ -1,6 +1,6 @@
 ---
 name: stokesforge-orchestration
-description: "Act as the StokesForge general orchestrator — start one session per work package, relay each package's note after reading the live state, introduce packages that touch the same files, offer to archive a delivered package's session. Use when the user asks this session to launch a work package in another session (« lance #N dans une autre session », « lance #N et #M en parallèle », « ouvre une session pour #N »), before any start_session for a package, and when a package session's note arrives. Not for a plain « lance #N » worked here: that is stokesforge-feature."
+description: "Act as the StokesForge general orchestrator: one session per work package, relay notes after reading the live state, connect overlapping packages. Use when the user asks to launch a package in another session (« lance #N dans une autre session », « lance #N et #M en parallèle »), before start_session for a package, or when a package's note arrives. A plain « lance #N » is stokesforge-feature."
 ---
 
 Each package runs in its own session, which owns its colour, forms, trial and merge (`stokesforge-feature`). You launch, relay and connect. Add nothing to the scripts that needs you: every package works without a general orchestrator.

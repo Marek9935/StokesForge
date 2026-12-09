@@ -1359,6 +1359,7 @@ pub mod analysis {
             },
             AnalysisError::LengthMismatch => tr!("error-analysis-length-mismatch"),
             AnalysisError::CustomModelYTooLarge => tr!("error-analysis-custom-model-y-too-large"),
+            AnalysisError::BaselineOutOfRange => tr!("error-analysis-baseline-out-of-range"),
             AnalysisError::ModelXOutOfRange => tr!("error-analysis-model-x-out-of-range"),
             AnalysisError::FittedValueOutOfRange => {
                 tr!("error-analysis-fitted-value-out-of-range")
@@ -1458,11 +1459,18 @@ pub mod analysis {
                 },
                 AnalysisError::LengthMismatch,
                 AnalysisError::CustomModelYTooLarge,
+                AnalysisError::BaselineOutOfRange,
                 AnalysisError::ModelXOutOfRange,
                 AnalysisError::FittedValueOutOfRange,
                 AnalysisError::OutputUnwritable,
             ];
             // A `match` without `_`: a variant with no example does not compile.
+            {
+                let _language = crate::i18n::test_language(crate::i18n::Language::English);
+                let text = error_message(&AnalysisError::BaselineOutOfRange);
+                assert!(text.contains("baseline"), "{text}");
+                assert!(!text.contains("deconvolved"), "{text}");
+            }
             for sample in &samples {
                 match sample {
                     AnalysisError::NotEnoughPoints { .. }
@@ -1483,13 +1491,14 @@ pub mod analysis {
                     | AnalysisError::InvalidParameter { .. }
                     | AnalysisError::LengthMismatch
                     | AnalysisError::CustomModelYTooLarge
+                    | AnalysisError::BaselineOutOfRange
                     | AnalysisError::ModelXOutOfRange
                     | AnalysisError::FittedValueOutOfRange
                     | AnalysisError::OutputUnwritable => {}
                 }
                 crate::errors::tests_support::check(sample, &error_message(sample));
             }
-            assert_eq!(samples.len(), 21);
+            assert_eq!(samples.len(), 22);
         }
 
         /// #599: the two refusals of a fit on an extreme X have their own
