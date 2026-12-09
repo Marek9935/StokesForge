@@ -1,6 +1,6 @@
 # Architecture
 
-Twenty-one crates, one direction of dependency, and one optional feature
+Twenty-two crates, one direction of dependency, and one optional feature
 (`python`). This page gives the map; the detail of each tier is in
 its own page.
 
@@ -49,6 +49,8 @@ stokesforge-app    (app-state, analysis, clipboard, commands, core, import, plot
                eframe shell: paints the state, turns keyboard and mouse into actions
 stokesforge-logo-gen (no stokesforge dependency; resvg, image) — release tool:
                rasterises the icon SVG into PNG and .ico files (#388)
+stokesforge-ole    (no stokesforge dependency; `windows` on Windows only) — the COM
+               server Word and PowerPoint start at a double-click on a graph (#579)
 ```
 
 `stokesforge-robustness` stands apart: it depends on the foundation and the Python bridge, and
@@ -80,6 +82,7 @@ guards.
 | `stokesforge-clipboard` | offers the same content to the system clipboard under several MIME types (the figure of a graph: SVG, PNG, PDF); Wayland, X11, Windows, macOS; independent of the rest of the workspace | [application](application/graph.md) |
 | `stokesforge-robustness` | 23 test batteries at the limits, 2 out-of-process probes | [tests](tests.md) |
 | `stokesforge-arch-guard` | shared reading of the `Cargo.toml` files for the dependency guards (dev-dependency) | [tests](tests.md) |
+| `stokesforge-ole` | Windows COM server of the embedded graph (#579, lot L1): `IOleObject`, `IDataObject`, `IPersistStorage` of the class frozen in `persistence.md` § OLE object; starts `stokesforge-app --edit-object` on the envelope of the object, one process per object, and puts every update back into the document through `SaveObject`. The neutral part (`link`: the caller side of the file transport, `extent`, `picture`, `ids`) compiles and is tested everywhere; the COM part is Windows only (`windows` crate), elsewhere the binary says so and exits with 1. Depends on no workspace crate (`stokesforge-persistence` is a dev-dependency that keeps the frozen identity equal); never linked into the application | [persistence](persistence.md#ole-object-610) |
 | `stokesforge-logo-gen` | release tool (#388): checks the framing of the two icon SVG (transparent margin, centred on the visual weight across, no tile, no `feDisplacementMap`/`feImage`) and writes the PNG trees (16 to 512 px) and the two `.ico`; reproducible bytes; depends on no workspace crate, never linked into the application | [application](application/shell-and-code.md) |
 
 ## The server thread (#475)
@@ -180,6 +183,7 @@ or in plain text), detailed in [`rendering.md`](rendering.md#typst-r8).
 | `stokesforge-selftest` | `stokesforge-script` | replay the end criterion of the foundation from a packaged distribution |
 | `stokesforge-pyhello` | `stokesforge-python` | prove the isolation of the packaged Python stack |
 | `stokesforge-logo-gen` | `stokesforge-logo-gen` | `--icon --project --out`: the icon files of a release (#388), run by `scripts/logo-dist.sh` |
+| `stokesforge-ole` | `stokesforge-ole` | Windows only: the COM local server started with `-Embedding` by Word or PowerPoint (#579); registered by the installer, never run by hand |
 | `stokesforge-alloc-probe`, `stokesforge-stack-probe` | `stokesforge-robustness` | two out-of-process probes (allocation failure, stack overflow) |
 
 The `scripts/*.sh` at the root assemble and rerun the distributions

@@ -1091,6 +1091,7 @@ root entry   CLSID 5A3F9C10-7B2E-4D18-9E6A-0C5F2B7D1E44
 \x01CompObj  82 bytes: CLSID, user type "StokesForge Graph", ProgID "StokesForge.Graph.1"
 \x01Ole      20 bytes, no link
 Native       the envelope of "Graph payload (#576)", byte for byte
+Preview      (only in an object the COM server saved, #579) the bytes of an enhanced metafile, the picture of the graph
 ```
 
 - **On disk** a GUID is mixed-endian: the file holds `10 9C 3F 5A 2E 7B 18 4D
@@ -1120,6 +1121,19 @@ Native       the envelope of "Graph payload (#576)", byte for byte
   visited set on every chain and on the directory walk, every sibling visited
   (the order of names is not trusted), version 3 sizes read on 32 bits, a last
   sector cut short tolerated.
+- **`Preview` stream (#579).** `stokesforge-ole` writes, next to `Native`, a
+  root stream `Preview` holding the bytes of an enhanced metafile; the
+  documents already hold their own picture beside the object, this one is what
+  the server answers to `CF_ENHMETAFILE` and `CF_METAFILEPICT` and where it
+  reads the size of the object back (the `rclFrame` of the EMF header, in
+  HIMETRIC). It has **no version field**: its version is the fact of being an
+  EMF (`picture::emf_frame` checks the header record and the " EMF" signature;
+  anything else is ignored as if the stream were absent). `read` and every
+  other reader ignore it, as they ignore any stream but `Native`; an object
+  made elsewhere has none, and the server then answers `DV_E_FORMATETC` to the
+  picture formats. Saving an object that has no preview removes the stream.
+  The COM server never parses `Native`: it only checks the `SFGP` magic, and
+  leaves every other stream of the storage alone.
 - Witnesses: `tests/witnesses/ole-object-v1/` (`object.bin` written by
   `write`; `probe.bin`, `powerpoint.bin`, `word.bin` are what the study's
   writer and PowerPoint and Word produced, their `Native` patched into an
