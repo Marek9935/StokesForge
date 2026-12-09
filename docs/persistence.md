@@ -1079,6 +1079,53 @@ PNG       one iTXt chunk, keyword "StokesForge Graph", uncompressed,
 - Witnesses: `tests/witnesses/graph-payload-v1/figure.{svg,png}`, read back by
   `tests/graph_payload.rs` (which also holds the regeneration command).
 
+## OLE object (#610)
+
+A graph payload inside a small OLE compound file ([MS-CFB]), the form Word,
+PowerPoint, LibreOffice and OnlyOffice accept as an embedded object
+(`src/ole_object.rs`, pure bytes). The objects live in documents for years, so
+invariant 12 covers them: what is written below is frozen.
+
+```text
+root entry   CLSID 5A3F9C10-7B2E-4D18-9E6A-0C5F2B7D1E44
+\x01CompObj  82 bytes: CLSID, user type "StokesForge Graph", ProgID "StokesForge.Graph.1"
+\x01Ole      20 bytes, no link
+Native       the envelope of "Graph payload (#576)", byte for byte
+```
+
+- **On disk** a GUID is mixed-endian: the file holds `10 9C 3F 5A 2E 7B 18 4D
+  9E 6A 0C 5F 2B 7D 1E 44` (`ole_object::CLSID` is the text order). The CLSID,
+  the user type, the ProgID and the stream names are the identity the other
+  work packages (#577, #579) register; they never change.
+- `write(payload)` is deterministic: version 3, 512-byte sectors, 64-byte mini
+  sectors under the 4096-byte cutoff, layout FAT, DIFAT, directory, mini FAT,
+  mini stream, `Native`. Past 109 FAT sectors (about 7.1 MB) the rest of the
+  FAT list goes into DIFAT sectors. A payload without `SFGP` is `Malformed`;
+  one over the cap (`MAX_OBJECT_CLIPBOARD_BYTES` on the base64 text) is
+  `TooLarge`. The preview image is not in the object: the document keeps it
+  beside the `.bin`.
+- `read(file)` reads version 3 and 4 files, including those a suite rewrote,
+  and **recognises an object by its content only**: a stream named `Native`
+  (any case) directly under the root, starting with `SFGP`. The CLSID, the
+  ProgID and `\x01CompObj` are never required; other streams
+  (`\x03ObjInfo`...) are ignored; a `Native` in a sub-storage does not count.
+  It does not check the envelope version: `decode` answers `NewerVersion`.
+- `Ok(None)`: not ours (not a compound file, no `Native` at the root, or one
+  that does not start with `SFGP`, whatever size it declares).
+  `Err(Malformed)`: a damaged **compound file** (loop, link out of range, size
+  beyond the file, two `Native`, unsupported sector size), not a damaged
+  StokesForge object. `TooLarge`: ours but over the cap, judged before the
+  chain is walked.
+- Hostile files: no recursion, every allocation bounded by the file length, a
+  visited set on every chain and on the directory walk, every sibling visited
+  (the order of names is not trusted), version 3 sizes read on 32 bits, a last
+  sector cut short tolerated.
+- Witnesses: `tests/witnesses/ole-object-v1/` (`object.bin` written by
+  `write`; `probe.bin`, `powerpoint.bin`, `word.bin` are what the study's
+  writer and PowerPoint and Word produced, their `Native` patched into an
+  envelope by `tests/ole_object.rs`, which also holds the regeneration
+  command).
+
 ## Accepted limits (2026-10-20, after #302-#305)
 
 Do not re-raise: import recipes stored with `"data_end":"Auto"` keep cutting (no migration); a Stop after a no-effect command ends in `Done` with no status message (no `RecalcEnd::Interrupted`).
