@@ -28,7 +28,7 @@ use crate::{file_body, read_stf, LoadReport, PersistenceError, ViewTables, DEFAU
 /// inside keeps its own `FORMAT_VERSION`.
 pub const PAYLOAD_VERSION: u32 = 1;
 
-const ENVELOPE_MAGIC: &[u8; 4] = b"SFGP";
+pub(crate) const ENVELOPE_MAGIC: &[u8; 4] = b"SFGP";
 const HEADER_BYTES: usize = 8;
 const ROOT_NAME: &str = "Project";
 /// Stands for the path in the errors of the content.
@@ -281,7 +281,7 @@ pub fn extract(file: &[u8]) -> Result<Option<Vec<u8>>, GraphPayloadError> {
 }
 
 /// Largest envelope whose base64 text fits in `limit` bytes.
-fn envelope_limit(limit: usize) -> usize {
+pub(crate) fn envelope_limit(limit: usize) -> usize {
     limit / 4 * 3
 }
 

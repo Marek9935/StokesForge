@@ -362,6 +362,13 @@ same two points: its envelope has its own number (a newer one is refused with
 `tests/witnesses/graph-payload-v1/` must keep reading back. Full rule:
 [`persistence.md`](persistence.md), "Graph payload (#576)".
 
+The **OLE object** that wraps this payload for Word, PowerPoint and the like
+(#610) adds frozen identifiers: the CLSID, ProgID, user type and the stream
+names `\x01CompObj`, `\x01Ole`, `Native`. Objects already inside documents
+must keep reading back (`tests/witnesses/ole-object-v1/`), by content only.
+Full rule: [`persistence.md`](persistence.md), "OLE object (#610)".
+
 **To read**: `stokesforge-persistence/src/version.rs`,
 `stokesforge-persistence/tests/witness_files.rs`,
-`stokesforge-persistence/src/graph_payload.rs`.
+`stokesforge-persistence/src/graph_payload.rs`,
+`stokesforge-persistence/src/ole_object.rs`.
