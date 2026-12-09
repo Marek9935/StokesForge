@@ -3368,6 +3368,47 @@ mod tests {
         }
     }
 
+    /// #577: Ctrl+S in a detached window and Save in the main one do the same in
+    /// the window that edits an object of a document: the update is prepared at
+    /// once, with no file picker and no question.
+    #[test]
+    fn save_updates_the_document_from_a_detached_window_too() {
+        use eframe::egui::{Event, Key, Modifiers};
+        let (session, graph) = plotted_graph();
+        let tree = session.handle().snapshot().unwrap().tree;
+        let spec = stokesforge_core::compose::current_plot_spec(&tree, graph).unwrap();
+        let object =
+            stokesforge_persistence::graph_payload::build_graph(&tree, graph, &spec, 1 << 26)
+                .unwrap();
+        let mut state = AppState::new(session.handle(), String::new()).unwrap();
+        state.open_object(&object, None).expect("readable");
+        let mut app = StokesForgeApp::new(state);
+        let shown = app.state.object_graph().unwrap();
+        app.open_tab(Tab::Graph(shown));
+        app.detach_tab(Tab::Graph(shown));
+        let context = egui::Context::default();
+        let mut actions = Vec::new();
+        test_support::frame_of(
+            &context,
+            egui::vec2(900.0, 700.0),
+            vec![Event::Key {
+                key: Key::S,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::COMMAND,
+            }],
+            |ui| actions = shortcuts::read_detached_history_and_save(ui.ctx()),
+        );
+        assert_eq!(actions, vec![Action::Save]);
+        app.dispatch_actions(&context, actions);
+        assert!(!app.state.blocking_dialog(), "no question");
+        let update = app.state.take_object_update().expect("an update");
+        assert_eq!(update.number, 1);
+        assert!(!app.file_picker.is_open(), "no picker");
+        session.shutdown().unwrap();
+    }
+
     /// #583: a range written for one axis replaces that axis' zoom at once and
     /// leaves the other axis zoomed, docked and detached alike.
     #[test]

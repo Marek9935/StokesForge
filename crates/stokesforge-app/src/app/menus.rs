@@ -2808,6 +2808,41 @@ mod tests {
         session.shutdown().unwrap();
     }
 
+    /// #577: in the window that edits an object of a document, the Save entry
+    /// says where it saves and New Project and Open are greyed with the reason;
+    /// once the document is gone they are what they were.
+    #[test]
+    fn the_file_menu_of_an_edited_object_updates_the_document_and_greys_new_and_open() {
+        let (session, _, graph) = bench();
+        let tree = session.handle().snapshot().unwrap().tree;
+        let spec = stokesforge_core::compose::current_plot_spec(&tree, graph).unwrap();
+        let object =
+            stokesforge_persistence::graph_payload::build_graph(&tree, graph, &spec, 1 << 26)
+                .unwrap();
+        let mut state = AppState::new(session.handle(), String::new()).unwrap();
+        state
+            .open_object(&object, Some("Slides.odp".into()))
+            .expect("readable");
+        let mut app = StokesForgeApp::new(state);
+        let (ctx, menu) = open_menu(&mut app, None, &tr!("menu-file"));
+        let update = tr!("action-update-object", document = "Slides.odp");
+        assert!(active(&menu, &update).enabled);
+        assert!(
+            menu.iter().all(|entry| entry.label != tr!("action-save")),
+            "{menu:#?}"
+        );
+        assert!(!active(&menu, &tr!("action-open")).enabled);
+        let new = open_path(&mut app, None, &[tr!("menu-file"), tr!("menu-new")]).1;
+        assert!(!active(&new, &tr!("action-new-project")).enabled);
+        // The document is gone: ordinary entries again.
+        app.state.object_caller_gone();
+        let (_, menu) = open_menu(&mut app, None, &tr!("menu-file"));
+        assert!(active(&menu, &tr!("action-save")).enabled);
+        assert!(active(&menu, &tr!("action-open")).enabled);
+        let _ = ctx;
+        session.shutdown().unwrap();
+    }
+
     /// #357, #398: "New Layer Beside" (in the Layout menu) acts on the active layer: it sends `AddCell`
     /// with that layer and the chosen side, and is greyed out when the grid is
     /// full.

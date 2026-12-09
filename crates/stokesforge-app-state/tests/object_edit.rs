@@ -335,8 +335,18 @@ fn new_project_and_open_are_refused_while_the_document_listens() {
     state.dispatch(Action::NewProject {
         pending_edits: false,
     });
+    // A real file with other content: opening it would replace the project.
+    let dir = tempfile::tempdir().unwrap();
+    let other = dir.path().join("other.stf");
+    let mut project = Project::new("Other").unwrap();
+    for name in ["A", "B", "C"] {
+        let root = project.root();
+        project.add_workbook(root, Some(name)).unwrap();
+    }
+    let writer = Session::spawn(project, None).unwrap();
+    writer.handle().save(&other).unwrap();
     state.dispatch(Action::OpenProject {
-        path: "/nonexistent.stf".into(),
+        path: other.display().to_string(),
         pending_edits: false,
     });
     assert!(state.unsaved_pending().is_none());
