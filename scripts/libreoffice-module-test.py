@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Tests for integrations/libreoffice/stokesforge_lo.py (#577): pure functions only, no LibreOffice.
+
+Run: python3 scripts/libreoffice-module-test.py
+The end-to-end run in a real LibreOffice is a manual harness, not part of CI.
+"""
+import importlib.util, os, pathlib, shutil, sys, tempfile, threading, unittest
+
+HERE = pathlib.Path(__file__).resolve().parent
+MODULE = HERE.parent / "integrations/libreoffice/stokesforge_lo.py"
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("stokesforge_lo", MODULE)
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+
+SIG = bytes.fromhex("D0CF11E0A1B11AE1")
+
+
+def cfb_like(marker_at):
+    """A CFB-looking blob with SFGP at `marker_at` (None: no marker)."""
+    b = bytearray(SIG + bytes(2048))
+    if marker_at is not None:
+        b[marker_at:marker_at + 4] = b"SFGP"
+    return bytes(b)
+
+
+class Recognition(unittest.TestCase):
+    def test_object_with_marker_aligned(self):
+        self.assertTrue(m.is_stokesforge_object(cfb_like(512)))
+        self.assertTrue(m.is_stokesforge_object(cfb_like(64)))
+
+    def test_ole_file_without_marker(self):
+        self.assertFalse(m.is_stokesforge_object(cfb_like(None)))
+
+    def test_marker_not_aligned(self):
+        self.assertFalse(m.is_stokesforge_object(cfb_like(513)))
+        self.assertFalse(m.is_stokesforge_object(cfb_like(100)))
+
+    def test_unaligned_then_aligned(self):
+        b = bytearray(cfb_like(100)); b[256:260] = b"SFGP"
+        self.assertTrue(m.is_stokesforge_object(bytes(b)))
+
+    def test_picture_and_empty(self):
+        self.assertFalse(m.is_stokesforge_object(b"\x89PNG\r\n\x1a\n" + b"SFGP" * 100))
+        self.assertFalse(m.is_stokesforge_object(b""))
+        self.assertFalse(m.is_stokesforge_object(None))
+
+
+class Size(unittest.TestCase):
+    def test_keeps_width_height_follows(self):
+        self.assertEqual(m.frame_size_after_update(10000, 5000, (400.0, 100.0)), (10000, 2500))
+        self.assertEqual(m.frame_size_after_update(10000, 5000, (100.0, 200.0)), (10000, 20000))
+
+    def test_no_figure_unchanged(self):
+        self.assertEqual(m.frame_size_after_update(10000, 5000, None), (10000, 5000))
+
+    def test_parse(self):
+        self.assertEqual(m.parse_size("400 300\n"), (400.0, 300.0))
+        self.assertIsNone(m.parse_size("0 5"))
+        self.assertIsNone(m.parse_size("abc"))
+        self.assertIsNone(m.parse_size("1 2 3"))
+
+
+class Program(unittest.TestCase):
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.exe = self.tmp / "sf-exe"; self.exe.write_text("")
+
+    def which(self, found):
+        return lambda name: found.get(name)
+
+    def test_program_txt_first(self):
+        (self.tmp / "program.txt").write_text(str(self.exe) + "\n")
+        got = m.find_program(str(self.tmp), self.which({"stokesforge": "/bin/a", "stokesforge-app": "/bin/b"}))
+        self.assertEqual(got, str(self.exe))
+
+    def test_program_txt_missing_target_falls_through(self):
+        (self.tmp / "program.txt").write_text(str(self.tmp / "nothing"))
+        self.assertEqual(m.find_program(str(self.tmp), self.which({"stokesforge": "/bin/a"})), "/bin/a")
+
+    def test_stokesforge_before_app(self):
+        found = {"stokesforge": "/bin/a", "stokesforge-app": "/bin/b"}
+        self.assertEqual(m.find_program(str(self.tmp), self.which(found)), "/bin/a")
+        self.assertEqual(m.find_program(str(self.tmp), self.which({"stokesforge-app": "/bin/b"})), "/bin/b")
+
+    def test_none(self):
+        self.assertIsNone(m.find_program(str(self.tmp), self.which({})))
+
+
+class Watching(unittest.TestCase):
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def rename_update(self, n):
+        t = self.tmp / "update.txt.tmp"; t.write_text(str(n)); os.replace(t, self.tmp / "update.txt")
+
+    def run_watch(self, script):
+        """`script` is a list of steps run each time is_running is asked; the program ends after them."""
+        calls = []; steps = iter(script)
+
+        def is_running():
+            step = next(steps, None)
+            if step is None:
+                return False
+            step()
+            return True
+        m.watch(str(self.tmp), is_running, lambda: calls.append(1), interval=0)
+        return len(calls)
+
+    def test_rename_seen_once(self):
+        self.assertEqual(self.run_watch([lambda: self.rename_update(1), lambda: None, lambda: None]), 1)
+
+    def test_no_change_no_update(self):
+        self.assertEqual(self.run_watch([lambda: None, lambda: None]), 0)
+
+    def test_two_updates(self):
+        self.assertEqual(self.run_watch([lambda: self.rename_update(1), lambda: self.rename_update(2)]), 2)
+
+    def test_last_look_after_the_program_ends(self):
+        # the update lands during the last poll of the running program: seen by the final look
+        self.assertEqual(self.run_watch([lambda: self.rename_update(1)]), 1)
+
+    def test_object_bin_alone_is_not_the_signal(self):
+        self.assertEqual(self.run_watch([lambda: (self.tmp / "object.bin").write_bytes(b"x")]), 0)
+
+    def test_tick_runs_each_turn(self):
+        ticks = []; steps = iter([1, 2, 3])
+        m.watch(str(self.tmp), lambda: next(steps, None) is not None, lambda: None, lambda: ticks.append(1), interval=0)
+        self.assertEqual(len(ticks), 4)
+
+
+class Misc(unittest.TestCase):
+    def test_done_and_exit_messages(self):
+        tmp = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, tmp, True)
+        m.write_done(tmp, "3 ok")
+        self.assertEqual(pathlib.Path(tmp, "done.txt").read_text(), "3 ok")
+        self.assertEqual([m.exit_message(c) for c in (0, 10, 11)], [None, None, None])
+        self.assertEqual(m.exit_message(1), m.CRASHED)
+        self.assertEqual(m.exit_message(-9), m.CRASHED)
+
+    def test_wait_answer_after_five_seconds(self):
+        tmp = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, tmp, True)
+        s = m.Session(None, None, None, tmp, None)
+        s.pending = ("4", 0.0)  # posted long ago
+        s.tick()
+        self.assertEqual(pathlib.Path(tmp, "done.txt").read_text(), "4 wait")
+        s.answer("4", "ok")
+        self.assertEqual(pathlib.Path(tmp, "done.txt").read_text(), "4 ok")
+        self.assertIsNone(s.pending)
+
+    def test_gone_file_keeps_folder(self):
+        tmp = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, tmp, True)
+        s = m.Session(None, None, None, tmp, None); s.mark_gone()
+        self.assertTrue(pathlib.Path(tmp, "gone").exists() and s.doc_gone)
+
+    def test_update_after_gone_is_refused(self):
+        tmp = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, tmp, True)
+        s = m.Session(None, None, None, tmp, None); s.mark_gone(); s.update("2")
+        self.assertEqual(pathlib.Path(tmp, "done.txt").read_text(), "2 failed document closed")
+
+    def test_handler_that_raises_returns_false(self):
+        class Boom:
+            @property
+            def ClickCount(self):
+                raise RuntimeError("boom")
+        h = m.Click(None, None, None)
+        self.assertIs(h.mousePressed(Boom()), False)
+
+    def test_handler_without_selection_returns_false(self):
+        class Ev: ClickCount = 2
+        class Ctrl:
+            def getSelection(self): return None
+        self.assertIs(m.Click(None, Ctrl(), None).mousePressed(Ev()), False)
+
+    def test_single_click_ignored(self):
+        class Ev: ClickCount = 1
+        self.assertIs(m.Click(None, None, None).mousePressed(Ev()), False)
+
+
+if __name__ == "__main__":
+    unittest.main()
