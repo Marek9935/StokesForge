@@ -23,6 +23,7 @@ members = [
     "crates/stokesforge-robustness",
     "crates/stokesforge-arch-guard",
     "crates/stokesforge-logo-gen",
+    "crates/stokesforge-ole",
 ]
 
 [workspace.package]

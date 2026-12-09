@@ -5317,6 +5317,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "stokesforge-ole"
+version = "1.2.0"
+dependencies = [
+ "stokesforge-persistence",
+ "tempfile",
+ "windows",
+ "windows-core",
+]
+
+[[package]]
 name = "stokesforge-persistence"
 version = "1.2.0"
 dependencies = [
