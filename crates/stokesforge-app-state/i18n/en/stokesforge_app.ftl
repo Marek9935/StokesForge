@@ -266,8 +266,7 @@ action-copy-graph = Copy Graph
     .hint = Copies the graph as an image (SVG, PNG and PDF) to paste into another application. Ctrl+C does the same when no object is selected
     .disabled = Bring a graph window to the front first
 action-copy-graph-with-data = Copy Graph with Data
-    .hint = Copies the graph as an image whose SVG and PNG carry its data: every workbook it reads travels with the image
-    .disabled = Turn on SVG or PNG in Preferences, under Export
+    .hint = Copies the graph as an image whose SVG and PNG carry its data: every workbook it reads travels with the image. LibreOffice gets a StokesForge object it can reopen
 
 menu-window-show-metadata-row = Show Metadata Row
     .hint = Shows the metadata of imported files in the column headers

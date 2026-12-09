@@ -431,18 +431,21 @@ so the data are taken after a recalculation. The SVG and the PNG then carry the
 graph payload (`persistence.md`, "Graph payload"); the PDF is byte for byte the
 one of "Copy Graph". The carried graph takes the framing of the image (a view
 neither zoomed nor panned leaves the axes on Auto) and keeps its stale warning
-even when the image is copied without it; the project does not change. Greyed
-out when neither SVG nor PNG is among the copied formats
-(`AppState::can_copy_graph_with_data`; the right-click of a detached window
-reads what `publish_data_copy` published). Data over 64 MiB, or that cannot be
-built, leave the plain image and an orange message.
+even when the image is copied without it; the project does not change. Never
+greyed out (#577): with only PDF ticked, nothing carries the data in an image,
+but LibreOffice still gets its object (below). Data over 64 MiB, or that cannot
+be built, leave the plain image and an orange message.
 
 This copy also offers a LibreOffice drawing
 (`stokesforge_clipboard::mime::DRAWING`, `Drawing Format` on Windows,
-`figure_drawing::drawing_document`): a flat ODF drawing holding the SVG, else
-the PNG, at the physical size of the figure. Impress and Draw re-encode a pasted
-`image/svg+xml` or `image/png`, data lost, but keep the picture of a pasted
-drawing byte for byte. macOS has no such type.
+`figure_drawing::drawing_document`): a flat ODF drawing whose frame holds, **in
+this order** (measured: with the picture first LibreOffice loses the object),
+a `draw:object-ole` (base64 of `ole_object::write(payload)`, #610) and a
+`draw:image` with the PLAIN SVG preview (no payload inside; the PNG when the SVG
+cannot be drawn; when SVG is not ticked an SVG is rendered for the drawing
+alone), at the physical size of the figure. Impress and Draw re-encode a pasted
+`image/svg+xml` or `image/png`, data lost, but keep the object of a pasted
+drawing byte for byte, through `.odp` and `.pptx`. macOS has no such type.
 
 **Export with data** (#576): every Export Graph… entry opens the Export Graph
 window (`Action::AskExportGraph`, `export_window.rs`), then the system picker.

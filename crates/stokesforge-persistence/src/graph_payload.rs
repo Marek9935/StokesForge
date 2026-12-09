@@ -430,7 +430,7 @@ pub fn base64_encode(bytes: &[u8]) -> String {
 
 /// Standard padded base64; ASCII white space is skipped (an editor may wrap
 /// the text of an SVG element).
-fn base64_decode(text: &[u8]) -> Result<Vec<u8>, GraphPayloadError> {
+pub fn base64_decode(text: &[u8]) -> Result<Vec<u8>, GraphPayloadError> {
     let bad = || GraphPayloadError::Malformed("invalid base64");
     let too_large = || GraphPayloadError::TooLarge {
         limit: MAX_OBJECT_CLIPBOARD_BYTES,

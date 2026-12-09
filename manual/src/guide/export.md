@@ -131,9 +131,9 @@ Anyone who receives the document can read all of it. Use **Copy Graph** when the
 
 If you zoomed or panned, the axis limits kept with the data are those of the image; otherwise the axes stay automatic. Your project does not change.
 
-Only the **SVG** and the **PNG** carry data, never the PDF. If only PDF is ticked in the formats above, the entry is greyed out. If the data are larger than 64 MiB, the image is copied without them and an orange message says so. A program that converts or compresses the picture drops the data.
+Only the **SVG** and the **PNG** carry data, never the PDF. If only PDF is ticked in the formats above, the image is copied without data, and LibreOffice still gets its object. If the data are larger than 64 MiB, the image is copied without them and an orange message says so. A program that converts or compresses the picture drops the data.
 
-LibreOffice Impress and Draw keep them when you paste: for them the copy also offers a LibreOffice drawing that holds the picture unchanged.
+LibreOffice Impress and Draw keep them when you paste: for them the copy also offers a LibreOffice drawing that holds a StokesForge object, shown as the picture of the graph.
 
 ### Reopen a pasted graph from LibreOffice (Linux)
 

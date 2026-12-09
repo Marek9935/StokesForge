@@ -10359,15 +10359,6 @@ impl AppState {
         }
     }
 
-    /// Can a copied figure carry data? Only SVG and PNG can (#576), so one of
-    /// them must be among the copied formats.
-    pub fn can_copy_graph_with_data(&self) -> bool {
-        use crate::preferences::CopyFormat;
-        self.copy_formats()
-            .iter()
-            .any(|entry| entry.on && matches!(entry.format, CopyFormat::Svg | CopyFormat::Png))
-    }
-
     /// Lowers the cap of the data a copied figure carries (tests).
     #[doc(hidden)]
     pub fn set_graph_data_limit(&mut self, limit: usize) {
@@ -10474,6 +10465,47 @@ impl AppState {
         let mut carries_data = false;
         match payload {
             Some(Ok(payload)) => {
+                // The preview of the LibreOffice object is the plain picture,
+                // taken before the data go into the SVG and the PNG; with only
+                // PDF ticked an SVG is rendered for the drawing alone.
+                let plain = |wanted: bool| {
+                    figures
+                        .iter()
+                        .find(|figure| {
+                            matches!(figure.format, ExportFormat::Svg { .. }) == wanted
+                                && matches!(
+                                    figure.format,
+                                    ExportFormat::Svg { .. } | ExportFormat::Png { .. }
+                                )
+                        })
+                        .map(|figure| figure.bytes.clone())
+                };
+                let preview = plain(true)
+                    .map(|bytes| ("image/svg+xml", bytes))
+                    .or_else(|| {
+                        let svg = ExportFormat::Svg {
+                            text: stokesforge_render_svg::SvgTextMode::Text,
+                        };
+                        stokesforge_render_svg::export_bytes_many_with_texts(
+                            &plot,
+                            size,
+                            &measurer,
+                            &choice,
+                            &[svg],
+                            &texts,
+                        )
+                        .ok()
+                        .and_then(|mut done| done.pop())
+                        .and_then(Result::ok)
+                        .map(|bytes| ("image/svg+xml", bytes))
+                    })
+                    .or_else(|| plain(false).map(|bytes| ("image/png", bytes)));
+                if let Some((mime, bytes)) = preview {
+                    match crate::figure_drawing::drawing_document(&payload, mime, &bytes, size) {
+                        Ok(document) => drawing = Some(document),
+                        Err(err) => data_error = Some(err),
+                    }
+                }
                 for figure in &mut figures {
                     let embedded = match figure.format {
                         ExportFormat::Svg { .. } => embed_svg(&figure.bytes, &payload),
@@ -10488,26 +10520,7 @@ impl AppState {
                         Err(err) => data_error = Some(err),
                     }
                 }
-                // The SVG if it is there, else the PNG.
-                let picture = figures
-                    .iter()
-                    .find(|figure| matches!(figure.format, ExportFormat::Svg { .. }))
-                    .or_else(|| {
-                        figures
-                            .iter()
-                            .find(|figure| matches!(figure.format, ExportFormat::Png { .. }))
-                    });
-                if let Some(picture) = picture.filter(|_| carries_data) {
-                    let mime = match picture.format {
-                        ExportFormat::Svg { .. } => "image/svg+xml",
-                        _ => "image/png",
-                    };
-                    drawing = Some(crate::figure_drawing::drawing_document(
-                        mime,
-                        &picture.bytes,
-                        size,
-                    ));
-                }
+                carries_data |= drawing.is_some();
             }
             Some(Err(err)) => data_error = Some(err),
             None => {}

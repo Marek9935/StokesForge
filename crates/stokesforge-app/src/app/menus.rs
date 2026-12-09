@@ -703,12 +703,8 @@ impl StokesForgeApp {
                         ui.close();
                     }
                     if ui
-                        .add_enabled(
-                            self.state.can_copy_graph_with_data(),
-                            egui::Button::new(tr!("action-copy-graph-with-data")),
-                        )
+                        .button(tr!("action-copy-graph-with-data"))
                         .on_hover_text(tr!("action-copy-graph-with-data", "hint"))
-                        .on_disabled_hover_text(tr!("action-copy-graph-with-data", "disabled"))
                         .clicked()
                     {
                         self.request_graph_copy_with_data(graph, actions);
@@ -2762,7 +2758,7 @@ mod tests {
     }
 
     /// #576: "Copy Graph with Data" pushes its own action, with the framing of
-    /// the view, and is greyed out when only PDF is copied.
+    /// the view, and is never greyed out (#577).
     #[test]
     fn copy_graph_with_data_is_in_the_graph_menu() {
         use stokesforge_app_state::preferences::{CopyFormat, CopyFormatEntry};
@@ -2785,6 +2781,8 @@ mod tests {
             }]
         );
         assert_closed(&mut app, &ctx, tab);
+        // Never greyed any more, even with only PDF ticked (#577): the drawing
+        // for LibreOffice carries the object whatever the formats.
         app.state.dispatch(Action::SetCopyFormats(
             [CopyFormat::Svg, CopyFormat::Png, CopyFormat::Pdf]
                 .map(|format| CopyFormatEntry {
@@ -2794,7 +2792,7 @@ mod tests {
                 .to_vec(),
         ));
         let (_, menu) = open_path(&mut app, tab, &path);
-        assert!(!active(&menu, &tr!("action-copy-graph-with-data")).enabled);
+        assert!(active(&menu, &tr!("action-copy-graph-with-data")).enabled);
         assert!(active(&menu, &tr!("action-copy-graph")).enabled);
         session.shutdown().unwrap();
     }

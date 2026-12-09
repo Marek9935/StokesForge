@@ -265,8 +265,7 @@ action-copy-graph = Copier le graphique
     .hint = Copie le graphique comme image (SVG, PNG et PDF) pour le coller dans une autre application. Ctrl+C fait de même quand aucun objet n'est sélectionné
     .disabled = Mettez d'abord une fenêtre de graphique au premier plan
 action-copy-graph-with-data = Copier le graphique avec les données
-    .hint = Copie le graphique comme image dont le SVG et le PNG portent ses données : chaque classeur qu'il lit voyage avec l'image
-    .disabled = Activez SVG ou PNG dans les Préférences, rubrique Export
+    .hint = Copie le graphique comme image dont le SVG et le PNG portent ses données : chaque classeur qu'il lit voyage avec l'image. LibreOffice reçoit un objet StokesForge qu'il peut rouvrir
 
 menu-window-show-metadata-row = Afficher la ligne Métadonnées
     .hint = Affiche les métadonnées des fichiers importés dans les en-têtes de colonnes
