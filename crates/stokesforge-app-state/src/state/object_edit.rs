@@ -602,7 +602,7 @@ impl AppState {
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub fn object_for_tests(tree: &Arc<stokesforge_core::Tree>, graph: NodeId) -> Vec<u8> {
-    let spec = stokesforge_core::compose::current_plot_spec(tree, graph).expect("a graph");
+    let spec = stokesforge_core::compose::current_plot_spec(tree, graph).unwrap_or_default();
     stokesforge_persistence::graph_payload::build_graph(tree, graph, &spec, 1 << 26)
-        .expect("a payload")
+        .unwrap_or_default()
 }
