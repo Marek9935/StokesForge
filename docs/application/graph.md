@@ -468,8 +468,23 @@ lock or on the interface thread.
 - Closing the window (cross, Ctrl+Q, Quit) sends what is not sent and closes once
   accepted; nothing changed, nothing sent. A failed send (no answer in 15 s, over
   64 MiB, graph deleted) keeps the window and the NEXT close asks the usual
-  question. `finish` (the caller's: the document is closing) does the same as a
-  close; `gone` keeps the window, Save behaves as Save As.
+  question. A text being typed on the graph (a title, a note: it lives only in
+  the window) is committed first (`commit_view_entries`, for Save, Save As and
+  the close). `finish` (the caller's: the document is closing) does the same as a
+  close: it cancels a Properties preview not validated with OK, asks the window
+  to commit the typed text on its next pass (`take_object_finish_request`,
+  `serve_object_finish`, served by the root or a detached graph window) and goes
+  on by itself after about 2 s if no window passes (a hidden window on Wayland may
+  get none). A `finish` that cannot be carried out (graph deleted, over the cap,
+  no picture, update refused) leaves the window open and says why
+  (`take_object_finish_refusal`; the file transport writes `finished.txt` =
+  `refused <cause>`, the LibreOffice module then creates `gone` and lets the
+  document close). `gone` keeps the window, Save behaves as Save As.
+- While a long recalculation has not reached the snapshot (`applied_revision`
+  ahead), a send is deferred (status "sending") and goes by itself, once, when it
+  ends (`release_deferred_send`, from `finish_recalc` and `poll_object_link`);
+  a close or `finish` waits for it. Only the update in flight can refuse a close:
+  the late failure of an older one is dropped.
 - The graph deleted: update refused, "undo the deletion". Over the cap: refused,
   the old object stays. New Project and Open are greyed (`can_new_project` is
   false while linked; `replace_project_blocked` gives the reason).

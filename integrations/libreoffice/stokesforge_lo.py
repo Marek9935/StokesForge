@@ -228,6 +228,19 @@ def write_done(folder, text):
         pass
 
 
+def read_finished(folder):
+    """The cause when StokesForge could not carry out `finish` (finished.txt = "refused <cause>"),
+    else None. StokesForge then keeps its window and the document may close at once."""
+    try:
+        with open(os.path.join(folder, "finished.txt"), encoding="utf-8") as f:
+            text = f.read().strip()
+    except OSError:
+        return None
+    if text.split(None, 1)[:1] != ["refused"]:
+        return None
+    return text[len("refused"):].strip()
+
+
 def exit_message(code):
     """Message for the exit code of the program, or None: 0, 10 and 11 need none (11: StokesForge says it)."""
     return None if code in (0, 10, 11) else CRASHED
@@ -438,6 +451,11 @@ class Session:
             if todo:
                 self.update(todo[0])  # directly: posted callbacks do not run in this loop
             if self.watch_done.is_set() and todo is None:
+                return
+            cause = read_finished(self.folder)
+            if cause is not None and todo is None:
+                log("close: StokesForge refused to finish:", cause)
+                self.mark_gone()  # it keeps its window; the document closes with the last graph accepted
                 return
             time.sleep(0.05)
         log("close: StokesForge did not finish in time")

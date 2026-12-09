@@ -32,6 +32,7 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{mpsc, Arc};
+use std::time::{Duration, Instant};
 
 use stokesforge_core::node::NodeKind;
 use stokesforge_core::NodeId;
@@ -90,6 +91,7 @@ pub enum CallerEvent {
 pub struct ObjectWire {
     events: mpsc::Receiver<CallerEvent>,
     updates: mpsc::Sender<ObjectUpdate>,
+    refusals: mpsc::Sender<String>,
     accepted: Arc<AtomicU32>,
 }
 
@@ -99,6 +101,9 @@ pub struct LinkEnds {
     pub events: mpsc::Sender<CallerEvent>,
     /// The updates to hand over.
     pub updates: mpsc::Receiver<ObjectUpdate>,
+    /// The cause of a `finish` that could not be carried out: the transport
+    /// tells the caller, who then stops waiting.
+    pub refusals: mpsc::Receiver<String>,
     /// How many updates were accepted so far (read at the end for the exit
     /// code).
     pub accepted: Arc<AtomicU32>,
@@ -108,16 +113,19 @@ pub struct LinkEnds {
 pub fn object_wire() -> (ObjectWire, LinkEnds) {
     let (event_sender, events) = mpsc::channel();
     let (updates_sender, updates) = mpsc::channel();
+    let (refusals_sender, refusals) = mpsc::channel();
     let accepted = Arc::new(AtomicU32::new(0));
     (
         ObjectWire {
             events,
             updates: updates_sender,
+            refusals: refusals_sender,
             accepted: Arc::clone(&accepted),
         },
         LinkEnds {
             events: event_sender,
             updates,
+            refusals,
             accepted,
         },
     )
@@ -146,9 +154,30 @@ pub(super) struct ObjectEdit {
     /// A close could not send: the next one asks the usual question.
     close_failed: bool,
     raise: bool,
+    /// Save asked while a long recalculation had not reached the snapshot: the
+    /// update goes by itself once it has (one update only).
+    send_deferred: bool,
+    /// A pass of a window happened: it can commit what is typed on the graph.
+    window_passed: bool,
+    /// How long `finish` waits for the window to commit the typed text.
+    finish_wait: Duration,
+    /// `finish` was asked and is not over.
+    finish: Option<FinishAsked>,
+    /// Why the last `finish` could not be carried out, not yet taken.
+    refusal: Option<String>,
     /// The message of the last event, for the windows.
     wire: Option<ObjectWire>,
 }
+
+/// A `finish` asked by the caller.
+struct FinishAsked {
+    since: Instant,
+    /// The window has not yet committed the text typed on the graph.
+    window_to_commit: bool,
+}
+
+/// The default wait of `finish` for the window (a hidden window may get no pass).
+const FINISH_WINDOW_WAIT: Duration = Duration::from_secs(2);
 
 /// Why the mode could not start.
 fn unreadable(error: &GraphPayloadError) -> String {
@@ -186,6 +215,11 @@ impl AppState {
             gone: false,
             close_failed: false,
             raise: false,
+            send_deferred: false,
+            window_passed: false,
+            finish_wait: FINISH_WINDOW_WAIT,
+            finish: None,
+            refusal: None,
             wire: None,
         });
         if let Some(text) = super::discarded_calculations_text(&report) {
@@ -251,7 +285,9 @@ impl AppState {
     /// A number that moves when the link did something the windows show.
     pub(super) fn object_link_stamp(&self) -> u64 {
         self.object_edit.as_ref().map_or(0, |edit| {
-            u64::from(edit.accepted) * 4
+            u64::from(edit.accepted) * 16
+                + u64::from(edit.finish.is_some()) * 8
+                + u64::from(edit.send_deferred) * 4
                 + u64::from(edit.gone) * 2
                 + u64::from(edit.in_flight.is_some())
         })
@@ -314,17 +350,24 @@ impl AppState {
     }
 
     /// The caller did not take update `number`: nothing is lost, the work stays
-    /// unsaved, and the cause is told.
+    /// unsaved, and the cause is told. Only the update in flight can refuse a
+    /// close that waits for it: the late failure of an older one (it timed out,
+    /// then the caller said no) is dropped, so that it cannot cancel the close
+    /// that waits for the next update.
     pub fn object_failed(&mut self, number: u32, failure: UpdateFailure) {
         let Some(edit) = &mut self.object_edit else {
             return;
         };
-        if let Some((n, revision)) = edit.in_flight {
-            if n == number {
+        match edit.in_flight {
+            Some((n, revision)) if n == number => {
                 edit.in_flight = None;
                 edit.unanswered.push((n, revision));
                 edit.unanswered
                     .drain(..edit.unanswered.len().saturating_sub(8));
+            }
+            _ => {
+                edit.unanswered.retain(|(n, _)| *n != number);
+                return;
             }
         }
         let message = match failure {
@@ -348,17 +391,95 @@ impl AppState {
         edit.in_flight = None;
         edit.unanswered.clear();
         edit.close_failed = false;
+        edit.send_deferred = false;
+        edit.finish = None;
         self.after_save = None;
         self.warn(tr!("status-object-gone"));
     }
 
-    /// "Send and close", asked by the caller: the same as closing the window.
+    /// "Send and close", asked by the caller: the same as closing the window,
+    /// with no question. A Properties preview not validated with OK is cancelled
+    /// first, as by Cancel. What is typed on the graph lives in the window: once
+    /// a window has drawn, it is asked to commit it on its next pass
+    /// ([`AppState::take_object_finish_request`]), and the close goes on at the
+    /// latest after the wait of the mode (about 2 s), because a hidden window
+    /// may get no pass. If the document cannot be updated the window stays and
+    /// [`AppState::take_object_finish_refusal`] says why.
     pub fn object_finish(&mut self) {
-        if self.object_linked() {
-            self.object_close(false);
-        } else {
+        if !self.object_linked() {
             self.quit_ready = true;
+            return;
         }
+        if self.plot_macro_open {
+            self.cancel_plot_settings();
+        }
+        self.unsaved_pending = None;
+        let Some(edit) = &mut self.object_edit else {
+            return;
+        };
+        let wait = edit.window_passed && !edit.finish_wait.is_zero();
+        edit.finish = Some(FinishAsked {
+            since: Instant::now(),
+            window_to_commit: wait,
+        });
+        if wait {
+            self.wake_server();
+        } else {
+            self.object_finish_go();
+        }
+    }
+
+    /// True once: a `finish` waits for the window to commit what is typed on
+    /// the graph. The window commits it, then calls
+    /// [`AppState::object_finish_go`].
+    pub fn take_object_finish_request(&mut self) -> bool {
+        self.object_edit
+            .as_mut()
+            .and_then(|edit| edit.finish.as_mut())
+            .is_some_and(|finish| std::mem::take(&mut finish.window_to_commit))
+    }
+
+    /// The typed text is committed (or there is none): the `finish` goes on,
+    /// the changes are sent and the window closes once the caller accepted.
+    pub fn object_finish_go(&mut self) {
+        if let Some(finish) = self
+            .object_edit
+            .as_mut()
+            .and_then(|edit| edit.finish.as_mut())
+        {
+            finish.window_to_commit = false;
+        }
+        self.object_close(false);
+    }
+
+    /// A window drew a frame: the typed text on its graph can be committed.
+    pub fn note_object_window_pass(&mut self) {
+        if let Some(edit) = &mut self.object_edit {
+            edit.window_passed = true;
+        }
+    }
+
+    /// The wait of `finish` for the window (tests).
+    pub fn set_object_finish_wait(&mut self, wait: Duration) {
+        if let Some(edit) = &mut self.object_edit {
+            edit.finish_wait = wait;
+        }
+    }
+
+    /// Does a `finish` wait for the window? The server keeps looking.
+    pub(super) fn object_finish_waiting(&self) -> bool {
+        self.object_edit
+            .as_ref()
+            .and_then(|edit| edit.finish.as_ref())
+            .is_some_and(|finish| finish.window_to_commit)
+    }
+
+    /// Why the `finish` of the caller was not carried out (the graph was deleted,
+    /// the update is over the cap or has no picture, the caller refused it):
+    /// taken once. The window stays open; the caller should stop waiting. A
+    /// transport on the [`ObjectWire`] channels gets it from the server tick.
+    pub fn take_object_finish_refusal(&mut self) -> Option<String> {
+        self.object_edit.as_mut()?.refusal.take()
     }
 
     /// "Come to the front", asked by the caller.
@@ -391,11 +512,34 @@ impl AppState {
                 CallerEvent::Raise => self.object_raise(),
             }
         }
+        // A `finish` whose window did not come in time goes on with what is known.
+        let expired = self
+            .object_edit
+            .as_ref()
+            .and_then(|edit| edit.finish.as_ref().map(|finish| (edit, finish)))
+            .is_some_and(|(edit, finish)| {
+                finish.window_to_commit && finish.since.elapsed() >= edit.finish_wait
+            });
+        if expired {
+            moved = true;
+            self.object_finish_go();
+        }
+        self.release_deferred_send();
         let wired = self
             .object_edit
             .as_ref()
             .is_some_and(|edit| edit.wire.is_some());
         if wired {
+            let refusal = self.take_object_finish_refusal();
+            if let (Some(cause), Some(wire)) = (
+                refusal,
+                self.object_edit
+                    .as_ref()
+                    .and_then(|edit| edit.wire.as_ref()),
+            ) {
+                moved = true;
+                let _ = wire.refusals.send(cause);
+            }
             if let Some(update) = self.take_object_update() {
                 moved = true;
                 let sent = self
@@ -421,6 +565,15 @@ impl AppState {
         };
         if edit.in_flight.is_some() || edit.outgoing.is_some() {
             // One at a time: the answer to the one in flight comes first.
+            self.notice(tr!("status-object-sending"));
+            return true;
+        }
+        if self.object_snapshot_behind() {
+            // A long recalculation has not reached the snapshot: it would send an
+            // old state. It goes by itself when the snapshot has caught up.
+            if let Some(edit) = &mut self.object_edit {
+                edit.send_deferred = true;
+            }
             self.notice(tr!("status-object-sending"));
             return true;
         }
@@ -517,7 +670,39 @@ impl AppState {
                 edit.close_failed = true;
             }
         }
+        if let Some(edit) = &mut self.object_edit {
+            if edit.finish.take().is_some() {
+                // The caller asked to finish and cannot be served: it must not wait.
+                edit.refusal = Some(message.clone());
+            }
+        }
         self.fail(message);
+    }
+
+    /// The snapshot is behind the commands applied: a recalculation that the
+    /// interface did not wait for still runs. Once it ended (done, stopped or
+    /// failed) the snapshot is what it is: nothing is deferred any more.
+    fn object_snapshot_behind(&self) -> bool {
+        self.recalc_since.is_some() && self.snapshot.revision < self.applied_revision
+    }
+
+    /// Sends the update Save asked for while the snapshot was behind, once it has
+    /// caught up (or the recalculation ended some other way). One update only.
+    pub(super) fn release_deferred_send(&mut self) {
+        let ready = self.object_edit.as_ref().is_some_and(|edit| {
+            edit.send_deferred && edit.in_flight.is_none() && edit.outgoing.is_none()
+        });
+        if !ready {
+            return;
+        }
+        self.refresh();
+        if self.object_snapshot_behind() {
+            return;
+        }
+        if let Some(edit) = &mut self.object_edit {
+            edit.send_deferred = false;
+        }
+        self.object_save();
     }
 
     /// Closing the window while the document listens (cross, Ctrl+Q, Quit): what
@@ -529,7 +714,7 @@ impl AppState {
         let waiting = self
             .object_edit
             .as_ref()
-            .is_some_and(|edit| edit.in_flight.is_some());
+            .is_some_and(|edit| edit.in_flight.is_some() || edit.send_deferred);
         if waiting {
             self.after_save = Some(UnsavedGesture::Quit);
         } else if self.has_unsaved_work(pending_edits) {

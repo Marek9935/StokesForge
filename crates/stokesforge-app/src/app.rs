@@ -812,6 +812,7 @@ impl StokesForgeApp {
     /// document as the window shows it (zoom, pan) frames the picture sent
     /// back, and a caller that asks to be brought to the front is obeyed.
     fn follow_edited_object(&mut self, ctx: &egui::Context) {
+        self.serve_object_finish(ctx);
         if let Some(graph) = self.state.object_graph() {
             let framed = stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
                 .and_then(|spec| self.read_graph_view(graph, |view| view.framed_spec(&spec)));
@@ -822,6 +823,18 @@ impl StokesForgeApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(
                 egui::UserAttentionType::Informational,
             ));
+        }
+    }
+
+    /// A `finish` of the caller (#577) asks the window to commit what is typed on
+    /// a graph (a title, a note: it lives only in the window) before the changes
+    /// are sent. Served by the first pass of any window, the root or a detached
+    /// graph; the state goes on by itself if no window passes in time.
+    pub(super) fn serve_object_finish(&mut self, ctx: &egui::Context) {
+        self.state.note_object_window_pass();
+        if self.state.take_object_finish_request() {
+            self.commit_view_entries(ctx);
+            self.state.object_finish_go();
         }
     }
 
@@ -3404,6 +3417,140 @@ mod tests {
         assert_eq!(update.number, 1);
         assert!(!app.file_picker.is_open(), "no picker");
         session.shutdown().unwrap();
+    }
+
+    /// The title a graph of an object update carries, read back the way a
+    /// second window would open it.
+    fn title_in_update(update: &stokesforge_app_state::state::ObjectUpdate) -> Option<String> {
+        let session = Session::spawn(Project::new("Reader").unwrap(), None).unwrap();
+        let mut state = AppState::new(session.handle(), String::new()).unwrap();
+        state.open_object(&update.envelope, None).expect("readable");
+        let graph = state.object_graph().unwrap();
+        let spec = stokesforge_core::compose::current_plot_spec(state.tree(), graph).unwrap();
+        let title = stokesforge_plot::TextTarget::Title.text(&spec);
+        session.shutdown().unwrap();
+        title
+    }
+
+    /// The window of an object of a document, a title typed on its graph and not
+    /// committed (no Enter): the text lives only in the window (#577).
+    fn object_app_with_a_typed_title(
+        detached: bool,
+    ) -> (Session, StokesForgeApp, egui::Context, NodeId) {
+        let (session, graph) = plotted_graph();
+        let tree = session.handle().snapshot().unwrap().tree;
+        let object = stokesforge_app_state::state::object_for_tests(&tree, graph);
+        let mut state = AppState::new(session.handle(), String::new()).unwrap();
+        state.open_object(&object, None).expect("readable");
+        let mut app = StokesForgeApp::new(state);
+        let shown = app.state.object_graph().unwrap();
+        app.open_tab(Tab::Graph(shown));
+        if detached {
+            app.detach_tab(Tab::Graph(shown));
+        }
+        let context = egui::Context::default();
+        type_a_title(&mut app, &context, shown);
+        (session, app, context, shown)
+    }
+
+    fn type_a_title(app: &mut StokesForgeApp, context: &egui::Context, graph: NodeId) {
+        let original = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph)
+            .and_then(|spec| stokesforge_plot::TextTarget::Title.text(&spec))
+            .unwrap_or_default();
+        let view = match app.detached_graphs.get_mut(&graph) {
+            Some(window) => &mut window.view,
+            None => app.graph_views.entry(graph).or_default(),
+        };
+        graph_text_edit::start_text_editor(
+            context,
+            view,
+            graph_text_edit::TextEditTarget::Title(stokesforge_plot::TextTarget::Title),
+            original,
+            (egui::pos2(200.0, 200.0), egui::vec2(80.0, 20.0)),
+        );
+        let id = graph_text_edit::text_editor_id(view);
+        context.data_mut(|data| {
+            let mut editor: graph_text_edit::TextEditor = data.get_temp(id).unwrap();
+            editor.buffer = "Typed title".to_owned();
+            data.insert_temp(id, editor);
+        });
+    }
+
+    /// #577: Ctrl+S and the close of the window send the title typed on the graph
+    /// and not yet validated, then the window closes once the caller accepted.
+    /// Witness: drop `commit_view_entries` from the Save / Quit dispatch.
+    #[test]
+    fn the_text_being_typed_goes_with_save_and_with_the_close() {
+        for gesture in ["save", "close"] {
+            let (session, mut app, context, _) = object_app_with_a_typed_title(false);
+            let action = if gesture == "save" {
+                Action::Save
+            } else {
+                Action::Quit {
+                    pending_edits: false,
+                }
+            };
+            app.dispatch_actions(&context, vec![action]);
+            let update = app.state.take_object_update().expect(gesture);
+            assert_eq!(
+                title_in_update(&update).as_deref(),
+                Some("Typed title"),
+                "{gesture}"
+            );
+            if gesture == "close" {
+                assert!(!app.state.take_quit_ready(), "waits for the caller");
+                app.state.object_delivered(update.number);
+                assert!(app.state.take_quit_ready());
+            }
+            session.shutdown().unwrap();
+        }
+    }
+
+    /// #577: `finish` arrives with no window pass; the next pass of the window
+    /// commits the text typed on the graph, then the update goes (docked or
+    /// detached window alike). Witness: `object_finish` closing at once.
+    #[test]
+    fn finish_waits_for_the_window_to_commit_the_text_being_typed() {
+        for detached in [false, true] {
+            let (session, mut app, context, _) = object_app_with_a_typed_title(detached);
+            app.serve_object_finish(&context); // the window has drawn once
+            app.state.object_finish();
+            assert!(
+                app.state.take_object_update().is_none(),
+                "waits for the window"
+            );
+            app.serve_object_finish(&context);
+            let update = app.state.take_object_update().expect("sent after the pass");
+            assert_eq!(
+                title_in_update(&update).as_deref(),
+                Some("Typed title"),
+                "detached: {detached}"
+            );
+            session.shutdown().unwrap();
+        }
+    }
+
+    /// #577: a detached graph window serves `finish` in its own pass, with no pass
+    /// of the root. Witness: drop `serve_object_finish` from `detached_graph_pass`.
+    #[test]
+    fn a_detached_window_pass_alone_commits_the_text_for_finish() {
+        use super::test_support::bench::{Bench, Pass};
+        let (session, app, context, shown) = object_app_with_a_typed_title(true);
+        let mut bench = Bench::from_app(session, app, shown);
+        // The text lives in the context of the bench, not of the helper.
+        type_a_title(&mut bench.app, &bench.ctx, shown);
+        let _ = context;
+        bench.start();
+        bench.app.state.object_finish();
+        assert!(bench.app.state.take_object_update().is_none());
+        bench.child(Pass::child());
+        let update = bench
+            .app
+            .state
+            .take_object_update()
+            .expect("the window's own pass committed and sent");
+        assert_eq!(title_in_update(&update).as_deref(), Some("Typed title"));
+        bench.finish();
     }
 
     /// #583: a range written for one axis replaces that axis' zoom at once and

@@ -9685,6 +9685,23 @@ impl AppState {
         if end == Some(RecalcEnd::Stopped) {
             self.notice(tr!("status-recalc-stopped"));
         }
+        // An update that Save asked for while the snapshot was behind (#577).
+        self.release_deferred_send();
+    }
+
+    /// For the tests of the "edit this object" mode: as if a long recalculation
+    /// had started (`true`: the snapshot stays one revision behind the commands
+    /// applied) or ended (`false`: the snapshot is the truth).
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn pretend_recalculation(&mut self, running: bool) {
+        if running {
+            self.recalc_since = Some(std::time::Instant::now());
+            self.applied_revision = self.snapshot.revision + 1;
+        } else {
+            self.recalc_since = None;
+            self.applied_revision = 0;
+        }
     }
 
     /// To call at every frame: resumes when a recalculation that the

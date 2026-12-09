@@ -213,6 +213,32 @@ class Misc(unittest.TestCase):
         tmp, s = self._closing(running=True, finished=False)
         self.assertTrue(pathlib.Path(tmp, "finish").exists() and pathlib.Path(tmp, "gone").exists() and s.doc_gone)
 
+    def test_finished_txt_is_read_by_the_pure_function(self):
+        tmp = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, tmp, True)
+        self.assertIsNone(m.read_finished(tmp))
+        pathlib.Path(tmp, "finished.txt").write_text("refused The graph was deleted.")
+        self.assertEqual(m.read_finished(tmp), "The graph was deleted.")
+        pathlib.Path(tmp, "finished.txt").write_text("something else")
+        self.assertIsNone(m.read_finished(tmp))
+
+    def test_close_stops_waiting_when_finish_is_refused(self):
+        class Proc:
+            def poll(self): return None
+        class Toolkit:
+            def processEventsToIdle(self): pass
+        class SM:
+            def createInstanceWithContext(self, name, ctx): return Toolkit()
+        class Ctx: ServiceManager = SM()
+        tmp = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, tmp, True)
+        pathlib.Path(tmp, "finished.txt").write_text("refused over the cap")
+        s = m.Session(None, None, None, tmp, Proc())
+        old = m.CLOSE_WAIT; m.CLOSE_WAIT = 30.0  # would fail the test by waiting
+        import time; start = time.time()
+        try: s.prepare_close(Ctx())
+        finally: m.CLOSE_WAIT = old
+        self.assertLess(time.time() - start, 5.0)
+        self.assertTrue(pathlib.Path(tmp, "gone").exists() and s.doc_gone)
+
     def test_handler_that_raises_returns_false(self):
         class Boom:
             @property

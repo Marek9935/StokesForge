@@ -461,3 +461,207 @@ fn a_window_that_moves_is_not_a_change_to_send() {
     assert!(state.take_quit_ready(), "closes at once");
     assert!(state.take_object_update().is_none(), "nothing sent");
 }
+
+// ---- #577 review: the five defects of the close and of `finish` ----
+
+/// The title of the graph an update carries.
+fn title_in(update: &ObjectUpdate) -> String {
+    let (project, _, graph) = decode_document(&update.envelope, std::path::Path::new("x")).unwrap();
+    stokesforge_core::compose::current_plot_spec(project.tree(), graph.unwrap())
+        .unwrap()
+        .title
+}
+
+/// Defect 2: `finish` with the Properties dialog open cancels the preview that
+/// was not validated with OK, as Cancel does; the rest goes. Witness: drop the
+/// `cancel_plot_settings` of `object_finish`.
+#[test]
+fn finish_cancels_a_properties_preview_not_validated() {
+    use stokesforge_app_state::state::PlotTarget;
+    let (_session, mut state) = opened(&object());
+    let graph = graph_of(&state);
+    edit(&mut state);
+    state.dispatch(PlotTarget::Title.open_settings(graph));
+    state.plot_edit_mut().expect("draft").spec.title = "Preview".to_string();
+    state.commit_plot_edit();
+    assert_eq!(state.plot_spec(graph).unwrap().title, "Preview");
+    state.object_finish();
+    assert!(state.plot_settings().is_none(), "the dialog is cancelled");
+    assert_ne!(state.plot_spec(graph).unwrap().title, "Preview");
+    let update = state.take_object_update().expect("the rest is sent");
+    assert_ne!(title_in(&update), "Preview", "the preview is not sent");
+    assert_eq!(books(&update), 2, "the other change is");
+    state.object_delivered(update.number);
+    assert!(state.take_quit_ready());
+}
+
+/// Defect 3: a `finish` that cannot be carried out says why, in a neutral way
+/// (a caller that is not a file reads it too), and the window stays. Witness:
+/// drop the `refusal` of `object_refused`.
+#[test]
+fn a_finish_that_cannot_be_carried_out_says_why() {
+    // The graph was deleted.
+    let (_session, mut state) = opened(&object());
+    let graph = graph_of(&state);
+    state.dispatch(Action::DeleteObjects(vec![graph]));
+    state.object_finish();
+    assert_eq!(
+        state.take_object_finish_refusal().as_deref(),
+        Some(stokesforge_app_state::tr!("error-object-graph-deleted").as_str())
+    );
+    assert!(state.take_object_finish_refusal().is_none(), "taken once");
+    assert!(!state.take_quit_ready(), "the window stays");
+    // Over the cap.
+    let (_session, mut state) = opened(&object());
+    edit(&mut state);
+    state.set_graph_data_limit(10);
+    state.object_finish();
+    assert!(state.take_object_finish_refusal().is_some());
+    assert!(!state.take_quit_ready());
+    // The caller refused the update.
+    let (_session, mut state) = opened(&object());
+    edit(&mut state);
+    state.object_finish();
+    let update = state.take_object_update().unwrap();
+    assert!(state.take_object_finish_refusal().is_none(), "not yet");
+    state.object_failed(update.number, UpdateFailure::Refused("no".into()));
+    assert!(state.take_object_finish_refusal().is_some());
+    assert!(!state.take_quit_ready());
+    // A finish that works says nothing.
+    let (_session, mut state) = opened(&object());
+    edit(&mut state);
+    state.object_finish();
+    let update = state.take_object_update().unwrap();
+    state.object_delivered(update.number);
+    assert!(state.take_object_finish_refusal().is_none());
+    assert!(state.take_quit_ready());
+}
+
+/// Defect 3, through the wire: the server tick hands the refusal to the
+/// transport thread.
+#[test]
+fn the_wire_carries_the_refusal_of_a_finish() {
+    let (wire, ends) = stokesforge_app_state::state::object_wire();
+    let (_session, mut state) = opened(&object());
+    state.attach_object_wire(wire);
+    let graph = graph_of(&state);
+    state.dispatch(Action::DeleteObjects(vec![graph]));
+    ends.events.send(CallerEvent::Finish).unwrap();
+    assert!(state.poll_object_link());
+    let cause = ends.refusals.try_recv().expect("handed to the transport");
+    assert_eq!(
+        cause,
+        stokesforge_app_state::tr!("error-object-graph-deleted")
+    );
+}
+
+/// Defect 4: the late failure of an older update does not cancel the close that
+/// waits for the next one. Witness: restore `object_refused` for any number.
+#[test]
+fn a_late_failure_of_an_older_update_does_not_cancel_the_close() {
+    let (_session, mut state) = opened(&object());
+    edit(&mut state);
+    state.dispatch(Action::Save);
+    let first = state.take_object_update().unwrap();
+    state.object_failed(first.number, UpdateFailure::NoAnswer);
+    state.dispatch(Action::Quit {
+        pending_edits: false,
+    });
+    let second = state.take_object_update().expect("the close sends again");
+    assert_ne!(second.number, first.number);
+    state.object_failed(first.number, UpdateFailure::Refused("late".into()));
+    assert!(
+        !state.status().is_some_and(|status| status.is_error()),
+        "no error for an old update"
+    );
+    state.object_delivered(second.number);
+    assert!(state.take_quit_ready(), "the close went on");
+    // A number nobody knows is dropped as silently.
+    let (_session, mut state) = opened(&object());
+    state.object_failed(9, UpdateFailure::NoAnswer);
+    assert!(state.status().is_none() || !state.status().unwrap().is_error());
+}
+
+/// Defect 5: while a long recalculation has not reached the snapshot, Save and
+/// the close wait, then send ONE update with the up-to-date content, and the
+/// close does not loop. Witness: drop the deferral of `object_save`.
+#[test]
+fn a_send_waits_for_the_snapshot_to_catch_up_and_goes_once() {
+    for gesture in ["save", "close"] {
+        let (_session, mut state) = opened(&object());
+        edit(&mut state);
+        state.pretend_recalculation(true);
+        if gesture == "save" {
+            state.dispatch(Action::Save);
+        } else {
+            state.dispatch(Action::Quit {
+                pending_edits: false,
+            });
+        }
+        assert!(state.take_object_update().is_none(), "{gesture}: deferred");
+        assert!(!state.poll_object_link() || state.take_object_update().is_none());
+        assert!(!state.take_quit_ready());
+        state.pretend_recalculation(false);
+        state.poll_object_link();
+        let update = state.take_object_update().expect("sent once caught up");
+        assert_eq!(books(&update), 2, "{gesture}: the content");
+        state.poll_object_link();
+        assert!(state.take_object_update().is_none(), "one update only");
+        state.object_delivered(update.number);
+        assert!(state.take_object_update().is_none(), "no second send");
+        assert_eq!(state.take_quit_ready(), gesture == "close", "{gesture}");
+    }
+}
+
+/// Defect 5, `finish`: it waits for the deferred send as a close does, and a
+/// recalculation that ends some other way does not leave it stuck.
+#[test]
+fn finish_waits_for_the_snapshot_and_a_stopped_calculation_does_not_stick() {
+    let (_session, mut state) = opened(&object());
+    edit(&mut state);
+    state.pretend_recalculation(true);
+    state.object_finish();
+    assert!(state.take_object_update().is_none());
+    assert!(!state.take_quit_ready());
+    state.pretend_recalculation(false);
+    state.poll_object_link();
+    let update = state.take_object_update().expect("not stuck");
+    state.object_delivered(update.number);
+    assert!(state.take_quit_ready());
+}
+
+/// `finish` asks a window that has drawn to commit the typed text first, and
+/// goes on by itself within the bound if the window never comes. Witness: drop
+/// the expiry of `poll_object_link`.
+#[test]
+fn finish_waits_for_the_window_within_a_bound() {
+    // A window that has drawn: asked, then goes on when it answers.
+    let (_session, mut state) = opened(&object());
+    edit(&mut state);
+    state.note_object_window_pass();
+    state.object_finish();
+    assert!(state.take_object_update().is_none(), "waits for the window");
+    assert!(state.take_object_finish_request());
+    assert!(!state.take_object_finish_request(), "asked once");
+    state.object_finish_go();
+    assert!(state.take_object_update().is_some());
+    // A window that never comes back: the bound ends the wait.
+    let (_session, mut state) = opened(&object());
+    edit(&mut state);
+    state.note_object_window_pass();
+    state.set_object_finish_wait(std::time::Duration::from_millis(20));
+    state.object_finish();
+    assert!(state.take_object_update().is_none());
+    state.poll_object_link();
+    assert!(state.take_object_update().is_none(), "within the bound");
+    std::thread::sleep(std::time::Duration::from_millis(40));
+    state.poll_object_link();
+    let update = state.take_object_update().expect("sent after the bound");
+    state.object_delivered(update.number);
+    assert!(state.take_quit_ready());
+    // No window ever drew: nothing can be typed, no wait.
+    let (_session, mut state) = opened(&object());
+    edit(&mut state);
+    state.object_finish();
+    assert!(state.take_object_update().is_some(), "at once");
+}

@@ -93,7 +93,7 @@ impl AppState {
         if self.script_running() {
             sooner(SCRIPT_LOOK);
         }
-        if self.object_wire_attached() {
+        if self.object_wire_attached() || self.object_finish_waiting() {
             // The caller speaks through a thread of its own, which wakes this
             // one; this look is the net under it (seen within 0.5 s, always).
             sooner(OBJECT_LOOK);

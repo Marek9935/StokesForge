@@ -10,6 +10,8 @@
 //! <folder>/update.txt      "N", written LAST (temporary file + rename)
 //! <folder>/done.txt        the caller's answer: "N ok", "N failed <cause>", "N wait"
 //! <folder>/raise|gone|finish   empty files made by the caller
+//! <folder>/finished.txt    "refused <cause>": the application could not carry out `finish`
+//!                          (temporary file + rename); it keeps its window, the caller stops waiting
 //! ```
 //!
 //! An update is prepared as `update-N.tmp/`, renamed `update-N/`, and only then
@@ -109,6 +111,17 @@ pub fn write_update(folder: &Path, update: &ObjectUpdate, bare: bool) -> std::io
     )?;
     std::fs::rename(&temporary, &final_dir)?;
     announce(folder, number)
+}
+
+/// Writes `finished.txt` = `refused <cause>` (one line) by temporary file + rename.
+pub fn write_finished(folder: &Path, cause: &str) -> std::io::Result<()> {
+    let line: String = cause
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let temporary = folder.join("finished.txt.tmp");
+    std::fs::write(&temporary, format!("refused {}", line.trim()))?;
+    std::fs::rename(&temporary, folder.join("finished.txt"))
 }
 
 fn announce(folder: &Path, number: u32) -> std::io::Result<()> {
@@ -248,6 +261,10 @@ fn run(
                     }
                 }
             }
+        }
+        // A `finish` that could not be carried out: the caller is told.
+        while let Ok(cause) = ends.refusals.try_recv() {
+            let _ = write_finished(folder, &cause);
         }
         // The caller's answer.
         if let Some((seen, answer)) = read_done(folder) {

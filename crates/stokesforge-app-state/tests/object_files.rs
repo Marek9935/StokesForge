@@ -17,6 +17,7 @@ struct Bench {
     folder: tempfile::TempDir,
     link: Option<FileLink>,
     updates: mpsc::Sender<ObjectUpdate>,
+    refusals: mpsc::Sender<String>,
     events: mpsc::Receiver<CallerEvent>,
     _wire: ObjectWire,
     woken: Arc<std::sync::atomic::AtomicUsize>,
@@ -48,9 +49,11 @@ fn bench(object: &[u8], bare: bool) -> Bench {
     // reads `events` itself, so the ends of the wire are swapped here.
     let (event_sender, events) = mpsc::channel();
     let (updates, update_receiver) = mpsc::channel();
+    let (refusals, refusal_receiver) = mpsc::channel();
     let ends = stokesforge_app_state::state::LinkEnds {
         events: event_sender,
         updates: update_receiver,
+        refusals: refusal_receiver,
         accepted: Arc::clone(&ends.accepted),
     };
     let woken = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -69,6 +72,7 @@ fn bench(object: &[u8], bare: bool) -> Bench {
         folder,
         link: Some(link),
         updates,
+        refusals,
         events,
         _wire: wire,
         woken,
@@ -263,4 +267,23 @@ fn a_folder_that_is_gone_fails_the_update_and_creates_nothing() {
         "nothing was created in its place"
     );
     std::fs::rename(&moved, &folder).unwrap();
+}
+
+/// A `finish` the application could not carry out is written as `finished.txt`
+/// ("refused <cause>", one line, by temporary file + rename), so that the
+/// caller stops waiting. Witness: drop the `refusals` loop of the thread.
+#[test]
+fn a_refused_finish_is_written_for_the_caller() {
+    let bench = bench(&envelope(), true);
+    assert!(!bench.path("finished.txt").exists(), "nothing before");
+    bench
+        .refusals
+        .send("The graph was deleted.\nAnd more".into())
+        .unwrap();
+    assert!(wait_for(|| bench.path("finished.txt").exists()));
+    assert_eq!(
+        std::fs::read_to_string(bench.path("finished.txt")).unwrap(),
+        "refused The graph was deleted. And more"
+    );
+    assert!(!bench.path("finished.txt.tmp").exists());
 }
