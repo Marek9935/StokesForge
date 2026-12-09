@@ -2815,10 +2815,7 @@ mod tests {
     fn the_file_menu_of_an_edited_object_updates_the_document_and_greys_new_and_open() {
         let (session, _, graph) = bench();
         let tree = session.handle().snapshot().unwrap().tree;
-        let spec = stokesforge_core::compose::current_plot_spec(&tree, graph).unwrap();
-        let object =
-            stokesforge_persistence::graph_payload::build_graph(&tree, graph, &spec, 1 << 26)
-                .unwrap();
+        let object = stokesforge_app_state::state::object_for_tests(&tree, graph);
         let mut state = AppState::new(session.handle(), String::new()).unwrap();
         state
             .open_object(&object, Some("Slides.odp".into()))

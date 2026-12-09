@@ -5178,7 +5178,6 @@ dependencies = [
  "stokesforge-commands",
  "stokesforge-core",
  "stokesforge-import",
- "stokesforge-persistence",
  "stokesforge-plot",
  "stokesforge-python",
  "stokesforge-render",

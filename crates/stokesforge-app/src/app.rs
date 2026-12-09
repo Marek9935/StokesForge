@@ -3376,10 +3376,7 @@ mod tests {
         use eframe::egui::{Event, Key, Modifiers};
         let (session, graph) = plotted_graph();
         let tree = session.handle().snapshot().unwrap().tree;
-        let spec = stokesforge_core::compose::current_plot_spec(&tree, graph).unwrap();
-        let object =
-            stokesforge_persistence::graph_payload::build_graph(&tree, graph, &spec, 1 << 26)
-                .unwrap();
+        let object = stokesforge_app_state::state::object_for_tests(&tree, graph);
         let mut state = AppState::new(session.handle(), String::new()).unwrap();
         state.open_object(&object, None).expect("readable");
         let mut app = StokesForgeApp::new(state);

@@ -596,3 +596,13 @@ impl AppState {
         })
     }
 }
+
+/// The envelope of `graph` of `tree`, as Copy Graph with Data would carry it:
+/// what an "edit this object" window opens, for the tests of the application.
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub fn object_for_tests(tree: &Arc<stokesforge_core::Tree>, graph: NodeId) -> Vec<u8> {
+    let spec = stokesforge_core::compose::current_plot_spec(tree, graph).expect("a graph");
+    stokesforge_persistence::graph_payload::build_graph(tree, graph, &spec, 1 << 26)
+        .expect("a payload")
+}

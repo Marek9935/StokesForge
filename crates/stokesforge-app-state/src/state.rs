@@ -106,6 +106,9 @@ mod import_template;
 mod import_tocheck;
 mod object_edit;
 pub mod office_module;
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub use object_edit::object_for_tests;
 pub use object_edit::{
     object_wire, CallerEvent, LinkEnds, ObjectUpdate, ObjectWire, UpdateFailure,
 };
