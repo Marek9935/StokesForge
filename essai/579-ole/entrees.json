@@ -1,0 +1,86 @@
+[
+ {
+  "title": "Mesure 1/4 : PowerPoint (4 min)",
+  "kind": "measure",
+  "goal": "coller un graphe dans PowerPoint, le rouvrir par un double-clic, le mettre à jour, annuler.",
+  "where": [
+   "Dans ta VM Windows. La commande ci-dessous ouvre, sous Linux, le dossier à copier dans la VM (il existe aussi en .zip, juste à côté)."
+  ],
+  "steps": [
+   "Copie le dossier 579-kit-ole-windows sur le Bureau de la VM. Ne le déplace plus ensuite.",
+   "Dans ce dossier, double-clique stokesforge-ole-essai.exe → une petite fenêtre à 4 boutons s'ouvre. (Si Windows affiche un écran bleu : « Informations complémentaires », puis « Exécuter quand même ».)",
+   "Clique « 1. Installer » → le bas de la fenêtre dit « Enregistré pour … ».",
+   "Clique « 2. Copier le graphe d'essai », et laisse cette fenêtre ouverte.",
+   "Dans PowerPoint, sur une présentation vide, fais Ctrl+V → un graphe à courbe rouge apparaît.",
+   "Double-clique ce graphe → une fenêtre avec « Courbe bleue » s'ouvre devant PowerPoint.",
+   "Clique « Courbe bleue » → regarde la diapo : le graphe devient-il bleu tout de suite ?",
+   "Clique « Mettre à jour et fermer » → le graphe de la diapo est bleu.",
+   "Fais Ctrl+Z une seule fois → NOTE : le graphe redevient rouge, reste bleu, ou disparaît ? Puis Ctrl+Y.",
+   "Double-clique le graphe, clique « Plus haut (même largeur) », puis « Mettre à jour et fermer » → NOTE : le graphe est-il plus haut, ou étiré dans son ancien cadre ?",
+   "Enregistre dans le dossier « retour » du kit, sous le nom p1.pptx. Ferme PowerPoint."
+  ],
+  "expect": "Dis-moi : la fenêtre s'ouvre-t-elle au double-clic, la courbe devient-elle bleue, ce que fait Ctrl+Z, et ce que fait « Plus haut ». Un « non » est une réponse utile.",
+  "try": "xdg-open ~/dev_project/_stokesforge/579-kit-ole-windows"
+ },
+ {
+  "title": "Mesure 2/4 : Word, et fermer le document (4 min)",
+  "kind": "measure",
+  "goal": "la même chose dans Word, puis fermer Word pendant que le graphe est ouvert.",
+  "where": [
+   "Dans ta VM Windows. La petite fenêtre à 4 boutons de la mesure 1 est encore ouverte (sinon, relance stokesforge-ole-essai.exe)."
+  ],
+  "steps": [
+   "Clique « 2. Copier le graphe d'essai ».",
+   "Dans un document Word vide, fais Ctrl+V → un graphe à courbe rouge apparaît.",
+   "Double-clique le graphe, clique « Courbe bleue », puis « Mettre à jour et fermer » → le graphe est bleu.",
+   "Fais Ctrl+Z une seule fois → NOTE : redevient rouge, reste bleu, ou disparaît ? Puis Ctrl+Y.",
+   "Double-clique le graphe, clique « Plus haut (même largeur) », puis « Mettre à jour et fermer » → NOTE : plus haut, ou étiré ?",
+   "Enregistre dans « retour », sous le nom w1.docx.",
+   "Double-clique le graphe, clique « Courbe verte ». Laisse cette fenêtre ouverte.",
+   "Ferme Word par sa croix → NOTE : Word pose-t-il une question, attend-il, affiche-t-il une erreur ? La fenêtre d'essai se ferme-t-elle ? (S'il propose d'enregistrer : accepte.)",
+   "Rouvre w1.docx → NOTE : le graphe est-il vert ?"
+  ],
+  "expect": "Dis-moi : Ctrl+Z, « Plus haut », et ce qui se passe quand tu fermes Word pendant la modification.",
+  "try": "xdg-open ~/dev_project/_stokesforge/579-kit-ole-windows"
+ },
+ {
+  "title": "Mesure 3/4 : les vrais objets, et un gros (4 min)",
+  "kind": "measure",
+  "goal": "les objets écrits par StokesForge s'ouvrent, même gros (18 et 20 Mo).",
+  "where": [
+   "Dans ta VM Windows, dossier « fichiers » du kit."
+  ],
+  "steps": [
+   "Ouvre fichiers\\1-objet-petit.pptx → un rectangle rouge au milieu. (Si une barre jaune apparaît : « Activer la modification ».)",
+   "Double-clique ce rectangle → la fenêtre d'essai dit « données StokesForge reconnues ».",
+   "Clique « Courbe bleue », puis « Mettre à jour et fermer » → le rectangle devient un graphe bleu.",
+   "Enregistre sous : dossier « retour », nom g1.pptx.",
+   "Fais pareil avec fichiers\\2-objet-gros.pptx, et enregistre-le sous g2.pptx → NOTE : est-ce lent ?",
+   "Dans la petite fenêtre, clique « Copier un gros graphe d'essai (20 Mo) ».",
+   "Dans un document Word vide, Ctrl+V → un graphe rouge. Enregistre dans « retour » sous le nom w2.docx → NOTE : est-ce lent, y a-t-il une erreur ?"
+  ],
+  "expect": "Dis-moi : les deux fichiers s'ouvrent et se mettent à jour, et si quelque chose t'a paru lent.",
+  "try": "xdg-open ~/dev_project/_stokesforge/579-kit-ole-windows/fichiers"
+ },
+ {
+  "title": "Mesure 4/4 : Word occupé, puis désinstaller (3 min)",
+  "kind": "measure",
+  "goal": "la mise à jour quand Word affiche un dialogue, puis l'image sur un PC sans StokesForge.",
+  "where": [
+   "Dans ta VM Windows."
+  ],
+  "around": "avant de cliquer « 3. Désinstaller », colle aussi le graphe d'essai dans LibreOffice pour Windows ou dans Excel, s'ils sont dans la VM. LibreOffice pourrait planter : ferme d'abord ton travail.",
+  "steps": [
+   "Ouvre retour\\w1.docx. Double-clique le graphe → la fenêtre d'essai s'ouvre.",
+   "Sans la fermer, reviens dans Word et fais Ctrl+D → le dialogue « Police » s'ouvre. Laisse-le ouvert.",
+   "Dans la fenêtre d'essai, clique « Courbe bleue », puis « Mettre à jour et fermer » → NOTE : ça marche, ça attend, ou une erreur ?",
+   "Ferme le dialogue « Police » → NOTE : le graphe est-il bleu ? Ferme Word.",
+   "Dans la petite fenêtre à 4 boutons, clique « 3. Désinstaller ».",
+   "Rouvre retour\\w1.docx puis retour\\p1.pptx → NOTE : l'image du graphe s'affiche-t-elle encore ?",
+   "Double-clique le graphe → un message d'erreur est NORMAL ici.",
+   "Recopie le dossier « retour » de la VM sous Linux, dans ~/dev_project/_stokesforge/579-kit-ole-windows/retour."
+  ],
+  "expect": "Dis-moi : la mise à jour pendant le dialogue, et si l'image reste après la désinstallation. Je lis le reste dans le dossier « retour ».",
+  "try": "xdg-open ~/dev_project/_stokesforge/579-kit-ole-windows"
+ }
+]

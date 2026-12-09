@@ -1,0 +1,8 @@
+﻿ESSAI 579 : un graphe StokesForge dans Word et PowerPoint
+
+Les étapes sont sur la page de suivi, sous Linux : http://127.0.0.1:8441/
+
+1. Mets ce dossier sur le Bureau de la VM, et ne le déplace plus.
+2. Tout ce que tu enregistres va dans « retour ».
+3. À la fin, recopie « retour » sous Linux, ici :
+   ~/dev_project/_stokesforge/579-kit-ole-windows/retour

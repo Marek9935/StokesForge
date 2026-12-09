@@ -1,0 +1,3 @@
+FROM localhost/sf579-essai:latest
+ENV WINEPREFIX=/wp WINEDLLOVERRIDES="mscoree=;mshtml=" WINEDEBUG=-all
+RUN sed -i '/\.winmd/Id' /usr/share/wine/wine.inf && (timeout 150 wine wineboot -i; echo boot $?) && wine reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d null /f && wineserver -w && ls /wp/drive_c/windows/system32 | wc -l

@@ -1,0 +1,12 @@
+{
+ "1-objet-petit.pptx": {
+  "pptx": 14430,
+  "bin": 13824,
+  "sha256": "b1d2030022d487ded276bacac3f0937c3822696cbd87bc4b84088e1859f56ef5"
+ },
+ "2-objet-gros.pptx": {
+  "pptx": 10604661,
+  "bin": 17744896,
+  "sha256": "2a9b0ed455c1fcb6651be6ec07a53b832adf25382a9d551ba6df0689a88857b7"
+ }
+}
