@@ -99,7 +99,7 @@ Root: HKA64; Subkey: "Software\Classes\CLSID\{#OleClsid}\MiscStatus\1"; ValueTyp
 Root: HKA64; Subkey: "Software\Classes\CLSID\{#OleClsid}\DataFormats\GetSet\0"; ValueType: string; ValueName: ""; ValueData: "14,1,64,1"
 Root: HKA64; Subkey: "Software\Classes\CLSID\{#OleClsid}\AuxUserType\2"; ValueType: string; ValueName: ""; ValueData: "StokesForge Graph"
 Root: HKA64; Subkey: "Software\Classes\CLSID\{#OleClsid}\AuxUserType\3"; ValueType: string; ValueName: ""; ValueData: "StokesForge"
-Root: HKA64; Subkey: "Software\Classes\CLSID\{#OleClsid}\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\stokesforge-ole.exe,0"
+Root: HKA64; Subkey: "Software\Classes\CLSID\{#OleClsid}\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\stokesforge-app.exe,0"
 Root: HKA32; Subkey: "Software\Classes\CLSID\{#OleClsid}"; ValueType: string; ValueName: ""; ValueData: "StokesForge Graph"; Flags: uninsdeletekey
 Root: HKA32; Subkey: "Software\Classes\CLSID\{#OleClsid}\LocalServer32"; ValueType: string; ValueName: ""; ValueData: """{app}\stokesforge-ole.exe"""
 Root: HKA32; Subkey: "Software\Classes\CLSID\{#OleClsid}\InprocHandler32"; ValueType: string; ValueName: ""; ValueData: "ole32.dll"
@@ -111,7 +111,7 @@ Root: HKA32; Subkey: "Software\Classes\CLSID\{#OleClsid}\MiscStatus\1"; ValueTyp
 Root: HKA32; Subkey: "Software\Classes\CLSID\{#OleClsid}\DataFormats\GetSet\0"; ValueType: string; ValueName: ""; ValueData: "14,1,64,1"
 Root: HKA32; Subkey: "Software\Classes\CLSID\{#OleClsid}\AuxUserType\2"; ValueType: string; ValueName: ""; ValueData: "StokesForge Graph"
 Root: HKA32; Subkey: "Software\Classes\CLSID\{#OleClsid}\AuxUserType\3"; ValueType: string; ValueName: ""; ValueData: "StokesForge"
-Root: HKA32; Subkey: "Software\Classes\CLSID\{#OleClsid}\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\stokesforge-ole.exe,0"
+Root: HKA32; Subkey: "Software\Classes\CLSID\{#OleClsid}\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\stokesforge-app.exe,0"
 
 [UninstallDelete]
 ; CPython writes __pycache__ at run time: they are not installed files, without
