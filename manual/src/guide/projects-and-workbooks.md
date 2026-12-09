@@ -26,6 +26,14 @@ Choose **File ▸ Open…** or press <kbd>Ctrl</kbd>+<kbd>O</kbd>, then pick a `
 
 You can also drop a `.stf` file on the StokesForge window. It opens in a new StokesForge window and leaves your current project as it is.
 
+## Open the data of an image
+
+An SVG or PNG saved with its data (**Include data** in [Export Graph](export.md#include-the-data-in-the-file), or [Copy Graph with Data](export.md#copy-a-graph-with-its-data) then saved by another program without converting the picture) can be opened again. Choose **File ▸ Open…** and pick the image, or drop it, alone, on the StokesForge window.
+
+It opens as a **new project with no file**, in place of the current one, after the same question about unsaved changes. The graph window is shown; hidden workbooks stay hidden. **Save** asks where to write the project: the image is never changed.
+
+An image without data opens nothing from **File ▸ Open…**, and a dropped one goes to the [import](import.md) like any file.
+
 If the file cannot be opened, a message says so and your current project stays unchanged.
 
 StokesForge refuses to open a very large file, to protect your computer. The limits are set in **File ▸ Preferences… ▸ General** (**Maximum file size (MB)** and **Maximum cells (millions)**). The message names the setting to raise.

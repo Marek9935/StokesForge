@@ -25,8 +25,8 @@ use stokesforge_app_state::object_manager::{AxisRef, VisibilityTarget};
 use stokesforge_app_state::quantities;
 use stokesforge_app_state::spring_load::{spring_load_remaining, spring_load_step};
 use stokesforge_app_state::state::{
-    drop_payload_action, drop_rows_action, export_file_name, Action, AppState, ColumnDragPayload,
-    PlotAxis, PlotSettingsTab, PlotTarget, RowDragPayload,
+    drop_payload_action, drop_rows_action, Action, AppState, ColumnDragPayload, PlotAxis,
+    PlotSettingsTab, PlotTarget, RowDragPayload,
 };
 use stokesforge_app_state::tr;
 
@@ -342,6 +342,22 @@ pub(super) fn publish_auto_margins(ctx: &egui::Context, margins: stokesforge_ren
 pub(super) fn published_auto_margins(ctx: &egui::Context) -> stokesforge_render::AutoMargins {
     ctx.data(|data| data.get_temp(auto_margins_id()))
         .unwrap_or_default()
+}
+
+fn data_copy_id() -> egui::Id {
+    egui::Id::new("stokesforge_graph_data_copy")
+}
+
+/// Publishes whether a copied figure can carry data (#576), every frame by the
+/// root, for the right-click of a window that has no `AppState`.
+pub(super) fn publish_data_copy(ctx: &egui::Context, possible: bool) {
+    ctx.data_mut(|data| data.insert_temp(data_copy_id(), possible));
+}
+
+/// What [`publish_data_copy`] published; true before the first frame of the root.
+fn published_data_copy(ctx: &egui::Context) -> bool {
+    ctx.data(|data| data.get_temp(data_copy_id()))
+        .unwrap_or(true)
 }
 
 /// Body of [`graph_contents`], factored over a [`GraphView`] and a
@@ -1110,6 +1126,23 @@ fn background_menu(
                 }
                 ui.close();
             }
+            if ui
+                .add_enabled(
+                    published_data_copy(ui.ctx()),
+                    egui::Button::new(tr!("action-copy-graph-with-data")),
+                )
+                .on_hover_text(tr!("action-copy-graph-with-data", "hint"))
+                .on_disabled_hover_text(tr!("action-copy-graph-with-data", "disabled"))
+                .clicked()
+            {
+                if let Some(spec) = stokesforge_core::compose::current_plot_spec(tree, graph_id) {
+                    actions.push(Action::CopyGraphWithData {
+                        graph: graph_id,
+                        spec: Box::new(view.framed_spec(&spec)),
+                    });
+                }
+                ui.close();
+            }
         });
     });
     sections.section(ui, true, |ui| {
@@ -1335,8 +1368,8 @@ fn annotation_interactions(
     }
 }
 
-/// Asks where to export the graph, then hands the export to
-/// [`AppState::dispatch`] (issue #34). The exported spec is the one the view
+/// Opens the **Export Graph** window (#576), whose answer asks where to export
+/// the graph (issue #34). The exported spec is the one the view
 /// shows, zoom included ([`GraphView::framed_spec`]); without a view (graph not
 /// yet painted), the saved framing. The format is read from the chosen
 /// extension.
@@ -1353,12 +1386,10 @@ pub(super) fn request_graph_export(
         Some(view) => view.framed_spec(&spec),
         None => spec,
     };
-    actions.push(Action::PickFile(
-        stokesforge_app_state::file_picker::PickRequest::ExportGraph {
-            spec: Box::new(spec),
-            file_name: export_file_name(tree, graph),
-        },
-    ));
+    actions.push(Action::AskExportGraph {
+        graph,
+        spec: Box::new(spec),
+    });
 }
 
 /// The rendered rank may differ from the rank in the spec (omitted panels):
@@ -2073,6 +2104,80 @@ pub(super) mod tests {
             "the layer under the click is the reference"
         );
         session.shutdown().unwrap();
+    }
+
+    /// #576: the right-click Export ▸ pushes the copy with data with the graph
+    /// of the window, and nothing once the root says no format can carry data.
+    #[test]
+    fn right_click_export_copies_the_graph_with_data() {
+        use super::super::test_support::{context as new_context, frame_of};
+        for possible in [true, false] {
+            let (session, graph) = plotted_graph();
+            let state = AppState::new(session.handle(), "test.stf".into()).unwrap();
+            let context = new_context();
+            context.all_styles_mut(|style| style.animation_time = 0.0);
+            publish_data_copy(&context, possible);
+            let view = std::cell::RefCell::new(GraphView::new());
+            let actions = std::cell::RefCell::new(Vec::new());
+            let paint = |events| {
+                frame_of(&context, egui::vec2(1200.0, 900.0), events, |ui| {
+                    graph_view_contents(
+                        ui,
+                        &mut view.borrow_mut(),
+                        state.snapshot(),
+                        graph,
+                        &mut actions.borrow_mut(),
+                    );
+                })
+            };
+            paint(Vec::new());
+            paint(Vec::new());
+            // A pixel of the plot area outside any curve: the background menu.
+            let spec = stokesforge_core::compose::current_plot_spec(state.tree(), graph).unwrap();
+            let pos = {
+                let view = view.borrow();
+                let rect = view.plot_rect_screen(0).expect("drawn");
+                (1..100)
+                    .map(|i| rect.lerp_inside(egui::vec2(i as f32 / 100.0, 0.1)))
+                    .find(|pos| {
+                        view.series_at(*pos, &spec).is_none()
+                            && matches!(
+                                view.component_at(*pos),
+                                Some(PlotComponent::PlotArea { .. })
+                            )
+                    })
+                    .expect("a pixel of the background")
+            };
+            paint(vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                paint(vec![egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Secondary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }]);
+            }
+            let output = paint(Vec::new());
+            let at = find_text_center(&output.shapes, &tr!("menu-export"));
+            click_at(&context, at, egui::Modifiers::NONE, |_, events| {
+                paint(events)
+            });
+            let output = paint(Vec::new());
+            let at = find_text_center(&output.shapes, &tr!("action-copy-graph-with-data"));
+            click_at(&context, at, egui::Modifiers::NONE, |_, events| {
+                paint(events)
+            });
+            let expected = if possible {
+                vec![Action::CopyGraphWithData {
+                    graph,
+                    spec: Box::new(view.borrow().framed_spec(&spec)),
+                }]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(*actions.borrow(), expected, "possible: {possible}");
+            session.shutdown().unwrap();
+        }
     }
 
     /// #170: each badge is named like a layer and announces its

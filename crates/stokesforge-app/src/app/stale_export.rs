@@ -146,6 +146,7 @@ mod tests {
         state.dispatch(Action::ExportGraph {
             path: svg.clone(),
             spec: spec.clone(),
+            data: None,
         });
         assert!(!svg.exists(), "nothing is written before the answer");
         assert_eq!(state.pending_stale_export(), Some(1));
@@ -158,6 +159,7 @@ mod tests {
         state.dispatch(Action::ExportGraph {
             path: svg.clone(),
             spec: spec.clone(),
+            data: None,
         });
         state.dispatch(Action::ConfirmStaleExport(StaleExport::Anyway));
         let with_warning = std::fs::read_to_string(&svg).unwrap();
@@ -173,6 +175,7 @@ mod tests {
         state.dispatch(Action::ExportGraph {
             path: plain.clone(),
             spec: spec.clone(),
+            data: None,
         });
         state.dispatch(Action::ConfirmStaleExport(StaleExport::WithoutWarning));
         let without = std::fs::read_to_string(&plain).unwrap();
@@ -186,6 +189,7 @@ mod tests {
         state.dispatch(Action::ExportGraph {
             path: fresh.clone(),
             spec,
+            data: None,
         });
         state.dispatch(Action::ConfirmStaleExport(StaleExport::Recalculate));
         assert!(state.stale_calculations().is_empty());
@@ -205,6 +209,7 @@ mod tests {
         state.dispatch(Action::ExportGraph {
             path: svg.clone(),
             spec,
+            data: None,
         });
         assert!(svg.exists());
         assert!(state.pending_stale_export().is_none());

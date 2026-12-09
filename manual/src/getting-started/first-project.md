@@ -153,7 +153,7 @@ The analysis is saved with the project. You can reopen it later with **Edit Calc
 
 Bring the graph to the front: double-click its name in the **Project Manager**. Choose **Graph ▸ Export ▸ Export Graph…** (<kbd>Ctrl</kbd>+<kbd>E</kbd>).
 
-In the **Export Graph** dialog, pick a folder and type the name `spectrum.svg`. The extension decides the format: `.svg`, `.pdf` or `.png`. Confirm.
+In the **Export Graph** window, keep the **Format** on **SVG** and click **Export…**. In the file window that opens, pick a folder and type the name `spectrum.svg`. Confirm.
 
 The status bar shows **Graph exported to** followed by the path. Open the file in a vector editor or a browser to check it.
 

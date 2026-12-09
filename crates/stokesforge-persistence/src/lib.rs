@@ -97,6 +97,7 @@ mod calculations;
 pub mod clipboard;
 mod convert;
 mod error;
+pub mod graph_payload;
 mod recipe_record;
 mod schema;
 mod themes;
@@ -353,43 +354,7 @@ pub fn save_with_geometries(
         _ => Path::new("."),
     };
 
-    let tree = project.tree();
-    let nodes: Vec<NodeRecord> = tree
-        .walk_all()
-        .into_iter()
-        .filter_map(|id| tree.node(id))
-        .map(convert::node_to_record)
-        .collect();
-    let window_geometries = view
-        .window_geometries
-        .iter()
-        .map(|(id, geometry)| (id.raw(), (*geometry).into()))
-        .collect();
-    let column_widths = view
-        .column_widths
-        .iter()
-        .filter(|(id, width)| tree.node(**id).is_some() && is_valid_column_width(**width))
-        .map(|(id, width)| (id.raw(), *width))
-        .collect();
-    let body = FileBody {
-        root: tree.root().raw(),
-        next_id_hint: project.next_id_hint(),
-        nodes,
-        save_counter,
-        saved_colors: convert::saved_colors_to_record(tree.saved_colors()),
-        project_themes: themes::themes_to_records(tree.project_themes()),
-        calculations: calculations::calculations_to_records(tree),
-        correction_traces: calculations::corrections_to_records(tree),
-        transposes: transposes::transposes_to_records(tree),
-        manual_order_folders: tree
-            .manual_order_folders()
-            .iter()
-            .filter(|id| tree.node(**id).is_some_and(|n| n.kind().is_folder()))
-            .map(|id| id.raw())
-            .collect(),
-        window_geometries,
-        column_widths,
-    };
+    let body = file_body(project, view, save_counter);
 
     // Encoding should never fail for our own transport types
     // (no non-string key, no I/O involved); we still keep the
@@ -415,6 +380,49 @@ pub fn save_with_geometries(
     file.persist(path).map_err(|err| io_err(err.error))?;
     track_counter(path, project, save_counter);
     Ok(())
+}
+
+/// The body of a `.stf` for `project` and its view tables: shared by
+/// [`save_with_geometries`] and the graph payload (#576), which has neither a
+/// file nor a save counter.
+fn file_body(project: &Project, view: &ViewTables, save_counter: u64) -> FileBody {
+    let tree = project.tree();
+    let nodes: Vec<NodeRecord> = tree
+        .walk_all()
+        .into_iter()
+        .filter_map(|id| tree.node(id))
+        .map(convert::node_to_record)
+        .collect();
+    let window_geometries = view
+        .window_geometries
+        .iter()
+        .map(|(id, geometry)| (id.raw(), (*geometry).into()))
+        .collect();
+    let column_widths = view
+        .column_widths
+        .iter()
+        .filter(|(id, width)| tree.node(**id).is_some() && is_valid_column_width(**width))
+        .map(|(id, width)| (id.raw(), *width))
+        .collect();
+    FileBody {
+        root: tree.root().raw(),
+        next_id_hint: project.next_id_hint(),
+        nodes,
+        save_counter,
+        saved_colors: convert::saved_colors_to_record(tree.saved_colors()),
+        project_themes: themes::themes_to_records(tree.project_themes()),
+        calculations: calculations::calculations_to_records(tree),
+        correction_traces: calculations::corrections_to_records(tree),
+        transposes: transposes::transposes_to_records(tree),
+        manual_order_folders: tree
+            .manual_order_folders()
+            .iter()
+            .filter(|id| tree.node(**id).is_some_and(|n| n.kind().is_folder()))
+            .map(|id| id.raw())
+            .collect(),
+        window_geometries,
+        column_widths,
+    }
 }
 
 /// Loads a complete [`Project`] from `path`. The version is read and
@@ -503,7 +511,21 @@ pub fn load_with_limits(
         return Err(too_large(bytes.len() as u64));
     }
 
-    let version = match version::read_header(&bytes) {
+    let (project, view, report, save_counter) = read_stf(&bytes, path, limits.max_cells)?;
+    track_counter(path, &project, save_counter);
+    Ok((project, view, report))
+}
+
+/// Decodes the bytes of a `.stf` (header, version, body, bounds) into a
+/// project, its view tables, the report of what was dropped and the save
+/// counter. `path` only names the source in the errors. Shared by
+/// [`load_with_limits`] and the graph payload (#576).
+fn read_stf(
+    bytes: &[u8],
+    path: &Path,
+    max_cells: u64,
+) -> PersistenceResult<(Project, ViewTables, LoadReport, u64)> {
+    let version = match version::read_header(bytes) {
         version::Header::NotStokesForge => {
             return Err(PersistenceError::NotAStokesForgeFile {
                 path: path.to_path_buf(),
@@ -533,7 +555,7 @@ pub fn load_with_limits(
         version::Header::Known(version) => version,
     };
 
-    let mut body: FileBody = version::decode_body(version, version::payload(&bytes))
+    let mut body: FileBody = version::decode_body(version, version::payload(bytes))
         .map_err(|source| classify_body_error(source, path))?;
 
     let save_counter = body.save_counter;
@@ -546,9 +568,8 @@ pub fn load_with_limits(
     {
         check_node_id(id, path)?;
     }
-    check_cell_budget(&body, limits.max_cells, path)?;
+    check_cell_budget(&body, max_cells, path)?;
     let (project, report) = build_project_reported(body, path)?;
-    track_counter(path, &project, save_counter);
 
     // A key without a matching node (corrupted file, or orphan geometry
     // left by a third-party tool that did not purge its own)
@@ -579,7 +600,7 @@ pub fn load_with_limits(
         window_geometries: geometries,
         column_widths,
     };
-    Ok((project, view, report))
+    Ok((project, view, report, save_counter))
 }
 
 /// Classifies a body decoding error: an unknown **enum variant**

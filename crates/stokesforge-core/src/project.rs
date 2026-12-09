@@ -519,6 +519,16 @@ impl Project {
                         }
                         series.y = resolve(series.y);
                     }
+                    for panel in spec.panels.iter_mut() {
+                        let bar = panel.color_bar.as_mut().map(|bar| &mut bar.row_column);
+                        for column in [Some(&mut panel.legend.text.row_column), bar]
+                            .into_iter()
+                            .flatten()
+                            .flatten()
+                        {
+                            *column = resolve(*column);
+                        }
+                    }
                     if let Some(error) = failure {
                         return Err(error);
                     }

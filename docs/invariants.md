@@ -20,7 +20,7 @@ gets lost.
 | 9 | No Python object crosses the actor channel | PyO3's `Ungil` marker, at compile time |
 | 10 | A data defect degrades, it does not crash | first-class states, not errors |
 | 11 | A targeted recalculation gives exactly the full recalculation | the fingerprint contains every piece of data of the calculation; `b22` and `b23` (twin oracle) and `stokesforge-session/tests/recalc_targeted.rs` |
-| 12 | A `.stf` file written by V1 can be read back up to V3, and an older version refuses a file of a newer format (number) | `version::decode_body` (one arm per version), the witness files (`stokesforge-persistence/tests/witness_files.rs`), `UnsupportedVersion` |
+| 12 | A `.stf` file written by V1 can be read back up to V3, and an older version refuses a file of a newer format (number). Same for the graph payload a figure carries (#576), with its own envelope number | `version::decode_body` (one arm per version), the witness files (`stokesforge-persistence/tests/witness_files.rs`), `UnsupportedVersion`; `graph_payload::PAYLOAD_VERSION`, `tests/graph_payload.rs` and its witness figures, `GraphPayloadError::NewerVersion` |
 
 ---
 
@@ -356,5 +356,12 @@ migrating arm to `version::decode_body`; adding a `#[serde(default)]` field
 stays additive and regenerates the witness. Full rule:
 [`persistence.md`](persistence.md), "Version rule: every V1 file can be read back up to V3".
 
+The **graph payload** a copied SVG or PNG figure carries (#576) is held to the
+same two points: its envelope has its own number (a newer one is refused with
+`GraphPayloadError::NewerVersion`), and the figures of
+`tests/witnesses/graph-payload-v1/` must keep reading back. Full rule:
+[`persistence.md`](persistence.md), "Graph payload (#576)".
+
 **To read**: `stokesforge-persistence/src/version.rs`,
-`stokesforge-persistence/tests/witness_files.rs`.
+`stokesforge-persistence/tests/witness_files.rs`,
+`stokesforge-persistence/src/graph_payload.rs`.

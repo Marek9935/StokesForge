@@ -103,6 +103,7 @@ fn the_broken_reference_texts_follow_the_interface_language() {
         state.dispatch(Action::ExportGraph {
             path: path.clone(),
             spec: Box::new(spec.clone()),
+            data: None,
         });
         // Typst lays the legend out glyph by glyph: the spaces are not in the
         // file, so the comparison ignores them.

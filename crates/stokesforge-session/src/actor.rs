@@ -2,7 +2,7 @@
 //! `&mut Project`.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Arc;
 
@@ -143,8 +143,8 @@ pub(crate) enum Request {
     /// Loads a complete project from `path` and substitutes it for the
     /// current project. Clears the history. Refused if a macro is open.
     Load {
-        /// Source path.
-        path: PathBuf,
+        /// What replaces the project.
+        source: LoadSource,
         /// Read caps: size (A2) and cells (B1), #316.
         limits: stokesforge_persistence::LoadLimits,
         /// Opaque normaliser of the loaded project (#529): run once, with no
@@ -180,6 +180,15 @@ pub(crate) enum Request {
         edit: Box<dyn FnOnce(&mut Project) + Send>,
         reply: Sender<()>,
     },
+}
+
+/// What a [`Request::Load`] puts in place of the project.
+pub(crate) enum LoadSource {
+    /// A `.stf` file.
+    File(PathBuf),
+    /// A project the client has already read, such as the data a figure
+    /// carries (#576): no view tables, no file behind it.
+    Decoded(Box<Project>),
 }
 
 /// Tells the gauge that the actor left its loop. Its `Drop` also runs during a
@@ -529,7 +538,7 @@ pub(crate) fn run(
                 let _ = reply.send(outcome);
             }
             Request::Load {
-                path,
+                source,
                 limits,
                 mut normaliser,
                 reply,
@@ -539,7 +548,7 @@ pub(crate) fn run(
                     &mut history,
                     &mut geometries,
                     &mut column_widths,
-                    &path,
+                    source,
                     limits,
                 )
                 .map(|report| {
@@ -662,13 +671,16 @@ fn load_project(
     history: &mut History,
     geometries: &mut HashMap<NodeId, WindowGeometry>,
     column_widths: &mut HashMap<NodeId, f32>,
-    path: &Path,
+    source: LoadSource,
     limits: stokesforge_persistence::LoadLimits,
 ) -> SessionResult<LoadReport> {
     if history.in_macro() {
         return Err(SessionError::Command(CommandError::MacroOpen("load")));
     }
-    let (mut loaded, view, report) = stokesforge_persistence::load_with_limits(path, limits)?;
+    let (mut loaded, view, report) = match source {
+        LoadSource::File(path) => stokesforge_persistence::load_with_limits(&path, limits)?,
+        LoadSource::Decoded(project) => (*project, Default::default(), LoadReport::default()),
+    };
     orient_graphs(&mut loaded);
     bind_kept_formulas_at_load(&mut loaded);
     *project = loaded;

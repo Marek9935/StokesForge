@@ -162,7 +162,7 @@ use std::thread::{self, JoinHandle};
 use stokesforge_commands::{Command, MacroKind};
 use stokesforge_core::{NodeId, Project};
 
-use actor::Request;
+use actor::{LoadSource, Request};
 use gauge::RecalcGauge;
 
 /// Name of a new project: that of File > New, and that of the empty project
@@ -496,11 +496,28 @@ impl SessionHandle {
         normaliser: Option<LoadNormaliser>,
     ) -> SessionResult<(Revision, LoadReport)> {
         self.request(|reply| Request::Load {
-            path: path.to_path_buf(),
+            source: LoadSource::File(path.to_path_buf()),
             limits,
             normaliser,
             reply,
         })?
+    }
+
+    /// Like [`Self::load_normalised`] with a project the caller has already
+    /// read instead of a file: the data a figure carries (#576). Same guards,
+    /// history cleared, new identity.
+    pub fn load_decoded(
+        &self,
+        project: Project,
+        normaliser: Option<LoadNormaliser>,
+    ) -> SessionResult<Revision> {
+        self.request(|reply| Request::Load {
+            source: LoadSource::Decoded(Box::new(project)),
+            limits: Default::default(),
+            normaliser,
+            reply,
+        })?
+        .map(|(revision, _report)| revision)
     }
 
     /// Creates an empty project and replaces the current identity. Clears the

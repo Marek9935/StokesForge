@@ -702,6 +702,18 @@ impl StokesForgeApp {
                         self.request_graph_figure_copy(graph, actions);
                         ui.close();
                     }
+                    if ui
+                        .add_enabled(
+                            self.state.can_copy_graph_with_data(),
+                            egui::Button::new(tr!("action-copy-graph-with-data")),
+                        )
+                        .on_hover_text(tr!("action-copy-graph-with-data", "hint"))
+                        .on_disabled_hover_text(tr!("action-copy-graph-with-data", "disabled"))
+                        .clicked()
+                    {
+                        self.request_graph_copy_with_data(graph, actions);
+                        ui.close();
+                    }
                     ui.menu_button(tr!("menu-graph-svg-text"), |ui| {
                         let current = self.state.svg_text_mode();
                         if menu_choice(
@@ -2746,6 +2758,44 @@ mod tests {
         // Witness: with no active graph, the Graph menu does not exist.
         let book = app.state.books()[0].0;
         assert!(!titles(&mut app, Some(Tab::Book(book))).contains(&tr!("menu-graph")));
+        session.shutdown().unwrap();
+    }
+
+    /// #576: "Copy Graph with Data" pushes its own action, with the framing of
+    /// the view, and is greyed out when only PDF is copied.
+    #[test]
+    fn copy_graph_with_data_is_in_the_graph_menu() {
+        use stokesforge_app_state::preferences::{CopyFormat, CopyFormatEntry};
+        let (session, mut app, graph) = bench();
+        let tab = Some(Tab::Graph(graph));
+        let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+        let path = [tr!("menu-graph"), tr!("menu-export")];
+        app.with_graph_view(graph, |_| ());
+        let (ctx, menu) = open_path(&mut app, tab, &path);
+        let entry = active(&menu, &tr!("action-copy-graph-with-data"));
+        assert!(entry.enabled);
+        let expected = app
+            .read_graph_view(graph, |view| view.framed_spec(&spec))
+            .unwrap();
+        assert_eq!(
+            click_at(&mut app, &ctx, tab, entry.center),
+            vec![Action::CopyGraphWithData {
+                graph,
+                spec: Box::new(expected)
+            }]
+        );
+        assert_closed(&mut app, &ctx, tab);
+        app.state.dispatch(Action::SetCopyFormats(
+            [CopyFormat::Svg, CopyFormat::Png, CopyFormat::Pdf]
+                .map(|format| CopyFormatEntry {
+                    format,
+                    on: format == CopyFormat::Pdf,
+                })
+                .to_vec(),
+        ));
+        let (_, menu) = open_path(&mut app, tab, &path);
+        assert!(!active(&menu, &tr!("action-copy-graph-with-data")).enabled);
+        assert!(active(&menu, &tr!("action-copy-graph")).enabled);
         session.shutdown().unwrap();
     }
 
