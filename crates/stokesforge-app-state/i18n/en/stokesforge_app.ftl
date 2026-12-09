@@ -3218,3 +3218,27 @@ script-drop-body = Run “{ $name }” from the folder { $folder }?
 script-drop-warning = A script can change the project and write files on your disk. What it writes outside the project cannot be undone with Ctrl+Z. Run only scripts you trust.
 error-script-drop-several = Drop one script at a time. None was run
 error-script-drop-import-open = Close the import window before dropping a script
+
+# Editing an object of another program's document (#577)
+action-update-object = Update in { $document }
+    .hint = Sends the graph back to the document
+action-update-object-nameless = Update Document
+    .hint = Sends the graph back to the document
+window-title-object = { $name } in { $document } — StokesForge
+window-title-object-unsaved = { $name } in { $document } • — StokesForge
+window-title-object-nameless = { $name } in a document — StokesForge
+window-title-object-nameless-unsaved = { $name } in a document • — StokesForge
+disabled-object-edit-replace = This window edits a graph of a document: close it to open another project
+status-object-sending = Sending the graph to the document
+status-object-updated = Updated in { $document }
+status-object-updated-nameless = Updated in the document
+status-object-gone = The document is closed. Save As keeps your work
+error-object-not-ours = This is not a StokesForge object
+error-object-no-graph-inside = This object holds no graph
+error-object-graph-deleted = The graph of the document was deleted: undo the deletion to update the document
+error-object-no-answer = The document did not answer in time. Your work stays here: try again
+error-object-refused = The document did not take the update: { $cause }
+error-object-no-picture = The picture of the graph could not be made
+error-object-no-file = --edit-object needs the file of the object
+object-unreadable-title = StokesForge
+object-unreadable-ok = Close

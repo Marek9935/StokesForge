@@ -3217,3 +3217,27 @@ script-drop-body = Exécuter « { $name } » depuis le dossier { $folder } ?
 script-drop-warning = Un script peut modifier le projet et écrire des fichiers sur votre disque. Ce qu'il écrit en dehors du projet ne s'annule pas avec Ctrl+Z. N'exécutez que des scripts de confiance.
 error-script-drop-several = Déposez un seul script à la fois. Aucun n'a été exécuté
 error-script-drop-import-open = Fermez la fenêtre d'import avant de déposer un script
+
+# Edition d'un objet du document d'un autre programme (#577)
+action-update-object = Mettre à jour dans { $document }
+    .hint = Renvoie le graphique au document
+action-update-object-nameless = Mettre à jour le document
+    .hint = Renvoie le graphique au document
+window-title-object = { $name } dans { $document } — StokesForge
+window-title-object-unsaved = { $name } dans { $document } • — StokesForge
+window-title-object-nameless = { $name } dans un document — StokesForge
+window-title-object-nameless-unsaved = { $name } dans un document • — StokesForge
+disabled-object-edit-replace = Cette fenêtre modifie un graphique d'un document : fermez-la pour ouvrir un autre projet
+status-object-sending = Envoi du graphique au document
+status-object-updated = Mis à jour dans { $document }
+status-object-updated-nameless = Mis à jour dans le document
+status-object-gone = Le document est fermé. Enregistrer sous garde votre travail
+error-object-not-ours = Ce n'est pas un objet StokesForge
+error-object-no-graph-inside = Cet objet ne contient aucun graphique
+error-object-graph-deleted = Le graphique du document a été supprimé : annulez la suppression pour mettre le document à jour
+error-object-no-answer = Le document n'a pas répondu à temps. Votre travail reste ici : réessayez
+error-object-refused = Le document n'a pas pris la mise à jour : { $cause }
+error-object-no-picture = L'image du graphique n'a pas pu être faite
+error-object-no-file = --edit-object attend le fichier de l'objet
+object-unreadable-title = StokesForge
+object-unreadable-ok = Fermer

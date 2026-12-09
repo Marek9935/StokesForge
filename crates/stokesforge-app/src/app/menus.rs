@@ -131,7 +131,11 @@ impl StokesForgeApp {
                                 .shortcut_text(ctx.format_shortcut(&SHORTCUT_NEW_PROJECT)),
                         )
                         .on_hover_text(tr!("action-new-project", "hint"))
-                        .on_disabled_hover_text(tr!("disabled-new-project-busy"))
+                        .on_disabled_hover_text(
+                            self.state
+                                .replace_project_blocked()
+                                .unwrap_or_else(|| tr!("disabled-new-project-busy")),
+                        )
                         .clicked()
                     {
                         actions.push(Action::NewProject {
@@ -227,11 +231,14 @@ impl StokesForgeApp {
                 });
             });
             sections.section(ui, true, |ui| {
+                let replace_blocked = self.state.replace_project_blocked();
                 if ui
-                    .add(
+                    .add_enabled(
+                        replace_blocked.is_none(),
                         egui::Button::new(tr!("action-open"))
                             .shortcut_text(ctx.format_shortcut(&SHORTCUT_OPEN)),
                     )
+                    .on_disabled_hover_text(replace_blocked.unwrap_or_default())
                     .clicked()
                 {
                     self.choose_open_path(actions);
@@ -240,8 +247,12 @@ impl StokesForgeApp {
                 if ui
                     .add_enabled(
                         !self.state.script_running(),
-                        egui::Button::new(tr!("action-save"))
-                            .shortcut_text(ctx.format_shortcut(&SHORTCUT_SAVE)),
+                        egui::Button::new(
+                            self.state
+                                .object_save_label()
+                                .unwrap_or_else(|| tr!("action-save")),
+                        )
+                        .shortcut_text(ctx.format_shortcut(&SHORTCUT_SAVE)),
                     )
                     .on_disabled_hover_text(tr!("disabled-script-running"))
                     .clicked()

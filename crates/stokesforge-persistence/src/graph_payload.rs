@@ -100,6 +100,28 @@ pub fn build_graph(
     build_from(tree, &ids, Some((graph, shown)), limit)
 }
 
+/// The payload of a whole project, as it is (#577): the "edit this object"
+/// mode sends back everything its window holds, added graphs, workbooks,
+/// folders, project themes and saved colors included. Nothing is selected or
+/// reframed; the caller names the figure's graph apart.
+pub fn build_project(
+    tree: &std::sync::Arc<Tree>,
+    limit: usize,
+) -> Result<Vec<u8>, GraphPayloadError> {
+    let project = Project::from_tree(std::sync::Arc::clone(tree), 0);
+    let mut out = Bounded {
+        bytes: Vec::new(),
+        limit: envelope_limit(limit),
+        full: false,
+    };
+    let written = write_envelope(&project, &mut out);
+    if out.full {
+        return Err(GraphPayloadError::TooLarge { limit });
+    }
+    written?;
+    Ok(out.bytes)
+}
+
 fn build_from(
     tree: &Tree,
     ids: &[NodeId],
@@ -206,6 +228,21 @@ pub fn decode_named(
     }
     let (project, _view, report, _counter) = read_stf(content, source, DEFAULT_MAX_CELLS)?;
     Ok((project, report))
+}
+
+/// [`decode_named`] with the graph the document shows (#577): the first graph
+/// of the project in project order. `None` when the payload holds no graph.
+pub fn decode_document(
+    payload: &[u8],
+    source: &Path,
+) -> Result<(Project, LoadReport, Option<NodeId>), GraphPayloadError> {
+    let (project, report) = decode_named(payload, source)?;
+    let tree = project.tree();
+    let graph = tree.walk_all().into_iter().find(|id| {
+        tree.node(*id)
+            .is_some_and(|node| matches!(node.kind(), stokesforge_core::NodeKind::Graph { .. }))
+    });
+    Ok((project, report, graph))
 }
 
 /// `svg` with `payload` in a `<metadata>` element, first child of the root.

@@ -764,7 +764,9 @@ impl StokesForgeApp {
             } else if input.consume_shortcut(&SHORTCUT_SAVE) {
                 actions.push(Action::Save);
             }
-            if input.consume_shortcut(&SHORTCUT_OPEN) {
+            if input.consume_shortcut(&SHORTCUT_OPEN)
+                && self.state.replace_project_blocked().is_none()
+            {
                 open = true;
             }
             if input.consume_shortcut(&SHORTCUT_EXPORT_GRAPH) {
@@ -806,6 +808,23 @@ impl StokesForgeApp {
 
     /// Asks for the file to open: the picker opens on a separate thread
     /// (#192), the answer comes back through [`StokesForgeApp::poll_file_picker`].
+    /// The "edit this object" mode (#577), once per pass: the graph of the
+    /// document as the window shows it (zoom, pan) frames the picture sent
+    /// back, and a caller that asks to be brought to the front is obeyed.
+    fn follow_edited_object(&mut self, ctx: &egui::Context) {
+        if let Some(graph) = self.state.object_graph() {
+            let framed = stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
+                .and_then(|spec| self.read_graph_view(graph, |view| view.framed_spec(&spec)));
+            self.state.set_object_framing(framed);
+        }
+        if self.state.take_object_raise() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(
+                egui::UserAttentionType::Informational,
+            ));
+        }
+    }
+
     fn choose_open_path(&mut self, actions: &mut Vec<Action>) {
         actions.push(Action::PickFile(PickRequest::OpenProject));
     }
@@ -1217,6 +1236,7 @@ impl eframe::App for StokesForgeApp {
                 dialogs::flash_open_modal(ctx);
             }
         }
+        self.follow_edited_object(ctx);
         // The autosave (#317) is the server thread's (#475); `logic` polls it
         // only when no thread runs (a bench, a test, a thread that ended).
         self.poll_autosave_without_server(ctx);
@@ -1462,6 +1482,8 @@ impl StokesForgeApp {
             undo_label: self.state.undo_label(),
             redo_label: self.state.redo_label(),
             new_project_enabled: self.state.can_new_project(),
+            replace_blocked: self.state.replace_project_blocked(),
+            save_label: self.state.object_save_label(),
             save_blocked: self.state.script_running(),
             export_enabled: active_graph(active_tab_kind(active_tab)).is_some(),
             tools: self.tools_context(active_tab),
@@ -1882,15 +1904,20 @@ impl StokesForgeApp {
         // picker's answer then pushes `Action::Save` (#192). The
         // Save answer to "Discard Changes · Cancel · Save" (#229) does
         // the same, once the state has noted the gesture to continue.
+        // The editor of an object of a document has no path and needs none: Save
+        // updates the document (#577).
+        let no_picker = self.state.object_linked();
         let action = if matches!(action, Action::ConfirmUnsaved(UnsavedChoice::Save))
             && self.state.path().is_empty()
+            && !no_picker
         {
             self.state.dispatch(action);
             Action::Save
         } else {
             action
         };
-        let action = if matches!(action, Action::Save) && self.state.path().is_empty() {
+        let action = if matches!(action, Action::Save) && self.state.path().is_empty() && !no_picker
+        {
             Action::PickFile(PickRequest::SaveProjectAs {
                 suggested: suggested_file_name(self.state.path()),
             })

@@ -104,7 +104,11 @@ mod import_grid;
 mod import_plans;
 mod import_template;
 mod import_tocheck;
+mod object_edit;
 pub mod office_module;
+pub use object_edit::{
+    object_wire, CallerEvent, LinkEnds, ObjectUpdate, ObjectWire, UpdateFailure,
+};
 mod server;
 mod theme_gestures;
 mod theme_manager;
@@ -3824,6 +3828,8 @@ pub struct AppState {
     export_graph_window: Option<crate::export_window::ExportGraphWindow>,
     /// An image with data a drop asks to open (#576).
     figure_to_open: Option<PathBuf>,
+    /// The "edit this object" mode (#577), `None` in an ordinary session.
+    object_edit: Option<object_edit::ObjectEdit>,
     /// The LibreOffice module section of Preferences (#577).
     office_module: office_module::OfficeModule,
     /// The graph of the image just opened (#576).
@@ -4211,6 +4217,7 @@ impl AppState {
             pending_overwrite: None,
             export_graph_window: None,
             figure_to_open: None,
+            object_edit: None,
             office_module: office_module::OfficeModule::default(),
             opened_figure_graph: None,
             pm_selection: Vec::new(),
@@ -7010,6 +7017,14 @@ impl AppState {
                 self.save();
             }
             Action::SaveAs { path } => self.save_as(path),
+            Action::NewProject { .. }
+            | Action::OpenProject { .. }
+            | Action::Load
+            | Action::RecoveryOpen(_)
+                if self.object_linked() =>
+            {
+                self.fail(tr!("disabled-object-edit-replace"));
+            }
             Action::Load => {
                 self.load();
             }
@@ -7028,6 +7043,8 @@ impl AppState {
                 if self.session_lost {
                     // Nothing to save or to ask: the model no longer exists.
                     self.quit_ready = true;
+                } else if self.object_close_applies() {
+                    self.object_close(pending_edits);
                 } else if self.quit_without_prompt {
                     self.perform_unsaved(UnsavedGesture::Quit);
                 } else {
@@ -9503,6 +9520,9 @@ impl AppState {
     /// Window title: project name, "•" while it is not saved (S-R15):
     /// "essai.stf • — StokesForge".
     pub fn window_title(&self) -> String {
+        if let Some(title) = self.object_window_title() {
+            return title;
+        }
         let name = if self.path.is_empty() {
             tr!("window-title-untitled")
         } else {
@@ -9836,6 +9856,10 @@ impl AppState {
             return false;
         }
         self.commit_open_entries();
+        // The editor of an object of a document: Save updates the document (#577).
+        if self.object_linked() {
+            return self.object_save();
+        }
         // Overwriting the source file of a read that discarded data would
         // delete it from disk: ask first (#309, F3). Waiting is not a
         // failure; `after_save` stays pending the answer.
@@ -9907,6 +9931,10 @@ impl AppState {
     /// of [`AppState::open_project`]); it is restored **after** `save`, whose
     /// pending gesture may change the project.
     fn save_as(&mut self, path: String) {
+        if self.object_linked() {
+            self.object_save_copy(&path);
+            return;
+        }
         let previous = std::mem::replace(&mut self.path, path);
         if !self.save() {
             if let Some(pending) = self.pending_discarded_save.as_mut() {
@@ -10656,6 +10684,7 @@ impl AppState {
     /// on the old project, nor interrupt a macro.
     pub fn can_new_project(&self) -> bool {
         !self.script_running()
+            && !self.object_linked()
             && self.import_job.is_none()
             && !self.import_applying
             && !self.snapshot.history.in_macro
@@ -10767,7 +10796,7 @@ impl AppState {
             UnsavedChoice::Discard => self.perform_unsaved(gesture),
             UnsavedChoice::Save => {
                 self.after_save = Some(gesture);
-                if !self.path.is_empty() {
+                if !self.path.is_empty() || self.object_linked() {
                     self.save();
                 }
             }

@@ -13809,7 +13809,9 @@ fn carried_graph(figure: &[u8]) -> (stokesforge_core::Project, stokesforge_plot:
 /// The two parts of the LibreOffice drawing: the decoded bytes of the OLE
 /// object and of the preview, in the order the document holds them (`None`
 /// for a part that is missing), with the position of each in the text.
-fn drawing_parts(drawing: &str) -> (Option<(usize, Vec<u8>)>, Option<(usize, Vec<u8>)>) {
+type DrawingPart = Option<(usize, Vec<u8>)>;
+
+fn drawing_parts(drawing: &str) -> (DrawingPart, DrawingPart) {
     let part = |open: &str| {
         let at = drawing.find(open)?;
         let rest = &drawing[at + open.len()..];

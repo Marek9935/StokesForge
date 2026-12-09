@@ -59,6 +59,58 @@ pub fn version_request(args: &[String]) -> Option<String> {
     }
 }
 
+/// The exit codes of the "edit this object" mode (#577), read by the program
+/// that started it.
+pub mod exit {
+    /// At least one update was accepted.
+    pub const MODIFIED: i32 = 0;
+    /// Nothing was accepted: the document keeps its object.
+    pub const UNCHANGED: i32 = 10;
+    /// The object could not be read (the application said why in a window).
+    pub const UNREADABLE: i32 = 11;
+}
+
+/// What `--edit-object <file> [--document <name>]` asks (#577): another program
+/// started the application on the graph of one of its documents.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EditObjectRequest {
+    /// The object: an OLE object or a bare graph payload, told by content.
+    pub file: PathBuf,
+    /// The name of the document it belongs to, for the title and the menu.
+    pub document: Option<String>,
+}
+
+/// Reads the arguments (as the system gave them: a file name need not be
+/// Unicode). `None` when the mode is not asked; `Some(Err)` with the sentence
+/// when it is asked wrongly. The two flags may come in either order.
+pub fn edit_object_request(
+    args: &[std::ffi::OsString],
+) -> Option<Result<EditObjectRequest, String>> {
+    let mut file = None;
+    let mut document = None;
+    let mut asked = false;
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match arg.to_str() {
+            Some("--edit-object") => {
+                asked = true;
+                file = args.next().map(PathBuf::from);
+            }
+            Some("--document") => {
+                document = args.next().map(|name| name.to_string_lossy().into_owned());
+            }
+            _ => {}
+        }
+    }
+    if !asked {
+        return None;
+    }
+    Some(match file {
+        Some(file) => Ok(EditObjectRequest { file, document }),
+        None => Err(crate::tr!("error-object-no-file")),
+    })
+}
+
 /// What to build at startup.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StartupSource {
@@ -137,6 +189,50 @@ mod tests {
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|arg| arg.to_string()).collect()
+    }
+
+    fn os(list: &[&str]) -> Vec<std::ffi::OsString> {
+        list.iter().map(std::ffi::OsString::from).collect()
+    }
+
+    /// #577: the two flags in either order; no flag, no mode; the file is
+    /// required.
+    #[test]
+    fn the_edit_object_flags_come_in_either_order() {
+        let expected = Some(Ok(EditObjectRequest {
+            file: PathBuf::from("/t/object.bin"),
+            document: Some("Slides.odp".into()),
+        }));
+        assert_eq!(
+            edit_object_request(&os(&[
+                "--edit-object",
+                "/t/object.bin",
+                "--document",
+                "Slides.odp"
+            ])),
+            expected
+        );
+        assert_eq!(
+            edit_object_request(&os(&[
+                "--document",
+                "Slides.odp",
+                "--edit-object",
+                "/t/object.bin"
+            ])),
+            expected
+        );
+        assert_eq!(
+            edit_object_request(&os(&["--edit-object", "/t/object.bin"])),
+            Some(Ok(EditObjectRequest {
+                file: PathBuf::from("/t/object.bin"),
+                document: None
+            }))
+        );
+        assert_eq!(edit_object_request(&os(&["project.stf"])), None);
+        assert!(matches!(
+            edit_object_request(&os(&["--edit-object"])),
+            Some(Err(_))
+        ));
     }
 
     #[test]
