@@ -432,3 +432,32 @@ fn the_marked_graph_is_the_shown_one_even_when_it_is_not_the_first() {
     let graphs = reopened.graphs().len();
     assert_eq!(graphs, 3, "the whole project came back");
 }
+
+/// A window that is shown or moved is a change of the layout, not of what goes
+/// back into the document: closing then sends nothing and the title shows no
+/// mark.
+#[test]
+fn a_window_that_moves_is_not_a_change_to_send() {
+    let (session, mut state) = opened(&object());
+    let graph = graph_of(&state);
+    session
+        .handle()
+        .set_window_geometry(
+            graph,
+            stokesforge_session::WindowGeometry {
+                x: 10.0,
+                y: 20.0,
+                width: 400.0,
+                height: 300.0,
+                view: None,
+            },
+        )
+        .unwrap();
+    state.refresh();
+    assert!(!state.window_title().contains('•'));
+    state.dispatch(Action::Quit {
+        pending_edits: false,
+    });
+    assert!(state.take_quit_ready(), "closes at once");
+    assert!(state.take_object_update().is_none(), "nothing sent");
+}

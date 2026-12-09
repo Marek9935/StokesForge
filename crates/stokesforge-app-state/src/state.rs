@@ -10830,11 +10830,17 @@ impl AppState {
             .tree
             .node(self.snapshot.tree.root())
             .is_some_and(|node| !node.children().is_empty());
-        let changed = self
-            .saved_revision
-            .map_or(has_content || revision != 0, |saved| {
-                saved != (revision, self.snapshot.geometry_revision)
-            });
+        // The editor of an object of a document (#577) sends back the model, not
+        // the place of its windows: a window that moves is no change to send.
+        let changed = if self.object_edit.is_some() {
+            self.saved_revision
+                .is_none_or(|(saved, _)| saved != revision)
+        } else {
+            self.saved_revision
+                .map_or(has_content || revision != 0, |saved| {
+                    saved != (revision, self.snapshot.geometry_revision)
+                })
+        };
         changed
             || pending_edits
             || self.editing.is_some()

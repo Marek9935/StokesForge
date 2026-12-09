@@ -13858,6 +13858,11 @@ fn copy_with_data_carries_the_graph_in_svg_png_and_the_libreoffice_object() {
     let drawing = state.take_figure_drawing().expect("drawing");
     assert!(state.take_figure_drawing().is_none(), "picked up once");
     let drawing = String::from_utf8(drawing).expect("XML");
+    // For the end-to-end run in a real LibreOffice (#577): the drawing the copy
+    // offers, written where `STOKESFORGE_DUMP_DRAWING` says.
+    if let Some(path) = std::env::var_os("STOKESFORGE_DUMP_DRAWING") {
+        std::fs::write(path, &drawing).expect("dump the drawing");
+    }
     let (object, preview) = drawing_parts(&drawing);
     let (object_at, object) = object.expect("an OLE object");
     let (preview_at, preview) = preview.expect("a preview");
