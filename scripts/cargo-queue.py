@@ -36,6 +36,8 @@ import time
 # energy and disturbed frames more than `-j 11`; E-cores only was the slowest; MemoryHigh 12G cost no
 # time on a clean test build (anon memory of one test build is 5-6 GiB, the rest is cache). Two builds at
 # once gain 14-19 % over two in a row; a third gains 6 % on plain builds and nothing on test builds. Table in #476.
+# 2026-12-09 (#608): `dev` lowered from 11 to 6 jobs per build (2 x 6 = 12 of the 22 threads), because two
+# builds of 11 slowed the desktop too much; not measured, the user judges the feel in use.
 # cpu_quota_pct and cpus stay as knobs, unused by the current modes.
 # profile: GNOME power profile set while the mode is effective (None = no link, no call at all). Measured
 # 2026-11-06 on mains (#477): `performance` (32 W) against `balanced` (28 W) is 13-16 % faster alone and
@@ -43,7 +45,7 @@ import time
 MODES = {
     "full": {"slots": 2, "cpu_weight": 100, "cpu_quota_pct": None, "cpus": None, "jobs": None, "memory_high": "20G", "fallback_nice": 0,
              "profile": "performance"},
-    "dev": {"slots": 2, "cpu_weight": 20, "cpu_quota_pct": None, "cpus": None, "jobs": 11, "memory_high": "20G", "fallback_nice": 10,
+    "dev": {"slots": 2, "cpu_weight": 20, "cpu_quota_pct": None, "cpus": None, "jobs": 6, "memory_high": "20G", "fallback_nice": 10,
             "profile": None},
     "background": {"slots": 1, "cpu_weight": 10, "cpu_quota_pct": None, "cpus": None, "jobs": 6, "memory_high": "12G", "fallback_nice": 19,
                    "profile": None},

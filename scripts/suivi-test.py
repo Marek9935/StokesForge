@@ -5259,7 +5259,7 @@ class TestPage(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_build_line(self):
         cq = {"full": {"slots": 2, "cpu_weight": 100, "cpu_quota_pct": None, "cpus": None, "jobs": None},
-              "dev": {"slots": 2, "cpu_weight": 20, "cpu_quota_pct": None, "cpus": None, "jobs": 11},
+              "dev": {"slots": 2, "cpu_weight": 20, "cpu_quota_pct": None, "cpus": None, "jobs": 6},
               "background": {"slots": 1, "cpu_weight": 10, "cpu_quota_pct": None, "cpus": None, "jobs": 6}}
         bq = {"installed": True, "stale": False, "selected": "background", "effective": "background", "auto": False,
               "why": "selected", "modes": cq, "running": [], "waiting": []}
@@ -5280,7 +5280,7 @@ class TestPage(unittest.TestCase):
                          "Profil d’énergie refusé : laissé tel quel.")
         self.assertIn("non rétabli", self.build_line(dict(bq, profile_note="restore-failed"))["profile_note"])
         self.assertEqual(self.build_line(dict(bq, profile_note="made-up"))["profile_note"], "")
-        self.assertEqual(self.build_line(dict(bq, effective="dev"))["desc"], "2 builds à la fois, 11 cœurs chacun, priorité basse")
+        self.assertEqual(self.build_line(dict(bq, effective="dev"))["desc"], "2 builds à la fois, 6 cœurs chacun, priorité basse")
         capped = dict(cq, background=dict(cq["background"], cpu_quota_pct=50))
         self.assertEqual(self.build_line(dict(bq, modes=capped))["desc"], "1 build à la fois, 6 cœurs, priorité très basse, plafond 50 %")
         a = self.build_line(dict(bq, auto=True, effective="full", why="away"))

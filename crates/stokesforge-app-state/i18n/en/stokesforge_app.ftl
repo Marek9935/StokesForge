@@ -1622,6 +1622,7 @@ error-analysis-not-converged = The fit did not converge after { $iterations } it
 error-analysis-not-enough-anchors = The baseline needs at least { $needed } anchor points, { $found } given
 error-analysis-zones-too-small = The background zones hold { $found } points, { $needed } are needed for degree { $degree }. Widen the zones or lower the degree
 error-analysis-duplicate-anchor = Two anchor points share the same X value. Move one of them
+error-analysis-spline-out-of-range = The spline cannot be computed: the gaps between anchor points are too uneven. Move or remove an anchor point
 error-analysis-empty-reference = The reference column has no usable value. Choose another column
 error-analysis-empty-response = The instrument response has no usable signal. Choose another column
 error-analysis-empty-range = The range holds no point. Widen it

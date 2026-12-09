@@ -1621,6 +1621,7 @@ error-analysis-not-converged = L'ajustement n'a pas convergé après { $iteratio
 error-analysis-not-enough-anchors = La ligne de base demande au moins { $needed } points d'ancrage, { $found } posés
 error-analysis-zones-too-small = Les zones de fond contiennent { $found } points, { $needed } sont nécessaires pour le degré { $degree }. Élargissez les zones ou baissez le degré
 error-analysis-duplicate-anchor = Deux points d'ancrage ont la même valeur de X. Déplacez l'un d'eux
+error-analysis-spline-out-of-range = La spline ne peut pas être calculée : les écarts entre points d'ancrage sont trop inégaux. Déplacez ou supprimez un point d'ancrage
 error-analysis-empty-reference = La colonne de référence n'a aucune valeur utilisable. Choisissez une autre colonne
 error-analysis-empty-response = La réponse instrumentale n'a aucun signal utilisable. Choisissez une autre colonne
 error-analysis-empty-range = La plage ne contient aucun point. Élargissez-la

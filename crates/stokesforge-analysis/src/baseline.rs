@@ -365,6 +365,13 @@ pub fn build(method: &BaselineMethod, series: &Series) -> Result<Baseline, Analy
                     let scaling = PointScaling::of(&pts);
                     let points = scaling.points_down(&pts);
                     let second = spline_second_derivatives(&points);
+                    // Anchors that collide once scaled (X spread over more than the
+                    // double range: a zero gap next to an interior anchor makes a
+                    // second derivative NaN or infinite), or a curve that leaves
+                    // the doubles: refused instead of a silent NaN (#605).
+                    if second.iter().any(|v| !v.is_finite()) {
+                        return Err(AnalysisError::SplineOutOfRange);
+                    }
                     Shape::Spline {
                         points,
                         second,
@@ -969,6 +976,67 @@ mod tests {
             build(&dup, &Series::default()).unwrap_err(),
             AnalysisError::DuplicateAnchor
         );
+    }
+
+    /// #605: anchors that collide once scaled, or a curve that leaves the
+    /// doubles, are refused with the spline error.
+    #[test]
+    fn a_spline_on_colliding_scaled_anchors_is_refused() {
+        let m = anchors(
+            vec![(0.0, 0.0), (1e-300, 0.0), (1e300, 1.0)],
+            Interpolation::Spline,
+        );
+        assert_eq!(
+            build(&m, &Series::default()).unwrap_err(),
+            AnalysisError::SplineOutOfRange
+        );
+    }
+
+    #[test]
+    fn a_spline_whose_curve_leaves_the_doubles_is_refused() {
+        let m = anchors(
+            vec![(0.0, 0.0), (1e-310, 1.0), (1.0, 1.0)],
+            Interpolation::Spline,
+        );
+        assert_eq!(
+            build(&m, &Series::default()).unwrap_err(),
+            AnalysisError::SplineOutOfRange
+        );
+    }
+
+    #[test]
+    fn a_tiny_gap_next_to_an_ordinary_one_is_still_computed() {
+        let s = Series::default();
+        let close = |a: f64, b: f64| (a - b).abs() <= 1e-15 * b.abs();
+        let b = build(
+            &anchors(
+                vec![(0.0, 0.0), (1e-310, 0.0), (1.0, 1.0)],
+                Interpolation::Spline,
+            ),
+            &s,
+        )
+        .unwrap();
+        assert!(close(b.eval(0.5), 0.3125), "{}", b.eval(0.5));
+        assert!(close(b.eval(1.5), 1.75), "{}", b.eval(1.5));
+        assert!(close(b.eval(0.9), 0.8505), "{}", b.eval(0.9));
+        let l = build(
+            &anchors(
+                vec![(0.0, 0.0), (1e-310, 1e-310), (1.0, 1.0)],
+                Interpolation::Spline,
+            ),
+            &s,
+        )
+        .unwrap();
+        assert!(close(l.eval(0.5), 0.5), "{}", l.eval(0.5));
+        let four = build(
+            &anchors(
+                vec![(-1.0, 1.0), (0.0, 0.0), (1e-310, 0.0), (1.0, 1.0)],
+                Interpolation::Spline,
+            ),
+            &s,
+        )
+        .unwrap();
+        assert!(close(four.eval(-0.5), 0.3125), "{}", four.eval(-0.5));
     }
 
     #[test]

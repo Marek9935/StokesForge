@@ -254,8 +254,11 @@ The mathematical processing interface is split as follows:
   are `NaN` (never ±∞) when the sum of the amplitudes is zero.
   The spline baseline through anchors scales X and Y by a power of two (#595,
   `PointScaling` in `scale.rs`); a Y that no longer fits once scaled back is
-  infinite. Known limit: anchor spacings whose ratio exceeds the double
-  range (1e-310 next to 1) are not handled.
+  infinite. The calculation is refused with `AnalysisError::SplineOutOfRange`
+  (Subtract and Divide alike) when two anchors collide once scaled (X
+  `0, 1e-300, 1e300`) or when a second derivative of the curve is not finite
+  (the true curve leaves the doubles); a tiny gap next to an ordinary one
+  (1e-310 next to 1) is computed (#605).
   The line baseline through two points scales them the same way (#594). When
   its true slope or intercept (`baseline.slope`, `baseline.intercept`) does
   not fit in a double, the whole calculation is refused with
