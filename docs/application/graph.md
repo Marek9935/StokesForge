@@ -447,6 +447,34 @@ alone), at the physical size of the figure. Impress and Draw re-encode a pasted
 `image/svg+xml` or `image/png`, data lost, but keep the object of a pasted
 drawing byte for byte, through `.odp` and `.pptx`. macOS has no such type.
 
+**Edit this object** (#577, shared with #579): `stokesforge-app --edit-object
+<folder>/object.bin [--document <name>]` is started by another program (the
+LibreOffice module, later the COM server) on the graph of a document. It skips
+`startup::plan`, the first-run marker and `scan_recovery`, opens the project of
+the object (`ole_object::read`, else a bare `SFGP` envelope, told by content;
+`graph_payload::decode_document` names the graph shown) untitled and clean, and
+shows that graph. The neutral core is `state/object_edit.rs` (knows no file, no
+LibreOffice, no COM); the file transport is `object_files.rs`, a thread with its
+own channels (`ObjectWire`), so no disk work or waiting runs under the state
+lock or on the interface thread.
+
+- Ctrl+S, File ▸ Save and the Save button update the document at once, with no
+  confirmation (not even for a calculation out of date). The update holds the
+  **whole project** (`graph_payload::build_project`, marked with
+  `document_graph`), the plain SVG and a 300 dpi PNG of the ORIGINAL graph framed as
+  the window shows it, and its size in points. The project counts as saved only
+  when the caller answers `delivered`; a `failed` keeps it unsaved; a late
+  `delivered` still counts.
+- Closing the window (cross, Ctrl+Q, Quit) sends what is not sent and closes once
+  accepted; nothing changed, nothing sent. A failed send (no answer in 15 s, over
+  64 MiB, graph deleted) keeps the window and the NEXT close asks the usual
+  question. `finish` (the caller's: the document is closing) does the same as a
+  close; `gone` keeps the window, Save behaves as Save As.
+- The graph deleted: update refused, "undo the deletion". Over the cap: refused,
+  the old object stays. New Project and Open are greyed (`can_new_project` is
+  false while linked; `replace_project_blocked` gives the reason).
+- Exit code: 0 at least one update accepted, 10 none, 11 unreadable object.
+
 **Export with data** (#576): every Export Graph… entry opens the Export Graph
 window (`Action::AskExportGraph`, `export_window.rs`), then the system picker.
 With Include data, `Action::ExportGraph { data: Some(graph), .. }` writes the

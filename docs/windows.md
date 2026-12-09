@@ -263,7 +263,11 @@ exist), and #472 removed it: no `AppHost`, no host rule, no veil.
   of the application, and it raises no signal.
 - Not covered: `rfd` pickers (system windows), local popups.
 
-## Ctrl+Z, Ctrl+Y, Ctrl+S in a detached window (#459)
+## The window of an edited object (#577)
+
+`stokesforge-app --edit-object <folder>/object.bin [--document <name>]` shows the graph of an object of another program's document in the ordinary window (no new window type). While the document listens (`AppState::object_linked`): the title is « <graph> in <document> » (`window-title-object*`), the Save entry and button read « Update in <document> », Save, Ctrl+S (also in a detached window, #459) and the close gesture update the document with no confirmation, **New Project** and **Open** are greyed with `disabled-object-edit-replace` in their tooltip (menu, toolbar, shortcut; a drop or a recovery open is refused with the same sentence). Save As writes a `.stf` copy and keeps the link. Once the document is gone (`gone`), the entries are the usual ones. An unreadable object shows its sentence in a small window (`main.rs`, `unreadable`) and ends with exit code 11 (0 modified, 10 unchanged). `docs/application/graph.md` § Edit this object.
+
+## Ctrl+Z, Ctrl+Y, Ctrl+S in a detached window (#459)## Ctrl+Z, Ctrl+Y, Ctrl+S in a detached window (#459)
 
 The detached graph, the detached workbook and the three detached panels read
 exactly three keys, Ctrl+Z, Ctrl+Y (with Ctrl+Shift+Z) and Ctrl+S, through

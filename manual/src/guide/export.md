@@ -139,6 +139,14 @@ LibreOffice Impress and Draw keep them when you paste: for them the copy also of
 
 On Linux, the section **Copy Graph** of **Preferences ▸ Export** ends with the row **LibreOffice module**. Click **Install** to add StokesForge's module to LibreOffice; **Update** replaces it after you update StokesForge, and **Remove** takes it out without asking. Close LibreOffice first: while it runs, the row says **Close LibreOffice, then try again.** If the row says **LibreOffice not found**, the module cannot be installed on this computer.
 
+Once the module is installed, **double-click a pasted graph** in Impress or Draw: StokesForge opens on the graph, with its data. The window title reads the graph and the document, for example *Graph1 in Slides.odp*.
+
+- <kbd>Ctrl</kbd>+<kbd>S</kbd>, **File ▸ Save** (called **Update in** the name of the document) and the Save button update the document at once, with no question. The document's own Undo brings back the graph as it was.
+- Closing the StokesForge window sends the changes you have not sent, with no question, then closes. If the document does not take them, the window stays and says why; closing it again then asks the usual question about unsaved changes.
+- Closing the document sends the last changes and closes StokesForge. If the document is already closed, the window stays: **Save As…** keeps your work.
+- Everything in the window goes back into the object: the graphs, workbooks and folders you added. The document keeps showing the graph you opened, and a double-click opens that one again.
+- **New Project** and **Open** are greyed out in this window: close it first.
+
 ### Notes by system
 
 | System | What to know |
