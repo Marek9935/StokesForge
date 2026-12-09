@@ -259,8 +259,8 @@ The mathematical processing interface is split as follows:
   The line baseline through two points scales them the same way (#594). When
   its true slope or intercept (`baseline.slope`, `baseline.intercept`) does
   not fit in a double, the whole calculation is refused with
-  `AnalysisError::InvalidParameter` on the signal (like #575), in Subtract
-  and in Divide alike; a slope that underflows is the correct rounded value.
+  `AnalysisError::BaselineOutOfRange` (a baseline sentence, not the
+  deconvolution one), in Subtract and in Divide alike; a slope that underflows is the correct rounded value.
 - Length of a series (#313): a calculation reads **the length of the X column**
   if given, otherwise that of Y; Y and σ are truncated or padded with
   empties to this length. The Y rows beyond X have no abscissa:

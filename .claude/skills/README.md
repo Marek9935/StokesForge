@@ -15,7 +15,7 @@ Each folder holds a `SKILL.md`: its `description` is the trigger, its body the s
 | [`stokesforge-verification`](stokesforge-verification/SKILL.md) | test placement, checks, commit | « vérifie », « commit », end of a task |
 | [`run-stokesforge`](run-stokesforge/SKILL.md) | launch, drive and capture the real app on an invisible screen | « lance l'app », « screenshot » |
 | [`stokesforge-orchestration`](stokesforge-orchestration/SKILL.md) | general orchestrator: one session per package, relay, overlaps | « lance #N dans une autre session », a package's note |
-| [`stokesforge-explain`](stokesforge-explain/SKILL.md) | answer a chemist: features and architecture | « est-ce que je peux… », « comment ça marche » |
+| [`stokesforge-explain`](stokesforge-explain/SKILL.md) | answer a chemist: features, architecture, concepts in plain words, diagrams | « vulgarise », « fais-moi un schéma », « est-ce que je peux… », « comment ça marche » |
 
 ## How they chain
 

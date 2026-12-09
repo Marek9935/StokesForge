@@ -1628,6 +1628,7 @@ error-analysis-empty-range = The range holds no point. Widen it
 error-analysis-invalid-parameter = The value of { $name } is invalid
 error-analysis-length-mismatch = A series and its X column do not have the same number of rows
 error-analysis-custom-model-y-too-large = Y values are too large for a custom model. Divide Y first
+error-analysis-baseline-out-of-range = The baseline slope or intercept is beyond the range of numbers. Move the two points closer to the data or rescale X or Y first
 error-analysis-model-x-out-of-range = X values are too large or too small for this model. Rescale X first
 error-analysis-fitted-value-out-of-range = A fitted value is beyond the range of numbers. Rescale X or Y first
 error-analysis-output-unwritable = A result column no longer accepts the result. Delete that column or detach the calculation
