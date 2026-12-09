@@ -433,7 +433,7 @@ impl AppState {
             self.object_refused(tr!("error-object-graph-deleted"));
             return false;
         }
-        let envelope = match build_project(&tree, self.graph_data_limit) {
+        let envelope = match build_project(&tree, graph, self.graph_data_limit) {
             Ok(envelope) => envelope,
             Err(error) => {
                 self.object_refused(errors::graph_payload::error_message(&error));

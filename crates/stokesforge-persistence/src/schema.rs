@@ -117,6 +117,14 @@ pub(crate) struct FileBody {
     /// `save_counter`, which stays the last serialized field (see above).
     #[serde(default)]
     pub(crate) column_widths: std::collections::BTreeMap<u64, f32>,
+    /// The graph a document of another program shows (#577): written ONLY by a
+    /// graph payload (Copy Graph with Data, Include data, an update of the
+    /// "edit this object" mode), never by an ordinary save, whose bytes stay
+    /// what they were. Absent, or not naming a graph: the reader takes the
+    /// first graph in project order (`graph_payload::decode_document`).
+    /// Placed before `save_counter`, like the other additive fields.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) document_graph: Option<u64>,
     /// Save counter of the file (B8,
     /// `guide-de-correction-robustesse.md` §F2): incremented at each successful
     /// `save`. This is what lets `save` detect that another writer

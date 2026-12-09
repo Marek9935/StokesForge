@@ -401,3 +401,34 @@ fn the_wire_hands_updates_over_and_takes_the_answers() {
     state.poll_object_link();
     assert!(!state.object_linked());
 }
+
+/// An object holding two graphs shows the one its mark names, and an update
+/// that came back with a third graph reopens on the same one.
+#[test]
+fn the_marked_graph_is_the_shown_one_even_when_it_is_not_the_first() {
+    let mut project = Project::new("Source").unwrap();
+    let root = project.root();
+    let spec = PlotSpec::empty("T");
+    project
+        .add_graph(root, Some("First"), spec.clone())
+        .unwrap();
+    let second = project.add_graph(root, Some("Second"), spec).unwrap();
+    let payload =
+        stokesforge_persistence::graph_payload::build_project(project.tree(), second, 64 << 20)
+            .unwrap();
+    let (_session, mut state) = opened(&payload);
+    assert_eq!(
+        state.tree().node(graph_of(&state)).unwrap().name(),
+        "Second"
+    );
+    state.dispatch(Action::AddGraph);
+    state.dispatch(Action::Save);
+    let update = state.take_object_update().unwrap();
+    let (_session, reopened) = opened(&update.envelope);
+    assert_eq!(
+        reopened.tree().node(graph_of(&reopened)).unwrap().name(),
+        "Second"
+    );
+    let graphs = reopened.graphs().len();
+    assert_eq!(graphs, 3, "the whole project came back");
+}
