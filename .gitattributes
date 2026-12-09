@@ -19,3 +19,6 @@ vendor/python/licenses-linux/LICENSE.libX11.txt whitespace=-blank-at-eof
 
 # The witness figures of the graph payload are read byte for byte.
 crates/stokesforge-persistence/tests/witnesses/graph-payload-v1/* binary
+
+# The witness OLE objects are read byte for byte.
+crates/stokesforge-persistence/tests/witnesses/ole-object-v1/* binary
