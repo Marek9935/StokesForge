@@ -109,6 +109,13 @@ The mathematical processing interface is split as follows:
   follows the scale of the data); an area is displayed with the product of the units of
   X and Y when both exist (`value_unit`); the peaks window bounds
   the centers (`center_window`, also `pyst.analysis.peaks`).
+- Integration overflow (#275, #596): the trapezoid area is returned whenever it is
+  representable, even if `y0 + y1` overflows (`integrate::trapezoid_step`, also used
+  by the column integral). Only a TRUE overflow is `NaN`, for each range area, the
+  total and a cumulative cell alike. An X step, the extent of the line term or a partial
+  sum that overflows does not lose a finite area either: when the plain sum is not finite
+  it is redone on X and Y divided by exact powers of two and scaled back (#603); the column
+  integral with per-row bounds reads a second, scaled cumulative sum for the same reason (#604).
 - Finishing touches (#200): "Add to graph" (checkbox of the output, visible when a
   graph shows the curve; `AppState::graphs_plotting`) creates the calculation **and**
   plots its columns (except residuals, `PanelSpec::push_series_batch` via
@@ -186,7 +193,9 @@ The mathematical processing interface is split as follows:
   A Y below 2^-400 is scaled up the same way without a warning, and a huge IRF
   is scaled before its kernel is normalized (also for the reconvolution). A
   result that overflows once scaled back is refused as a whole
-  (`InvalidParameter` "signal"). The fit, the decomposition into peaks and the
+  (`InvalidParameter` "signal" for a direct deconvolution,
+  `AnalysisError::FittedValueOutOfRange` for a fit, a decomposition and a
+  reconvolution, #599). The fit, the decomposition into peaks and the
   reconvolution do the same (#588): `fit::fit`, `peaks::decompose` and
   `reconvolve` divide Y (and σ) by `2^e`, one `e` for all the curves of a
   global fit (from the largest), with the Y-unit settings of the parameters
@@ -204,10 +213,57 @@ The mathematical processing interface is split as follows:
   reference is bridged by interpolation and the data points that fall
   there are counted (`Warning::BridgedReferenceGap(n)`); a reference row
   without X, or a `NaN` at the end of the reference, does not count.
+  X is scaled the same way by the fits (#599): `fit::fit`, `peaks::decompose`
+  and `reconvolve` divide X by `2^ex` (ONE exponent for all the curves of a
+  global fit, and for the signal and the IRF of a reconvolution) when the
+  largest finite |x| is above 2^32 or below 2^-32 (about 4.3e9 and 2.3e-10:
+  X between the two is never touched, the results stay identical to the bit).
+  The exponent comes from the largest |x|, never from the extent (which can
+  overflow while every X is finite). Bounds, starting values and fixed values
+  stay in the user's units: they go in divided, and every parameter comes back
+  by ONE `2^(kx·ex + ky·ey)` (`scale::rescale_back`; Y then X separately could
+  overflow in between), `kx` and `ky` being the powers of X and Y of its unit
+  (`CompiledModel::param_units`): slope X⁻¹Y, polynomial `c_n` X⁻ⁿY, centre,
+  width and decay time X, amplitude and offset Y, area XY, the means of tau X.
+  The `Auto` estimate (`FitSpec::auto_initial`) guesses on the scaled X and
+  brings the guesses back. R², the degrees of freedom, χ² and the standard
+  errors in relative terms do not depend on X. Two refusals: a value that
+  leaves the range of `f64` once brought back (overflow, or a non-zero value
+  that underflows to 0; a subnormal is accepted) refuses the whole fit with
+  `AnalysisError::FittedValueOutOfRange` ("A fitted value is beyond the range
+  of numbers. Rescale X or Y first"); a free model, a power law `a·x^b` and a
+  logarithm, whose parameters do not carry an exact power of X, are never
+  scaled and refuse an X beyond 2^±400 with `AnalysisError::ModelXOutOfRange`
+  ("X values are too large or too small for this model. Rescale X first"),
+  below that they are unchanged. No new warning: the `.stf`, `pyst` and the
+  output names do not change. The exact least squares of a line and of a
+  polynomial (QR path) adds one more power-of-two step on the X it has
+  already centred (#283): `CompiledModel::centred_exponent` divides the
+  centred X by `2^ilogb(max|x - mean|)` so that it lies in [1, 2) whatever the
+  extent, and `unscale_centred` brings `c_n` back by `2^(-n·e2)` (and the
+  covariance by `2^(-(i+j)·e2)`) before the shift is undone. The rank test of
+  the QR compares each pivot with the largest one, so an extent under about
+  1e-13 of the constant column (X = 1 + i·2^-46) used to be taken for a
+  dependence and the Levenberg-Marquardt fallback returned a wrong fit
+  (#597). A power of two commutes with the Householder QR, the Horner
+  evaluation and the mean: no ordinary result moves. The starting guess of a
+  line or a polynomial (`CompiledModel::guess`) does the same.
   `Warning::DivisionByZero(n)` counts the divisions by zero (correction by
   reference, baseline in Divide) returned as `NaN`; an overflow with a
   non-zero divisor is not counted. The mean durations of the reconvolution
   are `NaN` (never ±∞) when the sum of the amplitudes is zero.
+  The spline baseline through anchors scales X and Y by a power of two (#595,
+  `PointScaling` in `scale.rs`); a Y that no longer fits once scaled back is
+  infinite. The calculation is refused with `AnalysisError::SplineOutOfRange`
+  (Subtract and Divide alike) when two anchors collide once scaled (X
+  `0, 1e-300, 1e300`) or when a second derivative of the curve is not finite
+  (the true curve leaves the doubles); a tiny gap next to an ordinary one
+  (1e-310 next to 1) is computed (#605).
+  The line baseline through two points scales them the same way (#594). When
+  its true slope or intercept (`baseline.slope`, `baseline.intercept`) does
+  not fit in a double, the whole calculation is refused with
+  `AnalysisError::BaselineOutOfRange` (a baseline sentence, not the
+  deconvolution one), in Subtract and in Divide alike; a slope that underflows is the correct rounded value.
 - Length of a series (#313): a calculation reads **the length of the X column**
   if given, otherwise that of Y; Y and σ are truncated or padded with
   empties to this length. The Y rows beyond X have no abscissa:

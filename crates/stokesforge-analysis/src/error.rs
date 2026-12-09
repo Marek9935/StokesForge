@@ -37,6 +37,8 @@ pub enum AnalysisError {
     },
     #[error("two anchor points share the same X value")]
     DuplicateAnchor,
+    #[error("the spline cannot be computed: the gaps between anchor points are too uneven")]
+    SplineOutOfRange,
     #[error("the reference column has no usable point")]
     EmptyReference,
     #[error("the instrument response has no usable signal")]
@@ -49,6 +51,12 @@ pub enum AnalysisError {
     LengthMismatch,
     #[error("Y values are too large for a custom formula (divide Y first)")]
     CustomModelYTooLarge,
+    #[error("the slope or intercept of the line baseline is beyond the range of f64")]
+    BaselineOutOfRange,
+    #[error("X values are too large or too small for this model (rescale X first)")]
+    ModelXOutOfRange,
+    #[error("a fitted value is beyond the range of numbers (rescale X or Y first)")]
+    FittedValueOutOfRange,
     #[error("an output column no longer accepts the result")]
     OutputUnwritable,
 }

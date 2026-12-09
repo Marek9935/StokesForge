@@ -690,6 +690,19 @@ fn bound() -> impl Strategy<Value = f64> {
     (-50i32..250).prop_map(|v| f64::from(v) / 10.0 + 0.013)
 }
 
+/// #604: with per-row bounds the cumulative sum of the index overflows early in the column, yet
+/// the area is finite and equals the constant-bounds form.
+#[test]
+fn integral_with_row_bounds_survives_a_cumulative_sum_that_overflowed() {
+    let x = [0.0, 1.0, 2.0, 3.0, 4.0];
+    let y = [1.5e308, 1.5e308, 1.0, 1.0, 1.0];
+    let (los, his) = ([1.5; 5], [3.5; 5]);
+    let literal = on_xy("integral(B, 1.5, 3.5)", &x, &y).expect("finite area");
+    let by_column = scalar("integral(B, C, D)", &[&x, &y, &los, &his], &[(1, 0)])
+        .expect("finite area by column bounds");
+    assert_eq!(literal, by_column);
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { cases: 1500, failure_persistence: None, rng_algorithm: proptest::test_runner::RngAlgorithm::ChaCha, rng_seed: proptest::test_runner::RngSeed::Fixed(412), ..ProptestConfig::default() })]
 

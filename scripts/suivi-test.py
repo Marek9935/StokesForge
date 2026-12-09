@@ -5259,7 +5259,7 @@ class TestPage(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_build_line(self):
         cq = {"full": {"slots": 2, "cpu_weight": 100, "cpu_quota_pct": None, "cpus": None, "jobs": None},
-              "dev": {"slots": 2, "cpu_weight": 20, "cpu_quota_pct": None, "cpus": None, "jobs": 11},
+              "dev": {"slots": 2, "cpu_weight": 20, "cpu_quota_pct": None, "cpus": None, "jobs": 6},
               "background": {"slots": 1, "cpu_weight": 10, "cpu_quota_pct": None, "cpus": None, "jobs": 6}}
         bq = {"installed": True, "stale": False, "selected": "background", "effective": "background", "auto": False,
               "why": "selected", "modes": cq, "running": [], "waiting": []}
@@ -5280,7 +5280,7 @@ class TestPage(unittest.TestCase):
                          "Profil d’énergie refusé : laissé tel quel.")
         self.assertIn("non rétabli", self.build_line(dict(bq, profile_note="restore-failed"))["profile_note"])
         self.assertEqual(self.build_line(dict(bq, profile_note="made-up"))["profile_note"], "")
-        self.assertEqual(self.build_line(dict(bq, effective="dev"))["desc"], "2 builds à la fois, 11 cœurs chacun, priorité basse")
+        self.assertEqual(self.build_line(dict(bq, effective="dev"))["desc"], "2 builds à la fois, 6 cœurs chacun, priorité basse")
         capped = dict(cq, background=dict(cq["background"], cpu_quota_pct=50))
         self.assertEqual(self.build_line(dict(bq, modes=capped))["desc"], "1 build à la fois, 6 cœurs, priorité très basse, plafond 50 %")
         a = self.build_line(dict(bq, auto=True, effective="full", why="away"))
@@ -5962,6 +5962,125 @@ class TestStatusLive(WaitBase):
     def test_the_status_command_arms_no_wait(self):
         self.assertIsNone(suivi.hook_issue("python3 scripts/suivi.py status 593"))
         self.assertIsNone(suivi.hook_issue("python3 scripts/suivi.py status"))
+
+
+class TestStatusOverlap(Base):
+    """`status` names the work packages that change a file in common (#600)."""
+
+    def setUp(self):
+        super().setUp()
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "base")
+
+    def line(self, *args):
+        r = self.run_cli("status", *args)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def pkg(self, n, colour, **fields):
+        self.put(n, colour=colour, name="N%d" % n, owner=self.live_owner("S%d" % n), **fields)
+
+    def edit(self, name, rel, text="x", commit=True):
+        wt = os.path.join(self.root, name)
+        os.makedirs(os.path.dirname(os.path.join(wt, rel)), exist_ok=True)
+        with open(os.path.join(wt, rel), "w") as f:
+            f.write(text)
+        if commit:
+            self.git("add", rel, cwd=wt)
+            self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "c", cwd=wt)
+
+    def overlap_lines(self, *args):
+        return [l for l in self.line(*args).splitlines() if l.startswith("overlap:")]
+
+    def test_two_packages_on_one_file_give_one_line_and_the_json_key(self):
+        self.pkg(1, C[0])
+        self.pkg(2, C[1])
+        for n in ("feature1", "feature2"):
+            self.worktree(n)
+            self.edit(n, "a/shared.rs", n)
+            self.edit(n, "own-" + n, n)
+        self.assertEqual(self.overlap_lines(), ["overlap: #1 \u2194 #2: 1 file (a/shared.rs)"])
+        self.assertEqual(self.status()["overlaps"], [{"issues": [1, 2], "files": ["a/shared.rs"]}])
+
+    def test_more_than_three_files_are_cut_and_sorted(self):
+        self.pkg(1, C[0])
+        self.pkg(2, C[1])
+        for n in ("feature1", "feature2"):
+            self.worktree(n)
+            for f in ("d", "b", "a", "c"):
+                self.edit(n, f, n)
+        self.assertEqual(self.overlap_lines(), ["overlap: #1 \u2194 #2: 4 files (a, b, c, \u2026)"])
+        self.assertEqual(self.status()["overlaps"][0]["files"], ["a", "b", "c", "d"])
+
+    def test_sub_issues_of_one_package_never_overlap(self):
+        self.put(1, kind="package", colour=C[0], name="P", owner=self.live_owner(), subs=[{"n": 2}, {"n": 3}])
+        self.put(2, parent=1, colour=C[0], name="S2", owner=self.live_owner())
+        self.put(3, parent=1, colour=C[0], name="S3", owner=self.live_owner())
+        for n in ("feature2", "feature3"):
+            self.worktree(n)
+            self.edit(n, "same.rs", n)
+        self.assertEqual(self.overlap_lines(), [])
+        self.assertEqual(self.status()["overlaps"], [])
+
+    def test_a_package_is_the_union_of_its_sub_issues(self):
+        self.put(1, kind="package", colour=C[0], name="P", owner=self.live_owner(), subs=[{"n": 2}])
+        self.put(2, parent=1, colour=C[0], name="S2", owner=self.live_owner())
+        self.pkg(5, C[1])
+        self.worktree("feature2")
+        self.worktree("feature5")
+        self.edit("feature2", "z.rs")
+        self.edit("feature5", "z.rs", "y")
+        self.assertEqual(self.overlap_lines(), ["overlap: #1 \u2194 #5: 1 file (z.rs)"])
+
+    def test_an_uncommitted_change_counts(self):
+        self.pkg(1, C[0])
+        self.pkg(2, C[1])
+        for n in ("feature1", "feature2"):
+            self.worktree(n)
+        self.edit("feature1", "base.rs", "1")
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "feature/feature1-x", "-m", "m")
+        for n in ("feature1", "feature2"):
+            self.git("merge", "-q", "main", cwd=os.path.join(self.root, n))
+        self.edit("feature1", "base.rs", "edited 1", commit=False)
+        self.edit("feature2", "base.rs", "edited 2", commit=False)
+        self.assertEqual(self.overlap_lines(), ["overlap: #1 \u2194 #2: 1 file (base.rs)"])
+
+    def test_status_of_one_issue_keeps_its_pairs(self):
+        for n, c in ((1, C[0]), (2, C[1]), (3, C[2])):
+            self.pkg(n, c)
+            self.worktree("feature%d" % n)
+        self.edit("feature1", "p12")
+        self.edit("feature2", "p12")
+        self.edit("feature2", "p23")
+        self.edit("feature3", "p23")
+        self.assertEqual(len(self.overlap_lines()), 2)
+        self.assertEqual(self.overlap_lines("1"), ["overlap: #1 \u2194 #2: 1 file (p12)"])
+        self.assertEqual(self.overlap_lines("3"), ["overlap: #2 \u2194 #3: 1 file (p23)"])
+        self.assertEqual(json.loads(self.run_cli("status", "2", "--json").stdout)["overlaps"][1]["issues"], [2, 3])
+
+    def test_a_paused_package_without_folder_reads_its_branch(self):
+        self.pkg(1, C[0])
+        self.worktree("feature1")
+        self.edit("feature1", "q.rs")
+        self.put(2, name="Slept", owner=None, colour=None)
+        self.git("branch", "feature/2-slept", "main")
+        self.git("checkout", "-q", "feature/2-slept")
+        with open(os.path.join(self.repo, "q.rs"), "w") as f:
+            f.write("2")
+        self.git("add", "q.rs")
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "q")
+        self.git("checkout", "-q", "main")
+        self.assertEqual(self.overlap_lines(), ["overlap: #1 \u2194 #2: 1 file (q.rs)"])
+
+    def test_a_missing_worktree_or_a_done_issue_gives_no_line_and_no_crash(self):
+        self.pkg(1, C[0])
+        self.pkg(2, C[1])
+        self.put(3, name="Done", done_at="2026-11-03")
+        for n in ("feature1", "feature2", "feature3"):
+            self.worktree(n)
+            self.edit(n, "s.rs", n)
+        shutil.rmtree(os.path.join(self.root, "feature2"))
+        self.assertEqual(self.overlap_lines(), [])
+        self.assertEqual(self.status()["overlaps"], [])
 
 
 class TestHelp(Base):

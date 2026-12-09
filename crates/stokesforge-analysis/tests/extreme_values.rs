@@ -19,8 +19,9 @@
 //! exhaustive `match` on both enums with no `_` arm: a new subject or class
 //! does not compile without its cells.
 //!
-//! A cell is `Scaled`, `Warned`, `DocumentedNan` or `Defect(n)` (a `Refused`
-//! variant comes with the first cell that refuses).
+//! A cell is `Scaled`, `Warned`, `DocumentedNan`, `Refused` (the calculation
+//! is refused with a clear error, see `is_clear_refusal`: `BaselineOutOfRange`
+//! for a line baseline, `FittedValueOutOfRange` for a fit) or `Defect(n)`.
 //! A defect cell names its bug issue, is skipped by the kind test and has a
 //! generated `#[ignore]` test that states the minimal contract: the right
 //! scaled value, or a clear `InvalidParameter` refusal. Lifting an `#[ignore]`
@@ -50,6 +51,7 @@ enum Subject {
     BaselineSpline,
     Correct,
     Integrate,
+    IntegrateLine,
     FitGaussian,
     FitLinear,
     Peaks,
@@ -58,12 +60,13 @@ enum Subject {
     Smooth,
 }
 
-const SUBJECTS: [Subject; 11] = [
+const SUBJECTS: [Subject; 12] = [
     Subject::BaselineSegments,
     Subject::BaselineLine,
     Subject::BaselineSpline,
     Subject::Correct,
     Subject::Integrate,
+    Subject::IntegrateLine,
     Subject::FitGaussian,
     Subject::FitLinear,
     Subject::Peaks,
@@ -79,7 +82,7 @@ impl Subject {
                 OperationKind::Baseline
             }
             Subject::Correct => OperationKind::Correct,
-            Subject::Integrate => OperationKind::Integrate,
+            Subject::Integrate | Subject::IntegrateLine => OperationKind::Integrate,
             Subject::FitGaussian | Subject::FitLinear => OperationKind::Fit,
             Subject::Peaks => OperationKind::Peaks,
             Subject::Reconvolution => OperationKind::Reconvolution,
@@ -173,7 +176,16 @@ enum Expect {
     /// (the documented policy; the string says where).
     #[allow(dead_code)] // the reference is read by humans and through `Debug`
     DocumentedNan(&'static str, &'static [Warning]),
+    /// The whole calculation is refused because a true result does not fit
+    /// in a double (the string says which): `BaselineOutOfRange` for a line
+    /// baseline (#594), `FittedValueOutOfRange` for a fit, peaks or a
+    /// reconvolution, whose scaled run is right but whose value brought back
+    /// overflows or underflows to 0 (#599). See `is_clear_refusal`.
+    #[allow(dead_code)] // the reason is read by humans and through `Debug`
+    Refused(&'static str),
     /// A known bug: the issue number. The cell is not run by the kind test.
+    /// No cell is a defect since #602; the variant stays for the next one.
+    #[allow(dead_code)]
     Defect(u32),
 }
 
@@ -188,26 +200,44 @@ const CHI2_DOC: &str =
 /// (docs/application/analysis.md, calculation warnings, #313).
 const DIVISION_DOC: &str =
     "docs/application/analysis.md: an overflow with a non-zero divisor is not counted";
-/// An infinite area is `NaN` (integrate.rs, #275); the per-range `area` row
-/// keeps the infinity (described in #596).
+/// A line baseline whose slope or intercept does not fit in a double refuses
+/// the calculation (docs/application/analysis.md, #594).
+const LINE_DOC: &str =
+    "docs/application/analysis.md: a line baseline whose slope or intercept does not fit is refused";
+/// An infinite area is `NaN` (integrate.rs, #275), in total and per range
+/// (#596).
 const AREA_DOC: &str = "integrate.rs: an overflowing area is NaN (#275)";
+
+/// The slope of the line is `0.1·2^(ky-kx)`: for `HugeXTinyY` (X·2^600,
+/// Y·2^-600) it is `0.1·2^-1200`, below the smallest double, so the fit is
+/// refused rather than returning 0 (#599, `FittedValueOutOfRange`).
+const SLOPE_UNDERFLOWS: &str = "the true slope 0.1·2^-1200 underflows to 0";
+
+/// The slope of the line is `0.1·2^(ky-kx)`: for `TinyX1030` (X·2^-1030) it
+/// is `0.1·2^1030` and for `TinyXHugeY` (X·2^-600, Y·2^1023) `0.1·2^1623`,
+/// above the largest double (#599).
+const SLOPE_OVERFLOWS: &str = "the true slope 0.1·2^1030 or 0.1·2^1623 overflows";
 
 fn expect(subject: Subject, class: Class) -> Expect {
     use Class::*;
     use Expect::*;
-    // The three nonlinear fits share one X defect (#599): X is never rescaled.
+    // The three nonlinear fits scale X by a power of two beyond 2^±32 (#599).
+    // A Y beyond 2^400 is rescaled too (a warning, and an unweighted reduced
+    // chi2 that overflows beyond 2^512 is left empty, #588): `HugeY*` and
+    // `TinyXHugeY` (Y = 2^1023) are the chi2 case, the two `Product*` classes
+    // (Y = 2^506 and 2^511, chi2 still finite) only carry the warning.
     let nonlinear = |class: Class, rescaled_chi2: Expect| match class {
-        HugeY600 | HugeY1020 => rescaled_chi2,
-        TinyY600 | TinyY1030 | TinyResponse => Scaled,
-        HugeX600
+        HugeY600 | HugeY1020 | TinyXHugeY => rescaled_chi2,
+        ProductNearOverflow | ProductOverflow => Warned(RESCALED),
+        TinyY600
+        | TinyY1030
+        | TinyResponse
+        | HugeX600
         | HugeX1020
         | TinyX600
         | TinyX1030
         | HugeXTinyY
-        | TinyXHugeY
-        | DifferenceNearOverflow
-        | ProductNearOverflow
-        | ProductOverflow => Defect(599),
+        | DifferenceNearOverflow => Scaled,
     };
     match subject {
         Subject::BaselineSegments => match class {
@@ -227,9 +257,19 @@ fn expect(subject: Subject, class: Class) -> Expect {
             | TinyResponse => Scaled,
         },
         Subject::BaselineLine => match class {
-            TinyX1030 | HugeXTinyY | TinyXHugeY | DifferenceNearOverflow => Defect(594),
-            HugeY600 | HugeY1020 | TinyY600 | TinyY1030 | HugeX600 | HugeX1020 | TinyX600
-            | ProductNearOverflow | ProductOverflow | TinyResponse => Scaled,
+            TinyX1030 | TinyXHugeY => Refused(LINE_DOC),
+            HugeY600
+            | HugeY1020
+            | TinyY600
+            | TinyY1030
+            | HugeX600
+            | HugeX1020
+            | TinyX600
+            | HugeXTinyY
+            | DifferenceNearOverflow
+            | ProductNearOverflow
+            | ProductOverflow
+            | TinyResponse => Scaled,
         },
         Subject::BaselineSpline => match class {
             HugeX600
@@ -238,8 +278,13 @@ fn expect(subject: Subject, class: Class) -> Expect {
             | TinyX1030
             | HugeXTinyY
             | TinyXHugeY
-            | DifferenceNearOverflow => Defect(595),
-            HugeY600 | HugeY1020 | TinyY600 | TinyY1030 | ProductNearOverflow | ProductOverflow
+            | DifferenceNearOverflow
+            | HugeY600
+            | HugeY1020
+            | TinyY600
+            | TinyY1030
+            | ProductNearOverflow
+            | ProductOverflow
             | TinyResponse => Scaled,
         },
         Subject::Correct => match class {
@@ -259,10 +304,26 @@ fn expect(subject: Subject, class: Class) -> Expect {
             | ProductOverflow => Scaled,
         },
         Subject::Integrate => match class {
-            TinyXHugeY => Defect(596),
             TinyX1030 | DifferenceNearOverflow | ProductOverflow => DocumentedNan(AREA_DOC, &[]),
             HugeY600 | HugeY1020 | TinyY600 | TinyY1030 | HugeX600 | HugeX1020 | TinyX600
-            | HugeXTinyY | ProductNearOverflow | TinyResponse => Scaled,
+            | HugeXTinyY | TinyXHugeY | ProductNearOverflow | TinyResponse => Scaled,
+        },
+        // The area above the line, probed for real (#603): the areas that overflow cancel.
+        Subject::IntegrateLine => match class {
+            TinyX1030 => DocumentedNan(AREA_DOC, &[]),
+            HugeY600
+            | HugeY1020
+            | TinyY600
+            | TinyY1030
+            | HugeX600
+            | HugeX1020
+            | TinyX600
+            | HugeXTinyY
+            | TinyXHugeY
+            | ProductNearOverflow
+            | TinyResponse
+            | DifferenceNearOverflow
+            | ProductOverflow => Scaled,
         },
         Subject::FitGaussian | Subject::Reconvolution | Subject::Peaks => {
             nonlinear(class, DocumentedNan(CHI2_DOC, RESCALED_CHI2))
@@ -270,11 +331,10 @@ fn expect(subject: Subject, class: Class) -> Expect {
         Subject::FitLinear => match class {
             HugeY600 | HugeY1020 => DocumentedNan(CHI2_DOC, RESCALED_CHI2),
             TinyY600 | TinyY1030 | TinyResponse => Scaled,
-            TinyX600 | TinyX1030 | TinyXHugeY => Defect(597),
-            HugeX600 | HugeX1020 | HugeXTinyY | DifferenceNearOverflow | ProductOverflow => {
-                Defect(598)
-            }
-            ProductNearOverflow => Warned(RESCALED),
+            TinyX600 | HugeX600 | HugeX1020 | DifferenceNearOverflow => Scaled,
+            TinyX1030 | TinyXHugeY => Refused(SLOPE_OVERFLOWS),
+            ProductNearOverflow | ProductOverflow => Warned(RESCALED),
+            HugeXTinyY => Refused(SLOPE_UNDERFLOWS),
         },
         Subject::DirectDeconvolution => match class {
             HugeY600 | HugeY1020 | TinyXHugeY | ProductNearOverflow | ProductOverflow => {
@@ -360,7 +420,7 @@ fn clean_data(subject: Subject) -> Clean {
             c.aux = Some((ax, ay));
             c
         }
-        Subject::Integrate => curve(&|v, _| 1.2 + 0.05 * v - 0.02 * v * v),
+        Subject::Integrate | Subject::IntegrateLine => curve(&|v, _| 1.2 + 0.05 * v - 0.02 * v * v),
         Subject::FitGaussian | Subject::Peaks => {
             curve(&|v, i| gauss(v, 0.1, 1.2, 0.5, 1.0) + noise(i))
         }
@@ -448,6 +508,14 @@ fn scene(subject: Subject, e: Exps) -> Scene {
                 ranges: vec![(px(-4.0), px(4.0))],
                 under: Under::Zero,
                 cumulative: true,
+                normalize: true,
+            },
+        },
+        Subject::IntegrateLine => Operation::Integrate {
+            spec: IntegrateSpec {
+                ranges: vec![(px(-4.0), px(4.0))],
+                under: Under::Line,
+                cumulative: false,
                 normalize: true,
             },
         },
@@ -611,16 +679,7 @@ fn tolerance(subject: Subject) -> f64 {
 
 /// One scalar against its oracle; `scale` is the magnitude the tolerance is
 /// relative to.
-fn compare(
-    got: f64,
-    clean: f64,
-    e: i32,
-    scale_ref: Option<f64>,
-    tol: f64,
-    // The per-range `area` row keeps the infinity of a true overflow while
-    // the total is NaN (the inconsistency is described in #596).
-    inf_ok: bool,
-) -> Result<bool, String> {
+fn compare(got: f64, clean: f64, e: i32, scale_ref: Option<f64>, tol: f64) -> Result<bool, String> {
     let want = p2(clean, e);
     if clean.is_nan() {
         return if got.is_nan() {
@@ -630,7 +689,7 @@ fn compare(
         };
     }
     if !want.is_finite() {
-        return if got.is_nan() || (inf_ok && got.is_infinite()) {
+        return if got.is_nan() {
             Ok(true)
         } else {
             Err(format!("true value overflows, expected NaN, got {got:e}"))
@@ -671,7 +730,7 @@ fn judge_outcome(subject: Subject, e: Exps, clean: &Outcome, got: &Outcome) -> V
             return Verdict::Mismatch(format!("value {} #{:?} missing", v.key, v.index));
         };
         let s = exp_of(&v.key);
-        match compare(w.value, v.value, s, None, tol, v.key == "area") {
+        match compare(w.value, v.value, s, None, tol) {
             Ok(true) => nan.push(v.key.clone()),
             Ok(false) => {}
             Err(m) => return Verdict::Mismatch(format!("value {} #{:?}: {m}", v.key, v.index)),
@@ -679,7 +738,7 @@ fn judge_outcome(subject: Subject, e: Exps, clean: &Outcome, got: &Outcome) -> V
         match (v.error, w.error) {
             (None, None) => {}
             (Some(a), Some(b)) => {
-                if let Err(m) = compare(b, a, s, None, tol.max(1e-4), false) {
+                if let Err(m) = compare(b, a, s, None, tol.max(1e-4)) {
                     return Verdict::Mismatch(format!("error of {} #{:?}: {m}", v.key, v.index));
                 }
             }
@@ -712,7 +771,7 @@ fn judge_outcome(subject: Subject, e: Exps, clean: &Outcome, got: &Outcome) -> V
                 overflowed = true;
                 continue;
             }
-            match compare(*b, *a, s, Some(top), tol, false) {
+            match compare(*b, *a, s, Some(top), tol) {
                 Ok(o) => overflowed |= o,
                 Err(m) => return Verdict::Mismatch(format!("column {} row {i}: {m}", c.key)),
             }
@@ -762,6 +821,7 @@ fn meets(expect: Expect, verdict: &Verdict) -> Result<(), String> {
         {
             Ok(())
         }
+        (Expect::Refused(_), Verdict::Refused(e)) if is_clear_refusal(e) => Ok(()),
         _ => bad(),
     }
 }
@@ -780,12 +840,25 @@ fn run_subject(subject: Subject) {
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
 }
 
+/// A clear refusal: `InvalidParameter` on the signal (deconvolution, #575),
+/// `BaselineOutOfRange` (line baseline, #594) or `FittedValueOutOfRange` (fit,
+/// peaks, reconvolution, #599). Another package adds its own here.
+fn is_clear_refusal(e: &AnalysisError) -> bool {
+    match e {
+        AnalysisError::InvalidParameter { name } => name == "signal",
+        AnalysisError::BaselineOutOfRange | AnalysisError::FittedValueOutOfRange => true,
+        _ => false,
+    }
+}
+
 /// The minimal contract of a defect cell: the right scaled value, or a clear
-/// refusal on the signal. It never imposes a fix.
+/// refusal (`is_clear_refusal`). It never imposes a fix. Unused while no
+/// cell is a defect (#602).
+#[allow(dead_code)]
 fn assert_defect_contract(subject: Subject, class: Class) {
     match judge(subject, class) {
         Verdict::Scaled { .. } => {}
-        Verdict::Refused(AnalysisError::InvalidParameter { name }) if name == "signal" => {}
+        Verdict::Refused(e) if is_clear_refusal(&e) => {}
         other => panic!("[{subject:?} x {class:?}] {other:?}"),
     }
 }
@@ -809,6 +882,7 @@ subject_test!(baseline_line_on_extreme_values, Subject::BaselineLine);
 subject_test!(baseline_spline_on_extreme_values, Subject::BaselineSpline);
 subject_test!(correct_on_extreme_values, Subject::Correct);
 subject_test!(integrate_on_extreme_values, Subject::Integrate);
+subject_test!(integrate_line_on_extreme_values, Subject::IntegrateLine);
 subject_test!(fit_gaussian_on_extreme_values, Subject::FitGaussian);
 subject_test!(fit_linear_on_extreme_values, Subject::FitLinear);
 subject_test!(peaks_on_extreme_values, Subject::Peaks);
@@ -836,55 +910,7 @@ macro_rules! defect_tests {
     };
 }
 
-defect_tests! {
-    defect_baseline_line_tiny_x1030: BaselineLine, TinyX1030, 594, "the slope dy/dx overflows or underflows";
-    defect_baseline_line_huge_x_tiny_y: BaselineLine, HugeXTinyY, 594, "the slope dy/dx overflows or underflows";
-    defect_baseline_line_tiny_x_huge_y: BaselineLine, TinyXHugeY, 594, "the slope dy/dx overflows or underflows";
-    defect_baseline_line_difference_near_overflow: BaselineLine, DifferenceNearOverflow, 594, "the slope dy/dx overflows or underflows";
-    defect_baseline_spline_huge_x600: BaselineSpline, HugeX600, 595, "the anchor spacing overflows or underflows";
-    defect_baseline_spline_huge_x1020: BaselineSpline, HugeX1020, 595, "the anchor spacing overflows or underflows";
-    defect_baseline_spline_tiny_x600: BaselineSpline, TinyX600, 595, "the anchor spacing overflows or underflows";
-    defect_baseline_spline_tiny_x1030: BaselineSpline, TinyX1030, 595, "the anchor spacing overflows or underflows";
-    defect_baseline_spline_huge_x_tiny_y: BaselineSpline, HugeXTinyY, 595, "the anchor spacing overflows or underflows";
-    defect_baseline_spline_tiny_x_huge_y: BaselineSpline, TinyXHugeY, 595, "the anchor spacing overflows or underflows";
-    defect_baseline_spline_difference_near_overflow: BaselineSpline, DifferenceNearOverflow, 595, "the anchor spacing overflows or underflows";
-    defect_integrate_tiny_x_huge_y: Integrate, TinyXHugeY, 596, "y0 + y1 overflows while the area is finite";
-    defect_fit_linear_tiny_x600: FitLinear, TinyX600, 597, "the rank test is scale dependent on a tiny X";
-    defect_fit_linear_tiny_x1030: FitLinear, TinyX1030, 597, "the rank test is scale dependent on a tiny X";
-    defect_fit_linear_tiny_x_huge_y: FitLinear, TinyXHugeY, 597, "the rank test is scale dependent on a tiny X";
-    defect_fit_linear_huge_x600: FitLinear, HugeX600, 598, "a huge X gives ModelNotEvaluable";
-    defect_fit_linear_huge_x1020: FitLinear, HugeX1020, 598, "a huge X gives ModelNotEvaluable";
-    defect_fit_linear_huge_x_tiny_y: FitLinear, HugeXTinyY, 598, "a huge X gives ModelNotEvaluable";
-    defect_fit_linear_difference_near_overflow: FitLinear, DifferenceNearOverflow, 598, "a huge X gives ModelNotEvaluable";
-    defect_fit_linear_product_overflow: FitLinear, ProductOverflow, 598, "a huge X gives ModelNotEvaluable";
-    defect_fit_gaussian_huge_x600: FitGaussian, HugeX600, 599, "X is never rescaled";
-    defect_fit_gaussian_huge_x1020: FitGaussian, HugeX1020, 599, "X is never rescaled";
-    defect_fit_gaussian_tiny_x600: FitGaussian, TinyX600, 599, "X is never rescaled";
-    defect_fit_gaussian_tiny_x1030: FitGaussian, TinyX1030, 599, "X is never rescaled";
-    defect_fit_gaussian_huge_x_tiny_y: FitGaussian, HugeXTinyY, 599, "X is never rescaled";
-    defect_fit_gaussian_tiny_x_huge_y: FitGaussian, TinyXHugeY, 599, "X is never rescaled";
-    defect_fit_gaussian_difference_near_overflow: FitGaussian, DifferenceNearOverflow, 599, "X is never rescaled";
-    defect_fit_gaussian_product_near_overflow: FitGaussian, ProductNearOverflow, 599, "X is never rescaled";
-    defect_fit_gaussian_product_overflow: FitGaussian, ProductOverflow, 599, "X is never rescaled";
-    defect_peaks_huge_x600: Peaks, HugeX600, 599, "X is never rescaled";
-    defect_peaks_huge_x1020: Peaks, HugeX1020, 599, "X is never rescaled";
-    defect_peaks_tiny_x600: Peaks, TinyX600, 599, "X is never rescaled";
-    defect_peaks_tiny_x1030: Peaks, TinyX1030, 599, "X is never rescaled";
-    defect_peaks_huge_x_tiny_y: Peaks, HugeXTinyY, 599, "X is never rescaled";
-    defect_peaks_tiny_x_huge_y: Peaks, TinyXHugeY, 599, "X is never rescaled";
-    defect_peaks_difference_near_overflow: Peaks, DifferenceNearOverflow, 599, "X is never rescaled";
-    defect_peaks_product_overflow: Peaks, ProductOverflow, 599, "X is never rescaled";
-    defect_peaks_product_near_overflow: Peaks, ProductNearOverflow, 599, "X is never rescaled";
-    defect_reconvolution_huge_x600: Reconvolution, HugeX600, 599, "X is never rescaled";
-    defect_reconvolution_huge_x1020: Reconvolution, HugeX1020, 599, "X is never rescaled";
-    defect_reconvolution_tiny_x600: Reconvolution, TinyX600, 599, "X is never rescaled";
-    defect_reconvolution_tiny_x1030: Reconvolution, TinyX1030, 599, "X is never rescaled";
-    defect_reconvolution_huge_x_tiny_y: Reconvolution, HugeXTinyY, 599, "X is never rescaled";
-    defect_reconvolution_tiny_x_huge_y: Reconvolution, TinyXHugeY, 599, "X is never rescaled";
-    defect_reconvolution_difference_near_overflow: Reconvolution, DifferenceNearOverflow, 599, "X is never rescaled";
-    defect_reconvolution_product_near_overflow: Reconvolution, ProductNearOverflow, 599, "X is never rescaled";
-    defect_reconvolution_product_overflow: Reconvolution, ProductOverflow, 599, "X is never rescaled";
-}
+defect_tests! {}
 
 #[test]
 fn every_operation_kind_has_a_subject() {
@@ -1378,5 +1404,31 @@ mod interpolation_overflow {
             Err(AnalysisError::EmptyResponse) => panic!("the kernel is empty"),
             Err(e) => panic!("unexpected refusal: {e:?}"),
         }
+    }
+}
+
+mod integral_step_overflow {
+    use stokesforge_analysis::integrate::{integrate, IntegrateSpec, Under};
+    use stokesforge_analysis::series::Series;
+
+    fn spec(under: Under) -> IntegrateSpec {
+        IntegrateSpec {
+            ranges: vec![],
+            under,
+            cumulative: false,
+            normalize: false,
+        }
+    }
+
+    #[test]
+    fn an_x_step_wider_than_f64_max_gives_the_finite_area() {
+        let s = Series::new(vec![-1e308, 1e308], vec![0.5, 0.5]);
+        assert_eq!(integrate(&s, &spec(Under::Zero)).unwrap().total, 1e308);
+    }
+
+    #[test]
+    fn a_true_overflow_is_still_nan() {
+        let s = Series::new(vec![-1e308, 1e308], vec![1.5, 1.5]);
+        assert!(integrate(&s, &spec(Under::Zero)).unwrap().total.is_nan());
     }
 }

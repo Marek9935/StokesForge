@@ -9,6 +9,7 @@
 
 use crate::error::AnalysisError;
 use crate::linalg::{least_squares, Matrix};
+use crate::scale::PointScaling;
 use crate::series::Series;
 
 /// Interpolation between anchor points.
@@ -62,10 +63,20 @@ enum Shape {
     },
     /// Segments: points sorted by X.
     Segments(Vec<(f64, f64)>),
+    /// Line through two points, stored scaled by a power of two (#594): the
+    /// first point and the slope are those of the scaled points.
+    Line {
+        p1: (f64, f64),
+        slope: f64,
+        scaling: PointScaling,
+    },
     /// Natural cubic spline: sorted points, second derivatives.
+    /// The points and second derivatives are scaled by a power of two
+    /// (#595), so extreme anchors neither overflow nor underflow.
     Spline {
         points: Vec<(f64, f64)>,
         second: Vec<f64>,
+        scaling: PointScaling,
     },
 }
 
@@ -82,7 +93,14 @@ impl Baseline {
                 coeffs.iter().rev().fold(0.0, |acc, c| acc * t + c)
             }
             Shape::Segments(pts) => eval_segments(pts, x),
-            Shape::Spline { points, second } => eval_spline(points, second, x),
+            Shape::Line { p1, slope, scaling } => {
+                scaling.up_y(p1.1 + slope * (scaling.down_x(x) - p1.0))
+            }
+            Shape::Spline {
+                points,
+                second,
+                scaling,
+            } => scaling.up_y(eval_spline(points, second, scaling.down_x(x))),
         }
     }
 
@@ -97,6 +115,13 @@ impl Baseline {
                 let c1 = coeffs.get(1).copied().unwrap_or(0.0) / scale;
                 let intercept = coeffs[0] - c1 * center;
                 Some((c1, intercept))
+            }
+            Shape::Line { p1, slope, scaling } => {
+                let intercept = p1.1 - slope * p1.0;
+                Some((
+                    libm::scalbn(*slope, scaling.ey - scaling.ex),
+                    libm::scalbn(intercept, scaling.ey),
+                ))
             }
             _ => None,
         }
@@ -250,15 +275,25 @@ pub fn build(method: &BaselineMethod, series: &Series) -> Result<Baseline, Analy
             if p1.0 == p2.0 {
                 return Err(AnalysisError::DuplicateAnchor);
             }
-            let slope = (p2.1 - p1.1) / (p2.0 - p1.0);
-            Ok(Baseline {
-                shape: Shape::Poly {
-                    coeffs: vec![p1.1, slope],
-                    center: p1.0,
-                    scale: 1.0,
+            let scaling = PointScaling::of(&[*p1, *p2]);
+            let pts = scaling.points_down(&[*p1, *p2]);
+            let slope = (pts[1].1 - pts[0].1) / (pts[1].0 - pts[0].0);
+            let baseline = Baseline {
+                shape: Shape::Line {
+                    p1: pts[0],
+                    slope,
+                    scaling,
                 },
                 points_used: 2,
-            })
+            };
+            // A slope or intercept that does not fit in a double refuses the
+            // whole calculation (#594), with its own baseline error.
+            if let Some((a, b)) = baseline.as_line() {
+                if !a.is_finite() || !b.is_finite() {
+                    return Err(AnalysisError::BaselineOutOfRange);
+                }
+            }
+            Ok(baseline)
         }
         BaselineMethod::Zones { zones, degree } => {
             let mut xs = Vec::new();
@@ -327,10 +362,20 @@ pub fn build(method: &BaselineMethod, series: &Series) -> Result<Baseline, Analy
             let shape = match interpolation {
                 Interpolation::Segments => Shape::Segments(pts),
                 Interpolation::Spline => {
-                    let second = spline_second_derivatives(&pts);
+                    let scaling = PointScaling::of(&pts);
+                    let points = scaling.points_down(&pts);
+                    let second = spline_second_derivatives(&points);
+                    // Anchors that collide once scaled (X spread over more than the
+                    // double range: a zero gap next to an interior anchor makes a
+                    // second derivative NaN or infinite), or a curve that leaves
+                    // the doubles: refused instead of a silent NaN (#605).
+                    if second.iter().any(|v| !v.is_finite()) {
+                        return Err(AnalysisError::SplineOutOfRange);
+                    }
                     Shape::Spline {
-                        points: pts,
+                        points,
                         second,
+                        scaling,
                     }
                 }
             };
@@ -436,11 +481,39 @@ mod tests {
             &Series::default(),
         )
         .unwrap();
-        assert!((b.eval(0.0) - 2.0).abs() < 1e-12);
-        assert!((b.eval(100.0) - 7.0).abs() < 1e-12);
-        assert!((b.eval(40.0) - 4.0).abs() < 1e-12);
+        // Exact values lock the normal range (not a scaling witness).
+        assert_eq!(b.eval(0.0), 2.0);
+        assert_eq!(b.eval(100.0), 7.0);
+        assert_eq!(b.eval(40.0), 4.0);
         let (slope, intercept) = b.as_line().unwrap();
-        assert!((slope - 0.05).abs() < 1e-12 && (intercept - 2.0).abs() < 1e-12);
+        assert_eq!((slope, intercept), (0.05, 2.0));
+    }
+
+    #[test]
+    fn a_line_between_huge_x_has_a_finite_slope_and_the_right_value() {
+        let b = build(
+            &BaselineMethod::Line {
+                p1: (-1e308, 0.0),
+                p2: (1e308, 2.0),
+            },
+            &Series::default(),
+        )
+        .unwrap();
+        assert_eq!(b.eval(0.0), 1.0);
+        let (slope, _) = b.as_line().unwrap();
+        assert!(slope.is_finite() && slope != 0.0);
+    }
+
+    #[test]
+    fn a_line_whose_slope_overflows_is_refused_as_out_of_range() {
+        let r = build(
+            &BaselineMethod::Line {
+                p1: (0.0, 0.0),
+                p2: (libm::scalbn(1.0, -1074), 1e300),
+            },
+            &Series::default(),
+        );
+        assert_eq!(r.unwrap_err(), AnalysisError::BaselineOutOfRange);
     }
 
     #[test]
@@ -708,7 +781,23 @@ mod tests {
             (0.5, 0.6875),
             (1.5, 0.6875),
         ] {
-            assert!((sp.eval(x) - y).abs() < 1e-12, "x={x}");
+            // Exact in the normal range: locks that no scaling is applied.
+            assert_eq!(sp.eval(x), y, "x={x}");
+        }
+    }
+
+    #[test]
+    fn spline_through_subnormal_spaced_anchors_is_the_scaled_clean_spline() {
+        let s = Series::new(vec![0.0, 1.0], vec![0.0, 0.0]);
+        let k = libm::scalbn(1.0, -1030);
+        let clean = [(0.0, 0.0), (1.0, 1.0), (2.0, 0.0), (3.0, 2.0)];
+        let tiny: Vec<(f64, f64)> = clean.iter().map(|p| (p.0 * k, p.1)).collect();
+        let a = build(&anchors(clean.to_vec(), Interpolation::Spline), &s).unwrap();
+        let b = build(&anchors(tiny, Interpolation::Spline), &s).unwrap();
+        for x in [0.0, 0.5, 1.0, 1.5, 2.5, 3.0, 4.0, -1.0] {
+            let got = b.eval(x * k);
+            assert!(got.is_finite(), "x={x}");
+            assert_eq!(got, a.eval(x), "x={x}");
         }
     }
 
@@ -887,6 +976,67 @@ mod tests {
             build(&dup, &Series::default()).unwrap_err(),
             AnalysisError::DuplicateAnchor
         );
+    }
+
+    /// #605: anchors that collide once scaled, or a curve that leaves the
+    /// doubles, are refused with the spline error.
+    #[test]
+    fn a_spline_on_colliding_scaled_anchors_is_refused() {
+        let m = anchors(
+            vec![(0.0, 0.0), (1e-300, 0.0), (1e300, 1.0)],
+            Interpolation::Spline,
+        );
+        assert_eq!(
+            build(&m, &Series::default()).unwrap_err(),
+            AnalysisError::SplineOutOfRange
+        );
+    }
+
+    #[test]
+    fn a_spline_whose_curve_leaves_the_doubles_is_refused() {
+        let m = anchors(
+            vec![(0.0, 0.0), (1e-310, 1.0), (1.0, 1.0)],
+            Interpolation::Spline,
+        );
+        assert_eq!(
+            build(&m, &Series::default()).unwrap_err(),
+            AnalysisError::SplineOutOfRange
+        );
+    }
+
+    #[test]
+    fn a_tiny_gap_next_to_an_ordinary_one_is_still_computed() {
+        let s = Series::default();
+        let close = |a: f64, b: f64| (a - b).abs() <= 1e-15 * b.abs();
+        let b = build(
+            &anchors(
+                vec![(0.0, 0.0), (1e-310, 0.0), (1.0, 1.0)],
+                Interpolation::Spline,
+            ),
+            &s,
+        )
+        .unwrap();
+        assert!(close(b.eval(0.5), 0.3125), "{}", b.eval(0.5));
+        assert!(close(b.eval(1.5), 1.75), "{}", b.eval(1.5));
+        assert!(close(b.eval(0.9), 0.8505), "{}", b.eval(0.9));
+        let l = build(
+            &anchors(
+                vec![(0.0, 0.0), (1e-310, 1e-310), (1.0, 1.0)],
+                Interpolation::Spline,
+            ),
+            &s,
+        )
+        .unwrap();
+        assert!(close(l.eval(0.5), 0.5), "{}", l.eval(0.5));
+        let four = build(
+            &anchors(
+                vec![(-1.0, 1.0), (0.0, 0.0), (1e-310, 0.0), (1.0, 1.0)],
+                Interpolation::Spline,
+            ),
+            &s,
+        )
+        .unwrap();
+        assert!(close(four.eval(-0.5), 0.3125), "{}", four.eval(-0.5));
     }
 
     #[test]

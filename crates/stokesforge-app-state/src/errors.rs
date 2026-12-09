@@ -1420,6 +1420,7 @@ pub mod analysis {
                 degree = i64::from(*degree)
             ),
             AnalysisError::DuplicateAnchor => tr!("error-analysis-duplicate-anchor"),
+            AnalysisError::SplineOutOfRange => tr!("error-analysis-spline-out-of-range"),
             AnalysisError::EmptyReference => tr!("error-analysis-empty-reference"),
             AnalysisError::EmptyResponse => tr!("error-analysis-empty-response"),
             AnalysisError::EmptyRange => tr!("error-analysis-empty-range"),
@@ -1438,6 +1439,11 @@ pub mod analysis {
             },
             AnalysisError::LengthMismatch => tr!("error-analysis-length-mismatch"),
             AnalysisError::CustomModelYTooLarge => tr!("error-analysis-custom-model-y-too-large"),
+            AnalysisError::BaselineOutOfRange => tr!("error-analysis-baseline-out-of-range"),
+            AnalysisError::ModelXOutOfRange => tr!("error-analysis-model-x-out-of-range"),
+            AnalysisError::FittedValueOutOfRange => {
+                tr!("error-analysis-fitted-value-out-of-range")
+            }
             AnalysisError::OutputUnwritable => tr!("error-analysis-output-unwritable"),
         }
     }
@@ -1525,6 +1531,7 @@ pub mod analysis {
                     degree: 3,
                 },
                 AnalysisError::DuplicateAnchor,
+                AnalysisError::SplineOutOfRange,
                 AnalysisError::EmptyReference,
                 AnalysisError::EmptyResponse,
                 AnalysisError::EmptyRange,
@@ -1533,9 +1540,18 @@ pub mod analysis {
                 },
                 AnalysisError::LengthMismatch,
                 AnalysisError::CustomModelYTooLarge,
+                AnalysisError::BaselineOutOfRange,
+                AnalysisError::ModelXOutOfRange,
+                AnalysisError::FittedValueOutOfRange,
                 AnalysisError::OutputUnwritable,
             ];
             // A `match` without `_`: a variant with no example does not compile.
+            {
+                let _language = crate::i18n::test_language(crate::i18n::Language::English);
+                let text = error_message(&AnalysisError::BaselineOutOfRange);
+                assert!(text.contains("baseline"), "{text}");
+                assert!(!text.contains("deconvolved"), "{text}");
+            }
             for sample in &samples {
                 match sample {
                     AnalysisError::NotEnoughPoints { .. }
@@ -1550,17 +1566,45 @@ pub mod analysis {
                     | AnalysisError::NotEnoughAnchors { .. }
                     | AnalysisError::ZonesTooSmall { .. }
                     | AnalysisError::DuplicateAnchor
+                    | AnalysisError::SplineOutOfRange
                     | AnalysisError::EmptyReference
                     | AnalysisError::EmptyResponse
                     | AnalysisError::EmptyRange
                     | AnalysisError::InvalidParameter { .. }
                     | AnalysisError::LengthMismatch
                     | AnalysisError::CustomModelYTooLarge
+                    | AnalysisError::BaselineOutOfRange
+                    | AnalysisError::ModelXOutOfRange
+                    | AnalysisError::FittedValueOutOfRange
                     | AnalysisError::OutputUnwritable => {}
                 }
                 crate::errors::tests_support::check(sample, &error_message(sample));
             }
-            assert_eq!(samples.len(), 19);
+            assert_eq!(samples.len(), 23);
+        }
+
+        /// #599: the two refusals of a fit on an extreme X have their own
+        /// sentences, not the deconvolution one of `InvalidParameter("signal")`.
+        #[test]
+        fn the_fit_range_refusals_have_their_own_sentences() {
+            {
+                let _language = crate::i18n::test_language(crate::i18n::Language::English);
+                assert_eq!(
+                    error_message(&AnalysisError::ModelXOutOfRange),
+                    "X values are too large or too small for this model. Rescale X first"
+                );
+                assert_eq!(
+                    error_message(&AnalysisError::FittedValueOutOfRange),
+                    "A fitted value is beyond the range of numbers. Rescale X or Y first"
+                );
+                let deconvolution = error_message(&AnalysisError::InvalidParameter {
+                    name: "signal".into(),
+                });
+                assert!(deconvolution.starts_with("This signal cannot be deconvolved"));
+            }
+            let _language = crate::i18n::test_language(crate::i18n::Language::French);
+            assert!(error_message(&AnalysisError::ModelXOutOfRange).contains("modèle"));
+            assert!(error_message(&AnalysisError::FittedValueOutOfRange).contains("plage"));
         }
 
         /// #438: a number literal beyond the f64 range of a model has the

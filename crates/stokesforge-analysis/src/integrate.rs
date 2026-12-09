@@ -4,7 +4,12 @@
 //!
 //! The area is that of the series **sorted by increasing X**: it is positive
 //! for a positive Y whatever the recording direction of the spectrum.
+//! The area (per range, total and cumulative cell) is NaN only for a TRUE overflow: a representable
+//! area is returned even when `y0 + y1` overflows (#596) or when an X step (`xs[k] - xs[k-1]`, the
+//! range extent of the line term) or a partial sum overflows (#603). Only when the plain sum is
+//! not finite is it redone on X and Y divided by exact powers of two, then scaled back.
 
+use crate::column_values::scale_exponent;
 use crate::error::AnalysisError;
 use crate::series::{interpolate, Series};
 
@@ -69,12 +74,57 @@ fn trapezoid(sorted: &Series, lo: f64, hi: f64, under: Under) -> Option<(f64, us
     ys.push(yhi);
     let mut area = 0.0;
     for k in 1..xs.len() {
-        area += 0.5 * (ys[k] + ys[k - 1]) * (xs[k] - xs[k - 1]);
+        area += trapezoid_step(ys[k - 1], ys[k], xs[k] - xs[k - 1]);
     }
     if under == Under::Line {
-        area -= 0.5 * (ylo + yhi) * (hi - lo);
+        area -= trapezoid_step(ylo, yhi, hi - lo);
+    }
+    if !area.is_finite() {
+        area = scaled_area(&xs, &ys, under == Under::Line);
     }
     Some((area, inside.len() + 2))
+}
+
+/// The area recomputed on X and Y divided by exact powers of two, then scaled
+/// back: a step `xs[k] - xs[k-1]` or a partial sum that overflows does not
+/// lose an area that is representable (#603). Still infinite after the scale
+/// back: a TRUE overflow. Only reached when the plain sum is not finite.
+fn scaled_area(xs: &[f64], ys: &[f64], line: bool) -> f64 {
+    let (ex, ey) = (scale_exponent(xs), scale_exponent(ys));
+    let sx: Vec<f64> = xs.iter().map(|&v| libm::scalbn(v, -ex)).collect();
+    let sy: Vec<f64> = ys.iter().map(|&v| libm::scalbn(v, -ey)).collect();
+    let mut area = 0.0;
+    for k in 1..sx.len() {
+        area += trapezoid_step(sy[k - 1], sy[k], sx[k] - sx[k - 1]);
+    }
+    if line {
+        let last = sx.len() - 1;
+        area -= trapezoid_step(sy[0], sy[last], sx[last] - sx[0]);
+    }
+    libm::scalbn(area, ex + ey)
+}
+
+/// Sum of the areas of several ranges. A plain sum that overflows is redone
+/// on areas divided by a power of two, so a finite total is not lost to a
+/// partial sum (#603).
+fn total_area(areas: &[f64]) -> f64 {
+    let plain: f64 = areas.iter().sum();
+    if plain.is_finite() || areas.iter().any(|a| !a.is_finite()) {
+        return plain;
+    }
+    let e = scale_exponent(areas);
+    libm::scalbn(areas.iter().map(|&a| libm::scalbn(a, -e)).sum::<f64>(), e)
+}
+
+/// Area of one trapezoid step: `0.5 * (y0 + y1) * dx`. The fast path is that
+/// expression, bit for bit. Only when `y0 + y1` overflows while both Y are
+/// finite does it halve first, so a representable area is not lost (#596).
+pub(crate) fn trapezoid_step(y0: f64, y1: f64, dx: f64) -> f64 {
+    let sum = y0 + y1;
+    if !sum.is_finite() && y0.is_finite() && y1.is_finite() {
+        return (0.5 * y0 + 0.5 * y1) * dx;
+    }
+    0.5 * sum * dx
 }
 
 pub fn integrate(series: &Series, spec: &IntegrateSpec) -> Result<Integrated, AnalysisError> {
@@ -112,14 +162,15 @@ pub fn integrate(series: &Series, spec: &IntegrateSpec) -> Result<Integrated, An
         areas.push(RangeArea {
             from: lo.max(xmin),
             to: hi.min(xmax),
-            area,
+            // A TRUE overflow of one range is NaN too (#596).
+            area: if area.is_finite() { area } else { f64::NAN },
             points,
         });
     }
-    // An overflow (infinite area) is not an area: NaN, like the other
+    // A TRUE overflow (infinite area, per range or in total) is not an area: NaN, like the other
     // non-finite values of the module (#275), so that normalization does not
     // give a misleading 0 (`y / inf`).
-    let total: f64 = areas.iter().map(|a| a.area).sum();
+    let total = total_area(&areas.iter().map(|a| a.area).collect::<Vec<_>>());
     let total = if total.is_finite() { total } else { f64::NAN };
 
     let cumulative = spec.cumulative.then(|| {
@@ -128,12 +179,33 @@ pub fn integrate(series: &Series, spec: &IntegrateSpec) -> Result<Integrated, An
         order.sort_by(|&a, &b| series.x[a].total_cmp(&series.x[b]));
         let mut out = vec![0.0; series.len()];
         let mut acc = 0.0;
+        let mut overflowed = false;
         for k in 0..order.len() {
             if k > 0 {
                 let (a, b) = (order[k - 1], order[k]);
-                acc += 0.5 * (series.y[a] + series.y[b]) * (series.x[b] - series.x[a]);
+                acc += trapezoid_step(series.y[a], series.y[b], series.x[b] - series.x[a]);
             }
+            overflowed |= !acc.is_finite();
             out[order[k]] = if acc.is_finite() { acc } else { f64::NAN };
+        }
+        if overflowed {
+            // A step or a partial sum overflowed: redo on scaled values, each
+            // cell scaled back (a true overflow stays NaN) (#603).
+            let (ex, ey) = (scale_exponent(&series.x), scale_exponent(&series.y));
+            let sc = |v: f64, e: i32| libm::scalbn(v, -e);
+            let mut acc = 0.0;
+            for k in 0..order.len() {
+                if k > 0 {
+                    let (a, b) = (order[k - 1], order[k]);
+                    acc += trapezoid_step(
+                        sc(series.y[a], ey),
+                        sc(series.y[b], ey),
+                        sc(series.x[b], ex) - sc(series.x[a], ex),
+                    );
+                }
+                let cell = libm::scalbn(acc, ex + ey);
+                out[order[k]] = if cell.is_finite() { cell } else { f64::NAN };
+            }
         }
         out
     });
@@ -276,6 +348,66 @@ mod tests {
         let c = r.cumulative.unwrap();
         assert_eq!(c[0], 0.0);
         assert!(c[1].is_nan());
+    }
+
+    #[test]
+    fn an_x_step_that_overflows_still_gives_the_finite_area() {
+        // X goes from -1e308 to 1e308: `x1 - x0` overflows, the area 1e308 does not (#603).
+        let s = Series::new(vec![-1e308, 1e308], vec![0.5, 0.5]);
+        assert_eq!(integrate(&s, &spec()).unwrap().total, 1e308);
+    }
+
+    #[test]
+    fn a_true_overflow_after_the_scale_back_stays_nan() {
+        let s = Series::new(vec![-1e308, 1e308], vec![1.5, 1.5]);
+        assert!(integrate(&s, &spec()).unwrap().total.is_nan());
+    }
+
+    #[test]
+    fn the_area_above_the_line_survives_a_range_difference_that_overflows() {
+        let mut sp = spec();
+        sp.under = Under::Line;
+        let s = Series::new(vec![-1e308, 0.0, 1e308], vec![1.0, 2.0, 1.0]);
+        assert_eq!(integrate(&s, &sp).unwrap().total, 1e308);
+    }
+
+    #[test]
+    fn the_area_above_the_line_survives_two_areas_that_each_overflow() {
+        let mut sp = spec();
+        sp.under = Under::Line;
+        let s = Series::new(vec![0.0, 1.0, 2.0], vec![1.5e308, 1.6e308, 1.5e308]);
+        let total = integrate(&s, &sp).unwrap().total;
+        assert!((total / 1e307 - 1.0).abs() < 1e-9, "{total}");
+    }
+
+    #[test]
+    fn the_cumulative_survives_a_step_and_a_partial_sum_that_overflow() {
+        let mut sp = spec();
+        sp.cumulative = true;
+        let s = Series::new(vec![-1e308, 0.0, 1e308], vec![1.0, 1.0, -1.0]);
+        let c = integrate(&s, &sp).unwrap().cumulative.unwrap();
+        assert_eq!(c, vec![0.0, 1e308, 1e308]);
+        let s = Series::new(vec![-1e308, 1e308], vec![0.5, 0.5]);
+        let c = integrate(&s, &sp).unwrap().cumulative.unwrap();
+        assert_eq!(c, vec![0.0, 1e308]);
+        // A running sum that overflows then comes back: only the cells whose true value overflows are NaN.
+        let y = vec![1.5e308, 1.5e308, 1.5e308, -1.5e308, -1.5e308, -1.5e308];
+        let s = Series::new((0..6).map(f64::from).collect(), y);
+        let c = integrate(&s, &sp).unwrap().cumulative.unwrap();
+        assert_eq!(c[0], 0.0);
+        assert_eq!(c[1], 1.5e308);
+        assert!(c[2].is_nan() && c[3].is_nan());
+        assert_eq!(c[4], 1.5e308);
+        assert_eq!(c[5], 0.0);
+    }
+
+    #[test]
+    fn several_ranges_whose_plain_total_overflows_give_the_finite_total() {
+        let y = vec![1.5e308, 1.5e308, 1.5e308, -1.5e308, -1.5e308];
+        let s = Series::new((0..5).map(f64::from).collect(), y);
+        let r = integrate(&s, &with_ranges(vec![(0.0, 1.0), (1.0, 2.0), (3.0, 4.0)])).unwrap();
+        assert!(r.areas.iter().all(|a| a.area.is_finite()));
+        assert_eq!(r.total, 1.5e308);
     }
 
     #[test]
@@ -443,6 +575,46 @@ mod tests {
     }
 
     #[test]
+    fn a_representable_area_survives_a_sum_of_y_that_overflows() {
+        let s = Series::new(vec![0.0, 1e-10, 2e-10], vec![1.5e308; 3]);
+        let mut sp = spec();
+        sp.cumulative = true;
+        sp.normalize = true;
+        let r = integrate(&s, &sp).unwrap();
+        let rel = |v: f64, w: f64| ((v - w) / w).abs() < 1e-15;
+        assert!(rel(r.total, 3e298), "{}", r.total);
+        assert!(rel(r.areas[0].area, 3e298));
+        let c = r.cumulative.unwrap();
+        assert_eq!(c[0], 0.0);
+        assert!(rel(c[1], 1.5e298) && rel(c[2], 3e298), "{c:?}");
+        let n = r.normalized.unwrap();
+        assert!(n.iter().all(|v| v.is_finite()), "{n:?}");
+        assert!(rel(n[0], 1.5e308 / 3e298));
+    }
+
+    #[test]
+    fn a_true_overflow_of_a_cumulative_step_stays_nan() {
+        let s = Series::new(vec![0.0, 1.0, 2.0], vec![1.5e308; 3]);
+        let mut sp = spec();
+        sp.cumulative = true;
+        let r = integrate(&s, &sp).unwrap();
+        let c = r.cumulative.unwrap();
+        assert_eq!(c[1], 1.5e308);
+        assert!(c[2].is_nan());
+        assert!(r.total.is_nan());
+    }
+
+    #[test]
+    fn the_line_baseline_survives_a_sum_of_y_that_overflows() {
+        let s = Series::new(vec![0.0, 1e-10, 2e-10], vec![1.5e308; 3]);
+        let mut sp = spec();
+        sp.under = Under::Line;
+        let r = integrate(&s, &sp).unwrap();
+        assert!(r.total.is_finite());
+        assert!(r.total.abs() <= 1e-12 * 3e298, "{}", r.total);
+    }
+
+    #[test]
     fn just_below_the_overflow_the_result_stays_finite_and_exact() {
         let s = Series::new(vec![0.0, 10.0], vec![1e307, 1e307]);
         let mut sp = spec();
@@ -464,7 +636,7 @@ mod tests {
         let s = Series::new(vec![0.0, 1.0, 2.0, 12.0], vec![1.0, 1.0, 1e308, 1e308]);
         let r = integrate(&s, &with_ranges(vec![(0.0, 1.0), (2.0, 12.0)])).unwrap();
         assert_eq!(r.areas[0].area, 1.0);
-        assert!(r.areas[1].area.is_infinite());
+        assert!(r.areas[1].area.is_nan());
         assert!(r.total.is_nan());
     }
 
