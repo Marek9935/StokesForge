@@ -772,6 +772,8 @@ error-export-pdf = Could not create the PDF: { $detail }
 error-export-png-scale = Invalid PNG resolution ({ $scale }). Use a positive number
 error-export-png-size = The PNG size is invalid ({ $width }×{ $height } px). Increase the resolution
 error-export-png-encode = Could not encode the PNG: { $detail }
+error-export-emf-size = The graph has no usable size for the vector picture
+error-export-emf-too-large = The vector picture of the graph is too large (more than { $limit } bytes)
 
 # Scripts
 error-script-thread = Could not start the script engine: { $detail }

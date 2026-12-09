@@ -1,16 +1,11 @@
 //! The picture of the graph the document shows: an enhanced metafile (EMF).
 //!
-//! `emf` is written by lot L2 of #579 and returns `None` until then: an object
-//! without a picture answers `DV_E_FORMATETC` to the picture formats and the
-//! container keeps the picture it already holds.
+//! The server never draws: the application makes the EMF (lot L2 of #579,
+//! `stokesforge_render_svg::document_to_emf`) and sends it as `preview.emf`
+//! of an update; an object without a picture answers `DV_E_FORMATETC` to the
+//! picture formats and the container keeps the picture it already holds.
 
 use crate::extent::Extent;
-
-/// The EMF of a figure, from the SVG and the PNG the application made and its
-/// size in points. `None`: no picture available.
-pub fn emf(_svg: &[u8], _png: &[u8], _size: (f64, f64)) -> Option<Vec<u8>> {
-    None
-}
 
 /// Size of the frame of an EMF in HIMETRIC (the header's `rclFrame`, which is
 /// in 0.01 mm), `None` when the bytes are not an EMF header or the frame is empty.
@@ -42,11 +37,6 @@ mod tests {
         }
         v[40..44].copy_from_slice(&0x464D_4520u32.to_le_bytes());
         v
-    }
-
-    #[test]
-    fn emf_is_not_written_yet() {
-        assert_eq!(emf(b"<svg/>", b"png", (10.0, 10.0)), None);
     }
 
     #[test]

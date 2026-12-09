@@ -771,6 +771,8 @@ error-export-pdf = Impossible de créer le PDF : { $detail }
 error-export-png-scale = Résolution PNG invalide ({ $scale }). Utiliser un nombre positif
 error-export-png-size = La taille du PNG est invalide ({ $width }×{ $height } px). Augmenter la résolution
 error-export-png-encode = Impossible d'encoder le PNG : { $detail }
+error-export-emf-size = Le graphique n'a pas de taille utilisable pour l'image vectorielle
+error-export-emf-too-large = L'image vectorielle du graphique est trop grande (plus de { $limit } octets)
 
 # Scripts
 error-script-thread = Impossible de démarrer le moteur de script : { $detail }

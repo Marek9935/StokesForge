@@ -5,6 +5,7 @@
 //! ```text
 //! <folder>/object.bin          the bare envelope (SFGP), never rewritten
 //! <folder>/update-N/           object.bin preview.svg preview.png size.txt  (the application)
+//!                              preview.emf  (optional: the vector picture, #579 lot L2)
 //! <folder>/update.txt          "N", written last by the application
 //! <folder>/done.txt            "N ok" | "N failed <cause>" | "N wait"       (us)
 //! <folder>/raise gone finish   empty files, created by us
@@ -79,6 +80,10 @@ pub struct Update {
     pub envelope: Vec<u8>,
     pub svg: Vec<u8>,
     pub png: Vec<u8>,
+    /// The vector picture, the bytes of an enhanced metafile the application
+    /// made (`stokesforge_render_svg::document_to_emf`): read from the optional
+    /// `preview.emf`; absent, or not an EMF (checked by its header): `None`.
+    pub emf: Option<Vec<u8>>,
     /// Width and height of the figure, in points.
     pub size: (f64, f64),
 }
@@ -310,11 +315,19 @@ impl Link {
         let size = read_bounded(&dir.join("size.txt"), MAX_SMALL_FILE_BYTES)
             .map_err(|e| e.cause("size"))?;
         let size = parse_size(&size).ok_or("bad-size")?;
+        // Optional, with the bounds and the rules of the other pictures; what
+        // is not an EMF is ignored, as if the application had sent none.
+        let emf = match read_bounded(&dir.join("preview.emf"), MAX_PICTURE_BYTES) {
+            Ok(bytes) => Some(bytes).filter(|b| crate::picture::emf_frame(b).is_some()),
+            Err(ReadError::Missing) => None,
+            Err(e) => return Err(e.cause("emf")),
+        };
         Ok(Update {
             n,
             envelope,
             svg,
             png,
+            emf,
             size,
         })
     }

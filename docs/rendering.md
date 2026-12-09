@@ -906,6 +906,28 @@ The inlined Typst fragment redeclares `xmlns:xlink` (its glyphs are
 `<use xlink:href>`): without it `usvg` refused the document, hence any PDF or PNG
 of a graph with Typst text (`a_typst_graph_exports_to_svg_pdf_and_png`).
 
+**The vector picture of an embedded object (#579, lot L2).** `ExportFormat::Emf`
+(`emf.rs`, `document_to_emf`) derives a Windows enhanced metafile from the SVG in
+outlines mode, like the PNG: `usvg` tree, then GDI records, pure Rust and tested
+on Linux. It is **not** an export file format: `from_path` does not know `.emf`;
+it is the picture an embedded object shows in Word and PowerPoint, made by the
+application and carried by `stokesforge-ole`. Rules: the header's `rclFrame` is
+the figure in 0.01 mm rounded once (`points x 2540 / 72`), never rounded to screen
+pixels; coordinates are whole units of `k` x 0.01 mm (35 per point, `k` growing
+only past 850 pt so that they stay within 16 bits for `GetWinMetaFileBits`) and the
+reference device of the header is exactly that unit; Y points down, nothing is
+flipped; transforms are flattened into the points; clips are
+`EMR_SELECTCLIPPATH` inside `SaveDC` / `RestoreDC`; brushes and pens are created on
+a colour change and deleted when replaced (never inside a saved state, since
+`RestoreDC` selects them again). GDI has no alpha: a translucent colour is blended
+with white (so two translucent lines drawn over each other no longer darken, the
+major and minor grid lines show it), a fully transparent fill draws nothing, a
+gradient is its mean colour, a pattern a mid grey, masks and filters are ignored,
+an image is blended with white. A figure over 32 MiB of EMF is an error
+(`EmfError::TooLarge`). Compared with the PNG under Wine
+(`stokesforge-ole/examples/emf_play.rs`, figures of `examples/emf_figures.rs`):
+mean difference 0.4 to 3.7 of 255; GDI draws without anti-aliasing.
+
 ## Typst (R8)
 
 **Every** graph or panel title, every axis title and every legend entry goes through Typst, with or without `$`; tick labels never (issue #32).

@@ -17,8 +17,8 @@ use stokesforge_render::text::TextMeasurer;
 use stokesforge_render::{FigureTexts, FontChoice};
 
 use crate::{
-    document_to_pdf, document_to_png, render_to_string_with_typst_and_texts, PdfError, PngError,
-    SvgError, SvgTextMode,
+    document_to_emf, document_to_pdf, document_to_png, render_to_string_with_typst_and_texts,
+    EmfError, PdfError, PngError, SvgError, SvgTextMode,
 };
 
 /// The format of an export.
@@ -38,6 +38,11 @@ pub enum ExportFormat {
         /// Factor applied to the figure's size.
         scale: f32,
     },
+    /// Windows enhanced metafile, derived from the SVG as outlines: the
+    /// vector picture an embedded object shows in Word and PowerPoint (#579).
+    /// One SVG unit is one point. Never chosen by an extension: Export Graph
+    /// does not offer it.
+    Emf,
 }
 
 impl ExportFormat {
@@ -67,6 +72,9 @@ pub enum ExportError {
     /// The rasterization to PNG.
     #[error(transparent)]
     Png(#[from] PngError),
+    /// The conversion to a Windows metafile.
+    #[error(transparent)]
+    Emf(#[from] EmfError),
     /// Writing the file.
     #[error("could not write {path}: {source}")]
     Write {
@@ -83,7 +91,7 @@ impl ExportFormat {
         match self {
             Self::Svg { text } => text,
             Self::Pdf => SvgTextMode::Text,
-            Self::Png { .. } => SvgTextMode::Outlines,
+            Self::Png { .. } | Self::Emf => SvgTextMode::Outlines,
         }
     }
 }
@@ -94,6 +102,7 @@ fn convert(document: &str, format: ExportFormat) -> Result<Vec<u8>, ExportError>
         ExportFormat::Svg { .. } => document.as_bytes().to_vec(),
         ExportFormat::Pdf => document_to_pdf(document)?,
         ExportFormat::Png { scale } => document_to_png(document, scale)?,
+        ExportFormat::Emf => document_to_emf(document)?,
     })
 }
 
@@ -245,6 +254,8 @@ mod tests {
         assert_eq!(png("a.PDF"), Some(ExportFormat::Pdf));
         assert_eq!(png("a.png"), Some(ExportFormat::Png { scale: 4.0 }));
         assert_eq!(png("a.jpg"), None);
+        // The metafile is made for an embedded object, never offered as a file.
+        assert_eq!(png("a.emf"), None);
         assert_eq!(png("no_extension"), None);
     }
 }

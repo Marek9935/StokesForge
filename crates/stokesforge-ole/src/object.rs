@@ -347,7 +347,7 @@ fn release_session(me: &Me) {
 
 // ---------- updates ----------
 
-fn on_update(me: &Me, update: Update) {
+fn on_update(me: &Me, mut update: Update) {
     let n = update.n;
     let gone = {
         let st = me.st.borrow();
@@ -358,7 +358,7 @@ fn on_update(me: &Me, update: Update) {
         return;
     }
     // Keep the previous state, install the new one.
-    let new_preview = picture::emf(&update.svg, &update.png, update.size);
+    let new_preview = update.emf.take();
     let extent_changed = {
         let mut st = me.st.borrow_mut();
         let old_extent = st.extent;

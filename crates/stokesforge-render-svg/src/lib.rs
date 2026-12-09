@@ -46,6 +46,7 @@
 )]
 
 pub mod backend;
+pub mod emf;
 pub mod export;
 pub mod pdf;
 pub mod png;
@@ -70,6 +71,7 @@ pub use export::{
 pub use typst_export::SvgTextMode;
 // The export's font choice, so that a caller without egui (the application
 // state) does not have to declare an edge to `stokesforge-render`.
+pub use emf::{document_to_emf, document_to_emf_sized, EmfError};
 pub use pdf::{document_to_pdf, render_to_pdf, render_to_pdf_file, PdfError};
 pub use png::{document_to_png, render_to_png, render_to_png_file, PngError};
 pub use stokesforge_render::pipeline::{FittedFigure, FittedFrames, SizeAxis};

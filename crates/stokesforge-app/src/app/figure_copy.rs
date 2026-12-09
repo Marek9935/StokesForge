@@ -215,6 +215,8 @@ fn mime_of(format: ExportFormat) -> &'static str {
         ExportFormat::Svg { .. } => mime::SVG,
         ExportFormat::Png { .. } => mime::PNG,
         ExportFormat::Pdf => mime::PDF,
+        // Only for the clipboard of Windows (#579, lot L4): the registered type.
+        ExportFormat::Emf => "image/emf",
     }
 }
 

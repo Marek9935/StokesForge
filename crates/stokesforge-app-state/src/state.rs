@@ -10470,7 +10470,7 @@ impl AppState {
                     let embedded = match figure.format {
                         ExportFormat::Svg { .. } => embed_svg(&figure.bytes, &payload),
                         ExportFormat::Png { .. } => embed_png(&figure.bytes, &payload),
-                        ExportFormat::Pdf => continue,
+                        ExportFormat::Pdf | ExportFormat::Emf => continue,
                     };
                     match embedded {
                         Ok(bytes) => {

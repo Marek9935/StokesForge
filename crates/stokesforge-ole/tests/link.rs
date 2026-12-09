@@ -7,7 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::Arc;
-use stokesforge_ole::link::{AppProcess, Event, Link, MAX_ENVELOPE_BYTES};
+use stokesforge_ole::link::{AppProcess, Event, Link, MAX_ENVELOPE_BYTES, MAX_PICTURE_BYTES};
 
 const NOT_EXITED: i32 = i32::MIN;
 const ENVELOPE: &[u8] = b"SFGP-original";
@@ -451,4 +451,83 @@ fn a_thread_playing_the_application_gets_its_answers() {
     assert!(
         matches!(seen.as_slice(), [Event::Update(u), Event::Exited { code: 0 }] if u.envelope == b"SFGP-from-thread")
     );
+}
+
+/// The header of an enhanced metafile: record 1, the " EMF" signature and a frame.
+fn emf_header(frame_w: i32, frame_h: i32) -> Vec<u8> {
+    let mut v = vec![0u8; 108];
+    v[0..4].copy_from_slice(&1u32.to_le_bytes());
+    v[4..8].copy_from_slice(&108u32.to_le_bytes());
+    v[32..36].copy_from_slice(&frame_w.to_le_bytes());
+    v[36..40].copy_from_slice(&frame_h.to_le_bytes());
+    v[40..44].copy_from_slice(&0x464D_4520u32.to_le_bytes());
+    v
+}
+
+#[test]
+fn the_vector_picture_is_given_with_the_update() {
+    let base = tempfile::tempdir().unwrap();
+    let (mut link, app) = FakeApp::new_link(base.path());
+    let dir = update_dir(&app, 1);
+    let emf = emf_header(8467, 5292);
+    fs::write(dir.join("preview.emf"), &emf).unwrap();
+    assert_eq!(update_of(&link.poll()).emf.as_deref(), Some(emf.as_slice()));
+}
+
+#[test]
+fn an_update_without_a_vector_picture_has_none() {
+    let base = tempfile::tempdir().unwrap();
+    let (mut link, app) = FakeApp::new_link(base.path());
+    app.write_update(1, b"SFGP-x");
+    assert_eq!(update_of(&link.poll()).emf, None);
+}
+
+#[test]
+fn a_vector_picture_that_is_not_an_emf_is_ignored() {
+    for bytes in [
+        b"".to_vec(),
+        b"<svg/>".to_vec(),
+        vec![0u8; 108],
+        emf_header(0, 100),
+    ] {
+        let base = tempfile::tempdir().unwrap();
+        let (mut link, app) = FakeApp::new_link(base.path());
+        let dir = update_dir(&app, 1);
+        fs::write(dir.join("preview.emf"), &bytes).unwrap();
+        let events = link.poll();
+        assert_eq!(update_of(&events).emf, None, "{bytes:?}");
+        assert_eq!(update_of(&events).n, 1);
+    }
+}
+
+#[test]
+fn an_oversized_vector_picture_is_refused_and_one_at_the_bound_is_not() {
+    let done = rejected(|app| {
+        let dir = update_dir(app, 1);
+        let file = fs::File::create(dir.join("preview.emf")).unwrap();
+        file.set_len(MAX_PICTURE_BYTES + 1).unwrap();
+    });
+    assert_eq!(done, "1 failed too-large\n");
+
+    let base = tempfile::tempdir().unwrap();
+    let (mut link, app) = FakeApp::new_link(base.path());
+    let dir = update_dir(&app, 1);
+    let mut bytes = emf_header(100, 100);
+    bytes.resize(MAX_PICTURE_BYTES as usize, 0);
+    fs::write(dir.join("preview.emf"), bytes).unwrap();
+    let events = link.poll();
+    assert_eq!(
+        update_of(&events).emf.as_ref().map(Vec::len),
+        Some(MAX_PICTURE_BYTES as usize)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_in_place_of_the_vector_picture_is_refused() {
+    let done = rejected(|app| {
+        let dir = update_dir(app, 1);
+        std::os::unix::fs::symlink("/etc/hostname", dir.join("preview.emf")).unwrap();
+    });
+    assert_eq!(done, "1 failed not-a-file\n");
 }

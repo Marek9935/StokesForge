@@ -1134,6 +1134,10 @@ Preview      (only in an object the COM server saved, #579) the bytes of an enha
   picture formats. Saving an object that has no preview removes the stream.
   The COM server never parses `Native`: it only checks the `SFGP` magic, and
   leaves every other stream of the storage alone.
+  The EMF is made by the application, not by the server
+  (`stokesforge_render_svg::document_to_emf`, `docs/rendering.md`): it reaches the
+  server as the optional `update-N/preview.emf` of an update (same bound as the other
+  pictures; a file that is not an EMF is ignored).
 - Witnesses: `tests/witnesses/ole-object-v1/` (`object.bin` written by
   `write`; `probe.bin`, `powerpoint.bin`, `word.bin` are what the study's
   writer and PowerPoint and Word produced, their `Native` patched into an
