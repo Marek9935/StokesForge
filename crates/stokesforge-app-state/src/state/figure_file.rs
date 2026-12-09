@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use stokesforge_core::{NodeId, Project};
-use stokesforge_persistence::graph_payload::{decode_named, extract, GraphPayloadError};
+use stokesforge_persistence::graph_payload::{decode_document, extract, GraphPayloadError};
 use stokesforge_persistence::{LoadReport, PersistenceError};
 
 use super::{discarded_calculations_text, Alert, AlertKind, AppState};
@@ -69,11 +69,11 @@ impl AppState {
 
     /// The project carried by the image `path`, or the sentence that says why
     /// there is none.
-    fn figure_project(&self, path: &Path) -> Result<(Project, LoadReport), String> {
+    fn figure_project(&self, path: &Path) -> Result<(Project, LoadReport, Option<NodeId>), String> {
         let payload = self
             .figure_payload(path)?
             .ok_or_else(|| tr!("error-figure-no-data", path = path.display().to_string()))?;
-        decode_named(&payload, path)
+        decode_document(&payload, path)
             .map_err(|error: GraphPayloadError| errors::graph_payload::open_message(&error, path))
     }
 
@@ -96,7 +96,7 @@ impl AppState {
     /// where, and never writes over the image. A failure leaves the current
     /// project.
     pub(super) fn open_figure(&mut self, path: &Path) {
-        let (project, report) = match self.figure_project(path) {
+        let (project, report, graph) = match self.figure_project(path) {
             Ok(read) => read,
             Err(message) => {
                 self.alert = Some(Alert {
@@ -119,7 +119,7 @@ impl AppState {
                 if let Some(text) = discarded_calculations_text(&report) {
                     self.warn(text);
                 }
-                self.opened_figure_graph = self.graphs().first().map(|(id, _)| *id);
+                self.opened_figure_graph = graph;
             }
             Err(error) => {
                 self.alert = Some(Alert {

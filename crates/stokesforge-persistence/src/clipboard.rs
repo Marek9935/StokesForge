@@ -244,6 +244,7 @@ fn decode_copies(
             transposes,
             window_geometries: Default::default(),
             column_widths: Default::default(),
+            document_graph: None,
             save_counter: 0,
         },
         Path::new("clipboard"),

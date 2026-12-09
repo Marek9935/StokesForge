@@ -597,6 +597,12 @@ impl ServedApp {
         self.pass_hook = Some(hook);
     }
 
+    /// What wakes the server thread, from any thread; `None` without a thread.
+    pub fn waker(&self) -> Option<Arc<dyn Fn() + Send + Sync>> {
+        let server = self.thread.waker()?;
+        Some(Arc::new(move || server.unpark()))
+    }
+
     /// For the bench: what a paint pass does after a gesture (the thread looks
     /// again), for a change made from a bench thread.
     #[doc(hidden)]

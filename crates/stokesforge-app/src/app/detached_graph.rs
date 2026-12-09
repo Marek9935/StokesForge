@@ -289,6 +289,9 @@ impl StokesForgeApp {
         super::window_band::stop_keys(&ctx);
         super::shortcuts::refuse_quit_in_detached(&ctx);
         begin_file_drop(&ctx);
+        // The caller of an edited object asked to finish: the text typed here is
+        // committed first (#577).
+        self.serve_object_finish(&ctx);
         if self.detached_graphs.contains_key(&graph) {
             // One entry in the application: a press here ends the entry held by
             // a workbook, before this window paints. Under the window's own

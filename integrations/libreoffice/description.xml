@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- @VERSION@ is replaced by StokesForge with its own version when it builds the .oxt. -->
+<description xmlns="http://openoffice.org/extensions/description/2006">
+ <identifier value="org.stokesforge.libreoffice"/>
+ <version value="@VERSION@"/>
+ <display-name><name lang="en">StokesForge</name></display-name>
+</description>

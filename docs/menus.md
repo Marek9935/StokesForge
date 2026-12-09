@@ -82,7 +82,11 @@ An empty section disappears with its separators.
 - **Detached windows**: same paints, same targets; the actions
   go up to the root like the others.
 
-## Run Script File (#552)
+## File menu in the window of an edited object (#577)
+
+While the window edits an object of another program's document, **Save** reads « Update in <document> » (« Update Document » without a name), **New ▸ New Project** and **Open…** are greyed, the reason in their tooltip. The toolbar buttons follow. After the document is closed the usual entries come back.
+
+## Run Script File (#552)## Run Script File (#552)
 
 - **File ▸ Run Script File…** sits at the end of the section of Open · Save ·
   Save As (the main actions on the project's files; the canonical order has no

@@ -355,7 +355,7 @@ pub fn save_with_geometries(
         _ => Path::new("."),
     };
 
-    let body = file_body(project, view, save_counter);
+    let body = file_body(project, view, save_counter, None);
 
     // Encoding should never fail for our own transport types
     // (no non-string key, no I/O involved); we still keep the
@@ -386,7 +386,12 @@ pub fn save_with_geometries(
 /// The body of a `.stf` for `project` and its view tables: shared by
 /// [`save_with_geometries`] and the graph payload (#576), which has neither a
 /// file nor a save counter.
-fn file_body(project: &Project, view: &ViewTables, save_counter: u64) -> FileBody {
+fn file_body(
+    project: &Project,
+    view: &ViewTables,
+    save_counter: u64,
+    document_graph: Option<NodeId>,
+) -> FileBody {
     let tree = project.tree();
     let nodes: Vec<NodeRecord> = tree
         .walk_all()
@@ -423,6 +428,7 @@ fn file_body(project: &Project, view: &ViewTables, save_counter: u64) -> FileBod
             .collect(),
         window_geometries,
         column_widths,
+        document_graph: document_graph.map(NodeId::raw),
     }
 }
 
@@ -512,7 +518,7 @@ pub fn load_with_limits(
         return Err(too_large(bytes.len() as u64));
     }
 
-    let (project, view, report, save_counter) = read_stf(&bytes, path, limits.max_cells)?;
+    let (project, view, report, save_counter, _mark) = read_stf(&bytes, path, limits.max_cells)?;
     track_counter(path, &project, save_counter);
     Ok((project, view, report))
 }
@@ -525,7 +531,7 @@ fn read_stf(
     bytes: &[u8],
     path: &Path,
     max_cells: u64,
-) -> PersistenceResult<(Project, ViewTables, LoadReport, u64)> {
+) -> PersistenceResult<(Project, ViewTables, LoadReport, u64, Option<NodeId>)> {
     let version = match version::read_header(bytes) {
         version::Header::NotStokesForge => {
             return Err(PersistenceError::NotAStokesForgeFile {
@@ -560,6 +566,7 @@ fn read_stf(
         .map_err(|source| classify_body_error(source, path))?;
 
     let save_counter = body.save_counter;
+    let body_document_graph = body.document_graph;
     let raw_geometries = std::mem::take(&mut body.window_geometries);
     let raw_widths = std::mem::take(&mut body.column_widths);
     for &id in raw_geometries
@@ -601,7 +608,8 @@ fn read_stf(
         window_geometries: geometries,
         column_widths,
     };
-    Ok((project, view, report, save_counter))
+    let document_graph = body_document_graph.map(NodeId::from_raw);
+    Ok((project, view, report, save_counter, document_graph))
 }
 
 /// Classifies a body decoding error: an unknown **enum variant**
@@ -1043,6 +1051,7 @@ mod tests {
             next_id_hint: 2, // behind: the largest id present is 5
             nodes: vec![root, child],
             save_counter: 0,
+            document_graph: None,
             saved_colors: Default::default(),
             project_themes: Default::default(),
             manual_order_folders: Default::default(),
@@ -1074,6 +1083,7 @@ mod tests {
             next_id_hint: 3,
             nodes: vec![root, orphan],
             save_counter: 0,
+            document_graph: None,
             saved_colors: Default::default(),
             project_themes: Default::default(),
             manual_order_folders: Default::default(),
@@ -1122,6 +1132,7 @@ mod tests {
             next_id_hint: 3,
             nodes: vec![root, orphan],
             save_counter: 0,
+            document_graph: None,
             saved_colors: Default::default(),
             project_themes: Default::default(),
             manual_order_folders: Default::default(),
@@ -1145,6 +1156,7 @@ mod tests {
             next_id_hint: 2,
             nodes: vec![a, b],
             save_counter: 0,
+            document_graph: None,
             saved_colors: Default::default(),
             project_themes: Default::default(),
             manual_order_folders: Default::default(),
@@ -1177,6 +1189,7 @@ mod tests {
             next_id_hint: 2,
             nodes: vec![root],
             save_counter: 0,
+            document_graph: None,
             saved_colors: Default::default(),
             project_themes: Default::default(),
             manual_order_folders: Default::default(),
@@ -1228,6 +1241,7 @@ mod tests {
             next_id_hint: 3,
             nodes: vec![root, column],
             save_counter: 0,
+            document_graph: None,
             saved_colors: Default::default(),
             project_themes: Default::default(),
             manual_order_folders: Default::default(),
@@ -1569,6 +1583,7 @@ mod tests {
                 folder_record(2, "Folder", vec![]),
             ],
             save_counter: 0,
+            document_graph: None,
             saved_colors: Default::default(),
             project_themes: Default::default(),
             manual_order_folders: Default::default(),
@@ -1764,6 +1779,7 @@ mod tests {
                 node(5, "A", 3, column(0.0, Some(parts), remote)),
             ],
             save_counter: 0,
+            document_graph: None,
             saved_colors: Default::default(),
             project_themes: Default::default(),
             manual_order_folders: Default::default(),

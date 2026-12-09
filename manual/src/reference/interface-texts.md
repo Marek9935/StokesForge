@@ -202,6 +202,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Show Metadata Row | Afficher la ligne Métadonnées |
 | Show x' Row | Afficher la ligne x' |
 | Sort | Trier |
+| StokesForge | StokesForge |
 | StokesForge — Project Manager | StokesForge — Gestionnaire de projet |
 | SVG Text | Texte SVG |
 | Text | Texte |
@@ -219,6 +220,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Ungroup | Dissoudre le groupe |
 | Unsaved Changes | Modifications non enregistrées |
 | Untitled project | Projet sans titre |
+| Update Document | Mettre à jour le document |
 | Vertical Center | Centre vertical |
 | View | Affichage |
 | WHAT I FOUND IN THE FILE | CE QUE J'AI TROUVÉ DANS LE FICHIER |

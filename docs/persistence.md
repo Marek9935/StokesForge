@@ -932,6 +932,32 @@ file again drops the bar without a message. Witness
 `tests/witnesses/v1/project.stf` regenerated with a two-segment chained bar;
 unit test `a_color_bar_round_trips_and_keeps_unknown_choices` in `convert.rs`.
 
+## The graph of a document: additive field (#577)
+
+`FileBody` gained `document_graph` (`Option<u64>`, the raw identifier of a
+graph), `#[serde(default, skip_serializing_if = "Option::is_none")]`, placed
+before `window_geometries` and `save_counter`. It says which graph a document of
+another program (an OLE object in Impress, Word...) shows, because the "edit
+this object" mode sends the whole project back and the first graph in project
+order is then not always the one the document shows.
+
+- **Written only by a graph payload**: Copy Graph with Data and Include data
+  (`graph_payload::build_graph`: the graph of the figure) and the updates of the
+  mode (`graph_payload::build_project`: the original graph, whatever the user
+  added). An ordinary `.stf` never writes it, so its bytes do not change
+  (Save As from the window of an edited object is an ordinary `.stf`); the test
+  `an_ordinary_save_does_not_write_the_mark` holds it.
+- **One reading**: `graph_payload::decode_document` gives the graph of a decoded
+  payload: the one the field names if it is a graph, else the first graph in
+  project order (invariant 10: a mark that names nothing degrades, it does not
+  fail). File ▸ Open of an image, the edit mode, and the Office integrations
+  (#578, #579) all call it. The fallback serves reading only: a graph the user
+  deleted refuses the update, it is never replaced by another one.
+- `PAYLOAD_VERSION` and `FORMAT_VERSION` did not move; an older reader that
+  saves the file again drops the field without a message, and shows the first
+  graph. The witnesses `tests/witnesses/v1/*` are untouched and still read; the
+  new witness is `tests/document_graph.rs`.
+
 ## Axis title: one text, folded at load (#506)
 
 The axis title is one free text. `AxisSpecRecord` keeps its `label` and `unit`

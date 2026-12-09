@@ -344,22 +344,6 @@ pub(super) fn published_auto_margins(ctx: &egui::Context) -> stokesforge_render:
         .unwrap_or_default()
 }
 
-fn data_copy_id() -> egui::Id {
-    egui::Id::new("stokesforge_graph_data_copy")
-}
-
-/// Publishes whether a copied figure can carry data (#576), every frame by the
-/// root, for the right-click of a window that has no `AppState`.
-pub(super) fn publish_data_copy(ctx: &egui::Context, possible: bool) {
-    ctx.data_mut(|data| data.insert_temp(data_copy_id(), possible));
-}
-
-/// What [`publish_data_copy`] published; true before the first frame of the root.
-fn published_data_copy(ctx: &egui::Context) -> bool {
-    ctx.data(|data| data.get_temp(data_copy_id()))
-        .unwrap_or(true)
-}
-
 /// Body of [`graph_contents`], factored over a [`GraphView`] and a
 /// [`Snapshot`] already in hand rather than over `&AppState`/the table
 /// [`StokesForgeApp::graph_views`](crate::app::StokesForgeApp::graph_views): this is what lets
@@ -1127,12 +1111,8 @@ fn background_menu(
                 ui.close();
             }
             if ui
-                .add_enabled(
-                    published_data_copy(ui.ctx()),
-                    egui::Button::new(tr!("action-copy-graph-with-data")),
-                )
+                .button(tr!("action-copy-graph-with-data"))
                 .on_hover_text(tr!("action-copy-graph-with-data", "hint"))
-                .on_disabled_hover_text(tr!("action-copy-graph-with-data", "disabled"))
                 .clicked()
             {
                 if let Some(spec) = stokesforge_core::compose::current_plot_spec(tree, graph_id) {
@@ -2107,16 +2087,15 @@ pub(super) mod tests {
     }
 
     /// #576: the right-click Export ▸ pushes the copy with data with the graph
-    /// of the window, and nothing once the root says no format can carry data.
+    /// of the window, whatever the formats ticked (#577).
     #[test]
     fn right_click_export_copies_the_graph_with_data() {
         use super::super::test_support::{context as new_context, frame_of};
-        for possible in [true, false] {
+        {
             let (session, graph) = plotted_graph();
             let state = AppState::new(session.handle(), "test.stf".into()).unwrap();
             let context = new_context();
             context.all_styles_mut(|style| style.animation_time = 0.0);
-            publish_data_copy(&context, possible);
             let view = std::cell::RefCell::new(GraphView::new());
             let actions = std::cell::RefCell::new(Vec::new());
             let paint = |events| {
@@ -2167,15 +2146,11 @@ pub(super) mod tests {
             click_at(&context, at, egui::Modifiers::NONE, |_, events| {
                 paint(events)
             });
-            let expected = if possible {
-                vec![Action::CopyGraphWithData {
-                    graph,
-                    spec: Box::new(view.borrow().framed_spec(&spec)),
-                }]
-            } else {
-                Vec::new()
-            };
-            assert_eq!(*actions.borrow(), expected, "possible: {possible}");
+            let expected = vec![Action::CopyGraphWithData {
+                graph,
+                spec: Box::new(view.borrow().framed_spec(&spec)),
+            }];
+            assert_eq!(*actions.borrow(), expected);
             session.shutdown().unwrap();
         }
     }

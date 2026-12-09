@@ -367,6 +367,11 @@ pub struct BarEnv {
     pub undo_label: Option<String>,
     pub redo_label: Option<String>,
     pub new_project_enabled: bool,
+    /// Why New Project and Open are greyed while the window edits an object of
+    /// another program's document (#577).
+    pub replace_blocked: Option<String>,
+    /// The Save entry, when it updates a document instead (#577).
+    pub save_label: Option<String>,
     /// A script is running: *Save* is greyed out (#315).
     pub save_blocked: bool,
     /// A graph is in the foreground (otherwise *Export* is greyed out, as the
@@ -413,7 +418,11 @@ pub fn bar_contents(
                 Icon::NewProject,
                 IconRole::Neutral,
                 tr!("action-new-project"),
-                Some(tr!("action-new-project", "hint")),
+                Some(
+                    env.replace_blocked
+                        .clone()
+                        .unwrap_or_else(|| tr!("action-new-project", "hint")),
+                ),
                 &shortcuts.new_project,
                 env.new_project_enabled,
             ) {
@@ -475,9 +484,9 @@ pub fn bar_contents(
                 Icon::Open,
                 IconRole::Neutral,
                 tr!("action-open"),
-                None,
+                env.replace_blocked.clone(),
                 &shortcuts.open,
-                true,
+                env.replace_blocked.is_none(),
             ) {
                 requests.push(ToolbarRequest::Open);
             }
@@ -485,7 +494,7 @@ pub fn bar_contents(
                 ui,
                 Icon::Save,
                 IconRole::Neutral,
-                tr!("action-save"),
+                env.save_label.clone().unwrap_or_else(|| tr!("action-save")),
                 env.save_blocked.then(|| tr!("disabled-script-running")),
                 &shortcuts.save,
                 !env.save_blocked,

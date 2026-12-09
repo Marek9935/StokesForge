@@ -131,7 +131,11 @@ impl StokesForgeApp {
                                 .shortcut_text(ctx.format_shortcut(&SHORTCUT_NEW_PROJECT)),
                         )
                         .on_hover_text(tr!("action-new-project", "hint"))
-                        .on_disabled_hover_text(tr!("disabled-new-project-busy"))
+                        .on_disabled_hover_text(
+                            self.state
+                                .replace_project_blocked()
+                                .unwrap_or_else(|| tr!("disabled-new-project-busy")),
+                        )
                         .clicked()
                     {
                         actions.push(Action::NewProject {
@@ -227,11 +231,14 @@ impl StokesForgeApp {
                 });
             });
             sections.section(ui, true, |ui| {
+                let replace_blocked = self.state.replace_project_blocked();
                 if ui
-                    .add(
+                    .add_enabled(
+                        replace_blocked.is_none(),
                         egui::Button::new(tr!("action-open"))
                             .shortcut_text(ctx.format_shortcut(&SHORTCUT_OPEN)),
                     )
+                    .on_disabled_hover_text(replace_blocked.unwrap_or_default())
                     .clicked()
                 {
                     self.choose_open_path(actions);
@@ -240,8 +247,12 @@ impl StokesForgeApp {
                 if ui
                     .add_enabled(
                         !self.state.script_running(),
-                        egui::Button::new(tr!("action-save"))
-                            .shortcut_text(ctx.format_shortcut(&SHORTCUT_SAVE)),
+                        egui::Button::new(
+                            self.state
+                                .object_save_label()
+                                .unwrap_or_else(|| tr!("action-save")),
+                        )
+                        .shortcut_text(ctx.format_shortcut(&SHORTCUT_SAVE)),
                     )
                     .on_disabled_hover_text(tr!("disabled-script-running"))
                     .clicked()
@@ -703,12 +714,8 @@ impl StokesForgeApp {
                         ui.close();
                     }
                     if ui
-                        .add_enabled(
-                            self.state.can_copy_graph_with_data(),
-                            egui::Button::new(tr!("action-copy-graph-with-data")),
-                        )
+                        .button(tr!("action-copy-graph-with-data"))
                         .on_hover_text(tr!("action-copy-graph-with-data", "hint"))
-                        .on_disabled_hover_text(tr!("action-copy-graph-with-data", "disabled"))
                         .clicked()
                     {
                         self.request_graph_copy_with_data(graph, actions);
@@ -2762,7 +2769,7 @@ mod tests {
     }
 
     /// #576: "Copy Graph with Data" pushes its own action, with the framing of
-    /// the view, and is greyed out when only PDF is copied.
+    /// the view, and is never greyed out (#577).
     #[test]
     fn copy_graph_with_data_is_in_the_graph_menu() {
         use stokesforge_app_state::preferences::{CopyFormat, CopyFormatEntry};
@@ -2785,6 +2792,8 @@ mod tests {
             }]
         );
         assert_closed(&mut app, &ctx, tab);
+        // Never greyed any more, even with only PDF ticked (#577): the drawing
+        // for LibreOffice carries the object whatever the formats.
         app.state.dispatch(Action::SetCopyFormats(
             [CopyFormat::Svg, CopyFormat::Png, CopyFormat::Pdf]
                 .map(|format| CopyFormatEntry {
@@ -2794,8 +2803,40 @@ mod tests {
                 .to_vec(),
         ));
         let (_, menu) = open_path(&mut app, tab, &path);
-        assert!(!active(&menu, &tr!("action-copy-graph-with-data")).enabled);
+        assert!(active(&menu, &tr!("action-copy-graph-with-data")).enabled);
         assert!(active(&menu, &tr!("action-copy-graph")).enabled);
+        session.shutdown().unwrap();
+    }
+
+    /// #577: in the window that edits an object of a document, the Save entry
+    /// says where it saves and New Project and Open are greyed with the reason;
+    /// once the document is gone they are what they were.
+    #[test]
+    fn the_file_menu_of_an_edited_object_updates_the_document_and_greys_new_and_open() {
+        let (session, _, graph) = bench();
+        let tree = session.handle().snapshot().unwrap().tree;
+        let object = stokesforge_app_state::state::object_for_tests(&tree, graph);
+        let mut state = AppState::new(session.handle(), String::new()).unwrap();
+        state
+            .open_object(&object, Some("Slides.odp".into()))
+            .expect("readable");
+        let mut app = StokesForgeApp::new(state);
+        let (ctx, menu) = open_menu(&mut app, None, &tr!("menu-file"));
+        let update = tr!("action-update-object", document = "Slides.odp");
+        assert!(active(&menu, &update).enabled);
+        assert!(
+            menu.iter().all(|entry| entry.label != tr!("action-save")),
+            "{menu:#?}"
+        );
+        assert!(!active(&menu, &tr!("action-open")).enabled);
+        let new = open_path(&mut app, None, &[tr!("menu-file"), tr!("menu-new")]).1;
+        assert!(!active(&new, &tr!("action-new-project")).enabled);
+        // The document is gone: ordinary entries again.
+        app.state.object_caller_gone();
+        let (_, menu) = open_menu(&mut app, None, &tr!("menu-file"));
+        assert!(active(&menu, &tr!("action-save")).enabled);
+        assert!(active(&menu, &tr!("action-open")).enabled);
+        let _ = ctx;
         session.shutdown().unwrap();
     }
 

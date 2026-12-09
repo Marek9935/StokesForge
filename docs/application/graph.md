@@ -431,18 +431,64 @@ so the data are taken after a recalculation. The SVG and the PNG then carry the
 graph payload (`persistence.md`, "Graph payload"); the PDF is byte for byte the
 one of "Copy Graph". The carried graph takes the framing of the image (a view
 neither zoomed nor panned leaves the axes on Auto) and keeps its stale warning
-even when the image is copied without it; the project does not change. Greyed
-out when neither SVG nor PNG is among the copied formats
-(`AppState::can_copy_graph_with_data`; the right-click of a detached window
-reads what `publish_data_copy` published). Data over 64 MiB, or that cannot be
-built, leave the plain image and an orange message.
+even when the image is copied without it; the project does not change. Never
+greyed out (#577): with only PDF ticked, nothing carries the data in an image,
+but LibreOffice still gets its object (below). Data over 64 MiB, or that cannot
+be built, leave the plain image and an orange message.
 
 This copy also offers a LibreOffice drawing
 (`stokesforge_clipboard::mime::DRAWING`, `Drawing Format` on Windows,
-`figure_drawing::drawing_document`): a flat ODF drawing holding the SVG, else
-the PNG, at the physical size of the figure. Impress and Draw re-encode a pasted
-`image/svg+xml` or `image/png`, data lost, but keep the picture of a pasted
-drawing byte for byte. macOS has no such type.
+`figure_drawing::drawing_document`): a flat ODF drawing whose frame holds, **in
+this order** (measured: with the picture first LibreOffice loses the object),
+a `draw:object-ole` (base64 of `ole_object::write(payload)`, #610) and a
+`draw:image` with the PLAIN SVG preview (no payload inside; the PNG when the SVG
+cannot be drawn; when SVG is not ticked an SVG is rendered for the drawing
+alone), at the physical size of the figure. Impress and Draw re-encode a pasted
+`image/svg+xml` or `image/png`, data lost, but keep the object of a pasted
+drawing byte for byte, through `.odp` and `.pptx`. macOS has no such type.
+
+**Edit this object** (#577, shared with #579): `stokesforge-app --edit-object
+<folder>/object.bin [--document <name>]` is started by another program (the
+LibreOffice module, later the COM server) on the graph of a document. It skips
+`startup::plan`, the first-run marker and `scan_recovery`, opens the project of
+the object (`ole_object::read`, else a bare `SFGP` envelope, told by content;
+`graph_payload::decode_document` names the graph shown) untitled and clean, and
+shows that graph. The neutral core is `state/object_edit.rs` (knows no file, no
+LibreOffice, no COM); the file transport is `object_files.rs`, a thread with its
+own channels (`ObjectWire`), so no disk work or waiting runs under the state
+lock or on the interface thread.
+
+- Ctrl+S, File ▸ Save and the Save button update the document at once, with no
+  confirmation (not even for a calculation out of date). The update holds the
+  **whole project** (`graph_payload::build_project`, marked with
+  `document_graph`), the plain SVG and a 300 dpi PNG of the ORIGINAL graph framed as
+  the window shows it, and its size in points. The project counts as saved only
+  when the caller answers `delivered`; a `failed` keeps it unsaved; a late
+  `delivered` still counts.
+- Closing the window (cross, Ctrl+Q, Quit) sends what is not sent and closes once
+  accepted; nothing changed, nothing sent. A failed send (no answer in 15 s, over
+  64 MiB, graph deleted) keeps the window and the NEXT close asks the usual
+  question. A text being typed on the graph (a title, a note: it lives only in
+  the window) is committed first (`commit_view_entries`, for Save, Save As and
+  the close). `finish` (the caller's: the document is closing) does the same as a
+  close: it cancels a Properties preview not validated with OK, asks the window
+  to commit the typed text on its next pass (`take_object_finish_request`,
+  `serve_object_finish`, served by the root or a detached graph window) and goes
+  on by itself after about 2 s if no window passes (a hidden window on Wayland may
+  get none). A `finish` that cannot be carried out (graph deleted, over the cap,
+  no picture, update refused) leaves the window open and says why
+  (`take_object_finish_refusal`; the file transport writes `finished.txt` =
+  `refused <cause>`, the LibreOffice module then creates `gone` and lets the
+  document close). `gone` keeps the window, Save behaves as Save As.
+- While a long recalculation has not reached the snapshot (`applied_revision`
+  ahead), a send is deferred (status "sending") and goes by itself, once, when it
+  ends (`release_deferred_send`, from `finish_recalc` and `poll_object_link`);
+  a close or `finish` waits for it. Only the update in flight can refuse a close:
+  the late failure of an older one is dropped.
+- The graph deleted: update refused, "undo the deletion". Over the cap: refused,
+  the old object stays. New Project and Open are greyed (`can_new_project` is
+  false while linked; `replace_project_blocked` gives the reason).
+- Exit code: 0 at least one update accepted, 10 none, 11 unreadable object.
 
 **Export with data** (#576): every Export Graph… entry opens the Export Graph
 window (`Action::AskExportGraph`, `export_window.rs`), then the system picker.

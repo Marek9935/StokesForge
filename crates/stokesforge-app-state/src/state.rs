@@ -104,6 +104,14 @@ mod import_grid;
 mod import_plans;
 mod import_template;
 mod import_tocheck;
+mod object_edit;
+pub mod office_module;
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub use object_edit::object_for_tests;
+pub use object_edit::{
+    object_wire, CallerEvent, LinkEnds, ObjectUpdate, ObjectWire, UpdateFailure,
+};
 mod server;
 mod theme_gestures;
 mod theme_manager;
@@ -1618,6 +1626,10 @@ pub enum Action {
     /// Opens a folder in the system's file manager (#148). Handled by the window
     /// layer, which creates the folder if it is missing; the state does nothing.
     OpenFolder(PathBuf),
+    /// Installs, updates, removes or looks at the LibreOffice module (#577).
+    /// Handled by the window layer, which owns the system the job runs on; the
+    /// state does nothing.
+    OfficeModule(office_module::OfficeJob),
     /// Shows or hides the formula syntax help icon (#148).
     SetShowFormulaHelp(bool),
     /// The "?" icon of the `F(x)=` cell while it is edited (#404).
@@ -3819,6 +3831,10 @@ pub struct AppState {
     export_graph_window: Option<crate::export_window::ExportGraphWindow>,
     /// An image with data a drop asks to open (#576).
     figure_to_open: Option<PathBuf>,
+    /// The "edit this object" mode (#577), `None` in an ordinary session.
+    object_edit: Option<object_edit::ObjectEdit>,
+    /// The LibreOffice module section of Preferences (#577).
+    office_module: office_module::OfficeModule,
     /// The graph of the image just opened (#576).
     opened_figure_graph: Option<NodeId>,
     /// Nodes selected in the Project Manager, kept by the shell (#425): a new
@@ -4204,6 +4220,8 @@ impl AppState {
             pending_overwrite: None,
             export_graph_window: None,
             figure_to_open: None,
+            object_edit: None,
+            office_module: office_module::OfficeModule::default(),
             opened_figure_graph: None,
             pm_selection: Vec::new(),
             discarded_source: None,
@@ -7002,6 +7020,14 @@ impl AppState {
                 self.save();
             }
             Action::SaveAs { path } => self.save_as(path),
+            Action::NewProject { .. }
+            | Action::OpenProject { .. }
+            | Action::Load
+            | Action::RecoveryOpen(_)
+                if self.object_linked() =>
+            {
+                self.fail(tr!("disabled-object-edit-replace"));
+            }
             Action::Load => {
                 self.load();
             }
@@ -7020,6 +7046,8 @@ impl AppState {
                 if self.session_lost {
                     // Nothing to save or to ask: the model no longer exists.
                     self.quit_ready = true;
+                } else if self.object_close_applies() {
+                    self.object_close(pending_edits);
                 } else if self.quit_without_prompt {
                     self.perform_unsaved(UnsavedGesture::Quit);
                 } else {
@@ -8007,7 +8035,7 @@ impl AppState {
                 }
             }
             Action::SetDefaultFolder { kind, folder } => self.set_default_folder(kind, &folder),
-            Action::OpenFolder(_) => {}
+            Action::OpenFolder(_) | Action::OfficeModule(_) => {}
             Action::SetShowFormulaHelp(show) => {
                 if let Err(error) = self.object_manager_preferences.save_show_formula_help(show) {
                     self.fail(tr!(
@@ -9495,6 +9523,9 @@ impl AppState {
     /// Window title: project name, "•" while it is not saved (S-R15):
     /// "essai.stf • — StokesForge".
     pub fn window_title(&self) -> String {
+        if let Some(title) = self.object_window_title() {
+            return title;
+        }
         let name = if self.path.is_empty() {
             tr!("window-title-untitled")
         } else {
@@ -9653,6 +9684,23 @@ impl AppState {
         self.refresh();
         if end == Some(RecalcEnd::Stopped) {
             self.notice(tr!("status-recalc-stopped"));
+        }
+        // An update that Save asked for while the snapshot was behind (#577).
+        self.release_deferred_send();
+    }
+
+    /// For the tests of the "edit this object" mode: as if a long recalculation
+    /// had started (`true`: the snapshot stays one revision behind the commands
+    /// applied) or ended (`false`: the snapshot is the truth).
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn pretend_recalculation(&mut self, running: bool) {
+        if running {
+            self.recalc_since = Some(std::time::Instant::now());
+            self.applied_revision = self.snapshot.revision + 1;
+        } else {
+            self.recalc_since = None;
+            self.applied_revision = 0;
         }
     }
 
@@ -9828,6 +9876,10 @@ impl AppState {
             return false;
         }
         self.commit_open_entries();
+        // The editor of an object of a document: Save updates the document (#577).
+        if self.object_linked() {
+            return self.object_save();
+        }
         // Overwriting the source file of a read that discarded data would
         // delete it from disk: ask first (#309, F3). Waiting is not a
         // failure; `after_save` stays pending the answer.
@@ -9899,6 +9951,10 @@ impl AppState {
     /// of [`AppState::open_project`]); it is restored **after** `save`, whose
     /// pending gesture may change the project.
     fn save_as(&mut self, path: String) {
+        if self.object_linked() {
+            self.object_save_copy(&path);
+            return;
+        }
         let previous = std::mem::replace(&mut self.path, path);
         if !self.save() {
             if let Some(pending) = self.pending_discarded_save.as_mut() {
@@ -10351,15 +10407,6 @@ impl AppState {
         }
     }
 
-    /// Can a copied figure carry data? Only SVG and PNG can (#576), so one of
-    /// them must be among the copied formats.
-    pub fn can_copy_graph_with_data(&self) -> bool {
-        use crate::preferences::CopyFormat;
-        self.copy_formats()
-            .iter()
-            .any(|entry| entry.on && matches!(entry.format, CopyFormat::Svg | CopyFormat::Png))
-    }
-
     /// Lowers the cap of the data a copied figure carries (tests).
     #[doc(hidden)]
     pub fn set_graph_data_limit(&mut self, limit: usize) {
@@ -10466,6 +10513,47 @@ impl AppState {
         let mut carries_data = false;
         match payload {
             Some(Ok(payload)) => {
+                // The preview of the LibreOffice object is the plain picture,
+                // taken before the data go into the SVG and the PNG; with only
+                // PDF ticked an SVG is rendered for the drawing alone.
+                let plain = |wanted: bool| {
+                    figures
+                        .iter()
+                        .find(|figure| {
+                            matches!(figure.format, ExportFormat::Svg { .. }) == wanted
+                                && matches!(
+                                    figure.format,
+                                    ExportFormat::Svg { .. } | ExportFormat::Png { .. }
+                                )
+                        })
+                        .map(|figure| figure.bytes.clone())
+                };
+                let preview = plain(true)
+                    .map(|bytes| ("image/svg+xml", bytes))
+                    .or_else(|| {
+                        let svg = ExportFormat::Svg {
+                            text: stokesforge_render_svg::SvgTextMode::Text,
+                        };
+                        stokesforge_render_svg::export_bytes_many_with_texts(
+                            &plot,
+                            size,
+                            &measurer,
+                            &choice,
+                            &[svg],
+                            &texts,
+                        )
+                        .ok()
+                        .and_then(|mut done| done.pop())
+                        .and_then(Result::ok)
+                        .map(|bytes| ("image/svg+xml", bytes))
+                    })
+                    .or_else(|| plain(false).map(|bytes| ("image/png", bytes)));
+                if let Some((mime, bytes)) = preview {
+                    match crate::figure_drawing::drawing_document(&payload, mime, &bytes, size) {
+                        Ok(document) => drawing = Some(document),
+                        Err(err) => data_error = Some(err),
+                    }
+                }
                 for figure in &mut figures {
                     let embedded = match figure.format {
                         ExportFormat::Svg { .. } => embed_svg(&figure.bytes, &payload),
@@ -10480,26 +10568,7 @@ impl AppState {
                         Err(err) => data_error = Some(err),
                     }
                 }
-                // The SVG if it is there, else the PNG.
-                let picture = figures
-                    .iter()
-                    .find(|figure| matches!(figure.format, ExportFormat::Svg { .. }))
-                    .or_else(|| {
-                        figures
-                            .iter()
-                            .find(|figure| matches!(figure.format, ExportFormat::Png { .. }))
-                    });
-                if let Some(picture) = picture.filter(|_| carries_data) {
-                    let mime = match picture.format {
-                        ExportFormat::Svg { .. } => "image/svg+xml",
-                        _ => "image/png",
-                    };
-                    drawing = Some(crate::figure_drawing::drawing_document(
-                        mime,
-                        &picture.bytes,
-                        size,
-                    ));
-                }
+                carries_data |= drawing.is_some();
             }
             Some(Err(err)) => data_error = Some(err),
             None => {}
@@ -10635,6 +10704,7 @@ impl AppState {
     /// on the old project, nor interrupt a macro.
     pub fn can_new_project(&self) -> bool {
         !self.script_running()
+            && !self.object_linked()
             && self.import_job.is_none()
             && !self.import_applying
             && !self.snapshot.history.in_macro
@@ -10746,7 +10816,7 @@ impl AppState {
             UnsavedChoice::Discard => self.perform_unsaved(gesture),
             UnsavedChoice::Save => {
                 self.after_save = Some(gesture);
-                if !self.path.is_empty() {
+                if !self.path.is_empty() || self.object_linked() {
                     self.save();
                 }
             }
@@ -10780,11 +10850,17 @@ impl AppState {
             .tree
             .node(self.snapshot.tree.root())
             .is_some_and(|node| !node.children().is_empty());
-        let changed = self
-            .saved_revision
-            .map_or(has_content || revision != 0, |saved| {
-                saved != (revision, self.snapshot.geometry_revision)
-            });
+        // The editor of an object of a document (#577) sends back the model, not
+        // the place of its windows: a window that moves is no change to send.
+        let changed = if self.object_edit.is_some() {
+            self.saved_revision
+                .is_none_or(|(saved, _)| saved != revision)
+        } else {
+            self.saved_revision
+                .map_or(has_content || revision != 0, |saved| {
+                    saved != (revision, self.snapshot.geometry_revision)
+                })
+        };
         changed
             || pending_edits
             || self.editing.is_some()

@@ -40,6 +40,9 @@ use stokesforge_app_state::i18n::{self, Language};
 use stokesforge_app_state::length_unit::LengthUnit;
 use stokesforge_app_state::preferences::{CopyFormat, CopyFormatEntry, ObjectManagerGroup};
 use stokesforge_app_state::quantities;
+use stokesforge_app_state::state::office_module::{
+    OfficeJob, OfficeModule, OfficeNotice, OfficeStatus,
+};
 use stokesforge_app_state::state::{Action, AppState, PNG_EXPORT_SCALES};
 use stokesforge_app_state::tr;
 use stokesforge_plot::LegendTextFrom;
@@ -594,6 +597,18 @@ fn export_page(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Action>) {
         if let Some((from, to)) = reorder_move(&ctx, &ids, over) {
             move_before(&mut entries, from, to);
         }
+        let module = state.office_module();
+        if module.shown() {
+            // Looked at once when the page is opened, never on a timer: `unopkg`
+            // is slow and hangs while LibreOffice runs.
+            if page_newly_shown(&ctx, egui::Id::new("preferences_office_module_seen")) {
+                actions.push(Action::OfficeModule(OfficeJob::Look));
+            }
+            rows.row(tr!("preferences-office-module"), |ui| {
+                office_module_row(ui, module, actions);
+            });
+            rows.note(tr!("preferences-office-module-note"));
+        }
     });
     if svg_mode != svg_before {
         actions.push(Action::SetSvgTextMode(svg_mode));
@@ -604,6 +619,73 @@ fn export_page(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Action>) {
     if entries != before {
         actions.push(Action::SetCopyFormats(entries));
     }
+}
+
+/// Is this the first pass in which the page is painted since it was last away?
+/// The passes numbered one after another are one continuous stay on the page.
+fn page_newly_shown(ctx: &egui::Context, id: egui::Id) -> bool {
+    let now = ctx.cumulative_pass_nr();
+    let last: Option<u64> = ctx.data(|data| data.get_temp(id));
+    ctx.data_mut(|data| data.insert_temp(id, now));
+    last.is_none_or(|last| now > last + 1)
+}
+
+/// The status of the LibreOffice module and the buttons its status allows (#577).
+/// While a job runs the buttons stay but are greyed; a failure shows its reason
+/// in place of the status and leaves the buttons the status had.
+fn office_module_row(ui: &mut egui::Ui, module: &OfficeModule, actions: &mut Vec<Action>) {
+    let running = module.running();
+    let status = module.status();
+    let text = match (running, module.notice(), status) {
+        (Some(OfficeJob::Install), ..) => tr!("office-module-installing"),
+        (Some(OfficeJob::Remove), ..) => tr!("office-module-removing"),
+        (Some(OfficeJob::Look), ..) | (None, None, OfficeStatus::Unknown) => {
+            tr!("office-module-checking")
+        }
+        (None, Some(OfficeNotice::Open), _) => tr!("office-module-close-office"),
+        (None, Some(OfficeNotice::Failed(failure)), _) => {
+            stokesforge_app_state::errors::office::error_message(failure)
+        }
+        (None, None, OfficeStatus::NoOffice) => tr!("office-module-no-office"),
+        (None, None, OfficeStatus::NotInstalled) => tr!("office-module-not-installed"),
+        (None, None, OfficeStatus::Installed) => tr!("office-module-installed"),
+        (None, None, OfficeStatus::OtherVersion(version)) => {
+            tr!("office-module-other-version", version = version.as_str())
+        }
+        (None, None, OfficeStatus::OfficeOpen) => tr!("office-module-unknown-open"),
+    };
+    let busy = running.is_some();
+    let (install, remove) = match status {
+        OfficeStatus::Installed => (None, true),
+        OfficeStatus::OtherVersion(_) => (Some(tr!("office-module-update")), true),
+        OfficeStatus::OfficeOpen => (Some(tr!("office-module-install")), true),
+        OfficeStatus::Unknown | OfficeStatus::NotInstalled | OfficeStatus::NoOffice => {
+            (Some(tr!("office-module-install")), false)
+        }
+    };
+    ui.horizontal(|ui| {
+        ui.label(text);
+        if let Some(label) = install {
+            if *status == OfficeStatus::NoOffice {
+                ui.add_enabled(false, egui::Button::new(label))
+                    .on_disabled_hover_text(tr!("disabled-office-module-no-office"));
+            } else if ui
+                .add_enabled(!busy, egui::Button::new(label))
+                .on_disabled_hover_text(tr!("disabled-office-module-busy"))
+                .clicked()
+            {
+                actions.push(Action::OfficeModule(OfficeJob::Install));
+            }
+        }
+        if remove
+            && ui
+                .add_enabled(!busy, egui::Button::new(tr!("office-module-remove")))
+                .on_disabled_hover_text(tr!("disabled-office-module-busy"))
+                .clicked()
+        {
+            actions.push(Action::OfficeModule(OfficeJob::Remove));
+        }
+    });
 }
 
 /// How often what the page shows about the disk is looked at again.
@@ -873,6 +955,8 @@ mod tests {
         state: AppState,
         /// Every action the window pushed, in order.
         seen: Vec<Action>,
+        /// What the LibreOffice module jobs run on (#577): never the real one.
+        office: std::sync::Arc<dyn stokesforge_app_state::state::office_module::OfficeSystem>,
     }
 
     fn bench() -> egui_kittest::Harness<'static, Bench> {
@@ -898,16 +982,22 @@ mod tests {
             .build_ui_state(
                 |ui, bench: &mut Bench| {
                     let mut actions = Vec::new();
+                    bench.state.poll_office_module();
                     preferences_window(ui.ctx(), &bench.state, &mut actions);
                     for action in actions {
                         bench.seen.push(action.clone());
-                        bench.state.dispatch(action);
+                        if let Action::OfficeModule(job) = action {
+                            bench.state.start_office_job(job, bench.office.clone());
+                        } else {
+                            bench.state.dispatch(action);
+                        }
                     }
                 },
                 Bench {
                     _session: session,
                     state,
                     seen: Vec::new(),
+                    office: std::sync::Arc::new(office_tests::Scripted::absent()),
                 },
             );
         harness
@@ -926,6 +1016,21 @@ mod tests {
             .iter()
             .map(|entry| (entry.format, entry.on))
             .collect()
+    }
+
+    /// A bench on the Export page with LibreOffice scripted by `office`.
+    fn office_bench(
+        office: std::sync::Arc<office_tests::Scripted>,
+    ) -> egui_kittest::Harness<'static, Bench> {
+        let mut harness = bench();
+        harness.state_mut().office = office;
+        harness
+            .state_mut()
+            .state
+            .set_office_module_shown_for_test(true);
+        go_to_export(&mut harness);
+        office_tests::settle(&mut harness);
+        harness
     }
 
     fn go_to_export(harness: &mut egui_kittest::Harness<'static, Bench>) {
@@ -1826,5 +1931,323 @@ mod tests {
                 6
             )))
         )));
+    }
+
+    /// The LibreOffice module section (#577), on a scripted LibreOffice.
+    mod office_tests {
+        use super::*;
+        use egui_kittest::kittest::NodeT as _;
+        use std::path::{Path, PathBuf};
+        use std::sync::{mpsc, Mutex};
+        use stokesforge_app_state::office_package::current_version;
+        use stokesforge_app_state::state::office_module::{
+            OfficeCause, OfficeJob, OfficeSystem, UnopkgOutput,
+        };
+
+        /// A LibreOffice that keeps what is "installed" in memory.
+        pub(super) struct Scripted {
+            unopkg: bool,
+            running: bool,
+            pub installed: Mutex<Option<String>>,
+            pub add_fails: Mutex<Option<OfficeCause>>,
+            pub calls: Mutex<Vec<String>>,
+            pub gate: Mutex<Option<mpsc::Receiver<()>>>,
+        }
+
+        impl Scripted {
+            pub fn absent() -> Self {
+                Self::with(false, false, None)
+            }
+            pub fn with(unopkg: bool, running: bool, installed: Option<&str>) -> Self {
+                Self {
+                    unopkg,
+                    running,
+                    installed: Mutex::new(installed.map(str::to_owned)),
+                    add_fails: Mutex::new(None),
+                    calls: Mutex::new(Vec::new()),
+                    gate: Mutex::new(None),
+                }
+            }
+            pub fn runs(&self, what: &str) -> usize {
+                self.calls
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|c| *c == what)
+                    .count()
+            }
+        }
+
+        impl OfficeSystem for Scripted {
+            fn find_unopkg(&self) -> Option<PathBuf> {
+                self.unopkg.then(|| PathBuf::from("/usr/bin/unopkg"))
+            }
+            fn office_running(&self) -> bool {
+                self.running
+            }
+            fn run_unopkg(&self, _: &Path, args: &[String]) -> Result<UnopkgOutput, OfficeCause> {
+                self.calls.lock().unwrap().push(args[0].clone());
+                if let Some(gate) = self.gate.lock().unwrap().take() {
+                    let _ = gate.recv();
+                }
+                let done = |code, stdout: String, stderr: &str| {
+                    Ok(UnopkgOutput {
+                        code: Some(code),
+                        stdout,
+                        stderr: stderr.to_owned(),
+                    })
+                };
+                match args[0].as_str() {
+                    "list" => match self.installed.lock().unwrap().clone() {
+                        Some(version) => done(
+                            0,
+                            format!(
+                                "Identifier: org.stokesforge.libreoffice\n  Version: {version}\n"
+                            ),
+                            "",
+                        ),
+                        None => done(1, String::new(), "There is no such extension deployed\n"),
+                    },
+                    "add" => match self.add_fails.lock().unwrap().clone() {
+                        Some(cause) => Err(cause),
+                        None => {
+                            *self.installed.lock().unwrap() = Some(current_version().to_owned());
+                            done(0, String::new(), "")
+                        }
+                    },
+                    _ => {
+                        *self.installed.lock().unwrap() = None;
+                        done(0, String::new(), "")
+                    }
+                }
+            }
+            fn stage_package(&self, _: &[u8]) -> std::io::Result<PathBuf> {
+                Ok(PathBuf::from("/tmp/stokesforge.oxt"))
+            }
+            fn unstage_package(&self, _: &Path) {}
+            fn program(&self) -> PathBuf {
+                PathBuf::from("/opt/stokesforge/current/stokesforge-app")
+            }
+        }
+
+        /// Runs frames until no job is under way (the reply comes from a thread).
+        pub(super) fn settle(harness: &mut egui_kittest::Harness<'static, Bench>) {
+            for _ in 0..5000 {
+                harness.step();
+                if harness.state().state.office_module().running().is_none() {
+                    break;
+                }
+                std::thread::yield_now();
+            }
+            harness.run();
+        }
+
+        fn present(harness: &egui_kittest::Harness<'static, Bench>, key: &str) -> bool {
+            harness.query_by_label(&tr_key(key)).is_some()
+        }
+
+        fn tr_key(key: &str) -> String {
+            match key {
+                "install" => tr!("office-module-install"),
+                "update" => tr!("office-module-update"),
+                "remove" => tr!("office-module-remove"),
+                _ => unreachable!(),
+            }
+        }
+
+        fn enabled(harness: &egui_kittest::Harness<'static, Bench>, label: &str) -> bool {
+            !harness.get_by_label(label).accesskit_node().is_disabled()
+        }
+
+        /// Each status paints its own set of buttons, and only those.
+        /// Witness: painting Remove for every status fails the first two cases.
+        #[test]
+        fn each_status_paints_its_own_buttons() {
+            // (scripted LibreOffice, status text, install?, update?, remove?)
+            let version = current_version();
+            let cases = [
+                (
+                    Scripted::with(true, false, None),
+                    tr!("office-module-not-installed"),
+                    true,
+                    false,
+                    false,
+                ),
+                (
+                    Scripted::with(true, false, Some(version)),
+                    tr!("office-module-installed"),
+                    false,
+                    false,
+                    true,
+                ),
+                (
+                    Scripted::with(true, false, Some("0.0.1")),
+                    tr!("office-module-other-version", version = "0.0.1"),
+                    false,
+                    true,
+                    true,
+                ),
+                (
+                    Scripted::with(false, false, None),
+                    tr!("office-module-no-office"),
+                    true,
+                    false,
+                    false,
+                ),
+                (
+                    Scripted::with(true, true, None),
+                    tr!("office-module-unknown-open"),
+                    true,
+                    false,
+                    true,
+                ),
+            ];
+            for (office, status, install, update, remove) in cases {
+                let harness = office_bench(std::sync::Arc::new(office));
+                harness.get_by_label(&status);
+                assert_eq!(present(&harness, "install"), install, "{status}");
+                assert_eq!(present(&harness, "update"), update, "{status}");
+                assert_eq!(present(&harness, "remove"), remove, "{status}");
+            }
+        }
+
+        /// No LibreOffice: Install is greyed, with its reason as tooltip text.
+        #[test]
+        fn without_libreoffice_install_is_greyed() {
+            let harness = office_bench(std::sync::Arc::new(Scripted::absent()));
+            assert!(!enabled(&harness, &tr!("office-module-install")));
+        }
+
+        /// Install then Remove from the buttons: after each job the status is
+        /// read again, and the buttons follow.
+        #[test]
+        fn install_and_remove_read_the_status_again() {
+            let office = std::sync::Arc::new(Scripted::with(true, false, None));
+            let mut harness = office_bench(office.clone());
+            assert_eq!(office.runs("list"), 1, "one look when the page opens");
+            harness.get_by_label(&tr!("office-module-install")).click();
+            settle(&mut harness);
+            assert_eq!(office.runs("add"), 1);
+            assert_eq!(office.runs("list"), 2, "looked at again after the add");
+            harness.get_by_label(&tr!("office-module-installed"));
+            assert!(!present(&harness, "install") && present(&harness, "remove"));
+            harness.get_by_label(&tr!("office-module-remove")).click();
+            settle(&mut harness);
+            assert_eq!(office.runs("remove"), 1, "Remove asks nothing");
+            assert_eq!(office.runs("list"), 3);
+            harness.get_by_label(&tr!("office-module-not-installed"));
+        }
+
+        /// While a job runs the buttons are greyed and the status says what is done;
+        /// a second click does nothing.
+        #[test]
+        fn a_running_job_greys_the_buttons() {
+            let office = std::sync::Arc::new(Scripted::with(true, false, Some("0.0.1")));
+            let mut harness = office_bench(office.clone());
+            let (release, gate) = mpsc::channel();
+            *office.gate.lock().unwrap() = Some(gate);
+            harness.get_by_label(&tr!("office-module-remove")).click();
+            for _ in 0..20 {
+                harness.step();
+            }
+            harness.get_by_label(&tr!("office-module-removing"));
+            assert!(!enabled(&harness, &tr!("office-module-remove")));
+            assert!(!enabled(&harness, &tr!("office-module-update")));
+            release.send(()).unwrap();
+            settle(&mut harness);
+            assert_eq!(office.runs("remove"), 1);
+            harness.get_by_label(&tr!("office-module-not-installed"));
+        }
+
+        /// A failure puts its reason in the status and brings the buttons back.
+        #[test]
+        fn a_failure_shows_its_reason_and_keeps_the_buttons() {
+            let office = std::sync::Arc::new(Scripted::with(true, false, None));
+            let mut harness = office_bench(office.clone());
+            *office.add_fails.lock().unwrap() = Some(OfficeCause::TimedOut);
+            harness.get_by_label(&tr!("office-module-install")).click();
+            settle(&mut harness);
+            harness.get_by_label(&tr!(
+                "error-office-install",
+                cause = tr!("error-office-timed-out")
+            ));
+            assert!(enabled(&harness, &tr!("office-module-install")));
+            assert!(!present(&harness, "remove"));
+        }
+
+        /// LibreOffice open: nothing is run, the page asks to close it.
+        #[test]
+        fn an_open_libreoffice_asks_to_close_it() {
+            let office = std::sync::Arc::new(Scripted::with(true, true, None));
+            let mut harness = office_bench(office.clone());
+            harness.get_by_label(&tr!("office-module-install")).click();
+            settle(&mut harness);
+            harness.get_by_label(&tr!("office-module-close-office"));
+            assert_eq!(office.runs("add") + office.runs("list"), 0);
+        }
+
+        /// One look per visit of the page, never on a timer.
+        #[test]
+        fn the_page_looks_once_per_visit() {
+            let office = std::sync::Arc::new(Scripted::with(true, false, None));
+            let mut harness = office_bench(office.clone());
+            for _ in 0..30 {
+                harness.step();
+            }
+            assert_eq!(office.runs("list"), 1);
+            harness.get_by_label(&tr!("preferences-general")).click();
+            harness.run();
+            go_to_export(&mut harness);
+            settle(&mut harness);
+            assert_eq!(office.runs("list"), 2);
+            assert_eq!(
+                harness
+                    .state()
+                    .seen
+                    .iter()
+                    .filter(|a| **a == Action::OfficeModule(OfficeJob::Look))
+                    .count(),
+                2
+            );
+        }
+
+        /// The shell runs a job on its own `office_system`, never anywhere else.
+        #[test]
+        fn the_shell_starts_the_job_on_its_system() {
+            let dir = tempfile::tempdir().unwrap();
+            let (session, mut app) = app_on_file(&dir.path().join("preferences.json"));
+            let office = std::sync::Arc::new(Scripted::with(true, false, None));
+            app.office_system = office.clone();
+            app.state.set_office_module_shown_for_test(true);
+            let ctx = egui::Context::default();
+            app.dispatch_actions(&ctx, vec![Action::OfficeModule(OfficeJob::Look)]);
+            while app.state.office_module().running().is_some() {
+                app.state.poll_office_module();
+                std::thread::yield_now();
+            }
+            assert_eq!(office.runs("list"), 1);
+            session.shutdown().unwrap();
+        }
+
+        /// Off Linux the section is not there at all.
+        #[test]
+        fn nothing_is_shown_off_linux() {
+            let mut harness = bench();
+            harness
+                .state_mut()
+                .state
+                .set_office_module_shown_for_test(false);
+            go_to_export(&mut harness);
+            assert!(harness
+                .query_by_label(&tr!("preferences-office-module"))
+                .is_none());
+            assert!(harness.state().seen.is_empty());
+            harness
+                .state_mut()
+                .state
+                .set_office_module_shown_for_test(true);
+            harness.run();
+            harness.get_by_label(&tr!("preferences-office-module"));
+        }
     }
 }
