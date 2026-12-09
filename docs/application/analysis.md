@@ -114,7 +114,8 @@ The mathematical processing interface is split as follows:
   by the column integral). Only a TRUE overflow is `NaN`, for each range area, the
   total and a cumulative cell alike. An X step, the extent of the line term or a partial
   sum that overflows does not lose a finite area either: when the plain sum is not finite
-  it is redone on X and Y divided by exact powers of two and scaled back (#603).
+  it is redone on X and Y divided by exact powers of two and scaled back (#603); the column
+  integral with per-row bounds reads a second, scaled cumulative sum for the same reason (#604).
 - Finishing touches (#200): "Add to graph" (checkbox of the output, visible when a
   graph shows the curve; `AppState::graphs_plotting`) creates the calculation **and**
   plots its columns (except residuals, `PanelSpec::push_series_batch` via
