@@ -62,6 +62,7 @@ try:
     import unohelper
     from com.sun.star.awt import XCallback, XMouseClickHandler
     from com.sun.star.util import XCloseListener
+    from com.sun.star.document import XDocumentEventListener, XUndoAction
     from com.sun.star.task import XJob
     _Base = unohelper.Base
 except ImportError:  # plain python3: tests of the pure functions
@@ -82,11 +83,18 @@ except ImportError:  # plain python3: tests of the pure functions
     class XCloseListener:
         pass
 
+    class XUndoAction:
+        pass
+
+    class XDocumentEventListener:
+        pass
+
 LOG = os.environ.get("SF_LO_LOG")
 HERE = os.path.dirname(os.path.abspath(__file__))
 CFB_SIGNATURE = bytes.fromhex("D0CF11E0A1B11AE1")
 MARKER = b"SFGP"
 POLL_SECONDS = 0.3
+CLOSE_WAIT = 10.0
 CHUNK = 1 << 20
 WAIT_AFTER = 5.0  # seconds before answering "N wait"
 CRASHED = "StokesForge closed unexpectedly. The graph in the document keeps its last update."
@@ -294,6 +302,69 @@ def set_size(shape, width, height):
         shape.Width, shape.Height = width, height
 
 
+class State:
+    """What an update changes in the shape: the object's bytes, its preview, its size."""
+    def __init__(self, data, graphic, size):
+        self.data, self.graphic, self.size = data, graphic, size
+
+
+def capture(shape):
+    eo = object_of(shape)
+    return State(read_all(eo.getStream().getInputStream()), shape.Graphic, get_size(shape))
+
+
+def write_object(shape, data):
+    """Overwrites the object's own stream with `data`, in place, in chunks."""
+    eo = object_of(shape)
+    if eo is None:
+        raise RuntimeError("object gone")
+    stream = eo.getStream()
+    out = stream.getOutputStream()
+    out.truncate()
+    if hasattr(out, "seek"):
+        out.seek(0)
+    else:
+        stream.getInputStream().seek(0)
+    view = memoryview(data)
+    for at in range(0, len(data), CHUNK):
+        out.writeBytes(uno.ByteSequence(bytes(view[at:at + CHUNK])))
+    out.flush()
+
+
+def apply_state(shape, state):
+    write_object(shape, state.data)
+    if state.graphic is not None:
+        shape.Graphic = state.graphic
+    if get_size(shape) != state.size:
+        set_size(shape, *state.size)
+
+
+class UpdateAction(_Base, XUndoAction):
+    """LibreOffice's Ctrl+Z / Ctrl+Y of one update: puts the previous / new state back into
+    the same shape, and does nothing when the shape is gone."""
+    Title = "Update Graph"
+
+    def __init__(self, shape, model, before, after):
+        self.shape, self.model, self.before, self.after = shape, model, before, after
+
+    def getTitle(self):
+        return self.Title
+
+    def _put(self, state):
+        if not object_alive(self.shape):
+            return
+        apply_state(self.shape, state)
+        self.model.setModified(True)
+
+    @safe(None)
+    def undo(self):
+        self._put(self.before)
+
+    @safe(None)
+    def redo(self):
+        self._put(self.after)
+
+
 class Main(_Base, XCallback):
     """Runs functions posted from other threads on LibreOffice's main thread, in order."""
     def __init__(self, ctx):
@@ -318,6 +389,8 @@ class Session:
         self.lock = threading.Lock()
         self.pending = None     # (N, time posted) of an update not yet applied
         self.doc_gone = False
+        self.watch_done = threading.Event()
+        self.handled = set()    # numbers already applied and answered
 
     def running(self):
         return self.proc.poll() is None
@@ -347,12 +420,38 @@ class Session:
                 self.pending = (self.pending[0], time.time())
 
     # main thread
+    def prepare_close(self, ctx):
+        """The document is about to close: ask StokesForge to finish, apply its last update,
+        wait at most CLOSE_WAIT seconds while LibreOffice keeps processing events."""
+        if self.doc_gone or not self.running():
+            return
+        try:
+            open(os.path.join(self.folder, "finish"), "w").close()
+        except OSError:
+            return
+        toolkit = ctx.ServiceManager.createInstanceWithContext("com.sun.star.awt.Toolkit", ctx)
+        end = time.time() + CLOSE_WAIT
+        while time.time() < end:
+            toolkit.processEventsToIdle()
+            with self.lock:
+                todo = self.pending
+            if todo:
+                self.update(todo[0])  # directly: posted callbacks do not run in this loop
+            if self.watch_done.is_set() and todo is None:
+                return
+            time.sleep(0.05)
+        log("close: StokesForge did not finish in time")
+        self.mark_gone()
+
     def answer(self, number, text):
         with self.lock:
             self.pending = None
             write_done(self.folder, "%s %s" % (number, text))
 
     def update(self, number):
+        if number in self.handled:
+            return
+        self.handled.add(number)
         try:
             if self.doc_gone:
                 return self.answer(number, "failed document closed")
@@ -360,32 +459,28 @@ class Session:
                 data = f.read()
             if not is_stokesforge_object(data):
                 return self.answer(number, "failed not a StokesForge object")
-            eo = object_of(self.shape)
-            if eo is None:
-                raise RuntimeError("object gone")
-            stream = eo.getStream()
-            out = stream.getOutputStream()
-            out.truncate()
-            if hasattr(out, "seek"):
-                out.seek(0)
-            else:
-                stream.getInputStream().seek(0)
-            view = memoryview(data)
-            for at in range(0, len(data), CHUNK):
-                out.writeBytes(uno.ByteSequence(bytes(view[at:at + CHUNK])))
-            out.flush()
+            before = capture(self.shape)
+            write_object(self.shape, data)
             sub = os.path.join(self.folder, "update-%s" % number)
             preview = pick_preview(sub)
+            graphic = before.graphic
             if preview:
                 gp = self.ctx.ServiceManager.createInstanceWithContext("com.sun.star.graphic.GraphicProvider", self.ctx)
                 p = uno.createUnoStruct("com.sun.star.beans.PropertyValue")
                 p.Name, p.Value = "URL", uno.systemPathToFileUrl(preview)
-                self.shape.Graphic = gp.queryGraphic((p,))
+                graphic = gp.queryGraphic((p,))
+                self.shape.Graphic = graphic
             w, h = get_size(self.shape)
             nw, nh = frame_size_after_update(w, h, read_figure_size(sub))
             if (nw, nh) != (w, h):
                 set_size(self.shape, nw, nh)
-            self.ctrl.getModel().setModified(True)
+            model = self.ctrl.getModel()
+            model.setModified(True)
+            try:
+                model.getUndoManager().addUndoAction(UpdateAction(
+                    self.shape, model, before, State(data, graphic, get_size(self.shape))))
+            except BaseException:  # noqa: BLE001 - no undo manager: the update still counts
+                log("no undo action", traceback.format_exc())
             self.answer(number, "ok")
             shutil.rmtree(sub, ignore_errors=True)
             log("updated", number, len(data))
@@ -405,6 +500,25 @@ def object_alive(shape):
 
 
 SESSIONS = []
+
+
+class CloseEvents(_Base, XDocumentEventListener):
+    """Asks StokesForge to finish before the document closes (before LibreOffice's own prompt)."""
+    def __init__(self, ctx, session):
+        self.ctx, self.session = ctx, session
+
+    @safe(None)
+    def documentEventOccured(self, event):
+        log("event", event.EventName)
+        if event.EventName in CLOSE_EVENTS:
+            self.session.prepare_close(self.ctx)
+
+    @safe(None)
+    def disposing(self, source):
+        pass
+
+
+CLOSE_EVENTS = ("OnPrepareViewClosing",)
 
 
 class ModelGone(_Base, XCloseListener):
@@ -471,6 +585,10 @@ def start_edit(ctx, ctrl, main, shape):
     session = Session(ctx, ctrl, shape, folder, proc)
     SESSIONS.append(session)
     try:
+        ctrl.getModel().addDocumentEventListener(CloseEvents(ctx, session))
+    except BaseException:  # noqa: BLE001
+        log("no document event listener", traceback.format_exc())
+    try:
         ctrl.getModel().addCloseListener(ModelGone(session))
     except BaseException:  # noqa: BLE001
         log("no close listener", traceback.format_exc())
@@ -480,6 +598,7 @@ def start_edit(ctx, ctrl, main, shape):
         try:
             watch(folder, session.running, lambda: session.posted(main), session.tick)
         finally:
+            session.watch_done.set()
             msg = exit_message(proc.poll())
             if msg and not session.doc_gone:
                 main.post(lambda: message_box(ctx, ctrl, msg))

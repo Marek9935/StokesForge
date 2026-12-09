@@ -161,6 +161,58 @@ class Misc(unittest.TestCase):
         s = m.Session(None, None, None, tmp, None); s.mark_gone(); s.update("2")
         self.assertEqual(pathlib.Path(tmp, "done.txt").read_text(), "2 failed document closed")
 
+    def test_undo_on_a_gone_shape_does_nothing(self):
+        class Gone:
+            @property
+            def EmbeddedObject(self): raise RuntimeError("disposed")
+        class Model:
+            def setModified(self, v): raise AssertionError("must not touch the document")
+        act = m.UpdateAction(Gone(), Model(), m.State(b"a", None, (1, 2)), m.State(b"b", None, (1, 2)))
+        self.assertIsNone(act.undo()); self.assertIsNone(act.redo())
+        self.assertEqual(act.getTitle(), "Update Graph")
+
+    def test_undo_error_never_escapes(self):
+        class Alive:
+            EmbeddedObject = object()
+        class Model:
+            def setModified(self, v): pass
+        act = m.UpdateAction(Alive(), Model(), m.State(b"a", None, (1, 2)), m.State(b"b", None, (1, 2)))
+        self.assertIsNone(act.undo())  # apply_state fails (no UNO here): swallowed
+
+    def test_same_update_answered_once(self):
+        tmp = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, tmp, True)
+        s = m.Session(None, None, None, tmp, None); s.mark_gone(); s.update("2")
+        pathlib.Path(tmp, "done.txt").unlink(); s.update("2")
+        self.assertFalse(pathlib.Path(tmp, "done.txt").exists())
+
+    def _closing(self, running, finished):
+        class Proc:
+            def poll(self): return None if running else 0
+        class Toolkit:
+            def processEventsToIdle(self): pass
+        class SM:
+            def createInstanceWithContext(self, name, ctx): return Toolkit()
+        class Ctx: ServiceManager = SM()
+        tmp = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, tmp, True)
+        s = m.Session(None, None, None, tmp, Proc())
+        if finished: s.watch_done.set()
+        old = m.CLOSE_WAIT; m.CLOSE_WAIT = 0.3
+        try: s.prepare_close(Ctx())
+        finally: m.CLOSE_WAIT = old
+        return tmp, s
+
+    def test_close_without_program_asks_nothing(self):
+        tmp, s = self._closing(running=False, finished=True)
+        self.assertFalse(pathlib.Path(tmp, "finish").exists())
+
+    def test_close_asks_finish_and_returns_when_done(self):
+        tmp, s = self._closing(running=True, finished=True)
+        self.assertTrue(pathlib.Path(tmp, "finish").exists()); self.assertFalse(s.doc_gone)
+
+    def test_close_gives_up_and_says_gone(self):
+        tmp, s = self._closing(running=True, finished=False)
+        self.assertTrue(pathlib.Path(tmp, "finish").exists() and pathlib.Path(tmp, "gone").exists() and s.doc_gone)
+
     def test_handler_that_raises_returns_false(self):
         class Boom:
             @property
