@@ -1214,6 +1214,7 @@ const MAX_BLOCKS: usize = 1000;
 /// row is noise (a stray number in a footer); a one-column run needs ten.
 /// The flag says the search was cut short (too many blocks, or too long a
 /// file): the list is then only a start, and no recipe is built on it.
+/// The runs are sorted and never overlap, whatever the scan cap cuts.
 fn find_runs(inp: &Input<'_>, chosen: (usize, usize)) -> (Vec<(usize, usize)>, bool) {
     let min_rows = if inp.n == 1 { 10 } else { 2 };
     let limit = inp.raw.len().min(inp.first.saturating_add(MAX_SCAN_LINES));
@@ -1242,9 +1243,20 @@ fn find_runs(inp: &Input<'_>, chosen: (usize, usize)) -> (Vec<(usize, usize)>, b
             runs.push((s, limit));
         }
     }
-    // The run the detector chose is always a block.
+    // The run the detector chose is always a block. It replaces every run it
+    // overlaps or touches by their union: past the scan cap the open run is
+    // closed early, so the chosen run (which spans the whole file) would
+    // otherwise sit beside it as an overlapping run.
     if !runs.iter().any(|&(s, e)| s <= chosen.0 && chosen.1 <= e) {
-        runs.push(chosen);
+        let mut union = chosen;
+        runs.retain(|&(s, e)| {
+            let meets = s <= union.1 && union.0 <= e;
+            if meets {
+                union = (union.0.min(s), union.1.max(e));
+            }
+            !meets
+        });
+        runs.push(union);
         runs.sort_unstable();
     }
     (runs, cut)
@@ -1279,7 +1291,8 @@ fn text_gaps(inp: &Input<'_>, runs: &[(usize, usize)]) -> Option<Vec<usize>> {
     let mut lines = Vec::new();
     for pair in runs.windows(2) {
         let (from, to) = (pair[0].1, pair[1].0);
-        if !(1..=2).contains(&(to - from)) {
+        // Overlapping runs (a defect) are not a gap; never a subtraction panic.
+        if !to.checked_sub(from).is_some_and(|g| (1..=2).contains(&g)) {
             return None;
         }
         for i in from..to {
@@ -2534,6 +2547,31 @@ mod tests {
         assert_eq!(sizes, vec![3, 2, 4]);
         assert_eq!(r.blocks.len(), 3);
         assert!(!r.recipe.skip_text_rows);
+    }
+
+    #[test]
+    fn plain_csv_longer_than_the_scan_cap_is_one_block() {
+        let rows = MAX_SCAN_LINES + 10;
+        let mut s = String::from("x,y\n");
+        for j in 0..rows {
+            s += &format!("{j},1\n");
+        }
+        let r = sniff(s.as_bytes(), "f").unwrap();
+        assert!(
+            !r.doubts
+                .iter()
+                .any(|d| matches!(d, Doubt::SeveralBlocks { .. })),
+            "{:?}",
+            r.doubts
+        );
+        assert_eq!(r.blocks.len(), 1);
+        assert_eq!(r.blocks[0].rows, rows);
+        assert_eq!(r.recipe.separator, Separator::Comma);
+        assert!(r.recipe.has_column_header_row);
+        assert_eq!(
+            crate::parse(s.as_bytes(), &r.recipe).unwrap().row_count(),
+            rows
+        );
     }
 
     #[test]
