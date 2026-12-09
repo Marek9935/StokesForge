@@ -1341,6 +1341,7 @@ pub mod analysis {
                 degree = i64::from(*degree)
             ),
             AnalysisError::DuplicateAnchor => tr!("error-analysis-duplicate-anchor"),
+            AnalysisError::SplineOutOfRange => tr!("error-analysis-spline-out-of-range"),
             AnalysisError::EmptyReference => tr!("error-analysis-empty-reference"),
             AnalysisError::EmptyResponse => tr!("error-analysis-empty-response"),
             AnalysisError::EmptyRange => tr!("error-analysis-empty-range"),
@@ -1451,6 +1452,7 @@ pub mod analysis {
                     degree: 3,
                 },
                 AnalysisError::DuplicateAnchor,
+                AnalysisError::SplineOutOfRange,
                 AnalysisError::EmptyReference,
                 AnalysisError::EmptyResponse,
                 AnalysisError::EmptyRange,
@@ -1485,6 +1487,7 @@ pub mod analysis {
                     | AnalysisError::NotEnoughAnchors { .. }
                     | AnalysisError::ZonesTooSmall { .. }
                     | AnalysisError::DuplicateAnchor
+                    | AnalysisError::SplineOutOfRange
                     | AnalysisError::EmptyReference
                     | AnalysisError::EmptyResponse
                     | AnalysisError::EmptyRange
@@ -1498,7 +1501,7 @@ pub mod analysis {
                 }
                 crate::errors::tests_support::check(sample, &error_message(sample));
             }
-            assert_eq!(samples.len(), 22);
+            assert_eq!(samples.len(), 23);
         }
 
         /// #599: the two refusals of a fit on an extreme X have their own

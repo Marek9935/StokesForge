@@ -37,6 +37,8 @@ pub enum AnalysisError {
     },
     #[error("two anchor points share the same X value")]
     DuplicateAnchor,
+    #[error("the spline cannot be computed: the gaps between anchor points are too uneven")]
+    SplineOutOfRange,
     #[error("the reference column has no usable point")]
     EmptyReference,
     #[error("the instrument response has no usable signal")]
