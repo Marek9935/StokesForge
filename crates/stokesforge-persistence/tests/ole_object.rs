@@ -152,23 +152,6 @@ fn payloads_past_the_header_fat_round_trip_through_difat_sectors() {
     }
 }
 
-#[test]
-#[ignore = "explicit gesture: the big files the orchestrator opens in the suites"]
-fn write_the_big_files() {
-    let dir = std::env::var_os("STOKESFORGE_BIG_OLE_DIR").expect("set STOKESFORGE_BIG_OLE_DIR");
-    let dir = PathBuf::from(dir);
-    std::fs::write(
-        dir.join("big7.bin"),
-        write(&payload_of(7_200_000)).expect("write"),
-    )
-    .expect("w");
-    std::fs::write(
-        dir.join("big16.bin"),
-        write(&payload_of(16_000_000)).expect("write"),
-    )
-    .expect("w");
-}
-
 // ---- Damaged and foreign files, built from the written layout ----
 //
 // `write` of a 8192-byte payload puts: header, FAT (sector 0), directory
