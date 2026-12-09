@@ -333,6 +333,9 @@ pub struct StokesForgeApp {
     /// Opens a folder in the system's file manager (Preferences › Folders);
     /// replaced in the tests, which must not start a real program.
     folder_opener: fn(&std::path::Path) -> std::io::Result<()>,
+    /// What the LibreOffice module jobs of Preferences run on (#577); replaced in
+    /// the tests, whose default panics: a test never runs a real `unopkg`.
+    office_system: std::sync::Arc<dyn stokesforge_app_state::state::office_module::OfficeSystem>,
     /// Last title sent to the window (S-R15): `Title` is resent only on change.
     window_title: String,
     /// The logo of an official build (#388), decoded once at start; `None`
@@ -569,6 +572,7 @@ impl StokesForgeApp {
             server_stop_told: false,
             file_picker: FilePicker::default(),
             folder_opener: open_folder_in_file_manager,
+            office_system: default_office_system(),
             window_title,
             logo: None,
             about_logo_texture: None,
@@ -1134,6 +1138,42 @@ impl StokesForgeApp {
             ctx.request_repaint_after(delay - elapsed);
         }
     }
+}
+
+/// The system the LibreOffice module jobs run on (#577): the real computer.
+#[cfg(not(test))]
+fn default_office_system(
+) -> std::sync::Arc<dyn stokesforge_app_state::state::office_module::OfficeSystem> {
+    std::sync::Arc::new(stokesforge_app_state::state::office_module::RealOfficeSystem::default())
+}
+
+/// In the tests the default refuses everything: a test that reaches a job
+/// installs its own fake (`office_system`).
+#[cfg(test)]
+fn default_office_system(
+) -> std::sync::Arc<dyn stokesforge_app_state::state::office_module::OfficeSystem> {
+    use std::path::{Path, PathBuf};
+    use stokesforge_app_state::state::office_module::{OfficeCause, OfficeSystem, UnopkgOutput};
+    struct Refuse;
+    impl OfficeSystem for Refuse {
+        fn find_unopkg(&self) -> Option<PathBuf> {
+            panic!("a test ran the real LibreOffice module system")
+        }
+        fn office_running(&self) -> bool {
+            panic!("a test ran the real LibreOffice module system")
+        }
+        fn run_unopkg(&self, _: &Path, _: &[String]) -> Result<UnopkgOutput, OfficeCause> {
+            panic!("a test ran a real unopkg")
+        }
+        fn stage_package(&self, _: &[u8]) -> std::io::Result<PathBuf> {
+            panic!("a test wrote a real package")
+        }
+        fn unstage_package(&self, _: &Path) {}
+        fn program(&self) -> PathBuf {
+            PathBuf::new()
+        }
+    }
+    std::sync::Arc::new(Refuse)
 }
 
 /// Opens `folder` in the system's file manager, creating it first if it does not
@@ -1864,6 +1904,10 @@ impl StokesForgeApp {
             self.picker_origin = origin;
             self.file_picker
                 .start(request, candidates, move || wake.request_repaint());
+            return false;
+        }
+        if let Action::OfficeModule(job) = action {
+            self.state.start_office_job(job, self.office_system.clone());
             return false;
         }
         if let Action::OpenFolder(folder) = action {

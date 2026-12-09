@@ -473,7 +473,7 @@ fn base64_decode(text: &[u8]) -> Result<Vec<u8>, GraphPayloadError> {
 }
 
 /// CRC-32 of the PNG specification (reflected `0xEDB88320`).
-fn crc32(bytes: &[u8]) -> u32 {
+pub fn crc32(bytes: &[u8]) -> u32 {
     let table: [u32; 256] = std::array::from_fn(|n| {
         (0..8).fold(n as u32, |c, _| {
             if c & 1 == 1 {

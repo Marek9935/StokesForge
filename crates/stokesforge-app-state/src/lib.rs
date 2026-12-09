@@ -54,6 +54,7 @@ pub mod length_unit;
 pub mod object_drag;
 pub mod object_format;
 pub mod object_manager;
+pub mod office_package;
 pub mod panel_layout;
 pub mod preferences;
 pub mod quantities;

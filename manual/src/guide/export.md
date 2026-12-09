@@ -135,6 +135,10 @@ Only the **SVG** and the **PNG** carry data, never the PDF. If only PDF is ticke
 
 LibreOffice Impress and Draw keep them when you paste: for them the copy also offers a LibreOffice drawing that holds the picture unchanged.
 
+### Reopen a pasted graph from LibreOffice (Linux)
+
+On Linux, the section **Copy Graph** of **Preferences ▸ Export** ends with the row **LibreOffice module**. Click **Install** to add StokesForge's module to LibreOffice; **Update** replaces it after you update StokesForge, and **Remove** takes it out without asking. Close LibreOffice first: while it runs, the row says **Close LibreOffice, then try again.** If the row says **LibreOffice not found**, the module cannot be installed on this computer.
+
 ### Notes by system
 
 | System | What to know |

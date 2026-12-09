@@ -32,6 +32,7 @@ struct ServerStamp {
     import: bool,
     import_ready: bool,
     import_applying: bool,
+    office: (bool, u64),
     lost: bool,
 }
 
@@ -48,6 +49,7 @@ impl AppState {
             import: self.import_job.is_some(),
             import_ready: self.import_job.as_ref().is_some_and(|j| j.ready.is_some()),
             import_applying: self.import_applying,
+            office: self.office_module.stamp(),
             lost: self.session_lost,
         }
     }
@@ -62,6 +64,7 @@ impl AppState {
         self.defer_garbage = true;
         self.poll_script();
         self.poll_recalc();
+        self.poll_office_module();
         self.background(|state| {
             state.poll_import_progress();
         });
@@ -87,7 +90,10 @@ impl AppState {
         if import.is_some() {
             sooner(Duration::ZERO);
         }
-        if self.recalc_since.is_some() || self.import_job.is_some() {
+        if self.recalc_since.is_some()
+            || self.import_job.is_some()
+            || self.office_module.running().is_some()
+        {
             sooner(WORK_LOOK);
         }
         ServerTick {

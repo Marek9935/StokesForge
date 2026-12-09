@@ -104,6 +104,7 @@ mod import_grid;
 mod import_plans;
 mod import_template;
 mod import_tocheck;
+pub mod office_module;
 mod server;
 mod theme_gestures;
 mod theme_manager;
@@ -1618,6 +1619,10 @@ pub enum Action {
     /// Opens a folder in the system's file manager (#148). Handled by the window
     /// layer, which creates the folder if it is missing; the state does nothing.
     OpenFolder(PathBuf),
+    /// Installs, updates, removes or looks at the LibreOffice module (#577).
+    /// Handled by the window layer, which owns the system the job runs on; the
+    /// state does nothing.
+    OfficeModule(office_module::OfficeJob),
     /// Shows or hides the formula syntax help icon (#148).
     SetShowFormulaHelp(bool),
     /// The "?" icon of the `F(x)=` cell while it is edited (#404).
@@ -3819,6 +3824,8 @@ pub struct AppState {
     export_graph_window: Option<crate::export_window::ExportGraphWindow>,
     /// An image with data a drop asks to open (#576).
     figure_to_open: Option<PathBuf>,
+    /// The LibreOffice module section of Preferences (#577).
+    office_module: office_module::OfficeModule,
     /// The graph of the image just opened (#576).
     opened_figure_graph: Option<NodeId>,
     /// Nodes selected in the Project Manager, kept by the shell (#425): a new
@@ -4204,6 +4211,7 @@ impl AppState {
             pending_overwrite: None,
             export_graph_window: None,
             figure_to_open: None,
+            office_module: office_module::OfficeModule::default(),
             opened_figure_graph: None,
             pm_selection: Vec::new(),
             discarded_source: None,
@@ -8007,7 +8015,7 @@ impl AppState {
                 }
             }
             Action::SetDefaultFolder { kind, folder } => self.set_default_folder(kind, &folder),
-            Action::OpenFolder(_) => {}
+            Action::OpenFolder(_) | Action::OfficeModule(_) => {}
             Action::SetShowFormulaHelp(show) => {
                 if let Err(error) = self.object_manager_preferences.save_show_formula_help(show) {
                     self.fail(tr!(
