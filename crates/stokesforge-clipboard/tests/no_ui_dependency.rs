@@ -13,6 +13,8 @@ fn the_crate_depends_on_no_workspace_crate_nor_egui() {
             "smithay-clipboard",
             "x11rb",
             "clipboard-win",
+            "windows",
+            "windows-core",
             "objc2-app-kit",
             "objc2-foundation",
             "stokesforge-arch-guard",

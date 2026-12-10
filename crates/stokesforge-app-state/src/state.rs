@@ -1929,6 +1929,18 @@ pub struct FigureBytes {
     pub bytes: Vec<u8>,
 }
 
+/// The OLE object of a copy with data (#579): the compound file of
+/// `stokesforge_persistence::ole_object`, and the name of the stream of its
+/// storage that must receive the picture. Neutral toward the system, like
+/// [`FigureBytes`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FigureObject {
+    /// The compound file.
+    pub bytes: Vec<u8>,
+    /// Name of the stream that holds the picture of the graph.
+    pub preview_stream: &'static str,
+}
+
 /// A message to show to the user, with its severity and its time.
 ///
 /// The level separates three things that Qt told apart by greying out an
@@ -3871,6 +3883,12 @@ pub struct AppState {
     figure_clipboard: Option<Vec<FigureBytes>>,
     /// The LibreOffice drawing of a copy with data (#576), picked up with it.
     figure_drawing: Option<Vec<u8>>,
+    /// The OLE object of the copy with data just prepared (Windows, #579).
+    figure_object: Option<FigureObject>,
+    /// Copy Graph with Data offers the OLE object and its picture only (#579,
+    /// form 579-3 R1). On by default on Windows, where Office pastes it;
+    /// tests turn it on elsewhere.
+    copy_object_only: bool,
     /// Cap of the data a copied figure carries, in bytes of base64 text.
     graph_data_limit: usize,
     copied_objects: Vec<(NodeId, NodeId, bool)>,
@@ -4242,6 +4260,8 @@ impl AppState {
             consumed_cut: None,
             figure_clipboard: None,
             figure_drawing: None,
+            figure_object: None,
+            copy_object_only: cfg!(windows),
             graph_data_limit: stokesforge_persistence::clipboard::MAX_OBJECT_CLIPBOARD_BYTES,
             copied_objects: Vec::new(),
             selected_sheets: std::collections::HashMap::new(),
@@ -10444,6 +10464,10 @@ impl AppState {
         use stokesforge_persistence::graph_payload::{embed_png, embed_svg};
         use stokesforge_render_svg::ExportFormat;
 
+        if let Some(graph) = data.filter(|_| self.copy_object_only) {
+            self.copy_graph_object(spec, graph);
+            return;
+        }
         let payload = data.map(|graph| self.graph_data(graph, spec));
         let texts = self.figure_texts();
         let spec = &*stokesforge_render::bind_spec(&self.snapshot.tree, spec, &texts);
@@ -10600,6 +10624,92 @@ impl AppState {
                 cause = errors::graph_payload::error_message(&err)
             ));
         }
+    }
+
+    /// Copy Graph with Data where only the object travels (#579, lot L4): the
+    /// OLE object of the graph and its vector picture, and no SVG, PNG, PDF or
+    /// LibreOffice drawing. Both are prepared before anything is kept: an
+    /// object without a picture, or a picture without an object, is never offered.
+    fn copy_graph_object(&mut self, spec: &PlotSpec, graph: NodeId) {
+        use stokesforge_render_svg::ExportFormat;
+
+        let object = self
+            .graph_data(graph, spec)
+            .and_then(|payload| stokesforge_persistence::ole_object::write(&payload));
+        let texts = self.figure_texts();
+        let spec = &*stokesforge_render::bind_spec(&self.snapshot.tree, spec, &texts);
+        let plot = stokesforge_core::resolve::resolve_spec(&self.snapshot.tree, spec);
+        let measurer = stokesforge_render_svg::SvgTextMeasurer::default();
+        let choice = stokesforge_render_svg::FontChoice::default();
+        let size = stokesforge_render_svg::figure_size(spec, &measurer, &choice);
+        let picture = match stokesforge_render_svg::export_bytes_many_with_texts(
+            &plot,
+            size,
+            &measurer,
+            &choice,
+            &[ExportFormat::Emf],
+            &texts,
+        ) {
+            Ok(mut done) => done
+                .pop()
+                .unwrap_or(Err(stokesforge_render_svg::ExportError::Emf(
+                    stokesforge_render_svg::EmfError::InvalidSize,
+                ))),
+            Err(err) => Err(err),
+        };
+        self.keep_object_copy(object, picture);
+    }
+
+    /// Keeps the two halves of a copy of the object, or none: the object (or the
+    /// reason it could not be made) and its picture (or the reason it could
+    /// not be made). A half that failed fails the copy with its usual sentence
+    /// and nothing is offered; the earlier copy does not survive it.
+    #[doc(hidden)]
+    pub fn keep_object_copy(
+        &mut self,
+        object: Result<Vec<u8>, stokesforge_persistence::graph_payload::GraphPayloadError>,
+        picture: Result<Vec<u8>, stokesforge_render_svg::ExportError>,
+    ) {
+        self.figure_clipboard = None;
+        self.figure_drawing = None;
+        self.figure_object = None;
+        let object = match object {
+            Ok(object) => object,
+            Err(err) => {
+                self.fail(errors::graph_payload::error_message(&err));
+                return;
+            }
+        };
+        let picture = match picture {
+            Ok(picture) => picture,
+            Err(err) => {
+                self.fail(errors::export::error_message(&err));
+                return;
+            }
+        };
+        self.figure_clipboard = Some(vec![FigureBytes {
+            format: stokesforge_render_svg::ExportFormat::Emf,
+            bytes: picture,
+        }]);
+        self.figure_object = Some(FigureObject {
+            bytes: object,
+            preview_stream: stokesforge_persistence::ole_object::PREVIEW_STREAM,
+        });
+        self.notice(tr!("status-graph-copied-object"));
+    }
+
+    /// Makes Copy Graph with Data offer the OLE object and its picture only
+    /// (the default on Windows), or the images and the LibreOffice drawing
+    /// (the default elsewhere). For the tests of the other platform.
+    #[doc(hidden)]
+    pub fn set_copy_object_only(&mut self, on: bool) {
+        self.copy_object_only = on;
+    }
+
+    /// The OLE object of the copy with data just prepared, to offer next to
+    /// [`AppState::take_figure_clipboard`]; read only once.
+    pub fn take_figure_object(&mut self) -> Option<FigureObject> {
+        self.figure_object.take()
     }
 
     /// The LibreOffice drawing of the copy with data just prepared, to offer

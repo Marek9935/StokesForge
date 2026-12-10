@@ -417,6 +417,7 @@ status-graph-copied-partly = Graph copied as { $formats }; { $missing } could no
 status-graph-copied-data = Graph copied with its data as { $formats }
 status-graph-copied-data-partly = Graph copied with its data as { $formats }; { $missing } could not be prepared
 status-graph-copied-without-data = Graph copied as { $formats } without its data: { $cause }
+status-graph-copied-object = Graph copied with its data as an object
 status-language-not-saved = Could not save the language choice: { $detail }
 
 ## Import window (#44)

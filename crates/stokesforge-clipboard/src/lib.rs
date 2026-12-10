@@ -26,7 +26,7 @@
 //! |---|---|---|
 //! | Wayland | `Clipboard::store_formats` of the `vendor/smithay-clipboard` patch: the worker shared with egui-winit offers one `wl_data_source` per MIME type | by hand (see `docs/application/graph.md`) |
 //! | X11 | an owner of the `CLIPBOARD` selection ([`x11`]), `TARGETS` then one type per representation | real test, `--ignored` |
-//! | Windows | one registered format per representation (`PNG`, `image/svg+xml`, `application/pdf`) | compiles only |
+//! | Windows | one registered format per representation (`PNG`, `image/svg+xml`, `application/pdf`); an offer that holds an [`mime::OLE_OBJECT`] goes through OLE instead ([`ole`](crate), the object, its picture and the LibreOffice formats) | Wine only (#579) |
 //! | macOS | `NSPasteboard`, one UTI type per representation | compiles only |
 //!
 //! # Accepted limits
@@ -52,6 +52,10 @@ pub mod x11;
 
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(any(windows, test))]
+mod object_data;
+#[cfg(windows)]
+mod ole;
 #[cfg(windows)]
 mod windows;
 
@@ -68,6 +72,12 @@ pub mod mime {
     /// parameter included: the clipboards take it as an opaque name.
     pub const DRAWING: &str =
         r#"application/x-openoffice-drawing;windows_formatname="Drawing Format""#;
+    /// An OLE object (#579): a compound file (`.bin`) that Word, PowerPoint,
+    /// Excel and LibreOffice paste as an embedded object. Only Windows offers
+    /// it, through OLE, together with [`EMF`]; see [`Representation::with_preview_stream`].
+    pub const OLE_OBJECT: &str = "application/x-ole-storage";
+    /// Enhanced metafile: the vector picture of an [`OLE_OBJECT`] on Windows.
+    pub const EMF: &str = "image/emf";
 }
 
 /// One form of the offered content: its bytes under a MIME type.
@@ -77,6 +87,10 @@ pub struct Representation {
     pub mime: &'static str,
     /// The content; shared, it is never copied by the offer.
     pub bytes: Arc<[u8]>,
+    /// For [`mime::OLE_OBJECT`] only: the name of the stream of its storage
+    /// that receives the picture ([`mime::EMF`]). The crate knows nothing of
+    /// the object, so the caller says it.
+    pub preview_stream: Option<&'static str>,
 }
 
 impl Representation {
@@ -85,7 +99,15 @@ impl Representation {
         Self {
             mime,
             bytes: bytes.into(),
+            preview_stream: None,
         }
+    }
+
+    /// Names the stream of an [`mime::OLE_OBJECT`] that holds its picture.
+    #[must_use]
+    pub fn with_preview_stream(mut self, name: &'static str) -> Self {
+        self.preview_stream = Some(name);
+        self
     }
 }
 

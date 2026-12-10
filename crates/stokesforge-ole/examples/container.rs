@@ -8,7 +8,9 @@
 //! double-click with one update and a close, two updates, a Close during an
 //! edit (`finish`), an application that never answers `finish`, one that
 //! refuses it, a container that answers `SaveObject` without saving, a
-//! container that is busy, and a missing application.
+//! container that is busy, and a missing application. Scenario 10 (named
+//! explicitly, never part of the default run) pastes what `offer_object.exe` of
+//! `stokesforge-clipboard` left on the clipboard (#579, lot L4).
 
 #[cfg(not(windows))]
 fn main() {
@@ -31,9 +33,12 @@ mod imp {
     use stokesforge_ole::ids::{CLSID, NATIVE_STREAM};
     use windows::core::*;
     use windows::Win32::Foundation::*;
+    use windows::Win32::Graphics::Gdi::*;
     use windows::Win32::System::Com::StructuredStorage::*;
     use windows::Win32::System::Com::*;
+    use windows::Win32::System::DataExchange::RegisterClipboardFormatW;
     use windows::Win32::System::Diagnostics::ToolHelp::*;
+    use windows::Win32::System::Memory::*;
     use windows::Win32::System::Ole::*;
     use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -278,8 +283,12 @@ mod imp {
     }
 
     fn read_native(stg: &IStorage) -> Vec<u8> {
+        read_stream(stg, NATIVE_STREAM)
+    }
+
+    fn read_stream(stg: &IStorage, stream: &str) -> Vec<u8> {
         unsafe {
-            let name = wide(NATIVE_STREAM);
+            let name = wide(stream);
             let Ok(stream) = stg.OpenStream(
                 PCWSTR(name.as_ptr()),
                 None,
@@ -670,6 +679,271 @@ mod imp {
         }
     }
 
+    /// The bytes of one stream of a compound file kept in memory.
+    unsafe fn memory_stream(file: &[u8], stream: &str) -> Option<Vec<u8>> {
+        let handle = GlobalAlloc(GMEM_MOVEABLE, file.len().max(1)).ok()?;
+        let at = GlobalLock(handle);
+        std::ptr::copy_nonoverlapping(file.as_ptr(), at as *mut u8, file.len());
+        let _ = GlobalUnlock(handle);
+        let lock_bytes = CreateILockBytesOnHGlobal(Some(handle), true).ok()?;
+        let storage = StgOpenStorageOnILockBytes(
+            &lock_bytes,
+            None,
+            STGM_READ | STGM_SHARE_EXCLUSIVE,
+            None,
+            None,
+        )
+        .ok()?;
+        let bytes = read_stream(&storage, stream);
+        (!bytes.is_empty()).then_some(bytes)
+    }
+
+    /// Bytes of an `HGLOBAL` medium, released.
+    unsafe fn take_hglobal(medium: &mut STGMEDIUM) -> Vec<u8> {
+        let handle = medium.u.hGlobal;
+        let size = GlobalSize(handle);
+        let at = GlobalLock(handle);
+        let bytes = std::slice::from_raw_parts(at as *const u8, size).to_vec();
+        let _ = GlobalUnlock(handle);
+        ReleaseStgMedium(medium);
+        bytes
+    }
+
+    /// Plays the enhanced metafile of the clipboard into a white bitmap and counts the pixels that are not white.
+    unsafe fn ink_of(emf: HENHMETAFILE, w: i32, h: i32) -> usize {
+        let dc = CreateCompatibleDC(None);
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits: *mut c_void = std::ptr::null_mut();
+        let Ok(dib) = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0) else {
+            return 0;
+        };
+        SelectObject(dc, dib.into());
+        std::ptr::write_bytes(bits as *mut u8, 0xFF, (w * h * 4) as usize);
+        let rect = RECT {
+            left: 0,
+            top: 0,
+            right: w,
+            bottom: h,
+        };
+        let _ = PlayEnhMetaFile(dc, emf, &rect);
+        let pixels = std::slice::from_raw_parts(bits as *const u8, (w * h * 4) as usize);
+        let ink = pixels
+            .chunks(4)
+            .filter(|p| p[0] != 0xFF || p[1] != 0xFF || p[2] != 0xFF)
+            .count();
+        let _ = DeleteObject(dib.into());
+        let _ = DeleteDC(dc);
+        ink
+    }
+
+    /// What `offer_object.exe` left on the clipboard (a process that ended
+    /// before this one started): the six formats, the picture, the object that
+    /// `OleCreateFromData` makes from it, then the double-click on that object.
+    /// Needs `object.bin` and `picture.emf` beside the executable.
+    fn scenario_paste(r: &mut Report) {
+        unsafe {
+            let object_file = here().join("object.bin");
+            let Ok(picture) = std::fs::read(here().join("picture.emf")) else {
+                return r.check("10", false, "picture.emf is missing beside the executable");
+            };
+            let wide_path = wide(&object_file.to_string_lossy());
+            let Ok(offered) = StgOpenStorage(
+                PCWSTR(wide_path.as_ptr()),
+                None,
+                STGM_READ | STGM_SHARE_DENY_WRITE,
+                None,
+                0,
+            ) else {
+                return r.check("10", false, "object.bin is missing or not a compound file");
+            };
+            let expected = read_native(&offered);
+            let data = match OleGetClipboard() {
+                Ok(data) => data,
+                Err(e) => {
+                    return r.check(
+                        "10",
+                        false,
+                        &format!("OleGetClipboard = 0x{:08X}", e.code().0 as u32),
+                    )
+                }
+            };
+            let register = |name: &str| {
+                let name = wide(name);
+                RegisterClipboardFormatW(PCWSTR(name.as_ptr())) as u16
+            };
+            let embed = register("Embed Source");
+            let descriptor = register("Object Descriptor");
+            let star_embed = register("Star Embed Source (XML)");
+            let star_descriptor = register("Star Object Descriptor (XML)");
+            let query = |cf: u16, tymed: TYMED| {
+                let wanted = FORMATETC {
+                    cfFormat: cf,
+                    ptd: std::ptr::null_mut(),
+                    dwAspect: DVASPECT_CONTENT.0,
+                    lindex: -1,
+                    tymed: tymed.0 as u32,
+                };
+                (wanted, data.QueryGetData(&wanted) == S_OK)
+            };
+            let present: Vec<(u16, bool)> = [
+                (embed, TYMED_ISTORAGE),
+                (descriptor, TYMED_HGLOBAL),
+                (14, TYMED_ENHMF),
+                (3, TYMED_MFPICT),
+                (star_embed, TYMED_HGLOBAL),
+                (star_descriptor, TYMED_HGLOBAL),
+            ]
+            .into_iter()
+            .map(|(cf, tymed)| (cf, query(cf, tymed).1))
+            .collect();
+            let formats_ok = present.iter().all(|(_, here)| *here);
+
+            // The picture, played: not blank.
+            let (emf_wanted, _) = query(14, TYMED_ENHMF);
+            let ink = match data.GetData(&emf_wanted) {
+                Ok(mut medium) => {
+                    let ink = ink_of(medium.u.hEnhMetaFile, 240, 150);
+                    ReleaseStgMedium(&mut medium);
+                    ink
+                }
+                Err(_) => 0,
+            };
+
+            // LibreOffice's two formats.
+            let star_file = data
+                .GetData(&query(star_embed, TYMED_HGLOBAL).0)
+                .map(|mut medium| take_hglobal(&mut medium))
+                .unwrap_or_default();
+            let star_native = memory_stream(&star_file, NATIVE_STREAM);
+            let star_preview = memory_stream(&star_file, "Preview");
+            let description = data
+                .GetData(&query(star_descriptor, TYMED_HGLOBAL).0)
+                .map(|mut medium| take_hglobal(&mut medium))
+                .unwrap_or_default();
+            let word = |at: usize| {
+                description
+                    .get(at..at + 4)
+                    .map(|b| i32::from_le_bytes(b.try_into().unwrap()))
+            };
+            let clsid = GUID::from_u128(CLSID);
+            let mut clsid_bytes = Vec::new();
+            clsid_bytes.extend_from_slice(&clsid.data1.to_le_bytes());
+            clsid_bytes.extend_from_slice(&clsid.data2.to_le_bytes());
+            clsid_bytes.extend_from_slice(&clsid.data3.to_le_bytes());
+            clsid_bytes.extend_from_slice(&clsid.data4);
+            let frame = |at: usize| i32::from_le_bytes(picture[at..at + 4].try_into().unwrap());
+            let (frame_w, frame_h) = (frame(32) - frame(24), frame(36) - frame(28));
+            let star_ok = star_native.as_deref() == Some(expected.as_slice())
+                && star_preview.as_deref() == Some(picture.as_slice())
+                && word(0) == Some(description.len() as i32)
+                && description.get(4..20) == Some(clsid_bytes.as_slice())
+                && word(24) == Some(frame_w)
+                && word(28) == Some(frame_h);
+
+            // The object a container makes of it.
+            let site = new_site(Mode::Saves);
+            let site_if: IOleClientSite = site.to_interface();
+            // A storage that is not the document's of the container: the paste fills it.
+            let wide_path = wide(&std::env::temp_dir().join("sf-pasted.stg").to_string_lossy());
+            let target = match StgCreateDocfile(
+                PCWSTR(wide_path.as_ptr()),
+                STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE,
+                None,
+            ) {
+                Ok(target) => target,
+                Err(e) => {
+                    return r.check(
+                        "10",
+                        false,
+                        &format!("target storage = 0x{:08X}", e.code().0 as u32),
+                    )
+                }
+            };
+            let mut raw: *mut c_void = std::ptr::null_mut();
+            let created = OleCreateFromData(
+                &data,
+                &IOleObject::IID,
+                OLERENDER_NONE,
+                std::ptr::null(),
+                &site_if,
+                &target,
+                &mut raw,
+            );
+            if created.is_err() {
+                return r.check(
+                    "10",
+                    false,
+                    &format!(
+                        "formats {present:?}; ink {ink}; OleCreateFromData = {}",
+                        hex(&created)
+                    ),
+                );
+            }
+            let obj = IOleObject::from_raw(raw);
+            *site.obj.borrow_mut() = Some(obj.clone());
+            *site.stg.borrow_mut() = Some(target.clone());
+            let _ = OleSetContainedObject(&obj, true);
+            let class = ReadClassStg(&target).ok();
+            let pasted_native = read_native(&target);
+            let pasted_preview = read_stream(&target, "Preview");
+            let o = Opened {
+                site,
+                stg: target,
+                obj,
+                site_if,
+            };
+            // The double-click on the pasted object: one update, then Close.
+            start_scenario("edit-close");
+            let click = o.double_click();
+            let saved = pump_until(Duration::from_secs(30), || o.site.saves.get() >= 1);
+            let close = o.obj.Close(OLECLOSE_SAVEIFDIRTY);
+            let after = read_native(&o.stg);
+            let gone = wait_no_server(Duration::from_secs(15));
+            let edited = [expected.as_slice(), b"-v1"].concat();
+            let ok = formats_ok
+                && ink > 100
+                && star_ok
+                && class == Some(clsid)
+                && pasted_native == expected
+                && pasted_preview == picture
+                && click.is_ok()
+                && saved
+                && close.is_ok()
+                && after == edited
+                && gone;
+            r.check(
+                "10",
+                ok,
+                &format!(
+                    "formats present {present:?}; picture played, {ink} pixels not white; Star Embed Source holds Native {} and Preview {}, Star Object Descriptor {} bytes, size {:?}x{:?} (frame {frame_w}x{frame_h}); pasted class {}; Native identical {}; Preview identical {}; DoVerb {}; update saved {saved}; Close {}; Native after the update is the envelope plus the edit {}; server ended {gone}",
+                    star_native.as_deref() == Some(expected.as_slice()),
+                    star_preview.as_deref() == Some(picture.as_slice()),
+                    description.len(),
+                    word(24),
+                    word(28),
+                    class == Some(clsid),
+                    pasted_native == expected,
+                    pasted_preview == picture,
+                    hex(&click),
+                    hex(&close),
+                    after == edited,
+                ),
+            );
+            o.release();
+        }
+    }
+
     pub fn main() {
         unsafe {
             let _ = OleInitialize(None);
@@ -704,6 +978,9 @@ mod imp {
         }
         if wants("9") {
             scenario_second_double_click(&mut r);
+        }
+        if wants("10") && !selected.is_empty() {
+            scenario_paste(&mut r);
         }
         println!(
             "{} failure(s) in {:.1} s",

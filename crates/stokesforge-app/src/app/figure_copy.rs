@@ -170,9 +170,18 @@ impl StokesForgeApp {
             return;
         };
         let drawing = self.state.take_figure_drawing();
-        let representations: Vec<Representation> = figures
+        // The OLE object (Windows, #579) goes first, then its picture.
+        let object = self.state.take_figure_object().map(|object| {
+            Representation::new(mime::OLE_OBJECT, object.bytes)
+                .with_preview_stream(object.preview_stream)
+        });
+        let representations: Vec<Representation> = object
             .into_iter()
-            .map(|figure| Representation::new(mime_of(figure.format), figure.bytes))
+            .chain(
+                figures
+                    .into_iter()
+                    .map(|figure| Representation::new(mime_of(figure.format), figure.bytes)),
+            )
             .chain(drawing.map(|bytes| Representation::new(mime::DRAWING, bytes)))
             .collect();
         let offered = match &self.figure_offer {
@@ -215,8 +224,8 @@ fn mime_of(format: ExportFormat) -> &'static str {
         ExportFormat::Svg { .. } => mime::SVG,
         ExportFormat::Png { .. } => mime::PNG,
         ExportFormat::Pdf => mime::PDF,
-        // Only for the clipboard of Windows (#579, lot L4): the registered type.
-        ExportFormat::Emf => "image/emf",
+        // Only for the clipboard of Windows (#579, lot L4).
+        ExportFormat::Emf => mime::EMF,
     }
 }
 
@@ -442,6 +451,7 @@ mod tests {
             }
         }
         let (session, mut app, graph) = bench();
+        app.state.set_copy_object_only(false);
         let offered = Arc::new(Mutex::new(Vec::new()));
         app.set_figure_offer(Box::new(Types(Arc::clone(&offered))));
         let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
@@ -459,6 +469,46 @@ mod tests {
         let images = vec![mime::SVG, mime::PNG, mime::PDF];
         let with_drawing = [images.clone(), vec![mime::DRAWING]].concat();
         assert_eq!(*offered.lock().unwrap(), [with_drawing, images]);
+        session.shutdown().unwrap();
+    }
+
+    /// #579: with the Windows switch on, Copy Graph with Data offers the OLE
+    /// object and its picture and nothing else, the object naming the stream
+    /// of its picture; a plain copy is the three images, whatever the switch.
+    #[test]
+    fn with_the_object_switch_only_the_object_and_its_picture_are_offered() {
+        use std::sync::{Arc, Mutex};
+        type Offered = Vec<Vec<(&'static str, Option<&'static str>)>>;
+        struct Types(Arc<Mutex<Offered>>);
+        impl FigureOffer for Types {
+            fn offer(&self, representations: &[Representation]) -> Result<(), ClipboardError> {
+                let types = representations
+                    .iter()
+                    .map(|rep| (rep.mime, rep.preview_stream))
+                    .collect();
+                self.0.lock().unwrap().push(types);
+                Ok(())
+            }
+        }
+        let (session, mut app, graph) = bench();
+        app.state.set_copy_object_only(true);
+        let offered = Arc::new(Mutex::new(Vec::new()));
+        app.set_figure_offer(Box::new(Types(Arc::clone(&offered))));
+        let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+        let spec = Box::new(spec);
+        for action in [
+            Action::CopyGraphWithData {
+                graph,
+                spec: spec.clone(),
+            },
+            Action::CopyGraphFigure { spec },
+        ] {
+            app.state.dispatch(action);
+            app.offer_figure();
+        }
+        let object = vec![(mime::OLE_OBJECT, Some("Preview")), (mime::EMF, None)];
+        let images = vec![(mime::SVG, None), (mime::PNG, None), (mime::PDF, None)];
+        assert_eq!(*offered.lock().unwrap(), [object, images]);
         session.shutdown().unwrap();
     }
 

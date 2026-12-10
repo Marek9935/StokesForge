@@ -31,6 +31,10 @@ pub const PROG_ID: &str = "StokesForge.Graph.1";
 pub const USER_TYPE: &str = "StokesForge Graph";
 /// Stream holding the envelope.
 pub const NATIVE_STREAM: &str = "Native";
+/// Extra stream holding the picture of the graph (an enhanced metafile) in the
+/// objects StokesForge puts on the Windows clipboard and in documents; ours only,
+/// absent from what [`write`] emits, ignored by [`read`]. Frozen.
+pub const PREVIEW_STREAM: &str = "Preview";
 
 const SIGNATURE: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
 const END: u32 = 0xFFFF_FFFE;

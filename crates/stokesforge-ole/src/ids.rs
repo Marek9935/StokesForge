@@ -31,6 +31,7 @@ mod tests {
         assert_eq!(PROG_ID, p::PROG_ID);
         assert_eq!(USER_TYPE, p::USER_TYPE);
         assert_eq!(NATIVE_STREAM, p::NATIVE_STREAM);
+        assert_eq!(PREVIEW_STREAM, p::PREVIEW_STREAM);
         // The magic is private there: the writer accepts it and refuses the rest.
         let mut accepted = ENVELOPE_MAGIC.to_vec();
         accepted.extend_from_slice(b"-anything");
