@@ -83,7 +83,7 @@ pub fn build_with_limit(
     ids: &[NodeId],
     limit: usize,
 ) -> Result<Vec<u8>, GraphPayloadError> {
-    build_from(project.tree(), ids, None, limit)
+    build_from(project.tree(), ids, None, false, limit)
 }
 
 /// The payload of a copied figure: `graph` with `shown` as its spec (the
@@ -97,13 +97,37 @@ pub fn build_graph(
 ) -> Result<Vec<u8>, GraphPayloadError> {
     let mut ids = vec![graph];
     ids.extend(tree.books_read_by_graph(graph));
-    build_from(tree, &ids, Some((graph, shown)), limit)
+    build_from(tree, &ids, Some((graph, shown)), true, limit)
+}
+
+/// The payload of a whole project, as it is (#577): the "edit this object"
+/// mode sends back everything its window holds, added graphs, workbooks,
+/// folders, project themes and saved colors included. Nothing is selected or
+/// reframed; the caller names the figure's graph apart.
+pub fn build_project(
+    tree: &std::sync::Arc<Tree>,
+    document_graph: NodeId,
+    limit: usize,
+) -> Result<Vec<u8>, GraphPayloadError> {
+    let project = Project::from_tree(std::sync::Arc::clone(tree), 0);
+    let mut out = Bounded {
+        bytes: Vec::new(),
+        limit: envelope_limit(limit),
+        full: false,
+    };
+    let written = write_envelope(&project, &mut out, Some(document_graph));
+    if out.full {
+        return Err(GraphPayloadError::TooLarge { limit });
+    }
+    written?;
+    Ok(out.bytes)
 }
 
 fn build_from(
     tree: &Tree,
     ids: &[NodeId],
     shown: Option<(NodeId, &PlotSpec)>,
+    mark_graph: bool,
     limit: usize,
 ) -> Result<Vec<u8>, GraphPayloadError> {
     if ids.is_empty() {
@@ -132,7 +156,20 @@ fn build_from(
         limit: envelope_limit(limit),
         full: false,
     };
-    let written = write_envelope(&carried, &mut out);
+    // The graph the image shows is the first node carried (`build_graph`): the
+    // document that holds the object reopens that one (#577).
+    let marked = if mark_graph {
+        items.first().and_then(|first| {
+            carried
+                .tree()
+                .child_by_name(parent, &first.name)
+                .ok()
+                .flatten()
+        })
+    } else {
+        None
+    };
+    let written = write_envelope(&carried, &mut out, marked);
     if out.full {
         return Err(GraphPayloadError::TooLarge { limit });
     }
@@ -155,7 +192,11 @@ fn free_name(name: &str, taken: &[CopyInsertion]) -> String {
     candidate
 }
 
-fn write_envelope(project: &Project, out: &mut Bounded) -> Result<(), GraphPayloadError> {
+fn write_envelope(
+    project: &Project,
+    out: &mut Bounded,
+    document_graph: Option<NodeId>,
+) -> Result<(), GraphPayloadError> {
     use std::io::Write;
     let io = |source| PersistenceError::Io {
         path: SOURCE.into(),
@@ -165,7 +206,7 @@ fn write_envelope(project: &Project, out: &mut Bounded) -> Result<(), GraphPaylo
     out.write_all(&PAYLOAD_VERSION.to_le_bytes()).map_err(io)?;
     out.write_all(MAGIC).map_err(io)?;
     out.write_all(&FORMAT_VERSION.to_le_bytes()).map_err(io)?;
-    file_body(project, &ViewTables::default(), 0)
+    file_body(project, &ViewTables::default(), 0, document_graph)
         .serialize(&mut rmp_serde::Serializer::new(out).with_struct_map())
         .map_err(|source| io(std::io::Error::other(source)))?;
     Ok(())
@@ -183,6 +224,16 @@ pub fn decode_named(
     payload: &[u8],
     source: &Path,
 ) -> Result<(Project, LoadReport), GraphPayloadError> {
+    let (project, report, _) = decode_marked(payload, source)?;
+    Ok((project, report))
+}
+
+/// [`decode_named`], and the graph the payload marks as the one a document
+/// shows, as the file says it (`None` when it says nothing).
+fn decode_marked(
+    payload: &[u8],
+    source: &Path,
+) -> Result<(Project, LoadReport, Option<NodeId>), GraphPayloadError> {
     if payload.len() > envelope_limit(MAX_OBJECT_CLIPBOARD_BYTES) {
         return Err(GraphPayloadError::TooLarge {
             limit: MAX_OBJECT_CLIPBOARD_BYTES,
@@ -204,8 +255,31 @@ pub fn decode_named(
             supported: PAYLOAD_VERSION,
         });
     }
-    let (project, _view, report, _counter) = read_stf(content, source, DEFAULT_MAX_CELLS)?;
-    Ok((project, report))
+    let (project, _view, report, _counter, marked) = read_stf(content, source, DEFAULT_MAX_CELLS)?;
+    Ok((project, report, marked))
+}
+
+/// THE reading of the graph a document of another program shows, shared by
+/// File ▸ Open of an image, the "edit this object" mode and the Office
+/// integrations (#577, #578, #579): the graph the payload marks
+/// (`document_graph`, written by Copy Graph with Data, Include data and the
+/// updates of the mode) if it names a graph, else the first graph in project
+/// order. `None` when the payload holds no graph. The fallback serves reading
+/// only: a graph the user deleted is not replaced by another one when updating.
+pub fn decode_document(
+    payload: &[u8],
+    source: &Path,
+) -> Result<(Project, LoadReport, Option<NodeId>), GraphPayloadError> {
+    let (project, report, marked) = decode_marked(payload, source)?;
+    let tree = project.tree();
+    let is_graph = |id: &NodeId| {
+        tree.node(*id)
+            .is_some_and(|node| matches!(node.kind(), stokesforge_core::NodeKind::Graph { .. }))
+    };
+    let graph = marked
+        .filter(is_graph)
+        .or_else(|| tree.walk_all().into_iter().find(is_graph));
+    Ok((project, report, graph))
 }
 
 /// `svg` with `payload` in a `<metadata>` element, first child of the root.
@@ -430,7 +504,7 @@ pub fn base64_encode(bytes: &[u8]) -> String {
 
 /// Standard padded base64; ASCII white space is skipped (an editor may wrap
 /// the text of an SVG element).
-fn base64_decode(text: &[u8]) -> Result<Vec<u8>, GraphPayloadError> {
+pub fn base64_decode(text: &[u8]) -> Result<Vec<u8>, GraphPayloadError> {
     let bad = || GraphPayloadError::Malformed("invalid base64");
     let too_large = || GraphPayloadError::TooLarge {
         limit: MAX_OBJECT_CLIPBOARD_BYTES,
@@ -473,7 +547,7 @@ fn base64_decode(text: &[u8]) -> Result<Vec<u8>, GraphPayloadError> {
 }
 
 /// CRC-32 of the PNG specification (reflected `0xEDB88320`).
-fn crc32(bytes: &[u8]) -> u32 {
+pub fn crc32(bytes: &[u8]) -> u32 {
     let table: [u32; 256] = std::array::from_fn(|n| {
         (0..8).fold(n as u32, |c, _| {
             if c & 1 == 1 {

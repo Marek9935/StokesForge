@@ -31,6 +31,7 @@ mod demo;
 use std::path::PathBuf;
 
 use anyhow::Context as _;
+use eframe::egui;
 use stokesforge_app::app::StokesForgeApp;
 use stokesforge_app_state::preferences::Preferences;
 use stokesforge_app_state::startup::{self, StartupSource};
@@ -55,6 +56,13 @@ fn main() -> anyhow::Result<()> {
     if let Some(line) = startup::version_request(&args) {
         println!("{line}");
         return Ok(());
+    }
+    // `--edit-object` (#577): started by another program on the graph of one of
+    // its documents. Before the plan, the first-run marker and the recovery
+    // copies: none of them is for this window.
+    let args_os: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if let Some(request) = startup::edit_object_request(&args_os) {
+        return edit_object(request);
     }
     let requested = std::env::args().nth(1).map(PathBuf::from);
     let mut preferences = Preferences::load();
@@ -102,6 +110,28 @@ fn main() -> anyhow::Result<()> {
         let _ = preferences.save_first_run_done();
     }
 
+    let outcome = run_window(state, from_file, &preferences, None);
+
+    // The clean shutdown of the actor comes before reporting a window error:
+    // without it, the thread would outlive the process exit.
+    let shutdown = session.shutdown();
+    outcome.map_err(|err| anyhow::anyhow!("window failure: {err}"))?;
+    shutdown.map_err(|err| anyhow::anyhow!("session shutdown: {err}"))?;
+    Ok(())
+}
+
+/// What a transport thread needs once the window exists (#577): it is started
+/// with the way to wake the server thread and the window.
+type OnReady = Box<dyn FnOnce(stokesforge_app_state::state::Wake)>;
+
+/// Opens the window and runs it until it closes. `on_ready` runs once the server
+/// thread exists, with what wakes it and the window.
+fn run_window(
+    state: AppState,
+    from_file: bool,
+    preferences: &Preferences,
+    on_ready: Option<OnReady>,
+) -> eframe::Result {
     // The logo of an official build, read once (#388); `None` without it.
     let logo = stokesforge_app::app_logo::load();
     // The last size and maximized state of the main window (#582); the default
@@ -124,7 +154,7 @@ fn main() -> anyhow::Result<()> {
     };
     // `run_native` blocks until the window is closed; `session` thus stays
     // alive for the whole duration of the application.
-    let outcome = eframe::run_native(
+    eframe::run_native(
         "stokesforge-app",
         options,
         Box::new(move |cc| {
@@ -146,24 +176,168 @@ fn main() -> anyhow::Result<()> {
                 StokesForgeApp::new(state)
             };
             app.set_logo(logo);
-            app.load_toolbar_layout(&stokesforge_app_state::preferences::Preferences::load());
+            app.load_toolbar_layout(&Preferences::load());
             // The remembered layout of the panels, once, before the first frame (#148).
             app.apply_startup_panels(cc.winit_window().map(|w| w.available_monitors().count()));
             // The server thread (#475): autosave and the follow-up of scripts,
             // recalculations and imports, over the same state.
-            Ok(Box::new(stokesforge_app::app::ServedApp::new(
-                app,
-                cc.egui_ctx.clone(),
-            )))
+            #[cfg(target_os = "linux")]
+            install_wayland_raiser(cc);
+            let served = stokesforge_app::app::ServedApp::new(app, cc.egui_ctx.clone());
+            if let (Some(on_ready), Some(wake)) = (on_ready, served.waker()) {
+                let ctx = cc.egui_ctx.clone();
+                // The transport thread wakes the server thread and the window.
+                on_ready(std::sync::Arc::new(move || {
+                    wake();
+                    ctx.request_repaint();
+                }));
+            }
+            Ok(Box::new(served))
         }),
-    );
+    )
+}
 
-    // The clean shutdown of the actor comes before reporting a window error:
-    // without it, the thread would outlive the process exit.
-    let shutdown = session.shutdown();
+/// On Wayland, a caller's request to come to the front (#577) is served by the server
+/// thread on the window itself: a window fully covered by the caller's gets no frame, so
+/// no pass of its own to do it. The patched winit uses the caller's activation token.
+#[cfg(target_os = "linux")]
+fn install_wayland_raiser(cc: &eframe::CreationContext<'_>) {
+    use winit::raw_window_handle::{HasWindowHandle as _, RawWindowHandle};
+    let Some(window) = cc.winit_window().cloned() else {
+        return;
+    };
+    let wayland = window
+        .window_handle()
+        .is_ok_and(|handle| matches!(handle.as_raw(), RawWindowHandle::Wayland(_)));
+    if !wayland {
+        return;
+    }
+    let ctx = cc.egui_ctx.clone();
+    stokesforge_app::app::install_window_raiser(Box::new(move |token| {
+        let asked_with_token = token.is_some();
+        if let Some(token) = token {
+            winit::platform::startup_notify::hand_over_activation_token(token);
+        }
+        window.focus_window();
+        if !asked_with_token {
+            window.request_user_attention(Some(winit::window::UserAttentionType::Informational));
+        }
+        ctx.request_repaint();
+    }));
+}
+
+/// `stokesforge-app --edit-object <folder>/object.bin [--document <name>]`
+/// (#577): the graph of a document of another program, edited here. The exit
+/// code tells how it ended (`startup::exit`): 0 an update was accepted, 10
+/// nothing was, 11 the object could not be read.
+fn edit_object(request: Result<startup::EditObjectRequest, String>) -> anyhow::Result<()> {
+    use stokesforge_app_state::object_files::{is_bare_envelope, FileLink};
+    use stokesforge_app_state::startup::exit;
+    let request = match request {
+        Ok(request) => request,
+        Err(message) => return unreadable(&message),
+    };
+    let preferences = Preferences::load();
+    let bytes = match stokesforge_app_state::object_files::read_object_file(
+        &request.file,
+        preferences.max_file_bytes(),
+    ) {
+        Ok(bytes) => bytes,
+        Err(message) => return unreadable(&message),
+    };
+    let project = Project::new(stokesforge_session::NEW_PROJECT_NAME)?;
+    let session = Session::spawn(project, None).context("starting the session thread")?;
+    let mut state =
+        AppState::new(session.handle(), String::new()).context("first snapshot of the project")?;
+    if let Err(message) = state.open_object(&bytes, request.document.clone()) {
+        let _ = session.shutdown();
+        return unreadable(&message);
+    }
+    configure_script_engine(&mut state);
+    let (wire, ends) = stokesforge_app_state::state::object_wire();
+    let accepted = std::sync::Arc::clone(&ends.accepted);
+    state.attach_object_wire(wire);
+    let folder = request
+        .file
+        .parent()
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_default();
+    let bare = is_bare_envelope(&bytes);
+    // The transport thread lives until the process ends (exit below).
+    let on_ready: OnReady = Box::new(move |wake| {
+        drop(FileLink::start(folder, bare, ends, wake));
+    });
+    // The session is shared with the end of a finished edit (below), which may come from the
+    // server thread: a window covered by the caller's gets no pass to close itself.
+    let session = std::sync::Arc::new(std::sync::Mutex::new(Some(session)));
+    {
+        let session = std::sync::Arc::clone(&session);
+        let accepted = std::sync::Arc::clone(&accepted);
+        stokesforge_app::app::install_finish_exit(Box::new(move || {
+            let taken = session.lock().ok().and_then(|mut cell| cell.take());
+            let shutdown = taken.map(Session::shutdown);
+            let code = match shutdown {
+                Some(Err(_)) => 1,
+                _ if accepted.load(std::sync::atomic::Ordering::SeqCst) > 0 => exit::MODIFIED,
+                _ => exit::UNCHANGED,
+            };
+            std::process::exit(code);
+        }));
+    }
+    let outcome = run_window(state, false, &preferences, Some(on_ready));
+    let shutdown = session
+        .lock()
+        .ok()
+        .and_then(|mut cell| cell.take())
+        .map_or(Ok(()), |session| session.shutdown().map(|_| ()));
     outcome.map_err(|err| anyhow::anyhow!("window failure: {err}"))?;
     shutdown.map_err(|err| anyhow::anyhow!("session shutdown: {err}"))?;
-    Ok(())
+    std::process::exit(if accepted.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+        exit::MODIFIED
+    } else {
+        exit::UNCHANGED
+    });
+}
+
+/// The object cannot be read: a window says why, then exit code 11. Without a
+/// display the sentence goes to the error output and the code is the same.
+fn unreadable(message: &str) -> anyhow::Result<()> {
+    eprintln!("[stokesforge-app] {message}");
+    let text = message.to_owned();
+    let options = eframe::NativeOptions {
+        viewport: stokesforge_app::app_logo::viewport()
+            .with_title(stokesforge_app_state::tr!("object-unreadable-title"))
+            .with_inner_size([460.0, 140.0]),
+        event_loop_builder: Some(Box::new(configure_window_backend)),
+        ..Default::default()
+    };
+    let _ = eframe::run_native(
+        "stokesforge-app",
+        options,
+        Box::new(move |cc| {
+            stokesforge_app::theme::install(&cc.egui_ctx);
+            Ok(Box::new(MessageWindow { text }))
+        }),
+    );
+    std::process::exit(stokesforge_app_state::startup::exit::UNREADABLE);
+}
+
+/// The window of [`unreadable`]: the sentence and a button.
+struct MessageWindow {
+    text: String,
+}
+
+impl eframe::App for MessageWindow {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        ui.label(&self.text);
+        ui.add_space(stokesforge_app::theme::SPACE_SECTION);
+        if ui
+            .button(stokesforge_app_state::tr!("object-unreadable-ok"))
+            .clicked()
+        {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
 }
 
 /// Native Wayland by default (#72). The winit/smithay-clipboard fixes share

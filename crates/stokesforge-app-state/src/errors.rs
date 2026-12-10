@@ -2245,6 +2245,57 @@ pub mod theme {
     }
 }
 
+/// Why a job of the LibreOffice module failed (#577).
+pub mod office {
+    use crate::state::office_module::{OfficeCause, OfficeFailure, OfficeJob};
+    use crate::tr;
+
+    /// The sentence of a failed job.
+    pub fn error_message(error: &OfficeFailure) -> String {
+        let cause = match &error.cause {
+            OfficeCause::TimedOut => tr!("error-office-timed-out"),
+            OfficeCause::Output(text) => text.clone(),
+            OfficeCause::Io { kind, .. } => {
+                crate::errors::io::error_message(&std::io::Error::from(*kind))
+            }
+        };
+        match error.job {
+            OfficeJob::Install => tr!("error-office-install", cause = cause),
+            OfficeJob::Remove => tr!("error-office-remove", cause = cause),
+            OfficeJob::Look => tr!("error-office-look", cause = cause),
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use crate::errors::tests_support::check;
+
+        #[test]
+        fn every_job_and_cause_has_its_sentence() {
+            let causes = [
+                OfficeCause::TimedOut,
+                OfficeCause::Output("Error while adding".to_owned()),
+                OfficeCause::Io {
+                    kind: std::io::ErrorKind::PermissionDenied,
+                    detail: "denied".to_owned(),
+                },
+            ];
+            for job in [OfficeJob::Look, OfficeJob::Install, OfficeJob::Remove] {
+                for cause in &causes {
+                    let error = OfficeFailure {
+                        job,
+                        cause: cause.clone(),
+                    };
+                    let sentence = error_message(&error);
+                    check(&error, &sentence);
+                    assert!(!sentence.contains("error-office"), "unresolved: {sentence}");
+                }
+            }
+        }
+    }
+}
+
 /// The check common to the tests of each family.
 #[cfg(any(test, feature = "test-support"))]
 pub mod tests_support {

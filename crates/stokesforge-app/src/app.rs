@@ -237,7 +237,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-pub use server::{BenchState, PassHook, ServedApp};
+pub use server::{
+    install_finish_exit, install_window_raiser, BenchState, FinishExit, PassHook, ServedApp,
+    WindowRaiser,
+};
 #[doc(hidden)]
 pub use server_stats::{bench_flush_stats, bench_write_in_flight};
 
@@ -333,6 +336,9 @@ pub struct StokesForgeApp {
     /// Opens a folder in the system's file manager (Preferences › Folders);
     /// replaced in the tests, which must not start a real program.
     folder_opener: fn(&std::path::Path) -> std::io::Result<()>,
+    /// What the LibreOffice module jobs of Preferences run on (#577); replaced in
+    /// the tests, whose default panics: a test never runs a real `unopkg`.
+    office_system: std::sync::Arc<dyn stokesforge_app_state::state::office_module::OfficeSystem>,
     /// Last title sent to the window (S-R15): `Title` is resent only on change.
     window_title: String,
     /// The logo of an official build (#388), decoded once at start; `None`
@@ -569,6 +575,7 @@ impl StokesForgeApp {
             server_stop_told: false,
             file_picker: FilePicker::default(),
             folder_opener: open_folder_in_file_manager,
+            office_system: default_office_system(),
             window_title,
             logo: None,
             about_logo_texture: None,
@@ -760,7 +767,9 @@ impl StokesForgeApp {
             } else if input.consume_shortcut(&SHORTCUT_SAVE) {
                 actions.push(Action::Save);
             }
-            if input.consume_shortcut(&SHORTCUT_OPEN) {
+            if input.consume_shortcut(&SHORTCUT_OPEN)
+                && self.state.replace_project_blocked().is_none()
+            {
                 open = true;
             }
             if input.consume_shortcut(&SHORTCUT_EXPORT_GRAPH) {
@@ -802,6 +811,46 @@ impl StokesForgeApp {
 
     /// Asks for the file to open: the picker opens on a separate thread
     /// (#192), the answer comes back through [`StokesForgeApp::poll_file_picker`].
+    /// The "edit this object" mode (#577), once per pass: the graph of the
+    /// document as the window shows it (zoom, pan) frames the picture sent
+    /// back, and a caller that asks to be brought to the front is obeyed.
+    fn follow_edited_object(&mut self, ctx: &egui::Context) {
+        self.serve_object_finish(ctx);
+        if let Some(graph) = self.state.object_graph() {
+            let framed = stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
+                .and_then(|spec| self.read_graph_view(graph, |view| view.framed_spec(&spec)));
+            self.state.set_object_framing(framed);
+        }
+        if let Some(token) = self.state.take_object_raise() {
+            // The caller's activation token (#577) is what lets a Wayland window come
+            // forward: the patched winit uses it in the `Focus` that follows.
+            #[cfg(all(unix, not(target_os = "macos"), not(target_os = "android")))]
+            if let Some(token) = token {
+                winit::platform::startup_notify::hand_over_activation_token(token);
+            }
+            #[cfg(not(all(unix, not(target_os = "macos"), not(target_os = "android"))))]
+            let _ = token;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(
+                egui::UserAttentionType::Informational,
+            ));
+        }
+    }
+
+    /// A `finish` of the caller (#577) asks the window to commit what is typed on
+    /// a graph (a title, a note: it lives only in the window) before the changes
+    /// are sent. Served by the first pass of any window, the root or a detached
+    /// graph; the state goes on by itself if no window passes in time.
+    pub(super) fn serve_object_finish(&mut self, ctx: &egui::Context) {
+        self.state.note_object_window_pass();
+        let typing = self.graph_text_editing(ctx);
+        self.state.set_object_typing(typing);
+        if self.state.take_object_finish_request() {
+            self.commit_view_entries(ctx);
+            self.state.object_finish_go();
+        }
+    }
+
     fn choose_open_path(&mut self, actions: &mut Vec<Action>) {
         actions.push(Action::PickFile(PickRequest::OpenProject));
     }
@@ -1136,6 +1185,42 @@ impl StokesForgeApp {
     }
 }
 
+/// The system the LibreOffice module jobs run on (#577): the real computer.
+#[cfg(not(test))]
+fn default_office_system(
+) -> std::sync::Arc<dyn stokesforge_app_state::state::office_module::OfficeSystem> {
+    std::sync::Arc::new(stokesforge_app_state::state::office_module::RealOfficeSystem::default())
+}
+
+/// In the tests the default refuses everything: a test that reaches a job
+/// installs its own fake (`office_system`).
+#[cfg(test)]
+fn default_office_system(
+) -> std::sync::Arc<dyn stokesforge_app_state::state::office_module::OfficeSystem> {
+    use std::path::{Path, PathBuf};
+    use stokesforge_app_state::state::office_module::{OfficeCause, OfficeSystem, UnopkgOutput};
+    struct Refuse;
+    impl OfficeSystem for Refuse {
+        fn find_unopkg(&self) -> Option<PathBuf> {
+            panic!("a test ran the real LibreOffice module system")
+        }
+        fn office_running(&self) -> bool {
+            panic!("a test ran the real LibreOffice module system")
+        }
+        fn run_unopkg(&self, _: &Path, _: &[String]) -> Result<UnopkgOutput, OfficeCause> {
+            panic!("a test ran a real unopkg")
+        }
+        fn stage_package(&self, _: &[u8]) -> std::io::Result<PathBuf> {
+            panic!("a test wrote a real package")
+        }
+        fn unstage_package(&self, _: &Path) {}
+        fn program(&self) -> PathBuf {
+            PathBuf::new()
+        }
+    }
+    std::sync::Arc::new(Refuse)
+}
+
 /// Opens `folder` in the system's file manager, creating it first if it does not
 /// exist yet (the configuration folder is only created by the first write). The
 /// program is started and left alone; a thread waits for it so that it does not
@@ -1177,6 +1262,7 @@ impl eframe::App for StokesForgeApp {
                 dialogs::flash_open_modal(ctx);
             }
         }
+        self.follow_edited_object(ctx);
         // The autosave (#317) is the server thread's (#475); `logic` polls it
         // only when no thread runs (a bench, a test, a thread that ended).
         self.poll_autosave_without_server(ctx);
@@ -1422,6 +1508,8 @@ impl StokesForgeApp {
             undo_label: self.state.undo_label(),
             redo_label: self.state.redo_label(),
             new_project_enabled: self.state.can_new_project(),
+            replace_blocked: self.state.replace_project_blocked(),
+            save_label: self.state.object_save_label(),
             save_blocked: self.state.script_running(),
             export_enabled: active_graph(active_tab_kind(active_tab)).is_some(),
             tools: self.tools_context(active_tab),
@@ -1670,6 +1758,23 @@ impl StokesForgeApp {
         }
     }
 
+    /// Is a text being typed on a graph, in the main window or a detached one?
+    fn graph_text_editing(&self, ctx: &egui::Context) -> bool {
+        let editing = |view: &GraphView| {
+            ctx.data(|data| {
+                data.get_temp::<TextEditor>(text_editor_id(view)).is_some()
+                    || data
+                        .get_temp::<AnnotationEditor>(annotation_editor_id(view))
+                        .is_some()
+            })
+        };
+        self.graph_views.values().any(&editing)
+            || self
+                .detached_graphs
+                .values()
+                .any(|window| editing(&window.view))
+    }
+
     /// The entries of the external views count in the question "Discard Changes ·
     /// Cancel · Save" of New Project, Open… and Quit (#229).
     fn prepare_new_project_action(&self, ctx: &egui::Context, action: Action) -> Action {
@@ -1842,15 +1947,20 @@ impl StokesForgeApp {
         // picker's answer then pushes `Action::Save` (#192). The
         // Save answer to "Discard Changes · Cancel · Save" (#229) does
         // the same, once the state has noted the gesture to continue.
+        // The editor of an object of a document has no path and needs none: Save
+        // updates the document (#577).
+        let no_picker = self.state.object_linked();
         let action = if matches!(action, Action::ConfirmUnsaved(UnsavedChoice::Save))
             && self.state.path().is_empty()
+            && !no_picker
         {
             self.state.dispatch(action);
             Action::Save
         } else {
             action
         };
-        let action = if matches!(action, Action::Save) && self.state.path().is_empty() {
+        let action = if matches!(action, Action::Save) && self.state.path().is_empty() && !no_picker
+        {
             Action::PickFile(PickRequest::SaveProjectAs {
                 suggested: suggested_file_name(self.state.path()),
             })
@@ -1864,6 +1974,10 @@ impl StokesForgeApp {
             self.picker_origin = origin;
             self.file_picker
                 .start(request, candidates, move || wake.request_repaint());
+            return false;
+        }
+        if let Action::OfficeModule(job) = action {
+            self.state.start_office_job(job, self.office_system.clone());
             return false;
         }
         if let Action::OpenFolder(folder) = action {
@@ -3295,6 +3409,179 @@ mod tests {
             }
             session.shutdown().unwrap();
         }
+    }
+
+    /// #577: Ctrl+S in a detached window and Save in the main one do the same in
+    /// the window that edits an object of a document: the update is prepared at
+    /// once, with no file picker and no question.
+    #[test]
+    fn save_updates_the_document_from_a_detached_window_too() {
+        use eframe::egui::{Event, Key, Modifiers};
+        let (session, graph) = plotted_graph();
+        let tree = session.handle().snapshot().unwrap().tree;
+        let object = stokesforge_app_state::state::object_for_tests(&tree, graph);
+        let mut state = AppState::new(session.handle(), String::new()).unwrap();
+        state.open_object(&object, None).expect("readable");
+        let mut app = StokesForgeApp::new(state);
+        let shown = app.state.object_graph().unwrap();
+        app.open_tab(Tab::Graph(shown));
+        app.detach_tab(Tab::Graph(shown));
+        let context = egui::Context::default();
+        let mut actions = Vec::new();
+        test_support::frame_of(
+            &context,
+            egui::vec2(900.0, 700.0),
+            vec![Event::Key {
+                key: Key::S,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::COMMAND,
+            }],
+            |ui| actions = shortcuts::read_detached_history_and_save(ui.ctx()),
+        );
+        assert_eq!(actions, vec![Action::Save]);
+        app.dispatch_actions(&context, actions);
+        assert!(!app.state.blocking_dialog(), "no question");
+        let update = app.state.take_object_update().expect("an update");
+        assert_eq!(update.number, 1);
+        assert!(!app.file_picker.is_open(), "no picker");
+        session.shutdown().unwrap();
+    }
+
+    /// The title a graph of an object update carries, read back the way a
+    /// second window would open it.
+    fn title_in_update(update: &stokesforge_app_state::state::ObjectUpdate) -> Option<String> {
+        let session = Session::spawn(Project::new("Reader").unwrap(), None).unwrap();
+        let mut state = AppState::new(session.handle(), String::new()).unwrap();
+        state.open_object(&update.envelope, None).expect("readable");
+        let graph = state.object_graph().unwrap();
+        let spec = stokesforge_core::compose::current_plot_spec(state.tree(), graph).unwrap();
+        let title = stokesforge_plot::TextTarget::Title.text(&spec);
+        session.shutdown().unwrap();
+        title
+    }
+
+    /// The window of an object of a document, a title typed on its graph and not
+    /// committed (no Enter): the text lives only in the window (#577).
+    fn object_app_with_a_typed_title(
+        detached: bool,
+    ) -> (Session, StokesForgeApp, egui::Context, NodeId) {
+        let (session, graph) = plotted_graph();
+        let tree = session.handle().snapshot().unwrap().tree;
+        let object = stokesforge_app_state::state::object_for_tests(&tree, graph);
+        let mut state = AppState::new(session.handle(), String::new()).unwrap();
+        state.open_object(&object, None).expect("readable");
+        let mut app = StokesForgeApp::new(state);
+        let shown = app.state.object_graph().unwrap();
+        app.open_tab(Tab::Graph(shown));
+        if detached {
+            app.detach_tab(Tab::Graph(shown));
+        }
+        let context = egui::Context::default();
+        type_a_title(&mut app, &context, shown);
+        (session, app, context, shown)
+    }
+
+    fn type_a_title(app: &mut StokesForgeApp, context: &egui::Context, graph: NodeId) {
+        let original = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph)
+            .and_then(|spec| stokesforge_plot::TextTarget::Title.text(&spec))
+            .unwrap_or_default();
+        let view = match app.detached_graphs.get_mut(&graph) {
+            Some(window) => &mut window.view,
+            None => app.graph_views.entry(graph).or_default(),
+        };
+        graph_text_edit::start_text_editor(
+            context,
+            view,
+            graph_text_edit::TextEditTarget::Title(stokesforge_plot::TextTarget::Title),
+            original,
+            (egui::pos2(200.0, 200.0), egui::vec2(80.0, 20.0)),
+        );
+        let id = graph_text_edit::text_editor_id(view);
+        context.data_mut(|data| {
+            let mut editor: graph_text_edit::TextEditor = data.get_temp(id).unwrap();
+            editor.buffer = "Typed title".to_owned();
+            data.insert_temp(id, editor);
+        });
+    }
+
+    /// #577: Ctrl+S and the close of the window send the title typed on the graph
+    /// and not yet validated, then the window closes once the caller accepted.
+    /// Witness: drop `commit_view_entries` from the Save / Quit dispatch.
+    #[test]
+    fn the_text_being_typed_goes_with_save_and_with_the_close() {
+        for gesture in ["save", "close"] {
+            let (session, mut app, context, _) = object_app_with_a_typed_title(false);
+            let action = if gesture == "save" {
+                Action::Save
+            } else {
+                Action::Quit {
+                    pending_edits: false,
+                }
+            };
+            app.dispatch_actions(&context, vec![action]);
+            let update = app.state.take_object_update().expect(gesture);
+            assert_eq!(
+                title_in_update(&update).as_deref(),
+                Some("Typed title"),
+                "{gesture}"
+            );
+            if gesture == "close" {
+                assert!(!app.state.take_quit_ready(), "waits for the caller");
+                app.state.object_delivered(update.number);
+                assert!(app.state.take_quit_ready());
+            }
+            session.shutdown().unwrap();
+        }
+    }
+
+    /// #577: `finish` arrives with no window pass; the next pass of the window
+    /// commits the text typed on the graph, then the update goes (docked or
+    /// detached window alike). Witness: `object_finish` closing at once.
+    #[test]
+    fn finish_waits_for_the_window_to_commit_the_text_being_typed() {
+        for detached in [false, true] {
+            let (session, mut app, context, _) = object_app_with_a_typed_title(detached);
+            app.serve_object_finish(&context); // the window has drawn once
+            app.state.object_finish();
+            assert!(
+                app.state.take_object_update().is_none(),
+                "waits for the window"
+            );
+            app.serve_object_finish(&context);
+            let update = app.state.take_object_update().expect("sent after the pass");
+            assert_eq!(
+                title_in_update(&update).as_deref(),
+                Some("Typed title"),
+                "detached: {detached}"
+            );
+            session.shutdown().unwrap();
+        }
+    }
+
+    /// #577: a detached graph window serves `finish` in its own pass, with no pass
+    /// of the root. Witness: drop `serve_object_finish` from `detached_graph_pass`.
+    #[test]
+    fn a_detached_window_pass_alone_commits_the_text_for_finish() {
+        use super::test_support::bench::{Bench, Pass};
+        let (session, app, context, shown) = object_app_with_a_typed_title(true);
+        let mut bench = Bench::from_app(session, app, shown);
+        // The text lives in the context of the bench, not of the helper.
+        type_a_title(&mut bench.app, &bench.ctx, shown);
+        let _ = context;
+        bench.start();
+        bench.child(Pass::child()); // the window publishes that a text is being typed
+        bench.app.state.object_finish();
+        assert!(bench.app.state.take_object_update().is_none());
+        bench.child(Pass::child());
+        let update = bench
+            .app
+            .state
+            .take_object_update()
+            .expect("the window's own pass committed and sent");
+        assert_eq!(title_in_update(&update).as_deref(), Some("Typed title"));
+        bench.finish();
     }
 
     /// #583: a range written for one axis replaces that axis' zoom at once and

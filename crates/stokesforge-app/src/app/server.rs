@@ -207,6 +207,32 @@ pub(super) fn lock_app_from_viewport(shared: &SharedApp) -> AppGuard {
     shared.lock_arc()
 }
 
+/// What brings the window to the front for a caller that asked it (#577): installed by
+/// `main` on Wayland only, where a covered window gets no frame and so no pass of its own.
+/// The server thread calls it as soon as a raise is pending, with the caller's activation
+/// token if it gave one. Without it, the window's pass serves the raise
+/// (`follow_edited_object`).
+pub type WindowRaiser = Box<dyn Fn(Option<String>) + Send + Sync>;
+
+static WINDOW_RAISER: std::sync::OnceLock<WindowRaiser> = std::sync::OnceLock::new();
+
+/// Installs the raiser (once).
+pub fn install_window_raiser(raiser: WindowRaiser) {
+    let _ = WINDOW_RAISER.set(raiser);
+}
+
+/// How the process ends once a `finish` of the caller was carried out (#577): installed by
+/// `main` in the edit-object mode. The server thread calls it (it does not return) as soon as
+/// the quit is ready, so the end never waits for a pass of a window that may be covered.
+pub type FinishExit = Box<dyn Fn() + Send + Sync>;
+
+static FINISH_EXIT: std::sync::OnceLock<FinishExit> = std::sync::OnceLock::new();
+
+/// Installs the end of a finished edit (once).
+pub fn install_finish_exit(exit: FinishExit) {
+    let _ = FINISH_EXIT.set(exit);
+}
+
 /// What wakes the windows. A trait so that the tests count the wakes.
 pub(super) trait Repaint: Send + 'static {
     fn repaint(&self, window: egui::ViewportId);
@@ -289,7 +315,15 @@ pub(super) fn serve_once(
     let state = &mut guard.state;
     let tick = state.server_tick(now);
     let garbage = state.take_garbage();
+    let raise = WINDOW_RAISER.get().and_then(|_| state.take_object_raise());
+    let leave = FINISH_EXIT.get().filter(|_| state.take_finish_quit_ready());
     drop(guard);
+    if let Some(exit) = leave {
+        exit();
+    }
+    if let (Some(token), Some(raiser)) = (raise, WINDOW_RAISER.get()) {
+        raiser(token);
+    }
     server_stats::since("tick", held, tick.changed);
     // Freed with the lock released (the previous snapshot's big columns).
     let freed = server_stats::start();
@@ -595,6 +629,12 @@ impl ServedApp {
     #[doc(hidden)]
     pub fn set_pass_hook(&mut self, hook: PassHook) {
         self.pass_hook = Some(hook);
+    }
+
+    /// What wakes the server thread, from any thread; `None` without a thread.
+    pub fn waker(&self) -> Option<Arc<dyn Fn() + Send + Sync>> {
+        let server = self.thread.waker()?;
+        Some(Arc::new(move || server.unpark()))
     }
 
     /// For the bench: what a paint pass does after a gesture (the thread looks

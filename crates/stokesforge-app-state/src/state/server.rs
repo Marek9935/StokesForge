@@ -19,6 +19,9 @@ pub const SCRIPT_LOOK: Duration = Duration::from_millis(50);
 /// During a recalculation or an import, every 100 ms.
 pub const WORK_LOOK: Duration = Duration::from_millis(100);
 
+/// While an object is edited for another program, every 250 ms.
+pub const OBJECT_LOOK: Duration = Duration::from_millis(250);
+
 /// What the windows show of the background work. Focus plays no part.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ServerStamp {
@@ -32,6 +35,8 @@ struct ServerStamp {
     import: bool,
     import_ready: bool,
     import_applying: bool,
+    office: (bool, u64),
+    object: u64,
     lost: bool,
 }
 
@@ -48,6 +53,8 @@ impl AppState {
             import: self.import_job.is_some(),
             import_ready: self.import_job.as_ref().is_some_and(|j| j.ready.is_some()),
             import_applying: self.import_applying,
+            office: self.office_module.stamp(),
+            object: self.object_link_stamp(),
             lost: self.session_lost,
         }
     }
@@ -62,6 +69,8 @@ impl AppState {
         self.defer_garbage = true;
         self.poll_script();
         self.poll_recalc();
+        self.poll_office_module();
+        self.poll_object_link();
         self.background(|state| {
             state.poll_import_progress();
         });
@@ -84,10 +93,18 @@ impl AppState {
         if self.script_running() {
             sooner(SCRIPT_LOOK);
         }
+        if self.object_wire_attached() || self.object_finish_waiting() {
+            // The caller speaks through a thread of its own, which wakes this
+            // one; this look is the net under it (seen within 0.5 s, always).
+            sooner(OBJECT_LOOK);
+        }
         if import.is_some() {
             sooner(Duration::ZERO);
         }
-        if self.recalc_since.is_some() || self.import_job.is_some() {
+        if self.recalc_since.is_some()
+            || self.import_job.is_some()
+            || self.office_module.running().is_some()
+        {
             sooner(WORK_LOOK);
         }
         ServerTick {

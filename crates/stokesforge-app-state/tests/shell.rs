@@ -13806,13 +13806,35 @@ fn carried_graph(figure: &[u8]) -> (stokesforge_core::Project, stokesforge_plot:
     (project, spec)
 }
 
-/// #576: Copy Graph with Data puts the data in the SVG and the PNG, leaves the
-/// PDF identical, and prepares a LibreOffice drawing that holds exactly the SVG
-/// at the size of the figure. Copy Graph carries nothing and prepares no
-/// drawing.
+/// The two parts of the LibreOffice drawing: the decoded bytes of the OLE
+/// object and of the preview, in the order the document holds them (`None`
+/// for a part that is missing), with the position of each in the text.
+type DrawingPart = Option<(usize, Vec<u8>)>;
+
+fn drawing_parts(drawing: &str) -> (DrawingPart, DrawingPart) {
+    let part = |open: &str| {
+        let at = drawing.find(open)?;
+        let rest = &drawing[at + open.len()..];
+        let text = rest
+            .split_once("<office:binary-data>")?
+            .1
+            .split_once("</office:binary-data>")?
+            .0;
+        stokesforge_persistence::graph_payload::base64_decode(text.as_bytes())
+            .ok()
+            .map(|bytes| (at, bytes))
+    };
+    (part("<draw:object-ole>"), part("<draw:image "))
+}
+
+/// #576, #577: Copy Graph with Data puts the data in the SVG and the PNG, leaves
+/// the PDF identical, and prepares a LibreOffice drawing whose frame holds the
+/// StokesForge object FIRST (measured: with the picture first LibreOffice loses
+/// it), then the plain SVG at the size of the figure. Copy Graph carries nothing
+/// and prepares no drawing.
 #[test]
-fn copy_with_data_carries_the_graph_in_svg_and_png_only() {
-    use stokesforge_persistence::graph_payload::{base64_encode, extract};
+fn copy_with_data_carries_the_graph_in_svg_png_and_the_libreoffice_object() {
+    use stokesforge_persistence::graph_payload::{decode, extract};
     let dir = tempfile::tempdir().expect("temporary folder");
     let (_session, mut state, graph) = demo_with_graph(dir.path());
     let spec = Box::new(graph_spec(&state, graph));
@@ -13836,11 +13858,32 @@ fn copy_with_data_carries_the_graph_in_svg_and_png_only() {
     let drawing = state.take_figure_drawing().expect("drawing");
     assert!(state.take_figure_drawing().is_none(), "picked up once");
     let drawing = String::from_utf8(drawing).expect("XML");
-    assert!(drawing.contains(&format!(
-        "<office:binary-data>{}</office:binary-data>",
-        base64_encode(&with_data[0])
-    )));
+    // For the end-to-end run in a real LibreOffice (#577): the drawing the copy
+    // offers, written where `STOKESFORGE_DUMP_DRAWING` says.
+    if let Some(path) = std::env::var_os("STOKESFORGE_DUMP_DRAWING") {
+        std::fs::write(path, &drawing).expect("dump the drawing");
+    }
+    let (object, preview) = drawing_parts(&drawing);
+    let (object_at, object) = object.expect("an OLE object");
+    let (preview_at, preview) = preview.expect("a preview");
+    assert!(
+        object_at < preview_at,
+        "the object comes before the picture"
+    );
     assert!(drawing.contains(r#"draw:mime-type="image/svg+xml""#));
+    // The object gives back the same graph as the SVG carries.
+    let payload = stokesforge_persistence::ole_object::read(&object)
+        .expect("readable")
+        .expect("a StokesForge object");
+    assert_eq!(
+        Some(payload.clone()),
+        extract(&with_data[0]).expect("svg"),
+        "the object holds the payload of the images"
+    );
+    decode(&payload).expect("decodes");
+    // The preview is the plain SVG: no payload inside.
+    assert_eq!(extract(&preview).expect("readable"), None);
+    assert_eq!(preview, plain[0], "the plain picture of Copy Graph");
     let svg = String::from_utf8_lossy(&with_data[0]);
     let size = |name: &str| {
         let value = svg.split_once(&format!(" {name}=\"")).expect(name).1;
@@ -13854,10 +13897,10 @@ fn copy_with_data_carries_the_graph_in_svg_and_png_only() {
     assert_eq!(state.snapshot().revision, revision, "a command was emitted");
 }
 
-/// #576: only PDF ticked, nothing can carry the data; with the PNG alone the
-/// drawing holds the PNG.
+/// #576, #577: with only PDF or only PNG ticked the drawing is still made (an
+/// SVG is rendered for the drawing alone when SVG is not ticked).
 #[test]
-fn copy_with_data_needs_svg_or_png() {
+fn copy_with_data_always_makes_the_drawing() {
     use stokesforge_app_state::preferences::{CopyFormat, CopyFormatEntry};
     let dir = tempfile::tempdir().expect("temporary folder");
     let (_session, mut state, graph) = demo_with_graph(dir.path());
@@ -13871,14 +13914,25 @@ fn copy_with_data_needs_svg_or_png() {
                 .to_vec(),
         )
     };
-    state.dispatch(only(CopyFormat::Pdf));
-    assert!(!state.can_copy_graph_with_data());
-    state.dispatch(only(CopyFormat::Png));
-    assert!(state.can_copy_graph_with_data());
-    let spec = Box::new(graph_spec(&state, graph));
-    state.dispatch(Action::CopyGraphWithData { graph, spec });
-    let drawing = String::from_utf8(state.take_figure_drawing().expect("drawing")).unwrap();
-    assert!(drawing.contains(r#"draw:mime-type="image/png""#));
+    for wanted in [CopyFormat::Pdf, CopyFormat::Png] {
+        state.dispatch(only(wanted));
+        let spec = Box::new(graph_spec(&state, graph));
+        state.dispatch(Action::CopyGraphWithData { graph, spec });
+        let drawing = String::from_utf8(state.take_figure_drawing().expect("drawing")).unwrap();
+        assert!(
+            drawing.contains(r#"draw:mime-type="image/svg+xml""#),
+            "{wanted:?}"
+        );
+        let (object, preview) = drawing_parts(&drawing);
+        assert!(object.is_some() && preview.is_some());
+        let preview = preview.unwrap().1;
+        assert!(preview.starts_with(b"<?xml") || preview.starts_with(b"<svg"));
+        assert_eq!(
+            stokesforge_persistence::graph_payload::extract(&preview).unwrap(),
+            None
+        );
+        state.take_figure_clipboard();
+    }
 }
 
 /// #576: a zoomed image reopens as it was seen; without a zoom the axes stay
