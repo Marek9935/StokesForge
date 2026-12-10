@@ -294,7 +294,7 @@ fn a_finish_the_application_cannot_carry_out_comes_back_refused() {
 fn gone_leaves_the_window_open_and_says_nothing_more() {
     let mut pair = Pair::open();
     pair.link.raise().unwrap();
-    pair.pump(|p, _| p.state.take_object_raise().then_some(()));
+    pair.pump(|p, _| p.state.take_object_raise().map(|_| ()));
     pair.link.gone().unwrap();
     pair.pump(|p, _| (!p.state.object_linked()).then_some(()));
     pair.state.dispatch(Action::AddWorkbook);

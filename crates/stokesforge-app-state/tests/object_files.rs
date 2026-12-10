@@ -230,7 +230,7 @@ fn wait_restarts_the_delay_then_no_answer_withdraws_and_a_late_ok_still_counts()
 fn raise_gone_and_finish_are_seen_quickly() {
     let bench = bench(&envelope(), true);
     for (name, expected) in [
-        ("raise", CallerEvent::Raise),
+        ("raise", CallerEvent::Raise(None)),
         ("finish", CallerEvent::Finish),
         ("gone", CallerEvent::Gone),
     ] {
@@ -248,7 +248,43 @@ fn raise_gone_and_finish_are_seen_quickly() {
     std::fs::File::create(bench.path("raise")).unwrap();
     assert_eq!(
         bench.event(Duration::from_secs(5)),
-        Some(CallerEvent::Raise)
+        Some(CallerEvent::Raise(None))
+    );
+}
+
+/// A `raise` that holds a token hands it over, once; a file with garbage or an absurd
+/// length is a plain raise. Witness: the token ignored, or garbage passed to the window.
+#[test]
+fn raise_hands_the_token_over() {
+    let bench = bench(&envelope(), true);
+    std::fs::write(bench.path("raise"), "abc123-token\n").unwrap();
+    assert_eq!(
+        bench.event(Duration::from_secs(5)),
+        Some(CallerEvent::Raise(Some("abc123-token".to_owned())))
+    );
+    std::fs::write(bench.path("raise"), "two words").unwrap();
+    assert_eq!(
+        bench.event(Duration::from_secs(5)),
+        Some(CallerEvent::Raise(None))
+    );
+    std::fs::write(bench.path("raise"), "x".repeat(600)).unwrap();
+    assert_eq!(
+        bench.event(Duration::from_secs(5)),
+        Some(CallerEvent::Raise(None))
+    );
+}
+
+/// The caller writes `raise.tmp` then renames: the temp file is never taken for a raise.
+/// Witness: the transport reading any file starting with `raise`.
+#[test]
+fn a_temp_raise_file_is_not_a_raise() {
+    let bench = bench(&envelope(), true);
+    std::fs::write(bench.path("raise.tmp"), "half-writ").unwrap();
+    assert_eq!(bench.event(Duration::from_millis(800)), None);
+    std::fs::rename(bench.path("raise.tmp"), bench.path("raise")).unwrap();
+    assert_eq!(
+        bench.event(Duration::from_secs(5)),
+        Some(CallerEvent::Raise(Some("half-writ".to_owned())))
     );
 }
 

@@ -181,6 +181,8 @@ fn run_window(
             app.apply_startup_panels(cc.winit_window().map(|w| w.available_monitors().count()));
             // The server thread (#475): autosave and the follow-up of scripts,
             // recalculations and imports, over the same state.
+            #[cfg(target_os = "linux")]
+            install_wayland_raiser(cc);
             let served = stokesforge_app::app::ServedApp::new(app, cc.egui_ctx.clone());
             if let (Some(on_ready), Some(wake)) = (on_ready, served.waker()) {
                 let ctx = cc.egui_ctx.clone();
@@ -193,6 +195,35 @@ fn run_window(
             Ok(Box::new(served))
         }),
     )
+}
+
+/// On Wayland, a caller's request to come to the front (#577) is served by the server
+/// thread on the window itself: a window fully covered by the caller's gets no frame, so
+/// no pass of its own to do it. The patched winit uses the caller's activation token.
+#[cfg(target_os = "linux")]
+fn install_wayland_raiser(cc: &eframe::CreationContext<'_>) {
+    use winit::raw_window_handle::{HasWindowHandle as _, RawWindowHandle};
+    let Some(window) = cc.winit_window().cloned() else {
+        return;
+    };
+    let wayland = window
+        .window_handle()
+        .is_ok_and(|handle| matches!(handle.as_raw(), RawWindowHandle::Wayland(_)));
+    if !wayland {
+        return;
+    }
+    let ctx = cc.egui_ctx.clone();
+    stokesforge_app::app::install_window_raiser(Box::new(move |token| {
+        let asked_with_token = token.is_some();
+        if let Some(token) = token {
+            winit::platform::startup_notify::hand_over_activation_token(token);
+        }
+        window.focus_window();
+        if !asked_with_token {
+            window.request_user_attention(Some(winit::window::UserAttentionType::Informational));
+        }
+        ctx.request_repaint();
+    }));
 }
 
 /// `stokesforge-app --edit-object <folder>/object.bin [--document <name>]`
@@ -236,8 +267,29 @@ fn edit_object(request: Result<startup::EditObjectRequest, String>) -> anyhow::R
     let on_ready: OnReady = Box::new(move |wake| {
         drop(FileLink::start(folder, bare, ends, wake));
     });
+    // The session is shared with the end of a finished edit (below), which may come from the
+    // server thread: a window covered by the caller's gets no pass to close itself.
+    let session = std::sync::Arc::new(std::sync::Mutex::new(Some(session)));
+    {
+        let session = std::sync::Arc::clone(&session);
+        let accepted = std::sync::Arc::clone(&accepted);
+        stokesforge_app::app::install_finish_exit(Box::new(move || {
+            let taken = session.lock().ok().and_then(|mut cell| cell.take());
+            let shutdown = taken.map(Session::shutdown);
+            let code = match shutdown {
+                Some(Err(_)) => 1,
+                _ if accepted.load(std::sync::atomic::Ordering::SeqCst) > 0 => exit::MODIFIED,
+                _ => exit::UNCHANGED,
+            };
+            std::process::exit(code);
+        }));
+    }
     let outcome = run_window(state, false, &preferences, Some(on_ready));
-    let shutdown = session.shutdown();
+    let shutdown = session
+        .lock()
+        .ok()
+        .and_then(|mut cell| cell.take())
+        .map_or(Ok(()), |session| session.shutdown().map(|_| ()));
     outcome.map_err(|err| anyhow::anyhow!("window failure: {err}"))?;
     shutdown.map_err(|err| anyhow::anyhow!("session shutdown: {err}"))?;
     std::process::exit(if accepted.load(std::sync::atomic::Ordering::SeqCst) > 0 {

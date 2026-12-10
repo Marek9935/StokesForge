@@ -375,10 +375,20 @@ fn save_as_writes_a_copy_and_keeps_the_link_and_the_unsent_changes() {
 #[test]
 fn raise_is_read_once() {
     let (_session, mut state) = opened(&object());
-    assert!(!state.take_object_raise());
-    state.object_raise();
-    assert!(state.take_object_raise());
-    assert!(!state.take_object_raise());
+    assert_eq!(state.take_object_raise(), None);
+    state.object_raise(None);
+    assert_eq!(state.take_object_raise(), Some(None));
+    assert_eq!(state.take_object_raise(), None);
+}
+
+/// The activation token of the caller reaches the shell untouched and is read once.
+/// Witness: the token dropped on the way (`Some(None)`) or kept after the read.
+#[test]
+fn raise_keeps_the_token_of_the_caller() {
+    let (_session, mut state) = opened(&object());
+    state.object_raise(Some("tok-1".to_owned()));
+    assert_eq!(state.take_object_raise(), Some(Some("tok-1".to_owned())));
+    assert_eq!(state.take_object_raise(), None);
 }
 
 #[test]
@@ -392,11 +402,11 @@ fn the_wire_hands_updates_over_and_takes_the_answers() {
     let update = ends.updates.try_recv().expect("handed over");
     assert_eq!(update.number, 1);
     ends.events.send(CallerEvent::Delivered(1)).unwrap();
-    ends.events.send(CallerEvent::Raise).unwrap();
+    ends.events.send(CallerEvent::Raise(None)).unwrap();
     assert!(state.poll_object_link());
     assert_eq!(state.object_accepted(), 1);
     assert_eq!(ends.accepted.load(std::sync::atomic::Ordering::SeqCst), 1);
-    assert!(state.take_object_raise());
+    assert_eq!(state.take_object_raise(), Some(None));
     ends.events.send(CallerEvent::Gone).unwrap();
     state.poll_object_link();
     assert!(!state.object_linked());
@@ -639,6 +649,7 @@ fn finish_waits_for_the_window_within_a_bound() {
     let (_session, mut state) = opened(&object());
     edit(&mut state);
     state.note_object_window_pass();
+    state.set_object_typing(true);
     state.object_finish();
     assert!(state.take_object_update().is_none(), "waits for the window");
     assert!(state.take_object_finish_request());
@@ -649,6 +660,7 @@ fn finish_waits_for_the_window_within_a_bound() {
     let (_session, mut state) = opened(&object());
     edit(&mut state);
     state.note_object_window_pass();
+    state.set_object_typing(true);
     state.set_object_finish_wait(std::time::Duration::from_millis(20));
     state.object_finish();
     assert!(state.take_object_update().is_none());
@@ -744,4 +756,37 @@ fn the_causes_of_the_com_server_are_told_in_a_sentence_and_the_work_stays() {
     let update = state.take_object_update().unwrap();
     state.object_failed(update.number, UpdateFailure::Refused("shape-gone".into()));
     assert!(state.status().unwrap().text.contains("shape-gone"));
+}
+
+/// With a window that has drawn but nothing being typed, `finish` has nothing to wait for:
+/// no delay (a covered window gets no pass to answer). Witness: drop `typing` from the
+/// condition of `object_finish`: the update waits two seconds.
+#[test]
+fn finish_does_not_wait_when_nothing_is_typed() {
+    let (_session, mut state) = opened(&object());
+    edit(&mut state);
+    state.note_object_window_pass();
+    state.set_object_typing(false);
+    state.object_finish();
+    assert!(state.take_object_update().is_some(), "at once");
+    assert!(!state.take_object_finish_request(), "nothing to commit");
+}
+
+/// The quit after a `finish` is ready for the server thread alone, only once the update was
+/// answered, and only after a `finish`. Witness: a plain close taken by it, or taken before
+/// the answer.
+#[test]
+fn the_server_thread_can_take_the_quit_that_follows_a_finish() {
+    let (_session, mut state) = opened(&object());
+    edit(&mut state);
+    assert!(!state.take_finish_quit_ready(), "no finish asked");
+    state.object_finish();
+    assert!(
+        !state.take_finish_quit_ready(),
+        "the update is not answered"
+    );
+    let update = state.take_object_update().expect("sent");
+    state.object_delivered(update.number);
+    assert!(state.take_finish_quit_ready());
+    assert!(!state.take_finish_quit_ready(), "once");
 }

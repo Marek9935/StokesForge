@@ -100,6 +100,15 @@ The upstream smithay-clipboard configuration file contains nightly options;
 `/dev/null` selects the stable formatting for the modified files.
 `skip_children=true` leaves the unchanged upstream modules alone.
 
+## Activation token handed over in advance (#577)
+
+Third patch: `platform::startup_notify::hand_over_activation_token(token)` (a static
+`Mutex<Option<String>>`) and `focus_window` of `platform_impl/linux/wayland/window/mod.rs`,
+which upstream is empty. With a token handed over, `focus_window` sends
+`xdg_activation_v1.activate(token, surface)` and consumes it; without one it does nothing,
+as upstream. The token comes from the client the user just clicked (LibreOffice), which is
+the only way Mutter lets a window come forward. X11 and the other backends are unchanged.
+
 ## Interface and limits
 
 The bridge emits only `CursorMoved` (drop position), `HoveredFile`,

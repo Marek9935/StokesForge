@@ -87,8 +87,9 @@ pub enum CallerEvent {
     Gone,
     /// Send what is not sent and close.
     Finish,
-    /// Come to the front.
-    Raise,
+    /// Come to the front. The token is an opaque activation token the caller got from
+    /// its own window system (Wayland: xdg-activation); `None` when it has none.
+    Raise(Option<String>),
 }
 
 /// The application's end of the channels of a transport thread.
@@ -158,12 +159,16 @@ pub(super) struct ObjectEdit {
     gone: bool,
     /// A close could not send: the next one asks the usual question.
     close_failed: bool,
-    raise: bool,
+    /// Set by a raise of the caller; the inner value is its activation token, if any.
+    raise: Option<Option<String>>,
     /// Save asked while a long recalculation had not reached the snapshot: the
     /// update goes by itself once it has (one update only).
     send_deferred: bool,
     /// A pass of a window happened: it can commit what is typed on the graph.
     window_passed: bool,
+    /// A graph text is being typed in a window (published at each pass of a window): only
+    /// then does `finish` wait for the window to commit it.
+    typing: bool,
     /// How long `finish` waits for the window to commit the typed text.
     finish_wait: Duration,
     /// `finish` was asked and is not over.
@@ -236,9 +241,10 @@ impl AppState {
             accepted: 0,
             gone: false,
             close_failed: false,
-            raise: false,
+            raise: None,
             send_deferred: false,
             window_passed: false,
+            typing: false,
             finish_wait: FINISH_WINDOW_WAIT,
             finish: None,
             refusal: None,
@@ -299,11 +305,10 @@ impl AppState {
         }
     }
 
-    /// True once: the caller asked to come to the front.
-    pub fn take_object_raise(&mut self) -> bool {
-        self.object_edit
-            .as_mut()
-            .is_some_and(|edit| std::mem::take(&mut edit.raise))
+    /// Once: the caller asked to come to the front; the value is its activation token,
+    /// if it gave one (opaque here).
+    pub fn take_object_raise(&mut self) -> Option<Option<String>> {
+        self.object_edit.as_mut()?.raise.take()
     }
 
     /// Does the server thread have to keep an eye on the transport?
@@ -448,7 +453,7 @@ impl AppState {
         let Some(edit) = &mut self.object_edit else {
             return;
         };
-        let wait = edit.window_passed && !edit.finish_wait.is_zero();
+        let wait = edit.window_passed && edit.typing && !edit.finish_wait.is_zero();
         edit.finish = Some(FinishAsked {
             since: Instant::now(),
             window_to_commit: wait,
@@ -483,6 +488,25 @@ impl AppState {
         self.object_close(false);
     }
 
+    /// Published by a window at each pass: is a graph text being typed? With nothing typed,
+    /// `finish` has nothing to wait for and goes on at once (a covered window gets no pass).
+    pub fn set_object_typing(&mut self, typing: bool) {
+        if let Some(edit) = &mut self.object_edit {
+            edit.typing = typing;
+        }
+    }
+
+    /// The quit that follows a `finish` of the caller is ready (same conditions as
+    /// [`AppState::take_quit_ready`]): the server thread ends the process by itself, because a
+    /// window covered by the caller's gets no pass to do it.
+    pub fn take_finish_quit_ready(&mut self) -> bool {
+        let finishing = self
+            .object_edit
+            .as_ref()
+            .is_some_and(|edit| edit.finish.is_some());
+        finishing && self.take_quit_ready()
+    }
+
     /// A window drew a frame: the typed text on its graph can be committed.
     pub fn note_object_window_pass(&mut self) {
         if let Some(edit) = &mut self.object_edit {
@@ -514,9 +538,9 @@ impl AppState {
     }
 
     /// "Come to the front", asked by the caller.
-    pub fn object_raise(&mut self) {
+    pub fn object_raise(&mut self, token: Option<String>) {
         if let Some(edit) = &mut self.object_edit {
-            edit.raise = true;
+            edit.raise = Some(token);
         }
     }
 
@@ -540,7 +564,7 @@ impl AppState {
                 CallerEvent::Failed(n, failure) => self.object_failed(n, failure),
                 CallerEvent::Gone => self.object_caller_gone(),
                 CallerEvent::Finish => self.object_finish(),
-                CallerEvent::Raise => self.object_raise(),
+                CallerEvent::Raise(token) => self.object_raise(token),
             }
         }
         // A `finish` whose window did not come in time goes on with what is known.

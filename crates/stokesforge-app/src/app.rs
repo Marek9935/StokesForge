@@ -237,7 +237,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-pub use server::{BenchState, PassHook, ServedApp};
+pub use server::{
+    install_finish_exit, install_window_raiser, BenchState, FinishExit, PassHook, ServedApp,
+    WindowRaiser,
+};
 #[doc(hidden)]
 pub use server_stats::{bench_flush_stats, bench_write_in_flight};
 
@@ -818,7 +821,15 @@ impl StokesForgeApp {
                 .and_then(|spec| self.read_graph_view(graph, |view| view.framed_spec(&spec)));
             self.state.set_object_framing(framed);
         }
-        if self.state.take_object_raise() {
+        if let Some(token) = self.state.take_object_raise() {
+            // The caller's activation token (#577) is what lets a Wayland window come
+            // forward: the patched winit uses it in the `Focus` that follows.
+            #[cfg(all(unix, not(target_os = "macos"), not(target_os = "android")))]
+            if let Some(token) = token {
+                winit::platform::startup_notify::hand_over_activation_token(token);
+            }
+            #[cfg(not(all(unix, not(target_os = "macos"), not(target_os = "android"))))]
+            let _ = token;
             // A minimised window ignores `Focus` (winit's Windows backend does
             // nothing then): restore it first (#579).
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
@@ -835,6 +846,8 @@ impl StokesForgeApp {
     /// graph; the state goes on by itself if no window passes in time.
     pub(super) fn serve_object_finish(&mut self, ctx: &egui::Context) {
         self.state.note_object_window_pass();
+        let typing = self.graph_text_editing(ctx);
+        self.state.set_object_typing(typing);
         if self.state.take_object_finish_request() {
             self.commit_view_entries(ctx);
             self.state.object_finish_go();
@@ -1746,6 +1759,23 @@ impl StokesForgeApp {
         for action in actions {
             self.state.dispatch(action);
         }
+    }
+
+    /// Is a text being typed on a graph, in the main window or a detached one?
+    fn graph_text_editing(&self, ctx: &egui::Context) -> bool {
+        let editing = |view: &GraphView| {
+            ctx.data(|data| {
+                data.get_temp::<TextEditor>(text_editor_id(view)).is_some()
+                    || data
+                        .get_temp::<AnnotationEditor>(annotation_editor_id(view))
+                        .is_some()
+            })
+        };
+        self.graph_views.values().any(&editing)
+            || self
+                .detached_graphs
+                .values()
+                .any(|window| editing(&window.view))
     }
 
     /// The entries of the external views count in the question "Discard Changes ·
@@ -3544,6 +3574,7 @@ mod tests {
         type_a_title(&mut bench.app, &bench.ctx, shown);
         let _ = context;
         bench.start();
+        bench.child(Pass::child()); // the window publishes that a text is being typed
         bench.app.state.object_finish();
         assert!(bench.app.state.take_object_update().is_none());
         bench.child(Pass::child());
