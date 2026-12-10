@@ -665,3 +665,83 @@ fn finish_waits_for_the_window_within_a_bound() {
     state.object_finish();
     assert!(state.take_object_update().is_some(), "at once");
 }
+
+/// #579: the vector picture goes with each update when it is asked for (on
+/// Windows by default), is a real enhanced metafile, and is left out otherwise.
+#[test]
+fn the_update_carries_the_vector_picture_only_when_asked() {
+    let (_session, mut state) = opened(&object());
+    edit(&mut state);
+    state.dispatch(Action::Save);
+    let update = state.take_object_update().unwrap();
+    assert_eq!(
+        update.emf.is_some(),
+        cfg!(windows),
+        "on by default on Windows"
+    );
+    state.object_delivered(update.number);
+    state.set_object_emf(true);
+    edit(&mut state);
+    state.dispatch(Action::Save);
+    let update = state.take_object_update().unwrap();
+    let emf = update.emf.expect("asked for");
+    // The header record of an enhanced metafile, its signature ` EMF`.
+    assert_eq!(&emf[0..4], &1u32.to_le_bytes());
+    assert_eq!(&emf[40..44], b" EMF");
+    assert!(update.png.starts_with(b"\x89PNG") && !update.svg.is_empty());
+    state.object_delivered(update.number);
+    state.set_object_emf(false);
+    edit(&mut state);
+    state.dispatch(Action::Save);
+    assert!(state.take_object_update().unwrap().emf.is_none());
+}
+
+/// #579: every cause word of the COM server has a sentence of its own; the
+/// work stays unsaved and the window stays; a word nobody knows is shown as it
+/// came (the LibreOffice module speaks its own words).
+#[test]
+fn the_causes_of_the_com_server_are_told_in_a_sentence_and_the_work_stays() {
+    for (word, sentence) in [
+        (
+            "not-saved",
+            stokesforge_app_state::tr!("error-object-not-saved"),
+        ),
+        (
+            "save-refused",
+            stokesforge_app_state::tr!("error-object-save-refused"),
+        ),
+        (
+            "container-busy",
+            stokesforge_app_state::tr!("error-object-container-busy"),
+        ),
+        (
+            "document-closed",
+            stokesforge_app_state::tr!("error-object-document-closed"),
+        ),
+        (
+            "no-document",
+            stokesforge_app_state::tr!("error-object-no-document"),
+        ),
+    ] {
+        let (_session, mut state) = opened(&object());
+        edit(&mut state);
+        state.dispatch(Action::Quit {
+            pending_edits: false,
+        });
+        let update = state.take_object_update().unwrap();
+        state.object_failed(update.number, UpdateFailure::Refused(word.into()));
+        let message = state.status().unwrap();
+        assert!(message.is_error(), "{word}");
+        assert_eq!(message.text, sentence, "{word}");
+        assert!(!message.text.contains(word), "the raw word is not shown");
+        assert!(state.window_title().contains('•'), "{word}: still unsaved");
+        assert!(!state.take_quit_ready(), "{word}: the window stays");
+        assert!(state.object_linked(), "{word}");
+    }
+    let (_session, mut state) = opened(&object());
+    edit(&mut state);
+    state.dispatch(Action::Save);
+    let update = state.take_object_update().unwrap();
+    state.object_failed(update.number, UpdateFailure::Refused("shape-gone".into()));
+    assert!(state.status().unwrap().text.contains("shape-gone"));
+}

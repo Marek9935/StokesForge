@@ -37,7 +37,7 @@ licenses. Policy and commands:
 |---|---|---|
 | **unit tests** | `#[cfg(test)]` in `src/` | a local behavior, as close as possible to its code |
 | **integration tests** | `crates/*/tests/` | a crate property: public contract, boundary, agreement between paths |
-| **robustness bench** | `stokesforge-robustness/tests/` | the foundation at its limits — 24 batteries `b1`…`b24` |
+| **robustness bench** | `stokesforge-robustness/tests/` | the foundation at its limits — 25 batteries `b1`…`b25` |
 
 ## Guards not to break
 
@@ -141,7 +141,7 @@ first.
 `stokesforge-robustness` contains **no production code**. It depends on the
 whole workspace and carries two things:
 
-- **24 batteries** (`tests/b1…b24`) that test the foundation at its limits:
+- **25 batteries** (`tests/b1…b25`) that test the foundation at its limits:
   extreme numeric values (`b1`), persistence (`b2`), malformed then
   semantically hostile `.stf` files (`b3`), identifier allocator
   (`b4`), macros (`b5`), concurrency between clients (`b6`), Rust ↔ Python
@@ -164,7 +164,15 @@ whole workspace and carries two things:
   `run` never panics, and a ready and valid operation is not refused as an
   invalid parameter on clean data). The deterministic table of what each
   operation does on huge and tiny X and Y is not here: it lives next to the
-  code, in `stokesforge-analysis/tests/extreme_values.rs` (#592);
+  code, in `stokesforge-analysis/tests/extreme_values.rs` (#592), then the two
+  sides of the file contract of the « edit this object » mode against each
+  other (`b25`, #579: the caller `stokesforge_ole::link::Link` and the
+  application `object_files::FileLink` with a real `AppState`, one process and
+  one folder: update, `ok` saves, `failed` does not, `wait` past the delay,
+  `finish` then exit, `finish` refused, `gone`; the envelope that comes back
+  decodes to the edited project with its graph marked, and the application's EMF
+  is accepted by the caller. Proven mutants: file name changed on one side,
+  EMF not sent, `wait` not renewing the delay);
 - **two out-of-process probes**, `alloc_probe` and `stack_probe`, because the
   cases they test end with an `abort()` that nothing catches:
   a Rust allocation failure is not a catchable panic, and a stack

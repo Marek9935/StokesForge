@@ -819,6 +819,9 @@ impl StokesForgeApp {
             self.state.set_object_framing(framed);
         }
         if self.state.take_object_raise() {
+            // A minimised window ignores `Focus` (winit's Windows backend does
+            // nothing then): restore it first (#579).
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(
                 egui::UserAttentionType::Informational,

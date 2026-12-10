@@ -36,6 +36,7 @@ fn update(number: u32) -> ObjectUpdate {
         png: b"\x89PNG....".to_vec(),
         svg: b"<svg/>".to_vec(),
         size: (400, 300),
+        emf: None,
     }
 }
 
@@ -286,4 +287,99 @@ fn a_refused_finish_is_written_for_the_caller() {
         "refused The graph was deleted. And more"
     );
     assert!(!bench.path("finished.txt.tmp").exists());
+}
+
+/// #579: the vector picture is written beside the others, and only when there is one.
+#[test]
+fn the_vector_picture_is_written_only_when_there_is_one() {
+    let bench = bench(&envelope(), true);
+    let mut with = update(1);
+    with.emf = Some(b"emf bytes".to_vec());
+    bench.updates.send(with).unwrap();
+    assert!(wait_for(|| bench.path("update.txt").exists()));
+    assert_eq!(
+        std::fs::read(bench.path("update-1").join("preview.emf")).unwrap(),
+        b"emf bytes"
+    );
+    bench.answer("1 ok");
+    assert!(wait_for(|| !bench.path("update-1").exists()));
+    bench.updates.send(update(2)).unwrap();
+    assert!(wait_for(|| bench.path("update-2").is_dir()));
+    assert!(!bench.path("update-2").join("preview.emf").exists());
+}
+
+fn held() -> std::io::Error {
+    std::io::Error::from_raw_os_error(5)
+}
+
+/// #579: the retry of a held file is a pure loop: the operation, the clock and
+/// the pause are given.
+#[test]
+fn a_held_file_is_tried_again_until_the_limit_and_any_other_error_at_once() {
+    use std::cell::Cell;
+    use stokesforge_app_state::object_files::retry_while_held;
+    let limit = Duration::from_secs(2);
+    let is_held = |e: &std::io::Error| e.raw_os_error() == Some(5);
+    // Held three times, then it works: four tries, three pauses.
+    let (tries, pauses, clock) = (Cell::new(0), Cell::new(0), Cell::new(Duration::ZERO));
+    let result = retry_while_held(
+        || {
+            tries.set(tries.get() + 1);
+            if tries.get() < 4 {
+                Err(held())
+            } else {
+                Ok(7)
+            }
+        },
+        is_held,
+        || clock.get(),
+        || {
+            pauses.set(pauses.get() + 1);
+            clock.set(clock.get() + Duration::from_millis(20));
+        },
+        limit,
+    );
+    assert_eq!((result.unwrap(), tries.get(), pauses.get()), (7, 4, 3));
+    // Held for good: given up once the limit is reached, with the error.
+    let (tries, clock) = (Cell::new(0), Cell::new(Duration::ZERO));
+    let result: std::io::Result<()> = retry_while_held(
+        || {
+            tries.set(tries.get() + 1);
+            Err(held())
+        },
+        is_held,
+        || clock.get(),
+        || clock.set(clock.get() + Duration::from_millis(500)),
+        limit,
+    );
+    assert_eq!(result.unwrap_err().raw_os_error(), Some(5));
+    assert_eq!(tries.get(), 5, "tries at 0, 0.5, 1, 1.5 and 2 s");
+    // Any other error: one try, no pause.
+    let tries = Cell::new(0);
+    let result: std::io::Result<()> = retry_while_held(
+        || {
+            tries.set(tries.get() + 1);
+            Err(std::io::Error::from_raw_os_error(2))
+        },
+        is_held,
+        || Duration::ZERO,
+        || panic!("no pause for a final error"),
+        limit,
+    );
+    assert!(result.is_err());
+    assert_eq!(tries.get(), 1);
+}
+
+/// #579: only Windows waits on « access denied » and « sharing violation ».
+#[test]
+fn only_windows_waits_on_a_held_file() {
+    use stokesforge_app_state::object_files::is_held;
+    for code in [5, 32] {
+        assert_eq!(
+            is_held(&std::io::Error::from_raw_os_error(code)),
+            cfg!(windows)
+        );
+    }
+    assert!(!is_held(&std::io::Error::from_raw_os_error(2)));
+    assert!(!is_held(&std::io::Error::other("x")));
 }

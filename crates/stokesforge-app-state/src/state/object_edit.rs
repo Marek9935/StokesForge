@@ -61,6 +61,10 @@ pub struct ObjectUpdate {
     pub svg: Vec<u8>,
     /// The size of the figure in points.
     pub size: (u32, u32),
+    /// The same picture as an enhanced metafile (vector, for Word and
+    /// PowerPoint on Windows, #579): `None` when it is not asked for (not on
+    /// Windows) or could not be made, which never refuses the update.
+    pub emf: Option<Vec<u8>>,
 }
 
 /// Why the caller did not accept an update.
@@ -131,8 +135,9 @@ pub fn object_wire() -> (ObjectWire, LinkEnds) {
     )
 }
 
-/// The plain SVG, the PNG and the size in points of a figure.
-type Picture = (Vec<u8>, Vec<u8>, (u32, u32));
+/// The plain SVG, the PNG, the size in points and the EMF (when asked for and
+/// made) of a figure.
+type Picture = (Vec<u8>, Vec<u8>, (u32, u32), Option<Vec<u8>>);
 
 /// The state of the mode, in [`AppState`].
 pub(super) struct ObjectEdit {
@@ -167,6 +172,8 @@ pub(super) struct ObjectEdit {
     refusal: Option<String>,
     /// The message of the last event, for the windows.
     wire: Option<ObjectWire>,
+    /// Is the vector picture (EMF) sent with each update? On Windows only.
+    send_emf: bool,
 }
 
 /// A `finish` asked by the caller.
@@ -178,6 +185,21 @@ struct FinishAsked {
 
 /// The default wait of `finish` for the window (a hidden window may get no pass).
 const FINISH_WINDOW_WAIT: Duration = Duration::from_secs(2);
+
+/// The sentence for the cause a caller gave for not taking an update. The
+/// words of the COM server of #579 (`stokesforge-ole`) have a sentence of
+/// their own; any other cause (the LibreOffice module speaks its own words)
+/// is shown as it came.
+fn refusal_message(cause: &str) -> String {
+    match cause.trim() {
+        "not-saved" => tr!("error-object-not-saved"),
+        "save-refused" => tr!("error-object-save-refused"),
+        "container-busy" => tr!("error-object-container-busy"),
+        "document-closed" => tr!("error-object-document-closed"),
+        "no-document" => tr!("error-object-no-document"),
+        other => tr!("error-object-refused", cause = other),
+    }
+}
 
 /// Why the mode could not start.
 fn unreadable(error: &GraphPayloadError) -> String {
@@ -221,11 +243,20 @@ impl AppState {
             finish: None,
             refusal: None,
             wire: None,
+            send_emf: cfg!(windows),
         });
         if let Some(text) = super::discarded_calculations_text(&report) {
             self.warn(text);
         }
         Ok(())
+    }
+
+    /// Sends the vector picture (EMF) with each update, or not. On at start on
+    /// Windows only; tests turn it on elsewhere.
+    pub fn set_object_emf(&mut self, on: bool) {
+        if let Some(edit) = &mut self.object_edit {
+            edit.send_emf = on;
+        }
     }
 
     /// Hands the channels of a transport thread to the mode.
@@ -372,7 +403,7 @@ impl AppState {
         }
         let message = match failure {
             UpdateFailure::NoAnswer => tr!("error-object-no-answer"),
-            UpdateFailure::Refused(cause) => tr!("error-object-refused", cause = cause),
+            UpdateFailure::Refused(cause) => refusal_message(&cause),
         };
         self.object_refused(message);
     }
@@ -593,7 +624,7 @@ impl AppState {
                 return false;
             }
         };
-        let (svg, png, size) = match self.object_picture(&tree, graph) {
+        let (svg, png, size, emf) = match self.object_picture(&tree, graph) {
             Ok(picture) => picture,
             Err(message) => {
                 self.object_refused(message);
@@ -613,6 +644,7 @@ impl AppState {
             png,
             svg,
             size,
+            emf,
         });
         self.notice(tr!("status-object-sending"));
         self.wake_server();
@@ -640,12 +672,16 @@ impl AppState {
         let measurer = SvgTextMeasurer::default();
         let choice = FontChoice::default();
         let size = stokesforge_render_svg::figure_size(spec, &measurer, &choice);
-        let formats = [
+        let with_emf = self.object_edit.as_ref().is_some_and(|edit| edit.send_emf);
+        let mut formats = vec![
             ExportFormat::Svg {
                 text: SvgTextMode::Text,
             },
             ExportFormat::Png { scale: PNG_SCALE },
         ];
+        if with_emf {
+            formats.push(ExportFormat::Emf);
+        }
         let results = stokesforge_render_svg::export_bytes_many_with_texts(
             &plot, size, &measurer, &choice, &formats, &texts,
         )
@@ -659,7 +695,14 @@ impl AppState {
         };
         let svg = next()?;
         let png = next()?;
-        Ok((svg, png, size))
+        // The vector picture is a plus: one that cannot be made (too big) is
+        // left out and the update goes with the SVG and the PNG.
+        let emf = if with_emf {
+            results.next().and_then(Result::ok)
+        } else {
+            None
+        };
+        Ok((svg, png, size, emf))
     }
 
     /// An update, or a close, that cannot go: the window stays, the cause is

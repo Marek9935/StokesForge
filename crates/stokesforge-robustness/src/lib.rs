@@ -21,6 +21,9 @@
 //!   for the structural gestures (renames, moves, removals, pastes, transposes,
 //!   column type changes), with an independent re-evaluation after reload
 //!   (`b23`), then (#522) every analysis operation on hostile series (`b24`; the deterministic limits table is `stokesforge-analysis/tests/extreme_values.rs`),
+//!   then (#579) the two sides of the file contract of the « edit this object »
+//!   mode run against each other, `stokesforge_ole::link` (caller) and
+//!   `stokesforge_app_state::object_files` (application) (`b25`),
 //!   and `b2` also truncates and bit-flips the committed witness `.stf`;
 //! - `src/bin/alloc_probe.rs` and `src/bin/stack_probe.rs`: two out-of-process
 //!   probes, because the cases they test end in an `abort()` that nothing

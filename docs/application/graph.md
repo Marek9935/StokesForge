@@ -464,7 +464,21 @@ lock or on the interface thread.
   `document_graph`), the plain SVG and a 300 dpi PNG of the ORIGINAL graph framed as
   the window shows it, and its size in points. The project counts as saved only
   when the caller answers `delivered`; a `failed` keeps it unsaved; a late
-  `delivered` still counts.
+  `delivered` still counts. On Windows (#579) the update also carries the vector
+  picture as an enhanced metafile (`ObjectUpdate::emf`, written as
+  `preview.emf`; `ExportFormat::Emf` beside the SVG and the PNG, switched by
+  `set_object_emf`, on by default on Windows only). An EMF that cannot be made
+  (too big) is left out and never refuses the update. The renames of the
+  transport are retried for 2 s on « access denied » and « sharing violation »
+  (an antivirus holding a file; Windows only; `retry_while_held`).
+- The cause the caller gives for a `failed` is told in a sentence for the words
+  of the COM server (`not-saved`: the document did not keep the change, Ctrl+S
+  tries again, Save As keeps a copy; also `save-refused`, `container-busy`,
+  `document-closed`, `no-document`: `error-object-*` keys); any other cause (the
+  LibreOffice module speaks its own words) goes into `error-object-refused` as
+  it came. The work stays unsaved and the window open in every case. A `raise`
+  restores a minimised window before it focuses it (`app.rs`,
+  `take_object_raise`).
 - Closing the window (cross, Ctrl+Q, Quit) sends what is not sent and closes once
   accepted; nothing changed, nothing sent. A failed send (no answer in 15 s, over
   64 MiB, graph deleted) keeps the window and the NEXT close asks the usual

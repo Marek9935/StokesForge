@@ -5434,6 +5434,7 @@ dependencies = [
  "stokesforge-core",
  "stokesforge-import",
  "stokesforge-importer",
+ "stokesforge-ole",
  "stokesforge-persistence",
  "stokesforge-plot",
  "stokesforge-python",
