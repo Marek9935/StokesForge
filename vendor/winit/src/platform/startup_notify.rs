@@ -22,6 +22,7 @@
 //! [`here`]: https://specifications.freedesktop.org/startup-notification-spec/startup-notification-latest.txt
 
 use std::env;
+use std::sync::Mutex;
 
 use crate::error::NotSupportedError;
 use crate::event_loop::{ActiveEventLoop, AsyncRequestSerial};
@@ -96,4 +97,25 @@ pub fn reset_activation_token_env() {
 pub fn set_activation_token_env(token: ActivationToken) {
     env::set_var(X11_VAR, &token.token);
     env::set_var(WAYLAND_VAR, token.token);
+}
+
+/// An activation token handed over in advance (StokesForge patch, #577), consumed by the
+/// next `Window::focus_window` of a Wayland window.
+static HANDED_OVER_TOKEN: Mutex<Option<String>> = Mutex::new(None);
+
+/// Hands an activation token over to the next `Window::focus_window` call.
+///
+/// On Wayland `focus_window` does nothing upstream; a client can come forward only with a
+/// token obtained by the client the user just clicked. With a token handed over here,
+/// `focus_window` of a Wayland window sends `xdg_activation_v1.activate(token, surface)`
+/// and consumes it. The last token wins; X11 and the other backends ignore it.
+pub fn hand_over_activation_token(token: String) {
+    if let Ok(mut slot) = HANDED_OVER_TOKEN.lock() {
+        *slot = Some(token);
+    }
+}
+
+#[cfg(wayland_platform)]
+pub(crate) fn take_handed_over_token() -> Option<String> {
+    HANDED_OVER_TOKEN.lock().ok()?.take()
 }

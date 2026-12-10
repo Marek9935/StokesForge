@@ -485,6 +485,14 @@ lock or on the interface thread.
   ends (`release_deferred_send`, from `finish_recalc` and `poll_object_link`);
   a close or `finish` waits for it. Only the update in flight can refuse a close:
   the late failure of an older one is dropped.
+- `raise` (the caller's second double-click on an open graph; the module shows no
+  message): the file may hold an xdg-activation token, read by `object_files.rs`
+  (`CallerEvent::Raise(Option<String>)`, opaque in the core; the future COM caller
+  passes none). `follow_edited_object` hands it to the patched winit
+  (`startup_notify::hand_over_activation_token`, `vendor/winit/STOKESFORGE.md`), whose
+  Wayland `focus_window` then sends `xdg_activation_v1.activate`; without a token:
+  `Focus` + attention request, as before. The module gets the token from GTK 3's
+  launch context, inside the click handler, only when GTK 3 is loaded in soffice.
 - The graph deleted: update refused, "undo the deletion". Over the cap: refused,
   the old object stays. New Project and Open are greyed (`can_new_project` is
   false while linked; `replace_project_blocked` gives the reason).

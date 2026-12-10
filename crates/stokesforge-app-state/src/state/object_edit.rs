@@ -83,8 +83,9 @@ pub enum CallerEvent {
     Gone,
     /// Send what is not sent and close.
     Finish,
-    /// Come to the front.
-    Raise,
+    /// Come to the front. The token is an opaque activation token the caller got from
+    /// its own window system (Wayland: xdg-activation); `None` when it has none.
+    Raise(Option<String>),
 }
 
 /// The application's end of the channels of a transport thread.
@@ -153,7 +154,8 @@ pub(super) struct ObjectEdit {
     gone: bool,
     /// A close could not send: the next one asks the usual question.
     close_failed: bool,
-    raise: bool,
+    /// Set by a raise of the caller; the inner value is its activation token, if any.
+    raise: Option<Option<String>>,
     /// Save asked while a long recalculation had not reached the snapshot: the
     /// update goes by itself once it has (one update only).
     send_deferred: bool,
@@ -214,7 +216,7 @@ impl AppState {
             accepted: 0,
             gone: false,
             close_failed: false,
-            raise: false,
+            raise: None,
             send_deferred: false,
             window_passed: false,
             finish_wait: FINISH_WINDOW_WAIT,
@@ -268,11 +270,10 @@ impl AppState {
         }
     }
 
-    /// True once: the caller asked to come to the front.
-    pub fn take_object_raise(&mut self) -> bool {
-        self.object_edit
-            .as_mut()
-            .is_some_and(|edit| std::mem::take(&mut edit.raise))
+    /// Once: the caller asked to come to the front; the value is its activation token,
+    /// if it gave one (opaque here).
+    pub fn take_object_raise(&mut self) -> Option<Option<String>> {
+        self.object_edit.as_mut()?.raise.take()
     }
 
     /// Does the server thread have to keep an eye on the transport?
@@ -483,9 +484,9 @@ impl AppState {
     }
 
     /// "Come to the front", asked by the caller.
-    pub fn object_raise(&mut self) {
+    pub fn object_raise(&mut self, token: Option<String>) {
         if let Some(edit) = &mut self.object_edit {
-            edit.raise = true;
+            edit.raise = Some(token);
         }
     }
 
@@ -509,7 +510,7 @@ impl AppState {
                 CallerEvent::Failed(n, failure) => self.object_failed(n, failure),
                 CallerEvent::Gone => self.object_caller_gone(),
                 CallerEvent::Finish => self.object_finish(),
-                CallerEvent::Raise => self.object_raise(),
+                CallerEvent::Raise(token) => self.object_raise(token),
             }
         }
         // A `finish` whose window did not come in time goes on with what is known.

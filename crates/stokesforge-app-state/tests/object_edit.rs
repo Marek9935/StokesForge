@@ -375,10 +375,20 @@ fn save_as_writes_a_copy_and_keeps_the_link_and_the_unsent_changes() {
 #[test]
 fn raise_is_read_once() {
     let (_session, mut state) = opened(&object());
-    assert!(!state.take_object_raise());
-    state.object_raise();
-    assert!(state.take_object_raise());
-    assert!(!state.take_object_raise());
+    assert_eq!(state.take_object_raise(), None);
+    state.object_raise(None);
+    assert_eq!(state.take_object_raise(), Some(None));
+    assert_eq!(state.take_object_raise(), None);
+}
+
+/// The activation token of the caller reaches the shell untouched and is read once.
+/// Witness: the token dropped on the way (`Some(None)`) or kept after the read.
+#[test]
+fn raise_keeps_the_token_of_the_caller() {
+    let (_session, mut state) = opened(&object());
+    state.object_raise(Some("tok-1".to_owned()));
+    assert_eq!(state.take_object_raise(), Some(Some("tok-1".to_owned())));
+    assert_eq!(state.take_object_raise(), None);
 }
 
 #[test]
@@ -392,11 +402,11 @@ fn the_wire_hands_updates_over_and_takes_the_answers() {
     let update = ends.updates.try_recv().expect("handed over");
     assert_eq!(update.number, 1);
     ends.events.send(CallerEvent::Delivered(1)).unwrap();
-    ends.events.send(CallerEvent::Raise).unwrap();
+    ends.events.send(CallerEvent::Raise(None)).unwrap();
     assert!(state.poll_object_link());
     assert_eq!(state.object_accepted(), 1);
     assert_eq!(ends.accepted.load(std::sync::atomic::Ordering::SeqCst), 1);
-    assert!(state.take_object_raise());
+    assert_eq!(state.take_object_raise(), Some(None));
     ends.events.send(CallerEvent::Gone).unwrap();
     state.poll_object_link();
     assert!(!state.object_linked());

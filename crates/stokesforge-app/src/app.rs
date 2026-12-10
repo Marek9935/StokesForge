@@ -818,7 +818,15 @@ impl StokesForgeApp {
                 .and_then(|spec| self.read_graph_view(graph, |view| view.framed_spec(&spec)));
             self.state.set_object_framing(framed);
         }
-        if self.state.take_object_raise() {
+        if let Some(token) = self.state.take_object_raise() {
+            // The caller's activation token (#577) is what lets a Wayland window come
+            // forward: the patched winit uses it in the `Focus` that follows.
+            #[cfg(all(unix, not(target_os = "macos"), not(target_os = "android")))]
+            if let Some(token) = token {
+                winit::platform::startup_notify::hand_over_activation_token(token);
+            }
+            #[cfg(not(all(unix, not(target_os = "macos"), not(target_os = "android"))))]
+            let _ = token;
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(
                 egui::UserAttentionType::Informational,

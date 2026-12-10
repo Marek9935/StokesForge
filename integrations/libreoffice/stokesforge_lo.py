@@ -39,8 +39,12 @@ Contract with StokesForge (the Rust side follows this text)
   by StokesForge when it builds the .oxt; may be absent), ``stokesforge``, then
   ``stokesforge-app`` found on PATH. If none exists the user gets a message box.
 * A second double-click on an object whose program is still running starts nothing: the
-  module creates an empty file ``raise`` in the folder (StokesForge comes to the front)
-  and shows a message box.
+  module writes the file ``raise`` in the folder (temp file + rename, so it is never
+  half written) and shows no message. The file holds an xdg-activation token, or nothing.
+  The token is asked from GTK 3 inside the double-click handler (the click is what makes it
+  valid) and only when LibreOffice's GTK 3 interface is already loaded in the process on a
+  Wayland display; StokesForge uses it to come to the front. Without a token it asks for
+  the front the best it can.
 * Objects of 20 to 50 MB work: streams are read and written in chunks.
 * On any other object or picture LibreOffice behaves as usual. A handler that fails
   returns False: an exception escaping a handler kills soffice.
@@ -100,7 +104,6 @@ WAIT_AFTER = 5.0  # seconds before answering "N wait"
 CRASHED = "StokesForge closed unexpectedly. The graph in the document keeps its last update."
 NOT_FOUND = ("StokesForge was not found. Install this module again from StokesForge: "
              "Preferences ▸ Export ▸ Copy Graph.")
-ALREADY_OPEN = "This graph is already open in StokesForge."
 
 
 def log(*a):
@@ -559,17 +562,54 @@ class ModelGone(_Base, XCloseListener):
         self.session.mark_gone()
 
 
+def gtk3_loaded(maps_path="/proc/self/maps"):
+    """True when LibreOffice's GTK 3 interface lives in this process: importing Gdk 3 into a
+    process that runs the GTK 4 or Qt interface could crash soffice."""
+    try:
+        with open(maps_path) as f:
+            text = f.read()
+    except OSError:
+        return False
+    return "libvclplug_gtk3" in text and "libgtk-3" in text
+
+
+def activation_token(loaded=gtk3_loaded):
+    """An xdg-activation token from GTK 3's launch context, or "". Never raises."""
+    try:
+        if not loaded():
+            return ""
+        import gi
+        gi.require_version("Gdk", "3.0")
+        from gi.repository import Gdk, Gio
+        display = Gdk.Display.get_default()
+        if display is None or "Wayland" not in type(display).__name__:
+            return ""
+        context = display.get_app_launch_context()
+        info = Gio.AppInfo.create_from_commandline("stokesforge", "StokesForge", Gio.AppInfoCreateFlags.NONE)
+        token = context.get_startup_notify_id(info, [])
+        return token if isinstance(token, str) else ""
+    except BaseException:  # noqa: BLE001
+        return ""
+
+
+def write_raise(folder, token):
+    """Writes ``raise`` (the token, maybe empty) whole: temp file then rename."""
+    try:
+        tmp = os.path.join(folder, "raise.tmp")
+        with open(tmp, "w") as f:
+            f.write(token or "")
+        os.replace(tmp, os.path.join(folder, "raise"))
+    except OSError:
+        pass
+
+
 def start_edit(ctx, ctrl, main, shape):
     """Starts StokesForge on `shape`. Returns True when the double-click is handled."""
     for s in list(SESSIONS):
         if not s.running():
             SESSIONS.remove(s)
         elif s.shape == shape:
-            try:
-                open(os.path.join(s.folder, "raise"), "w").close()
-            except OSError:
-                pass
-            message_box(ctx, ctrl, ALREADY_OPEN)
+            write_raise(s.folder, activation_token())
             return True
     eo = object_of(shape)
     if eo is None or not hasattr(eo, "getStream"):

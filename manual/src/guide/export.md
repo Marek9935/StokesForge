@@ -141,6 +141,7 @@ On Linux, the section **Copy Graph** of **Preferences ▸ Export** ends with the
 
 Once the module is installed, **double-click a pasted graph** in Impress or Draw: StokesForge opens on the graph, with its data. The window title reads the graph and the document, for example *Graph1 in Slides.odp*.
 
+- Double-click the same graph again while it is open: StokesForge is not started twice, its window comes to the front. On Wayland the front needs the click you just made in LibreOffice (its GTK 3 interface); with another interface the window only asks for attention.
 - <kbd>Ctrl</kbd>+<kbd>S</kbd>, **File ▸ Save** (called **Update in** the name of the document) and the Save button update the document at once, with no question. The document's own Undo brings back the graph as it was.
 - Closing the StokesForge window sends the changes you have not sent, with no question, then closes. If the document does not take them, the window stays and says why; closing it again then asks the usual question about unsaved changes.
 - Closing the document sends the last changes and closes StokesForge. If the document is already closed, the window stays: **Save As…** keeps your work.

@@ -9,7 +9,8 @@
 //! <folder>/update-N/       object.bin, preview.svg, preview.png, size.txt ("W H" in points)
 //! <folder>/update.txt      "N", written LAST (temporary file + rename)
 //! <folder>/done.txt        the caller's answer: "N ok", "N failed <cause>", "N wait"
-//! <folder>/raise|gone|finish   empty files made by the caller
+//! <folder>/gone|finish         empty files made by the caller
+//! <folder>/raise               made by the caller; may hold an activation token
 //! <folder>/finished.txt    "refused <cause>": the application could not carry out `finish`
 //!                          (temporary file + rename); it keeps its window, the caller stops waiting
 //! ```
@@ -204,6 +205,16 @@ struct Open {
     announced: bool,
 }
 
+/// The activation token held by a `raise` file: its first line, trimmed; `None` when
+/// empty, unreadable or not plain text. The caller writes the file whole (temp file, then
+/// rename), so what is read is never half a token.
+fn read_token(path: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let token = text.lines().next()?.trim();
+    (!token.is_empty() && token.len() <= 512 && token.chars().all(|c| c.is_ascii_graphic()))
+        .then(|| token.to_owned())
+}
+
 fn run(
     folder: &Path,
     bare: bool,
@@ -224,8 +235,9 @@ fn run(
     while !stop.load(Ordering::SeqCst) {
         // What the caller asks.
         if folder.join("raise").exists() {
+            let token = read_token(&folder.join("raise"));
             let _ = std::fs::remove_file(folder.join("raise"));
-            if !send(CallerEvent::Raise) {
+            if !send(CallerEvent::Raise(token)) {
                 return;
             }
         }

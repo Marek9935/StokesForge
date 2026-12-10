@@ -270,5 +270,62 @@ class Misc(unittest.TestCase):
         self.assertIs(m.Click(None, None, None).mousePressed(Ev()), False)
 
 
+class SecondDoubleClick(unittest.TestCase):
+    """A second double-click on an open graph: no message, a `raise` that may hold a token."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.saved = (m.activation_token, m.message_box, list(m.SESSIONS))
+        self.addCleanup(self.restore)
+        self.boxes = []
+        m.message_box = lambda *a: self.boxes.append(a)
+        shape = object()
+        self.shape = shape
+
+        class S:
+            folder = self.tmp
+            def running(s): return True
+        S.shape = shape
+        m.SESSIONS[:] = [S()]
+
+    def restore(self):
+        m.activation_token, m.message_box = self.saved[0], self.saved[1]
+        m.SESSIONS[:] = self.saved[2]
+
+    def test_raise_holds_the_token_and_no_message(self):
+        m.activation_token = lambda: "tok-42"
+        self.assertTrue(m.start_edit(None, None, None, self.shape))
+        self.assertEqual(pathlib.Path(self.tmp, "raise").read_text(), "tok-42")
+        self.assertEqual(self.boxes, [], "no message box any more")
+        self.assertFalse(pathlib.Path(self.tmp, "raise.tmp").exists(), "renamed, not left")
+
+    def test_raise_without_token_is_empty(self):
+        m.activation_token = lambda: ""
+        self.assertTrue(m.start_edit(None, None, None, self.shape))
+        self.assertEqual(pathlib.Path(self.tmp, "raise").read_text(), "")
+        self.assertEqual(self.boxes, [])
+
+    def test_a_failing_token_gives_an_empty_one(self):
+        def boom(): raise RuntimeError("no display")
+        self.assertEqual(m.activation_token(loaded=boom), "")
+
+    def test_gtk3_absent_asks_nothing(self):
+        asked = []
+        real = sys.modules.get("gi")
+        sys.modules["gi"] = None  # an import would fail loudly: it must not even be tried
+        self.addCleanup(lambda: sys.modules.__setitem__("gi", real) if real else sys.modules.pop("gi", None))
+        self.assertEqual(m.activation_token(loaded=lambda: asked.append(1) or False), "")
+        self.assertEqual(asked, [1])
+
+    def test_gtk3_loaded_is_read_from_the_maps(self):
+        maps = pathlib.Path(self.tmp, "maps")
+        maps.write_text("7f /usr/lib64/libreoffice/program/libvclplug_gtk3lo.so\n7f /usr/lib64/libgtk-3.so.0\n")
+        self.assertTrue(m.gtk3_loaded(str(maps)))
+        maps.write_text("7f /usr/lib64/libreoffice/program/libvclplug_gtk4lo.so\n7f /usr/lib64/libgtk-4.so.1\n")
+        self.assertFalse(m.gtk3_loaded(str(maps)))
+        self.assertFalse(m.gtk3_loaded(str(maps) + ".missing"))
+
+
 if __name__ == "__main__":
     unittest.main()
