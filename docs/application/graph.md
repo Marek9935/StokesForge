@@ -407,7 +407,8 @@ shared with egui-winit, see `vendor/winit/STOKESFORGE.md`), **X11** through an
 owner of the `CLIPBOARD` selection (`TARGETS`, one type per
 representation, no `INCR`: a representation larger than an X request
 is not offered), **Windows** (one registered format per representation:
-`PNG`, `image/svg+xml`, `application/pdf`) and **macOS** (`NSPasteboard`, UTI
+`PNG`, `image/svg+xml`, `application/pdf`; an offer that holds an OLE object goes
+through OLE, see "On Windows" below) and **macOS** (`NSPasteboard`, UTI
 `public.svg-image`, `public.png`, `com.adobe.pdf`). Under Wayland the
 compositor accepts the selection only from the focused window that has just
 received an input: the offer therefore starts from the gesture, and otherwise it is lost without
@@ -446,6 +447,36 @@ cannot be drawn; when SVG is not ticked an SVG is rendered for the drawing
 alone), at the physical size of the figure. Impress and Draw re-encode a pasted
 `image/svg+xml` or `image/png`, data lost, but keep the object of a pasted
 drawing byte for byte, through `.odp` and `.pptx`. macOS has no such type.
+
+**On Windows, Copy Graph with Data offers the OLE object only** (#579, lot L4; form
+579-3, R1). `AppState::copy_object_only` (default `cfg!(windows)`; the tests of
+the other platforms turn it on with `set_copy_object_only`) sends the copy to
+`copy_graph_object` instead of the chain above: the payload goes through
+`ole_object::write` and the figure through `ExportFormat::Emf`, and
+`keep_object_copy` keeps both or neither (a payload over the cap, an object that
+cannot be written or a picture that cannot be made, such as a figure over 32 MiB
+of EMF, fails the copy with its usual sentence and offers nothing: never an
+object without its picture, nor the earlier copy). No SVG, PNG, PDF or LibreOffice
+drawing is offered, on purpose: measured in the real Office (note 4442277852 of
+#579), Word, PowerPoint, Excel, Impress and Writer paste the object only when the
+list is the object and its pictures; a plain image next to it makes them take the
+image. Price accepted: OnlyOffice pastes nothing; elsewhere, "Copy Graph" gives the
+picture. `figure_copy.rs` offers `mime::OLE_OBJECT` (naming the stream that holds
+the picture, `ole_object::PREVIEW_STREAM`) then `mime::EMF`; `stokesforge-clipboard`
+knows nothing of StokesForge and does the rest in `ole.rs`: it reads the class
+from the root storage and the user type from `\x01CompObj`, copies the file into
+a new one with the picture added as the `Preview` stream (after a paste Office may
+start the server only to draw: it reads the picture there), and puts ONE
+`IDataObject` (`Agile = false`) on the clipboard through `OleSetClipboard` with,
+in this order, `Embed Source` (storage), `Object Descriptor`, `CF_ENHMETAFILE`,
+`CF_METAFILEPICT`, `Star Embed Source (XML)` (the whole compound file) and
+`Star Object Descriptor (XML)` (LibreOffice's descriptor, checked against an
+80-byte capture of LibreOffice copying an OLE object), then `OleFlushClipboard`
+at once so that the copy outlives the application and a busy application cannot
+block a paste. The size is the frame of the EMF. The status bar says "Graph copied
+with its data as an object". Proven on Linux for the two representations and the
+descriptors, and under Wine for the clipboard itself (`docs/tests.md`); only a real
+Office proves the paste. The menu entry is never greyed, on Windows either.
 
 **Edit this object** (#577, shared with #579): `stokesforge-app --edit-object
 <folder>/object.bin [--document <name>]` is started by another program (the
