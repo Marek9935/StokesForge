@@ -266,6 +266,7 @@ action-copy-graph = Copier le graphique
     .disabled = Mettez d'abord une fenêtre de graphique au premier plan
 action-copy-graph-with-data = Copier le graphique avec les données
     .hint = Copie le graphique comme image dont le SVG et le PNG portent ses données : chaque classeur qu'il lit voyage avec l'image. LibreOffice reçoit un objet StokesForge qu'il peut rouvrir
+    .hint-object = Copie le graphique comme objet StokesForge avec ses données. Collé dans Word, PowerPoint, Excel ou LibreOffice, il se rouvre par un double-clic
 
 menu-window-show-metadata-row = Afficher la ligne Métadonnées
     .hint = Affiche les métadonnées des fichiers importés dans les en-têtes de colonnes

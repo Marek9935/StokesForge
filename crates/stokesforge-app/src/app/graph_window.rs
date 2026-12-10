@@ -1112,7 +1112,7 @@ fn background_menu(
             }
             if ui
                 .button(tr!("action-copy-graph-with-data"))
-                .on_hover_text(tr!("action-copy-graph-with-data", "hint"))
+                .on_hover_text(super::figure_copy::copy_with_data_hint())
                 .clicked()
             {
                 if let Some(spec) = stokesforge_core::compose::current_plot_spec(tree, graph_id) {

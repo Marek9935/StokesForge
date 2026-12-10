@@ -267,6 +267,7 @@ action-copy-graph = Copy Graph
     .disabled = Bring a graph window to the front first
 action-copy-graph-with-data = Copy Graph with Data
     .hint = Copies the graph as an image whose SVG and PNG carry its data: every workbook it reads travels with the image. LibreOffice gets a StokesForge object it can reopen
+    .hint-object = Copies the graph as a StokesForge object with its data. Pasted into Word, PowerPoint, Excel or LibreOffice, it reopens with a double-click
 
 menu-window-show-metadata-row = Show Metadata Row
     .hint = Shows the metadata of imported files in the column headers

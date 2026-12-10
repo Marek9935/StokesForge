@@ -45,6 +45,16 @@ use super::object_manager_ui::selected_manager_target;
 use super::tab::Tab;
 use super::StokesForgeApp;
 
+/// What the Copy Graph with Data entry does here: a picture that carries its
+/// data, or on Windows (#579) an object Word and PowerPoint reopen.
+pub(super) fn copy_with_data_hint() -> String {
+    if cfg!(windows) {
+        tr!("action-copy-graph-with-data", "hint-object")
+    } else {
+        tr!("action-copy-graph-with-data", "hint")
+    }
+}
+
 /// True if an `Event::Copy` is waiting in the context input — the cheap read
 /// that avoids any work on frames without Ctrl+C.
 pub(super) fn copy_event_pending(ctx: &egui::Context) -> bool {
