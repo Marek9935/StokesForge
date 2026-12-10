@@ -701,7 +701,10 @@ fn the_server_thread_can_take_the_quit_that_follows_a_finish() {
     edit(&mut state);
     assert!(!state.take_finish_quit_ready(), "no finish asked");
     state.object_finish();
-    assert!(!state.take_finish_quit_ready(), "the update is not answered");
+    assert!(
+        !state.take_finish_quit_ready(),
+        "the update is not answered"
+    );
     let update = state.take_object_update().expect("sent");
     state.object_delivered(update.number);
     assert!(state.take_finish_quit_ready());
