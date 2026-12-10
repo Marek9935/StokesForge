@@ -475,7 +475,11 @@ lock or on the interface thread.
   to commit the typed text on its next pass (`take_object_finish_request`,
   `serve_object_finish`, served by the root or a detached graph window) and goes
   on by itself after about 2 s if no window passes (a hidden window on Wayland may
-  get none). A `finish` that cannot be carried out (graph deleted, over the cap,
+  get none; the wait exists only while a graph text is being typed,
+  `set_object_typing`, published at each pass: otherwise `finish` goes on at once). Once
+  the update is answered, the server thread itself ends the process (`install_finish_exit`,
+  `take_finish_quit_ready`: session shutdown, exit 0 or 10), without a pass of a window that
+  may be covered. A `finish` that cannot be carried out (graph deleted, over the cap,
   no picture, update refused) leaves the window open and says why
   (`take_object_finish_refusal`; the file transport writes `finished.txt` =
   `refused <cause>`, the LibreOffice module then creates `gone` and lets the
@@ -488,10 +492,12 @@ lock or on the interface thread.
 - `raise` (the caller's second double-click on an open graph; the module shows no
   message): the file may hold an xdg-activation token, read by `object_files.rs`
   (`CallerEvent::Raise(Option<String>)`, opaque in the core; the future COM caller
-  passes none). `follow_edited_object` hands it to the patched winit
-  (`startup_notify::hand_over_activation_token`, `vendor/winit/STOKESFORGE.md`), whose
-  Wayland `focus_window` then sends `xdg_activation_v1.activate`; without a token:
-  `Focus` + attention request, as before. The module gets the token from GTK 3's
+  passes none). On Wayland the SERVER THREAD serves it on the window itself
+  (`install_window_raiser`, `main.rs`: `hand_over_activation_token` of the patched winit,
+  `vendor/winit/STOKESFORGE.md`, then `focus_window`, which sends
+  `xdg_activation_v1.activate` and flushes the connection), because a window fully covered
+  by the caller's gets no frame and so no pass; without a token: an attention request
+  instead. Other platforms: `follow_edited_object` sends `Focus` + attention in a pass. The module gets the token from GTK 3's
   launch context, inside the click handler, only when GTK 3 is loaded in soffice.
 - The graph deleted: update refused, "undo the deletion". Over the cap: refused,
   the old object stays. New Project and Open are greyed (`can_new_project` is

@@ -161,6 +161,9 @@ pub(super) struct ObjectEdit {
     send_deferred: bool,
     /// A pass of a window happened: it can commit what is typed on the graph.
     window_passed: bool,
+    /// A graph text is being typed in a window (published at each pass of a window): only
+    /// then does `finish` wait for the window to commit it.
+    typing: bool,
     /// How long `finish` waits for the window to commit the typed text.
     finish_wait: Duration,
     /// `finish` was asked and is not over.
@@ -219,6 +222,7 @@ impl AppState {
             raise: None,
             send_deferred: false,
             window_passed: false,
+            typing: false,
             finish_wait: FINISH_WINDOW_WAIT,
             finish: None,
             refusal: None,
@@ -418,7 +422,7 @@ impl AppState {
         let Some(edit) = &mut self.object_edit else {
             return;
         };
-        let wait = edit.window_passed && !edit.finish_wait.is_zero();
+        let wait = edit.window_passed && edit.typing && !edit.finish_wait.is_zero();
         edit.finish = Some(FinishAsked {
             since: Instant::now(),
             window_to_commit: wait,
@@ -451,6 +455,25 @@ impl AppState {
             finish.window_to_commit = false;
         }
         self.object_close(false);
+    }
+
+    /// Published by a window at each pass: is a graph text being typed? With nothing typed,
+    /// `finish` has nothing to wait for and goes on at once (a covered window gets no pass).
+    pub fn set_object_typing(&mut self, typing: bool) {
+        if let Some(edit) = &mut self.object_edit {
+            edit.typing = typing;
+        }
+    }
+
+    /// The quit that follows a `finish` of the caller is ready (same conditions as
+    /// [`AppState::take_quit_ready`]): the server thread ends the process by itself, because a
+    /// window covered by the caller's gets no pass to do it.
+    pub fn take_finish_quit_ready(&mut self) -> bool {
+        let finishing = self
+            .object_edit
+            .as_ref()
+            .is_some_and(|edit| edit.finish.is_some());
+        finishing && self.take_quit_ready()
     }
 
     /// A window drew a frame: the typed text on its graph can be committed.

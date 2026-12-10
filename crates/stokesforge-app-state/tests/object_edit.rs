@@ -649,6 +649,7 @@ fn finish_waits_for_the_window_within_a_bound() {
     let (_session, mut state) = opened(&object());
     edit(&mut state);
     state.note_object_window_pass();
+    state.set_object_typing(true);
     state.object_finish();
     assert!(state.take_object_update().is_none(), "waits for the window");
     assert!(state.take_object_finish_request());
@@ -659,6 +660,7 @@ fn finish_waits_for_the_window_within_a_bound() {
     let (_session, mut state) = opened(&object());
     edit(&mut state);
     state.note_object_window_pass();
+    state.set_object_typing(true);
     state.set_object_finish_wait(std::time::Duration::from_millis(20));
     state.object_finish();
     assert!(state.take_object_update().is_none());
@@ -674,4 +676,34 @@ fn finish_waits_for_the_window_within_a_bound() {
     edit(&mut state);
     state.object_finish();
     assert!(state.take_object_update().is_some(), "at once");
+}
+
+/// With a window that has drawn but nothing being typed, `finish` has nothing to wait for:
+/// no delay (a covered window gets no pass to answer). Witness: drop `typing` from the
+/// condition of `object_finish`: the update waits two seconds.
+#[test]
+fn finish_does_not_wait_when_nothing_is_typed() {
+    let (_session, mut state) = opened(&object());
+    edit(&mut state);
+    state.note_object_window_pass();
+    state.set_object_typing(false);
+    state.object_finish();
+    assert!(state.take_object_update().is_some(), "at once");
+    assert!(!state.take_object_finish_request(), "nothing to commit");
+}
+
+/// The quit after a `finish` is ready for the server thread alone, only once the update was
+/// answered, and only after a `finish`. Witness: a plain close taken by it, or taken before
+/// the answer.
+#[test]
+fn the_server_thread_can_take_the_quit_that_follows_a_finish() {
+    let (_session, mut state) = opened(&object());
+    edit(&mut state);
+    assert!(!state.take_finish_quit_ready(), "no finish asked");
+    state.object_finish();
+    assert!(!state.take_finish_quit_ready(), "the update is not answered");
+    let update = state.take_object_update().expect("sent");
+    state.object_delivered(update.number);
+    assert!(state.take_finish_quit_ready());
+    assert!(!state.take_finish_quit_ready(), "once");
 }

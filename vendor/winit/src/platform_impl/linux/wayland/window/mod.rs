@@ -631,6 +631,11 @@ impl Window {
         let Some(xdg_activation) = self.xdg_activation.as_ref() else { return };
         if let Some(token) = crate::platform::startup_notify::take_handed_over_token() {
             xdg_activation.activate(token, self.window.wl_surface());
+            // Possibly called off the main thread, with the event loop blocked or idle
+            // (a covered window gets no frame): send the request now.
+            if let Some(backend) = self.window.wl_surface().backend().upgrade() {
+                let _ = backend.flush();
+            }
         }
     }
 
