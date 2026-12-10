@@ -179,6 +179,18 @@ class Misc(unittest.TestCase):
         act = m.UpdateAction(Alive(), Model(), m.State(b"a", None, (1, 2)), m.State(b"b", None, (1, 2)))
         self.assertIsNone(act.undo())  # apply_state fails (no UNO here): swallowed
 
+    def test_an_unchanged_size_is_written_after_the_picture(self):
+        """Impress repaints a new picture only when the size is written again (trial of #577)."""
+        calls = []
+        class Shape:
+            def __setattr__(self, name, value): calls.append(name)
+            @property
+            def Size(self):
+                class S: Width, Height = 100, 50
+                return S()
+        m.show(Shape(), "picture", (100, 50))
+        self.assertEqual(calls, ["Graphic", "Size"])
+
     def test_same_update_answered_once(self):
         tmp = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, tmp, True)
         s = m.Session(None, None, None, tmp, None); s.mark_gone(); s.update("2")

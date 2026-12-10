@@ -344,12 +344,17 @@ def write_object(shape, data):
     out.flush()
 
 
+def show(shape, graphic, size):
+    """Puts the picture and the size of the object. The size is always written, even unchanged:
+    Impress does not repaint a new picture by itself, only a size (measured, LibreOffice 26.8)."""
+    if graphic is not None:
+        shape.Graphic = graphic
+    set_size(shape, *size)
+
+
 def apply_state(shape, state):
     write_object(shape, state.data)
-    if state.graphic is not None:
-        shape.Graphic = state.graphic
-    if get_size(shape) != state.size:
-        set_size(shape, *state.size)
+    show(shape, state.graphic, state.size)
 
 
 class UpdateAction(_Base, XUndoAction):
@@ -487,11 +492,8 @@ class Session:
                 p = uno.createUnoStruct("com.sun.star.beans.PropertyValue")
                 p.Name, p.Value = "URL", uno.systemPathToFileUrl(preview)
                 graphic = gp.queryGraphic((p,))
-                self.shape.Graphic = graphic
             w, h = get_size(self.shape)
-            nw, nh = frame_size_after_update(w, h, read_figure_size(sub))
-            if (nw, nh) != (w, h):
-                set_size(self.shape, nw, nh)
+            show(self.shape, graphic, frame_size_after_update(w, h, read_figure_size(sub)))
             model = self.ctrl.getModel()
             model.setModified(True)
             try:
