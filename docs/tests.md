@@ -847,6 +847,28 @@ above, mounting the repository read-only and copying its source elsewhere.
 **Put `CARGO_TARGET_DIR` on disk**, never under `/tmp`: it is a tmpfs in
 RAM, and a build of the workspace weighs more than 10 GB there.
 
+**Reproducing a Windows compile error at home.** The Windows jobs do not run on
+`feature/**`, so code that only compiles on Unix reaches `main` before anything
+sees it. It happened once, so no local check was added; decided on 2026-12-11
+to add one to `scripts/test-all.sh` only if it recurs (**add a line here each time**):
+
+- #613 (2026-12-10): a test helper of #577 used `std::os::unix` without
+  `#[cfg(unix)]`; `test-python-windows` went red after the merge.
+
+The errors show on Linux with a type check for the Windows target. It does not
+link, so a stub that writes empty files can stand for the missing C compiler
+(about 1 min; the `python` feature is not covered, and no test runs):
+
+```sh
+rustup target add x86_64-pc-windows-gnu
+stub="$(mktemp -d)"
+printf '%s\n' '#!/bin/sh' 'prev=' 'for a; do [ "$prev" = -o ] && : > "$a"; prev=$a; done; exit 0' > "$stub/cc"
+printf '%s\n' '#!/bin/sh' 'for a; do case "$a" in *.a) : > "$a";; esac; done; exit 0' > "$stub/ar"
+chmod +x "$stub/cc" "$stub/ar"
+CC_x86_64_pc_windows_gnu="$stub/cc" CXX_x86_64_pc_windows_gnu="$stub/cc" AR_x86_64_pc_windows_gnu="$stub/ar" \
+  cargo check --workspace --tests --target x86_64-pc-windows-gnu
+```
+
 **Room for the heavy tests of `stokesforge-app-state`** (#342). Three tests
 write the "heavy project" of `tests/shell.rs` (`heavy_formula_project`, 150
 columns of 200,000 values, about 240 MB) in `tempfile::tempdir()`, hence
