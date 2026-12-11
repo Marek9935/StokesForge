@@ -526,9 +526,75 @@ fn private_folder(base: &Path) -> io::Result<PathBuf> {
     ))
 }
 
+/// What to tell the application about an update the document had to store.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    /// Stored: answer `ok`.
+    Stored,
+    /// Not stored: answer `failed` with this cause.
+    Failed(&'static str),
+}
+
+/// The answer to an update. `closing_without_saving`: the document is being
+/// closed with `OLECLOSE_NOSAVE`, so it is past its saving and whatever the
+/// container says, a « yes » would make the application drop work that is
+/// stored nowhere: always `document-closed` (the application then refuses to
+/// finish and keeps its window with the work). Otherwise `stored` says whether
+/// OUR `Save` really ran during `SaveObject` (a container may answer S_OK
+/// without calling it).
+pub fn update_verdict(closing_without_saving: bool, stored: bool) -> Verdict {
+    if closing_without_saving {
+        Verdict::Failed("document-closed")
+    } else if stored {
+        Verdict::Stored
+    } else {
+        Verdict::Failed("not-saved")
+    }
+}
+
+/// The name of the document to show: a container hands over a full path (Word)
+/// or a plain name. The text after the last `\` or `/`, trimmed; the whole
+/// text (trimmed) when that is empty.
+pub fn document_file_name(text: &str) -> String {
+    let tail = text.rsplit(['\\', '/']).next().unwrap_or(text).trim();
+    if tail.is_empty() {
+        text.trim().to_string()
+    } else {
+        tail.to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_update_of_a_document_closed_without_saving_is_never_stored() {
+        assert_eq!(
+            update_verdict(true, true),
+            Verdict::Failed("document-closed")
+        );
+        assert_eq!(
+            update_verdict(true, false),
+            Verdict::Failed("document-closed")
+        );
+        assert_eq!(update_verdict(false, true), Verdict::Stored);
+        assert_eq!(update_verdict(false, false), Verdict::Failed("not-saved"));
+    }
+
+    #[test]
+    fn the_document_is_shown_by_its_file_name() {
+        assert_eq!(document_file_name(r"C:\Users\a\Doc 1.docx"), "Doc 1.docx");
+        assert_eq!(document_file_name("/home/a/report.odt"), "report.odt");
+        assert_eq!(
+            document_file_name("https://host/dir/My%20File.docx"),
+            "My%20File.docx"
+        );
+        assert_eq!(document_file_name("  plain.docx "), "plain.docx");
+        assert_eq!(document_file_name(r"C:\dir\"), r"C:\dir\");
+        assert_eq!(document_file_name("/"), "/");
+        assert_eq!(document_file_name(""), "");
+    }
 
     #[test]
     fn size_is_two_positive_finite_numbers() {

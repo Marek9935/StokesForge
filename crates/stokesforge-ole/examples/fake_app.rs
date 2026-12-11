@@ -8,7 +8,10 @@
 //!
 //! Scenarios: `edit-close` (one update, then wait for `finish`), `two-updates`,
 //! `finish-sends` (an update only when `finish` comes), `finish-silent` (never
-//! answers `finish`), `refuse` (answers `finish` with `finished.txt`).
+//! answers `finish`), `refuse` (answers `finish` with `finished.txt`), `idle`
+//! (nothing pending: ends on `finish`), `finish-sends-refuse` (an update when
+//! `finish` comes; if it is answered `failed`, refuses to finish and keeps its
+//! folder until `gone`: what the application does with a document closed).
 
 use std::fs;
 use std::io::Write;
@@ -161,6 +164,28 @@ fn main() {
                 None => note("no gone"),
             }
         }
+        "idle" => match wait_request(&folder, &["finish", "gone"], long) {
+            Some(name) => note(&format!("{name} seen")),
+            None => note("no request"),
+        },
+        "finish-sends-refuse" => match wait_request(&folder, &["finish", "gone"], long) {
+            Some(name) if name == "finish" => {
+                note("finish seen");
+                send_update(&folder, 1, &version(1));
+                wait_answer(&folder, 1, long);
+                let _ = fs::write(folder.join("finished.txt.tmp"), "refused document-closed\n");
+                let _ = fs::rename(folder.join("finished.txt.tmp"), folder.join("finished.txt"));
+                match wait_request(&folder, &["gone"], long) {
+                    Some(_) => note(&format!(
+                        "gone seen, folder kept {}",
+                        folder.join("object.bin").exists()
+                    )),
+                    None => note("no gone"),
+                }
+            }
+            Some(name) => note(&format!("{name} seen")),
+            None => note("no request"),
+        },
         "refuse" => {
             if wait_request(&folder, &["finish"], long).is_some() {
                 note("finish seen, refused");

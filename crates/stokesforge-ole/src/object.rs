@@ -38,7 +38,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::extent::{same_width, Extent};
 use crate::ids::{CLSID, USER_TYPE};
-use crate::link::{sibling_app, Event, Link, Update};
+use crate::link::{document_file_name, sibling_app, update_verdict, Event, Link, Update, Verdict};
 use crate::picture;
 use crate::storage;
 use crate::trace::{code, log};
@@ -205,6 +205,9 @@ struct State {
     shown: bool,
     locked: bool,
     closing: bool,
+    /// Closing with `OLECLOSE_NOSAVE`: the document is past its saving, so no
+    /// update is ever answered `ok` (`link::update_verdict`).
+    closing_nosave: bool,
     /// The document was told the object is closed; nothing is sent to it any more.
     ended: bool,
 }
@@ -239,6 +242,7 @@ impl GraphObject {
                 shown: false,
                 locked: false,
                 closing: false,
+                closing_nosave: false,
                 ended: false,
             }),
         }
@@ -363,6 +367,18 @@ fn on_update(me: &Me, mut update: Update) {
         let mut st = me.st.borrow_mut();
         let old_extent = st.extent;
         let new_extent = same_width(old_extent, update.size);
+        log(|| {
+            format!(
+                "update: same_width {}x{} -> {}x{}, EMF frame {:?}",
+                old_extent.cx,
+                old_extent.cy,
+                new_extent.cx,
+                new_extent.cy,
+                new_preview.as_deref().and_then(picture::emf_frame)
+            )
+        });
+        // The picture handed out says the same size as the extent reported.
+        let new_preview = new_preview.map(|emf| picture::with_extent(&emf, new_extent));
         let previous = Previous {
             envelope: std::mem::replace(&mut st.envelope, update.envelope),
             preview: std::mem::replace(&mut st.preview, new_preview),
@@ -398,11 +414,21 @@ fn try_save(me: &Me, n: u64, started: Instant, last_wait: Instant) {
     me.st.borrow_mut().in_flight = Some((n, saves_before));
     let result = unsafe { site.SaveObject() };
     log(|| format!("SaveObject = {}", code(&result)));
-    let saved = {
+    let (saved, nosave) = {
         let mut st = me.st.borrow_mut();
         st.in_flight = None;
-        st.saves > saves_before
+        (st.saves > saves_before, st.closing_nosave)
     };
+    log(|| format!("our Save ran during SaveObject: {saved}"));
+    // Closing without saving: the container may or may not have taken the
+    // update, the answer is `failed document-closed` all the same, with no
+    // retry. The state stays installed (the application keeps the work).
+    if nosave {
+        if let Verdict::Failed(cause) = update_verdict(true, saved) {
+            finish_failed(me, n, cause, false);
+        }
+        return;
+    }
     match result {
         Ok(()) if saved => {
             me.st.borrow_mut().previous = None;
@@ -612,6 +638,7 @@ impl GraphObject_Impl {
                 return Ok(());
             }
             st.closing = true;
+            st.closing_nosave = option == OLECLOSE_NOSAVE.0;
         }
         let save = option != OLECLOSE_NOSAVE.0;
         let running = {
@@ -632,7 +659,11 @@ impl GraphObject_Impl {
                     let _ = s.link.ok(n);
                 });
             }
-            if save {
+            // Every option asks the application to finish, NOSAVE included: an
+            // application with nothing pending just exits, one with an update
+            // pending gets `failed document-closed`, refuses to finish and
+            // keeps its window with the work (`update_verdict`).
+            {
                 let sent = with_session(&me, |s| s.link.finish().is_ok()).unwrap_or(false);
                 if sent {
                     // The last update, or the end of the application, or a refusal.
@@ -648,7 +679,7 @@ impl GraphObject_Impl {
                 }
             }
             if !handed_back {
-                // NOSAVE, refused, too late or unwritable: the application keeps the work.
+                // Refused, too late or unwritable: the application keeps the work.
                 with_session(&me, |s| {
                     s.gone = true;
                     let _ = s.link.gone();
@@ -660,7 +691,11 @@ impl GraphObject_Impl {
             save_object(&me);
         }
         teardown(&me);
-        me.st.borrow_mut().closing = false;
+        {
+            let mut st = me.st.borrow_mut();
+            st.closing = false;
+            st.closing_nosave = false;
+        }
         if session_over(&me) {
             release_session(&me);
         }
@@ -905,7 +940,9 @@ impl IPersist_Impl for GraphObject_Impl {
 
 impl IPersistStorage_Impl for GraphObject_Impl {
     fn IsDirty(&self) -> HRESULT {
-        if self.st.borrow().dirty {
+        let dirty = self.st.borrow().dirty;
+        log(|| format!("IPersistStorage::IsDirty = {dirty}"));
+        if dirty {
             S_OK
         } else {
             S_FALSE
@@ -1246,9 +1283,10 @@ impl IOleObject_Impl for GraphObject_Impl {
 
     fn SetHostNames(&self, _szcontainerapp: &PCWSTR, szcontainerobj: &PCWSTR) -> Result<()> {
         guarded("IOleObject::SetHostNames", || {
-            // The name of the document, only to hand it to the application.
-            self.st.borrow_mut().host_document =
-                unsafe { szcontainerobj.to_string() }.unwrap_or_default();
+            // The name of the document (its file name, not the path Word gives),
+            // only to hand it to the application. Never logged.
+            let text = unsafe { szcontainerobj.to_string() }.unwrap_or_default();
+            self.st.borrow_mut().host_document = document_file_name(&text);
             Ok(())
         })
     }
@@ -1335,6 +1373,7 @@ impl IOleObject_Impl for GraphObject_Impl {
                 return Ok(());
             }
             let size = unsafe { *s };
+            log(|| format!("SetExtent cx={} cy={}", size.cx, size.cy));
             if size.cx > 0 && size.cy > 0 {
                 self.st.borrow_mut().extent = Extent {
                     cx: size.cx,
@@ -1351,6 +1390,7 @@ impl IOleObject_Impl for GraphObject_Impl {
                 return Err(fail(DV_E_DVASPECT));
             }
             let extent = self.st.borrow().extent;
+            log(|| format!("GetExtent cx={} cy={}", extent.cx, extent.cy));
             Ok(SIZE {
                 cx: extent.cx,
                 cy: extent.cy,

@@ -332,7 +332,7 @@ mod imp {
         *site.stg.borrow_mut() = Some(stg.clone());
         let _ = OleSetContainedObject(&obj, true);
         let app = wide("Test container");
-        let doc = wide("Report.docx");
+        let doc = wide("C:\\Users\\someone\\Documents\\Report.docx");
         let _ = obj.SetHostNames(PCWSTR(app.as_ptr()), PCWSTR(doc.as_ptr()));
         let sink: IAdviseSink = site.to_interface();
         let _ = obj.Advise(&sink);
@@ -944,6 +944,72 @@ mod imp {
         }
     }
 
+    /// Close(NOSAVE) with nothing pending: the application is asked to finish and ends.
+    fn scenario_nosave_idle(r: &mut Report) {
+        unsafe {
+            start_scenario("idle");
+            let o = match open_object("sf-nosave-idle.stg", Mode::Saves) {
+                Ok(o) => o,
+                Err(e) => {
+                    return r.check(
+                        "11",
+                        false,
+                        &format!("OleLoad = 0x{:08X}", e.code().0 as u32),
+                    )
+                }
+            };
+            let click = o.double_click();
+            let started_app =
+                pump_until(Duration::from_secs(30), || app_notes().contains("started"));
+            let started = Instant::now();
+            let close = o.obj.Close(OLECLOSE_NOSAVE);
+            let took = started.elapsed();
+            let notes = app_notes();
+            let native = read_native(&o.stg);
+            let gone = wait_no_server(Duration::from_secs(15));
+            r.check(
+                "11",
+                click.is_ok() && started_app && close.is_ok() && took < Duration::from_secs(10) && notes.contains("finish seen") && !notes.contains("gone seen") && notes.contains("document Report.docx") && native == ORIGINAL && o.site.closed.get() == 1 && o.site.calls.get() == 0 && gone,
+                &format!("DoVerb {}; Close(NOSAVE) {} in {} ms; document unchanged {}; SaveObject x{}; OnClose x{}; application: [{}]; server ended {gone}", hex(&click), hex(&close), took.as_millis(), native == ORIGINAL, o.site.calls.get(), o.site.closed.get(), notes.replace('\n', " | ")),
+            );
+            o.release();
+        }
+    }
+
+    /// Close(NOSAVE) while the application holds a change: the update that comes is answered
+    /// `failed document-closed` (never ok), the application refuses to finish, the server says
+    /// `gone`, and the application keeps its folder (and its work).
+    fn scenario_nosave_pending(r: &mut Report) {
+        unsafe {
+            start_scenario("finish-sends-refuse");
+            let o = match open_object("sf-nosave-pending.stg", Mode::Saves) {
+                Ok(o) => o,
+                Err(e) => {
+                    return r.check(
+                        "12",
+                        false,
+                        &format!("OleLoad = 0x{:08X}", e.code().0 as u32),
+                    )
+                }
+            };
+            let click = o.double_click();
+            let started = Instant::now();
+            let close = o.obj.Close(OLECLOSE_NOSAVE);
+            let took = started.elapsed();
+            let saw_gone = pump_until(Duration::from_secs(10), || {
+                app_notes().contains("gone seen")
+            });
+            let notes = app_notes();
+            let gone = wait_no_server(Duration::from_secs(15));
+            r.check(
+                "12",
+                click.is_ok() && close.is_ok() && took < Duration::from_secs(10) && notes.contains("answer 1 failed document-closed") && !notes.contains("answer 1 ok") && saw_gone && notes.contains("folder kept true") && o.site.closed.get() == 1 && gone,
+                &format!("DoVerb {}; Close(NOSAVE) {} in {} ms; SaveObject x{}; OnSave x{}; OnClose x{}; application: [{}]; server ended {gone}", hex(&click), hex(&close), took.as_millis(), o.site.calls.get(), o.site.on_save.get(), o.site.closed.get(), notes.replace('\n', " | ")),
+            );
+            o.release();
+        }
+    }
+
     pub fn main() {
         unsafe {
             let _ = OleInitialize(None);
@@ -978,6 +1044,12 @@ mod imp {
         }
         if wants("9") {
             scenario_second_double_click(&mut r);
+        }
+        if wants("11") {
+            scenario_nosave_idle(&mut r);
+        }
+        if wants("12") {
+            scenario_nosave_pending(&mut r);
         }
         if wants("10") && !selected.is_empty() {
             scenario_paste(&mut r);
