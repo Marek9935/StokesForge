@@ -601,6 +601,7 @@ mod tests {
         assert!(!office_process_in(proc.path(), uid + 1), "someone else's");
     }
 
+    #[cfg(unix)]
     fn script(dir: &Path, body: &str) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
         let file = dir.join("fake-unopkg");
