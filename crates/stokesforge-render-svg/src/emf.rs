@@ -298,7 +298,8 @@ impl Emitter {
     }
 
     fn select_pen(&mut self, key: PenKey, miter_limit: f32) {
-        let miter = miter_limit.max(1.0).to_bits();
+        // MS-EMF: the miter limit is an unsigned integer (real GDI refuses a float).
+        let miter = miter_limit.max(1.0).round() as u32;
         if self.miter != Some(miter) {
             self.words(EMR_SETMITERLIMIT, &[miter]);
             self.miter = Some(miter);

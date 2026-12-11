@@ -20,6 +20,7 @@ const EMR_RESTOREDC: u32 = 34;
 const EMR_SELECTOBJECT: u32 = 37;
 const EMR_CREATEBRUSHINDIRECT: u32 = 39;
 const EMR_DELETEOBJECT: u32 = 40;
+const EMR_SETMITERLIMIT: u32 = 58;
 const EMR_FILLPATH: u32 = 62;
 const EMR_STROKEPATH: u32 = 64;
 const EMR_SELECTCLIPPATH: u32 = 67;
@@ -319,6 +320,15 @@ fn a_plain_pen_has_round_caps_and_miter_joins_by_default_of_the_svg() {
     // SVG defaults: butt caps (flat), miter joins; solid.
     assert_eq!(pen.word(5), 0x10000 | 0x200 | 0x2000);
     assert_eq!(pen.word(10), 0);
+}
+
+#[test]
+fn the_miter_limit_is_an_unsigned_integer_not_a_float() {
+    let body = r##"<path d="M10 10 L90 10 L90 90" fill="none" stroke="#000"
+        stroke-width="1" stroke-miterlimit="4"/>"##;
+    let emf = emf_of(&svg(100.0, 100.0, body));
+    check_structure(&emf);
+    assert_eq!(emf.of(EMR_SETMITERLIMIT)[0].word(0), 4);
 }
 
 #[test]
