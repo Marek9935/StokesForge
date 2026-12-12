@@ -276,6 +276,12 @@ pub enum HistoryLabel {
     EditPlotSpec(PlotEditKind),
     /// A group of actions undone as one block.
     Macro(MacroKind),
+    /// The write of an extension's result (#616), undone as one block; the
+    /// name is the extension's own (data, shown as is).
+    Extension {
+        /// Name of the extension.
+        name: String,
+    },
 }
 
 /// Reason for an edit of the graph content (#84–85), with no translated text.
@@ -548,6 +554,7 @@ impl fmt::Display for HistoryLabel {
                 f.write_str("Uncheck Recalculate Automatically")
             }
             HistoryLabel::Macro(kind) => kind.fmt(f),
+            HistoryLabel::Extension { name } => f.write_str(name),
         }
     }
 }

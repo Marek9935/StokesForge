@@ -1065,6 +1065,41 @@ fn a_macro_is_a_single_entry() {
     assert_eq!(floats(&f.project, f.a)[0], 42.0);
 }
 
+/// A macro opened with a label of its own (an extension's write, #616) becomes
+/// one entry carrying exactly that label, redo replays it, and the open-macro
+/// kinds do not list it. Witness: a stack that keeps only a `MacroKind` cannot
+/// carry the name.
+#[test]
+fn a_labelled_macro_keeps_its_label() {
+    let mut f = fixture();
+    let mut history = History::new();
+    let label = HistoryLabel::Extension {
+        name: "Baseline".to_string(),
+    };
+
+    history.begin_macro_labelled(label.clone()).unwrap();
+    assert_eq!(history.open_macro_kinds().count(), 0);
+    history
+        .execute(&mut f.project, set_cells(f.a, 0, &[42.0]))
+        .expect("input in the macro");
+    history.end_macro(&mut f.project).expect("macro closed");
+    assert_eq!(history.len(), 1);
+    assert_eq!(history.undo_label(), Some(&label));
+    assert_eq!(history.undo(&mut f.project), Ok(true));
+    assert_eq!(floats(&f.project, f.a)[0], 1.0);
+    assert_eq!(history.redo(&mut f.project), Ok(true));
+    assert_eq!(floats(&f.project, f.a)[0], 42.0);
+    assert_eq!(history.undo_label(), Some(&label));
+
+    // An ordinary macro nested in it still lists its kind.
+    history.begin_macro_labelled(label).unwrap();
+    history.begin_macro(MacroKind::Import).unwrap();
+    assert_eq!(
+        history.open_macro_kinds().collect::<Vec<_>>(),
+        vec![MacroKind::Import]
+    );
+}
+
 #[test]
 fn nested_macros_collapse_into_one_entry() {
     let mut f = fixture();

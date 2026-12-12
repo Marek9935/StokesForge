@@ -586,3 +586,18 @@ fn macro_labels_compare_by_kind() {
         assert!(!HistoryLabel::Macro(kind).to_string().is_empty());
     }
 }
+
+/// The label of an extension's write says the extension's name, as is.
+#[test]
+fn an_extension_label_displays_the_extension_name() {
+    let label = HistoryLabel::Extension {
+        name: "Baseline correction".to_string(),
+    };
+    assert_eq!(label.to_string(), "Baseline correction");
+    assert_ne!(
+        label,
+        HistoryLabel::Extension {
+            name: "Smoothing".to_string()
+        }
+    );
+}

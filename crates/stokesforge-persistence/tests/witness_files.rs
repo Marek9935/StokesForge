@@ -25,7 +25,7 @@ use stokesforge_analysis::correct::CorrectOp;
 use stokesforge_analysis::ops::{Operation, Warning};
 use stokesforge_core::{
     AuxRef, CalculationDraft, Column, ColumnMeta, ColumnRole, ImportSource, MetaLine, NodeId,
-    OutputDraft, Project, ResultValue, SeriesRef, SeriesResult,
+    NoteValue, OutputDraft, Project, ResultValue, SeriesRef, SeriesResult,
 };
 use stokesforge_persistence::{
     load_with_report, save_with_geometries, ViewTables, WindowGeometry, WindowMode, WindowView,
@@ -138,6 +138,17 @@ fn witness_project() -> (Project, ViewTables) {
                 comment: "par formule".into(),
                 display_format: "0.00".into(),
                 x_prime: Some(-1.5),
+                extension_notes: [(
+                    "Baseline".to_string(),
+                    [
+                        ("order".to_string(), NoteValue::Number(3.0)),
+                        ("mode".to_string(), NoteValue::Text("asls".into())),
+                    ]
+                    .into_iter()
+                    .collect(),
+                )]
+                .into_iter()
+                .collect(),
                 file_metadata: vec![
                     MetaLine {
                         key: "[Section]".into(),
@@ -477,6 +488,31 @@ fn a_file_written_before_the_project_themes_reads_back_without_any() {
         .map(|theme| theme.name.as_str())
         .collect();
     assert_eq!(names, ["Zeta thesis", "Dark copy"]);
+}
+
+/// The V1 witness as it was before the notes of extensions (#616): the
+/// additive column field is absent from it, and it reads back clean with
+/// empty notes everywhere.
+#[test]
+fn a_file_written_before_the_extension_notes_reads_back_without_any() {
+    let path = witnesses_dir()
+        .join("v1-before-extension-notes")
+        .join("project.stf");
+    let (read_back, _, report) = load_with_report(&path).expect("the old witness reads back");
+    assert!(report.is_clean(), "{report:?}");
+    let any_notes = |project: &stokesforge_core::Project| {
+        project.tree().walk_all().into_iter().any(|id| {
+            project
+                .tree()
+                .node(id)
+                .and_then(|node| node.as_column())
+                .is_some_and(|column| !column.meta().extension_notes.is_empty())
+        })
+    };
+    assert!(!any_notes(&read_back));
+    // The current witness carries two entries on one column.
+    let (current, _, _) = load_with_report(&v1_file()).expect("current witness");
+    assert!(any_notes(&current));
 }
 
 /// The V1 witness as it was before Script Settings (#548): the kind is

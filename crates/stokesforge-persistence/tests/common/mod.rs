@@ -62,6 +62,23 @@ pub fn fixture_project() -> Project {
                 formula: None,
                 file_metadata: Vec::new(),
                 import_source: None,
+                extension_notes: [(
+                    "Smoothing".to_string(),
+                    [
+                        (
+                            "window".to_string(),
+                            stokesforge_core::NoteValue::Number(5.0),
+                        ),
+                        (
+                            "kernel".to_string(),
+                            stokesforge_core::NoteValue::Text("gauss".to_string()),
+                        ),
+                    ]
+                    .into_iter()
+                    .collect(),
+                )]
+                .into_iter()
+                .collect(),
             },
         )
         .expect("valid numeric column");
@@ -124,6 +141,7 @@ pub fn fixture_project() -> Project {
                 formula: None,
                 file_metadata: Vec::new(),
                 import_source: None,
+                extension_notes: Default::default(),
             },
         )
         .expect("valid mixed column");

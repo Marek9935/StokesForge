@@ -77,8 +77,9 @@ pub use calc::{
     PeakOutputs, ResultValue, SeriesRef, SeriesResult, Staleness, MAX_CALCULATION_SERIES,
 };
 pub use column::{
-    Cell, Column, ColumnMeta, ColumnRole, ColumnType, ColumnValues, ImportSource, MetaLine,
-    MixedCell, NumericStatus, ValueBlock, ValuesDelta,
+    Cell, Column, ColumnMeta, ColumnRole, ColumnType, ColumnValues, ExtensionNoteEntry,
+    ExtensionNotes, ImportSource, MetaLine, MixedCell, NoteValue, NumericStatus, ValueBlock,
+    ValuesDelta,
 };
 pub use compose::PlannedSeries;
 pub use copy::{CopyInsertion, NodeCopy};

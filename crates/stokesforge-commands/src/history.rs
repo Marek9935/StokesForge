@@ -400,7 +400,7 @@ pub struct History {
     /// Open macros, from the outermost to the innermost: label and
     /// entries already footprinted, accumulated before becoming a single
     /// `Macro` entry on closing.
-    macros: Vec<(MacroKind, Vec<Pinned>)>,
+    macros: Vec<(HistoryLabel, Vec<Pinned>)>,
     /// Redo stack as it was before the outermost macro was opened
     /// (`None` outside a macro). Saved at `begin_macro`, it is restored if
     /// this macro is aborted — or closed empty — and dropped if it succeeds
@@ -616,7 +616,8 @@ impl History {
         // A scratch macro level catches the entry of the command without
         // touching the stacks (no eviction, no accounting). Its kind is never
         // read: the label of the result is the one of `top`.
-        self.macros.push((MacroKind::Script, Vec::new()));
+        self.macros
+            .push((HistoryLabel::Macro(MacroKind::Script), Vec::new()));
         let outcome = self.execute_recorded(project, command);
         let followed = self.macros.pop().map(|(_, entries)| entries);
         let follow_up = match (outcome, followed) {
@@ -732,13 +733,20 @@ impl History {
     /// can be restored if this macro is aborted, see
     /// [`History::abort_macro`].
     pub fn begin_macro(&mut self, kind: MacroKind) -> CommandResult<()> {
+        self.begin_macro_labelled(HistoryLabel::Macro(kind))
+    }
+
+    /// Like [`History::begin_macro`], with any label for the entry the macro
+    /// becomes (an extension's write names its extension, #616). A label
+    /// other than `Macro(kind)` is not listed by [`History::open_macro_kinds`].
+    pub fn begin_macro_labelled(&mut self, label: HistoryLabel) -> CommandResult<()> {
         if self.macros.len() >= MAX_MACRO_DEPTH {
             return Err(CommandError::MacroTooDeep(MAX_MACRO_DEPTH));
         }
         if self.macros.is_empty() {
             self.saved_redo = Some(std::mem::take(&mut self.redo));
         }
-        self.macros.push((kind, Vec::new()));
+        self.macros.push((label, Vec::new()));
         Ok(())
     }
 
@@ -755,7 +763,7 @@ impl History {
     /// at least one entry, as for any command. **Except** if the macro is empty
     /// (no entry applied): it changed nothing, so the saved stack is restored.
     pub fn end_macro(&mut self, project: &mut Project) -> CommandResult<()> {
-        let Some((kind, entries)) = self.macros.pop() else {
+        let Some((label, entries)) = self.macros.pop() else {
             return Err(CommandError::NotInMacro);
         };
         let is_outermost = self.macros.is_empty();
@@ -781,7 +789,7 @@ impl History {
         let footprint = union_footprint(entries.iter().map(|pinned| &pinned.footprint));
         let entry = Entry::Macro {
             entries: entries.into_iter().map(|pinned| pinned.entry).collect(),
-            label: HistoryLabel::Macro(kind),
+            label,
         };
         // `prior` is read only on the `Data` branch of `push_pinned`; a
         // `Macro` entry falls back on `resync_pinned`, which does not look at it.
@@ -827,7 +835,10 @@ impl History {
     /// the actor does not rename an untouched import sheet while an `Import`
     /// or `RefreshFromSource` macro is open).
     pub fn open_macro_kinds(&self) -> impl Iterator<Item = MacroKind> + '_ {
-        self.macros.iter().map(|(kind, _)| *kind)
+        self.macros.iter().filter_map(|(label, _)| match label {
+            HistoryLabel::Macro(kind) => Some(*kind),
+            _ => None,
+        })
     }
 
     /// True if at least one macro is open.
