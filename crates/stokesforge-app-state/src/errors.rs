@@ -347,6 +347,111 @@ pub mod session {
     }
 }
 
+/// Errors of the write of an extension's result (#616, `stokesforge-session`).
+pub mod extension {
+    use stokesforge_session::{ExtensionWriteError, NotWritableReason};
+
+    use crate::tr;
+
+    /// The sentence of an [`ExtensionWriteError`].
+    pub fn error_message(error: &ExtensionWriteError) -> String {
+        match error {
+            ExtensionWriteError::StaleEpoch => tr!("error-extension-stale-epoch"),
+            ExtensionWriteError::StaleRead { .. } => tr!("error-extension-stale-read"),
+            ExtensionWriteError::Busy => tr!("error-extension-busy"),
+            ExtensionWriteError::Unseen { .. } => tr!("error-extension-unseen"),
+            ExtensionWriteError::NotWritable { reason, .. } => match reason {
+                NotWritableReason::Mixed => tr!("error-extension-mixed-column"),
+                NotWritableReason::Formula => tr!("error-extension-formula-column"),
+                NotWritableReason::AnalysisOutput => tr!("error-extension-analysis-column"),
+                NotWritableReason::NotAColumn => tr!("error-extension-not-a-column"),
+            },
+            ExtensionWriteError::NotASheet { .. } => tr!("error-extension-not-a-sheet"),
+            ExtensionWriteError::Shortening { len, new_len, .. } => tr!(
+                "error-extension-shortening",
+                len = i64::try_from(*len).unwrap_or(i64::MAX),
+                new_len = i64::try_from(*new_len).unwrap_or(i64::MAX)
+            ),
+            ExtensionWriteError::NonFinite => tr!("error-extension-non-finite"),
+            ExtensionWriteError::Panicked => tr!("error-extension-panicked"),
+            ExtensionWriteError::Session(error) => super::session::error_message(error),
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use stokesforge_core::NodeId;
+        use stokesforge_session::SessionError;
+
+        fn every_variant() -> Vec<ExtensionWriteError> {
+            let column = NodeId::from_raw(7);
+            let mut samples = vec![
+                ExtensionWriteError::StaleEpoch,
+                ExtensionWriteError::StaleRead { column },
+                ExtensionWriteError::Busy,
+                ExtensionWriteError::Unseen { column },
+                ExtensionWriteError::NotASheet { node: column },
+                ExtensionWriteError::Shortening {
+                    column,
+                    len: 10,
+                    new_len: 4,
+                },
+                ExtensionWriteError::NonFinite,
+                ExtensionWriteError::Panicked,
+                ExtensionWriteError::Session(SessionError::Disconnected),
+            ];
+            for reason in [
+                NotWritableReason::Mixed,
+                NotWritableReason::Formula,
+                NotWritableReason::AnalysisOutput,
+                NotWritableReason::NotAColumn,
+            ] {
+                samples.push(ExtensionWriteError::NotWritable { column, reason });
+            }
+            let mut seen = [false; 10];
+            for sample in &samples {
+                let index = match sample {
+                    ExtensionWriteError::StaleEpoch => 0,
+                    ExtensionWriteError::StaleRead { .. } => 1,
+                    ExtensionWriteError::Busy => 2,
+                    ExtensionWriteError::Unseen { .. } => 3,
+                    ExtensionWriteError::NotWritable { .. } => 4,
+                    ExtensionWriteError::NotASheet { .. } => 5,
+                    ExtensionWriteError::Shortening { .. } => 6,
+                    ExtensionWriteError::NonFinite => 7,
+                    ExtensionWriteError::Panicked => 8,
+                    ExtensionWriteError::Session(_) => 9,
+                };
+                seen[index] = true;
+            }
+            assert!(seen.iter().all(|&s| s), "a variant has no example");
+            samples
+        }
+
+        #[test]
+        fn every_variant_has_its_sentence_and_no_jargon() {
+            for error in every_variant() {
+                crate::errors::tests_support::check(&error, &error_message(&error));
+            }
+        }
+
+        #[test]
+        fn the_row_counts_enter_the_shortening_sentence() {
+            let _language = crate::i18n::test_language(crate::i18n::Language::English);
+            let error = ExtensionWriteError::Shortening {
+                column: NodeId::from_raw(7),
+                len: 10,
+                new_len: 4,
+            };
+            assert_eq!(
+                error_message(&error),
+                "The result has 4 rows, fewer than the 10 of the column it replaces"
+            );
+        }
+    }
+}
+
 /// Errors of the data a figure carries (#576, `stokesforge-persistence`).
 pub mod graph_payload {
     use stokesforge_persistence::graph_payload::GraphPayloadError;

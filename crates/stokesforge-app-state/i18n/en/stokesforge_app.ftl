@@ -610,6 +610,8 @@ history-set-project-themes = Edit Project Themes
 history-set-saved-colors = Edit Saved Colors
 history-sort-folder = Sort Folder
 history-sort-folder-named = Sort Folder “{ $name }”
+# The label of an extension's write: the extension's own name (#616).
+history-extension = { $name }
 history-macro-paste-cells = Paste
 history-macro-clear-selection = Clear Selection
 history-macro-graph-properties = Edit Graph Properties
@@ -669,6 +671,20 @@ error-command-foreign-group = Another action is in progress. Wait for it to fini
 
 # Engine
 error-session-closed = The project is no longer available. Restart StokesForge
+
+# Extensions (#616)
+error-extension-stale-epoch = The project was replaced while the extension was running
+error-extension-stale-read = A column the extension read changed while it was running
+error-extension-busy = Another change is in progress. Try again in a moment
+error-extension-unseen = The extension tried to change a column it had not read
+error-extension-mixed-column = The extension cannot write to a column that mixes numbers and text
+error-extension-formula-column = The extension cannot write to a column that holds a formula
+error-extension-analysis-column = The extension cannot write to a column produced by an analysis
+error-extension-not-a-column = The extension targeted something that is not a column
+error-extension-not-a-sheet = The extension targeted something that is not a sheet
+error-extension-shortening = The result has { $new_len } rows, fewer than the { $len } of the column it replaces
+error-extension-non-finite = A setting the extension keeps is not a finite number
+error-extension-panicked = The extension's result could not be applied
 
 # Project files
 error-file-io = Could not access { $path }: { $detail }
