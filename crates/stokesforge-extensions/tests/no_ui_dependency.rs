@@ -5,6 +5,7 @@
 
 const ALLOWED_DEPENDENCIES: &[&str] = &[
     "stokesforge-id", // `NodeId`, opaque
+    "stokesforge-session", // the write of a result (`apply_extension_write`)
     "serde",
     "serde_json",
     "thiserror",

@@ -30,5 +30,3 @@ pub mod handshake;
 pub mod host;
 pub mod launch;
 pub mod message;
-/// STUB until lot 1 lands (#616).
-pub mod session_api_stub;

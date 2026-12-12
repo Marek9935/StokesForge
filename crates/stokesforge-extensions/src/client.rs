@@ -28,9 +28,10 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::host::{OutputData, Wake};
-use crate::session_api_stub::{
+use stokesforge_id::NodeId;
+use stokesforge_session::{
     ExtensionNotesWrite, ExtensionOverwrite, ExtensionWrite, ExtensionWriteError,
-    ExtensionWriteOutcome, NewExtensionColumn, NodeId, NoteEntry, NoteValue,
+    ExtensionWriteOutcome, NewExtensionColumn, NoteEntry, NoteValue, SessionHandle,
 };
 
 /// Most recomputations after a `StaleRead`.
@@ -45,12 +46,12 @@ pub trait ExtensionSink: Send + Sync + 'static {
     ) -> Result<ExtensionWriteOutcome, ExtensionWriteError>;
 }
 
-impl ExtensionSink for crate::session_api_stub::FakeSession {
+impl ExtensionSink for SessionHandle {
     fn apply_extension_write(
         &self,
         write: ExtensionWrite,
     ) -> Result<ExtensionWriteOutcome, ExtensionWriteError> {
-        crate::session_api_stub::FakeSession::apply_extension_write(self, write)
+        SessionHandle::apply_extension_write(self, write)
     }
 }
 
@@ -66,7 +67,7 @@ pub struct WriteJob {
 }
 
 /// What became of a submitted write.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub enum WriteReport {
     /// Applied.
     Applied(ExtensionWriteOutcome),
@@ -359,8 +360,91 @@ pub fn build_write(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session_api_stub::FakeSession;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::collections::VecDeque;
+    use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+
+    /// In-memory session: scriptable answers, records every call.
+    #[derive(Debug)]
+    pub struct FakeSession {
+        /// Current epoch of the fake project.
+        pub epoch: AtomicU64,
+        busy: AtomicBool,
+        scripted: Mutex<VecDeque<Result<ExtensionWriteOutcome, ExtensionWriteError>>>,
+        /// Every write received, applied or not, in order.
+        pub calls: Mutex<Vec<ExtensionWrite>>,
+        /// Writes that were applied.
+        pub applied: Mutex<Vec<ExtensionWrite>>,
+        next_revision: AtomicU64,
+    }
+
+    impl FakeSession {
+        /// A fake project at `epoch`.
+        pub fn new(epoch: u64) -> Self {
+            FakeSession {
+                epoch: AtomicU64::new(epoch),
+                busy: AtomicBool::new(false),
+                scripted: Mutex::new(VecDeque::new()),
+                calls: Mutex::new(Vec::new()),
+                applied: Mutex::new(Vec::new()),
+                next_revision: AtomicU64::new(1),
+            }
+        }
+
+        /// While true, every call answers `Busy`.
+        pub fn set_busy(&self, busy: bool) {
+            self.busy.store(busy, Ordering::SeqCst);
+        }
+
+        /// Queues an answer used by the next call (before the default behaviour).
+        pub fn script(&self, answer: Result<ExtensionWriteOutcome, ExtensionWriteError>) {
+            lock(&self.scripted).push_back(answer);
+        }
+
+        /// Number of calls received so far.
+        pub fn call_count(&self) -> usize {
+            lock(&self.calls).len()
+        }
+
+        /// The write behaviour (`SessionHandle::apply_extension_write`).
+        pub fn apply_extension_write(
+            &self,
+            write: ExtensionWrite,
+        ) -> Result<ExtensionWriteOutcome, ExtensionWriteError> {
+            lock(&self.calls).push(write.clone());
+            if self.busy.load(Ordering::SeqCst) {
+                return Err(ExtensionWriteError::Busy);
+            }
+            let answer = match lock(&self.scripted).pop_front() {
+                Some(answer) => answer,
+                None if write.epoch != self.epoch.load(Ordering::SeqCst) => {
+                    Err(ExtensionWriteError::StaleEpoch)
+                }
+                None => Ok(ExtensionWriteOutcome {
+                    revision: self.next_revision.fetch_add(1, Ordering::SeqCst),
+                    created: (0..write.new_columns.len())
+                        .map(|i| NodeId::from_raw(1000 + i as u64))
+                        .collect(),
+                }),
+            };
+            if answer.is_ok() {
+                lock(&self.applied).push(write);
+            }
+            answer
+        }
+    }
+
+    fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+        m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    impl ExtensionSink for FakeSession {
+        fn apply_extension_write(
+            &self,
+            write: ExtensionWrite,
+        ) -> Result<ExtensionWriteOutcome, ExtensionWriteError> {
+            FakeSession::apply_extension_write(self, write)
+        }
+    }
 
     fn write(tag: &str, epoch: u64) -> ExtensionWrite {
         ExtensionWrite {
@@ -483,11 +567,11 @@ mod tests {
     #[test]
     fn versions_changing_during_the_calculation_allow_two_recomputes_then_an_error() {
         let session = Arc::new(FakeSession::new(1));
-        let stale = ExtensionWriteError::StaleRead {
+        let stale = || ExtensionWriteError::StaleRead {
             column: NodeId::from_raw(1),
         };
         for _ in 0..5 {
-            session.script(Err(stale.clone()));
+            session.script(Err(stale()));
         }
         let recomputed = Arc::new(AtomicUsize::new(0));
         let counter = Arc::clone(&recomputed);
@@ -501,7 +585,7 @@ mod tests {
             }),
         });
         let got = reports(&client, &waiter, 1);
-        assert_eq!(got[0], WriteReport::Failed(stale));
+        assert_eq!(got[0], WriteReport::Failed(stale()));
         assert_eq!(recomputed.load(Ordering::SeqCst), MAX_RECOMPUTES);
         assert_eq!(session.call_count(), MAX_RECOMPUTES + 1);
     }
