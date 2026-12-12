@@ -61,6 +61,13 @@ history has just been cleared and nothing is installed yet, so it uses the
 direct primitives of `core`, like `orient_graphs` (the same status as the
 recalculation).
 
+A third follow-up inside the rule (#616): the write of an extension's result is
+**one request** (`SessionHandle::apply_extension_write`) that the actor turns
+into one macro labelled `HistoryLabel::Extension` made of existing commands
+(`AddColumn`, `SetCells`, `SetColumnMeta`), checked before the first write. The
+notes of an extension about a column go through `SetColumnMeta` too: no
+direct primitive.
+
 **To read**: `stokesforge-core/src/project.rs` (head), `stokesforge-session/src/lib.rs`
 (head).
 

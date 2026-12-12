@@ -71,6 +71,7 @@
 //! | `AbortMacro` | undoes the current level and all its content, whatever the sender — **including another client's already validated work, silently**: that was exactly A4 | **refused** (`ForeignMacro("abort_macro")`) if the sender is not the owner: an `abort_macro` can no longer undo somebody else's work |
 //! | `Save` | refused for anyone during an open macro (A11, **declared stopgap** in wave 1: the guard of `load_project` copied without more nuance) | unchanged — the refusal does not depend on who opened the macro; writing to disk the intermediate state of a macro that *somebody* could still abort stays forbidden to all |
 //! | `Load` | refused for anyone during an open macro, before even touching the disk | unchanged, same reason as `Save` |
+//! | `ExtensionWrite` | refused for anyone (`ExtensionWriteError::Busy`): it opens its own macro, which cannot nest in another's (#616) | unchanged, same reason |
 //! | `NewProject` | same guards as `Load`; replaces the identity, the history and the geometries | refused for anyone during a macro |
 //!
 //! `Snapshot` and `Shutdown` mutate nothing: `Snapshot` is a pure read,
@@ -149,6 +150,7 @@
 
 mod actor;
 mod error;
+mod extension_write;
 mod gauge;
 mod recalc;
 mod snapshot;
@@ -171,9 +173,14 @@ pub const NEW_PROJECT_NAME: &str = "Project1";
 
 pub use actor::LoadNormaliser;
 pub use error::{SessionError, SessionResult};
+pub use extension_write::{
+    ExtensionNotesWrite, ExtensionOverwrite, ExtensionWrite, ExtensionWriteError,
+    ExtensionWriteOutcome, NewExtensionColumn, NotWritableReason, NoteEntry,
+};
 pub use gauge::RecalcEnd;
 pub use recalc::FormulaRecalc;
 pub use snapshot::{BoundReport, HistoryState, Revision, Snapshot};
+pub use stokesforge_core::{ExtensionNotes, NoteValue};
 
 /// Position and size of a UI window — see "Window geometry" above for what
 /// it is and why it lives here rather than in the model. Directly reuses the
@@ -280,6 +287,24 @@ impl SessionHandle {
             interruptible: true,
         })?
         .map_err(SessionError::from)
+    }
+
+    /// Writes what an extension computed as **one** undoable entry labelled
+    /// with its name (#616), or nothing. Everything the extension assumed is
+    /// checked by the actor before any write: the project epoch, the version of
+    /// every column read, that every written or annotated column was read, and
+    /// that each target accepts values (see [`ExtensionWriteError`]). Refused
+    /// with `Busy` while any macro is open, whoever owns it. Returns as soon as
+    /// the entry is closed; the formulas are then recalculated once and can be
+    /// stopped like any interruptible recalculation, which undoes the whole
+    /// entry. A panic while writing is answered `Panicked`, nothing is kept and
+    /// the actor lives on.
+    pub fn apply_extension_write(
+        &self,
+        write: ExtensionWrite,
+    ) -> Result<ExtensionWriteOutcome, ExtensionWriteError> {
+        self.request(|reply| Request::ExtensionWrite { write, reply })
+            .map_err(ExtensionWriteError::Session)?
     }
 
     /// Is the actor's thread still running? False after a stop, and above all
@@ -793,6 +818,116 @@ mod tests {
             assert!(snapshot.history.can_undo, "the previous entry stays");
             assert!(!snapshot.history.can_redo, "nothing was undone");
         }
+    }
+
+    // -- the write of an extension (#616) -----------------------------------------
+
+    /// A write that overwrites `A` with notes and adds one column, seen now.
+    fn extension_write_over_a(handle: &SessionHandle, sheet: NodeId) -> ExtensionWrite {
+        let snapshot = handle.snapshot().expect("snapshot");
+        let a = snapshot.tree.children(sheet).expect("sheet")[0];
+        let version = snapshot
+            .tree
+            .node(a)
+            .and_then(|n| n.as_column())
+            .expect("A")
+            .version();
+        ExtensionWrite {
+            extension: "Ext".into(),
+            epoch: snapshot.epoch,
+            reads: vec![(a, version)],
+            new_columns: vec![NewExtensionColumn {
+                sheet,
+                name: "Out".into(),
+                values: vec![1.0, 2.0, 3.0],
+                notes: None,
+            }],
+            overwrites: vec![ExtensionOverwrite {
+                column: a,
+                values: vec![9.0, 9.0, 9.0],
+            }],
+            notes: vec![ExtensionNotesWrite {
+                column: a,
+                entry: [("k".to_string(), NoteValue::Number(1.0))].into(),
+            }],
+        }
+    }
+
+    /// A panic between two commands of the write: `Panicked`, the macro is
+    /// aborted (nothing kept, not in a macro), the actor lives. Witness: with
+    /// no `catch_unwind` the actor dies; with no abort the macro stays open.
+    #[test]
+    fn a_panic_while_applying_an_extension_write_keeps_nothing_and_the_actor() {
+        let (session, sheet, _) = sheet_with_empty_c();
+        let handle = session.handle();
+        let before = handle.snapshot().expect("snapshot");
+        let write = extension_write_over_a(&handle, sheet);
+        handle.gauge.panic_in_next_write_for_test();
+        let error = handle.apply_extension_write(write).expect_err("panicked");
+        assert_eq!(error, ExtensionWriteError::Panicked);
+        assert!(handle.actor_alive());
+        let after = handle.snapshot().expect("snapshot");
+        assert!(!after.history.in_macro);
+        assert_eq!(after.tree.children(sheet).expect("sheet").len(), 2);
+        assert!(!after.history.can_undo);
+        let a = after.tree.children(sheet).expect("sheet")[0];
+        let column = after.tree.node(a).and_then(|n| n.as_column()).expect("A");
+        assert!(column.meta().extension_notes.is_empty());
+        assert_eq!(
+            column.float_values(),
+            before
+                .tree
+                .node(a)
+                .and_then(|n| n.as_column())
+                .and_then(|c| c.float_values())
+        );
+    }
+
+    /// A panic in the recalculation that follows the write: the entry stands,
+    /// the gauge is freed, the actor lives. Witness: with no `finish`
+    /// `recalc_running` stays set.
+    #[test]
+    fn a_panic_in_the_recalculation_of_an_extension_write_frees_the_gauge() {
+        let (session, sheet, _) = sheet_with_empty_c();
+        let handle = session.handle();
+        let write = extension_write_over_a(&handle, sheet);
+        handle.gauge.panic_in_next_recalc_for_test();
+        handle.apply_extension_write(write).expect("written");
+        assert!(handle.wait_recalc(std::time::Duration::from_secs(5)));
+        assert_eq!(handle.recalc_running(), None);
+        assert!(handle.actor_alive());
+        let after = handle.snapshot().expect("snapshot");
+        assert!(after.history.can_undo, "the entry stands");
+        assert!(!after.history.in_macro);
+    }
+
+    /// Stop during the recalculation of an extension write undoes the whole
+    /// write, notes and new column included. Witness: only the last command
+    /// undone.
+    #[test]
+    fn stop_undoes_the_whole_extension_write() {
+        let (session, sheet, _) = sheet_with_empty_c();
+        let handle = session.handle();
+        let before = handle.snapshot().expect("snapshot");
+        let write = extension_write_over_a(&handle, sheet);
+        handle.gauge.stop_next_for_test();
+        handle.apply_extension_write(write).expect("written");
+        assert!(handle.wait_recalc(std::time::Duration::from_secs(5)));
+        assert_eq!(handle.take_recalc_end(), Some(RecalcEnd::Stopped));
+        let after = handle.snapshot().expect("snapshot");
+        assert_eq!(after.tree.children(sheet).expect("sheet").len(), 2);
+        let a = after.tree.children(sheet).expect("sheet")[0];
+        let column = after.tree.node(a).and_then(|n| n.as_column()).expect("A");
+        assert!(column.meta().extension_notes.is_empty());
+        assert_eq!(
+            column.float_values(),
+            before
+                .tree
+                .node(a)
+                .and_then(|n| n.as_column())
+                .and_then(|c| c.float_values())
+        );
+        assert!(after.history.can_redo, "as after a Ctrl+Z");
     }
 
     // -- a revert that fails over an ordinary column (#448) --------------------

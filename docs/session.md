@@ -112,6 +112,7 @@ already approved work.
 | Request | During an open macro |
 |---|---|
 | `Execute` | **refused** (`ForeignMacro`) if the sender is not the owner; otherwise absorbed into the macro |
+| `ExtensionWrite` (#616) | refused for **anyone** (`ExtensionWriteError::Busy`): it opens a macro of its own, which cannot nest in another's, and an owner's own macro is not a place for an extension's result either |
 | `Undo` / `Redo` | refused for **anyone** (`MacroOpen`) — undoing during a macro, one's own or another's, would leave an inconsistent state |
 | `BeginMacro` | **refused** if a macro is already open by an *other* sender; the same sender can nest its own |
 | `EndMacro` | **refused** if the sender is not the owner (`NotInMacro` stays reserved for the case where no macro is open) |
@@ -276,7 +277,7 @@ recalculation; **the end of the recalculation adds one** (the formulas change
 under the same revision, and a rendering cache indexed by revision would stay
 stale). The other requests (`undo`, `save`, `snapshot`…) always wait for the end
 of the recalculation: on the interface side, `AppState::refresh` skips the
-snapshot while a recalculation is running. Only `Execute` is interruptible;
+snapshot while a recalculation is running. `Execute` and the extension's write are the interruptible requests;
 `Undo`, `Redo`, `Load` recalculate in one block.
 
 The rule not to break: **any data that enters the computation of a formula
@@ -291,6 +292,47 @@ through a calculation and the evaluation. The tests
 to write when the mechanism is extended (new formula function, cross-sheet
 reference #186, recalculated analyses #184):
 [`tests.md`](tests.md), "Targeted recalculation".
+
+## An extension's write (#616)
+
+`SessionHandle::apply_extension_write(ExtensionWrite)` (`src/extension_write.rs`)
+is the one request through which an extension's declared result reaches the
+model. The extension read columns at the start of its gesture; what it assumed
+travels in the request and is checked by the actor at the moment of applying,
+**before any write**, so a refusal changes neither the model, nor the history,
+nor a version. In this order: `Busy` (any macro open, whoever owns it), `StaleEpoch`
+(the project was replaced), `StaleRead` (a column read changed, or is gone),
+`Unseen` (a written or annotated column was not among the reads), `NotASheet`
+(a target that is not a sheet, or a sheet of the hidden workbook of analysis
+copies), `NotWritable` (formula, analysis output, mixed column, not a column),
+`Shortening` (fewer rows than the column has; longer extends it), `NonFinite`
+(a NaN or infinite note number). The first one met is the one returned.
+
+The write itself is one macro labelled `HistoryLabel::Extension { name }` made of
+existing commands only (invariant 1): `AddColumn` (the declared name goes to the
+long name, the short name is the automatic letter, role Y, the notes ride inside
+its `Column`), `SetCells` with `expected_version`, `SetColumnMeta` for the notes
+of an existing column. The renaming of an untouched import sheet and the binding
+of kept formulas fold into the same entry. A request with nothing to write is
+accepted and leaves no entry and no recalculation.
+
+The reply leaves as soon as the entry is closed (like `execute_interruptible`);
+the formulas are then recalculated **once**, with the gauge, so the interface
+can show the indicator and Stop. Stop undoes the **whole** entry, notes
+included. A panic while applying aborts the macro and answers `Panicked`; a panic
+in the recalculation keeps the entry, recomputes everything from scratch and
+frees the gauge; the actor survives both. The notes of an extension about a
+column (`ColumnMeta::extension_notes`) draw no version and enter no fingerprint.
+
+Known limit: a `SetColumnMeta` built from an older snapshot (Properties, `pyst`)
+replaces the whole meta, notes included, and can wipe notes written since.
+After a Ctrl+Z the data entries draw fresh versions, so a write prepared before
+may meet a false `StaleRead`: the client retries (at most twice).
+
+On the interface side (T9), `AppState::refresh` skips the snapshot while **any**
+recalculation runs, and `poll_recalc` adopts one that another client started
+(and collects the end of one that began and ended between two polls), so a
+foreign recalculation never freezes the interface.
 
 ## What to know before modifying
 

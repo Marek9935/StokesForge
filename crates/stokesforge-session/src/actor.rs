@@ -168,6 +168,18 @@ pub(crate) enum Request {
         client: ClientId,
         reply: Sender<CommandResult<Revision>>,
     },
+    /// Writes the declared result of an extension as one labelled entry
+    /// (#616), then recalculates once, interruptibly. Refused (`Busy`) while
+    /// any macro is open.
+    ExtensionWrite {
+        write: crate::extension_write::ExtensionWrite,
+        reply: Sender<
+            Result<
+                crate::extension_write::ExtensionWriteOutcome,
+                crate::extension_write::ExtensionWriteError,
+            >,
+        >,
+    },
     /// Requests the actor's stop.
     Shutdown,
     /// Tests only: makes the actor panic, to exercise the visible death.
@@ -459,6 +471,20 @@ pub(crate) fn run(
                 };
                 let _ = reply.send(outcome);
             }
+            Request::ExtensionWrite { write, reply } => {
+                let mut env = crate::extension_write::Env {
+                    project: &mut project,
+                    history: &mut history,
+                    formulas: &mut formulas,
+                    bound: &mut bound,
+                    revision: &mut revision,
+                    epoch,
+                    geometries: &mut geometries,
+                    geometry_revision: &mut geometry_revision,
+                    gauge: &gauge,
+                };
+                crate::extension_write::serve(write, &mut env, reply);
+            }
             Request::Snapshot { reply } => {
                 let mut snapshot = build_snapshot(
                     &project,
@@ -706,7 +732,7 @@ fn load_project(
 /// untouched import (#488), as they were before a command: identifier, version
 /// (type and values), x' and formula. Empty, and free, when no sheet is marked.
 #[derive(Default)]
-struct RawWatch {
+pub(crate) struct RawWatch {
     sheets: Vec<(NodeId, Vec<RawColumn>)>,
 }
 
@@ -720,7 +746,7 @@ struct RawColumn {
 impl RawWatch {
     /// Nothing is captured inside an `Import` or `RefreshFromSource` macro:
     /// those write the values and never rename.
-    fn capture(tree: &stokesforge_core::Tree, history: &History) -> Self {
+    pub(crate) fn capture(tree: &stokesforge_core::Tree, history: &History) -> Self {
         if history
             .open_macro_kinds()
             .any(|kind| matches!(kind, MacroKind::Import | MacroKind::RefreshFromSource))
@@ -765,7 +791,7 @@ impl RawWatch {
 
     /// Renames, in the entry just recorded, every watched sheet whose imported
     /// columns changed: `<base>N`, first free number from 1.
-    fn rename_changed(&self, project: &mut Project, history: &mut History) {
+    pub(crate) fn rename_changed(&self, project: &mut Project, history: &mut History) {
         for (sheet, columns) in &self.sheets {
             if !Self::changed(project.tree(), columns) {
                 continue;
@@ -785,7 +811,7 @@ impl RawWatch {
     }
 }
 
-fn bind_kept_formulas(
+pub(crate) fn bind_kept_formulas(
     project: &mut Project,
     history: &mut History,
     bound: &mut BoundReport,
@@ -860,7 +886,7 @@ fn orient_graphs(project: &mut Project) {
 /// chosen option is to purge rather than leave it lying around). Returns
 /// `true` if something was actually removed, so that the caller decides
 /// whether to advance `geometry_revision`.
-fn purge_orphaned_geometries(
+pub(crate) fn purge_orphaned_geometries(
     project: &Project,
     geometries: &mut HashMap<NodeId, WindowGeometry>,
 ) -> bool {

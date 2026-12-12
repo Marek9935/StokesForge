@@ -49,6 +49,9 @@ pub(crate) struct RecalcGauge {
     /// Tests only: the next stop point of the recalculation panics.
     #[cfg(test)]
     panic_in_recalc: std::sync::atomic::AtomicBool,
+    /// Tests only: the next extension write panics after its first command.
+    #[cfg(test)]
+    panic_in_write: std::sync::atomic::AtomicBool,
 }
 
 impl RecalcGauge {
@@ -110,7 +113,7 @@ impl RecalcGauge {
     pub(crate) fn stop_requested(&self, id: u64) -> bool {
         #[cfg(test)]
         assert!(
-            !self.panic_in_recalc.load(Ordering::Acquire),
+            !self.panic_in_recalc.swap(false, Ordering::AcqRel),
             "test panic during a recalculation"
         );
         self.stop.load(Ordering::Acquire) == id
@@ -140,6 +143,18 @@ impl RecalcGauge {
     /// the recalculation.
     pub(crate) fn panic_in_next_recalc_for_test(&self) {
         self.panic_in_recalc.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn panic_in_next_write_for_test(&self) {
+        self.panic_in_write.store(true, Ordering::Release);
+    }
+
+    /// Called by an extension write after each command: panics once if asked.
+    pub(crate) fn panic_in_write_if_asked(&self) {
+        assert!(
+            !self.panic_in_write.swap(false, Ordering::AcqRel),
+            "test panic during an extension write"
+        );
     }
 
     pub(crate) fn stop_next_for_test(&self) {
