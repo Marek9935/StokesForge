@@ -346,3 +346,12 @@ foreign recalculation never freezes the interface.
 
 **To read**: `stokesforge-session/src/lib.rs` (the top, and its table), `src/actor.rs`,
 `src/recalc.rs`, `src/gauge.rs`, `src/snapshot.rs`.
+
+The caller is the client of `stokesforge-extensions` (`client.rs`), which holds a
+handle made by `SessionHandle::with_new_identity` and applies the retry rules: it
+stamps the request with the epoch and the column versions **of the gesture start**
+and never re-stamps it, so a commit that comes back after a `Load` meets
+`StaleEpoch` and leaves the new project untouched; `Busy` waits and retries with
+only the latest result kept; `StaleRead` recomputes with fresh data, at most
+twice, then reports the error. `tests/session.rs` of that crate runs it against a
+real session.

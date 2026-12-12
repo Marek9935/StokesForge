@@ -81,7 +81,8 @@ explicitly: the decision becomes conscious instead of slipping in through a
 
 Crates guarded this way: `stokesforge-core`, `stokesforge-plot`, `stokesforge-commands`,
 `stokesforge-persistence`, `stokesforge-session`, `stokesforge-script`, `stokesforge-import`,
-`stokesforge-importer`, `stokesforge-clipboard`, `stokesforge-analysis` and
+`stokesforge-importer`, `stokesforge-clipboard`, `stokesforge-analysis`,
+`stokesforge-extensions` (#616: the process of an extension; no UI, no Python, no `egui`) and
 `stokesforge-app-state` (#263: the application state, its texts and its errors
 put into sentences; neither `egui`, nor `eframe`, nor `winit`, nor `stokesforge-clipboard`
 which pulls it in — the allowlist refuses them, and the compiler replaces the

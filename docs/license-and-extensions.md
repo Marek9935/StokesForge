@@ -50,9 +50,20 @@ not adopted (#361); whether to require one, or an additional permission, is
 decided before the first external contribution is merged. Drafting a CLA or a
 permission goes through a lawyer.
 
+## Extensions as separate processes (#616)
+
+An extension of #616 is a Python file that StokesForge runs in a **process of its
+own** (`stokesforge-app --extension-host <file>`, crate `stokesforge-extensions`),
+which talks to the application over a framed protocol on its standard streams:
+columns go in as numbers, values come out, and nothing names a project node.
+The boundary exists for robustness (a crash or an endless loop costs one
+process); it is not a licensing statement. No additional permission covers an
+extension: the open question above (a proprietary script distributed to third
+parties) is unchanged and is decided with a lawyer, not in code.
+
 ## Cargo metadata
 
-The workspace declares `GPL-3.0-or-later`; the twenty-one crates inherit
+The workspace declares `GPL-3.0-or-later`; the twenty-two crates inherit
 `license`. The text is `LICENSE`.
 
 The Apache-2.0 licenses of `vendor/winit` and MIT of
