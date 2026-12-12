@@ -1,0 +1,19 @@
+//! Guard of #616: `stokesforge-extensions` runs a process and speaks a
+//! protocol; it must **never** depend on a UI library, nor on Python (PyO3).
+//! The Python half lives in `stokesforge-python`, the glue in `stokesforge-app`.
+//! Any addition to `Cargo.toml` must be added here explicitly.
+
+const ALLOWED_DEPENDENCIES: &[&str] = &[
+    "stokesforge-id", // `NodeId`, opaque
+    "serde",
+    "serde_json",
+    "thiserror",
+];
+
+#[test]
+fn only_allowed_dependencies_are_declared() {
+    stokesforge_arch_guard::assert_only_allowed_dependencies(
+        env!("CARGO_MANIFEST_DIR"),
+        ALLOWED_DEPENDENCIES,
+    );
+}

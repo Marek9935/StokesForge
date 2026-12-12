@@ -5283,6 +5283,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "stokesforge-extensions"
+version = "1.2.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "stokesforge-arch-guard",
+ "stokesforge-id",
+ "tempfile",
+ "thiserror 2.0.20",
+]
+
+[[package]]
 name = "stokesforge-id"
 version = "1.2.0"
 
