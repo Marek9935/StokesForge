@@ -10874,6 +10874,8 @@ impl AppState {
             || self.pending_discarded_save.is_some()
             || self.pending_script_drop.is_some()
             || self.recovery_delete_pending()
+            || self.extensions.has_question()
+            || self.extensions.pending_trust.is_some()
     }
 
     /// Nothing holds the application back any more (Quit accepted); once only.

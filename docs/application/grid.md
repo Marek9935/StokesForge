@@ -28,6 +28,10 @@ The workbook no longer has an action strip above the grid. A right-click
 in the empty space to the right of the last column offers "Add Column"; a right-click on a sheet tab offers "Add Sheet", "Rename", "Duplicate" and "Delete", and on the empty part of
 its strip only "Add Sheet" — directly, without a submenu (#158). The strip stays below the grid in the
 floating and detached windows. "Import…" is in the File menu.
+"Paste" is never disabled (probing the system clipboard at every frame would
+cost more than trying on click). A menu toggle test makes two clicks in the
+same menu, then an action after a repaint with no event: neither the sheet nor
+its parents must stay open (`PopupCloseBehavior::CloseOnClickOutside`).
 Its dialog chooses between the active workbook, one new workbook per file
 and a single new workbook for the whole batch. Each valid file creates its
 own sheet; the new workbooks are created only after a successful

@@ -1080,15 +1080,22 @@ mod tests { fn g() { bold(t).small(); } }",
 // No `DragValue` nor `Slider`: the "number" building block (#220)
 // ---------------------------------------------------------------------------
 
+/// The only file allowed to name the egui `Slider` (#617, exception to S-N12).
+const SLIDER_BLOCK: &str = "slider_field.rs";
+
 /// The egui numeric fields (`DragValue`, `Slider`) written in the production
-/// code, `path:line`. No file is exempt: the building block
-/// (`number_field.rs`) is itself a text field.
+/// code, `path:line`. The building block (`number_field.rs`) is itself a text
+/// field. The one exemption: the `Slider` of `slider_field.rs` (#617), the
+/// slider of the extensions, always drawn beside a `number_field`.
 fn egui_numeric_fields(sources: &[SourceFile]) -> Vec<String> {
     let mut found = Vec::new();
     for file in sources {
         let source = file.production();
+        let slider_allowed = file.path == SLIDER_BLOCK;
         for i in 0..source.mask.len() {
-            if word_at(&source.mask, i, "DragValue") || word_at(&source.mask, i, "Slider") {
+            if word_at(&source.mask, i, "DragValue")
+                || (!slider_allowed && word_at(&source.mask, i, "Slider"))
+            {
                 found.push(format!(
                     "src/{}:{}",
                     file.path,
@@ -1116,6 +1123,33 @@ fn no_numeric_field_outside_the_building_block() {
     assert!(unique_function(&sources, "number_field_core")
         .body
         .contains("edit_text"));
+    // The slider of the extensions is never alone: its number field is beside it.
+    assert!(unique_function(&sources, "slider_field")
+        .body
+        .contains("number_events("));
+    assert!(unique_function(&sources, "number_events")
+        .body
+        .contains("number_field("));
+}
+
+/// The witness of the exemption (#617): a `Slider` outside `slider_field.rs`
+/// is seen, in any form; the same code inside the block passes, a
+/// `DragValue` does not, in the block or outside.
+#[test]
+fn the_slider_guard_sees_a_slider_outside_the_block() {
+    let slider = "fn f(ui: &mut Ui) { ui.add(egui::Slider::new(&mut x, 0.0..=1.0)); }";
+    assert_eq!(egui_numeric_fields(&[file("app/n.rs", slider)]).len(), 1);
+    assert_eq!(
+        egui_numeric_fields(&[file("app/extension_panel.rs", slider)]).len(),
+        1,
+        "the panel draws through the block, never a slider of its own"
+    );
+    assert!(
+        egui_numeric_fields(&[file(SLIDER_BLOCK, slider)]).is_empty(),
+        "the block is the exemption"
+    );
+    let drag = "fn f(ui: &mut Ui) { ui.add(egui::DragValue::new(&mut x)); }";
+    assert_eq!(egui_numeric_fields(&[file(SLIDER_BLOCK, drag)]).len(), 1);
 }
 
 /// #554: the three font lists (Format bar, General and Legend of Graph
@@ -3113,4 +3147,78 @@ fn the_lock_guard_sees_a_call_elsewhere() {
         calls_outside_server(&sources, &[".lock_arc("]),
         vec!["src/app/window_detach.rs:1".to_string()]
     );
+}
+
+// ---------------------------------------------------------------------------
+// The preview of an extension is drawn by the graph and nowhere else (#617)
+// ---------------------------------------------------------------------------
+
+/// The lines of the production code outside `allowed` that contain `needle`,
+/// `path:line`.
+fn lines_with_outside(sources: &[SourceFile], needle: &str, allowed: &[&str]) -> Vec<String> {
+    sources
+        .iter()
+        .filter(|file| {
+            !allowed.contains(&file.path.as_str()) && !file.path.starts_with("app-state/")
+        })
+        .flat_map(|file| {
+            file.production()
+                .code_as_text()
+                .lines()
+                .enumerate()
+                .filter(|(_, line)| line.contains(needle))
+                .map(|(index, _)| format!("src/{}:{}", file.path, index + 1))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// A preview replaces the snapshot's tree for **drawing a graph** only: the grid,
+/// the export, the save and the freezing of the axes read the snapshot. The
+/// preview is read (`AppState::data_previews`) in one place, the module of the
+/// panel, which publishes it; and only the graph window reads what is published.
+#[test]
+fn the_preview_of_an_extension_is_read_by_the_graph_window_alone() {
+    let sources = sources::sources();
+    for path in ["app/extension_panel.rs", "app/graph_window.rs"] {
+        assert!(
+            sources.iter().any(|f| f.path == path),
+            "{path} not read: the guard would no longer see it"
+        );
+    }
+    assert!(
+        lines_with_outside(&sources, ".data_previews(", &["app/extension_panel.rs"]).is_empty()
+    );
+    let offenders = lines_with_outside(
+        &sources,
+        "extension_panel::published(",
+        &["app/graph_window.rs"],
+    );
+    assert!(
+        offenders.is_empty(),
+        "the published preview is read outside the graph window (the grid, the export and \
+         the axes read the snapshot): {offenders:?}"
+    );
+}
+
+/// The witness: a read of the published preview in the grid is seen, in the
+/// graph window it passes.
+#[test]
+fn the_preview_guard_sees_a_read_in_the_grid() {
+    let read = "fn f(ui: &Ui) { let p = extension_panel::published(ui.ctx()); }";
+    assert_eq!(
+        lines_with_outside(
+            &[file("app/grid.rs", read)],
+            "extension_panel::published(",
+            &["app/graph_window.rs"]
+        )
+        .len(),
+        1
+    );
+    assert!(lines_with_outside(
+        &[file("app/graph_window.rs", read)],
+        "extension_panel::published(",
+        &["app/graph_window.rs"]
+    )
+    .is_empty());
 }

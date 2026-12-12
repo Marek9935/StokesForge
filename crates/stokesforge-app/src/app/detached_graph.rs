@@ -286,6 +286,9 @@ impl StokesForgeApp {
         // The dialog is the application's: seen at once, not at the next root
         // pass.
         super::window_band::publish_dialog(&ctx, self.state.open_dialog());
+        // The bands of the extensions attached to this graph (#617) read the
+        // state as it is now, like the figure.
+        super::extension_panel::publish(&ctx, &self.state);
         super::window_band::stop_keys(&ctx);
         super::shortcuts::refuse_quit_in_detached(&ctx);
         begin_file_drop(&ctx);

@@ -715,7 +715,7 @@ impl StokesForgeApp {
         detach_requests: &mut Vec<Tab>,
         close_requests: &mut Vec<Tab>,
         geometry_updates: &mut Vec<(Tab, egui::Rect)>,
-    ) {
+    ) -> egui::Rect {
         // Disjoint borrows of the fields (edition 2021): the layout and
         // the contents it carries each need distinct access
         // to `self`, simultaneously while painting a frame.
@@ -759,13 +759,17 @@ impl StokesForgeApp {
             close_requests,
             geometry_updates,
         };
-        egui::CentralPanel::default().show(ui, |ui| {
-            if let Some(tab) = *workspace.maximized_tab {
-                workspace.show_maximized(ui, tab);
-            } else {
-                workspace.show_floating(ui, active_tab);
-            }
-        });
+        // The rectangle of the workspace, for what is painted over it (#617).
+        egui::CentralPanel::default()
+            .show(ui, |ui| {
+                if let Some(tab) = *workspace.maximized_tab {
+                    workspace.show_maximized(ui, tab);
+                } else {
+                    workspace.show_floating(ui, active_tab);
+                }
+            })
+            .response
+            .rect
     }
 
     /// Applies the closings requested by the header of the floating windows.

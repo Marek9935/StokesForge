@@ -77,6 +77,8 @@ i18n-embed-fl = "0.10.1"
 # the starting language only hold for the tests of stokesforge-app-state; ours
 # build an `AppState` (#250, #263). Never in a normal build.
 stokesforge-app-state = { path = "../stokesforge-app-state", features = ["test-support"] }
+# The in-memory extension process of the panel tests (#617). Never in a normal build.
+stokesforge-extensions = { path = "../stokesforge-extensions", features = ["test-support"] }
 tempfile = "3"
 # Parses the `en` and `fr` catalogs for the generated manual pages (#364); already in the tree through stokesforge-app-state.
 fluent-syntax = "0.12"

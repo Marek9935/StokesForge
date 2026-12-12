@@ -674,6 +674,10 @@ pub struct GraphView {
     /// Counter of the preview, added to the view generation in the cache
     /// key.
     preview_generation: u64,
+    /// The tree an extension previews (#617): drawn in place of the snapshot's,
+    /// for the layout and the paint only. Its generation is in
+    /// `preview_generation`; never in the feathering (invariant 6).
+    data_preview: Option<(u64, Arc<Tree>)>,
     /// The texts the figure draws by itself, in the application's language.
     figure_texts: FigureTexts,
     /// Revision of the model at which the preview was committed: it clears as
@@ -816,6 +820,7 @@ impl GraphView {
             response: None,
             annotation_preview: None,
             preview_generation: 0,
+            data_preview: None,
             figure_texts: FigureTexts::default(),
             preview_until: None,
             annotation_drag: None,
@@ -1214,6 +1219,33 @@ impl GraphView {
     /// The preview of a free text, if there is one.
     pub fn annotation_preview(&self) -> Option<&(AnnotationRef, AnnotationSpec)> {
         self.annotation_preview.as_ref()
+    }
+
+    /// Sets (or removes) the tree an extension previews (#617). `generation`
+    /// is the one of the application's `DataPreview`: it changes
+    /// whenever what is drawn changes, and enters the figure memo and the view
+    /// generation, so a new preview rebuilds the figure and an identical one
+    /// rebuilds nothing. Drawing only: the grid, the export, the save and the
+    /// freezing of the axes read the snapshot.
+    pub fn set_data_preview(&mut self, generation: u64, tree: Option<Arc<Tree>>) {
+        let new = tree.map(|tree| (generation, tree));
+        let same = match (&self.data_preview, &new) {
+            (None, None) => true,
+            (Some((a, _)), Some((b, _))) => a == b,
+            _ => false,
+        };
+        if !same {
+            self.data_preview = new;
+            self.preview_generation += 1;
+        }
+    }
+
+    /// The tree the figure is drawn from: the preview when one is set, else the
+    /// snapshot's.
+    fn drawn_tree<'a>(&'a self, snapshot: &'a Snapshot) -> &'a Arc<Tree> {
+        self.data_preview
+            .as_ref()
+            .map_or(&snapshot.tree, |(_, tree)| tree)
     }
 
     /// Sets (or removes) the preview of a free text: the figure shows it at
@@ -1685,7 +1717,8 @@ impl GraphView {
                 return Ok(layout.clone());
             }
         }
-        let mut spec = graph_spec(&snapshot.tree, graph)?;
+        let tree = self.drawn_tree(snapshot).clone();
+        let mut spec = graph_spec(&tree, graph)?;
         if let Some((target, width)) = self.text_width_preview {
             if let Some(mut font) = target.font(&spec) {
                 font.width = Some(width);
@@ -1697,7 +1730,7 @@ impl GraphView {
         }
         // #501: the variables are bound before measuring, so the size is that
         // of the text drawn.
-        let spec = stokesforge_render::bind_spec(&snapshot.tree, &spec, &self.figure_texts);
+        let spec = stokesforge_render::bind_spec(&tree, &spec, &self.figure_texts);
         let text = ScreenText::new(context, &self.measurer);
         let mut shapes = Vec::new();
         let probe_rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(1.0, 1.0));
@@ -1748,7 +1781,8 @@ impl GraphView {
         snapshot: &Snapshot,
         graph: NodeId,
     ) -> Result<bool, RenderError> {
-        let spec = graph_spec(&snapshot.tree, graph)?;
+        let drawn_tree = self.drawn_tree(snapshot).clone();
+        let spec = graph_spec(&drawn_tree, graph)?;
         let context = ui.ctx().clone();
         // The area reaches farther than the page in the Page Layout Mode (#426).
         let grab = if self.layout.mode {
@@ -1821,7 +1855,7 @@ impl GraphView {
             // as at each free-text preview.
             view_generation: self.view.generation() + self.preview_generation,
         };
-        let tree = snapshot.tree.clone();
+        let tree = drawn_tree.clone();
         let measurer = &self.measurer;
         let view = &self.view;
         let preview = &self.annotation_preview;
@@ -1930,7 +1964,7 @@ impl GraphView {
                 .with_clip_rect(display_rect.expand(LAYOUT_GRAB_MARGIN));
             self.paint_layout_overlay(&overlay, ui.visuals());
         } else {
-            self.hover = self.paint_overlay(&painter, &response, &snapshot.tree, &spec);
+            self.hover = self.paint_overlay(&painter, &response, &drawn_tree, &spec);
         }
 
         Ok(outcome.cached)

@@ -360,6 +360,45 @@ pub(super) fn graph_view_contents(
     graph_id: NodeId,
     actions: &mut Vec<Action>,
 ) {
+    // The data an extension previews is drawn in place of the snapshot's, for
+    // this graph's layout and paint only (#617).
+    let extensions = super::extension_panel::published(ui.ctx());
+    view.set_data_preview(extensions.generation, extensions.tree.clone());
+    // The bands of the extensions attached to this graph: a strip cut from the
+    // right of the available area, so that floating, maximised and detached
+    // graphs all get it. Hidden in the Page Layout Mode.
+    let bands = if view.layout_mode() {
+        Vec::new()
+    } else {
+        super::extension_panel::bands_of(&extensions, graph_id)
+    };
+    if bands.is_empty() {
+        graph_figure_contents(ui, view, snapshot, graph_id, actions);
+        return;
+    }
+    let full = ui.available_rect_before_wrap();
+    let width = super::extension_panel::BAND_WIDTH.min(full.width() * 0.6);
+    let strip = egui::Rect::from_min_max(egui::pos2(full.right() - width, full.top()), full.max);
+    let figure = egui::Rect::from_min_max(full.min, egui::pos2(strip.left(), full.bottom()));
+    let mut figure_ui = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(figure)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    figure_ui.set_clip_rect(ui.clip_rect().intersect(figure));
+    graph_figure_contents(&mut figure_ui, view, snapshot, graph_id, actions);
+    super::extension_panel::paint_bands(ui, strip, &bands, actions);
+    ui.advance_cursor_after_rect(full);
+}
+
+/// The figure of [`graph_view_contents`], without the bands of the extensions.
+fn graph_figure_contents(
+    ui: &mut egui::Ui,
+    view: &mut GraphView,
+    snapshot: &Snapshot,
+    graph_id: NodeId,
+    actions: &mut Vec<Action>,
+) {
     let available = ui.available_size_before_wrap();
     // Page Layout Mode (#426): the view is fed with the unit, the snapping
     // grid and the ratio lock. Its keys are not read here: the root and the

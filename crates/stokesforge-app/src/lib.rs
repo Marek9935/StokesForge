@@ -48,6 +48,7 @@ pub mod font_list;
 pub mod icons;
 pub mod list_frame;
 pub mod number_field;
+pub mod slider_field;
 pub mod theme;
 pub mod toolbar;
 pub mod tree_lines;
