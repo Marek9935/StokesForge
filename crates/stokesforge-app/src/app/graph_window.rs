@@ -364,6 +364,10 @@ pub(super) fn graph_view_contents(
     // this graph's layout and paint only (#617).
     let extensions = super::extension_panel::published(ui.ctx());
     view.set_data_preview(extensions.generation, extensions.tree.clone());
+    if extensions.tree.is_some() {
+        // The latency measurement (`STOKESFORGE_EXTENSION_STATS`): this pass draws it.
+        stokesforge_app_state::extension_stats::drawn(extensions.generation);
+    }
     // The bands of the extensions attached to this graph: a strip cut from the
     // right of the available area, so that floating, maximised and detached
     // graphs all get it. Hidden in the Page Layout Mode.

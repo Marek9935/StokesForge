@@ -1443,6 +1443,15 @@ impl StokesForgeApp {
         self.detach_tab(tab);
     }
 
+    /// For the bench: the graph starts as a floating window of the main one.
+    #[doc(hidden)]
+    pub fn bench_open_graph(&mut self, graph: NodeId) {
+        let tab = Tab::Graph(graph);
+        if !self.floating_tabs.contains(&tab) {
+            self.floating_tabs.push(tab);
+        }
+    }
+
     /// For the bench: the workbook starts detached into its own window.
     #[doc(hidden)]
     pub fn bench_detach_book(&mut self, book: NodeId) {

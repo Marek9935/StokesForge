@@ -63,6 +63,7 @@ use stokesforge_extensions::ui::{Control, DescribeError, InputDecl, UiDescriptio
 use stokesforge_session::{ExtensionWrite, FollowUp, SessionHandle};
 
 use crate::errors::extension as sentences;
+use crate::extension_stats as stats;
 use crate::tr;
 
 /// How long a run may last before Stop is offered (S-P2: the same threshold as
@@ -616,6 +617,8 @@ struct PreviewCtx {
     epoch: u64,
     /// Versions, at posting, of the data columns and of the result columns.
     versions: HashMap<NodeId, u64>,
+    /// The marks of the latency measurement (`STOKESFORGE_EXTENSION_STATS`).
+    timing: Option<stats::Timing>,
 }
 
 /// What a posted commit needs when its answer comes back.
@@ -1198,12 +1201,13 @@ impl ExtensionsState {
         value: &ExtensionValue,
         ctx: &Ctx<'_>,
     ) {
+        let event = stats::now();
         let Some(at) = self.index(id) else { return };
         if !self.set_value(at, widget, value) {
             return;
         }
         self.ensure_gesture(at, ctx);
-        self.post_preview(at, ctx);
+        self.post_preview(at, ctx, event);
         self.touch();
     }
 
@@ -1268,7 +1272,7 @@ impl ExtensionsState {
         })
     }
 
-    fn post_preview(&mut self, at: usize, ctx: &Ctx<'_>) {
+    fn post_preview(&mut self, at: usize, ctx: &Ctx<'_>, event: Option<std::time::Instant>) {
         if self.instances[at].can_run(ctx.tree).is_err() {
             return;
         }
@@ -1288,6 +1292,7 @@ impl ExtensionsState {
                     stamp,
                     epoch: ctx.epoch,
                     versions,
+                    timing: stats::posted(event),
                 },
             );
         }
@@ -1593,6 +1598,7 @@ impl ExtensionsState {
                     return;
                 }
                 Self::store_previews(instance, &preview, outputs, previews, ctx);
+                stats::resulted(preview.timing);
             }
             Event::Finished {
                 request_id,
@@ -2133,6 +2139,7 @@ impl ExtensionsState {
             };
             if shown.is_some() || cache.tree.is_some() {
                 cache.generation += 1;
+                stats::generation_ready(cache.generation);
             }
             cache.tree = shown;
             cache.key = Some(key);
