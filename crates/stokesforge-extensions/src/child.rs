@@ -156,6 +156,23 @@ mod sys {
     }
 }
 
+/// The extension cannot start (its file does not import, Python is missing):
+/// tells the host with an `error` without request, then ends the process. Call
+/// it **instead of** [`serve`], before the handshake.
+pub fn fail_startup(channel: Channel, kind: &str, message: &str) -> ! {
+    let mut output = channel.output;
+    let _ = send(
+        &mut output,
+        &ChildMessage::Error {
+            request_id: None,
+            kind: kind.to_owned(),
+            message: message.to_owned(),
+        },
+        &[],
+    );
+    hard_exit(1)
+}
+
 /// A run requested by the host.
 #[derive(Debug)]
 pub struct RunRequest {

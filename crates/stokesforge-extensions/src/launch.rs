@@ -24,6 +24,18 @@ use std::sync::Mutex;
 /// path of the extension file follows. Shared with the child side.
 pub const EXTENSION_HOST_FLAG: &str = "--extension-host";
 
+/// The log file of an extension: `<logs>/extensions/<file stem>.log`. The caller
+/// gets `<logs>` from `stokesforge_import::config_dir::log_dir`; [`start`]
+/// empties the file at each start and nothing caps its size (documented).
+pub fn log_path(logs: &Path, extension_file: &Path) -> PathBuf {
+    let stem = extension_file
+        .file_stem()
+        .map_or_else(|| OsString::from("extension"), OsString::from);
+    let mut name = stem;
+    name.push(".log");
+    logs.join("extensions").join(name)
+}
+
 static SPAWN_LOCK: Mutex<()> = Mutex::new(());
 
 /// What to run.
@@ -137,4 +149,17 @@ pub fn start(launcher: &Launcher, log: &Path) -> Result<Channel, LaunchError> {
         stdin,
         stdout,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_log_of_an_extension_is_named_after_its_file() {
+        assert_eq!(
+            log_path(Path::new("/l"), Path::new("/home/me/smooth.py")),
+            Path::new("/l/extensions/smooth.log")
+        );
+    }
 }

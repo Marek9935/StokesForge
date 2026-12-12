@@ -4,7 +4,7 @@
 //! Any addition to `Cargo.toml` must be added here explicitly.
 
 const ALLOWED_DEPENDENCIES: &[&str] = &[
-    "stokesforge-id", // `NodeId`, opaque
+    "stokesforge-id",      // `NodeId`, opaque
     "stokesforge-session", // the write of a result (`apply_extension_write`)
     "serde",
     "serde_json",

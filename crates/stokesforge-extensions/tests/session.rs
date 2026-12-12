@@ -140,7 +140,11 @@ fn a_column_changed_in_between_is_an_error_and_nothing_is_overwritten() {
     }
     let snapshot = handle.snapshot().expect("snapshot");
     assert_eq!(snapshot.tree.children(f.sheet).expect("sheet").len(), 1);
-    let a = snapshot.tree.node(f.a).and_then(|n| n.as_column()).expect("A");
+    let a = snapshot
+        .tree
+        .node(f.a)
+        .and_then(|n| n.as_column())
+        .expect("A");
     assert_eq!(a.float_values().map(|v| v[0]), Some(7.0));
 }
 

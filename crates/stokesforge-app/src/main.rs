@@ -1,7 +1,8 @@
 //! Binary of the test bench: starts the session actor, builds the state and
 //! opens the window.
 //!
-//! Usage: `stokesforge-app [path]`, or `stokesforge-app --version` (`-V`),
+//! Usage: `stokesforge-app [path]`, `stokesforge-app --extension-host <file>` (the
+//! process of an extension, #616: no window, see `extension_host`), or `stokesforge-app --version` (`-V`),
 //! which prints `stokesforge-app X.Y.Z` and exits (#382). If `path` exists, the
 //! project is loaded from that file (and marked saved); otherwise an empty project is built and
 //! `path` simply becomes the target of a future save.
@@ -48,6 +49,16 @@ v = pyst.column(a)\n\
 print(\"length:\", len(v), \"first:\", v[0])\n";
 
 fn main() -> anyhow::Result<()> {
+    // `--extension-host` (#616): the process of one extension. Before
+    // everything, `attach_parent` included: the protocol channel is the
+    // standard input and output, which nothing may touch first.
+    let mut raw = std::env::args_os().skip(1);
+    if raw
+        .next()
+        .is_some_and(|arg| arg == stokesforge_extensions::launch::EXTENSION_HOST_FLAG)
+    {
+        stokesforge_app::extension_host::run(raw.next().map(PathBuf::from));
+    }
     #[cfg(all(windows, not(debug_assertions)))]
     console_windows::attach_parent();
     // Before anything else: asking for the version opens no window and, above
