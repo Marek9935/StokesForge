@@ -671,9 +671,17 @@ fn second_project_file(dir: &Path) -> PathBuf {
     let root = project.root();
     let book = project.add_workbook(root, Some("Book9")).expect("book");
     let sheet = project.tree().children(book).expect("sheets")[0];
-    project
-        .add_column(sheet, None, Some("Z"), Column::from_f64(&[5.0, 6.0]))
-        .expect("z");
+    // Enough columns for their identifiers to cover those of the first project.
+    for name in ["Z1", "Z2", "Z3", "Z4", "Z5", "Z6"] {
+        project
+            .add_column(
+                sheet,
+                None,
+                Some(name),
+                Column::from_f64(&[5.0, 6.0, 7.0, 8.0]),
+            )
+            .expect("column");
+    }
     let path = dir.join("other.stf");
     stokesforge_persistence::save(&project, &path).expect("save");
     path
@@ -719,6 +727,52 @@ fn a_new_project_empties_the_data_keeps_the_process_and_drops_a_late_commit() {
         .state
         .status()
         .is_none_or(|s| s.level != StatusLevel::Error));
+}
+
+#[test]
+fn a_new_project_forgets_the_result_columns_of_the_old_one() {
+    let mut fx = fixture();
+    let id = fx.open();
+    fx.commit(id, 2.0);
+    let stale_result = fx.result();
+    let other = second_project_file(fx.dir.path());
+    load(&mut fx, &other);
+    // The new project has a column with the identifier of the old result.
+    let tree = fx.state.snapshot().tree.clone();
+    let sheet = tree
+        .walk_all()
+        .into_iter()
+        .find(|n| {
+            matches!(
+                tree.node(*n).map(|x| x.kind()),
+                Some(NodeKind::Worksheet { .. })
+            )
+        })
+        .expect("a sheet");
+    let columns: Vec<NodeId> = tree.children(sheet).expect("columns").to_vec();
+    assert!(columns.contains(&stale_result), "the identifiers collide");
+    let untouched = fx.values(stale_result);
+    fx.state.select_column(sheet, columns[0]);
+    fx.state
+        .dispatch(Action::ExtensionUseSelection { id, sheet });
+    fx.state.dispatch(Action::ExtensionSetValue {
+        id,
+        widget: "gain".into(),
+        value: ExtensionValue::Number(3.0),
+    });
+    fx.settle();
+    assert!(fx.state.extension_overwrite_question().is_none());
+    assert_eq!(
+        fx.values(stale_result),
+        untouched,
+        "a column of the new project is not ours"
+    );
+    let after = fx.state.snapshot().tree.clone();
+    assert_eq!(
+        after.children(sheet).expect("columns").len(),
+        columns.len() + 1,
+        "the result is a new column"
+    );
 }
 
 #[test]

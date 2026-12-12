@@ -1475,6 +1475,27 @@ when it is opened again. A result also carries, per output, `replaces` (the
 host for a button only). In Python:
 `Result(outputs, notes=settings, replaces={"y2": "y"}, rescale=True)`.
 
+**In the application state (#617, lot B).** `AppState` owns the open extensions
+(`stokesforge-app-state/src/extensions.rs`, no egui). The process sits behind
+`ExtensionProcess` (`stokesforge-extensions::process`; the real one is `Host`,
+an in-memory `fake` under the feature `test-support` serves the tests), started
+by a `ProcessStarter`. A drag posts a **preview** (one slot: only the latest
+leaves when the process is free) whose answer becomes an entry of a
+`PreviewSet`, exposed to the shell only through `AppState::data_previews()`; the
+snapshot, and so the export, the save, the grid and the freezing of ranges,
+never see it. A release, a typed value, a list pick, a button or Update is a
+**commit**: one job, one `apply_extension_write`, one Ctrl+Z. The first commit
+creates the result column and, through the write's follow-up, hides the series
+of the source and plots a copy of each right after it; later ones overwrite it,
+after a question when its content is not one this instance wrote (T6b,
+fingerprint of the bits and the length). A button may rescale the axes, a slider
+never. The widget values follow the notes the extension keeps on its Data column
+(U9), an edit of that column says "Data changed" (U10). The client has no busy
+timeout while the extension is open; `poll_extensions` is called where the other
+background polls are (`server_tick`, `app/server.rs`). Opening a project never
+starts an extension; a file is opened after a first-time confirmation kept in
+`preferences.json` (`confirmed_extensions`, canonical paths).
+
 Inside a tool the columns are **read-only** `float64` numpy views of the
 host's buffers (`a[0] = 1` raises `ValueError`); a tool returns an array (one
 output named `result`), a dict of named arrays, or a `Result(outputs, notes)`.
