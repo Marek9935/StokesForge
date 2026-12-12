@@ -93,6 +93,7 @@ fn b18_an_extension_write_is_refused_during_a_macro() {
             values: vec![7.0, 7.0, 7.0],
         }],
         notes: Vec::new(),
+        follow_up: None,
     };
     handle.begin_macro(MacroKind::Import).expect("macro opened");
     assert_eq!(

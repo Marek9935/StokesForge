@@ -11,7 +11,7 @@ use stokesforge_core::{
     Project, RawSheetMark,
 };
 use stokesforge_session::{
-    ExtensionNotesWrite, ExtensionOverwrite, ExtensionWrite, ExtensionWriteError,
+    ExtensionNotesWrite, ExtensionOverwrite, ExtensionWrite, ExtensionWriteError, FollowUp,
     NewExtensionColumn, NotWritableReason, NoteEntry, Session, SessionHandle, Snapshot,
 };
 
@@ -23,6 +23,8 @@ struct Fixture {
     b: NodeId,
     /// Formula column `A+B`.
     c: NodeId,
+    /// An empty graph at the root.
+    graph: NodeId,
 }
 
 fn fixture() -> (Session, SessionHandle, Fixture) {
@@ -57,6 +59,9 @@ fn fixture() -> (Session, SessionHandle, Fixture) {
             },
         )
         .expect("meta");
+    let graph = project
+        .add_graph(root, Some("Fig1"), stokesforge_plot::PlotSpec::default())
+        .expect("graph");
     let session = Session::spawn(project, None).expect("actor");
     let handle = session.handle();
     // The first mutating request evaluates the formula column: do it now.
@@ -66,7 +71,17 @@ fn fixture() -> (Session, SessionHandle, Fixture) {
             name: "Warm".into(),
         })
         .expect("warm up");
-    (session, handle, Fixture { sheet, a, b, c })
+    (
+        session,
+        handle,
+        Fixture {
+            sheet,
+            a,
+            b,
+            c,
+            graph,
+        },
+    )
 }
 
 fn snap(handle: &SessionHandle) -> Snapshot {
@@ -129,6 +144,7 @@ fn write_at(snapshot: &Snapshot, reads: &[NodeId]) -> ExtensionWrite {
         new_columns: Vec::new(),
         overwrites: Vec::new(),
         notes: Vec::new(),
+        follow_up: None,
     }
 }
 
@@ -597,4 +613,207 @@ fn a_new_column_binds_a_kept_formula_in_the_same_entry() {
     assert_eq!(floats(&after, f), vec![11.0, 22.0, 33.0]);
     assert_eq!(undo_all(&handle), 1, "the binding went with the entry");
     assert_eq!(snap(&handle).tree.children(sheet).expect("sheet").len(), 2);
+}
+
+// ---- Follow-up (#617) ----
+
+fn left_range(snapshot: &Snapshot, graph: NodeId) -> (bool, Option<f64>) {
+    let stokesforge_core::NodeKind::Graph { spec, .. } =
+        snapshot.tree.node(graph).expect("graph").kind()
+    else {
+        panic!("a graph");
+    };
+    (
+        spec.panels[0].left.auto_range,
+        spec.panels[0].left.range_min,
+    )
+}
+
+/// A follow-up that freezes the left axis of `graph` (stands for the plot, hide
+/// and rescale steps app-state builds).
+fn freeze_left(graph: NodeId) -> FollowUp {
+    FollowUp::new(move |tree, _created| {
+        let stokesforge_core::NodeKind::Graph { spec, .. } =
+            tree.node(graph).expect("graph").kind()
+        else {
+            panic!("a graph");
+        };
+        let mut panel = spec.panels[0].clone();
+        panel.left.auto_range = false;
+        panel.left.range_min = Some(4.0);
+        let spec = spec.clone().with_panels(panel);
+        vec![stokesforge_commands::Command::SetPlotSpec { graph, spec }]
+    })
+}
+
+fn write_with_new_column(
+    snapshot: &Snapshot,
+    f: &Fixture,
+    follow_up: Option<FollowUp>,
+) -> ExtensionWrite {
+    let mut write = write_at(snapshot, &[f.a]);
+    write.new_columns.push(NewExtensionColumn {
+        sheet: f.sheet,
+        name: "Out".into(),
+        values: vec![1.0, 2.0, 3.0],
+        notes: None,
+    });
+    write.follow_up = follow_up;
+    write
+}
+
+/// Data and graph land in one entry: one undo restores both. Witness: running
+/// the follow-up after `end_macro` makes two entries (one undo leaves the
+/// column or the axis behind).
+#[test]
+fn a_follow_up_lands_in_the_same_entry_as_the_data() {
+    let (_s, handle, f) = fixture();
+    let before = snap(&handle);
+    assert!(left_range(&before, f.graph).0);
+    let write = write_with_new_column(&before, &f, Some(freeze_left(f.graph)));
+    let outcome = handle.apply_extension_write(write).expect("written");
+    settle(&handle);
+    let after = snap(&handle);
+    assert_eq!(left_range(&after, f.graph), (false, Some(4.0)));
+    let created = outcome.created[0];
+    assert!(after.tree.node(created).is_some());
+    handle.undo().expect("undo").expect("one entry");
+    let undone = snap(&handle);
+    assert_eq!(left_range(&undone, f.graph), (true, None));
+    assert!(undone.tree.node(created).is_none());
+    // The entry below is the warm-up: nothing of ours is left.
+    assert_eq!(undo_all(&handle), 1);
+}
+
+/// A follow-up that only changes the graph (the data identical) still records.
+#[test]
+fn a_follow_up_alone_makes_the_entry() {
+    let (_s, handle, f) = fixture();
+    let before = snap(&handle);
+    let mut write = write_at(&before, &[f.a]);
+    write.overwrites.push(ExtensionOverwrite {
+        column: f.a,
+        values: vec![1.0, 2.0, 3.0],
+    });
+    write.follow_up = Some(freeze_left(f.graph));
+    handle.apply_extension_write(write).expect("written");
+    settle(&handle);
+    assert_eq!(left_range(&snap(&handle), f.graph), (false, Some(4.0)));
+    handle.undo().expect("undo").expect("one entry");
+    assert_eq!(left_range(&snap(&handle), f.graph), (true, None));
+}
+
+/// Only plot-spec commands are accepted: anything else refuses the whole write
+/// and changes nothing. Witness: with the filter removed the column is added
+/// twice and the write goes through.
+#[test]
+fn a_follow_up_that_builds_another_command_is_refused_and_nothing_moves() {
+    let (_s, handle, f) = fixture();
+    let before = snap(&handle);
+    let sheet = f.sheet;
+    let follow_up = FollowUp::new(move |_tree, _created| {
+        vec![stokesforge_commands::Command::AddColumn {
+            sheet,
+            index: None,
+            name: None,
+            column: Column::from_f64(&[1.0]),
+        }]
+    });
+    let write = write_with_new_column(&before, &f, Some(follow_up));
+    let error = handle.apply_extension_write(write).expect_err("refused");
+    assert_eq!(
+        error,
+        ExtensionWriteError::FollowUpRefused {
+            command: "AddColumn".into()
+        }
+    );
+    let after = snap(&handle);
+    assert_eq!(version(&after, f.a), version(&before, f.a));
+    assert_eq!(
+        after.tree.children(f.sheet).expect("sheet").len(),
+        before.tree.children(f.sheet).expect("sheet").len()
+    );
+    assert_eq!(after.history.undo_label, before.history.undo_label);
+    assert!(!handle.snapshot().expect("snapshot").history.can_redo);
+}
+
+/// A command that fails in the follow-up aborts everything: no column, no
+/// entry. Witness: without the abort the column stays (or the macro stays open
+/// and the next write is `Busy`).
+#[test]
+fn a_failing_follow_up_command_aborts_the_whole_write() {
+    let (_s, handle, f) = fixture();
+    let before = snap(&handle);
+    let a = f.a;
+    // `SetPlotSpec` on a column: refused by the model.
+    let follow_up = FollowUp::new(move |_tree, _created| {
+        vec![stokesforge_commands::Command::SetPlotSpec {
+            graph: a,
+            spec: stokesforge_plot::PlotSpec::default(),
+        }]
+    });
+    let write = write_with_new_column(&before, &f, Some(follow_up));
+    assert!(matches!(
+        handle.apply_extension_write(write).expect_err("failed"),
+        ExtensionWriteError::Session(_)
+    ));
+    let after = snap(&handle);
+    assert_eq!(
+        after.tree.children(f.sheet).expect("sheet").len(),
+        before.tree.children(f.sheet).expect("sheet").len()
+    );
+    assert_eq!(after.history.undo_label, before.history.undo_label);
+    // The macro is closed: the next write is not Busy.
+    let next = write_with_new_column(&after, &f, None);
+    handle.apply_extension_write(next).expect("free again");
+}
+
+/// The closure sees the tree after the columns were created and their
+/// identifiers. Witness: calling it before the creations gives an empty
+/// `created` and a tree without the column.
+#[test]
+fn the_follow_up_sees_the_created_columns() {
+    use std::sync::{Arc, Mutex};
+    let (_s, handle, f) = fixture();
+    let before = snap(&handle);
+    type Seen = Vec<(Vec<NodeId>, bool)>;
+    let seen: Arc<Mutex<Seen>> = Arc::default();
+    let record = Arc::clone(&seen);
+    let follow_up = FollowUp::new(move |tree, created| {
+        record.lock().expect("lock").push((
+            created.to_vec(),
+            created.iter().all(|id| tree.node(*id).is_some()),
+        ));
+        Vec::new()
+    });
+    let write = write_with_new_column(&before, &f, Some(follow_up));
+    let outcome = handle.apply_extension_write(write).expect("written");
+    let seen = seen.lock().expect("lock");
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0], (outcome.created.clone(), true));
+}
+
+/// A panic in the closure is `Panicked`, nothing is kept and the actor lives.
+#[test]
+fn a_panicking_follow_up_keeps_nothing() {
+    let (_s, handle, f) = fixture();
+    let before = snap(&handle);
+    let follow_up = FollowUp::new(|_tree, _created| panic!("on purpose"));
+    let write = write_with_new_column(&before, &f, Some(follow_up));
+    assert_eq!(
+        handle.apply_extension_write(write).expect_err("panicked"),
+        ExtensionWriteError::Panicked
+    );
+    let after = snap(&handle);
+    assert_eq!(
+        after.tree.children(f.sheet).expect("sheet").len(),
+        before.tree.children(f.sheet).expect("sheet").len()
+    );
+}
+
+#[test]
+fn two_follow_ups_are_equal_only_when_they_are_the_same_closure() {
+    let one = freeze_left(NodeId::from_raw(1));
+    assert_eq!(one, one.clone());
+    assert_ne!(one, freeze_left(NodeId::from_raw(1)));
 }

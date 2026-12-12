@@ -39,6 +39,7 @@ use crate::frame::{read_message, write_message, FrameError};
 use crate::handshake::{expect_child_hello, PROTOCOL};
 use crate::launch::{self, LaunchError, Launcher};
 use crate::message::{ChildMessage, HostMessage, Purpose};
+use crate::ui::{DescribeError, UiDescription};
 
 /// Callback that wakes the UI (same shape as the application state's).
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
@@ -94,6 +95,8 @@ pub struct OutputData {
     pub name: String,
     /// Output values.
     pub values: Vec<f64>,
+    /// The `inputs` id of the declared UI whose curve this output replaces.
+    pub replaces: Option<String>,
 }
 
 /// What the reader thread reports.
@@ -109,6 +112,8 @@ pub enum Event {
         outputs: Vec<OutputData>,
         /// Notes the tool declared.
         notes: Option<serde_json::Map<String, serde_json::Value>>,
+        /// The tool asks for the axes to be rescaled.
+        rescale: bool,
     },
     /// The tool (or the process) reported an error.
     Failed {
@@ -234,6 +239,7 @@ struct State {
     in_flight: Option<(u64, Purpose)>,
     events: VecDeque<Event>,
     tools: Vec<String>,
+    ui: Option<Result<UiDescription, DescribeError>>,
     next_id: u64,
     stopping: bool,
 }
@@ -301,6 +307,7 @@ impl Host {
                 in_flight: None,
                 events: VecDeque::new(),
                 tools: Vec::new(),
+                ui: None,
                 next_id: 1,
                 stopping: false,
             }),
@@ -365,6 +372,13 @@ impl Host {
     /// Tools announced by the child (empty before its hello).
     pub fn tools(&self) -> Vec<String> {
         lock(&self.shared.state).tools.clone()
+    }
+
+    /// The panel the extension declared: `None` before its hello or when it
+    /// declared none, `Some(Err(..))` when the description is broken (the
+    /// process is kept: the caller shows the error).
+    pub fn ui(&self) -> Option<Result<UiDescription, DescribeError>> {
+        lock(&self.shared.state).ui.clone()
     }
 
     /// Number of jobs waiting in the mailbox.
@@ -450,8 +464,8 @@ fn writer_loop(shared: Arc<Shared>, mut stdin: ChildStdin) {
 }
 
 fn reader_loop(shared: Arc<Shared>, mut stdout: ChildStdout) {
-    let tools = match expect_child_hello(&mut stdout) {
-        Ok(tools) => tools,
+    let hello = match expect_child_hello(&mut stdout) {
+        Ok(hello) => hello,
         Err(err) => {
             shared.crash(describe_end(&shared, err));
             return;
@@ -462,7 +476,8 @@ fn reader_loop(shared: Arc<Shared>, mut stdout: ChildStdout) {
         if state.stopping {
             return;
         }
-        state.tools = tools;
+        state.tools = hello.tools;
+        state.ui = hello.ui.as_ref().map(UiDescription::parse);
         state.status = Status::Ready;
     }
     shared.changed.notify_all();
@@ -509,6 +524,7 @@ fn handle_message(shared: &Shared, message: ChildMessage, block: Vec<f64>) -> Re
             request_id,
             outputs,
             notes,
+            rescale,
         } => {
             let Some((expected, purpose)) = state.in_flight else {
                 return Err(format!("protocol error: unexpected result {request_id}"));
@@ -527,6 +543,7 @@ fn handle_message(shared: &Shared, message: ChildMessage, block: Vec<f64>) -> Re
                     OutputData {
                         name: o.name,
                         values,
+                        replaces: o.replaces,
                     }
                 })
                 .collect();
@@ -535,6 +552,7 @@ fn handle_message(shared: &Shared, message: ChildMessage, block: Vec<f64>) -> Re
                 purpose,
                 outputs,
                 notes,
+                rescale,
             });
             state.in_flight = None;
             state.status = Status::Ready;

@@ -13,6 +13,14 @@
 //! column. The renaming of an untouched import sheet and the binding of kept
 //! formulas fold into the same entry, as for any gesture.
 //!
+//! **Follow-up** ([`FollowUp`], #617): the caller may attach a closure that,
+//! once the columns are written and **inside the same macro**, builds more
+//! commands from the tree as it then stands and the identifiers of the columns
+//! created (plot the result, hide the source, rescale the axes). They land in
+//! the same history entry, so one Ctrl+Z undoes data and graphs together. Only
+//! plot-spec commands are accepted; the session knows no rendering and the
+//! closure is built by the application state, never from a Python object.
+//!
 //! The reply leaves as soon as the entry is closed; the formulas are then
 //! recalculated once, interruptibly. A Stop undoes the whole entry. A panic
 //! while applying aborts the macro and answers [`ExtensionWriteError::Panicked`];
@@ -27,7 +35,7 @@ use std::sync::Arc;
 use stokesforge_commands::{Command, CommandError, History, HistoryLabel};
 use stokesforge_core::{
     Column, ColumnMeta, ColumnRole, ColumnType, ExtensionNoteEntry, NodeId, NodeKind, NoteValue,
-    Project, ValueBlock,
+    Project, Tree, ValueBlock,
 };
 
 use crate::actor::{bind_kept_formulas, purge_orphaned_geometries, RawWatch};
@@ -57,6 +65,46 @@ pub struct ExtensionWrite {
     pub overwrites: Vec<ExtensionOverwrite>,
     /// Notes to store on existing columns.
     pub notes: Vec<ExtensionNotesWrite>,
+    /// More commands to run in the same entry once the columns are written.
+    pub follow_up: Option<FollowUp>,
+}
+
+/// Builds the commands of a write's follow-up from the tree after the columns
+/// were written and the identifiers of the columns created, in the order of
+/// `new_columns`. Runs on the actor, inside the write's macro: it must be
+/// quick, and a panic is an [`ExtensionWriteError::Panicked`] that keeps
+/// nothing.
+///
+/// Only `EditPlotSpec` and `SetPlotSpec` are accepted; anything else refuses
+/// the whole write ([`ExtensionWriteError::FollowUpRefused`]). Two follow-ups
+/// are equal when they are the same closure (`Arc::ptr_eq`): the write stays
+/// `Clone` for the client's retries.
+#[derive(Clone)]
+pub struct FollowUp(Arc<FollowUpFn>);
+
+type FollowUpFn = dyn Fn(&Tree, &[NodeId]) -> Vec<Command> + Send + Sync;
+
+impl FollowUp {
+    /// Wraps a closure.
+    pub fn new(build: impl Fn(&Tree, &[NodeId]) -> Vec<Command> + Send + Sync + 'static) -> Self {
+        FollowUp(Arc::new(build))
+    }
+
+    fn commands(&self, tree: &Tree, created: &[NodeId]) -> Vec<Command> {
+        (self.0)(tree, created)
+    }
+}
+
+impl std::fmt::Debug for FollowUp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FollowUp(..)")
+    }
+}
+
+impl PartialEq for FollowUp {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
 }
 
 /// A column to create: its name is the extension's declared name, kept as the
@@ -174,6 +222,12 @@ pub enum ExtensionWriteError {
         /// Rows of the result.
         new_len: usize,
     },
+    /// The follow-up built a command that is not a plot-spec edit.
+    #[error("the follow-up of the write built a command that is not allowed: {command}")]
+    FollowUpRefused {
+        /// Kind of the refused command.
+        command: String,
+    },
     /// A note number is NaN or infinite.
     #[error("a note number is not finite")]
     NonFinite,
@@ -193,6 +247,7 @@ impl PartialEq for ExtensionWriteError {
             | (E::Busy, E::Busy)
             | (E::NonFinite, E::NonFinite)
             | (E::Panicked, E::Panicked) => true,
+            (E::FollowUpRefused { command: a }, E::FollowUpRefused { command: b }) => a == b,
             (E::StaleRead { column: a }, E::StaleRead { column: b })
             | (E::Unseen { column: a }, E::Unseen { column: b }) => a == b,
             (
@@ -284,7 +339,9 @@ pub(crate) fn serve(
         return;
     }
 
-    let applied = catch_unwind(AssertUnwindSafe(|| apply(&write.extension, &ops, env)));
+    let applied = catch_unwind(AssertUnwindSafe(|| {
+        apply(&write.extension, &ops, write.follow_up.as_ref(), env)
+    }));
     let applied = match applied {
         Ok(Ok(applied)) => applied,
         Ok(Err(error)) => {
@@ -539,8 +596,29 @@ fn is_usable_sheet(project: &Project, sheet: NodeId) -> bool {
     )
 }
 
+/// Name of a command's variant, for a refusal.
+fn command_name(command: &Command) -> String {
+    format!("{command:?}")
+        .chars()
+        .take_while(|c| c.is_alphanumeric())
+        .collect()
+}
+
+/// The commands a follow-up may build.
+fn allowed_in_follow_up(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::EditPlotSpec { .. } | Command::SetPlotSpec { .. }
+    )
+}
+
 /// Applies the checked steps inside one labelled macro and closes it.
-fn apply(name: &str, ops: &[Op], env: &mut Env<'_>) -> Result<Applied, ExtensionWriteError> {
+fn apply(
+    name: &str,
+    ops: &[Op],
+    follow_up: Option<&FollowUp>,
+    env: &mut Env<'_>,
+) -> Result<Applied, ExtensionWriteError> {
     let session = |error: CommandError| ExtensionWriteError::Session(SessionError::Command(error));
     let watch = RawWatch::capture(env.project.tree(), env.history);
     env.history
@@ -550,7 +628,7 @@ fn apply(name: &str, ops: &[Op], env: &mut Env<'_>) -> Result<Applied, Extension
         .map_err(session)?;
     let mut created = Vec::new();
     let mut recorded = false;
-    let steps = (|| -> Result<(), CommandError> {
+    let steps = (|| -> Result<(), ExtensionWriteError> {
         for op in ops {
             let command = match op {
                 Op::Add { sheet, column } => Command::AddColumn {
@@ -594,7 +672,10 @@ fn apply(name: &str, ops: &[Op], env: &mut Env<'_>) -> Result<Applied, Extension
                 Command::AddColumn { sheet, .. } => Some(*sheet),
                 _ => None,
             };
-            recorded |= env.history.execute_recorded(env.project, command)?;
+            recorded |= env
+                .history
+                .execute_recorded(env.project, command)
+                .map_err(session)?;
             if let Some(sheet) = sheet {
                 if let Some(id) = env
                     .project
@@ -609,11 +690,25 @@ fn apply(name: &str, ops: &[Op], env: &mut Env<'_>) -> Result<Applied, Extension
             #[cfg(test)]
             env.gauge.panic_in_write_if_asked();
         }
+        if let Some(follow_up) = follow_up {
+            let commands = follow_up.commands(env.project.tree(), &created);
+            if let Some(refused) = commands.iter().find(|c| !allowed_in_follow_up(c)) {
+                return Err(ExtensionWriteError::FollowUpRefused {
+                    command: command_name(refused),
+                });
+            }
+            for command in commands {
+                recorded |= env
+                    .history
+                    .execute_recorded(env.project, command)
+                    .map_err(session)?;
+            }
+        }
         Ok(())
     })();
     if let Err(error) = steps {
         let _ = env.history.abort_macro(env.project);
-        return Err(session(error));
+        return Err(error);
     }
     let mut bound_now = 0;
     if recorded {

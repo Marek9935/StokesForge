@@ -31,7 +31,7 @@ use crate::host::{OutputData, Wake};
 use stokesforge_id::NodeId;
 use stokesforge_session::{
     ExtensionNotesWrite, ExtensionOverwrite, ExtensionWrite, ExtensionWriteError,
-    ExtensionWriteOutcome, NewExtensionColumn, NoteEntry, NoteValue, SessionHandle,
+    ExtensionWriteOutcome, FollowUp, NewExtensionColumn, NoteEntry, NoteValue, SessionHandle,
 };
 
 /// Most recomputations after a `StaleRead`.
@@ -257,6 +257,9 @@ pub struct Declaration {
     pub reads: Vec<(NodeId, u64)>,
     /// Output name and destination, in the order of the new columns.
     pub targets: Vec<(String, OutputTarget)>,
+    /// Commands to run in the same history entry once the columns are written
+    /// (plot, hide, rescale), built by the caller.
+    pub follow_up: Option<FollowUp>,
 }
 
 /// Why a result does not match its declaration.
@@ -303,7 +306,11 @@ fn note_entry(
 }
 
 /// Builds the write of a result: each declared output goes to its target; the
-/// notes, if any, go on every written column.
+/// notes, if any, go on every written column **and on every column the run
+/// read** (the Data columns): they are the source of truth for the values the
+/// extension's panel shows when it is opened again. Pass the settings of the
+/// gesture as `notes` when the tool declared none. The declaration's
+/// follow-up rides in the write.
 pub fn build_write(
     declaration: &Declaration,
     outputs: Vec<OutputData>,
@@ -328,6 +335,7 @@ pub fn build_write(
         new_columns: Vec::new(),
         overwrites: Vec::new(),
         notes: Vec::new(),
+        follow_up: declaration.follow_up.clone(),
     };
     for (name, target) in &declaration.targets {
         let Some(output) = outputs.iter().find(|o| o.name == *name) else {
@@ -351,6 +359,16 @@ pub fn build_write(
                         entry: entry.clone(),
                     });
                 }
+            }
+        }
+    }
+    if let Some(entry) = &entry {
+        for (column, _) in &declaration.reads {
+            if write.notes.iter().all(|n| n.column != *column) {
+                write.notes.push(ExtensionNotesWrite {
+                    column: *column,
+                    entry: entry.clone(),
+                });
             }
         }
     }
@@ -454,6 +472,7 @@ mod tests {
             new_columns: vec![],
             overwrites: vec![],
             notes: vec![],
+            follow_up: None,
         }
     }
 
@@ -653,6 +672,7 @@ mod tests {
                     },
                 ),
             ],
+            follow_up: None,
         }
     }
 
@@ -660,6 +680,7 @@ mod tests {
         OutputData {
             name: name.into(),
             values: values.to_vec(),
+            replaces: None,
         }
     }
 
@@ -707,5 +728,59 @@ mod tests {
             ),
             Err(DeclareError::BadNote { .. })
         ));
+    }
+
+    #[test]
+    fn the_notes_also_go_on_every_column_the_run_read() {
+        let mut declaration = declaration();
+        declaration.reads = vec![
+            (NodeId::from_raw(5), 9),
+            (NodeId::from_raw(6), 2),
+            (NodeId::from_raw(7), 4),
+        ];
+        let notes = serde_json::json!({"width": 3});
+        let w = build_write(
+            &declaration,
+            vec![out("y", &[1.0]), out("smoothed", &[2.0])],
+            notes.as_object(),
+        )
+        .unwrap();
+        // Column 5 is overwritten (one entry, not two); 6 and 7 are Data only.
+        let mut annotated: Vec<NodeId> = w.notes.iter().map(|n| n.column).collect();
+        annotated.sort_by_key(|id| id.raw());
+        assert_eq!(
+            annotated,
+            vec![
+                NodeId::from_raw(5),
+                NodeId::from_raw(6),
+                NodeId::from_raw(7)
+            ]
+        );
+        assert!(w
+            .notes
+            .iter()
+            .all(|n| n.entry["width"] == NoteValue::Number(3.0)));
+        // No notes, no annotation of the Data columns.
+        let none = build_write(
+            &declaration,
+            vec![out("y", &[1.0]), out("smoothed", &[2.0])],
+            None,
+        )
+        .unwrap();
+        assert!(none.notes.is_empty());
+    }
+
+    #[test]
+    fn the_follow_up_of_the_declaration_rides_in_the_write() {
+        let mut declaration = declaration();
+        let follow_up = FollowUp::new(|_, _| Vec::new());
+        declaration.follow_up = Some(follow_up.clone());
+        let w = build_write(
+            &declaration,
+            vec![out("y", &[1.0]), out("smoothed", &[2.0])],
+            None,
+        )
+        .unwrap();
+        assert_eq!(w.follow_up, Some(follow_up));
     }
 }

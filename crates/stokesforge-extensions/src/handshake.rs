@@ -23,12 +23,30 @@ pub fn check_protocol(theirs: u32) -> Result<(), FrameError> {
     }
 }
 
-/// Reads the child's first message: its tools. The host calls this.
-pub fn expect_child_hello<R: Read>(input: &mut R) -> Result<Vec<String>, FrameError> {
+/// What the child announces in its first message.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ChildHello {
+    /// The tools of the extension.
+    pub tools: Vec<String>,
+    /// The panel it declares, still unparsed (a broken one must not end the
+    /// session: the host parses it with [`crate::ui::UiDescription::parse`]).
+    pub ui: Option<serde_json::Value>,
+}
+
+/// Reads the child's first message: its tools and its panel. The host calls
+/// this.
+pub fn expect_child_hello<R: Read>(input: &mut R) -> Result<ChildHello, FrameError> {
     match read_message::<_, ChildMessage>(input)?.0 {
-        ChildMessage::Hello { protocol, tools } => {
+        ChildMessage::Hello {
+            protocol,
+            tools,
+            ui,
+        } => {
             check_protocol(protocol)?;
-            Ok(tools.unwrap_or_default())
+            Ok(ChildHello {
+                tools: tools.unwrap_or_default(),
+                ui,
+            })
         }
         ChildMessage::Error { kind, message, .. } => {
             Err(FrameError::Malformed(format!("{kind}: {message}")))
@@ -59,6 +77,7 @@ mod tests {
         let hello = ChildMessage::Hello {
             protocol,
             tools: Some(vec!["a".into()]),
+            ui: None,
         };
         write_message(&mut out, &hello, &[]).unwrap();
         out
@@ -91,7 +110,7 @@ mod tests {
     fn a_matching_hello_gives_the_tools() {
         let bytes = child_hello(PROTOCOL);
         assert_eq!(
-            expect_child_hello(&mut bytes.as_slice()).unwrap(),
+            expect_child_hello(&mut bytes.as_slice()).unwrap().tools,
             vec!["a".to_string()]
         );
     }

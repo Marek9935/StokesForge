@@ -15,6 +15,7 @@ use stokesforge_extensions::handshake::PROTOCOL;
 use stokesforge_extensions::host::{ColumnData, Event, Host, Job, Status};
 use stokesforge_extensions::launch::{self, LaunchError, Launcher};
 use stokesforge_extensions::message::{HostMessage, Purpose};
+use stokesforge_extensions::ui::DescribeError;
 
 const LONG: Duration = Duration::from_secs(60);
 
@@ -67,10 +68,14 @@ struct Setup {
 }
 
 fn start(mode: &str) -> Setup {
+    start_with(fake(mode))
+}
+
+fn start_with(launcher: Launcher) -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let log = dir.path().join("logs").join("ext.log");
     let beacon = Beacon::new();
-    let host = Arc::new(Host::start(&fake(mode), &log, beacon.wake()).unwrap());
+    let host = Arc::new(Host::start(&launcher, &log, beacon.wake()).unwrap());
     Setup {
         host,
         beacon,
@@ -159,6 +164,7 @@ fn the_echo_tool_returns_the_columns_bit_for_bit() {
         purpose,
         outputs,
         notes,
+        ..
     } = &events[0]
     else {
         panic!("{events:?}")
@@ -504,4 +510,82 @@ fn a_child_stuck_in_a_loop_exits_when_the_host_vanishes() {
     let status = child.wait().unwrap();
     assert!(status.success(), "{status:?}");
     drop(stdout);
+}
+
+#[test]
+fn a_declared_description_reaches_the_host_parsed() {
+    let ui = json!({"version": 1, "title": "Scale",
+        "inputs": [{"id": "y", "label": "Curve"}],
+        "widgets": [{"type": "slider", "id": "k", "label": "K", "min": 0, "max": 2, "default": 1}]});
+    let s = start_with(fake("describe").arg(ui.to_string()));
+    s.ready();
+    let description = s.host.ui().expect("declared").expect("valid");
+    assert_eq!(description.title, "Scale");
+    assert_eq!(description.inputs[0].id, "y");
+    assert_eq!(description.widgets.len(), 1);
+}
+
+#[test]
+fn an_extension_without_a_panel_has_no_description() {
+    let s = start("echo");
+    s.ready();
+    assert!(s.host.ui().is_none());
+}
+
+#[test]
+fn a_broken_description_is_a_typed_error_and_the_process_lives() {
+    let ui = json!({"version": 1, "widgets": [{"type": "knob"}]});
+    let s = start_with(fake("describe").arg(ui.to_string()));
+    s.ready();
+    assert_eq!(
+        s.host.ui(),
+        Some(Err(DescribeError::UnknownWidget {
+            kind: "knob".into(),
+            index: 0
+        }))
+    );
+    // Still serving.
+    s.host
+        .post(job(
+            "double",
+            json!({}),
+            vec![col(1, 1, vec![1.0])],
+            Purpose::Commit,
+        ))
+        .unwrap();
+    assert!(matches!(&s.events(1)[0], Event::Finished { .. }));
+    assert_eq!(s.host.status(), Status::Ready);
+}
+
+#[test]
+fn replaces_and_rescale_of_a_result_reach_the_host() {
+    let s = start("echo");
+    s.ready();
+    s.host
+        .post(job(
+            "replace",
+            json!({"rescale": true}),
+            vec![col(1, 1, vec![1.0, 2.0])],
+            Purpose::Commit,
+        ))
+        .unwrap();
+    s.host
+        .post(job(
+            "replace",
+            json!({}),
+            vec![col(1, 1, vec![1.0, 2.0])],
+            Purpose::Commit,
+        ))
+        .unwrap();
+    let events = s.events(2);
+    let Event::Finished {
+        outputs, rescale, ..
+    } = &events[0]
+    else {
+        panic!("{events:?}")
+    };
+    assert_eq!(outputs[0].name, "y2");
+    assert_eq!(outputs[0].replaces.as_deref(), Some("y"));
+    assert!(*rescale);
+    assert!(matches!(&events[1], Event::Finished { rescale: false, .. }));
 }

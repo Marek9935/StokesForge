@@ -43,7 +43,29 @@ pub struct ToolOutput {
     pub outputs: Vec<(String, Vec<f64>)>,
     /// Settings to record as notes, as a JSON object text.
     pub notes_json: Option<String>,
+    /// Output name to the id of the declared input whose curve it replaces.
+    pub replaces: Vec<(String, String)>,
+    /// The tool asks for the axes to be rescaled.
+    pub rescale: bool,
 }
+
+/// What loading an extension file found.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Loaded {
+    /// Names of the registered tools.
+    pub tools: Vec<String>,
+    /// The panel the file declared with `ui(...)`, as JSON text (validated by
+    /// the host, not here).
+    pub ui_json: Option<String>,
+}
+
+/// What `_run` of the Python module returns: outputs, notes, replaces, rescale.
+type Answer<'py> = (
+    Bound<'py, PyList>,
+    Option<String>,
+    Vec<(String, String)>,
+    bool,
+);
 
 fn failure(kind: &str, message: impl Into<String>) -> ExtensionFailure {
     ExtensionFailure {
@@ -75,7 +97,7 @@ fn module<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyModule>> {
 }
 
 /// Starts the embedded interpreter (the usual isolation), runs the extension
-/// file and returns the names of the tools it registered.
+/// file and returns the tools it registered and the panel it declared.
 ///
 /// Call it on the **main thread**, once, after the channel was taken away from
 /// the standard descriptors.
@@ -83,17 +105,20 @@ fn module<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyModule>> {
 /// # Errors
 ///
 /// `python_unavailable` when the interpreter cannot start, `import_error` with
-/// the traceback when the file raises or registers no tool.
-pub fn load(file: &Path) -> Result<Vec<String>, ExtensionFailure> {
+/// the traceback when the file raises, registers no tool or declares a panel
+/// that cannot be written as JSON.
+pub fn load(file: &Path) -> Result<Loaded, ExtensionFailure> {
     let embedded =
         EmbeddedPython::locate().map_err(|err| failure("python_unavailable", err.to_string()))?;
     embedded
         .initialize()
         .map_err(|err| failure("python_unavailable", err.to_string()))?;
     Python::attach(|py| {
-        let run = || -> PyResult<Vec<String>> {
+        let run = || -> PyResult<Loaded> {
             let module = module(py)?;
-            module.call_method1("_load", (file,))?.extract()
+            let (tools, ui_json): (Vec<String>, Option<String>) =
+                module.call_method1("_load", (file,))?.extract()?;
+            Ok(Loaded { tools, ui_json })
         };
         run().map_err(|err| failure("import_error", traceback(py, &err)))
     })
@@ -126,7 +151,7 @@ pub fn run(
                     arrays,
                 ),
             )?;
-            let (pairs, notes_json): (Bound<'_, PyList>, Option<String>) = answer.extract()?;
+            let (pairs, notes_json, replaces, rescale): Answer<'_> = answer.extract()?;
             let mut outputs = Vec::with_capacity(pairs.len());
             for pair in pairs.iter() {
                 let (name, values): (String, Bound<'_, PyAny>) = pair.extract()?;
@@ -135,6 +160,8 @@ pub fn run(
             Ok(ToolOutput {
                 outputs,
                 notes_json,
+                replaces,
+                rescale,
             })
         };
         call().map_err(|err| failure("tool_error", traceback(py, &err)))

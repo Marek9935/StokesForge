@@ -7,6 +7,7 @@
 //!
 //! - [`frame`], [`message`], [`handshake`]: the framed protocol over the
 //!   child's stdin/stdout (read their documentation to implement a child);
+//! - [`ui`]: the description of the panel an extension may declare (#617);
 //! - [`launch`]: the one function that starts the process;
 //! - [`host`]: reader and writer threads, mailbox, status, stop;
 //! - [`child`]: the Rust half of the child side, shared with the fake child
@@ -30,3 +31,4 @@ pub mod handshake;
 pub mod host;
 pub mod launch;
 pub mod message;
+pub mod ui;

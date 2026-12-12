@@ -7,22 +7,26 @@
 //! - `hang`: handshake, then never reads again (the pipe fills up).
 //! - `wrong-version`: announces protocol + 1 and waits.
 //! - `oversized`: handshake, then writes a frame header over the cap.
+//! - `describe <json>`: serves the tools below and announces the second
+//!   argument as the panel of its hello (a broken one stays alive).
 //!
 //! Tools: `echo` (outputs = the columns, notes = the settings), `double`,
 //! `sleep` (settings `{"ms": n}`), `print` (writes to stdout, fd 1 and
-//! stderr), `fail`, `spin` (never returns), `panic`, `pid`.
+//! stderr), `fail`, `spin` (never returns), `panic`, `pid`, `replace` (output `y2`
+//! = the first column doubled, replacing the input `y`; `rescale` when the
+//! setting `rescale` is true).
 
 use std::io::Write;
 use std::time::Duration;
 
 use stokesforge_extensions::child::{
-    hard_exit, serve, take_channel, Reply, RunRequest, ToolFailure,
+    hard_exit, serve, serve_described, take_channel, Reply, RunRequest, ToolFailure,
 };
 use stokesforge_extensions::handshake::PROTOCOL;
 use stokesforge_extensions::message::ChildMessage;
 
-const TOOLS: [&str; 8] = [
-    "echo", "double", "sleep", "print", "fail", "spin", "panic", "pid",
+const TOOLS: [&str; 9] = [
+    "echo", "double", "sleep", "print", "fail", "spin", "panic", "pid", "replace",
 ];
 
 fn tools() -> Vec<String> {
@@ -54,6 +58,7 @@ fn handle(request: RunRequest) -> Result<Reply, ToolFailure> {
                 .map(|(i, c)| (format!("out{i}"), c.as_ref().clone()))
                 .collect(),
             notes: request.settings.as_object().cloned(),
+            ..Reply::default()
         }),
         "double" => Ok(Reply {
             outputs: request
@@ -62,7 +67,20 @@ fn handle(request: RunRequest) -> Result<Reply, ToolFailure> {
                 .enumerate()
                 .map(|(i, c)| (format!("out{i}"), c.iter().map(|v| v * 2.0).collect()))
                 .collect(),
-            notes: None,
+            ..Reply::default()
+        }),
+        "replace" => Ok(Reply {
+            outputs: vec![(
+                "y2".into(),
+                request
+                    .columns
+                    .first()
+                    .map(|c| c.iter().map(|v| v * 2.0).collect())
+                    .unwrap_or_default(),
+            )],
+            replaces: vec![("y2".into(), "y".into())],
+            rescale: request.settings["rescale"].as_bool().unwrap_or(false),
+            ..Reply::default()
         }),
         "sleep" => {
             let ms = request.settings["ms"].as_u64().unwrap_or(0);
@@ -76,7 +94,7 @@ fn handle(request: RunRequest) -> Result<Reply, ToolFailure> {
             eprintln!("stderr-line");
             Ok(Reply {
                 outputs: vec![("ok".into(), vec![1.0])],
-                notes: None,
+                ..Reply::default()
             })
         }
         "fail" => Err(ToolFailure {
@@ -92,7 +110,7 @@ fn handle(request: RunRequest) -> Result<Reply, ToolFailure> {
         "panic" => panic!("panic on purpose"),
         "pid" => Ok(Reply {
             outputs: vec![("pid".into(), vec![std::process::id() as f64])],
-            notes: None,
+            ..Reply::default()
         }),
         other => Err(ToolFailure {
             kind: "unknown_tool".into(),
@@ -105,6 +123,7 @@ fn raw_hello(protocol: u32) -> Vec<u8> {
     let message = ChildMessage::Hello {
         protocol,
         tools: Some(tools()),
+        ui: None,
     };
     let mut out = Vec::new();
     let _ = stokesforge_extensions::frame::write_message(&mut out, &message, &[]);
@@ -119,6 +138,14 @@ fn main() {
     match mode.as_str() {
         "echo" => {
             if serve(channel, tools(), handle).is_err() {
+                hard_exit(1);
+            }
+        }
+        "describe" => {
+            let ui = std::env::args()
+                .nth(2)
+                .and_then(|text| serde_json::from_str(&text).ok());
+            if serve_described(channel, tools(), ui, handle).is_err() {
                 hard_exit(1);
             }
         }

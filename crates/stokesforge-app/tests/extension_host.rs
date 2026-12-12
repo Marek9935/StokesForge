@@ -151,6 +151,77 @@ mod with_python {
         assert_eq!(setup.host.tools(), vec!["twice".to_string()]);
     }
 
+    const PANEL: &str = "from stokesforge_extension import tool, ui, slider, choice, button, text, Result\n\
+        ui(title='Scale', inputs=[('y', 'Curve')],\n\
+           widgets=[slider('k', 'Factor', min=0, max=4, step=0.5, default=2),\n\
+                    choice('mode', 'Mode', ['a', 'b'], default='b'),\n\
+                    text('Scales the curve.'),\n\
+                    button('go', 'Apply', rescale=True)])\n\
+        @tool\n\
+        def scale(settings, y):\n    \
+            return Result({'y2': y * settings['k']}, notes=settings, replaces={'y2': 'y'}, rescale=True)\n";
+
+    fn ready(setup: &Setup) {
+        setup.beacon.wait_for("the hello", || {
+            matches!(setup.host.status(), Status::Ready | Status::Busy { .. })
+        });
+    }
+
+    #[test]
+    fn a_declared_panel_reaches_the_host_and_a_result_carries_replaces_and_rescale() {
+        let setup = start(PANEL);
+        ready(&setup);
+        let description = setup.host.ui().expect("declared").expect("valid");
+        assert_eq!(description.title, "Scale");
+        assert_eq!(description.inputs[0].id, "y");
+        assert_eq!(description.widgets.len(), 4);
+        let mut run = job("scale", &[1.0, 2.0]);
+        run.settings = description.default_settings().into();
+        match answer(&setup, run) {
+            Event::Finished {
+                outputs,
+                notes,
+                rescale,
+                ..
+            } => {
+                assert_eq!(outputs[0].values, vec![2.0, 4.0]);
+                assert_eq!(outputs[0].replaces.as_deref(), Some("y"));
+                assert!(rescale);
+                assert_eq!(notes.expect("notes")["mode"], json!("b"));
+            }
+            other => panic!("expected a result, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_broken_panel_is_a_typed_error_and_the_process_lives() {
+        let setup = start(
+            "from stokesforge_extension import tool, ui, slider\n\
+             ui(widgets=[slider('k', 'K', min=3, max=1, default=2)])\n\
+             @tool\n\
+             def twice(settings, a):\n    return a * 2\n",
+        );
+        ready(&setup);
+        assert!(matches!(
+            setup.host.ui(),
+            Some(Err(
+                stokesforge_extensions::ui::DescribeError::Invalid { .. }
+            ))
+        ));
+        match answer(&setup, job("twice", &[1.0])) {
+            Event::Finished { outputs, .. } => assert_eq!(outputs[0].values, vec![2.0]),
+            other => panic!("expected a result, got {other:?}"),
+        }
+        assert_eq!(setup.host.status(), Status::Ready);
+    }
+
+    #[test]
+    fn a_file_without_a_panel_declares_none() {
+        let setup = start(TWICE);
+        ready(&setup);
+        assert!(setup.host.ui().is_none());
+    }
+
     #[test]
     fn print_and_a_raw_write_to_descriptor_one_go_to_the_log_not_to_the_channel() {
         let setup = start(

@@ -175,7 +175,7 @@ pub use actor::LoadNormaliser;
 pub use error::{SessionError, SessionResult};
 pub use extension_write::{
     ExtensionNotesWrite, ExtensionOverwrite, ExtensionWrite, ExtensionWriteError,
-    ExtensionWriteOutcome, NewExtensionColumn, NotWritableReason, NoteEntry,
+    ExtensionWriteOutcome, FollowUp, NewExtensionColumn, NotWritableReason, NoteEntry,
 };
 pub use gauge::RecalcEnd;
 pub use recalc::FormulaRecalc;
@@ -850,6 +850,7 @@ mod tests {
                 column: a,
                 entry: [("k".to_string(), NoteValue::Number(1.0))].into(),
             }],
+            follow_up: None,
         }
     }
 

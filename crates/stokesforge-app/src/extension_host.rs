@@ -14,7 +14,7 @@
 
 use std::path::PathBuf;
 
-use stokesforge_extensions::child::{fail_startup, hard_exit, serve, take_channel, Channel};
+use stokesforge_extensions::child::{fail_startup, hard_exit, take_channel, Channel};
 
 /// Runs the mode until the host leaves; never returns. `file` is the argument
 /// that followed the flag.
@@ -39,18 +39,21 @@ pub fn run(file: Option<PathBuf>) -> ! {
 
 #[cfg(feature = "python")]
 fn serve_file(channel: Channel, file: &std::path::Path) -> ! {
-    use stokesforge_extensions::child::{Reply, ToolFailure};
+    use stokesforge_extensions::child::{serve_described, Reply, ToolFailure};
     use stokesforge_python::extension;
 
-    let tools = match extension::load(file) {
-        Ok(tools) => tools,
+    let loaded = match extension::load(file) {
+        Ok(loaded) => loaded,
         Err(failure) => {
             // The log file is stderr: the traceback belongs there.
             eprintln!("{}", failure.message);
             fail_startup(channel, &failure.kind, &failure.message)
         }
     };
-    let served = serve(channel, tools, |request| {
+    let ui = loaded
+        .ui_json
+        .and_then(|text| serde_json::from_str(&text).ok());
+    let served = serve_described(channel, loaded.tools, ui, |request| {
         let settings = request.settings.to_string();
         match extension::run(&request.tool, &settings, &request.columns) {
             Ok(output) => Ok(Reply {
@@ -62,6 +65,8 @@ fn serve_file(channel: Channel, file: &std::path::Path) -> ! {
                         serde_json::Value::Object(map) => Some(map),
                         _ => None,
                     }),
+                replaces: output.replaces,
+                rescale: output.rescale,
             }),
             Err(failure) => {
                 eprintln!("{}", failure.message);
@@ -77,7 +82,7 @@ fn serve_file(channel: Channel, file: &std::path::Path) -> ! {
 
 #[cfg(not(feature = "python"))]
 fn serve_file(channel: Channel, _file: &std::path::Path) -> ! {
-    use stokesforge_extensions::child::ToolFailure;
+    use stokesforge_extensions::child::{serve, ToolFailure};
 
     let served = serve(channel, Vec::new(), |_| {
         Err(ToolFailure {

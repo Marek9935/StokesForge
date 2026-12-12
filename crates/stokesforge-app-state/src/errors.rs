@@ -374,6 +374,7 @@ pub mod extension {
             ),
             ExtensionWriteError::NonFinite => tr!("error-extension-non-finite"),
             ExtensionWriteError::Panicked => tr!("error-extension-panicked"),
+            ExtensionWriteError::FollowUpRefused { .. } => tr!("error-extension-panicked"),
             ExtensionWriteError::Session(error) => super::session::error_message(error),
         }
     }
@@ -399,6 +400,9 @@ pub mod extension {
                 },
                 ExtensionWriteError::NonFinite,
                 ExtensionWriteError::Panicked,
+                ExtensionWriteError::FollowUpRefused {
+                    command: "AddColumn".into(),
+                },
                 ExtensionWriteError::Session(SessionError::Disconnected),
             ];
             for reason in [
@@ -409,7 +413,7 @@ pub mod extension {
             ] {
                 samples.push(ExtensionWriteError::NotWritable { column, reason });
             }
-            let mut seen = [false; 10];
+            let mut seen = [false; 11];
             for sample in &samples {
                 let index = match sample {
                     ExtensionWriteError::StaleEpoch => 0,
@@ -422,6 +426,7 @@ pub mod extension {
                     ExtensionWriteError::NonFinite => 7,
                     ExtensionWriteError::Panicked => 8,
                     ExtensionWriteError::Session(_) => 9,
+                    ExtensionWriteError::FollowUpRefused { .. } => 10,
                 };
                 seen[index] = true;
             }

@@ -324,6 +324,21 @@ in the recalculation keeps the entry, recomputes everything from scratch and
 frees the gauge; the actor survives both. The notes of an extension about a
 column (`ColumnMeta::extension_notes`) draw no version and enter no fingerprint.
 
+**Follow-up (#617).** `ExtensionWrite::follow_up` is an optional `FollowUp`: an
+`Arc` closure `Fn(&Tree, &[NodeId] created) -> Vec<Command>`, built by the
+application state (never from a Python object). It runs on the actor, inside the
+macro, **after** the columns are written (so it sees them and their
+identifiers) and before the rename and the binding of kept formulas. Its
+commands (plot the result, hide the source, rescale) land in the **same history
+entry**: one Ctrl+Z undoes data and graphs together. Only `EditPlotSpec` and
+`SetPlotSpec` are accepted, else `ExtensionWriteError::FollowUpRefused` and the
+macro is aborted; a command that fails aborts everything too, and a panic of the
+closure is `Panicked` (it runs inside the same `catch_unwind`). The session
+keeps no rendering dependency: freezing an axis is computed by the caller when
+it builds the closure. Two follow-ups are equal only if they are the same
+closure (`Arc::ptr_eq`), so a write stays `Clone` for the client's retries. A
+write with nothing to write (no operation) skips the follow-up.
+
 Known limit: a `SetColumnMeta` built from an older snapshot (Properties, `pyst`)
 replaces the whole meta, notes included, and can wipe notes written since.
 After a Ctrl+Z the data entries draw fresh versions, so a write prepared before

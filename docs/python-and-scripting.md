@@ -1450,6 +1450,31 @@ little-endian `f64` block; the host sends a column block once per
 time, and the child answers `result` (named outputs, optional notes) or `error`
 (kind, message, optional request). Slots are opaque numbers chosen by the host.
 
+**Declaring a panel (#617, UI description v1).** The child's `hello` may carry
+an optional `ui` (the protocol stays 1; an extension without one is valid and
+gets a plain panel). `stokesforge_extension.ui(title=…, inputs=[(id, label)…],
+widgets=[slider(…), choice(…), number(…), button(…), text(…)])` builds it next to
+`@tool`; the module docstring is the author's documentation and the JSON shape is
+the `//!` of `stokesforge-extensions/src/ui.rs`. `UiDescription::parse` reads the
+JSON first: a `type` this version does not know is `DescribeError::UnknownWidget`,
+a `version` above `UI_VERSION` is `NewerVersion`, and `Invalid` covers a duplicate
+id (inputs and widgets share one namespace), an empty id or label, `min >= max`,
+a non-finite number, a default out of bounds or not among the options, a bad
+step and an empty or repeated option list. The whole description is refused on
+any of these; the process is **kept alive** and `Host::ui()` returns the typed
+error for the window to show. The Data field is not a widget: it is the `inputs`
+list, one row per column argument.
+
+Settings on the wire are one object `{widget id: value}` (the `settings` of a
+`run`; a number for a slider or number, the option text for a list; buttons and
+texts carry none). The notes of a result are the same map; `build_write` writes
+them on the new and overwritten columns **and on every column the run read**
+(the Data columns): they are the source of truth for the values a panel shows
+when it is opened again. A result also carries, per output, `replaces` (the
+`inputs` id whose curve it stands for) and, at the top, `rescale` (honoured by the
+host for a button only). In Python:
+`Result(outputs, notes=settings, replaces={"y2": "y"}, rescale=True)`.
+
 Inside a tool the columns are **read-only** `float64` numpy views of the
 host's buffers (`a[0] = 1` raises `ValueError`); a tool returns an array (one
 output named `result`), a dict of named arrays, or a `Result(outputs, notes)`.
