@@ -66,7 +66,7 @@ After `qcm pose` or `test add` the agent launches nothing and ends its turn; it 
 
 ## Slowness seen at the trial (#474)
 
-`scripts/try.sh` builds in debug by default (build time), and debug draws far slower than release (#340: about 23 frames/s against 120). When a trial reports a slowness, the agent first asks the user to rerun with `scripts/try.sh --release <n>` and to say how loaded the machine was (other builds, tests or apps running); it diagnoses only what survives in release.
+`scripts/try.sh` builds in debug by default (build time), and debug draws far slower than release (#340: about 23 frames/s against 120). When a trial reports a slowness, the agent first asks the user to rerun with `scripts/try.sh --release <n>` and to say how loaded the machine was (other builds, tests or apps running); it diagnoses only what survives in release. A trial that needs the Python Script console or an extension names `scripts/try.sh --python <n>` in its `try` field (#549): same build with `--features python` and the embedded interpreter.
 
 ## Pre-trial (#452)
 

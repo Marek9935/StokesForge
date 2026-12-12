@@ -15,9 +15,9 @@ name: CI
 
 on:
   push:
-    # Linux on all these branches (PostV1.1: the integration line, #480); Windows only outside `feature/**` (see the
-    # `if` of `test-windows`, `test-python-windows` and `dist-windows`).
-    branches: [main, PostV1.1, 'feature/**', 'v[0-9]*', 'release/**']
+    # Linux on all these branches (PostV1.1 and extensions: the integration lines, #480, #615); Windows only outside
+    # `feature/**` (see the `if` of `test-windows`, `test-python-windows` and `dist-windows`).
+    branches: [main, PostV1.1, extensions, 'feature/**', 'v[0-9]*', 'release/**']
     tags: ['v*']
   pull_request:
 

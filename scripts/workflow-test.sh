@@ -167,6 +167,18 @@ for rel in "--dry-run --release 2" "--dry-run 2 --release" "--release --dry-run 
     echo "$rout" | grep -q 'would build: env SF_CARGO_QUEUE=off cargo build --release' || fail "try $rel build: $rout"
     echo "$rout" | grep -q "would run: $tmp/_stokesforge/feature2/target/release/stokesforge-app" || fail "try $rel run: $rout"
 done
+# --python (#549): the python feature, the PyO3 config, the rpath and the embedded home; absent, none of them.
+echo "$out" | grep -q -- '--features python' && fail "try dry-run builds python without --python"
+if "$here/try.sh" --dry-run --python 2 > /dev/null 2> "$tmp/err"; then fail "try --python accepted a checkout without the interpreter"; fi
+grep -q 'python-vendor.sh' "$tmp/err" || fail "try --python message: $(cat "$tmp/err")"
+mkdir -p "$main/vendor/python/extracted/python/bin"; : > "$main/vendor/python/extracted/python/bin/python3"
+chmod +x "$main/vendor/python/extracted/python/bin/python3"
+pout="$("$here/try.sh" --dry-run --python 2)" || fail "try --python failed"
+echo "$pout" | grep -q 'would build: env SF_CARGO_QUEUE=off PYO3_CONFIG_FILE=.*RUSTFLAGS=.*rpath.* cargo build -p stokesforge-app --features python' || fail "try --python build: $pout"
+echo "$pout" | grep -q "STOKESFORGE_PYTHON_HOME=$tmp/_stokesforge/feature2/vendor/python/extracted/python" || fail "try --python home: $pout"
+echo "$pout" | grep -q "would link $tmp/_stokesforge/feature2/vendor/python/extracted -> $main/vendor/python/extracted" || fail "try --python link: $pout"
+[ ! -e "$tmp/_stokesforge/feature2/vendor/python/extracted" ] || fail "try --python dry-run linked"
+rm -rf "$main/vendor"
 if "$here/try.sh" --dry-run 99 2> "$tmp/err"; then fail "try.sh 99 should fail"; fi
 grep -q 'try.sh main' "$tmp/err" || fail "try.sh 99 message"
 # A suffixed sibling worktree (feature999b, branch feature/999b-x) resolves like a plain number (#489).
