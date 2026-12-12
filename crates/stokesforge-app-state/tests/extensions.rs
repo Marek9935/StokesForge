@@ -1,0 +1,1185 @@
+//! #617, lot B: the extensions in the application state, without a window and
+//! without a child binary (an in-memory process answers from a closure; the
+//! session and its history are the real ones).
+//!
+//! The fixture is a sheet `Book1` with `X` and `Y` ("Real"), a graph that plots
+//! `Y` against `X` with written axes, and a "gain" extension: one input `y`, a
+//! slider `gain`, a button `fit` that rescales and a button `reset`; its tool
+//! returns `y2 = y * gain`, replacing the curve `y`.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use serde_json::json;
+
+use stokesforge_app_state::extensions::{
+    confirmation_key, ExtensionId, ExtensionValue, OverwriteAnswer, Place, StatusTone, WidgetView,
+};
+use stokesforge_app_state::i18n::{self, Language};
+use stokesforge_app_state::preferences::Preferences;
+use stokesforge_app_state::state::open_dialog::OpenDialog;
+use stokesforge_app_state::state::{Action, AppState, StatusLevel, UnsavedChoice};
+use stokesforge_commands::Command;
+use stokesforge_core::{
+    Column, ColumnMeta, ColumnRole, ExtensionNoteEntry, NodeId, NodeKind, NoteValue, Project,
+    ValueBlock,
+};
+use stokesforge_extensions::fake::{FakeProcess, FakeReply, FakeStarter};
+use stokesforge_extensions::host::{Job, OutputData, Status};
+use stokesforge_extensions::message::Purpose;
+use stokesforge_extensions::process::ExtensionProcess;
+use stokesforge_extensions::ui::UiDescription;
+use stokesforge_plot::{AxisSpec, PanelSpec, PlotSpec, PlotType, SeriesSpec};
+use stokesforge_session::{Session, SessionHandle};
+
+const Y: [f64; 4] = [1.0, 2.0, 3.0, 4.0];
+
+fn gain_ui(title: &str) -> UiDescription {
+    UiDescription::parse(&json!({
+        "version": 1,
+        "title": title,
+        "inputs": [{ "id": "y", "label": "Curve" }],
+        "widgets": [
+            { "type": "slider", "id": "gain", "label": "Gain", "min": 0, "max": 100, "default": 1 },
+            { "type": "button", "id": "fit", "label": "Fit", "rescale": true },
+            { "type": "button", "id": "reset", "label": "Reset" }
+        ]
+    }))
+    .expect("description")
+}
+
+/// `y2 = y * gain`, replacing the curve `y`.
+fn gain_tool(job: &Job) -> FakeReply {
+    let gain = job.settings["gain"].as_f64().unwrap_or(1.0);
+    FakeReply::Outputs {
+        outputs: vec![OutputData {
+            name: "y2".into(),
+            values: job.columns[0].values.iter().map(|v| v * gain).collect(),
+            replaces: Some("y".into()),
+        }],
+        notes: None,
+        rescale: false,
+    }
+}
+
+fn written(low: f64, high: f64) -> AxisSpec {
+    AxisSpec {
+        auto_range: false,
+        range_min: Some(low),
+        range_max: Some(high),
+        ..AxisSpec::default()
+    }
+}
+
+struct Fx {
+    _language: i18n::LanguageGuard,
+    session: Session,
+    dir: tempfile::TempDir,
+    state: AppState,
+    starter: Arc<FakeStarter>,
+    sheet: NodeId,
+    x: NodeId,
+    y: NodeId,
+    graph: NodeId,
+    file: PathBuf,
+}
+
+fn confirmed_preferences(dir: &Path, files: &[&Path]) -> Preferences {
+    let mut preferences = Preferences::load_from(Some(dir.join("preferences.json")));
+    for file in files {
+        preferences
+            .save_confirmed_extension(&confirmation_key(file))
+            .expect("confirmation saved");
+    }
+    preferences
+}
+
+fn project() -> (Project, NodeId, NodeId, NodeId, NodeId) {
+    let mut project = Project::new("P").expect("project");
+    let root = project.root();
+    let book = project.add_workbook(root, Some("Book1")).expect("book");
+    let sheet = project.tree().children(book).expect("sheets")[0];
+    let x = project
+        .add_column(
+            sheet,
+            None,
+            Some("X"),
+            Column::from_f64(&[1.0, 2.0, 3.0, 4.0]),
+        )
+        .expect("x");
+    let y = project
+        .add_column(sheet, None, Some("Y"), Column::from_f64(&Y))
+        .expect("y");
+    project
+        .set_column_meta(
+            y,
+            ColumnMeta {
+                role: ColumnRole::Y,
+                long_name: "Real".into(),
+                ..ColumnMeta::default()
+            },
+        )
+        .expect("meta");
+    let mut series = SeriesSpec::new_xy(x, y);
+    series.name = "Curve".into();
+    series.line.color = "#aa0000".into();
+    let mut panel = PanelSpec::default();
+    panel.series.push(series);
+    panel.bottom = written(0.0, 5.0);
+    panel.left = written(0.0, 5.0);
+    let graph = project
+        .add_graph(
+            root,
+            Some("Graph1"),
+            PlotSpec::default().with_panels(stokesforge_plot::Panels::one(panel)),
+        )
+        .expect("graph");
+    (project, sheet, x, y, graph)
+}
+
+fn fixture() -> Fx {
+    let language = i18n::test_language(Language::English);
+    let dir = tempfile::tempdir().expect("dir");
+    let (project, sheet, x, y, graph) = project();
+    let session = Session::spawn(project, None).expect("session");
+    let folder = dir.path().join("extensions");
+    std::fs::create_dir_all(&folder).expect("folder");
+    let file = folder.join("gain.py");
+    std::fs::write(&file, "").expect("file");
+    let preferences = confirmed_preferences(dir.path(), &[&file]);
+    let mut state = AppState::new_with_preferences(
+        session.handle(),
+        dir.path().join("p.stf").display().to_string(),
+        preferences,
+    )
+    .expect("state");
+    let starter = FakeStarter::new();
+    starter.set_setup(|process| {
+        process.set_ui(Some(Ok(gain_ui("Gain"))));
+        process.set_compute(gain_tool);
+    });
+    state.set_extension_starter(starter.clone());
+    state.set_extensions_folder(Some(folder));
+    Fx {
+        _language: language,
+        session,
+        dir,
+        state,
+        starter,
+        sheet,
+        x,
+        y,
+        graph,
+        file,
+    }
+}
+
+impl Fx {
+    fn handle(&self) -> SessionHandle {
+        self.session.handle()
+    }
+
+    /// Opens the gain extension with the selection `Y` as its Data.
+    fn open(&mut self) -> ExtensionId {
+        self.open_file(&self.file.clone())
+    }
+
+    fn open_file(&mut self, file: &Path) -> ExtensionId {
+        self.state.select_column(self.sheet, self.y);
+        let before = self.state.extension_ids();
+        self.state.dispatch(Action::ExtensionOpen {
+            path: file.to_path_buf(),
+            sheet: Some(self.sheet),
+        });
+        self.state.poll_extensions();
+        let ids = self.state.extension_ids();
+        assert_eq!(ids.len(), before.len() + 1, "the extension is open");
+        *ids.last().expect("an id")
+    }
+
+    fn process(&self) -> FakeProcess {
+        self.starter.last().expect("a process")
+    }
+
+    fn drag(&mut self, id: ExtensionId, gain: f64) {
+        self.state.dispatch(Action::ExtensionDrag {
+            id,
+            widget: "gain".into(),
+            value: ExtensionValue::Number(gain),
+        });
+    }
+
+    /// The process answers what waits and the state follows, until nothing
+    /// runs or waits.
+    fn settle(&mut self) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let ran = self
+                .starter_processes()
+                .iter()
+                .map(|p| p.run_pending())
+                .sum::<usize>();
+            // What the server thread does at each tick.
+            self.state.poll_recalc();
+            self.state.poll_extensions();
+            if ran == 0 && !self.state.extensions_working() {
+                return;
+            }
+            assert!(Instant::now() < deadline, "the extensions did not settle");
+            std::thread::yield_now();
+        }
+    }
+
+    fn starter_processes(&self) -> Vec<FakeProcess> {
+        (0..self.starter.starts())
+            .filter_map(|i| self.starter.process(i))
+            .collect()
+    }
+
+    fn commit(&mut self, id: ExtensionId, gain: f64) {
+        self.state.dispatch(Action::ExtensionSetValue {
+            id,
+            widget: "gain".into(),
+            value: ExtensionValue::Number(gain),
+        });
+        self.settle();
+    }
+
+    fn values(&self, column: NodeId) -> Vec<f64> {
+        self.state
+            .snapshot()
+            .tree
+            .node(column)
+            .and_then(|n| n.as_column())
+            .and_then(|c| c.numeric_view())
+            .map(|v| v.to_vec())
+            .unwrap_or_default()
+    }
+
+    /// The columns of the sheet named `y2`, in order.
+    fn results(&self) -> Vec<NodeId> {
+        let tree = &self.state.snapshot().tree;
+        tree.children(self.sheet)
+            .expect("children")
+            .iter()
+            .copied()
+            .filter(|id| {
+                tree.node(*id)
+                    .and_then(|n| n.as_column())
+                    .is_some_and(|c| c.meta().long_name == "y2")
+            })
+            .collect()
+    }
+
+    fn result(&self) -> NodeId {
+        *self.results().last().expect("a result column")
+    }
+
+    fn spec(&self) -> PlotSpec {
+        self.state.plot_spec(self.graph).expect("spec")
+    }
+
+    fn slider(&self, id: ExtensionId) -> f64 {
+        let view = self.state.extension_view(id).expect("view");
+        view.widgets
+            .iter()
+            .find_map(|w| match w {
+                WidgetView::Range { id, value, .. } if id == "gain" => Some(*value),
+                _ => None,
+            })
+            .expect("the gain slider")
+    }
+
+    fn undo(&mut self) {
+        self.state.dispatch(Action::Undo);
+        self.state.poll_extensions();
+    }
+
+    fn previewed(&self, column: NodeId) -> Option<Vec<f64>> {
+        let preview = self.state.data_previews();
+        let tree = preview.tree?;
+        tree.node(column)
+            .and_then(|n| n.as_column())
+            .and_then(|c| c.numeric_view())
+            .map(|v| v.to_vec())
+    }
+
+    fn edit_cells(&mut self, column: NodeId, values: &[f64]) {
+        self.handle()
+            .execute(Command::SetCells {
+                column,
+                start: 0,
+                values: ValueBlock::Float(values.to_vec()),
+                expected_version: None,
+            })
+            .expect("edit");
+        self.state.refresh();
+        self.state.poll_recalc();
+        self.state.poll_extensions();
+    }
+}
+
+fn scaled(factor: f64) -> Vec<f64> {
+    Y.iter().map(|v| v * factor).collect()
+}
+
+fn graphs(state: &AppState) -> Vec<NodeId> {
+    let tree = &state.snapshot().tree;
+    tree.walk_all()
+        .into_iter()
+        .filter(|id| {
+            matches!(
+                tree.node(*id).map(|n| n.kind()),
+                Some(NodeKind::Graph { .. })
+            )
+        })
+        .collect()
+}
+
+// -- drag, release, Ctrl+Z ---------------------------------------------------
+
+#[test]
+fn a_hundred_drags_and_a_release_are_one_entry_and_ctrl_z_puts_data_and_slider_back() {
+    let mut fx = fixture();
+    let id = fx.open();
+    // The panel is read at the first poll; the slider starts at its default.
+    assert_eq!(fx.slider(id), 1.0);
+    for i in 0..100 {
+        fx.drag(id, 1.0 + f64::from(i) * 0.05);
+    }
+    // The process is free: a hundred previews are one run, the last settings.
+    assert_eq!(fx.process().run_pending(), 1);
+    let left = fx.process().left();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].settings["gain"], json!(5.95));
+    // Nothing was written.
+    assert!(!fx.state.snapshot().history.can_undo);
+    assert!(fx.results().is_empty());
+    fx.state.dispatch(Action::ExtensionRelease(id));
+    fx.settle();
+    assert_eq!(fx.values(fx.result()), scaled(5.95));
+    assert_eq!(fx.slider(id), 5.95);
+    // One release, one entry: a single Ctrl+Z takes everything back.
+    fx.undo();
+    assert!(!fx.state.snapshot().history.can_undo);
+    assert!(fx.results().is_empty());
+    assert_eq!(
+        fx.slider(id),
+        1.0,
+        "the slider follows the notes of the Data"
+    );
+}
+
+#[test]
+fn ctrl_z_puts_the_slider_back_to_what_the_previous_write_had() {
+    let mut fx = fixture();
+    let id = fx.open();
+    fx.commit(id, 2.0);
+    fx.commit(id, 5.0);
+    assert_eq!(fx.values(fx.result()), scaled(5.0));
+    assert_eq!(fx.slider(id), 5.0);
+    fx.undo();
+    assert_eq!(fx.values(fx.result()), scaled(2.0));
+    assert_eq!(fx.slider(id), 2.0, "read back from the notes (U9)");
+    fx.state.dispatch(Action::Redo);
+    fx.state.poll_extensions();
+    assert_eq!(fx.slider(id), 5.0);
+}
+
+#[test]
+fn a_drag_alone_writes_nothing_and_escape_puts_the_value_back() {
+    let mut fx = fixture();
+    let id = fx.open();
+    fx.commit(id, 2.0);
+    fx.drag(id, 9.0);
+    fx.settle();
+    assert_eq!(fx.slider(id), 9.0);
+    assert!(fx.state.data_previews().tree.is_some());
+    fx.state.dispatch(Action::ExtensionCancelDrag(id));
+    assert_eq!(fx.slider(id), 2.0);
+    assert!(fx.state.data_previews().tree.is_none());
+    assert_eq!(fx.values(fx.result()), scaled(2.0));
+}
+
+// -- previews are for drawing only ----------------------------------------------
+
+#[test]
+fn a_preview_never_reaches_the_snapshot_nor_an_export() {
+    let mut fx = fixture();
+    let id = fx.open();
+    let spec = fx.spec();
+    let export = |fx: &mut Fx, name: &str| -> Vec<u8> {
+        let path = fx.dir.path().join(name);
+        fx.state.dispatch(Action::ExportGraph {
+            path: path.clone(),
+            spec: Box::new(spec.clone()),
+            data: None,
+        });
+        std::fs::read(&path).expect("the export")
+    };
+    let before = export(&mut fx, "before.svg");
+    fx.drag(id, 50.0);
+    fx.settle();
+    // The graph draws the preview…
+    assert_eq!(fx.previewed(fx.y), Some(scaled(50.0)));
+    // …nothing else sees it.
+    assert_eq!(fx.values(fx.y), Y.to_vec(), "the snapshot is the model");
+    let during = export(&mut fx, "during.svg");
+    assert_eq!(before, during, "the export reads the model");
+    let drawn = fx.state.data_previews().generation;
+    fx.drag(id, 60.0);
+    fx.settle();
+    assert_ne!(
+        fx.state.data_previews().generation,
+        drawn,
+        "the memo follows"
+    );
+}
+
+#[test]
+fn a_graph_plotted_during_a_preview_freezes_its_ranges_from_the_model() {
+    let mut fx = fixture();
+    let id = fx.open();
+    fx.drag(id, 100.0);
+    fx.settle();
+    assert_eq!(fx.previewed(fx.y), Some(scaled(100.0)));
+    fx.state.dispatch(Action::PlotColumns {
+        sheet: fx.sheet,
+        columns: vec![fx.x, fx.y],
+        plot_type: PlotType::Line,
+    });
+    let created: Vec<NodeId> = graphs(&fx.state)
+        .into_iter()
+        .filter(|g| *g != fx.graph)
+        .collect();
+    assert_eq!(created.len(), 1, "a graph was created");
+    let spec = fx.state.plot_spec(created[0]).expect("spec");
+    let top = spec.panels[0].left.range_max.expect("a written range");
+    assert!(
+        top < 10.0,
+        "the range comes from the model (4), not the preview (400): {top}"
+    );
+}
+
+// -- the first commit and the graph ---------------------------------------------
+
+#[test]
+fn the_first_commit_hides_the_source_plots_the_result_with_its_style_and_is_one_undo() {
+    let mut fx = fixture();
+    let id = fx.open();
+    let original = fx.spec();
+    fx.commit(id, 3.0);
+    let result = fx.result();
+    assert_eq!(fx.values(result), scaled(3.0));
+    let spec = fx.spec();
+    let series = &spec.panels[0].series;
+    assert_eq!(series.len(), 2);
+    assert_eq!(series[0].y, fx.y);
+    assert!(!series[0].visible, "the source is hidden");
+    assert_eq!(series[1].y, result, "the copy comes right after it");
+    assert!(series[1].visible);
+    assert_eq!(series[1].x, series[0].x);
+    assert_eq!(series[1].name, "Curve");
+    assert_eq!(series[1].line.color, "#aa0000", "the same style");
+    fx.undo();
+    assert_eq!(fx.spec(), original, "the graph is back");
+    assert!(fx.results().is_empty());
+    assert!(!fx.state.snapshot().history.can_undo, "one entry, one undo");
+}
+
+#[test]
+fn a_slider_never_rescales_and_a_button_that_rescales_is_the_same_single_undo() {
+    let mut fx = fixture();
+    let id = fx.open();
+    fx.commit(id, 50.0);
+    let left = fx.spec().panels[0].left.clone();
+    assert!(!left.auto_range);
+    assert_eq!(
+        (left.range_min, left.range_max),
+        (Some(0.0), Some(5.0)),
+        "untouched by a slider"
+    );
+    let before_button = fx.spec();
+    fx.state.dispatch(Action::ExtensionButton {
+        id,
+        widget: "fit".into(),
+    });
+    fx.settle();
+    let left = fx.spec().panels[0].left.clone();
+    assert!(
+        left.range_max.expect("a range") > 100.0,
+        "the button rescaled to the result (200): {left:?}"
+    );
+    fx.undo();
+    assert_eq!(
+        fx.spec(),
+        before_button,
+        "ranges and data come back in one undo"
+    );
+    assert_eq!(fx.values(fx.result()), scaled(50.0));
+}
+
+#[test]
+fn a_button_without_rescale_leaves_the_ranges_alone() {
+    let mut fx = fixture();
+    let id = fx.open();
+    fx.commit(id, 50.0);
+    let before = fx.spec();
+    fx.state.dispatch(Action::ExtensionButton {
+        id,
+        widget: "reset".into(),
+    });
+    fx.settle();
+    assert_eq!(fx.spec(), before);
+}
+
+// -- the result column retouched by hand (T6b) ------------------------------------
+
+#[test]
+fn a_result_retouched_by_hand_asks_and_cancel_writes_nothing() {
+    let mut fx = fixture();
+    let id = fx.open();
+    fx.commit(id, 2.0);
+    let result = fx.result();
+    fx.edit_cells(result, &[9.0, 9.0, 9.0, 9.0]);
+    fx.state.dispatch(Action::ExtensionSetValue {
+        id,
+        widget: "gain".into(),
+        value: ExtensionValue::Number(3.0),
+    });
+    fx.settle();
+    let question = fx.state.extension_overwrite_question().expect("a question");
+    assert_eq!(question.id, id);
+    assert!(question.message.contains("y2"), "{}", question.message);
+    assert_eq!(fx.state.open_dialog(), Some(OpenDialog::Question));
+    assert_eq!(fx.values(result), vec![9.0; 4], "nothing was written yet");
+    fx.state
+        .dispatch(Action::ExtensionAnswer(OverwriteAnswer::Cancel));
+    fx.settle();
+    assert!(fx.state.extension_overwrite_question().is_none());
+    assert_eq!(fx.values(result), vec![9.0; 4], "cancel writes nothing");
+    assert_eq!(
+        fx.slider(id),
+        2.0,
+        "the slider is back to the last written value"
+    );
+    // Overwrite: the column takes the result.
+    fx.state.dispatch(Action::ExtensionSetValue {
+        id,
+        widget: "gain".into(),
+        value: ExtensionValue::Number(3.0),
+    });
+    fx.settle();
+    fx.state
+        .dispatch(Action::ExtensionAnswer(OverwriteAnswer::Overwrite));
+    fx.settle();
+    assert_eq!(fx.values(result), scaled(3.0));
+    // New Column: the retouched column is left alone.
+    fx.edit_cells(result, &[7.0, 7.0, 7.0, 7.0]);
+    fx.state.dispatch(Action::ExtensionSetValue {
+        id,
+        widget: "gain".into(),
+        value: ExtensionValue::Number(4.0),
+    });
+    fx.settle();
+    fx.state
+        .dispatch(Action::ExtensionAnswer(OverwriteAnswer::NewColumn));
+    fx.settle();
+    assert_eq!(fx.values(result), vec![7.0; 4]);
+    assert_eq!(fx.results().len(), 2);
+    assert_eq!(fx.values(fx.result()), scaled(4.0));
+}
+
+#[test]
+fn an_undo_then_a_commit_asks_nothing() {
+    let mut fx = fixture();
+    let id = fx.open();
+    fx.commit(id, 2.0);
+    fx.commit(id, 5.0);
+    fx.undo();
+    fx.commit(id, 7.0);
+    assert!(fx.state.extension_overwrite_question().is_none());
+    assert_eq!(fx.values(fx.result()), scaled(7.0));
+}
+
+#[test]
+fn a_result_column_removed_by_an_undo_is_created_again_and_plotted_again() {
+    let mut fx = fixture();
+    let id = fx.open();
+    fx.commit(id, 2.0);
+    fx.undo();
+    assert!(fx.results().is_empty());
+    assert!(fx.spec().panels[0].series[0].visible);
+    fx.commit(id, 4.0);
+    assert_eq!(fx.results().len(), 1);
+    assert_eq!(fx.values(fx.result()), scaled(4.0));
+    let series = fx.spec().panels[0].series.clone();
+    assert_eq!(series.len(), 2);
+    assert!(!series[0].visible);
+    assert_eq!(series[1].y, fx.result());
+    assert!(fx
+        .state
+        .status()
+        .is_none_or(|s| s.level != StatusLevel::Error));
+}
+
+// -- Data changed (U10) --------------------------------------------------------------
+
+#[test]
+fn an_edited_source_says_data_changed_and_update_writes_once() {
+    let mut fx = fixture();
+    let id = fx.open();
+    fx.commit(id, 2.0);
+    let view = fx.state.extension_view(id).expect("view");
+    assert_ne!(
+        view.status.tone,
+        StatusTone::Warning,
+        "our own write is not a change"
+    );
+    assert!(!view.update.enabled);
+    fx.edit_cells(fx.y, &[10.0, 20.0, 30.0, 40.0]);
+    let view = fx.state.extension_view(id).expect("view");
+    assert_eq!(view.status.text, "Data changed");
+    assert_eq!(view.status.tone, StatusTone::Warning);
+    assert!(view.update.enabled);
+    fx.state.dispatch(Action::ExtensionUpdate(id));
+    fx.settle();
+    assert_eq!(fx.values(fx.result()), vec![20.0, 40.0, 60.0, 80.0]);
+    let view = fx.state.extension_view(id).expect("view");
+    assert_eq!(view.status.text, "Ready");
+    // One entry: a single undo goes back to the previous result.
+    fx.undo();
+    assert_eq!(fx.values(fx.result()), scaled(2.0));
+}
+
+#[test]
+fn our_own_write_is_not_a_change_of_the_data() {
+    let mut fx = fixture();
+    let id = fx.open();
+    fx.commit(id, 2.0);
+    fx.commit(id, 3.0);
+    let view = fx.state.extension_view(id).expect("view");
+    assert_eq!(view.status.text, "Ready");
+    assert_eq!(view.status.tone, StatusTone::Plain);
+}
+
+// -- a new project, a crash, Stop ------------------------------------------------------
+
+fn second_project_file(dir: &Path) -> PathBuf {
+    let mut project = Project::new("Other").expect("project");
+    let root = project.root();
+    let book = project.add_workbook(root, Some("Book9")).expect("book");
+    let sheet = project.tree().children(book).expect("sheets")[0];
+    // Enough columns for their identifiers to cover those of the first project.
+    for name in ["Z1", "Z2", "Z3", "Z4", "Z5", "Z6"] {
+        project
+            .add_column(
+                sheet,
+                None,
+                Some(name),
+                Column::from_f64(&[5.0, 6.0, 7.0, 8.0]),
+            )
+            .expect("column");
+    }
+    let path = dir.join("other.stf");
+    stokesforge_persistence::save(&project, &path).expect("save");
+    path
+}
+
+fn load(fx: &mut Fx, path: &Path) {
+    fx.state.dispatch(Action::OpenProject {
+        path: path.display().to_string(),
+        pending_edits: false,
+    });
+    if fx.state.unsaved_pending().is_some() {
+        fx.state
+            .dispatch(Action::ConfirmUnsaved(UnsavedChoice::Discard));
+    }
+    fx.state.poll_extensions();
+}
+
+#[test]
+fn a_new_project_empties_the_data_keeps_the_process_and_drops_a_late_commit() {
+    let mut fx = fixture();
+    let id = fx.open();
+    fx.commit(id, 2.0);
+    // A commit is posted, the process has not answered yet.
+    fx.state.dispatch(Action::ExtensionSetValue {
+        id,
+        widget: "gain".into(),
+        value: ExtensionValue::Number(8.0),
+    });
+    let other = second_project_file(fx.dir.path());
+    load(&mut fx, &other);
+    let view = fx.state.extension_view(id).expect("view");
+    assert_eq!(view.inputs[0].text, "", "the Data is empty");
+    assert_eq!(fx.starter.starts(), 1, "the process is kept");
+    assert!(!matches!(
+        fx.process().status(),
+        Status::Crashed(_) | Status::Stopped
+    ));
+    assert_eq!(view.place, Place::Free);
+    // The late answer reaches a project it knows nothing about.
+    fx.settle();
+    assert!(!fx.state.snapshot().history.can_undo, "nothing was written");
+    assert!(fx
+        .state
+        .status()
+        .is_none_or(|s| s.level != StatusLevel::Error));
+}
+
+#[test]
+fn a_new_project_forgets_the_result_columns_of_the_old_one() {
+    let mut fx = fixture();
+    let id = fx.open();
+    fx.commit(id, 2.0);
+    let stale_result = fx.result();
+    let other = second_project_file(fx.dir.path());
+    load(&mut fx, &other);
+    // The new project has a column with the identifier of the old result.
+    let tree = fx.state.snapshot().tree.clone();
+    let sheet = tree
+        .walk_all()
+        .into_iter()
+        .find(|n| {
+            matches!(
+                tree.node(*n).map(|x| x.kind()),
+                Some(NodeKind::Worksheet { .. })
+            )
+        })
+        .expect("a sheet");
+    let columns: Vec<NodeId> = tree.children(sheet).expect("columns").to_vec();
+    assert!(columns.contains(&stale_result), "the identifiers collide");
+    let untouched = fx.values(stale_result);
+    fx.state.select_column(sheet, columns[0]);
+    fx.state
+        .dispatch(Action::ExtensionUseSelection { id, sheet });
+    fx.state.dispatch(Action::ExtensionSetValue {
+        id,
+        widget: "gain".into(),
+        value: ExtensionValue::Number(3.0),
+    });
+    fx.settle();
+    assert!(fx.state.extension_overwrite_question().is_none());
+    assert_eq!(
+        fx.values(stale_result),
+        untouched,
+        "a column of the new project is not ours"
+    );
+    let after = fx.state.snapshot().tree.clone();
+    assert_eq!(
+        after.children(sheet).expect("columns").len(),
+        columns.len() + 1,
+        "the result is a new column"
+    );
+}
+
+#[test]
+fn a_crash_clears_the_previews_and_restart_works() {
+    let mut fx = fixture();
+    let id = fx.open();
+    fx.drag(id, 5.0);
+    fx.settle();
+    assert!(fx.state.data_previews().tree.is_some());
+    fx.process().crash("the process ended");
+    fx.state.poll_extensions();
+    assert!(
+        fx.state.data_previews().tree.is_none(),
+        "no preview of a dead process"
+    );
+    let view = fx.state.extension_view(id).expect("view");
+    assert_eq!(view.status.tone, StatusTone::Error);
+    assert!(view.can_restart);
+    // A drag while it is dead is a status, not an error.
+    fx.drag(id, 6.0);
+    fx.state.dispatch(Action::ExtensionRestart(id));
+    assert_eq!(fx.starter.starts(), 2);
+    fx.state.poll_extensions();
+    assert!(!fx.state.extension_view(id).expect("view").can_restart);
+    fx.drag(id, 7.0);
+    fx.settle();
+    assert_eq!(fx.previewed(fx.y), Some(scaled(7.0)));
+}
+
+#[test]
+fn stop_with_a_commit_pending_writes_nothing() {
+    let mut fx = fixture();
+    let id = fx.open();
+    fx.commit(id, 2.0);
+    let slider_before = fx.slider(id);
+    fx.state.dispatch(Action::ExtensionSetValue {
+        id,
+        widget: "gain".into(),
+        value: ExtensionValue::Number(9.0),
+    });
+    fx.state.dispatch(Action::ExtensionStop(id));
+    assert_eq!(fx.process().run_pending(), 0, "the commit was dropped");
+    fx.settle();
+    assert_eq!(fx.values(fx.result()), scaled(2.0));
+    assert_eq!(
+        fx.slider(id),
+        slider_before,
+        "back to the last written value"
+    );
+    let view = fx.state.extension_view(id).expect("view");
+    assert_eq!(view.status.text, "Stopped");
+    assert!(view.can_restart);
+}
+
+#[test]
+fn stop_is_offered_only_after_the_delay() {
+    let mut fx = fixture();
+    let id = fx.open();
+    fx.drag(id, 2.0);
+    assert!(fx.process().take_next().is_some());
+    assert!(!fx.state.extension_view(id).expect("view").can_stop);
+    let long_ago = Instant::now()
+        .checked_sub(Duration::from_secs(10))
+        .expect("a past instant");
+    fx.process().set_busy_since(long_ago);
+    assert!(fx.state.extension_view(id).expect("view").can_stop);
+}
+
+#[test]
+fn closing_during_a_commit_writes_nothing_and_says_so_in_orange() {
+    let mut fx = fixture();
+    let id = fx.open();
+    fx.state.dispatch(Action::ExtensionSetValue {
+        id,
+        widget: "gain".into(),
+        value: ExtensionValue::Number(4.0),
+    });
+    fx.state.dispatch(Action::ExtensionClose(id));
+    assert!(fx.state.extension_ids().is_empty());
+    fx.state.poll_extensions();
+    assert!(fx.results().is_empty());
+    let message = fx.state.status().expect("a message");
+    assert_eq!(message.level, StatusLevel::Warning);
+}
+
+// -- several instances, one column ----------------------------------------------------------
+
+#[test]
+fn two_extensions_on_one_column_draw_the_latest_gesture() {
+    let mut fx = fixture();
+    let other_file = fx.dir.path().join("extensions").join("gain2.py");
+    std::fs::write(&other_file, "").expect("file");
+    let a = fx.open();
+    fx.state.select_column(fx.sheet, fx.y);
+    fx.state.dispatch(Action::ExtensionOpen {
+        path: other_file.clone(),
+        sheet: Some(fx.sheet),
+    });
+    fx.state.dispatch(Action::ExtensionTrust(true));
+    fx.state.poll_extensions();
+    let ids = fx.state.extension_ids();
+    assert_eq!(ids.len(), 2);
+    let b = ids[1];
+    fx.drag(a, 2.0);
+    fx.settle();
+    assert_eq!(fx.previewed(fx.y), Some(scaled(2.0)));
+    fx.drag(b, 3.0);
+    fx.settle();
+    assert_eq!(
+        fx.previewed(fx.y),
+        Some(scaled(3.0)),
+        "the later gesture wins"
+    );
+    // `a` starts a new gesture after `b`'s: it is the latest now.
+    fx.state.dispatch(Action::ExtensionCancelDrag(a));
+    fx.drag(a, 4.0);
+    fx.settle();
+    assert_eq!(
+        fx.previewed(fx.y),
+        Some(scaled(4.0)),
+        "and the one after it"
+    );
+}
+
+// -- opening ------------------------------------------------------------------------------------
+
+#[test]
+fn a_project_with_notes_opens_no_process() {
+    let mut fx = fixture();
+    let mut project = Project::new("Noted").expect("project");
+    let root = project.root();
+    let book = project.add_workbook(root, Some("Book1")).expect("book");
+    let sheet = project.tree().children(book).expect("sheets")[0];
+    let mut notes = ExtensionNoteEntry::new();
+    notes.insert("gain".into(), NoteValue::Number(3.0));
+    let mut meta = ColumnMeta::default();
+    meta.extension_notes.insert("gain".into(), notes);
+    let column = project
+        .add_column(sheet, None, Some("Y"), Column::from_f64(&Y))
+        .expect("y");
+    project.set_column_meta(column, meta).expect("meta");
+    let path = fx.dir.path().join("noted.stf");
+    stokesforge_persistence::save(&project, &path).expect("save");
+    load(&mut fx, &path);
+    fx.state.poll_extensions();
+    assert_eq!(fx.starter.starts(), 0, "no process was started");
+    assert!(fx.state.extension_ids().is_empty());
+}
+
+#[test]
+fn an_unconfirmed_file_asks_once_and_the_confirmation_is_remembered() {
+    let language = i18n::test_language(Language::English);
+    let dir = tempfile::tempdir().expect("dir");
+    let (project, sheet, _, y, _) = project();
+    let session = Session::spawn(project, None).expect("session");
+    let file = dir.path().join("fresh.py");
+    std::fs::write(&file, "").expect("file");
+    let preferences_path = dir.path().join("preferences.json");
+    let make = |session: &Session| {
+        let mut state = AppState::new_with_preferences(
+            session.handle(),
+            String::new(),
+            Preferences::load_from(Some(preferences_path.clone())),
+        )
+        .expect("state");
+        let starter = FakeStarter::new();
+        starter.set_setup(|p| p.set_ui(Some(Ok(gain_ui("Gain")))));
+        state.set_extension_starter(starter.clone());
+        (state, starter)
+    };
+    let (mut state, starter) = make(&session);
+    state.select_column(sheet, y);
+    state.dispatch(Action::ExtensionOpen {
+        path: file.clone(),
+        sheet: Some(sheet),
+    });
+    let question = state.extension_trust_question().expect("a question");
+    assert_eq!(question.path, file);
+    assert_eq!(starter.starts(), 0, "nothing runs before the answer");
+    assert_eq!(state.open_dialog(), Some(OpenDialog::Question));
+    state.dispatch(Action::ExtensionTrust(true));
+    assert_eq!(starter.starts(), 1);
+    assert!(state.extension_trust_question().is_none());
+    assert!(Preferences::load_from(Some(preferences_path.clone()))
+        .confirmed_extensions()
+        .contains(&confirmation_key(&file)));
+    // The same file, in another run of the application: no question.
+    let (mut again, starter) = make(&session);
+    again.dispatch(Action::ExtensionOpen {
+        path: file.clone(),
+        sheet: None,
+    });
+    assert!(again.extension_trust_question().is_none());
+    assert_eq!(starter.starts(), 1);
+    drop(language);
+}
+
+#[test]
+fn a_refused_confirmation_starts_nothing_and_a_file_open_twice_comes_to_the_front() {
+    let mut fx = fixture();
+    let fresh = fx.dir.path().join("extensions").join("fresh.py");
+    std::fs::write(&fresh, "").expect("file");
+    fx.state.dispatch(Action::ExtensionOpen {
+        path: fresh,
+        sheet: None,
+    });
+    fx.state.dispatch(Action::ExtensionTrust(false));
+    assert_eq!(fx.starter.starts(), 0);
+    let id = fx.open();
+    assert_eq!(fx.state.take_extension_to_front(), Some(id));
+    assert_eq!(fx.state.take_extension_to_front(), None);
+    fx.state.dispatch(Action::ExtensionOpen {
+        path: fx.file.clone(),
+        sheet: None,
+    });
+    assert_eq!(fx.starter.starts(), 1, "no second window of the same file");
+    assert_eq!(fx.state.take_extension_to_front(), Some(id));
+}
+
+#[test]
+fn a_process_that_cannot_start_is_a_message_not_an_error() {
+    let mut fx = fixture();
+    fx.starter.refuse_next("no interpreter");
+    fx.state.dispatch(Action::ExtensionOpen {
+        path: fx.file.clone(),
+        sheet: None,
+    });
+    assert!(fx.state.extension_ids().is_empty());
+    let message = fx.state.status().expect("a message");
+    assert_eq!(message.level, StatusLevel::Error);
+}
+
+// -- the panel and the menu -------------------------------------------------------------------------
+
+#[test]
+fn the_panel_shows_the_data_the_widgets_and_the_status() {
+    let mut fx = fixture();
+    let id = fx.open();
+    let view = fx.state.extension_view(id).expect("view");
+    assert_eq!(view.title, "Gain");
+    assert_eq!(view.place, Place::Free);
+    assert_eq!(view.inputs[0].label, "Curve");
+    assert_eq!(view.inputs[0].text, "Book1 › Real");
+    assert_eq!(view.status.text, "Ready");
+    assert_eq!(view.widgets.len(), 3);
+    assert!(matches!(
+        &view.widgets[1],
+        WidgetView::Button { id, availability, .. } if id == "fit" && availability.enabled
+    ));
+    // Busy: "Computing…".
+    fx.drag(id, 3.0);
+    assert!(fx.process().take_next().is_some());
+    assert_eq!(
+        fx.state.extension_view(id).expect("view").status.text,
+        "Computing…"
+    );
+}
+
+#[test]
+fn without_data_the_buttons_say_why_they_are_disabled() {
+    let mut fx = fixture();
+    fx.state.dispatch(Action::ExtensionOpen {
+        path: fx.file.clone(),
+        sheet: None,
+    });
+    fx.state.poll_extensions();
+    let id = fx.state.extension_ids()[0];
+    let view = fx.state.extension_view(id).expect("view");
+    assert_eq!(view.inputs[0].text, "");
+    assert_eq!(view.status.text, "Choose the data");
+    match &view.widgets[1] {
+        WidgetView::Button { availability, .. } => {
+            assert!(!availability.enabled);
+            assert_eq!(
+                availability.reason.as_deref(),
+                Some("Choose the data first")
+            );
+        }
+        other => panic!("a button, got {other:?}"),
+    }
+    // A drag with no data is not a gesture: no job leaves.
+    fx.drag(id, 3.0);
+    assert_eq!(fx.process().run_pending(), 0);
+    // Use Selection fills it.
+    fx.state.select_column(fx.sheet, fx.y);
+    fx.state.dispatch(Action::ExtensionUseSelection {
+        id,
+        sheet: fx.sheet,
+    });
+    assert_eq!(
+        fx.state.extension_view(id).expect("view").inputs[0].text,
+        "Book1 › Real"
+    );
+}
+
+#[test]
+fn an_attached_panel_chooses_among_the_curves_and_falls_back_to_a_window() {
+    let mut fx = fixture();
+    let id = fx.open();
+    assert!(!fx.state.extension_attach_availability(id, None).enabled);
+    assert!(
+        fx.state
+            .extension_attach_availability(id, Some(fx.graph))
+            .enabled
+    );
+    fx.state.dispatch(Action::ExtensionAttach {
+        id,
+        graph: fx.graph,
+    });
+    let view = fx.state.extension_view(id).expect("view");
+    assert_eq!(view.place, Place::Attached { graph: fx.graph });
+    assert_eq!(view.curves.len(), 1);
+    assert_eq!(view.curves[0].label, "Curve");
+    assert!(view.curves[0].selected);
+    fx.commit(id, 2.0);
+    // The hidden source stays the choice; the result is not offered.
+    let view = fx.state.extension_view(id).expect("view");
+    assert_eq!(view.curves.len(), 1);
+    assert_eq!(view.curves[0].column, fx.y);
+    fx.state.dispatch(Action::ExtensionDetach(id));
+    assert_eq!(
+        fx.state.extension_view(id).expect("view").place,
+        Place::Free
+    );
+    // A graph that disappears frees the panel.
+    fx.state.dispatch(Action::ExtensionAttach {
+        id,
+        graph: fx.graph,
+    });
+    fx.state.dispatch(Action::DeleteObjects(vec![fx.graph]));
+    fx.state.poll_extensions();
+    assert_eq!(
+        fx.state.extension_view(id).expect("view").place,
+        Place::Free
+    );
+}
+
+#[test]
+fn the_menu_lists_the_folder_and_says_why_it_is_empty() {
+    let mut fx = fixture();
+    let menu = fx.state.extensions_menu();
+    assert_eq!(menu.title, "Extensions");
+    assert_eq!(menu.entries.len(), 1);
+    assert_eq!(menu.entries[0].name, "gain");
+    assert_eq!(menu.entries[0].path, fx.file);
+    assert!(menu.empty.is_none());
+    assert_eq!(menu.open_file_label, "Open File…");
+    assert_eq!(menu.open_folder_label, "Open Extensions Folder");
+    let empty = fx.dir.path().join("nothing");
+    fx.state.set_extensions_folder(Some(empty.clone()));
+    let menu = fx.state.extensions_menu();
+    assert!(menu.entries.is_empty());
+    let (line, reason) = menu.empty.expect("an empty line");
+    assert_eq!(line, "No extensions");
+    assert!(!reason.is_empty());
+    assert_eq!(
+        fx.state.open_extensions_folder_action(),
+        Some(Action::OpenFolder(empty))
+    );
+}
+
+#[test]
+fn a_broken_panel_is_a_message_in_the_window_and_the_process_stays() {
+    let mut fx = fixture();
+    fx.starter.set_setup(|process| {
+        process.set_ui(Some(UiDescription::parse(&json!({
+            "version": 1,
+            "widgets": [{ "type": "knob", "id": "k", "label": "K" }]
+        }))));
+    });
+    let id = fx.open();
+    let view = fx.state.extension_view(id).expect("view");
+    assert_eq!(view.status.tone, StatusTone::Error);
+    assert!(view.status.text.contains("knob"), "{}", view.status.text);
+    assert!(view.widgets.is_empty());
+    assert!(!matches!(fx.process().status(), Status::Crashed(_)));
+}
+
+#[test]
+fn a_tool_error_is_a_red_status_with_the_log() {
+    let mut fx = fixture();
+    let id = fx.open();
+    fx.process().set_compute(|_| FakeReply::Failure {
+        kind: "tool_error".into(),
+        message: "Traceback…".into(),
+    });
+    fx.state.dispatch(Action::ExtensionSetValue {
+        id,
+        widget: "gain".into(),
+        value: ExtensionValue::Number(3.0),
+    });
+    fx.settle();
+    let view = fx.state.extension_view(id).expect("view");
+    assert_eq!(view.status.tone, StatusTone::Error);
+    assert!(view.log_path.is_some());
+    assert!(fx.results().is_empty());
+    assert!(!matches!(fx.process().status(), Status::Crashed(_)));
+}
+
+#[test]
+fn a_commit_is_one_job_and_a_drag_is_previews_only() {
+    let mut fx = fixture();
+    let id = fx.open();
+    fx.drag(id, 2.0);
+    fx.settle();
+    fx.state.dispatch(Action::ExtensionRelease(id));
+    fx.settle();
+    let purposes = fx.process().left_purposes();
+    assert_eq!(purposes, vec![Purpose::Preview, Purpose::Commit]);
+}

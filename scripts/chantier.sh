@@ -360,6 +360,10 @@ release_wt() {
         return 1
     fi
     ignored="$(git -C "$wt" status --porcelain --ignored | grep '^!! ' | grep -vx '!! target/' | grep -vE '^!! (.*/)?__pycache__/$' || true)"
+    # The link to the main checkout's interpreter that `try.sh --python` makes (#616): removing it removes nothing else.
+    if [ -L "$wt/vendor/python/extracted" ]; then
+        ignored="$(printf '%s\n' "$ignored" | grep -vx '!! vendor/python/extracted' || true)"
+    fi
     if [ -n "$ignored" ]; then
         printf 'release: %s has ignored files other than target/, nothing removed:\n%s\n' "$wt" "$ignored" >&2
         return 1

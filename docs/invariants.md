@@ -66,7 +66,11 @@ A third follow-up inside the rule (#616): the write of an extension's result is
 into one macro labelled `HistoryLabel::Extension` made of existing commands
 (`AddColumn`, `SetCells`, `SetColumnMeta`), checked before the first write. The
 notes of an extension about a column go through `SetColumnMeta` too: no
-direct primitive.
+direct primitive. The plot, hide and rescale steps that go with a result (#617)
+ride in the same entry as a `FollowUp` closure whose commands are restricted to
+`EditPlotSpec` and `SetPlotSpec`; the values an extension **previews** while a
+setting is dragged never enter the model: `Tree::previewed` builds a tree for
+drawing only (`docs/rendering.md`).
 
 **To read**: `stokesforge-core/src/project.rs` (head), `stokesforge-session/src/lib.rs`
 (head).

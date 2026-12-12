@@ -195,6 +195,10 @@ pub struct Reply {
     pub outputs: Vec<(String, Vec<f64>)>,
     /// Settings recorded as notes.
     pub notes: Option<serde_json::Map<String, serde_json::Value>>,
+    /// Output name to the `inputs` id of the declared UI it replaces.
+    pub replaces: Vec<(String, String)>,
+    /// Ask the host to rescale the axes.
+    pub rescale: bool,
 }
 
 /// A tool failure, sent back as an `error` message (the process goes on).
@@ -241,10 +245,24 @@ fn send(out: &mut File, message: &ChildMessage, block: &[f64]) -> Result<(), Fra
     Ok(())
 }
 
-/// Handshake, then the frame loop, until `shutdown`. `tools` is announced in
+/// Like [`serve_described`], for an extension that declares no panel.
+pub fn serve<H>(channel: Channel, tools: Vec<String>, handler: H) -> Result<(), ServeError>
+where
+    H: FnMut(RunRequest) -> Result<Reply, ToolFailure>,
+{
+    serve_described(channel, tools, None, handler)
+}
+
+/// Handshake, then the frame loop, until `shutdown`. `tools` and `ui` (the
+/// description of the panel, plain JSON the host validates) are announced in
 /// the child's `hello`. `handler` runs one tool at a time, on this thread; a
 /// panic of the handler becomes an `error` of kind `panic`.
-pub fn serve<H>(channel: Channel, tools: Vec<String>, mut handler: H) -> Result<(), ServeError>
+pub fn serve_described<H>(
+    channel: Channel,
+    tools: Vec<String>,
+    ui: Option<serde_json::Value>,
+    mut handler: H,
+) -> Result<(), ServeError>
 where
     H: FnMut(RunRequest) -> Result<Reply, ToolFailure>,
 {
@@ -255,6 +273,7 @@ where
         &ChildMessage::Hello {
             protocol: PROTOCOL,
             tools: Some(tools),
+            ui,
         },
         &[],
     )?;
@@ -374,6 +393,11 @@ where
         .map(|(name, values)| OutputHeader {
             name: name.clone(),
             len: values.len(),
+            replaces: reply
+                .replaces
+                .iter()
+                .find(|(output, _)| output == name)
+                .map(|(_, input)| input.clone()),
         })
         .collect();
     let block: Vec<f64> = reply.outputs.into_iter().flat_map(|(_, v)| v).collect();
@@ -382,6 +406,7 @@ where
             request_id: run.request_id,
             outputs: headers,
             notes: reply.notes,
+            rescale: reply.rescale,
         },
         block,
     ))

@@ -1161,6 +1161,22 @@ impl Column {
         }
     }
 
+    /// The same column with another shared `f64` buffer and nothing else
+    /// changed (type, metadata and **version** included): the preview of
+    /// #617, which draws values the model does not hold. `None` for a mixed
+    /// column. Zero copy: the buffer is the one given.
+    pub(crate) fn with_preview_values(&self, values: Arc<Vec<f64>>) -> Option<Column> {
+        match self.values {
+            ColumnValues::Float(_) => Some(Column {
+                column_type: self.column_type,
+                values: ColumnValues::Float(values),
+                meta: self.meta.clone(),
+                version: self.version,
+            }),
+            ColumnValues::Mixed(_) => None,
+        }
+    }
+
     /// Writes `block` starting at row `start`, extending the column if needed;
     /// the extension fills any gaps with the missing value. Returns the overwritten
     /// values (only the part of `block` that covers existing rows) and the

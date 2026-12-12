@@ -74,10 +74,12 @@ fn double_job(f: &Fixture, handle: &SessionHandle) -> WriteJob {
         epoch: snapshot.epoch,
         reads: vec![(f.a, version)],
         targets: vec![("twice".into(), OutputTarget::NewColumn { sheet: f.sheet })],
+        follow_up: None,
     };
     let out = vec![OutputData {
         name: "twice".into(),
         values: vec![2.0, 4.0, 6.0],
+        replaces: None,
     }];
     WriteJob {
         write: build_write(&declaration, out, None).expect("write"),

@@ -54,6 +54,18 @@ pub fn log_dir() -> Option<PathBuf> {
     log_dir_from(std::env::var_os(CONFIG_DIR_VARIABLE))
 }
 
+/// The folder the Extensions menu lists (#617): `extensions/` in
+/// [`config_dir`]. The user puts `.py` files there; nothing is created by
+/// listing it.
+pub fn extensions_dir() -> Option<PathBuf> {
+    extensions_dir_from(std::env::var_os(CONFIG_DIR_VARIABLE))
+}
+
+/// [`extensions_dir`] for a given variable value.
+pub fn extensions_dir_from(variable: Option<OsString>) -> Option<PathBuf> {
+    config_dir_from(variable).map(|dir| dir.join("extensions"))
+}
+
 /// [`log_dir`] for a given variable value.
 pub fn log_dir_from(variable: Option<OsString>) -> Option<PathBuf> {
     match explicit(variable) {
@@ -133,6 +145,19 @@ mod tests {
         let data = system_dirs().unwrap().data_dir().join("recovery");
         assert_eq!(recovery_dir_from(None), Some(data.clone()));
         assert_eq!(recovery_dir_from(Some(OsString::new())), Some(data));
+    }
+
+    #[test]
+    fn extensions_live_in_the_configuration_folder() {
+        let folder = std::env::temp_dir().join("profile");
+        assert_eq!(
+            extensions_dir_from(Some(folder.clone().into_os_string())),
+            Some(folder.join("extensions"))
+        );
+        assert_eq!(
+            extensions_dir_from(None),
+            Some(system_config_dir().join("extensions"))
+        );
     }
 
     #[test]

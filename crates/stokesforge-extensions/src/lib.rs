@@ -7,8 +7,12 @@
 //!
 //! - [`frame`], [`message`], [`handshake`]: the framed protocol over the
 //!   child's stdin/stdout (read their documentation to implement a child);
+//! - [`ui`]: the description of the panel an extension may declare (#617);
 //! - [`launch`]: the one function that starts the process;
 //! - [`host`]: reader and writer threads, mailbox, status, stop;
+//! - [`process`]: the process behind a trait, so that the application state is
+//!   tested without a child binary (an in-memory `fake` under the feature
+//!   `test-support`);
 //! - [`child`]: the Rust half of the child side, shared with the fake child
 //!   (`stokesforge-fake-extension`) of the tests and with the application's
 //!   `--extension-host` mode;
@@ -30,3 +34,8 @@ pub mod handshake;
 pub mod host;
 pub mod launch;
 pub mod message;
+pub mod process;
+pub mod ui;
+
+#[cfg(feature = "test-support")]
+pub mod fake;

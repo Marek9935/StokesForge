@@ -26,6 +26,7 @@ use crate::name::{
 };
 use crate::node::{containment_message, Node, NodeKind};
 use crate::path::{format_path, parse_path, ObjectPath};
+use crate::preview::PreviewSet;
 use crate::transpose::TransposeLink;
 
 /// Readable form of a sequence of folders for error messages, `/` for
@@ -101,6 +102,33 @@ impl Tree {
             transposes: BTreeMap::new(),
             manual_order: BTreeSet::new(),
         }
+    }
+
+    /// The tree **as drawn** while an extension previews a value (#617): the
+    /// columns of `previews` that apply (see [`PreviewSet::entry_for`]) show
+    /// the previewed values, everything else is shared with `self`. `None` when
+    /// no entry applies, so the caller keeps the tree it has.
+    ///
+    /// Cheap: the map of `Arc<Node>` is cloned (16-byte pairs), the replaced
+    /// columns share the previewed buffers (no value is copied). It never
+    /// touches `self` nor the `Project`: for **drawing only** (never export,
+    /// axis computation, save or the grid).
+    pub fn previewed(&self, previews: &PreviewSet, epoch: u64) -> Option<Tree> {
+        let mut shown: Option<Tree> = None;
+        for (id, values) in previews.applicable(self, epoch) {
+            let Some(node) = self
+                .nodes
+                .get(&id)
+                .and_then(|n| n.with_preview_values(values))
+            else {
+                continue;
+            };
+            shown
+                .get_or_insert_with(|| self.clone())
+                .nodes
+                .insert(id, Arc::new(node));
+        }
+        shown
     }
 
     /// True if `folder` is shown in model order (#425) instead of sorted.

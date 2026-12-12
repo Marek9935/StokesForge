@@ -24,6 +24,10 @@ without a message, see `docs/persistence.md`).
 
 ## [Unreleased]
 
+### Added
+
+- An Extensions menu (#617) opens Python extensions: a small panel with sliders, number fields, lists and buttons that the extension declares, as a free window or as a band at the right of a graph. Dragging a slider previews the result in the graph; letting go writes it once, one Ctrl+Z takes it back. The first time a file is opened, StokesForge asks. The slider is the one exception to the no-slider rule and always has its number field beside it.
+
 ### Fixed
 
 - Bold and Italic work with the embedded Fira Sans and Libertinus Sans (#584), on screen and in the PNG, SVG and PDF exports: their Bold, Italic (and, for Fira Sans, Bold Italic) files are now embedded. Text that already carried bold or italic markup in these fonts now draws bold or italic, and bold text is wider: a figure of **Fixed** size can grow. Libertinus Sans has no Bold Italic: both together draw the Italic at regular weight.

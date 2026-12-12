@@ -13,6 +13,12 @@ name = "stokesforge-fake-extension"
 path = "src/bin/fake_extension.rs"
 doc = false
 
+[features]
+default = []
+# An in-memory extension process (`fake`) for the tests of the crates above.
+# Never in a normal build.
+test-support = []
+
 [dependencies]
 stokesforge-id = { path = "../stokesforge-id" }
 stokesforge-session = { path = "../stokesforge-session" }

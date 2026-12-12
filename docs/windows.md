@@ -85,6 +85,7 @@ mandatory, S-F10).
 | **Save?** | `modal_save_changes` | `SaveChanges` | `[Discard Changes] [message] [Cancel] [Save]` | unsaved project |
 | **Serious failure** (S-M8) | `modal_alert` | `Alert` | `[action] [message] [Close]` | failure with a possible action |
 | **Content window** (non-modal) | `window_chrome::show_floating_window` | none | none | workbook, graph, matrix, note, Script Settings |
+| **Extension panel** (non-modal, #617) | `extension_panel::panel_contents`, in `show_floating_window` (free) or in a band of `graph_view_contents` (attached) | none | the panel's own (extension buttons, status, Attach) | the panel of an open extension |
 
 The first five building block rows all go through the same body
 `modal_frame` (same frame, same title bar, same blocking of the rest of
@@ -150,6 +151,8 @@ emptied (`blocking_confirmations`). All of Small class (480 x 170).
 | Delete a backup copy | `Confirm` | `stokesforge_recovery_delete` | Delete on a row of the recovery window (`pending_recovery_delete`, #317); the recovery window stays underneath |
 | Run a dropped script (#552) | `Confirm` | `stokesforge_script_drop` | a `.py` or `.pyst` file dropped on a window (`pending_script_drop`); `[Cancel] [Run]`, Cancel default; names the file and its folder and says a script can change the project and write files. **S-F3 justification**: what a script writes outside the project (files on the disk) is not undone by Ctrl+Z. Refused with a message, no dialog, when several scripts come together, while a script runs, without Python, with the import window or the Origin chooser open (Graph Properties open already refuses every drop) |
 | Axis of a row drop | `Choice` | `stokesforge_row_drop` | dragging rows onto a graph that already has an X axis (`pending_row_drop`) |
+| Open an extension for the first time (#617) | `Confirm` | `stokesforge_extension_trust` | an extension file never opened (`extension_trust_question`); `[Cancel] [Open]`, Cancel default; says the file is Python that runs on this computer with the user's rights. **S-F3 justification**: what a file runs on the machine is not undone by Ctrl+Z. The answer remembers the file's canonical path in the preferences |
+| Result edited by hand (#617) | `Choice` | `stokesforge_extension_overwrite` | the result column of an extension was edited since its last write (`extension_overwrite_question`); `[New Column] [Cancel] [Overwrite]`: no answer is "yes"; Cancel puts the sliders back to the last written values |
 
 The alerts (failure, low R², lost session) share the identifier
 `stokesforge_alert`: only one at a time.
@@ -168,6 +171,22 @@ minimum 220 x 140. Opening: `open_tab` (`window_stack.rs`), from the Project Man
 second opening on the same entry brings the window to the front without
 duplicating it. Opening a project (startup, File > Open, Recover Projects) restores
 its saved windows (#513). Each new window is offset in a cascade.
+
+**Extension panels (#617).** The panel of an open extension is not a `Tab` (every
+tab is a node window saved in the `.stf`; an extension is a tool, never saved):
+`StokesForgeApp::extension_windows` is a list of its own, painted by
+`show_extension_windows` through `show_floating_window` after the workspace, and
+kept out of `sync_floating_tabs_order_to_top_layer`. The **content** is drawn
+once, by `extension_panel::panel_contents`, in two places: the free window above
+and the **band**, a right strip (300 pt) that `graph_view_contents` cuts from the
+available area of the graph (floating, maximised and detached graphs alike;
+hidden in the Page Layout Mode; several bands of one graph stack in the strip).
+The views and the preview tree reach a window that has no `AppState` of its own
+through the context (`extension_panel::publish`, by the root and by each
+detached graph pass); a band acts through the `actions` of its pass, so a detached
+graph applies a release in its own pass and wakes the root. The slider is
+`slider_field.rs`, the only `egui::Slider` of the application, always beside its
+`number_field` (exception to S-N12).
 
 **Script Settings (#548).** The twin of the note, for the TOML a script reads
 (`app/settings_contents.rs`, opened with a double-click or Enter in the Project

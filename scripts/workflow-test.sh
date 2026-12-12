@@ -308,7 +308,7 @@ export SF_ISSUES_JSON="$tmp/none.json"
 
 # --release: merged and clean, nothing else removed first; one fixed French line.
 exclude="$(git rev-parse --absolute-git-dir)/info/exclude"
-printf 'junk.log\ntarget/\n__pycache__/\n' >> "$exclude"
+printf 'junk.log\ntarget/\n__pycache__/\nvendor/python/extracted\n' >> "$exclude"
 kept() { [ -d "$S/feature$1" ] && git rev-parse --verify -q "feature/$1-x" > /dev/null; }
 wtadd 40; git -C "$S/feature40" -c user.name=t -c user.email=t@t commit -q --allow-empty -m unmerged
 wtadd 41; touch "$S/feature41/new.txt"
@@ -357,6 +357,15 @@ mkdir "$S/feature44/target"; touch "$S/feature44/target/x"
 mkdir "$S/feature44/__pycache__"; touch "$S/feature44/__pycache__/x.pyc"
 "$here/chantier.sh" --no-trial --release 44 | grep -q '^Couleur .* libérée\.$' || fail "release with target/ and __pycache__/"
 [ ! -e "$S/feature44" ] || fail "target/ or __pycache__/ blocked the release"
+# The interpreter link of `try.sh --python` (#616) does not block either, and its target survives.
+# As in the repository, vendor/python holds tracked files, so git names the link itself.
+mkdir -p vendor/python; : > vendor/python/lock.env
+git add vendor/python/lock.env; git -c user.name=t -c user.email=t@t commit -q -m "vendor/python"
+SF_ISSUE_TITLE="Link" "$here/chantier.sh" 45 > /dev/null
+mkdir -p "$tmp/interp" "$S/feature45/vendor/python"; : > "$tmp/interp/keep"
+ln -s "$tmp/interp" "$S/feature45/vendor/python/extracted"
+"$here/chantier.sh" --no-trial --release 45 | grep -q '^Couleur .* libérée\.$' || fail "release with the interpreter link"
+[ ! -e "$S/feature45" ] && [ -e "$tmp/interp/keep" ] || fail "the interpreter link blocked the release or its target was removed"
 for k in 40 41 42 43; do git worktree remove --force "$S/feature$k"; done
 git branch -q -D feature/40-x feature/41-x feature/42-x feature/43-x feature/30d-x feature/44-target 2> /dev/null || true
 

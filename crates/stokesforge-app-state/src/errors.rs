@@ -349,6 +349,9 @@ pub mod session {
 
 /// Errors of the write of an extension's result (#616, `stokesforge-session`).
 pub mod extension {
+    use stokesforge_extensions::client::DeclareError;
+    use stokesforge_extensions::launch::LaunchError;
+    use stokesforge_extensions::ui::{DescribeError, InvalidReason};
     use stokesforge_session::{ExtensionWriteError, NotWritableReason};
 
     use crate::tr;
@@ -374,7 +377,129 @@ pub mod extension {
             ),
             ExtensionWriteError::NonFinite => tr!("error-extension-non-finite"),
             ExtensionWriteError::Panicked => tr!("error-extension-panicked"),
+            ExtensionWriteError::FollowUpRefused { .. } => tr!("error-extension-panicked"),
             ExtensionWriteError::Session(error) => super::session::error_message(error),
+        }
+    }
+
+    /// The sentence of a [`LaunchError`] (the process could not start).
+    pub fn launch_message(error: &LaunchError) -> String {
+        match error {
+            LaunchError::Log { source, .. } => {
+                tr!(
+                    "error-extension-log",
+                    cause = super::io::error_message(source)
+                )
+            }
+            LaunchError::Spawn { source, .. } => tr!(
+                "error-extension-launch",
+                cause = super::io::error_message(source)
+            ),
+        }
+    }
+
+    /// The sentence of a [`DescribeError`] (the panel the extension declared is
+    /// refused).
+    pub fn describe_message(error: &DescribeError) -> String {
+        match error {
+            DescribeError::NewerVersion { .. } => tr!("error-extension-ui-newer"),
+            DescribeError::UnknownWidget { kind, index } => tr!(
+                "error-extension-ui-unknown-widget",
+                kind = kind.as_str(),
+                position = i64::try_from(index + 1).unwrap_or(i64::MAX)
+            ),
+            DescribeError::Invalid { what, reason } => tr!(
+                "error-extension-ui-invalid",
+                what = what.as_str(),
+                reason = reason_message(reason)
+            ),
+        }
+    }
+
+    fn reason_message(reason: &InvalidReason) -> String {
+        match reason {
+            InvalidReason::Malformed(detail) => {
+                tr!("error-extension-ui-malformed", detail = detail.as_str())
+            }
+            InvalidReason::DuplicateId(id) => {
+                tr!("error-extension-ui-duplicate-id", id = id.as_str())
+            }
+            InvalidReason::EmptyId => tr!("error-extension-ui-empty-id"),
+            InvalidReason::EmptyLabel => tr!("error-extension-ui-empty-label"),
+            InvalidReason::EmptyRange => tr!("error-extension-ui-empty-range"),
+            InvalidReason::NotFinite => tr!("error-extension-ui-not-finite"),
+            InvalidReason::BadStep => tr!("error-extension-ui-bad-step"),
+            InvalidReason::DefaultOutOfBounds => tr!("error-extension-ui-default-out"),
+            InvalidReason::EmptyOptions => tr!("error-extension-ui-empty-options"),
+            InvalidReason::DuplicateOption(option) => {
+                tr!(
+                    "error-extension-ui-duplicate-option",
+                    option = option.as_str()
+                )
+            }
+        }
+    }
+
+    /// What kind of failure a tool reported (the `kind` of the wire).
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub enum ToolFailureKind {
+        /// The tool raised an exception.
+        ToolError,
+        /// The tool was run on a column the process does not hold.
+        UnknownSlot,
+        /// The tool does not exist in the file.
+        UnknownTool,
+        /// The process panicked while running the tool.
+        Panic,
+        /// This build cannot run extensions.
+        Unsupported,
+        /// The protocol of the extension is not the application's.
+        ProtocolMismatch,
+        /// Any other kind: its raw name.
+        Other(String),
+    }
+
+    impl ToolFailureKind {
+        /// Reads the `kind` of a wire error.
+        pub fn parse(kind: &str) -> Self {
+            match kind {
+                "tool_error" => Self::ToolError,
+                "unknown_slot" => Self::UnknownSlot,
+                "unknown_tool" => Self::UnknownTool,
+                "panic" => Self::Panic,
+                "unsupported" => Self::Unsupported,
+                "protocol_mismatch" => Self::ProtocolMismatch,
+                other => Self::Other(other.to_string()),
+            }
+        }
+    }
+
+    /// The sentence of a tool failure. The detail (a traceback) stays in the
+    /// log file of the extension.
+    pub fn tool_message(kind: &ToolFailureKind) -> String {
+        match kind {
+            ToolFailureKind::ToolError => tr!("error-extension-tool"),
+            ToolFailureKind::UnknownSlot => tr!("error-extension-tool-data"),
+            ToolFailureKind::UnknownTool => tr!("error-extension-tool-missing"),
+            ToolFailureKind::Panic => tr!("error-extension-tool-panic"),
+            ToolFailureKind::Unsupported => tr!("error-extension-unsupported"),
+            ToolFailureKind::ProtocolMismatch => tr!("error-extension-protocol"),
+            ToolFailureKind::Other(kind) => tr!("error-extension-tool-other", kind = kind.as_str()),
+        }
+    }
+
+    /// The sentence of a result that does not match what the tool declared.
+    pub fn declare_message(error: &DeclareError) -> String {
+        match error {
+            DeclareError::UnknownOutput { name } => {
+                tr!("error-extension-output-unknown", name = name.as_str())
+            }
+            DeclareError::MissingOutput { name } => {
+                tr!("error-extension-output-missing", name = name.as_str())
+            }
+            DeclareError::BadNote { setting } => {
+                tr!("error-extension-note", setting = setting.as_str())
+            }
         }
     }
 
@@ -383,6 +508,81 @@ pub mod extension {
         use super::*;
         use stokesforge_core::NodeId;
         use stokesforge_session::SessionError;
+
+        #[test]
+        fn every_panel_refusal_has_its_sentence_and_no_jargon() {
+            let _language = crate::i18n::test_language(crate::i18n::Language::English);
+            let reasons = [
+                InvalidReason::Malformed("x".into()),
+                InvalidReason::DuplicateId("a".into()),
+                InvalidReason::EmptyId,
+                InvalidReason::EmptyLabel,
+                InvalidReason::EmptyRange,
+                InvalidReason::NotFinite,
+                InvalidReason::BadStep,
+                InvalidReason::DefaultOutOfBounds,
+                InvalidReason::EmptyOptions,
+                InvalidReason::DuplicateOption("o".into()),
+            ];
+            let mut errors = vec![
+                DescribeError::NewerVersion {
+                    found: 2,
+                    supported: 1,
+                },
+                DescribeError::UnknownWidget {
+                    kind: "knob".into(),
+                    index: 2,
+                },
+            ];
+            errors.extend(reasons.into_iter().map(|reason| DescribeError::Invalid {
+                what: "widgets[1]".into(),
+                reason,
+            }));
+            for error in errors {
+                crate::errors::tests_support::check(&error, &describe_message(&error));
+            }
+        }
+
+        #[test]
+        fn every_start_failure_tool_failure_and_mismatch_has_its_sentence() {
+            let _language = crate::i18n::test_language(crate::i18n::Language::English);
+            let io = || std::io::Error::from(std::io::ErrorKind::NotFound);
+            let launch = [
+                LaunchError::Log {
+                    path: "l".into(),
+                    source: io(),
+                },
+                LaunchError::Spawn {
+                    program: "p".into(),
+                    source: io(),
+                },
+            ];
+            for error in &launch {
+                crate::errors::tests_support::check(error, &launch_message(error));
+            }
+            for kind in [
+                "tool_error",
+                "unknown_slot",
+                "unknown_tool",
+                "panic",
+                "unsupported",
+                "protocol_mismatch",
+                "something_new",
+            ] {
+                let parsed = ToolFailureKind::parse(kind);
+                crate::errors::tests_support::check(&kind, &tool_message(&parsed));
+            }
+            let declared = [
+                DeclareError::UnknownOutput { name: "a".into() },
+                DeclareError::MissingOutput { name: "a".into() },
+                DeclareError::BadNote {
+                    setting: "w".into(),
+                },
+            ];
+            for error in &declared {
+                crate::errors::tests_support::check(error, &declare_message(error));
+            }
+        }
 
         fn every_variant() -> Vec<ExtensionWriteError> {
             let column = NodeId::from_raw(7);
@@ -399,6 +599,9 @@ pub mod extension {
                 },
                 ExtensionWriteError::NonFinite,
                 ExtensionWriteError::Panicked,
+                ExtensionWriteError::FollowUpRefused {
+                    command: "AddColumn".into(),
+                },
                 ExtensionWriteError::Session(SessionError::Disconnected),
             ];
             for reason in [
@@ -409,7 +612,7 @@ pub mod extension {
             ] {
                 samples.push(ExtensionWriteError::NotWritable { column, reason });
             }
-            let mut seen = [false; 10];
+            let mut seen = [false; 11];
             for sample in &samples {
                 let index = match sample {
                     ExtensionWriteError::StaleEpoch => 0,
@@ -422,6 +625,7 @@ pub mod extension {
                     ExtensionWriteError::NonFinite => 7,
                     ExtensionWriteError::Panicked => 8,
                     ExtensionWriteError::Session(_) => 9,
+                    ExtensionWriteError::FollowUpRefused { .. } => 10,
                 };
                 seen[index] = true;
             }

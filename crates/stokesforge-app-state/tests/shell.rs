@@ -10642,6 +10642,7 @@ fn a_foreign_recalculation_does_not_freeze_the_interface() {
                 values: (0..200_000).map(|v| f64::from(v) + 1.0).collect(),
             }],
             notes: Vec::new(),
+            follow_up: None,
         })
         .expect("written");
     assert!(

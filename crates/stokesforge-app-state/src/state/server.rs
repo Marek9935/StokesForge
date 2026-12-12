@@ -38,6 +38,7 @@ struct ServerStamp {
     office: (bool, u64),
     object: u64,
     lost: bool,
+    extensions: u64,
 }
 
 impl AppState {
@@ -56,6 +57,7 @@ impl AppState {
             office: self.office_module.stamp(),
             object: self.object_link_stamp(),
             lost: self.session_lost,
+            extensions: self.extensions_stamp(),
         }
     }
 
@@ -69,6 +71,7 @@ impl AppState {
         self.defer_garbage = true;
         self.poll_script();
         self.poll_recalc();
+        self.poll_extensions();
         self.poll_office_module();
         self.poll_object_link();
         self.background(|state| {
@@ -100,6 +103,11 @@ impl AppState {
         }
         if import.is_some() {
             sooner(Duration::ZERO);
+        }
+        if self.extensions_working() {
+            // The processes wake this thread themselves; this look is the net
+            // under them and keeps Stop appearing after its delay.
+            sooner(WORK_LOOK);
         }
         if self.recalc_since.is_some()
             || self.import_job.is_some()

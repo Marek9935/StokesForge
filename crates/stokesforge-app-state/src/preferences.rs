@@ -309,6 +309,11 @@ struct PreferencesFile {
     /// not yet (#333).
     #[serde(default, deserialize_with = "lenient")]
     first_run_done: Option<bool>,
+    /// The extension files the user confirmed opening (#617), as canonical
+    /// paths. Kept raw: an unreadable entry is dropped without erasing the
+    /// others.
+    #[serde(default)]
+    confirmed_extensions: Option<serde_json::Value>,
     /// Magnification of PNG exports (#148); a value that is not one of
     /// [`PNG_EXPORT_SCALES`], or of the wrong type: the default (×4).
     #[serde(default, deserialize_with = "lenient")]
@@ -428,6 +433,7 @@ pub struct Preferences {
     dialogs: BTreeMap<String, DialogGeometry>,
     copy_formats: Vec<CopyFormatEntry>,
     first_run_done: bool,
+    confirmed_extensions: Vec<PathBuf>,
     png_export_scale: f32,
     show_formula_help: bool,
     show_column_formula_help: bool,
@@ -504,6 +510,7 @@ impl Preferences {
                 .and_then(|value| serde_json::from_value::<Vec<CopyFormatEntry>>(value).ok())
                 .map_or_else(default_copy_formats, |list| normalize_copy_formats(&list)),
             first_run_done: file.first_run_done.unwrap_or(false),
+            confirmed_extensions: read_confirmed_extensions(file.confirmed_extensions),
             png_export_scale: file
                 .png_export_scale
                 .filter(|scale| PNG_EXPORT_SCALES.contains(scale))
@@ -1087,6 +1094,31 @@ impl Preferences {
         self.save_field("first_run_done", true.into())
     }
 
+    /// The extension files the user confirmed opening (#617): canonical paths.
+    pub fn confirmed_extensions(&self) -> &[PathBuf] {
+        &self.confirmed_extensions
+    }
+
+    /// Remembers one more confirmed extension file, without replacing the
+    /// other preferences. The path is stored as given (the caller canonicalizes
+    /// it); a path already there changes nothing. A path that is not valid
+    /// UTF-8 is kept for the session only and the error says so.
+    pub fn save_confirmed_extension(&mut self, path: &Path) -> std::io::Result<()> {
+        if self.confirmed_extensions.iter().any(|known| known == path) {
+            return Ok(());
+        }
+        self.confirmed_extensions.push(path.to_path_buf());
+        let list: Option<Vec<serde_json::Value>> = self
+            .confirmed_extensions
+            .iter()
+            .map(|known| known.to_str().map(serde_json::Value::from))
+            .collect();
+        let list = list.ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, "path is not valid UTF-8")
+        })?;
+        self.save_field("confirmed_extensions", serde_json::Value::Array(list))
+    }
+
     /// Where the demo file lives: `demo.stf`, next to the preferences file (the
     /// user's configuration folder). `None` without a preferences file.
     pub fn demo_file_path(&self) -> Option<PathBuf> {
@@ -1095,6 +1127,21 @@ impl Preferences {
             .and_then(Path::parent)
             .map(|folder| folder.join(DEMO_FILE_NAME))
     }
+}
+
+/// The confirmed extension paths read from the file: anything that is not a
+/// text is dropped.
+fn read_confirmed_extensions(value: Option<serde_json::Value>) -> Vec<PathBuf> {
+    let Some(serde_json::Value::Array(items)) = value else {
+        return Vec::new();
+    };
+    items
+        .into_iter()
+        .filter_map(|item| match item {
+            serde_json::Value::String(text) if !text.is_empty() => Some(PathBuf::from(text)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The dialog geometries read from the file: unreadable or invalid entries are

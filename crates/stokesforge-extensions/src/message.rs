@@ -9,8 +9,8 @@
 //! | host to child | `columns` | `slot`, `epoch`, `version`, `len` | `len` values of the column |
 //! | host to child | `run` | `request_id`, `tool`, `settings`, `slots`, `purpose` | none |
 //! | host to child | `shutdown` | none | none |
-//! | child to host | `hello` | `protocol`, `tools` (optional) | none |
-//! | child to host | `result` | `request_id`, `outputs` (`[{name, len}]`), `notes` (optional) | the outputs one after the other |
+//! | child to host | `hello` | `protocol`, `tools` (optional), `ui` (optional, see [`crate::ui`]) | none |
+//! | child to host | `result` | `request_id`, `outputs` (`[{name, len, replaces?}]`), `notes` (optional), `rescale` (optional) | the outputs one after the other |
 //! | child to host | `error` | `request_id` (optional), `kind`, `message` | none |
 //!
 //! Rules a child must follow:
@@ -29,7 +29,14 @@
 //! - `slot` numbers are opaque and chosen by the host: **no node identity ever
 //!   crosses this channel** (a child must not learn the project's structure).
 //! - `notes`, if present, is an object of setting name to number or string;
-//!   the host attaches it to the columns the result creates or overwrites.
+//!   the host attaches it to the columns the result creates or overwrites and
+//!   to the columns the run read (what the extension was given: the source of
+//!   truth for the values its panel shows when it is opened again). The
+//!   settings of a `run` and these notes are the same map, `{widget id: value}`.
+//! - `replaces`, on an output, names the `inputs` id of the `ui` whose curve
+//!   this output stands for: the host draws it in place of that curve.
+//!   `rescale` asks the host to rescale the axes of the graph that shows the
+//!   result (honoured for a button only, the host decides).
 //! - An `error` without `request_id` is about the process (for instance the
 //!   extension file failed to import); the child then exits.
 //! - The child reads nothing but this channel. Its stdout and stderr are the
@@ -57,6 +64,9 @@ pub struct OutputHeader {
     pub name: String,
     /// Number of values.
     pub len: usize,
+    /// The `inputs` id of the declared UI whose column this output replaces.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<String>,
 }
 
 /// Messages from the host to the child.
@@ -116,6 +126,10 @@ pub enum ChildMessage {
         /// Names of the tools the extension registered.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tools: Option<Vec<String>>,
+        /// The panel the extension declares, as plain JSON (parsed and
+        /// validated by the host, see [`crate::ui::UiDescription::parse`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ui: Option<serde_json::Value>,
     },
     /// The outputs of a run (the concatenated outputs follow the header).
     Result {
@@ -126,6 +140,9 @@ pub enum ChildMessage {
         /// Settings recorded as notes on the written columns.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         notes: Option<serde_json::Map<String, serde_json::Value>>,
+        /// Ask the host to rescale the axes (a button's commit).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        rescale: bool,
     },
     /// A failure, of one request or of the process.
     Error {

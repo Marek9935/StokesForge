@@ -66,6 +66,8 @@ pub enum PickRequest {
     /// File ▸ Run Script File… and the console's Run File… (#552): a `.py` or
     /// `.pyst` file to run.
     RunScriptFile,
+    /// Extensions ▸ Open File… (#617): a `.py` extension file to open.
+    OpenExtensionFile,
 }
 
 impl PickRequest {
@@ -79,7 +81,8 @@ impl PickRequest {
             | Self::ImportImportRecipe
             | Self::AddImportFiles
             | Self::ImportScriptSettings
-            | Self::RunScriptFile => FolderKind::Import,
+            | Self::RunScriptFile
+            | Self::OpenExtensionFile => FolderKind::Import,
             Self::ChooseDefaultFolder { kind } => *kind,
         }
     }
@@ -98,7 +101,9 @@ impl PickRequest {
             | Self::ExportScriptSettings { .. } => true,
             // #552: the folder of the last script is its own memory
             // (`AppState::last_script_file`), never the Import folder's.
-            Self::ChooseDefaultFolder { .. } | Self::RunScriptFile => false,
+            Self::ChooseDefaultFolder { .. } | Self::RunScriptFile | Self::OpenExtensionFile => {
+                false
+            }
         }
     }
 
@@ -141,6 +146,9 @@ impl PickRequest {
             Self::RunScriptFile => dialog
                 .set_title(tr!("script-run-file-title"))
                 .add_filter(tr!("script-file-filter"), &["py", "pyst"]),
+            Self::OpenExtensionFile => dialog
+                .set_title(tr!("extension-open-title"))
+                .add_filter(tr!("extension-file-filter"), &["py"]),
         }
     }
 
@@ -165,7 +173,8 @@ impl PickRequest {
             Self::OpenProject
             | Self::ImportImportRecipe
             | Self::ImportScriptSettings
-            | Self::RunScriptFile => dialog.pick_file().map(|path| vec![path]),
+            | Self::RunScriptFile
+            | Self::OpenExtensionFile => dialog.pick_file().map(|path| vec![path]),
             Self::AddImportFiles => dialog.pick_files(),
             Self::ChooseDefaultFolder { .. } => dialog.pick_folder().map(|path| vec![path]),
         }
