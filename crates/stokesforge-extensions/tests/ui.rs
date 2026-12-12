@@ -1,7 +1,9 @@
 //! The UI description of #617: parse, validate, refuse with a typed error.
 
 use serde_json::json;
-use stokesforge_extensions::ui::{DescribeError, InvalidReason, UiDescription, Widget, UI_VERSION};
+use stokesforge_extensions::ui::{
+    Control, DescribeError, InvalidReason, UiDescription, Widget, UI_VERSION,
+};
 
 fn full() -> serde_json::Value {
     json!({
@@ -279,4 +281,42 @@ fn a_list_needs_options_a_default_among_them_and_no_repeat() {
         InvalidReason::DuplicateOption("a".into())
     );
     assert!(UiDescription::parse(&list(json!(["a", "b"]), "b")).is_ok());
+}
+
+#[test]
+fn every_widget_is_read_by_what_it_holds() {
+    let parsed = UiDescription::parse(&full()).unwrap();
+    let controls: Vec<Control<'_>> = parsed.widgets.iter().map(Widget::control).collect();
+    assert_eq!(
+        controls[0],
+        Control::Range {
+            id: "width",
+            label: "Width",
+            min: 1.0,
+            max: 99.0,
+            step: Some(2.0),
+            default: 5.0
+        }
+    );
+    assert!(
+        matches!(&controls[1], Control::Choice { id: "mode", default: "gauss", options, .. } if options.len() == 2)
+    );
+    assert!(matches!(
+        &controls[2],
+        Control::Number { id: "offset", min: Some(m), max: Some(x), .. } if *m == -1.0 && *x == 1.0
+    ));
+    assert_eq!(
+        controls[3],
+        Control::Note {
+            text: "Edges are kept."
+        }
+    );
+    assert_eq!(
+        controls[4],
+        Control::Press {
+            id: "apply",
+            label: "Apply",
+            rescale: true
+        }
+    );
 }

@@ -139,6 +139,8 @@ impl AppState {
             || self.pending_transpose_relink().is_some()
             || self.pending_stale_export.is_some()
             || self.pending_full_copy().is_some()
+            || self.extensions.has_question()
+            || self.extensions.pending_trust.is_some()
         {
             return Some(OpenDialog::Question);
         }

@@ -74,6 +74,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Export Script Settings | Exporter des réglages de script |
 | Export Template | Exporter le modèle |
 | Export… | Exporter… |
+| Extensions | Extensions |
 | File | Fichier |
 | File Metadata | Métadonnées du fichier |
 | Fit Layout to Page | Ajuster la disposition à la page |
@@ -127,6 +128,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Object Manager | Gestionnaire d'objets |
 | Object Properties | Propriétés de l'objet |
 | One name for every curve? | Un seul nom pour toutes les courbes ? |
+| Open Extension | Ouvrir une extension |
 | Open Project | Ouvrir un projet |
 | Open… | Ouvrir… |
 | Out-of-date data | Données pas à jour |
@@ -173,6 +175,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Reset Width | Réinitialiser la largeur |
 | Reset Zoom | Réinitialiser le zoom |
 | Restore Original Data | Restaurer les données originales |
+| Result Edited | Résultat modifié |
 | Right | Droite |
 | Right | À droite |
 | Right Mirror Axis | Axe miroir de droite |

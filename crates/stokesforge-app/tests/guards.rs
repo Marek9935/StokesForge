@@ -2921,11 +2921,16 @@ fn the_background_polls_and_the_wake_live_only_in_the_server_module() {
     );
     let offenders = calls_outside_server(
         &sources,
-        &[".poll_autosave(", ".poll_script(", ".poll_recalc("],
+        &[
+            ".poll_autosave(",
+            ".poll_script(",
+            ".poll_recalc(",
+            ".poll_extensions(",
+        ],
     );
     assert!(
         offenders.is_empty(),
-        "poll_autosave / poll_script / poll_recalc outside app/server.rs \
+        "poll_autosave / poll_script / poll_recalc / poll_extensions outside app/server.rs \
          (#475, lock discipline in .claude/rules/app.md): {offenders:?}"
     );
     // The thread wakes the windows in one place, and `logic` asks for no wake.

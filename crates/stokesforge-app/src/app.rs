@@ -1015,6 +1015,11 @@ impl StokesForgeApp {
                     actions.push(Action::RunScriptFile { path });
                 }
             }
+            PickRequest::OpenExtensionFile => {
+                if let Some(path) = first {
+                    actions.push(Action::ExtensionOpen { path, sheet: None });
+                }
+            }
         }
     }
 

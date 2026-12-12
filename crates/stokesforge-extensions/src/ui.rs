@@ -127,6 +127,118 @@ impl Widget {
     }
 }
 
+/// A widget as the application reads it: by what it **holds** (a value in a
+/// range, one choice, a number, a press, a label), not by how it is drawn.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Control<'a> {
+    /// A button: a gesture that commits at once.
+    Press {
+        /// Identifier.
+        id: &'a str,
+        /// Text of the button.
+        label: &'a str,
+        /// The commit also rescales the axes.
+        rescale: bool,
+    },
+    /// A value in a range.
+    Range {
+        /// Identifier (key of the setting).
+        id: &'a str,
+        /// Text beside the control.
+        label: &'a str,
+        /// Smallest value.
+        min: f64,
+        /// Largest value.
+        max: f64,
+        /// Step, if any.
+        step: Option<f64>,
+        /// Initial value.
+        default: f64,
+    },
+    /// One option among several.
+    Choice {
+        /// Identifier (key of the setting).
+        id: &'a str,
+        /// Text beside the control.
+        label: &'a str,
+        /// The options.
+        options: &'a [String],
+        /// The initial option.
+        default: &'a str,
+    },
+    /// A number field.
+    Number {
+        /// Identifier (key of the setting).
+        id: &'a str,
+        /// Text beside the field.
+        label: &'a str,
+        /// Initial value.
+        default: f64,
+        /// Smallest accepted value, if bounded.
+        min: Option<f64>,
+        /// Largest accepted value, if bounded.
+        max: Option<f64>,
+    },
+    /// A static label.
+    Note {
+        /// The text.
+        text: &'a str,
+    },
+}
+
+impl Widget {
+    /// The widget read by what it holds (see [`Control`]).
+    pub fn control(&self) -> Control<'_> {
+        match self {
+            Widget::Button { id, label, rescale } => Control::Press {
+                id,
+                label,
+                rescale: *rescale,
+            },
+            Widget::Slider {
+                id,
+                label,
+                min,
+                max,
+                step,
+                default,
+            } => Control::Range {
+                id,
+                label,
+                min: *min,
+                max: *max,
+                step: *step,
+                default: *default,
+            },
+            Widget::List {
+                id,
+                label,
+                options,
+                default,
+            } => Control::Choice {
+                id,
+                label,
+                options,
+                default,
+            },
+            Widget::Number {
+                id,
+                label,
+                default,
+                min,
+                max,
+            } => Control::Number {
+                id,
+                label,
+                default: *default,
+                min: *min,
+                max: *max,
+            },
+            Widget::Text { text } => Control::Note { text },
+        }
+    }
+}
+
 /// A validated description of an extension's panel.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct UiDescription {

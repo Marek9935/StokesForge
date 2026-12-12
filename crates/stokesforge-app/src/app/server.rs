@@ -725,6 +725,7 @@ impl StokesForgeApp {
         }
         self.state.poll_script();
         self.state.poll_recalc();
+        self.state.poll_extensions();
     }
 }
 

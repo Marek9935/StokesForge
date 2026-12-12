@@ -5208,6 +5208,7 @@ dependencies = [
  "stokesforge-arch-guard",
  "stokesforge-commands",
  "stokesforge-core",
+ "stokesforge-extensions",
  "stokesforge-import",
  "stokesforge-importer",
  "stokesforge-persistence",

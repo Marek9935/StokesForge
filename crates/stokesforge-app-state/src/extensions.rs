@@ -1,0 +1,2343 @@
+//! Extensions in the application state (#617): everything about an open
+//! extension that does not draw.
+//!
+//! An extension is a Python file run in its own process
+//! (`stokesforge-extensions`). Each one the user opens is an [`Instance`]:
+//! its process (behind [`ExtensionProcess`], so the tests need no child
+//! binary), its client of the session (own identity, no busy timeout while it
+//! is open), the values of its widgets, its Data columns, where its panel is
+//! ([`Place`]) and the link to its result columns. [`ExtensionsState`] holds
+//! the instances and the previews; `AppState` owns one and routes the actions
+//! and the polls (`state/extensions.rs`).
+//!
+//! The behaviour, in the order a user meets it:
+//!
+//! - **Drag** (a slider, a number, a list pick being moved): the value is set
+//!   and a *preview* job is posted. The process computes the latest one only
+//!   when it is free (single slot of the mailbox). Its answer becomes an entry
+//!   of the [`PreviewSet`], on the source column before the first commit and on
+//!   the result column after. Nothing is written.
+//! - **Release / typed value / button / Update** (a *commit*): ONE job, ONE
+//!   write through the session client, so ONE Ctrl+Z. The first time, the
+//!   write creates the result column, hides the series of the source and plots
+//!   a copy of each right after it (`follow_up_commands`, inside the same
+//!   history entry); later commits overwrite the result column. A button may
+//!   rescale the axes, a slider never.
+//! - **Previews** reach the shell only through `AppState::data_previews()`,
+//!   for drawing. They are never part of the snapshot, so export, save, the
+//!   grid, the axes computed for a new graph and the freezing of ranges read
+//!   the model.
+//! - **Ctrl+Z** changes the notes the extension keeps on its Data column; the
+//!   sliders follow them (U9). Editing the Data column marks the panel *Data
+//!   changed* and enables Update (U10).
+//! - A result column retouched by hand is not overwritten without asking
+//!   (T6b): the content of the column is compared, by fingerprint, with every
+//!   content this instance wrote.
+//! - A dead or mute process is a status, never an error (invariant 10).
+//!
+//! A write is submitted only when the one before it has been **seen by the
+//! snapshot** (`snapshot.revision >= outcome.revision`): the result column's
+//! version is read from the snapshot at submission, so a stale one would be
+//! refused. The newest queued result replaces an older queued one (the last
+//! gesture wins).
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde_json::{Map, Value};
+
+use stokesforge_commands::{Command, PlotEditKind};
+use stokesforge_core::{
+    ExtensionNoteEntry, NodeId, NodeKind, NoteValue, PreviewEntry, PreviewSet, Tree,
+};
+use stokesforge_extensions::client::{
+    build_write, Declaration, OutputTarget, WriteClient, WriteJob, WriteReport,
+};
+use stokesforge_extensions::host::{ColumnData, Event, Job, OutputData, Status, Wake};
+use stokesforge_extensions::launch::LaunchError;
+use stokesforge_extensions::message::Purpose;
+use stokesforge_extensions::process::{ExtensionProcess, HostStarter, ProcessStarter};
+use stokesforge_extensions::ui::{Control, DescribeError, InputDecl, UiDescription};
+use stokesforge_session::{ExtensionWrite, FollowUp, SessionHandle};
+
+use crate::errors::extension as sentences;
+use crate::tr;
+
+/// How long a run may last before Stop is offered (S-P2: the same threshold as
+/// the other tasks of the interface).
+pub const STOP_AFTER: Duration = Duration::from_secs(3);
+
+/// Identifier of an open extension, for the shell: stable while it is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ExtensionId(pub u64);
+
+/// Where an extension's panel is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// A free window in the main window.
+    Free,
+    /// A band at the right of a graph window.
+    Attached {
+        /// The graph.
+        graph: NodeId,
+    },
+}
+
+/// The value of a widget.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ExtensionValue {
+    /// A slider or a number.
+    Number(f64),
+    /// The chosen option of a list.
+    Text(String),
+}
+
+/// The answer to the question about a result column edited by hand (T6b).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OverwriteAnswer {
+    /// Write over the column.
+    Overwrite,
+    /// Leave it and write the result in a new column.
+    NewColumn,
+    /// Write nothing; the sliders go back to the last written values.
+    Cancel,
+}
+
+/// A thing the user can do or not, and why not.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Availability {
+    /// Can it be done now?
+    pub enabled: bool,
+    /// Why not, in a sentence (S-F9), when it is disabled.
+    pub reason: Option<String>,
+}
+
+impl Availability {
+    fn yes() -> Self {
+        Availability {
+            enabled: true,
+            reason: None,
+        }
+    }
+
+    fn no(reason: String) -> Self {
+        Availability {
+            enabled: false,
+            reason: Some(reason),
+        }
+    }
+}
+
+/// How serious the status line is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatusTone {
+    /// Plain: nothing to say but the state.
+    Plain,
+    /// Orange: needs the user's eyes (Data changed).
+    Warning,
+    /// Red: something failed.
+    Error,
+}
+
+/// The status line of a panel (bottom right).
+#[derive(Debug, Clone, PartialEq)]
+pub struct StatusView {
+    /// The text: "Ready", "Computing…", a sentence.
+    pub text: String,
+    /// Its colour.
+    pub tone: StatusTone,
+}
+
+/// One control of a panel, with its current value.
+#[derive(Debug, Clone, PartialEq)]
+pub enum WidgetView {
+    /// A button.
+    Button {
+        /// Id to pass back in `Action::ExtensionButton`.
+        id: String,
+        /// Its text.
+        label: String,
+        /// Can it be pressed now?
+        availability: Availability,
+    },
+    /// A value in a range, drawn as a slider with its number field.
+    Range {
+        /// Id of the setting.
+        id: String,
+        /// Its text.
+        label: String,
+        /// Smallest value.
+        min: f64,
+        /// Largest value.
+        max: f64,
+        /// Step, if any.
+        step: Option<f64>,
+        /// Current value.
+        value: f64,
+    },
+    /// A list.
+    List {
+        /// Id of the setting.
+        id: String,
+        /// Its text.
+        label: String,
+        /// The options.
+        options: Vec<String>,
+        /// The chosen one.
+        value: String,
+    },
+    /// A number field.
+    Number {
+        /// Id of the setting.
+        id: String,
+        /// Its text.
+        label: String,
+        /// Smallest accepted value, if bounded.
+        min: Option<f64>,
+        /// Largest accepted value, if bounded.
+        max: Option<f64>,
+        /// Current value.
+        value: f64,
+    },
+    /// A static label.
+    Text {
+        /// The text.
+        text: String,
+    },
+}
+
+/// A curve of the attached graph the Data can be switched to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CurveView {
+    /// The curve's Y column: what `Action::ExtensionChooseCurve` takes.
+    pub column: NodeId,
+    /// Its name.
+    pub label: String,
+    /// Is it the current Data?
+    pub selected: bool,
+}
+
+/// One Data row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InputView {
+    /// The row's label (the extension's own, "Data" when it declared none).
+    pub label: String,
+    /// The columns, such as `Book1 › Real`; empty when none is chosen.
+    pub text: String,
+}
+
+/// What the shell draws of an extension's panel, whatever its place.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExtensionView {
+    /// The extension.
+    pub id: ExtensionId,
+    /// Window title: the panel's title, else the file's name.
+    pub title: String,
+    /// The extension file.
+    pub file: PathBuf,
+    /// Where the panel is.
+    pub place: Place,
+    /// The word "Data".
+    pub data_label: String,
+    /// The Data rows.
+    pub inputs: Vec<InputView>,
+    /// The curves of the attached graph (empty when the panel is free).
+    pub curves: Vec<CurveView>,
+    /// The controls, in order.
+    pub widgets: Vec<WidgetView>,
+    /// The status line.
+    pub status: StatusView,
+    /// Text of the Use Selection button.
+    pub use_selection_label: String,
+    /// Text of the Update button, and whether it can be used.
+    pub update_label: String,
+    /// Can Update be used?
+    pub update: Availability,
+    /// Text of the Stop button.
+    pub stop_label: String,
+    /// Is Stop offered (a run lasts for more than [`STOP_AFTER`])?
+    pub can_stop: bool,
+    /// Text of the Restart button.
+    pub restart_label: String,
+    /// Is Restart offered (the process ended or was stopped)?
+    pub can_restart: bool,
+    /// Text of the Detach button (the Attach text is
+    /// [`ExtensionView::attach_label`]).
+    pub detach_label: String,
+    /// Text of the Attach to Graph button.
+    pub attach_label: String,
+    /// Text of the Open Log button, shown with a red status.
+    pub open_log_label: String,
+    /// The log file of the process, if it has one.
+    pub log_path: Option<PathBuf>,
+}
+
+/// The state the drawing reads for the graph (never the model's own).
+#[derive(Debug, Clone)]
+pub struct DataPreview {
+    /// Changes whenever what is drawn changes; goes into the figure memo.
+    pub generation: u64,
+    /// The tree to draw, `None` when no preview applies: draw the snapshot's.
+    pub tree: Option<Arc<Tree>>,
+}
+
+/// The first-time question: "this file runs on your machine, open it?".
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrustQuestion {
+    /// The file.
+    pub path: PathBuf,
+    /// Window title.
+    pub title: String,
+    /// The sentence.
+    pub message: String,
+    /// Text of the Open button.
+    pub open_label: String,
+}
+
+/// The question about a result column edited by hand (T6b).
+#[derive(Debug, Clone, PartialEq)]
+pub struct OverwriteQuestion {
+    /// The extension.
+    pub id: ExtensionId,
+    /// Window title.
+    pub title: String,
+    /// The sentence.
+    pub message: String,
+    /// Text of Overwrite.
+    pub overwrite_label: String,
+    /// Text of New Column.
+    pub new_column_label: String,
+    /// Text of Cancel.
+    pub cancel_label: String,
+}
+
+/// An entry of the Extensions menu.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListedExtension {
+    /// Name shown: the file's stem.
+    pub name: String,
+    /// The file.
+    pub path: PathBuf,
+}
+
+/// The model of the Extensions menu: the files, a separator, Open File…, Open
+/// Extensions Folder.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExtensionsMenu {
+    /// Menu title.
+    pub title: String,
+    /// The extensions of the folder, by name.
+    pub entries: Vec<ListedExtension>,
+    /// The "No extensions" line, shown disabled with its reason, when
+    /// `entries` is empty.
+    pub empty: Option<(String, String)>,
+    /// Text of Open File….
+    pub open_file_label: String,
+    /// Text of Open Extensions Folder.
+    pub open_folder_label: String,
+    /// The folder (`None` without a configuration folder: the entry is
+    /// disabled).
+    pub folder: Option<PathBuf>,
+}
+
+/// The `.py` files of `folder`, sorted by name; an unreadable folder lists
+/// nothing (the menu then says "No extensions").
+pub fn list_folder(folder: &Path) -> Vec<ListedExtension> {
+    let Ok(read) = std::fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    let mut listed: Vec<ListedExtension> = read
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.is_file()
+                && path
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("py"))
+        })
+        .filter_map(|path| {
+            let name = path.file_stem()?.to_str()?.to_string();
+            Some(ListedExtension { name, path })
+        })
+        .collect();
+    listed.sort_by_key(|entry| entry.name.to_lowercase());
+    listed
+}
+
+/// The key under which a file is remembered as confirmed: its canonical path
+/// (the file as it is on the disk), else the path as given.
+pub fn confirmation_key(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// The real starter, resolved when an extension is opened: this very binary in
+/// `--extension-host` mode, logs under the log folder.
+pub struct DefaultStarter;
+
+impl ProcessStarter for DefaultStarter {
+    fn start(&self, file: &Path, wake: Wake) -> Result<Box<dyn ExtensionProcess>, LaunchError> {
+        let missing = |what: &str| LaunchError::Spawn {
+            program: PathBuf::from(what),
+            source: std::io::Error::from(std::io::ErrorKind::NotFound),
+        };
+        let exe = std::env::current_exe().map_err(|source| LaunchError::Spawn {
+            program: PathBuf::from("stokesforge"),
+            source,
+        })?;
+        let logs = stokesforge_import::config_dir::log_dir().ok_or_else(|| missing("logs"))?;
+        HostStarter::new(exe, logs).start(file, wake)
+    }
+
+    fn log_path(&self, file: &Path) -> Option<PathBuf> {
+        let logs = stokesforge_import::config_dir::log_dir()?;
+        Some(stokesforge_extensions::launch::log_path(&logs, file))
+    }
+}
+
+/// A hash of the bits and the length of `values`: the identity of the content
+/// of a column for T6b. Two columns with the same numbers (NaN bits included)
+/// have the same fingerprint.
+pub fn fingerprint(values: &[f64]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut mix = |word: u64| {
+        for byte in word.to_le_bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+    };
+    mix(values.len() as u64);
+    for value in values {
+        mix(value.to_bits());
+    }
+    hash
+}
+
+/// The widget values the notes of a column give (U9): a missing key takes its
+/// default, an unknown key is ignored, a value out of its bounds (or of the
+/// wrong kind, or not an option) takes the default too.
+pub fn settings_from_entry(
+    description: &UiDescription,
+    entry: &ExtensionNoteEntry,
+) -> Map<String, Value> {
+    let mut settings = description.default_settings();
+    for widget in &description.widgets {
+        match (widget.control(), widget.id().and_then(|id| entry.get(id))) {
+            (Control::Range { id, min, max, .. }, Some(NoteValue::Number(n)))
+                if n.is_finite() && *n >= min && *n <= max =>
+            {
+                settings.insert(id.to_string(), Value::from(*n));
+            }
+            (Control::Number { id, min, max, .. }, Some(NoteValue::Number(n)))
+                if n.is_finite() && min.is_none_or(|m| *n >= m) && max.is_none_or(|m| *n <= m) =>
+            {
+                settings.insert(id.to_string(), Value::from(*n));
+            }
+            (Control::Choice { id, options, .. }, Some(NoteValue::Text(text)))
+                if options.contains(text) =>
+            {
+                settings.insert(id.to_string(), Value::from(text.clone()));
+            }
+            _ => {}
+        }
+    }
+    settings
+}
+
+/// Clamps a value to what the widget `id` accepts; `None` if the widget does
+/// not take this kind of value.
+fn accepted(description: &UiDescription, id: &str, value: &ExtensionValue) -> Option<Value> {
+    let widget = description.widgets.iter().find(|w| w.id() == Some(id))?;
+    match (widget.control(), value) {
+        (Control::Range { min, max, .. }, ExtensionValue::Number(n)) if n.is_finite() => {
+            Some(Value::from(n.clamp(min, max)))
+        }
+        (Control::Number { min, max, .. }, ExtensionValue::Number(n)) if n.is_finite() => {
+            let low = min.unwrap_or(f64::NEG_INFINITY);
+            let high = max.unwrap_or(f64::INFINITY);
+            Some(Value::from(n.clamp(low, high)))
+        }
+        (Control::Choice { options, .. }, ExtensionValue::Text(text)) if options.contains(text) => {
+            Some(Value::from(text.clone()))
+        }
+        _ => None,
+    }
+}
+
+/// How an output of a result relates to the curve it replaces, once the write
+/// is decided: the source column and the result column (created by the write
+/// or already there).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResultRef {
+    /// The result column already exists.
+    Existing(NodeId),
+    /// The result column is the `n`-th created by the write.
+    Created(usize),
+}
+
+/// One curve replaced by one result column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Replacement {
+    /// The column the extension read (the curve's Y).
+    pub source: NodeId,
+    /// The column that stands for it.
+    pub result: ResultRef,
+}
+
+/// The commands of the follow-up of a write (#617), built from the tree as the
+/// write left it:
+///
+/// - for a result column the write **creates**: in every layer that plots the
+///   source, each visible series of the source is hidden and a copy of it (same
+///   style, x and group) that plots the result is put right after it;
+/// - with `rescale`: the axes of the layers that plot a result are put back on
+///   Auto and frozen again (`frame_sizes::freeze_ranges`, with the user's
+///   margins). Without it the ranges are never touched.
+///
+/// `copy_hidden` lets a hidden series of the source serve as the template when
+/// no visible one exists (New Column after the source was already hidden). One
+/// `EditPlotSpec` per graph that changes.
+pub fn follow_up_commands(
+    tree: &Tree,
+    replacements: &[Replacement],
+    created: &[NodeId],
+    rescale: Option<stokesforge_render::AutoMargins>,
+    copy_hidden: bool,
+) -> Vec<Command> {
+    let resolve = |result: ResultRef| match result {
+        ResultRef::Existing(id) => Some(id),
+        ResultRef::Created(n) => created.get(n).copied(),
+    };
+    let mut commands = Vec::new();
+    for graph in tree.walk_all() {
+        let Some(NodeKind::Graph { spec, .. }) = tree.node(graph).map(|n| n.kind()) else {
+            continue;
+        };
+        let mut edited = spec.clone();
+        let mut changed = false;
+        let mut layers_with_result = BTreeSet::new();
+        for (layer, panel) in edited.panels.iter_mut().enumerate() {
+            let mut at = 0;
+            while at < panel.series.len() {
+                for replacement in replacements {
+                    let ResultRef::Created(_) = replacement.result else {
+                        continue;
+                    };
+                    let Some(result) = resolve(replacement.result) else {
+                        continue;
+                    };
+                    let series = &panel.series[at];
+                    if series.y != replacement.source || !(series.visible || copy_hidden) {
+                        continue;
+                    }
+                    let mut copy = series.clone();
+                    copy.y = result;
+                    copy.visible = true;
+                    panel.series[at].visible = false;
+                    panel.series.insert(at + 1, copy);
+                    at += 1;
+                    changed = true;
+                    break;
+                }
+                at += 1;
+            }
+            let plots_result = panel.series.iter().any(|series| {
+                replacements
+                    .iter()
+                    .filter_map(|r| resolve(r.result))
+                    .any(|result| series.visible && series.y == result)
+            });
+            if plots_result {
+                layers_with_result.insert(layer);
+            }
+        }
+        if let Some(margins) = rescale {
+            if !layers_with_result.is_empty() {
+                for layer in &layers_with_result {
+                    if let Some(panel) = edited.panels.get_mut(*layer) {
+                        for axis in [
+                            &mut panel.bottom,
+                            &mut panel.left,
+                            &mut panel.right,
+                            &mut panel.top,
+                        ] {
+                            axis.auto_range = true;
+                        }
+                    }
+                }
+                crate::frame_sizes::freeze_ranges(tree, &mut edited, margins);
+                changed |= edited != *spec;
+            }
+        }
+        if changed {
+            commands.push(Command::EditPlotSpec {
+                graph,
+                spec: edited,
+                kind: PlotEditKind::Visibility,
+            });
+        }
+    }
+    commands
+}
+
+// ---------------------------------------------------------------------------
+// Instances
+// ---------------------------------------------------------------------------
+
+/// A Data column as a run reads it: identity, version, values.
+type DataColumn = (NodeId, u64, Arc<Vec<f64>>);
+
+/// What the process has told about its panel.
+#[derive(Debug, Clone)]
+enum Panel {
+    /// No hello yet.
+    Pending,
+    /// A process with no panel of its own: a Data row and nothing else.
+    Plain,
+    /// The panel it declared.
+    Declared(UiDescription),
+    /// The description it declared is refused; the process is kept.
+    Broken(DescribeError),
+}
+
+/// A gesture in progress: from the first drag to the release.
+#[derive(Debug, Clone)]
+struct Gesture {
+    stamp: u64,
+    epoch: u64,
+    reads: Vec<(NodeId, u64)>,
+}
+
+/// What a posted preview needs when its answer comes back.
+#[derive(Debug, Clone)]
+struct PreviewCtx {
+    stamp: u64,
+    epoch: u64,
+    /// Versions, at posting, of the data columns and of the result columns.
+    versions: HashMap<NodeId, u64>,
+}
+
+/// What a posted commit needs when its answer comes back.
+#[derive(Debug, Clone)]
+struct CommitCtx {
+    stamp: u64,
+    epoch: u64,
+    reads: Vec<(NodeId, u64)>,
+    data: Vec<NodeId>,
+    values: Map<String, Value>,
+    /// The commit comes from a button that rescales (the tool or the widget).
+    button_rescale_allowed: bool,
+    widget_rescale: bool,
+}
+
+/// A commit whose result arrived.
+#[derive(Debug, Clone)]
+struct Prepared {
+    ctx: CommitCtx,
+    outputs: Vec<OutputData>,
+    notes: Option<Map<String, Value>>,
+    rescale: bool,
+}
+
+/// What the instance's write pipeline is doing.
+#[derive(Debug, Clone)]
+enum Pipeline {
+    /// Nothing in flight.
+    Idle,
+    /// A result waits for the answer to the question (T6b).
+    Parked,
+    /// A write was submitted; its report is awaited.
+    Writing(Submitted),
+    /// Applied; the snapshot has not caught up yet.
+    Catching { revision: u64, stamp: u64 },
+}
+
+/// What a submitted write was, to learn from its report.
+#[derive(Debug, Clone)]
+struct Submitted {
+    stamp: u64,
+    data_reads: Vec<(NodeId, u64)>,
+    /// Name, fingerprint of what was written, and where.
+    outputs: Vec<(String, u64, OutputTarget)>,
+    /// The notes written (the extension's entry), to know when the sync is
+    /// pointless; `None` when the write carried no notes.
+    entry: Option<ExtensionNoteEntry>,
+    values: Map<String, Value>,
+}
+
+/// What question is waiting.
+#[derive(Debug, Clone)]
+struct Question {
+    id: ExtensionId,
+    column_name: String,
+}
+
+struct Instance {
+    id: ExtensionId,
+    file: PathBuf,
+    name: String,
+    process: Box<dyn ExtensionProcess>,
+    client: WriteClient,
+    panel: Panel,
+    /// The widget values (`{widget id: value}`).
+    values: Map<String, Value>,
+    /// The values of the last write (or the defaults): what Cancel and Stop
+    /// give back.
+    written: Map<String, Value>,
+    place: Place,
+    /// One entry per input.
+    data: Vec<Option<NodeId>>,
+    /// Versions of the Data columns at the last read (U10).
+    seen: Vec<(NodeId, u64)>,
+    stale: bool,
+    /// Output name to the result column it wrote.
+    result: BTreeMap<String, NodeId>,
+    /// Every content this instance wrote to its result columns (T6b).
+    fingerprints: HashSet<u64>,
+    epoch: u64,
+    gesture: Option<Gesture>,
+    previews: BTreeMap<u64, PreviewCtx>,
+    commits: BTreeMap<u64, CommitCtx>,
+    queued: Option<Prepared>,
+    parked: Option<Prepared>,
+    pipeline: Pipeline,
+    live_stamps: BTreeSet<u64>,
+    last_notes: Option<ExtensionNoteEntry>,
+    error: Option<String>,
+    ended_handled: bool,
+}
+
+impl Instance {
+    fn description(&self) -> Option<&UiDescription> {
+        match &self.panel {
+            Panel::Declared(description) => Some(description),
+            _ => None,
+        }
+    }
+
+    fn inputs(&self) -> Vec<InputDecl> {
+        match &self.panel {
+            Panel::Declared(description) if !description.inputs.is_empty() => {
+                description.inputs.clone()
+            }
+            _ => vec![InputDecl {
+                id: "data".to_string(),
+                label: tr!("extension-data-label"),
+            }],
+        }
+    }
+
+    fn defaults(&self) -> Map<String, Value> {
+        self.description()
+            .map(UiDescription::default_settings)
+            .unwrap_or_default()
+    }
+
+    fn title(&self) -> String {
+        match &self.panel {
+            Panel::Declared(description) if !description.title.trim().is_empty() => {
+                description.title.clone()
+            }
+            _ => self.name.clone(),
+        }
+    }
+
+    fn running(&self) -> bool {
+        !matches!(self.process.status(), Status::Crashed(_) | Status::Stopped)
+    }
+
+    fn tool(&self) -> Option<String> {
+        self.process.tools().into_iter().next()
+    }
+
+    fn usable_panel(&self) -> bool {
+        matches!(self.panel, Panel::Plain | Panel::Declared(_))
+    }
+
+    /// The Data columns with their versions and values, if every input has a
+    /// numeric column.
+    fn data_columns(&self, tree: &Tree) -> Option<Vec<DataColumn>> {
+        if self.data.is_empty() {
+            return None;
+        }
+        self.data
+            .iter()
+            .map(|slot| {
+                let id = (*slot)?;
+                let column = tree.node(id)?.as_column()?;
+                Some((id, column.version(), column.numeric_view()?))
+            })
+            .collect()
+    }
+
+    fn can_run(&self, tree: &Tree) -> Result<(), String> {
+        if let Panel::Broken(error) = &self.panel {
+            return Err(sentences::describe_message(error));
+        }
+        if matches!(self.panel, Panel::Pending) {
+            return Err(tr!("extension-reason-starting"));
+        }
+        if !self.running() {
+            return Err(tr!("extension-reason-not-running"));
+        }
+        if self.tool().is_none() {
+            return Err(tr!("error-extension-no-tool"));
+        }
+        if self.data_columns(tree).is_none() {
+            return Err(tr!("extension-reason-no-data"));
+        }
+        Ok(())
+    }
+
+    fn json_values(&self) -> Value {
+        Value::Object(self.values.clone())
+    }
+
+    fn drop_stamps(&mut self, previews: &mut PreviewSet) {
+        for stamp in std::mem::take(&mut self.live_stamps) {
+            previews.remove_stamp(stamp);
+        }
+    }
+
+    fn data_versions(&self, tree: &Tree) -> Vec<(NodeId, u64)> {
+        self.data
+            .iter()
+            .filter_map(|slot| {
+                let id = (*slot)?;
+                Some((id, tree.node(id)?.as_column()?.version()))
+            })
+            .collect()
+    }
+
+    /// The notes entry of this extension on the first Data column that has one.
+    fn notes_on_data(&self, tree: &Tree) -> Option<ExtensionNoteEntry> {
+        self.data.iter().flatten().find_map(|id| {
+            tree.node(*id)?
+                .as_column()?
+                .meta()
+                .extension_notes
+                .get(&self.name)
+                .cloned()
+        })
+    }
+}
+
+/// What the state needs to read to run an extension, taken from the snapshot
+/// and the preferences.
+pub(crate) struct Ctx<'a> {
+    pub tree: &'a Tree,
+    pub epoch: u64,
+    pub revision: u64,
+    pub margins: stokesforge_render::AutoMargins,
+}
+
+/// What the instances ask the state to say or do once they are done.
+#[derive(Debug, Default)]
+pub(crate) struct Effects {
+    pub fail: Vec<String>,
+    pub warn: Vec<String>,
+    pub notice: Vec<String>,
+    /// The snapshot should be read again (a write was applied).
+    pub refresh: bool,
+}
+
+impl Effects {
+    pub(crate) fn merge(&mut self, other: Effects) {
+        self.fail.extend(other.fail);
+        self.warn.extend(other.warn);
+        self.notice.extend(other.notice);
+        self.refresh |= other.refresh;
+    }
+}
+
+struct PreviewCache {
+    key: Option<(u64, u64, u64)>,
+    tree: Option<Arc<Tree>>,
+    generation: u64,
+}
+
+/// The open extensions and what they draw.
+pub(crate) struct ExtensionsState {
+    instances: Vec<Instance>,
+    next_id: u64,
+    next_stamp: u64,
+    previews: PreviewSet,
+    preview_version: u64,
+    pub(crate) starter: Arc<dyn ProcessStarter>,
+    pub(crate) folder: Option<PathBuf>,
+    pub(crate) pending_trust: Option<(PathBuf, Option<NodeId>)>,
+    question: Option<Question>,
+    to_front: Option<ExtensionId>,
+    changes: u64,
+    cache: Mutex<PreviewCache>,
+}
+
+impl ExtensionsState {
+    pub(crate) fn new() -> Self {
+        ExtensionsState {
+            instances: Vec::new(),
+            next_id: 1,
+            next_stamp: 1,
+            previews: PreviewSet::new(),
+            preview_version: 0,
+            starter: Arc::new(DefaultStarter),
+            folder: stokesforge_import::config_dir::extensions_dir(),
+            pending_trust: None,
+            question: None,
+            to_front: None,
+            changes: 0,
+            cache: Mutex::new(PreviewCache {
+                key: None,
+                tree: None,
+                generation: 0,
+            }),
+        }
+    }
+
+    fn touch(&mut self) {
+        self.changes += 1;
+    }
+
+    /// A number that changes whenever what the windows show of the extensions
+    /// may have changed.
+    pub(crate) fn stamp(&self) -> u64 {
+        self.changes
+    }
+
+    /// Does something run or wait (the server thread looks again soon)?
+    pub(crate) fn working(&self) -> bool {
+        self.instances.iter().any(|inst| {
+            matches!(
+                inst.process.status(),
+                Status::Busy { .. } | Status::Starting
+            ) || !matches!(inst.pipeline, Pipeline::Idle | Pipeline::Parked)
+                || inst.queued.is_some()
+                || !inst.commits.is_empty()
+        })
+    }
+
+    pub(crate) fn ids(&self) -> Vec<ExtensionId> {
+        self.instances.iter().map(|inst| inst.id).collect()
+    }
+
+    fn index(&self, id: ExtensionId) -> Option<usize> {
+        self.instances.iter().position(|inst| inst.id == id)
+    }
+
+    pub(crate) fn take_to_front(&mut self) -> Option<ExtensionId> {
+        self.to_front.take()
+    }
+
+    pub(crate) fn find_file(&self, file: &Path) -> Option<ExtensionId> {
+        let key = confirmation_key(file);
+        self.instances
+            .iter()
+            .find(|inst| confirmation_key(&inst.file) == key)
+            .map(|inst| inst.id)
+    }
+
+    pub(crate) fn bring_to_front(&mut self, id: ExtensionId) {
+        self.to_front = Some(id);
+        self.touch();
+    }
+
+    fn bump_previews(&mut self) {
+        self.preview_version += 1;
+        self.touch();
+    }
+
+    fn stamp_for_gesture(&mut self) -> u64 {
+        let stamp = self.next_stamp;
+        self.next_stamp += 1;
+        stamp
+    }
+
+    // -- opening and closing ------------------------------------------------
+
+    /// Starts the process of `file` and registers the instance.
+    pub(crate) fn open(
+        &mut self,
+        file: &Path,
+        ctx: &Ctx<'_>,
+        handle: &SessionHandle,
+        wake: Wake,
+        columns: &[NodeId],
+    ) -> Result<ExtensionId, String> {
+        let process = self
+            .starter
+            .start(file, Arc::clone(&wake))
+            .map_err(|error| sentences::launch_message(&error))?;
+        let name = file
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or("extension")
+            .to_string();
+        // No busy timeout while the extension is open: a release made while a
+        // dialog holds the session waits for it (T5).
+        let client = WriteClient::with_timing(
+            Arc::new(handle.with_new_identity()),
+            wake,
+            Duration::from_millis(50),
+            Duration::MAX,
+        );
+        let id = ExtensionId(self.next_id);
+        self.next_id += 1;
+        let mut instance = Instance {
+            id,
+            file: file.to_path_buf(),
+            name,
+            process,
+            client,
+            panel: Panel::Pending,
+            values: Map::new(),
+            written: Map::new(),
+            place: Place::Free,
+            data: Vec::new(),
+            seen: Vec::new(),
+            stale: false,
+            result: BTreeMap::new(),
+            fingerprints: HashSet::new(),
+            epoch: ctx.epoch,
+            gesture: None,
+            previews: BTreeMap::new(),
+            commits: BTreeMap::new(),
+            queued: None,
+            parked: None,
+            pipeline: Pipeline::Idle,
+            live_stamps: BTreeSet::new(),
+            last_notes: None,
+            error: None,
+            ended_handled: false,
+        };
+        instance.data = vec![None; instance.inputs().len()];
+        self.instances.push(instance);
+        self.touch();
+        if !columns.is_empty() {
+            self.set_data(id, columns, ctx);
+        }
+        Ok(id)
+    }
+
+    pub(crate) fn close(&mut self, id: ExtensionId) -> Effects {
+        let mut effects = Effects::default();
+        let Some(at) = self.index(id) else {
+            return effects;
+        };
+        let mut instance = self.instances.remove(at);
+        let mid_commit = !instance.commits.is_empty()
+            || instance.queued.is_some()
+            || instance.parked.is_some()
+            || matches!(instance.pipeline, Pipeline::Writing(_));
+        if mid_commit {
+            effects.warn.push(tr!(
+                "status-extension-closed-mid-commit",
+                name = instance.title()
+            ));
+        }
+        instance.drop_stamps(&mut self.previews);
+        instance.process.stop();
+        if self.question.as_ref().is_some_and(|q| q.id == id) {
+            self.question = None;
+        }
+        self.bump_previews();
+        effects
+    }
+
+    // -- data and place -----------------------------------------------------
+
+    /// Puts `columns` in the Data rows, in order (the first column in the first
+    /// row…). A row with no column keeps what it had.
+    pub(crate) fn set_data(&mut self, id: ExtensionId, columns: &[NodeId], ctx: &Ctx<'_>) {
+        let Some(at) = self.index(id) else { return };
+        let mut previews = std::mem::take(&mut self.previews);
+        let instance = &mut self.instances[at];
+        for (row, column) in columns.iter().enumerate().take(instance.data.len()) {
+            instance.data[row] = Some(*column);
+        }
+        Self::after_data_change(instance, ctx, &mut previews);
+        self.previews = previews;
+        self.bump_previews();
+    }
+
+    /// Switches the first Data row to the curve `column` of the attached graph.
+    pub(crate) fn choose_curve(&mut self, id: ExtensionId, column: NodeId, ctx: &Ctx<'_>) {
+        let Some(at) = self.index(id) else { return };
+        if !Self::curve_columns(&self.instances[at], ctx.tree)
+            .iter()
+            .any(|(c, _)| *c == column)
+        {
+            return;
+        }
+        let mut previews = std::mem::take(&mut self.previews);
+        let instance = &mut self.instances[at];
+        if let Some(first) = instance.data.first_mut() {
+            *first = Some(column);
+        }
+        Self::after_data_change(instance, ctx, &mut previews);
+        self.previews = previews;
+        self.bump_previews();
+    }
+
+    fn after_data_change(instance: &mut Instance, ctx: &Ctx<'_>, previews: &mut PreviewSet) {
+        instance.drop_stamps(previews);
+        instance.gesture = None;
+        instance.previews.clear();
+        instance.error = None;
+        instance.stale = false;
+        instance.seen = instance.data_versions(ctx.tree);
+        // The settings come back from the notes of the new Data (U9).
+        instance.last_notes = None;
+    }
+
+    pub(crate) fn attach(&mut self, id: ExtensionId, graph: NodeId, ctx: &Ctx<'_>) {
+        let Some(at) = self.index(id) else { return };
+        if !matches!(
+            ctx.tree.node(graph).map(|n| n.kind()),
+            Some(NodeKind::Graph { .. })
+        ) {
+            return;
+        }
+        let current = self.instances[at].data.first().copied().flatten();
+        self.instances[at].place = Place::Attached { graph };
+        // The first row is the chosen curve; the other rows stay as they are.
+        // Attaching keeps the current curve when the graph plots it, else takes
+        // the graph's first one.
+        let keep = current.is_some_and(|c| Self::plotted_columns(ctx.tree, graph).contains(&c));
+        if !keep {
+            let first = Self::curve_columns(&self.instances[at], ctx.tree)
+                .first()
+                .map(|(column, _)| *column);
+            if let Some(first) = first {
+                self.choose_curve(id, first, ctx);
+            }
+        }
+        self.touch();
+    }
+
+    pub(crate) fn detach(&mut self, id: ExtensionId) {
+        if let Some(at) = self.index(id) {
+            self.instances[at].place = Place::Free;
+            self.touch();
+        }
+    }
+
+    fn attached_graph(instance: &Instance) -> Option<NodeId> {
+        match instance.place {
+            Place::Attached { graph } => Some(graph),
+            Place::Free => None,
+        }
+    }
+
+    /// The Y columns the series of `graph` plot, each once, in order.
+    fn plotted_columns(tree: &Tree, graph: NodeId) -> Vec<NodeId> {
+        let Some(NodeKind::Graph { spec, .. }) = tree.node(graph).map(|n| n.kind()) else {
+            return Vec::new();
+        };
+        let mut seen = Vec::new();
+        for series in spec.panels.iter().flat_map(|panel| panel.series.iter()) {
+            if !seen.contains(&series.y) {
+                seen.push(series.y);
+            }
+        }
+        seen
+    }
+
+    /// The curves the attached graph offers: the Y columns of its series, but
+    /// not this instance's own results, and the current Data even when its
+    /// series is hidden (the result stands in for it).
+    fn curve_columns(instance: &Instance, tree: &Tree) -> Vec<(NodeId, String)> {
+        let Some(graph) = Self::attached_graph(instance) else {
+            return Vec::new();
+        };
+        let current = instance.data.first().copied().flatten();
+        let Some(NodeKind::Graph { spec, .. }) = tree.node(graph).map(|n| n.kind()) else {
+            return Vec::new();
+        };
+        let mut curves: Vec<(NodeId, String)> = Vec::new();
+        for series in spec.panels.iter().flat_map(|panel| panel.series.iter()) {
+            if curves.iter().any(|(c, _)| *c == series.y) {
+                continue;
+            }
+            let own = instance.result.values().any(|r| *r == series.y);
+            if own || !(series.visible || Some(series.y) == current) {
+                continue;
+            }
+            let label = if series.name.is_empty() {
+                column_label(tree, series.y)
+            } else {
+                series.name.clone()
+            };
+            curves.push((series.y, label));
+        }
+        curves
+    }
+
+    // -- gestures -----------------------------------------------------------
+
+    fn ensure_gesture(&mut self, at: usize, ctx: &Ctx<'_>) -> u64 {
+        if let Some(gesture) = &self.instances[at].gesture {
+            return gesture.stamp;
+        }
+        let stamp = self.stamp_for_gesture();
+        let instance = &mut self.instances[at];
+        instance.gesture = Some(Gesture {
+            stamp,
+            epoch: ctx.epoch,
+            reads: instance.data_versions(ctx.tree),
+        });
+        instance.live_stamps.insert(stamp);
+        stamp
+    }
+
+    /// A widget is being dragged: sets the value and posts a preview.
+    pub(crate) fn drag(
+        &mut self,
+        id: ExtensionId,
+        widget: &str,
+        value: &ExtensionValue,
+        ctx: &Ctx<'_>,
+    ) {
+        let Some(at) = self.index(id) else { return };
+        if !self.set_value(at, widget, value) {
+            return;
+        }
+        self.ensure_gesture(at, ctx);
+        self.post_preview(at, ctx);
+        self.touch();
+    }
+
+    fn set_value(&mut self, at: usize, widget: &str, value: &ExtensionValue) -> bool {
+        let instance = &mut self.instances[at];
+        let Some(description) = instance.description() else {
+            return false;
+        };
+        let Some(json) = accepted(description, widget, value) else {
+            return false;
+        };
+        instance.values.insert(widget.to_string(), json);
+        true
+    }
+
+    /// Esc during a drag: the values go back, nothing is written, the previews
+    /// of the gesture go away.
+    pub(crate) fn cancel_drag(&mut self, id: ExtensionId) {
+        let Some(at) = self.index(id) else { return };
+        let mut previews = std::mem::take(&mut self.previews);
+        let instance = &mut self.instances[at];
+        instance.values = instance.written.clone();
+        if let Some(gesture) = instance.gesture.take() {
+            instance.live_stamps.remove(&gesture.stamp);
+            previews.remove_stamp(gesture.stamp);
+        }
+        self.previews = previews;
+        self.bump_previews();
+    }
+
+    fn preview_versions(&self, at: usize, ctx: &Ctx<'_>) -> HashMap<NodeId, u64> {
+        let instance = &self.instances[at];
+        let mut versions: HashMap<NodeId, u64> =
+            instance.data_versions(ctx.tree).into_iter().collect();
+        for column in instance.result.values() {
+            if let Some(node) = ctx.tree.node(*column).and_then(|n| n.as_column()) {
+                versions.insert(*column, node.version());
+            }
+        }
+        versions
+    }
+
+    fn job(&self, at: usize, ctx: &Ctx<'_>, purpose: Purpose, settings: Value) -> Option<Job> {
+        let instance = &self.instances[at];
+        let tool = instance.tool()?;
+        let columns = instance
+            .data_columns(ctx.tree)?
+            .into_iter()
+            .enumerate()
+            .map(|(slot, (_, version, values))| ColumnData {
+                slot: u32::try_from(slot).unwrap_or(u32::MAX),
+                epoch: ctx.epoch,
+                version,
+                values,
+            })
+            .collect();
+        Some(Job {
+            tool,
+            settings,
+            columns,
+            purpose,
+        })
+    }
+
+    fn post_preview(&mut self, at: usize, ctx: &Ctx<'_>) {
+        if self.instances[at].can_run(ctx.tree).is_err() {
+            return;
+        }
+        let Some(stamp) = self.instances[at].gesture.as_ref().map(|g| g.stamp) else {
+            return;
+        };
+        let Some(job) = self.job(at, ctx, Purpose::Preview, self.instances[at].json_values())
+        else {
+            return;
+        };
+        let versions = self.preview_versions(at, ctx);
+        let instance = &mut self.instances[at];
+        if let Ok(request) = instance.process.post(job) {
+            instance.previews.insert(
+                request,
+                PreviewCtx {
+                    stamp,
+                    epoch: ctx.epoch,
+                    versions,
+                },
+            );
+        }
+    }
+
+    /// A commit: the release of a drag, a typed value, a list pick, a button or
+    /// Update. `widget` is the id of the button pressed, if any.
+    pub(crate) fn commit(
+        &mut self,
+        id: ExtensionId,
+        value: Option<(&str, &ExtensionValue)>,
+        button: Option<&str>,
+        ctx: &Ctx<'_>,
+    ) {
+        let Some(at) = self.index(id) else { return };
+        if let Some((widget, value)) = value {
+            if !self.set_value(at, widget, value) {
+                return;
+            }
+        }
+        if self.instances[at].can_run(ctx.tree).is_err() {
+            return;
+        }
+        let (widget_rescale, is_button) = match button {
+            Some(button) => {
+                let rescale = self.instances[at].description().and_then(|d| {
+                    d.widgets.iter().find_map(|w| match w.control() {
+                        Control::Press { id, rescale, .. } if id == button => Some(rescale),
+                        _ => None,
+                    })
+                });
+                match rescale {
+                    Some(rescale) => (rescale, true),
+                    None => return,
+                }
+            }
+            None => (false, false),
+        };
+        let stamp = self.ensure_gesture(at, ctx);
+        let gesture = self.instances[at].gesture.take();
+        let reads = match gesture {
+            Some(g) if g.epoch == ctx.epoch => g.reads,
+            _ => self.instances[at].data_versions(ctx.tree),
+        };
+        let mut settings = self.instances[at].values.clone();
+        if let Some(button) = button {
+            settings.insert(button.to_string(), Value::Bool(true));
+        }
+        let Some(job) = self.job(at, ctx, Purpose::Commit, Value::Object(settings)) else {
+            return;
+        };
+        let instance = &mut self.instances[at];
+        let commit = CommitCtx {
+            stamp,
+            epoch: ctx.epoch,
+            reads,
+            data: instance.data.iter().flatten().copied().collect(),
+            values: instance.values.clone(),
+            button_rescale_allowed: is_button,
+            widget_rescale,
+        };
+        instance.error = None;
+        if let Ok(request) = instance.process.post(job) {
+            instance.commits.insert(request, commit);
+        } else {
+            instance.live_stamps.remove(&stamp);
+            self.previews.remove_stamp(stamp);
+        }
+        self.bump_previews();
+    }
+
+    /// Update after "Data changed": a commit with the current values.
+    pub(crate) fn update(&mut self, id: ExtensionId, ctx: &Ctx<'_>) {
+        // A fresh gesture: the versions are those of now.
+        if let Some(at) = self.index(id) {
+            if let Some(gesture) = self.instances[at].gesture.take() {
+                self.instances[at].live_stamps.remove(&gesture.stamp);
+                self.previews.remove_stamp(gesture.stamp);
+            }
+        }
+        self.commit(id, None, None, ctx);
+    }
+
+    // -- stop and restart ---------------------------------------------------
+
+    fn clear_work(instance: &mut Instance, previews: &mut PreviewSet) {
+        instance.drop_stamps(previews);
+        instance.gesture = None;
+        instance.previews.clear();
+        instance.commits.clear();
+        instance.queued = None;
+        instance.parked = None;
+        if matches!(
+            instance.pipeline,
+            Pipeline::Parked | Pipeline::Catching { .. }
+        ) {
+            instance.pipeline = Pipeline::Idle;
+        }
+    }
+
+    pub(crate) fn stop(&mut self, id: ExtensionId) {
+        let Some(at) = self.index(id) else { return };
+        let mut previews = std::mem::take(&mut self.previews);
+        let instance = &mut self.instances[at];
+        instance.process.stop();
+        Self::clear_work(instance, &mut previews);
+        instance.values = instance.written.clone();
+        instance.ended_handled = true;
+        self.previews = previews;
+        if self.question.as_ref().is_some_and(|q| q.id == id) {
+            self.question = None;
+        }
+        self.bump_previews();
+    }
+
+    pub(crate) fn restart(&mut self, id: ExtensionId, wake: Wake) -> Effects {
+        let mut effects = Effects::default();
+        let Some(at) = self.index(id) else {
+            return effects;
+        };
+        if self.instances[at].running() {
+            return effects;
+        }
+        match self.starter.start(&self.instances[at].file, wake) {
+            Ok(process) => {
+                let mut previews = std::mem::take(&mut self.previews);
+                let instance = &mut self.instances[at];
+                Self::clear_work(instance, &mut previews);
+                instance.process = process;
+                instance.panel = Panel::Pending;
+                instance.error = None;
+                instance.ended_handled = false;
+                self.previews = previews;
+            }
+            Err(error) => effects.fail.push(sentences::launch_message(&error)),
+        }
+        self.bump_previews();
+        effects
+    }
+
+    // -- the question (T6b) ---------------------------------------------------
+
+    pub(crate) fn answer(&mut self, answer: OverwriteAnswer, ctx: &Ctx<'_>) -> Effects {
+        let mut effects = Effects::default();
+        let Some(question) = self.question.take() else {
+            return effects;
+        };
+        let Some(at) = self.index(question.id) else {
+            return effects;
+        };
+        let Some(prepared) = self.instances[at].parked.take() else {
+            return effects;
+        };
+        self.instances[at].pipeline = Pipeline::Idle;
+        match answer {
+            OverwriteAnswer::Cancel => {
+                let mut previews = std::mem::take(&mut self.previews);
+                let instance = &mut self.instances[at];
+                instance.live_stamps.remove(&prepared.ctx.stamp);
+                previews.remove_stamp(prepared.ctx.stamp);
+                instance.values = instance.written.clone();
+                self.previews = previews;
+            }
+            OverwriteAnswer::Overwrite => {
+                effects.merge(self.submit(at, prepared, Some(Mode::Overwrite), ctx));
+            }
+            OverwriteAnswer::NewColumn => {
+                effects.merge(self.submit(at, prepared, Some(Mode::NewColumn), ctx));
+            }
+        }
+        self.bump_previews();
+        effects
+    }
+
+    pub(crate) fn overwrite_question(&self) -> Option<OverwriteQuestion> {
+        let question = self.question.as_ref()?;
+        let at = self.index(question.id)?;
+        Some(OverwriteQuestion {
+            id: question.id,
+            title: tr!("extension-overwrite-title"),
+            message: tr!(
+                "extension-overwrite-message",
+                column = question.column_name.as_str(),
+                name = self.instances[at].title()
+            ),
+            overwrite_label: tr!("extension-overwrite-overwrite"),
+            new_column_label: tr!("extension-overwrite-new"),
+            cancel_label: tr!("extension-overwrite-cancel"),
+        })
+    }
+
+    // -- polling --------------------------------------------------------------
+
+    /// First phase of a poll: what the processes and the clients report.
+    pub(crate) fn drain(&mut self, ctx: &Ctx<'_>) -> Effects {
+        let mut effects = Effects::default();
+        for at in 0..self.instances.len() {
+            self.drain_instance(at, ctx, &mut effects);
+        }
+        effects
+    }
+
+    fn drain_instance(&mut self, at: usize, ctx: &Ctx<'_>, effects: &mut Effects) {
+        let mut previews = std::mem::take(&mut self.previews);
+        let mut changed = false;
+        let instance = &mut self.instances[at];
+
+        // A new project: the Data is gone, the process stays.
+        if instance.epoch != ctx.epoch {
+            instance.epoch = ctx.epoch;
+            Self::clear_work(instance, &mut previews);
+            instance.pipeline = Pipeline::Idle;
+            instance.data = vec![None; instance.inputs().len()];
+            instance.seen.clear();
+            instance.stale = false;
+            instance.result.clear();
+            instance.fingerprints.clear();
+            instance.last_notes = None;
+            instance.place = Place::Free;
+            instance.error = None;
+            if self.question.as_ref().is_some_and(|q| q.id == instance.id) {
+                self.question = None;
+            }
+            changed = true;
+        }
+
+        // The hello: the panel it declared.
+        if matches!(instance.panel, Panel::Pending)
+            && !matches!(instance.process.status(), Status::Starting)
+        {
+            instance.panel = match instance.process.ui() {
+                None => Panel::Plain,
+                Some(Ok(description)) => Panel::Declared(description),
+                Some(Err(error)) => Panel::Broken(error),
+            };
+            if instance.written.is_empty() {
+                instance.values = instance.defaults();
+                instance.written = instance.values.clone();
+            }
+            if instance.data.len() != instance.inputs().len() {
+                let old = std::mem::take(&mut instance.data);
+                instance.data = vec![None; instance.inputs().len()];
+                for (slot, value) in instance.data.iter_mut().zip(old) {
+                    *slot = value;
+                }
+            }
+            if let Panel::Broken(error) = &instance.panel {
+                effects.fail.push(sentences::describe_message(error));
+            }
+            changed = true;
+        }
+
+        // The process ended.
+        if !instance.running() && !instance.ended_handled {
+            instance.ended_handled = true;
+            Self::clear_work(instance, &mut previews);
+            changed = true;
+        }
+
+        // What the process answered.
+        for event in instance.process.drain_events() {
+            changed = true;
+            Self::on_event(instance, event, ctx, &mut previews, effects);
+        }
+
+        // What the client reported about the write.
+        for report in instance.client.drain_reports() {
+            changed = true;
+            Self::on_report(instance, report, ctx, &mut previews, effects);
+        }
+        self.previews = previews;
+        if changed {
+            self.bump_previews();
+        }
+    }
+
+    fn on_event(
+        instance: &mut Instance,
+        event: Event,
+        ctx: &Ctx<'_>,
+        previews: &mut PreviewSet,
+        effects: &mut Effects,
+    ) {
+        match event {
+            Event::Finished {
+                request_id,
+                purpose: Purpose::Preview,
+                outputs,
+                ..
+            } => {
+                let ids: Vec<u64> = instance
+                    .previews
+                    .range(..=request_id)
+                    .map(|(k, _)| *k)
+                    .collect();
+                let preview = instance.previews.get(&request_id).cloned();
+                for stale in ids {
+                    instance.previews.remove(&stale);
+                }
+                instance.error = None;
+                let Some(preview) = preview else { return };
+                if preview.epoch != ctx.epoch || !instance.live_stamps.contains(&preview.stamp) {
+                    return;
+                }
+                Self::store_previews(instance, &preview, outputs, previews, ctx);
+            }
+            Event::Finished {
+                request_id,
+                purpose: Purpose::Commit,
+                outputs,
+                notes,
+                rescale,
+            } => {
+                let Some(commit) = instance.commits.remove(&request_id) else {
+                    return;
+                };
+                if commit.epoch != ctx.epoch {
+                    instance.live_stamps.remove(&commit.stamp);
+                    previews.remove_stamp(commit.stamp);
+                    return;
+                }
+                if let Some(older) = instance.queued.take() {
+                    instance.live_stamps.remove(&older.ctx.stamp);
+                    previews.remove_stamp(older.ctx.stamp);
+                }
+                instance.queued = Some(Prepared {
+                    ctx: commit,
+                    outputs,
+                    notes,
+                    rescale,
+                });
+            }
+            Event::Failed {
+                request_id,
+                purpose,
+                kind,
+                ..
+            } => {
+                match (purpose, request_id) {
+                    (Some(Purpose::Commit), Some(request)) => {
+                        if let Some(commit) = instance.commits.remove(&request) {
+                            instance.live_stamps.remove(&commit.stamp);
+                            previews.remove_stamp(commit.stamp);
+                        }
+                    }
+                    (Some(Purpose::Preview), Some(request)) => {
+                        let ids: Vec<u64> = instance
+                            .previews
+                            .range(..=request)
+                            .map(|(k, _)| *k)
+                            .collect();
+                        for stale in ids {
+                            instance.previews.remove(&stale);
+                        }
+                    }
+                    _ => {}
+                }
+                let text = sentences::tool_message(&sentences::ToolFailureKind::parse(&kind));
+                instance.error = Some(text.clone());
+                effects.fail.push(text);
+            }
+        }
+    }
+
+    fn store_previews(
+        instance: &Instance,
+        preview: &PreviewCtx,
+        outputs: Vec<OutputData>,
+        previews: &mut PreviewSet,
+        ctx: &Ctx<'_>,
+    ) {
+        for output in outputs {
+            let Some(replaces) = output.replaces else {
+                continue;
+            };
+            let inputs = instance.inputs();
+            let Some(row) = inputs.iter().position(|input| input.id == replaces) else {
+                continue;
+            };
+            let linked = instance
+                .result
+                .get(&output.name)
+                .copied()
+                .filter(|column| ctx.tree.node(*column).and_then(|n| n.as_column()).is_some());
+            let target = linked.or_else(|| instance.data.get(row).copied().flatten());
+            let Some(target) = target else { continue };
+            let Some(base_version) = preview.versions.get(&target).copied() else {
+                continue;
+            };
+            previews.insert(
+                target,
+                PreviewEntry {
+                    epoch: preview.epoch,
+                    base_version,
+                    values: Arc::new(output.values),
+                    stamp: preview.stamp,
+                },
+            );
+        }
+    }
+
+    fn on_report(
+        instance: &mut Instance,
+        report: WriteReport,
+        ctx: &Ctx<'_>,
+        previews: &mut PreviewSet,
+        effects: &mut Effects,
+    ) {
+        let Pipeline::Writing(submitted) =
+            std::mem::replace(&mut instance.pipeline, Pipeline::Idle)
+        else {
+            return;
+        };
+        match report {
+            WriteReport::Applied(outcome) => {
+                let mut created = outcome.created.iter();
+                for (name, print, target) in &submitted.outputs {
+                    instance.fingerprints.insert(*print);
+                    match target {
+                        OutputTarget::NewColumn { .. } => {
+                            if let Some(column) = created.next() {
+                                instance.result.insert(name.clone(), *column);
+                            }
+                        }
+                        OutputTarget::Overwrite { column } => {
+                            instance.result.insert(name.clone(), *column);
+                        }
+                    }
+                }
+                instance.written = submitted.values.clone();
+                instance.last_notes = submitted.entry.clone();
+                instance.seen = submitted.data_reads.clone();
+                instance.stale = false;
+                instance.error = None;
+                instance.pipeline = Pipeline::Catching {
+                    revision: outcome.revision,
+                    stamp: submitted.stamp,
+                };
+                effects.refresh = true;
+            }
+            WriteReport::Superseded => {
+                instance.live_stamps.remove(&submitted.stamp);
+                previews.remove_stamp(submitted.stamp);
+            }
+            WriteReport::Discarded => {
+                instance.live_stamps.remove(&submitted.stamp);
+                previews.remove_stamp(submitted.stamp);
+            }
+            WriteReport::Failed(error) => {
+                instance.live_stamps.remove(&submitted.stamp);
+                previews.remove_stamp(submitted.stamp);
+                instance.values = instance.written.clone();
+                if matches!(
+                    error,
+                    stokesforge_session::ExtensionWriteError::StaleRead { .. }
+                ) {
+                    instance.stale = true;
+                } else {
+                    let text = sentences::error_message(&error);
+                    instance.error = Some(text.clone());
+                    effects.fail.push(text);
+                }
+            }
+        }
+        let _ = ctx;
+    }
+
+    /// Second phase of a poll: the snapshot is up to date; catch up, submit what
+    /// waits, follow the notes (U9) and the Data's versions (U10).
+    pub(crate) fn advance(&mut self, ctx: &Ctx<'_>) -> Effects {
+        let mut effects = Effects::default();
+        for at in 0..self.instances.len() {
+            let mut changed = false;
+            // The snapshot has seen the write: the previews of its gesture go.
+            if let Pipeline::Catching { revision, stamp } = self.instances[at].pipeline {
+                if ctx.revision >= revision {
+                    self.instances[at].pipeline = Pipeline::Idle;
+                    self.instances[at].live_stamps.remove(&stamp);
+                    self.previews.remove_stamp(stamp);
+                    changed = true;
+                }
+            }
+            // A graph that is gone frees the panel.
+            if let Place::Attached { graph } = self.instances[at].place {
+                if !matches!(
+                    ctx.tree.node(graph).map(|n| n.kind()),
+                    Some(NodeKind::Graph { .. })
+                ) {
+                    self.instances[at].place = Place::Free;
+                    changed = true;
+                }
+            }
+            // The next write.
+            if matches!(self.instances[at].pipeline, Pipeline::Idle) {
+                if let Some(prepared) = self.instances[at].queued.take() {
+                    effects.merge(self.submit(at, prepared, None, ctx));
+                    changed = true;
+                }
+            }
+            let idle = matches!(self.instances[at].pipeline, Pipeline::Idle)
+                && self.instances[at].gesture.is_none()
+                && self.instances[at].commits.is_empty()
+                && self.instances[at].queued.is_none();
+            if idle {
+                changed |= Self::sync_notes(&mut self.instances[at], ctx);
+                changed |= Self::check_stale(&mut self.instances[at], ctx);
+            }
+            if changed {
+                self.bump_previews();
+            }
+        }
+        effects
+    }
+
+    /// U9: the widget values follow the notes the extension keeps on its Data.
+    fn sync_notes(instance: &mut Instance, ctx: &Ctx<'_>) -> bool {
+        let entry = instance.notes_on_data(ctx.tree);
+        if entry == instance.last_notes || instance.description().is_none() {
+            return false;
+        }
+        instance.last_notes = entry.clone();
+        let Some(description) = instance.description() else {
+            return false;
+        };
+        let values = match &entry {
+            Some(entry) => settings_from_entry(description, entry),
+            None => description.default_settings(),
+        };
+        instance.values = values.clone();
+        instance.written = values;
+        true
+    }
+
+    /// U10: a Data column written by someone else.
+    fn check_stale(instance: &mut Instance, ctx: &Ctx<'_>) -> bool {
+        if instance.stale || instance.seen.is_empty() {
+            return false;
+        }
+        let current = instance.data_versions(ctx.tree);
+        if current != instance.seen {
+            instance.stale = true;
+            return true;
+        }
+        false
+    }
+
+    // -- the write ------------------------------------------------------------
+
+    fn submit(
+        &mut self,
+        at: usize,
+        prepared: Prepared,
+        mode: Option<Mode>,
+        ctx: &Ctx<'_>,
+    ) -> Effects {
+        let mut effects = Effects::default();
+        let instance_id = self.instances[at].id;
+        let outcome = Self::plan(&self.instances[at], &prepared, mode, ctx);
+        match outcome {
+            Err(Refusal::Question { column_name }) => {
+                self.question = Some(Question {
+                    id: instance_id,
+                    column_name,
+                });
+                self.instances[at].parked = Some(prepared);
+                self.instances[at].pipeline = Pipeline::Parked;
+            }
+            Err(Refusal::Failed(text)) => {
+                self.previews.remove_stamp(prepared.ctx.stamp);
+                let instance = &mut self.instances[at];
+                instance.live_stamps.remove(&prepared.ctx.stamp);
+                instance.error = Some(text.clone());
+                effects.fail.push(text);
+            }
+            Ok(planned) => {
+                let instance = &mut self.instances[at];
+                if mode == Some(Mode::NewColumn) {
+                    for (name, _, target) in &planned.submitted.outputs {
+                        if matches!(target, OutputTarget::NewColumn { .. }) {
+                            instance.result.remove(name);
+                        }
+                    }
+                }
+                instance.client.submit(WriteJob {
+                    write: planned.write,
+                    recompute: Box::new(|| None),
+                });
+                instance.pipeline = Pipeline::Writing(planned.submitted);
+            }
+        }
+        effects
+    }
+
+    fn plan(
+        instance: &Instance,
+        prepared: &Prepared,
+        mode: Option<Mode>,
+        ctx: &Ctx<'_>,
+    ) -> Result<Planned, Refusal> {
+        let inputs = instance.inputs();
+        let tree = ctx.tree;
+        let mut targets: Vec<(String, OutputTarget)> = Vec::new();
+        let mut replacements: Vec<Replacement> = Vec::new();
+        let mut fingerprints: Vec<(String, u64)> = Vec::new();
+        let mut reads = prepared.ctx.reads.clone();
+        let mut created = 0usize;
+        let mut creates_any = false;
+        for output in &prepared.outputs {
+            let source_row = match &output.replaces {
+                Some(replaces) => Some(
+                    inputs
+                        .iter()
+                        .position(|input| input.id == *replaces)
+                        .ok_or_else(|| Refusal::Failed(tr!("error-extension-unknown-input")))?,
+                ),
+                None => None,
+            };
+            let source = source_row
+                .and_then(|row| prepared.ctx.data.get(row).copied())
+                .or_else(|| prepared.ctx.data.first().copied())
+                .ok_or_else(|| Refusal::Failed(tr!("extension-reason-no-data")))?;
+            let existing = instance
+                .result
+                .get(&output.name)
+                .copied()
+                .filter(|column| tree.node(*column).and_then(|n| n.as_column()).is_some())
+                .filter(|_| mode != Some(Mode::NewColumn));
+            let print = fingerprint(&output.values);
+            fingerprints.push((output.name.clone(), print));
+            match existing {
+                Some(column) => {
+                    let node = tree
+                        .node(column)
+                        .and_then(|n| n.as_column())
+                        .ok_or_else(|| Refusal::Failed(tr!("error-extension-not-a-column")))?;
+                    if mode.is_none() {
+                        let current = node
+                            .numeric_view()
+                            .map(|values| fingerprint(&values))
+                            .unwrap_or(0);
+                        if !instance.fingerprints.contains(&current) {
+                            return Err(Refusal::Question {
+                                column_name: column_label(tree, column),
+                            });
+                        }
+                    }
+                    reads.push((column, node.version()));
+                    targets.push((output.name.clone(), OutputTarget::Overwrite { column }));
+                    if source_row.is_some() {
+                        replacements.push(Replacement {
+                            source,
+                            result: ResultRef::Existing(column),
+                        });
+                    }
+                }
+                None => {
+                    let sheet = tree
+                        .parent(source)
+                        .ok()
+                        .flatten()
+                        .ok_or_else(|| Refusal::Failed(tr!("error-extension-not-a-sheet")))?;
+                    targets.push((output.name.clone(), OutputTarget::NewColumn { sheet }));
+                    creates_any = true;
+                    if source_row.is_some() {
+                        replacements.push(Replacement {
+                            source,
+                            result: ResultRef::Created(created),
+                        });
+                    }
+                    created += 1;
+                }
+            }
+        }
+        // A slider never rescales; a button does when the tool or the widget
+        // asks for it.
+        let rescale = prepared.ctx.button_rescale_allowed
+            && (prepared.rescale || prepared.ctx.widget_rescale);
+        // The notes are what the tool declared, else the settings of the gesture.
+        let notes: Map<String, Value> = prepared
+            .notes
+            .clone()
+            .filter(|notes| !notes.is_empty())
+            .unwrap_or_else(|| prepared.ctx.values.clone());
+        let follow_up = if replacements.is_empty() || !(creates_any || rescale) {
+            None
+        } else {
+            let margins = ctx.margins;
+            let copy_hidden = mode == Some(Mode::NewColumn);
+            let replacements = replacements.clone();
+            Some(FollowUp::new(move |tree, created| {
+                follow_up_commands(
+                    tree,
+                    &replacements,
+                    created,
+                    rescale.then_some(margins),
+                    copy_hidden,
+                )
+            }))
+        };
+        let declaration = Declaration {
+            extension: instance.name.clone(),
+            epoch: prepared.ctx.epoch,
+            reads,
+            targets: targets.clone(),
+            follow_up,
+        };
+        let write: ExtensionWrite =
+            build_write(&declaration, prepared.outputs.clone(), Some(&notes))
+                .map_err(|error| Refusal::Failed(sentences::declare_message(&error)))?;
+        let entry = write
+            .new_columns
+            .iter()
+            .find_map(|c| c.notes.clone())
+            .or_else(|| write.notes.first().map(|n| n.entry.clone()));
+        let outputs = targets
+            .into_iter()
+            .zip(fingerprints)
+            .map(|((name, target), (_, print))| (name, print, target))
+            .collect();
+        Ok(Planned {
+            write,
+            submitted: Submitted {
+                stamp: prepared.ctx.stamp,
+                data_reads: prepared
+                    .ctx
+                    .reads
+                    .iter()
+                    .filter(|(id, _)| prepared.ctx.data.contains(id))
+                    .copied()
+                    .collect(),
+                outputs,
+                entry,
+                values: prepared.ctx.values.clone(),
+            },
+        })
+    }
+
+    // -- reading --------------------------------------------------------------
+
+    pub(crate) fn view(
+        &self,
+        id: ExtensionId,
+        ctx: &Ctx<'_>,
+        log: Option<PathBuf>,
+    ) -> Option<ExtensionView> {
+        let instance = &self.instances[self.index(id)?];
+        let can_run = instance.can_run(ctx.tree);
+        let inputs = instance
+            .inputs()
+            .iter()
+            .enumerate()
+            .map(|(row, input)| InputView {
+                label: input.label.clone(),
+                text: instance
+                    .data
+                    .get(row)
+                    .copied()
+                    .flatten()
+                    .map(|column| data_text(ctx.tree, column))
+                    .unwrap_or_default(),
+            })
+            .collect();
+        let widgets = match instance.description() {
+            Some(description) => description
+                .widgets
+                .iter()
+                .map(|widget| widget_view(widget, &instance.values, &can_run))
+                .collect(),
+            None => Vec::new(),
+        };
+        let status = status_view(instance, &can_run);
+        let busy_for = match instance.process.status() {
+            Status::Busy { since } => Some(since.elapsed()),
+            _ => None,
+        };
+        let update = if !instance.stale {
+            Availability::no(tr!("extension-reason-no-change"))
+        } else {
+            match &can_run {
+                Ok(()) => Availability::yes(),
+                Err(reason) => Availability::no(reason.clone()),
+            }
+        };
+        Some(ExtensionView {
+            id,
+            title: instance.title(),
+            file: instance.file.clone(),
+            place: instance.place,
+            data_label: tr!("extension-data-label"),
+            inputs,
+            curves: Self::curve_columns(instance, ctx.tree)
+                .into_iter()
+                .map(|(column, label)| CurveView {
+                    selected: instance.data.first().copied().flatten() == Some(column),
+                    column,
+                    label,
+                })
+                .collect(),
+            widgets,
+            status,
+            use_selection_label: tr!("extension-use-selection"),
+            update_label: tr!("extension-update"),
+            update,
+            stop_label: tr!("extension-stop"),
+            can_stop: busy_for.is_some_and(|d| d >= STOP_AFTER),
+            restart_label: tr!("extension-restart"),
+            can_restart: !instance.running(),
+            detach_label: tr!("extension-detach"),
+            attach_label: tr!("extension-attach"),
+            open_log_label: tr!("extension-open-log"),
+            log_path: log,
+        })
+    }
+
+    pub(crate) fn attach_availability(
+        &self,
+        id: ExtensionId,
+        active_graph: Option<NodeId>,
+    ) -> Availability {
+        match (self.index(id), active_graph) {
+            (None, _) => Availability::no(tr!("extension-reason-no-extension")),
+            (_, None) => Availability::no(tr!("extension-attach-no-graph")),
+            (Some(_), Some(_)) => Availability::yes(),
+        }
+    }
+
+    pub(crate) fn file_of(&self, id: ExtensionId) -> Option<PathBuf> {
+        self.index(id).map(|at| self.instances[at].file.clone())
+    }
+
+    /// What the graph draws in place of the snapshot's tree.
+    pub(crate) fn data_previews(&self, tree: &Arc<Tree>, epoch: u64, revision: u64) -> DataPreview {
+        let mut cache = self
+            .cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let key = (epoch, revision, self.preview_version);
+        if cache.key != Some(key) {
+            let shown = if self.previews.is_empty() {
+                None
+            } else {
+                tree.previewed(&self.previews, epoch).map(Arc::new)
+            };
+            if shown.is_some() || cache.tree.is_some() {
+                cache.generation += 1;
+            }
+            cache.tree = shown;
+            cache.key = Some(key);
+        }
+        DataPreview {
+            generation: cache.generation,
+            tree: cache.tree.clone(),
+        }
+    }
+
+    pub(crate) fn trust_question(&self) -> Option<TrustQuestion> {
+        let (path, _) = self.pending_trust.clone()?;
+        let name = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or("extension")
+            .to_string();
+        Some(TrustQuestion {
+            title: tr!("extension-trust-title"),
+            message: tr!("extension-trust-message", name = name),
+            open_label: tr!("extension-trust-open"),
+            path,
+        })
+    }
+
+    pub(crate) fn has_question(&self) -> bool {
+        self.question.is_some()
+    }
+}
+
+/// How the write of a result goes when a result column already exists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// The user said overwrite.
+    Overwrite,
+    /// The user said new column.
+    NewColumn,
+}
+
+enum Refusal {
+    Question { column_name: String },
+    Failed(String),
+}
+
+struct Planned {
+    write: ExtensionWrite,
+    submitted: Submitted,
+}
+
+fn column_label(tree: &Tree, column: NodeId) -> String {
+    let Some(node) = tree.node(column) else {
+        return String::new();
+    };
+    match node.as_column() {
+        Some(c) if !c.meta().long_name.is_empty() => c.meta().long_name.clone(),
+        _ => node.name().to_string(),
+    }
+}
+
+/// `Book1 › Real, Imaginary`.
+fn data_text(tree: &Tree, column: NodeId) -> String {
+    let book = tree
+        .parent(column)
+        .ok()
+        .flatten()
+        .and_then(|sheet| tree.parent(sheet).ok().flatten())
+        .and_then(|book| tree.node(book))
+        .map(|node| node.name().to_string());
+    match book {
+        Some(book) => format!("{book} › {}", column_label(tree, column)),
+        None => column_label(tree, column),
+    }
+}
+
+fn widget_view(
+    widget: &stokesforge_extensions::ui::Widget,
+    values: &Map<String, Value>,
+    can_run: &Result<(), String>,
+) -> WidgetView {
+    let number = |id: &str, default: f64| values.get(id).and_then(Value::as_f64).unwrap_or(default);
+    match widget.control() {
+        Control::Press { id, label, .. } => WidgetView::Button {
+            id: id.to_string(),
+            label: label.to_string(),
+            availability: match can_run {
+                Ok(()) => Availability::yes(),
+                Err(reason) => Availability::no(reason.clone()),
+            },
+        },
+        Control::Range {
+            id,
+            label,
+            min,
+            max,
+            step,
+            default,
+        } => WidgetView::Range {
+            id: id.to_string(),
+            label: label.to_string(),
+            min,
+            max,
+            step,
+            value: number(id, default),
+        },
+        Control::Choice {
+            id,
+            label,
+            options,
+            default,
+        } => WidgetView::List {
+            id: id.to_string(),
+            label: label.to_string(),
+            options: options.to_vec(),
+            value: values
+                .get(id)
+                .and_then(Value::as_str)
+                .unwrap_or(default)
+                .to_string(),
+        },
+        Control::Number {
+            id,
+            label,
+            default,
+            min,
+            max,
+        } => WidgetView::Number {
+            id: id.to_string(),
+            label: label.to_string(),
+            min,
+            max,
+            value: number(id, default),
+        },
+        Control::Note { text } => WidgetView::Text {
+            text: text.to_string(),
+        },
+    }
+}
+
+fn status_view(instance: &Instance, can_run: &Result<(), String>) -> StatusView {
+    let plain = |text: String| StatusView {
+        text,
+        tone: StatusTone::Plain,
+    };
+    let error = |text: String| StatusView {
+        text,
+        tone: StatusTone::Error,
+    };
+    if let Panel::Broken(describe) = &instance.panel {
+        return error(sentences::describe_message(describe));
+    }
+    match instance.process.status() {
+        Status::Crashed(_) => return error(tr!("extension-status-crashed")),
+        Status::Stopped => return plain(tr!("extension-status-stopped")),
+        Status::Starting => return plain(tr!("extension-status-starting")),
+        Status::Ready | Status::Busy { .. } => {}
+    }
+    if let Some(text) = &instance.error {
+        return error(text.clone());
+    }
+    if instance.stale {
+        return StatusView {
+            text: tr!("extension-status-data-changed"),
+            tone: StatusTone::Warning,
+        };
+    }
+    let busy = matches!(instance.process.status(), Status::Busy { .. })
+        || instance.process.pending() > 0
+        || !instance.commits.is_empty()
+        || instance.queued.is_some()
+        || matches!(instance.pipeline, Pipeline::Writing(_) | Pipeline::Parked);
+    if busy {
+        return plain(tr!("extension-status-computing"));
+    }
+    if can_run.is_err() && instance.usable_panel() {
+        return plain(tr!("extension-status-no-data"));
+    }
+    plain(tr!("extension-status-ready"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_fingerprint_sees_every_bit_and_the_length() {
+        let a = fingerprint(&[1.0, 2.0, 3.0]);
+        assert_eq!(a, fingerprint(&[1.0, 2.0, 3.0]));
+        assert_ne!(a, fingerprint(&[1.0, 2.0, 3.000_000_000_000_001]));
+        assert_ne!(a, fingerprint(&[1.0, 2.0]));
+        assert_ne!(fingerprint(&[0.0]), fingerprint(&[-0.0]));
+        assert_eq!(fingerprint(&[f64::NAN]), fingerprint(&[f64::NAN]));
+    }
+
+    #[test]
+    fn a_folder_lists_its_python_files_by_name() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["b.py", "A.py", "notes.txt", "c.PY"] {
+            std::fs::write(dir.path().join(name), "").unwrap();
+        }
+        std::fs::create_dir(dir.path().join("sub.py")).unwrap();
+        let names: Vec<String> = list_folder(dir.path())
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
+        assert_eq!(names, ["A", "b", "c"]);
+        assert!(list_folder(&dir.path().join("missing")).is_empty());
+    }
+}

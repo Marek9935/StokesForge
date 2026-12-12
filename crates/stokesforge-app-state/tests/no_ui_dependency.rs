@@ -13,9 +13,12 @@
 //! `stokesforge-app`.
 
 const ALLOWED_DEPENDENCIES: &[&str] = &[
-    "stokesforge-analysis",    // analysis forms: bounds, prerequisites, settings
-    "stokesforge-core",        // the model
-    "stokesforge-commands",    // the command bus: everything goes through it
+    "stokesforge-analysis", // analysis forms: bounds, prerequisites, settings
+    "stokesforge-core",     // the model
+    "stokesforge-commands", // the command bus: everything goes through it
+    // the extension process behind a trait, its client of the session (#617):
+    // no UI, no Python
+    "stokesforge-extensions",
     "stokesforge-import",      // import recipes, no interface
     "stokesforge-importer",    // instrument files -> model columns
     "stokesforge-session",     // the actor, sole holder of the `&mut Project`
