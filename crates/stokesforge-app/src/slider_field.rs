@@ -96,7 +96,25 @@ pub fn slider_field(
         gesture.cancelled = true;
         events.push(SliderEvent::CancelDrag);
     }
-    if slider.changed() && !gesture.cancelled {
+    // egui snaps a value that is off the step (a Ctrl+Z, notes written by an
+    // older tool) and reports it as `changed`: only a change the user made this
+    // frame is a gesture, or the snap alone would preview and write.
+    let user_made = pointer_gesture
+        || (slider.has_focus()
+            && ui.input(|input| {
+                input
+                    .events
+                    .iter()
+                    .any(|e| matches!(e, egui::Event::Key { pressed: true, .. }))
+            }))
+        || (slider.hovered()
+            && ui.input(|input| {
+                input
+                    .events
+                    .iter()
+                    .any(|e| matches!(e, egui::Event::MouseWheel { .. }))
+            }));
+    if slider.changed() && user_made && !gesture.cancelled {
         events.push(SliderEvent::Drag(shown));
         if !pointer_gesture {
             if slider.has_focus() {
@@ -341,6 +359,34 @@ mod tests {
         bench.frame(vec![Bench::pointer(bench.at(0.95), false)]);
         seen.extend(bench.events.clone());
         assert_eq!(releases(&seen), 0, "{seen:?}");
+    }
+
+    /// A value off the step that the application sets (a Ctrl+Z puts the
+    /// notes back) is shown, never previewed nor written, even with the focus
+    /// on the slider. Witness: dropping `user_made` gives a Drag and a Release.
+    #[test]
+    fn a_value_off_the_step_set_by_the_application_is_no_gesture() {
+        let mut bench = Bench::new(50.0);
+        bench.value = 37.4;
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            bench.frame(Vec::new());
+            seen.extend(bench.events.clone());
+        }
+        bench
+            .ctx
+            .memory_mut(|memory| memory.request_focus(bench.slider_id));
+        bench.value = 12.6;
+        for _ in 0..3 {
+            bench.frame(Vec::new());
+            seen.extend(bench.events.clone());
+        }
+        bench
+            .ctx
+            .memory_mut(|memory| memory.surrender_focus(bench.slider_id));
+        bench.frame(Vec::new());
+        seen.extend(bench.events.clone());
+        assert!(seen.is_empty(), "{seen:?}");
     }
 
     /// A typed value is one write, and no preview.
