@@ -39,7 +39,15 @@ A button of the extension writes once too. A button that is declared to rescale 
 - **Restart** appears after the extension stopped or crashed; the data and the settings stay.
 - A red status says the extension reported an error; **Open Log** opens its log file.
 
-If you edited a result column by hand, the next write asks "Result Edited": **Overwrite** the column, write in a **New Column**, or **Cancel** (the sliders go back to the last written values).
+If you edited a result column by hand, the next write asks "Result Edited": **Overwrite** the column, write in a **New Column**, or **Cancel** (the sliders go back to the last written values). When two extensions ask at the same time, the questions come one after the other.
+
+### Saving and opening again
+
+The settings of an extension are kept with the data it read: save the project, open it again, open the extension on the same column, and the sliders are where you left them. The first write after that puts its result in place of the result curve already in the graph (that one is hidden, its column stays); **Ctrl+Z** puts both back.
+
+### Two extensions on one column
+
+Each extension writes its own result column. **Ctrl+Z** undoes the latest write, whichever extension made it, and puts back only that extension's column and sliders. If one extension reads the result of another and the other writes again, the first says "Data changed" and waits for **Update**.
 
 ## Attach the panel to a graph
 
