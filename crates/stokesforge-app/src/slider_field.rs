@@ -98,7 +98,8 @@ pub fn slider_field(
     }
     // egui snaps a value that is off the step (a Ctrl+Z, notes written by an
     // older tool) and reports it as `changed`: only a change the user made this
-    // frame is a gesture, or the snap alone would preview and write.
+    // frame is a gesture (the pointer, or a key with the focus: the egui slider
+    // reads no wheel), or the snap alone would preview and write.
     let user_made = pointer_gesture
         || (slider.has_focus()
             && ui.input(|input| {
@@ -106,13 +107,6 @@ pub fn slider_field(
                     .events
                     .iter()
                     .any(|e| matches!(e, egui::Event::Key { pressed: true, .. }))
-            }))
-        || (slider.hovered()
-            && ui.input(|input| {
-                input
-                    .events
-                    .iter()
-                    .any(|e| matches!(e, egui::Event::MouseWheel { .. }))
             }));
     if slider.changed() && user_made && !gesture.cancelled {
         events.push(SliderEvent::Drag(shown));
@@ -120,7 +114,7 @@ pub fn slider_field(
             if slider.has_focus() {
                 gesture.steps_pending = true;
             } else {
-                // A wheel notch with no focus: nothing will leave later.
+                // A change with no focus left to lose: written at once.
                 events.push(SliderEvent::Release);
             }
         }
