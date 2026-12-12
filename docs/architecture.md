@@ -1,6 +1,6 @@
 # Architecture
 
-Twenty-one crates, one direction of dependency, and one optional feature
+Twenty-two crates, one direction of dependency, and one optional feature
 (`python`). This page gives the map; the detail of each tier is in
 its own page.
 
@@ -31,6 +31,11 @@ stokesforge-script   stokesforge-render-egui (core, plot, render, session)
 (analysis, commands, core, import, importer, plot, python, render-svg, session)
 + stokesforge-python (no stokesforge dependency)
 
+stokesforge-extensions (id, session) — the process of an extension (#616): framed
+               protocol over the child's stdin/stdout, host threads, mailbox, the
+               client that writes a result through the session. No Python, no UI;
+               read by app (the `--extension-host` child mode) and, later, by app-state
+
 stokesforge-cli    (core, commands, import, importer, persistence)
                import: a fresh `Project` built directly, then `.stf`
                run (python): script, python, session; same actor as the console
@@ -44,8 +49,8 @@ stokesforge-app-state (analysis, commands, core, import, importer, persistence, 
                render, render-svg, session ; script and python optional) — the state of
                the application WITHOUT an interface: AppState, selection, preferences,
                analysis forms, texts (Fluent) and errors put into sentences
-stokesforge-app    (app-state, analysis, clipboard, commands, core, import, plot,
-               render, render-egui, render-svg, session ; python optional) — the
+stokesforge-app    (app-state, analysis, clipboard, commands, core, extensions, import,
+               plot, render, render-egui, render-svg, session ; python optional) — the
                eframe shell: paints the state, turns keyboard and mouse into actions
 stokesforge-logo-gen (no stokesforge dependency; resvg, image) — release tool:
                rasterises the icon SVG into PNG and .ico files (#388)
@@ -72,6 +77,7 @@ guards.
 | `stokesforge-render-egui` | screen backend (`DrawingBackend` → `egui::Shape`), shape cache, reading of egui inputs (wheel, drag), feathering; the computation of zoom/pan and of the nearest point is in `stokesforge-render` (#262) | [rendering](rendering.md) |
 | `stokesforge-render-svg` | SVG export, and PDF and PNG on top of it; the application of a graph theme to a spec (`themed_spec`, placement switch and missing layers, #546) | [rendering](rendering.md) |
 | `stokesforge-python` | embedded CPython interpreter, numpy round trip | [python](python-and-scripting.md) |
+| `stokesforge-extensions` | runs a Python extension as a **separate process** (#616): framed protocol (`frame`, `message`, `handshake`) over the child's stdin and stdout, `launch` (the one place a process starts), `host` (reader and writer threads, mailbox, status, stop), `child` (the Rust half of the child), `client` (a result becomes one `apply_extension_write`, with the retry rules); no Python, no UI, nothing on the wire names a project node. Guarded by `tests/no_ui_dependency.rs` | [python](python-and-scripting.md) |
 | `stokesforge-script` | the script thread, the `pyst` surface, the interruption | [python](python-and-scripting.md) |
 | `stokesforge-app-state` | the application state **without egui** (#263): `AppState` and its `Action`s, selection, preferences, analysis forms, Object Manager, interface text (`tr!`, Fluent catalogs `en`/`fr`) and errors turned into sentences; testable without a window (`tests/shell.rs`). No `egui`, no `eframe`, no `winit`, no `wgpu`: the compiler holds the boundary | [application](application/state-and-console.md) |
 | `stokesforge-app` | the eframe UI shell (test bench): windows, grid, menus, theme, icons, copy of the figure to the clipboard; paints the state of `stokesforge-app-state`. Together with it, the **only** crates that translate the interface (Fluent: `i18n-embed`, `i18n-embed-fl`, `rust-embed`, `fluent-syntax`) | [application](application/shell-and-code.md) |
@@ -175,7 +181,8 @@ or in plain text), detailed in [`rendering.md`](rendering.md#typst-r8).
 
 | Binary | Crate | What it is for |
 |---|---|---|
-| `stokesforge-app` | `stokesforge-app` | the window — `stokesforge-app [chemin]` |
+| `stokesforge-app` | `stokesforge-app` | the window — `stokesforge-app [chemin]`; `--extension-host <file>` is the process of one extension, with no window (#616) |
+| `stokesforge-fake-extension` | `stokesforge-extensions` | a fake extension process for the host's tests (#616), never shipped |
 | `stokesforge-cli` | `stokesforge-cli` | `import`: instruments → `.stf`, new project without a session; `recipes`; `run` (python): script through a session without a window |
 | `stokesforge-selftest` | `stokesforge-script` | replay the end criterion of the foundation from a packaged distribution |
 | `stokesforge-pyhello` | `stokesforge-python` | prove the isolation of the packaged Python stack |

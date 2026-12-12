@@ -426,7 +426,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: |
           set +e
-          cargo test -p stokesforge-core -p stokesforge-analysis -p stokesforge-session -p stokesforge-persistence -p stokesforge-commands > windows-formula.log 2>&1
+          cargo test -p stokesforge-core -p stokesforge-analysis -p stokesforge-session -p stokesforge-persistence -p stokesforge-commands -p stokesforge-extensions > windows-formula.log 2>&1
           code=$?
           if [ "$code" -ne 0 ]; then
             echo "::error title=test-windows::$( (grep -m6 -E '^error|panicked|FAILED' windows-formula.log; echo ...; tail -n 12 windows-formula.log) | tr '\n' '|' | cut -c1-1500)"

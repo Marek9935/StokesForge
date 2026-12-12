@@ -40,6 +40,14 @@ finite; it is written like the other `ColumnMeta` fields, so through
 `Command::SetColumnMeta` (no new command). `ColumnMeta` is no longer `Eq` (an
 `f64`).
 
+**Extension notes (#616).** `ColumnMeta::extension_notes` keeps, per extension
+name, a few named settings about the column (`NoteValue` = number or text), so
+the extension can recompute the same way next time. Free metadata like the
+comment: written through `Command::SetColumnMeta`, drawing no version and
+entering no fingerprint (no formula reads it), carried by copy, paste and
+duplicated sheets. Saved in the `.stf` as an additive field
+([`persistence.md`](persistence.md)).
+
 **"Row" series (#166).** `SeriesSpec::row = Some(r)`: the series is no longer a
 column but row `r` of the sheet of `y` (which only serves as an anchor). Its
 points are, for each column of the sheet that carries an x', the cell `r` of that

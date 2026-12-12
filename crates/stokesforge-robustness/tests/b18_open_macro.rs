@@ -71,6 +71,47 @@ fn b18_loading_is_rejected_during_a_macro() {
     );
 }
 
+/// An extension's write (#616) opens a macro of its own: it is refused while
+/// any macro is open, its owner's included, and nothing is written.
+#[test]
+fn b18_an_extension_write_is_refused_during_a_macro() {
+    let (_session, handle, column) = session();
+    let seen = handle.snapshot().expect("snapshot");
+    let version = seen
+        .tree
+        .node(column)
+        .and_then(stokesforge_core::Node::as_column)
+        .expect("column")
+        .version();
+    let write_request = || stokesforge_session::ExtensionWrite {
+        extension: "Ext".into(),
+        epoch: seen.epoch,
+        reads: vec![(column, version)],
+        new_columns: Vec::new(),
+        overwrites: vec![stokesforge_session::ExtensionOverwrite {
+            column,
+            values: vec![7.0, 7.0, 7.0],
+        }],
+        notes: Vec::new(),
+    };
+    handle.begin_macro(MacroKind::Import).expect("macro opened");
+    assert_eq!(
+        handle.apply_extension_write(write_request()),
+        Err(stokesforge_session::ExtensionWriteError::Busy),
+        "the owner of the macro is refused too"
+    );
+    assert_eq!(
+        handle
+            .with_new_identity()
+            .apply_extension_write(write_request()),
+        Err(stokesforge_session::ExtensionWriteError::Busy)
+    );
+    handle.abort_macro().expect("macro aborted");
+    handle
+        .apply_extension_write(write_request())
+        .expect("accepted once the macro is gone");
+}
+
 #[test]
 fn b18_an_aborted_macro_leaves_nothing_in_the_model() {
     let (session, handle, column) = session();

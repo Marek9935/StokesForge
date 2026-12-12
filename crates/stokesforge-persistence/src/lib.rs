@@ -1234,6 +1234,7 @@ mod tests {
                 file_metadata: Vec::new(),
                 import_source: None,
                 x_prime: None,
+                extension_notes: Default::default(),
             },
         };
         let body = FileBody {
@@ -1734,6 +1735,7 @@ mod tests {
                 file_metadata: Vec::new(),
                 import_source: None,
                 x_prime: None,
+                extension_notes: Default::default(),
             }
         };
         let parts = vec![

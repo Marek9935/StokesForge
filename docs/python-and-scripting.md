@@ -1400,6 +1400,73 @@ otherwise to the real output of the process. The object is shared and stateless;
 only state lives in a `thread_local!`. Intended consequence: a `print` run
 outside a script keeps going to the process output.
 
+## Extensions: a Python file in its own process (#616)
+
+A `pyst` script runs **inside** the application, under the interruption of
+[`ScriptEngine`](#two-threads-not-one). An **extension** does not: it is a Python
+file that StokesForge runs in a separate process, so that a crash, an endless
+loop or a memory blow-up costs that process and never the user's project. The
+process is the application's own binary, started as
+`stokesforge-app --extension-host <file>` (the one place that starts it is
+`stokesforge-extensions::launch::start`). It is **not** `pyst`: `import pyst`
+fails there (`ModuleNotFoundError`), no session exists in the child, and a
+tool never sees a node of the project.
+
+Crates and files:
+
+- `stokesforge-extensions` (no Python, no UI): the framed protocol, the host
+  (reader thread, writer thread, mailbox, status), the Rust half of the child
+  (`child`), and the session client that turns a result into one
+  `apply_extension_write` ([`session.md`](session.md#an-extensions-write-616)).
+- `stokesforge-app/src/extension_host.rs`: the child mode. Checked at the very
+  start of `main`, before `attach_parent` and before `--edit-object`; nothing
+  else runs (no window, no preferences, no recovery scan, no actor).
+- `stokesforge-python/src/extension.rs` (feature `python`): starts the embedded
+  interpreter with the usual isolation, runs the file, calls one tool at a time.
+  Plain Rust types only: settings and notes cross as JSON text, columns as
+  `Arc<Vec<f64>>`, outputs as `Vec<f64>`.
+- `stokesforge-python/python/stokesforge_extension.py`: the pure-Python module
+  an extension imports (`@tool`, `Result`), embedded with `include_str!`. Its
+  docstring is the author's documentation: one function per tool, receiving the
+  settings and the columns, returning values, no hidden state (the host may
+  restart the process between two gestures).
+
+Order of start, which matters: the child takes the protocol channel (stdin and
+stdout) to private descriptors **first**, on the main thread, before Python
+exists; it points fd 0 at the null device and fd 1 at fd 2 (the log), so a
+`print`, a C `printf` or an `os.write(1, …)` of the extension cannot corrupt a
+frame. A thread owns the channel input and ends the process with `_exit`
+(Windows: `TerminateProcess`) the moment the host goes away, even while a tool
+holds the interpreter lock for ever. Processes an extension starts itself may
+outlive it: documented, not prevented. Without the `python` feature the child
+completes the handshake and answers every run with the error kind
+`unsupported`.
+
+Protocol summary (the detail is the `//!` of `message.rs` and `frame.rs`): each
+side sends `hello` with `protocol` first (a mismatch ends the session); a frame
+is a capped length prefix, a JSON header (no non-finite number) and a raw
+little-endian `f64` block; the host sends a column block once per
+(slot, epoch, version), then `run` (tool, settings, slots, purpose) one at a
+time, and the child answers `result` (named outputs, optional notes) or `error`
+(kind, message, optional request). Slots are opaque numbers chosen by the host.
+
+Inside a tool the columns are **read-only** `float64` numpy views of the
+host's buffers (`a[0] = 1` raises `ValueError`); a tool returns an array (one
+output named `result`), a dict of named arrays, or a `Result(outputs, notes)`.
+The extension's folder comes first on `sys.path` and nothing is written next
+to it (no `__pycache__`, like [#552](#running-a-script-file-552)).
+
+Log: `<logs>/extensions/<file stem>.log`, emptied at each start, **no size cap**.
+`<logs>` is `stokesforge_import::config_dir::log_dir()`:
+`<STOKESFORGE_CONFIG_DIR>/logs` when the variable is set, otherwise the XDG state
+folder (`~/.local/state/stokesforge/logs` on Linux), otherwise `logs/` in the
+local data folder. stdout, stderr, `print` and the traceback of a failing file
+or tool all go there; never a file at the root of the home folder.
+
+Tests: `stokesforge-app/tests/extension_host.rs` (real child, run by
+`scripts/python-test.sh`), `stokesforge-extensions/tests/` (fake child, real
+session), and the T12 bench `scripts/extension-bench.sh` ([`tests.md`](tests.md)).
+
 ## What to know before modifying
 
 - An error *of the script* is not an engine error: it lands in

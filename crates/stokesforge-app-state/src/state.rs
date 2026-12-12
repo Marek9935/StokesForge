@@ -8198,8 +8198,10 @@ impl AppState {
         }
         // A recalculation is running (#239): the actor would answer only at its end and
         // the interface would stay frozen. The old snapshot stays painted;
-        // `poll_recalc` refreshes as soon as it is done.
-        if self.recalc_since.is_some() && self.handle.recalc_running().is_some() {
+        // `poll_recalc` refreshes as soon as it is done. Whoever started it:
+        // the interface's own command, or another client of the session (an
+        // extension's write, #616), which this state did not wait for.
+        if self.handle.recalc_running().is_some() {
             return;
         }
         match self.handle.snapshot() {
@@ -9709,8 +9711,25 @@ impl AppState {
     pub fn poll_recalc(&mut self) {
         self.background(|state| {
             state.check_session();
+            if state.recalc_since.is_none() && state.handle.recalc_running().is_some() {
+                // A recalculation another client of the session started (an
+                // extension's write, #616): adopt it, so that the indicator
+                // shows, Stop reaches it and the snapshot is refreshed at its
+                // end, as for the interface's own.
+                state.recalc_since = Some(std::time::Instant::now());
+            }
             if state.recalc_since.is_some() && state.handle.recalc_running().is_none() {
                 state.finish_recalc();
+            } else if state.recalc_since.is_none() && state.handle.recalc_running().is_none() {
+                // A foreign recalculation that began and ended between two
+                // polls: its end is still there to collect, and the snapshot
+                // is behind.
+                if let Some(end) = state.handle.take_recalc_end() {
+                    state.refresh();
+                    if end == RecalcEnd::Stopped {
+                        state.notice(tr!("status-recalc-stopped"));
+                    }
+                }
             }
         });
     }

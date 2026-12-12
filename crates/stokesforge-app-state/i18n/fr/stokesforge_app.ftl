@@ -610,6 +610,8 @@ history-set-project-themes = Modifier les thèmes du projet
 history-set-saved-colors = Modifier les couleurs enregistrées
 history-sort-folder = Trier le dossier
 history-sort-folder-named = Trier le dossier « { $name } »
+# The label of an extension's write: the extension's own name (#616).
+history-extension = { $name }
 history-macro-paste-cells = Coller
 history-macro-clear-selection = Effacer la sélection
 history-macro-graph-properties = Modifier les propriétés du graphique
@@ -668,6 +670,20 @@ error-command-foreign-group = Une autre action est en cours. Attendre sa fin, pu
 
 # Moteur
 error-session-closed = Le projet n'est plus disponible. Redémarrer StokesForge
+
+# Extensions (#616)
+error-extension-stale-epoch = Le projet a été remplacé pendant l'exécution de l'extension
+error-extension-stale-read = Une colonne lue par l'extension a changé pendant son exécution
+error-extension-busy = Une autre modification est en cours. Réessayer dans un instant
+error-extension-unseen = L'extension a voulu modifier une colonne qu'elle n'avait pas lue
+error-extension-mixed-column = Une extension ne peut pas écrire dans une colonne qui mêle nombres et texte
+error-extension-formula-column = Une extension ne peut pas écrire dans une colonne qui contient une formule
+error-extension-analysis-column = Une extension ne peut pas écrire dans une colonne produite par une analyse
+error-extension-not-a-column = L'extension visait un élément qui n'est pas une colonne
+error-extension-not-a-sheet = L'extension visait un élément qui n'est pas une feuille
+error-extension-shortening = Le résultat a { $new_len } lignes, moins que les { $len } de la colonne qu'il remplace
+error-extension-non-finite = Un réglage conservé par l'extension n'est pas un nombre fini
+error-extension-panicked = Le résultat de l'extension n'a pas pu être appliqué
 
 # Fichiers de projet
 error-file-io = Impossible d'accéder à { $path } : { $detail }

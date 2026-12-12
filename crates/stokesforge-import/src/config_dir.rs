@@ -15,6 +15,11 @@
 //! alone wrote into the real profile on Windows and macOS. A test redirection
 //! therefore sets `STOKESFORGE_CONFIG_DIR` (in addition to `XDG_CONFIG_HOME`).
 //!
+//! The logs of the extension processes (#616) live in [`log_dir`]:
+//! `<STOKESFORGE_CONFIG_DIR>/logs`, else the XDG state folder
+//! (`~/.local/state/stokesforge/logs` on Linux), else `<local data folder>/logs`
+//! (Windows, macOS). Never a file at the root of the home folder.
+//!
 //! `ProjectDirs::from` is called **nowhere else** (locked by
 //! `stokesforge-arch-guard/tests/config_dir.rs`): every profile path goes
 //! through [`config_dir`] or [`recovery_dir`].
@@ -40,6 +45,25 @@ pub fn config_dir() -> Option<PathBuf> {
 /// (unchanged).
 pub fn recovery_dir() -> Option<PathBuf> {
     recovery_dir_from(std::env::var_os(CONFIG_DIR_VARIABLE))
+}
+
+/// The folder of the extension logs (#616), from the process environment:
+/// `<STOKESFORGE_CONFIG_DIR>/logs` when the variable is set, otherwise the XDG
+/// state folder plus `logs`, otherwise `logs/` in the local data folder.
+pub fn log_dir() -> Option<PathBuf> {
+    log_dir_from(std::env::var_os(CONFIG_DIR_VARIABLE))
+}
+
+/// [`log_dir`] for a given variable value.
+pub fn log_dir_from(variable: Option<OsString>) -> Option<PathBuf> {
+    match explicit(variable) {
+        Some(dir) => Some(dir.join("logs")),
+        None => system_dirs().map(|dirs| {
+            dirs.state_dir()
+                .unwrap_or_else(|| dirs.data_local_dir())
+                .join("logs")
+        }),
+    }
 }
 
 /// [`config_dir`] for a given variable value.
@@ -109,5 +133,18 @@ mod tests {
         let data = system_dirs().unwrap().data_dir().join("recovery");
         assert_eq!(recovery_dir_from(None), Some(data.clone()));
         assert_eq!(recovery_dir_from(Some(OsString::new())), Some(data));
+    }
+
+    #[test]
+    fn logs_follow_the_variable_otherwise_the_state_folder() {
+        let folder = std::env::temp_dir().join("profile");
+        assert_eq!(
+            log_dir_from(Some(folder.clone().into_os_string())),
+            Some(folder.join("logs"))
+        );
+        let dirs = system_dirs().unwrap();
+        let base = dirs.state_dir().unwrap_or_else(|| dirs.data_local_dir());
+        assert_eq!(log_dir_from(None), Some(base.join("logs")));
+        assert_eq!(log_dir_from(Some(OsString::new())), Some(base.join("logs")));
     }
 }

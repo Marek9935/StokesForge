@@ -5177,6 +5177,7 @@ dependencies = [
  "stokesforge-clipboard",
  "stokesforge-commands",
  "stokesforge-core",
+ "stokesforge-extensions",
  "stokesforge-import",
  "stokesforge-plot",
  "stokesforge-python",
@@ -5280,6 +5281,21 @@ dependencies = [
  "thiserror 2.0.20",
  "toml 0.8.23",
  "toml_edit 0.22.27",
+]
+
+[[package]]
+name = "stokesforge-extensions"
+version = "1.2.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "stokesforge-arch-guard",
+ "stokesforge-commands",
+ "stokesforge-core",
+ "stokesforge-id",
+ "stokesforge-session",
+ "tempfile",
+ "thiserror 2.0.20",
 ]
 
 [[package]]

@@ -10603,6 +10603,66 @@ fn without_stop_the_heavy_recalculation_keeps_the_command() {
     assert!(state.snapshot().history.can_undo);
 }
 
+/// A recalculation another client of the session started (an extension's write,
+/// #616) never freezes the interface: `refresh` returns at once with the old
+/// snapshot, `poll_recalc` adopts the running recalculation (indicator, Stop)
+/// and refreshes when it ends. Witnesses: a `refresh` that waits for the actor
+/// returns only after the recalculation; without the adoption `recalc_work`
+/// stays `None` and the snapshot is never refreshed.
+#[test]
+fn a_foreign_recalculation_does_not_freeze_the_interface() {
+    let dir = tempfile::tempdir().unwrap();
+    let (session, mut state) = start(heavy_formula_project(), &dir.path().join("lourd.stf"));
+    // Settle the first full pass of the project, then keep what the state sees.
+    let handle = session.handle();
+    let foreign = handle.with_new_identity();
+    assert!(handle.wait_recalc(std::time::Duration::from_secs(120)));
+    let seen = foreign.snapshot().expect("snapshot");
+    let column_a = {
+        let book = seen.tree.children(seen.tree.root()).expect("root")[0];
+        let sheet = seen.tree.children(book).expect("book")[0];
+        seen.tree.children(sheet).expect("sheet")[0]
+    };
+    let version = seen
+        .tree
+        .node(column_a)
+        .and_then(|n| n.as_column())
+        .expect("A")
+        .version();
+    state.refresh();
+    let revision = state.snapshot().revision;
+    foreign
+        .apply_extension_write(stokesforge_session::ExtensionWrite {
+            extension: "Heavy".into(),
+            epoch: seen.epoch,
+            reads: vec![(column_a, version)],
+            new_columns: Vec::new(),
+            overwrites: vec![stokesforge_session::ExtensionOverwrite {
+                column: column_a,
+                values: (0..200_000).map(|v| f64::from(v) + 1.0).collect(),
+            }],
+            notes: Vec::new(),
+        })
+        .expect("written");
+    assert!(
+        handle.recalc_running().is_some(),
+        "the foreign recalculation is running"
+    );
+    state.refresh();
+    assert!(
+        handle.recalc_running().is_some(),
+        "refresh returned without waiting for the end of the recalculation"
+    );
+    assert_eq!(state.snapshot().revision, revision, "old snapshot kept");
+    state.poll_recalc();
+    assert!(
+        state.recalc_work().is_some(),
+        "the recalculation is adopted"
+    );
+    finish_recalculation(&mut state);
+    assert!(state.snapshot().revision > revision, "refreshed at the end");
+}
+
 /// The status bar messages, from the oldest to the most recent. The heavy
 /// project weighs about 240 MB once written: if the temporary folder is full
 /// (`Disk quota exceeded`), the write fails and only this message says why

@@ -24,6 +24,8 @@ stokesforge-analysis = { path = "../stokesforge-analysis" }
 stokesforge-core = { path = "../stokesforge-core" }
 stokesforge-commands = { path = "../stokesforge-commands" }
 stokesforge-import = { path = "../stokesforge-import" }
+# The process of an extension (#616): `--extension-host` mode (src/extension_host.rs).
+stokesforge-extensions = { path = "../stokesforge-extensions" }
 stokesforge-session = { path = "../stokesforge-session" }
 stokesforge-plot = { path = "../stokesforge-plot" }
 stokesforge-render = { path = "../stokesforge-render" }
