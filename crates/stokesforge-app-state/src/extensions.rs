@@ -27,6 +27,10 @@
 //!   for drawing. They are never part of the snapshot, so export, save, the
 //!   grid, the axes computed for a new graph and the freezing of ranges read
 //!   the model.
+//!   Where a preview goes: before the instance's first commit, on the curve
+//!   on screen, which is the source, or the latest earlier result of this
+//!   extension on a reopened project (the commit takes its place); after it,
+//!   on the result column.
 //! - **Ctrl+Z** changes the notes the extension keeps on its Data column; the
 //!   sliders follow them (U9). Editing the Data column marks the panel *Data
 //!   changed* and enables Update (U10).
@@ -1707,10 +1711,25 @@ impl ExtensionsState {
                 .get(&output.name)
                 .copied()
                 .filter(|column| ctx.tree.node(*column).and_then(|n| n.as_column()).is_some());
-            let target = linked.or_else(|| instance.data.get(row).copied().flatten());
+            let source = instance.data.get(row).copied().flatten();
+            // Before this instance's first commit, the curve on screen is the
+            // source, or, on a project that already holds a result of this
+            // extension (a reopened one), that result: the commit takes its
+            // place, so the preview does too (#618).
+            let earlier = || {
+                earlier_results(ctx.tree, &instance.name, source?, &output.name)
+                    .last()
+                    .copied()
+            };
+            let target = linked.or_else(earlier).or(source);
             let Some(target) = target else { continue };
-            let Some(base_version) = preview.versions.get(&target).copied() else {
-                continue;
+            let base_version = match preview.versions.get(&target).copied() {
+                Some(version) => version,
+                // A result this job did not read: the version it has now.
+                None => match ctx.tree.node(target).and_then(|n| n.as_column()) {
+                    Some(column) => column.version(),
+                    None => continue,
+                },
             };
             previews.insert(
                 target,

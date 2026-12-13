@@ -1470,3 +1470,77 @@ fn an_extension_with_two_data_rows_opened_on_two_columns_gets_both() {
         "the second row is filled"
     );
 }
+
+#[test]
+fn the_first_drag_after_opening_shows_a_preview_on_the_replaced_source_column() {
+    let mut fx = fixture();
+    fx.starter.set_setup(|process| {
+        process.set_ui(Some(Ok(UiDescription::parse(&json!({
+            "version": 1,
+            "title": "Phase",
+            "inputs": [{ "id": "im", "label": "Imaginary" }, { "id": "re", "label": "Real" }],
+            "widgets": [
+                { "type": "slider", "id": "gain", "label": "Gain", "min": 0, "max": 100, "default": 1 }
+            ]
+        }))
+        .expect("description"))));
+        process.set_compute(|job| {
+            let gain = job.settings["gain"].as_f64().unwrap_or(1.0);
+            FakeReply::Outputs {
+                outputs: vec![OutputData {
+                    name: "re_phased".into(),
+                    values: job.columns[1].values.iter().map(|v| v * gain).collect(),
+                    replaces: Some("re".into()),
+                }],
+                notes: None,
+                rescale: false,
+            }
+        });
+    });
+    fx.state.select_column(fx.sheet, fx.x);
+    fx.state.toggle_column_selection(fx.sheet, fx.y);
+    fx.state.dispatch(Action::ExtensionOpen {
+        path: fx.file.clone(),
+        sheet: Some(fx.sheet),
+    });
+    fx.state.poll_extensions();
+    let id = *fx.state.extension_ids().last().expect("an id");
+    // The very first gesture, before any commit.
+    fx.drag(id, 3.0);
+    fx.settle();
+    assert_eq!(
+        fx.previewed(fx.y),
+        Some(scaled(3.0)),
+        "the preview takes the place of the source curve"
+    );
+}
+
+#[test]
+fn the_first_drag_of_a_reopened_extension_previews_on_the_curve_on_screen() {
+    let mut fx = fixture();
+    let id = fx.open();
+    fx.commit(id, 3.0);
+    let old = fx.result();
+    // The result is drawn, the source is hidden.
+    let visible = |fx: &Fx| -> Vec<NodeId> {
+        fx.spec().panels[0]
+            .series
+            .iter()
+            .filter(|s| s.visible)
+            .map(|s| s.y)
+            .collect()
+    };
+    assert_eq!(visible(&fx), vec![old]);
+    fx.state.dispatch(Action::ExtensionClose(id));
+    let again = fx.open();
+    // The first gesture, before any commit of this instance.
+    fx.drag(again, 7.0);
+    fx.settle();
+    let shown = visible(&fx);
+    assert_eq!(shown.len(), 1);
+    assert_eq!(
+        fx.previewed(shown[0]),
+        Some(scaled(7.0)),
+        "the preview takes the place of the curve that is on screen"
+    );
+}
