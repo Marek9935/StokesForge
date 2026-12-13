@@ -1174,12 +1174,19 @@ from the bytes alone (`src/office_document.rs`, pure bytes, no I/O).
   directory (a data descriptor leaves the local header at zero); the local
   header is only skipped with its own name and extra lengths. Methods 0 and 8
   only; the CRC is checked with `graph_payload::crc32`.
-- **Per entry, never the whole scan.** An encrypted entry, a ZIP64 marker,
-  another method, a bad CRC or a damaged object is a row whose `payload` is
-  `Err(Malformed)`. An entry declaring more than `MAX_ENTRY_BYTES` (the cap of
-  the clipboard plus 4 MiB for the image or compound file around it) is
-  `TooLarge` without being inflated; the inflate stops at the declared size,
-  so a bomb declared small costs nothing.
+- **A row only for an entry proven ours.** `scan` returns `Scan { found,
+  unreadable }`. An entry whose bytes were read is probed even with a bad CRC;
+  it is a row when the probe finds our envelope, or a damaged one pointing to
+  us (the bytes hold `SFGP` for a compound file, the #576 PNG keyword or SVG
+  metadata id for a picture): then `payload` is `Err`, and a bad CRC on an
+  envelope found is `Err(Malformed)`. The carrier is the probe's (`Object` for
+  a compound file, `Picture` otherwise). A foreign damaged compound file or
+  picture, and a foreign entry with a bad CRC, give no row.
+- **Unreadable entries** (encrypted, ZIP64 marker, another method, declared
+  over `MAX_ENTRY_BYTES` (the cap of the clipboard plus 4 MiB), inflate
+  failure) give no row: their paths are in `unreadable`, for a message such as
+  "N parts could not be read" when nothing is found. The inflate stops at the
+  declared size, so a bomb declared small costs nothing.
 - `scan` itself is `Err(Malformed)` only when the file is not a zip or its
   central directory is damaged or truncated.
 - The envelope version is not checked here: `decode` answers `NewerVersion`.

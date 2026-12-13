@@ -13,8 +13,16 @@
 //! The zip reader is hand written (pure bytes, no I/O): sizes, offsets and CRC
 //! come from the central directory, never from the local header (a data
 //! descriptor leaves it at zero). Only stored (0) and deflate (8) entries are
-//! read. A problem with one entry (encrypted, ZIP64, other method, bad CRC,
-//! over the cap, damaged object) is a row of its own, the scan goes on.
+//! read. The scan goes on past any entry that cannot be read.
+//!
+//! A row exists only for an entry **proven ours**: its bytes were read (a bad
+//! CRC does not stop the probe) and the probe found our envelope, or a damaged
+//! one whose head is ours. A foreign entry that cannot be read (encrypted,
+//! ZIP64, other method, over the cap, inflate failure) gives no row: its path
+//! goes to [`Scan::unreadable`], so a window can say so when no graph is found.
+//! A foreign damaged compound file (a broken Excel object) or damaged picture
+//! gives no row either: a probe error counts only when the bytes hold
+//! `SFGP` (compound file) or the PNG keyword / SVG metadata id of #576.
 
 use crate::clipboard::MAX_OBJECT_CLIPBOARD_BYTES;
 use crate::graph_payload::{crc32, extract, GraphPayloadError};
@@ -45,7 +53,16 @@ pub enum Carrier {
     Picture,
 }
 
-/// One graph found, or one entry that could not be read.
+/// The result of [`scan`].
+#[derive(Debug)]
+pub struct Scan {
+    /// The graphs found, or the entries proven ours that are damaged.
+    pub found: Vec<Found>,
+    /// Paths of the entries that could not be read at all (not proven ours).
+    pub unreadable: Vec<String>,
+}
+
+/// One graph found, or one entry of ours that is damaged.
 #[derive(Debug)]
 pub struct Found {
     /// Path of the first entry carrying it, as the zip names it.
@@ -140,8 +157,9 @@ fn directory(document: &[u8]) -> Result<Vec<Entry<'_>>, GraphPayloadError> {
 }
 
 impl Entry<'_> {
-    /// The bytes of the entry, checked against the central directory.
-    fn read(&self) -> Result<Vec<u8>, GraphPayloadError> {
+    /// The bytes of the entry and whether they match the central directory
+    /// (length and CRC). `Err` when they cannot be had at all.
+    fn read(&self) -> Result<(Vec<u8>, bool), GraphPayloadError> {
         if self.flags & 1 != 0 {
             return bad("encrypted zip entry");
         }
@@ -180,10 +198,34 @@ impl Entry<'_> {
             miniz_oxide::inflate::decompress_to_vec_with_limit(data, self.size as usize)
                 .map_err(|_| GraphPayloadError::Malformed("damaged zip entry"))?
         };
-        if bytes.len() != self.size as usize || crc32(&bytes) != self.crc {
-            return bad("zip entry does not match its CRC");
+        let sound = bytes.len() == self.size as usize && crc32(&bytes) == self.crc;
+        Ok((bytes, sound))
+    }
+}
+
+fn holds(bytes: &[u8], needle: &[u8]) -> bool {
+    bytes.windows(needle.len()).any(|w| w == needle)
+}
+
+/// Probe the bytes of an entry: `None` when they are not ours, an error only
+/// when something points to our envelope.
+fn probe(bytes: &[u8]) -> Option<(Carrier, Result<Vec<u8>, GraphPayloadError>)> {
+    let (carrier, result, ours) = if bytes.starts_with(&COMPOUND) {
+        (Carrier::Object, ole_object::read(bytes), b"SFGP".as_slice())
+    } else {
+        (
+            Carrier::Picture,
+            extract(bytes),
+            b"StokesForge Graph".as_slice(),
+        )
+    };
+    match result {
+        Ok(None) => None,
+        Ok(Some(payload)) => Some((carrier, Ok(payload))),
+        Err(error) => {
+            let points = holds(bytes, ours) || holds(bytes, b"stokesforge-graph-payload");
+            points.then_some((carrier, Err(error)))
         }
-        Ok(bytes)
     }
 }
 
@@ -192,51 +234,56 @@ impl Entry<'_> {
 /// Each entry is probed whatever its name: a compound file goes to
 /// [`ole_object::read`], anything else to [`extract`]; an entry carrying
 /// nothing is dropped. Identical envelopes collapse into one row (the first
-/// entry's path, `copies` counted). An unreadable entry is a row with its
-/// error. `Err(Malformed)` only when the file is not a zip or its central
+/// entry's path, `copies` counted). A row is an entry proven ours; an entry that
+/// cannot be read at all is in `unreadable`, with no row. `Err(Malformed)` only when the file is not a zip or its central
 /// directory is damaged.
-pub fn scan(document: &[u8]) -> Result<Vec<Found>, GraphPayloadError> {
-    let mut rows: Vec<Found> = Vec::new();
+pub fn scan(document: &[u8]) -> Result<Scan, GraphPayloadError> {
+    let mut found: Vec<Found> = Vec::new();
+    let mut unreadable = Vec::new();
     for entry in directory(document)? {
         if entry.name.ends_with('/') {
             continue;
         }
-        let found = entry.read().and_then(|bytes| {
-            if bytes.starts_with(&COMPOUND) {
-                Ok(ole_object::read(&bytes)?.map(|p| (p, Carrier::Object)))
-            } else {
-                Ok(extract(&bytes)?.map(|p| (p, Carrier::Picture)))
-            }
-        });
-        match found {
-            Ok(None) => {}
-            Ok(Some((payload, carrier))) => {
-                let same = rows
-                    .iter_mut()
-                    .find(|r| r.payload.as_ref().is_ok_and(|p| *p == payload));
-                if let Some(row) = same {
-                    row.copies += 1;
-                    if carrier == Carrier::Object && row.carrier == Carrier::Picture {
-                        row.carrier = carrier;
-                    }
-                } else {
-                    rows.push(Found {
-                        entry: entry.name,
-                        carrier,
-                        copies: 1,
-                        payload: Ok(payload),
-                    });
-                }
-            }
-            Err(error) => rows.push(Found {
+        let Ok((bytes, sound)) = entry.read() else {
+            unreadable.push(entry.name);
+            continue;
+        };
+        let Some((carrier, result)) = probe(&bytes) else {
+            continue;
+        };
+        let result = match result {
+            Ok(_) if !sound => Err(GraphPayloadError::Malformed(
+                "zip entry does not match its CRC",
+            )),
+            other => other,
+        };
+        let Ok(payload) = result else {
+            found.push(Found {
                 entry: entry.name,
-                carrier: Carrier::Object,
+                carrier,
                 copies: 1,
-                payload: Err(error),
-            }),
+                payload: result,
+            });
+            continue;
+        };
+        let same = found
+            .iter_mut()
+            .find(|r| r.payload.as_ref().is_ok_and(|p| *p == payload));
+        if let Some(row) = same {
+            row.copies += 1;
+            if carrier == Carrier::Object && row.carrier == Carrier::Picture {
+                row.carrier = carrier;
+            }
+        } else {
+            found.push(Found {
+                entry: entry.name,
+                carrier,
+                copies: 1,
+                payload: Ok(payload),
+            });
         }
     }
-    Ok(rows)
+    Ok(Scan { found, unreadable })
 }
 
 /// The paths of the zip entries, in directory order (a later lot maps

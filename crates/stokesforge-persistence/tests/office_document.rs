@@ -122,7 +122,7 @@ fn a_deflated_object_in_a_presentation_is_found() {
         spec("[Content_Types].xml", b"<Types/>", 8),
         spec("ppt/embeddings/oleObject1.bin", &bin, 8),
     ]);
-    let rows = scan(&doc).unwrap();
+    let rows = scan(&doc).unwrap().found;
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].entry, "ppt/embeddings/oleObject1.bin");
     assert_eq!(rows[0].carrier, Carrier::Object);
@@ -139,7 +139,7 @@ fn a_deflated_object_in_a_presentation_is_found() {
 fn an_odf_object_at_the_zip_root_is_found() {
     let bin = object();
     let doc = zip(&[spec("mimetype", b"x", 0), spec("Object 1", &bin, 0)]);
-    let rows = scan(&doc).unwrap();
+    let rows = scan(&doc).unwrap().found;
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].entry, "Object 1");
 }
@@ -160,7 +160,7 @@ fn a_compound_file_without_our_stream_is_not_found() {
         spec("word/embeddings/oleObject1.bin", &fake, 8),
         spec("word/embeddings/random.bin", &[7u8; 5000], 8),
     ]);
-    assert!(scan(&doc).unwrap().is_empty());
+    assert!(scan(&doc).unwrap().found.is_empty());
 }
 
 #[test]
@@ -168,13 +168,13 @@ fn sizes_come_from_the_central_directory_not_the_local_header() {
     let bin = object();
     let mut s = spec("Object 1", &bin, 8);
     s.descriptor = true;
-    let rows = scan(&zip(&[s])).unwrap();
+    let rows = scan(&zip(&[s])).unwrap().found;
     assert_eq!(rows.len(), 1);
     assert!(rows[0].payload.is_ok());
 }
 
 #[test]
-fn a_zip_bomb_is_refused_for_its_entry_only() {
+fn a_zip_bomb_is_unreadable_and_the_scan_goes_on() {
     let bin = object();
     let zeros = vec![0u8; 200 << 20];
     let bomb = compress_to_vec(&zeros, 1);
@@ -189,14 +189,13 @@ fn a_zip_bomb_is_refused_for_its_entry_only() {
     big.raw = Some(bomb);
     big.declared = Some(MAX_ENTRY_BYTES as u32 + 1);
     big.crc = Some(0);
-    let rows = scan(&zip(&[small, big, spec("Object 1", &bin, 8)])).unwrap();
-    assert_eq!(rows.len(), 3);
-    assert!(rows[0].payload.is_err());
-    assert!(matches!(
-        rows[1].payload,
-        Err(GraphPayloadError::TooLarge { .. })
-    ));
-    assert!(rows[2].payload.is_ok());
+    let started = std::time::Instant::now();
+    let scanned = scan(&zip(&[small, big, spec("Object 1", &bin, 8)])).unwrap();
+    assert_eq!(scanned.unreadable, ["bomb1.bin", "bomb2.bin"]);
+    assert_eq!(scanned.found.len(), 1);
+    assert!(scanned.found[0].payload.is_ok());
+    // A full inflate of 200 MB takes far longer than the 1 KB limit does.
+    assert!(started.elapsed() < std::time::Duration::from_millis(500));
 }
 
 #[test]
@@ -206,26 +205,36 @@ fn identical_objects_collapse_into_one_row() {
         spec("ppt/embeddings/oleObject1.bin", &bin, 8),
         spec("ppt/embeddings/oleObject2.bin", &bin, 0),
     ]);
-    let rows = scan(&doc).unwrap();
+    let rows = scan(&doc).unwrap().found;
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].copies, 2);
     assert_eq!(rows[0].entry, "ppt/embeddings/oleObject1.bin");
 }
 
 #[test]
-fn a_damaged_entry_gives_an_error_row_next_to_the_good_one() {
+fn an_entry_of_ours_with_a_bad_crc_is_an_error_row() {
     let bin = object();
     let mut broken = spec("ppt/embeddings/oleObject1.bin", &bin, 0);
     broken.crc = Some(1);
-    let doc = zip(&[broken, spec("ppt/embeddings/oleObject2.bin", &bin, 8)]);
-    let rows = scan(&doc).unwrap();
+    // A foreign entry with a bad CRC gives nothing.
+    let mut foreign = spec("ppt/media/a.xml", b"<a/>", 0);
+    foreign.crc = Some(1);
+    let doc = zip(&[
+        broken,
+        foreign,
+        spec("ppt/embeddings/oleObject2.bin", &bin, 8),
+    ]);
+    let scanned = scan(&doc).unwrap();
+    assert!(scanned.unreadable.is_empty());
+    let rows = scanned.found;
     assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].carrier, Carrier::Object);
     assert!(rows[0].payload.is_err());
     assert!(rows[1].payload.is_ok());
 }
 
 #[test]
-fn unsupported_entries_are_rows_of_their_own() {
+fn unreadable_foreign_entries_are_listed_without_a_row() {
     let bin = object();
     let mut encrypted = spec("a.bin", &bin, 0);
     encrypted.flags = 1;
@@ -233,10 +242,25 @@ fn unsupported_entries_are_rows_of_their_own() {
     let mut big = spec("c.bin", &bin, 0);
     big.zip64 = true;
     let doc = zip(&[encrypted, method, big, spec("Object 1", &bin, 8)]);
-    let rows = scan(&doc).unwrap();
-    assert_eq!(rows.len(), 4);
-    assert!(rows[..3].iter().all(|r| r.payload.is_err()));
-    assert!(rows[3].payload.is_ok());
+    let scanned = scan(&doc).unwrap();
+    assert_eq!(scanned.unreadable, ["a.bin", "b.bin", "c.bin"]);
+    assert_eq!(scanned.found.len(), 1);
+    assert!(scanned.found[0].payload.is_ok());
+}
+
+#[test]
+fn a_foreign_damaged_compound_file_or_picture_gives_no_row() {
+    let mut cfb = object();
+    cfb.truncate(700);
+    let at = cfb.windows(4).position(|w| w == b"SFGP");
+    assert!(at.is_none(), "the magic is cut off");
+    let png = [&b"\x89PNG\r\n\x1a\n"[..], &[0, 0, 0, 13, b'I', b'H', 1]].concat();
+    let doc = zip(&[
+        spec("xl/embeddings/oleObject1.bin", &cfb, 8),
+        spec("xl/media/image1.png", &png, 8),
+    ]);
+    let scanned = scan(&doc).unwrap();
+    assert!(scanned.found.is_empty() && scanned.unreadable.is_empty());
 }
 
 #[test]
@@ -265,7 +289,7 @@ fn a_picture_with_data_is_found() {
         spec("ppt/media/image1.png", &with_data, 8),
         spec("ppt/media/image2.png", &png, 8),
     ]);
-    let rows = scan(&doc).unwrap();
+    let rows = scan(&doc).unwrap().found;
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].carrier, Carrier::Picture);
     assert_eq!(rows[0].entry, "ppt/media/image1.png");
@@ -274,7 +298,7 @@ fn a_picture_with_data_is_found() {
         spec("ppt/media/image1.png", &with_data, 8),
         spec("ppt/embeddings/oleObject1.bin", &object(), 8),
     ]);
-    let rows = scan(&both).unwrap();
+    let rows = scan(&both).unwrap().found;
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].carrier, Carrier::Object);
     assert_eq!(rows[0].copies, 2);
@@ -296,7 +320,7 @@ fn real_documents_of_the_study() {
             continue;
         };
         let t = std::time::Instant::now();
-        let rows = scan(&bytes).unwrap();
+        let rows = scan(&bytes).unwrap().found;
         eprintln!("{path}: {} row(s) in {:?}", rows.len(), t.elapsed());
         assert_eq!(rows.len(), found, "{path}");
         assert!(rows.iter().all(|r| r.payload.is_ok()));
