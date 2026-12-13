@@ -1488,7 +1488,17 @@ never see it. A release, a typed value, a list pick, a button or Update is a
 creates the result column and, through the write's follow-up, hides the series
 of the source and plots a copy of each right after it; later ones overwrite it,
 after a question when its content is not one this instance wrote (T6b,
-fingerprint of the bits and the length). A button may rescale the axes, a slider
+fingerprint of the bits and the length). Several extensions can be open at once
+(one instance each, one history): when two results wait for the question, they
+are asked one at a time, first come first asked (#618). A first commit after a
+project was saved and opened again finds no result linked in the instance: where
+the source's curve is already hidden and a result this extension wrote earlier
+(same output name, carrying its notes) is shown, the new result takes that
+curve's place and the old one is hidden in the same entry (`Replacement::earlier`).
+The columns an extension is opened on are kept until its panel is known, so a
+panel with two Data rows gets both. Two example extensions, not shipped
+(`stokesforge-app/tests/fixtures/extensions/{phase,normalize}.py`), are run end to
+end by `stokesforge-app/tests/extension_examples.rs` (real Python child). A button may rescale the axes, a slider
 never. The widget values follow the notes the extension keeps on its Data column
 (U9), an edit of that column says "Data changed" (U10). The client has no busy
 timeout while the extension is open; `poll_extensions` is called where the other

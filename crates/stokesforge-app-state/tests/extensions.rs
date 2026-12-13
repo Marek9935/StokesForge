@@ -1183,3 +1183,290 @@ fn a_commit_is_one_job_and_a_drag_is_previews_only() {
     let purposes = fx.process().left_purposes();
     assert_eq!(purposes, vec![Purpose::Preview, Purpose::Commit]);
 }
+
+// -- several instances (#618) -------------------------------------------------------------------
+//
+// Two extensions open at once, over one history and one model. The second file
+// is `gain2.py`, with the same panel and the same tool as the first: what
+// differs is the instance, never the arithmetic.
+
+/// Opens `<name>.py` (confirmed through the first-time question) on `column`.
+fn open_on(fx: &mut Fx, name: &str, column: NodeId) -> ExtensionId {
+    let file = fx.dir.path().join("extensions").join(format!("{name}.py"));
+    std::fs::write(&file, "").expect("file");
+    fx.state.select_column(fx.sheet, column);
+    fx.state.dispatch(Action::ExtensionOpen {
+        path: file,
+        sheet: Some(fx.sheet),
+    });
+    fx.state.dispatch(Action::ExtensionTrust(true));
+    fx.state.poll_extensions();
+    *fx.state.extension_ids().last().expect("an id")
+}
+
+/// Opens `gain2.py` on `Y`, beside the first extension.
+fn open_second(fx: &mut Fx) -> ExtensionId {
+    let y = fx.y;
+    open_on(fx, "gain2", y)
+}
+
+/// How many entries the history holds, by undoing them all (the state is left
+/// at the start of the history).
+fn undo_all(fx: &mut Fx) -> usize {
+    let mut entries = 0;
+    while fx.state.snapshot().history.can_undo {
+        fx.undo();
+        fx.settle();
+        entries += 1;
+        assert!(entries < 50, "the history does not end");
+    }
+    entries
+}
+
+fn set_gain(fx: &mut Fx, id: ExtensionId, gain: f64) {
+    fx.commit(id, gain);
+}
+
+#[test]
+fn a_crash_of_one_instance_leaves_the_preview_and_the_commit_of_the_other() {
+    let mut fx = fixture();
+    let a = fx.open();
+    let b = open_second(&mut fx);
+    let process_a = fx.starter.process(0).expect("the first process");
+    fx.drag(a, 2.0);
+    fx.settle();
+    fx.drag(b, 3.0);
+    fx.settle();
+    assert_eq!(fx.previewed(fx.y), Some(scaled(3.0)));
+    process_a.crash("the process ended");
+    fx.state.poll_extensions();
+    assert_eq!(
+        fx.previewed(fx.y),
+        Some(scaled(3.0)),
+        "the preview of B stays when A ends"
+    );
+    let view = fx.state.extension_view(a).expect("view");
+    assert_eq!(view.status.tone, StatusTone::Error);
+    assert!(view.can_restart);
+    assert!(!fx.state.extension_view(b).expect("view").can_restart);
+    fx.state.dispatch(Action::ExtensionRelease(b));
+    fx.settle();
+    assert_eq!(fx.values(fx.result()), scaled(3.0));
+    assert_eq!(undo_all(&mut fx), 1, "the commit of B is one entry");
+}
+
+#[test]
+fn two_writers_share_one_history_and_each_ctrl_z_undoes_its_own_write() {
+    let mut fx = fixture();
+    let a = fx.open();
+    let b = open_second(&mut fx);
+    set_gain(&mut fx, a, 2.0);
+    let result_a = fx.result();
+    fx.edit_cells(fx.y, &[10.0, 20.0, 30.0, 40.0]);
+    set_gain(&mut fx, b, 3.0);
+    let results = fx.results();
+    assert_eq!(results.len(), 2);
+    let result_b = results[1];
+    assert_eq!(fx.values(result_b), vec![30.0, 60.0, 90.0, 120.0]);
+    assert_eq!(fx.slider(a), 2.0);
+    assert_eq!(fx.slider(b), 3.0);
+    // The latest entry is B's gain: only its column and its slider go.
+    fx.undo();
+    assert_eq!(
+        fx.results(),
+        vec![result_a],
+        "B's column is gone, A's stays"
+    );
+    assert_eq!(fx.values(result_a), scaled(2.0));
+    assert_eq!(fx.values(fx.y), vec![10.0, 20.0, 30.0, 40.0]);
+    assert_eq!(fx.slider(b), 1.0, "B's slider is back to its default");
+    assert_eq!(fx.slider(a), 2.0, "A's slider is untouched");
+    // Then the cell.
+    fx.undo();
+    assert_eq!(fx.values(fx.y), Y.to_vec(), "the cell is back");
+    assert_eq!(fx.results(), vec![result_a]);
+    assert_eq!(fx.slider(a), 2.0);
+    // Then A's gain.
+    fx.undo();
+    assert!(fx.results().is_empty());
+    assert_eq!(fx.slider(a), 1.0);
+    assert!(!fx.state.snapshot().history.can_undo, "three entries");
+}
+
+#[test]
+fn two_extensions_writing_twice_on_one_column_make_two_result_columns_and_no_question() {
+    let mut fx = fixture();
+    let a = fx.open();
+    let b = open_second(&mut fx);
+    let before = fx.values(fx.y);
+    set_gain(&mut fx, a, 2.0);
+    set_gain(&mut fx, b, 3.0);
+    set_gain(&mut fx, a, 4.0);
+    set_gain(&mut fx, b, 5.0);
+    assert!(fx.state.extension_overwrite_question().is_none());
+    assert_eq!(fx.values(fx.y), before, "the source is untouched");
+    let results = fx.results();
+    assert_eq!(results.len(), 2, "one result column each");
+    assert_eq!(fx.values(results[0]), scaled(4.0), "A's");
+    assert_eq!(fx.values(results[1]), scaled(5.0), "B's");
+}
+
+#[test]
+fn a_write_by_another_extension_marks_the_data_changed_and_update_catches_up() {
+    let mut fx = fixture();
+    let a = fx.open();
+    set_gain(&mut fx, a, 2.0);
+    let result_a = fx.result();
+    // B reads A's result.
+    let b = open_on(&mut fx, "gain2", result_a);
+    set_gain(&mut fx, b, 3.0);
+    let result_b = *fx.results().last().expect("B's result");
+    assert_ne!(result_b, result_a);
+    assert_eq!(fx.values(result_b), scaled(6.0));
+    assert_eq!(
+        fx.state.extension_view(b).expect("view").status.text,
+        "Ready"
+    );
+    // A writes its own result again.
+    set_gain(&mut fx, a, 4.0);
+    assert_eq!(fx.values(result_a), scaled(4.0));
+    let view = fx.state.extension_view(b).expect("view");
+    assert_eq!(view.status.text, "Data changed");
+    assert_eq!(view.status.tone, StatusTone::Warning);
+    assert_eq!(
+        fx.values(result_b),
+        scaled(6.0),
+        "B's result waits for Update"
+    );
+    fx.state.dispatch(Action::ExtensionUpdate(b));
+    fx.settle();
+    assert_eq!(fx.values(result_b), scaled(12.0));
+}
+
+#[test]
+fn two_questions_at_once_are_asked_one_at_a_time_first_come_first_asked() {
+    let mut fx = fixture();
+    let a = fx.open();
+    let b = open_second(&mut fx);
+    set_gain(&mut fx, a, 2.0);
+    set_gain(&mut fx, b, 3.0);
+    let results = fx.results();
+    let (result_a, result_b) = (results[0], results[1]);
+    fx.edit_cells(result_a, &[9.0; 4]);
+    fx.edit_cells(result_b, &[8.0; 4]);
+    // Both releases wait for the answer.
+    for (id, gain) in [(a, 4.0), (b, 5.0)] {
+        fx.state.dispatch(Action::ExtensionSetValue {
+            id,
+            widget: "gain".into(),
+            value: ExtensionValue::Number(gain),
+        });
+        fx.settle();
+    }
+    let first = fx.state.extension_overwrite_question().expect("a question");
+    assert_eq!(first.id, a, "A asked first");
+    assert_eq!(fx.values(result_a), vec![9.0; 4]);
+    assert_eq!(fx.values(result_b), vec![8.0; 4]);
+    fx.state
+        .dispatch(Action::ExtensionAnswer(OverwriteAnswer::Cancel));
+    fx.settle();
+    assert_eq!(fx.values(result_a), vec![9.0; 4], "cancel writes nothing");
+    assert_eq!(fx.slider(a), 2.0, "A's slider is back");
+    let second = fx
+        .state
+        .extension_overwrite_question()
+        .expect("then the question of B");
+    assert_eq!(second.id, b);
+    assert_eq!(fx.state.open_dialog(), Some(OpenDialog::Question));
+    fx.state
+        .dispatch(Action::ExtensionAnswer(OverwriteAnswer::Overwrite));
+    fx.settle();
+    assert_eq!(fx.values(result_b), scaled(5.0));
+    assert!(fx.state.extension_overwrite_question().is_none());
+    assert_eq!(fx.state.open_dialog(), None);
+}
+
+/// Saves the project of the fixture and opens the file again.
+fn save_and_reopen(fx: &mut Fx) {
+    fx.state.dispatch(Action::Save);
+    fx.state.poll_extensions();
+    let path = fx.dir.path().join("p.stf");
+    assert!(path.exists(), "the project was saved");
+    load(fx, &path);
+}
+
+#[test]
+fn the_settings_come_back_when_the_extension_is_opened_again_on_a_saved_project() {
+    let mut fx = fixture();
+    let id = fx.open();
+    fx.commit(id, 3.0);
+    save_and_reopen(&mut fx);
+    fx.state.dispatch(Action::ExtensionClose(id));
+    let again = fx.open();
+    assert_eq!(
+        fx.slider(again),
+        3.0,
+        "read back from the notes of the Data"
+    );
+    assert_eq!(fx.starter.starts(), 2, "a process was started for it");
+}
+
+#[test]
+fn the_first_commit_after_reopening_takes_the_place_of_the_old_result_curve() {
+    let mut fx = fixture();
+    let id = fx.open();
+    fx.commit(id, 3.0);
+    let old = fx.result();
+    let style = fx.spec().panels[0].series[1].line.color.clone();
+    save_and_reopen(&mut fx);
+    let before = fx.spec();
+    assert!(!before.panels[0].series[0].visible);
+    assert_eq!(before.panels[0].series[1].y, old);
+    fx.state.dispatch(Action::ExtensionClose(id));
+    let again = fx.open();
+    fx.commit(again, 5.0);
+    let results = fx.results();
+    assert_eq!(results.len(), 2, "the old result column stays");
+    let new = results[1];
+    assert_eq!(fx.values(old), scaled(3.0));
+    assert_eq!(fx.values(new), scaled(5.0));
+    let series = fx.spec().panels[0].series.clone();
+    let visible: Vec<NodeId> = series.iter().filter(|s| s.visible).map(|s| s.y).collect();
+    assert_eq!(visible, vec![new], "one curve: the new result");
+    let plotted = series.iter().find(|s| s.y == new).expect("the new series");
+    assert_eq!(plotted.line.color, style, "with the style of the old one");
+    assert_eq!(plotted.name, "Curve");
+    // One Ctrl+Z puts both back: the old result shown, the new column gone.
+    fx.undo();
+    assert_eq!(fx.spec(), before);
+    assert_eq!(fx.results(), vec![old]);
+}
+
+#[test]
+fn an_extension_with_two_data_rows_opened_on_two_columns_gets_both() {
+    let mut fx = fixture();
+    fx.starter.set_setup(|process| {
+        process.set_ui(Some(Ok(UiDescription::parse(&json!({
+            "version": 1,
+            "title": "Pair",
+            "inputs": [{ "id": "a", "label": "First" }, { "id": "b", "label": "Second" }],
+            "widgets": []
+        }))
+        .expect("description"))));
+    });
+    fx.state.select_column(fx.sheet, fx.x);
+    fx.state.toggle_column_selection(fx.sheet, fx.y);
+    fx.state.dispatch(Action::ExtensionOpen {
+        path: fx.file.clone(),
+        sheet: Some(fx.sheet),
+    });
+    fx.state.poll_extensions();
+    let id = *fx.state.extension_ids().last().expect("an id");
+    let view = fx.state.extension_view(id).expect("view");
+    assert_eq!(view.inputs.len(), 2);
+    assert_eq!(view.inputs[0].text, "Book1 › X");
+    assert_eq!(
+        view.inputs[1].text, "Book1 › Real",
+        "the second row is filled"
+    );
+}

@@ -41,7 +41,7 @@
 //! refused. The newest queued result replaces an older queued one (the last
 //! gesture wins).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -478,12 +478,17 @@ pub enum ResultRef {
 }
 
 /// One curve replaced by one result column.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Replacement {
     /// The column the extension read (the curve's Y).
     pub source: NodeId,
     /// The column that stands for it.
     pub result: ResultRef,
+    /// Result columns this extension wrote earlier for the same source and
+    /// output (found by their notes, so a project that was saved and opened
+    /// again still knows them). Where the source's curve is already hidden and
+    /// one of these is shown, the new result takes its place (#618).
+    pub earlier: Vec<NodeId>,
 }
 
 /// The commands of the follow-up of a write (#617), built from the tree as the
@@ -491,7 +496,10 @@ pub struct Replacement {
 ///
 /// - for a result column the write **creates**: in every layer that plots the
 ///   source, each visible series of the source is hidden and a copy of it (same
-///   style, x and group) that plots the result is put right after it;
+///   style, x and group) that plots the result is put right after it; in a
+///   layer where no series of the source is visible, a visible series of an
+///   `earlier` result is hidden and copied the same way (#618, a project
+///   opened again after a save);
 /// - with `rescale`: the axes of the layers that plot a result are put back on
 ///   Auto and frozen again (`frame_sizes::freeze_ranges`, with the user's
 ///   margins). Without it the ranges are never touched.
@@ -519,9 +527,20 @@ pub fn follow_up_commands(
         let mut changed = false;
         let mut layers_with_result = BTreeSet::new();
         for (layer, panel) in edited.panels.iter_mut().enumerate() {
+            // Decided before the loop edits the series: does this layer still
+            // show the source itself?
+            let source_shown: Vec<bool> = replacements
+                .iter()
+                .map(|r| {
+                    panel
+                        .series
+                        .iter()
+                        .any(|series| series.visible && series.y == r.source)
+                })
+                .collect();
             let mut at = 0;
             while at < panel.series.len() {
-                for replacement in replacements {
+                for (n, replacement) in replacements.iter().enumerate() {
                     let ResultRef::Created(_) = replacement.result else {
                         continue;
                     };
@@ -529,7 +548,9 @@ pub fn follow_up_commands(
                         continue;
                     };
                     let series = &panel.series[at];
-                    if series.y != replacement.source || !(series.visible || copy_hidden) {
+                    let from_source = series.y == replacement.source;
+                    let from_earlier = !source_shown[n] && replacement.earlier.contains(&series.y);
+                    if !(from_source || from_earlier) || !(series.visible || copy_hidden) {
                         continue;
                     }
                     let mut copy = series.clone();
@@ -691,6 +712,9 @@ struct Instance {
     place: Place,
     /// One entry per input.
     data: Vec<Option<NodeId>>,
+    /// The columns the extension was opened on, kept until its panel is known:
+    /// before the hello there is one Data row, so the others would be lost (#618).
+    opened_on: Vec<NodeId>,
     /// Versions of the Data columns at the last read (U10).
     seen: Vec<(NodeId, u64)>,
     stale: bool,
@@ -870,7 +894,9 @@ pub(crate) struct ExtensionsState {
     pub(crate) starter: Arc<dyn ProcessStarter>,
     pub(crate) folder: Option<PathBuf>,
     pub(crate) pending_trust: Option<(PathBuf, Option<NodeId>)>,
-    question: Option<Question>,
+    /// The questions waiting, first come first asked: the dialog shows the
+    /// first one only, and each instance has at most one.
+    questions: VecDeque<Question>,
     to_front: Option<ExtensionId>,
     changes: u64,
     cache: Mutex<PreviewCache>,
@@ -887,7 +913,7 @@ impl ExtensionsState {
             starter: Arc::new(DefaultStarter),
             folder: stokesforge_import::config_dir::extensions_dir(),
             pending_trust: None,
-            question: None,
+            questions: VecDeque::new(),
             to_front: None,
             changes: 0,
             cache: Mutex::new(PreviewCache {
@@ -997,6 +1023,7 @@ impl ExtensionsState {
             written: Map::new(),
             place: Place::Free,
             data: Vec::new(),
+            opened_on: columns.to_vec(),
             seen: Vec::new(),
             stale: false,
             result: BTreeMap::new(),
@@ -1040,9 +1067,7 @@ impl ExtensionsState {
         }
         instance.drop_stamps(&mut self.previews);
         instance.process.stop();
-        if self.question.as_ref().is_some_and(|q| q.id == id) {
-            self.question = None;
-        }
+        self.questions.retain(|q| q.id != id);
         self.bump_previews();
         effects
     }
@@ -1402,9 +1427,7 @@ impl ExtensionsState {
         instance.values = instance.written.clone();
         instance.ended_handled = true;
         self.previews = previews;
-        if self.question.as_ref().is_some_and(|q| q.id == id) {
-            self.question = None;
-        }
+        self.questions.retain(|q| q.id != id);
         self.bump_previews();
     }
 
@@ -1437,7 +1460,7 @@ impl ExtensionsState {
 
     pub(crate) fn answer(&mut self, answer: OverwriteAnswer, ctx: &Ctx<'_>) -> Effects {
         let mut effects = Effects::default();
-        let Some(question) = self.question.take() else {
+        let Some(question) = self.questions.pop_front() else {
             return effects;
         };
         let Some(at) = self.index(question.id) else {
@@ -1468,7 +1491,7 @@ impl ExtensionsState {
     }
 
     pub(crate) fn overwrite_question(&self) -> Option<OverwriteQuestion> {
-        let question = self.question.as_ref()?;
+        let question = self.questions.front()?;
         let at = self.index(question.id)?;
         Some(OverwriteQuestion {
             id: question.id,
@@ -1513,9 +1536,8 @@ impl ExtensionsState {
             instance.last_notes = None;
             instance.place = Place::Free;
             instance.error = None;
-            if self.question.as_ref().is_some_and(|q| q.id == instance.id) {
-                self.question = None;
-            }
+            let gone = instance.id;
+            self.questions.retain(|q| q.id != gone);
             changed = true;
         }
 
@@ -1538,6 +1560,13 @@ impl ExtensionsState {
                 for (slot, value) in instance.data.iter_mut().zip(old) {
                     *slot = value;
                 }
+            }
+            let opened_on = std::mem::take(&mut instance.opened_on);
+            if !opened_on.is_empty() {
+                for (slot, column) in instance.data.iter_mut().zip(opened_on) {
+                    slot.get_or_insert(column);
+                }
+                Self::after_data_change(instance, ctx, &mut previews);
             }
             if let Panel::Broken(error) = &instance.panel {
                 effects.fail.push(sentences::describe_message(error));
@@ -1854,7 +1883,8 @@ impl ExtensionsState {
         let outcome = Self::plan(&self.instances[at], &prepared, mode, ctx);
         match outcome {
             Err(Refusal::Question { column_name }) => {
-                self.question = Some(Question {
+                self.questions.retain(|q| q.id != instance_id);
+                self.questions.push_back(Question {
                     id: instance_id,
                     column_name,
                 });
@@ -1946,6 +1976,7 @@ impl ExtensionsState {
                         replacements.push(Replacement {
                             source,
                             result: ResultRef::Existing(column),
+                            earlier: Vec::new(),
                         });
                     }
                 }
@@ -1958,9 +1989,15 @@ impl ExtensionsState {
                     targets.push((output.name.clone(), OutputTarget::NewColumn { sheet }));
                     creates_any = true;
                     if source_row.is_some() {
+                        let earlier = if mode == Some(Mode::NewColumn) {
+                            Vec::new()
+                        } else {
+                            earlier_results(tree, &instance.name, source, &output.name)
+                        };
                         replacements.push(Replacement {
                             source,
                             result: ResultRef::Created(created),
+                            earlier,
                         });
                     }
                     created += 1;
@@ -2166,7 +2203,7 @@ impl ExtensionsState {
     }
 
     pub(crate) fn has_question(&self) -> bool {
-        self.question.is_some()
+        !self.questions.is_empty()
     }
 }
 
@@ -2187,6 +2224,28 @@ enum Refusal {
 struct Planned {
     write: ExtensionWrite,
     submitted: Submitted,
+}
+
+/// The columns of `source`'s sheet that a run of the extension `name` wrote
+/// for the output `output` before: long name, carrying the extension's notes
+/// (a column it only read carries them too, but has another name).
+fn earlier_results(tree: &Tree, name: &str, source: NodeId, output: &str) -> Vec<NodeId> {
+    let Some(sheet) = tree.parent(source).ok().flatten() else {
+        return Vec::new();
+    };
+    tree.children(sheet)
+        .unwrap_or_default()
+        .iter()
+        .copied()
+        .filter(|id| *id != source)
+        .filter(|id| {
+            tree.node(*id)
+                .and_then(|node| node.as_column())
+                .is_some_and(|c| {
+                    c.meta().long_name == output && c.meta().extension_notes.contains_key(name)
+                })
+        })
+        .collect()
 }
 
 fn column_label(tree: &Tree, column: NodeId) -> String {
