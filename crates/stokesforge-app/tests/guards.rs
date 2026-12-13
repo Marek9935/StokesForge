@@ -3201,6 +3201,48 @@ fn the_preview_of_an_extension_is_read_by_the_graph_window_alone() {
     );
 }
 
+/// The extent of the workspace (#621): every floating window, tab or free
+/// extension window, feeds it through the one call of `show_floating`; the
+/// module of the extension panel only keeps its own rectangles. Witness: a
+/// second call (in the panel, say) is seen.
+#[test]
+fn the_workspace_extent_is_computed_in_one_place() {
+    let sources = sources::sources();
+    let offenders = lines_with_outside(
+        &sources,
+        "workspace_extent(",
+        &["app/window_placement.rs", "app/window_stack.rs"],
+    );
+    assert!(
+        offenders.is_empty(),
+        "a second computation of the workspace extent: {offenders:?}"
+    );
+    let stack = sources
+        .iter()
+        .find(|f| f.path == "app/window_stack.rs")
+        .expect("window_stack.rs read");
+    let calls = stack
+        .production()
+        .code_as_text()
+        .matches("workspace_extent(")
+        .count();
+    assert_eq!(calls, 1, "show_floating is the one place of the extent");
+    let panel = file(
+        "app/extension_panel.rs",
+        "fn f() { let e = workspace_extent(v, r); }",
+    );
+    assert_eq!(
+        lines_with_outside(
+            &[panel],
+            "workspace_extent(",
+            &["app/window_placement.rs", "app/window_stack.rs"]
+        )
+        .len(),
+        1,
+        "the witness: a call in the panel is seen"
+    );
+}
+
 /// The witness: a read of the published preview in the grid is seen, in the
 /// graph window it passes.
 #[test]

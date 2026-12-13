@@ -14,7 +14,9 @@ use eframe::egui;
 use stokesforge_core::NodeId;
 use stokesforge_session::WindowGeometry;
 
-use super::window_chrome::{MIN_CONTENT_WINDOW_SIZE, WINDOW_HEADER_HEIGHT};
+use super::window_chrome::{
+    floating_resize_handles, WindowHeaderActions, MIN_CONTENT_WINDOW_SIZE, WINDOW_HEADER_HEIGHT,
+};
 
 /// Default size of floating windows that do not show a graph — see the
 /// module's top doc, § Confined floating windows. Trimmed to the available
@@ -220,6 +222,66 @@ pub(super) fn bound_resize(
         }
     }
     size
+}
+
+/// The title-bar drag of a floating window, the one body for the content
+/// windows and the extension windows (#621): on the press it keeps the point
+/// held (in the context, under `grab_id`), then puts `position` where
+/// [`bound_drag`] says, from the pointer in workspace coordinates
+/// (`viewport_rect.min` is the screen origin of the workspace, `scroll` its
+/// offset). Without a pointer it falls back on the plain delta.
+pub(super) fn drag_by_title(
+    ctx: &egui::Context,
+    grab_id: egui::Id,
+    header: &WindowHeaderActions,
+    position: &mut egui::Pos2,
+    viewport_rect: egui::Rect,
+    scroll: egui::Vec2,
+) {
+    if header.drag_delta == egui::Vec2::ZERO && !header.title_drag_started {
+        return;
+    }
+    let pointer = ctx
+        .input(|input| input.pointer.latest_pos())
+        .map(|p| (p - viewport_rect.min).to_pos2() + scroll);
+    if header.title_drag_started {
+        // The point held, from the position before this frame's move.
+        if let Some(pointer) = pointer {
+            let grab = pointer.to_vec2() - header.drag_delta - position.to_vec2();
+            ctx.data_mut(|data| data.insert_temp(grab_id, grab));
+        }
+    }
+    let grab: Option<egui::Vec2> = ctx.data(|data| data.get_temp(grab_id));
+    *position = match (pointer, grab) {
+        // The point held under the pointer stays in the visible area (#582, W3).
+        (Some(pointer), Some(grab)) => bound_drag(
+            pointer,
+            grab,
+            egui::Rect::from_min_size(scroll.to_pos2(), viewport_rect.size()),
+        ),
+        _ => *position + header.drag_delta,
+    };
+}
+
+/// The edge handles of a floating window and their bound, the one body for
+/// the content windows and the extension windows (#621): the handles mutate
+/// `position` and `size` (logical), then an edge resize follows the pointer but
+/// stops at the visible edge ([`bound_resize`], #582).
+pub(super) fn resize_by_handles(
+    ui: &egui::Ui,
+    key: impl std::hash::Hash + std::fmt::Debug,
+    rect: egui::Rect,
+    position: &mut egui::Pos2,
+    size: &mut egui::Vec2,
+    viewport_rect: egui::Rect,
+    scroll: egui::Vec2,
+) {
+    let before = egui::Rect::from_min_size(*position, *size);
+    floating_resize_handles(ui, key, rect, position, size);
+    let after = egui::Rect::from_min_size(*position, *size);
+    if after != before {
+        *size = bound_resize(before, after, scroll + viewport_rect.size());
+    }
 }
 
 /// What a graph window remembers of the figure it last painted (#394), so that
