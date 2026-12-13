@@ -176,7 +176,15 @@ its saved windows (#513). Each new window is offset in a cascade.
 tab is a node window saved in the `.stf`; an extension is a tool, never saved):
 `StokesForgeApp::extension_windows` is a list of its own, painted by
 `show_extension_windows` through `show_floating_window` after the workspace, and
-kept out of `sync_floating_tabs_order_to_top_layer`. The **content** is drawn
+kept out of `sync_floating_tabs_order_to_top_layer`. It is a window of the
+workspace all the same (#621): its geometry is in **logical** coordinates like a
+tab's, so it scrolls with the workspace, opens at the scroll offset plus the
+cascade, is clamped to the origin (`clamp_to_workspace`), is dragged and resized
+through the same bodies as a tab (`window_placement::drag_by_title`,
+`resize_by_handles`: `bound_drag`, `bound_resize`), and its rectangle (open free
+windows only, from the previous frame) joins the tabs' in the one
+`workspace_extent` call of `show_floating`, so moving one down grows the
+workspace. The window can no longer go partly left of or above the origin. The **content** is drawn
 once, by `extension_panel::panel_contents`, in two places: the free window above
 and the **band**, a right strip (300 pt) that `graph_view_contents` cuts from the
 available area of the graph (floating, maximised and detached graphs alike;

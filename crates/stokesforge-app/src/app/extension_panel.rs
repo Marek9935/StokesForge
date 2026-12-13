@@ -36,9 +36,12 @@ use stokesforge_core::{NodeId, Tree};
 
 use super::form::{choice, form, ChoiceOption};
 use super::window_chrome::{
-    floating_resize_handles, header_icon, show_floating_window, show_window_contents_bounded,
-    window_header, HeaderPlacement, HEADER_ACTION_WIDTH, MIN_CONTENT_WINDOW_SIZE,
-    WINDOW_CONTENT_MARGIN, WINDOW_HEADER_HEIGHT,
+    header_icon, show_floating_window, show_window_contents_bounded, window_header,
+    HeaderPlacement, HEADER_ACTION_WIDTH, MIN_CONTENT_WINDOW_SIZE, WINDOW_CONTENT_MARGIN,
+    WINDOW_HEADER_HEIGHT,
+};
+use super::window_placement::{
+    clamp_to_workspace, drag_by_title, resize_by_handles, workspace_to_screen,
 };
 use super::StokesForgeApp;
 use crate::icons::Icon;
@@ -503,15 +506,44 @@ fn band_contents(ui: &mut egui::Ui, view: &ExtensionView, actions: &mut Vec<Acti
 /// Where each free window is: the list of the main window, apart from the tabs.
 #[derive(Default)]
 pub(super) struct Windows {
+    /// In **logical** workspace coordinates, like the tabs' `window_positions`
+    /// (#621): the windows scroll with the workspace and feed its extent.
     geometry: HashMap<ExtensionId, Geometry>,
+    /// The visible area of the workspace of this frame (what the scroll bars
+    /// leave), left by `show_floating` for the windows painted after it.
+    pub(super) visible: Option<egui::Rect>,
 }
 
-/// The rectangle of a window, in screen coordinates, and the height its
-/// content measured last frame.
+impl Windows {
+    /// The rectangles (logical) of the free windows that are open, from the
+    /// previous frame: what `show_floating` adds to the extent. A closed
+    /// extension no longer counts, even before its entry is dropped.
+    pub(super) fn open_rects(&self, state: &AppState) -> Vec<egui::Rect> {
+        state
+            .extension_ids()
+            .into_iter()
+            .filter(|id| {
+                state
+                    .extension_view(*id)
+                    .is_some_and(|v| v.place == Place::Free)
+            })
+            .filter_map(|id| self.geometry.get(&id).map(Geometry::rect))
+            .collect()
+    }
+}
+
+/// The rectangle of a window, in logical workspace coordinates, and the height
+/// its content measured last frame.
 struct Geometry {
     position: egui::Pos2,
     size: egui::Vec2,
     content_height: f32,
+}
+
+impl Geometry {
+    fn rect(&self) -> egui::Rect {
+        egui::Rect::from_min_size(self.position, self.size)
+    }
 }
 
 /// Identifier of the window layer of an extension.
@@ -521,9 +553,11 @@ fn window_id(id: ExtensionId) -> egui::Id {
 
 impl StokesForgeApp {
     /// Paints the free windows over the workspace and queues what they say.
-    /// `viewport` is the rectangle the workspace occupies; `graph` the graph
+    /// `viewport` is the rectangle the workspace occupies (replaced by the
+    /// visible area `show_floating` measured, when it ran); `graph` the graph
     /// of the active window (Attach targets it), `sheet` the worksheet whose
-    /// selection Use Selection reads.
+    /// selection Use Selection reads. The geometry is logical and goes through
+    /// the same helpers as a tab's (`window_placement`).
     pub(super) fn show_extension_windows(
         &mut self,
         ctx: &egui::Context,
@@ -532,6 +566,8 @@ impl StokesForgeApp {
         sheet: Option<NodeId>,
         actions: &mut Vec<Action>,
     ) {
+        let viewport = self.extension_windows.visible.take().unwrap_or(viewport);
+        let scroll = self.workspace_scroll;
         let ids = self.state.extension_ids();
         self.extension_windows
             .geometry
@@ -542,6 +578,7 @@ impl StokesForgeApp {
                 continue;
             };
             if view.place != Place::Free {
+                self.extension_windows.geometry.remove(&id);
                 continue;
             }
             let attach = self.state.extension_attach_availability(id, graph);
@@ -550,7 +587,9 @@ impl StokesForgeApp {
             let geometry = windows.entry(id).or_insert_with(|| {
                 let step = CASCADE_STEP * (rank % 8) as f32;
                 Geometry {
-                    position: viewport.min + egui::vec2(CASCADE_START + step, CASCADE_START + step),
+                    // In view whatever the scroll.
+                    position: scroll.to_pos2()
+                        + egui::vec2(CASCADE_START + step, CASCADE_START + step),
                     size: egui::vec2(WINDOW_WIDTH, 220.0),
                     content_height: 0.0,
                 }
@@ -566,16 +605,18 @@ impl StokesForgeApp {
                 graph,
                 sheet,
             };
-            show_window(ctx, viewport, &view, &env, geometry, actions);
+            show_window(ctx, viewport, scroll, &view, &env, geometry, actions);
         }
     }
 }
 
 /// One free window, through `show_floating_window` (never a raw
-/// `egui::Window`).
+/// `egui::Window`). `viewport` is the visible area on screen, `scroll` the
+/// workspace offset: the geometry is logical.
 fn show_window(
     ctx: &egui::Context,
     viewport: egui::Rect,
+    scroll: egui::Vec2,
     view: &ExtensionView,
     env: &PanelEnv<'_>,
     geometry: &mut Geometry,
@@ -592,16 +633,13 @@ fn show_window(
         );
     }
     geometry.size.x = geometry.size.x.max(MIN_CONTENT_WINDOW_SIZE.x);
-    // Never lost: at least the title bar stays inside the workspace.
-    geometry.position.x = geometry.position.x.clamp(
-        viewport.left() - geometry.size.x + HEADER_ACTION_WIDTH * 3.0,
-        viewport.right() - HEADER_ACTION_WIDTH * 3.0,
+    // The same clamp as a tab's: never above or left of the origin.
+    let logical = clamp_to_workspace(geometry.rect());
+    geometry.position = logical.min;
+    let window_rect = egui::Rect::from_min_size(
+        workspace_to_screen(logical.min, viewport.min, scroll),
+        logical.size(),
     );
-    geometry.position.y = geometry
-        .position
-        .y
-        .clamp(viewport.top(), viewport.bottom() - WINDOW_HEADER_HEIGHT);
-    let window_rect = egui::Rect::from_min_size(geometry.position, geometry.size);
     let is_active = ctx.top_layer_id().is_some_and(|top| top.id == id);
 
     let mut header = super::window_chrome::WindowHeaderActions::default();
@@ -626,7 +664,7 @@ fn show_window(
             });
         },
         |ui, rect| {
-            floating_resize_handles(ui, id, rect, &mut position, &mut size);
+            resize_by_handles(ui, id, rect, &mut position, &mut size, viewport, scroll);
         },
     );
     if shown.is_none() {
@@ -639,9 +677,14 @@ fn show_window(
         geometry.content_height = measured;
         ctx.request_repaint();
     }
-    if header.drag_delta != egui::Vec2::ZERO {
-        geometry.position += header.drag_delta;
-    }
+    drag_by_title(
+        ctx,
+        egui::Id::new(("window_grab", id)),
+        &header,
+        &mut geometry.position,
+        viewport,
+        scroll,
+    );
     if header.close {
         actions.push(Action::ExtensionClose(view.id));
     }
@@ -794,7 +837,15 @@ mod tests {
             content_height: 0.0,
         };
         let window = painted(&context, |ui| {
-            show_window(ui.ctx(), viewport, &free, &env, &mut geometry, &mut actions);
+            show_window(
+                ui.ctx(),
+                viewport,
+                egui::Vec2::ZERO,
+                &free,
+                &env,
+                &mut geometry,
+                &mut actions,
+            );
         });
         let free_content = painted(&context, |ui| {
             panel_contents(ui, &free, &env, &mut actions);
@@ -890,5 +941,226 @@ mod tests {
             "the root is woken"
         );
         bench.finish();
+    }
+
+    // -- the free windows in the workspace (#621) --------------------------------
+
+    const SCREEN: egui::Vec2 = egui::vec2(1400.0, 900.0);
+
+    /// An application with the gain extension open (a free window) and a way
+    /// to paint a frame like `ui` does: the workspace, then the free windows.
+    struct Workspace {
+        app: StokesForgeApp,
+        context: egui::Context,
+        id: ExtensionId,
+        _session: stokesforge_session::Session,
+    }
+
+    impl Workspace {
+        fn new() -> Self {
+            let (session, graph) = plotted_graph();
+            let mut state = AppState::new(session.handle(), String::new()).unwrap();
+            let (id, _starter) = open_gain(&mut state, graph);
+            Self {
+                app: StokesForgeApp::new(state),
+                context: context(),
+                id,
+                _session: session,
+            }
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) {
+            let app = &mut self.app;
+            let mut actions = Vec::new();
+            frame_of(&self.context, SCREEN, events, |ui| {
+                let workspace = app.show_workspace(
+                    ui,
+                    None,
+                    &mut actions,
+                    &mut Vec::new(),
+                    &mut Vec::new(),
+                    &mut Vec::new(),
+                );
+                app.show_extension_windows(ui.ctx(), workspace, None, None, &mut actions);
+            });
+            for action in actions {
+                self.app.state.dispatch(action);
+            }
+        }
+
+        fn frames(&mut self, count: usize) {
+            for _ in 0..count {
+                self.frame(Vec::new());
+            }
+        }
+
+        fn geometry(&mut self) -> &mut Geometry {
+            self.app
+                .extension_windows
+                .geometry
+                .get_mut(&self.id)
+                .expect("the window was placed")
+        }
+
+        /// How far the workspace can scroll: asks for far too much, reads what
+        /// the scroll area granted.
+        fn max_scroll(&mut self) -> egui::Vec2 {
+            self.app.workspace_scroll = egui::vec2(10_000.0, 10_000.0);
+            self.frames(2);
+            self.app.workspace_scroll
+        }
+
+        fn screen_rect(&self) -> egui::Rect {
+            self.context
+                .memory(|memory| memory.area_rect(window_id(self.id)))
+                .expect("the window layer exists")
+        }
+    }
+
+    /// A free window at (2400, 900) of 300 x 200 makes the workspace extent
+    /// reach it, like a tab's rectangle. Witness: leave the extension rectangles
+    /// out of the extent of `show_floating` (the scroll stays 0).
+    #[test]
+    fn a_free_extension_window_past_the_edge_grows_the_workspace() {
+        let mut ws = Workspace::new();
+        ws.frames(3);
+        assert_eq!(ws.max_scroll(), egui::Vec2::ZERO, "nothing past the edge");
+        let geometry = ws.geometry();
+        geometry.position = egui::pos2(2400.0, 900.0);
+        geometry.size = egui::vec2(300.0, 200.0);
+        geometry.content_height = 0.0;
+        ws.frames(2);
+        let max = ws.max_scroll();
+        // The visible area is a little smaller than the screen (scroll bars).
+        assert!(
+            (max.x - (2700.0 - SCREEN.x)).abs() < 60.0,
+            "the extent reaches the right edge of the window: {max:?}"
+        );
+        assert!(max.y > 100.0, "and its bottom: {max:?}");
+    }
+
+    /// Dragging the title bar towards the bottom grows the canvas, and the held
+    /// point stays in view (`bound_drag`). Witness: read no extension rectangle
+    /// in `show_floating`, or drag with the plain delta (the window would leave).
+    #[test]
+    fn dragging_an_extension_down_grows_the_workspace_and_stays_reachable() {
+        let mut ws = Workspace::new();
+        ws.frames(3);
+        let start = ws.screen_rect();
+        let grab = start.min + egui::vec2(60.0, 12.0);
+        let to = egui::pos2(grab.x, 5000.0);
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        ws.frame(vec![egui::Event::PointerMoved(grab)]);
+        ws.frame(vec![button(grab, true)]);
+        ws.frame(vec![egui::Event::PointerMoved(
+            grab + egui::vec2(0.0, 40.0),
+        )]);
+        ws.frame(vec![egui::Event::PointerMoved(to)]);
+        ws.frame(vec![button(to, false)]);
+        ws.frames(2);
+        let top = ws.geometry().position.y;
+        assert!(
+            top + 12.0 <= SCREEN.y,
+            "the held point stays in the visible area: {top}"
+        );
+        assert!(top > 600.0, "the window went down: {top}");
+        let max = ws.max_scroll();
+        assert!(max.y > 50.0, "the canvas grew under it: {max:?}");
+    }
+
+    /// A scrolled workspace paints the window at its logical position minus
+    /// the scroll. Witness: paint at the logical position (no scroll).
+    #[test]
+    fn a_scrolled_workspace_paints_the_extension_at_its_logical_position_minus_the_scroll() {
+        let mut ws = Workspace::new();
+        ws.frames(3);
+        let geometry = ws.geometry();
+        geometry.position = egui::pos2(50.0, 850.0);
+        ws.frames(3);
+        let before = ws.screen_rect();
+        ws.app.workspace_scroll = egui::vec2(0.0, 100.0);
+        ws.frames(3);
+        let scrolled = ws.screen_rect();
+        let scroll = ws.app.workspace_scroll;
+        assert!(scroll.y > 50.0, "the workspace scrolled: {scroll:?}");
+        assert!(
+            ((before.min.y - scrolled.min.y) - scroll.y).abs() < 1.0,
+            "{before:?} then {scrolled:?} at {scroll:?}"
+        );
+        assert!((before.min.x - scrolled.min.x).abs() < 1.0);
+    }
+
+    /// A negative position is brought back to the origin, like a tab's.
+    /// Witness: drop `clamp_to_workspace` from `show_window`.
+    #[test]
+    fn a_free_extension_window_never_goes_above_or_left_of_the_origin() {
+        let mut ws = Workspace::new();
+        ws.frames(3);
+        ws.geometry().position = egui::pos2(-80.0, -40.0);
+        ws.frames(2);
+        let position = ws.geometry().position;
+        assert!(position.x >= 0.0 && position.y >= 0.0, "{position:?}");
+        assert!(ws.screen_rect().min.x >= 0.0 && ws.screen_rect().min.y >= 0.0);
+    }
+
+    /// An edge resize follows the pointer but stops at the visible edge
+    /// (`bound_resize`). Witness: leave `bound_resize` out of `resize_by_handles`.
+    #[test]
+    fn resizing_an_extension_stops_at_the_visible_edge() {
+        let mut ws = Workspace::new();
+        ws.frames(3);
+        let rect = ws.screen_rect();
+        // The layer includes the 6 pt border where the handles are.
+        let edge = egui::pos2(rect.right() - 3.0, rect.center().y);
+        let to = egui::pos2(6000.0, edge.y);
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        ws.frame(vec![egui::Event::PointerMoved(edge)]);
+        ws.frame(vec![button(edge, true)]);
+        ws.frame(vec![egui::Event::PointerMoved(
+            edge + egui::vec2(30.0, 0.0),
+        )]);
+        ws.frame(vec![egui::Event::PointerMoved(to)]);
+        ws.frame(vec![button(to, false)]);
+        ws.frames(2);
+        let geometry = ws.geometry();
+        let right = geometry.position.x + geometry.size.x;
+        assert!(
+            geometry.size.x > WINDOW_WIDTH,
+            "it grew: {}",
+            geometry.size.x
+        );
+        assert!(right <= SCREEN.x + 0.5, "it stopped at the edge: {right}");
+    }
+
+    /// Closing the extension drops its rectangle: the canvas shrinks back.
+    /// Witness: count the geometry of a closed extension in `open_rects`.
+    #[test]
+    fn closing_an_extension_removes_its_rectangle_from_the_extent() {
+        let mut ws = Workspace::new();
+        ws.frames(3);
+        let geometry = ws.geometry();
+        geometry.position = egui::pos2(2400.0, 900.0);
+        ws.frames(2);
+        assert!(ws.max_scroll().x > 1000.0);
+        assert_eq!(ws.app.extension_windows.open_rects(&ws.app.state).len(), 1);
+        let id = ws.id;
+        ws.app.state.dispatch(Action::ExtensionClose(id));
+        assert!(ws
+            .app
+            .extension_windows
+            .open_rects(&ws.app.state)
+            .is_empty());
+        ws.frames(2);
+        assert_eq!(ws.max_scroll(), egui::Vec2::ZERO);
     }
 }

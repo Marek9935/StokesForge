@@ -53,6 +53,13 @@
 //! manual conversion. Closing a window or moving it back shrinks the extent,
 //! and the scroll offset with it.
 //!
+//! **Free extension windows** (#621) are not tabs but are windows of this
+//! workspace: their logical rectangles (`extension_panel::Windows::open_rects`)
+//! are chained to the tabs' in the one `workspace_extent` call of
+//! `show_floating`, which leaves the visible area for them; they are painted
+//! after the workspace with the same placement helpers (`drag_by_title`,
+//! `resize_by_handles`, `clamp_to_workspace`).
+//!
 //! **Bounds of a gesture**: dragging a window by its title bar may take it past
 //! the right and bottom edges (the canvas grows, Origin/MDI style) as long as
 //! the point held under the pointer stays inside the visible area
@@ -143,13 +150,13 @@ use super::contents::tab_contents;
 use super::tab::tab_title;
 use super::tab::{tab_node, Tab};
 use super::window_chrome::{
-    floating_resize_handles, floating_window_frame, show_floating_window,
-    show_window_contents_bounded, window_header, HeaderPlacement, WindowHeaderActions,
-    FLOATING_WINDOW_ORDER, MIN_CONTENT_WINDOW_SIZE, WINDOW_HEADER_HEIGHT,
+    floating_window_frame, show_floating_window, show_window_contents_bounded, window_header,
+    HeaderPlacement, WindowHeaderActions, FLOATING_WINDOW_ORDER, MIN_CONTENT_WINDOW_SIZE,
+    WINDOW_HEADER_HEIGHT,
 };
 use super::window_placement::{
-    bound_drag, bound_resize, clamp_to_workspace, floating_room, floating_window_display_size,
-    floating_window_geometry_to_persist, geometry_rect, workspace_extent,
+    clamp_to_workspace, drag_by_title, floating_room, floating_window_display_size,
+    floating_window_geometry_to_persist, geometry_rect, resize_by_handles, workspace_extent,
     workspace_scroll_to_reveal, workspace_to_screen, FigureFollow, BOOK_WINDOW_WIDTH, CASCADE_STEP,
     CASCADE_WRAP, FLOATING_WINDOW_SIZE, GRAPH_WINDOW_SIZE,
 };
@@ -255,6 +262,7 @@ struct Workspace<'a> {
     figure_follow: &'a mut HashMap<NodeId, FigureFollow>,
     workspace_scroll: &'a mut egui::Vec2,
     floating_rects: &'a mut HashMap<NodeId, egui::Rect>,
+    extension_windows: &'a mut super::extension_panel::Windows,
     actions: &'a mut Vec<Action>,
     detach_requests: &'a mut Vec<Tab>,
     close_requests: &'a mut Vec<Tab>,
@@ -412,7 +420,13 @@ impl Workspace<'_> {
         if rects.len() < self.floating_tabs.len() {
             ui.ctx().request_repaint();
         }
-        let extent = workspace_extent(viewport_rect.size(), rects);
+        // The free windows of the extensions (#621) are not tabs but take part
+        // in the extent the same way: this is the one place that computes it.
+        let extension_rects = self.extension_windows.open_rects(self.state);
+        let extent = workspace_extent(
+            viewport_rect.size(),
+            rects.into_iter().chain(extension_rects),
+        );
 
         // An invisible `egui::ScrollArea` (nothing is painted in its
         // content, just reserved to the extent) rather than a
@@ -436,6 +450,8 @@ impl Workspace<'_> {
         // placed: the floating windows are clipped to this
         // rectangle, so as never to cover these bars.
         let viewport_rect = workspace_scroll_output.inner_rect;
+        // What the extension windows (painted after the workspace) are placed in.
+        self.extension_windows.visible = Some(viewport_rect);
 
         for index in 0..self.floating_tabs.len() {
             // The stack is reordered only after its traversal, as before #124.
@@ -593,15 +609,7 @@ impl Workspace<'_> {
                     self.window_positions.get_mut(&tab),
                     self.window_sizes.get_mut(&tab),
                 ) {
-                    let before = egui::Rect::from_min_size(*position, *size);
-                    floating_resize_handles(ui, tab, rect, position, size);
-                    // An edge resize follows the pointer but stops at the
-                    // visible edge (#582).
-                    let after = egui::Rect::from_min_size(*position, *size);
-                    if after != before {
-                        let far = scroll + viewport_rect.size();
-                        *size = bound_resize(before, after, far);
-                    }
+                    resize_by_handles(ui, tab, rect, position, size, viewport_rect, scroll);
                 }
             },
         );
@@ -630,33 +638,15 @@ impl Workspace<'_> {
         if header_actions.detach {
             self.detach_requests.push(tab);
         }
-        let grab_id = egui::Id::new(("window_grab", tab));
-        if header_actions.drag_delta != egui::Vec2::ZERO || header_actions.title_drag_started {
-            if let Some(position) = self.window_positions.get_mut(&tab) {
-                let pointer = ui
-                    .ctx()
-                    .input(|input| input.pointer.latest_pos())
-                    .map(|p| (p - viewport_rect.min).to_pos2() + scroll);
-                if header_actions.title_drag_started {
-                    // The point held, from the position before this frame's move.
-                    if let Some(pointer) = pointer {
-                        let grab =
-                            pointer.to_vec2() - header_actions.drag_delta - position.to_vec2();
-                        ui.ctx().data_mut(|data| data.insert_temp(grab_id, grab));
-                    }
-                }
-                let grab: Option<egui::Vec2> = ui.ctx().data(|data| data.get_temp(grab_id));
-                *position = match (pointer, grab) {
-                    // The point held under the pointer stays in the visible
-                    // area (#582, W3).
-                    (Some(pointer), Some(grab)) => bound_drag(
-                        pointer,
-                        grab,
-                        egui::Rect::from_min_size(scroll.to_pos2(), viewport_rect.size()),
-                    ),
-                    _ => *position + header_actions.drag_delta,
-                };
-            }
+        if let Some(position) = self.window_positions.get_mut(&tab) {
+            drag_by_title(
+                ui.ctx(),
+                egui::Id::new(("window_grab", tab)),
+                &header_actions,
+                position,
+                viewport_rect,
+                scroll,
+            );
         }
         // Persisted geometry: this frame's clamped logical
         // rectangle, logical size included (not the collapsed
@@ -735,6 +725,7 @@ impl StokesForgeApp {
             figure_follow,
             workspace_scroll,
             floating_rects,
+            extension_windows,
             ..
         } = self;
 
@@ -754,6 +745,7 @@ impl StokesForgeApp {
             figure_follow,
             workspace_scroll,
             floating_rects,
+            extension_windows,
             actions,
             detach_requests,
             close_requests,
