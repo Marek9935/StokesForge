@@ -6,23 +6,26 @@
 //! not see the environment of the user's shell, so this one is the way to ask
 //! for a log there); it wins over the environment variable
 //! `STOKESFORGE_OLE_LOG`, which writes `%TEMP%\stokesforge-ole.log`.
+//!
+//! A third value, `OleMetafilePict`, is for trials: which classic metafile
+//! (`CF_METAFILEPICT`) is handed out, see [`MetafilePict`].
 
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use windows::core::w;
+use windows::core::{w, PCWSTR};
 use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
 
-/// The path in `HKCU\Software\StokesForge\OleLog`, when it is set and not empty.
-fn registry_path() -> Option<PathBuf> {
+/// The string value `name` of `HKCU\Software\StokesForge`, trimmed, when set and not empty.
+fn registry_string(name: PCWSTR) -> Option<String> {
     let mut buffer = [0u16; 1024];
     let mut bytes = std::mem::size_of_val(&buffer) as u32;
     let status = unsafe {
         RegGetValueW(
             HKEY_CURRENT_USER,
             w!("Software\\StokesForge"),
-            w!("OleLog"),
+            name,
             RRF_RT_REG_SZ,
             None,
             Some(buffer.as_mut_ptr().cast()),
@@ -35,7 +38,39 @@ fn registry_path() -> Option<PathBuf> {
     let units = (bytes as usize / 2).min(buffer.len());
     let text = String::from_utf16_lossy(&buffer[..units]);
     let text = text.trim_end_matches('\0').trim();
-    (!text.is_empty()).then(|| PathBuf::from(text))
+    (!text.is_empty()).then(|| text.to_string())
+}
+
+/// The path in `HKCU\Software\StokesForge\OleLog`, when it is set and not empty.
+fn registry_path() -> Option<PathBuf> {
+    registry_string(w!("OleLog")).map(PathBuf::from)
+}
+
+/// What the object hands out for `CF_METAFILEPICT` (the registry value
+/// `OleMetafilePict`, read once per process; for trials only).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MetafilePict {
+    /// Default: drawn without any screen, window extent = the extent at 96 dpi.
+    Ours,
+    /// The earlier path: `GetWinMetaFileBits` with the screen as reference.
+    Screen,
+    /// No classic metafile at all: not listed, not answered.
+    None,
+}
+
+/// The mode of the classic metafile; an unknown value means `Ours`.
+pub fn metafile_pict() -> MetafilePict {
+    static MODE: OnceLock<MetafilePict> = OnceLock::new();
+    *MODE.get_or_init(|| {
+        match registry_string(w!("OleMetafilePict"))
+            .map(|v| v.to_ascii_lowercase())
+            .as_deref()
+        {
+            Some("screen") => MetafilePict::Screen,
+            Some("none") => MetafilePict::None,
+            _ => MetafilePict::Ours,
+        }
+    })
 }
 
 /// Where the log goes, `None` when it is off. Decided once.

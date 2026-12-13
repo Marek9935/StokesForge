@@ -4,6 +4,14 @@
 //! `stokesforge_render_svg::document_to_emf`) and sends it as `preview.emf`
 //! of an update; an object without a picture answers `DV_E_FORMATETC` to the
 //! picture formats and the container keeps the picture it already holds.
+//!
+//! The classic metafile (`CF_METAFILEPICT`, which PowerPoint asks for next to
+//! the EMF) is built without any screen: its window extent is
+//! [`window_ext_96`] of the extent (HIMETRIC at 96 dpi), because a reader takes
+//! the units of a classic metafile for 96-dpi pixels whatever the screen
+//! declares (one that declares 92.5 dpi shrank the width by 3.2 %). The pure
+//! readers here ([`emf_header`], [`wmf_window_ext`]) serve the log that lets a
+//! trial check what was handed out.
 
 use crate::extent::Extent;
 
@@ -22,6 +30,76 @@ pub fn emf_frame(bytes: &[u8]) -> Option<Extent> {
     let cx = right.checked_sub(left)?;
     let cy = bottom.checked_sub(top)?;
     (cx > 0 && cy > 0).then_some(Extent { cx, cy })
+}
+
+/// The fields of an EMF header the log reports: `rclBounds` and `rclFrame`
+/// as (left, top, right, bottom), `szlDevice` (pixels), `szlMillimeters`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EmfHeader {
+    pub bounds: [i32; 4],
+    pub frame: [i32; 4],
+    pub device: (i32, i32),
+    pub millimeters: (i32, i32),
+}
+
+/// The header of an EMF, `None` when the bytes are not one (or are cut).
+pub fn emf_header(bytes: &[u8]) -> Option<EmfHeader> {
+    let word = |at: usize| -> Option<i32> {
+        Some(i32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
+    };
+    if word(0)? != 1 || word(40)? != 0x464D_4520 {
+        return None;
+    }
+    let rect = |at: usize| Some([word(at)?, word(at + 4)?, word(at + 8)?, word(at + 12)?]);
+    Some(EmfHeader {
+        bounds: rect(8)?,
+        frame: rect(24)?,
+        device: (word(72)?, word(76)?),
+        millimeters: (word(80)?, word(84)?),
+    })
+}
+
+/// The window extent a classic metafile is drawn with for `extent` (HIMETRIC,
+/// 0.01 mm): the same size in 96-dpi units, rounded, each side kept in 1..=32767
+/// (a window extent is 16 bits wide in a classic metafile). Independent of any
+/// screen.
+pub fn window_ext_96(extent: Extent) -> (i32, i32) {
+    let convert = |himetric: i32| -> i32 {
+        let value = (f64::from(himetric) * 96.0 / 2540.0).round();
+        value.clamp(1.0, f64::from(i16::MAX)) as i32
+    };
+    (convert(extent.cx), convert(extent.cy))
+}
+
+/// The window extent (x, y) a classic metafile sets with its META_SETWINDOWEXT
+/// record (function 0x020C, parameters stored y then x), read from WMF bytes
+/// with or without a placeable header; the last such record wins. `None` when
+/// there is none or the bytes are cut.
+pub fn wmf_window_ext(bytes: &[u8]) -> Option<(i32, i32)> {
+    const SET_WINDOW_EXT: u16 = 0x020C;
+    let half = |at: usize| -> Option<u16> {
+        Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?))
+    };
+    let long = |at: usize| -> Option<u32> {
+        Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
+    };
+    // Placeable header: 22 bytes, key 0x9AC6CDD7.
+    let mut at = if long(0)? == 0x9AC6_CDD7 { 22 } else { 0 };
+    // Standard header: HeaderSize in 16-bit words at +2.
+    at += usize::from(half(at + 2)?) * 2;
+    let mut found = None;
+    while let (Some(size), Some(function)) = (long(at), half(at + 4)) {
+        if size < 3 {
+            break;
+        }
+        if function == SET_WINDOW_EXT {
+            let y = half(at + 6)? as i16;
+            let x = half(at + 8)? as i16;
+            found = Some((i32::from(x), i32::from(y)));
+        }
+        at += size as usize * 2;
+    }
+    found
 }
 
 /// The same EMF reframed to `extent`: `rclFrame` becomes (0, 0, cx, cy) and
@@ -94,6 +172,64 @@ mod tests {
         not_emf[40] = 0;
         assert_eq!(emf_frame(&not_emf), None);
         assert_eq!(emf_frame(&header((i32::MIN, 0, i32::MAX, 10))), None);
+    }
+
+    /// A WMF with a standard header and one SetWindowExt record (x = 624,
+    /// y = 497; stored y then x), then EOF; `placeable` puts the 22-byte header first.
+    fn wmf(placeable: bool) -> Vec<u8> {
+        let mut v = Vec::new();
+        if placeable {
+            v.extend_from_slice(&0x9AC6_CDD7u32.to_le_bytes());
+            v.resize(22, 0);
+        }
+        v.extend_from_slice(&[1, 0, 9, 0, 0, 3]); // type, header size (words), version
+        v.extend_from_slice(&0u32.to_le_bytes()); // size
+        v.extend_from_slice(&[0; 8]); // objects, max record, members
+        v.extend_from_slice(&5u32.to_le_bytes());
+        v.extend_from_slice(&0x020Cu16.to_le_bytes());
+        v.extend_from_slice(&497i16.to_le_bytes());
+        v.extend_from_slice(&624i16.to_le_bytes());
+        v.extend_from_slice(&3u32.to_le_bytes());
+        v.extend_from_slice(&[0, 0]);
+        v
+    }
+
+    #[test]
+    fn the_window_extent_is_the_extent_at_96_dpi() {
+        let at = |cx, cy| window_ext_96(Extent { cx, cy });
+        assert_eq!(at(16_510, 13_150), (624, 497));
+        assert_eq!(at(8_467, 6_350), (320, 240));
+        // 14400 pt, the largest side: stays in 16 bits.
+        assert_eq!(at(508_000, 508_000), (19_200, 19_200));
+        assert_eq!(at(2_000_000, 1), (32_767, 1));
+    }
+
+    #[test]
+    fn the_window_extent_is_read_back_from_the_bits() {
+        assert_eq!(wmf_window_ext(&wmf(false)), Some((624, 497)));
+        assert_eq!(wmf_window_ext(&wmf(true)), Some((624, 497)));
+        let mut cut = wmf(false);
+        cut.truncate(cut.len() - 8);
+        assert_eq!(wmf_window_ext(&cut), None);
+        assert_eq!(wmf_window_ext(&[]), None);
+    }
+
+    #[test]
+    fn the_header_fields_are_read() {
+        let mut v = vec![0u8; 108];
+        v[0] = 1;
+        v[40..44].copy_from_slice(&0x464D_4520u32.to_le_bytes());
+        for (at, x) in [(16usize, 799i32), (20, 599), (32, 8467), (36, 5292), (72, 12_800)] {
+            v[at..at + 4].copy_from_slice(&x.to_le_bytes());
+        }
+        v[76..80].copy_from_slice(&7_200i32.to_le_bytes());
+        v[80..84].copy_from_slice(&128i32.to_le_bytes());
+        v[84..88].copy_from_slice(&72i32.to_le_bytes());
+        let h = emf_header(&v).unwrap();
+        assert_eq!(h.bounds, [0, 0, 799, 599]);
+        assert_eq!(h.frame, [0, 0, 8467, 5292]);
+        assert_eq!((h.device, h.millimeters), ((12_800, 7_200), (128, 72)));
+        assert_eq!(emf_header(&v[..60]), None);
     }
 
     /// A header the way `render-svg/src/emf.rs` writes it: device

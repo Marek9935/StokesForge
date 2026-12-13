@@ -41,7 +41,7 @@ use crate::ids::{CLSID, USER_TYPE};
 use crate::link::{document_file_name, sibling_app, update_verdict, Event, Link, Update, Verdict};
 use crate::picture;
 use crate::storage;
-use crate::trace::{code, log};
+use crate::trace::{code, log, metafile_pict, MetafilePict};
 
 const CF_METAFILEPICT: u16 = 3;
 const CF_ENHMETAFILE: u16 = 14;
@@ -794,28 +794,72 @@ fn object_descriptor(extent: Extent) -> Vec<u8> {
 }
 
 /// The preview as a classic metafile (for containers that ask `CF_METAFILEPICT`).
+/// `MetafilePict::Ours`: drawn into a metafile DC with no screen, window extent
+/// the extent at 96 dpi (`picture::window_ext_96`), so that a reader taking
+/// the units for 96-dpi pixels gets the right size. `Screen`: the earlier path.
 unsafe fn metafile_picture(preview: &[u8], extent: Extent) -> Result<STGMEDIUM> {
     let enhanced = SetEnhMetaFileBits(preview);
     if enhanced.is_invalid() {
         return Err(fail(E_FAIL));
     }
-    let reference = GetDC(None);
-    let size = GetWinMetaFileBits(enhanced, None, MM_ANISOTROPIC.0, reference);
-    let mut bits = vec![0u8; size as usize];
-    let written = if size > 0 {
-        GetWinMetaFileBits(enhanced, Some(&mut bits), MM_ANISOTROPIC.0, reference)
+    let classic = if metafile_pict() == MetafilePict::Screen {
+        let reference = GetDC(None);
+        let size = GetWinMetaFileBits(enhanced, None, MM_ANISOTROPIC.0, reference);
+        let mut bits = vec![0u8; size as usize];
+        let written = if size > 0 {
+            GetWinMetaFileBits(enhanced, Some(&mut bits), MM_ANISOTROPIC.0, reference)
+        } else {
+            0
+        };
+        ReleaseDC(None, reference);
+        let _ = DeleteEnhMetaFile(Some(enhanced));
+        if written == 0 {
+            return Err(fail(E_FAIL));
+        }
+        SetMetaFileBitsEx(&bits)
     } else {
-        0
+        let (wx, wy) = picture::window_ext_96(extent);
+        let dc = CreateMetaFileW(PCWSTR::null());
+        if dc.is_invalid() {
+            let _ = DeleteEnhMetaFile(Some(enhanced));
+            return Err(fail(E_FAIL));
+        }
+        SetMapMode(dc, MM_ANISOTROPIC);
+        let _ = SetWindowOrgEx(dc, 0, 0, None);
+        let _ = SetWindowExtEx(dc, wx, wy, None);
+        let target = RECT {
+            left: 0,
+            top: 0,
+            right: wx,
+            bottom: wy,
+        };
+        let played = PlayEnhMetaFile(dc, enhanced, &target);
+        let _ = DeleteEnhMetaFile(Some(enhanced));
+        let classic = CloseMetaFile(dc);
+        if !played.as_bool() {
+            if !classic.is_invalid() {
+                let _ = DeleteMetaFile(classic);
+            }
+            return Err(fail(E_FAIL));
+        }
+        classic
     };
-    ReleaseDC(None, reference);
-    let _ = DeleteEnhMetaFile(Some(enhanced));
-    if written == 0 {
-        return Err(fail(E_FAIL));
-    }
-    let classic = SetMetaFileBitsEx(&bits);
     if classic.is_invalid() {
         return Err(fail(E_FAIL));
     }
+    log(|| {
+        let size = GetMetaFileBitsEx(classic, 0, None);
+        let mut bits = vec![0u8; size as usize];
+        let got = GetMetaFileBitsEx(classic, size, Some(bits.as_mut_ptr().cast()));
+        format!(
+            "  cf=3 {:?}: window extent read back {:?} ({} bytes), xExt={} yExt={}",
+            metafile_pict(),
+            picture::wmf_window_ext(&bits[..got as usize]),
+            got,
+            extent.cx,
+            extent.cy
+        )
+    });
     let handle = GlobalAlloc(GMEM_MOVEABLE, std::mem::size_of::<METAFILEPICT>())?;
     let at = GlobalLock(handle) as *mut METAFILEPICT;
     if at.is_null() {
@@ -832,6 +876,17 @@ unsafe fn metafile_picture(preview: &[u8], extent: Extent) -> Result<STGMEDIUM> 
     let mut out = medium(TYMED_MFPICT);
     out.u.hMetaFilePict = handle.0;
     Ok(out)
+}
+
+/// Logs the header of the EMF handed out (frame, bounds, device, millimetres).
+fn log_emf(bytes: &[u8]) {
+    log(|| match picture::emf_header(bytes) {
+        Some(h) => format!(
+            "  emf frame {:?} bounds {:?} device {:?} mm {:?}",
+            h.frame, h.bounds, h.device, h.millimeters
+        ),
+        None => "  emf header unreadable".into(),
+    });
 }
 
 impl GraphObject_Impl {
@@ -854,6 +909,7 @@ impl GraphObject_Impl {
                     if !accepts(TYMED_ENHMF) {
                         return Err(fail(DV_E_TYMED));
                     }
+                    log_emf(&bytes);
                     let handle = SetEnhMetaFileBits(&bytes);
                     if handle.is_invalid() {
                         return Err(fail(E_FAIL));
@@ -862,11 +918,12 @@ impl GraphObject_Impl {
                     out.u.hEnhMetaFile = handle;
                     Ok(out)
                 }
-                CF_METAFILEPICT => {
+                CF_METAFILEPICT if metafile_pict() != MetafilePict::None => {
                     let bytes = preview.ok_or_else(|| fail(DV_E_FORMATETC))?;
                     if !accepts(TYMED_MFPICT) {
                         return Err(fail(DV_E_TYMED));
                     }
+                    log_emf(&bytes);
                     metafile_picture(&bytes, extent)
                 }
                 _ if cf == known.embed_source => {
@@ -906,7 +963,9 @@ impl GraphObject_Impl {
         ];
         if self.st.borrow().preview.is_some() {
             list.push(format(CF_ENHMETAFILE, TYMED_ENHMF));
-            list.push(format(CF_METAFILEPICT, TYMED_MFPICT));
+            if metafile_pict() != MetafilePict::None {
+                list.push(format(CF_METAFILEPICT, TYMED_MFPICT));
+            }
         }
         list
     }
@@ -1281,8 +1340,16 @@ impl IOleObject_Impl for GraphObject_Impl {
         })
     }
 
-    fn SetHostNames(&self, _szcontainerapp: &PCWSTR, szcontainerobj: &PCWSTR) -> Result<()> {
+    fn SetHostNames(&self, szcontainerapp: &PCWSTR, szcontainerobj: &PCWSTR) -> Result<()> {
         guarded("IOleObject::SetHostNames", || {
+            // The container application (Word, PowerPoint...) may be logged;
+            // the document name never is.
+            log(|| {
+                format!(
+                    "  container application {:?}",
+                    unsafe { szcontainerapp.to_string() }.unwrap_or_default()
+                )
+            });
             // The name of the document (its file name, not the path Word gives),
             // only to hand it to the application. Never logged.
             let text = unsafe { szcontainerobj.to_string() }.unwrap_or_default();
