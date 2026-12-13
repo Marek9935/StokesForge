@@ -1158,22 +1158,35 @@ The fallback without a LibreOffice module or an OLE registration: the graphs
 a `.docx`, `.pptx`, `.odt`, `.odp`, `.xlsx`, `.ods` or `.odg` carries, found
 from the bytes alone (`src/office_document.rs`, pure bytes, no I/O).
 
-- `scan(document)` returns one `Found { entry, carrier, copies, payload }` per
-  distinct envelope, in the order of the zip central directory. `carrier` is
-  `Object` (#610) or `Picture` (#576); `entry` is the path of the first entry
-  (`ppt/embeddings/oleObject1.bin`, `Object 1`...), kept so that a later lot
-  can map it to a slide (`entry_names` lists the paths). Identical envelopes
-  collapse into one row (`copies` counted, the object wins over the picture).
+- `scan(document)` returns one `Found { entry, carrier, copies, slide, payload }`
+  per distinct envelope, in the order of the zip central directory. `carrier`
+  is `Object` (#610) or `Picture` (#576); `entry` is the path of the first
+  entry (`ppt/embeddings/oleObject1.bin`, `Object 1`...); `entry_names` lists
+  the paths. Identical envelopes collapse into one row (`copies` counted, the
+  object wins over the picture).
 - **Recognised by content only.** Every entry is probed whatever its name or
   folder: a compound-file signature goes to `ole_object::read`, anything else
   to `graph_payload::extract` (PNG or SVG). The CLSID, the ProgID, the entry
   name and the path are never looked at: Word rewrites the `.bin`, ODF keeps
   the objects at the zip root. An entry carrying nothing is dropped.
-- **Zip reader.** Hand written. The end-of-central-directory record is looked
-  for in the last 64 KiB; sizes, offsets and CRC come from the central
-  directory (a data descriptor leaves the local header at zero); the local
-  header is only skipped with its own name and extra lengths. Methods 0 and 8
-  only; the CRC is checked with `graph_payload::crc32`.
+- **Zip reader.** The `zip` crate (`default-features = false`, `deflate-flate2-zlib-rs`:
+  stored and deflate, ZIP64 included, no encryption, no other method), over the
+  bytes in memory. An entry whose declared size is over `MAX_ENTRY_BYTES` is
+  refused before any inflate; otherwise it is read through `take(cap + 1)`, so a
+  bomb declared small allocates nothing big (the crate also stops at the
+  declared size). The crate reports a bad CRC at the end of the read: the bytes
+  already read are kept and the entry counts as not sound.
+- **Slide.** `slide` is the 1-based slide of a presentation, the lowest when the
+  graph (or one of its copies) is used on several slides; `None` for Word,
+  Writer, a spreadsheet, or when it cannot be told (a lookup never fails the
+  scan; it is a string scan of the XML, no XML crate). `.pptx`: each
+  `ppt/slides/_rels/slideK.xml.rels` lists the entries (`Target`, relative to
+  `ppt/slides/`, external targets skipped) a slide uses; the slide's number is
+  its **order** in `ppt/presentation.xml` (`sldId` list resolved through
+  `ppt/_rels/presentation.xml.rels`), not the `K` of its file name, which is
+  used only when the presentation lists no slides. `.odp`: the n-th
+  `draw:page` of `content.xml` is slide n, and its `xlink:href` values
+  (`./Object 1`, `Pictures/x.png`) are the entries it uses.
 - **A row only for an entry proven ours.** `scan` returns `Scan { found,
   unreadable }`. An entry whose bytes were read is probed even with a bad CRC;
   it is a row when the probe finds our envelope, or a damaged one pointing to
@@ -1182,11 +1195,10 @@ from the bytes alone (`src/office_document.rs`, pure bytes, no I/O).
   envelope found is `Err(Malformed)`. The carrier is the probe's (`Object` for
   a compound file, `Picture` otherwise). A foreign damaged compound file or
   picture, and a foreign entry with a bad CRC, give no row.
-- **Unreadable entries** (encrypted, ZIP64 marker, another method, declared
+- **Unreadable entries** (encrypted, another method, declared
   over `MAX_ENTRY_BYTES` (the cap of the clipboard plus 4 MiB), inflate
   failure) give no row: their paths are in `unreadable`, for a message such as
-  "N parts could not be read" when nothing is found. The inflate stops at the
-  declared size, so a bomb declared small costs nothing.
+  "N parts could not be read" when nothing is found.
 - `scan` itself is `Err(Malformed)` only when the file is not a zip or its
   central directory is damaged or truncated.
 - The envelope version is not checked here: `decode` answers `NewerVersion`.

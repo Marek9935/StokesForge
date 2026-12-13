@@ -4,102 +4,71 @@
 //! The real documents of the study (outside the repository) are read by the
 //! `#[ignore]` test at the end, which skips when they are absent.
 
+use std::io::{Cursor, Write};
 use std::path::PathBuf;
 
-use miniz_oxide::deflate::compress_to_vec;
-use stokesforge_persistence::graph_payload::{
-    crc32, decode, embed_png, extract, GraphPayloadError,
-};
+use stokesforge_persistence::graph_payload::{decode, embed_png, extract, GraphPayloadError};
 use stokesforge_persistence::office_document::{entry_names, scan, Carrier, MAX_ENTRY_BYTES};
 use stokesforge_persistence::ole_object;
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipWriter};
 
-struct Spec<'a> {
-    name: &'a str,
-    data: &'a [u8],
-    method: u16,
-    flags: u16,
-    /// Bytes to deflate / store as they are, when not the plain deflate of `data`.
-    raw: Option<Vec<u8>>,
-    declared: Option<u32>,
-    crc: Option<u32>,
-    descriptor: bool,
-    zip64: bool,
+const DEFLATE: CompressionMethod = CompressionMethod::Deflated;
+const STORE: CompressionMethod = CompressionMethod::Stored;
+
+fn options(method: CompressionMethod) -> SimpleFileOptions {
+    SimpleFileOptions::default().compression_method(method)
 }
 
-fn spec<'a>(name: &'a str, data: &'a [u8], method: u16) -> Spec<'a> {
-    Spec {
-        name,
-        data,
-        method,
-        flags: 0,
-        raw: None,
-        declared: None,
-        crc: None,
-        descriptor: false,
-        zip64: false,
+/// A zip of `(path, bytes, method)` entries, made by the `zip` crate.
+fn zip(entries: &[(&str, &[u8], CompressionMethod)]) -> Vec<u8> {
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, data, method) in entries {
+        writer.start_file(*name, options(*method)).unwrap();
+        writer.write_all(data).unwrap();
     }
+    writer.finish().unwrap().into_inner()
 }
 
-fn zip(specs: &[Spec]) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut central = Vec::new();
-    for s in specs {
-        let body = match (&s.raw, s.method) {
-            (Some(raw), _) => raw.clone(),
-            (None, 8) => compress_to_vec(s.data, 6),
-            _ => s.data.to_vec(),
+/// Overwrite a field of the headers of entry `name`: `local` and `central` are
+/// (offset in the header, new bytes). Used to make what the writer will not.
+fn patch(doc: &mut [u8], name: &str, local: (usize, &[u8]), central: (usize, &[u8])) {
+    let mut hits = 0;
+    for at in 0..doc.len().saturating_sub(46) {
+        let (signature, name_at, field) = match &doc[at..at + 4] {
+            b"PK\x03\x04" => (true, at + 30, local),
+            b"PK\x01\x02" => (true, at + 46, central),
+            _ => (false, 0, local),
         };
-        let crc = s.crc.unwrap_or_else(|| crc32(s.data));
-        let size = s.declared.unwrap_or(s.data.len() as u32);
-        let flags = s.flags | if s.descriptor { 8 } else { 0 };
-        let at = out.len() as u32;
-        out.extend_from_slice(&[b'P', b'K', 3, 4, 20, 0]);
-        out.extend_from_slice(&flags.to_le_bytes());
-        out.extend_from_slice(&s.method.to_le_bytes());
-        out.extend_from_slice(&[0; 4]);
-        let (lc, ls, lu) = if s.descriptor {
-            (0, 0, 0)
-        } else {
-            (crc, body.len() as u32, size)
-        };
-        for v in [lc, ls, lu] {
-            out.extend_from_slice(&v.to_le_bytes());
-        }
-        out.extend_from_slice(&(s.name.len() as u16).to_le_bytes());
-        out.extend_from_slice(&[0, 0]);
-        out.extend_from_slice(s.name.as_bytes());
-        out.extend_from_slice(&body);
-        if s.descriptor {
-            for v in [crc, body.len() as u32, size] {
-                out.extend_from_slice(&v.to_le_bytes());
+        if signature && doc.get(name_at..name_at + name.len()) == Some(name.as_bytes()) {
+            let len_at = if name_at == at + 30 { at + 26 } else { at + 28 };
+            if usize::from(u16::from_le_bytes([doc[len_at], doc[len_at + 1]])) == name.len() {
+                doc[at + field.0..at + field.0 + field.1.len()].copy_from_slice(field.1);
+                hits += 1;
             }
         }
-        let (cs, us) = if s.zip64 {
-            (0xFFFF_FFFF, 0xFFFF_FFFF)
-        } else {
-            (body.len() as u32, size)
-        };
-        central.extend_from_slice(&[b'P', b'K', 1, 2, 20, 0, 20, 0]);
-        central.extend_from_slice(&flags.to_le_bytes());
-        central.extend_from_slice(&s.method.to_le_bytes());
-        central.extend_from_slice(&[0; 4]);
-        for v in [crc, cs, us] {
-            central.extend_from_slice(&v.to_le_bytes());
-        }
-        central.extend_from_slice(&(s.name.len() as u16).to_le_bytes());
-        central.extend_from_slice(&[0; 12]);
-        central.extend_from_slice(&at.to_le_bytes());
-        central.extend_from_slice(s.name.as_bytes());
     }
-    let offset = out.len() as u32;
-    out.extend_from_slice(&central);
-    out.extend_from_slice(&[b'P', b'K', 5, 6, 0, 0, 0, 0]);
-    out.extend_from_slice(&(specs.len() as u16).to_le_bytes());
-    out.extend_from_slice(&(specs.len() as u16).to_le_bytes());
-    out.extend_from_slice(&(central.len() as u32).to_le_bytes());
-    out.extend_from_slice(&offset.to_le_bytes());
-    out.extend_from_slice(&[0, 0]);
-    out
+    assert_eq!(hits, 2, "both headers of {name} patched");
+}
+
+/// Local header offsets: flags 6, method 8, CRC 14, sizes 18 and 22. Central
+/// directory offsets: flags 8, method 10, CRC 16, sizes 20 and 24.
+fn set_crc(doc: &mut [u8], name: &str, crc: u32) {
+    patch(
+        doc,
+        name,
+        (14, &crc.to_le_bytes()),
+        (16, &crc.to_le_bytes()),
+    );
+}
+
+fn set_size(doc: &mut [u8], name: &str, size: u32) {
+    patch(
+        doc,
+        name,
+        (22, &size.to_le_bytes()),
+        (24, &size.to_le_bytes()),
+    );
 }
 
 fn payload() -> Vec<u8> {
@@ -115,12 +84,20 @@ fn object() -> Vec<u8> {
     ole_object::write(&payload()).unwrap()
 }
 
+/// Another graph: the same envelope with one more byte (the object writer
+/// only checks the magic).
+fn other_object() -> Vec<u8> {
+    let mut other = payload();
+    other.push(0);
+    ole_object::write(&other).unwrap()
+}
+
 #[test]
 fn a_deflated_object_in_a_presentation_is_found() {
     let bin = object();
     let doc = zip(&[
-        spec("[Content_Types].xml", b"<Types/>", 8),
-        spec("ppt/embeddings/oleObject1.bin", &bin, 8),
+        ("[Content_Types].xml", b"<Types/>", DEFLATE),
+        ("ppt/embeddings/oleObject1.bin", &bin, DEFLATE),
     ]);
     let rows = scan(&doc).unwrap().found;
     assert_eq!(rows.len(), 1);
@@ -138,7 +115,7 @@ fn a_deflated_object_in_a_presentation_is_found() {
 #[test]
 fn an_odf_object_at_the_zip_root_is_found() {
     let bin = object();
-    let doc = zip(&[spec("mimetype", b"x", 0), spec("Object 1", &bin, 0)]);
+    let doc = zip(&[("mimetype", b"x", STORE), ("Object 1", &bin, STORE)]);
     let rows = scan(&doc).unwrap().found;
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].entry, "Object 1");
@@ -146,29 +123,31 @@ fn an_odf_object_at_the_zip_root_is_found() {
 
 #[test]
 fn a_compound_file_without_our_stream_is_not_found() {
-    // The right CLSID and ProgID, a Native that is not ours.
-    let mut other = payload();
-    other[..4].copy_from_slice(b"XXXX");
+    // The right layout, a Native that is not ours: patch the envelope magic.
     let mut fake = object();
-    // Same layout, so the Native bytes are in place: patch the envelope magic.
     let at = fake
         .windows(4)
         .position(|w| w == b"SFGP")
         .expect("magic in the mini stream or sectors");
     fake[at..at + 4].copy_from_slice(b"XXXX");
     let doc = zip(&[
-        spec("word/embeddings/oleObject1.bin", &fake, 8),
-        spec("word/embeddings/random.bin", &[7u8; 5000], 8),
+        ("word/embeddings/oleObject1.bin", &fake, DEFLATE),
+        ("word/embeddings/random.bin", &[7u8; 5000], DEFLATE),
     ]);
     assert!(scan(&doc).unwrap().found.is_empty());
 }
 
 #[test]
-fn sizes_come_from_the_central_directory_not_the_local_header() {
+fn an_entry_with_a_data_descriptor_is_found() {
+    // The streaming writer leaves the local header sizes at zero and writes a
+    // data descriptor after the data.
     let bin = object();
-    let mut s = spec("Object 1", &bin, 8);
-    s.descriptor = true;
-    let rows = scan(&zip(&[s])).unwrap().found;
+    let mut writer = ZipWriter::new_stream(Vec::new());
+    writer.start_file("Object 1", options(DEFLATE)).unwrap();
+    writer.write_all(&bin).unwrap();
+    let doc = writer.finish().unwrap().into_inner();
+    assert_ne!(doc[6] & 8, 0, "the entry has a data descriptor");
+    let rows = scan(&doc).unwrap().found;
     assert_eq!(rows.len(), 1);
     assert!(rows[0].payload.is_ok());
 }
@@ -176,25 +155,28 @@ fn sizes_come_from_the_central_directory_not_the_local_header() {
 #[test]
 fn a_zip_bomb_is_unreadable_and_the_scan_goes_on() {
     let bin = object();
-    let zeros = vec![0u8; 200 << 20];
-    let bomb = compress_to_vec(&zeros, 1);
-    drop(zeros);
-    // Declared small: the inflate stops at the declared size.
-    let mut small = spec("bomb1.bin", b"", 8);
-    small.raw = Some(bomb.clone());
-    small.declared = Some(1000);
-    small.crc = Some(0);
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    let fast = options(DEFLATE).compression_level(Some(1));
+    for name in ["bomb1.bin", "bomb2.bin"] {
+        writer.start_file(name, fast).unwrap();
+        let zeros = vec![0u8; 1 << 20];
+        for _ in 0..100 {
+            writer.write_all(&zeros).unwrap();
+        }
+    }
+    writer.start_file("Object 1", options(DEFLATE)).unwrap();
+    writer.write_all(&bin).unwrap();
+    let mut doc = writer.finish().unwrap().into_inner();
+    // Declared small: the read stops at the declared size.
+    set_size(&mut doc, "bomb1.bin", 1000);
     // Declared over the cap: refused before any inflate.
-    let mut big = spec("bomb2.bin", b"", 8);
-    big.raw = Some(bomb);
-    big.declared = Some(MAX_ENTRY_BYTES as u32 + 1);
-    big.crc = Some(0);
+    set_size(&mut doc, "bomb2.bin", MAX_ENTRY_BYTES as u32 + 1);
     let started = std::time::Instant::now();
-    let scanned = scan(&zip(&[small, big, spec("Object 1", &bin, 8)])).unwrap();
+    let scanned = scan(&doc).unwrap();
     assert_eq!(scanned.unreadable, ["bomb1.bin", "bomb2.bin"]);
     assert_eq!(scanned.found.len(), 1);
     assert!(scanned.found[0].payload.is_ok());
-    // A full inflate of 200 MB takes far longer than the 1 KB limit does.
+    // A full inflate of 100 MB takes far longer than the 1 KB limit does.
     assert!(started.elapsed() < std::time::Duration::from_millis(500));
 }
 
@@ -202,8 +184,8 @@ fn a_zip_bomb_is_unreadable_and_the_scan_goes_on() {
 fn identical_objects_collapse_into_one_row() {
     let bin = object();
     let doc = zip(&[
-        spec("ppt/embeddings/oleObject1.bin", &bin, 8),
-        spec("ppt/embeddings/oleObject2.bin", &bin, 0),
+        ("ppt/embeddings/oleObject1.bin", &bin, DEFLATE),
+        ("ppt/embeddings/oleObject2.bin", &bin, STORE),
     ]);
     let rows = scan(&doc).unwrap().found;
     assert_eq!(rows.len(), 1);
@@ -214,16 +196,14 @@ fn identical_objects_collapse_into_one_row() {
 #[test]
 fn an_entry_of_ours_with_a_bad_crc_is_an_error_row() {
     let bin = object();
-    let mut broken = spec("ppt/embeddings/oleObject1.bin", &bin, 0);
-    broken.crc = Some(1);
-    // A foreign entry with a bad CRC gives nothing.
-    let mut foreign = spec("ppt/media/a.xml", b"<a/>", 0);
-    foreign.crc = Some(1);
-    let doc = zip(&[
-        broken,
-        foreign,
-        spec("ppt/embeddings/oleObject2.bin", &bin, 8),
+    let mut doc = zip(&[
+        ("ppt/embeddings/oleObject1.bin", &bin, STORE),
+        ("ppt/media/a.xml", b"<a/>", STORE),
+        ("ppt/embeddings/oleObject2.bin", &bin, DEFLATE),
     ]);
+    set_crc(&mut doc, "ppt/embeddings/oleObject1.bin", 1);
+    // A foreign entry with a bad CRC gives nothing.
+    set_crc(&mut doc, "ppt/media/a.xml", 1);
     let scanned = scan(&doc).unwrap();
     assert!(scanned.unreadable.is_empty());
     let rows = scanned.found;
@@ -236,14 +216,31 @@ fn an_entry_of_ours_with_a_bad_crc_is_an_error_row() {
 #[test]
 fn unreadable_foreign_entries_are_listed_without_a_row() {
     let bin = object();
-    let mut encrypted = spec("a.bin", &bin, 0);
-    encrypted.flags = 1;
-    let method = spec("b.bin", &bin, 12);
-    let mut big = spec("c.bin", &bin, 0);
-    big.zip64 = true;
-    let doc = zip(&[encrypted, method, big, spec("Object 1", &bin, 8)]);
+    let mut doc = zip(&[
+        ("a.bin", &bin, STORE),
+        ("b.bin", &bin, STORE),
+        ("Object 1", &bin, DEFLATE),
+    ]);
+    // Encrypted flag, and a compression method the build does not read.
+    patch(&mut doc, "a.bin", (6, &[1, 0]), (8, &[1, 0]));
+    patch(&mut doc, "b.bin", (8, &[12, 0]), (10, &[12, 0]));
     let scanned = scan(&doc).unwrap();
-    assert_eq!(scanned.unreadable, ["a.bin", "b.bin", "c.bin"]);
+    assert_eq!(scanned.unreadable, ["a.bin", "b.bin"]);
+    assert_eq!(scanned.found.len(), 1);
+    assert!(scanned.found[0].payload.is_ok());
+}
+
+#[test]
+fn a_zip64_entry_is_read() {
+    let bin = object();
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    writer
+        .start_file("a.bin", options(DEFLATE).large_file(true))
+        .unwrap();
+    writer.write_all(&bin).unwrap();
+    let doc = writer.finish().unwrap().into_inner();
+    let scanned = scan(&doc).unwrap();
+    assert!(scanned.unreadable.is_empty());
     assert_eq!(scanned.found.len(), 1);
     assert!(scanned.found[0].payload.is_ok());
 }
@@ -256,8 +253,8 @@ fn a_foreign_damaged_compound_file_or_picture_gives_no_row() {
     assert!(at.is_none(), "the magic is cut off");
     let png = [&b"\x89PNG\r\n\x1a\n"[..], &[0, 0, 0, 13, b'I', b'H', 1]].concat();
     let doc = zip(&[
-        spec("xl/embeddings/oleObject1.bin", &cfb, 8),
-        spec("xl/media/image1.png", &png, 8),
+        ("xl/embeddings/oleObject1.bin", &cfb, DEFLATE),
+        ("xl/media/image1.png", &png, DEFLATE),
     ]);
     let scanned = scan(&doc).unwrap();
     assert!(scanned.found.is_empty() && scanned.unreadable.is_empty());
@@ -270,7 +267,7 @@ fn not_a_zip_or_a_truncated_one_is_malformed() {
         Err(GraphPayloadError::Malformed(_))
     ));
     assert!(matches!(scan(&[]), Err(GraphPayloadError::Malformed(_))));
-    let doc = zip(&[spec("Object 1", &object(), 8)]);
+    let doc = zip(&[("Object 1", &object(), DEFLATE)]);
     assert!(matches!(
         scan(&doc[..doc.len() - 30]),
         Err(GraphPayloadError::Malformed(_))
@@ -286,8 +283,8 @@ fn a_picture_with_data_is_found() {
     .unwrap();
     let with_data = embed_png(&png, &payload()).unwrap();
     let doc = zip(&[
-        spec("ppt/media/image1.png", &with_data, 8),
-        spec("ppt/media/image2.png", &png, 8),
+        ("ppt/media/image1.png", &with_data, DEFLATE),
+        ("ppt/media/image2.png", &png, DEFLATE),
     ]);
     let rows = scan(&doc).unwrap().found;
     assert_eq!(rows.len(), 1);
@@ -295,14 +292,173 @@ fn a_picture_with_data_is_found() {
     assert_eq!(rows[0].entry, "ppt/media/image1.png");
     // The same graph as an object and as a picture: one row, the object wins.
     let both = zip(&[
-        spec("ppt/media/image1.png", &with_data, 8),
-        spec("ppt/embeddings/oleObject1.bin", &object(), 8),
+        ("ppt/media/image1.png", &with_data, DEFLATE),
+        ("ppt/embeddings/oleObject1.bin", &object(), DEFLATE),
     ]);
     let rows = scan(&both).unwrap().found;
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].carrier, Carrier::Object);
     assert_eq!(rows[0].copies, 2);
     assert_eq!(rows[0].entry, "ppt/media/image1.png");
+}
+
+// ----------------------------------------------------------------- slides ---
+
+const PRESENTATION: &str = r#"<p:presentation xmlns:p="p" xmlns:r="r"><p:sldIdLst>
+<p:sldId id="256" r:id="rId7"/><p:sldId id="257" r:id="rId5"/><p:sldId id="258" r:id="rId6"/>
+</p:sldIdLst></p:presentation>"#;
+
+/// The order is slide2.xml, slide1.xml, slide3.xml.
+const PRESENTATION_RELS: &str = r#"<Relationships>
+<Relationship Id="rId5" Type="t" Target="slides/slide1.xml"/>
+<Relationship Id="rId6" Type="t" Target="slides/slide3.xml"/>
+<Relationship Id="rId7" Type="t" Target="slides/slide2.xml"/>
+</Relationships>"#;
+
+fn rels(targets: &[&str]) -> String {
+    let items: String = targets
+        .iter()
+        .enumerate()
+        .map(|(i, t)| format!(r#"<Relationship Id="rId{i}" Type="t" Target="{t}"/>"#))
+        .collect();
+    format!("<Relationships>{items}</Relationships>")
+}
+
+#[test]
+fn the_slide_is_its_order_in_the_presentation_not_its_file_number() {
+    let (a, b) = (object(), other_object());
+    let slide2 = rels(&["../embeddings/oleObject1.bin", "../media/image3.png"]);
+    let slide1 = rels(&["../embeddings/oleObject2.bin"]);
+    let doc = zip(&[
+        ("ppt/presentation.xml", PRESENTATION.as_bytes(), DEFLATE),
+        (
+            "ppt/_rels/presentation.xml.rels",
+            PRESENTATION_RELS.as_bytes(),
+            DEFLATE,
+        ),
+        (
+            "ppt/slides/_rels/slide1.xml.rels",
+            slide1.as_bytes(),
+            DEFLATE,
+        ),
+        (
+            "ppt/slides/_rels/slide2.xml.rels",
+            slide2.as_bytes(),
+            DEFLATE,
+        ),
+        ("ppt/embeddings/oleObject1.bin", &a, DEFLATE),
+        ("ppt/embeddings/oleObject2.bin", &b, DEFLATE),
+    ]);
+    let rows = scan(&doc).unwrap().found;
+    assert_eq!(rows.len(), 2);
+    // oleObject1 is used by slide2.xml, shown first: slide 1.
+    assert_eq!(rows[0].entry, "ppt/embeddings/oleObject1.bin");
+    assert_eq!(rows[0].slide, Some(1));
+    // oleObject2 is used by slide1.xml, shown second: slide 2.
+    assert_eq!(rows[1].slide, Some(2));
+}
+
+#[test]
+fn without_a_slide_list_the_file_number_is_used() {
+    let slide3 = rels(&["../embeddings/oleObject1.bin"]);
+    let doc = zip(&[
+        (
+            "ppt/slides/_rels/slide3.xml.rels",
+            slide3.as_bytes(),
+            DEFLATE,
+        ),
+        ("ppt/embeddings/oleObject1.bin", &object(), DEFLATE),
+    ]);
+    assert_eq!(scan(&doc).unwrap().found[0].slide, Some(3));
+}
+
+#[test]
+fn a_copy_on_several_slides_takes_the_lowest() {
+    let bin = object();
+    let slide3 = rels(&["../embeddings/oleObject1.bin"]);
+    let slide1 = rels(&["../embeddings/oleObject2.bin"]);
+    let doc = zip(&[
+        (
+            "ppt/slides/_rels/slide3.xml.rels",
+            slide3.as_bytes(),
+            DEFLATE,
+        ),
+        (
+            "ppt/slides/_rels/slide1.xml.rels",
+            slide1.as_bytes(),
+            DEFLATE,
+        ),
+        ("ppt/embeddings/oleObject1.bin", &bin, DEFLATE),
+        ("ppt/embeddings/oleObject2.bin", &bin, DEFLATE),
+    ]);
+    let rows = scan(&doc).unwrap().found;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].copies, 2);
+    assert_eq!(rows[0].slide, Some(1));
+    // One entry shared by two slides: the lowest as well.
+    let shared = rels(&["../embeddings/oleObject1.bin"]);
+    let doc = zip(&[
+        (
+            "ppt/slides/_rels/slide3.xml.rels",
+            shared.as_bytes(),
+            DEFLATE,
+        ),
+        (
+            "ppt/slides/_rels/slide1.xml.rels",
+            shared.as_bytes(),
+            DEFLATE,
+        ),
+        ("ppt/embeddings/oleObject1.bin", &bin, DEFLATE),
+    ]);
+    assert_eq!(scan(&doc).unwrap().found[0].slide, Some(1));
+}
+
+#[test]
+fn an_external_target_or_a_broken_rels_gives_no_slide_and_no_failure() {
+    let external = r#"<Relationships><Relationship Id="r" Type="t" TargetMode="External" Target="../embeddings/oleObject1.bin"/></Relationships>"#;
+    let doc = zip(&[
+        (
+            "ppt/slides/_rels/slide1.xml.rels",
+            external.as_bytes(),
+            DEFLATE,
+        ),
+        (
+            "ppt/slides/_rels/slide2.xml.rels",
+            b"<<< not xml \"",
+            DEFLATE,
+        ),
+        ("ppt/embeddings/oleObject1.bin", &object(), DEFLATE),
+    ]);
+    let rows = scan(&doc).unwrap().found;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].slide, None);
+}
+
+#[test]
+fn an_odp_object_takes_the_number_of_its_page() {
+    let content = r#"<office:document-content><office:body><office:presentation>
+<draw:page draw:name="page1"><draw:frame><draw:image xlink:href="Pictures/a.png"/></draw:frame></draw:page>
+<draw:page draw:name="page2"><draw:frame><draw:object-ole xlink:href="./Object 1" xlink:type="simple"/></draw:frame></draw:page>
+</office:presentation></office:body></office:document-content>"#;
+    let doc = zip(&[
+        (
+            "mimetype",
+            b"application/vnd.oasis.opendocument.presentation",
+            STORE,
+        ),
+        ("content.xml", content.as_bytes(), DEFLATE),
+        ("Object 1", &object(), DEFLATE),
+    ]);
+    assert_eq!(scan(&doc).unwrap().found[0].slide, Some(2));
+}
+
+#[test]
+fn a_word_document_has_no_slide() {
+    let doc = zip(&[
+        ("word/document.xml", b"<w:document/>", DEFLATE),
+        ("word/embeddings/oleObject1.bin", &object(), DEFLATE),
+    ]);
+    assert_eq!(scan(&doc).unwrap().found[0].slide, None);
 }
 
 /// Timings on the real documents of the study; skips when absent.
@@ -321,7 +477,12 @@ fn real_documents_of_the_study() {
         };
         let t = std::time::Instant::now();
         let rows = scan(&bytes).unwrap().found;
-        eprintln!("{path}: {} row(s) in {:?}", rows.len(), t.elapsed());
+        eprintln!(
+            "{path}: {} row(s) in {:?}, slides {:?}",
+            rows.len(),
+            t.elapsed(),
+            rows.iter().map(|r| r.slide).collect::<Vec<_>>()
+        );
         assert_eq!(rows.len(), found, "{path}");
         assert!(rows.iter().all(|r| r.payload.is_ok()));
     }
