@@ -2274,6 +2274,58 @@ def check_entry(e):
         raise Fail("field 'goal' is required on an entry with `try`: one line, what this series tests (#518)")
 
 
+TRY_AGENT_RE = re.compile(r"scripts/try\.sh(?:\s+(.*))?", re.S)
+
+
+def try_script(issue):
+    """The try.sh that knows the issue's branch: the one of its integration line's worktree, else the main
+    checkout's (#622). A line's try.sh can be ahead of main's (an option only the line has)."""
+    line = line_of(load_all(), issue)
+    base = main_dir()
+    if line != "main":
+        base = os.path.join(os.path.dirname(main_dir()), "_stokesforge", "line-" + line)
+    return os.path.join(base, "scripts", "try.sh")
+
+
+def build_try(issue, args):
+    """`cd <main checkout> && <try.sh of the issue's line> <args>`: runs from any folder, with the right script."""
+    return "cd %s && %s%s" % (shlex.quote(main_dir()), shlex.quote(try_script(issue)),
+                              "".join(" " + shlex.quote(x) for x in args))
+
+
+def normalize_try(issue, e):
+    """#622: the `try` command of an entry is built here, never typed by the agent. The agent writes
+    `scripts/try.sh <args>`; the stored command is `cd <main> && <the line's try.sh> <args>`, and it is
+    proved first: the script exists and `--dry-run` accepts the arguments (options known to THAT script,
+    the issue's worktree found, the project file present). A refusal gives try.sh's own reason."""
+    cmd = str(e.get("try") or "").strip()
+    if "try" not in e or e.get("kind") == "measure":
+        return
+    m = TRY_AGENT_RE.fullmatch(cmd)
+    if m:
+        argv = shlex.split(m.group(1) or "")
+    else:
+        argv = None
+        try:
+            parts = shlex.split(cmd)
+        except ValueError:
+            parts = []
+        if len(parts) >= 4 and parts[0] == "cd" and parts[2] == "&&" and parts[1] == main_dir() \
+                and parts[3] == try_script(issue):
+            argv = parts[4:]
+    if argv is None:
+        raise Fail("field 'try' must be `scripts/try.sh <args>` (the script builds the full command, #622); got %r" % cmd)
+    script = try_script(issue)
+    if not os.path.isfile(script):
+        raise Fail("the try command of #%d needs %s, which does not exist (the line's worktree, scripts/line.sh)"
+                   % (issue, script))
+    r = subprocess.run([script, "--dry-run", *argv], capture_output=True, text=True, cwd=main_dir())
+    if r.returncode != 0:
+        raise Fail("this try command does not run (%s --dry-run %s): %s"
+                   % (script, " ".join(argv), (r.stderr.strip() or r.stdout.strip() or "exit %d" % r.returncode)))
+    e["try"] = build_try(issue, argv)
+
+
 def check_batch(entries):
     """#518: a batch of routes ends with « Essaie autour » on at least one entry (the series' last route)."""
     routes = [e for e in entries if "try" in e and e.get("kind") != "measure"]
@@ -2305,6 +2357,7 @@ def cmd_test_add(a):
     entries = data if isinstance(data, list) else [data]
     for e in entries:
         check_entry(e)
+        normalize_try(a.issue, e)
     check_batch(entries)
     rec = load_all().get(a.issue) or {}
     ids = []

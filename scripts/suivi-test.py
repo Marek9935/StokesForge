@@ -57,6 +57,7 @@ class Base(unittest.TestCase):
         self.root = os.path.join(self.tmp.name, "_stokesforge")
         self.state = os.path.join(self.root, ".suivi")
         os.makedirs(self.repo)
+        self.stub_try(self.repo)
         self.git("init", "-q", "-b", "main")
         self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init")
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "SF_"))}
@@ -89,6 +90,15 @@ class Base(unittest.TestCase):
 
     def worktree(self, name):
         self.git("worktree", "add", "-q", os.path.join(self.root, name), "-b", "feature/%s-x" % name, "--no-track", "main")
+
+    def stub_try(self, base, extra=""):
+        """A try.sh that only parses its arguments, like `--dry-run` of the real one (#622)."""
+        d = os.path.join(base, "scripts")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "try.sh"), "w") as f:
+            f.write('#!/bin/sh\nfor a in "$@"; do case "$a" in --dry-run|--release|%s[!-]*) ;; -*) '
+                    'echo "try.sh: too many arguments" >&2; exit 2;; esac; done\n' % extra)
+        os.chmod(os.path.join(d, "try.sh"), 0o755)
 
     def run_cli(self, *args, env=None, stdin=None, cwd=None):
         e = dict(self.env)
@@ -571,6 +581,39 @@ class TestTestCommands(Base):
 
     ONE = {"title": "A", "where": ["File", "Open"], "steps": ["Do"], "expect": "See", "try": "scripts/try.sh 7",
            "goal": "g", "around": "a"}
+
+    def test_try_command_is_built_with_the_script_of_the_issue_line(self):
+        # #622: `--python` exists only in the line's try.sh; main's refuses it. The stored command runs
+        # the line's script from the main checkout, whatever the folder the user is in.
+        self.claim(7, "--line", "extensions")
+        entry = dict(self.ONE, **{"try": "scripts/try.sh --python 7"})
+        r = self.add(7, entry)
+        self.assertNotEqual(r.returncode, 0)                      # the line has no worktree yet
+        self.assertIn("does not exist", r.stderr)
+        line_wt = os.path.join(self.root, "line-extensions")
+        self.stub_try(line_wt, "--python|")
+        r = self.add(7, entry)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        want = "cd %s && %s --python 7" % (self.repo, os.path.join(line_wt, "scripts", "try.sh"))
+        self.assertEqual(jload(self.tfile("7-1"))["try"], want)
+        # the same command on an issue of main is refused with the script's own reason, nothing stored
+        self.claim(8)
+        r = self.add(8, dict(entry, **{"try": "scripts/try.sh --python 8"}))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("too many arguments", r.stderr)
+        self.assertFalse(os.path.exists(self.tfile("8-1")))
+
+    def test_try_command_form_is_enforced(self):
+        r = self.add(7, dict(self.ONE, **{"try": "echo hi"}))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("scripts/try.sh <args>", r.stderr)
+        r = self.add(7, self.ONE)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        built = jload(self.tfile("7-1"))["try"]
+        self.assertEqual(built, "cd %s && %s 7" % (self.repo, os.path.join(self.repo, "scripts", "try.sh")))
+        # a built command is accepted again as it is (idempotent)
+        self.assertEqual(self.add(7, dict(self.ONE, **{"try": built})).returncode, 0)
+        self.assertEqual(jload(self.tfile("7-2"))["try"], built)
 
     def gout(self, *a):
         return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=self.repo,
@@ -1770,7 +1813,7 @@ class TestWaitExits(WaitBase):
     def test_hint_when_nobody_listens(self):
         self.owned(1)
         with open(os.path.join(self.tmp.name, "e.json"), "w") as f:
-            json.dump({"title": "T", "try": "x", "goal": "g", "around": "a"}, f)
+            json.dump({"title": "T", "try": "scripts/try.sh 1", "goal": "g", "around": "a"}, f)
         r = self.run_cli("test", "add", "1", os.path.join(self.tmp.name, "e.json"))
         self.assertEqual(r.stdout.strip(), "1-1")
         self.assertIn("nobody is listening for #1", r.stderr)
