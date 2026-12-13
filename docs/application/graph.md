@@ -529,6 +529,27 @@ lock or on the interface thread.
   (`take_object_finish_refusal`; the file transport writes `finished.txt` =
   `refused <cause>`, the LibreOffice module then creates `gone` and lets the
   document close). `gone` keeps the window, Save behaves as Save As.
+- `pending` and `flush` (#579, Word): a container that closes a document drops the
+  object with `IOleObject::Close(OLECLOSE_NOSAVE)` after asking `IPersistStorage::IsDirty`
+  (false), so a change not sent with Ctrl+S would be lost. While the window holds unsent
+  work (`has_unsaved_work`, or a graph text being typed) the server tick publishes it
+  (`poll_object_link`, every 250 ms, `LinkEnds::pending`) and `object_files.rs` keeps an
+  empty `pending` file in the folder. The COM server then answers `IsDirty` S_OK, writes
+  `flush` at once, and its `IPersistStorage::Save` (in place, not a copy) writes `flush`
+  again if needed and waits (10 s at most) for the update. Each `flush` file is one
+  `CallerEvent::Flush` (it can repeat; `object_flush`): a graph text being typed is
+  committed first (the wait of `finish`), then one update goes if there is unsent work,
+  and the window stays: no `after_save`, no quit, a Properties dialog not validated with OK
+  is NOT cancelled (unlike `finish`). The file is removed once the update is announced
+  (`update.txt`) or when the state says none is coming (`LinkEnds::flush_over`: nothing to
+  send, an update already in flight, the graph deleted, over the cap, the caller gone). A
+  refused flush says the usual message and writes NO `finished.txt`. The server stores
+  that update into Word's storage and answers `ok` from `SaveCompleted`; Word's "Don't
+  save" never calls `Save`, so the update that comes with `Close(NOSAVE)` is answered
+  `failed document-closed` as before: the window stays with the work. A change made
+  less than about 0.5 s (one tick, one look of the transport, one look of the server)
+  before Word saves may be missed. PowerPoint: a graph scaled down takes its full size
+  back when its height changes (it never tells the server the shape's size).
 - While a long recalculation has not reached the snapshot (`applied_revision`
   ahead), a send is deferred (status "sending") and goes by itself, once, when it
   ends (`release_deferred_send`, from `finish_recalc` and `poll_object_link`);
