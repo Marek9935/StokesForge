@@ -98,6 +98,7 @@ pub mod clipboard;
 mod convert;
 mod error;
 pub mod graph_payload;
+pub mod office_document;
 pub mod ole_object;
 mod recipe_record;
 mod schema;

@@ -5320,6 +5320,7 @@ dependencies = [
 name = "stokesforge-persistence"
 version = "1.2.0"
 dependencies = [
+ "miniz_oxide 0.8.9",
  "rmp-serde",
  "rmpv",
  "serde",

@@ -1152,6 +1152,39 @@ Native       the envelope of "Graph payload (#576)", byte for byte
   envelope by `tests/ole_object.rs`, which also holds the regeneration
   command).
 
+## Office document scan (#578)
+
+The fallback without a LibreOffice module or an OLE registration: the graphs
+a `.docx`, `.pptx`, `.odt`, `.odp`, `.xlsx`, `.ods` or `.odg` carries, found
+from the bytes alone (`src/office_document.rs`, pure bytes, no I/O).
+
+- `scan(document)` returns one `Found { entry, carrier, copies, payload }` per
+  distinct envelope, in the order of the zip central directory. `carrier` is
+  `Object` (#610) or `Picture` (#576); `entry` is the path of the first entry
+  (`ppt/embeddings/oleObject1.bin`, `Object 1`...), kept so that a later lot
+  can map it to a slide (`entry_names` lists the paths). Identical envelopes
+  collapse into one row (`copies` counted, the object wins over the picture).
+- **Recognised by content only.** Every entry is probed whatever its name or
+  folder: a compound-file signature goes to `ole_object::read`, anything else
+  to `graph_payload::extract` (PNG or SVG). The CLSID, the ProgID, the entry
+  name and the path are never looked at: Word rewrites the `.bin`, ODF keeps
+  the objects at the zip root. An entry carrying nothing is dropped.
+- **Zip reader.** Hand written. The end-of-central-directory record is looked
+  for in the last 64 KiB; sizes, offsets and CRC come from the central
+  directory (a data descriptor leaves the local header at zero); the local
+  header is only skipped with its own name and extra lengths. Methods 0 and 8
+  only; the CRC is checked with `graph_payload::crc32`.
+- **Per entry, never the whole scan.** An encrypted entry, a ZIP64 marker,
+  another method, a bad CRC or a damaged object is a row whose `payload` is
+  `Err(Malformed)`. An entry declaring more than `MAX_ENTRY_BYTES` (the cap of
+  the clipboard plus 4 MiB for the image or compound file around it) is
+  `TooLarge` without being inflated; the inflate stops at the declared size,
+  so a bomb declared small costs nothing.
+- `scan` itself is `Err(Malformed)` only when the file is not a zip or its
+  central directory is damaged or truncated.
+- The envelope version is not checked here: `decode` answers `NewerVersion`.
+
+
 ## Accepted limits (2026-10-20, after #302-#305)
 
 Do not re-raise: import recipes stored with `"data_end":"Auto"` keep cutting (no migration); a Stop after a no-effect command ends in `Done` with no status message (no `RecalcEnd::Interrupted`).

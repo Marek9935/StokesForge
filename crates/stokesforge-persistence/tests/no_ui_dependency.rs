@@ -19,6 +19,8 @@ const ALLOWED_DEPENDENCIES: &[&str] = &[
     "rmp-serde",
     "serde_bytes",
     "tempfile",
+    // inflate of the Office document scan (#578), already in the tree through png
+    "miniz_oxide",
     // Generic capture of an unknown enum variant (C5, level 2,
     // `guide-de-correction-robustesse.md` §F3): `rmpv::Value` models any
     // MessagePack value, which makes it possible to try the strict decoding
