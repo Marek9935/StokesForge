@@ -219,7 +219,13 @@ mod tests {
         let mut v = vec![0u8; 108];
         v[0] = 1;
         v[40..44].copy_from_slice(&0x464D_4520u32.to_le_bytes());
-        for (at, x) in [(16usize, 799i32), (20, 599), (32, 8467), (36, 5292), (72, 12_800)] {
+        for (at, x) in [
+            (16usize, 799i32),
+            (20, 599),
+            (32, 8467),
+            (36, 5292),
+            (72, 12_800),
+        ] {
             v[at..at + 4].copy_from_slice(&x.to_le_bytes());
         }
         v[76..80].copy_from_slice(&7_200i32.to_le_bytes());
