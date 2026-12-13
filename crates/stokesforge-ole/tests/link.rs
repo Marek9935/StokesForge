@@ -244,6 +244,39 @@ fn requests_are_empty_files_and_a_new_finish_forgets_an_old_refusal() {
     );
 }
 
+/// #579: `pending` is the application's file: absent, the caller holds nothing
+/// to wait for; present (empty), it holds changes. A folder is not a file.
+/// Witness: `pending()` always false.
+#[test]
+fn pending_follows_the_file_of_the_application() {
+    let base = tempfile::tempdir().unwrap();
+    let (link, app) = FakeApp::new_link(base.path());
+    assert!(!link.pending());
+    fs::write(app.dir.join("pending"), b"").unwrap();
+    assert!(link.pending());
+    fs::remove_file(app.dir.join("pending")).unwrap();
+    assert!(!link.pending());
+    fs::create_dir(app.dir.join("pending")).unwrap();
+    assert!(!link.pending(), "only a regular file counts");
+}
+
+/// #579: a flush can be asked again once the application removed the file.
+/// Witness: a single-shot flush (nothing written the second time).
+#[test]
+fn flush_can_be_asked_again_after_the_application_removed_it() {
+    let base = tempfile::tempdir().unwrap();
+    let (link, app) = FakeApp::new_link(base.path());
+    for _ in 0..2 {
+        assert!(!app.has("flush"));
+        link.flush().unwrap();
+        assert_eq!(fs::read(app.dir.join("flush")).unwrap(), b"");
+        fs::remove_file(app.dir.join("flush")).unwrap();
+    }
+    link.flush().unwrap();
+    link.flush().unwrap();
+    assert!(app.has("flush"), "asked twice in a row: still one file");
+}
+
 fn rejected(setup: impl FnOnce(&FakeApp)) -> String {
     let base = tempfile::tempdir().unwrap();
     let (mut link, app) = FakeApp::new_link(base.path());

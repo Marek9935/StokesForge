@@ -11,7 +11,11 @@
 //! answers `finish`), `refuse` (answers `finish` with `finished.txt`), `idle`
 //! (nothing pending: ends on `finish`), `finish-sends-refuse` (an update when
 //! `finish` comes; if it is answered `failed`, refuses to finish and keeps its
-//! folder until `gone`: what the application does with a document closed).
+//! folder until `gone`: what the application does with a document closed),
+//! `flush-sends` (holds an unsent change: writes `pending`, sends its update about 0.3 s after
+//! a `flush` (the file is removed once announced) or when `finish` comes, drops `pending` once
+//! the update is answered `ok`; answered `failed`, refuses to finish and keeps its folder until
+//! `gone`).
 
 use std::fs;
 use std::io::Write;
@@ -186,6 +190,66 @@ fn main() {
             Some(name) => note(&format!("{name} seen")),
             None => note("no request"),
         },
+        "flush-sends" => {
+            let _ = fs::write(folder.join("pending"), b"");
+            note("pending written");
+            let mut sent = 0;
+            let mut pending = true;
+            loop {
+                let Some(name) = wait_request(&folder, &["gone", "flush", "finish"], long) else {
+                    note("no request");
+                    break;
+                };
+                if name == "gone" {
+                    note("gone seen");
+                    break;
+                }
+                note(&format!("{name} seen"));
+                if name == "flush" {
+                    // The file is ours to remove once the update is announced, or at once
+                    // when there is nothing to send.
+                    if pending {
+                        std::thread::sleep(Duration::from_millis(300));
+                        sent += 1;
+                        send_update(&folder, sent, &version(sent));
+                    }
+                    let _ = fs::remove_file(folder.join("flush"));
+                } else if pending {
+                    sent += 1;
+                    send_update(&folder, sent, &version(sent));
+                } else {
+                    break;
+                }
+                if pending {
+                    let answered = wait_answer(&folder, sent, long);
+                    let ok = fs::read_to_string(folder.join("done.txt"))
+                        .is_ok_and(|text| text.trim().starts_with(&format!("{sent} ok")));
+                    if answered && ok {
+                        pending = false;
+                        let _ = fs::remove_file(folder.join("pending"));
+                        note("pending dropped");
+                    } else {
+                        let _ =
+                            fs::write(folder.join("finished.txt.tmp"), "refused document-closed\n");
+                        let _ = fs::rename(
+                            folder.join("finished.txt.tmp"),
+                            folder.join("finished.txt"),
+                        );
+                        match wait_request(&folder, &["gone"], long) {
+                            Some(_) => note(&format!(
+                                "gone seen, folder kept {}",
+                                folder.join("object.bin").exists()
+                            )),
+                            None => note("no gone"),
+                        }
+                        break;
+                    }
+                }
+                if name == "finish" {
+                    break;
+                }
+            }
+        }
         "refuse" => {
             if wait_request(&folder, &["finish"], long).is_some() {
                 note("finish seen, refused");

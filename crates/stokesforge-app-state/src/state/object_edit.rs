@@ -30,7 +30,7 @@
 //! keeps the window, tells why, and the NEXT close asks the usual question.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
@@ -87,6 +87,9 @@ pub enum CallerEvent {
     Gone,
     /// Send what is not sent and close.
     Finish,
+    /// Send what is not sent now and stay open (#579: the COM server asks it
+    /// inside `IPersistStorage::Save`). It can repeat.
+    Flush,
     /// Come to the front. The token is an opaque activation token the caller got from
     /// its own window system (Wayland: xdg-activation); `None` when it has none.
     Raise(Option<String>),
@@ -98,6 +101,8 @@ pub struct ObjectWire {
     updates: mpsc::Sender<ObjectUpdate>,
     refusals: mpsc::Sender<String>,
     accepted: Arc<AtomicU32>,
+    pending: Arc<AtomicBool>,
+    flush_over: mpsc::Sender<()>,
 }
 
 /// The transport thread's end.
@@ -112,6 +117,12 @@ pub struct LinkEnds {
     /// How many updates were accepted so far (read at the end for the exit
     /// code).
     pub accepted: Arc<AtomicU32>,
+    /// Does the application hold changes the caller has not received? Published
+    /// by the server tick; the transport shows it to the caller (`pending`).
+    pub pending: Arc<AtomicBool>,
+    /// A `flush` was served without a new update (nothing to send, a refusal,
+    /// an update already on its way): the caller stops waiting for one.
+    pub flush_over: mpsc::Receiver<()>,
 }
 
 /// The two ends of the channels between the application and a transport.
@@ -119,19 +130,25 @@ pub fn object_wire() -> (ObjectWire, LinkEnds) {
     let (event_sender, events) = mpsc::channel();
     let (updates_sender, updates) = mpsc::channel();
     let (refusals_sender, refusals) = mpsc::channel();
+    let (flush_over_sender, flush_over) = mpsc::channel();
     let accepted = Arc::new(AtomicU32::new(0));
+    let pending = Arc::new(AtomicBool::new(false));
     (
         ObjectWire {
             events,
             updates: updates_sender,
             refusals: refusals_sender,
             accepted: Arc::clone(&accepted),
+            pending: Arc::clone(&pending),
+            flush_over: flush_over_sender,
         },
         LinkEnds {
             events: event_sender,
             updates,
             refusals,
             accepted,
+            pending,
+            flush_over,
         },
     )
 }
@@ -171,8 +188,10 @@ pub(super) struct ObjectEdit {
     typing: bool,
     /// How long `finish` waits for the window to commit the typed text.
     finish_wait: Duration,
-    /// `finish` was asked and is not over.
+    /// `finish` (or a `flush`) was asked and is not over.
     finish: Option<FinishAsked>,
+    /// A `flush` ended without a new update, not yet told to the transport.
+    flush_over: bool,
     /// Why the last `finish` could not be carried out, not yet taken.
     refusal: Option<String>,
     /// The message of the last event, for the windows.
@@ -181,8 +200,18 @@ pub(super) struct ObjectEdit {
     send_emf: bool,
 }
 
-/// A `finish` asked by the caller.
+/// What the caller asked to be sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AskKind {
+    /// Send and close.
+    Finish,
+    /// Send and stay open (#579).
+    Flush,
+}
+
+/// A `finish` or a `flush` asked by the caller.
 struct FinishAsked {
+    kind: AskKind,
     since: Instant,
     /// The window has not yet committed the text typed on the graph.
     window_to_commit: bool,
@@ -247,6 +276,7 @@ impl AppState {
             typing: false,
             finish_wait: FINISH_WINDOW_WAIT,
             finish: None,
+            flush_over: false,
             refusal: None,
             wire: None,
             send_emf: cfg!(windows),
@@ -429,6 +459,7 @@ impl AppState {
         edit.close_failed = false;
         edit.send_deferred = false;
         edit.finish = None;
+        edit.flush_over = true;
         self.after_save = None;
         self.warn(tr!("status-object-gone"));
     }
@@ -455,6 +486,7 @@ impl AppState {
         };
         let wait = edit.window_passed && edit.typing && !edit.finish_wait.is_zero();
         edit.finish = Some(FinishAsked {
+            kind: AskKind::Finish,
             since: Instant::now(),
             window_to_commit: wait,
         });
@@ -462,6 +494,81 @@ impl AppState {
             self.wake_server();
         } else {
             self.object_finish_go();
+        }
+    }
+
+    /// "Send what is not sent now, and stay open", asked by the caller (#579:
+    /// Word saves the document and the COM server needs the application's
+    /// changes inside `IPersistStorage::Save`). Like `finish` it commits a graph
+    /// text being typed (waiting for the window up to the same delay), then
+    /// sends one update if there is unsent work; unlike it, the window stays,
+    /// nothing is closed, a Properties dialog not validated with OK is not
+    /// cancelled, and a refusal says its usual message with no `finished.txt`.
+    /// It can repeat. Whatever the outcome, the transport is told when no new
+    /// update is coming ([`LinkEnds::flush_over`]).
+    pub fn object_flush(&mut self) {
+        if !self.object_linked() {
+            self.note_flush_over();
+            return;
+        }
+        let Some(edit) = &mut self.object_edit else {
+            return;
+        };
+        if edit
+            .finish
+            .as_ref()
+            .is_some_and(|ask| ask.kind == AskKind::Finish)
+        {
+            // A `finish` is already sending everything.
+            return;
+        }
+        let wait = edit.window_passed && edit.typing && !edit.finish_wait.is_zero();
+        edit.finish = Some(FinishAsked {
+            kind: AskKind::Flush,
+            since: Instant::now(),
+            window_to_commit: wait,
+        });
+        if wait {
+            self.wake_server();
+        } else {
+            self.object_finish_go();
+        }
+    }
+
+    fn note_flush_over(&mut self) {
+        if let Some(edit) = &mut self.object_edit {
+            edit.flush_over = true;
+        }
+    }
+
+    /// The work of a `flush` once the typed text is committed.
+    fn object_flush_go(&mut self) {
+        self.refresh();
+        self.commit_open_entries();
+        let busy = self.object_edit.as_ref().is_some_and(|edit| {
+            edit.in_flight.is_some() || edit.outgoing.is_some() || edit.send_deferred
+        });
+        if !busy && self.has_unsaved_work(false) {
+            // A refusal ends the flush inside `object_refused`.
+            self.object_save();
+        }
+        let sending = self
+            .object_edit
+            .as_ref()
+            .is_some_and(|edit| edit.outgoing.is_some() || edit.send_deferred);
+        if let Some(edit) = &mut self.object_edit {
+            if edit
+                .finish
+                .as_ref()
+                .is_some_and(|ask| ask.kind == AskKind::Flush)
+            {
+                edit.finish = None;
+            }
+            if !sending {
+                // Nothing new is coming: an update already on its way, nothing to
+                // send, or a refusal.
+                edit.flush_over = true;
+            }
         }
     }
 
@@ -485,7 +592,16 @@ impl AppState {
         {
             finish.window_to_commit = false;
         }
-        self.object_close(false);
+        let flush = self
+            .object_edit
+            .as_ref()
+            .and_then(|edit| edit.finish.as_ref())
+            .is_some_and(|ask| ask.kind == AskKind::Flush);
+        if flush {
+            self.object_flush_go();
+        } else {
+            self.object_close(false);
+        }
     }
 
     /// Published by a window at each pass: is a graph text being typed? With nothing typed,
@@ -500,10 +616,11 @@ impl AppState {
     /// [`AppState::take_quit_ready`]): the server thread ends the process by itself, because a
     /// window covered by the caller's gets no pass to do it.
     pub fn take_finish_quit_ready(&mut self) -> bool {
-        let finishing = self
-            .object_edit
-            .as_ref()
-            .is_some_and(|edit| edit.finish.is_some());
+        let finishing = self.object_edit.as_ref().is_some_and(|edit| {
+            edit.finish
+                .as_ref()
+                .is_some_and(|ask| ask.kind == AskKind::Finish)
+        });
         finishing && self.take_quit_ready()
     }
 
@@ -564,6 +681,7 @@ impl AppState {
                 CallerEvent::Failed(n, failure) => self.object_failed(n, failure),
                 CallerEvent::Gone => self.object_caller_gone(),
                 CallerEvent::Finish => self.object_finish(),
+                CallerEvent::Flush => self.object_flush(),
                 CallerEvent::Raise(token) => self.object_raise(token),
             }
         }
@@ -594,6 +712,28 @@ impl AppState {
             ) {
                 moved = true;
                 let _ = wire.refusals.send(cause);
+            }
+            let over = self
+                .object_edit
+                .as_mut()
+                .is_some_and(|edit| std::mem::take(&mut edit.flush_over));
+            if over {
+                moved = true;
+                if let Some(wire) = self
+                    .object_edit
+                    .as_ref()
+                    .and_then(|edit| edit.wire.as_ref())
+                {
+                    let _ = wire.flush_over.send(());
+                }
+            }
+            let unsent = self.object_linked() && self.has_unsaved_work(false);
+            if let Some(edit) = &self.object_edit {
+                let typing = edit.typing;
+                if let Some(wire) = &edit.wire {
+                    wire.pending
+                        .store(self.object_linked() && (unsent || typing), Ordering::SeqCst);
+                }
             }
             if let Some(update) = self.take_object_update() {
                 moved = true;
@@ -738,9 +878,12 @@ impl AppState {
             }
         }
         if let Some(edit) = &mut self.object_edit {
-            if edit.finish.take().is_some() {
+            match edit.finish.take().map(|ask| ask.kind) {
                 // The caller asked to finish and cannot be served: it must not wait.
-                edit.refusal = Some(message.clone());
+                Some(AskKind::Finish) => edit.refusal = Some(message.clone()),
+                // A flush refused: over, the usual message, no `finished.txt`.
+                Some(AskKind::Flush) => edit.flush_over = true,
+                None => {}
             }
         }
         self.fail(message);

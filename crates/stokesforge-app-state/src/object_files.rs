@@ -11,6 +11,13 @@
 //! <folder>/update.txt      "N", written LAST (temporary file + rename)
 //! <folder>/done.txt        the caller's answer: "N ok", "N failed <cause>", "N wait"
 //! <folder>/gone|finish         empty files made by the caller
+//! <folder>/flush               made by the caller: "send what you hold now, stay open" (#579).
+//!                          It can come again: each file is one request. We remove it once the
+//!                          next update is announced, or when the state says no update is coming
+//!                          (nothing to send, a refusal)
+//! <folder>/pending             made by us while the application holds changes the caller has not
+//!                          received (empty; removed when it holds none). The COM server answers
+//!                          `IsDirty` from it, so that Word saves the object with the document
 //! <folder>/raise               made by the caller; may hold an activation token
 //! <folder>/finished.txt    "refused <cause>": the application could not carry out `finish`
 //!                          (temporary file + rename); it keeps its window, the caller stops waiting
@@ -274,6 +281,7 @@ fn run(
     let mut open: HashMap<u32, Open> = HashMap::new();
     let mut seen_answer: Option<Seen> = None;
     let (mut told_gone, mut told_finish) = (false, false);
+    let (mut flush_seen, mut pending_shown) = (false, false);
     let send = |event: CallerEvent| -> bool {
         let sent = ends.events.send(event).is_ok();
         wake();
@@ -294,6 +302,30 @@ fn run(
                 return;
             }
         }
+        // Each `flush` file is one request; ours to remove (see the head).
+        let flush_here = folder.join("flush").exists();
+        if flush_here && !flush_seen {
+            flush_seen = true;
+            if !send(CallerEvent::Flush) {
+                return;
+            }
+        } else if !flush_here {
+            flush_seen = false;
+        }
+        while ends.flush_over.try_recv().is_ok() {
+            let _ = std::fs::remove_file(folder.join("flush"));
+            flush_seen = false;
+        }
+        // What the application holds, for the caller.
+        let pending = ends.pending.load(Ordering::SeqCst);
+        if pending != pending_shown {
+            if pending {
+                let _ = std::fs::write(folder.join("pending"), b"");
+            } else {
+                let _ = std::fs::remove_file(folder.join("pending"));
+            }
+            pending_shown = pending;
+        }
         if !told_gone && folder.join("gone").exists() {
             told_gone = true;
             if !send(CallerEvent::Gone) {
@@ -303,7 +335,11 @@ fn run(
         // An update to hand over.
         while let Ok(update) = ends.updates.try_recv() {
             let number = update.number;
-            match write_update(folder, &update, bare) {
+            let written = write_update(folder, &update, bare);
+            // The flush is served by this update, or by its failure.
+            let _ = std::fs::remove_file(folder.join("flush"));
+            flush_seen = false;
+            match written {
                 Ok(()) => {
                     open.insert(
                         number,

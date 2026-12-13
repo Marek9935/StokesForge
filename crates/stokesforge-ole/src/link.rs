@@ -9,6 +9,10 @@
 //! <folder>/update.txt          "N", written last by the application
 //! <folder>/done.txt            "N ok" | "N failed <cause>" | "N wait"       (us)
 //! <folder>/raise gone finish   empty files, created by us
+//! <folder>/flush               empty, created by us: "send what you hold now, stay open"
+//!                          (#579, inside `IPersistStorage::Save`); may be written again later
+//! <folder>/pending             empty, kept by the application while it holds changes we have
+//!                          not received (`IsDirty` answers from it)
 //! <folder>/finished.txt        "refused <cause>": the application cannot finish (it)
 //! ```
 //!
@@ -254,6 +258,20 @@ impl Link {
     pub fn finish(&self) -> io::Result<()> {
         let _ = fs::remove_file(self.dir.join("finished.txt"));
         self.request("finish")
+    }
+
+    /// « Send what you hold now and stay open » (#579): the application sends
+    /// one update if it has unsent changes. May be asked again later; the
+    /// application removes the file once the update is announced or when there
+    /// is nothing to send.
+    pub fn flush(&self) -> io::Result<()> {
+        self.request("flush")
+    }
+
+    /// Does the application hold changes we have not received (its `pending`
+    /// file)? One look at the folder, no read: cheap enough for `IsDirty`.
+    pub fn pending(&self) -> bool {
+        fs::symlink_metadata(self.dir.join("pending")).is_ok_and(|meta| meta.is_file())
     }
 
     /// The document is closed or the caller can receive nothing any more: the

@@ -18,6 +18,8 @@ struct Bench {
     link: Option<FileLink>,
     updates: mpsc::Sender<ObjectUpdate>,
     refusals: mpsc::Sender<String>,
+    flush_over: mpsc::Sender<()>,
+    pending: Arc<std::sync::atomic::AtomicBool>,
     events: mpsc::Receiver<CallerEvent>,
     _wire: ObjectWire,
     woken: Arc<std::sync::atomic::AtomicUsize>,
@@ -51,11 +53,15 @@ fn bench(object: &[u8], bare: bool) -> Bench {
     let (event_sender, events) = mpsc::channel();
     let (updates, update_receiver) = mpsc::channel();
     let (refusals, refusal_receiver) = mpsc::channel();
+    let (flush_over, flush_over_receiver) = mpsc::channel();
+    let pending = Arc::clone(&ends.pending);
     let ends = stokesforge_app_state::state::LinkEnds {
         events: event_sender,
         updates: update_receiver,
         refusals: refusal_receiver,
         accepted: Arc::clone(&ends.accepted),
+        pending: Arc::clone(&pending),
+        flush_over: flush_over_receiver,
     };
     let woken = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let counter = Arc::clone(&woken);
@@ -74,6 +80,8 @@ fn bench(object: &[u8], bare: bool) -> Bench {
         link: Some(link),
         updates,
         refusals,
+        flush_over,
+        pending,
         events,
         _wire: wire,
         woken,
@@ -418,4 +426,60 @@ fn only_windows_waits_on_a_held_file() {
     }
     assert!(!is_held(&std::io::Error::from_raw_os_error(2)));
     assert!(!is_held(&std::io::Error::other("x")));
+}
+
+/// #579: the `pending` file shows what the application holds, and only that.
+/// Witness: never removed (the second step fails), or never made.
+#[test]
+fn the_pending_file_follows_the_flag_of_the_application() {
+    let bench = bench(&envelope(), true);
+    assert!(!bench.path("pending").exists(), "nothing held, no file");
+    bench
+        .pending
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(wait_for(|| bench.path("pending").exists()));
+    bench
+        .pending
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    assert!(wait_for(|| !bench.path("pending").exists()));
+}
+
+/// #579: every `flush` file is one request, and the transport keeps it until an
+/// update is announced. Witnesses: a one-shot flush (like `finish`) gives one
+/// event; a file removed as soon as it is read is gone before the update.
+#[test]
+fn each_flush_file_is_a_request_and_stays_until_the_update_is_announced() {
+    let bench = bench(&envelope(), true);
+    std::fs::File::create(bench.path("flush")).unwrap();
+    assert_eq!(
+        bench.event(Duration::from_secs(5)),
+        Some(CallerEvent::Flush)
+    );
+    // Several looks later the file is still there and says nothing more.
+    assert_eq!(bench.event(Duration::from_millis(200)), None);
+    assert!(bench.path("flush").exists(), "kept until an update");
+    bench.updates.send(update(1)).unwrap();
+    assert!(wait_for(|| bench.path("update.txt").exists()));
+    assert!(wait_for(|| !bench.path("flush").exists()));
+    // A second request comes again.
+    std::fs::File::create(bench.path("flush")).unwrap();
+    assert_eq!(
+        bench.event(Duration::from_secs(5)),
+        Some(CallerEvent::Flush)
+    );
+}
+
+/// #579: when the state says no update is coming (nothing to send, a refusal),
+/// the file goes and the caller can ask again. Witness: `flush_over` ignored.
+#[test]
+fn a_flush_with_nothing_to_send_is_removed_when_the_state_says_so() {
+    let bench = bench(&envelope(), true);
+    std::fs::File::create(bench.path("flush")).unwrap();
+    assert_eq!(
+        bench.event(Duration::from_secs(5)),
+        Some(CallerEvent::Flush)
+    );
+    bench.flush_over.send(()).unwrap();
+    assert!(wait_for(|| !bench.path("flush").exists()));
+    assert!(!bench.path("finished.txt").exists());
 }

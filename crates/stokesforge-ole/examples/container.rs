@@ -10,7 +10,9 @@
 //! refuses it, a container that answers `SaveObject` without saving, a
 //! container that is busy, and a missing application. Scenario 10 (named
 //! explicitly, never part of the default run) pastes what `offer_object.exe` of
-//! `stokesforge-clipboard` left on the clipboard (#579, lot L4).
+//! `stokesforge-clipboard` left on the clipboard (#579, lot L4). Scenarios 11 and 12 are
+//! `Close(NOSAVE)`; 13 to 15 are what Word does when the application holds a change not yet sent
+//! (`IsDirty`, then `Save` that asks for it; "Don't save"; a copy meanwhile).
 
 #[cfg(not(windows))]
 fn main() {
@@ -1010,6 +1012,136 @@ mod imp {
         }
     }
 
+    /// What Word does when a document with a change not yet sent is closed (#579): `IsDirty` is
+    /// S_OK because the application holds a change, `Save(fSameAsLoad)` asks the application for
+    /// it and stores it, `SaveCompleted` answers `ok`, then `Close(NOSAVE)`: the application
+    /// ends. `SaveObject` is never called (we are inside the document's own save).
+    fn scenario_word_close_with_change(r: &mut Report) {
+        unsafe {
+            start_scenario("flush-sends");
+            let o = match open_object("sf-word-close.stg", Mode::Saves) {
+                Ok(o) => o,
+                Err(e) => {
+                    return r.check(
+                        "13",
+                        false,
+                        &format!("OleLoad = 0x{:08X}", e.code().0 as u32),
+                    )
+                }
+            };
+            let click = o.double_click();
+            let held = pump_until(Duration::from_secs(30), || {
+                app_notes().contains("pending written")
+            });
+            // The server sees the `pending` file within its own look.
+            let persist: IPersistStorage = o.obj.cast().unwrap();
+            let dirty = pump_until(Duration::from_secs(5), || persist.IsDirty() == S_OK);
+            let started = Instant::now();
+            let saved = OleSave(&persist, &o.stg, true).and_then(|()| persist.SaveCompleted(None));
+            let committed = o.stg.Commit(STGC_DEFAULT.0 as u32);
+            let took = started.elapsed();
+            let stored = read_native(&o.stg);
+            let answered = pump_until(Duration::from_secs(10), || {
+                app_notes().contains("answer 1 ok")
+            });
+            let close = o.obj.Close(OLECLOSE_NOSAVE);
+            let notes = app_notes();
+            let gone = wait_no_server(Duration::from_secs(15));
+            r.check(
+                "13",
+                click.is_ok() && held && dirty && saved.is_ok() && committed.is_ok() && took < Duration::from_secs(10) && stored == v(1) && answered && close.is_ok() && notes.contains("flush seen") && notes.contains("finish seen") && !notes.contains("answer 1 failed") && o.site.calls.get() == 0 && o.site.on_save.get() >= 1 && o.site.closed.get() == 1 && gone,
+                &format!("DoVerb {}; IsDirty S_OK {dirty}; Save {} in {} ms; Native after the save is v1 {}; ok answered {answered}; Close(NOSAVE) {}; SaveObject x{}; OnSave x{}; OnClose x{}; application: [{}]; server ended {gone}", hex(&click), hex(&saved), took.as_millis(), stored == v(1), hex(&close), o.site.calls.get(), o.site.on_save.get(), o.site.closed.get(), notes.replace('\n', " | ")),
+            );
+            o.release();
+        }
+    }
+
+    /// "Don't save" in Word: `IsDirty` is S_OK, then `Close(NOSAVE)` with no `Save`. The update that
+    /// comes meanwhile is answered `failed document-closed`, the application refuses to finish and
+    /// keeps its folder and its work.
+    fn scenario_word_dont_save(r: &mut Report) {
+        unsafe {
+            start_scenario("flush-sends");
+            let o = match open_object("sf-word-dont-save.stg", Mode::Saves) {
+                Ok(o) => o,
+                Err(e) => {
+                    return r.check(
+                        "14",
+                        false,
+                        &format!("OleLoad = 0x{:08X}", e.code().0 as u32),
+                    )
+                }
+            };
+            let click = o.double_click();
+            let held = pump_until(Duration::from_secs(30), || {
+                app_notes().contains("pending written")
+            });
+            let persist: IPersistStorage = o.obj.cast().unwrap();
+            let dirty = pump_until(Duration::from_secs(5), || persist.IsDirty() == S_OK);
+            let close = o.obj.Close(OLECLOSE_NOSAVE);
+            let saw_gone = pump_until(Duration::from_secs(10), || {
+                app_notes().contains("gone seen")
+            });
+            let notes = app_notes();
+            let native = read_native(&o.stg);
+            let gone = wait_no_server(Duration::from_secs(15));
+            r.check(
+                "14",
+                click.is_ok() && held && dirty && close.is_ok() && notes.contains("answer 1 failed document-closed") && !notes.contains("answer 1 ok") && saw_gone && notes.contains("folder kept true") && native == ORIGINAL && o.site.closed.get() == 1 && gone,
+                &format!("DoVerb {}; IsDirty S_OK {dirty}; Close(NOSAVE) {}; document unchanged {}; OnClose x{}; application: [{}]; server ended {gone}", hex(&click), hex(&close), native == ORIGINAL, o.site.closed.get(), notes.replace('\n', " | ")),
+            );
+            o.release();
+        }
+    }
+
+    /// A copy while the application holds a change (`GetData` Embed Source, an internal `OleSave`
+    /// with fSameAsLoad FALSE): no `flush` is ever asked, and no `ok` is ever answered.
+    fn scenario_copy_while_pending(r: &mut Report) {
+        unsafe {
+            start_scenario("flush-sends");
+            let o = match open_object("sf-copy-pending.stg", Mode::Saves) {
+                Ok(o) => o,
+                Err(e) => {
+                    return r.check(
+                        "15",
+                        false,
+                        &format!("OleLoad = 0x{:08X}", e.code().0 as u32),
+                    )
+                }
+            };
+            let click = o.double_click();
+            let held = pump_until(Duration::from_secs(30), || {
+                app_notes().contains("pending written")
+            });
+            let data: IDataObject = o.obj.cast().unwrap();
+            let name = wide("Embed Source");
+            let embed = RegisterClipboardFormatW(PCWSTR(name.as_ptr())) as u16;
+            let format = FORMATETC {
+                cfFormat: embed,
+                ptd: std::ptr::null_mut(),
+                dwAspect: DVASPECT_CONTENT.0,
+                lindex: -1,
+                tymed: TYMED_ISTORAGE.0 as u32,
+            };
+            // Let the server look at the `pending` file first, then copy.
+            pump_until(Duration::from_secs(1), || false);
+            let copy = data.GetData(&format);
+            // Time for a `flush` to show up, if one were (wrongly) written.
+            pump_until(Duration::from_secs(2), || false);
+            let notes = app_notes();
+            let close = o.obj.Close(OLECLOSE_NOSAVE);
+            pump_until(Duration::from_secs(5), || app_notes().contains("gone seen"));
+            let after = app_notes();
+            let gone = wait_no_server(Duration::from_secs(15));
+            r.check(
+                "15",
+                click.is_ok() && held && copy.is_ok() && !notes.contains("flush seen") && !notes.contains("answer 1 ok") && !after.contains("answer 1 ok") && close.is_ok() && gone,
+                &format!("DoVerb {}; GetData(Embed Source) {}; application before Close: [{}]; Close(NOSAVE) {}; application after: [{}]; server ended {gone}", hex(&click), hex(&copy), notes.replace('\n', " | "), hex(&close), after.replace('\n', " | ")),
+            );
+            o.release();
+        }
+    }
+
     pub fn main() {
         unsafe {
             let _ = OleInitialize(None);
@@ -1050,6 +1182,15 @@ mod imp {
         }
         if wants("12") {
             scenario_nosave_pending(&mut r);
+        }
+        if wants("13") {
+            scenario_word_close_with_change(&mut r);
+        }
+        if wants("14") {
+            scenario_word_dont_save(&mut r);
+        }
+        if wants("15") {
+            scenario_copy_while_pending(&mut r);
         }
         if wants("10") && !selected.is_empty() {
             scenario_paste(&mut r);

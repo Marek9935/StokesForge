@@ -53,6 +53,9 @@ const RETRY_FOR: Duration = Duration::from_secs(60);
 const RENEW_WAIT_EVERY: Duration = Duration::from_secs(10);
 /// How long Close waits for the application to give its last update back.
 const FINISH_WAIT: Duration = Duration::from_secs(20);
+/// How long `IPersistStorage::Save` waits for the application to send its
+/// unsent changes (#579). Past it, the last accepted state is stored.
+const FLUSH_WAIT: Duration = Duration::from_secs(10);
 
 /// Objects alive, locks of the class factory, edit sessions not yet over.
 static OBJECTS: AtomicI32 = AtomicI32::new(0);
@@ -210,6 +213,19 @@ struct State {
     closing_nosave: bool,
     /// The document was told the object is closed; nothing is sent to it any more.
     ended: bool,
+    /// Inside `Save`, waiting for the application to send its changes (#579):
+    /// an update then only installs, it never calls `SaveObject` (we are
+    /// already inside the document's own save).
+    flushing: bool,
+    /// `flush` was written for the current `pending` and not served yet:
+    /// `IsDirty` (asked several times by one save) writes it once.
+    flush_asked: bool,
+    /// The update installed during a flushing `Save`, with the time of the last
+    /// `wait`: answered `ok` by `SaveCompleted`, `failed document-closed` by a
+    /// `Close(NOSAVE)` that comes first.
+    flush_taken: Option<(u64, Instant)>,
+    /// `OleSave` for a copy (Embed Source): never flushes, never answers `ok`.
+    internal_save: bool,
 }
 
 #[implement(IOleObject, IDataObject, IPersistStorage, Agile = false)]
@@ -244,6 +260,10 @@ impl GraphObject {
                 closing: false,
                 closing_nosave: false,
                 ended: false,
+                flushing: false,
+                flush_asked: false,
+                flush_taken: None,
+                internal_save: false,
             }),
         }
     }
@@ -311,7 +331,11 @@ fn process(me: &Me) {
             }
         }
     }
-    retry_due(me);
+    let flushing = me.st.borrow().flushing;
+    if !flushing {
+        retry_due(me);
+    }
+    renew_flush_wait(me);
     let (exited, retrying, closing, ended) = {
         let st = me.st.borrow();
         match &st.session {
@@ -319,7 +343,9 @@ fn process(me: &Me) {
             None => return,
         }
     };
-    if exited && !retrying && !closing {
+    // While `Save` waits for the application nothing is torn down: that waits
+    // until `Save` returns.
+    if exited && !retrying && !closing && !flushing {
         if !ended {
             end_after_exit(me);
         }
@@ -347,6 +373,23 @@ fn release_session(me: &Me) {
     // One object per process (the class object is single use): the slot is ours.
     ACTIVE.with(|a| *a.borrow_mut() = None);
     maybe_quit();
+}
+
+/// The update taken by `Save` is answered by `SaveCompleted`; if that is late the
+/// application is told to wait again, before its own 15 s are over.
+fn renew_flush_wait(me: &Me) {
+    let due = {
+        let st = me.st.borrow();
+        st.flush_taken
+            .filter(|(_, last)| last.elapsed() >= RENEW_WAIT_EVERY)
+            .map(|(n, _)| n)
+    };
+    if let Some(n) = due {
+        with_session(me, |s| {
+            let _ = s.link.wait(n);
+        });
+        me.st.borrow_mut().flush_taken = Some((n, Instant::now()));
+    }
 }
 
 // ---------- updates ----------
@@ -379,6 +422,7 @@ fn on_update(me: &Me, mut update: Update) {
         });
         // The picture handed out says the same size as the extent reported.
         let new_preview = new_preview.map(|emf| picture::with_extent(&emf, new_extent));
+        let flushing = st.flushing;
         let previous = Previous {
             envelope: std::mem::replace(&mut st.envelope, update.envelope),
             preview: std::mem::replace(&mut st.preview, new_preview),
@@ -387,9 +431,20 @@ fn on_update(me: &Me, mut update: Update) {
         };
         st.previous = Some(previous);
         st.dirty = true;
+        if flushing {
+            // Taken for the `Save` that asked for it: it stores it and
+            // `SaveCompleted` answers.
+            st.flush_taken = Some((n, Instant::now()));
+            st.flush_asked = false;
+        }
         new_extent != old_extent
     };
     send_data_change(me);
+    if me.st.borrow().flushing {
+        // We are inside the document's own save: no layout request, no `SaveObject`.
+        log(|| format!("update {n} installed for the save under way"));
+        return;
+    }
     if extent_changed {
         let site = me.st.borrow().client.clone();
         if let Some(site) = site {
@@ -629,6 +684,67 @@ fn pump_until(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
     }
 }
 
+/// Should `Save` ask the application for its changes? The document saves in
+/// place (`fSameAsLoad`), the application holds changes, and nothing else of
+/// ours is under way: no update in `SaveObject`, no copy, no close, none taken yet.
+fn flush_wanted(me: &Me, same_as_load: bool) -> bool {
+    let possible = {
+        let st = me.st.borrow();
+        same_as_load
+            && !st.internal_save
+            && !st.closing
+            && !st.ended
+            && !st.flushing
+            && st.in_flight.is_none()
+            && st.flush_taken.is_none()
+            && st.session.as_ref().is_some_and(|s| !s.exited && !s.gone)
+    };
+    possible && with_session(me, |s| s.link.pending()).unwrap_or(false)
+}
+
+/// Asks the application for its unsent changes and waits (pumping messages)
+/// until the update was taken, there is nothing to send, the application ended,
+/// or 10 s. Returns the number of the update taken, `None` when none came.
+fn flush_and_wait(me: &Me) -> Option<u64> {
+    me.st.borrow_mut().flushing = true;
+    let written = with_session(me, |s| {
+        // Not again while a request of ours is still there.
+        s.link.dir().join("flush").exists() || s.link.flush().is_ok()
+    })
+    .unwrap_or(false);
+    log(|| format!("flush asked (written: {written})"));
+    if written {
+        pump_until(FLUSH_WAIT, || {
+            if me.st.borrow().flush_taken.is_some() {
+                return true;
+            }
+            let state = with_session(me, |s| {
+                (
+                    s.exited || s.gone,
+                    s.link.dir().join("flush").exists(),
+                    s.link.pending(),
+                )
+            });
+            let Some((over, flush_there, pending)) = state else {
+                return true;
+            };
+            if over || !pending {
+                return true;
+            }
+            if !flush_there {
+                // The application served it: the update (if any) is announced
+                // before the file goes. One more look, then it is over.
+                process(me);
+                return true;
+            }
+            false
+        });
+    }
+    let mut st = me.st.borrow_mut();
+    st.flushing = false;
+    st.flush_taken.map(|(n, _)| n)
+}
+
 impl GraphObject_Impl {
     fn close(&self, option: i32) -> Result<()> {
         let me = self.to_object();
@@ -641,6 +757,18 @@ impl GraphObject_Impl {
             st.closing_nosave = option == OLECLOSE_NOSAVE.0;
         }
         let save = option != OLECLOSE_NOSAVE.0;
+        // An update taken by a `Save` whose `SaveCompleted` never came, and the
+        // document is dropped without saving: it is stored nowhere.
+        let taken = if save {
+            None
+        } else {
+            me.st.borrow_mut().flush_taken.take()
+        };
+        if let Some((n, _)) = taken {
+            if let Verdict::Failed(cause) = update_verdict(true, false) {
+                finish_failed(&me, n, cause, false);
+            }
+        }
         let running = {
             let st = me.st.borrow();
             st.session.as_ref().is_some_and(|s| !s.exited && !s.gone)
@@ -936,8 +1064,12 @@ impl GraphObject_Impl {
                         None,
                     )?;
                     let persist: IPersistStorage = me.to_interface();
-                    OleSave(&persist, &storage, false)?;
-                    persist.SaveCompleted(None)?;
+                    // A copy, not a save of the document: never a flush, never an `ok`.
+                    me.st.borrow_mut().internal_save = true;
+                    let saved = OleSave(&persist, &storage, false)
+                        .and_then(|()| persist.SaveCompleted(None));
+                    me.st.borrow_mut().internal_save = false;
+                    saved?;
                     let mut out = medium(TYMED_ISTORAGE);
                     out.u.pstg = std::mem::ManuallyDrop::new(Some(storage));
                     Ok(out)
@@ -999,8 +1131,29 @@ impl IPersist_Impl for GraphObject_Impl {
 
 impl IPersistStorage_Impl for GraphObject_Impl {
     fn IsDirty(&self) -> HRESULT {
-        let dirty = self.st.borrow().dirty;
-        log(|| format!("IPersistStorage::IsDirty = {dirty}"));
+        let me = self.to_object();
+        let (mut dirty, live) = {
+            let st = me.st.borrow();
+            let live = !st.ended && st.session.as_ref().is_some_and(|s| !s.exited && !s.gone);
+            (st.dirty, live)
+        };
+        // The application holds changes we have not received: say dirty, so that
+        // the document saves the object (and our `Save` asks for them). One look
+        // at the folder: Word asks this several times during one save.
+        let mut asked = false;
+        if !dirty && live {
+            let mut st = me.st.borrow_mut();
+            let first = !st.flush_asked;
+            let held = st.session.as_ref().is_some_and(|s| s.link.pending());
+            if held {
+                dirty = true;
+                if first {
+                    asked = st.session.as_ref().is_some_and(|s| s.link.flush().is_ok());
+                }
+            }
+            st.flush_asked = held;
+        }
+        log(|| format!("IPersistStorage::IsDirty = {dirty} (flush written: {asked})"));
         if dirty {
             S_OK
         } else {
@@ -1040,13 +1193,32 @@ impl IPersistStorage_Impl for GraphObject_Impl {
 
     fn Save(&self, pstgsave: Ref<IStorage>, fsameasload: BOOL) -> Result<()> {
         guarded("IPersistStorage::Save", || unsafe {
-            let (envelope, preview, pending) = {
-                let st = self.st.borrow();
-                (st.envelope.clone(), st.preview.clone(), st.save_pending)
-            };
-            if pending {
+            let me = self.to_object();
+            let started = Instant::now();
+            if self.st.borrow().save_pending {
                 return Err(fail(E_UNEXPECTED));
             }
+            // The document saves us while the application holds changes: ask
+            // for them now and store them (#579). Never inside the save of an
+            // update of ours, a copy, or a close.
+            let flushed = if flush_wanted(&me, fsameasload.as_bool()) {
+                flush_and_wait(&me)
+            } else {
+                None
+            };
+            let (envelope, preview) = {
+                let st = self.st.borrow();
+                (st.envelope.clone(), st.preview.clone())
+            };
+            log(|| {
+                format!(
+                    "Save: fSameAsLoad {}, new storage {}, flushed {:?}, {} ms",
+                    fsameasload.as_bool(),
+                    pstgsave.as_ref().is_some(),
+                    flushed,
+                    started.elapsed().as_millis()
+                )
+            });
             let target = match pstgsave.as_ref() {
                 Some(s) => s.clone(),
                 None => self
@@ -1056,7 +1228,14 @@ impl IPersistStorage_Impl for GraphObject_Impl {
                     .clone()
                     .ok_or_else(|| fail(E_POINTER))?,
             };
-            storage::save(&target, &envelope, preview.as_deref())?;
+            if let Err(e) = storage::save(&target, &envelope, preview.as_deref()) {
+                if let Some(n) = flushed {
+                    // Installed and not stored: the application keeps the work.
+                    me.st.borrow_mut().flush_taken = None;
+                    finish_failed(&me, n, "save-refused", true);
+                }
+                return Err(e);
+            }
             let mut st = self.st.borrow_mut();
             st.save_pending = true;
             st.saves += 1;
@@ -1069,12 +1248,34 @@ impl IPersistStorage_Impl for GraphObject_Impl {
 
     fn SaveCompleted(&self, pstgnew: Ref<IStorage>) -> Result<()> {
         guarded("IPersistStorage::SaveCompleted", || {
-            let mut st = self.st.borrow_mut();
-            if let Some(new) = pstgnew.as_ref() {
-                st.storage = Some(new.clone());
-                st.dirty = false;
+            let me = self.to_object();
+            let taken = {
+                let mut st = me.st.borrow_mut();
+                if let Some(new) = pstgnew.as_ref() {
+                    st.storage = Some(new.clone());
+                    st.dirty = false;
+                }
+                st.save_pending = false;
+                // A copy (Embed Source) answers nothing.
+                if st.internal_save {
+                    None
+                } else {
+                    st.flush_taken.take()
+                }
+            };
+            // The update taken inside `Save` is stored in the document now.
+            if let Some((n, _)) = taken {
+                me.st.borrow_mut().previous = None;
+                with_session(&me, |s| {
+                    let _ = s.link.ok(n);
+                });
+                log(|| format!("update {n} stored by the save: ok"));
+                let holder = me.st.borrow().ole_holder.clone();
+                if let Some(holder) = holder {
+                    let result = unsafe { holder.SendOnSave() };
+                    log(|| format!("SendOnSave = {}", code(&result)));
+                }
             }
-            st.save_pending = false;
             Ok(())
         })
     }
