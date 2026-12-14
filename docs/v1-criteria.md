@@ -222,11 +222,12 @@ must not reach `main` before the V1.1 tag (see "Integration line" below).
   may not say `Closes #N` (it would close the issue when the line lands): `Refs #N`. The V1.1
   issues keep targeting `main`, and a branch holding a commit of the line is refused on `main`.
   At the V1.1 tag the line is merged into `main`, its issues are closed and the branch is removed:
-  `scripts/line.sh land PostV1.1` does it, and refuses until the final tag `v1.1.0` (never an `-rc`) is on
-  `main` and the user's OK on the whole line (`scripts/try.sh PostV1.1`, trial entries of issue #480) is
+  `scripts/line.sh land PostV1.1` does it, and refuses until the line's settings exist on `origin/main`
+  (`scripts/lines/<line>.conf`: `tag=`, `trial_issue=`, `close_also=`, #626), its final tag (`v1.1.0` for PostV1.1, never an `-rc`; empty = none) is on
+  `main` and the user's OK on the whole line (`scripts/try.sh <line>`, trial entries of the `trial_issue`, #480 for PostV1.1) is
   recorded. If `main` is not in the line yet it is merged into the line first (exit 3, recheck, rerun);
   otherwise the line is merged into `main` with `--no-ff` and pushed, every issue with a `Merge #n:` commit
-  in the merge commit's second-parent range is commented and closed (rerunnable, never closed twice), then
+  in the merge commit's second-parent range, and each issue of `close_also`, is commented and closed (rerunnable, never closed twice), then
   the label, the records' `line`, the line worktree and the branch are removed. No branch protection on the line.
 - **The bug is fixed where it was born**: a bug present on `main` is fixed
   on `main`, in an isolated commit, and reaches `vN` by **merging** `main`

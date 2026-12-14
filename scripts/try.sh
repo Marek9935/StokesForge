@@ -20,7 +20,7 @@
 # A line name (e.g. `PostV1.1`, #480) tries the whole line: it builds and opens the permanent line
 # worktree ../_stokesforge/line-<line> like `main` opens the main checkout; the log is the line's
 # commits not yet on main. The user's OK on it is recorded as trial entries of the issue named in
-# scripts/line.sh (LINE_TRIAL_ISSUE) whose try command is `scripts/try.sh <line>`.
+# scripts/lines/<line>.conf (trial_issue) whose try command is `scripts/try.sh <line>`.
 # An issue declared on an integration line (#480, suivi.py line <n>) is read against that line:
 # the last merges are those of the line and "not yet on" names the line (`try.sh main` unchanged).
 # A PAUSED issue without a folder (#563, chantier.sh --pause): the folder is recreated here from the LOCAL branch (no

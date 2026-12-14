@@ -361,7 +361,8 @@ git branch -q -D feature/40-x feature/41-x feature/42-x feature/43-x feature/30d
         git init -q -b main "$sb/StokesForge"
         cd "$sb/StokesForge"
         git config user.name t; git config user.email t@t; git config push.followTags true
-        echo base > f; git add f; git commit -q -m init
+        echo base > f; mkdir scripts; printf '#!/bin/sh\nexit 0\n' > scripts/try.sh; chmod +x scripts/try.sh   # #622: test add proves the try command with try.sh --dry-run
+        git add f scripts; git commit -q -m init
         git remote add origin "$sb/remote.git"; git push -q origin main
         wt="$sb/_stokesforge/feature7"
         git worktree add -q "$wt" -b feature/7-x --no-track main
@@ -1180,8 +1181,17 @@ esac
 GL
     chmod +x "$tmp/landbin/glab"
     land() { ( cd "$sb/StokesForge" && PATH="$tmp/landbin:$PATH" FAKE_GL="$sb/gl" "$here/line.sh" land $L ) > "$sb/out" 2>&1; }
-    lland_setup() {   # a line holding #7 and #8, the final tag on main, the trial OK on the line
-        lsetup; mkdir -p "$sb/gl"; echo "7 8 12" > "$sb/gl/labelled"
+    lconf() {   # lconf <tag> <trial issue> [close_also]: scripts/lines/$L.conf on main and origin (#626)
+        mkdir -p "$sb/StokesForge/scripts/lines"
+        printf '# test\ntag=%s\ntrial_issue=%s\nclose_also=%s\n' "$1" "$2" "${3:-}" > "$sb/StokesForge/scripts/lines/$L.conf"
+        git -C "$sb/StokesForge" add scripts/lines; git -C "$sb/StokesForge" commit -q -m "line conf"
+        git -C "$sb/StokesForge" push -q origin main
+    }
+    lland_setup() {   # a line holding #7 and #8, its conf on main (default: PostV1.1 style), the final tag on main, the trial OK on the line
+        dsb; lconf "${LC_TAG-v1.1.0}" "${LC_TRIAL:-480}" "${LC_ALSO:-}"; "$here/line.sh" create $L > /dev/null
+        lwt="$sb/_stokesforge/line-$L"; sbsuivi claim 7 --line $L > /dev/null
+        git -C "$wt" merge -q --no-edit main; stamp   # feature/7-x takes the conf commit of main once
+        mkdir -p "$sb/gl"; echo "7 8 12" > "$sb/gl/labelled"
         wt8="$sb/_stokesforge/feature8"
         git worktree add -q "$wt8" -b feature/8-y --no-track main
         git -C "$wt8" commit -q --allow-empty -m work8
@@ -1195,10 +1205,10 @@ GL
         echo 'Merge #8: add y' > "$sb/msg8"
         DN=8 DMSG="$sb/msg8" deliver || fail "land setup, #8: $(cat "$sb/out")"
         printf '{"title":"whole line","steps":["s"],"expect":"e","try":"scripts/try.sh PostV1.1","goal":"g","around":"a"}' > "$sb/eline.json"
-        sbsuivi test add 480 "$sb/eline.json" > /dev/null
-        git -C "$sb/StokesForge" tag v1.1.0 main
+        sbsuivi test add "${LE_ISSUE:-480}" "$sb/eline.json" > /dev/null
+        [ -z "${LC_TAG-v1.1.0}" ] || git -C "$sb/StokesForge" tag "${LC_TAG-v1.1.0}" main
     }
-    trial_set() { python3 -I -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["status"]=sys.argv[2]; json.dump(d,open(p,"w"))' "$SF_SUIVI_DIR/tests/480-1.json" "$1"; }
+    trial_set() { python3 -I -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["status"]=sys.argv[2]; json.dump(d,open(p,"w"))' "$SF_SUIVI_DIR/tests/${LE_ISSUE:-480}-1.json" "$1"; }
     trial_ok() { trial_set ok; }
     notes_of() { grep -c "^$1 " "$sb/gl/notes" 2> /dev/null || true; }
 
@@ -1260,6 +1270,50 @@ GL
     ! git -C "$sb/remote.git" rev-parse -q --verify "refs/heads/$L" > /dev/null || fail "remote line branch left"
     eq "$(git -C "$sb/StokesForge" rev-parse main)" "$m" "local main not in step"
     lock_free "land"
+
+    # Per-line settings (#626): an `extensions`-style line, no tag, trial on 618, close_also.
+    export LC_TAG="" LC_TRIAL=618 LC_ALSO="9 10" LE_ISSUE=618
+    lland_setup; base="$(main_head)"; lbase="$(lhead)"
+    echo "7 8 12 9 10 11" > "$sb/gl/labelled"; echo opened > "$sb/gl/state-11"   # 11: Refs-only, not listed
+    trial_set todo
+    if land; then fail "empty tag, trial 618 not OK accepted"; fi
+    grep -q 'not OK yet' "$sb/out" || fail "618 todo message: $(cat "$sb/out")"
+    eq "$(main_head)" "$base" "618 refusal moved main"; eq "$(lhead)" "$lbase" "618 refusal moved the line"
+    [ ! -e "$sb/gl/calls" ] || fail "618 refusal called GitLab"
+    lock_free "618 refusal"
+    trial_ok
+    land || fail "empty tag, trial 618 OK refused: $(cat "$sb/out")"
+    eq "$(git -C "$sb/remote.git" rev-list --parents -n 1 refs/heads/main | wc -w)" 3 "extensions-style landing merge"
+    eq "$(cat "$sb/gl/state-7")" closed "#7 closed (Merge subject)"
+    eq "$(cat "$sb/gl/state-9")" closed "close_also #9 closed"
+    eq "$(cat "$sb/gl/state-10")" closed "close_also #10 closed"
+    eq "$(cat "$sb/gl/state-11")" opened "a Refs-only issue not listed stays open"
+    # a trial recorded on 480 only does not count for a conf that says 618
+    LC_ALSO="" LE_ISSUE=480 lland_setup; base="$(main_head)"; LE_ISSUE=480 trial_ok
+    if land; then fail "an entry only on 480 accepted for trial_issue 618"; fi
+    grep -q 'no trial entry' "$sb/out" || fail "entry only on 480 message: $(cat "$sb/out")"
+    eq "$(main_head)" "$base" "480-only refusal moved main"
+    # a tag named by the conf that does not exist
+    LC_TAG=v9.9.9 lland_setup; git -C "$sb/StokesForge" tag -d v9.9.9 > /dev/null; trial_ok
+    if land; then fail "a nonexistent conf tag accepted"; fi
+    grep -q 'v9.9.9 does not exist' "$sb/out" || fail "conf tag message: $(cat "$sb/out")"
+    # no conf at all on origin/main
+    lland_setup; git -C "$sb/StokesForge" rm -q "scripts/lines/$L.conf"; git -C "$sb/StokesForge" commit -q -m "no conf"; git -C "$sb/StokesForge" push -q origin main
+    if land; then fail "land without a conf accepted"; fi
+    grep -q "no scripts/lines/$L.conf on origin/main" "$sb/out" || fail "no conf message: $(cat "$sb/out")"
+    [ ! -e "$sb/gl/calls" ] || fail "no conf: GitLab called"
+    # a conf only in the main checkout's working tree, not on origin/main
+    lland_setup; git -C "$sb/StokesForge" reset -q --hard HEAD~1; git -C "$sb/StokesForge" push -q -f origin main
+    mkdir -p "$sb/StokesForge/scripts/lines"; printf 'tag=\ntrial_issue=618\n' > "$sb/StokesForge/scripts/lines/$L.conf"
+    if land; then fail "a conf only in the working tree accepted"; fi
+    grep -q "no scripts/lines/$L.conf on origin/main" "$sb/out" || fail "worktree-only conf message: $(cat "$sb/out")"
+    # a conf without a numeric trial_issue
+    lland_setup; git -C "$sb/StokesForge" rm -q "scripts/lines/$L.conf"
+    mkdir -p "$sb/StokesForge/scripts/lines"; printf 'tag=\ntrial_issue=abc\n' > "$sb/StokesForge/scripts/lines/$L.conf"; git -C "$sb/StokesForge" add scripts/lines
+    git -C "$sb/StokesForge" commit -q -m "bad conf"; git -C "$sb/StokesForge" push -q origin main
+    if land; then fail "a non-numeric trial_issue accepted"; fi
+    grep -q 'no numeric trial_issue' "$sb/out" || fail "bad trial message: $(cat "$sb/out")"
+    unset LC_TAG LC_TRIAL LC_ALSO LE_ISSUE
 
     # try.sh on a line: its worktree is built and opened, the log is against main; an unknown line is refused.
     dsb; "$here/line.sh" create $L > /dev/null; lwt="$sb/_stokesforge/line-$L"; lcommit "line only"
