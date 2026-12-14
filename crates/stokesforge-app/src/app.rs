@@ -158,6 +158,7 @@ mod detached_graph;
 mod detached_keys;
 mod detached_panel;
 mod dialogs;
+mod document_graphs;
 pub(crate) mod empty_state;
 mod export_graph_window;
 mod figure_copy;
@@ -247,6 +248,7 @@ pub use server_stats::{bench_flush_stats, bench_write_in_flight};
 use about_window::about_window;
 use analysis_dialog::{analysis_replace_window, analysis_window, calculation_delete_window};
 use column_use::{column_use_window, full_copy_window};
+use document_graphs::document_graphs_window;
 use file_drop::{
     begin_file_drop, finish_file_drop, open_project_in_new_window, remember_recent_imports,
 };
@@ -1684,6 +1686,7 @@ impl StokesForgeApp {
         column_use_window(ctx, &self.state, actions);
         full_copy_window(ctx, &self.state, actions);
         recovery_window(ctx, &self.state, actions);
+        document_graphs_window(ctx, &self.state, actions);
         dialogs::sync_dialogs(ctx, &self.state, actions);
     }
 
@@ -1995,6 +1998,7 @@ impl StokesForgeApp {
                 | Action::SaveAs { .. }
                 | Action::NewProject { .. }
                 | Action::OpenProject { .. }
+                | Action::OpenDocumentGraph(_)
                 | Action::Quit { .. }
         ) {
             self.commit_view_entries(ctx);
@@ -2085,6 +2089,7 @@ impl StokesForgeApp {
                 | Action::SaveAs { .. }
                 | Action::ConfirmUnsaved(_)
                 | Action::RecoveryOpen { .. }
+                | Action::OpenDocumentGraph(_)
         );
         // The history and the gestures that change the rank of the series or the
         // composition of a group (#197, including its deletion: several

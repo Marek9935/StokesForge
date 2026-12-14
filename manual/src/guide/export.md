@@ -135,6 +135,8 @@ Only the **SVG** and the **PNG** carry data, never the PDF. If only PDF is ticke
 
 LibreOffice Impress and Draw keep them when you paste: for them the copy also offers a LibreOffice drawing that holds a StokesForge object, shown as the picture of the graph.
 
+To open such a graph again from a Word, PowerPoint or LibreOffice document without the module, see [Open a graph from a document](projects-and-workbooks.md#open-a-graph-from-a-word-powerpoint-or-libreoffice-document).
+
 ### Paste a graph into Word, PowerPoint or Excel (Windows)
 
 On Windows, **Copy Graph with Data** does not put a picture on the clipboard: it puts a StokesForge **object**, with the graph and its data inside. Paste it with <kbd>Ctrl</kbd>+<kbd>V</kbd> into Word, PowerPoint, Excel or LibreOffice and the document shows the graph as a sharp, vector picture with a transparent background. Nothing pastes into OnlyOffice. **Copy Graph** pastes a picture everywhere, with no data.

@@ -76,6 +76,9 @@ i18n-embed-fl = "0.10.1"
 # build an `AppState` (#250, #263). Never in a normal build.
 stokesforge-app-state = { path = "../stokesforge-app-state", features = ["test-support"] }
 tempfile = "3"
+# The documents of the tests of the list of graphs of an Office document (#578).
+stokesforge-persistence = { path = "../stokesforge-persistence" }
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # Parses the `en` and `fr` catalogs for the generated manual pages (#364); already in the tree through stokesforge-app-state.
 fluent-syntax = "0.12"
 # The configuration folder that `tests/preferences_isolation.rs` redirects.

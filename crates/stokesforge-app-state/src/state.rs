@@ -105,6 +105,7 @@ mod import_plans;
 mod import_template;
 mod import_tocheck;
 mod object_edit;
+mod office_document;
 pub mod office_module;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
@@ -146,6 +147,7 @@ pub use autosave::{AutosaveJob, Garbage, RecoveryRow, ServerTick, AUTOSAVE_RETRY
 pub use column_use::FullColumnsCopy;
 pub use figure_file::is_figure_path;
 pub use import_apply::ImportRun;
+pub use office_document::{is_document_path, DocumentGraphsView, DocumentRowView};
 pub use origin_formulas::OriginFormulaRow;
 pub use origin_import::{
     OriginBookView, OriginColumnView, OriginFileView, OriginGraphView, OriginSheetView, OriginShow,
@@ -1687,6 +1689,14 @@ pub enum Action {
     ConfirmRecoveryDelete(bool),
     /// Closes the recovery window: each remaining copy is ignored.
     CloseRecovery,
+    /// Chooses a row of the list of the graphs of an Office document (#578).
+    /// A damaged row cannot be chosen.
+    SelectDocumentGraph(usize),
+    /// Opens a row of that list as a new untitled project, behind the same
+    /// "Save?" question as File ▸ Open (#578).
+    OpenDocumentGraph(usize),
+    /// Closes the list of the graphs of an Office document (#578).
+    CloseDocumentGraphs,
     /// Sets the order and state of the formats offered by Copy Graph (#148,
     /// #149). Application preference: no command, no history, no
     /// `.stf`.
@@ -2407,6 +2417,9 @@ pub enum UnsavedGesture {
     Quit,
     /// Recovery (#317): the backup copy to open.
     OpenRecovery(PathBuf),
+    /// An Office document (#578): the graph chosen in its list, or its only
+    /// graph.
+    OpenDocumentGraph,
 }
 
 /// The answer to the "Discard Changes · Cancel · Save" dialog (S-F4).
@@ -3843,6 +3856,8 @@ pub struct AppState {
     export_graph_window: Option<crate::export_window::ExportGraphWindow>,
     /// An image with data a drop asks to open (#576).
     figure_to_open: Option<PathBuf>,
+    /// The graphs of an Office document being opened (#578).
+    documents: office_document::Documents,
     /// The "edit this object" mode (#577), `None` in an ordinary session.
     object_edit: Option<object_edit::ObjectEdit>,
     /// The LibreOffice module section of Preferences (#577).
@@ -4238,6 +4253,7 @@ impl AppState {
             pending_overwrite: None,
             export_graph_window: None,
             figure_to_open: None,
+            documents: office_document::Documents::default(),
             object_edit: None,
             office_module: office_module::OfficeModule::default(),
             opened_figure_graph: None,
@@ -7044,6 +7060,7 @@ impl AppState {
             | Action::OpenProject { .. }
             | Action::Load
             | Action::RecoveryOpen(_)
+            | Action::OpenDocumentGraph(_)
                 if self.object_linked() =>
             {
                 self.fail(tr!("disabled-object-edit-replace"));
@@ -7058,7 +7075,9 @@ impl AppState {
                 path,
                 pending_edits,
             } => {
-                if !is_figure_path(Path::new(&path)) || self.check_figure(Path::new(&path)) {
+                if self.is_document_file(Path::new(&path)) {
+                    self.open_document_file(Path::new(&path), pending_edits);
+                } else if !is_figure_path(Path::new(&path)) || self.check_figure(Path::new(&path)) {
                     self.request_unsaved(UnsavedGesture::Open(path), pending_edits);
                 }
             }
@@ -7992,6 +8011,9 @@ impl AppState {
             Action::RecoveryDelete(path) => self.recovery_request_delete(path),
             Action::ConfirmRecoveryDelete(accept) => self.recovery_confirm_delete(accept),
             Action::CloseRecovery => self.recovery_close(),
+            Action::SelectDocumentGraph(index) => self.select_document_graph(index),
+            Action::OpenDocumentGraph(index) => self.request_open_document_graph(index),
+            Action::CloseDocumentGraphs => self.close_document_graphs(),
             Action::SetSvgTextMode(mode) => {
                 if let Err(error) = self.object_manager_preferences.save_svg_text_mode(mode) {
                     self.fail(tr!(
@@ -8385,7 +8407,7 @@ impl AppState {
             self.fail(tr!("error-drop-plot-settings-open"));
             return;
         }
-        if !self.drop_figure(&paths) {
+        if !self.drop_figure(&paths) || !self.drop_document(&paths) {
             return;
         }
         let plan = file_drop_plan(&paths, target_book);
@@ -10917,6 +10939,7 @@ impl AppState {
         let gesture = self.unsaved_pending.take();
         if choice == UnsavedChoice::Cancel {
             self.after_save = None;
+            self.document_open_cancelled();
             return;
         }
         let Some(gesture) = gesture else {
@@ -10944,6 +10967,7 @@ impl AppState {
                 self.quit_ready = true;
             }
             UnsavedGesture::OpenRecovery(path) => self.open_recovery(path),
+            UnsavedGesture::OpenDocumentGraph => self.open_document_graph(),
         }
     }
 

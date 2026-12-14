@@ -586,6 +586,27 @@ window; a dropped image without data stays data to import. Several files, or an
 import, analysis or script in the way, refuse the drop. Nothing is recorded as
 recent: there is no recent-projects list.
 
+**Opening a document** (#578, `state/office_document.rs`, `app/document_graphs.rs`):
+`Action::OpenProject` of a `.docx`, `.pptx`, `.odt` or `.odp` scans the document
+by content (`stokesforge_persistence::office_document::scan`: OLE objects of
+#610 and pictures with data of #576, whatever the entries are called) and
+decodes each graph once; the row keeps the decoded project, which opening takes
+(the document is never read twice). Before anything about unsaved work is
+asked: no graph is the « not opened » alert (with the count of the parts of the
+document that could not be read); a single graph (a single row, readable) goes
+through the unsaved-work question and opens as an untitled project, the status
+message naming the document and, in a presentation, the slide; several rows open
+the **Open from Document** window (`Action::SelectDocumentGraph`,
+`OpenDocumentGraph`, `CloseDocumentGraphs`; `OpenDialog::DocumentGraphs`), whose
+Open goes through the same question (`UnsavedGesture::OpenDocumentGraph`;
+Cancel leaves the list). Thumbnails are PNG drawn once when the list opens, from
+the data (`stokesforge-render-svg`, twice the pixels of a 96 x 64 point box). A
+drop of a document acts like File ▸ Open (`take_figure_to_open`); several files
+or something open in the way refuse it; a zip with another extension (`.xlsx`,
+`.ods`, `.odg`) opens the same way when it holds graphs and stays data to import
+otherwise (not offered by File ▸ Open, not guarded by a test of its own). The
+linked object mode refuses it like any replacement of the project.
+
 **Tabs** (`state::PlotSettingsTab`, `plot-tab-*` keys, in English):
 "General" (title and its color, background, Text color and Axes color, Font and Text scale), "Plot Area" (layer title,
 grid lines), "Axes" (one side of the cell at a time, chosen in the vertical
