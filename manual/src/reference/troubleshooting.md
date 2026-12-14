@@ -293,6 +293,9 @@ If the project engine stops, the alert **Session Stopped** says "The project eng
 | "The data in … are damaged" | The file was changed or cut. Use another copy of the image. |
 | "Drop an image with data on its own" | Drop that image alone, then the other files. |
 | "Finish what is open or running, then drop the image again" | Close the import or analysis window, or wait for the script or import to end. |
+| "… holds no graph saved by StokesForge" | The document has no StokesForge graph or picture with data. Paste the graph again with **Copy Graph with Data**; the second sentence, when there is one, counts the parts of the document that could not be read. |
+| "Drop a document on its own" | Drop that document alone, then the other files. |
+| "Finish what is open or running, then drop the document again" | Close the list of graphs, the import or analysis window, or wait for the script or import to end. |
 | "Graph exported to … without its data" | The file is a plain image. The message says why: the data are larger than 64 MiB, or the file is a PDF. |
 | "Wait for the script to finish before saving" | **Save** is not available while a script runs. |
 | "The column changed while it was being edited. Try again" | You edited the column by hand between the read and the write of the script. Run it again. |

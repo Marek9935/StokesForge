@@ -135,6 +135,8 @@ Only the **SVG** and the **PNG** carry data, never the PDF. If only PDF is ticke
 
 LibreOffice Impress and Draw keep them when you paste: for them the copy also offers a LibreOffice drawing that holds a StokesForge object, shown as the picture of the graph.
 
+To open such a graph again from a Word, PowerPoint or LibreOffice document without the module, see [Open a graph from a document](projects-and-workbooks.md#open-a-graph-from-a-word-powerpoint-or-libreoffice-document).
+
 ### Reopen a pasted graph from LibreOffice (Linux)
 
 On Linux, the section **Copy Graph** of **Preferences ▸ Export** ends with the row **LibreOffice module**. Click **Install** to add StokesForge's module to LibreOffice; **Update** replaces it after you update StokesForge, and **Remove** takes it out without asking. Close LibreOffice first: while it runs, the row says **Close LibreOffice, then try again.** If the row says **LibreOffice not found**, the module cannot be installed on this computer.

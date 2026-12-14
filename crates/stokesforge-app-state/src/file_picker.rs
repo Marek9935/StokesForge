@@ -105,10 +105,14 @@ impl PickRequest {
     fn dialog(&self) -> rfd::FileDialog {
         let dialog = rfd::FileDialog::new();
         match self {
-            // #576: an SVG or PNG that carries data opens too.
+            // #576: an SVG or PNG that carries data opens too; #578: and an
+            // Office document that holds graphs.
             Self::OpenProject => dialog
                 .set_title(tr!("project-open-title"))
-                .add_filter(tr!("project-open-filter"), &["stf", "svg", "png"])
+                .add_filter(
+                    tr!("project-open-filter"),
+                    &["stf", "svg", "png", "docx", "pptx", "odt", "odp"],
+                )
                 .add_filter(tr!("project-file-filter"), &["stf"]),
             Self::SaveProjectAs { suggested } => dialog
                 .set_title(tr!("project-save-title"))

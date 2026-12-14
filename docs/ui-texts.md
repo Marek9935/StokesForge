@@ -51,6 +51,7 @@ Before proposing a synonym or a new term, reread § 4 Decisions: a term already 
 | English | French | Definition | Refused | Ref. |
 |---|---|---|---|---|
 | Project | Projet | Contents of a `.stf` file | Document, Espace de travail | O |
+| Document (Office) | Document | A Word, PowerPoint or LibreOffice file (`.docx`, `.pptx`, `.odt`, `.odp`) that holds StokesForge graphs (#578): never a project, so « Document » stays off the `.stf` (see Project); the window **Open from Document** / **Ouvrir depuis un document** lists its graphs, keys `document-graphs-*` | Fichier Office, Classeur | #578 |
 | Project Manager | Gestionnaire de projet | Panel that shows the project tree | Explorateur, Navigateur | O (Q15) |
 | Folder | Dossier | Container of objects in the project | Répertoire | O |
 | Workbook | Classeur | Data window that contains sheets | Book, Cahier, Tableur | O |
