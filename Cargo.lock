@@ -5201,6 +5201,7 @@ dependencies = [
  "stokesforge-commands",
  "stokesforge-core",
  "stokesforge-import",
+ "stokesforge-persistence",
  "stokesforge-plot",
  "stokesforge-python",
  "stokesforge-render",
@@ -5211,6 +5212,7 @@ dependencies = [
  "url",
  "winit",
  "winresource",
+ "zip",
 ]
 
 [[package]]
@@ -5240,6 +5242,7 @@ dependencies = [
  "stokesforge-script",
  "stokesforge-session",
  "tempfile",
+ "zip",
 ]
 
 [[package]]

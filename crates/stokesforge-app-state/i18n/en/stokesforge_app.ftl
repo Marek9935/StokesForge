@@ -20,7 +20,7 @@ window-title-detached = StokesForge — { $name }
 project-open-title = Open Project
 project-save-title = Save Project
 project-file-filter = StokesForge project
-project-open-filter = Project or image with data
+project-open-filter = Project, image with data or document
 
 ## Menus and actions (#42)
 ## One label per action, shared by the menu bar, the context menus and the
@@ -2359,6 +2359,23 @@ recovery-delete = Delete
     .hint = Deletes the recovery copy; this cannot be undone
 recovery-delete-title = Delete Recovery Copy
 recovery-delete-confirm = Delete the recovery copy of “{ $name }”? This cannot be undone.
+document-graphs-title = Open from Document
+document-graphs-message = { $file } holds { $count } graphs. Choose the one to open as a new project.
+document-graphs-slide = Slide { $number }
+document-graphs-copies = { $count } copies
+document-graphs-damaged = Graph that cannot be read
+document-graphs-open = Open
+    .hint = Opens the chosen graph as a new project; the document is not changed (Enter)
+document-graphs-none-selectable = None of these graphs can be read
+status-document-opened = Opened “{ $name }” from { $path } as a new project
+status-document-opened-slide = Opened “{ $name }” from slide { $slide } of { $path } as a new project
+error-document-no-graph = { $path } holds no graph saved by StokesForge
+error-document-unreadable-parts = { $count ->
+    [one] 1 part of the document could not be read
+   *[other] { $count } parts of the document could not be read
+}
+error-document-drop-several = Drop a document on its own
+error-document-drop-busy = Finish what is open or running, then drop the document again
 help-area-general = General
 help-area-workbook = Workbook
 help-area-graph = Graph
