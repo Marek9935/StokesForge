@@ -12,7 +12,8 @@
 //! (nothing pending: ends on `finish`), `finish-sends-refuse` (an update when
 //! `finish` comes; if it is answered `failed`, refuses to finish and keeps its
 //! folder until `gone`: what the application does with a document closed),
-//! `flush-sends` (holds an unsent change: writes `pending`, sends its update about 0.3 s after
+//! `flush-sends` (holds an unsent change: writes `pending`, sends its update, with a
+//! `preview.emf`, about 0.3 s after
 //! a `flush` (the file is removed once announced) or when `finish` comes, drops `pending` once
 //! the update is answered `ok`; answered `failed`, refuses to finish and keeps its folder until
 //! `gone`).
@@ -43,11 +44,53 @@ fn pause() {
     std::thread::sleep(Duration::from_millis(30));
 }
 
+/// The smallest enhanced metafile GDI accepts: a header (frame 300 x 200 pt
+/// in HIMETRIC) and the end record. `flush-sends` sends it as `preview.emf`,
+/// so that the container can tell the new picture from none.
+fn tiny_emf() -> Vec<u8> {
+    let mut v = Vec::new();
+    let mut put = |x: u32| v.extend_from_slice(&x.to_le_bytes());
+    put(1); // EMR_HEADER
+    put(88); // size of the record
+    for x in [0, 0, 399, 266] {
+        put(x); // bounds, device pixels
+    }
+    for x in [0, 0, 10_583, 7_056] {
+        put(x); // frame, HIMETRIC
+    }
+    put(0x464D_4520); // " EMF"
+    put(0x0001_0000); // version
+    put(88 + 20); // bytes of the whole file
+    put(2); // records
+    put(1); // handles (16 bits) and reserved (16 bits)
+    put(0); // description length
+    put(0); // description offset
+    put(0); // palette entries
+    put(1920); // device, pixels
+    put(1080);
+    put(508); // device, millimetres
+    put(286);
+    put(14); // EMR_EOF
+    put(20);
+    put(0); // palette entries
+    put(16); // palette offset
+    put(20); // size of the last record
+    v
+}
+
 /// `update-N.tmp/` renamed to `update-N/`, then `update.txt` last (temporary + rename).
 fn send_update(folder: &Path, n: u64, envelope: &[u8]) {
+    send_update_with(folder, n, envelope, false);
+}
+
+/// [`send_update`], with `preview.emf` when `emf`.
+fn send_update_with(folder: &Path, n: u64, envelope: &[u8], emf: bool) {
     let tmp = folder.join(format!("update-{n}.tmp"));
     let _ = fs::create_dir(&tmp);
     let _ = fs::write(tmp.join("object.bin"), envelope);
+    if emf {
+        let _ = fs::write(tmp.join("preview.emf"), tiny_emf());
+    }
     let _ = fs::write(
         tmp.join("preview.svg"),
         b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"300\" height=\"200\"/>",
@@ -133,7 +176,8 @@ fn main() {
     let scenario = scenario.lines().next().unwrap_or("").trim().to_string();
     let started = Instant::now();
     let version = |n: u64| [envelope.as_slice(), format!("-v{n}").as_bytes()].concat();
-    let long = Duration::from_secs(60);
+    // Over the 60 s an update waits for the document's save in the server (scenario 19).
+    let long = Duration::from_secs(120);
     match scenario.as_str() {
         "edit-close" | "two-updates" => {
             let count = if scenario == "two-updates" { 2 } else { 1 };
@@ -211,12 +255,12 @@ fn main() {
                     if pending {
                         std::thread::sleep(Duration::from_millis(300));
                         sent += 1;
-                        send_update(&folder, sent, &version(sent));
+                        send_update_with(&folder, sent, &version(sent), true);
                     }
                     let _ = fs::remove_file(folder.join("flush"));
                 } else if pending {
                     sent += 1;
-                    send_update(&folder, sent, &version(sent));
+                    send_update_with(&folder, sent, &version(sent), true);
                 } else {
                     break;
                 }

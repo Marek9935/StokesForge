@@ -12,7 +12,10 @@
 //! explicitly, never part of the default run) pastes what `offer_object.exe` of
 //! `stokesforge-clipboard` left on the clipboard (#579, lot L4). Scenarios 11 and 12 are
 //! `Close(NOSAVE)`; 13 to 15 are what Word does when the application holds a change not yet sent
-//! (`IsDirty`, then `Save` that asks for it; "Don't save"; a copy meanwhile).
+//! (`IsDirty`, then `Save` that asks for it; "Don't save"; a copy meanwhile); 16 to 19 replay
+//! the calls the third Windows trial logged in the real Word: the question then "Don't save"
+//! (A3), the picture asked before `Save` (A4, A5), the question then "Save" (A2), the question
+//! then "Cancel" (19, about 70 s, run only when named).
 
 #[cfg(not(windows))]
 fn main() {
@@ -1142,6 +1145,182 @@ mod imp {
         }
     }
 
+    /// Opens `name` on the `flush-sends` application and waits until it holds a change.
+    unsafe fn open_holding(
+        r: &mut Report,
+        label: &str,
+        name: &str,
+    ) -> Option<(Opened, bool, bool)> {
+        start_scenario("flush-sends");
+        let o = match open_object(name, Mode::Saves) {
+            Ok(o) => o,
+            Err(e) => {
+                r.check(
+                    label,
+                    false,
+                    &format!("OleLoad = 0x{:08X}", e.code().0 as u32),
+                );
+                return None;
+            }
+        };
+        let click = o.double_click().is_ok();
+        let held = pump_until(Duration::from_secs(30), || {
+            app_notes().contains("pending written")
+        });
+        Some((o, click, held))
+    }
+
+    /// The question of Word, then « Don't save », as the third Windows trial logged it (A3):
+    /// `IsDirty` S_OK, the update comes while the question is on screen, then `Close(NOSAVE)`
+    /// seconds later with no `Save`. The update is held (no `SaveObject`, nothing written
+    /// into the document), then answered `failed document-closed`: the application keeps
+    /// its folder and its work. Before the fix it went by `SaveObject` at once, was answered
+    /// `ok`, and the change was lost with the document.
+    fn scenario_question_dont_save(r: &mut Report) {
+        unsafe {
+            let Some((o, click, held)) = open_holding(r, "16", "sf-question-dont-save.stg") else {
+                return;
+            };
+            let persist: IPersistStorage = o.obj.cast().unwrap();
+            let dirty = pump_until(Duration::from_secs(5), || persist.IsDirty() == S_OK);
+            let sent = pump_until(Duration::from_secs(10), || {
+                app_notes().contains("update 1 sent")
+            });
+            // The question stays on screen a moment: the server sees the update meanwhile.
+            pump_until(Duration::from_millis(1500), || false);
+            let calls_before = o.site.calls.get();
+            let unchanged_before = read_native(&o.stg) == ORIGINAL;
+            let close = o.obj.Close(OLECLOSE_NOSAVE);
+            let saw_gone = pump_until(Duration::from_secs(10), || {
+                app_notes().contains("gone seen")
+            });
+            let notes = app_notes();
+            let unchanged = read_native(&o.stg) == ORIGINAL;
+            let gone = wait_no_server(Duration::from_secs(15));
+            r.check(
+                "16",
+                click && held && dirty && sent && calls_before == 0 && unchanged_before && close.is_ok() && notes.contains("answer 1 failed document-closed") && !notes.contains("answer 1 ok") && saw_gone && notes.contains("folder kept true") && unchanged && o.site.closed.get() == 1 && gone,
+                &format!("IsDirty S_OK {dirty}; update sent {sent}; before the answer: SaveObject x{calls_before}, document unchanged {unchanged_before}, OnDataChange x{}; Close(NOSAVE) {}; document unchanged {unchanged}; OnClose x{}; application: [{}]; server ended {gone}", o.site.data_changes.get(), hex(&close), o.site.closed.get(), notes.replace('\n', " | ")),
+            );
+            o.release();
+        }
+    }
+
+    /// The save of Word as the third trial logged it (A4 Ctrl+S, A5 « Save » of a new
+    /// document): the picture (`GetData` cf=14) is asked FIRST, then `IsDirty`, then `Save`.
+    /// The picture must be the one of the change held: `GetData` asks for it and waits. Then
+    /// the save in place stores it and `SaveCompleted` answers `ok`, with no `SaveObject`.
+    /// Before the fix `GetData` answered the old picture (here: none, `DV_E_FORMATETC`) and
+    /// the file kept it beside the new data.
+    fn scenario_picture_first(r: &mut Report) {
+        unsafe {
+            let Some((o, click, held)) = open_holding(r, "17", "sf-picture-first.stg") else {
+                return;
+            };
+            // The server looks at the `pending` file at the request itself.
+            pump_until(Duration::from_millis(500), || false);
+            let data: IDataObject = o.obj.cast().unwrap();
+            let format = FORMATETC {
+                cfFormat: 14,
+                ptd: std::ptr::null_mut(),
+                dwAspect: DVASPECT_CONTENT.0,
+                lindex: -1,
+                tymed: TYMED_ENHMF.0 as u32,
+            };
+            let started = Instant::now();
+            let picture = data.GetData(&format);
+            let took = started.elapsed();
+            let picture_ok = picture.is_ok();
+            if let Ok(mut medium) = picture {
+                ReleaseStgMedium(&mut medium);
+            }
+            let notes_after_picture = app_notes();
+            let persist: IPersistStorage = o.obj.cast().unwrap();
+            let dirty = persist.IsDirty() == S_OK;
+            let saved = OleSave(&persist, &o.stg, true).and_then(|()| persist.SaveCompleted(None));
+            let committed = o.stg.Commit(STGC_DEFAULT.0 as u32);
+            let stored = read_native(&o.stg) == v(1);
+            let answered = pump_until(Duration::from_secs(10), || {
+                app_notes().contains("answer 1 ok")
+            });
+            let close = o.obj.Close(OLECLOSE_NOSAVE);
+            let notes = app_notes();
+            let gone = wait_no_server(Duration::from_secs(15));
+            r.check(
+                "17",
+                click && held && picture_ok && took < Duration::from_secs(10) && notes_after_picture.contains("flush seen") && notes_after_picture.contains("update 1 sent") && dirty && saved.is_ok() && committed.is_ok() && stored && answered && close.is_ok() && !notes.contains("answer 1 failed") && o.site.calls.get() == 0 && o.site.closed.get() == 1 && gone,
+                &format!("GetData(cf=14) first: {} in {} ms; IsDirty S_OK {dirty}; Save {}; Native after the save is v1 {stored}; ok answered {answered}; Close(NOSAVE) {}; SaveObject x{}; OnClose x{}; application: [{}]; server ended {gone}", if picture_ok { "OK".to_string() } else { "failed".to_string() }, took.as_millis(), hex(&saved), hex(&close), o.site.calls.get(), o.site.closed.get(), notes.replace('\n', " | ")),
+            );
+            o.release();
+        }
+    }
+
+    /// The question of Word, then « Save » (A2): `IsDirty` S_OK, the update comes and is
+    /// held, then Word saves: `IsDirty` S_OK again, the save in place stores it and
+    /// `SaveCompleted` answers `ok`. `SaveObject` is never called.
+    fn scenario_question_save(r: &mut Report) {
+        unsafe {
+            let Some((o, click, held)) = open_holding(r, "18", "sf-question-save.stg") else {
+                return;
+            };
+            let persist: IPersistStorage = o.obj.cast().unwrap();
+            let dirty = pump_until(Duration::from_secs(5), || persist.IsDirty() == S_OK);
+            let sent = pump_until(Duration::from_secs(10), || {
+                app_notes().contains("update 1 sent")
+            });
+            pump_until(Duration::from_millis(1500), || false);
+            let calls_before = o.site.calls.get();
+            let unchanged_before = read_native(&o.stg) == ORIGINAL;
+            let dirty_again = persist.IsDirty() == S_OK;
+            let saved = OleSave(&persist, &o.stg, true).and_then(|()| persist.SaveCompleted(None));
+            let committed = o.stg.Commit(STGC_DEFAULT.0 as u32);
+            let stored = read_native(&o.stg) == v(1);
+            let answered = pump_until(Duration::from_secs(10), || {
+                app_notes().contains("answer 1 ok")
+            });
+            let close = o.obj.Close(OLECLOSE_NOSAVE);
+            let notes = app_notes();
+            let gone = wait_no_server(Duration::from_secs(15));
+            r.check(
+                "18",
+                click && held && dirty && sent && calls_before == 0 && unchanged_before && dirty_again && saved.is_ok() && committed.is_ok() && stored && answered && close.is_ok() && notes.contains("finish seen") && !notes.contains("answer 1 failed") && o.site.calls.get() == 0 && o.site.closed.get() == 1 && gone,
+                &format!("IsDirty S_OK {dirty}; update sent {sent}; before Save: SaveObject x{calls_before}, document unchanged {unchanged_before}; IsDirty S_OK {dirty_again}; Save {}; Native after the save is v1 {stored}; ok answered {answered}; Close(NOSAVE) {}; SaveObject x{}; OnClose x{}; application: [{}]; server ended {gone}", hex(&saved), hex(&close), o.site.calls.get(), o.site.closed.get(), notes.replace('\n', " | ")),
+            );
+            o.release();
+        }
+    }
+
+    /// The question of Word, then « Cancel »: `IsDirty` S_OK, the update comes and is held,
+    /// and nothing follows. After 60 s it goes by `SaveObject` like an update of Ctrl+S and is
+    /// answered `ok`. About 70 s: run only when named (`container.exe 19`).
+    fn scenario_question_cancel(r: &mut Report) {
+        unsafe {
+            let Some((o, click, held)) = open_holding(r, "19", "sf-question-cancel.stg") else {
+                return;
+            };
+            let persist: IPersistStorage = o.obj.cast().unwrap();
+            let dirty = pump_until(Duration::from_secs(5), || persist.IsDirty() == S_OK);
+            let sent = pump_until(Duration::from_secs(10), || {
+                app_notes().contains("update 1 sent")
+            });
+            pump_until(Duration::from_secs(30), || false);
+            let calls_at_30s = o.site.calls.get();
+            let answered = pump_until(Duration::from_secs(50), || {
+                app_notes().contains("answer 1 ok")
+            });
+            let stored = read_native(&o.stg) == v(1);
+            let close = o.obj.Close(OLECLOSE_SAVEIFDIRTY);
+            let notes = app_notes();
+            let gone = wait_no_server(Duration::from_secs(15));
+            r.check(
+                "19",
+                click && held && dirty && sent && calls_at_30s == 0 && answered && stored && o.site.calls.get() == 1 && close.is_ok() && !notes.contains("answer 1 failed") && !notes.contains("no final answer") && gone,
+                &format!("IsDirty S_OK {dirty}; update sent {sent}; SaveObject x{calls_at_30s} after 30 s; ok answered {answered}; Native v1 {stored}; SaveObject x{}; Close {}; application: [{}]; server ended {gone}", o.site.calls.get(), hex(&close), notes.replace('\n', " | ")),
+            );
+            o.release();
+        }
+    }
+
     pub fn main() {
         unsafe {
             let _ = OleInitialize(None);
@@ -1191,6 +1370,18 @@ mod imp {
         }
         if wants("15") {
             scenario_copy_while_pending(&mut r);
+        }
+        if wants("16") {
+            scenario_question_dont_save(&mut r);
+        }
+        if wants("17") {
+            scenario_picture_first(&mut r);
+        }
+        if wants("18") {
+            scenario_question_save(&mut r);
+        }
+        if wants("19") && !selected.is_empty() {
+            scenario_question_cancel(&mut r);
         }
         if wants("10") && !selected.is_empty() {
             scenario_paste(&mut r);

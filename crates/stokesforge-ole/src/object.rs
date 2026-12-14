@@ -56,6 +56,11 @@ const FINISH_WAIT: Duration = Duration::from_secs(20);
 /// How long `IPersistStorage::Save` waits for the application to send its
 /// unsent changes (#579). Past it, the last accepted state is stored.
 const FLUSH_WAIT: Duration = Duration::from_secs(10);
+/// How long an update that answered a `flush` of `IsDirty` or `GetData` waits
+/// for the document's own save (or its `Close`) before it is put into the
+/// document by `SaveObject`, the way an update of Ctrl+S is (#579: the user
+/// may have answered « Cancel » to the question of Word).
+const HOLD_FOR: Duration = Duration::from_secs(60);
 
 /// Objects alive, locks of the class factory, edit sessions not yet over.
 static OBJECTS: AtomicI32 = AtomicI32::new(0);
@@ -220,10 +225,22 @@ struct State {
     /// `flush` was written for the current `pending` and not served yet:
     /// `IsDirty` (asked several times by one save) writes it once.
     flush_asked: bool,
-    /// The update installed during a flushing `Save`, with the time of the last
-    /// `wait`: answered `ok` by `SaveCompleted`, `failed document-closed` by a
-    /// `Close(NOSAVE)` that comes first.
+    /// `IsDirty` wrote a `flush` that the application has not served yet: the
+    /// update that answers it is held like one taken inside `Save` (#579).
+    flush_out: bool,
+    /// The update that answered a `flush` (of `Save`, `IsDirty` or `GetData`),
+    /// installed and not yet in the document, with the time of the last `wait`:
+    /// answered `ok` by the `SaveCompleted` of a save in place, `failed
+    /// document-closed` by a `Close(NOSAVE)` that comes first. Never put into
+    /// the document by `SaveObject` before `HOLD_FOR`: the container may be
+    /// asking « Save? » and the answer may be « Don't save » (Word, third trial).
     flush_taken: Option<(u64, Instant)>,
+    /// When the update of `flush_taken` was installed.
+    held_since: Option<Instant>,
+    /// The last `Save` was in place (`fSameAsLoad`): its `SaveCompleted` stores
+    /// the update held. A copy elsewhere (`fSameAsLoad` FALSE, no new storage)
+    /// does not.
+    save_in_place: bool,
     /// `OleSave` for a copy (Embed Source): never flushes, never answers `ok`.
     internal_save: bool,
 }
@@ -262,7 +279,10 @@ impl GraphObject {
                 ended: false,
                 flushing: false,
                 flush_asked: false,
+                flush_out: false,
                 flush_taken: None,
+                held_since: None,
+                save_in_place: false,
                 internal_save: false,
             }),
         }
@@ -317,6 +337,10 @@ fn with_session<R>(me: &Me, f: impl FnOnce(&mut Session) -> R) -> Option<R> {
 /// One pass over the transport: events, answers, retries, the end.
 fn process(me: &Me) {
     let _guard = DepthGuard::enter();
+    // Looked at BEFORE the poll: the application writes its update, then
+    // removes `flush`; gone already, the update that served it (if any) is in
+    // this poll.
+    let flush_file = with_session(me, |s| s.link.dir().join("flush").exists()).unwrap_or(false);
     let events = with_session(me, |s| s.link.poll()).unwrap_or_default();
     for event in events {
         match event {
@@ -331,9 +355,14 @@ fn process(me: &Me) {
             }
         }
     }
+    if !flush_file {
+        // Served with nothing to send, or by an update of this poll.
+        me.st.borrow_mut().flush_out = false;
+    }
     let flushing = me.st.borrow().flushing;
     if !flushing {
         retry_due(me);
+        hold_over(me);
     }
     renew_flush_wait(me);
     let (exited, retrying, closing, ended) = {
@@ -392,21 +421,49 @@ fn renew_flush_wait(me: &Me) {
     }
 }
 
+/// An update held for the document's save that waited `HOLD_FOR` in vain (no
+/// save, no close: « Cancel » in the container): it goes by `SaveObject`.
+fn hold_over(me: &Me) {
+    let due = {
+        let st = me.st.borrow();
+        let idle = !st.flushing && !st.save_pending && !st.closing && !st.ended;
+        st.flush_taken
+            .filter(|_| idle && st.held_since.is_some_and(|t| t.elapsed() >= HOLD_FOR))
+            .map(|(n, _)| n)
+    };
+    if let Some(n) = due {
+        me.st.borrow_mut().flush_taken = None;
+        log(|| format!("update {n} held in vain: SaveObject"));
+        let now = Instant::now();
+        try_save(me, n, now, now);
+    }
+}
+
 // ---------- updates ----------
 
 fn on_update(me: &Me, mut update: Update) {
     let n = update.n;
-    let gone = {
+    let (gone, nosave) = {
         let st = me.st.borrow();
-        st.ended || st.session.as_ref().is_none_or(|s| s.gone)
+        (
+            st.ended || st.session.as_ref().is_none_or(|s| s.gone),
+            st.closing_nosave,
+        )
     };
     if gone {
         let _ = with_session(me, |s| s.link.failed(n, "document-closed"));
         return;
     }
+    if nosave {
+        // The document closes without saving: nothing is put into it, not even
+        // by `SaveObject` (a container would store it in a document it then
+        // drops). The application keeps the work.
+        finish_failed(me, n, "document-closed", false);
+        return;
+    }
     // Keep the previous state, install the new one.
     let new_preview = update.emf.take();
-    let extent_changed = {
+    let (extent_changed, hold, flushing) = {
         let mut st = me.st.borrow_mut();
         let old_extent = st.extent;
         let new_extent = same_width(old_extent, update.size);
@@ -423,6 +480,7 @@ fn on_update(me: &Me, mut update: Update) {
         // The picture handed out says the same size as the extent reported.
         let new_preview = new_preview.map(|emf| picture::with_extent(&emf, new_extent));
         let flushing = st.flushing;
+        let hold = flushing || st.flush_out;
         let previous = Previous {
             envelope: std::mem::replace(&mut st.envelope, update.envelope),
             preview: std::mem::replace(&mut st.preview, new_preview),
@@ -431,16 +489,19 @@ fn on_update(me: &Me, mut update: Update) {
         };
         st.previous = Some(previous);
         st.dirty = true;
-        if flushing {
-            // Taken for the `Save` that asked for it: it stores it and
-            // `SaveCompleted` answers.
+        if hold {
+            // It answers a `flush` of ours: held for the document's own save,
+            // whose `SaveCompleted` answers (a `Save` stores it, an `IsDirty` or a
+            // `GetData` waits for one).
             st.flush_taken = Some((n, Instant::now()));
+            st.held_since = Some(Instant::now());
             st.flush_asked = false;
+            st.flush_out = false;
         }
-        new_extent != old_extent
+        (new_extent != old_extent, hold, flushing)
     };
     send_data_change(me);
-    if me.st.borrow().flushing {
+    if flushing {
         // We are inside the document's own save: no layout request, no `SaveObject`.
         log(|| format!("update {n} installed for the save under way"));
         return;
@@ -451,6 +512,12 @@ fn on_update(me: &Me, mut update: Update) {
             let result = unsafe { site.RequestNewObjectLayout() };
             log(|| format!("RequestNewObjectLayout = {}", code(&result)));
         }
+    }
+    if hold {
+        // No `SaveObject`: the container asked `IsDirty` or the picture, it is
+        // saving or asking « Save? »; its answer decides.
+        log(|| format!("update {n} held for the document's save"));
+        return;
     }
     let now = Instant::now();
     try_save(me, n, now, now);
@@ -769,6 +836,16 @@ impl GraphObject_Impl {
                 finish_failed(&me, n, cause, false);
             }
         }
+        // Closing with a save while an update is held for it: stored now, so
+        // that the application has its `ok` before it is asked to finish.
+        if save && me.st.borrow().flush_taken.is_some() {
+            save_object(&me);
+            let left = me.st.borrow_mut().flush_taken.take();
+            if let Some((n, _)) = left {
+                // The container did not call our `Save`: stored nowhere.
+                finish_failed(&me, n, "not-saved", false);
+            }
+        }
         let running = {
             let st = me.st.borrow();
             st.session.as_ref().is_some_and(|s| !s.exited && !s.gone)
@@ -987,6 +1064,15 @@ impl GraphObject_Impl {
             if wanted.dwAspect != DVASPECT_CONTENT.0 {
                 return Err(fail(DV_E_DVASPECT));
             }
+            // The picture is asked while the application holds changes: they
+            // come first (#579). Word asks it at the start of its own save,
+            // before `IsDirty` and `Save` (third trial, A4 and A5: the file
+            // kept the old picture with the new data); PowerPoint just before
+            // `Close`. The update is held for that save like one `Save` takes.
+            if matches!(cf, CF_ENHMETAFILE | CF_METAFILEPICT) && flush_wanted(&me, true) {
+                let taken = flush_and_wait(&me);
+                log(|| format!("picture asked with changes held: update {taken:?}"));
+            }
             let (preview, extent) = {
                 let st = self.st.borrow();
                 (st.preview.clone(), st.extent)
@@ -1109,6 +1195,7 @@ impl IPersistStorage_Impl for GraphObject_Impl {
                 dirty = true;
                 if first {
                     asked = st.session.as_ref().is_some_and(|s| s.link.flush().is_ok());
+                    st.flush_out |= asked;
                 }
             }
             st.flush_asked = held;
@@ -1199,6 +1286,7 @@ impl IPersistStorage_Impl for GraphObject_Impl {
             let mut st = self.st.borrow_mut();
             st.save_pending = true;
             st.saves += 1;
+            st.save_in_place = fsameasload.as_bool();
             if fsameasload.as_bool() {
                 st.dirty = false;
             }
@@ -1216,8 +1304,10 @@ impl IPersistStorage_Impl for GraphObject_Impl {
                     st.dirty = false;
                 }
                 st.save_pending = false;
-                // A copy (Embed Source) answers nothing.
-                if st.internal_save {
+                // A copy (Embed Source, or any save elsewhere that keeps the
+                // storage) answers nothing.
+                let stored = st.save_in_place || pstgnew.as_ref().is_some();
+                if st.internal_save || !stored {
                     None
                 } else {
                     st.flush_taken.take()

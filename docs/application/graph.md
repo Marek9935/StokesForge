@@ -543,10 +543,21 @@ lock or on the interface thread.
   is NOT cancelled (unlike `finish`). The file is removed once the update is announced
   (`update.txt`) or when the state says none is coming (`LinkEnds::flush_over`: nothing to
   send, an update already in flight, the graph deleted, over the cap, the caller gone). A
-  refused flush says the usual message and writes NO `finished.txt`. The server stores
-  that update into Word's storage and answers `ok` from `SaveCompleted`; Word's "Don't
-  save" never calls `Save`, so the update that comes with `Close(NOSAVE)` is answered
-  `failed document-closed` as before: the window stays with the work. A change made
+  refused flush says the usual message and writes NO `finished.txt`. The picture
+  formats of `GetData` (cf=14, cf=3) also flush and wait first: Word asks the picture at
+  the start of its own save, before `IsDirty` and `Save`, and PowerPoint just before
+  `Close` (third Windows trial: the file kept the old picture beside the new data).
+  An update that answers a flush (of `Save`, `IsDirty` or `GetData`) is installed
+  (the document shows it) but **held**: no `SaveObject`, because Word asks `IsDirty`
+  before its « Save? » question and the answer may be « Don't save ». The
+  `SaveCompleted` of a save in place (or into a new storage) answers it `ok`; a
+  `Close(NOSAVE)` answers it `failed document-closed` and the window stays with the
+  work; a `Close` that saves stores it first (`SaveObject`, then `finish`); held 60 s
+  with none of these (« Cancel »), it goes by `SaveObject` like an update of Ctrl+S
+  (`HOLD_FOR`). During a `Close(NOSAVE)` no update is ever put into the document, not
+  even by `SaveObject`. PowerPoint calls `Close(SAVEIFDIRTY)` BEFORE its question, so
+  its « Don't save » cannot be told from « Save »: the update is delivered and the
+  application closes (an open limit). A change made
   less than about 0.5 s (one tick, one look of the transport, one look of the server)
   before Word saves may be missed. PowerPoint: a graph scaled down takes its full size
   back when its height changes (it never tells the server the shape's size).
