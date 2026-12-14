@@ -147,6 +147,19 @@ Ctrl + wheel is not taken.
 
 **Drag past the edge (#535).** As in a spreadsheet, the pointer is never held or locked during a selection drag (no gesture of the Page Layout Mode locks it either, #512): it may leave the grid and even the window, and the system cursor is untouched. The signed distance of the pointer past an edge of the grid viewport (0 inside) sets the scroll **speed** on that axis (`stokesforge_app_state::grid_autoscroll` over the pure `stokesforge_render::edge_push`: `SPEED_PER_PUSH` points per second per point of distance, capped at `MAX_SPEED`, times the frame time, at most `MAX_FRAME_TIME`): the further past the edge, the faster, and the grid keeps scrolling with the hand still. Back over the grid the scroll stops and the hovered cell extends the selection as in a plain drag. Axes follow the zone the drag started in (a cell: both; a letter or header field: horizontal; a row number: vertical). Past the last row or column nothing is added. A click never scrolls, nor a drag of columns or rows onto a graph, a text drag in a cell editor or a column resize.
 
+## The list of the graphs of a document (#578)
+
+Source: `app/document_graphs.rs` (rows painted like the trees above, with a
+thumbnail; the window is the **Open from Document** `Choice` of
+`docs/windows.md`). A row that cannot be read answers nothing.
+
+| Gesture | On | Effect |
+|---|---|---|
+| Click | row | selects the graph (the accent strip of a list row) |
+| Double-click | row | opens that graph: the same as selecting it and pressing Open (unsaved-work question first) |
+| ↑, ↓ | list | selects the previous or next readable row, without wrapping |
+| Enter, Esc | window | Open (the main button of the footer), Cancel |
+
 ## The trees: Object Manager and Project Manager
 
 Sources: `app/object_manager_ui.rs`, `app/list_row.rs`, `app/reorder_list.rs`,
