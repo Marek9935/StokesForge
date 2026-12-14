@@ -1836,6 +1836,103 @@ class TestHookNews(WaitBase):
         e.update(env)
         return self.run_cli("hook-news", env=e, stdin=json.dumps({"session_id": sid}))
 
+    # ---- #624: a resumed session re-takes its issues at SessionStart
+    def start(self, sid, event="SessionStart", source="resume", pid=None, **env):
+        e = {"CLAUDE_PROJECT_DIR": self.repo}
+        if pid:
+            e["CLAUDE_PID"] = str(pid)
+        e.update(env)
+        data = {"session_id": sid, "hook_event_name": event}
+        if source:
+            data["source"] = source
+        return self.run_cli("hook-news", env=e, stdin=json.dumps(data))
+
+    def child(self):
+        c = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(lambda: (c.kill(), c.wait()))
+        return c
+
+    def dead_owner(self, sid="S1"):
+        c = subprocess.Popen(["sleep", "60"])
+        o = {"session": sid, "pid": c.pid, "pid_start": suivi.pid_start(c.pid), "at": time.time() - 100}
+        c.kill()
+        c.wait()
+        return o
+
+    def ended(self, sid="S1"):
+        os.makedirs(os.path.join(self.state, "ended"), exist_ok=True)
+        p = os.path.join(self.state, "ended", sid)
+        open(p, "w").close()
+        os.utime(p, (time.time() - 5, time.time() - 5))
+
+    def test_session_start_resume_re_takes_the_owner_with_the_new_process(self):
+        self.put(1, colour=C[0], owner=self.dead_owner())
+        self.ended()
+        b = self.child()
+        self.assertEqual(self.held(), [])
+        r = self.start("S1", pid=b.pid)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.rec(1)["owner"]["pid"], b.pid)
+        self.assertEqual(self.rec(1)["colour"], C[0])
+        self.assertEqual(self.held(), ["agent"])
+
+    def test_refresh_keeps_line_and_since(self):
+        self.put(1, colour=C[0], owner=self.dead_owner(), line="PostX", since="2026-10-01T10:00:00")
+        b = self.child()
+        self.start("S1", pid=b.pid)
+        r = self.rec(1)
+        self.assertEqual((r["owner"]["pid"], r["line"], r["since"]), (b.pid, "PostX", "2026-10-01T10:00:00"))
+
+    def test_refresh_touches_only_open_records_of_the_session(self):
+        self.put(1, colour=C[0], owner=self.dead_owner("S2"))
+        self.put(2, colour=None, last_colour=C[1], owner=self.dead_owner("S1"), done_at="2026-11-01")
+        self.put(3, colour=None, last_colour=C[2], owner=self.dead_owner("S1"), paused={"at": 1, "by": "x", "worktrees": []})
+        before = self.snapshot()
+        self.start("S1", pid=self.child().pid)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_refresh_gives_up_when_the_lock_is_held(self):
+        self.put(1, colour=C[0], owner=self.dead_owner())
+        os.makedirs(os.path.join(self.root, ".colour.lock"))
+        before = self.snapshot()
+        t = time.time()
+        r = self.start("S1", pid=self.child().pid)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertLess(time.time() - t, 3.5)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_refresh_ignores_an_unsafe_or_empty_session_id(self):
+        self.put(1, colour=C[0], owner=self.dead_owner("../x"))
+        before = self.snapshot()
+        for sid in ("../x", ""):
+            r = self.start(sid, pid=self.child().pid)
+            self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_user_prompt_submit_does_not_refresh(self):
+        self.put(1, colour=C[0], owner=self.dead_owner())
+        before = self.snapshot()
+        r = self.start("S1", event="UserPromptSubmit", source=None, pid=self.child().pid)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_refresh_takes_another_colour_when_its_own_was_taken(self):
+        self.put(1, colour=C[0], owner=self.dead_owner())
+        self.put(2, colour=C[0], owner=self.live_owner("S2"))
+        b = self.child()
+        self.start("S1", pid=b.pid)
+        self.assertEqual((self.rec(1)["colour"], self.rec(1)["owner"]["pid"]), (C[1], b.pid))
+
+    def test_refresh_leaves_the_record_paused_when_all_six_colours_are_taken(self):
+        self.put(1, colour=C[0], owner=self.dead_owner())
+        for i, c in enumerate(C):
+            self.put(10 + i, colour=c, owner=self.live_owner("S%d" % (10 + i)))
+        before = self.snapshot()
+        r = self.start("S1", pid=self.child().pid)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.snapshot(), before)
+        self.assertIn("#1: all colours are taken, the issue stays paused: scripts/chantier.sh 1", r.stdout)
+
     def test_bad_json_or_no_state_is_silent_exit_zero(self):
         for stdin in ("", "not json", "[]", '{"x": 1}'):
             r = self.run_cli("hook-news", env={"CLAUDE_PROJECT_DIR": self.repo}, stdin=stdin)
