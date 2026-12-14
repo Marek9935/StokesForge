@@ -560,7 +560,13 @@ lock or on the interface thread.
   application closes (an open limit). A change made
   less than about 0.5 s (one tick, one look of the transport, one look of the server)
   before Word saves may be missed. PowerPoint: a graph scaled down takes its full size
-  back when its height changes (it never tells the server the shape's size).
+  back when its height changes (it never tells the server the shape's size). When the
+  size changes the server sends the new picture and NO `RequestNewObjectLayout`:
+  PowerPoint resized the shape for the request and again for the picture, so a change
+  of height counted twice (240 x 150 pt became 241.5 x 216.75 instead of 240 x 180;
+  a pasted 480 x 360 graph sent at 480 x 240 became 463.25 x 231.6). Measured by COM
+  in PowerPoint and Word 2024: without the request both take the new size once (Word
+  is the same either way, the width kept).
 - While a long recalculation has not reached the snapshot (`applied_revision`
   ahead), a send is deferred (status "sending") and goes by itself, once, when it
   ends (`release_deferred_send`, from `finish_recalc` and `poll_object_link`);

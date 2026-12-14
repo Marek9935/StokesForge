@@ -463,7 +463,7 @@ fn on_update(me: &Me, mut update: Update) {
     }
     // Keep the previous state, install the new one.
     let new_preview = update.emf.take();
-    let (extent_changed, hold, flushing) = {
+    let (hold, flushing) = {
         let mut st = me.st.borrow_mut();
         let old_extent = st.extent;
         let new_extent = same_width(old_extent, update.size);
@@ -498,7 +498,7 @@ fn on_update(me: &Me, mut update: Update) {
             st.flush_asked = false;
             st.flush_out = false;
         }
-        (new_extent != old_extent, hold, flushing)
+        (hold, flushing)
     };
     send_data_change(me);
     if flushing {
@@ -506,13 +506,11 @@ fn on_update(me: &Me, mut update: Update) {
         log(|| format!("update {n} installed for the save under way"));
         return;
     }
-    if extent_changed {
-        let site = me.st.borrow().client.clone();
-        if let Some(site) = site {
-            let result = unsafe { site.RequestNewObjectLayout() };
-            log(|| format!("RequestNewObjectLayout = {}", code(&result)));
-        }
-    }
+    // No `RequestNewObjectLayout` when the extent changes: PowerPoint resizes the
+    // shape for it AND again for the new picture, so the change of height counts
+    // twice (240 x 150 pt became 241.5 x 216.75 instead of 240 x 180, measured by
+    // COM in PowerPoint 2024). Without it PowerPoint and Word both take the new
+    // picture's size once (Word: same result either way).
     if hold {
         // No `SaveObject`: the container asked `IsDirty` or the picture, it is
         // saving or asking « Save? »; its answer decides.
@@ -764,6 +762,10 @@ fn flush_wanted(me: &Me, same_as_load: bool) -> bool {
             && !st.flushing
             && st.in_flight.is_none()
             && st.flush_taken.is_none()
+            // An update installed and not yet answered: the application's
+            // `pending` waits for that answer, there is nothing more to ask
+            // (PowerPoint asks the picture inside our `SendOnDataChange`).
+            && st.previous.is_none()
             && st.session.as_ref().is_some_and(|s| !s.exited && !s.gone)
     };
     possible && with_session(me, |s| s.link.pending()).unwrap_or(false)

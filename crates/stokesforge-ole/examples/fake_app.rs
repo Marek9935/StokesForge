@@ -12,7 +12,8 @@
 //! (nothing pending: ends on `finish`), `finish-sends-refuse` (an update when
 //! `finish` comes; if it is answered `failed`, refuses to finish and keeps its
 //! folder until `gone`: what the application does with a document closed),
-//! `flush-sends` (holds an unsent change: writes `pending`, sends its update, with a
+//! `sample-update` (one update with `sample.emf` and `sample-size.txt`, for a trial in a real
+//! container), `flush-sends` (holds an unsent change: writes `pending`, sends its update, with a
 //! `preview.emf`, about 0.3 s after
 //! a `flush` (the file is removed once announced) or when `finish` comes, drops `pending` once
 //! the update is answered `ok`; answered `failed`, refuses to finish and keeps its folder until
@@ -292,6 +293,34 @@ fn main() {
                 if name == "finish" {
                     break;
                 }
+            }
+        }
+        "sample-update" => {
+            // For a trial in a real container (#579): one update 2 s after the start, the
+            // envelope unchanged, the picture `sample.emf` and the size `sample-size.txt`
+            // (points) beside the executable, as the application sends them; then `finish`.
+            std::thread::sleep(Duration::from_secs(2));
+            let tmp = folder.join("update-1.tmp");
+            let _ = fs::create_dir(&tmp);
+            let _ = fs::write(tmp.join("object.bin"), &envelope);
+            let _ = fs::write(
+                tmp.join("preview.svg"),
+                b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"300\" height=\"200\"/>",
+            );
+            let _ = fs::write(tmp.join("preview.png"), b"\x89PNG\r\n\x1a\n");
+            let size = fs::read_to_string(exe_dir().join("sample-size.txt")).unwrap_or_default();
+            let _ = fs::write(tmp.join("size.txt"), size);
+            if let Ok(emf) = fs::read(exe_dir().join("sample.emf")) {
+                let _ = fs::write(tmp.join("preview.emf"), emf);
+            }
+            let _ = fs::rename(&tmp, folder.join("update-1"));
+            let _ = fs::write(folder.join("update.txt.tmp"), "1");
+            let _ = fs::rename(folder.join("update.txt.tmp"), folder.join("update.txt"));
+            note("update 1 sent");
+            wait_answer(&folder, 1, long);
+            match wait_request(&folder, &["finish", "gone"], long) {
+                Some(name) => note(&format!("{name} seen")),
+                None => note("no request"),
             }
         }
         "refuse" => {

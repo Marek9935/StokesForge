@@ -418,12 +418,15 @@ mod imp {
                 && o.site.on_save.get() >= updates
                 && (1..=updates).all(|n| notes.contains(&format!("answer {n} ok")))
                 && notes.contains("finish seen")
+                // The size changes (300 x 200 pt against the default): no layout
+                // request, PowerPoint would count the change twice.
+                && o.site.layouts.get() == 0
                 && gone;
             r.check(
                 label,
                 ok,
                 &format!(
-                    "DoVerb {}; OnShowWindow(TRUE) x{shown}; SaveObject saved x{} (wanted {updates}); Native {} bytes before Close (expected v{updates} {}); Close {} in {} ms; OnClose x{}; OnShowWindow(FALSE) x{}; OnSave x{}; application: [{}]; server ended {gone}",
+                    "DoVerb {}; OnShowWindow(TRUE) x{shown}; SaveObject saved x{} (wanted {updates}); Native {} bytes before Close (expected v{updates} {}); Close {} in {} ms; OnClose x{}; OnShowWindow(FALSE) x{}; OnSave x{}; RequestNewObjectLayout x{}; application: [{}]; server ended {gone}",
                     hex(&click),
                     o.site.saves.get(),
                     native_before_close.len(),
@@ -433,6 +436,7 @@ mod imp {
                     o.site.closed.get(),
                     o.site.hidden.get(),
                     o.site.on_save.get(),
+                    o.site.layouts.get(),
                     notes.replace('\n', " | ")
                 ),
             );
