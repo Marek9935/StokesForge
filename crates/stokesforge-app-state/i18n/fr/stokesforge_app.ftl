@@ -20,7 +20,7 @@ window-title-detached = StokesForge — { $name }
 project-open-title = Ouvrir un projet
 project-save-title = Enregistrer le projet
 project-file-filter = Projet StokesForge
-project-open-filter = Projet ou image avec données
+project-open-filter = Projet, image avec données ou document
 
 ## Menus et actions (#42)
 
@@ -678,9 +678,9 @@ error-file-too-large = { $path } est trop volumineux pour être ouvert ({ $size 
 error-file-corrupt = { $path } est endommagé : { $detail }
 error-file-invalid-project = { $path } ne contient pas de projet valide : { $detail }
 error-file-unknown-feature = { $path } utilise des fonctions d'une version plus récente de StokesForge ({ $detail })
-error-graph-data-newer = Cette image vient d'une version plus récente de StokesForge
+error-graph-data-newer = Ces données viennent d'une version plus récente de StokesForge
 error-graph-data-too-large = Les données dépassent { $limit } Mio
-error-graph-data-damaged = Les données de cette image sont abîmées : { $detail }
+error-graph-data-damaged = Les données sont abîmées : { $detail }
 error-figure-newer = { $path } contient des données d’une version plus récente de StokesForge : mettez StokesForge à jour pour l’ouvrir
 error-figure-too-large = Les données de { $path } dépassent { $limit } Mio
 error-figure-damaged = Les données de { $path } sont abîmées : { $detail }
@@ -2358,6 +2358,23 @@ recovery-delete = Supprimer
     .hint = Supprime la copie de secours ; cette action ne peut pas être annulée
 recovery-delete-title = Supprimer la copie de secours
 recovery-delete-confirm = Supprimer la copie de secours de « { $name } » ? Cette action ne peut pas être annulée.
+document-graphs-title = Ouvrir depuis un document
+document-graphs-message = { $file } contient { $count } graphiques. Choisissez celui à ouvrir comme nouveau projet.
+document-graphs-slide = Diapositive { $number }
+document-graphs-copies = { $count } exemplaires
+document-graphs-damaged = Graphique illisible
+document-graphs-open = Ouvrir
+    .hint = Ouvre le graphique choisi comme nouveau projet ; le document n'est pas modifié (Entrée)
+document-graphs-none-selectable = Aucun de ces graphiques n'est lisible
+status-document-opened = « { $name } » de { $path } ouvert dans un nouveau projet
+status-document-opened-slide = « { $name } » de la diapositive { $slide } de { $path } ouvert dans un nouveau projet
+error-document-no-graph = { $path } ne contient aucun graphique enregistré par StokesForge
+error-document-unreadable-parts = { $count ->
+    [one] 1 partie du document n'a pas pu être lue
+   *[other] { $count } parties du document n'ont pas pu être lues
+}
+error-document-drop-several = Déposez seul un document
+error-document-drop-busy = Terminez ce qui est ouvert ou en cours, puis déposez à nouveau le document
 help-area-general = Général
 help-area-workbook = Classeur
 help-area-graph = Graphique
