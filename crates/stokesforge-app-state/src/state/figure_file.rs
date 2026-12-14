@@ -45,9 +45,9 @@ impl AppState {
         self.opened_figure_graph.take()
     }
 
-    /// The data bytes of the image `path`, `None` when it carries none. A file
-    /// over the opening cap is refused like a project.
-    fn figure_payload(&self, path: &Path) -> Result<Option<Vec<u8>>, String> {
+    /// The bytes of the file `path`. A file over the opening cap is refused
+    /// like a project.
+    pub(super) fn read_capped(&self, path: &Path) -> Result<Vec<u8>, String> {
         let io = |source| {
             errors::file::error_message(&PersistenceError::Io {
                 path: path.to_path_buf(),
@@ -63,7 +63,12 @@ impl AppState {
                 limit,
             }));
         }
-        let bytes = std::fs::read(path).map_err(io)?;
+        std::fs::read(path).map_err(io)
+    }
+
+    /// The data bytes of the image `path`, `None` when it carries none.
+    fn figure_payload(&self, path: &Path) -> Result<Option<Vec<u8>>, String> {
+        let bytes = self.read_capped(path)?;
         extract(&bytes).map_err(|error| errors::graph_payload::open_message(&error, path))
     }
 

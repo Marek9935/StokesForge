@@ -78,7 +78,10 @@ fn open(s: &mut Setup, which: OpenDialog) {
         // recovery copies, column in use): covered by the exhaustive `kind`.
         // The Origin chooser needs a file read on the background thread:
         // `shell.rs` (`dropping_an_opj_opens_the_chooser_and_runs_no_command`).
+        // The list of the graphs of a document needs a document built with a
+        // zip: `office_document_open.rs` (#578).
         OpenDialog::LowR2List
+        | OpenDialog::DocumentGraphs
         | OpenDialog::ColumnUse
         | OpenDialog::Recovery
         | OpenDialog::OriginImport => unreachable!(),

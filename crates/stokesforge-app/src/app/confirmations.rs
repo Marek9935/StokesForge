@@ -286,7 +286,9 @@ fn script_drop_dialog(ctx: &egui::Context, path: &std::path::Path, actions: &mut
 fn unsaved_dialog(ctx: &egui::Context, gesture: &UnsavedGesture, actions: &mut Vec<Action>) {
     let question = match gesture {
         UnsavedGesture::NewProject => tr!("unsaved-new"),
-        UnsavedGesture::Open(_) | UnsavedGesture::OpenRecovery(_) => tr!("unsaved-open"),
+        UnsavedGesture::Open(_)
+        | UnsavedGesture::OpenRecovery(_)
+        | UnsavedGesture::OpenDocumentGraph => tr!("unsaved-open"),
         UnsavedGesture::Quit => tr!("unsaved-quit"),
     };
     let choice = match modal_save_changes(

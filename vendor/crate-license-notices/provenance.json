@@ -946,6 +946,20 @@
     ]
   },
   {
+    "repository": "cesarb/constant_time_eq",
+    "commit": "7ef12b714453a666eefa98dd6bdbf44a2731d975",
+    "license": "Apache-2.0",
+    "source_url": "https://codeberg.org/cesarb/constant_time_eq/raw/commit/7ef12b714453a666eefa98dd6bdbf44a2731d975/LICENSE-APACHE",
+    "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+    "crates": [
+      {
+        "name": "constant_time_eq",
+        "version": "0.6.2",
+        "path_in_vcs": ""
+      }
+    ]
+  },
+  {
     "repository": "AA-Turner/roman-numerals",
     "commit": "ec81337f99d8b557a6fce10f674c054050551444",
     "license": "0BSD",
