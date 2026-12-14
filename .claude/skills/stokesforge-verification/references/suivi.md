@@ -63,6 +63,7 @@ After `qcm pose` or `test add` the agent launches nothing and ends its turn; it 
 - **Card**: « L’agent écoute » / « il repart à ta réponse » (waiting), « écris-lui après ta réponse » (agent stopped), « Réponse reçue : lance #n » (paused, unread answer).
 - **Safety net**: `hook-news` (SessionStart, UserPromptSubmit) prints unread answers; `chantier.sh` runs `suivi.py news <n>` on a claim. A wait never holds a colour.
 - **Limits**: a closed terminal cannot be woken (the answer waits for the next `lance`); a real wait is not proven beyond a few minutes; the hook timeout is 72 h.
+- **Claude Desktop relaunch** (#624): the app stops every session and resumes it 1 to 2 min later (same session, new process). During that gap the card reads « En pause » and the colour may be taken. At the resume, the `SessionStart` hook (`hook-news`) re-takes the open, unpaused issues the session owns with the new process (its colour, else a free one, else it stays paused with a line), also for an old session reopened days later if no other session took the issue. The wait is **not** re-armed: an `asyncRewake` hook on `SessionStart` blocks the start (measured), and waking through the session's private messaging socket was declined (2026-12-14, form 624-1). The card then says « écris-lui après ta réponse » once the agent reads as stopped; the user's next message re-arms the wait. No manual `chantier.sh <n>` is needed any more.
 
 ## Slowness seen at the trial (#474)
 
