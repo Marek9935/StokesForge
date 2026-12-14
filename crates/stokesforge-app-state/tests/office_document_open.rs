@@ -555,4 +555,14 @@ fn time_a_big_document() {
         graph_names(&state),
         state.alert().map(|alert| &alert.message),
     );
+    for row in state.document_graphs().map(|view| view.rows).unwrap_or_default() {
+        eprintln!(
+            "  row {:?}: slide {:?}, copies {}, thumbnail {}, unreadable {:?}",
+            row.name,
+            row.slide,
+            row.copies,
+            row.thumbnail.is_some(),
+            row.unreadable,
+        );
+    }
 }
