@@ -102,6 +102,37 @@ pub fn wmf_window_ext(bytes: &[u8]) -> Option<(i32, i32)> {
     found
 }
 
+/// The same WMF with every META_SETWINDOWEXT record set to `ext` (x, y),
+/// with or without a placeable header; the length never changes. `None` when
+/// the bytes hold no such record or are cut before one.
+pub fn set_wmf_window_ext(bytes: &[u8], ext: (i32, i32)) -> Option<Vec<u8>> {
+    const SET_WINDOW_EXT: u16 = 0x020C;
+    let half = |at: usize| -> Option<u16> {
+        Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?))
+    };
+    let long = |at: usize| -> Option<u32> {
+        Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
+    };
+    let clamp = |v: i32| v.clamp(1, i32::from(i16::MAX)) as i16;
+    let mut out = bytes.to_vec();
+    let mut at = if long(0)? == 0x9AC6_CDD7 { 22 } else { 0 };
+    at += usize::from(half(at + 2)?) * 2;
+    let mut found = false;
+    while let (Some(size), Some(function)) = (long(at), half(at + 4)) {
+        if size < 3 {
+            break;
+        }
+        if function == SET_WINDOW_EXT {
+            out.get_mut(at + 6..at + 10)?;
+            out[at + 6..at + 8].copy_from_slice(&clamp(ext.1).to_le_bytes());
+            out[at + 8..at + 10].copy_from_slice(&clamp(ext.0).to_le_bytes());
+            found = true;
+        }
+        at += size as usize * 2;
+    }
+    found.then_some(out)
+}
+
 /// The same EMF reframed to `extent`: `rclFrame` becomes (0, 0, cx, cy) and
 /// `szlDevice` is scaled (x by old_cx / new_cx, y by old_cy / new_cy, rounded,
 /// at least 1) so that the drawing fills the new frame exactly: a player maps
@@ -212,6 +243,23 @@ mod tests {
         cut.truncate(cut.len() - 8);
         assert_eq!(wmf_window_ext(&cut), None);
         assert_eq!(wmf_window_ext(&[]), None);
+    }
+
+    #[test]
+    fn the_window_extent_is_rewritten_in_place() {
+        for placeable in [false, true] {
+            let before = wmf(placeable);
+            let after = set_wmf_window_ext(&before, (640, 480)).unwrap();
+            assert_eq!(after.len(), before.len());
+            assert_eq!(wmf_window_ext(&after), Some((640, 480)));
+        }
+        // Kept in 16 bits.
+        let big = set_wmf_window_ext(&wmf(false), (100_000, 0)).unwrap();
+        assert_eq!(wmf_window_ext(&big), Some((32_767, 1)));
+        let mut cut = wmf(false);
+        cut.truncate(cut.len() - 8);
+        assert_eq!(set_wmf_window_ext(&cut, (1, 1)), None);
+        assert_eq!(set_wmf_window_ext(&[], (1, 1)), None);
     }
 
     #[test]

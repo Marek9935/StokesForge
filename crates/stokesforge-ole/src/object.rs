@@ -922,56 +922,16 @@ fn object_descriptor(extent: Extent) -> Vec<u8> {
 }
 
 /// The preview as a classic metafile (for containers that ask `CF_METAFILEPICT`).
-/// `MetafilePict::Ours`: drawn into a metafile DC with no screen, window extent
-/// the extent at 96 dpi (`picture::window_ext_96`), so that a reader taking
-/// the units for 96-dpi pixels gets the right size. `Screen`: the earlier path.
+/// `MetafilePict::Ours`: window extent the extent at 96 dpi (`wmf::classic_metafile`),
+/// so that a reader taking the units for 96-dpi pixels gets the right size.
+/// `Screen`: the earlier path.
 unsafe fn metafile_picture(preview: &[u8], extent: Extent) -> Result<STGMEDIUM> {
-    let enhanced = SetEnhMetaFileBits(preview);
-    if enhanced.is_invalid() {
-        return Err(fail(E_FAIL));
-    }
-    let classic = if metafile_pict() == MetafilePict::Screen {
-        let reference = GetDC(None);
-        let size = GetWinMetaFileBits(enhanced, None, MM_ANISOTROPIC.0, reference);
-        let mut bits = vec![0u8; size as usize];
-        let written = if size > 0 {
-            GetWinMetaFileBits(enhanced, Some(&mut bits), MM_ANISOTROPIC.0, reference)
-        } else {
-            0
-        };
-        ReleaseDC(None, reference);
-        let _ = DeleteEnhMetaFile(Some(enhanced));
-        if written == 0 {
-            return Err(fail(E_FAIL));
-        }
-        SetMetaFileBitsEx(&bits)
+    let bits = if metafile_pict() == MetafilePict::Screen {
+        crate::wmf::screen_metafile(preview)
     } else {
-        let (wx, wy) = picture::window_ext_96(extent);
-        let dc = CreateMetaFileW(PCWSTR::null());
-        if dc.is_invalid() {
-            let _ = DeleteEnhMetaFile(Some(enhanced));
-            return Err(fail(E_FAIL));
-        }
-        SetMapMode(dc, MM_ANISOTROPIC);
-        let _ = SetWindowOrgEx(dc, 0, 0, None);
-        let _ = SetWindowExtEx(dc, wx, wy, None);
-        let target = RECT {
-            left: 0,
-            top: 0,
-            right: wx,
-            bottom: wy,
-        };
-        let played = PlayEnhMetaFile(dc, enhanced, &target);
-        let _ = DeleteEnhMetaFile(Some(enhanced));
-        let classic = CloseMetaFile(dc);
-        if !played.as_bool() {
-            if !classic.is_invalid() {
-                let _ = DeleteMetaFile(classic);
-            }
-            return Err(fail(E_FAIL));
-        }
-        classic
+        crate::wmf::classic_metafile(preview, extent)
     };
+    let classic = SetMetaFileBitsEx(&bits.ok_or_else(|| fail(E_FAIL))?);
     if classic.is_invalid() {
         return Err(fail(E_FAIL));
     }

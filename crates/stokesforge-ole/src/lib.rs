@@ -28,3 +28,5 @@ pub mod server;
 mod storage;
 #[cfg(windows)]
 mod trace;
+#[cfg(windows)]
+pub mod wmf;
