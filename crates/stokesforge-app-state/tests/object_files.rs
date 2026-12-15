@@ -188,7 +188,11 @@ fn ok_and_failed_answers_come_back_and_the_application_is_woken() {
         bench.event(Duration::from_secs(5)),
         Some(CallerEvent::Delivered(1))
     );
-    assert!(bench.woken.load(std::sync::atomic::Ordering::SeqCst) >= 1);
+    // The event is sent first and the wake follows on the actor thread: wait for it.
+    assert!(wait_for(|| bench
+        .woken
+        .load(std::sync::atomic::Ordering::SeqCst)
+        >= 1));
     assert!(
         !bench.path("update-1").exists(),
         "an answered update is cleaned"

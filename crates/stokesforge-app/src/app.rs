@@ -161,6 +161,7 @@ mod dialogs;
 mod document_graphs;
 pub(crate) mod empty_state;
 mod export_graph_window;
+mod extension_panel;
 mod figure_copy;
 mod file_drop;
 mod form;
@@ -517,6 +518,9 @@ pub struct StokesForgeApp {
     dialog_was_open: bool,
     /// The detached window whose action opened a dialog in this pass (#472).
     dialog_opener: Option<egui::ViewportId>,
+    /// The free windows of the open extensions (#617): a list of their own,
+    /// apart from the tabs (every tab is a node window saved in the `.stf`).
+    extension_windows: extension_panel::Windows,
 }
 
 impl StokesForgeApp {
@@ -625,6 +629,7 @@ impl StokesForgeApp {
             quit_confirmed: false,
             dialog_was_open: false,
             dialog_opener: None,
+            extension_windows: extension_panel::Windows::default(),
             screenshot: std::env::var_os(SCREENSHOT_ENV).map(std::path::PathBuf::from),
             screenshot_delay: SCREENSHOT_SETTLE_FRAMES,
         }
@@ -1020,6 +1025,11 @@ impl StokesForgeApp {
                     actions.push(Action::RunScriptFile { path });
                 }
             }
+            PickRequest::OpenExtensionFile => {
+                if let Some(path) = first {
+                    actions.push(Action::ExtensionOpen { path, sheet: None });
+                }
+            }
         }
     }
 
@@ -1231,7 +1241,11 @@ fn default_office_system(
 /// program is started and left alone; a thread waits for it so that it does not
 /// stay a zombie.
 fn open_folder_in_file_manager(folder: &std::path::Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(folder)?;
+    // A folder that is missing is created; a file that exists (the log of an
+    // extension, #617) opens in its own program.
+    if !folder.exists() {
+        std::fs::create_dir_all(folder)?;
+    }
     #[cfg(target_os = "windows")]
     let program = "explorer";
     #[cfg(target_os = "macos")]
@@ -1311,6 +1325,7 @@ impl eframe::App for StokesForgeApp {
             });
         }
         publish_saved_colors(&ctx, &self.state);
+        extension_panel::publish(&ctx, &self.state);
         let (metadata, x_prime) = self.state.workbook_header_defaults();
         grid::publish_header_row_defaults(&ctx, metadata, x_prime);
         analysis_menu::publish_last_presets(&ctx, &self.state);
@@ -1337,13 +1352,25 @@ impl eframe::App for StokesForgeApp {
         self.drain_detached_book_flags(&ctx);
         self.show_detached_graphs(&ctx);
         self.drain_detached_graph_flags(&ctx);
-        self.show_workspace(
+        let workspace = self.show_workspace(
             ui,
             active_tab,
             &mut actions,
             &mut detach_requests,
             &mut close_requests,
             &mut geometry_updates,
+        );
+        // The free windows of the extensions (#617), above the workspace.
+        let extension_graph = active_graph(active_tab_kind(active_tab));
+        let extension_sheet = self
+            .active_book()
+            .and_then(|book| self.state.selected_sheet_in(book));
+        self.show_extension_windows(
+            &ctx,
+            workspace,
+            extension_graph,
+            extension_sheet,
+            &mut actions,
         );
 
         for (tab, rect) in geometry_updates {
@@ -1419,6 +1446,15 @@ impl StokesForgeApp {
             self.floating_tabs.push(tab);
         }
         self.detach_tab(tab);
+    }
+
+    /// For the bench: the graph starts as a floating window of the main one.
+    #[doc(hidden)]
+    pub fn bench_open_graph(&mut self, graph: NodeId) {
+        let tab = Tab::Graph(graph);
+        if !self.floating_tabs.contains(&tab) {
+            self.floating_tabs.push(tab);
+        }
     }
 
     /// For the bench: the workbook starts detached into its own window.

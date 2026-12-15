@@ -42,11 +42,13 @@
 pub mod app;
 pub mod app_logo;
 pub mod color_picker;
+pub mod extension_host;
 pub mod field_state;
 pub mod font_list;
 pub mod icons;
 pub mod list_frame;
 pub mod number_field;
+pub mod slider_field;
 pub mod theme;
 pub mod toolbar;
 pub mod tree_lines;

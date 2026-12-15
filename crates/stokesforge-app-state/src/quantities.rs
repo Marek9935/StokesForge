@@ -386,3 +386,53 @@ pub fn free_position(unit: crate::length_unit::LengthUnit) -> Quantity {
         .between(unit.from_points(-half), unit.from_points(half))
         .wide()
 }
+
+/// The value of an extension's range (#617), a slider and its number field:
+/// bounded by what the extension declared, a notch of `step` (else a thousandth
+/// of the range, to a power of ten), decimals that show the notch.
+pub fn extension(min: f64, max: f64, step: Option<f64>) -> Quantity {
+    let (min, max) = if min <= max { (min, max) } else { (max, min) };
+    let step = step
+        .filter(|step| step.is_finite() && *step > 0.0)
+        .unwrap_or_else(|| {
+            let thousandth = (max - min) / 1000.0;
+            if thousandth > 0.0 && thousandth.is_finite() {
+                10f64.powf(thousandth.log10().floor())
+            } else {
+                1.0
+            }
+        });
+    let decimals = (0..=6)
+        .find(|&places| {
+            let scale = 10f64.powi(places);
+            ((step * scale).round() / scale - step).abs() < step * 1e-9
+        })
+        .unwrap_or(6) as usize;
+    Quantity::real(step, step * 10.0, decimals)
+        .between(min, max)
+        .wide()
+}
+
+#[cfg(test)]
+mod extension_tests {
+    use super::extension;
+
+    #[test]
+    fn an_extension_range_takes_its_bounds_and_the_decimals_of_its_step() {
+        let declared = extension(-180.0, 180.0, Some(0.5));
+        assert_eq!(
+            (declared.min, declared.max, declared.step),
+            (-180.0, 180.0, 0.5)
+        );
+        assert_eq!(declared.decimals, 1);
+        let free = extension(0.0, 360.0, None);
+        assert_eq!(free.step, 0.1, "a power of ten under a thousandth of 360");
+        assert_eq!(free.decimals, 1);
+        assert_eq!(
+            extension(5.0, 1.0, Some(1.0)).min,
+            1.0,
+            "bounds put in order"
+        );
+        assert_eq!(extension(0.0, 0.0, None).step, 1.0, "an empty range");
+    }
+}

@@ -313,7 +313,28 @@ pub struct ColumnMeta {
     /// what is needed to **refresh** them from that file (equivalent of Origin's
     /// *Data Connector*). `None` for a hand-typed column.
     pub import_source: Option<ImportSource>,
+    /// Notes an extension keeps about this column (#616): per extension name,
+    /// a few named settings (a baseline order, a window width…), so that the
+    /// extension can recompute the same way next time. Free metadata: no
+    /// formula reads it, so it draws no version and is not part of any
+    /// fingerprint (invariant 11). Empty for an ordinary column.
+    pub extension_notes: ExtensionNotes,
 }
+
+/// A value of an extension note: a number or a text.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NoteValue {
+    /// A number (finite when an extension writes it).
+    Number(f64),
+    /// A text.
+    Text(String),
+}
+
+/// The notes of one extension about one column: setting name to value.
+pub type ExtensionNoteEntry = std::collections::BTreeMap<String, NoteValue>;
+
+/// The notes of all extensions about one column: extension name to its entry.
+pub type ExtensionNotes = std::collections::BTreeMap<String, ExtensionNoteEntry>;
 
 /// Source of an imported column: the file, the recipe that read it
 /// (serialized as JSON, the model does not know `stokesforge-import`) and the
@@ -1137,6 +1158,22 @@ impl Column {
             ColumnValues::Mixed(values) => {
                 Some(Arc::new(values.iter().map(MixedCell::as_number).collect()))
             }
+        }
+    }
+
+    /// The same column with another shared `f64` buffer and nothing else
+    /// changed (type, metadata and **version** included): the preview of
+    /// #617, which draws values the model does not hold. `None` for a mixed
+    /// column. Zero copy: the buffer is the one given.
+    pub(crate) fn with_preview_values(&self, values: Arc<Vec<f64>>) -> Option<Column> {
+        match self.values {
+            ColumnValues::Float(_) => Some(Column {
+                column_type: self.column_type,
+                values: ColumnValues::Float(values),
+                meta: self.meta.clone(),
+                version: self.version,
+            }),
+            ColumnValues::Mixed(_) => None,
         }
     }
 

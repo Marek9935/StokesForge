@@ -1400,6 +1400,129 @@ otherwise to the real output of the process. The object is shared and stateless;
 only state lives in a `thread_local!`. Intended consequence: a `print` run
 outside a script keeps going to the process output.
 
+## Extensions: a Python file in its own process (#616)
+
+A `pyst` script runs **inside** the application, under the interruption of
+[`ScriptEngine`](#two-threads-not-one). An **extension** does not: it is a Python
+file that StokesForge runs in a separate process, so that a crash, an endless
+loop or a memory blow-up costs that process and never the user's project. The
+process is the application's own binary, started as
+`stokesforge-app --extension-host <file>` (the one place that starts it is
+`stokesforge-extensions::launch::start`). It is **not** `pyst`: `import pyst`
+fails there (`ModuleNotFoundError`), no session exists in the child, and a
+tool never sees a node of the project.
+
+Crates and files:
+
+- `stokesforge-extensions` (no Python, no UI): the framed protocol, the host
+  (reader thread, writer thread, mailbox, status), the Rust half of the child
+  (`child`), and the session client that turns a result into one
+  `apply_extension_write` ([`session.md`](session.md#an-extensions-write-616)).
+- `stokesforge-app/src/extension_host.rs`: the child mode. Checked at the very
+  start of `main`, before `attach_parent` and before `--edit-object`; nothing
+  else runs (no window, no preferences, no recovery scan, no actor).
+- `stokesforge-python/src/extension.rs` (feature `python`): starts the embedded
+  interpreter with the usual isolation, runs the file, calls one tool at a time.
+  Plain Rust types only: settings and notes cross as JSON text, columns as
+  `Arc<Vec<f64>>`, outputs as `Vec<f64>`.
+- `stokesforge-python/python/stokesforge_extension.py`: the pure-Python module
+  an extension imports (`@tool`, `Result`), embedded with `include_str!`. Its
+  docstring is the author's documentation: one function per tool, receiving the
+  settings and the columns, returning values, no hidden state (the host may
+  restart the process between two gestures).
+
+Order of start, which matters: the child takes the protocol channel (stdin and
+stdout) to private descriptors **first**, on the main thread, before Python
+exists; it points fd 0 at the null device and fd 1 at fd 2 (the log), so a
+`print`, a C `printf` or an `os.write(1, …)` of the extension cannot corrupt a
+frame. A thread owns the channel input and ends the process with `_exit`
+(Windows: `TerminateProcess`) the moment the host goes away, even while a tool
+holds the interpreter lock for ever. Processes an extension starts itself may
+outlive it: documented, not prevented. Without the `python` feature the child
+completes the handshake and answers every run with the error kind
+`unsupported`.
+
+Protocol summary (the detail is the `//!` of `message.rs` and `frame.rs`): each
+side sends `hello` with `protocol` first (a mismatch ends the session); a frame
+is a capped length prefix, a JSON header (no non-finite number) and a raw
+little-endian `f64` block; the host sends a column block once per
+(slot, epoch, version), then `run` (tool, settings, slots, purpose) one at a
+time, and the child answers `result` (named outputs, optional notes) or `error`
+(kind, message, optional request). Slots are opaque numbers chosen by the host.
+
+**Declaring a panel (#617, UI description v1).** The child's `hello` may carry
+an optional `ui` (the protocol stays 1; an extension without one is valid and
+gets a plain panel). `stokesforge_extension.ui(title=…, inputs=[(id, label)…],
+widgets=[slider(…), choice(…), number(…), button(…), text(…)])` builds it next to
+`@tool`; the module docstring is the author's documentation and the JSON shape is
+the `//!` of `stokesforge-extensions/src/ui.rs`. `UiDescription::parse` reads the
+JSON first: a `type` this version does not know is `DescribeError::UnknownWidget`,
+a `version` above `UI_VERSION` is `NewerVersion`, and `Invalid` covers a duplicate
+id (inputs and widgets share one namespace), an empty id or label, `min >= max`,
+a non-finite number, a default out of bounds or not among the options, a bad
+step and an empty or repeated option list. The whole description is refused on
+any of these; the process is **kept alive** and `Host::ui()` returns the typed
+error for the window to show. The Data field is not a widget: it is the `inputs`
+list, one row per column argument.
+
+Settings on the wire are one object `{widget id: value}` (the `settings` of a
+`run`; a number for a slider or number, the option text for a list; buttons and
+texts carry none). The notes of a result are the same map; `build_write` writes
+them on the new and overwritten columns **and on every column the run read**
+(the Data columns): they are the source of truth for the values a panel shows
+when it is opened again. A result also carries, per output, `replaces` (the
+`inputs` id whose curve it stands for) and, at the top, `rescale` (honoured by the
+host for a button only). In Python:
+`Result(outputs, notes=settings, replaces={"y2": "y"}, rescale=True)`.
+
+**In the application state (#617, lot B).** `AppState` owns the open extensions
+(`stokesforge-app-state/src/extensions.rs`, no egui). The process sits behind
+`ExtensionProcess` (`stokesforge-extensions::process`; the real one is `Host`,
+an in-memory `fake` under the feature `test-support` serves the tests), started
+by a `ProcessStarter`. A drag posts a **preview** (one slot: only the latest
+leaves when the process is free) whose answer becomes an entry of a
+`PreviewSet`, exposed to the shell only through `AppState::data_previews()`; the
+snapshot, and so the export, the save, the grid and the freezing of ranges,
+never see it. A release, a typed value, a list pick, a button or Update is a
+**commit**: one job, one `apply_extension_write`, one Ctrl+Z. The first commit
+creates the result column and, through the write's follow-up, hides the series
+of the source and plots a copy of each right after it; later ones overwrite it,
+after a question when its content is not one this instance wrote (T6b,
+fingerprint of the bits and the length). Several extensions can be open at once
+(one instance each, one history): when two results wait for the question, they
+are asked one at a time, first come first asked (#618). A first commit after a
+project was saved and opened again finds no result linked in the instance: where
+the source's curve is already hidden and a result this extension wrote earlier
+(same output name, carrying its notes) is shown, the new result takes that
+curve's place and the old one is hidden in the same entry (`Replacement::earlier`).
+The columns an extension is opened on are kept until its panel is known, so a
+panel with two Data rows gets both. Two example extensions, not shipped
+(`stokesforge-app/tests/fixtures/extensions/{phase,normalize}.py`), are run end to
+end by `stokesforge-app/tests/extension_examples.rs` (real Python child). A button may rescale the axes, a slider
+never. The widget values follow the notes the extension keeps on its Data column
+(U9), an edit of that column says "Data changed" (U10). The client has no busy
+timeout while the extension is open; `poll_extensions` is called where the other
+background polls are (`server_tick`, `app/server.rs`). Opening a project never
+starts an extension; a file is opened after a first-time confirmation kept in
+`preferences.json` (`confirmed_extensions`, canonical paths).
+
+Inside a tool the columns are **read-only** `float64` numpy views of the
+host's buffers (`a[0] = 1` raises `ValueError`); a tool returns an array (one
+output named `result`), a dict of named arrays, or a `Result(outputs, notes)`.
+The extension's folder comes first on `sys.path` and nothing is written next
+to it (no `__pycache__`, like [#552](#running-a-script-file-552)).
+
+Log: `<logs>/extensions/<file stem>.log`, emptied at each start, **no size cap**.
+`<logs>` is `stokesforge_import::config_dir::log_dir()`:
+`<STOKESFORGE_CONFIG_DIR>/logs` when the variable is set, otherwise the XDG state
+folder (`~/.local/state/stokesforge/logs` on Linux), otherwise `logs/` in the
+local data folder. stdout, stderr, `print` and the traceback of a failing file
+or tool all go there; never a file at the root of the home folder.
+
+Tests: `stokesforge-app/tests/extension_host.rs` (real child, run by
+`scripts/python-test.sh`), `stokesforge-extensions/tests/` (fake child, real
+session), and the T12 bench `scripts/extension-bench.sh` ([`tests.md`](tests.md)).
+
 ## What to know before modifying
 
 - An error *of the script* is not an engine error: it lands in

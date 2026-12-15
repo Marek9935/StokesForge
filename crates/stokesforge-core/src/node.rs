@@ -406,6 +406,19 @@ impl Node {
         }
     }
 
+    /// The same node with a numeric column showing `values` instead
+    /// (`None` if it is not a numeric column): see
+    /// [`Column::with_preview_values`].
+    pub(crate) fn with_preview_values(&self, values: std::sync::Arc<Vec<f64>>) -> Option<Node> {
+        let column = self.as_column()?.with_preview_values(values)?;
+        Some(Node {
+            id: self.id,
+            name: self.name.clone(),
+            parent: self.parent,
+            kind: NodeKind::Column(column),
+        })
+    }
+
     /// Ordered children (empty for the leaves of the tree).
     pub fn children(&self) -> &[NodeId] {
         self.kind.children()

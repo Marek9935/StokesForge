@@ -176,6 +176,7 @@ fn b2_round_trip_preserves_everything() {
                 formula: None,
                 file_metadata: Vec::new(),
                 import_source: None,
+                extension_notes: Default::default(),
             },
         )
         .unwrap();

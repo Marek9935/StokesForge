@@ -58,10 +58,11 @@ fn rank(label: &HistoryLabel) -> usize {
         HistoryLabel::SetSheetRawMark { .. } => 34,
         HistoryLabel::AddScriptSettings => 36,
         HistoryLabel::SetScriptSettingsText { .. } => 37,
+        HistoryLabel::Extension { .. } => 38,
     }
 }
 
-const VARIANTS: usize = 38;
+const VARIANTS: usize = 39;
 
 /// Each variant, in **each** of its forms (known target or not, 0, 1 and
 /// several rows, each kind of group).
@@ -141,6 +142,9 @@ fn all_labels() -> Vec<HistoryLabel> {
         },
         HistoryLabel::SetSavedColors,
         HistoryLabel::SetProjectThemes,
+        HistoryLabel::Extension {
+            name: "Baseline".to_string(),
+        },
         HistoryLabel::SortFolder { name: None },
         HistoryLabel::SortFolder { name: name("Data") },
     ];

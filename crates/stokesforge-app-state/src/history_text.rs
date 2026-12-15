@@ -208,6 +208,7 @@ pub fn history_text_in(loader: &FluentLanguageLoader, label: &HistoryLabel) -> S
             kind: None,
             with_columns: false,
         } => tr!("history-detach-calculation-any"),
+        HistoryLabel::Extension { name } => tr!("history-extension", name = name.as_str()),
         HistoryLabel::Macro(kind) => match kind {
             MacroKind::PasteCells => tr!("history-macro-paste-cells"),
             MacroKind::PasteObjects => tr!("history-macro-paste-objects"),

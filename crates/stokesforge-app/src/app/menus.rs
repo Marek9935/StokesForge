@@ -99,6 +99,7 @@ impl StokesForgeApp {
                         actions,
                         active_graph(active_tab_kind(active_tab)),
                     ));
+                    titles.push(self.extensions_menu(ui, actions));
                     titles.push(self.view_menu(ui, actions));
                     titles.push(self.window_menu(ui));
                     titles.push(help_menu(ui, actions));
@@ -771,6 +772,63 @@ impl StokesForgeApp {
                 ui.menu_button(tr!("menu-properties"), |ui| {
                     graph_properties_menu(ui, graph, actions);
                 });
+            });
+        })
+        .response
+    }
+
+    /// Extensions menu (#617), between Analysis and View: the Python files of
+    /// the extensions folder, then Open File… and Open Extensions Folder. An
+    /// empty folder shows "No extensions", greyed out with its reason. The
+    /// selection of the active worksheet becomes the Data of the one opened.
+    fn extensions_menu(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) -> egui::Response {
+        let menu = self.state.extensions_menu();
+        let sheet = self
+            .active_book()
+            .and_then(|book| self.state.selected_sheet_in(book));
+        ui.menu_button(tr!("extension-menu-title"), |ui| {
+            let mut sections = MenuSections::new();
+            sections.section(ui, true, |ui| {
+                if let Some((label, reason)) = &menu.empty {
+                    ui.add_enabled(false, egui::Button::new(label.as_str()))
+                        .on_disabled_hover_text(reason.as_str());
+                }
+                for entry in &menu.entries {
+                    if ui
+                        .button(entry.name.as_str())
+                        .on_hover_text(entry.path.display().to_string())
+                        .clicked()
+                    {
+                        actions.push(Action::ExtensionOpen {
+                            path: entry.path.clone(),
+                            sheet,
+                        });
+                        ui.close();
+                    }
+                }
+            });
+            sections.section(ui, true, |ui| {
+                if ui
+                    .button(tr!("extension-menu-open-file"))
+                    .on_hover_text(tr!("extension-menu-open-file", "hint"))
+                    .clicked()
+                {
+                    actions.push(Action::PickFile(PickRequest::OpenExtensionFile));
+                    ui.close();
+                }
+                let folder = self.state.open_extensions_folder_action();
+                if ui
+                    .add_enabled(
+                        folder.is_some(),
+                        egui::Button::new(tr!("extension-menu-open-folder")),
+                    )
+                    .on_hover_text(tr!("extension-menu-open-folder", "hint"))
+                    .on_disabled_hover_text(tr!("extension-menu-folder-unavailable"))
+                    .clicked()
+                {
+                    actions.extend(folder);
+                    ui.close();
+                }
             });
         })
         .response
@@ -1653,7 +1711,10 @@ mod tests {
     fn titles(app: &mut StokesForgeApp, tab: Option<Tab>) -> Vec<String> {
         let ctx = context();
         let (output, _) = paint_bar(app, &ctx, tab, Vec::new());
-        entries(&output).into_iter().map(|e| e.label).collect()
+        // In the order of the bar (the accessibility tree has none).
+        let mut bar = entries(&output);
+        bar.sort_by(|a, b| a.center.x.total_cmp(&b.center.x));
+        bar.into_iter().map(|e| e.label).collect()
     }
 
     /// Clicks `pos`, collecting the actions of all the frames of the click.
@@ -1881,6 +1942,7 @@ mod tests {
                 tr!("menu-graph"),
                 tr!("menu-layout"),
                 tr!("menu-analysis"),
+                tr!("extension-menu-title"),
                 tr!("menu-view"),
                 tr!("menu-window"),
                 tr!("menu-help")
@@ -1895,12 +1957,54 @@ mod tests {
                 tr!("menu-edit"),
                 tr!("menu-workbook"),
                 tr!("menu-analysis"),
+                tr!("extension-menu-title"),
                 tr!("menu-view"),
                 tr!("menu-window"),
                 tr!("menu-help")
             ],
             "witness: the menu specific to the active content changes in the same place",
         );
+        session.shutdown().unwrap();
+    }
+
+    /// #617: the Extensions menu lists the folder's files by name, then Open
+    /// File… and Open Extensions Folder; an empty folder shows "No extensions",
+    /// greyed out. Witness: the entries in another order, or the empty line
+    /// enabled.
+    #[test]
+    fn the_extensions_menu_lists_the_folder_then_the_two_openers() {
+        let (session, mut app, _) = bench();
+        let tab = app.floating_tabs.last().copied();
+        let dir = tempfile::tempdir().unwrap();
+        app.state
+            .set_extensions_folder(Some(dir.path().to_path_buf()));
+        let (_, menu) = open_menu(&mut app, tab, &tr!("extension-menu-title"));
+        let empty = active(&menu, &tr!("extension-menu-empty"));
+        assert!(!empty.enabled, "no extension: the line is greyed out");
+        assert!(active(&menu, &tr!("extension-menu-open-file")).enabled);
+        assert!(active(&menu, &tr!("extension-menu-open-folder")).enabled);
+
+        std::fs::write(dir.path().join("b_second.py"), "").unwrap();
+        std::fs::write(dir.path().join("a_first.py"), "").unwrap();
+        let (_, menu) = open_menu(&mut app, tab, &tr!("extension-menu-title"));
+        assert!(find_entry(&menu, &tr!("extension-menu-empty")).is_none());
+        let mut order: Vec<&MenuEntry> = ["a_first", "b_second"]
+            .into_iter()
+            .map(String::from)
+            .chain([
+                tr!("extension-menu-open-file"),
+                tr!("extension-menu-open-folder"),
+            ])
+            .map(|label| active(&menu, &label))
+            .collect();
+        assert!(
+            order.iter().all(|entry| entry.enabled),
+            "every entry acts: {order:#?}"
+        );
+        let given: Vec<f32> = order.iter().map(|entry| entry.center.y).collect();
+        order.sort_by(|a, b| a.center.y.total_cmp(&b.center.y));
+        let sorted: Vec<f32> = order.iter().map(|entry| entry.center.y).collect();
+        assert_eq!(given, sorted, "files by name, then the two openers");
         session.shutdown().unwrap();
     }
 

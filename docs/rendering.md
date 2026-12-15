@@ -1142,6 +1142,34 @@ Typst, were seen at the first capture and fixed:
 A formula enlarged with the window (`paint_scaled`) stays sharp (issue #31):
 see "Enlarging a graph without blurring the text" below.
 
+## The preview tree (#617)
+
+While an extension's slider is dragged, the graph shows values the model does not
+hold. `stokesforge-core::preview` holds a `PreviewSet` (column to entries
+`{epoch, base_version, values: Arc<Vec<f64>>, stamp}`), owned by the shell, never
+by the `Project`: not saved, not undoable, in no snapshot.
+`Tree::previewed(&PreviewSet, epoch) -> Option<Tree>` clones the tree (the map of
+`Arc<Node>`, 16-byte pairs) and replaces the previewed columns with ones that
+share the preview buffers (no value copied, same version, same metadata); `None`
+when no entry applies. An entry applies only to the `(epoch, base version)` it was
+computed from, so a project `Load` or a write to the column drops it by itself;
+when two entries apply to a column the highest stamp (latest gesture) wins.
+
+**For drawing only.** The preview tree feeds the graph painting and its layout,
+nothing else: never an export (SVG, PDF, PNG), never the computation of an axis
+frozen by a command, never a save, never the grid. The shell keeps the preview
+out of `AppState::snapshot`.
+
+`GraphView::set_data_preview(generation, Option<Arc<Tree>>)` takes it: the tree
+replaces `snapshot.tree` in `figure_layout` and `paint_with_layout` (the figure,
+its hover and its overlay) and nothing else. The generation of the application's
+`DataPreview` goes into `preview_generation`, hence into the figure memo key and
+the view generation of the shape cache; an identical generation rebuilds nothing,
+and it never reaches the feathering (invariant 6). The windows read the preview
+from the context (`extension_panel::published`) in `graph_view_contents` alone
+(guard `the_preview_of_an_extension_is_read_by_the_graph_window_alone`); test
+`stokesforge-render-egui/tests/data_preview.rs`.
+
 ## What to know before modifying
 
 - **The only place in the work package where a bug is silent is text

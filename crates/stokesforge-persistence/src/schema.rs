@@ -267,6 +267,11 @@ pub(crate) enum KindRecord {
         /// Value of the special x' row (`ColumnMeta::x_prime`, #164).
         /// Absent from earlier files: `None`.
         x_prime: Option<f64>,
+        /// Notes the extensions keep about the column (#616): additive side
+        /// field, written only when non-empty and absent from earlier files
+        /// (`#[serde(default)]`: no notes). A reader that does not know it
+        /// ignores it (and loses it if it re-saves the file).
+        extension_notes: ExtensionNotesRecord,
     },
     /// Graph.
     Graph {
@@ -362,6 +367,8 @@ enum KindRecordKnown {
         import_source: Option<Box<ImportSourceRecord>>,
         #[serde(default)]
         x_prime: Option<f64>,
+        #[serde(default)]
+        extension_notes: ExtensionNotesRecord,
     },
     Graph {
         #[serde(default)]
@@ -429,6 +436,7 @@ impl From<KindRecordKnown> for KindRecord {
                 file_metadata,
                 import_source,
                 x_prime,
+                extension_notes,
             } => KindRecord::Column {
                 column_type,
                 role,
@@ -443,6 +451,7 @@ impl From<KindRecordKnown> for KindRecord {
                 file_metadata,
                 import_source,
                 x_prime,
+                extension_notes,
             },
             KindRecordKnown::Graph {
                 hidden,
@@ -527,6 +536,27 @@ pub(crate) struct RemoteRefRecord {
     pub prefixed: bool,
 }
 
+/// The notes of every extension about one column (#616): extension name to
+/// setting name to value.
+pub(crate) type ExtensionNotesRecord =
+    std::collections::BTreeMap<String, std::collections::BTreeMap<String, NoteValueRecord>>;
+
+/// A note value (`stokesforge_core::NoteValue`): written as a plain MessagePack
+/// number or string. A value of a kind this reader does not know (a later
+/// version) reads as [`NoteValueRecord::Other`] and is dropped at conversion:
+/// the loss is bounded to that one value, never to the column or the file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum NoteValueRecord {
+    /// A number.
+    Number(f64),
+    /// A text.
+    Text(String),
+    /// Anything else: kept out of the model.
+    #[serde(skip_serializing)]
+    Other(rmpv::Value),
+}
+
 /// Mirror of [`KindRecord`] **by reference**: serializes a known
 /// variant without cloning its content — in particular the bytes of a
 /// `Float` column, potentially large, which `Serialize` only needs to
@@ -562,6 +592,8 @@ enum KindRecordRef<'a> {
         file_metadata: &'a Vec<(String, String)>,
         import_source: &'a Option<Box<ImportSourceRecord>>,
         x_prime: Option<f64>,
+        #[serde(skip_serializing_if = "ExtensionNotesRecord::is_empty")]
+        extension_notes: &'a ExtensionNotesRecord,
     },
     Graph {
         hidden: bool,
@@ -631,6 +663,7 @@ impl Serialize for KindRecord {
                 file_metadata,
                 import_source,
                 x_prime,
+                extension_notes,
             } => KindRecordRef::Column {
                 column_type: *column_type,
                 role: *role,
@@ -645,6 +678,7 @@ impl Serialize for KindRecord {
                 file_metadata,
                 import_source,
                 x_prime: *x_prime,
+                extension_notes,
             }
             .serialize(serializer),
             KindRecord::Graph {

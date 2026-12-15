@@ -52,7 +52,7 @@ mechanics.
 | S-N13 | `liste-de-polices-tapee` | The font fields (Format bar, General and Legend of Graph Properties) are one typed list field, the "font" building block: typing opens the list filtered by every typed word (any order, case ignored), `▼` or Alt+↓ shows it whole on the current font, Enter picks the highlighted row or the first match, leaving reverts and never keeps an incomplete name. The list opens below the field, or above it when there is more room there (a field near the bottom of the window), never over the field; the field shows no tooltip while its list is open, and a pick by a click on a row gives the text editor of the canvas its focus and selection back like a pick by Enter. |
 | S-N10 | `unite-dans-le-libelle` | The unit is in the label ("Line width (pt)"), never as a suffix of the field. |
 | S-N11 | `champs-couples` | "from" ≤ "to": the constraint between two fields is refused, on the second; exception: From / To of an axis (From > To is the reversed axis). |
-| S-N12 | `aucun-slider` | No slider: opacity is a field, like R, G and B. |
+| S-N12 | `aucun-slider` | No slider: opacity is a field, like R, G and B. **One exception (#617)**: the range of an extension is a slider **and** its number field side by side (`slider_field.rs`). |
 | S-D1 | `chiffres-resultats-et-graduations` | Results and ticks: 3 significant digits, `e` notation outside [1e−4, 1e6). |
 | S-D2 | `chiffres-grille-et-champs` | Grid and fields: 6 significant digits; while editing, the full value. |
 | S-D3 | `notation-scientifique` | Typographic exponent on the figure (1×10⁻⁵), `e` notation in the grid and fields. |
@@ -152,7 +152,7 @@ two rules above:
 |---|---|---|
 | refused / brought-back field state (`field_state`) | red or orange frame, tooltip, cycle of a validated text field | **in place** (#219) |
 | "number" building block (`number_field`) + quantities table (`quantities`) | the only numeric field | **in place** (#220) |
-| guard: no `DragValue` nor `Slider` (`no_numeric_field_outside_the_building_block`) | | **in place** (#220) |
+| guard: no `DragValue` nor `Slider` (`no_numeric_field_outside_the_building_block`), `slider_field.rs` alone exempt for the `Slider` (#617, witness `the_slider_guard_sees_a_slider_outside_the_block`) | | **in place** (#220) |
 | number formatter (`stokesforge_core::number_format`) | the only displayed formatting | **in place** (#222) |
 | in-place editing building block (`app/inplace_edit.rs`) | a single S-T4 contract; previews with a 0.3 s pause | **in place** (#224) |
 | "?" icon (`app/hover_help.rs`: `hover_help`, `help_text`, `help_beside`) | reminder of a field, placed on the right (S-M1, S-T6) | **in place** (#225) |
@@ -262,7 +262,7 @@ entry) too (S-N9).
   also look at the text focus). No tooltip on the Properties fields (S-M2).
 - **Unit** (S-N10): in the label ("Line width (pt)"), never as a suffix,
   including % and ° of the color picker.
-- **No slider** (S-N12 → S-R16): opacity is a field, like R, G and B.
+- **No slider** (S-N12 → S-R16): opacity is a field, like R, G and B. The one exception (#617) is the range an extension declares: `slider_field.rs`, the only file that names the egui slider, always beside its `number_field`. A drag is a preview (nothing written), the release is one write, a typed value is one write, Esc during a drag gives the value back, the keyboard commits once when the focus leaves.
 - **Coupled fields** (S-N11, in place, #240): "from" ≤ "to" (analysis
   ranges, `analysis_forms::flag_pair_refusal`), error on the **second** field.
   **Exception: From / To of an axis** — an axis can be reversed (cm⁻¹), no

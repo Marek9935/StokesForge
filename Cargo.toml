@@ -20,6 +20,7 @@ members = [
     "crates/stokesforge-cli",
     "crates/stokesforge-app-state",
     "crates/stokesforge-app",
+    "crates/stokesforge-extensions",
     "crates/stokesforge-robustness",
     "crates/stokesforge-arch-guard",
     "crates/stokesforge-logo-gen",
