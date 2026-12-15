@@ -111,7 +111,7 @@ pub mod office_module;
 #[doc(hidden)]
 pub use object_edit::object_for_tests;
 pub use object_edit::{
-    object_wire, CallerEvent, LinkEnds, ObjectUpdate, ObjectWire, UpdateFailure,
+    object_wire, CallerEvent, LinkEnds, ObjectSendWork, ObjectUpdate, ObjectWire, UpdateFailure,
 };
 mod server;
 mod theme_gestures;
@@ -842,6 +842,9 @@ pub enum Action {
     /// Stops the running formula recalculation (#239, S-P2): the command that
     /// triggered it is undone, as by Ctrl+Z.
     StopRecalc,
+    /// Stops waiting for the document to take the graph sent (#628, S-P2): the
+    /// update is withdrawn, the close that waited is cancelled, the work stays.
+    StopObjectSend,
     /// Ouvre Help › Keyboard Shortcuts (#231, S-K5).
     OpenKeyboardShortcuts,
     /// Opens the **Formula Functions** window from the "?" of the F(x)= cell
@@ -7396,6 +7399,7 @@ impl AppState {
             Action::CloseLowR2List => self.low_r2_list_open = false,
             Action::StopImport => self.stop_import(),
             Action::StopRecalc => self.stop_recalc(),
+            Action::StopObjectSend => self.stop_object_send(),
             Action::OpenKeyboardShortcuts => self.keyboard_shortcuts_open = true,
             Action::CloseKeyboardShortcuts => self.keyboard_shortcuts_open = false,
             Action::OpenFormulaFunctions => {

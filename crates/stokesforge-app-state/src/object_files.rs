@@ -26,7 +26,8 @@
 //! An update is prepared as `update-N.tmp/`, renamed `update-N/`, and only then
 //! announced by `update.txt`, so the caller never sees half of it. No answer in
 //! 15 s withdraws `update.txt` and the update fails, but a late `N ok` still
-//! counts; `N wait` starts the 15 s again.
+//! counts; `N wait` starts the 15 s again. Stop (the user stops waiting, #628)
+//! withdraws `update.txt` the same way, without telling a failure.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -361,6 +362,14 @@ fn run(
         while let Ok(cause) = ends.refusals.try_recv() {
             let _ = write_finished(folder, &cause);
         }
+        // Stop: the user stopped waiting for an update, withdrawn like a timeout
+        // does, with no failure told (the state has already given it up).
+        while let Ok(number) = ends.withdrawals.try_recv() {
+            if let Some(entry) = open.get_mut(&number) {
+                entry.announced = false;
+            }
+            withdraw_announcement(folder, number);
+        }
         // The caller's answer.
         if let Some((seen, answer)) = read_done(folder) {
             if seen_answer.as_ref() != Some(&seen) {
@@ -405,6 +414,15 @@ fn run(
             }
         }
         std::thread::sleep(look);
+    }
+}
+
+/// Removes `update.txt` if it still announces update `number` (a newer update
+/// may have replaced it).
+fn withdraw_announcement(folder: &Path, number: u32) {
+    let path = folder.join("update.txt");
+    if std::fs::read_to_string(&path).is_ok_and(|text| text.trim() == number.to_string()) {
+        let _ = std::fs::remove_file(path);
     }
 }
 

@@ -881,6 +881,21 @@ impl StokesForgeApp {
                                 return;
                             }
                         }
+                        if let Some(send) = self.state.object_send_work() {
+                            let work = Work {
+                                label: if send.closing {
+                                    tr!("status-object-closing-work")
+                                } else {
+                                    tr!("status-object-sending-work")
+                                },
+                                elapsed: send.elapsed,
+                                progress: None,
+                                stop: Some(Action::StopObjectSend),
+                            };
+                            if work_in_progress(ui, &work, actions) {
+                                return;
+                            }
+                        }
                         if let Some((elapsed, done, total)) = self.state.import_work() {
                             let work = Work {
                                 label: tr!("status-import-progress", done = done, total = total),
@@ -3740,6 +3755,40 @@ mod tests {
         let text = status.text.clone();
         let output = status_bar_frame(&app, &ctx);
         assert_eq!(text_color_of(&output, &text), Some(error));
+        session.shutdown().unwrap();
+    }
+
+    /// While an object update is in flight the status bar paints the sending
+    /// work instead of "Ready", and the closing text after a close request
+    /// (#628). The work shows after 0.5 s (S-P1), Stop after 3 s (S-P2).
+    #[test]
+    fn the_status_bar_paints_the_object_sending_work_instead_of_ready() {
+        let (session, mut app, graph) = bench();
+        let bytes =
+            stokesforge_app_state::state::object_for_tests(&app.state.tree().clone(), graph);
+        app.state.open_object(&bytes, None).expect("readable");
+        let ctx = context();
+        let output = status_bar_frame(&app, &ctx);
+        assert!(text_color_of(&output, &tr!("status-ready")).is_some());
+
+        app.state.dispatch(Action::AddWorkbook);
+        app.state.dispatch(Action::Save);
+        // Under 0.5 s nothing is painted by the building block: the plain notice stays.
+        let output = status_bar_frame(&app, &ctx);
+        assert!(text_color_of(&output, &tr!("status-object-sending-work")).is_none());
+        // Past 0.5 s the work replaces the line.
+        app.state
+            .age_object_send_for_tests(std::time::Duration::from_millis(600));
+        let output = status_bar_frame(&app, &ctx);
+        assert!(text_color_of(&output, &tr!("status-object-sending-work")).is_some());
+        assert!(text_color_of(&output, &tr!("status-ready")).is_none());
+
+        app.state.dispatch(Action::Quit {
+            pending_edits: false,
+        });
+        let output = status_bar_frame(&app, &ctx);
+        assert!(text_color_of(&output, &tr!("status-object-closing-work")).is_some());
+        assert!(text_color_of(&output, &tr!("status-object-sending-work")).is_none());
         session.shutdown().unwrap();
     }
 

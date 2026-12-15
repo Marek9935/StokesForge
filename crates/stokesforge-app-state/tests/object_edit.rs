@@ -967,3 +967,76 @@ fn a_title_committed_before_a_send_is_in_the_picture() {
     assert_ne!(after.svg, before.svg, "the picture keeps the old title");
     assert_ne!(after.png, before.png, "the picture keeps the old title");
 }
+
+/// The status bar shows the work while an update is sent and not answered, and
+/// not after its answer (#628).
+#[test]
+fn the_work_is_reported_while_an_update_is_in_flight_and_not_after_its_answer() {
+    let (_session, mut state) = opened(&object());
+    assert!(state.object_send_work().is_none(), "nothing sent");
+    edit(&mut state);
+    state.dispatch(Action::Save);
+    // Prepared but not yet taken by the transport.
+    assert!(state.object_send_work().is_some());
+    let update = state.take_object_update().expect("sent");
+    // Handed over, not answered: only `in_flight` remains.
+    let work = state.object_send_work().expect("in flight");
+    assert!(!work.closing);
+    state.object_delivered(update.number);
+    assert!(state.object_send_work().is_none(), "answered");
+}
+
+/// A close request while the send is in flight changes the text (#628).
+#[test]
+fn after_a_close_request_the_work_says_the_window_closes_once_the_document_took_it() {
+    let (_session, mut state) = opened(&object());
+    edit(&mut state);
+    state.dispatch(Action::Save);
+    let update = state.take_object_update().unwrap();
+    assert!(!state.object_send_work().unwrap().closing);
+    state.dispatch(Action::Quit {
+        pending_edits: false,
+    });
+    assert!(state.object_send_work().unwrap().closing);
+    state.object_delivered(update.number);
+    assert!(state.take_quit_ready());
+}
+
+/// Stop: the update is withdrawn, the window stays, the close that waited is
+/// cancelled, the next close asks the usual question, a late `ok` still counts.
+#[test]
+fn stop_withdraws_the_update_keeps_the_window_and_cancels_the_close() {
+    let (wire, ends) = stokesforge_app_state::state::object_wire();
+    let (_session, mut state) = opened(&object());
+    state.attach_object_wire(wire);
+    edit(&mut state);
+    state.dispatch(Action::Quit {
+        pending_edits: false,
+    });
+    state.poll_object_link();
+    let update = ends.updates.try_recv().expect("handed over");
+    assert!(state.object_send_work().unwrap().closing);
+
+    state.dispatch(Action::StopObjectSend);
+    assert_eq!(ends.withdrawals.try_recv().ok(), Some(update.number));
+    assert!(state.object_send_work().is_none());
+    assert!(!state.take_quit_ready(), "the window stays");
+    assert!(
+        state.status().unwrap().text.contains("Sending stopped"),
+        "a plain sentence says so"
+    );
+    assert!(!state.status().unwrap().is_error());
+    assert!(state.window_title().contains('•'), "the work stays unsaved");
+
+    // The close that waited is cancelled: the next one asks the usual question.
+    state.dispatch(Action::Quit {
+        pending_edits: false,
+    });
+    assert!(state.unsaved_pending().is_some(), "the usual question");
+    state.dispatch(Action::ConfirmUnsaved(UnsavedChoice::Cancel));
+
+    // A late `ok` still counts.
+    state.object_delivered(update.number);
+    assert_eq!(state.object_accepted(), 1);
+    assert!(!state.window_title().contains('•'));
+}
