@@ -229,11 +229,14 @@ fn description_errors(root: &Path) -> Vec<String> {
         let file = skill.join("SKILL.md");
         let text =
             fs::read_to_string(&file).unwrap_or_else(|e| panic!("reading {}: {e}", file.display()));
+        // Joined with `/` on every platform (#627): `display()` gives `\` on Windows.
         let name = file
             .strip_prefix(root)
             .unwrap_or(&file)
-            .display()
-            .to_string();
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/");
         let value = text
             .lines()
             .skip_while(|l| l.trim_end() != "---")

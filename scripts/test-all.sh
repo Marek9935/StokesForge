@@ -18,6 +18,9 @@ if [ "$#" -ne 0 ]; then
     exit 2
 fi
 cd "$(dirname "$0")/.."
+# Git Bash on Windows: `python3` falls back to `python` (#627).
+# shellcheck source=python3-fallback.sh
+. scripts/python3-fallback.sh
 start_head="$(git rev-parse HEAD 2> /dev/null || true)"
 start_dirty="$(git status --porcelain 2> /dev/null || echo unknown)"
 # The fast checks of the CI job `fmt` first, so the stamp also means they pass (#523: #521
