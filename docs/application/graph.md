@@ -584,6 +584,17 @@ lock or on the interface thread.
   a pasted 480 x 360 graph sent at 480 x 240 became 463.25 x 231.6). Measured by COM
   in PowerPoint and Word 2024: without the request both take the new size once (Word
   is the same either way, the width kept).
+- While an update is in flight (sent, deferred or not yet answered), the status bar
+  shows it with the work-in-progress building block (S-P1, S-P2; `object_send_work`,
+  `status-object-sending-work`), not as a plain notice that fades to "Ready" while a
+  COM server answers `wait` (PowerPoint's question, then « Cancel », #628). A close asked
+  meanwhile changes the label (`status-object-closing-work`): the cross does not close
+  at once, it closes once the document took the graph. Stop (`Action::StopObjectSend`,
+  `stop_object_send`) gives up waiting: the transport withdraws `update.txt` if it still
+  names that update (`ObjectWire::withdrawals`), no failure is told to the caller, a late
+  `ok` still counts, the close that waited is cancelled like a refused one (the next close
+  asks the usual question), the window and the unsent work stay
+  (`status-object-send-stopped`).
 - While a long recalculation has not reached the snapshot (`applied_revision`
   ahead), a send is deferred (status "sending") and goes by itself, once, when it
   ends (`release_deferred_send`, from `finish_recalc` and `poll_object_link`);
