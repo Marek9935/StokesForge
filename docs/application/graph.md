@@ -407,7 +407,8 @@ shared with egui-winit, see `vendor/winit/STOKESFORGE.md`), **X11** through an
 owner of the `CLIPBOARD` selection (`TARGETS`, one type per
 representation, no `INCR`: a representation larger than an X request
 is not offered), **Windows** (one registered format per representation:
-`PNG`, `image/svg+xml`, `application/pdf`) and **macOS** (`NSPasteboard`, UTI
+`PNG`, `image/svg+xml`, `application/pdf`; an offer that holds an OLE object goes
+through OLE, see "On Windows" below) and **macOS** (`NSPasteboard`, UTI
 `public.svg-image`, `public.png`, `com.adobe.pdf`). Under Wayland the
 compositor accepts the selection only from the focused window that has just
 received an input: the offer therefore starts from the gesture, and otherwise it is lost without
@@ -447,6 +448,36 @@ alone), at the physical size of the figure. Impress and Draw re-encode a pasted
 `image/svg+xml` or `image/png`, data lost, but keep the object of a pasted
 drawing byte for byte, through `.odp` and `.pptx`. macOS has no such type.
 
+**On Windows, Copy Graph with Data offers the OLE object only** (#579, lot L4; form
+579-3, R1). `AppState::copy_object_only` (default `cfg!(windows)`; the tests of
+the other platforms turn it on with `set_copy_object_only`) sends the copy to
+`copy_graph_object` instead of the chain above: the payload goes through
+`ole_object::write` and the figure through `ExportFormat::Emf`, and
+`keep_object_copy` keeps both or neither (a payload over the cap, an object that
+cannot be written or a picture that cannot be made, such as a figure over 32 MiB
+of EMF, fails the copy with its usual sentence and offers nothing: never an
+object without its picture, nor the earlier copy). No SVG, PNG, PDF or LibreOffice
+drawing is offered, on purpose: measured in the real Office (note 4442277852 of
+#579), Word, PowerPoint, Excel, Impress and Writer paste the object only when the
+list is the object and its pictures; a plain image next to it makes them take the
+image. Price accepted: OnlyOffice pastes nothing; elsewhere, "Copy Graph" gives the
+picture. `figure_copy.rs` offers `mime::OLE_OBJECT` (naming the stream that holds
+the picture, `ole_object::PREVIEW_STREAM`) then `mime::EMF`; `stokesforge-clipboard`
+knows nothing of StokesForge and does the rest in `ole.rs`: it reads the class
+from the root storage and the user type from `\x01CompObj`, copies the file into
+a new one with the picture added as the `Preview` stream (after a paste Office may
+start the server only to draw: it reads the picture there), and puts ONE
+`IDataObject` (`Agile = false`) on the clipboard through `OleSetClipboard` with,
+in this order, `Embed Source` (storage), `Object Descriptor`, `CF_ENHMETAFILE`,
+`CF_METAFILEPICT`, `Star Embed Source (XML)` (the whole compound file) and
+`Star Object Descriptor (XML)` (LibreOffice's descriptor, checked against an
+80-byte capture of LibreOffice copying an OLE object), then `OleFlushClipboard`
+at once so that the copy outlives the application and a busy application cannot
+block a paste. The size is the frame of the EMF. The status bar says "Graph copied
+with its data as an object". Proven on Linux for the two representations and the
+descriptors, and under Wine for the clipboard itself (`docs/tests.md`); only a real
+Office proves the paste. The menu entry is never greyed, on Windows either.
+
 **Edit this object** (#577, shared with #579): `stokesforge-app --edit-object
 <folder>/object.bin [--document <name>]` is started by another program (the
 LibreOffice module, later the COM server) on the graph of a document. It skips
@@ -464,7 +495,21 @@ lock or on the interface thread.
   `document_graph`), the plain SVG and a 300 dpi PNG of the ORIGINAL graph framed as
   the window shows it, and its size in points. The project counts as saved only
   when the caller answers `delivered`; a `failed` keeps it unsaved; a late
-  `delivered` still counts.
+  `delivered` still counts. On Windows (#579) the update also carries the vector
+  picture as an enhanced metafile (`ObjectUpdate::emf`, written as
+  `preview.emf`; `ExportFormat::Emf` beside the SVG and the PNG, switched by
+  `set_object_emf`, on by default on Windows only). An EMF that cannot be made
+  (too big) is left out and never refuses the update. The renames of the
+  transport are retried for 2 s on « access denied » and « sharing violation »
+  (an antivirus holding a file; Windows only; `retry_while_held`).
+- The cause the caller gives for a `failed` is told in a sentence for the words
+  of the COM server (`not-saved`: the document did not keep the change, Ctrl+S
+  tries again, Save As keeps a copy; also `save-refused`, `container-busy`,
+  `document-closed`, `no-document`: `error-object-*` keys); any other cause (the
+  LibreOffice module speaks its own words) goes into `error-object-refused` as
+  it came. The work stays unsaved and the window open in every case. A `raise`
+  restores a minimised window before it focuses it (`app.rs`,
+  `take_object_raise`).
 - Closing the window (cross, Ctrl+Q, Quit) sends what is not sent and closes once
   accepted; nothing changed, nothing sent. A failed send (no answer in 15 s, over
   64 MiB, graph deleted) keeps the window and the NEXT close asks the usual
@@ -484,6 +529,44 @@ lock or on the interface thread.
   (`take_object_finish_refusal`; the file transport writes `finished.txt` =
   `refused <cause>`, the LibreOffice module then creates `gone` and lets the
   document close). `gone` keeps the window, Save behaves as Save As.
+- `pending` and `flush` (#579, Word): a container that closes a document drops the
+  object with `IOleObject::Close(OLECLOSE_NOSAVE)` after asking `IPersistStorage::IsDirty`
+  (false), so a change not sent with Ctrl+S would be lost. While the window holds unsent
+  work (`has_unsaved_work`, or a graph text being typed) the server tick publishes it
+  (`poll_object_link`, every 250 ms, `LinkEnds::pending`) and `object_files.rs` keeps an
+  empty `pending` file in the folder. The COM server then answers `IsDirty` S_OK, writes
+  `flush` at once, and its `IPersistStorage::Save` (in place, not a copy) writes `flush`
+  again if needed and waits (10 s at most) for the update. Each `flush` file is one
+  `CallerEvent::Flush` (it can repeat; `object_flush`): a graph text being typed is
+  committed first (the wait of `finish`), then one update goes if there is unsent work,
+  and the window stays: no `after_save`, no quit, a Properties dialog not validated with OK
+  is NOT cancelled (unlike `finish`). The file is removed once the update is announced
+  (`update.txt`) or when the state says none is coming (`LinkEnds::flush_over`: nothing to
+  send, an update already in flight, the graph deleted, over the cap, the caller gone). A
+  refused flush says the usual message and writes NO `finished.txt`. The picture
+  formats of `GetData` (cf=14, cf=3) also flush and wait first: Word asks the picture at
+  the start of its own save, before `IsDirty` and `Save`, and PowerPoint just before
+  `Close` (third Windows trial: the file kept the old picture beside the new data).
+  An update that answers a flush (of `Save`, `IsDirty` or `GetData`) is installed
+  (the document shows it) but **held**: no `SaveObject`, because Word asks `IsDirty`
+  before its « Save? » question and the answer may be « Don't save ». The
+  `SaveCompleted` of a save in place (or into a new storage) answers it `ok`; a
+  `Close(NOSAVE)` answers it `failed document-closed` and the window stays with the
+  work; a `Close` that saves stores it first (`SaveObject`, then `finish`); held 60 s
+  with none of these (« Cancel »), it goes by `SaveObject` like an update of Ctrl+S
+  (`HOLD_FOR`). During a `Close(NOSAVE)` no update is ever put into the document, not
+  even by `SaveObject`. PowerPoint calls `Close(SAVEIFDIRTY)` BEFORE its question, so
+  its « Don't save » cannot be told from « Save »: the update is delivered and the
+  application closes (an open limit). A change made
+  less than about 0.5 s (one tick, one look of the transport, one look of the server)
+  before Word saves may be missed. PowerPoint: a graph scaled down takes its full size
+  back when its height changes (it never tells the server the shape's size). When the
+  size changes the server sends the new picture and NO `RequestNewObjectLayout`:
+  PowerPoint resized the shape for the request and again for the picture, so a change
+  of height counted twice (240 x 150 pt became 241.5 x 216.75 instead of 240 x 180;
+  a pasted 480 x 360 graph sent at 480 x 240 became 463.25 x 231.6). Measured by COM
+  in PowerPoint and Word 2024: without the request both take the new size once (Word
+  is the same either way, the width kept).
 - While a long recalculation has not reached the snapshot (`applied_revision`
   ahead), a send is deferred (status "sending") and goes by itself, once, when it
   ends (`release_deferred_send`, from `finish_recalc` and `poll_object_link`);

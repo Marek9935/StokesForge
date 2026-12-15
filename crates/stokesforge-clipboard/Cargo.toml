@@ -21,6 +21,19 @@ x11rb = "0.13.2"
 
 [target.'cfg(windows)'.dependencies]
 clipboard-win = "5.4.1"
+# An OLE object on the clipboard (#579, `ole.rs`); the versions of `stokesforge-ole`.
+# `#[implement]` expands to paths through `windows_core`: it must be a direct dependency.
+windows-core = "=0.62.2"
+windows = { version = "=0.62.2", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_DataExchange",
+  "Win32_System_Memory",
+  "Win32_System_Ole",
+  "Win32_UI_Shell",
+] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSPasteboard"] }

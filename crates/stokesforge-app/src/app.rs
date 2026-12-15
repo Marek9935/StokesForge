@@ -832,6 +832,9 @@ impl StokesForgeApp {
             }
             #[cfg(not(all(unix, not(target_os = "macos"), not(target_os = "android"))))]
             let _ = token;
+            // A minimised window ignores `Focus` (winit's Windows backend does
+            // nothing then): restore it first (#579).
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(
                 egui::UserAttentionType::Informational,

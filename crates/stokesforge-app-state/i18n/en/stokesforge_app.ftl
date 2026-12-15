@@ -267,6 +267,7 @@ action-copy-graph = Copy Graph
     .disabled = Bring a graph window to the front first
 action-copy-graph-with-data = Copy Graph with Data
     .hint = Copies the graph as an image whose SVG and PNG carry its data: every workbook it reads travels with the image. LibreOffice gets a StokesForge object it can reopen
+    .hint-object = Copies the graph as a StokesForge object with its data. Pasted into Word, PowerPoint, Excel or LibreOffice, it reopens with a double-click
 
 menu-window-show-metadata-row = Show Metadata Row
     .hint = Shows the metadata of imported files in the column headers
@@ -417,6 +418,7 @@ status-graph-copied-partly = Graph copied as { $formats }; { $missing } could no
 status-graph-copied-data = Graph copied with its data as { $formats }
 status-graph-copied-data-partly = Graph copied with its data as { $formats }; { $missing } could not be prepared
 status-graph-copied-without-data = Graph copied as { $formats } without its data: { $cause }
+status-graph-copied-object = Graph copied with its data as an object
 status-language-not-saved = Could not save the language choice: { $detail }
 
 ## Import window (#44)
@@ -771,6 +773,8 @@ error-export-pdf = Could not create the PDF: { $detail }
 error-export-png-scale = Invalid PNG resolution ({ $scale }). Use a positive number
 error-export-png-size = The PNG size is invalid ({ $width }×{ $height } px). Increase the resolution
 error-export-png-encode = Could not encode the PNG: { $detail }
+error-export-emf-size = The graph has no usable size for the vector picture
+error-export-emf-too-large = The vector picture of the graph is too large (more than { $limit } bytes)
 
 # Scripts
 error-script-thread = Could not start the script engine: { $detail }
@@ -3255,6 +3259,11 @@ error-object-no-graph-inside = This object holds no graph
 error-object-graph-deleted = The graph of the document was deleted: undo the deletion to update the document
 error-object-no-answer = The document did not answer in time. Your work stays here: try again
 error-object-refused = The document did not take the update: { $cause }
+error-object-not-saved = The document did not keep the change. Your work is still here: Ctrl+S tries again, Save As keeps a copy
+error-object-save-refused = The document refused to save the change. Your work is still here: Ctrl+S tries again, Save As keeps a copy
+error-object-container-busy = The document is busy (a dialog may be open in its program). Your work is still here: Ctrl+S tries again once it is free
+error-object-document-closed = The document was closed before it took the change. Your work is still here: Save As keeps a copy
+error-object-no-document = The object is not in a document any more. Your work is still here: Save As keeps a copy
 error-object-no-picture = The picture of the graph could not be made
 error-object-no-file = --edit-object needs the file of the object
 object-unreadable-title = StokesForge

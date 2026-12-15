@@ -715,7 +715,7 @@ impl StokesForgeApp {
                     }
                     if ui
                         .button(tr!("action-copy-graph-with-data"))
-                        .on_hover_text(tr!("action-copy-graph-with-data", "hint"))
+                        .on_hover_text(super::figure_copy::copy_with_data_hint())
                         .clicked()
                     {
                         self.request_graph_copy_with_data(graph, actions);

@@ -266,6 +266,7 @@ action-copy-graph = Copier le graphique
     .disabled = Mettez d'abord une fenêtre de graphique au premier plan
 action-copy-graph-with-data = Copier le graphique avec les données
     .hint = Copie le graphique comme image dont le SVG et le PNG portent ses données : chaque classeur qu'il lit voyage avec l'image. LibreOffice reçoit un objet StokesForge qu'il peut rouvrir
+    .hint-object = Copie le graphique comme objet StokesForge avec ses données. Collé dans Word, PowerPoint, Excel ou LibreOffice, il se rouvre par un double-clic
 
 menu-window-show-metadata-row = Afficher la ligne Métadonnées
     .hint = Affiche les métadonnées des fichiers importés dans les en-têtes de colonnes
@@ -419,6 +420,7 @@ status-graph-copied-partly = Graphique copié en { $formats } ; { $missing } n'
 status-graph-copied-data = Graphique copié avec ses données en { $formats }
 status-graph-copied-data-partly = Graphique copié avec ses données en { $formats } ; { $missing } n'a pas pu être préparé
 status-graph-copied-without-data = Graphique copié en { $formats } sans ses données : { $cause }
+status-graph-copied-object = Graphique copié avec ses données comme objet
 status-language-not-saved = Impossible d'enregistrer le choix de la langue : { $detail }
 
 ## Fenêtre d'import (#44)
@@ -770,6 +772,8 @@ error-export-pdf = Impossible de créer le PDF : { $detail }
 error-export-png-scale = Résolution PNG invalide ({ $scale }). Utiliser un nombre positif
 error-export-png-size = La taille du PNG est invalide ({ $width }×{ $height } px). Augmenter la résolution
 error-export-png-encode = Impossible d'encoder le PNG : { $detail }
+error-export-emf-size = Le graphique n'a pas de taille utilisable pour l'image vectorielle
+error-export-emf-too-large = L'image vectorielle du graphique est trop grande (plus de { $limit } octets)
 
 # Scripts
 error-script-thread = Impossible de démarrer le moteur de script : { $detail }
@@ -3254,6 +3258,11 @@ error-object-no-graph-inside = Cet objet ne contient aucun graphique
 error-object-graph-deleted = Le graphique du document a été supprimé : annulez la suppression pour mettre le document à jour
 error-object-no-answer = Le document n'a pas répondu à temps. Votre travail reste ici : réessayez
 error-object-refused = Le document n'a pas pris la mise à jour : { $cause }
+error-object-not-saved = Le document n'a pas gardé la modification. Votre travail reste ici : Ctrl+S réessaie, Enregistrer sous en garde une copie
+error-object-save-refused = Le document a refusé d'enregistrer la modification. Votre travail reste ici : Ctrl+S réessaie, Enregistrer sous en garde une copie
+error-object-container-busy = Le document est occupé (une boîte de dialogue est peut-être ouverte dans son programme). Votre travail reste ici : Ctrl+S réessaie dès qu'il est libre
+error-object-document-closed = Le document a été fermé avant de prendre la modification. Votre travail reste ici : Enregistrer sous en garde une copie
+error-object-no-document = L'objet n'est plus dans un document. Votre travail reste ici : Enregistrer sous en garde une copie
 error-object-no-picture = L'image du graphique n'a pas pu être faite
 error-object-no-file = --edit-object attend le fichier de l'objet
 object-unreadable-title = StokesForge

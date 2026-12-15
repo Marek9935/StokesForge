@@ -13837,6 +13837,9 @@ fn copy_with_data_carries_the_graph_in_svg_png_and_the_libreoffice_object() {
     use stokesforge_persistence::graph_payload::{decode, extract};
     let dir = tempfile::tempdir().expect("temporary folder");
     let (_session, mut state, graph) = demo_with_graph(dir.path());
+    // The picture carriers of #576 on every platform: on Windows the copy is the
+    // OLE object by default (#579, `tests/copy_object.rs`).
+    state.set_copy_object_only(false);
     let spec = Box::new(graph_spec(&state, graph));
     let revision = state.snapshot().revision;
 
@@ -13904,6 +13907,9 @@ fn copy_with_data_always_makes_the_drawing() {
     use stokesforge_app_state::preferences::{CopyFormat, CopyFormatEntry};
     let dir = tempfile::tempdir().expect("temporary folder");
     let (_session, mut state, graph) = demo_with_graph(dir.path());
+    // The picture carriers of #576 on every platform: on Windows the copy is the
+    // OLE object by default (#579, `tests/copy_object.rs`).
+    state.set_copy_object_only(false);
     let only = |wanted: CopyFormat| {
         Action::SetCopyFormats(
             [CopyFormat::Svg, CopyFormat::Png, CopyFormat::Pdf]
@@ -13941,6 +13947,9 @@ fn copy_with_data_always_makes_the_drawing() {
 fn copy_with_data_keeps_the_framing_of_the_image() {
     let dir = tempfile::tempdir().expect("temporary folder");
     let (_session, mut state, graph) = demo_with_graph(dir.path());
+    // The picture carriers of #576 on every platform: on Windows the copy is the
+    // OLE object by default (#579, `tests/copy_object.rs`).
+    state.set_copy_object_only(false);
     let whole = graph_spec(&state, graph);
     let figures = copied(
         &mut state,
@@ -13982,6 +13991,9 @@ fn copy_with_data_over_the_cap_copies_the_plain_image() {
     use stokesforge_persistence::graph_payload::GraphPayloadError;
     let dir = tempfile::tempdir().expect("temporary folder");
     let (_session, mut state, graph) = demo_with_graph(dir.path());
+    // The picture carriers of #576 on every platform: on Windows the copy is the
+    // OLE object by default (#579, `tests/copy_object.rs`).
+    state.set_copy_object_only(false);
     let spec = Box::new(graph_spec(&state, graph));
     let plain = copied(&mut state, Action::CopyGraphFigure { spec: spec.clone() });
     state.set_graph_data_limit(64);

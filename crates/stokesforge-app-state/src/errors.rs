@@ -1720,7 +1720,7 @@ pub mod export {
     use stokesforge_render_svg::export::ExportError;
     use stokesforge_render_svg::pdf::PdfError;
     use stokesforge_render_svg::png::PngError;
-    use stokesforge_render_svg::SvgError;
+    use stokesforge_render_svg::{EmfError, SvgError};
 
     use crate::tr;
 
@@ -1769,12 +1769,24 @@ pub mod export {
         }
     }
 
+    /// The sentence of an [`EmfError`].
+    pub fn emf_error_message(error: &EmfError) -> String {
+        match error {
+            EmfError::Parse(detail) => tr!("error-export-reread", detail = detail.as_str()),
+            EmfError::InvalidSize => tr!("error-export-emf-size"),
+            EmfError::TooLarge { limit } => {
+                tr!("error-export-emf-too-large", limit = (*limit as i64))
+            }
+        }
+    }
+
     /// The sentence of an [`ExportError`].
     pub fn error_message(error: &ExportError) -> String {
         match error {
             ExportError::Svg(error) => svg_error_message(error),
             ExportError::Pdf(error) => pdf_error_message(error),
             ExportError::Png(error) => png_error_message(error),
+            ExportError::Emf(error) => emf_error_message(error),
             ExportError::Write { path, source } => write_failed(path, source),
         }
     }
@@ -1864,23 +1876,44 @@ pub mod export {
             samples
         }
 
+        fn emf_variants() -> Vec<EmfError> {
+            let samples = vec![
+                EmfError::Parse("bad svg".into()),
+                EmfError::InvalidSize,
+                EmfError::TooLarge { limit: 33_554_432 },
+            ];
+            let mut seen = [false; 3];
+            for sample in &samples {
+                let index = match sample {
+                    EmfError::Parse(_) => 0,
+                    EmfError::InvalidSize => 1,
+                    EmfError::TooLarge { .. } => 2,
+                };
+                seen[index] = true;
+            }
+            assert!(seen.iter().all(|&s| s), "a variant has no example");
+            samples
+        }
+
         fn export_variants() -> Vec<ExportError> {
             let samples = vec![
                 ExportError::Svg(SvgError::Drawing("backend refused".into())),
                 ExportError::Pdf(PdfError::Parse("bad svg".into())),
                 ExportError::Png(PngError::Encode("bad raster".into())),
+                ExportError::Emf(EmfError::InvalidSize),
                 ExportError::Write {
                     path: "/out/fig.svg".into(),
                     source: io(),
                 },
             ];
-            let mut seen = [false; 4];
+            let mut seen = [false; 5];
             for sample in &samples {
                 let index = match sample {
                     ExportError::Svg(_) => 0,
                     ExportError::Pdf(_) => 1,
                     ExportError::Png(_) => 2,
-                    ExportError::Write { .. } => 3,
+                    ExportError::Emf(_) => 3,
+                    ExportError::Write { .. } => 4,
                 };
                 seen[index] = true;
             }
@@ -1899,6 +1932,9 @@ pub mod export {
             for error in png_variants() {
                 crate::errors::tests_support::check(&error, &png_error_message(&error));
             }
+            for error in emf_variants() {
+                crate::errors::tests_support::check(&error, &emf_error_message(&error));
+            }
             for error in export_variants() {
                 crate::errors::tests_support::check(&error, &error_message(&error));
             }
@@ -1915,6 +1951,10 @@ pub mod export {
                     source: io(),
                 }),
                 "Could not write /out/fig.svg: disk full"
+            );
+            assert_eq!(
+                emf_error_message(&EmfError::TooLarge { limit: 33_554_432 }),
+                "The vector picture of the graph is too large (more than 33554432 bytes)"
             );
             assert_eq!(
                 png_error_message(&PngError::InvalidSize {
