@@ -433,6 +433,8 @@ jobs:
             echo "::error title=test-windows::$( (grep -m6 -E '^error|panicked|FAILED' windows-formula.log; echo ...; tail -n 12 windows-formula.log) | tr '\n' '|' | cut -c1-1500)"
           fi
           exit "$code"
+      # #612: the retries of the LibreOffice module exist on Windows only.
+      - run: python -X utf8 scripts/libreoffice-module-test.py
 
   test-python-windows:
     if: github.event_name == 'push' && !startsWith(github.ref, 'refs/heads/feature/')

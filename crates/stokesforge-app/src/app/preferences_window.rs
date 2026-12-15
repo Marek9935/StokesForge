@@ -2229,9 +2229,9 @@ mod tests {
             session.shutdown().unwrap();
         }
 
-        /// Off Linux the section is not there at all.
+        /// Where the section is off (macOS) it is not there at all.
         #[test]
-        fn nothing_is_shown_off_linux() {
+        fn nothing_is_shown_where_the_section_is_off() {
             let mut harness = bench();
             harness
                 .state_mut()

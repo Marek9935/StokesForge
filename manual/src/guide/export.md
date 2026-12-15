@@ -150,16 +150,16 @@ Then **double-click the graph** in the document: StokesForge opens on the graph 
 - In PowerPoint, after **Cancel**, StokesForge stays open until you save or close the presentation.
 - While the document has not taken the graph yet, the status bar of StokesForge says "Sending the graph to the document…", or "StokesForge closes once the document has taken the graph…" when you closed the window meanwhile. After a few seconds a **Stop** button gives up waiting: the window stays, with your work, and <kbd>Ctrl</kbd>+<kbd>S</kbd> sends it again.
 - In PowerPoint, a graph you scaled down keeps its scale when its height changes in StokesForge: scaled to 50 %, it stays at 50 % and the shape grows in proportion. A change of colour or text keeps the size.
-- In LibreOffice for Windows, the first change to a reopened `.docx` or `.pptx` may not be kept by the document. StokesForge says so ("The document did not keep the change. Your work is still here: Ctrl+S tries again, Save As keeps a copy") and keeps your work open in its window.
+- In LibreOffice for Windows without [StokesForge's module](#reopen-a-pasted-graph-from-libreoffice), or through its **Edit Object** menu entry, the first change to a reopened `.docx` or `.pptx` may not be kept by the document. StokesForge says so ("The document did not keep the change. Your work is still here: Ctrl+S tries again, Save As keeps a copy") and keeps your work open in its window.
 
-### Reopen a pasted graph from LibreOffice (Linux)
+### Reopen a pasted graph from LibreOffice
 
-On Linux, the section **Copy Graph** of **Preferences ▸ Export** ends with the row **LibreOffice module**. Click **Install** to add StokesForge's module to LibreOffice; **Update** replaces it after you update StokesForge, and **Remove** takes it out without asking. Close LibreOffice first: while it runs, the row says **Close LibreOffice, then try again.** If the row says **LibreOffice not found**, the module cannot be installed on this computer.
+On Linux and Windows, the section **Copy Graph** of **Preferences ▸ Export** ends with the row **LibreOffice module**. Click **Install** to add StokesForge's module to LibreOffice; **Update** replaces it after you update StokesForge, and **Remove** takes it out without asking. Close LibreOffice first, its Quickstarter included: while it runs, the row says **Close LibreOffice, then try again.** If the row says **LibreOffice not found**, the module cannot be installed on this computer.
 
-Once the module is installed, **double-click a pasted graph** in Impress or Draw: StokesForge opens on the graph, with its data. The window title reads the graph and the document, for example *Graph1 in Slides.odp*.
+Once the module is installed, **double-click a pasted graph** in Impress or Draw (on Windows, in Writer too): StokesForge opens on the graph, with its data. The window title reads the graph and the document, for example *Graph1 in Slides.odp*.
 
 - Double-click the same graph again while it is open: StokesForge is not started twice, its window comes to the front. On Wayland the front needs the click you just made in LibreOffice (its GTK 3 interface); with another interface the window only asks for attention.
-- <kbd>Ctrl</kbd>+<kbd>S</kbd>, **File ▸ Save** (called **Update in** the name of the document) and the Save button update the document at once, with no question. The document's own Undo brings back the graph as it was.
+- <kbd>Ctrl</kbd>+<kbd>S</kbd>, **File ▸ Save** (called **Update in** the name of the document) and the Save button update the document at once, with no question. The document's own Undo brings back the graph as it was. In the document the graph keeps its width, and its height follows the proportions you gave it.
 - Closing the StokesForge window sends the changes you have not sent, with no question, then closes. If the document does not take them, the window stays and says why; closing it again then asks the usual question about unsaved changes.
 - Closing the document sends the last changes and closes StokesForge. If the document is already closed, the window stays: **Save As…** keeps your work.
 - Everything in the window goes back into the object: the graphs, workbooks and folders you added. The document keeps showing the graph you opened, and a double-click opens that one again.

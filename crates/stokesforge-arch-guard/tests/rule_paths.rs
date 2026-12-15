@@ -141,6 +141,11 @@ fn path_errors(root: &Path) -> Vec<String> {
     errors
 }
 
+/// Bytes of a text as the repository stores it: a Windows checkout adds one `\r` per line (#612).
+fn stored_len(bytes: &[u8]) -> usize {
+    bytes.iter().filter(|byte| **byte != b'\r').count()
+}
+
 /// Errors of the budgets: `CLAUDE.md` lines and bytes, `.claude/rules/` bytes.
 fn budget_errors(root: &Path, claude_bytes_max: usize, rules_bytes_max: usize) -> Vec<String> {
     let mut errors = Vec::new();
@@ -151,17 +156,17 @@ fn budget_errors(root: &Path, claude_bytes_max: usize, rules_bytes_max: usize) -
             claude.lines().count()
         ));
     }
-    if claude.len() > claude_bytes_max {
+    let claude_bytes = stored_len(claude.as_bytes());
+    if claude_bytes > claude_bytes_max {
         errors.push(format!(
-            "CLAUDE.md is {} bytes, the budget is {claude_bytes_max}",
-            claude.len()
+            "CLAUDE.md is {claude_bytes} bytes, the budget is {claude_bytes_max}"
         ));
     }
     let rules: usize = fs::read_dir(root.join(".claude/rules"))
         .map(|d| {
             d.map(|e| e.expect("entry").path())
-                .filter_map(|p| fs::metadata(p).ok())
-                .map(|m| m.len() as usize)
+                .filter_map(|p| fs::read(p).ok())
+                .map(|bytes| stored_len(&bytes))
                 .sum()
         })
         .unwrap_or(0);
@@ -305,4 +310,14 @@ fn witness_budget_refuses_a_201_line_claude_md() {
     assert!(budget_errors(&a.0, 100_000, 10)
         .iter()
         .any(|e| e.contains(".claude/rules/")));
+}
+
+/// A Windows checkout (CRLF) weighs the same as the repository: the budgets hold to the byte.
+#[test]
+fn witness_budget_ignores_the_carriage_returns_of_a_windows_checkout() {
+    let a = Tree::new("crlf");
+    a.write(".claude/rules/a.md", &"y\r\n".repeat(10));
+    a.write("CLAUDE.md", &"x\r\n".repeat(10));
+    assert!(budget_errors(&a.0, 20, 20).is_empty());
+    assert_eq!(budget_errors(&a.0, 19, 19).len(), 2);
 }

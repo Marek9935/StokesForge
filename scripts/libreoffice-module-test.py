@@ -5,7 +5,7 @@
 Run: python3 scripts/libreoffice-module-test.py
 The end-to-end run in a real LibreOffice is a manual harness, not part of CI.
 """
-import importlib.util, os, pathlib, shutil, sys, tempfile, threading, unittest
+import builtins, importlib.util, os, pathlib, shutil, sys, tempfile, threading, time, unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
 MODULE = HERE.parent / "integrations/libreoffice/stokesforge_lo.py"
@@ -72,12 +72,12 @@ class Program(unittest.TestCase):
         return lambda name: found.get(name)
 
     def test_program_txt_first(self):
-        (self.tmp / "program.txt").write_text(str(self.exe) + "\n")
+        (self.tmp / "program.txt").write_text(str(self.exe) + "\n", encoding="utf-8")
         got = m.find_program(str(self.tmp), self.which({"stokesforge": "/bin/a", "stokesforge-app": "/bin/b"}))
         self.assertEqual(got, str(self.exe))
 
     def test_program_txt_missing_target_falls_through(self):
-        (self.tmp / "program.txt").write_text(str(self.tmp / "nothing"))
+        (self.tmp / "program.txt").write_text(str(self.tmp / "nothing"), encoding="utf-8")
         self.assertEqual(m.find_program(str(self.tmp), self.which({"stokesforge": "/bin/a"})), "/bin/a")
 
     def test_stokesforge_before_app(self):
@@ -325,6 +325,173 @@ class SecondDoubleClick(unittest.TestCase):
         maps.write_text("7f /usr/lib64/libreoffice/program/libvclplug_gtk4lo.so\n7f /usr/lib64/libgtk-4.so.1\n")
         self.assertFalse(m.gtk3_loaded(str(maps)))
         self.assertFalse(m.gtk3_loaded(str(maps) + ".missing"))
+
+
+class Cp1252Default:
+    """Makes `open` in the module under test default to cp1252, as a Windows ANSI code page does."""
+
+    def __init__(self, test, refuse=None):
+        self.refuse = refuse or {}  # path suffix -> number of PermissionError still to raise
+
+        def fake_open(file, mode="r", *args, **kw):
+            for suffix in list(self.refuse):
+                if str(file).endswith(suffix) and self.refuse[suffix] > 0:
+                    self.refuse[suffix] -= 1
+                    raise PermissionError(13, "held", str(file))
+            if "b" not in mode and "encoding" not in kw and not args:
+                kw["encoding"] = "cp1252"
+            return builtins.open(file, mode, *args, **kw)
+        m.open = fake_open
+        test.addCleanup(lambda: delattr(m, "open"))
+
+
+class WindowsFiles(unittest.TestCase):
+    """Windows holds files open for a moment; paths and logs are not always ASCII."""
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.saved_windows = m.is_windows
+        self.addCleanup(lambda: setattr(m, "is_windows", self.saved_windows))
+
+    def windows(self, on=True):
+        m.is_windows = lambda: on
+
+    def test_find_program_reads_an_accented_path_back(self):
+        exe = "C:\\Users\\Zo\u00e9\\stokesforge-app.exe"
+        (self.tmp / "program.txt").write_bytes((exe + "\n").encode("utf-8"))
+        Cp1252Default(self)
+        got = m.find_program(str(self.tmp), lambda name: None, lambda p: p in (str(self.tmp / "program.txt"), exe))
+        self.assertEqual(got, exe)
+
+    def test_log_survives_a_cp1252_default(self):
+        log = self.tmp / "log.txt"
+        saved = m.LOG
+        m.LOG = str(log)
+        self.addCleanup(lambda: setattr(m, "LOG", saved))
+        Cp1252Default(self)
+        m.log("\u0394")
+        self.assertEqual(log.read_text(encoding="utf-8"), "\u0394\n")
+
+    def test_done_is_written_after_three_refusals(self):
+        self.windows()
+        refused = [3]
+        real = os.replace
+
+        def replace(a, b):
+            if refused[0] > 0:
+                refused[0] -= 1
+                raise PermissionError(13, "held")
+            return real(a, b)
+        saved, os.replace = os.replace, replace
+        self.addCleanup(lambda: setattr(os, "replace", saved))
+        m.write_done(str(self.tmp), "3 ok")
+        self.assertEqual((self.tmp / "done.txt").read_text(encoding="utf-8"), "3 ok")
+        refused[0] = 3
+        m.write_raise(str(self.tmp), "tok-\u0394")
+        self.assertEqual((self.tmp / "raise").read_text(encoding="utf-8"), "tok-\u0394")
+
+    def test_always_refused_returns_within_the_limit(self):
+        now = [0.0]
+        tries = []
+
+        def op():
+            tries.append(now[0])
+            raise PermissionError(13, "held")
+
+        def pause(seconds):
+            now[0] += seconds
+        with self.assertRaises(PermissionError):
+            m.retry_held(op, limit=1.0, clock=lambda: now[0], pause=pause, windows=True)
+        self.assertLessEqual(now[0], 1.0 + 1e-9)
+        self.assertGreater(len(tries), 10)
+
+    def test_not_windows_tries_once(self):
+        tries = []
+
+        def op():
+            tries.append(1)
+            raise PermissionError(13, "held")
+        with self.assertRaises(PermissionError):
+            m.retry_held(op, windows=False, pause=lambda s: self.fail("no pause"))
+        self.assertEqual(tries, [1])
+
+    def test_only_a_refusal_is_retried(self):
+        tries = []
+
+        def op():
+            tries.append(1)
+            raise FileNotFoundError(2, "missing")
+        with self.assertRaises(FileNotFoundError):
+            m.retry_held(op, windows=True, pause=lambda s: self.fail("no pause"))
+        self.assertEqual(tries, [1])
+
+    def test_update_number_held_then_free(self):
+        self.windows()
+        (self.tmp / "update.txt").write_text("3", encoding="utf-8")
+        Cp1252Default(self, refuse={"update.txt": 2})
+        self.assertEqual(m.read_update_number(str(self.tmp)), "3")
+
+    def test_update_number_missing_answers_at_once(self):
+        self.windows()
+        started = time.monotonic()
+        self.assertEqual(m.read_update_number(str(self.tmp)), "?")
+        self.assertLess(time.monotonic() - started, 0.5)
+
+
+class Fake:
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+
+
+class WriterHelpers(unittest.TestCase):
+    def test_graphic_of_reads_the_replacement_graphic_in_writer(self):
+        class Writer:
+            ReplacementGraphic = "replacement"
+            def supportsService(self, name): return name == "com.sun.star.text.TextEmbeddedObject"
+            @property
+            def Graphic(self): raise AssertionError("Writer refuses Graphic")
+        class Shape:
+            Graphic = "graphic"
+            def supportsService(self, name): return False
+            @property
+            def ReplacementGraphic(self): raise AssertionError("not a Writer object")
+        self.assertTrue(m.is_writer(Writer()))
+        self.assertFalse(m.is_writer(Shape()))
+        self.assertEqual(m.graphic_of(Writer()), "replacement")
+        self.assertEqual(m.graphic_of(Shape()), "graphic")
+
+    def test_settle_rests_only_a_loaded_object(self):
+        for state, expected in ((1, [0]), (0, []), (2, []), (4, [])):
+            calls = []
+            eo = Fake(CurrentState=state, changeState=calls.append)
+            m.settle(eo)
+            self.assertEqual(calls, expected, state)
+
+    def test_hold_undo_locks_then_unlocks(self):
+        events = []
+        manager = Fake(lock=lambda: events.append("lock"), unlock=lambda: events.append("unlock"))
+        release = m.hold_undo(Fake(getUndoManager=lambda: manager))
+        self.assertEqual(events, ["lock"])
+        release()
+        self.assertEqual(events, ["lock", "unlock"])
+
+    def test_hold_undo_without_a_manager_is_harmless(self):
+        m.hold_undo(object())()
+        def boom(): raise RuntimeError("no undo")
+        m.hold_undo(Fake(getUndoManager=boom))()
+
+    def test_repaint_redraws_the_window_in_writer_only(self):
+        for writer, expected in ((True, [9]), (False, [])):
+            calls = []
+            window = Fake(invalidate=calls.append)
+            frame = Fake(getComponentWindow=lambda: window)
+            model = Fake(getCurrentController=lambda: Fake(getFrame=lambda: frame))
+            m.repaint(Fake(supportsService=lambda name: writer), model)
+            self.assertEqual(calls, expected)
+
+    def test_repaint_without_a_window_is_harmless(self):
+        m.repaint(Fake(supportsService=lambda name: True), object())
 
 
 if __name__ == "__main__":

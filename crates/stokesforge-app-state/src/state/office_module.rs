@@ -14,6 +14,18 @@
 //!   the extension is deployed, exits 1 with `There is no such extension deployed`
 //!   when it is not.
 //!
+//! What was measured (Windows, LibreOffice 26.8):
+//! - `unopkg.com` (the console one) answers in about a second, with piped output
+//!   in CRLF lines, the same texts and the same exit codes as on Linux;
+//! - while LibreOffice is open it does **not** hang: it starts a hidden
+//!   `soffice --nologo --nodefault --accept=pipe` on the DEFAULT profile, answers,
+//!   and leaves that process running. So the same guard applies: no run while a
+//!   `soffice.bin` runs in this session;
+//! - the program is found in the registry (`HKCU` then `HKLM`,
+//!   `SOFTWARE\LibreOffice\UNO\InstallPath`), then in `Program Files`, then on
+//!   `PATH`; a run has no console window, and a timeout kills the process tree
+//!   (`taskkill /T`).
+//!
 //! Nothing here runs on the interface thread nor under the state lock (#475): a
 //! job is a thread whose single reply is collected by [`AppState::poll_office_module`]
 //! in the server tick. The system (finding `unopkg`, the process list, running a
@@ -31,9 +43,9 @@ use crate::office_package::{self, EXTENSION_ID};
 /// How long one `unopkg` run may take (it takes about a second when it works).
 pub const UNOPKG_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Is the section shown on this system? Only Linux for now.
+/// Is the section shown on this system? Linux and Windows (macOS is not measured).
 pub fn shown_on(os: &str) -> bool {
-    os == "linux"
+    os == "linux" || os == "windows"
 }
 
 /// What is known of the module on this computer.
@@ -42,7 +54,7 @@ pub enum OfficeStatus {
     /// Not looked at yet.
     #[default]
     Unknown,
-    /// No `unopkg` on the path: LibreOffice is not installed (or sandboxed).
+    /// No `unopkg` found: LibreOffice is not installed (or sandboxed).
     NoOffice,
     NotInstalled,
     /// Installed, in the version of this StokesForge.
@@ -110,9 +122,10 @@ pub struct UnopkgOutput {
 
 /// Everything a job asks of the computer.
 pub trait OfficeSystem: Send + Sync {
-    /// `unopkg` on the path, if any.
+    /// `unopkg` (`unopkg.com` on Windows) of the installed LibreOffice, if any.
     fn find_unopkg(&self) -> Option<PathBuf>;
-    /// Is a LibreOffice of this user running (`soffice.bin`)?
+    /// Is a LibreOffice of this user running (`soffice.bin`; on Windows, in this
+    /// session)?
     fn office_running(&self) -> bool;
     /// Runs `unopkg` with `args` (locale C, no stdin, at most [`UNOPKG_TIMEOUT`]).
     fn run_unopkg(&self, unopkg: &Path, args: &[String]) -> Result<UnopkgOutput, OfficeCause>;
@@ -410,6 +423,12 @@ impl RealOfficeSystem {
 }
 
 impl OfficeSystem for RealOfficeSystem {
+    #[cfg(windows)]
+    fn find_unopkg(&self) -> Option<PathBuf> {
+        crate::office_windows::find_unopkg()
+    }
+
+    #[cfg(not(windows))]
     fn find_unopkg(&self) -> Option<PathBuf> {
         let path = std::env::var_os("PATH")?;
         std::env::split_paths(&path)
@@ -424,7 +443,12 @@ impl OfficeSystem for RealOfficeSystem {
         uid.is_ok_and(|uid| office_process_in(Path::new("/proc"), uid))
     }
 
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    fn office_running(&self) -> bool {
+        crate::office_windows::office_running()
+    }
+
+    #[cfg(not(any(unix, windows)))]
     fn office_running(&self) -> bool {
         false
     }
@@ -446,6 +470,13 @@ impl OfficeSystem for RealOfficeSystem {
         {
             use std::os::unix::process::CommandExt;
             command.process_group(0);
+        }
+        // No console window (not DETACHED_PROCESS: the pipes must keep working).
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
         }
         let child = command.spawn().map_err(io)?;
         let pid = child.id();
@@ -505,7 +536,22 @@ fn kill_group(pid: u32) {
         .status();
 }
 
-#[cfg(not(unix))]
+/// Kills the process tree `pid` roots (`unopkg.com` starts `unopkg.bin`).
+#[cfg(windows)]
+fn kill_group(pid: u32) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    let _ = std::process::Command::new(Path::new(&root).join("System32").join("taskkill.exe"))
+        .args(["/PID", &pid.to_string(), "/T", "/F"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .status();
+}
+
+#[cfg(not(any(unix, windows)))]
 fn kill_group(_pid: u32) {}
 
 #[cfg(test)]
@@ -573,10 +619,37 @@ mod tests {
     }
 
     #[test]
-    fn only_linux_shows_the_section() {
+    fn linux_and_windows_show_the_section() {
         assert!(shown_on("linux"));
-        assert!(!shown_on("windows"));
+        assert!(shown_on("windows"));
         assert!(!shown_on("macos"));
+    }
+
+    /// `unopkg.com` writes CRLF lines: the same answers as with LF.
+    #[test]
+    fn crlf_output_reads_like_lf_output() {
+        let crlf = |text: &str| text.replace('\n', "\r\n");
+        assert_eq!(
+            parse_list(&out(0, &crlf(LISTED), ""), "1.2.0"),
+            Some(OfficeStatus::Installed)
+        );
+        assert_eq!(
+            parse_list(&out(0, &crlf(LISTED), ""), "1.3.0"),
+            Some(OfficeStatus::OtherVersion("1.2.0".to_owned()))
+        );
+        let none = crlf(
+            "ERROR: Exception occurred: There is no such extension deployed: org.stokesforge.libreoffice\n\nERROR: unopkg failed.\n",
+        );
+        assert_eq!(
+            parse_list(&out(1, "", &none), "1.2.0"),
+            Some(OfficeStatus::NotInstalled)
+        );
+        let refused = out(
+            1,
+            "",
+            &crlf("ERROR: Exception occurred: Error while adding: file:///x.oxt\n\nERROR: unopkg failed.\n"),
+        );
+        assert_eq!(unopkg_reason(&refused), "Error while adding: file:///x.oxt");
     }
 
     /// `soffice.bin` of this user only: the process name, not a lookalike, and
@@ -638,5 +711,50 @@ mod tests {
         // The whole group was killed: the child of the script never writes.
         std::thread::sleep(Duration::from_millis(2500));
         assert!(!marker.exists(), "the process group survived the kill");
+    }
+
+    #[cfg(windows)]
+    fn cmd_script(dir: &Path, name: &str, body: &str) -> PathBuf {
+        let file = dir.join(name);
+        std::fs::write(&file, body.replace('\n', "\r\n")).unwrap();
+        file
+    }
+
+    /// Windows twin of the test above, with `.cmd` scripts: locale C, arguments
+    /// passed, exit code and both outputs read; a run past the timeout is killed
+    /// with its `start /b` child.
+    #[cfg(windows)]
+    #[test]
+    fn the_real_runner_reads_the_output_and_kills_a_hung_run_on_windows() {
+        let dir = tempfile::tempdir().unwrap();
+        let system = RealOfficeSystem::with_timeout(Duration::from_millis(2000));
+        let echo = cmd_script(
+            dir.path(),
+            "fake-unopkg.cmd",
+            "@echo off\necho %LC_ALL% %1\necho oops>&2\nexit /b 4\n",
+        );
+        let output = system.run_unopkg(&echo, &["list".to_owned()]).unwrap();
+        assert_eq!(output.code, Some(4));
+        assert_eq!(output.stdout, "C list\r\n", "locale C, argument passed");
+        assert_eq!(output.stderr, "oops\r\n");
+
+        let marker = dir.path().join("child-survived");
+        cmd_script(
+            dir.path(),
+            "child.cmd",
+            "@echo off\nping -n 5 127.0.0.1 >nul\necho x>\"%~dp0child-survived\"\n",
+        );
+        let hung = cmd_script(
+            dir.path(),
+            "hung.cmd",
+            "@echo off\nstart \"\" /b \"%~dp0child.cmd\"\nping -n 31 127.0.0.1 >nul\n",
+        );
+        let started = std::time::Instant::now();
+        let result = system.run_unopkg(&hung, &[]);
+        assert_eq!(result, Err(OfficeCause::TimedOut));
+        assert!(started.elapsed() < Duration::from_secs(10));
+        // The whole tree was killed: the child of the script never writes.
+        std::thread::sleep(Duration::from_millis(5000));
+        assert!(!marker.exists(), "the process tree survived the kill");
     }
 }

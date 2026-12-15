@@ -274,7 +274,7 @@ fn a_failure_or_a_timeout_keeps_the_status_and_says_why() {
 }
 
 #[test]
-fn nothing_runs_off_linux() {
+fn nothing_runs_where_the_section_is_not_shown() {
     let (_session, mut state) = state();
     state.set_office_module_shown_for_test(false);
     let system = Fake::new(vec![]);

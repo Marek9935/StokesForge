@@ -49,8 +49,8 @@ Contract with StokesForge (the Rust side follows this text)
 * On any other object or picture LibreOffice behaves as usual. A handler that fails
   returns False: an exception escaping a handler kills soffice.
 
-Tested in Impress and Draw on Linux. Writer is written for (the selection is the
-embedded object itself) but UNTESTED; so are Windows and macOS.
+Tested in Impress and Draw on Linux, in Impress and Writer on Windows (with the OLE server
+registered). Writer on Linux and macOS are UNTESTED.
 """
 import collections
 import os
@@ -110,10 +110,36 @@ def log(*a):
     """Debug log, only when SF_LO_LOG names a file."""
     if LOG:
         try:
-            with open(LOG, "a") as f:
+            with open(LOG, "a", encoding="utf-8", errors="backslashreplace") as f:
                 f.write(" ".join(map(str, a)) + "\n")
         except OSError:
             pass
+
+
+def is_windows():
+    return os.name == "nt"
+
+
+def retry_held(op, limit=1.0, step=0.02, clock=None, pause=None, windows=None):
+    """Runs `op()`. On Windows a file held open by another program (an antivirus, the indexer,
+    StokesForge itself) refuses for a moment with PermissionError: try again every `step`
+    seconds, for `limit` seconds at most, then log and raise the last refusal. Any other error,
+    and any system but Windows, gets one try."""
+    clock = clock or time.monotonic
+    pause = pause or time.sleep
+    if windows is None:
+        windows = is_windows()
+    started = clock()
+    while True:
+        try:
+            return op()
+        except PermissionError as error:
+            if not windows:
+                raise
+            if clock() - started >= limit:
+                log("held file, gave up after", limit, "s:", error)
+                raise
+            pause(step)
 
 
 def safe(default):
@@ -213,9 +239,11 @@ def read_figure_size(folder):
 
 
 def read_update_number(folder):
-    try:
+    def read():
         with open(os.path.join(folder, "update.txt"), encoding="utf-8") as f:
             return f.read().strip()
+    try:
+        return retry_held(read)
     except OSError:
         return "?"
 
@@ -223,10 +251,12 @@ def read_update_number(folder):
 def write_done(folder, text):
     """done.txt by temporary file + rename."""
     tmp = os.path.join(folder, "done.txt.tmp")
-    try:
+    def put():
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(text)
         os.replace(tmp, os.path.join(folder, "done.txt"))
+    try:
+        retry_held(put)
     except OSError:
         pass
 
@@ -293,7 +323,7 @@ def selected_object(controller):
     sel = controller.getSelection()
     if sel is None:
         return None
-    if sel.supportsService("com.sun.star.text.TextEmbeddedObject"):  # Writer: untested
+    if sel.supportsService("com.sun.star.text.TextEmbeddedObject"):  # Writer: tested on Windows, untested elsewhere
         return sel
     if not hasattr(sel, "getCount") or sel.getCount() != 1:
         return None
@@ -318,6 +348,24 @@ def set_size(shape, width, height):
         shape.Width, shape.Height = width, height
 
 
+def is_writer(shape):
+    return shape.supportsService("com.sun.star.text.TextEmbeddedObject")
+
+
+def graphic_of(shape):
+    """The picture of the object. Writer refuses to read `Graphic` (it only takes it) and gives the
+    picture as `ReplacementGraphic` (measured, LibreOffice 26.8)."""
+    return shape.ReplacementGraphic if is_writer(shape) else shape.Graphic
+
+
+def settle(eo):
+    """On Windows, Writer keeps the OLE server of the object running to draw it, with the old graph
+    in its memory: put the object back to rest before its stream is rewritten. An object being
+    edited through OLE (state 2 and above) is left alone."""
+    if getattr(eo, "CurrentState", 0) == 1:
+        eo.changeState(0)
+
+
 class State:
     """What an update changes in the shape: the object's bytes, its preview, its size."""
     def __init__(self, data, graphic, size):
@@ -326,7 +374,7 @@ class State:
 
 def capture(shape):
     eo = object_of(shape)
-    return State(read_all(eo.getStream().getInputStream()), shape.Graphic, get_size(shape))
+    return State(read_all(eo.getStream().getInputStream()), graphic_of(shape), get_size(shape))
 
 
 def write_object(shape, data):
@@ -334,6 +382,7 @@ def write_object(shape, data):
     eo = object_of(shape)
     if eo is None:
         raise RuntimeError("object gone")
+    settle(eo)
     stream = eo.getStream()
     out = stream.getOutputStream()
     out.truncate()
@@ -355,9 +404,32 @@ def show(shape, graphic, size):
     set_size(shape, *size)
 
 
+def repaint(shape, model):
+    """Writer does not repaint a new picture whose size did not change (the old one stays on screen until
+    the page scrolls: measured, LibreOffice 26.8): redraw the window of the document."""
+    if not is_writer(shape):
+        return
+    try:
+        window = model.getCurrentController().getFrame().getComponentWindow()
+        window.invalidate(1 | 8)  # com.sun.star.awt.InvalidateStyle CHILDREN | UPDATE
+    except BaseException:  # noqa: BLE001 - only the display is late, the update counts
+        log("no repaint", traceback.format_exc())
+
+
 def apply_state(shape, state):
     write_object(shape, state.data)
     show(shape, state.graphic, state.size)
+
+
+def hold_undo(model):
+    """Stops the document from recording its own undo steps while an update is applied (Writer adds one
+    for the size) and returns what starts it again."""
+    try:
+        manager = model.getUndoManager()
+        manager.lock()
+        return manager.unlock
+    except BaseException:  # noqa: BLE001 - no undo manager: the update still counts
+        return lambda: None
 
 
 class UpdateAction(_Base, XUndoAction):
@@ -375,6 +447,7 @@ class UpdateAction(_Base, XUndoAction):
         if not object_alive(self.shape):
             return
         apply_state(self.shape, state)
+        repaint(self.shape, self.model)
         self.model.setModified(True)
 
     @safe(None)
@@ -485,8 +558,8 @@ class Session:
                 data = f.read()
             if not is_stokesforge_object(data):
                 return self.answer(number, "failed not a StokesForge object")
+            model = self.ctrl.getModel()
             before = capture(self.shape)
-            write_object(self.shape, data)
             sub = os.path.join(self.folder, "update-%s" % number)
             preview = pick_preview(sub)
             graphic = before.graphic
@@ -496,8 +569,13 @@ class Session:
                 p.Name, p.Value = "URL", uno.systemPathToFileUrl(preview)
                 graphic = gp.queryGraphic((p,))
             w, h = get_size(self.shape)
-            show(self.shape, graphic, frame_size_after_update(w, h, read_figure_size(sub)))
-            model = self.ctrl.getModel()
+            release_undo = hold_undo(model)
+            try:
+                write_object(self.shape, data)
+                show(self.shape, graphic, frame_size_after_update(w, h, read_figure_size(sub)))
+            finally:
+                release_undo()
+            repaint(self.shape, model)
             model.setModified(True)
             try:
                 model.getUndoManager().addUndoAction(UpdateAction(
@@ -594,11 +672,14 @@ def activation_token(loaded=gtk3_loaded):
 
 def write_raise(folder, token):
     """Writes ``raise`` (the token, maybe empty) whole: temp file then rename."""
-    try:
-        tmp = os.path.join(folder, "raise.tmp")
-        with open(tmp, "w") as f:
+    tmp = os.path.join(folder, "raise.tmp")
+
+    def put():
+        with open(tmp, "w", encoding="utf-8") as f:
             f.write(token or "")
         os.replace(tmp, os.path.join(folder, "raise"))
+    try:
+        retry_held(put)
     except OSError:
         pass
 
