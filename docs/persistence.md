@@ -1134,6 +1134,7 @@ root entry   CLSID 5A3F9C10-7B2E-4D18-9E6A-0C5F2B7D1E44
 \x01CompObj  82 bytes: CLSID, user type "StokesForge Graph", ProgID "StokesForge.Graph.1"
 \x01Ole      20 bytes, no link
 Native       the envelope of "Graph payload (#576)", byte for byte
+Preview      (only in an object the COM server saved, #579) the bytes of an enhanced metafile, the picture of the graph
 ```
 
 - **On disk** a GUID is mixed-endian: the file holds `10 9C 3F 5A 2E 7B 18 4D
@@ -1163,11 +1164,80 @@ Native       the envelope of "Graph payload (#576)", byte for byte
   visited set on every chain and on the directory walk, every sibling visited
   (the order of names is not trusted), version 3 sizes read on 32 bits, a last
   sector cut short tolerated.
+- **`Preview` stream (#579).** `stokesforge-ole` writes, next to `Native`, a
+  root stream `Preview` holding the bytes of an enhanced metafile; the
+  documents already hold their own picture beside the object, this one is what
+  the server answers to `CF_ENHMETAFILE` and `CF_METAFILEPICT` and where it
+  reads the size of the object back (the `rclFrame` of the EMF header, in
+  HIMETRIC). It has **no version field**: its version is the fact of being an
+  EMF (`picture::emf_frame` checks the header record and the " EMF" signature;
+  anything else is ignored as if the stream were absent). `read` and every
+  other reader ignore it, as they ignore any stream but `Native`; an object
+  made elsewhere has none, and the server then answers `DV_E_FORMATETC` to the
+  picture formats. Saving an object that has no preview removes the stream.
+  The COM server never parses `Native`: it only checks the `SFGP` magic, and
+  leaves every other stream of the storage alone.
+  The EMF is made by the application, not by the server
+  (`stokesforge_render_svg::document_to_emf`, `docs/rendering.md`): it reaches the
+  server as the optional `update-N/preview.emf` of an update (same bound as the other
+  pictures; a file that is not an EMF is ignored).
 - Witnesses: `tests/witnesses/ole-object-v1/` (`object.bin` written by
   `write`; `probe.bin`, `powerpoint.bin`, `word.bin` are what the study's
   writer and PowerPoint and Word produced, their `Native` patched into an
   envelope by `tests/ole_object.rs`, which also holds the regeneration
   command).
+
+## Office document scan (#578)
+
+The fallback without a LibreOffice module or an OLE registration: the graphs
+a `.docx`, `.pptx`, `.odt`, `.odp`, `.xlsx`, `.ods` or `.odg` carries, found
+from the bytes alone (`src/office_document.rs`, pure bytes, no I/O).
+
+- `scan(document)` returns one `Found { entry, carrier, copies, slide, payload }`
+  per distinct envelope, in the order of the zip central directory. `carrier`
+  is `Object` (#610) or `Picture` (#576); `entry` is the path of the first
+  entry (`ppt/embeddings/oleObject1.bin`, `Object 1`...); `entry_names` lists
+  the paths. Identical envelopes collapse into one row (`copies` counted, the
+  object wins over the picture).
+- **Recognised by content only.** Every entry is probed whatever its name or
+  folder: a compound-file signature goes to `ole_object::read`, anything else
+  to `graph_payload::extract` (PNG or SVG). The CLSID, the ProgID, the entry
+  name and the path are never looked at: Word rewrites the `.bin`, ODF keeps
+  the objects at the zip root. An entry carrying nothing is dropped.
+- **Zip reader.** The `zip` crate (`default-features = false`, `deflate-flate2-zlib-rs`:
+  stored and deflate, ZIP64 included, no encryption, no other method), over the
+  bytes in memory. An entry whose declared size is over `MAX_ENTRY_BYTES` is
+  refused before any inflate; otherwise it is read through `take(cap + 1)`, so a
+  bomb declared small allocates nothing big (the crate also stops at the
+  declared size). The crate reports a bad CRC at the end of the read: the bytes
+  already read are kept and the entry counts as not sound.
+- **Slide.** `slide` is the 1-based slide of a presentation, the lowest when the
+  graph (or one of its copies) is used on several slides; `None` for Word,
+  Writer, a spreadsheet, or when it cannot be told (a lookup never fails the
+  scan; it is a string scan of the XML, no XML crate). `.pptx`: each
+  `ppt/slides/_rels/slideK.xml.rels` lists the entries (`Target`, relative to
+  `ppt/slides/`, external targets skipped) a slide uses; the slide's number is
+  its **order** in `ppt/presentation.xml` (`sldId` list resolved through
+  `ppt/_rels/presentation.xml.rels`), not the `K` of its file name, which is
+  used only when the presentation lists no slides. `.odp`: the n-th
+  `draw:page` of `content.xml` is slide n, and its `xlink:href` values
+  (`./Object 1`, `Pictures/x.png`) are the entries it uses.
+- **A row only for an entry proven ours.** `scan` returns `Scan { found,
+  unreadable }`. An entry whose bytes were read is probed even with a bad CRC;
+  it is a row when the probe finds our envelope, or a damaged one pointing to
+  us (the bytes hold `SFGP` for a compound file, the #576 PNG keyword or SVG
+  metadata id for a picture): then `payload` is `Err`, and a bad CRC on an
+  envelope found is `Err(Malformed)`. The carrier is the probe's (`Object` for
+  a compound file, `Picture` otherwise). A foreign damaged compound file or
+  picture, and a foreign entry with a bad CRC, give no row.
+- **Unreadable entries** (encrypted, another method, declared
+  over `MAX_ENTRY_BYTES` (the cap of the clipboard plus 4 MiB), inflate
+  failure) give no row: their paths are in `unreadable`, for a message such as
+  "N parts could not be read" when nothing is found.
+- `scan` itself is `Err(Malformed)` only when the file is not a zip or its
+  central directory is damaged or truncated.
+- The envelope version is not checked here: `decode` answers `NewerVersion`.
+
 
 ## Accepted limits (2026-10-20, after #302-#305)
 

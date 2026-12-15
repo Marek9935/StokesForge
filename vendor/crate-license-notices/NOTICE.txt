@@ -430,6 +430,8 @@ Source: https://raw.githubusercontent.com/typst/pixglyph/d378e9f3e9eaf973d023355
 Packages: pixglyph 0.6.1
 Source: https://raw.githubusercontent.com/typst/typst/9dfd3a08500b7896045f907433cf7b4b02434fad/LICENSE
 Packages: typst-eval 0.15.1, typst-html 0.15.1, typst-layout 0.15.1, typst-library 0.15.1, typst-macros 0.15.1, typst-realize 0.15.1, typst-render 0.15.1, typst-svg 0.15.1, typst-syntax 0.15.1, typst-timing 0.15.1, typst-utils 0.15.1, typst 0.15.1
+Source: https://codeberg.org/cesarb/constant_time_eq/raw/commit/7ef12b714453a666eefa98dd6bdbf44a2731d975/LICENSE-APACHE
+Packages: constant_time_eq 0.6.2
 
                               Apache License
                         Version 2.0, January 2004

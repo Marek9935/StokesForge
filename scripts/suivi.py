@@ -10,7 +10,7 @@ The single source of truth is ../_stokesforge/.suivi/ (override: SF_SUIVI_DIR):
                            wait_kind, what, since, owner{session,pid,pid_start,at},
                            done_at, line (absent = main; #480, see below),
                            paused {at, by, worktrees:[{dir, branch, head}], kept?} (#563: a full pause, see PAUSE)
-    ended/<session_id>     empty files touched by the SessionEnd hook
+    ended/<session_id>     empty files touched by the SessionEnd hook (a later SessionStart of that session re-takes its issues, #624)
     qcm/<id>/data.js       the decisions (injected into the form template when served)
     qcm/<id>/meta.json     {issue, title, created, created_ts (epoch), cards, finished, finished_at}
     qcm-log.tsv            append-only log of the forms (#520): refused / forced / posed / first-answer; no title text,
@@ -117,7 +117,8 @@ not delivered keeps the wait open. /api/state carries merge_prepared and merge_r
 Seams: SF_SUIVI_DELIVER (fake deliver command), SF_SUIVI_TESTALL (fake test-all), SF_SUIVI_DELIVER_LAUNCH=direct (setsid
 child, no systemd-run), SF_SUIVI_WAIT_POLL (seconds), SF_SUIVI_WAIT_SETTLE (delay for a Retour or comment, default 180 s).
 `hook-wait` (PostToolUse hook, asyncRewake) arms that same wait after a `suivi.py` call on an issue the
-session owns: exit 2 with the text on stderr for an event, exit 0 silent otherwise. `hook-news` (SessionStart / UserPromptSubmit hooks) prints and records an owning session's unseen events,
+session owns: exit 2 with the text on stderr for an event, exit 0 silent otherwise. `hook-news` (SessionStart / UserPromptSubmit hooks) prints and records an owning session's unseen events
+(a SessionStart of the same session first re-takes its issues with the new process, #624),
 or tells a new session which issues hold unread answers; it always exits 0.
 
 STATUS (#593). `status [<n>] [--json]` prints the LIVE state of each work package, computed from the files and never from the
@@ -311,12 +312,16 @@ def save(r):
 
 
 class Lock:
-    """The colour lock (mkdir is atomic; waits up to 10 s)."""
+    """The colour lock (mkdir is atomic; waits up to 10 s, or `wait` seconds when given)."""
+
+    def __init__(self, wait=None):
+        self.wait = wait
 
     def __enter__(self):
         d = lock_dir()
         os.makedirs(os.path.dirname(d), exist_ok=True)
-        for _ in range(int(float(os.environ.get("SF_SUIVI_LOCK_WAIT", "10")) * 10)):
+        wait = float(os.environ.get("SF_SUIVI_LOCK_WAIT", "10")) if self.wait is None else self.wait
+        for _ in range(int(wait * 10)):
             try:
                 os.mkdir(d)
                 return self
@@ -2045,15 +2050,51 @@ def fast_state_dir():
     return os.path.join(os.path.dirname(proj), "_stokesforge", ".suivi")
 
 
+def refresh_owner(sid):
+    """A resumed session (same session_id, new Claude Code process, #624) keeps its issues: rewrite only
+    `owner` of every open, unpaused record this session owns. Not `claim_into`: that drops `line` and
+    resets `since`. A colour taken meanwhile by another group is swapped for a free one; with none
+    free the record stays untouched (paused). Waits at most 2 s for the lock, spends no git call."""
+    pid = os.environ.get("CLAUDE_PID", "")
+    pid = int(pid) if pid.isdigit() else find_claude_pid()
+    start = pid_start(pid) if pid else None
+    if not pid or start is None:
+        return
+    with Lock(wait=2):
+        recs = load_all()
+        for n in sorted(recs):
+            r = recs[n]
+            if owner_session(r) != sid or r.get("done_at") or r.get("paused"):
+                continue
+            colour = r.get("colour")
+            if colour and any(x["colour"] == colour and group_of(x) != group_of(r) and held_by(x)
+                              for x in recs.values()):
+                colour = pick_colour(recs, r)
+                if colour is None:
+                    print("#%d: all colours are taken, the issue stays paused: scripts/chantier.sh %d once one is free" % (n, n))
+                    continue
+            r["owner"] = {"session": sid, "pid": pid, "pid_start": start, "at": time.time()}
+            if colour:
+                r["colour"] = colour
+            save(r)
+
+
 def cmd_hook_news(a):
     """SessionStart / UserPromptSubmit hook: reads {session_id, ...} on stdin. Never fails (exit 2
-    would block the user's message), takes no lock, spends no git call."""
+    would block the user's message), spends no git call. Takes the colour lock for at most 2 s, and
+    only on SessionStart, to re-take the issues of a resumed session (`refresh_owner`)."""
     try:
-        sid = str(json.loads(sys.stdin.read())["session_id"])
+        data = json.loads(sys.stdin.read())
+        sid = str(data["session_id"])
         d = fast_state_dir()
         if not sid or not d or not os.path.isdir(os.path.join(d, "issues")):
             return 0
         os.environ["SF_SUIVI_DIR"] = d
+        if data.get("hook_event_name") == "SessionStart" and safe_id(sid):
+            try:
+                refresh_owner(sid)
+            except Exception:
+                pass
         recs = load_all()
         roots = {}
         for r in recs.values():
@@ -2274,6 +2315,58 @@ def check_entry(e):
         raise Fail("field 'goal' is required on an entry with `try`: one line, what this series tests (#518)")
 
 
+TRY_AGENT_RE = re.compile(r"scripts/try\.sh(?:\s+(.*))?", re.S)
+
+
+def try_script(issue):
+    """The try.sh that knows the issue's branch: the one of its integration line's worktree, else the main
+    checkout's (#622). A line's try.sh can be ahead of main's (an option only the line has)."""
+    line = line_of(load_all(), issue)
+    base = main_dir()
+    if line != "main":
+        base = os.path.join(os.path.dirname(main_dir()), "_stokesforge", "line-" + line)
+    return os.path.join(base, "scripts", "try.sh")
+
+
+def build_try(issue, args):
+    """`cd <main checkout> && <try.sh of the issue's line> <args>`: runs from any folder, with the right script."""
+    return "cd %s && %s%s" % (shlex.quote(main_dir()), shlex.quote(try_script(issue)),
+                              "".join(" " + shlex.quote(x) for x in args))
+
+
+def normalize_try(issue, e):
+    """#622: the `try` command of an entry is built here, never typed by the agent. The agent writes
+    `scripts/try.sh <args>`; the stored command is `cd <main> && <the line's try.sh> <args>`, and it is
+    proved first: the script exists and `--dry-run` accepts the arguments (options known to THAT script,
+    the issue's worktree found, the project file present). A refusal gives try.sh's own reason."""
+    cmd = str(e.get("try") or "").strip()
+    if "try" not in e or e.get("kind") == "measure":
+        return
+    m = TRY_AGENT_RE.fullmatch(cmd)
+    if m:
+        argv = shlex.split(m.group(1) or "")
+    else:
+        argv = None
+        try:
+            parts = shlex.split(cmd)
+        except ValueError:
+            parts = []
+        if len(parts) >= 4 and parts[0] == "cd" and parts[2] == "&&" and parts[1] == main_dir() \
+                and parts[3] == try_script(issue):
+            argv = parts[4:]
+    if argv is None:
+        raise Fail("field 'try' must be `scripts/try.sh <args>` (the script builds the full command, #622); got %r" % cmd)
+    script = try_script(issue)
+    if not os.path.isfile(script):
+        raise Fail("the try command of #%d needs %s, which does not exist (the line's worktree, scripts/line.sh)"
+                   % (issue, script))
+    r = subprocess.run([script, "--dry-run", *argv], capture_output=True, text=True, cwd=main_dir())
+    if r.returncode != 0:
+        raise Fail("this try command does not run (%s --dry-run %s): %s"
+                   % (script, " ".join(argv), (r.stderr.strip() or r.stdout.strip() or "exit %d" % r.returncode)))
+    e["try"] = build_try(issue, argv)
+
+
 def check_batch(entries):
     """#518: a batch of routes ends with « Essaie autour » on at least one entry (the series' last route)."""
     routes = [e for e in entries if "try" in e and e.get("kind") != "measure"]
@@ -2305,6 +2398,7 @@ def cmd_test_add(a):
     entries = data if isinstance(data, list) else [data]
     for e in entries:
         check_entry(e)
+        normalize_try(a.issue, e)
     check_batch(entries)
     rec = load_all().get(a.issue) or {}
     ids = []

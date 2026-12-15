@@ -17,9 +17,17 @@
 #   refused, never forced), origin/main is merged into it (`Merge main into <line>`), and the line is pushed.
 #   A conflict aborts the merge: the line is left as it was, the lock is released, exit 1; resolve it by
 #   hand in the line worktree (one orchestrator, under the lock: scripts/main-lock.sh take).
-# land: the day the line goes into main. Refused unless (1) the FINAL tag LAND_TAG exists and is on
-#   origin/main (an -rc tag does not count) and (2) the user's OK on the whole line is recorded: at
-#   least one trial entry of the issue LINE_TRIAL_ISSUE (`suivi.py test`) whose try command is
+# land: the day the line goes into main. The settings are PER LINE (#626), read from the file
+#   scripts/lines/<line>.conf of origin/main (`git show`, never the working tree; a line without that file, or with
+#   no numeric trial_issue, is refused, naming the path, before GitLab is called). Keys, one `key=value` per line,
+#   `#` starts a comment:  tag=        the FINAL tag to wait for (may be empty: nothing to wait for);
+#                          trial_issue= the issue holding the trial entries (required, a number);
+#                          close_also=  optional, issue numbers (space separated) that `land` closes too, for
+#                                       work settled in the line without a `Merge #<n>:` commit.
+#   Register a line by adding that file to main (a normal delivery) before `land`; `create` reminds you.
+#   Refused unless (1) the tag, when set, exists and is on origin/main (an -rc tag does not count) and
+#   (2) the user's OK on the whole line is recorded: at
+#   least one trial entry of the issue trial_issue (`suivi.py test`) whose try command is
 #   `scripts/try.sh <line>`, all of them OK (`suivi.py line-trial`). If main is not in the line yet it
 #   is merged into the line and pushed, main stays as it is, exit 3: recheck, rerun. Otherwise the line
 #   is merged into main (`--no-ff`, "Merge <line>: ...", in a temporary detached worktree: the main
@@ -29,14 +37,12 @@
 #   closed on GitLab (the state is read first and read back: an issue closed already is skipped); the
 #   `ligne-<line>` label leaves every issue; `suivi.py line-clear` drops `line` from the records; the line
 #   worktree and the branch, local and on origin, are deleted. Needs `glab`. Test seams:
-#   SF_DELIVER_DELAYS (push retries), SF_LAND_TAG (replaces LAND_TAG).
+#   SF_DELIVER_DELAYS (push retries), SF_LAND_TAG and SF_LINE_TRIAL_ISSUE (replace the conf's tag and trial_issue).
 # Exit: 0 done (or nothing to do), 1 refused or failed, 2 usage, 3 (land) main was merged into the line.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/workflow-lib.sh"
 
-LAND_TAG="${SF_LAND_TAG:-v1.1.0}"   # the final tag the landing waits for
-LINE_TRIAL_ISSUE=480                # the issue whose trial entries hold the OK on the whole line
 GITLAB_PROJECT=86104040
 
 die() { echo "line: $*" >&2; exit 1; }
@@ -70,6 +76,7 @@ if [ "$verb" = create ]; then
     fi
     git worktree add -q "$lwt" "$line" || die "cannot add the worktree $lwt (the branch $line is pushed)"
     echo "line: $line created from origin/main, worktree $lwt"
+    echo "line: before landing, add scripts/lines/$line.conf to main (tag=, trial_issue=, optional close_also=): see the header of scripts/line.sh" >&2
     exit 0
 fi
 
@@ -115,9 +122,20 @@ fi
 command -v glab > /dev/null || die "glab is required to close the issues (glab auth login)"
 suivi() { python3 -I "$here/suivi.py" "$@"; }
 git fetch -q --tags origin || die "git fetch --tags origin failed"
-tagc="$(git rev-parse -q --verify "refs/tags/$LAND_TAG^{commit}" || true)"
-[ -n "$tagc" ] || die "the final tag $LAND_TAG does not exist (an -rc tag does not count): the line does not land before it"
-git merge-base --is-ancestor "$tagc" origin/main || die "the tag $LAND_TAG is not on main: the line does not land before it is"
+# The per-line settings (#626), from origin/main only.
+conf_path="scripts/lines/$line.conf"
+conf="$(git show "origin/main:$conf_path" 2> /dev/null)" || die "no $conf_path on origin/main: add it to main (tag=, trial_issue=, optional close_also=) before landing $line"
+conf_get() { printf '%s\n' "$conf" | sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" | sed 's/[[:space:]]*$//' | tail -n 1; }
+LAND_TAG="${SF_LAND_TAG-$(conf_get tag)}"
+LINE_TRIAL_ISSUE="${SF_LINE_TRIAL_ISSUE:-$(conf_get trial_issue)}"
+CLOSE_ALSO="$(conf_get close_also)"
+[[ "$LINE_TRIAL_ISSUE" =~ ^[0-9]+$ ]] || die "$conf_path on origin/main has no numeric trial_issue"
+for n in $CLOSE_ALSO; do [[ "$n" =~ ^[0-9]+$ ]] || die "$conf_path: close_also holds '$n', not an issue number"; done
+if [ -n "$LAND_TAG" ]; then
+    tagc="$(git rev-parse -q --verify "refs/tags/$LAND_TAG^{commit}" || true)"
+    [ -n "$tagc" ] || die "the final tag $LAND_TAG does not exist (an -rc tag does not count): the line does not land before it"
+    git merge-base --is-ancestor "$tagc" origin/main || die "the tag $LAND_TAG is not on main: the line does not land before it is"
+fi
 if ! out="$(suivi line-trial "$LINE_TRIAL_ISSUE" "$line")"; then die "$out"; fi
 
 # An earlier run may already have merged: a first-parent `Merge <line>:` commit of main that holds the line.
@@ -157,11 +175,11 @@ api() { glab api "$@"; }
 state_of() {
     api "projects/$GITLAB_PROJECT/issues/$1" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["state"])'
 }
-issues="$(git log --format=%s "$m^1..$m^2" | sed -n 's/^Merge #\([0-9][0-9]*\):.*/\1/p' | sort -un)"
+issues="$( { git log --format=%s "$m^1..$m^2" | sed -n 's/^Merge #\([0-9][0-9]*\):.*/\1/p'; printf '%s\n' $CLOSE_ALSO; } | sort -un)"
 for n in $issues; do
     st="$(state_of "$n")" || die "cannot read the state of #$n on GitLab; rerun"
     if [ "$st" = closed ]; then echo "line: #$n is closed already"; continue; fi
-    api --method POST "projects/$GITLAB_PROJECT/issues/$n/notes" -f "body=Landed on main by $m (the line $line merged into main after $LAND_TAG)." > /dev/null \
+    api --method POST "projects/$GITLAB_PROJECT/issues/$n/notes" -f "body=Landed on main by $m (the line $line merged into main${LAND_TAG:+ after $LAND_TAG})." > /dev/null \
         || die "cannot comment on #$n; rerun"
     api --method PUT "projects/$GITLAB_PROJECT/issues/$n" -f state_event=close > /dev/null || die "cannot close #$n; rerun"
     [ "$(state_of "$n")" = closed ] || die "#$n is not closed after the request; rerun"

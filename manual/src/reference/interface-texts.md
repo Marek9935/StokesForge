@@ -129,6 +129,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Object Properties | Propriétés de l'objet |
 | One name for every curve? | Un seul nom pour toutes les courbes ? |
 | Open Extension | Ouvrir une extension |
+| Open from Document | Ouvrir depuis un document |
 | Open Project | Ouvrir un projet |
 | Open… | Ouvrir… |
 | Out-of-date data | Données pas à jour |

@@ -34,6 +34,8 @@ pub enum OpenDialog {
     ImportWizard,
     /// The Origin chooser: sheets of `.opj` projects to import (#490).
     OriginImport,
+    /// The graphs of an Office document, to pick one (#578).
+    DocumentGraphs,
     /// The graph properties window (and the series properties).
     GraphProperties,
     /// The analysis window.
@@ -65,9 +67,11 @@ impl OpenDialog {
     #[must_use]
     pub fn kind(self) -> DialogKind {
         match self {
-            Self::ImportWizard | Self::OriginImport | Self::GraphProperties | Self::Analysis => {
-                DialogKind::Editing
-            }
+            Self::ImportWizard
+            | Self::OriginImport
+            | Self::DocumentGraphs
+            | Self::GraphProperties
+            | Self::Analysis => DialogKind::Editing,
             Self::ColumnMetadata
             | Self::StatusHistory
             | Self::LowR2List
@@ -87,6 +91,7 @@ impl OpenDialog {
         match self {
             Self::ImportWizard => tr!("import-window-title"),
             Self::OriginImport => tr!("origin-import-title"),
+            Self::DocumentGraphs => tr!("document-graphs-title"),
             Self::GraphProperties => tr!("dialog-name-graph-properties"),
             Self::Analysis => tr!("dialog-name-analysis"),
             Self::ColumnMetadata => tr!("workbook-metadata-title"),
@@ -145,6 +150,7 @@ impl AppState {
         let open = [
             (self.import_state().is_some(), OpenDialog::ImportWizard),
             (self.origin_import_open(), OpenDialog::OriginImport),
+            (self.document_graphs_open(), OpenDialog::DocumentGraphs),
             (self.plot_settings().is_some(), OpenDialog::GraphProperties),
             (self.analysis_form().is_some(), OpenDialog::Analysis),
             (

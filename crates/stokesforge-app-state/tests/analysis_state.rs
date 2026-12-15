@@ -1810,6 +1810,9 @@ fn the_data_of_a_copied_figure_are_taken_after_the_answer() {
     use stokesforge_persistence::graph_payload::{decode, extract};
     let dir = tempfile::tempdir().unwrap();
     let mut s = setup(dir.path());
+    // The picture carrier of #576 on every platform: on Windows the copy is the
+    // OLE object by default (#579, `tests/copy_object.rs`).
+    s.state.set_copy_object_only(false);
     s.state.dispatch(Action::PlotColumns {
         sheet: s.sheet,
         columns: vec![s.x, s.y],

@@ -13,6 +13,14 @@ use crate::{windows_format_name, ClipboardError, Representation};
 
 /// Replaces the clipboard with `representations`, one format each.
 pub(crate) fn offer(representations: &[Representation]) -> Result<(), ClipboardError> {
+    // An OLE object travels through OLE, with its picture, and nothing else:
+    // the formats of the other representations cannot join an OLE offer.
+    if let Some(object) = representations
+        .iter()
+        .find(|rep| rep.mime == crate::mime::OLE_OBJECT)
+    {
+        return crate::ole::offer(object, representations);
+    }
     // The clipboard is briefly open in another process:
     // a few attempts before giving up.
     let _clipboard = Clipboard::new_attempts(10)

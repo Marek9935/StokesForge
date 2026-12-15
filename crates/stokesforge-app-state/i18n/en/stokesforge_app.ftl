@@ -20,7 +20,7 @@ window-title-detached = StokesForge — { $name }
 project-open-title = Open Project
 project-save-title = Save Project
 project-file-filter = StokesForge project
-project-open-filter = Project or image with data
+project-open-filter = Project, image with data or document
 
 ## Menus and actions (#42)
 ## One label per action, shared by the menu bar, the context menus and the
@@ -267,6 +267,7 @@ action-copy-graph = Copy Graph
     .disabled = Bring a graph window to the front first
 action-copy-graph-with-data = Copy Graph with Data
     .hint = Copies the graph as an image whose SVG and PNG carry its data: every workbook it reads travels with the image. LibreOffice gets a StokesForge object it can reopen
+    .hint-object = Copies the graph as a StokesForge object with its data. Pasted into Word, PowerPoint, Excel or LibreOffice, it reopens with a double-click
 
 menu-window-show-metadata-row = Show Metadata Row
     .hint = Shows the metadata of imported files in the column headers
@@ -417,6 +418,7 @@ status-graph-copied-partly = Graph copied as { $formats }; { $missing } could no
 status-graph-copied-data = Graph copied with its data as { $formats }
 status-graph-copied-data-partly = Graph copied with its data as { $formats }; { $missing } could not be prepared
 status-graph-copied-without-data = Graph copied as { $formats } without its data: { $cause }
+status-graph-copied-object = Graph copied with its data as an object
 status-language-not-saved = Could not save the language choice: { $detail }
 
 ## Import window (#44)
@@ -775,9 +777,9 @@ error-file-too-large = { $path } is too large to open ({ $size } MB, limit { $li
 error-file-corrupt = { $path } is damaged: { $detail }
 error-file-invalid-project = { $path } does not contain a valid project: { $detail }
 error-file-unknown-feature = { $path } uses features from a newer version of StokesForge ({ $detail })
-error-graph-data-newer = This image was made by a newer version of StokesForge
+error-graph-data-newer = These data were made by a newer version of StokesForge
 error-graph-data-too-large = The data are larger than { $limit } MiB
-error-graph-data-damaged = The data in this image are damaged: { $detail }
+error-graph-data-damaged = The data are damaged: { $detail }
 error-figure-newer = { $path } carries data from a newer version of StokesForge: update StokesForge to open it
 error-figure-too-large = The data in { $path } are larger than { $limit } MiB
 error-figure-damaged = The data in { $path } are damaged: { $detail }
@@ -867,6 +869,8 @@ error-export-pdf = Could not create the PDF: { $detail }
 error-export-png-scale = Invalid PNG resolution ({ $scale }). Use a positive number
 error-export-png-size = The PNG size is invalid ({ $width }×{ $height } px). Increase the resolution
 error-export-png-encode = Could not encode the PNG: { $detail }
+error-export-emf-size = The graph has no usable size for the vector picture
+error-export-emf-too-large = The vector picture of the graph is too large (more than { $limit } bytes)
 
 # Scripts
 error-script-thread = Could not start the script engine: { $detail }
@@ -2455,6 +2459,23 @@ recovery-delete = Delete
     .hint = Deletes the recovery copy; this cannot be undone
 recovery-delete-title = Delete Recovery Copy
 recovery-delete-confirm = Delete the recovery copy of “{ $name }”? This cannot be undone.
+document-graphs-title = Open from Document
+document-graphs-message = { $file } holds { $count } graphs. Choose the one to open as a new project.
+document-graphs-slide = Slide { $number }
+document-graphs-copies = { $count } copies
+document-graphs-damaged = Graph that cannot be read
+document-graphs-open = Open
+    .hint = Opens the chosen graph as a new project; the document is not changed (Enter)
+document-graphs-none-selectable = None of these graphs can be read
+status-document-opened = Opened “{ $name }” from { $path } as a new project
+status-document-opened-slide = Opened “{ $name }” from slide { $slide } of { $path } as a new project
+error-document-no-graph = { $path } holds no graph saved by StokesForge
+error-document-unreadable-parts = { $count ->
+    [one] 1 part of the document could not be read
+   *[other] { $count } parts of the document could not be read
+}
+error-document-drop-several = Drop a document on its own
+error-document-drop-busy = Finish what is open or running, then drop the document again
 help-area-general = General
 help-area-workbook = Workbook
 help-area-graph = Graph
@@ -3334,6 +3355,11 @@ error-object-no-graph-inside = This object holds no graph
 error-object-graph-deleted = The graph of the document was deleted: undo the deletion to update the document
 error-object-no-answer = The document did not answer in time. Your work stays here: try again
 error-object-refused = The document did not take the update: { $cause }
+error-object-not-saved = The document did not keep the change. Your work is still here: Ctrl+S tries again, Save As keeps a copy
+error-object-save-refused = The document refused to save the change. Your work is still here: Ctrl+S tries again, Save As keeps a copy
+error-object-container-busy = The document is busy (a dialog may be open in its program). Your work is still here: Ctrl+S tries again once it is free
+error-object-document-closed = The document was closed before it took the change. Your work is still here: Save As keeps a copy
+error-object-no-document = The object is not in a document any more. Your work is still here: Save As keeps a copy
 error-object-no-picture = The picture of the graph could not be made
 error-object-no-file = --edit-object needs the file of the object
 object-unreadable-title = StokesForge

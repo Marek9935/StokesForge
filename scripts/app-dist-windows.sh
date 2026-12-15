@@ -15,7 +15,9 @@
 # complete uninstallation).
 #
 # Staging layout:
-#   stokesforge-app.exe, stokesforge-selftest.exe, python312.dll, Visual C++
+#   stokesforge-app.exe, stokesforge-selftest.exe, stokesforge-ole.exe (the COM
+#                 server of the graph embedded in Word and PowerPoint, #579:
+#                 the installer registers it), python312.dll, Visual C++
 #   runtime DLLs (side by side: the Windows DLL search starts from the
 #                 executable's folder, no rpath equivalent is needed)
 #   lib/python/{Lib,DLLs,LICENSE.txt}   the embedded prefix, where
@@ -91,11 +93,13 @@ echo "[dist] release build of stokesforge-app (python feature)"
 cargo build --locked -p stokesforge-app --features python --release --bin stokesforge-app
 echo "[dist] release build of stokesforge-selftest (python feature)"
 cargo build --locked -p stokesforge-script --features python --release --bin stokesforge-selftest
+echo "[dist] release build of stokesforge-ole (COM server of the embedded graph, #579)"
+cargo build --locked -p stokesforge-ole --release --bin stokesforge-ole
 
 echo "[dist] assembling $DIST"
 rm -rf "$DIST"
 mkdir -p "$DIST/lib/python"
-cp target/release/stokesforge-app.exe target/release/stokesforge-selftest.exe "$DIST/"
+cp target/release/stokesforge-app.exe target/release/stokesforge-selftest.exe target/release/stokesforge-ole.exe "$DIST/"
 cp "$PREFIX/$DLL" "$DIST/$DLL"
 # Visual C++ runtime next to the executable: a clean machine does not always
 # have the redistributable. `vcruntime140*.dll` comes from
@@ -203,7 +207,7 @@ WORK="$(mktemp -d)"
 INSTALL="$WORK/Stokes Forgé"
 "$SETUP" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER \
     "/DIR=$(cygpath -w "$INSTALL")" "/LOG=$(cygpath -w "$WORK/install.log")"
-for expected in stokesforge-app.exe stokesforge-selftest.exe "$DLL" msvcp140.dll \
+for expected in stokesforge-app.exe stokesforge-selftest.exe stokesforge-ole.exe "$DLL" msvcp140.dll \
     lib/python/Lib/os.py LICENSE unins000.exe; do
     [[ -e "$INSTALL/$expected" ]] || { echo "[dist] ERROR: $expected missing from the installation" >&2; exit 1; }
 done
@@ -218,6 +222,22 @@ echo "[dist] self-check from the installation ($INSTALL)"
 clean_env PYTHONPATH=C:/piege PYTHONHOME=C:/piege2 "$INSTALL/stokesforge-selftest.exe"
 reg query 'HKCU\Software\Classes\StokesForge.Project\shell\open\command' >/dev/null \
     || { echo "[dist] ERROR: .stf association missing from the registry" >&2; exit 1; }
+# Graph object of Word and PowerPoint (#579): the class in BOTH registry views
+# (a 32-bit Office reads the 32-bit one), its server pointing at the installed
+# exe, the ProgIDs. `reg query /reg:64|/reg:32` reads each view.
+OLE_CLSID='{5A3F9C10-7B2E-4D18-9E6A-0C5F2B7D1E44}'
+for view in 64 32; do
+    server="$(reg query "HKCU\\Software\\Classes\\CLSID\\$OLE_CLSID\\LocalServer32" "/reg:$view" 2>/dev/null)" \
+        || { echo "[dist] ERROR: graph object class missing from the $view-bit registry view" >&2; exit 1; }
+    case "$server" in
+        *stokesforge-ole.exe*) ;;
+        *) echo "[dist] ERROR: LocalServer32 of the graph object does not name stokesforge-ole.exe ($view-bit view): $server" >&2; exit 1 ;;
+    esac
+done
+for key in StokesForge.Graph.1 StokesForge.Graph.1\\CLSID StokesForge.Graph StokesForge.Graph\\CurVer; do
+    reg query "HKCU\\Software\\Classes\\$key" >/dev/null 2>&1 \
+        || { echo "[dist] ERROR: $key missing from the registry" >&2; exit 1; }
+done
 "$INSTALL/unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 # The uninstaller relaunches itself from a temporary folder: wait for it to finish.
 for _ in $(seq 1 60); do
@@ -229,6 +249,18 @@ if reg query 'HKCU\Software\Classes\StokesForge.Project' >/dev/null 2>&1; then
     echo "[dist] ERROR: .stf keys left in the registry after uninstallation" >&2
     exit 1
 fi
+for view in 64 32; do
+    if reg query "HKCU\\Software\\Classes\\CLSID\\$OLE_CLSID" "/reg:$view" >/dev/null 2>&1; then
+        echo "[dist] ERROR: graph object class left in the $view-bit registry view after uninstallation" >&2
+        exit 1
+    fi
+done
+for key in StokesForge.Graph.1 StokesForge.Graph; do
+    if reg query "HKCU\\Software\\Classes\\$key" >/dev/null 2>&1; then
+        echo "[dist] ERROR: $key left in the registry after uninstallation" >&2
+        exit 1
+    fi
+done
 rm -rf "$WORK"
 
 echo "[dist] OK: staging opened and self-checked, installer installed, verified then uninstalled (code 0)"

@@ -18,6 +18,8 @@ struct Bench {
     link: Option<FileLink>,
     updates: mpsc::Sender<ObjectUpdate>,
     refusals: mpsc::Sender<String>,
+    flush_over: mpsc::Sender<()>,
+    pending: Arc<std::sync::atomic::AtomicBool>,
     events: mpsc::Receiver<CallerEvent>,
     _wire: ObjectWire,
     woken: Arc<std::sync::atomic::AtomicUsize>,
@@ -36,6 +38,7 @@ fn update(number: u32) -> ObjectUpdate {
         png: b"\x89PNG....".to_vec(),
         svg: b"<svg/>".to_vec(),
         size: (400, 300),
+        emf: None,
     }
 }
 
@@ -50,11 +53,15 @@ fn bench(object: &[u8], bare: bool) -> Bench {
     let (event_sender, events) = mpsc::channel();
     let (updates, update_receiver) = mpsc::channel();
     let (refusals, refusal_receiver) = mpsc::channel();
+    let (flush_over, flush_over_receiver) = mpsc::channel();
+    let pending = Arc::clone(&ends.pending);
     let ends = stokesforge_app_state::state::LinkEnds {
         events: event_sender,
         updates: update_receiver,
         refusals: refusal_receiver,
         accepted: Arc::clone(&ends.accepted),
+        pending: Arc::clone(&pending),
+        flush_over: flush_over_receiver,
     };
     let woken = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let counter = Arc::clone(&woken);
@@ -73,6 +80,8 @@ fn bench(object: &[u8], bare: bool) -> Bench {
         link: Some(link),
         updates,
         refusals,
+        flush_over,
+        pending,
         events,
         _wire: wire,
         woken,
@@ -326,4 +335,155 @@ fn a_refused_finish_is_written_for_the_caller() {
         "refused The graph was deleted. And more"
     );
     assert!(!bench.path("finished.txt.tmp").exists());
+}
+
+/// #579: the vector picture is written beside the others, and only when there is one.
+#[test]
+fn the_vector_picture_is_written_only_when_there_is_one() {
+    let bench = bench(&envelope(), true);
+    let mut with = update(1);
+    with.emf = Some(b"emf bytes".to_vec());
+    bench.updates.send(with).unwrap();
+    assert!(wait_for(|| bench.path("update.txt").exists()));
+    assert_eq!(
+        std::fs::read(bench.path("update-1").join("preview.emf")).unwrap(),
+        b"emf bytes"
+    );
+    bench.answer("1 ok");
+    assert!(wait_for(|| !bench.path("update-1").exists()));
+    bench.updates.send(update(2)).unwrap();
+    assert!(wait_for(|| bench.path("update-2").is_dir()));
+    assert!(!bench.path("update-2").join("preview.emf").exists());
+}
+
+fn held() -> std::io::Error {
+    std::io::Error::from_raw_os_error(5)
+}
+
+/// #579: the retry of a held file is a pure loop: the operation, the clock and
+/// the pause are given.
+#[test]
+fn a_held_file_is_tried_again_until_the_limit_and_any_other_error_at_once() {
+    use std::cell::Cell;
+    use stokesforge_app_state::object_files::retry_while_held;
+    let limit = Duration::from_secs(2);
+    let is_held = |e: &std::io::Error| e.raw_os_error() == Some(5);
+    // Held three times, then it works: four tries, three pauses.
+    let (tries, pauses, clock) = (Cell::new(0), Cell::new(0), Cell::new(Duration::ZERO));
+    let result = retry_while_held(
+        || {
+            tries.set(tries.get() + 1);
+            if tries.get() < 4 {
+                Err(held())
+            } else {
+                Ok(7)
+            }
+        },
+        is_held,
+        || clock.get(),
+        || {
+            pauses.set(pauses.get() + 1);
+            clock.set(clock.get() + Duration::from_millis(20));
+        },
+        limit,
+    );
+    assert_eq!((result.unwrap(), tries.get(), pauses.get()), (7, 4, 3));
+    // Held for good: given up once the limit is reached, with the error.
+    let (tries, clock) = (Cell::new(0), Cell::new(Duration::ZERO));
+    let result: std::io::Result<()> = retry_while_held(
+        || {
+            tries.set(tries.get() + 1);
+            Err(held())
+        },
+        is_held,
+        || clock.get(),
+        || clock.set(clock.get() + Duration::from_millis(500)),
+        limit,
+    );
+    assert_eq!(result.unwrap_err().raw_os_error(), Some(5));
+    assert_eq!(tries.get(), 5, "tries at 0, 0.5, 1, 1.5 and 2 s");
+    // Any other error: one try, no pause.
+    let tries = Cell::new(0);
+    let result: std::io::Result<()> = retry_while_held(
+        || {
+            tries.set(tries.get() + 1);
+            Err(std::io::Error::from_raw_os_error(2))
+        },
+        is_held,
+        || Duration::ZERO,
+        || panic!("no pause for a final error"),
+        limit,
+    );
+    assert!(result.is_err());
+    assert_eq!(tries.get(), 1);
+}
+
+/// #579: only Windows waits on « access denied » and « sharing violation ».
+#[test]
+fn only_windows_waits_on_a_held_file() {
+    use stokesforge_app_state::object_files::is_held;
+    for code in [5, 32] {
+        assert_eq!(
+            is_held(&std::io::Error::from_raw_os_error(code)),
+            cfg!(windows)
+        );
+    }
+    assert!(!is_held(&std::io::Error::from_raw_os_error(2)));
+    assert!(!is_held(&std::io::Error::other("x")));
+}
+
+/// #579: the `pending` file shows what the application holds, and only that.
+/// Witness: never removed (the second step fails), or never made.
+#[test]
+fn the_pending_file_follows_the_flag_of_the_application() {
+    let bench = bench(&envelope(), true);
+    assert!(!bench.path("pending").exists(), "nothing held, no file");
+    bench
+        .pending
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(wait_for(|| bench.path("pending").exists()));
+    bench
+        .pending
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    assert!(wait_for(|| !bench.path("pending").exists()));
+}
+
+/// #579: every `flush` file is one request, and the transport keeps it until an
+/// update is announced. Witnesses: a one-shot flush (like `finish`) gives one
+/// event; a file removed as soon as it is read is gone before the update.
+#[test]
+fn each_flush_file_is_a_request_and_stays_until_the_update_is_announced() {
+    let bench = bench(&envelope(), true);
+    std::fs::File::create(bench.path("flush")).unwrap();
+    assert_eq!(
+        bench.event(Duration::from_secs(5)),
+        Some(CallerEvent::Flush)
+    );
+    // Several looks later the file is still there and says nothing more.
+    assert_eq!(bench.event(Duration::from_millis(200)), None);
+    assert!(bench.path("flush").exists(), "kept until an update");
+    bench.updates.send(update(1)).unwrap();
+    assert!(wait_for(|| bench.path("update.txt").exists()));
+    assert!(wait_for(|| !bench.path("flush").exists()));
+    // A second request comes again.
+    std::fs::File::create(bench.path("flush")).unwrap();
+    assert_eq!(
+        bench.event(Duration::from_secs(5)),
+        Some(CallerEvent::Flush)
+    );
+}
+
+/// #579: when the state says no update is coming (nothing to send, a refusal),
+/// the file goes and the caller can ask again. Witness: `flush_over` ignored.
+#[test]
+fn a_flush_with_nothing_to_send_is_removed_when_the_state_says_so() {
+    let bench = bench(&envelope(), true);
+    std::fs::File::create(bench.path("flush")).unwrap();
+    assert_eq!(
+        bench.event(Duration::from_secs(5)),
+        Some(CallerEvent::Flush)
+    );
+    bench.flush_over.send(()).unwrap();
+    assert!(wait_for(|| !bench.path("flush").exists()));
+    assert!(!bench.path("finished.txt").exists());
 }

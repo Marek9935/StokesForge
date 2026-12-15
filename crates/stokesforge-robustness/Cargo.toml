@@ -34,6 +34,9 @@ stokesforge-app-state = { path = "../stokesforge-app-state" }
 # The Origin import, for the guard of b22 on a project built by it (#556).
 stokesforge-import = { path = "../stokesforge-import" }
 stokesforge-importer = { path = "../stokesforge-importer" }
+# The caller side of the "edit this object" file transport, against the
+# application side (`stokesforge-app-state`): the contract test b25 (#579).
+stokesforge-ole = { path = "../stokesforge-ole" }
 # The layout of a figure, for the batteries that bound its size (b13, #398).
 stokesforge-render = { path = "../stokesforge-render" }
 stokesforge-render-svg = { path = "../stokesforge-render-svg" }

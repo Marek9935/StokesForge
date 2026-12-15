@@ -6,10 +6,18 @@
 //!
 //! ```text
 //! <folder>/object.bin      the object that was opened; never rewritten
-//! <folder>/update-N/       object.bin, preview.svg, preview.png, size.txt ("W H" in points)
+//! <folder>/update-N/       object.bin, preview.svg, preview.png, size.txt ("W H" in points),
+//!                          preview.emf (optional: the vector picture, Windows, #579)
 //! <folder>/update.txt      "N", written LAST (temporary file + rename)
 //! <folder>/done.txt        the caller's answer: "N ok", "N failed <cause>", "N wait"
 //! <folder>/gone|finish         empty files made by the caller
+//! <folder>/flush               made by the caller: "send what you hold now, stay open" (#579).
+//!                          It can come again: each file is one request. We remove it once the
+//!                          next update is announced, or when the state says no update is coming
+//!                          (nothing to send, a refusal)
+//! <folder>/pending             made by us while the application holds changes the caller has not
+//!                          received (empty; removed when it holds none). The COM server answers
+//!                          `IsDirty` from it, so that Word saves the object with the document
 //! <folder>/raise               made by the caller; may hold an activation token
 //! <folder>/finished.txt    "refused <cause>": the application could not carry out `finish`
 //!                          (temporary file + rename); it keeps its window, the caller stops waiting
@@ -33,6 +41,49 @@ use crate::state::{CallerEvent, LinkEnds, ObjectUpdate, UpdateFailure, Wake};
 pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(15);
 /// How often the folder is looked at: what the caller does is seen within it.
 pub const LOOK_EVERY: Duration = Duration::from_millis(100);
+
+/// How long a rename is retried when Windows says the file is held by someone
+/// else (an antivirus looking at it).
+pub const HELD_RETRY_FOR: Duration = Duration::from_secs(2);
+/// The pause between two tries.
+pub const HELD_RETRY_PAUSE: Duration = Duration::from_millis(20);
+
+/// « Access denied » (5) and « sharing violation » (32), on Windows only: the
+/// file is held for a moment, not refused. Any other error, and any error
+/// elsewhere, is final.
+pub fn is_held(error: &std::io::Error) -> bool {
+    cfg!(windows) && matches!(error.raw_os_error(), Some(5 | 32))
+}
+
+/// Runs `operation` again while `held` says its error is a passing one and
+/// `elapsed` is under `limit`; `pause` waits between two tries. A pure function
+/// of its arguments, so that the loop is tested without a clock (#579).
+pub fn retry_while_held<T>(
+    mut operation: impl FnMut() -> std::io::Result<T>,
+    held: impl Fn(&std::io::Error) -> bool,
+    mut elapsed: impl FnMut() -> Duration,
+    mut pause: impl FnMut(),
+    limit: Duration,
+) -> std::io::Result<T> {
+    loop {
+        match operation() {
+            Err(error) if held(&error) && elapsed() < limit => pause(),
+            other => return other,
+        }
+    }
+}
+
+/// [`retry_while_held`] with the real clock, for the renames of this module.
+fn retried<T>(operation: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    let start = Instant::now();
+    retry_while_held(
+        operation,
+        is_held,
+        || start.elapsed(),
+        || std::thread::sleep(HELD_RETRY_PAUSE),
+        HELD_RETRY_FOR,
+    )
+}
 
 /// Is `object` the bare envelope of a graph payload rather than an OLE object?
 /// The updates go back in the same form.
@@ -106,11 +157,14 @@ pub fn write_update(folder: &Path, update: &ObjectUpdate, bare: bool) -> std::io
     std::fs::write(temporary.join("object.bin"), object)?;
     std::fs::write(temporary.join("preview.svg"), &update.svg)?;
     std::fs::write(temporary.join("preview.png"), &update.png)?;
+    if let Some(emf) = &update.emf {
+        std::fs::write(temporary.join("preview.emf"), emf)?;
+    }
     std::fs::write(
         temporary.join("size.txt"),
         format!("{} {}", update.size.0, update.size.1),
     )?;
-    std::fs::rename(&temporary, &final_dir)?;
+    retried(|| std::fs::rename(&temporary, &final_dir))?;
     announce(folder, number)
 }
 
@@ -122,13 +176,13 @@ pub fn write_finished(folder: &Path, cause: &str) -> std::io::Result<()> {
         .collect();
     let temporary = folder.join("finished.txt.tmp");
     std::fs::write(&temporary, format!("refused {}", line.trim()))?;
-    std::fs::rename(&temporary, folder.join("finished.txt"))
+    retried(|| std::fs::rename(&temporary, folder.join("finished.txt")))
 }
 
 fn announce(folder: &Path, number: u32) -> std::io::Result<()> {
     let temporary = folder.join("update.txt.tmp");
-    std::fs::write(&temporary, number.to_string())?;
-    std::fs::rename(&temporary, folder.join("update.txt"))
+    retried(|| std::fs::write(&temporary, number.to_string()))?;
+    retried(|| std::fs::rename(&temporary, folder.join("update.txt")))
 }
 
 /// What identifies one write of `done.txt`, so that the same text written
@@ -227,6 +281,7 @@ fn run(
     let mut open: HashMap<u32, Open> = HashMap::new();
     let mut seen_answer: Option<Seen> = None;
     let (mut told_gone, mut told_finish) = (false, false);
+    let (mut flush_seen, mut pending_shown) = (false, false);
     let send = |event: CallerEvent| -> bool {
         let sent = ends.events.send(event).is_ok();
         wake();
@@ -247,6 +302,30 @@ fn run(
                 return;
             }
         }
+        // Each `flush` file is one request; ours to remove (see the head).
+        let flush_here = folder.join("flush").exists();
+        if flush_here && !flush_seen {
+            flush_seen = true;
+            if !send(CallerEvent::Flush) {
+                return;
+            }
+        } else if !flush_here {
+            flush_seen = false;
+        }
+        while ends.flush_over.try_recv().is_ok() {
+            let _ = std::fs::remove_file(folder.join("flush"));
+            flush_seen = false;
+        }
+        // What the application holds, for the caller.
+        let pending = ends.pending.load(Ordering::SeqCst);
+        if pending != pending_shown {
+            if pending {
+                let _ = std::fs::write(folder.join("pending"), b"");
+            } else {
+                let _ = std::fs::remove_file(folder.join("pending"));
+            }
+            pending_shown = pending;
+        }
         if !told_gone && folder.join("gone").exists() {
             told_gone = true;
             if !send(CallerEvent::Gone) {
@@ -256,7 +335,11 @@ fn run(
         // An update to hand over.
         while let Ok(update) = ends.updates.try_recv() {
             let number = update.number;
-            match write_update(folder, &update, bare) {
+            let written = write_update(folder, &update, bare);
+            // The flush is served by this update, or by its failure.
+            let _ = std::fs::remove_file(folder.join("flush"));
+            flush_seen = false;
+            match written {
                 Ok(()) => {
                     open.insert(
                         number,

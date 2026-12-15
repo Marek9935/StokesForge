@@ -106,6 +106,7 @@ mod import_plans;
 mod import_template;
 mod import_tocheck;
 mod object_edit;
+mod office_document;
 pub mod office_module;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
@@ -147,6 +148,7 @@ pub use autosave::{AutosaveJob, Garbage, RecoveryRow, ServerTick, AUTOSAVE_RETRY
 pub use column_use::FullColumnsCopy;
 pub use figure_file::is_figure_path;
 pub use import_apply::ImportRun;
+pub use office_document::{is_document_path, DocumentGraphsView, DocumentRowView};
 pub use origin_formulas::OriginFormulaRow;
 pub use origin_import::{
     OriginBookView, OriginColumnView, OriginFileView, OriginGraphView, OriginSheetView, OriginShow,
@@ -1763,6 +1765,14 @@ pub enum Action {
     ConfirmRecoveryDelete(bool),
     /// Closes the recovery window: each remaining copy is ignored.
     CloseRecovery,
+    /// Chooses a row of the list of the graphs of an Office document (#578).
+    /// A damaged row cannot be chosen.
+    SelectDocumentGraph(usize),
+    /// Opens a row of that list as a new untitled project, behind the same
+    /// "Save?" question as File ▸ Open (#578).
+    OpenDocumentGraph(usize),
+    /// Closes the list of the graphs of an Office document (#578).
+    CloseDocumentGraphs,
     /// Sets the order and state of the formats offered by Copy Graph (#148,
     /// #149). Application preference: no command, no history, no
     /// `.stf`.
@@ -2003,6 +2013,18 @@ pub struct FigureBytes {
     pub format: stokesforge_render_svg::ExportFormat,
     /// The content.
     pub bytes: Vec<u8>,
+}
+
+/// The OLE object of a copy with data (#579): the compound file of
+/// `stokesforge_persistence::ole_object`, and the name of the stream of its
+/// storage that must receive the picture. Neutral toward the system, like
+/// [`FigureBytes`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FigureObject {
+    /// The compound file.
+    pub bytes: Vec<u8>,
+    /// Name of the stream that holds the picture of the graph.
+    pub preview_stream: &'static str,
 }
 
 /// A message to show to the user, with its severity and its time.
@@ -2471,6 +2493,9 @@ pub enum UnsavedGesture {
     Quit,
     /// Recovery (#317): the backup copy to open.
     OpenRecovery(PathBuf),
+    /// An Office document (#578): the graph chosen in its list, or its only
+    /// graph.
+    OpenDocumentGraph,
 }
 
 /// The answer to the "Discard Changes · Cancel · Save" dialog (S-F4).
@@ -3907,6 +3932,8 @@ pub struct AppState {
     export_graph_window: Option<crate::export_window::ExportGraphWindow>,
     /// An image with data a drop asks to open (#576).
     figure_to_open: Option<PathBuf>,
+    /// The graphs of an Office document being opened (#578).
+    documents: office_document::Documents,
     /// The "edit this object" mode (#577), `None` in an ordinary session.
     object_edit: Option<object_edit::ObjectEdit>,
     /// The LibreOffice module section of Preferences (#577).
@@ -3949,6 +3976,12 @@ pub struct AppState {
     figure_clipboard: Option<Vec<FigureBytes>>,
     /// The LibreOffice drawing of a copy with data (#576), picked up with it.
     figure_drawing: Option<Vec<u8>>,
+    /// The OLE object of the copy with data just prepared (Windows, #579).
+    figure_object: Option<FigureObject>,
+    /// Copy Graph with Data offers the OLE object and its picture only (#579,
+    /// form 579-3 R1). On by default on Windows, where Office pastes it;
+    /// tests turn it on elsewhere.
+    copy_object_only: bool,
     /// Cap of the data a copied figure carries, in bytes of base64 text.
     graph_data_limit: usize,
     copied_objects: Vec<(NodeId, NodeId, bool)>,
@@ -4298,6 +4331,7 @@ impl AppState {
             pending_overwrite: None,
             export_graph_window: None,
             figure_to_open: None,
+            documents: office_document::Documents::default(),
             object_edit: None,
             office_module: office_module::OfficeModule::default(),
             extensions: crate::extensions::ExtensionsState::new(),
@@ -4321,6 +4355,8 @@ impl AppState {
             consumed_cut: None,
             figure_clipboard: None,
             figure_drawing: None,
+            figure_object: None,
+            copy_object_only: cfg!(windows),
             graph_data_limit: stokesforge_persistence::clipboard::MAX_OBJECT_CLIPBOARD_BYTES,
             copied_objects: Vec::new(),
             selected_sheets: std::collections::HashMap::new(),
@@ -7103,6 +7139,7 @@ impl AppState {
             | Action::OpenProject { .. }
             | Action::Load
             | Action::RecoveryOpen(_)
+            | Action::OpenDocumentGraph(_)
                 if self.object_linked() =>
             {
                 self.fail(tr!("disabled-object-edit-replace"));
@@ -7117,7 +7154,9 @@ impl AppState {
                 path,
                 pending_edits,
             } => {
-                if !is_figure_path(Path::new(&path)) || self.check_figure(Path::new(&path)) {
+                if self.is_document_file(Path::new(&path)) {
+                    self.open_document_file(Path::new(&path), pending_edits);
+                } else if !is_figure_path(Path::new(&path)) || self.check_figure(Path::new(&path)) {
                     self.request_unsaved(UnsavedGesture::Open(path), pending_edits);
                 }
             }
@@ -8051,6 +8090,9 @@ impl AppState {
             Action::RecoveryDelete(path) => self.recovery_request_delete(path),
             Action::ConfirmRecoveryDelete(accept) => self.recovery_confirm_delete(accept),
             Action::CloseRecovery => self.recovery_close(),
+            Action::SelectDocumentGraph(index) => self.select_document_graph(index),
+            Action::OpenDocumentGraph(index) => self.request_open_document_graph(index),
+            Action::CloseDocumentGraphs => self.close_document_graphs(),
             Action::SetSvgTextMode(mode) => {
                 if let Err(error) = self.object_manager_preferences.save_svg_text_mode(mode) {
                     self.fail(tr!(
@@ -8462,7 +8504,7 @@ impl AppState {
             self.fail(tr!("error-drop-plot-settings-open"));
             return;
         }
-        if !self.drop_figure(&paths) {
+        if !self.drop_figure(&paths) || !self.drop_document(&paths) {
             return;
         }
         let plan = file_drop_plan(&paths, target_book);
@@ -10565,6 +10607,10 @@ impl AppState {
         use stokesforge_persistence::graph_payload::{embed_png, embed_svg};
         use stokesforge_render_svg::ExportFormat;
 
+        if let Some(graph) = data.filter(|_| self.copy_object_only) {
+            self.copy_graph_object(spec, graph);
+            return;
+        }
         let payload = data.map(|graph| self.graph_data(graph, spec));
         let texts = self.figure_texts();
         let spec = &*stokesforge_render::bind_spec(&self.snapshot.tree, spec, &texts);
@@ -10679,7 +10725,7 @@ impl AppState {
                     let embedded = match figure.format {
                         ExportFormat::Svg { .. } => embed_svg(&figure.bytes, &payload),
                         ExportFormat::Png { .. } => embed_png(&figure.bytes, &payload),
-                        ExportFormat::Pdf => continue,
+                        ExportFormat::Pdf | ExportFormat::Emf => continue,
                     };
                     match embedded {
                         Ok(bytes) => {
@@ -10721,6 +10767,92 @@ impl AppState {
                 cause = errors::graph_payload::error_message(&err)
             ));
         }
+    }
+
+    /// Copy Graph with Data where only the object travels (#579, lot L4): the
+    /// OLE object of the graph and its vector picture, and no SVG, PNG, PDF or
+    /// LibreOffice drawing. Both are prepared before anything is kept: an
+    /// object without a picture, or a picture without an object, is never offered.
+    fn copy_graph_object(&mut self, spec: &PlotSpec, graph: NodeId) {
+        use stokesforge_render_svg::ExportFormat;
+
+        let object = self
+            .graph_data(graph, spec)
+            .and_then(|payload| stokesforge_persistence::ole_object::write(&payload));
+        let texts = self.figure_texts();
+        let spec = &*stokesforge_render::bind_spec(&self.snapshot.tree, spec, &texts);
+        let plot = stokesforge_core::resolve::resolve_spec(&self.snapshot.tree, spec);
+        let measurer = stokesforge_render_svg::SvgTextMeasurer::default();
+        let choice = stokesforge_render_svg::FontChoice::default();
+        let size = stokesforge_render_svg::figure_size(spec, &measurer, &choice);
+        let picture = match stokesforge_render_svg::export_bytes_many_with_texts(
+            &plot,
+            size,
+            &measurer,
+            &choice,
+            &[ExportFormat::Emf],
+            &texts,
+        ) {
+            Ok(mut done) => done
+                .pop()
+                .unwrap_or(Err(stokesforge_render_svg::ExportError::Emf(
+                    stokesforge_render_svg::EmfError::InvalidSize,
+                ))),
+            Err(err) => Err(err),
+        };
+        self.keep_object_copy(object, picture);
+    }
+
+    /// Keeps the two halves of a copy of the object, or none: the object (or the
+    /// reason it could not be made) and its picture (or the reason it could
+    /// not be made). A half that failed fails the copy with its usual sentence
+    /// and nothing is offered; the earlier copy does not survive it.
+    #[doc(hidden)]
+    pub fn keep_object_copy(
+        &mut self,
+        object: Result<Vec<u8>, stokesforge_persistence::graph_payload::GraphPayloadError>,
+        picture: Result<Vec<u8>, stokesforge_render_svg::ExportError>,
+    ) {
+        self.figure_clipboard = None;
+        self.figure_drawing = None;
+        self.figure_object = None;
+        let object = match object {
+            Ok(object) => object,
+            Err(err) => {
+                self.fail(errors::graph_payload::error_message(&err));
+                return;
+            }
+        };
+        let picture = match picture {
+            Ok(picture) => picture,
+            Err(err) => {
+                self.fail(errors::export::error_message(&err));
+                return;
+            }
+        };
+        self.figure_clipboard = Some(vec![FigureBytes {
+            format: stokesforge_render_svg::ExportFormat::Emf,
+            bytes: picture,
+        }]);
+        self.figure_object = Some(FigureObject {
+            bytes: object,
+            preview_stream: stokesforge_persistence::ole_object::PREVIEW_STREAM,
+        });
+        self.notice(tr!("status-graph-copied-object"));
+    }
+
+    /// Makes Copy Graph with Data offer the OLE object and its picture only
+    /// (the default on Windows), or the images and the LibreOffice drawing
+    /// (the default elsewhere). For the tests of the other platform.
+    #[doc(hidden)]
+    pub fn set_copy_object_only(&mut self, on: bool) {
+        self.copy_object_only = on;
+    }
+
+    /// The OLE object of the copy with data just prepared, to offer next to
+    /// [`AppState::take_figure_clipboard`]; read only once.
+    pub fn take_figure_object(&mut self) -> Option<FigureObject> {
+        self.figure_object.take()
     }
 
     /// The LibreOffice drawing of the copy with data just prepared, to offer
@@ -10930,6 +11062,7 @@ impl AppState {
         let gesture = self.unsaved_pending.take();
         if choice == UnsavedChoice::Cancel {
             self.after_save = None;
+            self.document_open_cancelled();
             return;
         }
         let Some(gesture) = gesture else {
@@ -10957,6 +11090,7 @@ impl AppState {
                 self.quit_ready = true;
             }
             UnsavedGesture::OpenRecovery(path) => self.open_recovery(path),
+            UnsavedGesture::OpenDocumentGraph => self.open_document_graph(),
         }
     }
 

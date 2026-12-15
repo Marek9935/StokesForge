@@ -135,6 +135,21 @@ Only the **SVG** and the **PNG** carry data, never the PDF. If only PDF is ticke
 
 LibreOffice Impress and Draw keep them when you paste: for them the copy also offers a LibreOffice drawing that holds a StokesForge object, shown as the picture of the graph.
 
+To open such a graph again from a Word, PowerPoint or LibreOffice document without the module, see [Open a graph from a document](projects-and-workbooks.md#open-a-graph-from-a-word-powerpoint-or-libreoffice-document).
+
+### Paste a graph into Word, PowerPoint or Excel (Windows)
+
+On Windows, **Copy Graph with Data** does not put a picture on the clipboard: it puts a StokesForge **object**, with the graph and its data inside. Paste it with <kbd>Ctrl</kbd>+<kbd>V</kbd> into Word, PowerPoint, Excel or LibreOffice and the document shows the graph as a sharp, vector picture with a transparent background. Nothing pastes into OnlyOffice. **Copy Graph** pastes a picture everywhere, with no data.
+
+Then **double-click the graph** in the document: StokesForge opens on the graph and its data. This needs StokesForge installed on that computer by its installer. Without it, the document still shows the picture, and a double-click says that the program cannot be found.
+
+- <kbd>Ctrl</kbd>+<kbd>S</kbd> in the StokesForge window updates the document.
+- Closing the StokesForge window, or closing the document, sends the changes you have not sent, with no question.
+- The document's own <kbd>Ctrl</kbd>+<kbd>Z</kbd> brings the previous graph back in Word and PowerPoint.
+- In Word, closing the document while the StokesForge window holds a change you have not sent: Word asks whether to save the changes. **Save** keeps the new graph in the document and closes StokesForge. **Don't Save** closes the document without it: StokesForge stays open with your work and says "The document was closed before it took the change. Your work is still here: Save As keeps a copy". A change made in the last half second before Word saves may be missed: press <kbd>Ctrl</kbd>+<kbd>S</kbd> in StokesForge first when in doubt.
+- In PowerPoint, a graph you scaled down takes back its full size when its height changes in StokesForge (PowerPoint never tells StokesForge the size of the shape). A change of colour or text keeps the size.
+- In LibreOffice for Windows, the first change to a reopened `.docx` or `.pptx` may not be kept by the document. StokesForge says so ("The document did not keep the change. Your work is still here: Ctrl+S tries again, Save As keeps a copy") and keeps your work open in its window.
+
 ### Reopen a pasted graph from LibreOffice (Linux)
 
 On Linux, the section **Copy Graph** of **Preferences ▸ Export** ends with the row **LibreOffice module**. Click **Install** to add StokesForge's module to LibreOffice; **Update** replaces it after you update StokesForge, and **Remove** takes it out without asking. Close LibreOffice first: while it runs, the row says **Close LibreOffice, then try again.** If the row says **LibreOffice not found**, the module cannot be installed on this computer.
@@ -154,7 +169,7 @@ Once the module is installed, **double-click a pasted graph** in Impress or Draw
 |---|---|
 | Linux, Wayland | Copy from the StokesForge window, with the key or the menu. The desktop accepts a copy only from the window that has the focus, right after you act. |
 | Linux, X11 | The copy stays available while StokesForge is running and is lost when you close it. A very large format (about 16 MB or more) is left out; the others are still offered. |
-| Windows | SVG, PNG and PDF are offered as separate clipboard formats. |
+| Windows | **Copy Graph** offers SVG, PNG and PDF as separate clipboard formats. **Copy Graph with Data** offers only the StokesForge object; see [Paste a graph into Word, PowerPoint or Excel](#paste-a-graph-into-word-powerpoint-or-excel-windows). |
 | macOS | The same, through the system pasteboard. |
 
 If your system cannot receive the copy, the status bar says so ("This display cannot receive a copied graph") or gives the cause. Export a file instead.

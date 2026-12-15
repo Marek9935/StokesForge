@@ -57,6 +57,7 @@ class Base(unittest.TestCase):
         self.root = os.path.join(self.tmp.name, "_stokesforge")
         self.state = os.path.join(self.root, ".suivi")
         os.makedirs(self.repo)
+        self.stub_try(self.repo)
         self.git("init", "-q", "-b", "main")
         self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init")
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "SF_"))}
@@ -89,6 +90,15 @@ class Base(unittest.TestCase):
 
     def worktree(self, name):
         self.git("worktree", "add", "-q", os.path.join(self.root, name), "-b", "feature/%s-x" % name, "--no-track", "main")
+
+    def stub_try(self, base, extra=""):
+        """A try.sh that only parses its arguments, like `--dry-run` of the real one (#622)."""
+        d = os.path.join(base, "scripts")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "try.sh"), "w") as f:
+            f.write('#!/bin/sh\nfor a in "$@"; do case "$a" in --dry-run|--release|%s[!-]*) ;; -*) '
+                    'echo "try.sh: too many arguments" >&2; exit 2;; esac; done\n' % extra)
+        os.chmod(os.path.join(d, "try.sh"), 0o755)
 
     def run_cli(self, *args, env=None, stdin=None, cwd=None):
         e = dict(self.env)
@@ -571,6 +581,39 @@ class TestTestCommands(Base):
 
     ONE = {"title": "A", "where": ["File", "Open"], "steps": ["Do"], "expect": "See", "try": "scripts/try.sh 7",
            "goal": "g", "around": "a"}
+
+    def test_try_command_is_built_with_the_script_of_the_issue_line(self):
+        # #622: `--python` exists only in the line's try.sh; main's refuses it. The stored command runs
+        # the line's script from the main checkout, whatever the folder the user is in.
+        self.claim(7, "--line", "extensions")
+        entry = dict(self.ONE, **{"try": "scripts/try.sh --python 7"})
+        r = self.add(7, entry)
+        self.assertNotEqual(r.returncode, 0)                      # the line has no worktree yet
+        self.assertIn("does not exist", r.stderr)
+        line_wt = os.path.join(self.root, "line-extensions")
+        self.stub_try(line_wt, "--python|")
+        r = self.add(7, entry)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        want = "cd %s && %s --python 7" % (self.repo, os.path.join(line_wt, "scripts", "try.sh"))
+        self.assertEqual(jload(self.tfile("7-1"))["try"], want)
+        # the same command on an issue of main is refused with the script's own reason, nothing stored
+        self.claim(8)
+        r = self.add(8, dict(entry, **{"try": "scripts/try.sh --python 8"}))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("too many arguments", r.stderr)
+        self.assertFalse(os.path.exists(self.tfile("8-1")))
+
+    def test_try_command_form_is_enforced(self):
+        r = self.add(7, dict(self.ONE, **{"try": "echo hi"}))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("scripts/try.sh <args>", r.stderr)
+        r = self.add(7, self.ONE)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        built = jload(self.tfile("7-1"))["try"]
+        self.assertEqual(built, "cd %s && %s 7" % (self.repo, os.path.join(self.repo, "scripts", "try.sh")))
+        # a built command is accepted again as it is (idempotent)
+        self.assertEqual(self.add(7, dict(self.ONE, **{"try": built})).returncode, 0)
+        self.assertEqual(jload(self.tfile("7-2"))["try"], built)
 
     def gout(self, *a):
         return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=self.repo,
@@ -1770,7 +1813,7 @@ class TestWaitExits(WaitBase):
     def test_hint_when_nobody_listens(self):
         self.owned(1)
         with open(os.path.join(self.tmp.name, "e.json"), "w") as f:
-            json.dump({"title": "T", "try": "x", "goal": "g", "around": "a"}, f)
+            json.dump({"title": "T", "try": "scripts/try.sh 1", "goal": "g", "around": "a"}, f)
         r = self.run_cli("test", "add", "1", os.path.join(self.tmp.name, "e.json"))
         self.assertEqual(r.stdout.strip(), "1-1")
         self.assertIn("nobody is listening for #1", r.stderr)
@@ -1792,6 +1835,103 @@ class TestHookNews(WaitBase):
         e = {"CLAUDE_PROJECT_DIR": self.repo}
         e.update(env)
         return self.run_cli("hook-news", env=e, stdin=json.dumps({"session_id": sid}))
+
+    # ---- #624: a resumed session re-takes its issues at SessionStart
+    def start(self, sid, event="SessionStart", source="resume", pid=None, **env):
+        e = {"CLAUDE_PROJECT_DIR": self.repo}
+        if pid:
+            e["CLAUDE_PID"] = str(pid)
+        e.update(env)
+        data = {"session_id": sid, "hook_event_name": event}
+        if source:
+            data["source"] = source
+        return self.run_cli("hook-news", env=e, stdin=json.dumps(data))
+
+    def child(self):
+        c = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(lambda: (c.kill(), c.wait()))
+        return c
+
+    def dead_owner(self, sid="S1"):
+        c = subprocess.Popen(["sleep", "60"])
+        o = {"session": sid, "pid": c.pid, "pid_start": suivi.pid_start(c.pid), "at": time.time() - 100}
+        c.kill()
+        c.wait()
+        return o
+
+    def ended(self, sid="S1"):
+        os.makedirs(os.path.join(self.state, "ended"), exist_ok=True)
+        p = os.path.join(self.state, "ended", sid)
+        open(p, "w").close()
+        os.utime(p, (time.time() - 5, time.time() - 5))
+
+    def test_session_start_resume_re_takes_the_owner_with_the_new_process(self):
+        self.put(1, colour=C[0], owner=self.dead_owner())
+        self.ended()
+        b = self.child()
+        self.assertEqual(self.held(), [])
+        r = self.start("S1", pid=b.pid)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.rec(1)["owner"]["pid"], b.pid)
+        self.assertEqual(self.rec(1)["colour"], C[0])
+        self.assertEqual(self.held(), ["agent"])
+
+    def test_refresh_keeps_line_and_since(self):
+        self.put(1, colour=C[0], owner=self.dead_owner(), line="PostX", since="2026-10-01T10:00:00")
+        b = self.child()
+        self.start("S1", pid=b.pid)
+        r = self.rec(1)
+        self.assertEqual((r["owner"]["pid"], r["line"], r["since"]), (b.pid, "PostX", "2026-10-01T10:00:00"))
+
+    def test_refresh_touches_only_open_records_of_the_session(self):
+        self.put(1, colour=C[0], owner=self.dead_owner("S2"))
+        self.put(2, colour=None, last_colour=C[1], owner=self.dead_owner("S1"), done_at="2026-11-01")
+        self.put(3, colour=None, last_colour=C[2], owner=self.dead_owner("S1"), paused={"at": 1, "by": "x", "worktrees": []})
+        before = self.snapshot()
+        self.start("S1", pid=self.child().pid)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_refresh_gives_up_when_the_lock_is_held(self):
+        self.put(1, colour=C[0], owner=self.dead_owner())
+        os.makedirs(os.path.join(self.root, ".colour.lock"))
+        before = self.snapshot()
+        t = time.time()
+        r = self.start("S1", pid=self.child().pid)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertLess(time.time() - t, 3.5)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_refresh_ignores_an_unsafe_or_empty_session_id(self):
+        self.put(1, colour=C[0], owner=self.dead_owner("../x"))
+        before = self.snapshot()
+        for sid in ("../x", ""):
+            r = self.start(sid, pid=self.child().pid)
+            self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_user_prompt_submit_does_not_refresh(self):
+        self.put(1, colour=C[0], owner=self.dead_owner())
+        before = self.snapshot()
+        r = self.start("S1", event="UserPromptSubmit", source=None, pid=self.child().pid)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_refresh_takes_another_colour_when_its_own_was_taken(self):
+        self.put(1, colour=C[0], owner=self.dead_owner())
+        self.put(2, colour=C[0], owner=self.live_owner("S2"))
+        b = self.child()
+        self.start("S1", pid=b.pid)
+        self.assertEqual((self.rec(1)["colour"], self.rec(1)["owner"]["pid"]), (C[1], b.pid))
+
+    def test_refresh_leaves_the_record_paused_when_all_six_colours_are_taken(self):
+        self.put(1, colour=C[0], owner=self.dead_owner())
+        for i, c in enumerate(C):
+            self.put(10 + i, colour=c, owner=self.live_owner("S%d" % (10 + i)))
+        before = self.snapshot()
+        r = self.start("S1", pid=self.child().pid)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.snapshot(), before)
+        self.assertIn("#1: all colours are taken, the issue stays paused: scripts/chantier.sh 1", r.stdout)
 
     def test_bad_json_or_no_state_is_silent_exit_zero(self):
         for stdin in ("", "not json", "[]", '{"x": 1}'):

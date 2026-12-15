@@ -70,3 +70,5 @@ stokesforge-app-state = { path = ".", features = ["test-support"] }
 stokesforge-arch-guard = { path = "../stokesforge-arch-guard" }
 stokesforge-extensions = { path = "../stokesforge-extensions", features = ["test-support"] }
 tempfile = "3"
+# Documents built in the tests of the Office opening (#578).
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }

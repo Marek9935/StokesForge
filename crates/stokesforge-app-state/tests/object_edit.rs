@@ -678,6 +678,86 @@ fn finish_waits_for_the_window_within_a_bound() {
     assert!(state.take_object_update().is_some(), "at once");
 }
 
+/// #579: the vector picture goes with each update when it is asked for (on
+/// Windows by default), is a real enhanced metafile, and is left out otherwise.
+#[test]
+fn the_update_carries_the_vector_picture_only_when_asked() {
+    let (_session, mut state) = opened(&object());
+    edit(&mut state);
+    state.dispatch(Action::Save);
+    let update = state.take_object_update().unwrap();
+    assert_eq!(
+        update.emf.is_some(),
+        cfg!(windows),
+        "on by default on Windows"
+    );
+    state.object_delivered(update.number);
+    state.set_object_emf(true);
+    edit(&mut state);
+    state.dispatch(Action::Save);
+    let update = state.take_object_update().unwrap();
+    let emf = update.emf.expect("asked for");
+    // The header record of an enhanced metafile, its signature ` EMF`.
+    assert_eq!(&emf[0..4], &1u32.to_le_bytes());
+    assert_eq!(&emf[40..44], b" EMF");
+    assert!(update.png.starts_with(b"\x89PNG") && !update.svg.is_empty());
+    state.object_delivered(update.number);
+    state.set_object_emf(false);
+    edit(&mut state);
+    state.dispatch(Action::Save);
+    assert!(state.take_object_update().unwrap().emf.is_none());
+}
+
+/// #579: every cause word of the COM server has a sentence of its own; the
+/// work stays unsaved and the window stays; a word nobody knows is shown as it
+/// came (the LibreOffice module speaks its own words).
+#[test]
+fn the_causes_of_the_com_server_are_told_in_a_sentence_and_the_work_stays() {
+    for (word, sentence) in [
+        (
+            "not-saved",
+            stokesforge_app_state::tr!("error-object-not-saved"),
+        ),
+        (
+            "save-refused",
+            stokesforge_app_state::tr!("error-object-save-refused"),
+        ),
+        (
+            "container-busy",
+            stokesforge_app_state::tr!("error-object-container-busy"),
+        ),
+        (
+            "document-closed",
+            stokesforge_app_state::tr!("error-object-document-closed"),
+        ),
+        (
+            "no-document",
+            stokesforge_app_state::tr!("error-object-no-document"),
+        ),
+    ] {
+        let (_session, mut state) = opened(&object());
+        edit(&mut state);
+        state.dispatch(Action::Quit {
+            pending_edits: false,
+        });
+        let update = state.take_object_update().unwrap();
+        state.object_failed(update.number, UpdateFailure::Refused(word.into()));
+        let message = state.status().unwrap();
+        assert!(message.is_error(), "{word}");
+        assert_eq!(message.text, sentence, "{word}");
+        assert!(!message.text.contains(word), "the raw word is not shown");
+        assert!(state.window_title().contains('•'), "{word}: still unsaved");
+        assert!(!state.take_quit_ready(), "{word}: the window stays");
+        assert!(state.object_linked(), "{word}");
+    }
+    let (_session, mut state) = opened(&object());
+    edit(&mut state);
+    state.dispatch(Action::Save);
+    let update = state.take_object_update().unwrap();
+    state.object_failed(update.number, UpdateFailure::Refused("shape-gone".into()));
+    assert!(state.status().unwrap().text.contains("shape-gone"));
+}
+
 /// With a window that has drawn but nothing being typed, `finish` has nothing to wait for:
 /// no delay (a covered window gets no pass to answer). Witness: drop `typing` from the
 /// condition of `object_finish`: the update waits two seconds.
@@ -709,4 +789,155 @@ fn the_server_thread_can_take_the_quit_that_follows_a_finish() {
     state.object_delivered(update.number);
     assert!(state.take_finish_quit_ready());
     assert!(!state.take_finish_quit_ready(), "once");
+}
+
+/// What `Flush` leaves for the transport: the end the test holds, and whether the
+/// transport was told that no update is coming.
+fn flush_over(ends: &stokesforge_app_state::state::LinkEnds) -> bool {
+    ends.flush_over.try_recv().is_ok()
+}
+
+/// #579: the flag the caller reads (`pending`) is up while the application
+/// holds changes the caller has not received, or a text is being typed, and down
+/// once the update is delivered. Witness: never cleared after `delivered`.
+#[test]
+fn the_pending_flag_follows_the_unsent_work() {
+    use std::sync::atomic::Ordering;
+    let (wire, ends) = stokesforge_app_state::state::object_wire();
+    let (_session, mut state) = opened(&object());
+    state.attach_object_wire(wire);
+    state.poll_object_link();
+    assert!(!ends.pending.load(Ordering::SeqCst), "nothing changed");
+    edit(&mut state);
+    state.poll_object_link();
+    assert!(ends.pending.load(Ordering::SeqCst), "a change is held");
+    state.dispatch(Action::Save);
+    state.poll_object_link();
+    let update = ends.updates.try_recv().expect("handed over");
+    assert!(ends.pending.load(Ordering::SeqCst), "not delivered yet");
+    ends.events
+        .send(CallerEvent::Delivered(update.number))
+        .unwrap();
+    state.poll_object_link();
+    assert!(!ends.pending.load(Ordering::SeqCst), "delivered");
+    state.set_object_typing(true);
+    state.poll_object_link();
+    assert!(ends.pending.load(Ordering::SeqCst), "a text is being typed");
+    ends.events.send(CallerEvent::Gone).unwrap();
+    state.poll_object_link();
+    assert!(!ends.pending.load(Ordering::SeqCst), "nobody to tell");
+}
+
+/// #579: a `flush` with unsent work sends ONE update, keeps the window (no quit,
+/// even once the update is accepted) and says nothing about being over.
+/// Witness: `Flush` mapped onto `object_finish` (the quit becomes ready).
+#[test]
+fn a_flush_sends_the_unsent_work_and_keeps_the_window() {
+    let (wire, ends) = stokesforge_app_state::state::object_wire();
+    let (_session, mut state) = opened(&object());
+    state.attach_object_wire(wire);
+    edit(&mut state);
+    ends.events.send(CallerEvent::Flush).unwrap();
+    state.poll_object_link();
+    let update = ends.updates.try_recv().expect("the change goes now");
+    assert_eq!(update.number, 1);
+    assert_eq!(books(&update), 2);
+    assert!(
+        !flush_over(&ends),
+        "an update is coming, the flush is not over"
+    );
+    assert!(!state.take_quit_ready(), "not closing");
+    ends.events
+        .send(CallerEvent::Delivered(update.number))
+        .unwrap();
+    state.poll_object_link();
+    assert!(!state.take_quit_ready(), "still not closing once accepted");
+    assert!(!state.take_finish_quit_ready());
+    assert!(state.object_linked(), "the window stays linked");
+    assert!(!state.window_title().contains('•'), "and clean");
+}
+
+/// #579: nothing changed, nothing is sent, and the transport is told it can stop
+/// waiting. Witness: a flush that always sends.
+#[test]
+fn a_flush_with_nothing_changed_sends_nothing_and_is_over() {
+    let (wire, ends) = stokesforge_app_state::state::object_wire();
+    let (_session, mut state) = opened(&object());
+    state.attach_object_wire(wire);
+    ends.events.send(CallerEvent::Flush).unwrap();
+    state.poll_object_link();
+    assert!(ends.updates.try_recv().is_err(), "nothing to send");
+    assert!(flush_over(&ends));
+    assert!(!state.take_quit_ready());
+    // It can repeat.
+    edit(&mut state);
+    ends.events.send(CallerEvent::Flush).unwrap();
+    state.poll_object_link();
+    assert!(ends.updates.try_recv().is_ok());
+}
+
+/// #579: a graph text being typed is committed first: the flush waits for the
+/// window, then for the bound if no window comes. Witness: no wait (the update
+/// goes before the window committed).
+#[test]
+fn a_flush_waits_for_the_typed_text_within_a_bound() {
+    let (_session, mut state) = opened(&object());
+    edit(&mut state);
+    state.note_object_window_pass();
+    state.set_object_typing(true);
+    state.object_flush();
+    assert!(state.take_object_update().is_none(), "waits for the window");
+    assert!(state.take_object_finish_request());
+    state.object_finish_go();
+    assert!(state.take_object_update().is_some());
+    assert!(!state.take_quit_ready(), "a flush never closes");
+    // A window that never comes back: the bound ends the wait.
+    let (wire, ends) = stokesforge_app_state::state::object_wire();
+    let (_session, mut state) = opened(&object());
+    state.attach_object_wire(wire);
+    edit(&mut state);
+    state.note_object_window_pass();
+    state.set_object_typing(true);
+    state.set_object_finish_wait(std::time::Duration::from_millis(20));
+    state.object_flush();
+    assert!(ends.updates.try_recv().is_err());
+    std::thread::sleep(std::time::Duration::from_millis(60));
+    state.poll_object_link();
+    assert!(ends.updates.try_recv().is_ok(), "sent after the bound");
+}
+
+/// #579: a Properties dialog not validated with OK is NOT cancelled by a flush
+/// (unlike `finish`). Witness: `cancel_plot_settings` in `object_flush`.
+#[test]
+fn a_flush_does_not_cancel_a_properties_dialog() {
+    use stokesforge_app_state::state::PlotTarget;
+    let (_session, mut state) = opened(&object());
+    let graph = graph_of(&state);
+    state.dispatch(PlotTarget::Title.open_settings(graph));
+    state.object_flush();
+    assert!(state.plot_settings().is_some(), "the dialog stays open");
+}
+
+/// #579: a flush that cannot be served (graph deleted, over the cap) says the
+/// usual message, is over, and writes NO refusal for `finished.txt`. Witness:
+/// the refusal of a flush handed to `refusals` like a finish's.
+#[test]
+fn a_refused_flush_says_why_and_is_not_a_refused_finish() {
+    let (wire, ends) = stokesforge_app_state::state::object_wire();
+    let (_session, mut state) = opened(&object());
+    state.attach_object_wire(wire);
+    let graph = graph_of(&state);
+    state.dispatch(Action::DeleteObjects(vec![graph]));
+    ends.events.send(CallerEvent::Flush).unwrap();
+    state.poll_object_link();
+    let message = state.status().expect("a message");
+    assert!(message.is_error());
+    assert_eq!(
+        message.text,
+        stokesforge_app_state::tr!("error-object-graph-deleted")
+    );
+    assert!(flush_over(&ends), "the flush is over");
+    assert!(ends.refusals.try_recv().is_err(), "no finished.txt");
+    assert!(ends.updates.try_recv().is_err());
+    assert!(!state.take_quit_ready());
 }
