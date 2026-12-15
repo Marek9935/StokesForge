@@ -119,12 +119,12 @@ if [ "$line" != main ] && [ -n "$issue" ] && ! git -C "$main" rev-parse --verify
     exit 1
 fi
 echo "== last merges on $line"
-git -C "$main" log --first-parent --merges -5 --format='%h %s' "$line"
+git --no-pager -C "$main" log --first-parent --merges -5 --format='%h %s' "$line"
 if [ "$target" != main ] && [ "$recreated" != dry ]; then
     ahead="$line"
     [ "$target" != "$line" ] || ahead=main    # a line is compared with main
     echo "== commits of $(git -C "$wt" symbolic-ref --short HEAD) not yet on $ahead"
-    git -C "$wt" log --format='%h %s' "$ahead..HEAD"
+    git --no-pager -C "$wt" log --format='%h %s' "$ahead..HEAD"
 fi
 
 if [ -n "$file" ]; then
