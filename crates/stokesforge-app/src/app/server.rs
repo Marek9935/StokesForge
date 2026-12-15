@@ -669,6 +669,7 @@ impl eframe::App for ServedApp {
         self.slot.acquire();
         server_stats::since("ui", waited, false);
         self.slot.ui(ui, frame);
+        stokesforge_app_state::extension_stats::end_of_frame();
         if let Some(hook) = &mut self.pass_hook {
             hook(&mut self.slot.state, ui.ctx());
         }
@@ -688,6 +689,7 @@ impl eframe::App for ServedApp {
         let _ended = self.thread.shut_down(&mut self.slot, SHUTDOWN_WAIT);
         server_stats::event("exit", true);
         server_stats::bench_flush_stats();
+        stokesforge_app_state::extension_stats::flush();
     }
 }
 
@@ -725,6 +727,7 @@ impl StokesForgeApp {
         }
         self.state.poll_script();
         self.state.poll_recalc();
+        self.state.poll_extensions();
     }
 }
 

@@ -989,6 +989,23 @@ name repeats an earlier one (case ignored) is dropped, a name is cut at
 read back with no theme (`witness_files.rs`); `b3_hostile_project_themes`,
 `b13_project_themes_are_bounded`.
 
+## Extension notes: additive field (#616)
+
+`KindRecord::Column::extension_notes` (extension name to setting name to value,
+`#[serde(default)]`, written only when non-empty, like `formula_remote`): the
+notes an extension keeps about a column (`ColumnMeta::extension_notes`). A value
+is a plain MessagePack number or string (`NoteValueRecord`). **`FORMAT_VERSION`
+did not move.** A file without the field reads with no notes; an older reader
+ignores it and drops it at its next save.
+
+Read degrades (invariant 10): a value of a kind this reader does not know (a
+later version) is dropped alone, never the column or the file, and an extension
+left with no value disappears; a number is loaded as it is, even a NaN (only the
+request of an extension refuses a non-finite one). Witnesses:
+`tests/witnesses/v1/project.stf` regenerated with two entries on one column;
+`tests/witnesses/v1-before-extension-notes/project.stf` is the previous bytes,
+frozen, read back with no notes (`witness_files.rs`); `tests/extension_notes.rs`.
+
 ## Script Settings: additive node kind (#548)
 
 `KindRecord::ScriptSettings { hidden, label, comment, text }` (and its strict

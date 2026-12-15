@@ -93,6 +93,7 @@ use crate::user_themes::UserThemes;
 mod analysis;
 mod autosave;
 mod column_use;
+mod extensions;
 mod figure_file;
 mod graph_themes;
 mod import_advanced;
@@ -1635,6 +1636,81 @@ pub enum Action {
     /// Handled by the window layer, which owns the system the job runs on; the
     /// state does nothing.
     OfficeModule(office_module::OfficeJob),
+    /// Opens an extension file (#617): asks the first-time question for a file
+    /// never opened (`AppState::extension_trust_question`), brings the window
+    /// of a file already open to the front, otherwise starts its process. With
+    /// `sheet`, the columns selected there become its Data.
+    ExtensionOpen {
+        /// The `.py` file.
+        path: PathBuf,
+        /// The worksheet whose selection fills the Data, if any.
+        sheet: Option<NodeId>,
+    },
+    /// The answer to the first-time question: `true` opens the file and
+    /// remembers it (Preferences), `false` does nothing.
+    ExtensionTrust(bool),
+    /// Closes an extension: its process ends, nothing more is written.
+    ExtensionClose(crate::extensions::ExtensionId),
+    /// Puts the panel of an extension in a band of `graph`.
+    ExtensionAttach {
+        /// The extension.
+        id: crate::extensions::ExtensionId,
+        /// The graph.
+        graph: NodeId,
+    },
+    /// Makes the panel a free window again.
+    ExtensionDetach(crate::extensions::ExtensionId),
+    /// Use Selection: the columns selected in `sheet` become the Data.
+    ExtensionUseSelection {
+        /// The extension.
+        id: crate::extensions::ExtensionId,
+        /// The worksheet.
+        sheet: NodeId,
+    },
+    /// Data of an attached panel: the curve whose Y column is `column`.
+    ExtensionChooseCurve {
+        /// The extension.
+        id: crate::extensions::ExtensionId,
+        /// The curve's Y column.
+        column: NodeId,
+    },
+    /// A widget is being dragged: a preview, nothing is written.
+    ExtensionDrag {
+        /// The extension.
+        id: crate::extensions::ExtensionId,
+        /// The widget's id.
+        widget: String,
+        /// The value under the pointer.
+        value: crate::extensions::ExtensionValue,
+    },
+    /// The drag is released: one write, one Ctrl+Z.
+    ExtensionRelease(crate::extensions::ExtensionId),
+    /// A value typed or picked: set and written at once, one Ctrl+Z.
+    ExtensionSetValue {
+        /// The extension.
+        id: crate::extensions::ExtensionId,
+        /// The widget's id.
+        widget: String,
+        /// The value.
+        value: crate::extensions::ExtensionValue,
+    },
+    /// A button of the extension: one write, one Ctrl+Z; it may rescale.
+    ExtensionButton {
+        /// The extension.
+        id: crate::extensions::ExtensionId,
+        /// The button's id.
+        widget: String,
+    },
+    /// Esc during a drag: the values go back, nothing is written.
+    ExtensionCancelDrag(crate::extensions::ExtensionId),
+    /// Update after "Data changed": one write with the current values.
+    ExtensionUpdate(crate::extensions::ExtensionId),
+    /// Ends the process now; a pending commit writes nothing.
+    ExtensionStop(crate::extensions::ExtensionId),
+    /// Starts the process again after a crash or a Stop; data and values stay.
+    ExtensionRestart(crate::extensions::ExtensionId),
+    /// The answer to the question about a result column edited by hand.
+    ExtensionAnswer(crate::extensions::OverwriteAnswer),
     /// Shows or hides the formula syntax help icon (#148).
     SetShowFormulaHelp(bool),
     /// The "?" icon of the `F(x)=` cell while it is edited (#404).
@@ -3865,6 +3941,8 @@ pub struct AppState {
     object_edit: Option<object_edit::ObjectEdit>,
     /// The LibreOffice module section of Preferences (#577).
     office_module: office_module::OfficeModule,
+    /// The open extensions and their previews (#617).
+    extensions: crate::extensions::ExtensionsState,
     /// The graph of the image just opened (#576).
     opened_figure_graph: Option<NodeId>,
     /// Nodes selected in the Project Manager, kept by the shell (#425): a new
@@ -4259,6 +4337,7 @@ impl AppState {
             documents: office_document::Documents::default(),
             object_edit: None,
             office_module: office_module::OfficeModule::default(),
+            extensions: crate::extensions::ExtensionsState::new(),
             opened_figure_graph: None,
             pm_selection: Vec::new(),
             discarded_source: None,
@@ -8082,6 +8161,22 @@ impl AppState {
             }
             Action::SetDefaultFolder { kind, folder } => self.set_default_folder(kind, &folder),
             Action::OpenFolder(_) | Action::OfficeModule(_) => {}
+            Action::ExtensionOpen { .. }
+            | Action::ExtensionTrust(_)
+            | Action::ExtensionClose(_)
+            | Action::ExtensionAttach { .. }
+            | Action::ExtensionDetach(_)
+            | Action::ExtensionUseSelection { .. }
+            | Action::ExtensionChooseCurve { .. }
+            | Action::ExtensionDrag { .. }
+            | Action::ExtensionRelease(_)
+            | Action::ExtensionSetValue { .. }
+            | Action::ExtensionButton { .. }
+            | Action::ExtensionCancelDrag(_)
+            | Action::ExtensionUpdate(_)
+            | Action::ExtensionStop(_)
+            | Action::ExtensionRestart(_)
+            | Action::ExtensionAnswer(_) => self.extension_action(action),
             Action::SetShowFormulaHelp(show) => {
                 if let Err(error) = self.object_manager_preferences.save_show_formula_help(show) {
                     self.fail(tr!(
@@ -8244,8 +8339,10 @@ impl AppState {
         }
         // A recalculation is running (#239): the actor would answer only at its end and
         // the interface would stay frozen. The old snapshot stays painted;
-        // `poll_recalc` refreshes as soon as it is done.
-        if self.recalc_since.is_some() && self.handle.recalc_running().is_some() {
+        // `poll_recalc` refreshes as soon as it is done. Whoever started it:
+        // the interface's own command, or another client of the session (an
+        // extension's write, #616), which this state did not wait for.
+        if self.handle.recalc_running().is_some() {
             return;
         }
         match self.handle.snapshot() {
@@ -9755,8 +9852,25 @@ impl AppState {
     pub fn poll_recalc(&mut self) {
         self.background(|state| {
             state.check_session();
+            if state.recalc_since.is_none() && state.handle.recalc_running().is_some() {
+                // A recalculation another client of the session started (an
+                // extension's write, #616): adopt it, so that the indicator
+                // shows, Stop reaches it and the snapshot is refreshed at its
+                // end, as for the interface's own.
+                state.recalc_since = Some(std::time::Instant::now());
+            }
             if state.recalc_since.is_some() && state.handle.recalc_running().is_none() {
                 state.finish_recalc();
+            } else if state.recalc_since.is_none() && state.handle.recalc_running().is_none() {
+                // A foreign recalculation that began and ended between two
+                // polls: its end is still there to collect, and the snapshot
+                // is behind.
+                if let Some(end) = state.handle.take_recalc_end() {
+                    state.refresh();
+                    if end == RecalcEnd::Stopped {
+                        state.notice(tr!("status-recalc-stopped"));
+                    }
+                }
             }
         });
     }
@@ -10230,10 +10344,17 @@ impl AppState {
                     .and_then(Path::parent)
                     .map(Path::to_path_buf);
             }
+            // #617: the folder the Extensions menu lists, when it exists.
+            PickRequest::OpenExtensionFile => {
+                session_last = self.extensions.folder.clone().filter(|dir| dir.is_dir());
+            }
             _ => {}
         }
         let fallback = (kind == FolderKind::Import
-            && !matches!(request, PickRequest::RunScriptFile))
+            && !matches!(
+                request,
+                PickRequest::RunScriptFile | PickRequest::OpenExtensionFile
+            ))
         .then(|| {
             self.import_state
                 .as_ref()
@@ -10889,6 +11010,8 @@ impl AppState {
             || self.pending_discarded_save.is_some()
             || self.pending_script_drop.is_some()
             || self.recovery_delete_pending()
+            || self.extensions.has_question()
+            || self.extensions.pending_trust.is_some()
     }
 
     /// Nothing holds the application back any more (Quit accepted); once only.

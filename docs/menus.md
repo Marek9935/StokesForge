@@ -197,6 +197,14 @@ wrap is the content of the right-clicks: Edit › Selection (menu of the
 Project Manager's windows), Graph › Selection (menu of the object),
 Workbook › Sheet (including Reset Column Widths) / Columns (including Reset Width) / Plot, View › Object Manager.
 
+**Extensions (#617)** sits between Analysis and View (`extensions_menu`): the
+Python files of the extensions folder (`AppState::extensions_menu`, listed each time
+the menu opens), a section line, **Open File…** (`PickRequest::OpenExtensionFile`) and
+**Open Extensions Folder** (greyed out with its reason without a configuration
+folder). An empty folder shows **No extensions**, greyed out, with the reason "Put
+Python files in the extensions folder". Opening an entry hands the selection of the
+active worksheet over as the Data.
+
 **Layout (#398)** sits right after Graph, only when a graph is active
 (`layout_menu` / `layout_menu_contents`, one paint for the bar and for the
 right-click's `Layout ▸`). Sections, create before organize: **Page Layout Mode**

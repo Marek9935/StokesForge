@@ -24,6 +24,8 @@ stokesforge-analysis = { path = "../stokesforge-analysis" }
 stokesforge-core = { path = "../stokesforge-core" }
 stokesforge-commands = { path = "../stokesforge-commands" }
 stokesforge-import = { path = "../stokesforge-import" }
+# The process of an extension (#616): `--extension-host` mode (src/extension_host.rs).
+stokesforge-extensions = { path = "../stokesforge-extensions" }
 stokesforge-session = { path = "../stokesforge-session" }
 stokesforge-plot = { path = "../stokesforge-plot" }
 stokesforge-render = { path = "../stokesforge-render" }
@@ -75,6 +77,8 @@ i18n-embed-fl = "0.10.1"
 # the starting language only hold for the tests of stokesforge-app-state; ours
 # build an `AppState` (#250, #263). Never in a normal build.
 stokesforge-app-state = { path = "../stokesforge-app-state", features = ["test-support"] }
+# The in-memory extension process of the panel tests (#617). Never in a normal build.
+stokesforge-extensions = { path = "../stokesforge-extensions", features = ["test-support"] }
 tempfile = "3"
 # The documents of the tests of the list of graphs of an Office document (#578).
 stokesforge-persistence = { path = "../stokesforge-persistence" }

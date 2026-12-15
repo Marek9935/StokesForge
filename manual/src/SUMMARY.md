@@ -14,6 +14,7 @@
 - [Importing data](guide/import.md)
 - [Graphs](guide/graphs.md)
 - [Analysis](guide/analysis.md)
+- [Extensions](guide/extensions.md)
 - [Exporting and copying](guide/export.md)
 
 # Scripting with pyst

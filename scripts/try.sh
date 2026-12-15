@@ -3,7 +3,7 @@
 # is for a branch (feature/<n>); for `main`, `cargo run -p stokesforge-app` is the
 # same. The orchestrator runs it itself at the trial of a visible change.
 #
-#   scripts/try.sh [--dry-run] [--release] <issue-number>|main|<line> [<file.stf>]
+#   scripts/try.sh [--dry-run] [--release] [--python] <issue-number>|main|<line> [<file.stf>]
 #
 # Finds the worktree of branch feature/<n>-*, prints what is new (the last merges
 # on main, then the commits of the branch), builds `stokesforge-app` with the
@@ -17,6 +17,11 @@
 # --dry-run prints the build and run commands without running them.
 # --release (#474) builds with `cargo build --release` and runs the release binary of the
 # same worktree (debug stays the default, for its build time; debug is much slower to draw).
+# --python (#549, #616) builds with `--features python` (the Python Script console, the extensions):
+# PYO3_CONFIG_FILE from scripts/python-config.sh, the rpath and STOKESFORGE_PYTHON_HOME of
+# scripts/python-test.sh (same RUSTFLAGS, so its target cache is reused). A worktree without the
+# vendored interpreter (vendor/python/extracted, ignored by git) gets a symlink to the main checkout's.
+# A line's conf may also give `python=1`, `project=<file.stf>` (opened when no file is given) and `setup=<script>` (run first).
 # A line name (e.g. `PostV1.1`, #480) tries the whole line: it builds and opens the permanent line
 # worktree ../_stokesforge/line-<line> like `main` opens the main checkout; the log is the line's
 # commits not yet on main. The user's OK on it is recorded as trial entries of the issue named in
@@ -36,21 +41,20 @@ set -euo pipefail
 
 dry=0
 release=0
+python=0
 target=""
 file=""
+setup=""
 for a in "$@"; do
     case "$a" in
     --dry-run) dry=1 ;;
     --release) release=1 ;;
-    -h | --help) sed -n '2,20p' "$0"; exit 0 ;;
+    --python) python=1 ;;
+    -h | --help) sed -n '2,24p' "$0"; exit 0 ;;
     *) if [ -z "$target" ]; then target="$a"; elif [ -z "$file" ]; then file="$a"; else echo "try.sh: too many arguments" >&2; exit 2; fi ;;
     esac
 done
-[ -n "$target" ] || { echo "usage: try.sh [--dry-run] [--release] <issue-number>|main [<file.stf>]  (opens a branch on the screen; for main, cargo run -p stokesforge-app is the same)" >&2; exit 2; }
-if [ -n "$file" ]; then
-    [ -f "$file" ] || { echo "try.sh: no such file: $file" >&2; exit 1; }
-    case "$file" in *.stf) ;; *) echo "try.sh: not a .stf file: $file" >&2; exit 1 ;; esac
-fi
+[ -n "$target" ] || { echo "usage: try.sh [--dry-run] [--release] [--python] <issue-number>|main [<file.stf>]  (opens a branch on the screen; for main, cargo run -p stokesforge-app is the same)" >&2; exit 2; }
 
 main="$(sf_main_dir)"
 recreated=""
@@ -61,6 +65,15 @@ elif [[ "$target" =~ ^[A-Za-z][A-Za-z0-9._-]*$ ]]; then
     # a line name: its permanent worktree, never a fallback to another checkout
     line="$target"
     wt="$(sf_line_dir "$line")"
+    # `python=1` in scripts/lines/<line>.conf: the line needs the python feature (the extensions), as --python
+    if grep -qE '^[[:space:]]*python[[:space:]]*=[[:space:]]*1[[:space:]]*$' "$wt/scripts/lines/$line.conf" 2> /dev/null; then python=1; fi
+    # `project=<file.stf>` and `setup=<script>` (absolute, or relative to the _stokesforge folder) in the same conf:
+    # the project opened when no file is given, and a script run first (a --dry-run only says so)
+    conf="$wt/scripts/lines/$line.conf"
+    conf_get() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$conf" 2> /dev/null | sed 's/[[:space:]]*$//' | tail -n 1; }
+    conf_path() { case "$1" in /*) printf '%s' "$1" ;; *) printf '%s/%s' "$(sf_wt_root)" "$1" ;; esac; }
+    if [ -z "$file" ] && [ -n "$(conf_get project)" ]; then file="$(conf_path "$(conf_get project)")"; fi
+    [ -z "$(conf_get setup)" ] || setup="$(conf_path "$(conf_get setup)")"
     if [ "$(git -C "$wt" symbolic-ref --short HEAD 2> /dev/null || true)" != "$line" ]; then
         echo "No worktree $wt on the line $line (scripts/line.sh create $line)." >&2
         exit 1
@@ -106,20 +119,50 @@ if [ "$line" != main ] && [ -n "$issue" ] && ! git -C "$main" rev-parse --verify
     exit 1
 fi
 echo "== last merges on $line"
-git -C "$main" log --first-parent --merges -5 --format='%h %s' "$line"
+git --no-pager -C "$main" log --first-parent --merges -5 --format='%h %s' "$line"
 if [ "$target" != main ] && [ "$recreated" != dry ]; then
     ahead="$line"
     [ "$target" != "$line" ] || ahead=main    # a line is compared with main
     echo "== commits of $(git -C "$wt" symbolic-ref --short HEAD) not yet on $ahead"
-    git -C "$wt" log --format='%h %s' "$ahead..HEAD"
+    git --no-pager -C "$wt" log --format='%h %s' "$ahead..HEAD"
 fi
 
+if [ -n "$file" ]; then
+    [ -f "$file" ] || { echo "try.sh: no such file: $file" >&2; exit 1; }
+    case "$file" in *.stf) ;; *) echo "try.sh: not a .stf file: $file" >&2; exit 1 ;; esac
+fi
+if [ -n "$setup" ]; then
+    [ -x "$setup" ] || { echo "try.sh: no such setup script: $setup" >&2; exit 1; }
+    if [ "$dry" = 1 ]; then echo "would run first: $setup"; else "$setup"; fi
+fi
 export CARGO_TARGET_DIR="$wt/target"
+features=()
+pyenv=()
+if [ "$python" = 1 ]; then
+    features=(--features python)
+    prefix="$wt/vendor/python/extracted/python"
+    if [ ! -e "$wt/vendor/python/extracted" ]; then
+        [ -x "$main/vendor/python/extracted/python/bin/python3" ] \
+            || { echo "try.sh --python: no vendored interpreter in $main (run scripts/python-vendor.sh there)" >&2; exit 1; }
+        if [ "$dry" = 1 ]; then
+            echo "would link $wt/vendor/python/extracted -> $main/vendor/python/extracted"
+        else
+            ln -s "$main/vendor/python/extracted" "$wt/vendor/python/extracted"
+        fi
+    fi
+    if [ "$dry" = 1 ]; then
+        pyo3="$wt/target/pyo3-config.txt"
+    else
+        pyo3="$("$wt/scripts/python-config.sh")"
+    fi
+    pyenv=("PYO3_CONFIG_FILE=$pyo3" "RUSTFLAGS=${RUSTFLAGS:-} -C link-arg=-Wl,-rpath,$prefix/lib")
+    export STOKESFORGE_PYTHON_HOME="$prefix"
+fi
 if [ "$release" = 1 ]; then
-    build=(env SF_CARGO_QUEUE=off cargo build --release -p stokesforge-app --manifest-path "$wt/Cargo.toml")
+    build=(env SF_CARGO_QUEUE=off "${pyenv[@]}" cargo build --release -p stokesforge-app "${features[@]}" --manifest-path "$wt/Cargo.toml")
     run=("$wt/target/release/stokesforge-app")
 else
-    build=(env SF_CARGO_QUEUE=off cargo build -p stokesforge-app --manifest-path "$wt/Cargo.toml")
+    build=(env SF_CARGO_QUEUE=off "${pyenv[@]}" cargo build -p stokesforge-app "${features[@]}" --manifest-path "$wt/Cargo.toml")
     run=("$wt/target/debug/stokesforge-app")
 fi
 copy=""
@@ -134,6 +177,7 @@ if [ -n "$file" ]; then
 fi
 if [ "$dry" = 1 ]; then
     echo "CARGO_TARGET_DIR=$CARGO_TARGET_DIR"
+    [ "$python" = 0 ] || echo "STOKESFORGE_PYTHON_HOME=$STOKESFORGE_PYTHON_HOME"
     printf 'would build:'; printf ' %q' "${build[@]}"; printf '\n'
     printf 'would run:'; printf ' %q' "${run[@]}"; printf '\n'
     exit 0

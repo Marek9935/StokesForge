@@ -60,6 +60,7 @@ const MENU_FUNCTIONS: &[&str] = &[
     "toggle_header_row_menu",
     "send_to_graph_menu",
     "analysis_menu_contents",
+    "extensions_menu",
     "graph_menu",
     "layout_menu",
     "layout_menu_contents",
@@ -79,7 +80,10 @@ const GENERATED_PAGES: &[&str] = &["reference/interface-texts.md", "reference/sh
 
 /// Keys of menu entries that the manual does not need to name: key, reason.
 /// An exception whose key is no longer an entry fails the test.
-const NOT_IN_MANUAL: &[(&str, &str)] = &[];
+const NOT_IN_MANUAL: &[(&str, &str)] = &[(
+    "extension-menu-empty-reason",
+    "the tooltip of the greyed-out \"No extensions\" line, not an entry",
+)];
 
 /// Calls whose argument is a tooltip or a passive text, not an entry.
 const NOT_ENTRY_CALLS: &[&str] = &[

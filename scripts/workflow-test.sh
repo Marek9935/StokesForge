@@ -167,6 +167,18 @@ for rel in "--dry-run --release 2" "--dry-run 2 --release" "--release --dry-run 
     echo "$rout" | grep -q 'would build: env SF_CARGO_QUEUE=off cargo build --release' || fail "try $rel build: $rout"
     echo "$rout" | grep -q "would run: $tmp/_stokesforge/feature2/target/release/stokesforge-app" || fail "try $rel run: $rout"
 done
+# --python (#549): the python feature, the PyO3 config, the rpath and the embedded home; absent, none of them.
+echo "$out" | grep -q -- '--features python' && fail "try dry-run builds python without --python"
+if "$here/try.sh" --dry-run --python 2 > /dev/null 2> "$tmp/err"; then fail "try --python accepted a checkout without the interpreter"; fi
+grep -q 'python-vendor.sh' "$tmp/err" || fail "try --python message: $(cat "$tmp/err")"
+mkdir -p "$main/vendor/python/extracted/python/bin"; : > "$main/vendor/python/extracted/python/bin/python3"
+chmod +x "$main/vendor/python/extracted/python/bin/python3"
+pout="$("$here/try.sh" --dry-run --python 2)" || fail "try --python failed"
+echo "$pout" | grep -q 'would build: env SF_CARGO_QUEUE=off PYO3_CONFIG_FILE=.*RUSTFLAGS=.*rpath.* cargo build -p stokesforge-app --features python' || fail "try --python build: $pout"
+echo "$pout" | grep -q "STOKESFORGE_PYTHON_HOME=$tmp/_stokesforge/feature2/vendor/python/extracted/python" || fail "try --python home: $pout"
+echo "$pout" | grep -q "would link $tmp/_stokesforge/feature2/vendor/python/extracted -> $main/vendor/python/extracted" || fail "try --python link: $pout"
+[ ! -e "$tmp/_stokesforge/feature2/vendor/python/extracted" ] || fail "try --python dry-run linked"
+rm -rf "$main/vendor"
 if "$here/try.sh" --dry-run 99 2> "$tmp/err"; then fail "try.sh 99 should fail"; fi
 grep -q 'try.sh main' "$tmp/err" || fail "try.sh 99 message"
 # A suffixed sibling worktree (feature999b, branch feature/999b-x) resolves like a plain number (#489).
@@ -296,7 +308,7 @@ export SF_ISSUES_JSON="$tmp/none.json"
 
 # --release: merged and clean, nothing else removed first; one fixed French line.
 exclude="$(git rev-parse --absolute-git-dir)/info/exclude"
-printf 'junk.log\ntarget/\n__pycache__/\n' >> "$exclude"
+printf 'junk.log\ntarget/\n__pycache__/\nvendor/python/extracted\n' >> "$exclude"
 kept() { [ -d "$S/feature$1" ] && git rev-parse --verify -q "feature/$1-x" > /dev/null; }
 wtadd 40; git -C "$S/feature40" -c user.name=t -c user.email=t@t commit -q --allow-empty -m unmerged
 wtadd 41; touch "$S/feature41/new.txt"
@@ -345,6 +357,15 @@ mkdir "$S/feature44/target"; touch "$S/feature44/target/x"
 mkdir "$S/feature44/__pycache__"; touch "$S/feature44/__pycache__/x.pyc"
 "$here/chantier.sh" --no-trial --release 44 | grep -q '^Couleur .* libérée\.$' || fail "release with target/ and __pycache__/"
 [ ! -e "$S/feature44" ] || fail "target/ or __pycache__/ blocked the release"
+# The interpreter link of `try.sh --python` (#616) does not block either, and its target survives.
+# As in the repository, vendor/python holds tracked files, so git names the link itself.
+mkdir -p vendor/python; : > vendor/python/lock.env
+git add vendor/python/lock.env; git -c user.name=t -c user.email=t@t commit -q -m "vendor/python"
+SF_ISSUE_TITLE="Link" "$here/chantier.sh" 45 > /dev/null
+mkdir -p "$tmp/interp" "$S/feature45/vendor/python"; : > "$tmp/interp/keep"
+ln -s "$tmp/interp" "$S/feature45/vendor/python/extracted"
+"$here/chantier.sh" --no-trial --release 45 | grep -q '^Couleur .* libérée\.$' || fail "release with the interpreter link"
+[ ! -e "$S/feature45" ] && [ -e "$tmp/interp/keep" ] || fail "the interpreter link blocked the release or its target was removed"
 for k in 40 41 42 43; do git worktree remove --force "$S/feature$k"; done
 git branch -q -D feature/40-x feature/41-x feature/42-x feature/43-x feature/30d-x feature/44-target 2> /dev/null || true
 
@@ -921,7 +942,7 @@ PY
     [ ! -e "$wt" ] && eq "$(is_paused 7)" yes "all colours held: something was created or cleared" || fail "all held: $(cat "$sb/out")"
     # a resume killed before the end keeps `paused`; the rerun merges again, then clears it
     psetup; pchant --pause 7 > /dev/null 2>&1 || fail "pause before the killed resume"
-    fs="$sb/fakescripts"; mkdir -p "$fs"; cp "$here/chantier.sh" "$here/workflow-lib.sh" "$here/suivi.py" "$fs/"
+    fs="$sb/fakescripts"; mkdir -p "$fs"; cp "$here/chantier.sh" "$here/workflow-lib.sh" "$here/python3-fallback.sh" "$here/suivi.py" "$fs/"
     printf '#!/usr/bin/env bash\necho started > "%s/copy-started"\ncat "%s/g2" > /dev/null\n' "$sb" "$sb" > "$fs/template-target.sh"; chmod +x "$fs/template-target.sh"
     mkfifo "$sb/g2"; rm -f "$sb/copy-started"
     ( cd "$sb/StokesForge" && exec env SF_ISSUE_TITLE=T "$fs/chantier.sh" 7 > /dev/null 2>&1 ) & rb=$!
@@ -1321,6 +1342,15 @@ GL
     grep -q "CARGO_TARGET_DIR=$lwt/target" <<< "$out" || fail "try.sh line target: $out"
     grep -q 'line only' <<< "$out" || fail "try.sh line log: $out"
     if ( cd "$sb/StokesForge" && "$here/try.sh" --dry-run Nope ) > /dev/null 2>&1; then fail "try.sh on an unknown line accepted"; fi
+    # project= and setup= of the line conf: the project opens (a copy) and the setup script is announced; a given file wins.
+    mkdir -p "$sb/_stokesforge/essai"; : > "$sb/_stokesforge/essai/p.stf"; printf '#!/bin/sh\nexit 0\n' > "$sb/_stokesforge/essai/setup.sh"; chmod +x "$sb/_stokesforge/essai/setup.sh"
+    mkdir -p "$lwt/scripts/lines"; printf 'project=essai/p.stf\nsetup=essai/setup.sh\n' > "$lwt/scripts/lines/$L.conf"
+    out="$( cd "$sb/StokesForge" && "$here/try.sh" --dry-run $L )" || fail "try.sh on a line with project= failed: $out"
+    grep -q 'would run first: .*essai/setup.sh' <<< "$out" || fail "try.sh line setup: $out"
+    grep -q 'stokesforge-try.*/p.stf' <<< "$out" || fail "try.sh line project: $out"
+    printf 'project=essai/none.stf\n' > "$lwt/scripts/lines/$L.conf"
+    if ( cd "$sb/StokesForge" && "$here/try.sh" --dry-run $L ) > /dev/null 2>&1; then fail "try.sh line accepted a missing project="; fi
+    rm -f "$lwt/scripts/lines/$L.conf"
     git -C "$lwt" checkout -q -b side; git -C "$lwt" commit -q --allow-empty -m side; git -C "$lwt" checkout -q $L
     git -C "$lwt" merge -q --no-ff -m "Merge #99: marker" side; git -C "$lwt" push -q origin $L
     sbsuivi claim 7 --line $L > /dev/null
@@ -1592,7 +1622,7 @@ EOF
 chmod +x "$fc/cargo"
 # Runs a copy of test-all.sh inside a sandbox git repo: the real repo never gets a stamp (#515).
 tas="$tmp/tasb"; mkdir -p "$tas/scripts"
-cp "$here/test-all.sh" "$tas/scripts/test-all.sh"
+cp "$here/test-all.sh" "$here/python3-fallback.sh" "$tas/scripts/"
 printf 'import os, sys\nsys.exit(1 if os.environ.get("FAKE_RED") == "french" else 0)\n' > "$tas/scripts/french-guard.py"
 git init -q -b main "$tas"; git -C "$tas" config user.name t; git -C "$tas" config user.email t@t
 git -C "$tas" add scripts; git -C "$tas" commit -q -m init
@@ -1660,5 +1690,14 @@ ta || fail "test-all: prune run"
 [ ! -e "$tas/.git/sf-tested/old" ] && [ -e "$tas/.git/sf-tested/recent" ] || fail "test-all: pruning"
 # None of the above touched the real repository.
 eq "$( (ls "$real_common/sf-tested" 2> /dev/null || true) | sort | md5sum)" "$stamps_before" "workflow-test changed the stamps of the real repository"
+
+# #627: Git Bash on Windows has `python` but no `python3`; the fallback makes `python3` run
+# `python`, also in a child script, and leaves a PATH without `python` alone.
+py="$tmp/onlypython"; mkdir -p "$py"; ln -s "$(command -v python3)" "$py/python"
+eq "$(PATH="$py" /bin/bash -c '. "$1"; python3 -c "print(6 * 7)"; /bin/bash -c "python3 -c \"print(1)\""' _ "$here/python3-fallback.sh")" "$(printf '42\n1')" "python3 fallback"
+nopy="$tmp/nopython"; mkdir -p "$nopy"
+eq "$(PATH="$nopy" /bin/bash -c '. "$1"; type -t python3 || echo none' _ "$here/python3-fallback.sh")" none "python3 fallback without python"
+# Sourcing it changes nothing where `python3` exists.
+eq "$(/bin/bash -c '. "$1"; type -t python3' _ "$here/python3-fallback.sh")" file "python3 fallback leaves a real python3"
 
 echo "workflow-test: all passed"

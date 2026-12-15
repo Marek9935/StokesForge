@@ -22,14 +22,15 @@ use stokesforge_import::recipe::ImportRecipe;
 use crate::recipe_record::ImportSourceRecord;
 use crate::schema::{
     AnnotationSpecRecord, AxisScaleRecord, AxisSpecRecord, ColorBarRecord, ColorBarSegmentRecord,
-    FormulaPartRecord, FreeFrameRecord, FreePageRecord, GridSlackRecord, GroupGradientRecord,
-    GroupNameRecord, KindRecord, LayerPlacementRecord, LegendPositionRecord, LegendSpecRecord,
-    LineSpecRecord, LineStyleRecord, NodeRecord, OverlaySpecRecord, PanelSpecRecord,
-    PlotSpecRecord, PlotTypeRecord, RemoteRefRecord, RoleRecord, SavedColorsRecord,
-    SavedGradientRecord, SeriesAxisRecord, SeriesSpecRecord, ShapeKindRecord, ShapeSpecRecord,
-    SymbolShapeRecord, SymbolSpecRecord, TextAlignRecord, TextAnchorRecord, TextFontRecord,
-    TickDirectionRecord, TypeRecord, ValuesRecord, WindowGeometryRecord, WindowModeRecord,
-    WindowViewRecord, MIXED_TAG_EMPTY, MIXED_TAG_NUMBER, MIXED_TAG_TEXT,
+    ExtensionNotesRecord, FormulaPartRecord, FreeFrameRecord, FreePageRecord, GridSlackRecord,
+    GroupGradientRecord, GroupNameRecord, KindRecord, LayerPlacementRecord, LegendPositionRecord,
+    LegendSpecRecord, LineSpecRecord, LineStyleRecord, NodeRecord, NoteValueRecord,
+    OverlaySpecRecord, PanelSpecRecord, PlotSpecRecord, PlotTypeRecord, RemoteRefRecord,
+    RoleRecord, SavedColorsRecord, SavedGradientRecord, SeriesAxisRecord, SeriesSpecRecord,
+    ShapeKindRecord, ShapeSpecRecord, SymbolShapeRecord, SymbolSpecRecord, TextAlignRecord,
+    TextAnchorRecord, TextFontRecord, TickDirectionRecord, TypeRecord, ValuesRecord,
+    WindowGeometryRecord, WindowModeRecord, WindowViewRecord, MIXED_TAG_EMPTY, MIXED_TAG_NUMBER,
+    MIXED_TAG_TEXT,
 };
 
 /// Upper bound of a panel coordinate (`row`/`column`) read from a file
@@ -1157,6 +1158,7 @@ pub(crate) fn kind_to_record(kind: &NodeKind) -> KindRecord {
                     .map(|line| (line.key.clone(), line.value.clone()))
                     .collect(),
                 x_prime: meta.x_prime,
+                extension_notes: notes_to_record(&meta.extension_notes),
                 // An unreadable recipe (column crafted by hand) is written
                 // without a source: the save never stops on that.
                 import_source: meta.import_source.as_ref().and_then(|source| {
@@ -1241,6 +1243,7 @@ pub(crate) fn record_to_kind(record: KindRecord) -> Result<NodeKind, ConvertErro
             file_metadata,
             import_source,
             x_prime,
+            extension_notes,
         } => {
             let column_type: ColumnType = column_type.into();
             let block = match values {
@@ -1299,6 +1302,10 @@ pub(crate) fn record_to_kind(record: KindRecord) -> Result<NodeKind, ConvertErro
                 // A file can carry any float: only a finite
                 // value is an abscissa.
                 x_prime: x_prime.filter(|value| value.is_finite()),
+                // A note number is taken as is, even a NaN a hand-edited file
+                // carries (invariant 10): only the request of an extension
+                // refuses a non-finite one.
+                extension_notes: notes_from_record(extension_notes),
                 file_metadata: file_metadata
                     .into_iter()
                     .map(|(key, value)| stokesforge_core::MetaLine { key, value })
@@ -1774,5 +1781,101 @@ mod tests {
         rmpv::encode::write_value(&mut old, &value).unwrap();
         let reloaded: PanelSpecRecord = rmp_serde::from_slice(&old).unwrap();
         assert!(record_to_panel_spec(reloaded).unwrap().color_bar.is_none());
+    }
+}
+
+/// The notes of a column as the record the file keeps (#616).
+fn notes_to_record(notes: &stokesforge_core::ExtensionNotes) -> ExtensionNotesRecord {
+    notes
+        .iter()
+        .map(|(extension, entry)| {
+            let entry = entry
+                .iter()
+                .map(|(key, value)| {
+                    let value = match value {
+                        stokesforge_core::NoteValue::Number(number) => {
+                            NoteValueRecord::Number(*number)
+                        }
+                        stokesforge_core::NoteValue::Text(text) => {
+                            NoteValueRecord::Text(text.clone())
+                        }
+                    };
+                    (key.clone(), value)
+                })
+                .collect();
+            (extension.clone(), entry)
+        })
+        .collect()
+}
+
+/// The notes of a column read from the file; a value of a kind this version
+/// does not know is dropped alone, an extension left with no value disappears.
+fn notes_from_record(record: ExtensionNotesRecord) -> stokesforge_core::ExtensionNotes {
+    record
+        .into_iter()
+        .filter_map(|(extension, entry)| {
+            let entry: stokesforge_core::ExtensionNoteEntry = entry
+                .into_iter()
+                .filter_map(|(key, value)| match value {
+                    NoteValueRecord::Number(number) => {
+                        Some((key, stokesforge_core::NoteValue::Number(number)))
+                    }
+                    NoteValueRecord::Text(text) => {
+                        Some((key, stokesforge_core::NoteValue::Text(text)))
+                    }
+                    NoteValueRecord::Other(_) => None,
+                })
+                .collect();
+            (!entry.is_empty()).then_some((extension, entry))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod extension_notes_tests {
+    use super::*;
+
+    /// A note value of a kind this reader does not know (here a boolean, as a
+    /// later version might write) loses only itself: its neighbours stay, and
+    /// an extension left with no value is dropped.
+    #[test]
+    fn an_unknown_note_value_degrades_alone() {
+        #[derive(serde::Serialize)]
+        struct Wire(
+            std::collections::BTreeMap<String, std::collections::BTreeMap<String, rmpv::Value>>,
+        );
+        let wire = Wire(
+            [
+                (
+                    "Mixed".to_string(),
+                    [
+                        ("kept".to_string(), rmpv::Value::from(2.5)),
+                        ("later".to_string(), rmpv::Value::Boolean(true)),
+                        ("text".to_string(), rmpv::Value::from("t")),
+                    ]
+                    .into_iter()
+                    .collect(),
+                ),
+                (
+                    "OnlyLater".to_string(),
+                    [("flag".to_string(), rmpv::Value::Boolean(false))]
+                        .into_iter()
+                        .collect(),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        );
+        let bytes = rmp_serde::to_vec_named(&wire).expect("encoded");
+        let record: ExtensionNotesRecord = rmp_serde::from_slice(&bytes).expect("decoded");
+        let notes = notes_from_record(record);
+        assert_eq!(notes.len(), 1, "the extension with no known value is gone");
+        let mixed = &notes["Mixed"];
+        assert_eq!(mixed.len(), 2);
+        assert_eq!(mixed["kept"], stokesforge_core::NoteValue::Number(2.5));
+        assert_eq!(
+            mixed["text"],
+            stokesforge_core::NoteValue::Text("t".to_string())
+        );
     }
 }

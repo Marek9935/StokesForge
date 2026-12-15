@@ -246,6 +246,71 @@ pub(super) fn show(ctx: &egui::Context, state: &AppState, actions: &mut Vec<Acti
     if state.pending_row_drop().is_some() {
         row_drop_dialog(ctx, actions);
     }
+    if let Some(question) = state.extension_trust_question() {
+        extension_trust_dialog(ctx, &question, actions);
+    }
+    if let Some(question) = state.extension_overwrite_question() {
+        extension_overwrite_dialog(ctx, &question, actions);
+    }
+}
+
+/// The first time an extension file is opened (#617): it is a Python file that
+/// runs on this computer with the user's rights, which Ctrl+Z does not undo
+/// (S-F3). Cancel is the default; Open remembers the file (its path) and runs it.
+fn extension_trust_dialog(
+    ctx: &egui::Context,
+    question: &stokesforge_app_state::extensions::TrustQuestion,
+    actions: &mut Vec<Action>,
+) {
+    match modal_confirm(
+        ctx,
+        egui::Id::new("stokesforge_extension_trust"),
+        &question.title,
+        PlainSize::Default,
+        &question.open_label,
+        &tr!("extension-trust-open", "hint"),
+        |ui| {
+            ui.label(&question.message);
+        },
+    ) {
+        ConfirmOutcome::Open => {}
+        ConfirmOutcome::Confirm => actions.push(Action::ExtensionTrust(true)),
+        ConfirmOutcome::Cancel => actions.push(Action::ExtensionTrust(false)),
+    }
+}
+
+/// The result column of an extension was edited by hand since (#617): a choice
+/// with no "yes" answer. Overwrite (the main button), New Column (secondary),
+/// Cancel (the sliders go back to the last written values).
+fn extension_overwrite_dialog(
+    ctx: &egui::Context,
+    question: &stokesforge_app_state::extensions::OverwriteQuestion,
+    actions: &mut Vec<Action>,
+) {
+    use stokesforge_app_state::extensions::OverwriteAnswer;
+    let hint = tr!("extension-overwrite-overwrite", "hint");
+    let mut new_column = false;
+    match modal_dialog_with(
+        ctx,
+        egui::Id::new("stokesforge_extension_overwrite"),
+        &question.title,
+        DialogNature::Choice(PlainSize::Default),
+        DialogFooter::always(&question.overwrite_label, &hint),
+        |ui| {
+            new_column = ui
+                .button(question.new_column_label.as_str())
+                .on_hover_text(tr!("extension-overwrite-new", "hint"))
+                .clicked();
+        },
+        |ui| {
+            ui.label(&question.message);
+        },
+    ) {
+        _ if new_column => actions.push(Action::ExtensionAnswer(OverwriteAnswer::NewColumn)),
+        DialogOutcome::Accept => actions.push(Action::ExtensionAnswer(OverwriteAnswer::Overwrite)),
+        DialogOutcome::Cancel => actions.push(Action::ExtensionAnswer(OverwriteAnswer::Cancel)),
+        DialogOutcome::Open => {}
+    }
 }
 
 /// A script dropped on a window (#552): what it writes outside the project

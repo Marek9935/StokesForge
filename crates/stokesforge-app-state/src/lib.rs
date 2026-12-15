@@ -39,6 +39,8 @@ pub mod creation_folder;
 pub mod default_folders;
 pub mod errors;
 pub mod export_window;
+pub mod extension_stats;
+pub mod extensions;
 pub mod face_gaps;
 pub mod figure_drawing;
 pub mod figure_texts;

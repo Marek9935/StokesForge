@@ -191,7 +191,7 @@ Three eviction rules to know, all deliberate:
 Each entry carries a `HistoryLabel` (`stokesforge-commands/src/label.rs`): an
 enumeration — the action and its parameters (`InsertRows { count }`,
 `Rename { from, to }`, `SetCells { column: Option<ColumnRef> }`…), plus
-`Macro(MacroKind)` for a group. `Command::label(&Tree)` computes it on the
+`Macro(MacroKind)` for a group, and `Extension { name }` for the write of an extension's result (#616: a macro opened with `History::begin_macro_labelled`, the name is data, shown as is). `Command::label(&Tree)` computes it on the
 tree **from before** (the name of a removed node no longer exists afterwards)
 and cannot fail: a node not found gives `None`, which the sentence renders in
 a generic form. A column is designated by its position (`ColumnRef`, grid

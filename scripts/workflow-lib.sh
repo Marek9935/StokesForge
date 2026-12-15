@@ -7,6 +7,10 @@
 # package's colour lives in ../_stokesforge/.suivi (scripts/suivi.py, #441), not
 # in these helpers.
 
+# Git Bash on Windows: `python3` falls back to `python` (#627).
+# shellcheck source=python3-fallback.sh
+. "$(dirname "${BASH_SOURCE[0]}")/python3-fallback.sh"
+
 SF_COLOURS=(🟦 🟩 🟧 🟪 🟥 🟨)
 # The tracking page, served locally by the work-package server (#441).
 SF_TO_TEST_URL="http://127.0.0.1:8441/"

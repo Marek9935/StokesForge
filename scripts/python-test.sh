@@ -2,7 +2,8 @@
 # Runs the Python tests: bridge, scripts, robustness, application and CLI
 # against the same vendored interpreter.
 #
-# Three things to set, and nothing more:
+# Three things to set (by scripts/python-env.sh, shared with extension-bench.sh),
+# and nothing more:
 #   - PYO3_CONFIG_FILE: where PyO3 finds libpython at COMPILE time (pitfall no. 1);
 #   - RUSTFLAGS -rpath: where the test binary finds libpython at RUN time
 #     (pitfall no. 2). Here the rpath is absolute: the test binary is not
@@ -11,26 +12,18 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PREFIX="$REPO_ROOT/vendor/python/extracted/python"
-
-PYO3_CONFIG_FILE="$("$REPO_ROOT/scripts/python-config.sh")"
-export PYO3_CONFIG_FILE
-# Only the crates listed below are built here: this rpath is not imposed on
-# any other crate of the repository.
-case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*)
-        # Windows (#332): no rpath; python312.dll is found through PATH.
-        export PATH="$PREFIX:$PATH" ;;
-    *)
-        export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,-rpath,$PREFIX/lib" ;;
-esac
-export STOKESFORGE_PYTHON_HOME="$PREFIX"
+# shellcheck source=scripts/python-env.sh
+source "$REPO_ROOT/scripts/python-env.sh"
 
 cd "$REPO_ROOT"
 # One invocation per crate rather than a single `-p A -p B`: each has its own
 # `python` feature, and `set -e` stops everything as soon as one fails.
 cargo test -p stokesforge-python --features python "$@"
 cargo test -p stokesforge-script --features python "$@"
+
+# The extension host (#616): no `python` feature in that crate (it never links
+# Python); the Python side is exercised through stokesforge-app below.
+cargo test -p stokesforge-extensions "$@"
 
 # Robustness bench, boundary batteries (b7, b9).
 #

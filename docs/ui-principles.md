@@ -11,7 +11,8 @@ of #217).
 Each interface element has **one** building block; it is not redone by hand.
 
 - A typed number: `number_field` and the table of quantities (`quantities`),
-  never a `DragValue` nor a `Slider`.
+  never a `DragValue` nor a `Slider`. The one exception to S-N12 is the range of an
+  extension (#617): `slider_field`, a slider always beside its number field.
 - A form: `form` / `choice` (`app/form.rs`); tabs:
   `tab_strip` (one level on top; two levels: primary on top, secondary
   vertical at the left, S-L9); a list: `list_row`; an empty state: `empty_state`; a field

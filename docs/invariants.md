@@ -61,6 +61,17 @@ history has just been cleared and nothing is installed yet, so it uses the
 direct primitives of `core`, like `orient_graphs` (the same status as the
 recalculation).
 
+A third follow-up inside the rule (#616): the write of an extension's result is
+**one request** (`SessionHandle::apply_extension_write`) that the actor turns
+into one macro labelled `HistoryLabel::Extension` made of existing commands
+(`AddColumn`, `SetCells`, `SetColumnMeta`), checked before the first write. The
+notes of an extension about a column go through `SetColumnMeta` too: no
+direct primitive. The plot, hide and rescale steps that go with a result (#617)
+ride in the same entry as a `FollowUp` closure whose commands are restricted to
+`EditPlotSpec` and `SetPlotSpec`; the values an extension **previews** while a
+setting is dragged never enter the model: `Tree::previewed` builds a tree for
+drawing only (`docs/rendering.md`).
+
 **To read**: `stokesforge-core/src/project.rs` (head), `stokesforge-session/src/lib.rs`
 (head).
 
@@ -74,7 +85,8 @@ explicitly: the decision becomes conscious instead of slipping in through a
 
 Crates guarded this way: `stokesforge-core`, `stokesforge-plot`, `stokesforge-commands`,
 `stokesforge-persistence`, `stokesforge-session`, `stokesforge-script`, `stokesforge-import`,
-`stokesforge-importer`, `stokesforge-clipboard`, `stokesforge-analysis` and
+`stokesforge-importer`, `stokesforge-clipboard`, `stokesforge-analysis`,
+`stokesforge-extensions` (#616: the process of an extension; no UI, no Python, no `egui`) and
 `stokesforge-app-state` (#263: the application state, its texts and its errors
 put into sentences; neither `egui`, nor `eframe`, nor `winit`, nor `stokesforge-clipboard`
 which pulls it in — the allowlist refuses them, and the compiler replaces the

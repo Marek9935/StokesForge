@@ -63,6 +63,7 @@ pub mod name;
 pub mod node;
 pub mod number_format;
 pub mod path;
+pub mod preview;
 pub mod project;
 pub mod resolve;
 pub mod script_settings;
@@ -77,8 +78,9 @@ pub use calc::{
     PeakOutputs, ResultValue, SeriesRef, SeriesResult, Staleness, MAX_CALCULATION_SERIES,
 };
 pub use column::{
-    Cell, Column, ColumnMeta, ColumnRole, ColumnType, ColumnValues, ImportSource, MetaLine,
-    MixedCell, NumericStatus, ValueBlock, ValuesDelta,
+    Cell, Column, ColumnMeta, ColumnRole, ColumnType, ColumnValues, ExtensionNoteEntry,
+    ExtensionNotes, ImportSource, MetaLine, MixedCell, NoteValue, NumericStatus, ValueBlock,
+    ValuesDelta,
 };
 pub use compose::PlannedSeries;
 pub use copy::{CopyInsertion, NodeCopy};
@@ -96,6 +98,7 @@ pub use name::{
 };
 pub use node::{Node, NodeKind, RawSheetMark, WindowMeta};
 pub use path::{format_path, parse_path, ObjectPath, PathDepth};
+pub use preview::{PreviewEntry, PreviewSet};
 pub use project::{spreadsheet_name, Project};
 pub use resolve::{
     bar_width, column_fields, histogram, resolve_column, resolve_panel, resolve_series,

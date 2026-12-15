@@ -1,0 +1,62 @@
+# Extensions
+
+An extension is a small Python file that adds a tool to StokesForge: it reads a few columns, computes something from settings you move, and shows the result in a graph. The settings sit in a small panel next to the data, with sliders, number fields, lists and buttons that the extension itself declares. A phase correction, a baseline or a smoothing can all be written as extensions.
+
+An extension runs in a program of its own, on this computer, with your access rights. StokesForge asks before it opens a file for the first time.
+
+## Open an extension
+
+Choose **Extensions** in the menu bar. The menu lists the Python files of the extensions folder, then **Open File…** and **Open Extensions Folder**.
+
+- Click the name of an extension to open it.
+- **Open File…** opens an extension from any folder.
+- **Open Extensions Folder** opens the folder in your file manager, and creates it if it is missing. Put your extensions there.
+
+When the folder holds no Python file, the menu shows **No extensions**, greyed out; the tooltip says where to put the files.
+
+The first time you open a file, StokesForge asks "Open Extension": the file is a Python file that runs on this computer. Click **Open** only if you trust where it comes from. The question is not asked again for that file. If you opened the extension while columns were selected in a worksheet, they become its data.
+
+Opening the same file twice brings its window to the front.
+
+## The panel
+
+The panel opens as a free window in the main window. It has:
+
+- the **Data** row, which says which columns the extension works on, and **Use Selection**, which takes the columns you selected in the worksheet;
+- the controls of the extension: sliders with their number field beside them, number fields, lists and static texts;
+- at the bottom, the buttons of the extension on the left and a status on the right: **Ready**, **Computing…**, or **Data changed** in orange when the data moved under the panel.
+
+### Move a slider
+
+Drag a slider: the curve in the graph follows while you drag, and **nothing is written** to the project. When you let go, the result is written once: one entry in the history, one **Ctrl+Z** to take it back. Type a value in the number field beside the slider and press **Enter**, or **Tab**: it is written at once, also as one entry. With the keyboard, the arrows of the slider or of the field move the value step by step and the result is written once, when you leave the control. **Esc** during a drag puts the value back and writes nothing.
+
+A button of the extension writes once too. A button that is declared to rescale also brings the graph to the result.
+
+### When something goes wrong
+
+- **Update** appears when the data changed. It runs the extension again on the new data.
+- **Stop** appears when a computation lasts long. The extension ends and the sliders go back to the last written values.
+- **Restart** appears after the extension stopped or crashed; the data and the settings stay.
+- A red status says the extension reported an error; **Open Log** opens its log file.
+
+If you edited a result column by hand, the next write asks "Result Edited": **Overwrite** the column, write in a **New Column**, or **Cancel** (the sliders go back to the last written values). When two extensions ask at the same time, the questions come one after the other.
+
+### Saving and opening again
+
+The settings of an extension are kept with the data it read: save the project, open it again, open the extension on the same column, and the sliders are where you left them. The first write after that puts its result in place of the result curve already in the graph (that one is hidden, its column stays); **Ctrl+Z** puts both back.
+
+### Two extensions on one column
+
+Each extension writes its own result column. **Ctrl+Z** undoes the latest write, whichever extension made it, and puts back only that extension's column and sliders. If one extension reads the result of another and the other writes again, the first says "Data changed" and waits for **Update**.
+
+## Attach the panel to a graph
+
+Click **Attach to Graph** to move the panel to the right side of the active graph, in a band inside the graph window. It works in floating, maximised and detached graphs. The **Data** row then lists the curves of the graph when there are several: pick the one to work on. Several extensions attached to one graph stack in the same band. The band is hidden while the Page Layout Mode is on. Click **Detach** to make the panel a free window again, or close it with its cross.
+
+**Attach to Graph** is greyed out, with its reason, when no graph is open.
+
+If the graph is closed, or another project is opened, the panel becomes a free window.
+
+## Write an extension
+
+The Python side (the file, the tools, the settings) is described in [The pyst API](../scripting/api.md).
