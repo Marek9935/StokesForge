@@ -501,7 +501,16 @@ lock or on the interface thread.
   `set_object_emf`, on by default on Windows only). An EMF that cannot be made
   (too big) is left out and never refuses the update. The renames of the
   transport are retried for 2 s on « access denied » and « sharing violation »
-  (an antivirus holding a file; Windows only; `retry_while_held`).
+  (an antivirus holding a file; Windows only; `retry_while_held`); the LibreOffice
+  module retries its own for 1 s (`retry_held`), because Windows refuses to replace
+  a file the other side is reading.
+- LibreOffice on Windows (#612): with both the module and the OLE registration, a
+  double-click goes through the module alone (one window; the module answers the
+  click), and LibreOffice's « Edit Object » entry still goes through OLE. Writer
+  keeps the OLE server running to draw the object: the module puts the object
+  back to rest before it rewrites the stream, reads the picture as
+  `ReplacementGraphic` (Writer refuses to read `Graphic`) and holds Writer's own
+  undo, so that one Ctrl+Z takes back one update.
 - The cause the caller gives for a `failed` is told in a sentence for the words
   of the COM server (`not-saved`: the document did not keep the change, Ctrl+S
   tries again, Save As keeps a copy; also `save-refused`, `container-busy`,
