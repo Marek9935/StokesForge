@@ -15,7 +15,7 @@
 //!   when it is not.
 //!
 //! What was measured (Windows, LibreOffice 26.8):
-//! - `unopkg.com` (not `unopkg.exe`) answers in about a second, with piped output
+//! - `unopkg.com` (the console one) answers in about a second, with piped output
 //!   in CRLF lines, the same texts and the same exit codes as on Linux;
 //! - while LibreOffice is open it does **not** hang: it starts a hidden
 //!   `soffice --nologo --nodefault --accept=pipe` on the DEFAULT profile, answers,
