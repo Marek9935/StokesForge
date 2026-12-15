@@ -50,8 +50,10 @@ pub fn program_path(exe: &Path) -> PathBuf {
     versioned.unwrap_or_else(|| exe.to_path_buf())
 }
 
-/// The `.oxt` for `version` and `program`, as the bytes of a zip.
-pub fn build_oxt(version: &str, program: &Path) -> Vec<u8> {
+/// The `.oxt` for `version` and `program`, as the bytes of a zip. The write is
+/// into memory with fixed names, so an error is not expected; it is returned,
+/// never a panic, and is shown as the other I/O failures of the install.
+pub fn build_oxt(version: &str, program: &Path) -> std::io::Result<Vec<u8>> {
     let description = DESCRIPTION.replace(VERSION_VALUE, &format!("value=\"{version}\""));
     let program = format!("{}\n", program.display());
     write_zip(&[
@@ -61,7 +63,7 @@ pub fn build_oxt(version: &str, program: &Path) -> Vec<u8> {
         ("stokesforge_lo.py", MODULE),
         ("program.txt", program.as_bytes()),
     ])
-    .expect("writing a zip into memory cannot fail")
+    .map_err(std::io::Error::from)
 }
 
 /// A zip with every file stored as is (method 0), date 1980-01-01, so the same
@@ -103,7 +105,8 @@ mod tests {
         let zip = build_oxt(
             "9.8.7",
             Path::new("/opt/stokesforge/current/stokesforge-app"),
-        );
+        )
+        .unwrap();
         let files = read_zip(&zip);
         let names: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(
@@ -134,7 +137,7 @@ mod tests {
     #[test]
     fn a_windows_path_with_an_accent_is_written_as_utf8() {
         let program = r"C:\Users\Zoé\AppData\Local\StokesForge\stokesforge-app.exe";
-        let files = read_zip(&build_oxt("9.8.7", Path::new(program)));
+        let files = read_zip(&build_oxt("9.8.7", Path::new(program)).unwrap());
         let bytes = &files
             .iter()
             .find(|(name, _)| name == "program.txt")
@@ -150,7 +153,7 @@ mod tests {
     /// Same inputs, same bytes: the entries carry a fixed date.
     #[test]
     fn the_package_is_deterministic() {
-        let build = || build_oxt("9.8.7", Path::new("/opt/stokesforge/stokesforge-app"));
+        let build = || build_oxt("9.8.7", Path::new("/opt/stokesforge/stokesforge-app")).unwrap();
         assert_eq!(build(), build());
     }
 
