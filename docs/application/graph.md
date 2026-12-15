@@ -555,9 +555,21 @@ lock or on the interface thread.
   work; a `Close` that saves stores it first (`SaveObject`, then `finish`); held 60 s
   with none of these (« Cancel »), it goes by `SaveObject` like an update of Ctrl+S
   (`HOLD_FOR`). During a `Close(NOSAVE)` no update is ever put into the document, not
-  even by `SaveObject`. PowerPoint calls `Close(SAVEIFDIRTY)` BEFORE its question, so
-  its « Don't save » cannot be told from « Save »: the update is delivered and the
-  application closes (an open limit). A change made
+  even by `SaveObject`. PowerPoint calls `Close(SAVEIFDIRTY)` BEFORE its question
+  (#628), so a `Close` with a saving option does not answer `ok` for a change it stores:
+  it probes the document first (`IOleClientSite::GetMoniker` with `ONLYIFTHERE`, the file
+  behind it, the Running Object Table, the file stamp: size and modification time, never
+  the creation time), stores the change (so « Save » keeps it), answers `wait` at once,
+  returns without telling the application `gone`, and decides afterwards from the
+  presentation file, about once a second (`confirm_due`, `link::close_verdict`): file
+  changed = `ok` (the application, which has `finish`, exits); document gone from the
+  table with the file unchanged = `failed document-closed` then `gone` (« Don't save »: the
+  window stays with the work); still in the table (« Cancel ») = keep waiting with no time
+  limit (`CONFIRM_LIMIT`), `wait` renewed every 10 s; nothing detectable (no container
+  moniker, not a local file, not in the table at `Close`, file vanished) = `failed
+  save-unconfirmed` then `gone`, whose own message says the work is still here. Every
+  container that closes with a saving option takes this path (no host-name test: the probe
+  in `close`). The paths of the log carry return codes and booleans, never a name. A change made
   less than about 0.5 s (one tick, one look of the transport, one look of the server)
   before Word saves may be missed. PowerPoint: a graph scaled down takes its full size
   back when its height changes (it never tells the server the shape's size). When the
