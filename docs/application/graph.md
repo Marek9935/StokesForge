@@ -551,22 +551,50 @@ lock or on the interface thread.
   (the document shows it) but **held**: no `SaveObject`, because Word asks `IsDirty`
   before its « Save? » question and the answer may be « Don't save ». The
   `SaveCompleted` of a save in place (or into a new storage) answers it `ok`; a
-  `Close(NOSAVE)` answers it `failed document-closed` and the window stays with the
-  work; a `Close` that saves stores it first (`SaveObject`, then `finish`); held 60 s
+  `Close(NOSAVE)` answers it `ok` WITHOUT storing it (decision 628-3 T1: « Don't save »
+  drops the change with the document in every program, the application, which then has
+  `finish`, exits and no window stays); a `Close` that saves stores it first (`SaveObject`, then `finish`); held 60 s
   with none of these (« Cancel »), it goes by `SaveObject` like an update of Ctrl+S
   (`HOLD_FOR`). During a `Close(NOSAVE)` no update is ever put into the document, not
-  even by `SaveObject`. PowerPoint calls `Close(SAVEIFDIRTY)` BEFORE its question, so
-  its « Don't save » cannot be told from « Save »: the update is delivered and the
-  application closes (an open limit). A change made
+  even by `SaveObject`: one that arrives meanwhile is answered `ok` too and dropped
+  (`link::update_verdict`, `Verdict::Dropped`). PowerPoint calls `Close(SAVEIFDIRTY)` BEFORE its question
+  (#628, decision forms 628-1 and 628-2: PowerPoint decides). A `Close` with a saving option
+  probes the document first (`IOleClientSite::GetMoniker` with `ONLYIFTHERE`, the file behind
+  it, the Running Object Table, the file stamp: size and modification time, never the creation
+  time) and stores the change (so « Save » keeps it). If the document is in the table with a
+  local file, the application gets `wait` instead of `ok`, never `gone`, and the server
+  follows the presentation about once a second (`confirm_due`, `link::close_verdict`): file
+  changed = `ok`; document still in the table = keep waiting with no time limit
+  (`CONFIRM_LIMIT`, « Cancel »), `wait` renewed every 10 s; document gone from the table, or
+  the table cannot be asked, or the file missing once out of it = `ok` too (« Don't save »
+  drops the change with the presentation, the application, which has `finish`, exits). So
+  StokesForge only stays open while the presentation stays open after its question. A file
+  missing while the document is still in the table is Office renaming its new file over the
+  old one: wait. Nothing detectable (new presentation never saved, no moniker, not a local
+  file, not in the table at `Close`): `ok` at once, no `wait`, as before. Every container
+  takes this path (no host-name test: the probe in `close`). The log carries return codes
+  and booleans, never a name. A change made
   less than about 0.5 s (one tick, one look of the transport, one look of the server)
-  before Word saves may be missed. PowerPoint: a graph scaled down takes its full size
-  back when its height changes (it never tells the server the shape's size). When the
+  before Word saves may be missed. PowerPoint: measured on Windows, a graph scaled
+  to 50 % KEEPS its scale when its height changes (the shape grows in proportion;
+  PowerPoint never tells the server the shape's size). When the
   size changes the server sends the new picture and NO `RequestNewObjectLayout`:
   PowerPoint resized the shape for the request and again for the picture, so a change
   of height counted twice (240 x 150 pt became 241.5 x 216.75 instead of 240 x 180;
   a pasted 480 x 360 graph sent at 480 x 240 became 463.25 x 231.6). Measured by COM
   in PowerPoint and Word 2024: without the request both take the new size once (Word
   is the same either way, the width kept).
+- While an update is in flight (sent, deferred or not yet answered), the status bar
+  shows it with the work-in-progress building block (S-P1, S-P2; `object_send_work`,
+  `status-object-sending-work`), not as a plain notice that fades to "Ready" while a
+  COM server answers `wait` (PowerPoint's question, then « Cancel », #628). A close asked
+  meanwhile changes the label (`status-object-closing-work`): the cross does not close
+  at once, it closes once the document took the graph. Stop (`Action::StopObjectSend`,
+  `stop_object_send`) gives up waiting: the transport withdraws `update.txt` if it still
+  names that update (`ObjectWire::withdrawals`), no failure is told to the caller, a late
+  `ok` still counts, the close that waited is cancelled like a refused one (the next close
+  asks the usual question), the window and the unsent work stay
+  (`status-object-send-stopped`).
 - While a long recalculation has not reached the snapshot (`applied_revision`
   ahead), a send is deferred (status "sending") and goes by itself, once, when it
   ends (`release_deferred_send`, from `finish_recalc` and `poll_object_link`);

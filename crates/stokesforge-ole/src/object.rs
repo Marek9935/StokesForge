@@ -22,6 +22,7 @@
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, Ordering};
 use std::time::{Duration, Instant};
 
@@ -38,10 +39,13 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::extent::{same_width, Extent};
 use crate::ids::{CLSID, USER_TYPE};
-use crate::link::{document_file_name, sibling_app, update_verdict, Event, Link, Update, Verdict};
+use crate::link::{
+    close_verdict, document_file_name, sibling_app, update_verdict, CloseVerdict, Event, FileStamp,
+    Link, Update, Verdict,
+};
 use crate::picture;
 use crate::storage;
-use crate::trace::{code, log, metafile_pict, MetafilePict};
+use crate::trace::{code, log};
 
 const CF_METAFILEPICT: u16 = 3;
 const CF_ENHMETAFILE: u16 = 14;
@@ -61,6 +65,15 @@ const FLUSH_WAIT: Duration = Duration::from_secs(10);
 /// document by `SaveObject`, the way an update of Ctrl+S is (#579: the user
 /// may have answered « Cancel » to the question of Word).
 const HOLD_FOR: Duration = Duration::from_secs(60);
+
+/// How often a change stored by a closing document is checked against the
+/// presentation file (#628). The table of running objects is a call to rpcss.
+const CONFIRM_EVERY: Duration = Duration::from_secs(1);
+/// How long a change stored by a closing document waits for its verdict before
+/// the server gives up and answers `ok`: `None` = no limit, the
+/// user may leave the question « Save changes? » open as long as they like
+/// (#628, choice « unlimited wait »; set `Some(..)` to bound it).
+const CONFIRM_LIMIT: Option<Duration> = None;
 
 /// Objects alive, locks of the class factory, edit sessions not yet over.
 static OBJECTS: AtomicI32 = AtomicI32::new(0);
@@ -180,6 +193,26 @@ struct Session {
     retry: Option<Retry>,
 }
 
+/// What the server can see of the document of the container (#628). Never
+/// logged: the moniker, the path.
+struct Probe {
+    moniker: Option<IMoniker>,
+    path: Option<PathBuf>,
+    /// The file stamp when `Close` came. `None`: nothing detectable then (no
+    /// moniker, not a local file, not in the table of running objects).
+    at_close: Option<FileStamp>,
+}
+
+/// A change stored into a document that is closing with a saving option, and
+/// whose fate (« Save changes? ») is decided from the presentation file (#628).
+struct Unconfirmed {
+    n: u64,
+    since: Instant,
+    last_wait: Instant,
+    last_probe: Instant,
+    probe: Probe,
+}
+
 /// The state before an update, kept until `SaveObject` took it.
 struct Previous {
     envelope: Vec<u8>,
@@ -214,7 +247,8 @@ struct State {
     locked: bool,
     closing: bool,
     /// Closing with `OLECLOSE_NOSAVE`: the document is past its saving, so no
-    /// update is ever answered `ok` (`link::update_verdict`).
+    /// update is ever put into it: it is answered `ok` and dropped
+    /// (`link::update_verdict`).
     closing_nosave: bool,
     /// The document was told the object is closed; nothing is sent to it any more.
     ended: bool,
@@ -230,8 +264,8 @@ struct State {
     flush_out: bool,
     /// The update that answered a `flush` (of `Save`, `IsDirty` or `GetData`),
     /// installed and not yet in the document, with the time of the last `wait`:
-    /// answered `ok` by the `SaveCompleted` of a save in place, `failed
-    /// document-closed` by a `Close(NOSAVE)` that comes first. Never put into
+    /// answered `ok` by the `SaveCompleted` of a save in place, `ok` too (dropped)
+    /// by a `Close(NOSAVE)` that comes first. Never put into
     /// the document by `SaveObject` before `HOLD_FOR`: the container may be
     /// asking « Save? » and the answer may be « Don't save » (Word, third trial).
     flush_taken: Option<(u64, Instant)>,
@@ -243,6 +277,13 @@ struct State {
     save_in_place: bool,
     /// `OleSave` for a copy (Embed Source): never flushes, never answers `ok`.
     internal_save: bool,
+    /// The probe taken at the start of a `Close` with a saving option, for an
+    /// update that may arrive during it (#628).
+    close_probe: Option<Probe>,
+    /// An update stored by a closing document, not answered: `wait` meanwhile,
+    /// the verdict from the presentation file (`confirm_due`). Distinct from
+    /// `flush_taken`, which `hold_over`, `flush_wanted` and `SaveCompleted` read.
+    unconfirmed: Option<Unconfirmed>,
 }
 
 #[implement(IOleObject, IDataObject, IPersistStorage, Agile = false)]
@@ -284,6 +325,8 @@ impl GraphObject {
                 held_since: None,
                 save_in_place: false,
                 internal_save: false,
+                close_probe: None,
+                unconfirmed: None,
             }),
         }
     }
@@ -365,6 +408,7 @@ fn process(me: &Me) {
         hold_over(me);
     }
     renew_flush_wait(me);
+    confirm_due(me);
     let (exited, retrying, closing, ended) = {
         let st = me.st.borrow();
         match &st.session {
@@ -393,6 +437,7 @@ fn session_over(me: &Me) -> bool {
 /// Drops the session once the application has ended: removes its folder, lets
 /// the server leave when nothing else is alive.
 fn release_session(me: &Me) {
+    me.st.borrow_mut().unconfirmed = None;
     let session = me.st.borrow_mut().session.take();
     if let Some(mut session) = session {
         session.link.cleanup();
@@ -457,8 +502,9 @@ fn on_update(me: &Me, mut update: Update) {
     if nosave {
         // The document closes without saving: nothing is put into it, not even
         // by `SaveObject` (a container would store it in a document it then
-        // drops). The application keeps the work.
-        finish_failed(me, n, "document-closed", false);
+        // drops). The change goes with the document and the application is told
+        // `ok`, so that it exits (decision 628-3 T1).
+        finish_dropped(me, n);
         return;
     }
     // Keep the previous state, install the new one.
@@ -480,7 +526,10 @@ fn on_update(me: &Me, mut update: Update) {
         // The picture handed out says the same size as the extent reported.
         let new_preview = new_preview.map(|emf| picture::with_extent(&emf, new_extent));
         let flushing = st.flushing;
-        let hold = flushing || st.flush_out;
+        // Inside a Close with a saving option nothing is held for « the document's
+        // save » (it is under way): the update goes by `SaveObject` (#628).
+        let saving_close = st.closing && !st.closing_nosave;
+        let hold = flushing || (st.flush_out && !saving_close);
         let previous = Previous {
             envelope: std::mem::replace(&mut st.envelope, update.envelope),
             preview: std::mem::replace(&mut st.preview, new_preview),
@@ -541,21 +590,23 @@ fn try_save(me: &Me, n: u64, started: Instant, last_wait: Instant) {
     };
     log(|| format!("our Save ran during SaveObject: {saved}"));
     // Closing without saving: the container may or may not have taken the
-    // update, the answer is `failed document-closed` all the same, with no
-    // retry. The state stays installed (the application keeps the work).
+    // update; it goes with the document and the answer is `ok` all the same,
+    // with no retry (decision 628-3 T1).
     if nosave {
-        if let Verdict::Failed(cause) = update_verdict(true, saved) {
-            finish_failed(me, n, cause, false);
+        if update_verdict(true, saved) == Verdict::Dropped {
+            finish_dropped(me, n);
         }
         return;
     }
     match result {
         Ok(()) if saved => {
             me.st.borrow_mut().previous = None;
-            with_session(me, |s| {
-                s.retry = None;
-                let _ = s.link.ok(n);
-            });
+            if !defer_to_verdict(me, n) {
+                with_session(me, |s| {
+                    s.retry = None;
+                    let _ = s.link.ok(n);
+                });
+            }
             let holder = me.st.borrow().ole_holder.clone();
             if let Some(holder) = holder {
                 let result = unsafe { holder.SendOnSave() };
@@ -607,6 +658,15 @@ fn try_save(me: &Me, n: u64, started: Instant, last_wait: Instant) {
         }
         Err(_) => finish_failed(me, n, "save-refused", true),
     }
+}
+
+/// Answers `ok` for an update dropped with a document closed without saving.
+fn finish_dropped(me: &Me, n: u64) {
+    log(|| format!("update {n} dropped with the document: answer ok"));
+    with_session(me, |s| {
+        s.retry = None;
+        let _ = s.link.ok(n);
+    });
 }
 
 /// Answers `failed`, and puts the previous state back when `restore`.
@@ -667,6 +727,169 @@ fn save_object(me: &Me) {
     let holder = me.st.borrow().ole_holder.clone();
     if let Some(holder) = holder {
         let _ = unsafe { holder.SendOnSave() };
+    }
+}
+
+// ---------- change stored by a closing document (#628) ----------
+
+/// One call to the table of running objects: is the moniker registered?
+/// `None` when the table cannot be asked.
+fn in_running_table(moniker: &IMoniker) -> Option<bool> {
+    unsafe {
+        let table = GetRunningObjectTable(0).ok()?;
+        let result = (Interface::vtable(&table).IsRunning)(
+            Interface::as_raw(&table),
+            Interface::as_raw(moniker),
+        );
+        // `IsRunning` answers S_FALSE for « not there », which a `Result` hides.
+        if result == S_OK {
+            Some(true)
+        } else if result == S_FALSE {
+            Some(false)
+        } else {
+            None
+        }
+    }
+}
+
+/// The display name of a moniker (for a file moniker, the path).
+fn moniker_path(moniker: &IMoniker) -> Option<PathBuf> {
+    unsafe {
+        let context = CreateBindCtx(0).ok()?;
+        let name = moniker.GetDisplayName(&context, None::<&IMoniker>).ok()?;
+        let text = name.to_string().ok();
+        CoTaskMemFree(Some(name.0 as *const c_void));
+        text.filter(|t| !t.is_empty()).map(PathBuf::from)
+    }
+}
+
+/// Looks at the document of the container: its moniker (only if it has one:
+/// never `OLEGETMONIKER_FORCEASSIGN`, which would change the document), the
+/// file behind it, whether it is in the table of running objects. Logs return
+/// codes and booleans only, never the path or the name.
+fn probe_container(site: Option<IOleClientSite>, when: &str) -> Probe {
+    let got = site
+        .map(|site| unsafe { site.GetMoniker(OLEGETMONIKER_ONLYIFTHERE, OLEWHICHMK_CONTAINER) });
+    if let Some(result) = &got {
+        log(|| format!("probe {when}: GetMoniker = {}", code(result)));
+    }
+    let moniker = got.and_then(|r| r.ok());
+    let path = moniker.as_ref().and_then(moniker_path);
+    let stamp = path.as_deref().and_then(FileStamp::of);
+    let in_table = moniker.as_ref().and_then(in_running_table);
+    log(|| {
+        format!(
+            "probe {when}: moniker {}, local file {}, in the running table {:?}",
+            moniker.is_some(),
+            stamp.is_some(),
+            in_table
+        )
+    });
+    Probe {
+        moniker,
+        path,
+        at_close: if in_table == Some(true) { stamp } else { None },
+    }
+}
+
+/// The update `n`, stored by a document closing with a saving option, is not
+/// answered `ok` while the presentation stays open (the container may ask
+/// « Save changes? » only after `Close` returns): the application is told `wait`
+/// at once and `confirm_due` follows the presentation, then answers `ok`
+/// (« Don't save » drops the change with the presentation). False when this is
+/// not such a close or nothing is detectable (answer `ok` as ever).
+fn defer_to_verdict(me: &Me, n: u64) -> bool {
+    let probe = {
+        let mut st = me.st.borrow_mut();
+        if !st.closing || st.closing_nosave {
+            return false;
+        }
+        match st.close_probe.take() {
+            // Nothing detectable (no moniker, not a local file, not in the table): `ok` at
+            // once, as before #628.
+            Some(probe) if probe.at_close.is_some() => probe,
+            _ => return false,
+        }
+    };
+    with_session(me, |s| {
+        s.retry = None;
+        let _ = s.link.wait(n);
+    });
+    let now = Instant::now();
+    me.st.borrow_mut().unconfirmed = Some(Unconfirmed {
+        n,
+        since: now,
+        last_wait: now,
+        last_probe: now,
+        probe,
+    });
+    log(|| format!("update {n} stored, answered wait: the verdict comes from the file"));
+    true
+}
+
+/// After the `Close` returned: looks at the presentation file about once a
+/// second and gives the verdict (`link::close_verdict`), renewing `wait` every
+/// 10 s meanwhile. Never inside `Close` itself.
+fn confirm_due(me: &Me) {
+    let due = {
+        let st = me.st.borrow();
+        if !st.ended || st.closing {
+            return;
+        }
+        let running = st.session.as_ref().is_some_and(|s| !s.exited && !s.gone);
+        match &st.unconfirmed {
+            Some(u) if running && u.last_probe.elapsed() >= CONFIRM_EVERY => Some((
+                u.n,
+                u.since,
+                u.last_wait,
+                u.probe.moniker.clone(),
+                u.probe.path.clone(),
+                u.probe.at_close,
+            )),
+            _ => None,
+        }
+    };
+    let Some((n, since, last_wait, moniker, path, Some(at_close))) = due else {
+        return;
+    };
+    // The table first, the file after: a save that ends with the document
+    // leaving the table is seen in the file.
+    let in_table = moniker.as_ref().and_then(in_running_table);
+    let now = path.as_deref().and_then(FileStamp::of);
+    let mut verdict = close_verdict(at_close, now, in_table);
+    if verdict == CloseVerdict::Wait && CONFIRM_LIMIT.is_some_and(|limit| since.elapsed() >= limit)
+    {
+        verdict = CloseVerdict::Stored;
+    }
+    log(|| {
+        format!(
+            "verdict for update {n}: {verdict:?} (table {in_table:?}, file {}, changed {})",
+            now.is_some(),
+            now != Some(at_close)
+        )
+    });
+    match verdict {
+        CloseVerdict::Wait => {
+            let renew = last_wait.elapsed() >= RENEW_WAIT_EVERY;
+            if renew {
+                with_session(me, |s| {
+                    let _ = s.link.wait(n);
+                });
+            }
+            let mut st = me.st.borrow_mut();
+            if let Some(u) = st.unconfirmed.as_mut() {
+                u.last_probe = Instant::now();
+                if renew {
+                    u.last_wait = u.last_probe;
+                }
+            }
+        }
+        CloseVerdict::Stored => {
+            me.st.borrow_mut().unconfirmed = None;
+            with_session(me, |s| {
+                let _ = s.link.ok(n);
+            });
+        }
     }
 }
 
@@ -826,6 +1049,15 @@ impl GraphObject_Impl {
             st.closing_nosave = option == OLECLOSE_NOSAVE.0;
         }
         let save = option != OLECLOSE_NOSAVE.0;
+        // A saving Close: look at the document of the container BEFORE storing
+        // anything, to tell later whether it kept a change stored by this Close
+        // (#628). Choice « every container »: no test of the host name, this is the
+        // one branch to narrow. Nothing is deferred unless an update is stored.
+        if save {
+            let site = me.st.borrow().client.clone();
+            let probe = probe_container(site, "at close");
+            me.st.borrow_mut().close_probe = Some(probe);
+        }
         // An update taken by a `Save` whose `SaveCompleted` never came, and the
         // document is dropped without saving: it is stored nowhere.
         let taken = if save {
@@ -834,8 +1066,8 @@ impl GraphObject_Impl {
             me.st.borrow_mut().flush_taken.take()
         };
         if let Some((n, _)) = taken {
-            if let Verdict::Failed(cause) = update_verdict(true, false) {
-                finish_failed(&me, n, cause, false);
+            if update_verdict(true, false) == Verdict::Dropped {
+                finish_dropped(&me, n);
             }
         }
         // Closing with a save while an update is held for it: stored now, so
@@ -867,25 +1099,29 @@ impl GraphObject_Impl {
                 });
             }
             // Every option asks the application to finish, NOSAVE included: an
-            // application with nothing pending just exits, one with an update
-            // pending gets `failed document-closed`, refuses to finish and
-            // keeps its window with the work (`update_verdict`).
+            // update pending was answered `ok` (dropped with the document), so
+            // the application exits (`update_verdict`, decision 628-3 T1).
             {
                 let sent = with_session(&me, |s| s.link.finish().is_ok()).unwrap_or(false);
                 if sent {
                     // The last update, or the end of the application, or a refusal.
                     pump_until(FINISH_WAIT, || {
                         let st = me.st.borrow();
-                        st.session
-                            .as_ref()
-                            .is_none_or(|s| s.refused || (s.exited && s.retry.is_none()))
+                        st.unconfirmed.is_some()
+                            || st
+                                .session
+                                .as_ref()
+                                .is_none_or(|s| s.refused || (s.exited && s.retry.is_none()))
                     });
                     handed_back =
                         with_session(&me, |s| s.exited && s.retry.is_none() && !s.refused)
                             .unwrap_or(true);
                 }
             }
-            if !handed_back {
+            // An update stored and awaiting its verdict: the application waits for
+            // its `ok` and is never told `gone` (it would drop it).
+            let awaiting = me.st.borrow().unconfirmed.is_some();
+            if !handed_back && !awaiting {
                 // Refused, too late or unwritable: the application keeps the work.
                 with_session(&me, |s| {
                     s.gone = true;
@@ -902,6 +1138,7 @@ impl GraphObject_Impl {
             let mut st = me.st.borrow_mut();
             st.closing = false;
             st.closing_nosave = false;
+            st.close_probe = None;
         }
         if session_over(&me) {
             release_session(&me);
@@ -1001,15 +1238,10 @@ fn object_descriptor(extent: Extent) -> Vec<u8> {
 }
 
 /// The preview as a classic metafile (for containers that ask `CF_METAFILEPICT`).
-/// `MetafilePict::Ours`: window extent the extent at 96 dpi (`wmf::classic_metafile`),
-/// so that a reader taking the units for 96-dpi pixels gets the right size.
-/// `Screen`: the earlier path.
+/// Window extent = the extent at 96 dpi (`wmf::classic_metafile`), so that a
+/// reader taking the units for 96-dpi pixels gets the right size.
 unsafe fn metafile_picture(preview: &[u8], extent: Extent) -> Result<STGMEDIUM> {
-    let bits = if metafile_pict() == MetafilePict::Screen {
-        crate::wmf::screen_metafile(preview)
-    } else {
-        crate::wmf::classic_metafile(preview, extent)
-    };
+    let bits = crate::wmf::classic_metafile(preview, extent);
     let classic = SetMetaFileBitsEx(&bits.ok_or_else(|| fail(E_FAIL))?);
     if classic.is_invalid() {
         return Err(fail(E_FAIL));
@@ -1019,8 +1251,7 @@ unsafe fn metafile_picture(preview: &[u8], extent: Extent) -> Result<STGMEDIUM> 
         let mut bits = vec![0u8; size as usize];
         let got = GetMetaFileBitsEx(classic, size, Some(bits.as_mut_ptr().cast()));
         format!(
-            "  cf=3 {:?}: window extent read back {:?} ({} bytes), xExt={} yExt={}",
-            metafile_pict(),
+            "  cf=3: window extent read back {:?} ({} bytes), xExt={} yExt={}",
             picture::wmf_window_ext(&bits[..got as usize]),
             got,
             extent.cx,
@@ -1094,7 +1325,7 @@ impl GraphObject_Impl {
                     out.u.hEnhMetaFile = handle;
                     Ok(out)
                 }
-                CF_METAFILEPICT if metafile_pict() != MetafilePict::None => {
+                CF_METAFILEPICT => {
                     let bytes = preview.ok_or_else(|| fail(DV_E_FORMATETC))?;
                     if !accepts(TYMED_MFPICT) {
                         return Err(fail(DV_E_TYMED));
@@ -1143,9 +1374,7 @@ impl GraphObject_Impl {
         ];
         if self.st.borrow().preview.is_some() {
             list.push(format(CF_ENHMETAFILE, TYMED_ENHMF));
-            if metafile_pict() != MetafilePict::None {
-                list.push(format(CF_METAFILEPICT, TYMED_MFPICT));
-            }
+            list.push(format(CF_METAFILEPICT, TYMED_MFPICT));
         }
         list
     }
@@ -1318,10 +1547,14 @@ impl IPersistStorage_Impl for GraphObject_Impl {
             // The update taken inside `Save` is stored in the document now.
             if let Some((n, _)) = taken {
                 me.st.borrow_mut().previous = None;
-                with_session(&me, |s| {
-                    let _ = s.link.ok(n);
-                });
-                log(|| format!("update {n} stored by the save: ok"));
+                if defer_to_verdict(&me, n) {
+                    log(|| format!("update {n} stored by the save: wait for the verdict"));
+                } else {
+                    with_session(&me, |s| {
+                        let _ = s.link.ok(n);
+                    });
+                    log(|| format!("update {n} stored by the save: ok"));
+                }
                 let holder = me.st.borrow().ole_holder.clone();
                 if let Some(holder) = holder {
                     let result = unsafe { holder.SendOnSave() };
@@ -1657,7 +1890,12 @@ impl IOleObject_Impl for GraphObject_Impl {
     ) -> Result<()> {
         guarded(&format!("IOleObject::DoVerb({iverb})"), || match iverb {
             // OLEIVERB_PRIMARY, OLEIVERB_SHOW, OLEIVERB_OPEN
-            -2..=0 => self.open(pactivesite.cloned()),
+            -2..=0 => {
+                // What the server will be able to see of the document later (#628).
+                let site = pactivesite.cloned();
+                probe_container(site.clone(), "at open");
+                self.open(site)
+            }
             // OLEIVERB_HIDE: the application window is not ours to hide.
             -3 => Ok(()),
             // OLEIVERB_INPLACEACTIVATE, OLEIVERB_UIACTIVATE: no in-place editing.

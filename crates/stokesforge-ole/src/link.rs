@@ -549,24 +549,83 @@ fn private_folder(base: &Path) -> io::Result<PathBuf> {
 pub enum Verdict {
     /// Stored: answer `ok`.
     Stored,
+    /// Dropped with the document, which closes without saving (« Don't save »,
+    /// decision 628-3 T1): answer `ok` all the same, so that the application
+    /// finishes and exits. Nothing is put into the document.
+    Dropped,
     /// Not stored: answer `failed` with this cause.
     Failed(&'static str),
 }
 
 /// The answer to an update. `closing_without_saving`: the document is being
-/// closed with `OLECLOSE_NOSAVE`, so it is past its saving and whatever the
-/// container says, a « yes » would make the application drop work that is
-/// stored nowhere: always `document-closed` (the application then refuses to
-/// finish and keeps its window with the work). Otherwise `stored` says whether
-/// OUR `Save` really ran during `SaveObject` (a container may answer S_OK
-/// without calling it).
+/// closed with `OLECLOSE_NOSAVE` (« Don't save »): the change goes with the
+/// document, whatever the container says, and the application is told `ok`
+/// (`Dropped`) so that it exits (decision 628-3 T1). Otherwise `stored` says
+/// whether OUR `Save` really ran during `SaveObject` (a container may answer
+/// S_OK without calling it).
 pub fn update_verdict(closing_without_saving: bool, stored: bool) -> Verdict {
     if closing_without_saving {
-        Verdict::Failed("document-closed")
+        Verdict::Dropped
     } else if stored {
         Verdict::Stored
     } else {
         Verdict::Failed("not-saved")
+    }
+}
+
+/// What a file looked like at one moment: size and modification time. Never the
+/// creation time: NTFS « tunnelling » keeps it across the rename-over save of
+/// Office, so it would say « unchanged » after a save (#628).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileStamp {
+    len: u64,
+    modified: std::time::SystemTime,
+}
+
+impl FileStamp {
+    /// The stamp of the file at `path`; `None` when it is not a readable file.
+    pub fn of(path: &Path) -> Option<FileStamp> {
+        let meta = fs::metadata(path).ok()?;
+        if !meta.is_file() {
+            return None;
+        }
+        Some(FileStamp {
+            len: meta.len(),
+            modified: meta.modified().ok()?,
+        })
+    }
+}
+
+/// What to do with a change stored into a document that is closing with a saving
+/// option and whose question (« Save changes? ») may still be open (#628).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CloseVerdict {
+    /// The presentation is still open and unchanged (« Cancel », or not
+    /// answered yet): keep the application waiting, look again later.
+    Wait,
+    /// Decided: answer `ok` (saved, or closed with or without saving: the
+    /// presentation decides, « Don't save » drops the change with it).
+    Stored,
+}
+
+/// The verdict from the presentation file. `stamp_at_close`: its stamp when
+/// `Close` came. `stamp_now`: its stamp now (`None`: missing). `in_rot`: whether
+/// the document is still in the Running Object Table (`None`: the call failed).
+/// File present and changed: saved. Else still in the table: wait. Anything
+/// else (left the table, the table cannot be asked, file missing once out of
+/// it) is `Stored`: never risk an endless wait.
+pub fn close_verdict(
+    stamp_at_close: FileStamp,
+    stamp_now: Option<FileStamp>,
+    in_rot: Option<bool>,
+) -> CloseVerdict {
+    if stamp_now.is_some_and(|now| now != stamp_at_close) {
+        return CloseVerdict::Stored;
+    }
+    if in_rot == Some(true) {
+        CloseVerdict::Wait
+    } else {
+        CloseVerdict::Stored
     }
 }
 
@@ -587,17 +646,56 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_update_of_a_document_closed_without_saving_is_never_stored() {
-        assert_eq!(
-            update_verdict(true, true),
-            Verdict::Failed("document-closed")
-        );
-        assert_eq!(
-            update_verdict(true, false),
-            Verdict::Failed("document-closed")
-        );
+    fn an_update_of_a_document_closed_without_saving_is_dropped_and_answered_ok() {
+        assert_eq!(update_verdict(true, true), Verdict::Dropped);
+        assert_eq!(update_verdict(true, false), Verdict::Dropped);
         assert_eq!(update_verdict(false, true), Verdict::Stored);
         assert_eq!(update_verdict(false, false), Verdict::Failed("not-saved"));
+    }
+
+    fn stamp(len: u64, secs: u64) -> Option<FileStamp> {
+        Some(FileStamp {
+            len,
+            modified: std::time::UNIX_EPOCH + Duration::from_secs(secs),
+        })
+    }
+
+    /// #628. Witness: make « in the table » answer `Stored`.
+    #[test]
+    fn the_table_and_the_file_decide_a_close() {
+        let at = stamp(10, 1).unwrap();
+        // Saved: the file changed, whatever the table says.
+        for rot in [Some(true), Some(false), None] {
+            assert_eq!(close_verdict(at, stamp(11, 2), rot), CloseVerdict::Stored);
+        }
+        assert_eq!(
+            close_verdict(at, stamp(10, 2), Some(true)),
+            CloseVerdict::Stored
+        );
+        // Unchanged and still open (« Cancel »): wait, even for an instant without file.
+        assert_eq!(
+            close_verdict(at, stamp(10, 1), Some(true)),
+            CloseVerdict::Wait
+        );
+        assert_eq!(close_verdict(at, None, Some(true)), CloseVerdict::Wait);
+        // Left the table (« Don't save » or saved), table unknown, file gone: decided.
+        for now in [stamp(10, 1), None] {
+            assert_eq!(close_verdict(at, now, Some(false)), CloseVerdict::Stored);
+            assert_eq!(close_verdict(at, now, None), CloseVerdict::Stored);
+        }
+    }
+
+    #[test]
+    fn rewriting_a_file_changes_its_stamp_and_a_missing_one_has_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("deck.pptx");
+        assert_eq!(FileStamp::of(&file), None);
+        fs::write(&file, b"one").unwrap();
+        let first = FileStamp::of(&file).unwrap();
+        assert_eq!(FileStamp::of(&file), Some(first));
+        fs::write(&file, b"longer text").unwrap();
+        assert_ne!(FileStamp::of(&file), Some(first));
+        assert_eq!(FileStamp::of(dir.path()), None, "a folder is no file");
     }
 
     #[test]

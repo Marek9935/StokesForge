@@ -19,6 +19,7 @@ struct Bench {
     updates: mpsc::Sender<ObjectUpdate>,
     refusals: mpsc::Sender<String>,
     flush_over: mpsc::Sender<()>,
+    withdrawals: mpsc::Sender<u32>,
     pending: Arc<std::sync::atomic::AtomicBool>,
     events: mpsc::Receiver<CallerEvent>,
     _wire: ObjectWire,
@@ -54,6 +55,7 @@ fn bench(object: &[u8], bare: bool) -> Bench {
     let (updates, update_receiver) = mpsc::channel();
     let (refusals, refusal_receiver) = mpsc::channel();
     let (flush_over, flush_over_receiver) = mpsc::channel();
+    let (withdrawals, withdrawals_receiver) = mpsc::channel();
     let pending = Arc::clone(&ends.pending);
     let ends = stokesforge_app_state::state::LinkEnds {
         events: event_sender,
@@ -62,6 +64,7 @@ fn bench(object: &[u8], bare: bool) -> Bench {
         accepted: Arc::clone(&ends.accepted),
         pending: Arc::clone(&pending),
         flush_over: flush_over_receiver,
+        withdrawals: withdrawals_receiver,
     };
     let woken = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let counter = Arc::clone(&woken);
@@ -81,6 +84,7 @@ fn bench(object: &[u8], bare: bool) -> Bench {
         updates,
         refusals,
         flush_over,
+        withdrawals,
         pending,
         events,
         _wire: wire,
@@ -231,6 +235,31 @@ fn wait_restarts_the_delay_then_no_answer_withdraws_and_a_late_ok_still_counts()
     );
     assert!(!bench.path("update.txt").exists());
     // A late ok counts.
+    bench.answer("1 ok");
+    assert_eq!(
+        bench.event(Duration::from_secs(5)),
+        Some(CallerEvent::Delivered(1))
+    );
+}
+
+/// #628: after a `finish`, the caller (PowerPoint, closing) may answer `wait` for as long as
+/// the user has not decided, then `ok`: no failure meanwhile. Witness: a `wait` that no longer
+/// restarts the delay once `finish` was seen.
+#[test]
+fn several_waits_after_a_finish_end_with_the_ok() {
+    let bench = bench(&envelope(), true);
+    std::fs::File::create(bench.path("finish")).unwrap();
+    assert_eq!(
+        bench.event(Duration::from_secs(5)),
+        Some(CallerEvent::Finish)
+    );
+    bench.updates.send(update(1)).unwrap();
+    assert!(wait_for(|| bench.path("update.txt").exists()));
+    let start = Instant::now();
+    while start.elapsed() < TIMEOUT * 2 {
+        bench.answer("1 wait");
+        assert_eq!(bench.event(Duration::from_millis(200)), None);
+    }
     bench.answer("1 ok");
     assert_eq!(
         bench.event(Duration::from_secs(5)),
@@ -486,4 +515,38 @@ fn a_flush_with_nothing_to_send_is_removed_when_the_state_says_so() {
     bench.flush_over.send(()).unwrap();
     assert!(wait_for(|| !bench.path("flush").exists()));
     assert!(!bench.path("finished.txt").exists());
+}
+
+/// Stop (#628): the user stops waiting; `update.txt` is withdrawn at once, no
+/// failure is told, and a late `ok` still counts.
+#[test]
+fn stop_withdraws_the_announcement_tells_no_failure_and_a_late_ok_still_counts() {
+    let bench = bench(&envelope(), true);
+    bench.updates.send(update(1)).unwrap();
+    assert!(wait_for(|| bench.path("update.txt").exists()));
+    bench.withdrawals.send(1).unwrap();
+    assert!(wait_for(|| !bench.path("update.txt").exists()));
+    assert!(
+        bench.event(TIMEOUT * 2).is_none(),
+        "no failure for a stop, not even at the old deadline"
+    );
+    bench.answer("1 ok");
+    assert_eq!(
+        bench.event(Duration::from_secs(5)),
+        Some(CallerEvent::Delivered(1))
+    );
+}
+
+/// A stop of an older update never removes the announcement of a newer one.
+#[test]
+fn stop_of_an_old_update_leaves_the_announcement_of_a_newer_one() {
+    let bench = bench(&envelope(), true);
+    bench.updates.send(update(1)).unwrap();
+    assert!(wait_for(|| bench.path("update.txt").exists()));
+    bench.withdrawals.send(1).unwrap();
+    assert!(wait_for(|| !bench.path("update.txt").exists()));
+    bench.updates.send(update(2)).unwrap();
+    assert!(wait_for(|| bench.path("update.txt").exists()));
+    bench.withdrawals.send(1).unwrap();
+    assert!(bench.event(Duration::from_millis(100)).is_none() && bench.path("update.txt").exists());
 }

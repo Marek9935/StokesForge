@@ -38,7 +38,6 @@ use stokesforge_core::node::NodeKind;
 use stokesforge_core::NodeId;
 use stokesforge_persistence::graph_payload::{build_project, decode_document, GraphPayloadError};
 use stokesforge_persistence::ole_object;
-use stokesforge_plot::PlotSpec;
 
 use super::{AppState, UnsavedGesture};
 use crate::errors;
@@ -103,6 +102,8 @@ pub struct ObjectWire {
     accepted: Arc<AtomicU32>,
     pending: Arc<AtomicBool>,
     flush_over: mpsc::Sender<()>,
+    /// The number of an update the user stopped waiting for (Stop).
+    withdrawals: mpsc::Sender<u32>,
 }
 
 /// The transport thread's end.
@@ -123,6 +124,9 @@ pub struct LinkEnds {
     /// A `flush` was served without a new update (nothing to send, a refusal,
     /// an update already on its way): the caller stops waiting for one.
     pub flush_over: mpsc::Receiver<()>,
+    /// The user stopped waiting for update `n` (Stop): withdraw it the way a
+    /// timeout does. A late answer still counts.
+    pub withdrawals: mpsc::Receiver<u32>,
 }
 
 /// The two ends of the channels between the application and a transport.
@@ -131,6 +135,7 @@ pub fn object_wire() -> (ObjectWire, LinkEnds) {
     let (updates_sender, updates) = mpsc::channel();
     let (refusals_sender, refusals) = mpsc::channel();
     let (flush_over_sender, flush_over) = mpsc::channel();
+    let (withdrawals_sender, withdrawals) = mpsc::channel();
     let accepted = Arc::new(AtomicU32::new(0));
     let pending = Arc::new(AtomicBool::new(false));
     (
@@ -141,6 +146,7 @@ pub fn object_wire() -> (ObjectWire, LinkEnds) {
             accepted: Arc::clone(&accepted),
             pending: Arc::clone(&pending),
             flush_over: flush_over_sender,
+            withdrawals: withdrawals_sender,
         },
         LinkEnds {
             events: event_sender,
@@ -149,6 +155,7 @@ pub fn object_wire() -> (ObjectWire, LinkEnds) {
             accepted,
             pending,
             flush_over,
+            withdrawals,
         },
     )
 }
@@ -165,11 +172,14 @@ pub(super) struct ObjectEdit {
     next_number: u32,
     /// The original graph as the window shows it (zoom, pan), published by the
     /// application each frame.
-    framing: Option<PlotSpec>,
+    framing: Option<stokesforge_render::view::ViewState>,
     /// Prepared, not yet taken.
     outgoing: Option<ObjectUpdate>,
     /// Sent, not answered: number and the revision it covers.
     in_flight: Option<(u32, (u64, u64))>,
+    /// Since when an update is being sent (deferred, prepared or in flight);
+    /// `None` when none is.
+    busy_since: Option<Instant>,
     /// Updates that failed, kept so that a late `delivered` counts.
     unanswered: Vec<(u32, (u64, u64))>,
     accepted: u32,
@@ -215,6 +225,15 @@ struct FinishAsked {
     since: Instant,
     /// The window has not yet committed the text typed on the graph.
     window_to_commit: bool,
+}
+
+/// An update being sent, as the status bar shows it (S-P1/S-P2, #628).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ObjectSendWork {
+    /// How long the update has been waiting for the document.
+    pub elapsed: Duration,
+    /// The user asked to close: the window closes once the document has taken it.
+    pub closing: bool,
 }
 
 /// The default wait of `finish` for the window (a hidden window may get no pass).
@@ -266,6 +285,7 @@ impl AppState {
             framing: None,
             outgoing: None,
             in_flight: None,
+            busy_since: None,
             unanswered: Vec::new(),
             accepted: 0,
             gone: false,
@@ -327,11 +347,14 @@ impl AppState {
         })
     }
 
-    /// The original graph as the window shows it, to frame the picture sent
-    /// back. Published by the application at each frame.
-    pub fn set_object_framing(&mut self, spec: Option<PlotSpec>) {
+    /// The zoom of the window on the original graph, to frame the picture sent
+    /// back. Published by the application at each frame. Only the zoom: the
+    /// graph itself is read from the model when the picture is made, so a title
+    /// committed just before a send is in the picture (#628: a whole graph
+    /// published here was the one of the previous frame, before the commit).
+    pub fn set_object_framing(&mut self, view: Option<stokesforge_render::view::ViewState>) {
         if let Some(edit) = &mut self.object_edit {
-            edit.framing = spec;
+            edit.framing = view;
         }
     }
 
@@ -377,6 +400,7 @@ impl AppState {
             return;
         };
         let covered = if edit.in_flight.is_some_and(|(n, _)| n == number) {
+            edit.busy_since = None;
             edit.in_flight.take().map(|(_, revision)| revision)
         } else {
             edit.unanswered
@@ -427,6 +451,7 @@ impl AppState {
         match edit.in_flight {
             Some((n, revision)) if n == number => {
                 edit.in_flight = None;
+                edit.busy_since = None;
                 edit.unanswered.push((n, revision));
                 edit.unanswered
                     .drain(..edit.unanswered.len().saturating_sub(8));
@@ -455,6 +480,7 @@ impl AppState {
         edit.gone = true;
         edit.outgoing = None;
         edit.in_flight = None;
+        edit.busy_since = None;
         edit.unanswered.clear();
         edit.close_failed = false;
         edit.send_deferred = false;
@@ -768,6 +794,7 @@ impl AppState {
             // old state. It goes by itself when the snapshot has caught up.
             if let Some(edit) = &mut self.object_edit {
                 edit.send_deferred = true;
+                edit.busy_since.get_or_insert_with(Instant::now);
             }
             self.notice(tr!("status-object-sending"));
             return true;
@@ -802,6 +829,7 @@ impl AppState {
         let number = edit.next_number;
         edit.next_number += 1;
         edit.in_flight = Some((number, revision));
+        edit.busy_since.get_or_insert_with(Instant::now);
         edit.outgoing = Some(ObjectUpdate {
             number,
             envelope,
@@ -823,13 +851,15 @@ impl AppState {
         graph: NodeId,
     ) -> Result<Picture, String> {
         use stokesforge_render_svg::{ExportFormat, FontChoice, SvgTextMeasurer, SvgTextMode};
-        let framing = self
+        let mut spec = stokesforge_core::compose::current_plot_spec(tree, graph)
+            .ok_or_else(|| tr!("error-object-graph-deleted"))?;
+        if let Some(view) = self
             .object_edit
             .as_ref()
-            .and_then(|edit| edit.framing.clone());
-        let spec = framing
-            .or_else(|| stokesforge_core::compose::current_plot_spec(tree, graph))
-            .ok_or_else(|| tr!("error-object-graph-deleted"))?;
+            .and_then(|edit| edit.framing.as_ref())
+        {
+            view.apply(&mut spec);
+        }
         let texts = self.figure_texts();
         let spec = &*stokesforge_render::bind_spec(tree, &spec, &texts);
         let plot = stokesforge_core::resolve::resolve_spec(tree, spec);
@@ -872,6 +902,17 @@ impl AppState {
     /// An update, or a close, that cannot go: the window stays, the cause is
     /// told, and the next close asks the usual question.
     fn object_refused(&mut self, message: String) {
+        if let Some(edit) = &mut self.object_edit {
+            edit.busy_since = None;
+        }
+        self.end_pending_asks(&message);
+        self.fail(message);
+    }
+
+    /// The close that waited and the `finish` or `flush` of the caller end
+    /// without an update: the window stays, the next close asks the usual
+    /// question, and the caller is told not to wait.
+    fn end_pending_asks(&mut self, message: &str) {
         if self.after_save.take().is_some() {
             if let Some(edit) = &mut self.object_edit {
                 edit.close_failed = true;
@@ -880,13 +921,68 @@ impl AppState {
         if let Some(edit) = &mut self.object_edit {
             match edit.finish.take().map(|ask| ask.kind) {
                 // The caller asked to finish and cannot be served: it must not wait.
-                Some(AskKind::Finish) => edit.refusal = Some(message.clone()),
+                Some(AskKind::Finish) => edit.refusal = Some(message.to_owned()),
                 // A flush refused: over, the usual message, no `finished.txt`.
                 Some(AskKind::Flush) => edit.flush_over = true,
                 None => {}
             }
         }
-        self.fail(message);
+    }
+
+    /// An update is being sent: prepared, in flight, or deferred until a long
+    /// recalculation ends (#628). The status bar shows it as work in progress,
+    /// with the second text once the user asked to close.
+    pub fn object_send_work(&self) -> Option<ObjectSendWork> {
+        let edit = self.object_edit.as_ref()?;
+        if edit.in_flight.is_none() && edit.outgoing.is_none() && !edit.send_deferred {
+            return None;
+        }
+        Some(ObjectSendWork {
+            elapsed: edit
+                .busy_since
+                .map_or(Duration::ZERO, |since| since.elapsed()),
+            closing: self.after_save.is_some(),
+        })
+    }
+
+    /// Makes the update being sent `by` older, so a test sees the work that
+    /// shows after 0.5 s without waiting for it.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn age_object_send_for_tests(&mut self, by: Duration) {
+        if let Some(edit) = &mut self.object_edit {
+            edit.busy_since = edit.busy_since.and_then(|since| since.checked_sub(by));
+        }
+    }
+
+    /// Stop (S-P2, #628): the user stops waiting for the update in flight. The
+    /// transport withdraws it as a timeout does (a late `ok` still counts), the
+    /// close that waited is cancelled, the work stays unsaved and the window
+    /// stays; the next close asks the usual question.
+    pub fn stop_object_send(&mut self) {
+        let Some(edit) = &mut self.object_edit else {
+            return;
+        };
+        if edit.in_flight.is_none() && edit.outgoing.is_none() && !edit.send_deferred {
+            return;
+        }
+        edit.outgoing = None;
+        edit.send_deferred = false;
+        edit.busy_since = None;
+        if let Some((number, revision)) = edit.in_flight.take() {
+            edit.unanswered.push((number, revision));
+            edit.unanswered
+                .drain(..edit.unanswered.len().saturating_sub(8));
+            if let Some(wire) = &edit.wire {
+                let _ = wire.withdrawals.send(number);
+            }
+        }
+        // The close that waited is cancelled like a refused one: the next close
+        // asks the usual question; a `finish` of the caller must not wait either.
+        let message = tr!("status-object-send-stopped");
+        self.end_pending_asks(&message);
+        self.notice(message);
+        self.wake_server();
     }
 
     /// The snapshot is behind the commands applied: a recalculation that the
