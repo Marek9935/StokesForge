@@ -404,6 +404,18 @@ def show(shape, graphic, size):
     set_size(shape, *size)
 
 
+def repaint(shape, model):
+    """Writer does not repaint a new picture whose size did not change (the old one stays on screen until
+    the page scrolls: measured, LibreOffice 26.8): redraw the window of the document."""
+    if not is_writer(shape):
+        return
+    try:
+        window = model.getCurrentController().getFrame().getComponentWindow()
+        window.invalidate(1 | 8)  # com.sun.star.awt.InvalidateStyle CHILDREN | UPDATE
+    except BaseException:  # noqa: BLE001 - only the display is late, the update counts
+        log("no repaint", traceback.format_exc())
+
+
 def apply_state(shape, state):
     write_object(shape, state.data)
     show(shape, state.graphic, state.size)
@@ -435,6 +447,7 @@ class UpdateAction(_Base, XUndoAction):
         if not object_alive(self.shape):
             return
         apply_state(self.shape, state)
+        repaint(self.shape, self.model)
         self.model.setModified(True)
 
     @safe(None)
@@ -562,6 +575,7 @@ class Session:
                 show(self.shape, graphic, frame_size_after_update(w, h, read_figure_size(sub)))
             finally:
                 release_undo()
+            repaint(self.shape, model)
             model.setModified(True)
             try:
                 model.getUndoManager().addUndoAction(UpdateAction(

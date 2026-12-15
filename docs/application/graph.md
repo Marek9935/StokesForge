@@ -509,8 +509,9 @@ lock or on the interface thread.
   click), and LibreOffice's « Edit Object » entry still goes through OLE. Writer
   keeps the OLE server running to draw the object: the module puts the object
   back to rest before it rewrites the stream, reads the picture as
-  `ReplacementGraphic` (Writer refuses to read `Graphic`) and holds Writer's own
-  undo, so that one Ctrl+Z takes back one update.
+  `ReplacementGraphic` (Writer refuses to read `Graphic`) holds Writer's own undo,
+  so that one Ctrl+Z takes back one update, and redraws the window, because Writer
+  does not repaint a new picture of the same size.
 - The cause the caller gives for a `failed` is told in a sentence for the words
   of the COM server (`not-saved`: the document did not keep the change, Ctrl+S
   tries again, Save As keeps a copy; also `save-refused`, `container-busy`,

@@ -481,6 +481,18 @@ class WriterHelpers(unittest.TestCase):
         def boom(): raise RuntimeError("no undo")
         m.hold_undo(Fake(getUndoManager=boom))()
 
+    def test_repaint_redraws_the_window_in_writer_only(self):
+        for writer, expected in ((True, [9]), (False, [])):
+            calls = []
+            window = Fake(invalidate=calls.append)
+            frame = Fake(getComponentWindow=lambda: window)
+            model = Fake(getCurrentController=lambda: Fake(getFrame=lambda: frame))
+            m.repaint(Fake(supportsService=lambda name: writer), model)
+            self.assertEqual(calls, expected)
+
+    def test_repaint_without_a_window_is_harmless(self):
+        m.repaint(Fake(supportsService=lambda name: True), object())
+
 
 if __name__ == "__main__":
     unittest.main()
