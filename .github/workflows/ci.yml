@@ -6,7 +6,8 @@
 # (`dist-windows`, `test-python-windows`) and the release jobs (`release-linux`,
 # `release-manual`, `publier`) live only here, on hosted runners (#333):
 # GitLab runs only the `pages` job, started by `publier` (#362). So does
-# `test-windows` (#412): the formula crates on Windows, GitHub only.
+# `test-windows` (#412): the formula crates on Windows, GitHub only, and the
+# repository guards of `stokesforge-arch-guard` (#627: path separators).
 #
 # As on the GitLab side, `fmt`, `clippy` and `test` never enable the `python`
 # feature: only `test-python` exercises the PyO3 bridge.
@@ -426,7 +427,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: |
           set +e
-          cargo test -p stokesforge-core -p stokesforge-analysis -p stokesforge-session -p stokesforge-persistence -p stokesforge-commands -p stokesforge-ole > windows-formula.log 2>&1
+          cargo test -p stokesforge-core -p stokesforge-analysis -p stokesforge-session -p stokesforge-persistence -p stokesforge-commands -p stokesforge-ole -p stokesforge-arch-guard > windows-formula.log 2>&1
           code=$?
           if [ "$code" -ne 0 ]; then
             echo "::error title=test-windows::$( (grep -m6 -E '^error|panicked|FAILED' windows-formula.log; echo ...; tail -n 12 windows-formula.log) | tr '\n' '|' | cut -c1-1500)"
