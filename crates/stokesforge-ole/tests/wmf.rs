@@ -134,14 +134,3 @@ fn a_path_drawn_emf_gives_a_classic_metafile_that_fills_the_extent_at_96_dpi() {
         );
     }
 }
-
-/// The A/B path still answers (its window extent is the screen's business).
-#[test]
-fn the_screen_path_answers_too() {
-    let extent = Extent {
-        cx: 8_467,
-        cy: 6_350,
-    };
-    let bits = wmf::screen_metafile(&path_emf(extent)).expect("a classic metafile");
-    assert!(picture::wmf_window_ext(&bits).is_some());
-}

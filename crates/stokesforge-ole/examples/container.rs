@@ -11,7 +11,7 @@
 //! container that is busy, and a missing application. Scenario 10 (named
 //! explicitly, never part of the default run) pastes what `offer_object.exe` of
 //! `stokesforge-clipboard` left on the clipboard (#579, lot L4). Scenarios 11 and 12 are
-//! `Close(NOSAVE)`; 13 to 15 are what Word does when the application holds a change not yet sent
+//! `Close(NOSAVE)` (12, 14, 16: « Don't save » drops the change with the document, `ok`, the application ends, decision 628-3 T1); 13 to 15 are what Word does when the application holds a change not yet sent
 //! (`IsDirty`, then `Save` that asks for it; "Don't save"; a copy meanwhile); 16 to 19 replay
 //! the calls the third Windows trial logged in the real Word: the question then "Don't save"
 //! (A3), the picture asked before `Save` (A4, A5), the question then "Save" (A2), the question
@@ -1035,8 +1035,9 @@ mod imp {
     }
 
     /// Close(NOSAVE) while the application holds a change: the update that comes is answered
-    /// `failed document-closed` (never ok), the application refuses to finish, the server says
-    /// `gone`, and the application keeps its folder (and its work).
+    /// `ok` without being put into the document (decision 628-3 T1: « Don't save » drops the
+    /// change with the document), the application ends, the document is unchanged and no
+    /// `gone` is ever sent.
     fn scenario_nosave_pending(r: &mut Report) {
         unsafe {
             start_scenario("finish-sends-refuse");
@@ -1054,15 +1055,16 @@ mod imp {
             let started = Instant::now();
             let close = o.obj.Close(OLECLOSE_NOSAVE);
             let took = started.elapsed();
-            let saw_gone = pump_until(Duration::from_secs(10), || {
-                app_notes().contains("gone seen")
+            let answered = pump_until(Duration::from_secs(10), || {
+                app_notes().contains("answer 1 ok")
             });
             let notes = app_notes();
+            let native = read_native(&o.stg);
             let gone = wait_no_server(Duration::from_secs(15));
             r.check(
                 "12",
-                click.is_ok() && close.is_ok() && took < Duration::from_secs(10) && notes.contains("answer 1 failed document-closed") && !notes.contains("answer 1 ok") && saw_gone && notes.contains("folder kept true") && o.site.closed.get() == 1 && gone,
-                &format!("DoVerb {}; Close(NOSAVE) {} in {} ms; SaveObject x{}; OnSave x{}; OnClose x{}; application: [{}]; server ended {gone}", hex(&click), hex(&close), took.as_millis(), o.site.calls.get(), o.site.on_save.get(), o.site.closed.get(), notes.replace('\n', " | ")),
+                click.is_ok() && close.is_ok() && took < Duration::from_secs(10) && answered && notes.contains("answer 1 ok") && !notes.contains("answer 1 failed") && !notes.contains("gone seen") && native == ORIGINAL && o.site.calls.get() == 0 && o.site.closed.get() == 1 && gone,
+                &format!("DoVerb {}; Close(NOSAVE) {} in {} ms; ok answered {answered}; document unchanged {}; SaveObject x{}; OnSave x{}; OnClose x{}; application: [{}]; server ended {gone}", hex(&click), hex(&close), took.as_millis(), native == ORIGINAL, o.site.calls.get(), o.site.on_save.get(), o.site.closed.get(), notes.replace('\n', " | ")),
             );
             o.release();
         }
@@ -1113,8 +1115,8 @@ mod imp {
     }
 
     /// "Don't save" in Word: `IsDirty` is S_OK, then `Close(NOSAVE)` with no `Save`. The update that
-    /// comes meanwhile is answered `failed document-closed`, the application refuses to finish and
-    /// keeps its folder and its work.
+    /// comes meanwhile is answered `ok` without being put into the document (decision 628-3 T1),
+    /// the application finishes and ends; it never sees `gone`.
     fn scenario_word_dont_save(r: &mut Report) {
         unsafe {
             start_scenario("flush-sends");
@@ -1135,15 +1137,15 @@ mod imp {
             let persist: IPersistStorage = o.obj.cast().unwrap();
             let dirty = pump_until(Duration::from_secs(5), || persist.IsDirty() == S_OK);
             let close = o.obj.Close(OLECLOSE_NOSAVE);
-            let saw_gone = pump_until(Duration::from_secs(10), || {
-                app_notes().contains("gone seen")
+            let finished = pump_until(Duration::from_secs(10), || {
+                app_notes().contains("finish seen")
             });
             let notes = app_notes();
             let native = read_native(&o.stg);
             let gone = wait_no_server(Duration::from_secs(15));
             r.check(
                 "14",
-                click.is_ok() && held && dirty && close.is_ok() && notes.contains("answer 1 failed document-closed") && !notes.contains("answer 1 ok") && saw_gone && notes.contains("folder kept true") && native == ORIGINAL && o.site.closed.get() == 1 && gone,
+                click.is_ok() && held && dirty && close.is_ok() && notes.contains("answer 1 ok") && !notes.contains("answer 1 failed") && finished && !notes.contains("gone seen") && o.site.calls.get() == 0 && native == ORIGINAL && o.site.closed.get() == 1 && gone,
                 &format!("DoVerb {}; IsDirty S_OK {dirty}; Close(NOSAVE) {}; document unchanged {}; OnClose x{}; application: [{}]; server ended {gone}", hex(&click), hex(&close), native == ORIGINAL, o.site.closed.get(), notes.replace('\n', " | ")),
             );
             o.release();
@@ -1151,7 +1153,8 @@ mod imp {
     }
 
     /// A copy while the application holds a change (`GetData` Embed Source, an internal `OleSave`
-    /// with fSameAsLoad FALSE): no `flush` is ever asked, and no `ok` is ever answered.
+    /// with fSameAsLoad FALSE): no `flush` is ever asked and no `ok` is answered before the close; « Don't save » then drops
+    /// the change with the document (`ok`, document unchanged).
     fn scenario_copy_while_pending(r: &mut Report) {
         unsafe {
             start_scenario("flush-sends");
@@ -1186,12 +1189,15 @@ mod imp {
             pump_until(Duration::from_secs(2), || false);
             let notes = app_notes();
             let close = o.obj.Close(OLECLOSE_NOSAVE);
-            pump_until(Duration::from_secs(5), || app_notes().contains("gone seen"));
+            pump_until(Duration::from_secs(5), || {
+                app_notes().contains("finish seen")
+            });
             let after = app_notes();
+            let native = read_native(&o.stg);
             let gone = wait_no_server(Duration::from_secs(15));
             r.check(
                 "15",
-                click.is_ok() && held && copy.is_ok() && !notes.contains("flush seen") && !notes.contains("answer 1 ok") && !after.contains("answer 1 ok") && close.is_ok() && gone,
+                click.is_ok() && held && copy.is_ok() && !notes.contains("flush seen") && !notes.contains("answer 1 ok") && after.contains("answer 1 ok") && native == ORIGINAL && close.is_ok() && gone,
                 &format!("DoVerb {}; GetData(Embed Source) {}; application before Close: [{}]; Close(NOSAVE) {}; application after: [{}]; server ended {gone}", hex(&click), hex(&copy), notes.replace('\n', " | "), hex(&close), after.replace('\n', " | ")),
             );
             o.release();
@@ -1226,9 +1232,9 @@ mod imp {
     /// The question of Word, then « Don't save », as the third Windows trial logged it (A3):
     /// `IsDirty` S_OK, the update comes while the question is on screen, then `Close(NOSAVE)`
     /// seconds later with no `Save`. The update is held (no `SaveObject`, nothing written
-    /// into the document), then answered `failed document-closed`: the application keeps
-    /// its folder and its work. Before the fix it went by `SaveObject` at once, was answered
-    /// `ok`, and the change was lost with the document.
+    /// into the document), then answered `ok` by the `Close(NOSAVE)` without being stored
+    /// (decision 628-3 T1: the change goes with the document and StokesForge closes). Before
+    /// #628 it went by `SaveObject` at once and the document took it.
     fn scenario_question_dont_save(r: &mut Report) {
         unsafe {
             let Some((o, click, held)) = open_holding(r, "16", "sf-question-dont-save.stg") else {
@@ -1244,15 +1250,15 @@ mod imp {
             let calls_before = o.site.calls.get();
             let unchanged_before = read_native(&o.stg) == ORIGINAL;
             let close = o.obj.Close(OLECLOSE_NOSAVE);
-            let saw_gone = pump_until(Duration::from_secs(10), || {
-                app_notes().contains("gone seen")
+            let finished = pump_until(Duration::from_secs(10), || {
+                app_notes().contains("finish seen")
             });
             let notes = app_notes();
             let unchanged = read_native(&o.stg) == ORIGINAL;
             let gone = wait_no_server(Duration::from_secs(15));
             r.check(
                 "16",
-                click && held && dirty && sent && calls_before == 0 && unchanged_before && close.is_ok() && notes.contains("answer 1 failed document-closed") && !notes.contains("answer 1 ok") && saw_gone && notes.contains("folder kept true") && unchanged && o.site.closed.get() == 1 && gone,
+                click && held && dirty && sent && calls_before == 0 && unchanged_before && close.is_ok() && notes.contains("answer 1 ok") && !notes.contains("answer 1 failed") && finished && !notes.contains("gone seen") && o.site.calls.get() == 0 && unchanged && o.site.closed.get() == 1 && gone,
                 &format!("IsDirty S_OK {dirty}; update sent {sent}; before the answer: SaveObject x{calls_before}, document unchanged {unchanged_before}, OnDataChange x{}; Close(NOSAVE) {}; document unchanged {unchanged}; OnClose x{}; application: [{}]; server ended {gone}", o.site.data_changes.get(), hex(&close), o.site.closed.get(), notes.replace('\n', " | ")),
             );
             o.release();

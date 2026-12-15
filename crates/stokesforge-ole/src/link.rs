@@ -549,20 +549,23 @@ fn private_folder(base: &Path) -> io::Result<PathBuf> {
 pub enum Verdict {
     /// Stored: answer `ok`.
     Stored,
+    /// Dropped with the document, which closes without saving (« Don't save »,
+    /// decision 628-3 T1): answer `ok` all the same, so that the application
+    /// finishes and exits. Nothing is put into the document.
+    Dropped,
     /// Not stored: answer `failed` with this cause.
     Failed(&'static str),
 }
 
 /// The answer to an update. `closing_without_saving`: the document is being
-/// closed with `OLECLOSE_NOSAVE`, so it is past its saving and whatever the
-/// container says, a « yes » would make the application drop work that is
-/// stored nowhere: always `document-closed` (the application then refuses to
-/// finish and keeps its window with the work). Otherwise `stored` says whether
-/// OUR `Save` really ran during `SaveObject` (a container may answer S_OK
-/// without calling it).
+/// closed with `OLECLOSE_NOSAVE` (« Don't save »): the change goes with the
+/// document, whatever the container says, and the application is told `ok`
+/// (`Dropped`) so that it exits (decision 628-3 T1). Otherwise `stored` says
+/// whether OUR `Save` really ran during `SaveObject` (a container may answer
+/// S_OK without calling it).
 pub fn update_verdict(closing_without_saving: bool, stored: bool) -> Verdict {
     if closing_without_saving {
-        Verdict::Failed("document-closed")
+        Verdict::Dropped
     } else if stored {
         Verdict::Stored
     } else {
@@ -643,15 +646,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_update_of_a_document_closed_without_saving_is_never_stored() {
-        assert_eq!(
-            update_verdict(true, true),
-            Verdict::Failed("document-closed")
-        );
-        assert_eq!(
-            update_verdict(true, false),
-            Verdict::Failed("document-closed")
-        );
+    fn an_update_of_a_document_closed_without_saving_is_dropped_and_answered_ok() {
+        assert_eq!(update_verdict(true, true), Verdict::Dropped);
+        assert_eq!(update_verdict(true, false), Verdict::Dropped);
         assert_eq!(update_verdict(false, true), Verdict::Stored);
         assert_eq!(update_verdict(false, false), Verdict::Failed("not-saved"));
     }

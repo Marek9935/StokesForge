@@ -146,9 +146,9 @@ Then **double-click the graph** in the document: StokesForge opens on the graph 
 - <kbd>Ctrl</kbd>+<kbd>S</kbd> in the StokesForge window updates the document.
 - Closing the StokesForge window, or closing the document, sends the changes you have not sent, with no question.
 - The document's own <kbd>Ctrl</kbd>+<kbd>Z</kbd> brings the previous graph back in Word and PowerPoint.
-- In Word, closing the document while the StokesForge window holds a change you have not sent: Word asks whether to save the changes. **Save** keeps the new graph in the document and closes StokesForge. **Don't Save** closes the document without it: StokesForge stays open with your work and says "The document was closed before it took the change. Your work is still here: Save As keeps a copy". A change made in the last half second before Word saves may be missed: press <kbd>Ctrl</kbd>+<kbd>S</kbd> in StokesForge first when in doubt.
-- In PowerPoint, closing the presentation puts the change held in StokesForge into it, and StokesForge closes once you answer PowerPoint's question: **Save** keeps the change, **Don't Save** drops it with the rest of the presentation. After **Cancel**, StokesForge stays open until you save or close the presentation.
-- In PowerPoint, a graph you scaled down takes back its full size when its height changes in StokesForge (PowerPoint never tells StokesForge the size of the shape). A change of colour or text keeps the size.
+- In Word, PowerPoint and Excel, closing the document while the StokesForge window holds a change you have not sent: the program asks whether to save the changes. **Save** keeps the new graph in the document and closes StokesForge. **Don't Save** drops your change with the rest of the document, and StokesForge closes. A change made in the last half second before the program saves may be missed: press <kbd>Ctrl</kbd>+<kbd>S</kbd> in StokesForge first when in doubt.
+- In PowerPoint, after **Cancel**, StokesForge stays open until you save or close the presentation.
+- In PowerPoint, a graph you scaled down keeps its scale when its height changes in StokesForge: scaled to 50 %, it stays at 50 % and the shape grows in proportion. A change of colour or text keeps the size.
 - In LibreOffice for Windows, the first change to a reopened `.docx` or `.pptx` may not be kept by the document. StokesForge says so ("The document did not keep the change. Your work is still here: Ctrl+S tries again, Save As keeps a copy") and keeps your work open in its window.
 
 ### Reopen a pasted graph from LibreOffice (Linux)

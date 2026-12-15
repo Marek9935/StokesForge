@@ -45,7 +45,7 @@ use crate::link::{
 };
 use crate::picture;
 use crate::storage;
-use crate::trace::{code, log, metafile_pict, MetafilePict};
+use crate::trace::{code, log};
 
 const CF_METAFILEPICT: u16 = 3;
 const CF_ENHMETAFILE: u16 = 14;
@@ -247,7 +247,8 @@ struct State {
     locked: bool,
     closing: bool,
     /// Closing with `OLECLOSE_NOSAVE`: the document is past its saving, so no
-    /// update is ever answered `ok` (`link::update_verdict`).
+    /// update is ever put into it: it is answered `ok` and dropped
+    /// (`link::update_verdict`).
     closing_nosave: bool,
     /// The document was told the object is closed; nothing is sent to it any more.
     ended: bool,
@@ -263,8 +264,8 @@ struct State {
     flush_out: bool,
     /// The update that answered a `flush` (of `Save`, `IsDirty` or `GetData`),
     /// installed and not yet in the document, with the time of the last `wait`:
-    /// answered `ok` by the `SaveCompleted` of a save in place, `failed
-    /// document-closed` by a `Close(NOSAVE)` that comes first. Never put into
+    /// answered `ok` by the `SaveCompleted` of a save in place, `ok` too (dropped)
+    /// by a `Close(NOSAVE)` that comes first. Never put into
     /// the document by `SaveObject` before `HOLD_FOR`: the container may be
     /// asking « Save? » and the answer may be « Don't save » (Word, third trial).
     flush_taken: Option<(u64, Instant)>,
@@ -501,8 +502,9 @@ fn on_update(me: &Me, mut update: Update) {
     if nosave {
         // The document closes without saving: nothing is put into it, not even
         // by `SaveObject` (a container would store it in a document it then
-        // drops). The application keeps the work.
-        finish_failed(me, n, "document-closed", false);
+        // drops). The change goes with the document and the application is told
+        // `ok`, so that it exits (decision 628-3 T1).
+        finish_dropped(me, n);
         return;
     }
     // Keep the previous state, install the new one.
@@ -588,11 +590,11 @@ fn try_save(me: &Me, n: u64, started: Instant, last_wait: Instant) {
     };
     log(|| format!("our Save ran during SaveObject: {saved}"));
     // Closing without saving: the container may or may not have taken the
-    // update, the answer is `failed document-closed` all the same, with no
-    // retry. The state stays installed (the application keeps the work).
+    // update; it goes with the document and the answer is `ok` all the same,
+    // with no retry (decision 628-3 T1).
     if nosave {
-        if let Verdict::Failed(cause) = update_verdict(true, saved) {
-            finish_failed(me, n, cause, false);
+        if update_verdict(true, saved) == Verdict::Dropped {
+            finish_dropped(me, n);
         }
         return;
     }
@@ -656,6 +658,15 @@ fn try_save(me: &Me, n: u64, started: Instant, last_wait: Instant) {
         }
         Err(_) => finish_failed(me, n, "save-refused", true),
     }
+}
+
+/// Answers `ok` for an update dropped with a document closed without saving.
+fn finish_dropped(me: &Me, n: u64) {
+    log(|| format!("update {n} dropped with the document: answer ok"));
+    with_session(me, |s| {
+        s.retry = None;
+        let _ = s.link.ok(n);
+    });
 }
 
 /// Answers `failed`, and puts the previous state back when `restore`.
@@ -1055,8 +1066,8 @@ impl GraphObject_Impl {
             me.st.borrow_mut().flush_taken.take()
         };
         if let Some((n, _)) = taken {
-            if let Verdict::Failed(cause) = update_verdict(true, false) {
-                finish_failed(&me, n, cause, false);
+            if update_verdict(true, false) == Verdict::Dropped {
+                finish_dropped(&me, n);
             }
         }
         // Closing with a save while an update is held for it: stored now, so
@@ -1088,9 +1099,8 @@ impl GraphObject_Impl {
                 });
             }
             // Every option asks the application to finish, NOSAVE included: an
-            // application with nothing pending just exits, one with an update
-            // pending gets `failed document-closed`, refuses to finish and
-            // keeps its window with the work (`update_verdict`).
+            // update pending was answered `ok` (dropped with the document), so
+            // the application exits (`update_verdict`, decision 628-3 T1).
             {
                 let sent = with_session(&me, |s| s.link.finish().is_ok()).unwrap_or(false);
                 if sent {
@@ -1228,15 +1238,10 @@ fn object_descriptor(extent: Extent) -> Vec<u8> {
 }
 
 /// The preview as a classic metafile (for containers that ask `CF_METAFILEPICT`).
-/// `MetafilePict::Ours`: window extent the extent at 96 dpi (`wmf::classic_metafile`),
-/// so that a reader taking the units for 96-dpi pixels gets the right size.
-/// `Screen`: the earlier path.
+/// Window extent = the extent at 96 dpi (`wmf::classic_metafile`), so that a
+/// reader taking the units for 96-dpi pixels gets the right size.
 unsafe fn metafile_picture(preview: &[u8], extent: Extent) -> Result<STGMEDIUM> {
-    let bits = if metafile_pict() == MetafilePict::Screen {
-        crate::wmf::screen_metafile(preview)
-    } else {
-        crate::wmf::classic_metafile(preview, extent)
-    };
+    let bits = crate::wmf::classic_metafile(preview, extent);
     let classic = SetMetaFileBitsEx(&bits.ok_or_else(|| fail(E_FAIL))?);
     if classic.is_invalid() {
         return Err(fail(E_FAIL));
@@ -1246,8 +1251,7 @@ unsafe fn metafile_picture(preview: &[u8], extent: Extent) -> Result<STGMEDIUM> 
         let mut bits = vec![0u8; size as usize];
         let got = GetMetaFileBitsEx(classic, size, Some(bits.as_mut_ptr().cast()));
         format!(
-            "  cf=3 {:?}: window extent read back {:?} ({} bytes), xExt={} yExt={}",
-            metafile_pict(),
+            "  cf=3: window extent read back {:?} ({} bytes), xExt={} yExt={}",
             picture::wmf_window_ext(&bits[..got as usize]),
             got,
             extent.cx,
@@ -1321,7 +1325,7 @@ impl GraphObject_Impl {
                     out.u.hEnhMetaFile = handle;
                     Ok(out)
                 }
-                CF_METAFILEPICT if metafile_pict() != MetafilePict::None => {
+                CF_METAFILEPICT => {
                     let bytes = preview.ok_or_else(|| fail(DV_E_FORMATETC))?;
                     if !accepts(TYMED_MFPICT) {
                         return Err(fail(DV_E_TYMED));
@@ -1370,9 +1374,7 @@ impl GraphObject_Impl {
         ];
         if self.st.borrow().preview.is_some() {
             list.push(format(CF_ENHMETAFILE, TYMED_ENHMF));
-            if metafile_pict() != MetafilePict::None {
-                list.push(format(CF_METAFILEPICT, TYMED_MFPICT));
-            }
+            list.push(format(CF_METAFILEPICT, TYMED_MFPICT));
         }
         list
     }

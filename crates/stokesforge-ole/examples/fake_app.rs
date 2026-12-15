@@ -10,8 +10,8 @@
 //! `finish-sends` (an update only when `finish` comes), `finish-silent` (never
 //! answers `finish`), `refuse` (answers `finish` with `finished.txt`), `idle`
 //! (nothing pending: ends on `finish`), `finish-sends-refuse` (an update when
-//! `finish` comes; if it is answered `failed`, refuses to finish and keeps its
-//! folder until `gone`: what the application does with a document closed),
+//! `finish` comes; if it is answered `ok` it ends, answered `failed` it refuses to finish and
+//! keeps its folder until `gone`: what the application does with a document closed),
 //! `sample-update` (one update with `sample.emf` and `sample-size.txt`, for a trial in a real
 //! container), `flush-sends` (holds an unsent change: writes `pending`, sends its update, with a
 //! `preview.emf`, about 0.3 s after
@@ -45,9 +45,12 @@ fn pause() {
     std::thread::sleep(Duration::from_millis(30));
 }
 
-/// The smallest enhanced metafile GDI accepts: a header (frame 300 x 200 pt
-/// in HIMETRIC) and the end record. `flush-sends` sends it as `preview.emf`,
-/// so that the container can tell the new picture from none.
+/// A small enhanced metafile that GDI converts to a classic one
+/// (`GetWinMetaFileBits`, which answers `CF_METAFILEPICT`): a header (frame 300 x
+/// 200 pt in HIMETRIC), a rectangle, a line and the end record. A file with no
+/// drawing at all is refused by GDI (`GetData cf=3` then fails, #628). `flush-sends`
+/// sends it as `preview.emf`, so that the container can tell the new picture
+/// from none.
 fn tiny_emf() -> Vec<u8> {
     let mut v = Vec::new();
     let mut put = |x: u32| v.extend_from_slice(&x.to_le_bytes());
@@ -61,8 +64,8 @@ fn tiny_emf() -> Vec<u8> {
     }
     put(0x464D_4520); // " EMF"
     put(0x0001_0000); // version
-    put(88 + 20); // bytes of the whole file
-    put(2); // records
+    put(88 + 24 + 16 + 20); // bytes of the whole file
+    put(4); // records
     put(1); // handles (16 bits) and reserved (16 bits)
     put(0); // description length
     put(0); // description offset
@@ -71,6 +74,15 @@ fn tiny_emf() -> Vec<u8> {
     put(1080);
     put(508); // device, millimetres
     put(286);
+    put(43); // EMR_RECTANGLE
+    put(24);
+    for x in [20, 20, 380, 246] {
+        put(x); // box, logical units (device pixels by default)
+    }
+    put(54); // EMR_LINETO
+    put(16);
+    put(200); // end point
+    put(130);
     put(14); // EMR_EOF
     put(20);
     put(0); // palette entries
@@ -239,14 +251,19 @@ fn main() {
                 note("finish seen");
                 send_update(&folder, 1, &version(1));
                 wait_answer(&folder, 1, long);
-                let _ = fs::write(folder.join("finished.txt.tmp"), "refused document-closed\n");
-                let _ = fs::rename(folder.join("finished.txt.tmp"), folder.join("finished.txt"));
-                match wait_request(&folder, &["gone"], long) {
-                    Some(_) => note(&format!(
-                        "gone seen, folder kept {}",
-                        folder.join("object.bin").exists()
-                    )),
-                    None => note("no gone"),
+                let ok = fs::read_to_string(folder.join("done.txt"))
+                    .is_ok_and(|text| text.trim().starts_with("1 ok"));
+                if !ok {
+                    let _ = fs::write(folder.join("finished.txt.tmp"), "refused document-closed\n");
+                    let _ =
+                        fs::rename(folder.join("finished.txt.tmp"), folder.join("finished.txt"));
+                    match wait_request(&folder, &["gone"], long) {
+                        Some(_) => note(&format!(
+                            "gone seen, folder kept {}",
+                            folder.join("object.bin").exists()
+                        )),
+                        None => note("no gone"),
+                    }
                 }
             }
             Some(name) => note(&format!("{name} seen")),

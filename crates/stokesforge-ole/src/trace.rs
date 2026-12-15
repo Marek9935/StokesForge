@@ -6,9 +6,6 @@
 //! not see the environment of the user's shell, so this one is the way to ask
 //! for a log there); it wins over the environment variable
 //! `STOKESFORGE_OLE_LOG`, which writes `%TEMP%\stokesforge-ole.log`.
-//!
-//! A third value, `OleMetafilePict`, is for trials: which classic metafile
-//! (`CF_METAFILEPICT`) is handed out, see [`MetafilePict`].
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -44,33 +41,6 @@ fn registry_string(name: PCWSTR) -> Option<String> {
 /// The path in `HKCU\Software\StokesForge\OleLog`, when it is set and not empty.
 fn registry_path() -> Option<PathBuf> {
     registry_string(w!("OleLog")).map(PathBuf::from)
-}
-
-/// What the object hands out for `CF_METAFILEPICT` (the registry value
-/// `OleMetafilePict`, read once per process; for trials only).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MetafilePict {
-    /// Default: drawn without any screen, window extent = the extent at 96 dpi.
-    Ours,
-    /// The earlier path: `GetWinMetaFileBits` with the screen as reference.
-    Screen,
-    /// No classic metafile at all: not listed, not answered.
-    None,
-}
-
-/// The mode of the classic metafile; an unknown value means `Ours`.
-pub fn metafile_pict() -> MetafilePict {
-    static MODE: OnceLock<MetafilePict> = OnceLock::new();
-    *MODE.get_or_init(|| {
-        match registry_string(w!("OleMetafilePict"))
-            .map(|v| v.to_ascii_lowercase())
-            .as_deref()
-        {
-            Some("screen") => MetafilePict::Screen,
-            Some("none") => MetafilePict::None,
-            _ => MetafilePict::Ours,
-        }
-    })
 }
 
 /// Where the log goes, `None` when it is off. Decided once.

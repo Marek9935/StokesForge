@@ -551,11 +551,13 @@ lock or on the interface thread.
   (the document shows it) but **held**: no `SaveObject`, because Word asks `IsDirty`
   before its « Save? » question and the answer may be « Don't save ». The
   `SaveCompleted` of a save in place (or into a new storage) answers it `ok`; a
-  `Close(NOSAVE)` answers it `failed document-closed` and the window stays with the
-  work; a `Close` that saves stores it first (`SaveObject`, then `finish`); held 60 s
+  `Close(NOSAVE)` answers it `ok` WITHOUT storing it (decision 628-3 T1: « Don't save »
+  drops the change with the document in every program, the application, which then has
+  `finish`, exits and no window stays); a `Close` that saves stores it first (`SaveObject`, then `finish`); held 60 s
   with none of these (« Cancel »), it goes by `SaveObject` like an update of Ctrl+S
   (`HOLD_FOR`). During a `Close(NOSAVE)` no update is ever put into the document, not
-  even by `SaveObject`. PowerPoint calls `Close(SAVEIFDIRTY)` BEFORE its question
+  even by `SaveObject`: one that arrives meanwhile is answered `ok` too and dropped
+  (`link::update_verdict`, `Verdict::Dropped`). PowerPoint calls `Close(SAVEIFDIRTY)` BEFORE its question
   (#628, decision forms 628-1 and 628-2: PowerPoint decides). A `Close` with a saving option
   probes the document first (`IOleClientSite::GetMoniker` with `ONLYIFTHERE`, the file behind
   it, the Running Object Table, the file stamp: size and modification time, never the creation
@@ -573,8 +575,9 @@ lock or on the interface thread.
   takes this path (no host-name test: the probe in `close`). The log carries return codes
   and booleans, never a name. A change made
   less than about 0.5 s (one tick, one look of the transport, one look of the server)
-  before Word saves may be missed. PowerPoint: a graph scaled down takes its full size
-  back when its height changes (it never tells the server the shape's size). When the
+  before Word saves may be missed. PowerPoint: measured on Windows, a graph scaled
+  to 50 % KEEPS its scale when its height changes (the shape grows in proportion;
+  PowerPoint never tells the server the shape's size). When the
   size changes the server sends the new picture and NO `RequestNewObjectLayout`:
   PowerPoint resized the shape for the request and again for the picture, so a change
   of height counted twice (240 x 150 pt became 241.5 x 216.75 instead of 240 x 180;

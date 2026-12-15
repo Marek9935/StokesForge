@@ -75,14 +75,3 @@ pub fn classic_metafile(emf: &[u8], extent: Extent) -> Option<Vec<u8>> {
         Some(picture::set_wmf_window_ext(&bits, target).unwrap_or(bits))
     }
 }
-
-/// The earlier path, kept for an A/B trial (`OleMetafilePict` = `screen`):
-/// `GetWinMetaFileBits` with the screen as reference, window extent as GDI makes it.
-pub fn screen_metafile(emf: &[u8]) -> Option<Vec<u8>> {
-    unsafe {
-        let reference = GetDC(None);
-        let bits = convert(emf, reference);
-        ReleaseDC(None, reference);
-        bits
-    }
-}
