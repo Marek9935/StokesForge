@@ -814,14 +814,14 @@ impl StokesForgeApp {
     /// Asks for the file to open: the picker opens on a separate thread
     /// (#192), the answer comes back through [`StokesForgeApp::poll_file_picker`].
     /// The "edit this object" mode (#577), once per pass: the graph of the
-    /// document as the window shows it (zoom, pan) frames the picture sent
+    /// document as the window shows it (zoom, pan: only the zoom is published,
+    /// the graph is read from the model at the send) frames the picture sent
     /// back, and a caller that asks to be brought to the front is obeyed.
     fn follow_edited_object(&mut self, ctx: &egui::Context) {
         self.serve_object_finish(ctx);
         if let Some(graph) = self.state.object_graph() {
-            let framed = stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
-                .and_then(|spec| self.read_graph_view(graph, |view| view.framed_spec(&spec)));
-            self.state.set_object_framing(framed);
+            let zoom = self.read_graph_view(graph, |view| view.view().clone());
+            self.state.set_object_framing(zoom);
         }
         if let Some(token) = self.state.take_object_raise() {
             // The caller's activation token (#577) is what lets a Wayland window come

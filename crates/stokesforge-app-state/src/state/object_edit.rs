@@ -38,7 +38,6 @@ use stokesforge_core::node::NodeKind;
 use stokesforge_core::NodeId;
 use stokesforge_persistence::graph_payload::{build_project, decode_document, GraphPayloadError};
 use stokesforge_persistence::ole_object;
-use stokesforge_plot::PlotSpec;
 
 use super::{AppState, UnsavedGesture};
 use crate::errors;
@@ -165,7 +164,7 @@ pub(super) struct ObjectEdit {
     next_number: u32,
     /// The original graph as the window shows it (zoom, pan), published by the
     /// application each frame.
-    framing: Option<PlotSpec>,
+    framing: Option<stokesforge_render::view::ViewState>,
     /// Prepared, not yet taken.
     outgoing: Option<ObjectUpdate>,
     /// Sent, not answered: number and the revision it covers.
@@ -327,11 +326,14 @@ impl AppState {
         })
     }
 
-    /// The original graph as the window shows it, to frame the picture sent
-    /// back. Published by the application at each frame.
-    pub fn set_object_framing(&mut self, spec: Option<PlotSpec>) {
+    /// The zoom of the window on the original graph, to frame the picture sent
+    /// back. Published by the application at each frame. Only the zoom: the
+    /// graph itself is read from the model when the picture is made, so a title
+    /// committed just before a send is in the picture (#628: a whole graph
+    /// published here was the one of the previous frame, before the commit).
+    pub fn set_object_framing(&mut self, view: Option<stokesforge_render::view::ViewState>) {
         if let Some(edit) = &mut self.object_edit {
-            edit.framing = spec;
+            edit.framing = view;
         }
     }
 
@@ -823,13 +825,15 @@ impl AppState {
         graph: NodeId,
     ) -> Result<Picture, String> {
         use stokesforge_render_svg::{ExportFormat, FontChoice, SvgTextMeasurer, SvgTextMode};
-        let framing = self
+        let mut spec = stokesforge_core::compose::current_plot_spec(tree, graph)
+            .ok_or_else(|| tr!("error-object-graph-deleted"))?;
+        if let Some(view) = self
             .object_edit
             .as_ref()
-            .and_then(|edit| edit.framing.clone());
-        let spec = framing
-            .or_else(|| stokesforge_core::compose::current_plot_spec(tree, graph))
-            .ok_or_else(|| tr!("error-object-graph-deleted"))?;
+            .and_then(|edit| edit.framing.as_ref())
+        {
+            view.apply(&mut spec);
+        }
         let texts = self.figure_texts();
         let spec = &*stokesforge_render::bind_spec(tree, &spec, &texts);
         let plot = stokesforge_core::resolve::resolve_spec(tree, spec);

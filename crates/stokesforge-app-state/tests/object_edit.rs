@@ -941,3 +941,29 @@ fn a_refused_flush_says_why_and_is_not_a_refused_finish() {
     assert!(ends.updates.try_recv().is_err());
     assert!(!state.take_quit_ready());
 }
+
+/// #628 (Windows trial, step 8): a title committed just before a send is in the
+/// PICTURE too, not only in the data. The window publishes its zoom at each
+/// frame; the picture reads the graph from the model at the send. Witness: make
+/// `object_picture` draw a graph published before the commit (the former
+/// `set_object_framing` took the window's whole graph of the previous frame).
+#[test]
+fn a_title_committed_before_a_send_is_in_the_picture() {
+    use stokesforge_app_state::state::PlotTarget;
+    let (_session, mut state) = opened(&object());
+    let graph = graph_of(&state);
+    // The window's frame, published before anything changes: its zoom only.
+    state.set_object_framing(Some(stokesforge_render::view::ViewState::default()));
+    edit(&mut state);
+    state.dispatch(Action::Save);
+    let before = state.take_object_update().expect("first update");
+    state.object_delivered(before.number);
+    state.dispatch(PlotTarget::Title.open_settings(graph));
+    state.plot_edit_mut().expect("draft").spec.title = "Typed title".to_string();
+    state.close_plot_settings();
+    state.dispatch(Action::Save);
+    let after = state.take_object_update().expect("second update");
+    assert_eq!(title_in(&after), "Typed title", "the data");
+    assert_ne!(after.svg, before.svg, "the picture keeps the old title");
+    assert_ne!(after.png, before.png, "the picture keeps the old title");
+}
