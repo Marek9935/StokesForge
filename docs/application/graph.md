@@ -566,8 +566,10 @@ lock or on the interface thread.
   table with the file unchanged = `failed document-closed` then `gone` (« Don't save »: the
   window stays with the work); still in the table (« Cancel ») = keep waiting with no time
   limit (`CONFIRM_LIMIT`), `wait` renewed every 10 s; nothing detectable (no container
-  moniker, not a local file, not in the table at `Close`, file vanished) = `failed
-  save-unconfirmed` then `gone`, whose own message says the work is still here. Every
+  moniker, not a local file, not in the table at `Close`, file missing once the document
+  left the table) = `failed save-unconfirmed` then `gone` (a file missing while the
+  document is still in the table is Office renaming its new file over the old one:
+  wait), whose own message says the work is still here. Every
   container that closes with a saving option takes this path (no host-name test: the probe
   in `close`). The paths of the log carry return codes and booleans, never a name. A change made
   less than about 0.5 s (one tick, one look of the transport, one look of the server)

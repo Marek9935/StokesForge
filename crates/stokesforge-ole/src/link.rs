@@ -612,7 +612,9 @@ pub enum CloseVerdict {
 /// The verdict from the presentation file. `stamp_at_close`: its stamp when
 /// `Close` came (`None`: nothing detectable then: no container moniker, not a
 /// local file, not in the Running Object Table). `stamp_now`: its stamp now
-/// (`None`: the file vanished). `in_rot`: whether the document is still
+/// (`None`: the file is missing, which happens for an instant while Office
+/// saves by renaming a new file over the old one: keep waiting while the
+/// document is still in the table). `in_rot`: whether the document is still
 /// registered in the Running Object Table (`None`: the call failed, so keep
 /// waiting). Changed file: the user saved. Unchanged and gone from the table:
 /// « Don't save ». Unchanged and still there: « Cancel », or not decided yet.
@@ -621,8 +623,14 @@ pub fn close_verdict(
     stamp_now: Option<FileStamp>,
     in_rot: Option<bool>,
 ) -> CloseVerdict {
-    let (Some(at_close), Some(now)) = (stamp_at_close, stamp_now) else {
+    let Some(at_close) = stamp_at_close else {
         return CloseVerdict::Failed(SAVE_UNCONFIRMED);
+    };
+    let Some(now) = stamp_now else {
+        return match in_rot {
+            Some(false) => CloseVerdict::Failed(SAVE_UNCONFIRMED),
+            Some(true) | None => CloseVerdict::Wait,
+        };
     };
     if now != at_close {
         return CloseVerdict::Stored;
@@ -700,11 +708,17 @@ mod tests {
             close_verdict(stamp(10, 1), stamp(10, 1), None),
             CloseVerdict::Wait
         );
-        // Nothing detectable at Close, or the file vanished.
+        // Nothing detectable at Close, or the file gone with the document.
         assert_eq!(close_verdict(None, stamp(10, 1), Some(true)), unconfirmed);
         assert_eq!(close_verdict(None, None, None), unconfirmed);
-        assert_eq!(close_verdict(stamp(10, 1), None, Some(true)), unconfirmed);
         assert_eq!(close_verdict(stamp(10, 1), None, Some(false)), unconfirmed);
+        // Missing for an instant while Office renames its new file over the old
+        // one: the document is still open, so wait.
+        assert_eq!(
+            close_verdict(stamp(10, 1), None, Some(true)),
+            CloseVerdict::Wait
+        );
+        assert_eq!(close_verdict(stamp(10, 1), None, None), CloseVerdict::Wait);
     }
 
     #[test]
