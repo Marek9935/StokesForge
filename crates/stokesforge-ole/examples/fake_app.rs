@@ -116,8 +116,25 @@ fn check_raise(folder: &Path) {
 fn wait_answer(folder: &Path, n: u64, limit: Duration) -> bool {
     let start = Instant::now();
     let mut last = String::new();
+    // The real application fails an update that gets no answer for 15 s (`wait`
+    // rewrites the file and restarts the delay): note it, #628 scenarios 20 to 22.
+    let mut changed = Instant::now();
+    let mut stamp = None;
+    let mut told = false;
     while start.elapsed() < limit {
         check_raise(folder);
+        let now = fs::metadata(folder.join("done.txt"))
+            .and_then(|m| m.modified())
+            .ok();
+        if now != stamp {
+            stamp = now;
+            changed = Instant::now();
+            told = false;
+        }
+        if !told && changed.elapsed() >= Duration::from_secs(15) {
+            note("no answer in 15 s");
+            told = true;
+        }
         if let Ok(text) = fs::read_to_string(folder.join("done.txt")) {
             let text = text.trim().to_string();
             if text != last && text.starts_with(&format!("{n} ")) {

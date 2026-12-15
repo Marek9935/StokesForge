@@ -234,6 +234,31 @@ fn wait_restarts_the_delay_then_no_answer_withdraws_and_a_late_ok_still_counts()
     );
 }
 
+/// #628: after a `finish`, the caller (PowerPoint, closing) may answer `wait` for as long as
+/// the user has not decided, then `ok`: no failure meanwhile. Witness: a `wait` that no longer
+/// restarts the delay once `finish` was seen.
+#[test]
+fn several_waits_after_a_finish_end_with_the_ok() {
+    let bench = bench(&envelope(), true);
+    std::fs::File::create(bench.path("finish")).unwrap();
+    assert_eq!(
+        bench.event(Duration::from_secs(5)),
+        Some(CallerEvent::Finish)
+    );
+    bench.updates.send(update(1)).unwrap();
+    assert!(wait_for(|| bench.path("update.txt").exists()));
+    let start = Instant::now();
+    while start.elapsed() < TIMEOUT * 2 {
+        bench.answer("1 wait");
+        assert_eq!(bench.event(Duration::from_millis(200)), None);
+    }
+    bench.answer("1 ok");
+    assert_eq!(
+        bench.event(Duration::from_secs(5)),
+        Some(CallerEvent::Delivered(1))
+    );
+}
+
 #[test]
 fn raise_gone_and_finish_are_seen_quickly() {
     let bench = bench(&envelope(), true);

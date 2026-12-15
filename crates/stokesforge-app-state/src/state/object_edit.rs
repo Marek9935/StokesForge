@@ -231,6 +231,7 @@ fn refusal_message(cause: &str) -> String {
         "container-busy" => tr!("error-object-container-busy"),
         "document-closed" => tr!("error-object-document-closed"),
         "no-document" => tr!("error-object-no-document"),
+        "save-unconfirmed" => tr!("error-object-save-unconfirmed"),
         other => tr!("error-object-refused", cause = other),
     }
 }

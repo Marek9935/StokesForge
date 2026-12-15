@@ -570,6 +570,69 @@ pub fn update_verdict(closing_without_saving: bool, stored: bool) -> Verdict {
     }
 }
 
+/// What a file looked like at one moment: size and modification time. Never the
+/// creation time: NTFS « tunnelling » keeps it across the rename-over save of
+/// Office, so it would say « unchanged » after a save (#628).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileStamp {
+    len: u64,
+    modified: std::time::SystemTime,
+}
+
+impl FileStamp {
+    /// The stamp of the file at `path`; `None` when it is not a readable file.
+    pub fn of(path: &Path) -> Option<FileStamp> {
+        let meta = fs::metadata(path).ok()?;
+        if !meta.is_file() {
+            return None;
+        }
+        Some(FileStamp {
+            len: meta.len(),
+            modified: meta.modified().ok()?,
+        })
+    }
+}
+
+/// The word of a `failed` the application tells in a sentence when the server
+/// could not tell whether the document kept the change (#628).
+pub const SAVE_UNCONFIRMED: &str = "save-unconfirmed";
+
+/// What to do with a change stored into a document that is closing with a saving
+/// option and whose decision (« Save changes? ») is not known yet (#628).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CloseVerdict {
+    /// Not decided: keep the application waiting, look again later.
+    Wait,
+    /// The presentation file changed: the document kept the change, answer `ok`.
+    Stored,
+    /// Answer `failed` with this cause.
+    Failed(&'static str),
+}
+
+/// The verdict from the presentation file. `stamp_at_close`: its stamp when
+/// `Close` came (`None`: nothing detectable then: no container moniker, not a
+/// local file, not in the Running Object Table). `stamp_now`: its stamp now
+/// (`None`: the file vanished). `in_rot`: whether the document is still
+/// registered in the Running Object Table (`None`: the call failed, so keep
+/// waiting). Changed file: the user saved. Unchanged and gone from the table:
+/// « Don't save ». Unchanged and still there: « Cancel », or not decided yet.
+pub fn close_verdict(
+    stamp_at_close: Option<FileStamp>,
+    stamp_now: Option<FileStamp>,
+    in_rot: Option<bool>,
+) -> CloseVerdict {
+    let (Some(at_close), Some(now)) = (stamp_at_close, stamp_now) else {
+        return CloseVerdict::Failed(SAVE_UNCONFIRMED);
+    };
+    if now != at_close {
+        return CloseVerdict::Stored;
+    }
+    match in_rot {
+        Some(false) => CloseVerdict::Failed("document-closed"),
+        Some(true) | None => CloseVerdict::Wait,
+    }
+}
+
 /// The name of the document to show: a container hands over a full path (Word)
 /// or a plain name. The text after the last `\` or `/`, trimmed; the whole
 /// text (trimmed) when that is empty.
@@ -598,6 +661,63 @@ mod tests {
         );
         assert_eq!(update_verdict(false, true), Verdict::Stored);
         assert_eq!(update_verdict(false, false), Verdict::Failed("not-saved"));
+    }
+
+    fn stamp(len: u64, secs: u64) -> Option<FileStamp> {
+        Some(FileStamp {
+            len,
+            modified: std::time::UNIX_EPOCH + Duration::from_secs(secs),
+        })
+    }
+
+    /// #628. Witness: swap `Wait` and `document-closed`.
+    #[test]
+    fn the_presentation_file_and_the_table_decide_a_close() {
+        let unconfirmed = CloseVerdict::Failed(SAVE_UNCONFIRMED);
+        // Saved: the file changed, whatever the table says.
+        for rot in [Some(true), Some(false), None] {
+            assert_eq!(
+                close_verdict(stamp(10, 1), stamp(11, 2), rot),
+                CloseVerdict::Stored
+            );
+        }
+        // Same size, later time: changed too.
+        assert_eq!(
+            close_verdict(stamp(10, 1), stamp(10, 2), Some(true)),
+            CloseVerdict::Stored
+        );
+        // Unchanged: left the table = « Don't save », still there = « Cancel ».
+        assert_eq!(
+            close_verdict(stamp(10, 1), stamp(10, 1), Some(false)),
+            CloseVerdict::Failed("document-closed")
+        );
+        assert_eq!(
+            close_verdict(stamp(10, 1), stamp(10, 1), Some(true)),
+            CloseVerdict::Wait
+        );
+        // The table cannot be asked: keep waiting.
+        assert_eq!(
+            close_verdict(stamp(10, 1), stamp(10, 1), None),
+            CloseVerdict::Wait
+        );
+        // Nothing detectable at Close, or the file vanished.
+        assert_eq!(close_verdict(None, stamp(10, 1), Some(true)), unconfirmed);
+        assert_eq!(close_verdict(None, None, None), unconfirmed);
+        assert_eq!(close_verdict(stamp(10, 1), None, Some(true)), unconfirmed);
+        assert_eq!(close_verdict(stamp(10, 1), None, Some(false)), unconfirmed);
+    }
+
+    #[test]
+    fn rewriting_a_file_changes_its_stamp_and_a_missing_one_has_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("deck.pptx");
+        assert_eq!(FileStamp::of(&file), None);
+        fs::write(&file, b"one").unwrap();
+        let first = FileStamp::of(&file).unwrap();
+        assert_eq!(FileStamp::of(&file), Some(first));
+        fs::write(&file, b"longer text").unwrap();
+        assert_ne!(FileStamp::of(&file), Some(first));
+        assert_eq!(FileStamp::of(dir.path()), None, "a folder is no file");
     }
 
     #[test]
