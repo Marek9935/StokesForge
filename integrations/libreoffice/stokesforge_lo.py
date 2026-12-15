@@ -49,8 +49,8 @@ Contract with StokesForge (the Rust side follows this text)
 * On any other object or picture LibreOffice behaves as usual. A handler that fails
   returns False: an exception escaping a handler kills soffice.
 
-Tested in Impress and Draw on Linux. Writer is written for (the selection is the
-embedded object itself) but UNTESTED; so are Windows and macOS.
+Tested in Impress and Draw on Linux, in Impress and Writer on Windows (with the OLE server
+registered). Writer on Linux and macOS are UNTESTED.
 """
 import collections
 import os
@@ -110,10 +110,36 @@ def log(*a):
     """Debug log, only when SF_LO_LOG names a file."""
     if LOG:
         try:
-            with open(LOG, "a") as f:
+            with open(LOG, "a", encoding="utf-8", errors="backslashreplace") as f:
                 f.write(" ".join(map(str, a)) + "\n")
         except OSError:
             pass
+
+
+def is_windows():
+    return os.name == "nt"
+
+
+def retry_held(op, limit=1.0, step=0.02, clock=None, pause=None, windows=None):
+    """Runs `op()`. On Windows a file held open by another program (an antivirus, the indexer,
+    StokesForge itself) refuses for a moment with PermissionError: try again every `step`
+    seconds, for `limit` seconds at most, then log and raise the last refusal. Any other error,
+    and any system but Windows, gets one try."""
+    clock = clock or time.monotonic
+    pause = pause or time.sleep
+    if windows is None:
+        windows = is_windows()
+    started = clock()
+    while True:
+        try:
+            return op()
+        except PermissionError as error:
+            if not windows:
+                raise
+            if clock() - started >= limit:
+                log("held file, gave up after", limit, "s:", error)
+                raise
+            pause(step)
 
 
 def safe(default):
@@ -213,9 +239,11 @@ def read_figure_size(folder):
 
 
 def read_update_number(folder):
-    try:
+    def read():
         with open(os.path.join(folder, "update.txt"), encoding="utf-8") as f:
             return f.read().strip()
+    try:
+        return retry_held(read)
     except OSError:
         return "?"
 
@@ -223,10 +251,12 @@ def read_update_number(folder):
 def write_done(folder, text):
     """done.txt by temporary file + rename."""
     tmp = os.path.join(folder, "done.txt.tmp")
-    try:
+    def put():
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(text)
         os.replace(tmp, os.path.join(folder, "done.txt"))
+    try:
+        retry_held(put)
     except OSError:
         pass
 
@@ -293,7 +323,7 @@ def selected_object(controller):
     sel = controller.getSelection()
     if sel is None:
         return None
-    if sel.supportsService("com.sun.star.text.TextEmbeddedObject"):  # Writer: untested
+    if sel.supportsService("com.sun.star.text.TextEmbeddedObject"):  # Writer: tested on Windows, untested elsewhere
         return sel
     if not hasattr(sel, "getCount") or sel.getCount() != 1:
         return None
@@ -628,11 +658,14 @@ def activation_token(loaded=gtk3_loaded):
 
 def write_raise(folder, token):
     """Writes ``raise`` (the token, maybe empty) whole: temp file then rename."""
-    try:
-        tmp = os.path.join(folder, "raise.tmp")
-        with open(tmp, "w") as f:
+    tmp = os.path.join(folder, "raise.tmp")
+
+    def put():
+        with open(tmp, "w", encoding="utf-8") as f:
             f.write(token or "")
         os.replace(tmp, os.path.join(folder, "raise"))
+    try:
+        retry_held(put)
     except OSError:
         pass
 

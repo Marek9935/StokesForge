@@ -32,7 +32,9 @@ pub fn current_version() -> &'static str {
 /// program, except that a path under a versioned folder
 /// `…/stokesforge/<X.Y.Z>/…` whose parent holds a `current` link becomes the
 /// path through that link, so an update of StokesForge does not break the module
-/// (`scripts/install-linux.sh` keeps `current` on the newest version).
+/// (`scripts/install-linux.sh` keeps `current` on the newest version). On Windows
+/// the installer keeps one unversioned folder, so the running path already
+/// survives an update and is kept as is.
 pub fn program_path(exe: &Path) -> PathBuf {
     let versioned = exe.parent().and_then(|version_dir| {
         let app_dir = version_dir.parent()?;
@@ -163,6 +165,24 @@ mod tests {
             "/opt/stokesforge/current/stokesforge-app\n"
         );
         assert_eq!(text("stokesforge_lo.py").as_bytes(), MODULE);
+    }
+
+    /// `program.txt` holds the exact UTF-8 bytes of a Windows path with an accent
+    /// (the module reads the file as UTF-8).
+    #[test]
+    fn a_windows_path_with_an_accent_is_written_as_utf8() {
+        let program = r"C:\Users\Zoé\AppData\Local\StokesForge\stokesforge-app.exe";
+        let files = read_zip(&build_oxt("9.8.7", Path::new(program)));
+        let bytes = &files
+            .iter()
+            .find(|(name, _)| name == "program.txt")
+            .unwrap()
+            .1;
+        assert_eq!(bytes.as_slice(), format!("{program}\n").as_bytes());
+        assert!(
+            bytes.windows(2).any(|pair| pair == [0xC3, 0xA9]),
+            "é is C3 A9"
+        );
     }
 
     #[cfg(unix)]

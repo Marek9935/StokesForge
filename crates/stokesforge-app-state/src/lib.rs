@@ -58,6 +58,8 @@ pub mod object_files;
 pub mod object_format;
 pub mod object_manager;
 pub mod office_package;
+#[cfg(any(windows, test))]
+mod office_windows;
 pub mod panel_layout;
 pub mod preferences;
 pub mod quantities;
