@@ -21,6 +21,7 @@
 # PYO3_CONFIG_FILE from scripts/python-config.sh, the rpath and STOKESFORGE_PYTHON_HOME of
 # scripts/python-test.sh (same RUSTFLAGS, so its target cache is reused). A worktree without the
 # vendored interpreter (vendor/python/extracted, ignored by git) gets a symlink to the main checkout's.
+# A line's conf may also give `python=1`, `project=<file.stf>` (opened when no file is given) and `setup=<script>` (run first).
 # A line name (e.g. `PostV1.1`, #480) tries the whole line: it builds and opens the permanent line
 # worktree ../_stokesforge/line-<line> like `main` opens the main checkout; the log is the line's
 # commits not yet on main. The user's OK on it is recorded as trial entries of the issue named in
@@ -43,6 +44,7 @@ release=0
 python=0
 target=""
 file=""
+setup=""
 for a in "$@"; do
     case "$a" in
     --dry-run) dry=1 ;;
@@ -53,10 +55,6 @@ for a in "$@"; do
     esac
 done
 [ -n "$target" ] || { echo "usage: try.sh [--dry-run] [--release] [--python] <issue-number>|main [<file.stf>]  (opens a branch on the screen; for main, cargo run -p stokesforge-app is the same)" >&2; exit 2; }
-if [ -n "$file" ]; then
-    [ -f "$file" ] || { echo "try.sh: no such file: $file" >&2; exit 1; }
-    case "$file" in *.stf) ;; *) echo "try.sh: not a .stf file: $file" >&2; exit 1 ;; esac
-fi
 
 main="$(sf_main_dir)"
 recreated=""
@@ -69,6 +67,13 @@ elif [[ "$target" =~ ^[A-Za-z][A-Za-z0-9._-]*$ ]]; then
     wt="$(sf_line_dir "$line")"
     # `python=1` in scripts/lines/<line>.conf: the line needs the python feature (the extensions), as --python
     if grep -qE '^[[:space:]]*python[[:space:]]*=[[:space:]]*1[[:space:]]*$' "$wt/scripts/lines/$line.conf" 2> /dev/null; then python=1; fi
+    # `project=<file.stf>` and `setup=<script>` (absolute, or relative to the _stokesforge folder) in the same conf:
+    # the project opened when no file is given, and a script run first (a --dry-run only says so)
+    conf="$wt/scripts/lines/$line.conf"
+    conf_get() { sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$conf" 2> /dev/null | sed 's/[[:space:]]*$//' | tail -n 1; }
+    conf_path() { case "$1" in /*) printf '%s' "$1" ;; *) printf '%s/%s' "$(sf_wt_root)" "$1" ;; esac; }
+    if [ -z "$file" ] && [ -n "$(conf_get project)" ]; then file="$(conf_path "$(conf_get project)")"; fi
+    [ -z "$(conf_get setup)" ] || setup="$(conf_path "$(conf_get setup)")"
     if [ "$(git -C "$wt" symbolic-ref --short HEAD 2> /dev/null || true)" != "$line" ]; then
         echo "No worktree $wt on the line $line (scripts/line.sh create $line)." >&2
         exit 1
@@ -122,6 +127,14 @@ if [ "$target" != main ] && [ "$recreated" != dry ]; then
     git -C "$wt" log --format='%h %s' "$ahead..HEAD"
 fi
 
+if [ -n "$file" ]; then
+    [ -f "$file" ] || { echo "try.sh: no such file: $file" >&2; exit 1; }
+    case "$file" in *.stf) ;; *) echo "try.sh: not a .stf file: $file" >&2; exit 1 ;; esac
+fi
+if [ -n "$setup" ]; then
+    [ -x "$setup" ] || { echo "try.sh: no such setup script: $setup" >&2; exit 1; }
+    if [ "$dry" = 1 ]; then echo "would run first: $setup"; else "$setup"; fi
+fi
 export CARGO_TARGET_DIR="$wt/target"
 features=()
 pyenv=()

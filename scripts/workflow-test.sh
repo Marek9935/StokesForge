@@ -1342,6 +1342,15 @@ GL
     grep -q "CARGO_TARGET_DIR=$lwt/target" <<< "$out" || fail "try.sh line target: $out"
     grep -q 'line only' <<< "$out" || fail "try.sh line log: $out"
     if ( cd "$sb/StokesForge" && "$here/try.sh" --dry-run Nope ) > /dev/null 2>&1; then fail "try.sh on an unknown line accepted"; fi
+    # project= and setup= of the line conf: the project opens (a copy) and the setup script is announced; a given file wins.
+    mkdir -p "$sb/_stokesforge/essai"; : > "$sb/_stokesforge/essai/p.stf"; printf '#!/bin/sh\nexit 0\n' > "$sb/_stokesforge/essai/setup.sh"; chmod +x "$sb/_stokesforge/essai/setup.sh"
+    mkdir -p "$lwt/scripts/lines"; printf 'project=essai/p.stf\nsetup=essai/setup.sh\n' > "$lwt/scripts/lines/$L.conf"
+    out="$( cd "$sb/StokesForge" && "$here/try.sh" --dry-run $L )" || fail "try.sh on a line with project= failed: $out"
+    grep -q 'would run first: .*essai/setup.sh' <<< "$out" || fail "try.sh line setup: $out"
+    grep -q 'stokesforge-try.*/p.stf' <<< "$out" || fail "try.sh line project: $out"
+    printf 'project=essai/none.stf\n' > "$lwt/scripts/lines/$L.conf"
+    if ( cd "$sb/StokesForge" && "$here/try.sh" --dry-run $L ) > /dev/null 2>&1; then fail "try.sh line accepted a missing project="; fi
+    rm -f "$lwt/scripts/lines/$L.conf"
     git -C "$lwt" checkout -q -b side; git -C "$lwt" commit -q --allow-empty -m side; git -C "$lwt" checkout -q $L
     git -C "$lwt" merge -q --no-ff -m "Merge #99: marker" side; git -C "$lwt" push -q origin $L
     sbsuivi claim 7 --line $L > /dev/null
