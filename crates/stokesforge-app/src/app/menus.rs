@@ -869,6 +869,7 @@ impl StokesForgeApp {
                     // A long-running task replaces the message (#232, S-P1/S-P2);
                     // under 0.5 s the building block paints nothing and the
                     // "Importing…" message stays the status line.
+                    // `inner`: a task is painted (with its own Stop button).
                     let line = ui.scope(|ui| {
                         if let Some(elapsed) = self.state.recalc_work() {
                             let work = Work {
@@ -878,7 +879,7 @@ impl StokesForgeApp {
                                 stop: Some(Action::StopRecalc),
                             };
                             if work_in_progress(ui, &work, actions) {
-                                return;
+                                return true;
                             }
                         }
                         if let Some(send) = self.state.object_send_work() {
@@ -893,7 +894,7 @@ impl StokesForgeApp {
                                 stop: Some(Action::StopObjectSend),
                             };
                             if work_in_progress(ui, &work, actions) {
-                                return;
+                                return true;
                             }
                         }
                         if let Some((elapsed, done, total)) = self.state.import_work() {
@@ -904,7 +905,7 @@ impl StokesForgeApp {
                                 stop: Some(Action::StopImport),
                             };
                             if work_in_progress(ui, &work, actions) {
-                                return;
+                                return true;
                             }
                         }
                         match self.state.status() {
@@ -913,19 +914,25 @@ impl StokesForgeApp {
                                 ui.weak(tr!("status-ready"));
                             }
                         }
+                        false
                     });
                     // The clickable area covers the whole line, over its
-                    // elements (a `Label` does not carry the click).
-                    let response = super::cursors::clickable(
-                        ui.interact(
-                            line.response.rect,
-                            egui::Id::new("stokesforge_status_history_click"),
-                            egui::Sense::click(),
-                        )
-                        .on_hover_text(tr!("status-history")),
-                    );
-                    if response.clicked() {
-                        actions.push(Action::OpenStatusHistory);
+                    // elements (a `Label` does not carry the click). Not while a
+                    // task is painted: laid over it, it took the click of its Stop
+                    // button, which then opened the history (Windows trial of #628,
+                    // the same for the Stop of the import and the recalculation).
+                    if !line.inner {
+                        let response = super::cursors::clickable(
+                            ui.interact(
+                                line.response.rect,
+                                egui::Id::new("stokesforge_status_history_click"),
+                                egui::Sense::click(),
+                            )
+                            .on_hover_text(tr!("status-history")),
+                        );
+                        if response.clicked() {
+                            actions.push(Action::OpenStatusHistory);
+                        }
                     }
                     // The badge of the project's weak R² (#290): a state,
                     // visible as long as any remain, even if the box was
@@ -3789,6 +3796,53 @@ mod tests {
         let output = status_bar_frame(&app, &ctx);
         assert!(text_color_of(&output, &tr!("status-object-closing-work")).is_some());
         assert!(text_color_of(&output, &tr!("status-object-sending-work")).is_none());
+        session.shutdown().unwrap();
+    }
+
+    /// #628 (Windows trial, P3): a real click on the Stop of a task in the status
+    /// bar pushes the task's Stop, not the history. Witness: lay the history area
+    /// over the line while a task is painted (it is added after the line, so it
+    /// takes the click). The import and the recalculation share the line.
+    #[test]
+    fn a_click_on_the_stop_of_a_task_stops_it_and_does_not_open_the_history() {
+        let (session, mut app, graph) = bench();
+        let bytes =
+            stokesforge_app_state::state::object_for_tests(&app.state.tree().clone(), graph);
+        app.state.open_object(&bytes, None).expect("readable");
+        app.state.dispatch(Action::AddWorkbook);
+        app.state.dispatch(Action::Save);
+        app.state
+            .age_object_send_for_tests(std::time::Duration::from_secs(4));
+        let context = egui::Context::default();
+        crate::theme::install(&context);
+        let mut actions = Vec::new();
+        let mut paint = |events| {
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1000., 600.),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| app.status_bar(ui, &mut actions),
+            );
+            output.textures_delta.clear();
+            output
+        };
+        let output = paint(Vec::new());
+        let pos = find_text_center(&output.shapes, &tr!("busy-stop"));
+        paint(vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            paint(vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::default(),
+            }]);
+        }
+        assert_eq!(actions, vec![Action::StopObjectSend]);
         session.shutdown().unwrap();
     }
 
