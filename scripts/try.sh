@@ -67,6 +67,8 @@ elif [[ "$target" =~ ^[A-Za-z][A-Za-z0-9._-]*$ ]]; then
     # a line name: its permanent worktree, never a fallback to another checkout
     line="$target"
     wt="$(sf_line_dir "$line")"
+    # `python=1` in scripts/lines/<line>.conf: the line needs the python feature (the extensions), as --python
+    if grep -qE '^[[:space:]]*python[[:space:]]*=[[:space:]]*1[[:space:]]*$' "$wt/scripts/lines/$line.conf" 2> /dev/null; then python=1; fi
     if [ "$(git -C "$wt" symbolic-ref --short HEAD 2> /dev/null || true)" != "$line" ]; then
         echo "No worktree $wt on the line $line (scripts/line.sh create $line)." >&2
         exit 1
