@@ -318,6 +318,24 @@ def set_size(shape, width, height):
         shape.Width, shape.Height = width, height
 
 
+def is_writer(shape):
+    return shape.supportsService("com.sun.star.text.TextEmbeddedObject")
+
+
+def graphic_of(shape):
+    """The picture of the object. Writer refuses to read `Graphic` (it only takes it) and gives the
+    picture as `ReplacementGraphic` (measured, LibreOffice 26.8)."""
+    return shape.ReplacementGraphic if is_writer(shape) else shape.Graphic
+
+
+def settle(eo):
+    """On Windows, Writer keeps the OLE server of the object running to draw it, with the old graph
+    in its memory: put the object back to rest before its stream is rewritten. An object being
+    edited through OLE (state 2 and above) is left alone."""
+    if getattr(eo, "CurrentState", 0) == 1:
+        eo.changeState(0)
+
+
 class State:
     """What an update changes in the shape: the object's bytes, its preview, its size."""
     def __init__(self, data, graphic, size):
@@ -326,7 +344,7 @@ class State:
 
 def capture(shape):
     eo = object_of(shape)
-    return State(read_all(eo.getStream().getInputStream()), shape.Graphic, get_size(shape))
+    return State(read_all(eo.getStream().getInputStream()), graphic_of(shape), get_size(shape))
 
 
 def write_object(shape, data):
@@ -334,6 +352,7 @@ def write_object(shape, data):
     eo = object_of(shape)
     if eo is None:
         raise RuntimeError("object gone")
+    settle(eo)
     stream = eo.getStream()
     out = stream.getOutputStream()
     out.truncate()
@@ -358,6 +377,17 @@ def show(shape, graphic, size):
 def apply_state(shape, state):
     write_object(shape, state.data)
     show(shape, state.graphic, state.size)
+
+
+def hold_undo(model):
+    """Stops the document from recording its own undo steps while an update is applied (Writer adds one
+    for the size) and returns what starts it again."""
+    try:
+        manager = model.getUndoManager()
+        manager.lock()
+        return manager.unlock
+    except BaseException:  # noqa: BLE001 - no undo manager: the update still counts
+        return lambda: None
 
 
 class UpdateAction(_Base, XUndoAction):
@@ -485,8 +515,8 @@ class Session:
                 data = f.read()
             if not is_stokesforge_object(data):
                 return self.answer(number, "failed not a StokesForge object")
+            model = self.ctrl.getModel()
             before = capture(self.shape)
-            write_object(self.shape, data)
             sub = os.path.join(self.folder, "update-%s" % number)
             preview = pick_preview(sub)
             graphic = before.graphic
@@ -496,8 +526,12 @@ class Session:
                 p.Name, p.Value = "URL", uno.systemPathToFileUrl(preview)
                 graphic = gp.queryGraphic((p,))
             w, h = get_size(self.shape)
-            show(self.shape, graphic, frame_size_after_update(w, h, read_figure_size(sub)))
-            model = self.ctrl.getModel()
+            release_undo = hold_undo(model)
+            try:
+                write_object(self.shape, data)
+                show(self.shape, graphic, frame_size_after_update(w, h, read_figure_size(sub)))
+            finally:
+                release_undo()
             model.setModified(True)
             try:
                 model.getUndoManager().addUndoAction(UpdateAction(
