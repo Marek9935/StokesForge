@@ -70,7 +70,7 @@ const HOLD_FOR: Duration = Duration::from_secs(60);
 /// presentation file (#628). The table of running objects is a call to rpcss.
 const CONFIRM_EVERY: Duration = Duration::from_secs(1);
 /// How long a change stored by a closing document waits for its verdict before
-/// the server gives up and answers `save-unconfirmed`: `None` = no limit, the
+/// the server gives up and answers `ok`: `None` = no limit, the
 /// user may leave the question « Save changes? » open as long as they like
 /// (#628, choice « unlimited wait »; set `Some(..)` to bound it).
 const CONFIRM_LIMIT: Option<Duration> = None;
@@ -782,10 +782,11 @@ fn probe_container(site: Option<IOleClientSite>, when: &str) -> Probe {
 }
 
 /// The update `n`, stored by a document closing with a saving option, is not
-/// answered `ok` (the container may ask « Save changes? » only after `Close`
-/// returns, and the answer « Don't save » drops it): the application is told
-/// `wait` at once and `confirm_due` decides from the presentation file.
-/// False when this is not such a close (answer `ok` as ever).
+/// answered `ok` while the presentation stays open (the container may ask
+/// « Save changes? » only after `Close` returns): the application is told `wait`
+/// at once and `confirm_due` follows the presentation, then answers `ok`
+/// (« Don't save » drops the change with the presentation). False when this is
+/// not such a close or nothing is detectable (answer `ok` as ever).
 fn defer_to_verdict(me: &Me, n: u64) -> bool {
     let probe = {
         let mut st = me.st.borrow_mut();
@@ -793,8 +794,10 @@ fn defer_to_verdict(me: &Me, n: u64) -> bool {
             return false;
         }
         match st.close_probe.take() {
-            Some(probe) => probe,
-            None => return false,
+            // Nothing detectable (no moniker, not a local file, not in the table): `ok` at
+            // once, as before #628.
+            Some(probe) if probe.at_close.is_some() => probe,
+            _ => return false,
         }
     };
     with_session(me, |s| {
@@ -835,7 +838,7 @@ fn confirm_due(me: &Me) {
             _ => None,
         }
     };
-    let Some((n, since, last_wait, moniker, path, at_close)) = due else {
+    let Some((n, since, last_wait, moniker, path, Some(at_close))) = due else {
         return;
     };
     // The table first, the file after: a save that ends with the document
@@ -845,13 +848,13 @@ fn confirm_due(me: &Me) {
     let mut verdict = close_verdict(at_close, now, in_table);
     if verdict == CloseVerdict::Wait && CONFIRM_LIMIT.is_some_and(|limit| since.elapsed() >= limit)
     {
-        verdict = CloseVerdict::Failed(crate::link::SAVE_UNCONFIRMED);
+        verdict = CloseVerdict::Stored;
     }
     log(|| {
         format!(
             "verdict for update {n}: {verdict:?} (table {in_table:?}, file {}, changed {})",
             now.is_some(),
-            now != at_close
+            now != Some(at_close)
         )
     });
     match verdict {
@@ -874,16 +877,6 @@ fn confirm_due(me: &Me) {
             me.st.borrow_mut().unconfirmed = None;
             with_session(me, |s| {
                 let _ = s.link.ok(n);
-            });
-        }
-        CloseVerdict::Failed(cause) => {
-            me.st.borrow_mut().unconfirmed = None;
-            // Like Word's « Don't save »: the application keeps its window and
-            // its work, and says why.
-            finish_failed(me, n, cause, false);
-            with_session(me, |s| {
-                s.gone = true;
-                let _ = s.link.gone();
             });
         }
     }

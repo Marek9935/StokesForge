@@ -16,7 +16,7 @@
 //! the calls the third Windows trial logged in the real Word: the question then "Don't save"
 //! (A3), the picture asked before `Save` (A4, A5), the question then "Save" (A2), the question
 //! then "Cancel" (19, about 70 s, run only when named). 20 to 25 are PowerPoint's close (#628):
-//! `Close(SAVEIFDIRTY)` with a change stored and not confirmed, then "Save" (20), "Don't save" (21),
+//! `Close(SAVEIFDIRTY)` with a change stored while the presentation is open, then "Save" (20), "Don't save" (21: `ok`),
 //! "Cancel" then "Save" (22, run only when named), no moniker (23), the update inside Close (24),
 //! an idle application (25); the container has a presentation file in the Running Object Table.
 
@@ -511,15 +511,12 @@ mod imp {
             let started = Instant::now();
             let close = o.obj.Close(OLECLOSE_SAVEIFDIRTY);
             let took = started.elapsed();
+            let notes = app_notes();
             let native = read_native(&o.stg);
             let gone = wait_no_server(Duration::from_secs(15));
-            let notes = app_notes();
-            // #628: a container with no moniker cannot say whether it kept the change:
-            // stored, `wait`, then `failed save-unconfirmed` (before, `ok` at once, and
-            // a « Don't save » of PowerPoint lost the change).
             r.check(
                 "3",
-                click.is_ok() && close.is_ok() && took < Duration::from_secs(10) && native == v(1) && o.site.saves.get() == 1 && o.site.closed.get() == 1 && notes.contains("answer 1 wait") && notes.contains("answer 1 failed save-unconfirmed") && !notes.contains("answer 1 ok") && gone,
+                click.is_ok() && close.is_ok() && took < Duration::from_secs(10) && native == v(1) && o.site.saves.get() == 1 && o.site.closed.get() == 1 && notes.contains("answer 1 ok") && gone,
                 &format!("DoVerb {}; Close {} in {} ms; Native updated during Close {}; SaveObject saved x{}; OnClose x{}; application: [{}]; server ended {gone}", hex(&click), hex(&close), took.as_millis(), native == v(1), o.site.saves.get(), o.site.closed.get(), notes.replace('\n', " | ")),
             );
             o.release();
@@ -1471,28 +1468,28 @@ mod imp {
         }
     }
 
-    /// 21: « Don't save »: the presentation leaves the table with the file unchanged:
-    /// `failed document-closed`, then `gone`; the application keeps its folder and its work.
+    /// 21: « Don't save »: the presentation leaves the table with the file unchanged: the
+    /// change is dropped with it, so `ok` (decision of #628): the application ends, never `gone`.
     fn scenario_deck_dont_save(r: &mut Report) {
         unsafe {
             let Some(c) = close_holding(r, "21", true) else {
                 return;
             };
             deck_revoke(&c.o.site);
-            let saw_gone = pump_until(Duration::from_secs(15), || {
-                app_notes().contains("gone seen")
+            let answered = pump_until(Duration::from_secs(15), || {
+                app_notes().contains("answer 1 ok")
             });
             let gone = wait_no_server(Duration::from_secs(15));
             let notes = app_notes();
             r.check(
                 "21",
-                c.ok && saw_gone
-                    && notes.contains("answer 1 failed document-closed")
-                    && !notes.contains("answer 1 ok")
-                    && notes.contains("folder kept true")
+                c.ok && answered
+                    && notes.contains("finish seen")
+                    && !notes.contains("gone seen")
+                    && !notes.contains("answer 1 failed")
                     && gone,
                 &format!(
-                    "{}; gone seen {saw_gone}; server ended {gone}; application: [{}]",
+                    "{}; ok answered {answered}; server ended {gone}; application: [{}]",
                     c.detail,
                     notes.replace('\n', " | ")
                 ),
@@ -1529,41 +1526,51 @@ mod imp {
         }
     }
 
-    /// 23: no container moniker (`GetMoniker` E_NOTIMPL): nothing detectable, so
-    /// `failed save-unconfirmed`, then `gone`: the application keeps its work.
+    /// 23: no container moniker (`GetMoniker` E_NOTIMPL): nothing detectable, so `ok` at once,
+    /// as before #628: no `wait`.
     fn scenario_deck_unconfirmed(r: &mut Report) {
         unsafe {
-            let Some(c) = close_holding(r, "23", false) else {
+            let Some((o, click, held)) = open_holding(r, "23", "sf-23.stg") else {
                 return;
             };
-            let saw_gone = pump_until(Duration::from_secs(15), || {
-                app_notes().contains("gone seen")
+            let data: IDataObject = o.obj.cast().unwrap();
+            let format = FORMATETC {
+                cfFormat: 3,
+                ptd: std::ptr::null_mut(),
+                dwAspect: DVASPECT_CONTENT.0,
+                lindex: -1,
+                tymed: TYMED_MFPICT.0 as u32,
+            };
+            pump_until(Duration::from_millis(500), || false);
+            for _ in 0..3 {
+                if let Ok(mut medium) = data.GetData(&format) {
+                    ReleaseStgMedium(&mut medium);
+                }
+                if app_notes().contains("update 1 sent") {
+                    break;
+                }
+            }
+            let close = o.obj.Close(OLECLOSE_SAVEIFDIRTY);
+            let native = read_native(&o.stg);
+            let answered = pump_until(Duration::from_secs(10), || {
+                app_notes().contains("answer 1 ok")
             });
             let gone = wait_no_server(Duration::from_secs(15));
             let notes = app_notes();
             r.check(
                 "23",
-                c.ok && saw_gone
-                    && notes.contains("answer 1 failed save-unconfirmed")
-                    && !notes.contains("answer 1 ok")
-                    && notes.contains("folder kept true")
-                    && gone,
-                &format!(
-                    "{}; gone seen {saw_gone}; server ended {gone}; application: [{}]",
-                    c.detail,
-                    notes.replace('\n', " | ")
-                ),
+                click && held && close.is_ok() && native == v(1) && answered && !notes.contains("answer 1 wait") && !notes.contains("gone seen") && gone,
+                &format!("Close {}; Native v1 {}; ok answered {answered}; server ended {gone}; application: [{}]", hex(&close), native == v(1), notes.replace('\n', " | ")),
             );
-            c.o.release();
+            o.release();
         }
     }
 
     /// 24: the application sends its update only after `finish`, inside Close (scenario 3), with
-    /// a moniker; then « Don't save »: `failed document-closed`, `gone`, the application keeps its
-    /// folder.
+    /// a moniker; then « Don't save »: `ok` (the change goes with the presentation).
     fn scenario_deck_finish_sends(r: &mut Report) {
         unsafe {
-            start_scenario("finish-sends-refuse");
+            start_scenario("finish-sends");
             let o = match open_object("sf-24.stg", Mode::Saves) {
                 Ok(o) => o,
                 Err(e) => {
@@ -1584,15 +1591,15 @@ mod imp {
             });
             let early = app_notes().contains("answer 1 ok");
             deck_revoke(&o.site);
-            let saw_gone = pump_until(Duration::from_secs(15), || {
-                app_notes().contains("gone seen")
+            let answered = pump_until(Duration::from_secs(15), || {
+                app_notes().contains("answer 1 ok")
             });
             let gone = wait_no_server(Duration::from_secs(15));
             let notes = app_notes();
             r.check(
                 "24",
-                click.is_ok() && registered && close.is_ok() && took < Duration::from_secs(5) && waited && !early && saw_gone && notes.contains("answer 1 failed document-closed") && !notes.contains("answer 1 ok") && notes.contains("folder kept true") && gone,
-                &format!("Close {} in {} ms; wait answered {waited}; ok at once {early}; gone seen {saw_gone}; server ended {gone}; application: [{}]", hex(&close), took.as_millis(), notes.replace('\n', " | ")),
+                click.is_ok() && registered && close.is_ok() && took < Duration::from_secs(5) && waited && !early && answered && !notes.contains("gone seen") && !notes.contains("answer 1 failed") && gone,
+                &format!("Close {} in {} ms; wait answered {waited}; ok at once {early}; ok answered {answered}; server ended {gone}; application: [{}]", hex(&close), took.as_millis(), notes.replace('\n', " | ")),
             );
             o.release();
         }

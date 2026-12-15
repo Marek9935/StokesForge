@@ -734,10 +734,6 @@ fn the_causes_of_the_com_server_are_told_in_a_sentence_and_the_work_stays() {
             "no-document",
             stokesforge_app_state::tr!("error-object-no-document"),
         ),
-        (
-            "save-unconfirmed",
-            stokesforge_app_state::tr!("error-object-save-unconfirmed"),
-        ),
     ] {
         let (_session, mut state) = opened(&object());
         edit(&mut state);

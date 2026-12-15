@@ -593,51 +593,36 @@ impl FileStamp {
     }
 }
 
-/// The word of a `failed` the application tells in a sentence when the server
-/// could not tell whether the document kept the change (#628).
-pub const SAVE_UNCONFIRMED: &str = "save-unconfirmed";
-
 /// What to do with a change stored into a document that is closing with a saving
-/// option and whose decision (« Save changes? ») is not known yet (#628).
+/// option and whose question (« Save changes? ») may still be open (#628).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CloseVerdict {
-    /// Not decided: keep the application waiting, look again later.
+    /// The presentation is still open and unchanged (« Cancel », or not
+    /// answered yet): keep the application waiting, look again later.
     Wait,
-    /// The presentation file changed: the document kept the change, answer `ok`.
+    /// Decided: answer `ok` (saved, or closed with or without saving: the
+    /// presentation decides, « Don't save » drops the change with it).
     Stored,
-    /// Answer `failed` with this cause.
-    Failed(&'static str),
 }
 
 /// The verdict from the presentation file. `stamp_at_close`: its stamp when
-/// `Close` came (`None`: nothing detectable then: no container moniker, not a
-/// local file, not in the Running Object Table). `stamp_now`: its stamp now
-/// (`None`: the file is missing, which happens for an instant while Office
-/// saves by renaming a new file over the old one: keep waiting while the
-/// document is still in the table). `in_rot`: whether the document is still
-/// registered in the Running Object Table (`None`: the call failed, so keep
-/// waiting). Changed file: the user saved. Unchanged and gone from the table:
-/// « Don't save ». Unchanged and still there: « Cancel », or not decided yet.
+/// `Close` came. `stamp_now`: its stamp now (`None`: missing). `in_rot`: whether
+/// the document is still in the Running Object Table (`None`: the call failed).
+/// File present and changed: saved. Else still in the table: wait. Anything
+/// else (left the table, the table cannot be asked, file missing once out of
+/// it) is `Stored`: never risk an endless wait.
 pub fn close_verdict(
-    stamp_at_close: Option<FileStamp>,
+    stamp_at_close: FileStamp,
     stamp_now: Option<FileStamp>,
     in_rot: Option<bool>,
 ) -> CloseVerdict {
-    let Some(at_close) = stamp_at_close else {
-        return CloseVerdict::Failed(SAVE_UNCONFIRMED);
-    };
-    let Some(now) = stamp_now else {
-        return match in_rot {
-            Some(false) => CloseVerdict::Failed(SAVE_UNCONFIRMED),
-            Some(true) | None => CloseVerdict::Wait,
-        };
-    };
-    if now != at_close {
+    if stamp_now.is_some_and(|now| now != stamp_at_close) {
         return CloseVerdict::Stored;
     }
-    match in_rot {
-        Some(false) => CloseVerdict::Failed("document-closed"),
-        Some(true) | None => CloseVerdict::Wait,
+    if in_rot == Some(true) {
+        CloseVerdict::Wait
+    } else {
+        CloseVerdict::Stored
     }
 }
 
@@ -678,47 +663,29 @@ mod tests {
         })
     }
 
-    /// #628. Witness: swap `Wait` and `document-closed`.
+    /// #628. Witness: make « in the table » answer `Stored`.
     #[test]
-    fn the_presentation_file_and_the_table_decide_a_close() {
-        let unconfirmed = CloseVerdict::Failed(SAVE_UNCONFIRMED);
+    fn the_table_and_the_file_decide_a_close() {
+        let at = stamp(10, 1).unwrap();
         // Saved: the file changed, whatever the table says.
         for rot in [Some(true), Some(false), None] {
-            assert_eq!(
-                close_verdict(stamp(10, 1), stamp(11, 2), rot),
-                CloseVerdict::Stored
-            );
+            assert_eq!(close_verdict(at, stamp(11, 2), rot), CloseVerdict::Stored);
         }
-        // Same size, later time: changed too.
         assert_eq!(
-            close_verdict(stamp(10, 1), stamp(10, 2), Some(true)),
+            close_verdict(at, stamp(10, 2), Some(true)),
             CloseVerdict::Stored
         );
-        // Unchanged: left the table = « Don't save », still there = « Cancel ».
+        // Unchanged and still open (« Cancel »): wait, even for an instant without file.
         assert_eq!(
-            close_verdict(stamp(10, 1), stamp(10, 1), Some(false)),
-            CloseVerdict::Failed("document-closed")
-        );
-        assert_eq!(
-            close_verdict(stamp(10, 1), stamp(10, 1), Some(true)),
+            close_verdict(at, stamp(10, 1), Some(true)),
             CloseVerdict::Wait
         );
-        // The table cannot be asked: keep waiting.
-        assert_eq!(
-            close_verdict(stamp(10, 1), stamp(10, 1), None),
-            CloseVerdict::Wait
-        );
-        // Nothing detectable at Close, or the file gone with the document.
-        assert_eq!(close_verdict(None, stamp(10, 1), Some(true)), unconfirmed);
-        assert_eq!(close_verdict(None, None, None), unconfirmed);
-        assert_eq!(close_verdict(stamp(10, 1), None, Some(false)), unconfirmed);
-        // Missing for an instant while Office renames its new file over the old
-        // one: the document is still open, so wait.
-        assert_eq!(
-            close_verdict(stamp(10, 1), None, Some(true)),
-            CloseVerdict::Wait
-        );
-        assert_eq!(close_verdict(stamp(10, 1), None, None), CloseVerdict::Wait);
+        assert_eq!(close_verdict(at, None, Some(true)), CloseVerdict::Wait);
+        // Left the table (« Don't save » or saved), table unknown, file gone: decided.
+        for now in [stamp(10, 1), None] {
+            assert_eq!(close_verdict(at, now, Some(false)), CloseVerdict::Stored);
+            assert_eq!(close_verdict(at, now, None), CloseVerdict::Stored);
+        }
     }
 
     #[test]

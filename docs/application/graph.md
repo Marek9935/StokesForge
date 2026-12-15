@@ -556,22 +556,22 @@ lock or on the interface thread.
   with none of these (« Cancel »), it goes by `SaveObject` like an update of Ctrl+S
   (`HOLD_FOR`). During a `Close(NOSAVE)` no update is ever put into the document, not
   even by `SaveObject`. PowerPoint calls `Close(SAVEIFDIRTY)` BEFORE its question
-  (#628), so a `Close` with a saving option does not answer `ok` for a change it stores:
-  it probes the document first (`IOleClientSite::GetMoniker` with `ONLYIFTHERE`, the file
-  behind it, the Running Object Table, the file stamp: size and modification time, never
-  the creation time), stores the change (so « Save » keeps it), answers `wait` at once,
-  returns without telling the application `gone`, and decides afterwards from the
-  presentation file, about once a second (`confirm_due`, `link::close_verdict`): file
-  changed = `ok` (the application, which has `finish`, exits); document gone from the
-  table with the file unchanged = `failed document-closed` then `gone` (« Don't save »: the
-  window stays with the work); still in the table (« Cancel ») = keep waiting with no time
-  limit (`CONFIRM_LIMIT`), `wait` renewed every 10 s; nothing detectable (no container
-  moniker, not a local file, not in the table at `Close`, file missing once the document
-  left the table) = `failed save-unconfirmed` then `gone` (a file missing while the
-  document is still in the table is Office renaming its new file over the old one:
-  wait), whose own message says the work is still here. Every
-  container that closes with a saving option takes this path (no host-name test: the probe
-  in `close`). The paths of the log carry return codes and booleans, never a name. A change made
+  (#628, decision forms 628-1 and 628-2: PowerPoint decides). A `Close` with a saving option
+  probes the document first (`IOleClientSite::GetMoniker` with `ONLYIFTHERE`, the file behind
+  it, the Running Object Table, the file stamp: size and modification time, never the creation
+  time) and stores the change (so « Save » keeps it). If the document is in the table with a
+  local file, the application gets `wait` instead of `ok`, never `gone`, and the server
+  follows the presentation about once a second (`confirm_due`, `link::close_verdict`): file
+  changed = `ok`; document still in the table = keep waiting with no time limit
+  (`CONFIRM_LIMIT`, « Cancel »), `wait` renewed every 10 s; document gone from the table, or
+  the table cannot be asked, or the file missing once out of it = `ok` too (« Don't save »
+  drops the change with the presentation, the application, which has `finish`, exits). So
+  StokesForge only stays open while the presentation stays open after its question. A file
+  missing while the document is still in the table is Office renaming its new file over the
+  old one: wait. Nothing detectable (new presentation never saved, no moniker, not a local
+  file, not in the table at `Close`): `ok` at once, no `wait`, as before. Every container
+  takes this path (no host-name test: the probe in `close`). The log carries return codes
+  and booleans, never a name. A change made
   less than about 0.5 s (one tick, one look of the transport, one look of the server)
   before Word saves may be missed. PowerPoint: a graph scaled down takes its full size
   back when its height changes (it never tells the server the shape's size). When the

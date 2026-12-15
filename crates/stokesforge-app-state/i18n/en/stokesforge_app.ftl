@@ -3264,7 +3264,6 @@ error-object-save-refused = The document refused to save the change. Your work i
 error-object-container-busy = The document is busy (a dialog may be open in its program). Your work is still here: Ctrl+S tries again once it is free
 error-object-document-closed = The document was closed before it took the change. Your work is still here: Save As keeps a copy
 error-object-no-document = The object is not in a document any more. Your work is still here: Save As keeps a copy
-error-object-save-unconfirmed = The document closed the graph before asking to save. If you did not save it, your work is still here: Save As keeps a copy
 error-object-no-picture = The picture of the graph could not be made
 error-object-no-file = --edit-object needs the file of the object
 object-unreadable-title = StokesForge
