@@ -1522,6 +1522,33 @@ fn a_colour_bar_below_the_frame_grows_the_image_and_never_moves_the_frame() {
     assert!(bottom <= figure_height, "{bottom} vs {figure_height}");
 }
 
+/// #614: the bar's own size grows its band Below the frame, the legend's font
+/// stays as it is, and a legend size reaches the bar only while the bar's is
+/// empty (the bar's wins). Witness: a band that reads the legend font only
+/// leaves the first comparison equal.
+#[test]
+fn the_bar_font_size_grows_its_own_band() {
+    let (_, ids) = bar_project();
+    let band_with = |bar_size: Option<f64>, legend_size: Option<f64>| {
+        let mut own = bar(ColorBarPosition::Below);
+        own.title = "Time".into();
+        own.font.size = bar_size;
+        let mut spec = with_bar(framed(grid("", 1, 1), &[300.0], &[200.0]), &ids, Some(own));
+        spec.panels.get_mut(0).expect("panel").legend.font.size = legend_size;
+        bar_band(&spec).0
+    };
+    let auto = band_with(None, None);
+    assert!(band_with(Some(30.0), None) > auto);
+    assert_eq!(
+        band_with(Some(30.0), Some(8.0)),
+        band_with(Some(30.0), None)
+    );
+    assert!(
+        band_with(None, Some(30.0)) > auto,
+        "Auto follows the legend"
+    );
+}
+
 /// A bar on the right widens the image instead.
 #[test]
 fn a_colour_bar_on_the_right_widens_the_image_and_never_moves_the_frame() {

@@ -906,10 +906,13 @@ default fn, 0 from a damaged file reads as 1), `row_gap`, `column_gap` and
 the model clamps every length (`LegendSpec::*_pt`), so a hand-edited file
 cannot ask for an absurd box. **A new graph is created without a frame**
 (`LegendSpec::frame = false` in every creation path); `LegendSpec::default()`
-keeps the frame, which is what an older record reads as. The colour bar has no
-font of its own: it shares the legend's (`TextTarget::ColorBar` reads and
-writes `legend.font`), and a `font` key a pre-release build wrote in a bar
-record is ignored on reading. Witness `tests/witnesses/v1/project.stf`
+keeps the frame, which is what an older record reads as. The colour bar's own font
+(#614) is stored in the bar record under **`text_font`** (a `TextFontRecord`,
+`#[serde(default, skip_serializing_if = "TextFontRecord::is_default")]`): a
+default bar writes nothing, so the v1 witness stays byte-identical and
+`FORMAT_VERSION` did not move. The key `font`, which a pre-release build wrote
+with another meaning, is ignored on reading. An older version that saves the
+file again drops `text_font` without a message. Witness `tests/witnesses/v1/project.stf`
 regenerated with every box setting non-default; unit tests in `schema.rs`
 (`a_legend_without_box_settings_reads_as_the_default`,
 `the_legend_box_round_trips_and_a_default_one_writes_nothing`).

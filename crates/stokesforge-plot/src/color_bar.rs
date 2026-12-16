@@ -12,7 +12,7 @@
 //! [`crate::LegendTextFrom`] does: a file written by a newer version opens
 //! with a sensible reading and is saved back unchanged.
 
-use crate::{gradient_at, LegendField, TextAnchor};
+use crate::{gradient_at, LegendField, TextAnchor, TextFont};
 
 /// Declares an enum stored as a key, with an `Unknown` fallback that keeps
 /// the stored key.
@@ -198,6 +198,10 @@ pub struct ColorBarSpec {
     pub ticks: ColorBarTicks,
     /// Typst title of the bar (empty = none).
     pub title: String,
+    /// The bar's **own** font (#614). Each field left empty follows the
+    /// legend's, see [`Self::shown_font`]. Only the family and the size are
+    /// read; the width and the alignment stay the legend's.
+    pub font: TextFont,
     /// Length of the strip in points (a bar inside the frame); `None` =
     /// automatic (a share of the frame). Outside the frame the length keeps
     /// following the frame and this value is only remembered.
@@ -222,6 +226,7 @@ impl Default for ColorBarSpec {
             anchor: None,
             ticks: ColorBarTicks::default(),
             title: String::new(),
+            font: TextFont::default(),
             length: None,
             thickness: None,
             visible: true,
@@ -243,6 +248,24 @@ impl ColorBarSpec {
         value
             .filter(|value| value.is_finite())
             .map(|value| value.clamp(min, Self::MAX_SIZE))
+    }
+
+    /// The font the bar is drawn with (#614), one field at a time: the bar's
+    /// own family and size when set, else the legend's. The width and the
+    /// alignment are the legend's (the bar has no box to wrap). A size still
+    /// empty after the merge means Auto: the renderer then uses the axis tick
+    /// size for ticks and breaks and the axis title size for the title.
+    pub fn shown_font(&self, legend: &TextFont) -> TextFont {
+        TextFont {
+            family: if self.font.family().is_some() {
+                self.font.family.clone()
+            } else {
+                legend.family.clone()
+            },
+            size: self.font.size.or(legend.size),
+            width: legend.width,
+            align: legend.align,
+        }
     }
 
     /// The segment of `group`, if the bar has one.
@@ -456,6 +479,49 @@ mod tests {
         assert_eq!(future.key(), "diagonal");
         assert_eq!(future.effective(), ColorBarOrientation::Horizontal);
         assert_eq!(ColorBarScale::from_key(""), ColorBarScale::Linear);
+    }
+
+    /// Witness: taking the legend's size before the bar's, or the whole legend
+    /// font when the bar's family is set, fails one assertion each.
+    #[test]
+    fn the_bar_font_follows_the_legend_one_field_at_a_time() {
+        let legend = TextFont {
+            family: "Legend Sans".into(),
+            size: Some(20.0),
+            width: Some(0.5),
+            ..TextFont::default()
+        };
+        let own = |family: &str, size| ColorBarSpec {
+            font: TextFont {
+                family: family.into(),
+                size,
+                ..TextFont::default()
+            },
+            ..ColorBarSpec::default()
+        };
+        let shown = own("", None).shown_font(&legend);
+        assert_eq!(
+            (shown.family.as_str(), shown.size),
+            ("Legend Sans", Some(20.0))
+        );
+        assert_eq!(shown.width, Some(0.5), "width stays the legend's");
+        let shown = own("Bar Serif", None).shown_font(&legend);
+        assert_eq!(
+            (shown.family.as_str(), shown.size),
+            ("Bar Serif", Some(20.0))
+        );
+        let shown = own("", Some(30.0)).shown_font(&legend);
+        assert_eq!(
+            (shown.family.as_str(), shown.size),
+            ("Legend Sans", Some(30.0))
+        );
+        let shown = own("Bar Serif", Some(9.0)).shown_font(&TextFont::default());
+        assert_eq!(
+            (shown.family.as_str(), shown.size),
+            ("Bar Serif", Some(9.0))
+        );
+        let auto = own("", None).shown_font(&TextFont::default());
+        assert_eq!((auto.family.as_str(), auto.size), ("", None));
     }
 
     #[test]

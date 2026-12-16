@@ -507,6 +507,7 @@ fn plot_settings_contents(
                             tree,
                             &row_columns,
                             settings.color_bar_unfold,
+                            scale,
                         );
                         unfolded = settings.color_bar_unfold;
                     }
@@ -734,7 +735,7 @@ fn reset_parts_button(form: &mut Form<'_>, spec: &mut PlotSpec) -> bool {
 /// list, shared by the General tab and the legend; `font` is `""` for « Graph
 /// font ». Returns whether a font was picked. No tooltip: the row has its label
 /// (S-M2).
-fn font_row(ui: &mut egui::Ui, id_salt: &'static str, font: &mut String) -> bool {
+pub(super) fn font_row(ui: &mut egui::Ui, id_salt: &'static str, font: &mut String) -> bool {
     let field = crate::font_list::font_field(
         ui,
         id_salt,
@@ -6052,6 +6053,10 @@ mod tests {
         harness
     }
 
+    /// Room taken by the bar's Font and Font size rows (#614), which pushed
+    /// the section up: every scroll that looks at the Groups block adds it.
+    const BAR_TEXT_ROWS: f32 = 70.0;
+
     /// The texts of the Legend tab scrolled `up` points above its bottom, on
     /// a layer of `grouped(2)` with `on_bar` ticked. The window is short: at
     /// the bottom the Look block is in view, 100 points up the Groups table
@@ -6062,7 +6067,7 @@ mod tests {
         harness.open(PlotSettingsTab::Legend, None);
         scroll_page(&context, &mut harness, -1000.0);
         if up > 0.0 {
-            scroll_page(&context, &mut harness, up);
+            scroll_page(&context, &mut harness, up + BAR_TEXT_ROWS);
         }
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         (context, harness, painted)
@@ -6110,7 +6115,7 @@ mod tests {
         });
         harness.open(PlotSettingsTab::Legend, None);
         scroll_page(&context, &mut harness, -1000.0);
-        scroll_page(&context, &mut harness, 100.0);
+        scroll_page(&context, &mut harness, 100.0 + BAR_TEXT_ROWS);
         paint_window(&context, &mut harness.state, Vec::new())
     }
 
@@ -6345,13 +6350,38 @@ mod tests {
         let look = &tr!("plot-color-bar-look-section");
         let (_, _, painted) = bar_page(&[1, 2], 100.0);
         order(&painted, &[groups, breaks, value]);
+        // At the bottom the Font and Size rows push Breaks out of view.
         let (_, _, painted) = bar_page(&[1, 2], 0.0);
-        order(&painted, &[breaks, value, look]);
+        order(&painted, &[value, look]);
         // Without a second group the block is gone, the others keep order.
         let (_, _, painted) = bar_page(&[1], 100.0);
         order(&painted, &[groups, value]);
         let (_, _, painted) = bar_page(&[1], 0.0);
         order(&painted, &[value, look]);
+    }
+
+    /// #614: a size typed in the Color bar section is the bar's own, the
+    /// legend keeps its size, and the empty field reads the legend's size.
+    /// Witness: a row writing the legend font changes the legend's 18.
+    #[test]
+    fn a_typed_color_bar_size_writes_the_bar_font_only() {
+        let context = test_support::context();
+        let mut harness = harness(|spec| {
+            let panel = first_panel(spec);
+            panel.legend.font.size = Some(18.0);
+            panel.color_bar = Some(stokesforge_plot::ColorBarSpec {
+                visible: true,
+                segments: vec![stokesforge_plot::ColorBarSegment::new(1)],
+                ..Default::default()
+            });
+        });
+        harness.open(PlotSettingsTab::Legend, None);
+        scroll_page(&context, &mut harness, -1000.0);
+        type_into(&context, &mut harness, "Auto (18)", "30");
+        let model = harness.model();
+        let panel = &model.panels[0];
+        assert_eq!(panel.color_bar.as_ref().unwrap().font.size, Some(30.0));
+        assert_eq!(panel.legend.font.size, Some(18.0));
     }
 
     /// #510: no group in the layer: one dimmed line says so.
@@ -6424,6 +6454,7 @@ mod tests {
         });
         harness.open(PlotSettingsTab::Legend, None);
         scroll_page(&context, &mut harness, -1000.0);
+        scroll_page(&context, &mut harness, BAR_TEXT_ROWS);
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         assert!(is_painted(&painted, &tr!("plot-color-bar-show")));
         assert_eq!(PlotSettingsTab::ALL.len(), 5);

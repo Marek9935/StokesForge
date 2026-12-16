@@ -3,7 +3,7 @@
 //! table: the box that puts a group on the bar, its gradient and its range),
 //! « Breaks » (the label of the break between two neighbours on the bar and
 //! the chaining, only with two groups or more), « Value » (source and scale)
-//! and « Look » (position, orientation, ticks and title). Graph Properties
+//! and « Look » (position, orientation, ticks, title, font and size). Graph Properties
 //! sets the objects drawn on the figure, the bar included; the Series window
 //! keeps the gradient of a group.
 //!
@@ -132,6 +132,7 @@ pub(super) fn color_bar_section(
     tree: &Tree,
     row_columns: &[(NodeId, String)],
     unfold: bool,
+    scale: f64,
 ) -> bool {
     let shown = panel.color_bar.as_ref().is_some_and(|bar| bar.visible);
     let was_shown_id = ui.make_persistent_id("color_bar_section_was_shown");
@@ -146,7 +147,7 @@ pub(super) fn color_bar_section(
     }
     let mut commit = false;
     let response = header.show(ui, |ui| {
-        commit = color_bar_editor(ui, panel, tree, row_columns);
+        commit = color_bar_editor(ui, panel, tree, row_columns, scale);
     });
     if unfold {
         response
@@ -163,7 +164,10 @@ pub(super) fn color_bar_editor(
     panel: &mut PanelSpec,
     tree: &Tree,
     row_columns: &[(NodeId, String)],
+    scale: f64,
 ) -> bool {
+    // The legend's font: what the bar's empty Font and Size follow (#614).
+    let legend_font = panel.legend.font.clone();
     // A layer with no bar shows a hidden, empty one.
     let baseline = panel.color_bar.clone().unwrap_or_else(|| ColorBarSpec {
         visible: false,
@@ -202,7 +206,7 @@ pub(super) fn color_bar_editor(
             groups_block(form, &mut bar, &groups, &colors, &mut intent, &mut commit);
             breaks_block(form, &mut bar, &groups, &mut commit);
             value_section(form, &mut bar, row_columns, missing, &mut commit);
-            layout_section(form, &mut bar, &mut commit);
+            layout_section(form, &mut bar, &legend_font, scale, &mut commit);
             commit
         });
         if !shown {
@@ -568,7 +572,13 @@ fn value_section(
 }
 
 /// Position, orientation, ticks and title.
-fn layout_section(form: &mut Form<'_>, bar: &mut ColorBarSpec, commit: &mut bool) {
+fn layout_section(
+    form: &mut Form<'_>,
+    bar: &mut ColorBarSpec,
+    legend_font: &stokesforge_plot::TextFont,
+    scale: f64,
+    commit: &mut bool,
+) {
     form.section(tr!("plot-color-bar-look-section"));
     // A dragged bar's anchor wins over the position: the list then shows
     // « Dragged », and choosing any place (even the one it names) drops it.
@@ -654,6 +664,34 @@ fn layout_section(form: &mut Form<'_>, bar: &mut ColorBarSpec, commit: &mut bool
         &tr!("plot-color-bar-title", "hint"),
         &mut bar.title,
     );
+    // The bar's own font (#614): empty = the legend's, then the size of the
+    // axis tick labels (the title, the size of the axis titles).
+    *commit |= form.row(tr!("format-font"), |ui| {
+        super::plot_settings::font_row(ui, "color_bar_font", &mut bar.font.family)
+    });
+    let auto_size = legend_font.size.unwrap_or_else(|| {
+        stokesforge_plot::GraphText {
+            family: None,
+            scale,
+        }
+        .size(None, stokesforge_render_egui::LABEL_SIZE)
+    });
+    *commit |= form.row(tr!("plot-text-size"), |ui| {
+        auto_number_field(
+            ui,
+            "color_bar_font_size",
+            &mut bar.font.size,
+            &quantities::TEXT_FORMAT_SIZE,
+            &tr!(
+                "common-auto-value",
+                value = crate::number_field::format_value(
+                    auto_size,
+                    quantities::TEXT_FORMAT_SIZE.decimals
+                )
+            ),
+        )
+        .changed
+    });
 }
 
 /// The orientation the place forces, if it does: Below is horizontal, Right

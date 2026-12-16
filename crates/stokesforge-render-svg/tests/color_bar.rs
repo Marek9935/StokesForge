@@ -223,6 +223,53 @@ fn the_bar_uses_the_legend_font_in_the_export() {
         .any(|size| size.starts_with("24.19")));
 }
 
+/// #614: the bar has a font of its own. Size 30 on the bar alone (legend left
+/// default) enlarges its texts. Witness: a bar that reads the legend font
+/// only leaves 24.19 out.
+#[test]
+fn the_bar_has_a_font_size_of_its_own() {
+    let document = |bar_size: Option<f64>| {
+        let mut project = Project::new("Bar").expect("project");
+        let mut titled = bar();
+        titled.title = "Time".to_string();
+        titled.font.size = bar_size;
+        let spec = spec_with(&mut project, Some(titled), &[0.0, 57.0]);
+        assert!(spec.panels[0].legend.font.is_default());
+        export(&spec, &project)
+    };
+    let big = document(Some(30.0));
+    let plain = document(None);
+    let count = |document: &str| document.matches("FONT-SIZE=\"24.19").count();
+    assert!(count(&big) >= 2, "ticks and title at 30");
+    assert_eq!(count(&plain), 0);
+}
+
+/// #614: on Auto the bar texts take the sizes of the axes: the ticks and the
+/// breaks the tick size (14), the title the axis title size (16), and no text
+/// is smaller than the ticks any more. Witness: the old break scale 0.8
+/// leaves 9.03 in the document.
+#[test]
+fn on_auto_the_bar_texts_take_the_axis_sizes() {
+    let mut project = Project::new("Bar").expect("project");
+    let mut titled = bar();
+    titled.title = "Time".to_string();
+    titled.segments[0].label = String::new();
+    let spec = spec_with(&mut project, Some(titled), &[0.0, 57.0]);
+    let sizes = font_sizes(&export(&spec, &project));
+    assert!(
+        sizes.iter().any(|size| size.starts_with("12.9")),
+        "{sizes:?}"
+    );
+    assert!(
+        sizes.iter().any(|size| size.starts_with("11.2")),
+        "{sizes:?}"
+    );
+    assert!(
+        !sizes.iter().any(|size| size.starts_with("9.0")),
+        "{sizes:?}"
+    );
+}
+
 /// `(x, y, width, height, fill)` of every rectangle of the document that is a
 /// gradient stripe (the strip is 12 high), left to right.
 fn stripes(document: &str) -> Vec<(i32, i32, i32, i32, String)> {

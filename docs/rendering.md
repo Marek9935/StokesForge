@@ -224,7 +224,7 @@ grows away from its corner, a moved one around its centre. A **thick frame is a
 closed path**, not a `Rectangle`: the SVG backend of Plotters writes no width
 for a rectangle outline (frame off != thickness 0, and `paint::stroke_width`
 rounds, minimum 1). The object-manager thumbnail keeps the 26 pt swatch
-(`legend::KEY_WIDTH`). The colour bar uses the legend's font. Tests:
+(`legend::KEY_WIDTH`). The colour bar has its own font (#614), see "Colour bar" below. Tests:
 `geometry.rs` (`the_default_legend_box_keeps_todays_formula`,
 `three_entries_on_two_columns_fill_down_first`), `hit.rs`,
 `render-svg/tests/legend_box.rs`, `agreement.rs` (`#507`).
@@ -1552,7 +1552,7 @@ cell** (superimposed layers must keep the same plot area). Those two places forc
 (Below horizontal, Right vertical); corners and a dragged bar (`anchor`, wins over the position) are
 inside the frame and ask no band. In the legacy layout (no stored frame, no padding) nothing is reserved
 and an outside place draws at the bottom right corner. `DrawnText { ColorBar }` serves picking and drag
-exactly like the legend (`TextTarget::ColorBar` shares the legend's font (#507: title, ticks, break labels, measured through the same single measure; the band rows grow with a size above the label size) and has no colour, is not listed in
+exactly like the legend (`TextTarget::ColorBar` has a font of its own (#614, `ColorBarSpec::font`; each empty field follows the legend's through `ColorBarSpec::shown_font`, the width and alignment staying the legend's; `band` and `draw` both read the merged font, so screen and export agree. Title, ticks and break labels are measured through the same single measure. **Auto sizes:** the ticks and the break labels take the size of the axis tick labels (`LABEL_SIZE` times the graph scale; the old 0.8 break scale is gone), the title the size of the axis titles (`AXIS_DESC_SIZE`); a size set on the bar, else on the legend, replaces them all. The band rows grow with a size above those built-in sizes. #634 will later write the resolved Auto values into the file; today nothing is written) and has no colour, is not listed in
 the Object Manager). Test: `figure_layout.rs` (band), `agreement.rs` (stripes, ticks, labels on both
 backends), `cache_session.rs` (click and drag).
 
