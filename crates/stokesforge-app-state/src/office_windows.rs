@@ -57,6 +57,12 @@ pub fn find_unopkg() -> Option<PathBuf> {
     first_existing(&folders, UNOPKG_NAME)
 }
 
+/// The default value of `HKEY_CURRENT_USER\sub_key`, when it is a string (#611).
+#[cfg(windows)]
+pub fn current_user_default(sub_key: &str) -> Option<String> {
+    sys::registry_default(sys::HKEY_CURRENT_USER, sub_key)
+}
+
 /// Is a `soffice.bin` running in the session of this process?
 #[cfg(windows)]
 pub fn office_running() -> bool {

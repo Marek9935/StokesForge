@@ -504,6 +504,27 @@ lock or on the interface thread.
   (an antivirus holding a file; Windows only; `retry_while_held`); the LibreOffice
   module retries its own for 1 s (`retry_held`), because Windows refuses to replace
   a file the other side is reading.
+- **OnlyOffice (#611, Windows).** OnlyOffice never uses the OLE registration and gives a
+  plugin no way to read the bytes of a foreign object or of a picture (the picture comes out
+  re-encoded, without the data; measured 10.0.0.169), but it does start a plugin on a double-click
+  on an object **that plugin made** (`AddOleObject`, `progId` `asc.{GUID}`), hands it the
+  object's string, and replaces the object by its id (`EditOleObject`, one undo step). So the
+  graph is such an object: its **string is the text of the data of a PNG exported with Include data**
+  (the base64 envelope of `persistence.md` § Graph payload; 14 MB measured to go through) and its
+  **picture is that PNG**, which keeps its bytes in the saved `.pptx`/`.docx`, so
+  File ▸ Open (#578) finds the graph in the document as a picture with data. The plugin
+  (`integrations/onlyoffice`, installed from Preferences by `state/onlyoffice_module.rs`)
+  inserts such an object from a PNG chosen with its file field, and at a double-click hands the
+  string to the **bridge**, `stokesforge-ole.exe --onlyoffice` (`stokesforge_ole::bridge`):
+  loopback HTTP on port 36611, served only to a `Host` of its own and an `Origin` of
+  `file://` or `null` (no web page can send one), started by the URL scheme
+  `stokesforge-onlyoffice://start` when the plugin finds it down, one per user (the port is
+  taken once), ended after ten idle minutes. `POST /edit` starts `stokesforge-app --edit-object`
+  through `link::Link` (the transport above, so Ctrl+S, close and the title `<graph> in OnlyOffice`
+  are the ones of the LibreOffice module); `GET /update?id=N` long-polls (20 s) and answers each
+  update as the 300 dpi PNG of the update with the new data embedded (`png_data`), which the
+  plugin gives to `EditOleObject`; 410 once the window is closed. The bridge answers an update
+  `ok` once it has built the picture, so what the plugin cannot apply (document closed) is lost.
 - LibreOffice on Windows (#612): with both the module and the OLE registration, a
   double-click goes through the module alone (one window; the module answers the
   click), and LibreOffice's « Edit Object » entry still goes through OLE. Writer

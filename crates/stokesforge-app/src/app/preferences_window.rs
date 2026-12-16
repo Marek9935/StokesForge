@@ -43,6 +43,7 @@ use stokesforge_app_state::quantities;
 use stokesforge_app_state::state::office_module::{
     OfficeJob, OfficeModule, OfficeNotice, OfficeStatus,
 };
+use stokesforge_app_state::state::onlyoffice_module::{OnlyOfficeModule, OnlyOfficeStatus};
 use stokesforge_app_state::state::{Action, AppState, PNG_EXPORT_SCALES};
 use stokesforge_app_state::tr;
 use stokesforge_plot::LegendTextFrom;
@@ -609,6 +610,16 @@ fn export_page(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Action>) {
             });
             rows.note(tr!("preferences-office-module-note"));
         }
+        let onlyoffice = state.onlyoffice_module();
+        if onlyoffice.shown() {
+            if page_newly_shown(&ctx, egui::Id::new("preferences_onlyoffice_module_seen")) {
+                actions.push(Action::OnlyOfficeModule(OfficeJob::Look));
+            }
+            rows.row(tr!("preferences-onlyoffice-module"), |ui| {
+                onlyoffice_module_row(ui, onlyoffice, actions);
+            });
+            rows.note(tr!("preferences-onlyoffice-module-note"));
+        }
     });
     if svg_mode != svg_before {
         actions.push(Action::SetSvgTextMode(svg_mode));
@@ -684,6 +695,56 @@ fn office_module_row(ui: &mut egui::Ui, module: &OfficeModule, actions: &mut Vec
                 .clicked()
         {
             actions.push(Action::OfficeModule(OfficeJob::Remove));
+        }
+    });
+}
+
+/// The status of the OnlyOffice module and the buttons its status allows (#611); the same
+/// shape as [`office_module_row`].
+fn onlyoffice_module_row(ui: &mut egui::Ui, module: &OnlyOfficeModule, actions: &mut Vec<Action>) {
+    let running = module.running();
+    let status = module.status();
+    let text = match (running, module.failure(), status) {
+        (Some(OfficeJob::Install), ..) => tr!("office-module-installing"),
+        (Some(OfficeJob::Remove), ..) => tr!("office-module-removing"),
+        (Some(OfficeJob::Look), ..) | (None, None, OnlyOfficeStatus::Unknown) => {
+            tr!("office-module-checking")
+        }
+        (None, Some(failure), _) => stokesforge_app_state::errors::office::error_message(failure),
+        (None, None, OnlyOfficeStatus::NoOnlyOffice) => tr!("onlyoffice-module-not-found"),
+        (None, None, OnlyOfficeStatus::NotInstalled) => tr!("office-module-not-installed"),
+        (None, None, OnlyOfficeStatus::Installed) => tr!("office-module-installed"),
+        (None, None, OnlyOfficeStatus::Outdated) => tr!("onlyoffice-module-outdated"),
+    };
+    let busy = running.is_some();
+    let (install, remove) = match status {
+        OnlyOfficeStatus::Installed => (None, true),
+        OnlyOfficeStatus::Outdated => (Some(tr!("office-module-update")), true),
+        OnlyOfficeStatus::Unknown
+        | OnlyOfficeStatus::NotInstalled
+        | OnlyOfficeStatus::NoOnlyOffice => (Some(tr!("office-module-install")), false),
+    };
+    ui.horizontal(|ui| {
+        ui.label(text);
+        if let Some(label) = install {
+            if status == OnlyOfficeStatus::NoOnlyOffice {
+                ui.add_enabled(false, egui::Button::new(label))
+                    .on_disabled_hover_text(tr!("disabled-onlyoffice-module-not-found"));
+            } else if ui
+                .add_enabled(!busy, egui::Button::new(label))
+                .on_disabled_hover_text(tr!("disabled-office-module-busy"))
+                .clicked()
+            {
+                actions.push(Action::OnlyOfficeModule(OfficeJob::Install));
+            }
+        }
+        if remove
+            && ui
+                .add_enabled(!busy, egui::Button::new(tr!("office-module-remove")))
+                .on_disabled_hover_text(tr!("disabled-office-module-busy"))
+                .clicked()
+        {
+            actions.push(Action::OnlyOfficeModule(OfficeJob::Remove));
         }
     });
 }
@@ -977,6 +1038,9 @@ mod tests {
             AppState::new_with_preferences(session.handle(), "test.stf".to_string(), preferences)
                 .unwrap();
         state.dispatch(Action::OpenPreferences);
+        // The OnlyOffice row has the same buttons as the LibreOffice one: off, so that the
+        // tests of the first find one `Install`; `onlyoffice_tests` turns it on.
+        state.set_onlyoffice_module_shown_for_test(false);
         let mut harness = egui_kittest::Harness::builder()
             .with_size(egui::vec2(760.0, 600.0))
             .build_ui_state(
@@ -2226,6 +2290,51 @@ mod tests {
                 std::thread::yield_now();
             }
             assert_eq!(office.runs("list"), 1);
+            session.shutdown().unwrap();
+        }
+
+        /// The OnlyOffice row (#611): there where shown, looked at once, and a computer
+        /// where OnlyOffice never ran says so and greys Install.
+        #[test]
+        fn the_onlyoffice_row_says_when_onlyoffice_is_not_there() {
+            let mut harness = bench();
+            harness
+                .state_mut()
+                .state
+                .set_onlyoffice_module_shown_for_test(true);
+            go_to_export(&mut harness);
+            harness.get_by_label(&tr!("preferences-onlyoffice-module"));
+            assert_eq!(
+                harness
+                    .state()
+                    .seen
+                    .iter()
+                    .filter(|a| **a == Action::OnlyOfficeModule(OfficeJob::Look))
+                    .count(),
+                1
+            );
+            // The bench replays no job: the shell does (next test).
+            harness.get_by_label(&tr!("office-module-checking"));
+        }
+
+        /// The shell runs an OnlyOffice job on its own `onlyoffice_system`.
+        #[test]
+        fn the_shell_starts_the_onlyoffice_job_on_its_system() {
+            use stokesforge_app_state::state::onlyoffice_module::OnlyOfficeStatus;
+            let dir = tempfile::tempdir().unwrap();
+            let (session, mut app) = app_on_file(&dir.path().join("preferences.json"));
+            app.state.set_onlyoffice_module_shown_for_test(true);
+            let ctx = egui::Context::default();
+            app.dispatch_actions(&ctx, vec![Action::OnlyOfficeModule(OfficeJob::Look)]);
+            while app.state.onlyoffice_module().running().is_some() {
+                app.state.poll_onlyoffice_module();
+                std::thread::yield_now();
+            }
+            // The system of the tests is a computer where OnlyOffice never ran.
+            assert_eq!(
+                app.state.onlyoffice_module().status(),
+                OnlyOfficeStatus::NoOnlyOffice
+            );
             session.shutdown().unwrap();
         }
 

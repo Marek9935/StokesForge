@@ -1,0 +1,21 @@
+{
+  "name": "StokesForge",
+  "guid": "asc.{4F7D2A60-9B1E-4C35-8A6D-2E0B5C3F7A11}",
+  "version": "1.0.0",
+  "variations": [
+    {
+      "description": "Insert a StokesForge graph and edit it in StokesForge with a double-click",
+      "url": "index.html",
+      "icons": ["icon.png"],
+      "isViewer": false,
+      "EditorsSupport": ["word", "cell", "slide"],
+      "isVisual": true,
+      "isModal": false,
+      "isInsideMode": false,
+      "initDataType": "ole",
+      "initData": "",
+      "size": [360, 150],
+      "buttons": []
+    }
+  ]
+}

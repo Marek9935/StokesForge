@@ -26,6 +26,7 @@ without a message, see `docs/persistence.md`).
 
 ### Added
 
+- OnlyOffice can edit a StokesForge graph on Windows (#611): **Preferences ▸ Export ▸ OnlyOffice module** installs a plugin; **Plugins ▸ StokesForge** inserts a graph exported as a PNG with its data, a double-click on it opens it in StokesForge, and each save puts the new picture and the data back into the object, one undo step each. A small local program (`stokesforge-ole --onlyoffice`, listening on the loopback only) links the two.
 - The LibreOffice module exists on Windows too (#612): **Preferences ▸ Export ▸ LibreOffice module** installs it, and a double-click on a pasted graph in Impress, Draw or Writer then opens it in StokesForge with the document's name; the first change to a reopened `.docx` or `.pptx` is kept, the document's Undo takes it back, and new proportions are not stretched.
 - An Extensions menu (#617) opens Python extensions: a small panel with sliders, number fields, lists and buttons that the extension declares, as a free window or as a band at the right of a graph. Dragging a slider previews the result in the graph; letting go writes it once, one Ctrl+Z takes it back. The first time a file is opened, StokesForge asks. The slider is the one exception to the no-slider rule and always has its number field beside it.
 

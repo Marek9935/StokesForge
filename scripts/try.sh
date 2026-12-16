@@ -158,11 +158,14 @@ if [ "$python" = 1 ]; then
     pyenv=("PYO3_CONFIG_FILE=$pyo3" "RUSTFLAGS=${RUSTFLAGS:-} -C link-arg=-Wl,-rpath,$prefix/lib")
     export STOKESFORGE_PYTHON_HOME="$prefix"
 fi
+# On Windows the OnlyOffice module (#611) installs the bridge that sits beside the application.
+packages=(-p stokesforge-app)
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) packages+=(-p stokesforge-ole) ;; esac
 if [ "$release" = 1 ]; then
-    build=(env SF_CARGO_QUEUE=off "${pyenv[@]}" cargo build --release -p stokesforge-app "${features[@]}" --manifest-path "$wt/Cargo.toml")
+    build=(env SF_CARGO_QUEUE=off "${pyenv[@]}" cargo build --release "${packages[@]}" "${features[@]}" --manifest-path "$wt/Cargo.toml")
     run=("$wt/target/release/stokesforge-app")
 else
-    build=(env SF_CARGO_QUEUE=off "${pyenv[@]}" cargo build -p stokesforge-app "${features[@]}" --manifest-path "$wt/Cargo.toml")
+    build=(env SF_CARGO_QUEUE=off "${pyenv[@]}" cargo build "${packages[@]}" "${features[@]}" --manifest-path "$wt/Cargo.toml")
     run=("$wt/target/debug/stokesforge-app")
 fi
 copy=""

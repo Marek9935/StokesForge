@@ -15,10 +15,12 @@
 //! Every COM object is created with `Agile = false`, see `object.rs`; the guard
 //! test `tests/agile_guard.rs` fails when one is not.
 
+pub mod bridge;
 pub mod extent;
 pub mod ids;
 pub mod link;
 pub mod picture;
+pub mod png_data;
 
 #[cfg(windows)]
 mod object;

@@ -165,6 +165,19 @@ Once the module is installed, **double-click a pasted graph** in Impress or Draw
 - Everything in the window goes back into the object: the graphs, workbooks and folders you added. The document keeps showing the graph you opened, and a double-click opens that one again.
 - **New Project** and **Open** are greyed out in this window: close it first.
 
+### Edit a graph in OnlyOffice (Windows)
+
+OnlyOffice never opens the objects that Word and LibreOffice accept, so it has its own way, with a plugin that StokesForge installs for you. On Windows, the row **OnlyOffice module** of **Preferences ▸ Export** (under **LibreOffice module**) has **Install**, **Update** and **Remove**; if it says **OnlyOffice not found**, start OnlyOffice once, then look again. Restart OnlyOffice after installing.
+
+1. In StokesForge, export the graph with **Include data** ticked, as a **PNG** (see [Include the data in the file](#include-the-data-in-the-file)).
+2. In OnlyOffice, open **Plugins ▸ StokesForge** and choose that PNG. The graph is inserted as an object.
+3. **Double-click** the object: StokesForge opens on the graph, with its data. The window title reads the graph and *OnlyOffice*.
+4. Change the graph and press <kbd>Ctrl</kbd>+<kbd>S</kbd> (**Update in OnlyOffice**): the object takes the new picture at once, keeps its width, and OnlyOffice's own Undo brings back the previous one. Closing the StokesForge window ends the editing.
+
+- The document keeps the graph and its data inside the object, and the picture of the object still carries them, so [File ▸ Open](projects-and-workbooks.md#open-a-graph-from-a-word-powerpoint-or-libreoffice-document) finds the graph in the document.
+- A picture pasted into OnlyOffice without this plugin is only a picture: OnlyOffice does not let a plugin read its data. Insert the graph with the plugin.
+- A small program, `stokesforge-ole`, starts in the background with the first double-click and ends after ten idle minutes; it listens only to your own computer.
+
 ### Notes by system
 
 | System | What to know |

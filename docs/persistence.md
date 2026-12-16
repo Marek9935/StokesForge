@@ -1237,6 +1237,9 @@ from the bytes alone (`src/office_document.rs`, pure bytes, no I/O).
 - `scan` itself is `Err(Malformed)` only when the file is not a zip or its
   central directory is damaged or truncated.
 - The envelope version is not checked here: `decode` answers `NewerVersion`.
+- An OnlyOffice plugin object (#611) is found as a **picture**: its `.bin` is a compound file of the plugin
+  holding a text, no `Native` stream, so `ole_object::read` says `Ok(None)` for it, and its
+  `ppt/media`/`word/media` PNG is the PNG with data that the plugin inserted or the application last gave it.
 
 
 ## Accepted limits (2026-10-20, after #302-#305)

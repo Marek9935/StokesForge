@@ -108,6 +108,7 @@ mod import_tocheck;
 mod object_edit;
 mod office_document;
 pub mod office_module;
+pub mod onlyoffice_module;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub use object_edit::object_for_tests;
@@ -1636,6 +1637,8 @@ pub enum Action {
     /// Handled by the window layer, which owns the system the job runs on; the
     /// state does nothing.
     OfficeModule(office_module::OfficeJob),
+    /// The same for the OnlyOffice module (#611).
+    OnlyOfficeModule(office_module::OfficeJob),
     /// Opens an extension file (#617): asks the first-time question for a file
     /// never opened (`AppState::extension_trust_question`), brings the window
     /// of a file already open to the front, otherwise starts its process. With
@@ -3941,6 +3944,8 @@ pub struct AppState {
     object_edit: Option<object_edit::ObjectEdit>,
     /// The LibreOffice module section of Preferences (#577).
     office_module: office_module::OfficeModule,
+    /// The OnlyOffice module row of Preferences (#611).
+    onlyoffice_module: onlyoffice_module::OnlyOfficeModule,
     /// The open extensions and their previews (#617).
     extensions: crate::extensions::ExtensionsState,
     /// The graph of the image just opened (#576).
@@ -4337,6 +4342,7 @@ impl AppState {
             documents: office_document::Documents::default(),
             object_edit: None,
             office_module: office_module::OfficeModule::default(),
+            onlyoffice_module: onlyoffice_module::OnlyOfficeModule::default(),
             extensions: crate::extensions::ExtensionsState::new(),
             opened_figure_graph: None,
             pm_selection: Vec::new(),
@@ -8160,7 +8166,7 @@ impl AppState {
                 }
             }
             Action::SetDefaultFolder { kind, folder } => self.set_default_folder(kind, &folder),
-            Action::OpenFolder(_) | Action::OfficeModule(_) => {}
+            Action::OpenFolder(_) | Action::OfficeModule(_) | Action::OnlyOfficeModule(_) => {}
             Action::ExtensionOpen { .. }
             | Action::ExtensionTrust(_)
             | Action::ExtensionClose(_)

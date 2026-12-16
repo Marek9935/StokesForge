@@ -342,6 +342,8 @@ pub struct StokesForgeApp {
     /// What the LibreOffice module jobs of Preferences run on (#577); replaced in
     /// the tests, whose default panics: a test never runs a real `unopkg`.
     office_system: std::sync::Arc<dyn stokesforge_app_state::state::office_module::OfficeSystem>,
+    onlyoffice_system:
+        std::sync::Arc<dyn stokesforge_app_state::state::onlyoffice_module::OnlyOfficeSystem>,
     /// Last title sent to the window (S-R15): `Title` is resent only on change.
     window_title: String,
     /// The logo of an official build (#388), decoded once at start; `None`
@@ -582,6 +584,7 @@ impl StokesForgeApp {
             file_picker: FilePicker::default(),
             folder_opener: open_folder_in_file_manager,
             office_system: default_office_system(),
+            onlyoffice_system: default_onlyoffice_system(),
             window_title,
             logo: None,
             about_logo_texture: None,
@@ -1205,6 +1208,46 @@ impl StokesForgeApp {
 fn default_office_system(
 ) -> std::sync::Arc<dyn stokesforge_app_state::state::office_module::OfficeSystem> {
     std::sync::Arc::new(stokesforge_app_state::state::office_module::RealOfficeSystem::default())
+}
+
+/// The system the OnlyOffice module jobs run on (#611): the real computer, and in the
+/// tests a computer where OnlyOffice never ran.
+#[cfg(not(test))]
+fn default_onlyoffice_system(
+) -> std::sync::Arc<dyn stokesforge_app_state::state::onlyoffice_module::OnlyOfficeSystem> {
+    std::sync::Arc::new(stokesforge_app_state::state::onlyoffice_module::RealOnlyOfficeSystem)
+}
+
+#[cfg(test)]
+fn default_onlyoffice_system(
+) -> std::sync::Arc<dyn stokesforge_app_state::state::onlyoffice_module::OnlyOfficeSystem> {
+    use std::path::{Path, PathBuf};
+    use stokesforge_app_state::state::onlyoffice_module::{OnlyOfficeSystem, PluginFiles};
+    struct NoOnlyOffice;
+    impl OnlyOfficeSystem for NoOnlyOffice {
+        fn plugins_folder(&self) -> Option<PathBuf> {
+            None
+        }
+        fn plugin_files(&self, _: &Path, _: &[(&str, &[u8])]) -> PluginFiles {
+            PluginFiles::Missing
+        }
+        fn write_plugin(&self, _: &Path, _: &[(&str, &[u8])]) -> std::io::Result<()> {
+            unreachable!("a test wrote into a real OnlyOffice folder")
+        }
+        fn remove_plugin(&self, _: &Path) -> std::io::Result<()> {
+            unreachable!("a test removed from a real OnlyOffice folder")
+        }
+        fn scheme_command(&self) -> Option<String> {
+            None
+        }
+        fn set_scheme(&self, _: Option<&str>) -> std::io::Result<()> {
+            unreachable!("a test touched the real registry")
+        }
+        fn bridge_program(&self) -> Option<PathBuf> {
+            None
+        }
+    }
+    std::sync::Arc::new(NoOnlyOffice)
 }
 
 /// In the tests the default refuses everything: a test that reaches a job
@@ -2020,6 +2063,11 @@ impl StokesForgeApp {
         }
         if let Action::OfficeModule(job) = action {
             self.state.start_office_job(job, self.office_system.clone());
+            return false;
+        }
+        if let Action::OnlyOfficeModule(job) = action {
+            self.state
+                .start_onlyoffice_job(job, self.onlyoffice_system.clone());
             return false;
         }
         if let Action::OpenFolder(folder) = action {

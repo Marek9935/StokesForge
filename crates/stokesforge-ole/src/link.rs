@@ -60,7 +60,7 @@ pub fn sibling_app() -> io::Result<PathBuf> {
 }
 
 /// The process the application runs in; a trait so that tests play it.
-pub trait AppProcess {
+pub trait AppProcess: Send {
     /// Process identifier (0 when there is none).
     fn id(&self) -> u32;
     /// `Some(code)` once the process has ended (`-1` when it has no code).
