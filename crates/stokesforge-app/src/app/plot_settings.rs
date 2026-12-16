@@ -281,59 +281,52 @@ pub(super) fn column_metadata_window(
             if lines.is_empty() {
                 ui.weak(tr!("workbook-metadata-none"));
             }
+            // One read-only text field instead of a grid of labels: egui drops
+            // a label selection as soon as one of its ends scrolls out of
+            // view, so a long drag selection could not keep going (#565).
+            let shown: Vec<stokesforge_core::MetaLine> = lines
+                .iter()
+                .zip(&line_is_original)
+                .map(|(line, original)| {
+                    let mut line = line.clone();
+                    if *original && !line.is_section() {
+                        line.key = original_header_label(&line.key);
+                    }
+                    line
+                })
+                .collect();
+            let mut text: &str = &aligned_metadata_text(&shown);
             crate::theme::page_scroll_area()
                 .max_height(ui.available_height() * 0.6)
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
-                    scroll_while_selecting(ui);
-                    // A little room on the left, so the first letter of a
-                    // row can be picked by a drag.
-                    ui.horizontal_top(|ui| {
-                        ui.add_space(6.0);
-                        egui::Grid::new("stokesforge_column_metadata_grid")
-                            .num_columns(3)
-                            .striped(true)
-                            .show(ui, |ui| {
-                                for (index, line) in lines.iter().enumerate() {
-                                    if line.is_section() {
-                                        ui.add(
-                                            egui::Label::new(crate::theme::table_header(&line.key))
-                                                .selectable(true),
-                                        );
-                                        ui.label("");
-                                    } else if line.key.is_empty() {
-                                        ui.label("");
-                                        ui.add(egui::Label::new(&line.value).selectable(true));
-                                    } else {
-                                        let key = if line_is_original[index] {
-                                            original_header_label(&line.key)
-                                        } else {
-                                            line.key.clone()
-                                        };
-                                        ui.add(egui::Label::new(&key).selectable(true));
-                                        ui.add(egui::Label::new(&line.value).selectable(true));
-                                    }
-                                    // Mini import picker (#164): a numeric value
-                                    // from the file can feed the x' row.
-                                    if !line.key.is_empty()
-                                        && matches!(parse_x_prime(&line.value), Ok(Some(_)))
-                                        && ui
-                                            .small_button(tr!("workbook-metadata-use-as-x-prime"))
-                                            .on_hover_text(tr!(
-                                                "workbook-metadata-use-as-x-prime",
-                                                "hint"
-                                            ))
-                                            .clicked()
-                                    {
-                                        actions.push(Action::SetColumnXPrime {
-                                            column,
-                                            text: line.value.clone(),
-                                        });
-                                    }
-                                    ui.end_row();
-                                }
+                    ui.add(
+                        egui::TextEdit::multiline(&mut text)
+                            .font(egui::TextStyle::Monospace)
+                            .desired_width(f32::INFINITY)
+                            .margin(egui::Margin::symmetric(6, 2))
+                            .frame(egui::Frame::NONE),
+                    );
+                    // Mini import picker (#164): a numeric value from the
+                    // file can feed the x' row.
+                    for line in &lines {
+                        if !line.key.is_empty()
+                            && matches!(parse_x_prime(&line.value), Ok(Some(_)))
+                            && ui
+                                .small_button(format!(
+                                    "{} — {}",
+                                    tr!("workbook-metadata-use-as-x-prime"),
+                                    line.key
+                                ))
+                                .on_hover_text(tr!("workbook-metadata-use-as-x-prime", "hint"))
+                                .clicked()
+                        {
+                            actions.push(Action::SetColumnXPrime {
+                                column,
+                                text: line.value.clone(),
                             });
-                    });
+                        }
+                    }
                 });
             ui.add_space(ui.spacing().item_spacing.y);
             ui.add(
@@ -373,33 +366,29 @@ pub(super) fn column_metadata_window(
     }
 }
 
-/// Scrolls the area while a text selection is dragged past its top or
-/// bottom edge (egui does not do it for selectable labels): only when the
-/// press started inside the area.
-fn scroll_while_selecting(ui: &egui::Ui) {
-    let area = ui.clip_rect();
-    let (down, origin, pos) = ui.input(|i| {
-        (
-            i.pointer.primary_down(),
-            i.pointer.press_origin(),
-            i.pointer.latest_pos(),
-        )
-    });
-    let (true, Some(origin), Some(pos)) = (down, origin, pos) else {
-        return;
-    };
-    if !area.contains(origin) {
-        return;
-    }
-    let overshoot = if pos.y > area.bottom() {
-        pos.y - area.bottom()
-    } else if pos.y < area.top() {
-        pos.y - area.top()
-    } else {
-        return;
-    };
-    ui.scroll_with_delta(egui::vec2(0.0, -overshoot.clamp(-60.0, 60.0) * 0.5));
-    ui.ctx().request_repaint();
+/// The metadata as columns of text for the read-only field: section titles
+/// alone, `key` padded to the widest key (capped), then the value.
+fn aligned_metadata_text(lines: &[stokesforge_core::MetaLine]) -> String {
+    let width = lines
+        .iter()
+        .filter(|line| !line.is_section())
+        .map(|line| line.key.chars().count())
+        .max()
+        .unwrap_or(0)
+        .min(28);
+    lines
+        .iter()
+        .map(|line| {
+            if line.is_section() {
+                line.key.clone()
+            } else {
+                format!("{:<width$}  {}", line.key, line.value, width = width)
+                    .trim_end()
+                    .to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// The metadata of a column as text for the clipboard: one line per key,
@@ -7545,35 +7534,32 @@ mod tests {
             let painted = paint_metadata(&context, &state, &mut actions, Vec::new());
             let title = tr!("workbook-metadata-title-named", name = "Absorbance");
             assert!(is_painted(&painted, &title), "title absent");
+            // The metadata is one selectable text block (#565): its rows
+            // are checked inside that block, the note is its own field.
+            let block = painted
+                .iter()
+                .find(|t| t.text.contains("XUNITS"))
+                .expect("the metadata block")
+                .text
+                .clone();
             for text in [
-                "Original units",
-                "nm",
-                "my free note",
+                "Original units  nm",
+                "[Measurement]",
                 "XUNITS",
                 "NANOMETERS",
                 "free text line",
                 "NPOINTS",
-                "3",
             ] {
-                text_exact(&painted, text);
+                assert!(block.contains(text), "{text:?} absent from {block:?}");
             }
-            let visuals = context.global_style().visuals.clone();
-            let section = text_exact(&painted, "[Measurement]");
-            assert!(section.bold, "bold section");
-            assert_eq!(
-                section.color,
-                visuals.text_color(),
-                "bold does not change the color"
-            );
-            assert!(!text_exact(&painted, "XUNITS").bold, "witness: keyed row");
-            assert_eq!(text_exact(&painted, "XUNITS").color, visuals.text_color());
+            text_exact(&painted, "my free note");
             assert!(actions.is_empty(), "open, it asks for nothing");
             // #164: only a keyed numeric value (NPOINTS) offers the
             // "Use as x'" button; the NANOMETERS text does not.
             assert_eq!(
                 painted
                     .iter()
-                    .filter(|t| t.text == tr!("workbook-metadata-use-as-x-prime"))
+                    .filter(|t| t.text.starts_with(&tr!("workbook-metadata-use-as-x-prime")))
                     .count(),
                 1,
                 "a single button: the numeric value"
