@@ -96,13 +96,22 @@ Rows without a valid X, Y or error value are ignored, and the window says how ma
 
 ## Output settings
 
-The **Output** block decides what is written and how the analysis is kept.
+The **Output** block decides what is written and how the analysis is kept. **Create** (or **Update**) always keeps the computed values, which you find again in the [Results pane](#the-results-pane); closing the window without it keeps nothing.
+
+### The results zone
+
+Under the preview, the window shows the computed values live, in the **Results** zone: one line per value (name, value, and its **±** uncertainty in its own column), with one column per series. A series that is still being computed shows **Calculating…**; the window stays usable. Below the table, the inputs used (the series, the reference column, the ranges) are plain text lines you can copy. Corrections, baselines and smoothing show no zone, only their warnings.
+
+To copy:
+
+- Select with the mouse, as in any text. The tabs between the cells are kept, so the selection pastes as a table in Excel.
+- Double-click a value, or click the copy icon beside it (**Copy the exact value**): the number alone, with a dot and all its digits, without unit or uncertainty.
+- **Copy All** copies the headers and the exact values. It pastes as a real table in Excel and Word.
 
 | Setting | Effect |
 |---|---|
 | **New column** / **Replace original data** | Corrections and smoothing only. See [Replacing the original data](#replacing-the-original-data). |
 | **Add to graph** | Plots the new columns on the graph that shows the curve, in the same undo step. Only shown when a graph plots the curve. If several graphs plot it, a list lets you choose. |
-| **Show** / **Keep in Results** | **Show** writes the columns only. **Keep in Results** also keeps the computed values in the [Results pane](#the-results-pane). Each analysis remembers your last choice. An analysis you have never run starts on the choice set in **File ▸ Preferences… ▸ General ▸ Values**. |
 | **Recalculate automatically** | Recalculates the columns whenever the source data change. When off, the columns are marked out of date instead. |
 | **Warn when R² is low** | Opens a dialog after the calculation when the R² of a fit is below 0.6. |
 
@@ -398,13 +407,13 @@ Creating, editing and deleting an analysis are steps of the history. <kbd>Ctrl</
 
 ## The Results pane
 
-When an analysis was created with **Keep in Results**, or when original data were replaced, a **Results** pane appears under the sheet. It is collapsed by default, as a banner with the count, for example **Results (3)**. Use the arrow (<img class="icon" src="../images/icons/caret-right.neutral.svg" alt=""> **Show the results**, <img class="icon" src="../images/icons/caret-down.neutral.svg" alt=""> **Hide the results**) to show or hide it.
+When a workbook holds an analysis that produces values (fit, integral, peaks, reconvolution, deconvolution), or when original data were replaced, a **Results** pane appears under the sheet. Corrections, baselines and smoothing are not listed, except for the **Restore Original Data** entry of a correction that replaced original data. It is collapsed by default, as a banner with the count, for example **Results (3)**. Use the arrow (<img class="icon" src="../images/icons/caret-right.neutral.svg" alt=""> **Show the results**, <img class="icon" src="../images/icons/caret-down.neutral.svg" alt=""> **Hide the results**) to show or hide it.
 
-When open, the pane has a list of analyses on the left and the detail on the right. The detail has one row per series and one column per value. The buttons **This sheet** and **Workbook** choose whether the list shows the current sheet or the whole workbook.
+When open, the pane has a list of analyses on the left and the detail on the right. The detail has one row per series and one column per value, each value followed by its **±** column when it has an uncertainty; the R² of a fit comes first. The values use the same copy gestures as the results zone, and **Copy All** copies the whole table. The buttons **This sheet** and **Workbook** choose whether the list shows the current sheet or the whole workbook.
 
 Each row of the list names the method and the place where it ran. An out-of-date analysis is marked `(out of date)`. For the selected analysis, the pane has **Edit Calculation…**, **Recalculate** and **Delete Calculation…**, which do the same as the column menu. For a correction that replaced original data, it shows the settings, the reference used (**Reference: …**) and the button **Restore Original Data**.
 
-If nothing is kept yet, the pane says **No kept results here. Run a calculation from the Analysis menu**.
+If nothing is listed yet, the pane says **No results here. Run a calculation from the Analysis menu**. A calculation from an older file that holds no values says **This calculation holds no values yet. Use Recalculate to fill them.**; **Recalculate** is then available even when the calculation is up to date.
 
 ## Scripting
 
