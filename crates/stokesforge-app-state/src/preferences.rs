@@ -283,7 +283,7 @@ struct PreferencesFile {
     /// Dialog box when the R² of a computation is very low (#288); missing: on.
     #[serde(default, deserialize_with = "lenient")]
     analysis_low_r2_dialog: Option<bool>,
-    /// Header rows of **new** workbooks: Metadata (shown by default) and x' (hidden
+    /// Header rows of **new** workbooks: Metadata (hidden by default since #565) and x' (hidden
     /// by default).
     #[serde(default, deserialize_with = "lenient")]
     workbook_show_metadata: Option<bool>,
@@ -489,7 +489,7 @@ impl Preferences {
                 .map_or(DEFAULT_AUTOSAVE_MINUTES, clamp_autosave_minutes),
             toolbars: file.toolbars,
             analysis_low_r2_dialog: file.analysis_low_r2_dialog.unwrap_or(true),
-            workbook_show_metadata: file.workbook_show_metadata.unwrap_or(true),
+            workbook_show_metadata: file.workbook_show_metadata.unwrap_or(false),
             workbook_show_x_prime: file.workbook_show_x_prime.unwrap_or(false),
             analysis_recent: read_recent_analyses(file.analysis_recent),
             dialogs: read_dialogs(file.dialogs),
@@ -889,7 +889,7 @@ impl Preferences {
     }
 
     /// The header rows a workbook shows when it opens: `(Metadata, x')`,
-    /// `(true, false)` by default.
+    /// `(false, false)` by default.
     pub fn workbook_header_rows(&self) -> (bool, bool) {
         (self.workbook_show_metadata, self.workbook_show_x_prime)
     }
@@ -1282,7 +1282,7 @@ mod tests {
     fn the_header_rows_are_written_and_read_back_without_losing_the_language() {
         let (_dir, path) = written(r#"{ "language": "fr" }"#);
         let mut preferences = Preferences::load_from(Some(path.clone()));
-        assert_eq!(preferences.workbook_header_rows(), (true, false));
+        assert_eq!(preferences.workbook_header_rows(), (false, false));
         preferences.save_workbook_header_rows(false, true).unwrap();
         assert_eq!(
             Preferences::load_from(preferences.path.clone()).workbook_header_rows(),

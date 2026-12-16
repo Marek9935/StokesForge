@@ -175,6 +175,8 @@ fn b2_round_trip_preserves_everything() {
                 display_format: "%.3f".into(),
                 formula: None,
                 file_metadata: Vec::new(),
+                original_header: Vec::new(),
+                note: String::new(),
                 import_source: None,
                 extension_notes: Default::default(),
             },

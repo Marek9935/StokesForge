@@ -821,14 +821,23 @@ pub enum Action {
         /// Sheet to refresh.
         sheet: NodeId,
     },
-    /// Opens the (read-only) window of the file metadata of
-    /// `column` — click on the "Metadata" row of the header.
+    /// Opens the "Note" window of `column` (#565): its read-only metadata and
+    /// the free note — click on the "Metadata" row of the header, or "Show
+    /// Metadata" in the right-click of a column.
     ViewColumnMetadata {
         /// Column whose metadata is viewed.
         column: NodeId,
     },
     /// Closes the metadata window.
     CloseColumnMetadata,
+    /// Writes the free note of `column` (#565), one undoable entry; nothing if
+    /// the text is unchanged.
+    SetColumnNote {
+        /// Column whose note is written.
+        column: NodeId,
+        /// The whole new text of the note.
+        note: String,
+    },
     /// Opens the window of the last 50 status bar messages (S-M6).
     OpenStatusHistory,
     /// Closes the message history window.
@@ -3047,8 +3056,17 @@ enum RelativeCopy {
 
 /// A column copied in full by Ctrl+Shift+C — see
 /// [`GridClipboard::FullColumns`].
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 struct FullColumnCopy {
+    /// What a paste writes into the target's metadata (#565): the plot role,
+    /// the display format, the metadata of the original file and the
+    /// original header lines. Not the import source (the target is not
+    /// refreshed from the source's file), not the extension notes, not the
+    /// free note. The system clipboard text does not carry them.
+    role: ColumnRole,
+    display_format: String,
+    file_metadata: Vec<stokesforge_core::MetaLine>,
+    original_header: Vec<stokesforge_core::MetaLine>,
     x_prime: String,
     long_name: String,
     unit: String,
@@ -5953,6 +5971,10 @@ impl AppState {
                     .map(|row| cell_copy_text_in(tree, column, row))
                     .collect();
                 FullColumnCopy {
+                    role: meta.role,
+                    display_format: meta.display_format.clone(),
+                    file_metadata: meta.file_metadata.clone(),
+                    original_header: meta.original_header.clone(),
                     x_prime: HeaderField::XPrime.text_of(tree, column, &meta),
                     long_name: meta.long_name,
                     unit: meta.unit,
@@ -7489,6 +7511,7 @@ impl AppState {
             Action::RefreshFromSource { sheet } => self.refresh_from_source(sheet),
             Action::ViewColumnMetadata { column } => self.metadata_view = Some(column),
             Action::CloseColumnMetadata => self.metadata_view = None,
+            Action::SetColumnNote { column, note } => self.set_column_note(column, note),
             Action::OpenStatusHistory => self.status_history_open = true,
             Action::CloseStatusHistory => self.status_history_open = false,
             Action::OpenLowR2List => self.low_r2_list_open = self.low_r2_total() > 0,
@@ -12790,7 +12813,6 @@ impl AppState {
             return;
         }
         let created = Self::plan_paste_columns(order_from_anchor.len(), columns.len());
-        let target_count = columns.len();
         // Starting field of the header to write: all of them in absolute, from
         // the anchored field (nothing above) in relative if the anchor is a
         // field, none (header dropped) in relative if the anchor is a cell.
@@ -12819,17 +12841,9 @@ impl AppState {
             (false, GridCursor::Data(_, row)) => row,
             _ => 0,
         };
-        let header_ops = header_from
-            .map(|from| HeaderField::COUNT - from)
-            .unwrap_or(0)
-            * target_count;
-        let body_ops = columns
-            .iter()
-            .take(target_count)
-            .filter(|c| !c.data.is_empty())
-            .count();
-        let grouped = header_ops + body_ops > 1 || created > 0;
-        if grouped && self.handle.begin_macro(MacroKind::PasteCells).is_err() {
+        // One more write per target for its metadata (#565): the paste is
+        // always grouped, the metadata and the values are one history entry.
+        if self.handle.begin_macro(MacroKind::PasteCells).is_err() {
             self.fail(tr!("error-paste-group"));
             return;
         }
@@ -12870,6 +12884,26 @@ impl AppState {
                 }
             }
         }
+        // The metadata the copy carries (#565) replaces the target's: the role,
+        // the display format and the original file's metadata. Read from the
+        // target as it is now (the header writes above changed it), one
+        // `SetColumnMeta` per target, inside the same macro.
+        for (&column, source) in targets.iter().zip(columns) {
+            let Some(mut meta) = self
+                .snapshot
+                .tree
+                .node(column)
+                .and_then(Node::as_column)
+                .map(|c| c.meta().clone())
+            else {
+                continue;
+            };
+            meta.role = source.role;
+            meta.display_format = source.display_format.clone();
+            meta.file_metadata = source.file_metadata.clone();
+            meta.original_header = source.original_header.clone();
+            self.execute(Command::SetColumnMeta { column, meta });
+        }
         for ((&column, source), outcome) in targets.iter().zip(columns).zip(&formula_outcomes) {
             // The column whose formula this paste just wrote is recomputed:
             // its frozen values would only be refused as read-only.
@@ -12889,11 +12923,9 @@ impl AppState {
             };
             let rows: Vec<Vec<String>> = source.data.iter().map(|v| vec![v.clone()]).collect();
             let (values, promoting) = value_block_from_tsv_column(kind, &rows, 0);
-            self.execute_pasted_cells(column, body_start, values, promoting, kind, grouped);
+            self.execute_pasted_cells(column, body_start, values, promoting, kind, true);
         }
-        if grouped {
-            self.end_grouped_macro();
-        }
+        self.end_grouped_macro();
         self.notice_columns_added(created);
         self.warn_dropped(0);
         // The other fields and the values are pasted, the status bar says what
@@ -13008,6 +13040,15 @@ impl AppState {
         };
         update(&mut meta);
         self.set_meta_dropping_formula_data(column, meta, false);
+    }
+
+    /// [`Action::SetColumnNote`] (#565): writes the free note of a column as one
+    /// undoable `SetColumnMeta`; an unchanged text writes nothing.
+    fn set_column_note(&mut self, column: NodeId, note: String) {
+        if self.column_meta(column).note == note {
+            return;
+        }
+        self.set_column_meta_field(column, |meta| meta.note = note);
     }
 
     /// At least one of the `columns` carries a formula.
@@ -15153,6 +15194,7 @@ mod tests {
             comment: "c".into(),
             formula: Some("A*2".into()),
             data: data.iter().map(|text| text.to_string()).collect(),
+            ..Default::default()
         };
         assert_eq!(
             transposed_clipboard(&GridClipboard::FullColumns(vec![

@@ -1426,8 +1426,16 @@ workbook-metadata-summary =
     .hint = Affiche les métadonnées du fichier
 workbook-metadata-use-as-x-prime = Utiliser comme x'
     .hint = Écrit cette valeur dans la ligne x' de la colonne
-workbook-metadata-title = Métadonnées du fichier
-workbook-metadata-title-named = Métadonnées — { $name }
+workbook-metadata-title = Note
+workbook-metadata-title-named = Note — { $name }
+workbook-metadata-copy = Copier
+    .hint = Copie les métadonnées sous forme de texte
+workbook-metadata-none = Aucune métadonnée
+workbook-original-column-names = Noms des colonnes
+workbook-note-label = Note
+column-show-metadata = Afficher les métadonnées
+    .hint = Ouvre la fenêtre Note de cette colonne : ses métadonnées et votre note
+    .disabled = Sélectionnez une seule colonne pour afficher ses métadonnées
 
 # Classeur : menu de colonne (type, rôle, tracé)
 column-role = Rôle

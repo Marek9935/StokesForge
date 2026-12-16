@@ -10231,6 +10231,60 @@ fn import_keeps_file_metadata_on_every_column() {
         .all(|(id, _)| state.tree().node(*id).unwrap().name() != "jasco"));
 }
 
+/// #565: the sub-header lines read as Long Name and Units, and the column
+/// names line, stay visible as the original header of each column after the
+/// user edits the long name; a hand-typed column has none.
+#[test]
+fn import_keeps_the_original_header_after_the_title_is_edited() {
+    let _recipes = isolate_recipe_store();
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let (_session, mut state) = start_demo(dir.path());
+    let book = book_named(state.tree(), "Book1");
+    let file = dir.path().join("spectra.csv");
+    std::fs::write(&file, "Wavelength;Absorbance\nnm;AU\nx;y\n1;2\n3;4\n").unwrap();
+    let mut recipe = ImportRecipe::new("Roles");
+    recipe.separator = Separator::Semicolon;
+    recipe.has_column_header_row = true;
+    recipe.header_layout = stokesforge_import::HeaderLayout {
+        main_header_lines: 0,
+        subheader_lines: 2,
+        auto_detect: false,
+    };
+    recipe.subheader_roles = stokesforge_import::SubheaderRoles {
+        long_name: Some(stokesforge_import::SubheaderLineRange::single(1)),
+        unit: Some(stokesforge_import::SubheaderLineRange::single(2)),
+        join_lines: true,
+        ..Default::default()
+    };
+    state.dispatch(Action::ImportFiles {
+        destination: ImportDestination::ActiveBook(book),
+        recipe,
+        paths: vec![file],
+    });
+    let sheet = sheet_named(state.tree(), "spectra");
+    let first = state.visible_columns(sheet)[0].0;
+    let pairs = |state: &AppState| -> Vec<(String, String)> {
+        state
+            .column_meta(first)
+            .original_header
+            .iter()
+            .map(|l| (l.key.clone(), l.value.clone()))
+            .collect()
+    };
+    let expected = vec![
+        ("Long Name".to_string(), "Wavelength".to_string()),
+        ("Units".to_string(), "nm".to_string()),
+        ("Column names".to_string(), "x".to_string()),
+    ];
+    assert_eq!(pairs(&state), expected);
+
+    state.begin_header_edit(first, HeaderField::LongName);
+    state.header_editing_mut().unwrap().buffer = "Edited title".to_string();
+    state.commit_header_edit();
+    assert_eq!(state.column_meta(first).long_name, "Edited title");
+    assert_eq!(pairs(&state), expected, "the original stays as read");
+}
+
 /// A column typed by hand has no metadata: empty cell.
 #[test]
 fn a_hand_made_column_has_no_file_metadata() {

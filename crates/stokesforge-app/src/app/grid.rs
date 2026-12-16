@@ -888,6 +888,22 @@ fn column_properties_menu(
     if let Some(menu) = &menu {
         grid_erase_section(ui, &mut sections, state, actions, sheet, menu);
     }
+    // Last, like the properties of an object (#565): the metadata of the
+    // column, hidden by default, one column at a time.
+    sections.section(ui, true, |ui| {
+        let single = (target_columns.len() == 1).then(|| target_columns[0]);
+        let response = ui
+            .add_enabled(
+                single.is_some(),
+                egui::Button::new(tr!("column-show-metadata")),
+            )
+            .on_hover_text(tr!("column-show-metadata", "hint"))
+            .on_disabled_hover_text(tr!("column-show-metadata", "disabled"));
+        if let (true, Some(column)) = (response.clicked(), single) {
+            actions.push(Action::ViewColumnMetadata { column });
+            ui.close();
+        }
+    });
 }
 
 /// Menu of a selection of **whole rows** of an x' sheet (#166): Plot and Send to

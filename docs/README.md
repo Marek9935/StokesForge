@@ -58,6 +58,7 @@ way and what it leaves open, especially on the test side. It will join
 |---|---|
 | [`feedback-2026-09-23-features.md`](work-packages/feedback-2026-09-23-features.md) | nine features to develop, with the decisions already made |
 | [`import-preview-plan.md`](work-packages/import-preview-plan.md) | import preview |
+| [`onlyoffice-plugin.md`](work-packages/onlyoffice-plugin.md) | OnlyOffice (#611): what was measured, the plugin-object design built and kept on `keep/611-onlyoffice-plugin`, and why `main` stops at #578 |
 | [`analysis-mockups.md`](work-packages/analysis-mockups.md) | mathematical processing (#181): mockups M1–M15 and choices of 2026-10-09, carried over into #181–#190 |
 
 **Bugs do not live there**: their state is tracked in the project's GitLab
