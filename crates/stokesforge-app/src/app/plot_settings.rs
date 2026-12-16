@@ -764,13 +764,14 @@ fn global_text_rows(form: &mut Form<'_>, spec: &mut PlotSpec) -> bool {
     });
     commit |= form.row(tr!("plot-general-text-scale"), |ui| {
         let mut percent = spec.text_scale.map(|scale| (scale * 100.0).round());
-        let field = auto_number_field(
+        let field = auto_number_field_effective(
             ui,
             "plot_general_text_scale",
             &mut percent,
             &quantities::TEXT_SCALE_PERCENT,
             // The size Auto stands for stays readable: « Auto (100) ».
             &tr!("common-auto-value", value = "100"),
+            Some(100.0),
         );
         field
             .response
@@ -2395,12 +2396,13 @@ fn width_row(
         value = crate::number_field::format_value(auto_bar_width, quantities::BAR_WIDTH.decimals)
     );
     form.row(tr!("plot-series-bar-width"), |ui| {
-        auto_number_field(
+        auto_number_field_effective(
             ui,
             "series_bar_width",
             &mut series.bar_width,
             &quantities::BAR_WIDTH,
             &hint,
+            Some(auto_bar_width),
         )
         .changed
     })

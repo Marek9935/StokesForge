@@ -894,6 +894,40 @@ mod tests {
         }
     }
 
+    /// #614: every text size field passes the size Auto stands for, so its
+    /// list opens on it. Witness: a field going back to `auto_number_field`.
+    #[test]
+    fn every_text_size_field_knows_its_effective_size() {
+        let sources = [
+            ("toolbar.rs", include_str!("toolbar.rs")),
+            ("app/plot_settings.rs", include_str!("app/plot_settings.rs")),
+            (
+                "app/color_bar_settings.rs",
+                include_str!("app/color_bar_settings.rs"),
+            ),
+            (
+                "app/graph_text_edit.rs",
+                include_str!("app/graph_text_edit.rs"),
+            ),
+        ];
+        for (name, source) in sources {
+            let production = source.split("#[cfg(test)]").next().unwrap();
+            let mut rest = production;
+            while let Some(at) = rest.find("auto_number_field") {
+                let tail = &rest[at..];
+                let call_end = tail.find(");").unwrap_or(tail.len());
+                let call = &tail[..call_end];
+                let is_import = call.starts_with("auto_number_field,")
+                    || call.starts_with("auto_number_field}")
+                    || call.starts_with("auto_number_field_effective");
+                if !is_import && call.contains("TEXT_FORMAT_SIZE") {
+                    panic!("{name}: a text size field without its effective size");
+                }
+                rest = &tail["auto_number_field".len()..];
+            }
+        }
+    }
+
     #[test]
     fn the_nearest_preset_is_highlighted() {
         assert_eq!(nearest_preset(&quantities::LINE_WIDTH, 1.4), 2);
