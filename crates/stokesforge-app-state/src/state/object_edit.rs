@@ -277,7 +277,7 @@ impl AppState {
             .load_decoded(project, Some(self.load_normaliser().0))
             .map_err(|error| errors::session::error_message(&error))?;
         self.start_untitled_project();
-        self.opened_figure_graph = Some(graph);
+        self.opened_figure_graphs = vec![graph];
         self.object_edit = Some(ObjectEdit {
             document,
             graph,
