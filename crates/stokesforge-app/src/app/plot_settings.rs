@@ -300,12 +300,12 @@ pub(super) fn column_metadata_window(
                 .max_height(ui.available_height() * 0.6)
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
+                    scroll_while_selecting(ui);
                     ui.add(
                         egui::TextEdit::multiline(&mut text)
                             .font(egui::TextStyle::Monospace)
                             .desired_width(f32::INFINITY)
-                            .margin(egui::Margin::symmetric(6, 2))
-                            .frame(egui::Frame::NONE),
+                            .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(6, 2))),
                     );
                     // Mini import picker (#164): a numeric value from the
                     // file can feed the x' row.
@@ -364,6 +364,35 @@ pub(super) fn column_metadata_window(
         }
         actions.push(Action::CloseColumnMetadata);
     }
+}
+
+/// Scrolls the area while a text selection is dragged past its top or
+/// bottom edge (egui does not do it for a read-only field): only when the
+/// press started inside the area.
+fn scroll_while_selecting(ui: &egui::Ui) {
+    let area = ui.clip_rect();
+    let (down, origin, pos) = ui.input(|i| {
+        (
+            i.pointer.primary_down(),
+            i.pointer.press_origin(),
+            i.pointer.latest_pos(),
+        )
+    });
+    let (true, Some(origin), Some(pos)) = (down, origin, pos) else {
+        return;
+    };
+    if !area.contains(origin) {
+        return;
+    }
+    let overshoot = if pos.y > area.bottom() {
+        pos.y - area.bottom()
+    } else if pos.y < area.top() {
+        pos.y - area.top()
+    } else {
+        return;
+    };
+    ui.scroll_with_delta(egui::vec2(0.0, -overshoot.clamp(-60.0, 60.0) * 0.5));
+    ui.ctx().request_repaint();
 }
 
 /// The metadata as columns of text for the read-only field: section titles
