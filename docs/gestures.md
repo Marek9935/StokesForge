@@ -155,15 +155,17 @@ thumbnail; the window is the **Open from Document** `Choice` of
 
 | Gesture | On | Effect |
 |---|---|---|
-| Click | row | ticks that row alone (the accent strip of a list row) |
-| Ctrl+click (Cmd on macOS) | row | toggles the tick of that row (#623) |
-| Shift+click | row | ticks the readable rows between the anchor and that row |
-| Click | box of a row | toggles its tick (a backup for the shortcuts); the box of a damaged row is disabled |
-| Double-click | row | opens that graph alone, whatever the ticks (unsaved-work question first) |
-| Space | list | toggles the tick of the focused row |
-| ↑, ↓ | list | moves the focus to the previous or next readable row, without wrapping; ticks nothing |
-| Check All, Check None | footer | ticks every readable row, or none |
-| Enter, Esc | window | Open the ticked rows (greyed while none is ticked), Cancel |
+| Click | row | selects that row alone (the highlight of a list row) |
+| Ctrl+click (Cmd on macOS) | row | toggles the selection of that row (#623) |
+| Shift+click | row | selects the readable rows between the anchor and that row |
+| Double-click | row | adds that graph alone to the current project, whatever the selection |
+| Space | list | toggles the selection of the focused row |
+| ↑, ↓ | list | selects the previous or next readable row alone, without wrapping |
+| Select All, Select None | footer | selects every readable row, or none |
+| Enter, Esc | window | Open the selected rows (greyed while none is selected), Cancel |
+
+There is no box on a row: a selected row is highlighted like a Project Manager
+row, a damaged row is never selected (Ctrl, Shift and Select All skip it).
 
 ## The trees: Object Manager and Project Manager
 

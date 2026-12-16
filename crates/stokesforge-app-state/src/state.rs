@@ -1768,25 +1768,23 @@ pub enum Action {
     ConfirmRecoveryDelete(bool),
     /// Closes the recovery window: each remaining copy is ignored.
     CloseRecovery,
-    /// A plain click on a row of the list of the graphs of an Office document
-    /// (#578): that row alone is ticked. A damaged row cannot be chosen.
+    /// A plain click, ↑ or ↓ on a row of the list of the graphs of an Office
+    /// document (#578): that row alone is selected. A damaged row cannot be
+    /// chosen.
     SelectDocumentGraph(usize),
-    /// Ctrl+click, the box or Space on a row of that list: toggles its tick
+    /// Ctrl+click or Space on a row of that list: toggles its selection
     /// (#623).
     ToggleDocumentGraph(usize),
-    /// Shift+click on a row of that list: ticks the readable rows between the
-    /// anchor and it (#623).
+    /// Shift+click on a row of that list: selects the readable rows between
+    /// the anchor and it (#623).
     SelectDocumentGraphRange(usize),
-    /// ↑ and ↓ in that list: moves the keyboard focus, ticks nothing (#623).
-    FocusDocumentGraph(usize),
-    /// Check All (`true`) or Check None (`false`) of that list (#623).
-    CheckAllDocumentGraphs(bool),
-    /// Opens the ticked rows of that list into one new untitled project,
-    /// behind the same "Save?" question as File ▸ Open (#623).
+    /// Select All (`true`) or Select None (`false`) of that list (#623).
+    SelectAllDocumentGraphs(bool),
+    /// Adds the selected rows of that list to the current project, in one undo
+    /// step and with no question about unsaved work (#623).
     OpenDocumentGraphs,
-    /// Opens one row of that list alone (double-click), whatever the ticks, as
-    /// a new untitled project, behind the same "Save?" question as File ▸
-    /// Open (#578).
+    /// Adds one row of that list alone (double-click), whatever the selection,
+    /// to the current project, like [`Action::OpenDocumentGraphs`] (#578).
     OpenDocumentGraph(usize),
     /// Closes the list of the graphs of an Office document (#578).
     CloseDocumentGraphs,
@@ -2510,9 +2508,6 @@ pub enum UnsavedGesture {
     Quit,
     /// Recovery (#317): the backup copy to open.
     OpenRecovery(PathBuf),
-    /// An Office document (#578): the graph chosen in its list, or its only
-    /// graph.
-    OpenDocumentGraph,
 }
 
 /// The answer to the "Discard Changes · Cancel · Save" dialog (S-F4).
@@ -7156,11 +7151,12 @@ impl AppState {
             | Action::OpenProject { .. }
             | Action::Load
             | Action::RecoveryOpen(_)
-            | Action::OpenDocumentGraph(_)
-            | Action::OpenDocumentGraphs
                 if self.object_linked() =>
             {
                 self.fail(tr!("disabled-object-edit-replace"));
+            }
+            Action::OpenDocumentGraph(_) | Action::OpenDocumentGraphs if self.object_linked() => {
+                self.fail(tr!("disabled-object-edit-add-graphs"));
             }
             Action::Load => {
                 self.load();
@@ -7173,7 +7169,7 @@ impl AppState {
                 pending_edits,
             } => {
                 if self.is_document_file(Path::new(&path)) {
-                    self.open_document_file(Path::new(&path), pending_edits);
+                    self.open_document_file(Path::new(&path));
                 } else if !is_figure_path(Path::new(&path)) || self.check_figure(Path::new(&path)) {
                     self.request_unsaved(UnsavedGesture::Open(path), pending_edits);
                 }
@@ -8112,10 +8108,9 @@ impl AppState {
             Action::SelectDocumentGraph(index) => self.select_document_graph(index),
             Action::ToggleDocumentGraph(index) => self.toggle_document_graph(index),
             Action::SelectDocumentGraphRange(index) => self.select_document_graph_range(index),
-            Action::FocusDocumentGraph(index) => self.focus_document_graph(index),
-            Action::CheckAllDocumentGraphs(ticked) => self.check_all_document_graphs(ticked),
-            Action::OpenDocumentGraphs => self.request_open_document_graphs(),
-            Action::OpenDocumentGraph(index) => self.request_open_document_graph(index),
+            Action::SelectAllDocumentGraphs(selected) => self.select_all_document_graphs(selected),
+            Action::OpenDocumentGraphs => self.add_selected_document_graphs(),
+            Action::OpenDocumentGraph(index) => self.add_document_graph(index),
             Action::CloseDocumentGraphs => self.close_document_graphs(),
             Action::SetSvgTextMode(mode) => {
                 if let Err(error) = self.object_manager_preferences.save_svg_text_mode(mode) {
@@ -11086,7 +11081,6 @@ impl AppState {
         let gesture = self.unsaved_pending.take();
         if choice == UnsavedChoice::Cancel {
             self.after_save = None;
-            self.document_open_cancelled();
             return;
         }
         let Some(gesture) = gesture else {
@@ -11114,7 +11108,6 @@ impl AppState {
                 self.quit_ready = true;
             }
             UnsavedGesture::OpenRecovery(path) => self.open_recovery(path),
-            UnsavedGesture::OpenDocumentGraph => self.open_document_graph(),
         }
     }
 

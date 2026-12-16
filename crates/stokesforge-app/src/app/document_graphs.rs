@@ -2,19 +2,18 @@
 //! of a `.docx`, `.pptx`, `.odt` or `.odp` that holds several graphs.
 //!
 //! A `Choice` window (a pick among rows, `[Cancel] [Open]`, no field to fill
-//! in), Large (S-F11). One row per graph: its box, its thumbnail, drawn from
-//! the data, its name, then dimmed the slide and the number of copies. Several
-//! rows can be ticked and open together into one project (#623): the rows
-//! answer like the Project Manager (a click ticks that row alone, Ctrl+click
-//! toggles one, Shift+click ticks a range), the box toggles a row (a backup for
-//! people who do not know the shortcuts), Space toggles the focused row, ↑ and
-//! ↓ move the focus, Enter opens the ticked rows and Esc cancels. A
-//! double-click opens that row alone, whatever the ticks. Check All and Check
-//! None sit in the footer. Open stays greyed, with its reason, while nothing is
-//! ticked. A graph that cannot be read is greyed with its reason, its box
-//! disabled. The list comes from `AppState::document_graphs`; the window
-//! decides nothing. Reference twin: the tree of `origin_import.rs` (boxes,
-//! Check All) and `stale_export.rs` (nature).
+//! in), Large (S-F11). One row per graph: its thumbnail, drawn from the data,
+//! its name, then dimmed the slide and the number of copies. Several rows can
+//! be selected and added together to the current project (#623): the rows
+//! answer like the Project Manager (a click selects that row alone, Ctrl+click
+//! toggles one, Shift+click selects a range, ↑ and ↓ move the selection), Space
+//! toggles the focused row, Enter adds the selected rows and Esc cancels. A
+//! double-click adds that row alone, whatever the selection. Select All and
+//! Select None sit in the footer. Open stays greyed, with its reason, while
+//! nothing is selected. A graph that cannot be read is greyed with its reason
+//! and cannot be selected. The list comes from `AppState::document_graphs`; the
+//! window decides nothing. Reference twin: the tree of `origin_import.rs`
+//! (Check All) and `stale_export.rs` (nature).
 
 use eframe::egui;
 
@@ -31,8 +30,6 @@ const ROW_HEIGHT: f32 = 76.0;
 const THUMB: egui::Vec2 = egui::vec2(96.0, 64.0);
 /// Margin around the thumbnail and gap before the text.
 const MARGIN: f32 = 6.0;
-/// Width the box takes at the left of a row.
-const BOX_WIDTH: f32 = 22.0;
 
 /// The textures of the thumbnails of the document showing, kept in the egui
 /// memory under the serial of its opening.
@@ -74,7 +71,7 @@ pub(super) fn document_graphs_window(
         .collect();
     if let Some(step) = read_step(ctx) {
         if let Some(next) = super::list_row::neighbour(&selectable, view.focus, step) {
-            actions.push(Action::FocusDocumentGraph(next));
+            actions.push(Action::SelectDocumentGraph(next));
         }
     }
     if ctx.input_mut(|input| input.consume_shortcut(&super::shortcuts::KEY_SPACE)) {
@@ -85,7 +82,7 @@ pub(super) fn document_graphs_window(
     let accept_label = tr!("document-graphs-open");
     let accept_hint = tr!("document-graphs-open", "hint");
     let reason = if view.any_readable {
-        tr!("document-graphs-none-ticked")
+        tr!("document-graphs-none-selected")
     } else {
         tr!("document-graphs-none-selectable")
     };
@@ -96,21 +93,21 @@ pub(super) fn document_graphs_window(
         egui::Id::new("stokesforge_document_graphs"),
         &tr!("document-graphs-title"),
         DialogNature::Choice(PlainSize::Class(SizeClass::Large)),
-        DialogFooter::gated(&accept_label, &accept_hint, view.ticked > 0, &reason),
+        DialogFooter::gated(&accept_label, &accept_hint, view.selected > 0, &reason),
         |ui| {
             if ui
-                .button(tr!("document-graphs-check-all"))
-                .on_hover_text(tr!("document-graphs-check-all", "hint"))
+                .button(tr!("document-graphs-select-all"))
+                .on_hover_text(tr!("document-graphs-select-all", "hint"))
                 .clicked()
             {
-                footer_requested.push(Action::CheckAllDocumentGraphs(true));
+                footer_requested.push(Action::SelectAllDocumentGraphs(true));
             }
             if ui
-                .button(tr!("document-graphs-check-none"))
-                .on_hover_text(tr!("document-graphs-check-none", "hint"))
+                .button(tr!("document-graphs-select-none"))
+                .on_hover_text(tr!("document-graphs-select-none", "hint"))
                 .clicked()
             {
-                footer_requested.push(Action::CheckAllDocumentGraphs(false));
+                footer_requested.push(Action::SelectAllDocumentGraphs(false));
             }
         },
         |ui| {
@@ -143,7 +140,7 @@ pub(super) fn document_graphs_window(
     match outcome {
         DialogOutcome::Open => {}
         DialogOutcome::Accept => {
-            if view.ticked > 0 {
+            if view.selected > 0 {
                 actions.push(Action::OpenDocumentGraphs);
             }
         }
@@ -215,9 +212,9 @@ fn decode_png(bytes: &[u8]) -> Option<egui::ColorImage> {
     Some(egui::ColorImage::from_rgba_unmultiplied(size, &icon.rgba))
 }
 
-/// One row: the box, the thumbnail, the name, then the slide and the copies,
+/// One row: the thumbnail, the name, then the slide and the copies,
 /// dimmed. A row that cannot be read is greyed, says why on hover and does not
-/// answer (its box is disabled).
+/// answer. A selected row is highlighted like a Project Manager row.
 fn paint_row(
     ui: &mut egui::Ui,
     index: usize,
@@ -234,7 +231,7 @@ fn paint_row(
         egui::Sense::hover()
     };
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, ROW_HEIGHT), sense);
-    let selected = row.ticked;
+    let selected = row.selected;
     let name = if readable {
         row.name.to_owned()
     } else {
@@ -247,25 +244,9 @@ fn paint_row(
     if focused || response.has_focus() {
         paint_focus_outline(ui, rect);
     }
-    // The box, over the row: it takes its own clicks.
-    let box_rect = egui::Rect::from_center_size(
-        egui::pos2(rect.left() + MARGIN + BOX_WIDTH / 2.0, rect.center().y),
-        egui::vec2(BOX_WIDTH, BOX_WIDTH),
-    );
-    let mut ticked = row.ticked;
-    // In a child ui: `ui.put` would move the list's cursor back to the box's
-    // bottom, and the next row would overlap this one.
-    let mut box_ui = ui.new_child(egui::UiBuilder::new().max_rect(box_rect));
-    let tick = box_ui
-        .add_enabled(readable, egui::Checkbox::without_text(&mut ticked))
-        .on_disabled_hover_text(tr!("disabled-document-graph-unreadable"))
-        .on_hover_text(tr!("document-graphs-box-hint"));
-    if tick.changed() {
-        requested.push(Action::ToggleDocumentGraph(index));
-    }
     // The thumbnail, centred in its box, over a light frame.
     let frame = egui::Rect::from_min_size(
-        rect.min + egui::vec2(MARGIN + BOX_WIDTH + 3.0, (ROW_HEIGHT - THUMB.y) / 2.0),
+        rect.min + egui::vec2(MARGIN, (ROW_HEIGHT - THUMB.y) / 2.0),
         THUMB,
     );
     ui.painter().rect_stroke(
@@ -516,25 +497,8 @@ mod tests {
         output
     }
 
-    /// Where the box of the row whose name is `name` sits: left of its
-    /// thumbnail, at the middle of the row.
-    fn box_of(output: &egui::FullOutput, name: &str) -> egui::Pos2 {
-        let at = output
-            .shapes
-            .iter()
-            .find_map(|painted| match &painted.shape {
-                egui::Shape::Text(text) if text.galley.job.text == name => Some(text.pos),
-                _ => None,
-            })
-            .expect("the name is painted");
-        egui::pos2(
-            at.x - (BOX_WIDTH / 2.0 + 3.0 + THUMB.x + MARGIN * 2.0),
-            at.y + 26.0,
-        )
-    }
-
-    /// A plain click on a row ticks it alone, Ctrl+click toggles it, Shift+click
-    /// ticks a range; a damaged row answers nothing. Witness: ignore the
+    /// A plain click on a row selects it alone, Ctrl+click toggles it,
+    /// Shift+click selects a range; a damaged row answers nothing. Witness: ignore the
     /// modifiers, or let the damaged row answer.
     #[test]
     fn the_row_clicks_follow_the_project_manager() {
@@ -560,50 +524,31 @@ mod tests {
         );
     }
 
-    /// The box toggles its row (a backup for the shortcuts); the box of a
-    /// damaged row is disabled. Witness: leave the box out, or enable it for
-    /// the damaged row.
+    /// Open is greyed while nothing is selected, even on Enter; selected, it
+    /// adds the selected rows (button and Enter); Esc cancels; Select All and
+    /// Select None are in the footer. Witness: gate on the focus instead of the
+    /// selection.
     #[test]
-    fn the_box_toggles_its_row_and_the_damaged_box_is_inert() {
-        let dir = tempfile::tempdir().unwrap();
-        let (_session, state) = bench(dir.path());
-        let ctx = context();
-        let output = settled(&ctx, &state);
-        let none = egui::Modifiers::NONE;
-        let beta = box_of(&output, "Beta");
-        assert_eq!(
-            click_with(&ctx, &state, beta, none),
-            [Action::ToggleDocumentGraph(1)]
-        );
-        let damaged = box_of(&output, &tr!("document-graphs-damaged"));
-        assert_eq!(click_with(&ctx, &state, damaged, none), []);
-    }
-
-    /// Open is greyed while nothing is ticked, even on Enter; ticked, it opens
-    /// the ticked rows (button and Enter); Esc cancels; Check All and Check
-    /// None are in the footer. Witness: gate on the focus instead of the
-    /// ticks.
-    #[test]
-    fn open_needs_a_tick_and_the_footer_checks_all_or_none() {
+    fn open_needs_a_selection_and_the_footer_selects_all_or_none() {
         let dir = tempfile::tempdir().unwrap();
         let (_session, mut state) = bench(dir.path());
         let ctx = context();
         let shown = texts(&settled(&ctx, &state).shapes);
         let open = text_exact(&shown, &tr!("document-graphs-open")).center;
-        let check_all = text_exact(&shown, &tr!("document-graphs-check-all")).center;
-        let check_none = text_exact(&shown, &tr!("document-graphs-check-none")).center;
+        let check_all = text_exact(&shown, &tr!("document-graphs-select-all")).center;
+        let check_none = text_exact(&shown, &tr!("document-graphs-select-none")).center;
         let none = egui::Modifiers::NONE;
         assert_eq!(click_with(&ctx, &state, open, none), [], "greyed");
         assert_eq!(asked(&ctx, &state, vec![key(egui::Key::Enter)]), []);
         assert_eq!(
             click_with(&ctx, &state, check_all, none),
-            [Action::CheckAllDocumentGraphs(true)]
+            [Action::SelectAllDocumentGraphs(true)]
         );
         assert_eq!(
             click_with(&ctx, &state, check_none, none),
-            [Action::CheckAllDocumentGraphs(false)]
+            [Action::SelectAllDocumentGraphs(false)]
         );
-        state.dispatch(Action::CheckAllDocumentGraphs(true));
+        state.dispatch(Action::SelectAllDocumentGraphs(true));
         settled(&ctx, &state);
         assert_eq!(
             click_with(&ctx, &state, open, none),
@@ -619,10 +564,11 @@ mod tests {
         );
     }
 
-    /// Space toggles the focused row, ↓ and ↑ move the focus over the readable
-    /// rows and tick nothing. Witness: let the arrows tick.
+    /// Space toggles the focused row, ↓ and ↑ select the next readable row
+    /// alone (never a damaged one). Witness: let the arrows add to the
+    /// selection, or leave Space out.
     #[test]
-    fn space_toggles_the_focus_and_the_arrows_move_it() {
+    fn space_toggles_the_focus_and_the_arrows_select() {
         let dir = tempfile::tempdir().unwrap();
         let (_session, state) = bench(dir.path());
         let ctx = context();
@@ -634,7 +580,7 @@ mod tests {
         );
         assert_eq!(
             asked(&ctx, &state, vec![key(egui::Key::ArrowDown)]),
-            [Action::FocusDocumentGraph(2)]
+            [Action::SelectDocumentGraph(2)]
         );
     }
 
