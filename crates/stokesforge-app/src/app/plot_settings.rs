@@ -266,7 +266,10 @@ pub(super) fn column_metadata_window(
         InteractiveSize::Class(SizeClass::Medium),
         |ui| {
             ui.horizontal(|ui| {
-                ui.label(crate::theme::table_header(tr!("common-metadata")));
+                ui.add(
+                    egui::Label::new(crate::theme::table_header(tr!("common-metadata")))
+                        .selectable(false),
+                );
                 if ui
                     .small_button(tr!("workbook-metadata-copy"))
                     .on_hover_text(tr!("workbook-metadata-copy", "hint"))
@@ -282,52 +285,61 @@ pub(super) fn column_metadata_window(
                 .max_height(ui.available_height() * 0.6)
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
-                    egui::Grid::new("stokesforge_column_metadata_grid")
-                        .num_columns(3)
-                        .striped(true)
-                        .show(ui, |ui| {
-                            for (index, line) in lines.iter().enumerate() {
-                                if line.is_section() {
-                                    ui.add(
-                                        egui::Label::new(crate::theme::table_header(&line.key))
-                                            .selectable(true),
-                                    );
-                                    ui.label("");
-                                } else if line.key.is_empty() {
-                                    ui.label("");
-                                    ui.add(egui::Label::new(&line.value).selectable(true));
-                                } else {
-                                    let key = if line_is_original[index] {
-                                        original_header_label(&line.key)
+                    scroll_while_selecting(ui);
+                    // A little room on the left, so the first letter of a
+                    // row can be picked by a drag.
+                    ui.horizontal_top(|ui| {
+                        ui.add_space(6.0);
+                        egui::Grid::new("stokesforge_column_metadata_grid")
+                            .num_columns(3)
+                            .striped(true)
+                            .show(ui, |ui| {
+                                for (index, line) in lines.iter().enumerate() {
+                                    if line.is_section() {
+                                        ui.add(
+                                            egui::Label::new(crate::theme::table_header(&line.key))
+                                                .selectable(true),
+                                        );
+                                        ui.label("");
+                                    } else if line.key.is_empty() {
+                                        ui.label("");
+                                        ui.add(egui::Label::new(&line.value).selectable(true));
                                     } else {
-                                        line.key.clone()
-                                    };
-                                    ui.add(egui::Label::new(&key).selectable(true));
-                                    ui.add(egui::Label::new(&line.value).selectable(true));
+                                        let key = if line_is_original[index] {
+                                            original_header_label(&line.key)
+                                        } else {
+                                            line.key.clone()
+                                        };
+                                        ui.add(egui::Label::new(&key).selectable(true));
+                                        ui.add(egui::Label::new(&line.value).selectable(true));
+                                    }
+                                    // Mini import picker (#164): a numeric value
+                                    // from the file can feed the x' row.
+                                    if !line.key.is_empty()
+                                        && matches!(parse_x_prime(&line.value), Ok(Some(_)))
+                                        && ui
+                                            .small_button(tr!("workbook-metadata-use-as-x-prime"))
+                                            .on_hover_text(tr!(
+                                                "workbook-metadata-use-as-x-prime",
+                                                "hint"
+                                            ))
+                                            .clicked()
+                                    {
+                                        actions.push(Action::SetColumnXPrime {
+                                            column,
+                                            text: line.value.clone(),
+                                        });
+                                    }
+                                    ui.end_row();
                                 }
-                                // Mini import picker (#164): a numeric value
-                                // from the file can feed the x' row.
-                                if !line.key.is_empty()
-                                    && matches!(parse_x_prime(&line.value), Ok(Some(_)))
-                                    && ui
-                                        .small_button(tr!("workbook-metadata-use-as-x-prime"))
-                                        .on_hover_text(tr!(
-                                            "workbook-metadata-use-as-x-prime",
-                                            "hint"
-                                        ))
-                                        .clicked()
-                                {
-                                    actions.push(Action::SetColumnXPrime {
-                                        column,
-                                        text: line.value.clone(),
-                                    });
-                                }
-                                ui.end_row();
-                            }
-                        });
+                            });
+                    });
                 });
             ui.add_space(ui.spacing().item_spacing.y);
-            ui.label(crate::theme::table_header(tr!("workbook-note-label")));
+            ui.add(
+                egui::Label::new(crate::theme::table_header(tr!("workbook-note-label")))
+                    .selectable(false),
+            );
             // The text being typed lives in the egui memory until the field
             // loses the focus; only then is it written (one history entry).
             let mut draft: String = ui
@@ -359,6 +371,35 @@ pub(super) fn column_metadata_window(
         }
         actions.push(Action::CloseColumnMetadata);
     }
+}
+
+/// Scrolls the area while a text selection is dragged past its top or
+/// bottom edge (egui does not do it for selectable labels): only when the
+/// press started inside the area.
+fn scroll_while_selecting(ui: &egui::Ui) {
+    let area = ui.clip_rect();
+    let (down, origin, pos) = ui.input(|i| {
+        (
+            i.pointer.primary_down(),
+            i.pointer.press_origin(),
+            i.pointer.latest_pos(),
+        )
+    });
+    let (true, Some(origin), Some(pos)) = (down, origin, pos) else {
+        return;
+    };
+    if !area.contains(origin) {
+        return;
+    }
+    let overshoot = if pos.y > area.bottom() {
+        pos.y - area.bottom()
+    } else if pos.y < area.top() {
+        pos.y - area.top()
+    } else {
+        return;
+    };
+    ui.scroll_with_delta(egui::vec2(0.0, -overshoot.clamp(-60.0, 60.0) * 0.5));
+    ui.ctx().request_repaint();
 }
 
 /// The metadata of a column as text for the clipboard: one line per key,
