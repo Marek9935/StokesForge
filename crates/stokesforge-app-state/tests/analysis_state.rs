@@ -383,6 +383,8 @@ fn ok_always_keeps_the_values() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = setup(dir.path());
     open(&mut s, Preset::Fit(Model::Linear));
+    // No automatic recalculation: the values come from the draft alone.
+    s.state.analysis_form_mut().unwrap().auto_recalc = false;
     s.state.dispatch(Action::ApplyAnalysis);
     let tree = s.state.tree().clone();
     let calc = tree.calculations().values().next().expect("a calculation");
