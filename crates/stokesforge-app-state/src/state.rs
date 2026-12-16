@@ -9800,6 +9800,8 @@ impl AppState {
     /// formula column, so nothing is frozen then and the axes stay Auto, to
     /// freeze at the next command.
     fn freeze_auto_ranges(&self, spec: &mut PlotSpec) {
+        // The base depends on no data: written even during a recalculation (#634).
+        crate::frame_sizes::freeze_base(spec);
         if self.recalc_since.is_some() && self.handle.recalc_running().is_some() {
             return;
         }

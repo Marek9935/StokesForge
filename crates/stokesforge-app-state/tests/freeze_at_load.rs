@@ -26,6 +26,10 @@ struct Fixture {
 }
 
 fn write_file(dir: &Path, auto: bool, stale_formula: bool) -> Fixture {
+    write_file_with(dir, auto, stale_formula, true)
+}
+
+fn write_file_with(dir: &Path, auto: bool, stale_formula: bool, with_base: bool) -> Fixture {
     let mut project = Project::new("Old").expect("project");
     let root = project.root();
     let book = project.add_workbook(root, Some("Book1")).expect("book");
@@ -77,8 +81,12 @@ fn write_file(dir: &Path, auto: bool, stale_formula: bool) -> Fixture {
         panel.bottom = written(1.0, 3.0);
         panel.left = written(3.0, 7.0);
     }
+    // A file that already holds its base (#634) has nothing left to fix when
+    // its axes are written; one without it is fixed at opening, see
+    // `an_old_file_without_a_base_is_given_one_at_opening`.
     let spec = PlotSpec {
         panels: Panels::new(vec![panel]),
+        base: (!auto && with_base).then_some(stokesforge_plot::GraphBase::CURRENT),
         ..PlotSpec::default()
     };
     let graph = project
@@ -174,6 +182,19 @@ fn a_file_with_no_auto_axis_opens_unmodified_and_silent() {
         Some(StatusLevel::Warning),
         "no message"
     );
+}
+
+/// #634: an old file with no base is given one at opening (today's constants,
+/// like the ranges: no history, the project is marked modified). Witness: the
+/// call dropped from `freeze_loaded_graphs`.
+#[test]
+fn an_old_file_without_a_base_is_given_one_at_opening() {
+    let dir = tempfile::tempdir().expect("dir");
+    let fixture = write_file_with(dir.path(), false, false, false);
+    let (_session, mut state) = open(dir.path(), &fixture);
+    let spec = state.plot_spec(fixture.graph).expect("spec");
+    assert_eq!(spec.base, Some(stokesforge_plot::GraphBase::CURRENT));
+    assert!(modified(&mut state));
 }
 
 /// The ranges read the values the opening recalculation has just written, not

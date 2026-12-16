@@ -1079,6 +1079,31 @@ did not move.** A 1.1 reader that saves the file again drops them without a
 message. Witness `tests/witnesses/v1/project.stf` regenerated with non-default
 values (`v1-before-themes` still reads back).
 
+## The base of a graph: additive field (#634)
+
+No purely automatic value stays in the file. `PlotSpecRecord` gains `base`
+(`GraphBaseRecord`: the four text sizes title / layer title / axis title /
+label and the four legend metrics frame width, row gap, column gap, swatch
+length), `#[serde(default, skip_serializing_if = "Option::is_none")]`: absent =
+no base, not written when absent, so a file without it is byte-identical to
+before. A graph with no base is drawn with today's constants (the pixels of
+the previous version) and is given its base, equal to those constants, at
+creation (`AppState::with_fixed_frames`, `pyst`'s `bridge::freeze_ranges`) and
+at opening for an old file (the load normaliser,
+`frame_sizes::freeze_loaded_graphs`, which marks the project modified like the
+ranges of #529). Three levels decide what is drawn: a value set by hand, then
+the graph-level setting (`text_font`, `text_scale`, `text_color`,
+`axes_color`), then this base, then (no base) the constant. A text on Auto keeps
+following the graph scale; only the built-in size it started from is read from
+the base. Hostile numbers (NaN, 1e30, negative) are bounded on reading
+(`GraphBase::sanitized`, invariant 10). The base is never part of a theme
+(`theme_family::every_field_has_a_family`: « never »). The ends of a colour-bar
+segment left on Auto are written like the axis ranges (data-dependent: never
+during a recalculation). **`FORMAT_VERSION` did not move.** A 1.2 reader that
+saves the file again drops the base without a message. Witness
+`tests/witnesses/v1/project.stf` regenerated with a base off the constants
+(`v1-before-graph-base` still reads back, `graph-payload-v1` too).
+
 ## Graph payload (#576)
 
 The data a copied figure carries inside its SVG or PNG bytes

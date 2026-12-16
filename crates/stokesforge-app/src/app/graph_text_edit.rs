@@ -569,6 +569,7 @@ pub(super) fn annotation_editor_ui(
         editor.draft.resolved_size(stokesforge_plot::GraphText {
             family: None,
             scale: text_scale,
+            base: None,
         }),
         view.display_scale().unwrap_or(1.0),
     );
@@ -759,6 +760,7 @@ fn size_hint(draft: &stokesforge_plot::AnnotationSpec, text_scale: f64) -> Strin
     let drawn = draft.resolved_size(stokesforge_plot::GraphText {
         family: None,
         scale: text_scale,
+        base: None,
     });
     format!(
         "{} ({})",

@@ -4,6 +4,7 @@ use std::ops::Deref;
 
 use stokesforge_id::NodeId;
 
+use crate::graph_base::GraphBase;
 use crate::panel::{FreePage, PanelSpec};
 use crate::series::SeriesSpec;
 use crate::text_anchor::TextAnchor;
@@ -291,6 +292,11 @@ pub struct PlotSpec {
     /// Text scale (#545): multiplier of every Auto size; `None` = 100 %.
     /// Read through [`PlotSpec::graph_text`], which sanitizes it.
     pub text_scale: Option<f64>,
+    /// The base of the graph (#634): the value every Auto field starts from,
+    /// written in the file at creation (and at opening for an old file). `None`
+    /// = no base yet, today's constants are used. Read through
+    /// [`PlotSpec::graph_text`], which sanitizes it.
+    pub base: Option<GraphBase>,
 }
 
 /// The empty space between the outer cells of a regular grid and the edge of
@@ -390,7 +396,7 @@ impl PlotSpec {
 
     /// The graph-wide text settings, sanitized (#545): a blank family is none,
     /// a missing or non-finite scale is 100 %, any other is clamped to
-    /// [`GraphText::SCALE_RANGE`].
+    /// [`GraphText::SCALE_RANGE`]. The stored base (#634) is sanitized too.
     pub fn graph_text(&self) -> GraphText<'_> {
         let family = self.text_font.trim();
         GraphText {
@@ -401,7 +407,28 @@ impl PlotSpec {
                 .map_or(1.0, |scale| {
                     scale.clamp(GraphText::SCALE_RANGE.0, GraphText::SCALE_RANGE.1)
                 }),
+            base: self.base.map(|base| base.sanitized()),
         }
+    }
+
+    /// Writes the base (#634) if the graph has none: today's constants, so
+    /// the graph is drawn exactly as before and a later version that changes a
+    /// constant cannot move it. `true` if something was written. Called where
+    /// a spec is created or changed by a command, and by the load normaliser;
+    /// data-independent, so it is also safe during a recalculation.
+    pub fn fix_base(&mut self) -> bool {
+        if self.base.is_some() {
+            return false;
+        }
+        self.base = Some(GraphBase::CURRENT);
+        true
+    }
+
+    /// The base the Auto fields of this graph start from (#634): the stored
+    /// one, sanitized, else today's constants.
+    pub fn base_in_use(&self) -> GraphBase {
+        self.base
+            .map_or(GraphBase::CURRENT, |base| base.sanitized())
     }
 
     /// [`PlotSpec::grid_slack`] made usable (see [`GridSlack::sanitized`]);
@@ -608,6 +635,7 @@ impl Default for PlotSpec {
             grid_slack: None,
             text_font: String::new(),
             text_scale: None,
+            base: None,
         }
     }
 }

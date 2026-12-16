@@ -689,6 +689,7 @@ fn every_field_has_a_family(
         grid_slack: _,      // SizeAndPage (grid)
         text_font: _,       // TitleFonts (#545)
         text_scale: _,      // TitleFonts (#545)
+        base: _,            // never: the software's defaults of this graph, not a style (#634)
     } = plot;
     let PanelSpec {
         title: _,         // Texts

@@ -199,10 +199,19 @@ pub fn freeze_auto_ranges(
     measurer: &TextMeasurer,
     choice: &stokesforge_render::FontChoice,
 ) -> Result<bool, SvgError> {
+    let open_bar = |p: &stokesforge_plot::PanelSpec| {
+        p.color_bar.as_ref().is_some_and(|bar| {
+            bar.visible
+                && bar
+                    .segments
+                    .iter()
+                    .any(|segment| segment.from.is_none() || segment.to.is_none())
+        })
+    };
     if !spec
         .panels
         .iter()
-        .any(|p| p.bottom.auto_range || p.left.auto_range || p.right.auto_range)
+        .any(|p| p.bottom.auto_range || p.left.auto_range || p.right.auto_range || open_bar(p))
     {
         return Ok(false);
     }
@@ -211,7 +220,32 @@ pub fn freeze_auto_ranges(
     let size = figure_size(&bound, measurer, choice);
     let plot = resolve_spec(tree, &bound);
     let drawn = draw_geometry(&plot, size, measurer, choice, &texts)?;
+    // Colour-bar ends (#634): the range of each segment, as drawn now.
+    let bar_ends: Vec<Vec<stokesforge_render::color_bar::BarSegment>> = plot
+        .panels
+        .iter()
+        .map(stokesforge_render::color_bar::bar_segments)
+        .collect();
     let mut written = false;
+    for (target, segments) in spec.panels.iter_mut().zip(&bar_ends) {
+        let Some(bar) = target.color_bar.as_mut() else {
+            continue;
+        };
+        for segment in &mut bar.segments {
+            let Some(drawn) = segments.iter().find(|s| s.group == segment.group) else {
+                continue;
+            };
+            let (from, to) = drawn.natural;
+            if segment.from.is_none() && from.is_finite() {
+                segment.from = Some(from);
+                written = true;
+            }
+            if segment.to.is_none() && to.is_finite() {
+                segment.to = Some(to);
+                written = true;
+            }
+        }
+    }
     for panel in &drawn.panels {
         let Some(target) = spec.panels.get_mut(panel.index) else {
             continue;

@@ -12708,9 +12708,12 @@ fn object_manager_deletes_a_curve_without_touching_the_data() {
     let drawn = layout_of(&before);
     after.frame_widths = drawn.frame_widths;
     after.frame_heights = drawn.frame_heights;
-    // The edit also writes the Auto ranges that have data (#529).
+    // The edit also writes the Auto ranges that have data (#529) and the base
+    // of the graph (#634).
     let written = graph_spec(&state, graph);
     assert!(!written.panels[0].bottom.auto_range && !written.panels[0].left.auto_range);
+    assert_eq!(written.base, Some(stokesforge_plot::GraphBase::CURRENT));
+    after.base = written.base;
     after.panels.get_mut(0).unwrap().bottom = written.panels[0].bottom.clone();
     after.panels.get_mut(0).unwrap().left = written.panels[0].left.clone();
     assert_eq!(written, after);

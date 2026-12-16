@@ -84,16 +84,16 @@ use crate::series::{self, Geometry, Prepared};
 use crate::texts::FigureTexts;
 
 /// Size (in Plotters' sense) of the graph title.
-pub const TITLE_SIZE: f64 = 24.0;
+pub const TITLE_SIZE: f64 = TextRole::Title.built_in();
 /// Size (in Plotters' sense) of a panel title.
 ///
 /// Smaller than the graph's: in a grid, the graph title must remain the one
 /// read first.
-pub const PANEL_TITLE_SIZE: f64 = 16.0;
+pub const PANEL_TITLE_SIZE: f64 = TextRole::PanelTitle.built_in();
 /// Size (in Plotters' sense) of the tick numbers.
-pub const LABEL_SIZE: f64 = 14.0;
+pub const LABEL_SIZE: f64 = TextRole::Label.built_in();
 /// Size (in Plotters' sense) of the axis titles.
-pub const AXIS_DESC_SIZE: f64 = 16.0;
+pub const AXIS_DESC_SIZE: f64 = TextRole::AxisTitle.built_in();
 /// Outer margin of the graph, in backend units.
 pub const MARGIN: u32 = 12;
 /// Height reserved for the ticks and the title of the bottom axis.
@@ -124,7 +124,7 @@ pub const FONT_FAMILY: &str = "sans-serif";
 /// many is impossible; the fallback is described in [`grid_of`].
 pub const MAX_CELLS: usize = 256;
 
-use stokesforge_plot::{GraphText, MAX_FRAME_SIZE, MIN_FRAME_SIZE};
+use stokesforge_plot::{GraphText, TextRole, MAX_FRAME_SIZE, MIN_FRAME_SIZE};
 pub use stokesforge_plot::{DEFAULT_FIGURE_SIZE, FALLBACK_FRAME, MIN_CELL};
 
 /// Which axes of a drawn layer had data to frame, see [`DrawnPanel::has_data`].
@@ -484,7 +484,7 @@ pub fn draw_on_with_texts<DB: DrawingBackend>(
     let title_color = graph_inks.text(&spec.title_color, ink);
     let title_style = font_style(
         &spec.title_font,
-        TITLE_SIZE,
+        spec.graph_text().base_size(TextRole::Title),
         spec.graph_text(),
         title_color,
         root.dim_in_pixel().0,
@@ -1068,7 +1068,12 @@ fn panel_bands<E>(
             with_base.insert(cell);
         }
         if panel.title_visible && !panel.title.is_empty() {
-            let band = measure(&panel.title, &panel.title_font, PANEL_TITLE_SIZE, width)?;
+            let band = measure(
+                &panel.title,
+                &panel.title_font,
+                spec.graph_text().base_size(TextRole::PanelTitle),
+                width,
+            )?;
             let entry = bands.entry(cell).or_insert(0);
             *entry = (*entry).max(band);
         }
@@ -2605,7 +2610,7 @@ fn graph_title_band<DB: DrawingBackend>(
         probe,
         &spec.title,
         &spec.title_font,
-        TITLE_SIZE,
+        spec.graph_text().base_size(TextRole::Title),
         spec.graph_text(),
         width,
     )
@@ -2853,12 +2858,13 @@ impl Grow {
         Self {
             ticks: grown_room(
                 shrink.band(ticks_depth),
-                graph.size(axis.tick_label_size, LABEL_SIZE),
+                graph.size(axis.tick_label_size, graph.base_size(TextRole::Label)),
                 shrink.text(LABEL_SIZE),
             ),
             title: grown_room(
                 shrink.band(title_zone),
-                axis.title_font.resolved_size(graph, AXIS_DESC_SIZE),
+                axis.title_font
+                    .resolved_size(graph, graph.base_size(TextRole::AxisTitle)),
                 shrink.text(AXIS_DESC_SIZE),
             ),
         }
@@ -3196,7 +3202,7 @@ fn draw_panel<DB: DrawingBackend>(
         usable_anchor(spec.title_anchor).filter(|_| spec.title_visible && !spec.title.is_empty());
     let title_style = font_style(
         &spec.title_font,
-        PANEL_TITLE_SIZE,
+        graph.base_size(TextRole::PanelTitle),
         graph,
         graph_inks.text(&spec.title_color, ink),
         canvas.dim_in_pixel().0,
@@ -4164,18 +4170,20 @@ fn draw_panel<DB: DrawingBackend>(
         canvas,
         origin,
         size,
-        &spec.legend,
+        &spec.legend.with_base(graph.base.as_ref()),
         &entries,
         &legend::LegendText {
             typed: font_style(
                 &spec.legend.font,
-                LABEL_SIZE,
+                graph.base_size(TextRole::Label),
                 graph,
                 legend_ink,
                 canvas.dim_in_pixel().0,
             ),
             literal: literal_style_font(
-                spec.legend.font.resolved_size(graph, LABEL_SIZE),
+                spec.legend
+                    .font
+                    .resolved_size(graph, graph.base_size(TextRole::Label)),
                 legend_ink,
                 spec.legend.font.resolved_family(graph),
             ),
@@ -4244,7 +4252,7 @@ fn draw_panel<DB: DrawingBackend>(
                 crate::color_bar::BarStyles {
                     rich: font_style(
                         &bar_font,
-                        AXIS_DESC_SIZE,
+                        graph.base_size(TextRole::AxisTitle),
                         graph,
                         bar_ink,
                         canvas.dim_in_pixel().0,
@@ -4836,7 +4844,7 @@ pub(crate) fn tick_style(
     size: Option<f64>,
     color: (u8, u8, u8, u8),
 ) -> TextStyle<'static> {
-    let size = graph.size(size, LABEL_SIZE);
+    let size = graph.size(size, graph.base_size(TextRole::Label));
     match graph.family {
         None => text_style(size, color),
         family => crate::formula::literal_style_font(size, color, family),
@@ -5144,7 +5152,13 @@ impl AxisColors {
         Self {
             ticks,
             tick_style: tick_style(graph, axis.tick_label_size, ticks),
-            title_style: font_style(&axis.title_font, AXIS_DESC_SIZE, graph, title, figure_width),
+            title_style: font_style(
+                &axis.title_font,
+                graph.base_size(TextRole::AxisTitle),
+                graph,
+                title,
+                figure_width,
+            ),
         }
     }
 

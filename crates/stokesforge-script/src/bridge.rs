@@ -594,6 +594,8 @@ pub(crate) fn fix_frames(
 /// afterwards. Drawn with the default margins: a script has no preferences
 /// (the same figure on every machine). Rides in the command of the edit.
 pub(crate) fn freeze_ranges(tree: &stokesforge_core::Tree, spec: &mut PlotSpec) {
+    // The base of the graph (#634) rides in the same command.
+    spec.fix_base();
     let measurer = stokesforge_render_svg::SvgTextMeasurer::default();
     let choice = stokesforge_render_svg::FontChoice::default();
     let _ = stokesforge_render_svg::freeze_auto_ranges(

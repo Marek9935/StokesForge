@@ -192,10 +192,17 @@ fn witness_project() -> (Project, ViewTables) {
         ..SeriesSpec::new_xy(x, y1)
     })
     .collect::<Vec<_>>();
-    let all_types = PlotSpec::empty("Tous les types").with_panels(vec![PanelSpec {
+    let mut all_types = PlotSpec::empty("Tous les types").with_panels(vec![PanelSpec {
         series,
         ..PanelSpec::at(0, 0)
     }]);
+    // The base of the graph (#634): a value off the constants, so the witness
+    // carries every number.
+    all_types.base = Some(stokesforge_plot::GraphBase {
+        title_size: 30.0,
+        legend_swatch_length: 40.0,
+        ..stokesforge_plot::GraphBase::CURRENT
+    });
     project
         .add_graph(root, Some("Fig2"), all_types)
         .expect("graph");
@@ -572,6 +579,38 @@ fn the_written_format_does_not_drift_without_a_version_change() {
          (removal, rename, change of meaning) or regenerate the witness \
          (addition), see docs/persistence.md, « Version rule »"
     );
+}
+
+/// The V1 witness as it was before the base of the graphs (#634): the field is
+/// absent from it, so every graph reads back with none (today's constants,
+/// fixed at opening by the application), and the current witness carries one.
+#[test]
+fn a_file_written_before_the_graph_base_reads_back_without_one() {
+    let path = witnesses_dir()
+        .join("v1-before-graph-base")
+        .join("project.stf");
+    let (read_back, _, report) = load_with_report(&path).expect("the old witness reads back");
+    assert!(report.is_clean(), "{report:?}");
+    let bases = |project: &Project| -> Vec<Option<stokesforge_plot::GraphBase>> {
+        project
+            .tree()
+            .iter()
+            .filter_map(|(_, node)| match node.kind() {
+                stokesforge_core::NodeKind::Graph { spec, .. } => Some(spec.base),
+                _ => None,
+            })
+            .collect()
+    };
+    let old = bases(&read_back);
+    assert!(!old.is_empty() && old.iter().all(Option::is_none));
+    let (current, _, _) = load_with_report(&v1_file()).expect("current witness");
+    let base = bases(&current)
+        .into_iter()
+        .flatten()
+        .next()
+        .expect("a base in the current witness");
+    assert_eq!(base.title_size, 30.0);
+    assert_eq!(base.legend_swatch_length, 40.0);
 }
 
 #[test]

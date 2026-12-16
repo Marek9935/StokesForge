@@ -673,6 +673,7 @@ fn layout_section(
         stokesforge_plot::GraphText {
             family: None,
             scale,
+            base: None,
         }
         .size(None, stokesforge_render_egui::LABEL_SIZE)
     });

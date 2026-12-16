@@ -325,7 +325,7 @@ fn label_columns<DB: DrawingBackend>(
 /// legend's (both merged in `font`, see `ColorBarSpec::shown_font`), else
 /// the size of the axis tick labels.
 fn label_size(font: &stokesforge_plot::TextFont, graph: stokesforge_plot::GraphText<'_>) -> f64 {
-    font.resolved_size(graph, crate::pipeline::LABEL_SIZE)
+    font.resolved_size(graph, graph.base_size(stokesforge_plot::TextRole::Label))
 }
 
 /// Size of the title (#614): the same chain, ending at the size of the axis
@@ -334,7 +334,10 @@ pub fn title_size(
     font: &stokesforge_plot::TextFont,
     graph: stokesforge_plot::GraphText<'_>,
 ) -> f64 {
-    font.resolved_size(graph, crate::pipeline::AXIS_DESC_SIZE)
+    font.resolved_size(
+        graph,
+        graph.base_size(stokesforge_plot::TextRole::AxisTitle),
+    )
 }
 
 /// The text styles of the tick labels and the break labels `(small, tick)`.

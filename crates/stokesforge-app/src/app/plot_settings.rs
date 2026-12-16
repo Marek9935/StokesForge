@@ -800,6 +800,7 @@ fn text_size_row(
             stokesforge_plot::GraphText {
                 family: None,
                 scale,
+                base: None,
             }
             .size(None, built_in),
             quantities::TEXT_FORMAT_SIZE.decimals
@@ -2556,7 +2557,8 @@ fn legend_font_section(
                 value = format_value(
                     stokesforge_plot::GraphText {
                         family: None,
-                        scale
+                        scale,
+                        base: None,
                     }
                     .size(None, stokesforge_render_egui::LABEL_SIZE),
                     quantities::TEXT_FORMAT_SIZE.decimals
