@@ -1157,6 +1157,43 @@ fn column_file_metadata_survives_save_and_load() {
     assert_eq!(column.meta().file_metadata, lines);
 }
 
+/// `ColumnMeta::original_header` and `ColumnMeta::note` (#565) survive
+/// `save`/`load`.
+#[test]
+fn column_original_header_and_note_survive_save_and_load() {
+    use stokesforge_core::MetaLine;
+    let mut project = Project::new("Demo").expect("valid project");
+    let root = project.root();
+    let book = project
+        .add_empty_workbook(root, Some("Book1"))
+        .expect("workbook");
+    let sheet = project.add_worksheet(book, Some("Sheet1")).expect("sheet");
+    let a = project
+        .add_column(sheet, None, Some("A"), Column::from_f64(&[1.0]))
+        .expect("column A");
+    let header = vec![MetaLine {
+        key: "Units".into(),
+        value: "nm".into(),
+    }];
+    project
+        .set_column_meta(
+            a,
+            ColumnMeta {
+                original_header: header.clone(),
+                note: "free\ntext".into(),
+                ..Default::default()
+            },
+        )
+        .expect("metadata set");
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let path = dir.path().join("note.plyx");
+    save(&project, &path).expect("save succeeded");
+    let loaded = load(&path).expect("load succeeded");
+    let meta = loaded.tree().node(a).unwrap().as_column().unwrap().meta();
+    assert_eq!(meta.original_header, header);
+    assert_eq!(meta.note, "free\ntext");
+}
+
 /// `ColumnMeta::import_source` (path, recipe, column and block index)
 /// survives `save`/`load`: this is what makes it possible to refresh a column after
 /// reopening the project (issue #7). Each field of the recipe is

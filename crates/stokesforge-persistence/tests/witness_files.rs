@@ -163,6 +163,17 @@ fn witness_project() -> (Project, ViewTables) {
                         value: "ligne libre".into(),
                     },
                 ],
+                original_header: vec![
+                    MetaLine {
+                        key: "Long Name".into(),
+                        value: "Longueur d'onde".into(),
+                    },
+                    MetaLine {
+                        key: "Units".into(),
+                        value: "nm".into(),
+                    },
+                ],
+                note: "Note libre é".into(),
                 import_source: Some(ImportSource {
                     path: "/data/mesure.asc".into(),
                     recipe_json: recipe_non_default().to_json(),
@@ -513,6 +524,33 @@ fn a_file_written_before_the_extension_notes_reads_back_without_any() {
     // The current witness carries two entries on one column.
     let (current, _, _) = load_with_report(&v1_file()).expect("current witness");
     assert!(any_notes(&current));
+}
+
+/// The V1 witness as it was before the original header and the free note of a
+/// column (#565): the additive column fields are absent from it, and it reads
+/// back clean with both empty everywhere.
+#[test]
+fn a_file_written_before_the_column_notes_reads_back_without_any() {
+    let path = witnesses_dir()
+        .join("v1-before-column-notes")
+        .join("project.stf");
+    let (read_back, _, report) = load_with_report(&path).expect("the old witness reads back");
+    assert!(report.is_clean(), "{report:?}");
+    let any = |project: &stokesforge_core::Project| {
+        project.tree().walk_all().into_iter().any(|id| {
+            project
+                .tree()
+                .node(id)
+                .and_then(|node| node.as_column())
+                .is_some_and(|column| {
+                    !column.meta().note.is_empty() || !column.meta().original_header.is_empty()
+                })
+        })
+    };
+    assert!(!any(&read_back));
+    // The current witness carries both on one column.
+    let (current, _, _) = load_with_report(&v1_file()).expect("current witness");
+    assert!(any(&current));
 }
 
 /// The V1 witness as it was before Script Settings (#548): the kind is

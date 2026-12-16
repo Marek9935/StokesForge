@@ -179,10 +179,10 @@ Click a label at the left of the header (for example **Long Name**) to select th
 
 Two more rows can be shown above these four:
 
-- **Metadata**: a summary of the information read from the imported file. Click it to list the keys (**File Metadata**).
+- **Metadata**: a summary of the information read from the imported file. Click it to open the **Note** window of the column: the metadata, which you can select and copy but not change, then a free **Note** field that you can always edit.
 - **x'**: a number attached to each column, for example the time of a measurement. It is used to plot rows.
 
-Choose **Workbook ▸ Show Metadata Row** or **Workbook ▸ Show x' Row** to show or hide them in the active workbook. These choices apply to this workbook until you close StokesForge. The setting for new workbooks is in **File ▸ Preferences… ▸ Display ▸ New**.
+Both rows are hidden by default. Choose **Workbook ▸ Show Metadata Row** or **Workbook ▸ Show x' Row** to show or hide them in the active workbook. Without the Metadata row, right-click a column letter and choose **Show Metadata** to open the **Note** window of that column. These choices apply to this workbook until you close StokesForge. The setting for new workbooks is in **File ▸ Preferences… ▸ Display ▸ New**.
 
 ### Add a column
 
@@ -299,7 +299,7 @@ The right-click menu has **Clear** and **Delete and Shift Up**. **Delete and Shi
 | **Paste in Place** | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> | Pastes at the position the cells were copied from |
 | **Paste Transposed** | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd> | Pastes the copied cells with rows and columns swapped |
 
-<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> copies the whole columns that the selection touches.
+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> copies the whole columns that the selection touches, with their role, display format and metadata (the lines read from the imported file, and the original header). Pasting them replaces the metadata of the target columns, and one **Undo** puts everything back. The free note and the link to the source file are not copied. <kbd>Ctrl</kbd>+<kbd>C</kbd> on a column letter copies the values only.
 
 Copied cells are placed on the system clipboard as tab-separated text. You can paste them into a spreadsheet or a text editor, and paste from a spreadsheet into StokesForge.
 

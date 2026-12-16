@@ -42,7 +42,7 @@ use stokesforge_render_egui::FigureLayout;
 
 use super::curve_settings::curve_settings_page;
 use super::dialogs::{
-    modal_dialog, modal_read_only, DialogOutcome, InteractiveSize, PlainSize, SizeClass,
+    modal_dialog, modal_live_settings, DialogOutcome, InteractiveSize, SizeClass,
 };
 use super::form::{choice, form, ChoiceOption, Form};
 use super::graph_window::{published_axis_bounds, PanelBounds};
@@ -207,12 +207,31 @@ pub(super) fn plot_settings_window(
     }
 }
 
-/// Window to consult the file metadata of a column (issue
-/// #5): the key / value rows, sections included, read-only. Same
-/// modal building block as the graph properties, at the foot of a read-only
-/// window: a single button, Close (S-F2, #228). Only write: the
-/// "Use as x'" button of a numeric value, which writes it into the
-/// x' row of the column (#164).
+/// The label of an original header line in the interface language: the
+/// stored label is the English name of the role(s) (`Long Name/Units`,
+/// `Column names`, `x'`); an unknown label stays as stored.
+fn original_header_label(stored: &str) -> String {
+    stored
+        .split('/')
+        .map(|part| match part {
+            "Column names" => tr!("workbook-original-column-names"),
+            "Long Name" => tr!("column-long-name"),
+            "Units" => tr!("column-units"),
+            "Comments" => tr!("column-comments"),
+            other => other.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// The "Note" window of a column (#565, formerly the read-only metadata
+/// window of issue #5): the metadata (the original header lines, then the
+/// metadata of the original file; key / value rows, sections included), which
+/// is never editable but can be selected and copied, then the free note, which
+/// is always editable. A window with a field applied live (`LiveSettings`):
+/// the note is written, as one undoable entry, when the field loses the focus.
+/// The "Use as x'" button of a numeric value still writes it into the x' row
+/// of the column (#164).
 pub(super) fn column_metadata_window(
     ctx: &egui::Context,
     state: &AppState,
@@ -222,7 +241,17 @@ pub(super) fn column_metadata_window(
         return;
     };
     let meta = state.column_meta(column);
-    let lines = meta.file_metadata;
+    let lines: Vec<stokesforge_core::MetaLine> = meta
+        .original_header
+        .iter()
+        .chain(&meta.file_metadata)
+        .cloned()
+        .collect();
+    // The original header lines carry their English label as data; it is
+    // shown in the interface language, the file's own lines stay as read.
+    let line_is_original: Vec<bool> = (0..lines.len())
+        .map(|index| index < meta.original_header.len())
+        .collect();
     let title = if meta.long_name.is_empty() {
         tr!("workbook-metadata-title")
     } else {
@@ -231,51 +260,184 @@ pub(super) fn column_metadata_window(
             name = meta.long_name.as_str()
         )
     };
-    let outcome = modal_read_only(
+    let draft_id = egui::Id::new(("stokesforge_column_note_draft", column.raw()));
+    let outcome = modal_live_settings(
         ctx,
         egui::Id::new("stokesforge_column_metadata"),
         &title,
-        PlainSize::Class(SizeClass::Medium),
+        InteractiveSize::Class(SizeClass::Medium),
         |ui| {
-            crate::theme::page_scroll_area().show(ui, |ui| {
-                egui::Grid::new("stokesforge_column_metadata_grid")
-                    .num_columns(3)
-                    .striped(true)
-                    .show(ui, |ui| {
-                        for line in &lines {
-                            if line.is_section() {
-                                ui.label(crate::theme::table_header(&line.key));
-                                ui.label("");
-                            } else if line.key.is_empty() {
-                                ui.label("");
-                                ui.label(&line.value);
-                            } else {
-                                ui.label(&line.key);
-                                ui.label(&line.value);
-                            }
-                            // Mini import picker (#164): a numeric value
-                            // from the file can feed the x' row.
-                            if !line.key.is_empty()
-                                && matches!(parse_x_prime(&line.value), Ok(Some(_)))
-                                && ui
-                                    .small_button(tr!("workbook-metadata-use-as-x-prime"))
-                                    .on_hover_text(tr!("workbook-metadata-use-as-x-prime", "hint"))
-                                    .clicked()
-                            {
-                                actions.push(Action::SetColumnXPrime {
-                                    column,
-                                    text: line.value.clone(),
-                                });
-                            }
-                            ui.end_row();
-                        }
-                    });
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::Label::new(crate::theme::table_header(tr!("common-metadata")))
+                        .selectable(false),
+                );
+                if ui
+                    .small_button(tr!("workbook-metadata-copy"))
+                    .on_hover_text(tr!("workbook-metadata-copy", "hint"))
+                    .clicked()
+                {
+                    ui.ctx().copy_text(metadata_text(&lines));
+                }
             });
+            if lines.is_empty() {
+                ui.weak(tr!("workbook-metadata-none"));
+            }
+            // One read-only text field instead of a grid of labels: egui drops
+            // a label selection as soon as one of its ends scrolls out of
+            // view, so a long drag selection could not keep going (#565).
+            let shown: Vec<stokesforge_core::MetaLine> = lines
+                .iter()
+                .zip(&line_is_original)
+                .map(|(line, original)| {
+                    let mut line = line.clone();
+                    if *original && !line.is_section() {
+                        line.key = original_header_label(&line.key);
+                    }
+                    line
+                })
+                .collect();
+            let mut text: &str = &aligned_metadata_text(&shown);
+            crate::theme::page_scroll_area()
+                .max_height(ui.available_height() * 0.6)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    scroll_while_selecting(ui);
+                    ui.add(
+                        egui::TextEdit::multiline(&mut text)
+                            .font(egui::TextStyle::Monospace)
+                            .desired_width(f32::INFINITY)
+                            .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(6, 2))),
+                    );
+                    // Mini import picker (#164): a numeric value from the
+                    // file can feed the x' row.
+                    for line in &lines {
+                        if !line.key.is_empty()
+                            && matches!(parse_x_prime(&line.value), Ok(Some(_)))
+                            && ui
+                                .small_button(format!(
+                                    "{} — {}",
+                                    tr!("workbook-metadata-use-as-x-prime"),
+                                    line.key
+                                ))
+                                .on_hover_text(tr!("workbook-metadata-use-as-x-prime", "hint"))
+                                .clicked()
+                        {
+                            actions.push(Action::SetColumnXPrime {
+                                column,
+                                text: line.value.clone(),
+                            });
+                        }
+                    }
+                });
+            ui.add_space(ui.spacing().item_spacing.y);
+            ui.add(
+                egui::Label::new(crate::theme::table_header(tr!("workbook-note-label")))
+                    .selectable(false),
+            );
+            // The text being typed lives in the egui memory until the field
+            // loses the focus; only then is it written (one history entry).
+            let mut draft: String = ui
+                .data(|data| data.get_temp(draft_id))
+                .unwrap_or_else(|| meta.note.clone());
+            let response = ui.add_sized(
+                [ui.available_width(), 80.0],
+                egui::TextEdit::multiline(&mut draft),
+            );
+            if response.changed() {
+                ui.data_mut(|data| data.insert_temp(draft_id, draft.clone()));
+            }
+            if response.lost_focus() {
+                actions.push(Action::SetColumnNote {
+                    column,
+                    note: draft.clone(),
+                });
+                ui.data_mut(|data| data.remove_temp::<String>(draft_id));
+            }
         },
     );
     if outcome != DialogOutcome::Open {
+        // A note still being typed is written when the window closes.
+        if let Some(draft) = ctx.data_mut(|data| data.remove_temp::<String>(draft_id)) {
+            actions.push(Action::SetColumnNote {
+                column,
+                note: draft,
+            });
+        }
         actions.push(Action::CloseColumnMetadata);
     }
+}
+
+/// Scrolls the area while a text selection is dragged past its top or
+/// bottom edge (egui does not do it for a read-only field): only when the
+/// press started inside the area.
+fn scroll_while_selecting(ui: &egui::Ui) {
+    let area = ui.clip_rect();
+    let (down, origin, pos) = ui.input(|i| {
+        (
+            i.pointer.primary_down(),
+            i.pointer.press_origin(),
+            i.pointer.latest_pos(),
+        )
+    });
+    let (true, Some(origin), Some(pos)) = (down, origin, pos) else {
+        return;
+    };
+    if !area.contains(origin) {
+        return;
+    }
+    let overshoot = if pos.y > area.bottom() {
+        pos.y - area.bottom()
+    } else if pos.y < area.top() {
+        pos.y - area.top()
+    } else {
+        return;
+    };
+    ui.scroll_with_delta(egui::vec2(0.0, -overshoot.clamp(-60.0, 60.0) * 0.5));
+    ui.ctx().request_repaint();
+}
+
+/// The metadata as columns of text for the read-only field: section titles
+/// alone, `key` padded to the widest key (capped), then the value.
+fn aligned_metadata_text(lines: &[stokesforge_core::MetaLine]) -> String {
+    let width = lines
+        .iter()
+        .filter(|line| !line.is_section())
+        .map(|line| line.key.chars().count())
+        .max()
+        .unwrap_or(0)
+        .min(28);
+    lines
+        .iter()
+        .map(|line| {
+            if line.is_section() {
+                line.key.clone()
+            } else {
+                format!("{:<width$}  {}", line.key, line.value, width = width)
+                    .trim_end()
+                    .to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The metadata of a column as text for the clipboard: one line per key,
+/// `key<TAB>value`, a section title alone.
+fn metadata_text(lines: &[stokesforge_core::MetaLine]) -> String {
+    lines
+        .iter()
+        .map(|line| {
+            if line.is_section() || line.value.is_empty() {
+                line.key.clone()
+            } else if line.key.is_empty() {
+                line.value.clone()
+            } else {
+                format!("{}\t{}", line.key, line.value)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Body of [`plot_settings_window`]: the tab strip, then the page of the
@@ -7386,6 +7548,8 @@ mod tests {
                 column,
                 ColumnMeta {
                     long_name: long_name.into(),
+                    original_header: vec![line("Original units", "nm")],
+                    note: "my free note".into(),
                     file_metadata: vec![
                         line("[Measurement]", ""),
                         line("XUNITS", "NANOMETERS"),
@@ -7417,15 +7581,15 @@ mod tests {
         }))
     }
 
-    /// Issue #5: the metadata window shows, read-only, the key / value
-    /// rows, the section in bold and the row without a key, under a
-    /// title that names the column. Open, it asks for nothing; Enter
-    /// ("OK") like Escape closes it, without anything else. Closed, it paints
-    /// nothing.
+    /// Issue #5, #565: the Note window shows the key / value rows, the
+    /// section in bold and the row without a key, under a title that names
+    /// the column, then the Note field. Open, it asks for nothing; Escape
+    /// closes it, without anything else (Enter belongs to the multi-line note,
+    /// so it does not close). Closed, it paints nothing.
     #[test]
     fn the_metadata_window_shows_the_rows_and_closes() {
         let context = test_support::context();
-        for end_key in [egui::Key::Enter, egui::Key::Escape] {
+        for end_key in [egui::Key::Escape] {
             let (_session, mut state, column) = harness_with_metadata("Absorbance");
             let mut actions = Vec::new();
             let painted = paint_metadata(&context, &state, &mut actions, Vec::new());
@@ -7438,33 +7602,55 @@ mod tests {
             let painted = paint_metadata(&context, &state, &mut actions, Vec::new());
             let title = tr!("workbook-metadata-title-named", name = "Absorbance");
             assert!(is_painted(&painted, &title), "title absent");
-            for text in ["XUNITS", "NANOMETERS", "free text line", "NPOINTS", "3"] {
-                text_exact(&painted, text);
+            // The metadata is one selectable text block (#565): its rows
+            // are checked inside that block, the note is its own field.
+            let block = painted
+                .iter()
+                .find(|t| t.text.contains("XUNITS"))
+                .expect("the metadata block")
+                .text
+                .clone();
+            for text in [
+                "Original units  nm",
+                "[Measurement]",
+                "XUNITS",
+                "NANOMETERS",
+                "free text line",
+                "NPOINTS",
+            ] {
+                assert!(block.contains(text), "{text:?} absent from {block:?}");
             }
-            let visuals = context.global_style().visuals.clone();
-            let section = text_exact(&painted, "[Measurement]");
-            assert!(section.bold, "bold section");
-            assert_eq!(
-                section.color,
-                visuals.text_color(),
-                "bold does not change the color"
-            );
-            assert!(!text_exact(&painted, "XUNITS").bold, "witness: keyed row");
-            assert_eq!(text_exact(&painted, "XUNITS").color, visuals.text_color());
+            text_exact(&painted, "my free note");
             assert!(actions.is_empty(), "open, it asks for nothing");
             // #164: only a keyed numeric value (NPOINTS) offers the
             // "Use as x'" button; the NANOMETERS text does not.
             assert_eq!(
                 painted
                     .iter()
-                    .filter(|t| t.text == tr!("workbook-metadata-use-as-x-prime"))
+                    .filter(|t| t.text.starts_with(&tr!("workbook-metadata-use-as-x-prime")))
                     .count(),
                 1,
                 "a single button: the numeric value"
             );
 
+            // The first Escape leaves the focused Note field (its text is
+            // handed over, unchanged here); the second closes the window.
             paint_metadata(&context, &state, &mut actions, vec![key(end_key)]);
-            assert_eq!(actions, [Action::CloseColumnMetadata], "{end_key:?}");
+            actions.clear();
+            paint_metadata(&context, &state, &mut actions, vec![key(end_key)]);
+            assert_eq!(
+                actions.last(),
+                Some(&Action::CloseColumnMetadata),
+                "{end_key:?}"
+            );
+            // Whatever else the frame hands over is the unchanged note.
+            assert!(
+                actions[..actions.len() - 1].iter().all(|action| matches!(
+                    action,
+                    Action::SetColumnNote { note, .. } if note == "my free note"
+                )),
+                "{actions:?}"
+            );
         }
 
         // Without a long name, the generic title.
