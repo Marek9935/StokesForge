@@ -300,8 +300,9 @@ pub fn run_job(system: &dyn OfficeSystem, job: OfficeJob, version: &str) -> Offi
     match job {
         OfficeJob::Look => {}
         OfficeJob::Install => {
-            let package = office_package::build_oxt(version, &system.program());
-            let file = match system.stage_package(&package) {
+            let staged = office_package::build_oxt(version, &system.program())
+                .and_then(|package| system.stage_package(&package));
+            let file = match staged {
                 Ok(file) => file,
                 Err(error) => {
                     return failed(

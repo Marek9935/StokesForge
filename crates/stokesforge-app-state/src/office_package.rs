@@ -5,12 +5,15 @@
 //! the program, so installing the module never needs a file beside it; the
 //! package adds `program.txt` (the program the module starts at a double-click)
 //! and the version of this build in `description.xml`. No compression and no
-//! dependency: a small writer of a "stored" zip, with the CRC-32 of the
-//! persistence crate.
+//! the entries are stored (method 0) with a fixed date: the package is
+//! deterministic. Written, and read back in the tests, with the `zip` crate, the
+//! workspace's one zip implementation (#625).
 
+use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
 
-use stokesforge_persistence::graph_payload::crc32;
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, DateTime, ZipWriter};
 
 /// The identifier of the extension (`description.xml`), what `unopkg` lists and removes.
 pub const EXTENSION_ID: &str = "org.stokesforge.libreoffice";
@@ -47,93 +50,54 @@ pub fn program_path(exe: &Path) -> PathBuf {
     versioned.unwrap_or_else(|| exe.to_path_buf())
 }
 
-/// The `.oxt` for `version` and `program`, as the bytes of a zip.
-pub fn build_oxt(version: &str, program: &Path) -> Vec<u8> {
+/// The `.oxt` for `version` and `program`, as the bytes of a zip. The write is
+/// into memory with fixed names, so an error is not expected; it is returned,
+/// never a panic, and is shown as the other I/O failures of the install.
+pub fn build_oxt(version: &str, program: &Path) -> std::io::Result<Vec<u8>> {
     let description = DESCRIPTION.replace(VERSION_VALUE, &format!("value=\"{version}\""));
     let program = format!("{}\n", program.display());
-    write_stored_zip(&[
+    write_zip(&[
         ("META-INF/manifest.xml", MANIFEST),
         ("description.xml", description.as_bytes()),
         ("Jobs.xcu", JOBS),
         ("stokesforge_lo.py", MODULE),
         ("program.txt", program.as_bytes()),
     ])
+    .map_err(std::io::Error::from)
 }
 
-/// A zip with every file stored as is (method 0), date 1980-01-01.
-fn write_stored_zip(files: &[(&str, &[u8])]) -> Vec<u8> {
-    const DOS_DATE: u16 = 0x0021;
-    let mut out = Vec::new();
-    let mut central = Vec::new();
+/// A zip with every file stored as is (method 0), date 1980-01-01, so the same
+/// inputs give the same bytes.
+fn write_zip(files: &[(&str, &[u8])]) -> zip::result::ZipResult<Vec<u8>> {
+    let options = SimpleFileOptions::default()
+        .compression_method(CompressionMethod::Stored)
+        .last_modified_time(DateTime::default());
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
     for (name, data) in files {
-        let offset = out.len() as u32;
-        let crc = crc32(data);
-        let (size, name_len) = (data.len() as u32, name.len() as u16);
-        // Local header, then the central directory entry that repeats its fields.
-        out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
-        out.extend_from_slice(&10u16.to_le_bytes()); // version needed
-        out.extend_from_slice(&[0, 0, 0, 0]); // flags, method: stored
-        out.extend_from_slice(&0u16.to_le_bytes()); // time
-        out.extend_from_slice(&DOS_DATE.to_le_bytes());
-        out.extend_from_slice(&crc.to_le_bytes());
-        out.extend_from_slice(&size.to_le_bytes()); // compressed
-        out.extend_from_slice(&size.to_le_bytes()); // uncompressed
-        out.extend_from_slice(&name_len.to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes()); // extra
-        out.extend_from_slice(name.as_bytes());
-        out.extend_from_slice(data);
-
-        central.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
-        central.extend_from_slice(&10u16.to_le_bytes()); // made by
-        central.extend_from_slice(&10u16.to_le_bytes()); // needed
-        central.extend_from_slice(&[0, 0, 0, 0]);
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&DOS_DATE.to_le_bytes());
-        central.extend_from_slice(&crc.to_le_bytes());
-        central.extend_from_slice(&size.to_le_bytes());
-        central.extend_from_slice(&size.to_le_bytes());
-        central.extend_from_slice(&name_len.to_le_bytes());
-        central.extend_from_slice(&[0; 12]); // extra, comment, disk, attributes
-        central.extend_from_slice(&offset.to_le_bytes());
-        central.extend_from_slice(name.as_bytes());
+        writer.start_file(*name, options)?;
+        writer.write_all(data)?;
     }
-    let central_offset = out.len() as u32;
-    out.extend_from_slice(&central);
-    out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
-    out.extend_from_slice(&[0; 4]); // disk numbers
-    out.extend_from_slice(&(files.len() as u16).to_le_bytes());
-    out.extend_from_slice(&(files.len() as u16).to_le_bytes());
-    out.extend_from_slice(&(central.len() as u32).to_le_bytes());
-    out.extend_from_slice(&central_offset.to_le_bytes());
-    out.extend_from_slice(&0u16.to_le_bytes()); // comment
-    out
+    Ok(writer.finish()?.into_inner())
 }
 
 #[cfg(test)]
 mod tests {
+    use std::io::Read;
+
     use super::*;
 
-    /// The files of a stored zip, read back from its central directory.
-    fn read_zip(zip: &[u8]) -> Vec<(String, Vec<u8>)> {
-        let u16_at = |at: usize| u16::from_le_bytes([zip[at], zip[at + 1]]) as usize;
-        let u32_at = |at: usize| u32::from_le_bytes(zip[at..at + 4].try_into().unwrap()) as usize;
-        let end = zip.len() - 22;
-        assert_eq!(u32_at(end), 0x0605_4b50);
-        let count = u16_at(end + 10);
-        let mut at = u32_at(end + 16);
-        let mut files = Vec::new();
-        for _ in 0..count {
-            assert_eq!(u32_at(at), 0x0201_4b50);
-            let (crc, size) = (u32_at(at + 16), u32_at(at + 24));
-            let (name_len, offset) = (u16_at(at + 28), u32_at(at + 42));
-            let name = String::from_utf8(zip[at + 46..at + 46 + name_len].to_vec()).unwrap();
-            let data_at = offset + 30 + u16_at(offset + 26) + u16_at(offset + 28);
-            let data = zip[data_at..data_at + size].to_vec();
-            assert_eq!(crc32(&data) as usize, crc, "{name}");
-            files.push((name, data));
-            at += 46 + name_len;
-        }
-        files
+    /// The files of a package, read back with the `zip` crate (which checks each CRC-32).
+    fn read_zip(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
+        let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        (0..archive.len())
+            .map(|index| {
+                let mut file = archive.by_index(index).unwrap();
+                assert_eq!(file.compression(), CompressionMethod::Stored);
+                let mut data = Vec::new();
+                file.read_to_end(&mut data).unwrap();
+                (file.name().unwrap().into_owned(), data)
+            })
+            .collect()
     }
 
     #[test]
@@ -141,7 +105,8 @@ mod tests {
         let zip = build_oxt(
             "9.8.7",
             Path::new("/opt/stokesforge/current/stokesforge-app"),
-        );
+        )
+        .unwrap();
         let files = read_zip(&zip);
         let names: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(
@@ -172,7 +137,7 @@ mod tests {
     #[test]
     fn a_windows_path_with_an_accent_is_written_as_utf8() {
         let program = r"C:\Users\Zoé\AppData\Local\StokesForge\stokesforge-app.exe";
-        let files = read_zip(&build_oxt("9.8.7", Path::new(program)));
+        let files = read_zip(&build_oxt("9.8.7", Path::new(program)).unwrap());
         let bytes = &files
             .iter()
             .find(|(name, _)| name == "program.txt")
@@ -183,6 +148,13 @@ mod tests {
             bytes.windows(2).any(|pair| pair == [0xC3, 0xA9]),
             "é is C3 A9"
         );
+    }
+
+    /// Same inputs, same bytes: the entries carry a fixed date.
+    #[test]
+    fn the_package_is_deterministic() {
+        let build = || build_oxt("9.8.7", Path::new("/opt/stokesforge/stokesforge-app")).unwrap();
+        assert_eq!(build(), build());
     }
 
     #[cfg(unix)]

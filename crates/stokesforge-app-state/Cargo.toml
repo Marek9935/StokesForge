@@ -60,6 +60,10 @@ i18n-embed = { version = "0.16.0", features = ["fluent-system", "desktop-request
 i18n-embed-fl = "0.10.1"
 rust-embed = "8.12.0"
 fluent-syntax = "0.12"
+# The LibreOffice module package (`office_package`, #625) is written, and read back
+# in its tests and in those of the Office opening (#578), with the one zip
+# implementation of the workspace, the same as `stokesforge-persistence`.
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
 # `test-support` for the integration tests of this crate (#329): `cfg(test)`
@@ -70,5 +74,3 @@ stokesforge-app-state = { path = ".", features = ["test-support"] }
 stokesforge-arch-guard = { path = "../stokesforge-arch-guard" }
 stokesforge-extensions = { path = "../stokesforge-extensions", features = ["test-support"] }
 tempfile = "3"
-# Documents built in the tests of the Office opening (#578).
-zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }

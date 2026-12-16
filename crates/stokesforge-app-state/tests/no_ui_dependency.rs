@@ -42,6 +42,7 @@ const ALLOWED_DEPENDENCIES: &[&str] = &[
     "i18n-embed-fl",
     "rust-embed",
     "fluent-syntax", // pseudo-language `en-XA`
+    "zip",           // the LibreOffice module package and Office documents (#625)
 ];
 
 #[test]
