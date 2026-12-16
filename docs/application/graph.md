@@ -460,7 +460,7 @@ object without its picture, nor the earlier copy). No SVG, PNG, PDF or LibreOffi
 drawing is offered, on purpose: measured in the real Office (note 4442277852 of
 #579), Word, PowerPoint, Excel, Impress and Writer paste the object only when the
 list is the object and its pictures; a plain image next to it makes them take the
-image. Price accepted: OnlyOffice pastes nothing; elsewhere, "Copy Graph" gives the
+image. Price accepted: OnlyOffice pastes nothing (and cannot reopen the object, `docs/windows.md` § OnlyOffice); elsewhere, "Copy Graph" gives the
 picture. `figure_copy.rs` offers `mime::OLE_OBJECT` (naming the stream that holds
 the picture, `ole_object::PREVIEW_STREAM`) then `mime::EMF`; `stokesforge-clipboard`
 knows nothing of StokesForge and does the rest in `ole.rs`: it reads the class

@@ -440,3 +440,7 @@ For a layout alone, the test benches (`egui_kittest`, see
 ## Platforms
 
 Requirements stay GNOME (Wayland) and Windows. X11 is not supported: say "it works, but is untested" (user decision, #475). No card, trial entry or probe is written for X11.
+
+### OnlyOffice (#611)
+
+A double-click on a StokesForge object (#610) does nothing in OnlyOffice Desktop (measured 10.0.0.169): the object is only selected, no process starts, and its « Edit object » entry is greyed. OnlyOffice never uses the Windows OLE registration, so the COM server of #579 is never started by it, with or without registration. A plugin sees the object but can neither read its bytes nor replace them. The supported path is the fallback of #578: save the document in OnlyOffice, then File ▸ Open it in StokesForge (a graph exported with Include data and inserted as a picture is kept byte for byte). A plugin object with a local bridge was built and kept off `main`: `docs/work-packages/onlyoffice-plugin.md`.
