@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use stokesforge_app_state::state::{Action, AppState, UnsavedChoice, UnsavedGesture};
 use stokesforge_app_state::tr;
-use stokesforge_core::{Column, Project};
+use stokesforge_core::{Column, ColumnValues, NodeId, NodeKind, Project};
 use stokesforge_persistence::graph_payload::build_graph;
 use stokesforge_persistence::ole_object;
 use stokesforge_plot::{PanelSpec, PlotSpec, SeriesSpec};
@@ -17,6 +17,11 @@ use zip::{CompressionMethod, ZipWriter};
 
 /// The envelope of a graph called `name` over a workbook.
 fn envelope(name: &str) -> Vec<u8> {
+    envelope_scaled(name, 1.0)
+}
+
+/// The same, whose Y values are `scale` times 1, 4, 9 (tells two rows apart).
+fn envelope_scaled(name: &str, scale: f64) -> Vec<u8> {
     let mut project = Project::new("Source").unwrap();
     let root = project.root();
     let book = project.add_workbook(root, Some("Book1")).unwrap();
@@ -29,7 +34,12 @@ fn envelope(name: &str) -> Vec<u8> {
         .add_column(sheet, None, Some("X"), Column::from_f64(&[0.0, 1.0, 2.0]))
         .unwrap();
     let y = project
-        .add_column(sheet, None, Some("Y"), Column::from_f64(&[1.0, 4.0, 9.0]))
+        .add_column(
+            sheet,
+            None,
+            Some("Y"),
+            Column::from_f64(&[scale, 4.0 * scale, 9.0 * scale]),
+        )
         .unwrap();
     let mut panel = PanelSpec::at(0, 0);
     panel.series.push(SeriesSpec::new_xy(x, y));
@@ -40,6 +50,10 @@ fn envelope(name: &str) -> Vec<u8> {
 
 fn object(name: &str) -> Vec<u8> {
     ole_object::write(&envelope(name)).unwrap()
+}
+
+fn object_scaled(name: &str, scale: f64) -> Vec<u8> {
+    ole_object::write(&envelope_scaled(name, scale)).unwrap()
 }
 
 /// An object whose head is ours and whose data are cut: a damaged row.
@@ -135,6 +149,64 @@ fn three_graphs(dir: &Path) -> PathBuf {
     )
 }
 
+/// A document of two rows that each hold a `Graph1` over a `Book1`, the
+/// second with Y values ten times larger.
+fn two_clashing(dir: &Path) -> PathBuf {
+    write(
+        dir,
+        "clash.docx",
+        zip_of(&[
+            (
+                "word/embeddings/oleObject1.bin",
+                object_scaled("Graph1", 1.0),
+            ),
+            (
+                "word/embeddings/oleObject2.bin",
+                object_scaled("Graph1", 10.0),
+            ),
+        ]),
+    )
+}
+
+/// Which rows of the list are ticked.
+fn ticks(state: &AppState) -> Vec<bool> {
+    state
+        .document_graphs()
+        .expect("the list")
+        .rows
+        .iter()
+        .map(|row| row.ticked)
+        .collect()
+}
+
+/// The Y values the graph `graph` plots, read from the column it references.
+fn plotted(state: &AppState, graph: NodeId) -> Vec<f64> {
+    let tree = state.tree();
+    let NodeKind::Graph { spec, .. } = tree.node(graph).expect("graph").kind() else {
+        panic!("not a graph");
+    };
+    let y = spec.panels[0].series[0].y;
+    match tree
+        .node(y)
+        .and_then(|n| n.as_column())
+        .expect("column")
+        .values()
+    {
+        ColumnValues::Float(values) => values.to_vec(),
+        ColumnValues::Mixed(_) => panic!("mixed"),
+    }
+}
+
+/// The names of the children of the root, in order.
+fn root_names(state: &AppState) -> Vec<String> {
+    let tree = state.tree();
+    tree.children(tree.root())
+        .unwrap()
+        .iter()
+        .map(|id| tree.node(*id).unwrap().name().to_owned())
+        .collect()
+}
+
 /// A document with no graph says so before anything about unsaved work, and
 /// counts the parts it could not read. Witness: ask the unsaved question
 /// before scanning.
@@ -212,7 +284,7 @@ fn a_single_graph_opens_directly_as_an_untitled_project() {
         "untitled: the document is not the path"
     );
     assert_eq!(graph_names(&state), ["Alpha"]);
-    assert!(state.take_opened_figure_graph().is_some());
+    assert!(state.take_opened_figure_graphs().len() == 1);
     assert_eq!(
         state.status().expect("message").text,
         tr!(
@@ -296,16 +368,22 @@ fn several_graphs_open_a_list_and_open_the_chosen_row() {
             .is_some_and(|png| png.starts_with(b"\x89PNG")),
         "a thumbnail drawn from the data"
     );
-    assert_eq!(view.selected, Some(1), "the first readable row");
+    assert_eq!(ticks(&state), [false; 3], "nothing is ticked at first");
+    assert_eq!(view.ticked, 0);
+    assert_eq!(
+        view.focus,
+        Some(1),
+        "the focus starts on the first readable row"
+    );
     assert_eq!(
         state.open_dialog(),
         Some(stokesforge_app_state::state::open_dialog::OpenDialog::DocumentGraphs)
     );
 
     state.dispatch(Action::SelectDocumentGraph(0));
-    assert_eq!(state.document_graphs().unwrap().selected, Some(1));
+    assert_eq!(ticks(&state), [false; 3], "a damaged row cannot be ticked");
     state.dispatch(Action::SelectDocumentGraph(2));
-    assert_eq!(state.document_graphs().unwrap().selected, Some(2));
+    assert_eq!(ticks(&state), [false, false, true]);
     state.dispatch(Action::OpenDocumentGraph(0));
     assert!(state.document_graphs_open(), "a damaged row does not open");
     assert!(graph_names(&state).is_empty());
@@ -316,7 +394,7 @@ fn several_graphs_open_a_list_and_open_the_chosen_row() {
     assert!(!state.document_graphs_open());
     assert_eq!(graph_names(&state), ["Gamma"]);
     assert!(state.path().is_empty());
-    assert!(state.take_opened_figure_graph().is_some());
+    assert!(state.take_opened_figure_graphs().len() == 1);
 }
 
 /// Cancel closes the list and changes nothing.
@@ -358,6 +436,190 @@ fn opening_from_the_list_asks_about_unsaved_work() {
     assert_eq!(graph_names(&state), ["Beta"]);
 }
 
+/// The gestures of the list: a plain click ticks one row alone, Ctrl+click
+/// toggles, Shift+click ticks the readable rows of a range, Check All and
+/// Check None, the focus moves without ticking. Witness: let a plain click
+/// keep the other ticks, or let Check All tick the damaged row.
+#[test]
+fn the_ticks_follow_click_toggle_range_and_check_all() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, mut state) = start();
+    open(&mut state, &three_graphs(dir.path()));
+    state.dispatch(Action::ToggleDocumentGraph(1));
+    state.dispatch(Action::ToggleDocumentGraph(2));
+    assert_eq!(ticks(&state), [false, true, true]);
+    state.dispatch(Action::ToggleDocumentGraph(1));
+    assert_eq!(ticks(&state), [false, false, true]);
+    state.dispatch(Action::SelectDocumentGraph(1));
+    assert_eq!(
+        ticks(&state),
+        [false, true, false],
+        "a plain click: that row alone"
+    );
+    state.dispatch(Action::SelectDocumentGraphRange(2));
+    assert_eq!(ticks(&state), [false, true, true]);
+    state.dispatch(Action::SelectDocumentGraph(2));
+    state.dispatch(Action::SelectDocumentGraphRange(1));
+    assert_eq!(
+        ticks(&state),
+        [false, true, true],
+        "the range from the anchor"
+    );
+    state.dispatch(Action::SelectDocumentGraphRange(0));
+    assert_eq!(
+        ticks(&state),
+        [false, true, true],
+        "a damaged row answers no range"
+    );
+    state.dispatch(Action::CheckAllDocumentGraphs(false));
+    assert_eq!(ticks(&state), [false; 3]);
+    state.dispatch(Action::CheckAllDocumentGraphs(true));
+    assert_eq!(
+        ticks(&state),
+        [false, true, true],
+        "Check All skips the damaged row"
+    );
+    state.dispatch(Action::FocusDocumentGraph(1));
+    assert_eq!(state.document_graphs().unwrap().focus, Some(1));
+    assert_eq!(
+        ticks(&state),
+        [false, true, true],
+        "the focus ticks nothing"
+    );
+    state.dispatch(Action::FocusDocumentGraph(0));
+    assert_eq!(
+        state.document_graphs().unwrap().focus,
+        Some(1),
+        "not a damaged row"
+    );
+}
+
+/// Open with nothing ticked asks nothing and opens nothing.
+#[test]
+fn open_with_nothing_ticked_does_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, mut state) = dirty();
+    open(&mut state, &three_graphs(dir.path()));
+    state.dispatch(Action::OpenDocumentGraphs);
+    assert!(state.unsaved_pending().is_none());
+    assert!(state.document_graphs_open());
+    assert!(graph_names(&state).is_empty());
+}
+
+/// Two rows that each hold a `Graph1` over a `Book1` open into one project:
+/// the second row's names get the copy suffix, and each graph plots its own
+/// book; a window opens for each graph, the history is empty. Witness: skip
+/// the renaming (the insertion fails), or resolve a graph to the first book.
+#[test]
+fn two_ticked_rows_open_into_one_project_with_their_own_books() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, mut state) = start();
+    let document = two_clashing(dir.path());
+    open(&mut state, &document);
+    state.dispatch(Action::SelectDocumentGraph(0));
+    state.dispatch(Action::ToggleDocumentGraph(1));
+    assert_eq!(ticks(&state), [true, true]);
+    // Decoded once, at the scan: the document is not read again to open.
+    std::fs::remove_file(&document).unwrap();
+    state.dispatch(Action::OpenDocumentGraphs);
+    assert!(!state.document_graphs_open());
+    assert!(state.path().is_empty(), "untitled");
+    assert!(!state.can_undo(), "the history is empty after the open");
+    assert_eq!(
+        root_names(&state),
+        ["Graph1", "Book1", "Graph1 copy 1", "Book1 copy 1"]
+    );
+    assert_eq!(
+        state.status().expect("message").text,
+        tr!(
+            "status-document-opened-several",
+            count = 2,
+            path = document.display().to_string()
+        )
+    );
+    let windows = state.take_opened_figure_graphs();
+    assert_eq!(windows.len(), 2, "a window for each graph");
+    assert_eq!(plotted(&state, windows[0]), [1.0, 4.0, 9.0]);
+    assert_eq!(plotted(&state, windows[1]), [10.0, 40.0, 90.0]);
+    let names: Vec<_> = windows
+        .iter()
+        .map(|id| state.tree().node(*id).unwrap().name().to_owned())
+        .collect();
+    assert_eq!(names, ["Graph1", "Graph1 copy 1"]);
+}
+
+/// The order of the project is the order of the rows, not of the ticks, and
+/// a clash is judged without the case. Witness: open in tick order, or compare
+/// names with the case.
+#[test]
+fn the_rows_are_merged_in_row_order_and_clashes_ignore_the_case() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, mut state) = start();
+    let document = write(
+        dir.path(),
+        "case.docx",
+        zip_of(&[
+            (
+                "word/embeddings/oleObject1.bin",
+                object_scaled("Alpha", 1.0),
+            ),
+            (
+                "word/embeddings/oleObject2.bin",
+                object_scaled("ALPHA", 10.0),
+            ),
+            (
+                "word/embeddings/oleObject3.bin",
+                object_scaled("Gamma", 100.0),
+            ),
+        ]),
+    );
+    open(&mut state, &document);
+    state.dispatch(Action::ToggleDocumentGraph(2));
+    state.dispatch(Action::ToggleDocumentGraph(1));
+    state.dispatch(Action::ToggleDocumentGraph(0));
+    state.dispatch(Action::OpenDocumentGraphs);
+    assert_eq!(
+        graph_names(&state),
+        ["Alpha", "ALPHA copy 1", "Gamma"],
+        "row order; the second Alpha is a clash whatever its case"
+    );
+    let windows = state.take_opened_figure_graphs();
+    let plots: Vec<_> = windows.iter().map(|id| plotted(&state, *id)[0]).collect();
+    assert_eq!(plots, [1.0, 10.0, 100.0]);
+}
+
+/// A double-click opens that row alone, whatever the ticks; Open then opens
+/// the ticked rows, and Cancel at the unsaved-work question keeps the ticks.
+/// Witness: let the double-click open the ticked rows, or clear the ticks on
+/// Cancel.
+#[test]
+fn a_double_click_opens_one_row_and_cancel_keeps_the_ticks() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, mut state) = dirty();
+    open(&mut state, &two_clashing(dir.path()));
+    state.dispatch(Action::CheckAllDocumentGraphs(true));
+    state.dispatch(Action::OpenDocumentGraphs);
+    assert_eq!(
+        state.unsaved_pending(),
+        Some(&UnsavedGesture::OpenDocumentGraph)
+    );
+    state.dispatch(Action::ConfirmUnsaved(UnsavedChoice::Cancel));
+    assert!(state.document_graphs_open());
+    assert_eq!(
+        ticks(&state),
+        [true, true],
+        "Cancel keeps the list and the ticks"
+    );
+    assert!(graph_names(&state).is_empty());
+
+    state.dispatch(Action::OpenDocumentGraph(1));
+    state.dispatch(Action::ConfirmUnsaved(UnsavedChoice::Discard));
+    assert_eq!(graph_names(&state), ["Graph1"], "that row alone");
+    let windows = state.take_opened_figure_graphs();
+    assert_eq!(windows.len(), 1);
+    assert_eq!(plotted(&state, windows[0]), [10.0, 40.0, 90.0]);
+}
+
 /// A document of damaged graphs only: one row is an alert naming it, several
 /// give a list whose Open cannot be pressed.
 #[test]
@@ -388,13 +650,19 @@ fn damaged_graphs_only_cannot_be_opened() {
     );
     open(&mut state, &two);
     let view = state.document_graphs().expect("the list");
-    assert_eq!(view.selected, None, "nothing can be chosen");
+    assert!(!view.any_readable, "nothing can be chosen");
+    state.dispatch(Action::ToggleDocumentGraph(0));
+    state.dispatch(Action::CheckAllDocumentGraphs(true));
+    assert_eq!(ticks(&state), [false, false]);
+    state.dispatch(Action::OpenDocumentGraphs);
+    assert!(state.unsaved_pending().is_none() && graph_names(&state).is_empty());
     state.dispatch(Action::OpenDocumentGraph(0));
     assert!(state.unsaved_pending().is_none() && graph_names(&state).is_empty());
 }
 
 /// The linked object mode refuses to replace its project, from the list as
-/// well. Witness: leave `OpenDocumentGraph` out of the refusal.
+/// well, ticked rows included. Witness: leave `OpenDocumentGraph` or
+/// `OpenDocumentGraphs` out of the refusal.
 #[test]
 fn a_linked_object_refuses_to_open_a_document_graph() {
     let dir = tempfile::tempdir().unwrap();
@@ -407,6 +675,10 @@ fn a_linked_object_refuses_to_open_a_document_graph() {
         .expect("readable");
     assert!(state.object_linked());
     state.dispatch(Action::OpenDocumentGraph(1));
+    assert_eq!(graph_names(&state), ["Linked"]);
+    assert!(state.unsaved_pending().is_none());
+    state.dispatch(Action::CheckAllDocumentGraphs(true));
+    state.dispatch(Action::OpenDocumentGraphs);
     assert_eq!(graph_names(&state), ["Linked"]);
     assert!(state.unsaved_pending().is_none());
     // File ▸ Open is refused as well.

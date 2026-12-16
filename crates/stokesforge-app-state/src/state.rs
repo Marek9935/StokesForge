@@ -1768,11 +1768,25 @@ pub enum Action {
     ConfirmRecoveryDelete(bool),
     /// Closes the recovery window: each remaining copy is ignored.
     CloseRecovery,
-    /// Chooses a row of the list of the graphs of an Office document (#578).
-    /// A damaged row cannot be chosen.
+    /// A plain click on a row of the list of the graphs of an Office document
+    /// (#578): that row alone is ticked. A damaged row cannot be chosen.
     SelectDocumentGraph(usize),
-    /// Opens a row of that list as a new untitled project, behind the same
-    /// "Save?" question as File ▸ Open (#578).
+    /// Ctrl+click, the box or Space on a row of that list: toggles its tick
+    /// (#623).
+    ToggleDocumentGraph(usize),
+    /// Shift+click on a row of that list: ticks the readable rows between the
+    /// anchor and it (#623).
+    SelectDocumentGraphRange(usize),
+    /// ↑ and ↓ in that list: moves the keyboard focus, ticks nothing (#623).
+    FocusDocumentGraph(usize),
+    /// Check All (`true`) or Check None (`false`) of that list (#623).
+    CheckAllDocumentGraphs(bool),
+    /// Opens the ticked rows of that list into one new untitled project,
+    /// behind the same "Save?" question as File ▸ Open (#623).
+    OpenDocumentGraphs,
+    /// Opens one row of that list alone (double-click), whatever the ticks, as
+    /// a new untitled project, behind the same "Save?" question as File ▸
+    /// Open (#578).
     OpenDocumentGraph(usize),
     /// Closes the list of the graphs of an Office document (#578).
     CloseDocumentGraphs,
@@ -3944,7 +3958,7 @@ pub struct AppState {
     /// The open extensions and their previews (#617).
     extensions: crate::extensions::ExtensionsState,
     /// The graph of the image just opened (#576).
-    opened_figure_graph: Option<NodeId>,
+    opened_figure_graphs: Vec<NodeId>,
     /// Nodes selected in the Project Manager, kept by the shell (#425): a new
     /// window is created in their folder ([`AppState::creation_folder`]).
     pm_selection: Vec<NodeId>,
@@ -4338,7 +4352,7 @@ impl AppState {
             object_edit: None,
             office_module: office_module::OfficeModule::default(),
             extensions: crate::extensions::ExtensionsState::new(),
-            opened_figure_graph: None,
+            opened_figure_graphs: Vec::new(),
             pm_selection: Vec::new(),
             discarded_source: None,
             pending_discarded_save: None,
@@ -7143,6 +7157,7 @@ impl AppState {
             | Action::Load
             | Action::RecoveryOpen(_)
             | Action::OpenDocumentGraph(_)
+            | Action::OpenDocumentGraphs
                 if self.object_linked() =>
             {
                 self.fail(tr!("disabled-object-edit-replace"));
@@ -8095,6 +8110,11 @@ impl AppState {
             Action::ConfirmRecoveryDelete(accept) => self.recovery_confirm_delete(accept),
             Action::CloseRecovery => self.recovery_close(),
             Action::SelectDocumentGraph(index) => self.select_document_graph(index),
+            Action::ToggleDocumentGraph(index) => self.toggle_document_graph(index),
+            Action::SelectDocumentGraphRange(index) => self.select_document_graph_range(index),
+            Action::FocusDocumentGraph(index) => self.focus_document_graph(index),
+            Action::CheckAllDocumentGraphs(ticked) => self.check_all_document_graphs(ticked),
+            Action::OpenDocumentGraphs => self.request_open_document_graphs(),
             Action::OpenDocumentGraph(index) => self.request_open_document_graph(index),
             Action::CloseDocumentGraphs => self.close_document_graphs(),
             Action::SetSvgTextMode(mode) => {

@@ -2297,6 +2297,7 @@ disabled-new-project-busy = Terminez ou annulez d'abord le script, l'import ou l
 disabled-no-source-file = Aucune colonne de cette feuille ne peut être relue depuis son fichier
 disabled-origin-import-nothing-ticked = Cochez d'abord au moins une colonne
 disabled-origin-sheet-empty = Cette feuille n'a aucune colonne à importer
+disabled-document-graph-unreadable = Ce graphique est illisible, il ne peut donc pas être ouvert
 disabled-import-folder-name-empty = Saisissez d'abord un nom pour le nouveau dossier
 disabled-import-folder-name-taken = Le dossier choisi contient déjà un élément portant ce nom
 disabled-no-last-import = Aucun import terminé à rouvrir
@@ -2459,15 +2460,24 @@ recovery-delete = Supprimer
 recovery-delete-title = Supprimer la copie de secours
 recovery-delete-confirm = Supprimer la copie de secours de « { $name } » ? Cette action ne peut pas être annulée.
 document-graphs-title = Ouvrir depuis un document
-document-graphs-message = { $file } contient { $count } graphiques. Choisissez celui à ouvrir comme nouveau projet.
+document-graphs-message = { $file } contient { $count } graphiques. Cochez ceux à ouvrir ensemble dans un seul nouveau projet.
 document-graphs-slide = Diapositive { $number }
 document-graphs-copies = { $count } exemplaires
 document-graphs-damaged = Graphique illisible
 document-graphs-open = Ouvrir
-    .hint = Ouvre le graphique choisi comme nouveau projet ; le document n'est pas modifié (Entrée)
+    .hint = Ouvre les graphiques cochés ensemble dans un seul nouveau projet ; le document n'est pas modifié (Entrée)
 document-graphs-none-selectable = Aucun de ces graphiques n'est lisible
+document-graphs-none-ticked = Cochez au moins un graphique
+document-graphs-check-all =
+    Tout cocher
+    .hint = Coche tous les graphiques lisibles
+document-graphs-check-none =
+    Ne rien cocher
+    .hint = Décoche tous les graphiques
+document-graphs-box-hint = Cochez pour ouvrir ce graphique avec les autres (Ctrl+clic et Maj+clic fonctionnent aussi ; un double-clic ouvre celui-ci seul)
 status-document-opened = « { $name } » de { $path } ouvert dans un nouveau projet
 status-document-opened-slide = « { $name } » de la diapositive { $slide } de { $path } ouvert dans un nouveau projet
+status-document-opened-several = { $count } graphiques de { $path } ouverts dans un seul nouveau projet
 error-document-no-graph = { $path } ne contient aucun graphique enregistré par StokesForge
 error-document-unreadable-parts = { $count ->
     [one] 1 partie du document n'a pas pu être lue

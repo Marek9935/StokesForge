@@ -652,9 +652,21 @@ document that could not be read); a single graph (a single row, readable) goes
 through the unsaved-work question and opens as an untitled project, the status
 message naming the document and, in a presentation, the slide; several rows open
 the **Open from Document** window (`Action::SelectDocumentGraph`,
-`OpenDocumentGraph`, `CloseDocumentGraphs`; `OpenDialog::DocumentGraphs`), whose
-Open goes through the same question (`UnsavedGesture::OpenDocumentGraph`;
-Cancel leaves the list). Thumbnails are PNG drawn once when the list opens, from
+`ToggleDocumentGraph`, `SelectDocumentGraphRange`, `FocusDocumentGraph`,
+`CheckAllDocumentGraphs`, `OpenDocumentGraphs`, `OpenDocumentGraph`,
+`CloseDocumentGraphs`; `OpenDialog::DocumentGraphs`), whose Open goes through
+the same question (`UnsavedGesture::OpenDocumentGraph`; Cancel leaves the list
+and its ticks). Rows are ticked (#623): Open takes every ticked row into **one**
+untitled project, a double-click takes that row alone. One ticked row loads as
+decoded; several are merged in row order (`merge_rows`): each row is captured
+with `NodeCopy::capture_all` over all the children of its root (hidden books
+included) and inserted with one `insert_copies` call of its own (two decoded
+projects allocate the same identifiers, so rows cannot share a call); a name
+already taken gets `unique_copy_name` (`Graph1 copy 1`, case ignored), and each
+graph keeps plotting the copy of its own book. The project themes and saved
+colours are merged, the first one kept on a name clash; correction traces are
+not carried. The warnings of discarded calculations are said for every row, and
+`take_opened_figure_graphs` gives the graph window of each row. Thumbnails are PNG drawn once when the list opens, from
 the data (`stokesforge-render-svg`, twice the pixels of a 96 x 64 point box). A
 drop of a document acts like File ▸ Open (`take_figure_to_open`); several files
 or something open in the way refuse it; a zip with another extension (`.xlsx`,

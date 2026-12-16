@@ -11,6 +11,15 @@
 //! thumbnail drawn from their data. The document is never written: the graph
 //! opens as a new untitled project and Save asks where.
 //!
+//! Several rows can be ticked and opened together into **one** project
+//! (#623): each ticked row keeps its own books and graphs; a name already
+//! taken by an earlier row gets the copy suffix (`Graph1 copy 1`) and each
+//! graph keeps plotting its own book. A row is copied with one
+//! `insert_copies` call of its own, because the identifiers of two decoded
+//! projects collide. The project themes and saved colours of the ticked rows
+//! are merged: on a name clash the first row's entry wins and the later
+//! duplicate is dropped without a word. Correction traces are not carried.
+//!
 //! A zip with another extension (`.xlsx`, `.ods`, `.odg`) that holds graphs
 //! opens the same way when dropped: the scan is by content, and nothing guards
 //! it (not developed on purpose, "if it works fine"). Without graphs it stays
@@ -18,12 +27,17 @@
 
 use std::path::{Path, PathBuf};
 
-use stokesforge_core::{NodeId, Project};
+use stokesforge_core::{
+    same_name_ignoring_case, CopyInsertion, NodeCopy, NodeId, NodeKind, Project,
+};
 use stokesforge_persistence::graph_payload::decode_document;
 use stokesforge_persistence::office_document::scan;
 use stokesforge_persistence::LoadReport;
 
-use super::{discarded_calculations_text, Alert, AlertKind, AppState, UnsavedGesture};
+use super::{
+    copy_name_template, discarded_calculations_text, unique_copy_name, Alert, AlertKind, AppState,
+    UnsavedGesture,
+};
 use crate::errors;
 use crate::tr;
 
@@ -89,7 +103,14 @@ struct Rows {
 struct DocumentGraphs {
     path: PathBuf,
     rows: Vec<DocumentRow>,
-    selected: Option<usize>,
+    /// The rows that are ticked (one flag per row; a damaged row never is).
+    ticked: Vec<bool>,
+    /// The row the keyboard acts on (Space), moved by ↑ and ↓.
+    focus: Option<usize>,
+    /// The end of a Shift range that stays put.
+    anchor: Option<usize>,
+    /// The rows the opening waits for the answer about unsaved work to take.
+    pending: Vec<usize>,
     /// `false` for a single graph, which opens without a window.
     visible: bool,
     /// Tells two openings of the same document apart (the thumbnails the
@@ -120,6 +141,8 @@ pub struct DocumentRowView<'a> {
     pub thumbnail: Option<&'a [u8]>,
     /// Why the row cannot be chosen; `None` when it can.
     pub unreadable: Option<&'a str>,
+    /// Is the row ticked?
+    pub ticked: bool,
 }
 
 /// What the list window paints.
@@ -129,7 +152,12 @@ pub struct DocumentGraphsView<'a> {
     pub file_name: String,
     /// Changes at each opening.
     pub serial: u64,
-    pub selected: Option<usize>,
+    /// The row the keyboard acts on.
+    pub focus: Option<usize>,
+    /// How many rows are ticked (what Open opens).
+    pub ticked: usize,
+    /// Is there a row that can be ticked at all?
+    pub any_readable: bool,
     pub rows: Vec<DocumentRowView<'a>>,
 }
 
@@ -148,7 +176,8 @@ impl AppState {
         let rows = window
             .rows
             .iter()
-            .map(|row| match &row.content {
+            .enumerate()
+            .map(|(index, row)| match &row.content {
                 Content::Readable {
                     name, thumbnail, ..
                 } => DocumentRowView {
@@ -157,6 +186,7 @@ impl AppState {
                     copies: row.copies,
                     thumbnail: thumbnail.as_deref(),
                     unreadable: None,
+                    ticked: window.ticked[index],
                 },
                 Content::Damaged { reason, .. } => DocumentRowView {
                     name: "",
@@ -164,13 +194,16 @@ impl AppState {
                     copies: row.copies,
                     thumbnail: None,
                     unreadable: Some(reason),
+                    ticked: window.ticked[index],
                 },
             })
             .collect();
         Some(DocumentGraphsView {
             file_name: file_name(&window.path),
             serial: window.serial,
-            selected: window.selected,
+            focus: window.focus,
+            ticked: window.ticked.iter().filter(|ticked| **ticked).count(),
+            any_readable: window.rows.iter().any(DocumentRow::readable),
             rows,
         })
     }
@@ -235,7 +268,10 @@ impl AppState {
         self.documents.serial += 1;
         DocumentGraphs {
             path: path.to_path_buf(),
-            selected: rows.iter().position(DocumentRow::readable),
+            ticked: vec![false; rows.len()],
+            focus: rows.iter().position(DocumentRow::readable),
+            anchor: None,
+            pending: if visible { Vec::new() } else { vec![0] },
             rows,
             visible,
             serial: self.documents.serial,
@@ -355,26 +391,89 @@ impl AppState {
         .ok()
     }
 
-    /// See [`super::Action::SelectDocumentGraph`]: a damaged row cannot be
-    /// chosen.
+    /// See [`super::Action::SelectDocumentGraph`]: a plain click ticks that
+    /// row alone. A damaged row cannot be chosen.
     pub(super) fn select_document_graph(&mut self, index: usize) {
+        if let Some(window) = self.readable_window(index) {
+            window.ticked.fill(false);
+            window.ticked[index] = true;
+            window.focus = Some(index);
+            window.anchor = Some(index);
+        }
+    }
+
+    /// See [`super::Action::ToggleDocumentGraph`]: Ctrl+click, the box, Space.
+    pub(super) fn toggle_document_graph(&mut self, index: usize) {
+        if let Some(window) = self.readable_window(index) {
+            window.ticked[index] = !window.ticked[index];
+            window.focus = Some(index);
+            window.anchor = Some(index);
+        }
+    }
+
+    /// See [`super::Action::SelectDocumentGraphRange`]: Shift+click ticks the
+    /// readable rows between the anchor and `index`, and only those.
+    pub(super) fn select_document_graph_range(&mut self, index: usize) {
+        if let Some(window) = self.readable_window(index) {
+            let anchor = window.anchor.unwrap_or(index);
+            let (low, high) = (anchor.min(index), anchor.max(index));
+            for (at, ticked) in window.ticked.iter_mut().enumerate() {
+                *ticked = (low..=high).contains(&at) && window.rows[at].readable();
+            }
+            window.focus = Some(index);
+            window.anchor = Some(anchor);
+        }
+    }
+
+    /// See [`super::Action::FocusDocumentGraph`]: ↑ and ↓ move the focus and
+    /// tick nothing.
+    pub(super) fn focus_document_graph(&mut self, index: usize) {
+        if let Some(window) = self.readable_window(index) {
+            window.focus = Some(index);
+        }
+    }
+
+    /// See [`super::Action::CheckAllDocumentGraphs`]: every readable row, or
+    /// none.
+    pub(super) fn check_all_document_graphs(&mut self, ticked: bool) {
         if let Some(window) = &mut self.documents.window {
-            if window.rows.get(index).is_some_and(DocumentRow::readable) {
-                window.selected = Some(index);
+            for (at, flag) in window.ticked.iter_mut().enumerate() {
+                *flag = ticked && window.rows[at].readable();
             }
         }
     }
 
-    /// See [`super::Action::OpenDocumentGraph`]: the same unsaved-work
-    /// question as File ▸ Open.
-    pub(super) fn request_open_document_graph(&mut self, index: usize) {
-        self.select_document_graph(index);
-        let chosen = self
-            .documents
+    /// The window, when its row `index` exists and can be read.
+    fn readable_window(&mut self, index: usize) -> Option<&mut DocumentGraphs> {
+        self.documents
             .window
-            .as_ref()
-            .is_some_and(|window| window.selected == Some(index));
-        if chosen {
+            .as_mut()
+            .filter(|window| window.rows.get(index).is_some_and(DocumentRow::readable))
+    }
+
+    /// See [`super::Action::OpenDocumentGraphs`]: opens the ticked rows, behind
+    /// the same unsaved-work question as File ▸ Open. Nothing ticked, nothing
+    /// asked.
+    pub(super) fn request_open_document_graphs(&mut self) {
+        let Some(window) = &mut self.documents.window else {
+            return;
+        };
+        window.pending = window
+            .ticked
+            .iter()
+            .enumerate()
+            .filter_map(|(index, ticked)| ticked.then_some(index))
+            .collect();
+        if !window.pending.is_empty() {
+            self.request_unsaved(UnsavedGesture::OpenDocumentGraph, false);
+        }
+    }
+
+    /// See [`super::Action::OpenDocumentGraph`]: that row alone, whatever the
+    /// ticks (they stay as they are).
+    pub(super) fn request_open_document_graph(&mut self, index: usize) {
+        if let Some(window) = self.readable_window(index) {
+            window.pending = vec![index];
             self.request_unsaved(UnsavedGesture::OpenDocumentGraph, false);
         }
     }
@@ -385,38 +484,82 @@ impl AppState {
     }
 
     /// The question about unsaved work was answered "Cancel": the list stays
-    /// for another choice, a graph that waited without a window is forgotten.
+    /// (ticks included) for another choice, a graph that waited without a
+    /// window is forgotten.
     pub(super) fn document_open_cancelled(&mut self) {
         if self.documents.window.as_ref().is_some_and(|w| !w.visible) {
             self.documents.window = None;
         }
     }
 
-    /// Opens the chosen graph as a new untitled project: Save asks where, and
-    /// never writes over the document. A failure leaves the current project.
+    /// Opens the rows the gesture asked for as a new untitled project: Save
+    /// asks where, and never writes over the document. One row opens as it is;
+    /// several are merged into one project, in row order. A failure leaves the
+    /// current project.
     pub(super) fn open_document_graph(&mut self) {
         let Some(window) = self.documents.window.take() else {
             return;
         };
         let DocumentGraphs {
             path,
-            mut rows,
-            selected,
+            rows,
+            pending,
             ..
         } = window;
-        let Some(index) = selected.filter(|index| *index < rows.len()) else {
-            return;
+        let mut rows: Vec<Option<DocumentRow>> = rows.into_iter().map(Some).collect();
+        let mut chosen: Vec<Chosen> = pending
+            .iter()
+            .filter_map(|index| rows.get_mut(*index)?.take())
+            .filter_map(|row| match row.content {
+                Content::Readable {
+                    project,
+                    report,
+                    graph,
+                    name,
+                    ..
+                } => Some(Chosen {
+                    project,
+                    report,
+                    graph,
+                    name,
+                    slide: row.slide,
+                }),
+                Content::Damaged { .. } => None,
+            })
+            .collect();
+        let path = path.display().to_string();
+        let (project, graphs, notice) = match chosen.len() {
+            0 => return,
+            1 => {
+                let one = chosen.remove(0);
+                let notice = match one.slide {
+                    Some(slide) => tr!(
+                        "status-document-opened-slide",
+                        name = one.name,
+                        slide = i64::from(slide),
+                        path = path
+                    ),
+                    None => tr!("status-document-opened", name = one.name, path = path),
+                };
+                let graphs = one.graph.into_iter().collect();
+                let warnings = vec![one.report];
+                (Ok((one.project, warnings)), graphs, notice)
+            }
+            count => {
+                let notice = tr!(
+                    "status-document-opened-several",
+                    count = i64::try_from(count).unwrap_or(i64::MAX),
+                    path = path
+                );
+                match merge_rows(chosen) {
+                    Ok((project, graphs, reports)) => (Ok((project, reports)), graphs, notice),
+                    Err(message) => (Err(message), Vec::new(), notice),
+                }
+            }
         };
-        let row = rows.swap_remove(index);
-        let Content::Readable {
-            project,
-            report,
-            graph,
-            name,
-            ..
-        } = row.content
-        else {
-            return;
+        let (project, reports) = match project {
+            Ok(merged) => merged,
+            Err(message) => return self.open_failed(message),
         };
         match self
             .handle
@@ -424,20 +567,13 @@ impl AppState {
         {
             Ok(_) => {
                 self.start_untitled_project();
-                let path = path.display().to_string();
-                self.notice(match row.slide {
-                    Some(slide) => tr!(
-                        "status-document-opened-slide",
-                        name = name,
-                        slide = i64::from(slide),
-                        path = path
-                    ),
-                    None => tr!("status-document-opened", name = name, path = path),
-                });
-                if let Some(text) = discarded_calculations_text(&report) {
-                    self.warn(text);
+                self.notice(notice);
+                for report in &reports {
+                    if let Some(text) = discarded_calculations_text(report) {
+                        self.warn(text);
+                    }
                 }
-                self.opened_figure_graph = graph;
+                self.opened_figure_graphs = graphs;
             }
             Err(error) => self.open_failed(errors::session::error_message(&error)),
         }
@@ -494,9 +630,285 @@ impl AppState {
     }
 }
 
+/// A ticked row, taken out of the list for the opening.
+struct Chosen {
+    project: Project,
+    report: LoadReport,
+    graph: Option<NodeId>,
+    name: String,
+    slide: Option<u32>,
+}
+
+/// Merges the projects of the ticked rows into one, in row order. Each row
+/// goes in with one `insert_copies` call (the identifiers of two decoded
+/// projects collide, so rows cannot share a call); a root that clashes with a
+/// name already taken gets the copy suffix. Returns the project, the graph
+/// each row marks (new identifiers) and the load reports.
+fn merge_rows(chosen: Vec<Chosen>) -> Result<(Project, Vec<NodeId>, Vec<LoadReport>), String> {
+    let model = |error: stokesforge_core::CoreError| errors::model::error_message(&error);
+    let mut merged = Project::new(chosen[0].project.name()).map_err(model)?;
+    let mut graphs = Vec::new();
+    let mut reports = Vec::new();
+    let mut themes: Vec<stokesforge_plot::GraphTheme> = Vec::new();
+    let mut colors = stokesforge_plot::SavedColors::default();
+    for row in chosen {
+        let source = row.project.tree();
+        let roots = source.children(source.root()).map_err(model)?.to_vec();
+        let copies = NodeCopy::capture_all(source, &roots).map_err(model)?;
+        let originals: Vec<String> = roots
+            .iter()
+            .map(|id| {
+                source
+                    .node(*id)
+                    .map_or_else(String::new, |n| n.name().to_owned())
+            })
+            .collect();
+        let mut taken: Vec<String> = merged
+            .tree()
+            .children(merged.root())
+            .map_err(model)?
+            .iter()
+            .filter_map(|id| merged.tree().node(*id).map(|n| n.name().to_owned()))
+            .collect();
+        let mut items = Vec::new();
+        for (at, copy) in copies.iter().enumerate() {
+            let later = originals.iter().skip(at + 1);
+            let name = unique_copy_name(&originals[at], &copy_name_template, |candidate| {
+                !taken
+                    .iter()
+                    .map(String::as_str)
+                    .chain(later.clone().map(String::as_str))
+                    .any(|other| same_name_ignoring_case(other, candidate))
+            });
+            taken.push(name.clone());
+            items.push(CopyInsertion {
+                parent: merged.root(),
+                copy: copy.clone(),
+                name,
+            });
+        }
+        let new_roots = merged.insert_copies(&items).map_err(model)?;
+        // The copy is in prefix order, like the walk of the new root: the
+        // rank of a node is the same on both sides.
+        if let Some(graph) = row.graph {
+            for (copy, new_root) in copies.iter().zip(&new_roots) {
+                let Some(rank) = copy.nodes().iter().position(|node| node.id() == graph) else {
+                    continue;
+                };
+                let walk = merged.tree().walk(*new_root).map_err(model)?;
+                if let Some(new) = walk.get(rank).filter(|id| {
+                    merged
+                        .tree()
+                        .node(**id)
+                        .is_some_and(|n| matches!(n.kind(), NodeKind::Graph { .. }))
+                }) {
+                    graphs.push(*new);
+                }
+            }
+        }
+        for theme in row.project.tree().project_themes() {
+            if !themes
+                .iter()
+                .any(|kept| same_name_ignoring_case(&kept.name, &theme.name))
+            {
+                themes.push(theme.clone());
+            }
+        }
+        let saved = row.project.tree().saved_colors();
+        for (kept, added) in [
+            (&mut colors.curves, &saved.curves),
+            (&mut colors.text, &saved.text),
+            (&mut colors.backgrounds, &saved.backgrounds),
+        ] {
+            for color in added {
+                if !kept.iter().any(|known| known.eq_ignore_ascii_case(color)) {
+                    kept.push(color.clone());
+                }
+            }
+        }
+        for gradient in &saved.gradients {
+            if !colors.gradients.contains(gradient) {
+                colors.gradients.push(gradient.clone());
+            }
+        }
+        reports.push(row.report);
+    }
+    merged
+        .set_project_themes(stokesforge_plot::bounded_themes(themes))
+        .map_err(model)?;
+    merged.set_saved_colors(colors);
+    Ok((merged, graphs, reports))
+}
+
 fn file_name(path: &Path) -> String {
     path.file_name().map_or_else(
         || path.display().to_string(),
         |name| name.to_string_lossy().into_owned(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    //! The merge of several rows (#623) that needs no session.
+
+    use super::*;
+    use stokesforge_persistence::DiscardedCalculation;
+
+    fn chosen(names: &[&str], report: LoadReport) -> Chosen {
+        let mut project = Project::new("Source").unwrap();
+        let root = project.root();
+        for name in names {
+            project.add_workbook(root, Some(name)).unwrap();
+        }
+        Chosen {
+            project,
+            report,
+            graph: None,
+            name: names.first().copied().unwrap_or_default().to_owned(),
+            slide: None,
+        }
+    }
+
+    fn root_names(project: &Project) -> Vec<String> {
+        let tree = project.tree();
+        tree.children(tree.root())
+            .unwrap()
+            .iter()
+            .map(|id| tree.node(*id).unwrap().name().to_owned())
+            .collect()
+    }
+
+    fn report(id: u64) -> LoadReport {
+        LoadReport {
+            discarded_calculations: vec![DiscardedCalculation { id, kind: None }],
+            ..LoadReport::default()
+        }
+    }
+
+    /// A name taken by an earlier row, or by a later sibling of the same row,
+    /// is never given twice, the case is ignored, and the report of every row
+    /// is handed back in order. Witness: leave the later siblings out of the
+    /// reserved names, or return only the first report.
+    #[test]
+    fn clashing_names_get_a_suffix_and_every_report_is_kept() {
+        let (merged, graphs, reports) = merge_rows(vec![
+            chosen(&["A"], report(1)),
+            chosen(&["a", "A copy 1", "B"], report(2)),
+            chosen(&["B"], report(3)),
+        ])
+        .unwrap();
+        assert_eq!(
+            root_names(&merged),
+            ["A", "a copy 2", "A copy 1", "B", "B copy 1"]
+        );
+        assert!(graphs.is_empty());
+        let ids: Vec<u64> = reports
+            .iter()
+            .map(|r| r.discarded_calculations[0].id)
+            .collect();
+        assert_eq!(ids, [1, 2, 3]);
+    }
+
+    /// The project themes and saved colours of the rows are merged; on a name
+    /// clash (case ignored) the first is kept. Witness: keep the last, or
+    /// take only the first row's.
+    #[test]
+    fn themes_and_colors_are_merged_first_one_kept() {
+        let theme = |name: &str, background: &'static str| {
+            let mut colors = stokesforge_plot::THEMES[0];
+            colors.background = background;
+            stokesforge_plot::GraphTheme::from_colors(name, &colors)
+        };
+        let mut first = chosen(&["A"], LoadReport::default());
+        first
+            .project
+            .set_project_themes(vec![theme("Mine", "#111111")])
+            .unwrap();
+        first
+            .project
+            .set_saved_colors(stokesforge_plot::SavedColors {
+                curves: vec!["#FF0000".into()],
+                ..Default::default()
+            });
+        let mut second = chosen(&["B"], LoadReport::default());
+        second
+            .project
+            .set_project_themes(vec![theme("MINE", "#222222"), theme("Other", "#333333")])
+            .unwrap();
+        second
+            .project
+            .set_saved_colors(stokesforge_plot::SavedColors {
+                curves: vec!["#ff0000".into(), "#00FF00".into()],
+                ..Default::default()
+            });
+        let (merged, _, _) = merge_rows(vec![first, second]).unwrap();
+        let themes = merged.tree().project_themes();
+        let names: Vec<_> = themes.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["Mine", "Other"]);
+        assert_eq!(themes[0], theme("Mine", "#111111"));
+        assert_eq!(merged.tree().saved_colors().curves, ["#FF0000", "#00FF00"]);
+    }
+
+    /// A row whose graph sits in a folder, after its book: the graph of each row is found
+    /// again by its rank in the copy, and plots its own book. Witness: take
+    /// the first node of the copy for the graph.
+    #[test]
+    fn each_graph_is_found_again_and_plots_its_own_book() {
+        let row = |name: &str, scale: f64| {
+            let mut project = Project::new("Source").unwrap();
+            let root = project.root();
+            let folder = project.add_folder(root, "Folder").unwrap();
+            let book = project.add_workbook(folder, Some("Book1")).unwrap();
+            let sheet = project
+                .tree()
+                .child_by_name(book, "Sheet1")
+                .unwrap()
+                .unwrap();
+            let x = project
+                .add_column(
+                    sheet,
+                    None,
+                    Some("X"),
+                    stokesforge_core::Column::from_f64(&[0.0, 1.0]),
+                )
+                .unwrap();
+            let y = project
+                .add_column(
+                    sheet,
+                    None,
+                    Some("Y"),
+                    stokesforge_core::Column::from_f64(&[scale, 2.0 * scale]),
+                )
+                .unwrap();
+            let mut panel = stokesforge_plot::PanelSpec::at(0, 0);
+            panel
+                .series
+                .push(stokesforge_plot::SeriesSpec::new_xy(x, y));
+            let spec = stokesforge_plot::PlotSpec::empty(name).with_panels(panel);
+            let graph = project.add_graph(folder, Some(name), spec).unwrap();
+            let mut chosen = chosen(&[], LoadReport::default());
+            chosen.project = project;
+            chosen.graph = Some(graph);
+            chosen
+        };
+        let (merged, graphs, _) = merge_rows(vec![row("G", 1.0), row("G", 10.0)]).unwrap();
+        let tree = merged.tree();
+        let seen: Vec<(String, f64)> = graphs
+            .iter()
+            .map(|graph| {
+                let node = tree.node(*graph).unwrap();
+                let NodeKind::Graph { spec, .. } = node.kind() else {
+                    panic!("not a graph: {}", node.name());
+                };
+                let column = tree.node(spec.panels[0].series[0].y).unwrap();
+                let stokesforge_core::ColumnValues::Float(values) =
+                    column.as_column().unwrap().values()
+                else {
+                    panic!("not numeric");
+                };
+                (node.name().to_owned(), values[0])
+            })
+            .collect();
+        assert_eq!(seen, [("G".to_owned(), 1.0), ("G".to_owned(), 10.0)]);
+    }
 }

@@ -30,6 +30,10 @@ pub(crate) const KEY_ESCAPE: egui::KeyboardShortcut =
 /// Manager, Object Manager), opens the selected row (S-K9).
 pub(crate) const KEY_ENTER: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::Enter);
+/// Space — ticks or unticks the focused row of a list of boxes (Open from
+/// Document, #623).
+pub(crate) const KEY_SPACE: egui::KeyboardShortcut =
+    egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::Space);
 /// Tab — confirms the input and moves to the next field.
 pub(crate) const KEY_TAB: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::Tab);

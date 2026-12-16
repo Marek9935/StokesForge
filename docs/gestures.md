@@ -155,10 +155,15 @@ thumbnail; the window is the **Open from Document** `Choice` of
 
 | Gesture | On | Effect |
 |---|---|---|
-| Click | row | selects the graph (the accent strip of a list row) |
-| Double-click | row | opens that graph: the same as selecting it and pressing Open (unsaved-work question first) |
-| ↑, ↓ | list | selects the previous or next readable row, without wrapping |
-| Enter, Esc | window | Open (the main button of the footer), Cancel |
+| Click | row | ticks that row alone (the accent strip of a list row) |
+| Ctrl+click (Cmd on macOS) | row | toggles the tick of that row (#623) |
+| Shift+click | row | ticks the readable rows between the anchor and that row |
+| Click | box of a row | toggles its tick (a backup for the shortcuts); the box of a damaged row is disabled |
+| Double-click | row | opens that graph alone, whatever the ticks (unsaved-work question first) |
+| Space | list | toggles the tick of the focused row |
+| ↑, ↓ | list | moves the focus to the previous or next readable row, without wrapping; ticks nothing |
+| Check All, Check None | footer | ticks every readable row, or none |
+| Enter, Esc | window | Open the ticked rows (greyed while none is ticked), Cancel |
 
 ## The trees: Object Manager and Project Manager
 

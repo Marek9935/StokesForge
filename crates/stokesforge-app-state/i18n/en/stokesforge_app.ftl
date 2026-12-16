@@ -2300,6 +2300,7 @@ disabled-column-type-calculated = This column is produced by a calculation. Deta
 disabled-no-source-file = No column of this sheet can be read again from its file
 disabled-origin-import-nothing-ticked = Check at least one column first
 disabled-origin-sheet-empty = This sheet has no column to import
+disabled-document-graph-unreadable = This graph cannot be read, so it cannot be opened
 disabled-import-folder-name-empty = Type a name for the new folder first
 disabled-import-folder-name-taken = The chosen folder already holds an item with this name
 disabled-no-last-import = No finished import to reopen
@@ -2460,15 +2461,24 @@ recovery-delete = Delete
 recovery-delete-title = Delete Recovery Copy
 recovery-delete-confirm = Delete the recovery copy of “{ $name }”? This cannot be undone.
 document-graphs-title = Open from Document
-document-graphs-message = { $file } holds { $count } graphs. Choose the one to open as a new project.
+document-graphs-message = { $file } holds { $count } graphs. Check the ones to open together as one new project.
 document-graphs-slide = Slide { $number }
 document-graphs-copies = { $count } copies
 document-graphs-damaged = Graph that cannot be read
 document-graphs-open = Open
-    .hint = Opens the chosen graph as a new project; the document is not changed (Enter)
+    .hint = Opens the checked graphs together as one new project; the document is not changed (Enter)
 document-graphs-none-selectable = None of these graphs can be read
+document-graphs-none-ticked = Check at least one graph
+document-graphs-check-all =
+    Check All
+    .hint = Checks every graph that can be read
+document-graphs-check-none =
+    Check None
+    .hint = Unchecks every graph
+document-graphs-box-hint = Check to open this graph with the others (Ctrl+click and Shift+click also work; double-click opens this one alone)
 status-document-opened = Opened “{ $name }” from { $path } as a new project
 status-document-opened-slide = Opened “{ $name }” from slide { $slide } of { $path } as a new project
+status-document-opened-several = Opened { $count } graphs from { $path } as one new project
 error-document-no-graph = { $path } holds no graph saved by StokesForge
 error-document-unreadable-parts = { $count ->
     [one] 1 part of the document could not be read

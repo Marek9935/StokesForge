@@ -96,7 +96,7 @@ fn it_opens_clean_on_its_graph_whatever_the_form() {
             state.tree().node(graph_of(&state)).unwrap().name(),
             "Graph1"
         );
-        assert_eq!(state.take_opened_figure_graph(), Some(graph_of(&state)));
+        assert_eq!(state.take_opened_figure_graphs(), vec![graph_of(&state)]);
         assert!(state.path().is_empty());
         assert_eq!(
             state.window_title(),
