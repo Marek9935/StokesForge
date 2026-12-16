@@ -42,6 +42,7 @@ A graph pasted with its data into a Word document, a PowerPoint presentation or 
 
 - A document with one graph opens it at once, as a **new project with no file**, after the same question about unsaved changes. The status bar names the document and, in a presentation, the slide.
 - A document with several graphs opens the **Open from Document** window: one row per graph, with a small picture of it, its name, the slide when there is one, and "2 copies" when the same graph is there more than once. Click a row, then **Open**, or double-click it. A graph that cannot be read is greyed, its reason on hover, and cannot be chosen. **Cancel** (or <kbd>Esc</kbd>) leaves everything as it was.
+- A document saved by OnlyOffice works the same, with its graphs as objects or as PNG pictures exported with data ([Graphs in OnlyOffice](export.md#graphs-in-onlyoffice)).
 - A document without any StokesForge graph opens nothing and says so, and says how many parts of the document it could not read when there are some.
 
 Older `.doc` and `.ppt` files are not read. Other documents made of a zip (`.xlsx`, `.ods`, `.odg`) may work when dropped on the window, but they are not supported.

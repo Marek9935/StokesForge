@@ -26,6 +26,7 @@ without a message, see `docs/persistence.md`).
 
 ### Added
 
+- The manual says what OnlyOffice cannot do with a pasted StokesForge graph (a double-click opens nothing there) and how to get the graph back or put one in on purpose (#611).
 - The LibreOffice module exists on Windows too (#612): **Preferences ▸ Export ▸ LibreOffice module** installs it, and a double-click on a pasted graph in Impress, Draw or Writer then opens it in StokesForge with the document's name; the first change to a reopened `.docx` or `.pptx` is kept, the document's Undo takes it back, and new proportions are not stretched.
 - An Extensions menu (#617) opens Python extensions: a small panel with sliders, number fields, lists and buttons that the extension declares, as a free window or as a band at the right of a graph. Dragging a slider previews the result in the graph; letting go writes it once, one Ctrl+Z takes it back. The first time a file is opened, StokesForge asks. The slider is the one exception to the no-slider rule and always has its number field beside it.
 
