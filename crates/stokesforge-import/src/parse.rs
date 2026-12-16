@@ -42,6 +42,13 @@ pub struct ParsedColumn {
     /// Column read as dates and times ([`crate::recipe::ColumnKind::DateTime`]):
     /// `values` then holds POSIX timestamps in seconds.
     pub datetime: bool,
+    /// The raw tokens this column had on the original header lines that the
+    /// import read as column data rather than as file metadata (#565): the
+    /// column-names line and each sub-header line that carries a role, in file
+    /// order, as `(label, token)` with the label the role's English name.
+    /// Empty tokens are left out. Kept so the original text stays visible
+    /// after the user edits the long name, unit or comment.
+    pub original_header: Vec<(String, String)>,
 }
 
 /// The separator actually used for this file, once `Separator::Auto` (and
@@ -249,6 +256,7 @@ fn jcamp_tables(text: &str, recipe: &ImportRecipe) -> (Vec<ParsedTable>, bool) {
                 comment: None,
                 x_prime: None,
                 datetime: false,
+                original_header: Vec::new(),
             };
             let y = ParsedColumn {
                 name: None,
@@ -259,6 +267,7 @@ fn jcamp_tables(text: &str, recipe: &ImportRecipe) -> (Vec<ParsedTable>, bool) {
                 comment: block.data_type.clone(),
                 x_prime: None,
                 datetime: false,
+                original_header: Vec::new(),
             };
             let metadata = crate::metadata::split_lines(
                 block
@@ -456,6 +465,7 @@ pub(crate) fn table_from_layout(
                     .map(|token| numbers.first_number(token))
                     .filter(|value| value.is_finite()),
                 datetime: recipe.column_kind(c) == crate::recipe::ColumnKind::DateTime,
+                original_header: original_header_of(layout, separator, recipe, c),
             }
         })
         .collect();
@@ -531,6 +541,53 @@ pub(crate) fn table_from_layout(
         metadata,
         separator: separator.clone(),
     }
+}
+
+/// The raw tokens of column `column` on the original header lines the import
+/// reads as column data (#565): the column-names line (label `Column names`)
+/// and every sub-header line with a role (label: the role names joined with
+/// `/`, `Long Name`, `Units`, `Comments`, `x'`), in file order. The raw line
+/// is tokenized on its own, never through `metadata::split_lines`.
+fn original_header_of(
+    layout: &crate::layout::Layout<'_>,
+    separator: &EffectiveSeparator,
+    recipe: &ImportRecipe,
+    column: usize,
+) -> Vec<(String, String)> {
+    // (raw index, label, skipped characters): the column-names line skips
+    // `skip_chars` like the data, a sub-header line is read whole like
+    // `role_values`.
+    let mut lines: Vec<(usize, String, usize)> = Vec::new();
+    if let Some(index) = layout.column_header {
+        lines.push((index, "Column names".to_string(), recipe.skip_chars));
+    }
+    for &index in &layout.header {
+        let set = layout.subheader_roles[index];
+        if set.is_empty() {
+            continue;
+        }
+        let label = [
+            (set.long_name, "Long Name"),
+            (set.unit, "Units"),
+            (set.comment, "Comments"),
+            (set.x_prime, "x'"),
+        ]
+        .iter()
+        .filter(|(on, _)| *on)
+        .map(|(_, name)| *name)
+        .collect::<Vec<_>>()
+        .join("/");
+        lines.push((index, label, 0));
+    }
+    lines.sort_by_key(|(index, _, _)| *index);
+    lines
+        .into_iter()
+        .filter_map(|(index, label, skip)| {
+            let tokens = separator.tokenize(crate::layout::skip_str(layout.raw[index], skip));
+            let token = tokens.get(column)?.trim();
+            (!token.is_empty()).then(|| (label, token.to_string()))
+        })
+        .collect()
 }
 
 /// Reads a token according to the chosen kind of its column: `(value, kept
@@ -859,6 +916,54 @@ mod tests {
             [("Instrument", "Demo"), ("Sample", "S-12")]
         );
         assert_eq!(table.columns[0].unit.as_deref(), Some("nm"));
+        // #565: the role lines are not file metadata, but each column keeps
+        // its own original token of them.
+        let kept = |c: usize| -> Vec<(&str, &str)> {
+            table.columns[c]
+                .original_header
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_str()))
+                .collect()
+        };
+        assert_eq!(kept(0), [("Long Name", "Wavelength"), ("Units", "nm")]);
+        assert_eq!(kept(1), [("Long Name", "Absorbance"), ("Units", "AU")]);
+    }
+
+    /// #565: the column-names line and a line with several roles are kept per
+    /// column, in file order, as the raw token (an empty token is left out);
+    /// a line without a role is not kept there.
+    #[test]
+    fn original_header_keeps_the_column_names_line_and_each_role_line() {
+        use crate::recipe::SubheaderRoles;
+        let mut recipe = recipe_with_roles(
+            2,
+            SubheaderRoles {
+                long_name: range(1, 1),
+                comment: range(1, 1),
+                unit: range(2, 2),
+                join_lines: true,
+                ..SubheaderRoles::default()
+            },
+        );
+        recipe.has_column_header_row = true;
+        recipe.separator = crate::recipe::Separator::Semicolon;
+        let table = parse(b"Wavelength (nm);\nnm;AU\nA;B\n1;2\n", &recipe).unwrap();
+        let kept = |c: usize| -> Vec<(&str, &str)> {
+            table.columns[c]
+                .original_header
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_str()))
+                .collect()
+        };
+        assert_eq!(
+            kept(0),
+            [
+                ("Long Name/Comments", "Wavelength (nm)"),
+                ("Units", "nm"),
+                ("Column names", "A"),
+            ]
+        );
+        assert_eq!(kept(1), [("Units", "AU"), ("Column names", "B")]);
     }
 
     /// #488: a sub-header line without any role stays metadata.

@@ -1157,6 +1157,12 @@ pub(crate) fn kind_to_record(kind: &NodeKind) -> KindRecord {
                     .iter()
                     .map(|line| (line.key.clone(), line.value.clone()))
                     .collect(),
+                original_header: meta
+                    .original_header
+                    .iter()
+                    .map(|line| (line.key.clone(), line.value.clone()))
+                    .collect(),
+                note: meta.note.clone(),
                 x_prime: meta.x_prime,
                 extension_notes: notes_to_record(&meta.extension_notes),
                 // An unreadable recipe (column crafted by hand) is written
@@ -1241,6 +1247,8 @@ pub(crate) fn record_to_kind(record: KindRecord) -> Result<NodeKind, ConvertErro
             formula_parts,
             formula_remote,
             file_metadata,
+            original_header,
+            note,
             import_source,
             x_prime,
             extension_notes,
@@ -1310,6 +1318,11 @@ pub(crate) fn record_to_kind(record: KindRecord) -> Result<NodeKind, ConvertErro
                     .into_iter()
                     .map(|(key, value)| stokesforge_core::MetaLine { key, value })
                     .collect(),
+                original_header: original_header
+                    .into_iter()
+                    .map(|(key, value)| stokesforge_core::MetaLine { key, value })
+                    .collect(),
+                note,
                 import_source: import_source.map(|source| {
                     let source = *source;
                     stokesforge_core::ImportSource {

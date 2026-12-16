@@ -1120,15 +1120,15 @@ mod tests {
         assert_eq!(active_fields(&harness), active);
     }
 
-    /// Display section: Metadata is ticked and x' unticked by default; ticking
-    /// x' sets the new workbooks.
+    /// Display section: Metadata and x' are both unticked by default (#565);
+    /// ticking x' then Metadata sets the new workbooks.
     #[test]
     fn the_display_section_sets_the_rows_of_new_workbooks() {
         let mut harness = bench();
         go_to_display(&mut harness, &tr!("preferences-display-new"));
         assert_eq!(
             harness.state().state.workbook_header_defaults(),
-            (true, false)
+            (false, false)
         );
         harness
             .get_by_label(&tr!("preferences-show-x-prime-row"))
@@ -1140,7 +1140,7 @@ mod tests {
         harness.run();
         assert_eq!(
             harness.state().state.workbook_header_defaults(),
-            (false, true)
+            (true, true)
         );
     }
 

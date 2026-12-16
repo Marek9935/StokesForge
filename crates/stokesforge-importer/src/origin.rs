@@ -452,7 +452,22 @@ pub fn make_origin_column_in(
         OriginDesignation::Label => ColumnRole::Label,
         OriginDesignation::Disregard => ColumnRole::None,
     };
+    // The originals the file held (#565), kept apart from the editable
+    // fields: editing the title or the unit leaves them as read.
+    let original_header: Vec<MetaLine> = [
+        ("Long Name", &column.long_name),
+        ("Units", &column.unit),
+        ("Comments", &column.comment),
+    ]
+    .into_iter()
+    .filter(|(_, value)| !value.trim().is_empty())
+    .map(|(key, value)| MetaLine {
+        key: key.to_string(),
+        value: value.trim().to_string(),
+    })
+    .collect();
     built.set_meta(ColumnMeta {
+        original_header,
         long_name: non_blank(&column.long_name, &column.short_name).to_string(),
         unit: column.unit.clone(),
         comment,
@@ -559,6 +574,33 @@ mod tests {
             }]
         );
         assert!(in_b.meta().file_metadata.is_empty());
+    }
+
+    /// #565: the long name, unit and comment an Origin file brought stay as
+    /// read in the original header, whatever the user edits afterwards.
+    #[test]
+    fn origin_long_name_unit_and_comment_are_kept_as_originals() {
+        let mut column = col("A", OriginDesignation::Y);
+        column.long_name = "Absorbance".into();
+        column.unit = "AU".into();
+        column.comment = "measured".into();
+        let project = read(vec![book("B", "", vec![sheet("Data", vec![column])])]);
+        let origin_book = &project.books[0];
+        let built = make_origin_column(origin_book, &origin_book.sheets[0].columns[0]);
+        let kept: Vec<(&str, &str)> = built
+            .meta()
+            .original_header
+            .iter()
+            .map(|l| (l.key.as_str(), l.value.as_str()))
+            .collect();
+        assert_eq!(
+            kept,
+            [
+                ("Long Name", "Absorbance"),
+                ("Units", "AU"),
+                ("Comments", "measured")
+            ]
+        );
     }
 
     #[test]

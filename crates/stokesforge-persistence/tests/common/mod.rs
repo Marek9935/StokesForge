@@ -61,6 +61,8 @@ pub fn fixture_project() -> Project {
                 display_format: "0.000".to_string(),
                 formula: None,
                 file_metadata: Vec::new(),
+                original_header: Vec::new(),
+                note: String::new(),
                 import_source: None,
                 extension_notes: [(
                     "Smoothing".to_string(),
@@ -140,6 +142,8 @@ pub fn fixture_project() -> Project {
                 display_format: String::new(),
                 formula: None,
                 file_metadata: Vec::new(),
+                original_header: Vec::new(),
+                note: String::new(),
                 import_source: None,
                 extension_notes: Default::default(),
             },

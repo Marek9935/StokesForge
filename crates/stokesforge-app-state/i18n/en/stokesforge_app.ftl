@@ -1426,8 +1426,15 @@ workbook-metadata-summary =
     .hint = Shows the file metadata
 workbook-metadata-use-as-x-prime = Use as x'
     .hint = Writes this value into the x' row of the column
-workbook-metadata-title = File Metadata
-workbook-metadata-title-named = Metadata — { $name }
+workbook-metadata-title = Note
+workbook-metadata-title-named = Note — { $name }
+workbook-metadata-copy = Copy
+    .hint = Copies the metadata as text
+workbook-metadata-none = No metadata
+workbook-note-label = Note
+column-show-metadata = Show Metadata
+    .hint = Opens the Note window of this column: its metadata and your note
+    .disabled = Select a single column to show its metadata
 
 # Workbook: column menu (type, role, plot)
 column-role = Role

@@ -309,6 +309,18 @@ pub struct ColumnMeta {
     /// initial write (the "Import" macro) sets them, there is no edit
     /// command.
     pub file_metadata: Vec<MetaLine>,
+    /// The header lines of the original file as they stood for this column at
+    /// import (#565): the token of each sub-header line that carries a role
+    /// (Long Name, Units, Comments, x') and of the column-names line, or the
+    /// long name, unit and comment an Origin file brought. Written once by
+    /// the import, never editable (editing the title or the unit leaves
+    /// them untouched). Empty for a hand-typed column. Part of the "Note"
+    /// window's read-only metadata part; travels with a full-column copy.
+    pub original_header: Vec<MetaLine>,
+    /// Free text the user writes about the column (#565): the editable
+    /// part of the "Note" window. Empty by default. Not read by any formula
+    /// (invariant 11: no fingerprint).
+    pub note: String,
     /// Where the values come from when the column was imported from a file:
     /// what is needed to **refresh** them from that file (equivalent of Origin's
     /// *Data Connector*). `None` for a hand-typed column.
