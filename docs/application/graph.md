@@ -648,19 +648,36 @@ by content (`stokesforge_persistence::office_document::scan`: OLE objects of
 decodes each graph once; the row keeps the decoded project, which opening takes
 (the document is never read twice). Before anything about unsaved work is
 asked: no graph is the « not opened » alert (with the count of the parts of the
-document that could not be read); a single graph (a single row, readable) goes
-through the unsaved-work question and opens as an untitled project, the status
-message naming the document and, in a presentation, the slide; several rows open
-the **Open from Document** window (`Action::SelectDocumentGraph`,
-`OpenDocumentGraph`, `CloseDocumentGraphs`; `OpenDialog::DocumentGraphs`), whose
-Open goes through the same question (`UnsavedGesture::OpenDocumentGraph`;
-Cancel leaves the list). Thumbnails are PNG drawn once when the list opens, from
+document that could not be read); a single graph (a single row, readable) is
+**added to the current project** at once, with no question about unsaved work,
+the status message naming the document and, in a presentation, the slide; several
+rows open the **Open from Document** window (`Action::SelectDocumentGraph`,
+`ToggleDocumentGraph`, `SelectDocumentGraphRange`, `SelectAllDocumentGraphs`,
+`OpenDocumentGraphs`, `OpenDocumentGraph`, `CloseDocumentGraphs`;
+`OpenDialog::DocumentGraphs`). Rows are selected (#623: no box; click, Ctrl+click,
+Shift+click, Space, ↑ ↓); Open takes every selected row, a double-click takes
+that row alone. Nothing replaces the project and nothing is asked about unsaved
+work: the rows are **added** (`insert_document_rows`) in one
+`MacroKind::AddDocumentGraphs` group, so one Undo removes them all. Each row is
+captured with `NodeCopy::capture_all` over all the children of its root (hidden
+books included), made external (its identifiers belong to another project) and
+inserted at the project root with one `Command::InsertCopies` of its own (two
+decoded projects allocate the same identifiers, so rows cannot share a call);
+a name already taken in the project or by an earlier row gets `unique_copy_name`
+(`Graph1 copy 1`, case ignored), and each graph keeps plotting the copy of its own
+book. The project themes and saved colours are merged into the project's by
+`SetProjectThemes` and `SetSavedColors` in the same group (the project's own
+first, then the rows in order, the first one kept on a name clash); correction
+traces are not carried. The automatic ranges of the rows are written before the
+copy, like at loading (#529). The warnings of discarded calculations are said for
+every row, and `take_opened_figure_graphs` gives the graph window of each row (the
+application opens them after any `OpenProject` or document action). Thumbnails are PNG drawn once when the list opens, from
 the data (`stokesforge-render-svg`, twice the pixels of a 96 x 64 point box). A
 drop of a document acts like File ▸ Open (`take_figure_to_open`); several files
 or something open in the way refuse it; a zip with another extension (`.xlsx`,
 `.ods`, `.odg`) opens the same way when it holds graphs and stays data to import
 otherwise (not offered by File ▸ Open, not guarded by a test of its own). The
-linked object mode refuses it like any replacement of the project.
+linked object mode refuses it (`disabled-object-edit-add-graphs`).
 
 **Tabs** (`state::PlotSettingsTab`, `plot-tab-*` keys, in English):
 "General" (title and its color, background, Text color and Axes color, Font and Text scale), "Plot Area" (layer title,

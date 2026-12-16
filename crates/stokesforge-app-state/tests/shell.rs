@@ -22993,7 +22993,7 @@ fn opening_an_image_with_data_gives_an_untitled_project() {
     assert!(state.unsaved_pending().is_none());
     assert_eq!(state.path(), "", "Save must ask for a path");
     assert_eq!(state.graphs().len(), 1);
-    assert_eq!(state.take_opened_figure_graph(), Some(state.graphs()[0].0));
+    assert_eq!(state.take_opened_figure_graphs(), vec![state.graphs()[0].0]);
     assert!(
         state
             .tree()
