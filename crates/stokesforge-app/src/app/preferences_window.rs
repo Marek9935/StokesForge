@@ -145,8 +145,6 @@ fn general_page(
     actions: &mut Vec<Action>,
 ) -> Option<Language> {
     let mut chosen = None;
-    let mut keep_results = state.analysis_keep_results_default();
-    let keep_before = keep_results;
     let mut low_r2 = state.analysis_low_r2_dialog();
     let before = low_r2;
     let mut length_unit = state.length_unit();
@@ -226,29 +224,12 @@ fn general_page(
         rows.note(tr!("preferences-autosave-note"));
         // Application preferences (#288, M5); each computation has its own.
         rows.section(tr!("preferences-analysis"));
-        rows.row(tr!("preferences-analysis-values"), |ui| {
-            choice(
-                ui,
-                "preferences_analysis_keep",
-                &mut keep_results,
-                &[
-                    ChoiceOption::new(false, tr!("analysis-output-show"))
-                        .hint(tr!("analysis-output-show", "hint")),
-                    ChoiceOption::new(true, tr!("analysis-output-keep"))
-                        .hint(tr!("analysis-output-keep", "hint")),
-                ],
-            );
-        });
-        rows.note(tr!("preferences-analysis-values-note"));
         rows.checkbox(
             &mut low_r2,
             tr!("preferences-low-r2-dialog"),
             Some(tr!("preferences-low-r2-dialog", "hint")),
         );
     });
-    if keep_results != keep_before {
-        actions.push(Action::SetAnalysisKeepResults(keep_results));
-    }
     if low_r2 != before {
         actions.push(Action::SetAnalysisLowR2Dialog(low_r2));
     }
@@ -1306,16 +1287,10 @@ mod tests {
         assert_eq!(harness.state().state.length_unit(), LengthUnit::Mm);
     }
 
-    /// General › Analysis: the default "Values" choice (M5) and, in Display,
-    /// the formula help and the decimal comma of new graphs.
+    /// In Display, the formula help and the decimal comma of new graphs.
     #[test]
-    fn the_analysis_default_the_formula_help_and_the_new_graph_comma_are_settable() {
+    fn the_formula_help_and_the_new_graph_comma_are_settable() {
         let mut harness = bench();
-        assert!(!harness.state().state.analysis_keep_results_default());
-        harness.get_by_label(&tr!("analysis-output-keep")).click();
-        harness.run();
-        assert!(harness.state().state.analysis_keep_results_default());
-
         go_to_display(&mut harness, &tr!("preferences-display-interface"));
         assert!(harness.state().state.show_formula_help());
         harness

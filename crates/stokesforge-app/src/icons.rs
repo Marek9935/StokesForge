@@ -114,6 +114,8 @@ pub enum Icon {
     Check,
     /// A Script Settings object (#548): a gear.
     ScriptSettings,
+    /// Copy the exact value of a result (#564): two sheets.
+    Copy,
 }
 
 macro_rules! svg {
@@ -370,6 +372,7 @@ const VARIANTS: &[(Icon, IconRole, Svg)] = &[
         svg!("dots-six-vertical.neutral.svg"),
     ),
     (Icon::Check, IconRole::Neutral, svg!("check.neutral.svg")),
+    (Icon::Copy, IconRole::Neutral, svg!("copy.neutral.svg")),
     (
         Icon::ScriptSettings,
         IconRole::Neutral,

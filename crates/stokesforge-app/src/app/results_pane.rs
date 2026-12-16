@@ -1,5 +1,5 @@
 //! The Results pane of a workbook (#181, mockup M7): below the grid, above
-//! the sheet tabs, the values of the "Keep in Results" calculations.
+//! the sheet tabs, the values of the calculations that produce values.
 //!
 //! Collapsed by default (a single banner with the count), absent while the
 //! workbook has no kept result. Expanded: the list of calculations on the
@@ -12,17 +12,16 @@
 use eframe::egui;
 use stokesforge_core::NodeId;
 
-use super::analysis_dialog::{exact_result_label, format_value};
+use super::analysis_dialog::format_value;
 use super::analysis_handles::select_calculation;
 use super::empty_state::empty_state;
 use super::form::{choice, ChoiceOption};
 use super::list_row::list_row;
+use super::result_table::{copy_all_button, result_table};
 use crate::icons::{icon_button, Icon, IconRole};
 use crate::theme;
-use stokesforge_app_state::analysis::{
-    kind_title, reference_label, series_label, value_label, value_unit, with_unit,
-};
-use stokesforge_app_state::r_squared::level_of_value;
+use stokesforge_app_state::analysis::{kind_title, reference_label, series_label};
+use stokesforge_app_state::result_table::series_table;
 use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_app_state::tr;
 
@@ -262,9 +261,12 @@ fn detail(
         {
             actions.push(Action::EditCalculation(calc_id));
         }
+        // An old file's calculation saved in "Show" holds no values: Recalculate
+        // fills them, up to date or not (#564).
+        let no_values = calc.results.iter().all(|r| r.values.is_empty());
         if ui
             .add_enabled(
-                calc.stale.is_some(),
+                calc.stale.is_some() || no_values,
                 egui::Button::new(tr!("action-calculation-recalculate")),
             )
             .on_hover_text(tr!("action-calculation-recalculate", "hint"))
@@ -287,61 +289,18 @@ fn detail(
             reference = reference.as_str()
         ));
     }
-    // The table columns: each (key, rank) seen, in order of appearance.
-    let mut columns: Vec<(String, Option<usize>)> = Vec::new();
-    for result in &calc.results {
-        for value in &result.values {
-            let entry = (value.key.clone(), value.index);
-            if !columns.contains(&entry) {
-                columns.push(entry);
-            }
-        }
-    }
-    if columns.is_empty() {
+    if calc.results.iter().all(|r| r.values.is_empty()) {
         ui.label(crate::theme::dimmed_text(tr!("results-no-values")));
         return;
     }
+    let table = series_table(state.tree(), &calc.series, &calc.results);
     // RAW-SCROLL(#347): table, rows are the content: no end margin
     egui::ScrollArea::both()
         .id_salt(id.with(("table", calc_id.raw())))
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            egui::Grid::new(id.with(("grid", calc_id.raw())))
-                .striped(true)
-                .show(ui, |ui| {
-                    ui.label("");
-                    for (key, index) in &columns {
-                        ui.label(theme::table_header(value_label(key, *index)));
-                    }
-                    ui.end_row();
-                    for (rank, series) in calc.series.iter().enumerate() {
-                        ui.label(series_label(state.tree(), series));
-                        let values = calc.results.get(rank);
-                        for (key, index) in &columns {
-                            let found = values.and_then(|r| {
-                                r.values.iter().find(|v| &v.key == key && v.index == *index)
-                            });
-                            match found {
-                                Some(v) => {
-                                    exact_result_label(
-                                        ui,
-                                        with_unit(
-                                            format_value(v.value, v.error),
-                                            &value_unit(state.tree(), series, key),
-                                        ),
-                                        v.value,
-                                        v.error,
-                                        level_of_value(&v.key, v.value),
-                                    );
-                                }
-                                None => {
-                                    ui.label("");
-                                }
-                            }
-                        }
-                        ui.end_row();
-                    }
-                });
+            result_table(ui, id.with(("grid", calc_id.raw())), &table);
+            copy_all_button(ui, &table, actions);
         });
 }
 
@@ -409,7 +368,7 @@ fn correction_settings(ui: &mut egui::Ui, operation: &stokesforge_analysis::ops:
 mod tests {
     use super::super::test_support::{click, context, frame_of, painted, text_exact, texts};
     use super::*;
-    use stokesforge_app_state::analysis::Preset;
+    use stokesforge_app_state::analysis::{value_label, Preset};
     use stokesforge_core::{Column, ColumnMeta, ColumnRole, Project};
     use stokesforge_session::Session;
 
@@ -443,7 +402,6 @@ mod tests {
         });
         {
             let form = state.analysis_form_mut().unwrap();
-            form.keep_results = true;
             form.setup.integrate.cumulative = true;
         }
         state.dispatch(Action::ApplyAnalysis);
@@ -552,6 +510,107 @@ mod tests {
             .data(|d| d.get_temp::<PaneState>(pane_id(book)))
             .unwrap();
         assert!(pane.whole_book);
+        session.shutdown().unwrap();
+    }
+
+    fn open_pane(ctx: &egui::Context, book: NodeId) {
+        ctx.data_mut(|d| {
+            d.insert_temp(
+                pane_id(book),
+                PaneState {
+                    open: true,
+                    ..PaneState::default()
+                },
+            )
+        });
+    }
+
+    /// #564: the table is the shared one; Copy All offers its text and HTML,
+    /// the value header has no unit moved into it and the cell shows the value.
+    #[test]
+    fn copy_all_offers_the_table_of_the_selected_calculation() {
+        let ctx = context();
+        let (session, state, book, sheet) = bench();
+        let mut actions = Vec::new();
+        open_pane(&ctx, book);
+        frame(&ctx, &state, book, sheet, &mut actions);
+        let output = frame(&ctx, &state, book, sheet, &mut actions);
+        let copy = text_exact(&texts(&output.shapes), &tr!("results-copy-all")).center;
+        click(&ctx, copy, egui::PointerButton::Primary, |ui| {
+            results_pane(ui, &state, &mut actions, book, sheet)
+        });
+        let Some(Action::CopyResultTable { text, html }) = actions
+            .iter()
+            .find(|a| matches!(a, Action::CopyResultTable { .. }))
+        else {
+            panic!("{actions:?}");
+        };
+        let header = value_label("area.total", None);
+        assert!(text.lines().next().unwrap().contains(&header), "{text:?}");
+        assert!(html.contains(&format!("<th>{header}</th>")));
+        session.shutdown().unwrap();
+    }
+
+    /// #564 (E2): a calculation of an old file that holds no values says so and
+    /// offers Recalculate although it is up to date. Witness: greying it when
+    /// not stale.
+    #[test]
+    fn a_calculation_without_values_offers_recalculate_when_up_to_date() {
+        use stokesforge_analysis::integrate::{IntegrateSpec, Under};
+        use stokesforge_analysis::ops::Operation;
+        use stokesforge_core::{CalculationDraft, SeriesRef};
+        let mut project = Project::new("Results").unwrap();
+        let book = project.add_workbook(project.root(), Some("Book")).unwrap();
+        let sheet = project.tree().children(book).unwrap()[0];
+        let xs: Vec<f64> = (0..5).map(f64::from).collect();
+        let x = project
+            .add_column(sheet, None, Some("A"), Column::from_f64(&xs))
+            .unwrap();
+        let y = project
+            .add_column(sheet, None, Some("B"), Column::from_f64(&xs))
+            .unwrap();
+        let id = project
+            .add_calculation(CalculationDraft {
+                operation: Operation::Integrate {
+                    spec: IntegrateSpec {
+                        ranges: vec![],
+                        under: Under::Zero,
+                        cumulative: false,
+                        normalize: false,
+                    },
+                },
+                series: vec![SeriesRef {
+                    x: Some(x),
+                    y,
+                    sigma: None,
+                }],
+                aux: None,
+                outputs: vec![],
+                results: vec![],
+                auto_recalc: false,
+                low_r2_dialog: false,
+            })
+            .unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let state = AppState::new(session.handle(), "test.stf".into()).unwrap();
+        let ctx = context();
+        let mut actions = Vec::new();
+        open_pane(&ctx, book);
+        frame(&ctx, &state, book, sheet, &mut actions);
+        let output = frame(&ctx, &state, book, sheet, &mut actions);
+        assert!(painted(&output, &tr!("results-no-values")));
+        let button = text_exact(
+            &texts(&output.shapes),
+            &tr!("action-calculation-recalculate"),
+        )
+        .center;
+        click(&ctx, button, egui::PointerButton::Primary, |ui| {
+            results_pane(ui, &state, &mut actions, book, sheet)
+        });
+        assert!(
+            actions.contains(&Action::RecalculateCalculations(vec![id])),
+            "{actions:?}"
+        );
         session.shutdown().unwrap();
     }
 }

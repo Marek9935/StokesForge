@@ -133,12 +133,115 @@ fn to_data(transform: &PanelTransform, pos: egui::Pos2) -> Option<(f64, f64)> {
 /// what prevents computing.
 #[derive(Debug, Clone, Default)]
 pub(super) struct PreviewOutcome {
-    pub values: Vec<stokesforge_core::ResultValue>,
     pub warnings: Vec<stokesforge_analysis::ops::Warning>,
     pub skipped: usize,
     pub issue: Option<Issue>,
     /// The calculation is in progress: the values shown are those from before.
     pub pending: bool,
+    /// The values of **every** series, computed in the background (#564): a
+    /// series that is not ready yet is [`Slot::Calculating`].
+    pub series: Vec<Slot>,
+}
+
+/// The values of one series in the results zone of the window.
+#[derive(Debug, Clone, Default)]
+pub(super) enum Slot {
+    #[default]
+    Calculating,
+    Ready(stokesforge_core::SeriesResult),
+    Failed,
+}
+
+/// The calculation of the values of all the series, one after the other, off
+/// the UI thread (#564). It is separate from the preview, which computes only
+/// the series shown (with its helper columns): a window on a hundred series
+/// stays fluid, and each series appears in the zone as soon as it is ready.
+#[derive(Default)]
+struct ValueJobs {
+    state: Mutex<ValueState>,
+}
+
+#[derive(Default)]
+struct ValueState {
+    /// What the slots were requested for.
+    key: Option<(AnalysisForm, u64)>,
+    /// A newer request makes the older thread stop.
+    generation: u64,
+    slots: Vec<Slot>,
+}
+
+impl ValueJobs {
+    fn lock(&self) -> std::sync::MutexGuard<'_, ValueState> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The slots of `form` at `revision`; starts (or restarts) the calculation
+    /// when it was not requested for this form and `may_start` (the typing
+    /// pause is over).
+    fn slots(
+        self: &Arc<Self>,
+        context: &egui::Context,
+        form: &AnalysisForm,
+        tree: &Arc<Tree>,
+        revision: u64,
+        may_start: bool,
+    ) -> Vec<Slot> {
+        let mut state = self.lock();
+        let fresh = state
+            .key
+            .as_ref()
+            .is_some_and(|(asked, rev)| *rev == revision && asked.same_values(form));
+        if !fresh && may_start {
+            state.generation += 1;
+            let generation = state.generation;
+            state.key = Some((form.clone(), revision));
+            state.slots = vec![Slot::Calculating; form.series.len()];
+            let (jobs, ctx, owned, tree) =
+                (self.clone(), context.clone(), form.clone(), tree.clone());
+            let spawned = std::thread::Builder::new()
+                .name("stokesforge-analysis-values".into())
+                .spawn(move || jobs.work(&ctx, generation, &owned, &tree));
+            if spawned.is_err() {
+                state.slots = vec![Slot::Failed; form.series.len()];
+            }
+        }
+        let current = state
+            .key
+            .as_ref()
+            .is_some_and(|(asked, rev)| *rev == revision && asked.same_values(form));
+        if current {
+            state.slots.clone()
+        } else {
+            vec![Slot::Calculating; form.series.len()]
+        }
+    }
+
+    fn work(&self, context: &egui::Context, generation: u64, form: &AnalysisForm, tree: &Tree) {
+        for rank in 0..form.series.len() {
+            if self.lock().generation != generation {
+                return;
+            }
+            let mut one = form.clone();
+            one.current = rank;
+            let slot = match one.preview(tree) {
+                Ok(computed) => computed
+                    .results
+                    .into_iter()
+                    .next()
+                    .map_or(Slot::Failed, Slot::Ready),
+                Err(_) => Slot::Failed,
+            };
+            let mut state = self.lock();
+            if state.generation != generation {
+                return;
+            }
+            if let Some(cell) = state.slots.get_mut(rank) {
+                *cell = slot;
+            }
+            drop(state);
+            context.request_repaint();
+        }
+    }
 }
 
 /// How long a frame waits for the calculation thread before showing the old
@@ -486,12 +589,25 @@ pub(super) fn preview(
             jobs
         }
     };
+    let values_id = id.with("values-jobs");
+    let values_jobs = match ui.data_mut(|d| d.get_temp::<Arc<ValueJobs>>(values_id)) {
+        Some(jobs) => jobs,
+        None => {
+            let jobs = Arc::new(ValueJobs::default());
+            ui.data_mut(|d| d.insert_temp(values_id, jobs.clone()));
+            jobs
+        }
+    };
+    let mut moving = false;
     let up_to_date = jobs.latest().filter(|c| c.matches(form, revision));
     let cache = match (up_to_date, jobs.latest()) {
         (Some(cache), _) => cache,
         // A preview is recomputed after a typing pause (S-T1, #224): while the
         // form moves, the old result is kept, marked in progress.
-        (None, Some(latest)) if !settled(ui, id, form) => latest,
+        (None, Some(latest)) if !settled(ui, id, form) => {
+            moving = true;
+            latest
+        }
         (None, _) => {
             jobs.request(ui.ctx(), form, tree, revision);
             jobs.wait_for(form, revision, INLINE_WAIT)
@@ -509,14 +625,9 @@ pub(super) fn preview(
     };
     let pending = !cache.matches(form, revision);
     let rank = form.preview_rank();
-    let outcome = match &cache.result {
+    let mut outcome = match &cache.result {
         Ok(computed) => PreviewOutcome {
             pending,
-            values: computed
-                .results
-                .get(rank)
-                .map(|r| r.values.clone())
-                .unwrap_or_default(),
             warnings: computed
                 .results
                 .get(rank)
@@ -524,6 +635,7 @@ pub(super) fn preview(
                 .unwrap_or_default(),
             skipped: computed.results.get(rank).map_or(0, |r| r.skipped),
             issue: None,
+            series: Vec::new(),
         },
         Err(issue) => PreviewOutcome {
             pending,
@@ -532,6 +644,19 @@ pub(super) fn preview(
         },
     };
 
+    if outcome.issue.is_none() && stokesforge_app_state::result_table::shows_values(form.kind) {
+        outcome.series = if form.is_global() {
+            // The series are fitted together: the preview already has them all.
+            match &cache.result {
+                Ok(computed) if !pending => {
+                    computed.results.iter().cloned().map(Slot::Ready).collect()
+                }
+                _ => vec![Slot::Calculating; form.series.len()],
+            }
+        } else {
+            values_jobs.slots(ui.ctx(), form, tree, revision, !moving)
+        };
+    }
     let Some(series) = form.series.get(form.current).cloned() else {
         return outcome;
     };
@@ -1086,7 +1211,6 @@ mod tests {
         let form = AnalysisForm::new(
             &Preset::Fit(stokesforge_analysis::model::Model::Linear),
             Vec::new(),
-            false,
         );
         (form, project.tree().clone())
     }
@@ -1217,7 +1341,7 @@ mod zone_tests {
             y,
             sigma: None,
         }];
-        let mut form = AnalysisForm::new(&preset, series, false);
+        let mut form = AnalysisForm::new(&preset, series);
         if let Some(shape) = shape {
             form.setup.baseline.shape = shape;
             form.tool = form.natural_tool();
@@ -1284,7 +1408,7 @@ mod zone_tests {
                 y,
                 sigma: None,
             }];
-            let mut form = AnalysisForm::new(&Preset::BaselineConstant, series, false);
+            let mut form = AnalysisForm::new(&Preset::BaselineConstant, series);
             let context = context();
             super::super::graph_window::publish_auto_margins(
                 &context,
@@ -1324,7 +1448,7 @@ mod zone_tests {
             y,
             sigma: None,
         }];
-        let mut form = AnalysisForm::new(&Preset::BaselineConstant, series, false);
+        let mut form = AnalysisForm::new(&Preset::BaselineConstant, series);
         let mut panel = stokesforge_plot::PanelSpec::at(0, 0);
         panel.bottom.inverted = inverted;
         panel
@@ -1439,7 +1563,7 @@ mod zone_tests {
                 y,
                 sigma: None,
             }];
-            let mut form = AnalysisForm::new(&preset, series, false);
+            let mut form = AnalysisForm::new(&preset, series);
             if inverted {
                 let mut panel = stokesforge_plot::PanelSpec::at(0, 0);
                 panel.bottom.inverted = true;

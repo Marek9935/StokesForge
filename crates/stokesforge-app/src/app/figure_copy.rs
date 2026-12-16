@@ -176,6 +176,7 @@ impl StokesForgeApp {
     /// or [`Action::CopyGraphWithData`] has just prepared, from whichever window's pass applied the action. A
     /// refusal replaces the "copied" message with its cause.
     pub(super) fn offer_figure(&mut self) {
+        self.offer_table();
         let Some(figures) = self.state.take_figure_clipboard() else {
             return;
         };
@@ -194,6 +195,29 @@ impl StokesForgeApp {
             )
             .chain(drawing.map(|bytes| Representation::new(mime::DRAWING, bytes)))
             .collect();
+        let offered = match &self.figure_offer {
+            Some(offer) => offer.offer(&representations),
+            None => Err(ClipboardError::Backend(
+                "the display was not captured".to_owned(),
+            )),
+        };
+        if let Err(error) = offered {
+            self.state
+                .figure_clipboard_failed(clipboard_error_message(&error));
+        }
+    }
+
+    /// Offers the table of a "Copy All" (#564) as text and as HTML, which
+    /// Excel and Word paste as a real table. The text is offered first: a
+    /// receiver that does not read HTML still gets the cells.
+    fn offer_table(&mut self) {
+        let Some(table) = self.state.take_table_clipboard() else {
+            return;
+        };
+        let representations = [
+            Representation::new(mime::TEXT_PLAIN, table.text.into_bytes()),
+            Representation::new(mime::TEXT_HTML, table.html.into_bytes()),
+        ];
         let offered = match &self.figure_offer {
             Some(offer) => offer.offer(&representations),
             None => Err(ClipboardError::Backend(

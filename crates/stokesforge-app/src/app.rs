@@ -207,6 +207,7 @@ mod project_manager;
 mod recovery;
 mod rename_theme_window;
 mod reorder_list;
+mod result_table;
 mod results_pane;
 mod save_theme_window;
 mod script_console;
