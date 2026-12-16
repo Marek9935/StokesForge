@@ -91,7 +91,6 @@ fn source() -> (Project, [NodeId; 2]) {
                 }],
                 ..Default::default()
             }],
-            keep_results: true,
             auto_recalc: true,
             low_r2_dialog: false,
         })
@@ -237,7 +236,6 @@ fn a_copied_figure_carries_every_book_its_books_depend_on() {
                 data: vec![7.0, 8.0, 9.0],
             }],
             results: Vec::new(),
-            keep_results: true,
             auto_recalc: true,
             low_r2_dialog: false,
         })

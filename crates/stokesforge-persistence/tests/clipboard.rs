@@ -298,7 +298,6 @@ fn a_folder_with_a_calculation_survives_the_transport() {
                 data: vec![1.0, 2.0, 3.0],
             }],
             results: vec![SeriesResult::default()],
-            keep_results: true,
             auto_recalc: true,
             low_r2_dialog: true,
         })

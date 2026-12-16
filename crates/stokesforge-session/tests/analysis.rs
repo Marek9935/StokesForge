@@ -123,7 +123,6 @@ fn add_stored_fit(
                 aux: None,
                 outputs,
                 results: computed.results,
-                keep_results: true,
                 auto_recalc: auto,
                 low_r2_dialog: true,
             },
@@ -837,7 +836,6 @@ fn editing_a_stale_manual_calculation_updates_it_without_making_it_stale_again()
                 aux: None,
                 outputs,
                 results: computed.results,
-                keep_results: true,
                 auto_recalc: false,
                 low_r2_dialog: true,
             },
@@ -889,7 +887,6 @@ fn an_output_that_refuses_the_result_marks_the_calculation_as_failed() {
                 aux: None,
                 outputs,
                 results: computed.results,
-                keep_results: true,
                 auto_recalc: true,
                 low_r2_dialog: true,
             })
@@ -966,7 +963,6 @@ fn replacing_updates_the_dependents_and_undo_restores_their_values() {
                 aux: None,
                 outputs,
                 results: computed.results,
-                keep_results: true,
                 auto_recalc: false,
                 low_r2_dialog: true,
             },
@@ -1021,7 +1017,6 @@ fn recalculation_keeps_the_low_r2_dialog_setting() {
                 aux: None,
                 outputs,
                 results: computed.results,
-                keep_results: true,
                 auto_recalc: true,
                 low_r2_dialog: false,
             },
@@ -1069,7 +1064,6 @@ fn the_session_refuses_a_non_finite_operation_without_changing_anything() {
             data: vec![0.0; 4],
         }],
         results: calc.results.clone(),
-        keep_results: true,
         auto_recalc: false,
         low_r2_dialog: true,
     };
@@ -1195,7 +1189,6 @@ fn loading_relays_the_dropped_correction_traces() {
                     data: vec![0.0, 10.0],
                 }],
                 results: vec![SeriesResult::default()],
-                keep_results: false,
                 auto_recalc: false,
                 low_r2_dialog: true,
             },
@@ -1756,7 +1749,6 @@ fn update_with_current_data(handle: &SessionHandle, id: NodeId) {
                 aux: None,
                 outputs,
                 results: computed.results,
-                keep_results: true,
                 auto_recalc: false,
                 low_r2_dialog: true,
             },
@@ -2117,7 +2109,6 @@ fn a_calculation_fed_by_a_kept_formula_that_computes_at_load_is_not_left_as_save
                     aux: None,
                     outputs,
                     results: computed.results,
-                    keep_results: true,
                     auto_recalc: auto,
                     low_r2_dialog: true,
                 })
@@ -2190,4 +2181,79 @@ fn a_calculation_fed_by_a_kept_formula_that_computes_at_load_is_not_left_as_save
             );
         }
     }
+}
+
+/// Adds a linear fit of the setup holding **no values**, as an older file
+/// saved in "Show" does.
+fn add_valueless_fit(handle: &SessionHandle, m: &Setup, auto: bool) -> NodeId {
+    let snapshot = handle.snapshot().unwrap();
+    let series = vec![SeriesRef {
+        x: Some(m.x),
+        y: m.y,
+        sigma: None,
+    }];
+    let computed = compute(&snapshot.tree, &fit_operation(), &series, None).unwrap();
+    let outputs = computed
+        .columns
+        .iter()
+        .map(|c| OutputDraft {
+            series: c.series,
+            key: c.key.clone(),
+            index: c.index,
+            meta: ColumnMeta::default(),
+            data: c.data.clone(),
+        })
+        .collect();
+    handle
+        .execute(Command::AddCalculation {
+            draft: CalculationDraft {
+                operation: fit_operation(),
+                series,
+                aux: None,
+                outputs,
+                results: Vec::new(),
+                auto_recalc: auto,
+                low_r2_dialog: true,
+            },
+        })
+        .unwrap();
+    *handle
+        .snapshot()
+        .unwrap()
+        .tree
+        .calculations()
+        .keys()
+        .max()
+        .unwrap()
+}
+
+/// #564: an automatic calculation that held no values (an old file's "Show")
+/// follows its input and holds them again. Witness: not storing the results at a
+/// refresh.
+#[test]
+fn an_automatic_calculation_without_values_gets_them_when_its_input_changes() {
+    let (_session, handle, m) = start(FormulaRecalc::Targeted);
+    let id = add_valueless_fit(&handle, &m, true);
+    handle.execute(enter(m.y, &[2.0, 4.0, 6.0, 8.0])).unwrap();
+    assert!((slope(&handle.snapshot().unwrap(), id) - 2.0).abs() < 1e-9);
+}
+
+/// #564 (E2): a manual Recalculate fills the values of an up-to-date
+/// calculation that holds none.
+#[test]
+fn recalculate_fills_the_values_of_an_up_to_date_calculation_without_values() {
+    let (_session, handle, m) = start(FormulaRecalc::Targeted);
+    let id = add_valueless_fit(&handle, &m, false);
+    let calc = handle
+        .snapshot()
+        .unwrap()
+        .tree
+        .calculation(id)
+        .unwrap()
+        .clone();
+    assert!(calc.stale.is_none() && calc.results.is_empty());
+    handle.recalculate(&[id]).unwrap();
+    let after = handle.snapshot().unwrap();
+    assert!((slope(&after, id) - 1.0).abs() < 1e-9 || slope(&after, id).is_finite());
+    assert!(!after.tree.calculation(id).unwrap().results.is_empty());
 }

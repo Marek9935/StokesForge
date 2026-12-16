@@ -178,14 +178,40 @@ pub fn format_significant(value: f64, digits: usize) -> String {
 /// With no usable uncertainty (absent, zero, not finite) or for a value
 /// not finite: [`format_results`].
 pub fn format_with_uncertainty(value: f64, uncertainty: Option<f64>) -> String {
+    match split_with_uncertainty(value, uncertainty) {
+        (v, None, _) => v,
+        (v, Some(e), None) => format!("{v} ± {e}"),
+        (v, Some(e), Some(exp)) => format!("({v} ± {e})e{exp}"),
+    }
+}
+
+/// [`format_with_uncertainty`] with the uncertainty in its own text (#564:
+/// its own column): `("12.346", Some("0.052"))`. Outside the positional range
+/// both carry the common exponent: `("1.2346e-5", Some("0.0052e-5"))`.
+pub fn format_value_and_uncertainty(
+    value: f64,
+    uncertainty: Option<f64>,
+) -> (String, Option<String>) {
+    match split_with_uncertainty(value, uncertainty) {
+        (v, e, None) => (v, e),
+        (v, e, Some(exp)) => (format!("{v}e{exp}"), e.map(|e| format!("{e}e{exp}"))),
+    }
+}
+
+/// `(value, uncertainty, common exponent)`, the exponent only when the two
+/// are written in scientific form.
+fn split_with_uncertainty(
+    value: f64,
+    uncertainty: Option<f64>,
+) -> (String, Option<String>, Option<i32>) {
     let Some(error) = uncertainty
         .map(f64::abs)
         .filter(|e| e.is_finite() && *e > 0.0)
     else {
-        return format_results(value);
+        return (format_results(value), None, None);
     };
     if !value.is_finite() {
-        return format_results(value);
+        return (format_results(value), None, None);
     }
     let (_, error_exp) = split_scientific(error, UNCERTAINTY_DIGITS - 1);
     // Decimal of the last significant digit of the uncertainty.
@@ -198,15 +224,18 @@ pub fn format_with_uncertainty(value: f64, uncertainty: Option<f64>) -> String {
         split_scientific(value, 14).1.max(error_exp)
     };
     if (POSITIONAL_MIN_EXP..=POSITIONAL_MAX_EXP).contains(&value_exp) {
-        let (v, e) = (fixed(value, last_decimal), fixed(error, last_decimal));
-        return format!("{v} ± {e}");
+        return (
+            fixed(value, last_decimal),
+            Some(fixed(error, last_decimal)),
+            None,
+        );
     }
     let scale = 10f64.powi(value_exp);
-    let (v, e) = (
+    (
         fixed(value / scale, last_decimal + value_exp),
-        fixed(error / scale, last_decimal + value_exp),
-    );
-    format!("({v} ± {e})e{value_exp}")
+        Some(fixed(error / scale, last_decimal + value_exp)),
+        Some(value_exp),
+    )
 }
 
 /// `(mantissa, exponent)` of `value` rounded to `fraction_digits` decimals of
@@ -486,5 +515,20 @@ mod tests {
             MixedCell::from_text(Some("1,5 V".into())),
             MixedCell::Text(_)
         ));
+    }
+
+    #[test]
+    fn the_uncertainty_can_be_split_from_the_value() {
+        assert_eq!(
+            format_value_and_uncertainty(12.3456, Some(0.0523)),
+            ("12.346".to_string(), Some("0.052".to_string()))
+        );
+        assert_eq!(
+            format_value_and_uncertainty(12.3456, None),
+            ("12.3".to_string(), None)
+        );
+        let (value, error) = format_value_and_uncertainty(1.2346e-5, Some(5.2e-8));
+        assert_eq!(value, "1.2346e-5");
+        assert_eq!(error.as_deref(), Some("0.0052e-5"));
     }
 }

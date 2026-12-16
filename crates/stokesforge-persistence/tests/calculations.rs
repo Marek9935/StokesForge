@@ -75,7 +75,6 @@ fn project_with_operation(operation: Operation) -> Project {
                     Warning::ReducedChi2TooLarge,
                 ],
             }],
-            keep_results: true,
             auto_recalc: false,
             low_r2_dialog: false,
         })
@@ -240,7 +239,6 @@ fn the_two_constant_baselines_go_through_the_stf_file() {
                 aux: None,
                 outputs: Vec::new(),
                 results: Vec::new(),
-                keep_results: false,
                 auto_recalc: true,
                 low_r2_dialog: true,
             })
@@ -303,7 +301,6 @@ fn final_corrections_survive_the_file_without_a_calculation_link() {
                         data: vec![correction; 3],
                     }],
                     results: calc.results.clone(),
-                    keep_results: false,
                     auto_recalc: false,
                     low_r2_dialog: true,
                 },
@@ -389,7 +386,6 @@ fn frozen_copies_and_originals_survive_the_file() {
                     data: vec![5.0, 10.0, 15.0],
                 }],
                 results: vec![SeriesResult::default()],
-                keep_results: false,
                 auto_recalc: false,
                 low_r2_dialog: true,
             },
@@ -503,7 +499,6 @@ fn project_with_three_calculations() -> (Project, Vec<(u64, &'static str)>) {
                     data: vec![3.0, 4.0],
                 }],
                 results: vec![SeriesResult::default()],
-                keep_results: true,
                 auto_recalc: false,
                 low_r2_dialog: false,
             })
@@ -622,7 +617,6 @@ fn a_nan_edited_by_hand_in_the_file_discards_and_reports_the_calculation() {
                 data: vec![0.0, 1.0],
             }],
             results: vec![SeriesResult::default()],
-            keep_results: true,
             auto_recalc: false,
             low_r2_dialog: false,
         })
@@ -688,7 +682,6 @@ fn an_unreadable_correction_trace_is_counted_by_the_report() {
                     data: vec![0.0, 10.0],
                 }],
                 results: vec![SeriesResult::default()],
-                keep_results: false,
                 auto_recalc: false,
                 low_r2_dialog: true,
             },
@@ -763,4 +756,38 @@ fn inputs_modified_in_the_file_make_the_calculation_stale_without_recalculating_
         .unwrap()
         .to_vec();
     assert_eq!(values[..2], [9.0, 18.0]);
+}
+
+/// #564: the record keeps a `keep_results` field that is always written `true`
+/// (so that an older v1.x application still shows the values) and ignored on
+/// read. Witness: writing the model value (there is none) or reading the field.
+#[test]
+fn keep_results_is_written_true_and_ignored_on_read() {
+    let project = project_with_calculation();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("p.stf");
+    save(&project, &path).unwrap();
+    // The record is MessagePack: the key, then the boolean (0xC3 true, 0xC2 false).
+    let bytes = std::fs::read(&path).unwrap();
+    let key = b"keep_results";
+    let flags: Vec<u8> = bytes
+        .windows(key.len() + 1)
+        .filter(|w| &w[..key.len()] == key)
+        .map(|w| w[key.len()])
+        .collect();
+    assert!(!flags.is_empty(), "the field is written");
+    assert!(flags.iter().all(|f| *f == 0xC3), "always true: {flags:?}");
+    // A file whose field is absent (read as false by an old default) loads the
+    // same values.
+    patch(&path, b"keep_results", b"keep_resultz");
+    let back = load(&path).unwrap();
+    assert_eq!(back.tree(), project.tree());
+    assert!(!back
+        .tree()
+        .calculations()
+        .values()
+        .next()
+        .unwrap()
+        .results
+        .is_empty());
 }

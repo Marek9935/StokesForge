@@ -246,7 +246,6 @@ fn witness_project() -> (Project, ViewTables) {
                 skipped: 3,
                 warnings: vec![Warning::NegativeClipped(4), Warning::IrfStepMismatch],
             }],
-            keep_results: true,
             auto_recalc: true,
             low_r2_dialog: false,
         })
@@ -272,7 +271,6 @@ fn witness_project() -> (Project, ViewTables) {
                     data: vec![5.0, 10.0, 15.0],
                 }],
                 results: vec![SeriesResult::default()],
-                keep_results: false,
                 auto_recalc: false,
                 low_r2_dialog: true,
             },

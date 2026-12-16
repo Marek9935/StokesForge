@@ -87,7 +87,6 @@ fn draft(f: &Fixture, outputs: Vec<OutputDraft>) -> CalculationDraft {
         aux: None,
         outputs,
         results: vec![SeriesResult::default(), SeriesResult::default()],
-        keep_results: true,
         auto_recalc: true,
         low_r2_dialog: true,
     }
@@ -578,10 +577,9 @@ fn nan_results_do_not_break_tree_equality() {
 }
 
 #[test]
-fn without_keeping_results_nothing_is_stored() {
+fn the_results_are_always_stored_at_creation_and_at_a_refresh() {
     let mut f = fixture();
     let mut d = draft(&f, vec![out(0, "corrected", vec![1.0, 2.0, 3.0], "c")]);
-    d.keep_results = false;
     d.results = vec![
         SeriesResult {
             skipped: 3,
@@ -591,7 +589,8 @@ fn without_keeping_results_nothing_is_stored() {
     ];
     let id = f.project.add_calculation(d).unwrap();
     let calc = f.project.tree().calculation(id).unwrap();
-    assert!(calc.results.is_empty() && !calc.keep_results);
+    assert_eq!(calc.results.len(), 2, "the values are always kept (#564)");
+    assert_eq!(calc.results[0].skipped, 3);
     f.project
         .refresh_calculation(
             id,
@@ -602,7 +601,12 @@ fn without_keeping_results_nothing_is_stored() {
             }],
         )
         .unwrap();
-    assert!(f.project.tree().calculation(id).unwrap().results.is_empty());
+    let calc = f.project.tree().calculation(id).unwrap();
+    assert_eq!(calc.results.len(), 1);
+    assert_eq!(
+        calc.results[0].skipped, 9,
+        "a refresh stores the new values"
+    );
 }
 
 #[test]
@@ -874,7 +878,6 @@ fn replacement_with_y_longer_than_x_keeps_the_cells_beyond_x() {
         aux: Some(aux),
         outputs: vec![out(0, "corrected", data, "c")],
         results: vec![SeriesResult::default()],
-        keep_results: false,
         auto_recalc: false,
         low_r2_dialog: false,
     };
@@ -928,7 +931,6 @@ fn a_smoothing_replaces_the_ys_with_its_smoothed_output() {
         aux: None,
         outputs: vec![out(0, key, vec![12.0, 20.0, 28.0], "Y1 (smoothed)")],
         results: vec![SeriesResult::default()],
-        keep_results: false,
         auto_recalc: false,
         low_r2_dialog: false,
     };
