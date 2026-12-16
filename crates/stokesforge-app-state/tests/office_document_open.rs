@@ -802,6 +802,22 @@ fn write_the_trial_documents() {
     );
     write(
         &dir,
+        "trial-clash.docx",
+        zip_of(&[
+            ("word/embeddings/oleObject1.bin", damaged_object()),
+            (
+                "word/embeddings/oleObject2.bin",
+                object_scaled("Graph1", 1.0),
+            ),
+            (
+                "word/embeddings/oleObject3.bin",
+                object_scaled("Graph1", 10.0),
+            ),
+            ("word/embeddings/oleObject4.bin", object("Beta")),
+        ]),
+    );
+    write(
+        &dir,
         "trial-one.docx",
         zip_of(&[("word/embeddings/oleObject1.bin", object("Only graph"))]),
     );

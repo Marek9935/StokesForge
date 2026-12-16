@@ -253,11 +253,12 @@ fn paint_row(
         egui::vec2(BOX_WIDTH, BOX_WIDTH),
     );
     let mut ticked = row.ticked;
-    let tick = ui
-        .put(box_rect, |ui: &mut egui::Ui| {
-            ui.add_enabled(readable, egui::Checkbox::without_text(&mut ticked))
-                .on_disabled_hover_text(tr!("disabled-document-graph-unreadable"))
-        })
+    // In a child ui: `ui.put` would move the list's cursor back to the box's
+    // bottom, and the next row would overlap this one.
+    let mut box_ui = ui.new_child(egui::UiBuilder::new().max_rect(box_rect));
+    let tick = box_ui
+        .add_enabled(readable, egui::Checkbox::without_text(&mut ticked))
+        .on_disabled_hover_text(tr!("disabled-document-graph-unreadable"))
         .on_hover_text(tr!("document-graphs-box-hint"));
     if tick.changed() {
         requested.push(Action::ToggleDocumentGraph(index));
