@@ -376,77 +376,52 @@ fn without_the_box_nothing_is_plotted() {
     assert_eq!(plotted_columns(&s), vec![s.y], "witness: unchecked box");
 }
 
-/// A state reading (and writing) the preferences `file`.
-fn on_preferences_file(s: &mut Setup, dir: &std::path::Path, file: &std::path::Path) {
-    s.state = AppState::new_with_preferences(
-        s._session.handle(),
-        dir.join("p.stf").display().to_string(),
-        stokesforge_app_state::preferences::Preferences::load_from(Some(file.to_path_buf())),
-    )
-    .unwrap();
+/// #564: OK always keeps the values, one set per series. Witness: putting the
+/// "keep" switch back in the core `add_calculation`.
+#[test]
+fn ok_always_keeps_the_values() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = setup(dir.path());
+    open(&mut s, Preset::Fit(Model::Linear));
+    s.state.dispatch(Action::ApplyAnalysis);
+    let tree = s.state.tree().clone();
+    let calc = tree.calculations().values().next().expect("a calculation");
+    assert_eq!(calc.results.len(), calc.series.len());
+    assert!(calc.results.iter().all(|r| !r.values.is_empty()));
+    let book = s.state.books()[0].0;
+    assert_eq!(s.state.kept_calculations(book, None).len(), 1);
 }
 
-/// M5 (#148): the output choice is remembered **per operation**, across
-/// sessions; validating a window never changes the Preferences default.
+/// #564: closing the window keeps nothing: no calculation, no column.
 #[test]
-fn the_output_choice_is_remembered_per_operation_across_sessions() {
+fn closing_the_window_keeps_nothing() {
     let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("preferences.json");
     let mut s = setup(dir.path());
-    on_preferences_file(&mut s, dir.path(), &file);
+    let columns_before = columns(&s);
     open(&mut s, Preset::Fit(Model::Linear));
-    assert!(
-        !s.state.analysis_form().unwrap().keep_results,
-        "Show by default"
-    );
-    s.state.analysis_form_mut().unwrap().keep_results = true;
-    s.state.dispatch(Action::ApplyAnalysis);
-    assert!(
-        !s.state.analysis_keep_results_default(),
-        "validating does not change the default"
-    );
-    // A fresh session finds the choice of the Fit again, and only its.
-    drop(s);
-    let mut s = setup(dir.path());
-    on_preferences_file(&mut s, dir.path(), &file);
-    open(&mut s, Preset::Fit(Model::Linear));
-    assert!(s.state.analysis_form().unwrap().keep_results);
     s.state.dispatch(Action::CloseAnalysis);
-    open(&mut s, Preset::Integrate);
-    assert!(
-        !s.state.analysis_form().unwrap().keep_results,
-        "witness: another operation keeps the default"
-    );
+    assert!(s.state.tree().calculations().is_empty());
+    assert_eq!(columns(&s), columns_before);
 }
 
-/// M5 (#148): Fit set to Show, then Integrate opens with the Preferences default
-/// (Keep); Fit reopens with Show.
+/// #564 (E3): a baseline is not listed in the Results pane.
 #[test]
-fn an_operation_never_run_takes_the_preferences_default() {
+fn a_baseline_is_not_listed_in_the_results_pane() {
     let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("preferences.json");
     let mut s = setup(dir.path());
-    on_preferences_file(&mut s, dir.path(), &file);
-    s.state.dispatch(Action::SetAnalysisKeepResults(true));
-    assert!(s.state.analysis_keep_results_default());
-    open(&mut s, Preset::Fit(Model::Linear));
-    assert!(
-        s.state.analysis_form().unwrap().keep_results,
-        "default Keep"
-    );
-    s.state.analysis_form_mut().unwrap().keep_results = false;
+    open(&mut s, Preset::BaselineConstant);
+    {
+        let form = s.state.analysis_form_mut().unwrap();
+        form.setup.baseline.constant_point = Some((5.0, 11.0));
+    }
     s.state.dispatch(Action::ApplyAnalysis);
-    open(&mut s, Preset::Integrate);
-    assert!(
-        s.state.analysis_form().unwrap().keep_results,
-        "Integrate was never run: the default"
+    let book = s.state.books()[0].0;
+    assert_eq!(
+        s.state.tree().calculations().len(),
+        1,
+        "the baseline exists"
     );
-    s.state.dispatch(Action::CloseAnalysis);
-    open(&mut s, Preset::Fit(Model::Linear));
-    assert!(
-        !s.state.analysis_form().unwrap().keep_results,
-        "the Fit remembers its Show"
-    );
+    assert!(s.state.kept_calculations(book, None).is_empty());
 }
 
 /// #360: the Y Error column to the right of the Y, unselected, is the sigma of
@@ -1024,10 +999,9 @@ fn scramble(s: &mut Setup) {
 }
 
 /// Runs a linear fit with the given settings.
-fn fit(s: &mut Setup, keep: bool, dialog: bool) {
+fn fit(s: &mut Setup, dialog: bool) {
     open(s, Preset::Fit(Model::Linear));
     let form = s.state.analysis_form_mut().unwrap();
-    form.keep_results = keep;
     form.low_r2_dialog = dialog;
     s.state.dispatch(Action::ApplyAnalysis);
     // A low R² is not a failure: the window closes (unless another alert was
@@ -1038,14 +1012,14 @@ fn fit(s: &mut Setup, keep: bool, dialog: bool) {
 }
 
 #[test]
-fn a_fit_with_a_very_low_r2_opens_the_dialog_whether_or_not_values_are_kept() {
-    for keep in [true, false] {
+fn a_fit_with_a_very_low_r2_opens_the_dialog() {
+    {
         let dir = tempfile::tempdir().unwrap();
         let mut s = setup(dir.path());
         scramble(&mut s);
-        fit(&mut s, keep, true);
+        fit(&mut s, true);
         let alert = s.state.alert().expect("R² < 0.6 opens the dialog");
-        assert_eq!(alert.kind, AlertKind::LowRSquared, "keep = {keep}");
+        assert_eq!(alert.kind, AlertKind::LowRSquared);
         assert!(alert.message.contains("R² < 0.6"), "{}", alert.message);
         assert!(alert.message.contains("1 fit"), "{}", alert.message);
     }
@@ -1055,7 +1029,7 @@ fn a_fit_with_a_very_low_r2_opens_the_dialog_whether_or_not_values_are_kept() {
 fn a_good_fit_opens_no_dialog() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = setup(dir.path());
-    fit(&mut s, true, true);
+    fit(&mut s, true);
     assert!(s.state.alert().is_none());
 }
 
@@ -1067,20 +1041,20 @@ fn the_application_preference_turns_the_dialog_off() {
     s.state.dispatch(Action::SetAnalysisLowR2Dialog(false));
     assert!(!s.state.analysis_low_r2_dialog());
     scramble(&mut s);
-    fit(&mut s, true, true);
+    fit(&mut s, true);
     assert!(s.state.alert().is_none());
-    fit(&mut s, false, true);
+    fit(&mut s, true);
     assert!(s.state.alert().is_none());
 }
 
 #[test]
 fn the_calculation_setting_turns_the_dialog_off() {
-    for keep in [true, false] {
+    {
         let dir = tempfile::tempdir().unwrap();
         let mut s = setup(dir.path());
         scramble(&mut s);
-        fit(&mut s, keep, false);
-        assert!(s.state.alert().is_none(), "keep = {keep}");
+        fit(&mut s, false);
+        assert!(s.state.alert().is_none());
     }
 }
 
@@ -1100,7 +1074,7 @@ fn the_live_preview_never_opens_the_dialog() {
 fn every_recalculation_with_a_new_low_r2_reopens_the_dialog() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = setup(dir.path());
-    fit(&mut s, true, true);
+    fit(&mut s, true);
     assert!(s.state.alert().is_none());
     // Automatic recalculation after a data edit.
     scramble(&mut s);
@@ -1132,7 +1106,7 @@ fn a_low_r2_never_replaces_an_alert_already_waiting() {
     s.state.set_path(dir.path().display().to_string()); // a folder: saving fails
     s.state.dispatch(Action::Save);
     assert_eq!(s.state.alert().map(|a| a.kind), Some(AlertKind::SaveFailed));
-    fit(&mut s, true, true);
+    fit(&mut s, true);
     assert_eq!(s.state.alert().map(|a| a.kind), Some(AlertKind::SaveFailed));
 }
 
@@ -1140,8 +1114,8 @@ fn a_low_r2_never_replaces_an_alert_already_waiting() {
 fn several_failing_calculations_make_one_dialog_that_counts_them_by_type() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = setup(dir.path());
-    fit(&mut s, true, true);
-    fit(&mut s, true, true);
+    fit(&mut s, true);
+    fit(&mut s, true);
     assert!(s.state.alert().is_none());
     scramble(&mut s);
     // A single recalculation, two calculations at fault: a single dialog.
@@ -1157,7 +1131,7 @@ fn opening_a_project_with_a_low_r2_is_not_a_recalculation() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = setup(dir.path());
     scramble(&mut s);
-    fit(&mut s, true, true);
+    fit(&mut s, true);
     s.state.dispatch(Action::DismissAlert);
     let again = AppState::new_with_preferences(
         s._session.handle(),
@@ -1196,7 +1170,7 @@ fn the_badge_counts_low_r2_even_when_the_dialog_is_off_by_the_calculation_settin
     let dir = tempfile::tempdir().unwrap();
     let mut s = setup(dir.path());
     scramble(&mut s);
-    fit(&mut s, true, false);
+    fit(&mut s, false);
     assert!(s.state.alert().is_none());
     assert_eq!(s.state.low_r2_total(), 1);
     assert_eq!(groups(&s), vec![(OperationKind::Fit, 1)]);
@@ -1209,7 +1183,7 @@ fn the_badge_counts_low_r2_even_when_the_dialog_is_off_by_the_preference() {
     with_preferences(&mut s, dir.path());
     s.state.dispatch(Action::SetAnalysisLowR2Dialog(false));
     scramble(&mut s);
-    fit(&mut s, true, true);
+    fit(&mut s, true);
     assert!(s.state.alert().is_none());
     assert_eq!(s.state.low_r2_total(), 1);
 }
@@ -1221,7 +1195,7 @@ fn the_badge_counts_what_an_alert_already_waiting_kept_the_dialog_from_saying() 
     scramble(&mut s);
     s.state.set_path(dir.path().display().to_string());
     s.state.dispatch(Action::Save);
-    fit(&mut s, true, true);
+    fit(&mut s, true);
     assert_eq!(s.state.alert().map(|a| a.kind), Some(AlertKind::SaveFailed));
     assert_eq!(s.state.low_r2_total(), 1);
 }
@@ -1231,7 +1205,7 @@ fn the_badge_stays_when_the_dialog_opens_and_after_it_closes() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = setup(dir.path());
     scramble(&mut s);
-    fit(&mut s, true, true);
+    fit(&mut s, true);
     assert_eq!(
         s.state.alert().map(|a| a.kind),
         Some(AlertKind::LowRSquared)
@@ -1242,23 +1216,10 @@ fn the_badge_stays_when_the_dialog_opens_and_after_it_closes() {
 }
 
 #[test]
-fn a_show_calculation_keeps_nothing_so_the_badge_ignores_it() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut s = setup(dir.path());
-    scramble(&mut s);
-    fit(&mut s, false, true);
-    assert_eq!(
-        s.state.alert().map(|a| a.kind),
-        Some(AlertKind::LowRSquared)
-    );
-    assert_eq!(s.state.low_r2_total(), 0);
-}
-
-#[test]
 fn the_badge_ignores_good_fits() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = setup(dir.path());
-    fit(&mut s, true, true);
+    fit(&mut s, true);
     assert_eq!(s.state.low_r2_total(), 0);
     assert!(s.state.low_r2_groups().is_empty());
 }
@@ -1268,7 +1229,7 @@ fn the_badge_goes_when_the_r2_rises_again_or_the_calculation_is_undone() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = setup(dir.path());
     scramble(&mut s);
-    fit(&mut s, true, false);
+    fit(&mut s, false);
     assert_eq!(s.state.low_r2_total(), 1);
     // The data become good again: the automatic recalculation raises R².
     restore(&mut s);
@@ -1295,7 +1256,7 @@ fn the_badge_list_opens_closes_and_never_touches_the_alert() {
     scramble(&mut s);
     s.state.set_path(dir.path().display().to_string());
     s.state.dispatch(Action::Save);
-    fit(&mut s, true, true);
+    fit(&mut s, true);
     s.state.dispatch(Action::OpenLowR2List);
     assert!(s.state.low_r2_list_open());
     assert_eq!(s.state.alert().map(|a| a.kind), Some(AlertKind::SaveFailed));
@@ -1325,11 +1286,10 @@ fn the_badge_groups_two_types_in_the_fixed_order_of_the_types() {
     // Peaks first, then the fit: the order of appearance does not matter.
     open(&mut s, Preset::Peaks);
     let form = s.state.analysis_form_mut().unwrap();
-    form.keep_results = true;
     form.low_r2_dialog = false;
     s.state.dispatch(Action::ApplyAnalysis);
-    fit(&mut s, true, false);
-    fit(&mut s, true, false);
+    fit(&mut s, false);
+    fit(&mut s, false);
     assert_eq!(
         groups(&s),
         vec![(OperationKind::Fit, 2), (OperationKind::Peaks, 1)]
@@ -1364,7 +1324,6 @@ fn a_calculation_with_two_failing_series_counts_two() {
     });
     let form = s.state.analysis_form_mut().unwrap();
     assert_eq!(form.series.len(), 2);
-    form.keep_results = true;
     form.low_r2_dialog = false;
     s.state.dispatch(Action::ApplyAnalysis);
     assert_eq!(s.state.tree().calculations().len(), 1, "one calculation");
@@ -1382,7 +1341,7 @@ fn kind_of_alert(s: &Setup) -> Option<AlertKind> {
 /// for a calculation that keeps its values and for a "Show" calculation.
 #[test]
 fn the_dialog_requires_the_preference_on_and_the_calculation_setting_on() {
-    for keep in [true, false] {
+    {
         for (preference, setting) in [(true, true), (true, false), (false, true), (false, false)] {
             let dir = tempfile::tempdir().unwrap();
             let mut s = setup(dir.path());
@@ -1390,12 +1349,12 @@ fn the_dialog_requires_the_preference_on_and_the_calculation_setting_on() {
             s.state.dispatch(Action::SetAnalysisLowR2Dialog(preference));
             assert_eq!(s.state.analysis_low_r2_dialog(), preference);
             scramble(&mut s);
-            fit(&mut s, keep, setting);
+            fit(&mut s, setting);
             let expected = (preference && setting).then_some(AlertKind::LowRSquared);
             assert_eq!(
                 kind_of_alert(&s),
                 expected,
-                "keep = {keep}, preference = {preference}, calculation = {setting}"
+                "preference = {preference}, calculation = {setting}"
             );
         }
     }
@@ -1406,7 +1365,7 @@ fn the_dialog_message_is_the_grouped_summary() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = setup(dir.path());
     scramble(&mut s);
-    fit(&mut s, true, true);
+    fit(&mut s, true);
     let message = s.state.alert().unwrap().message.clone();
     assert_eq!(
         message,
@@ -1421,16 +1380,15 @@ fn the_dialog_message_is_the_grouped_summary() {
 /// (the form closed, no error in the footer).
 #[test]
 fn the_dialog_closes_and_does_not_count_as_a_failure() {
-    for keep in [true, false] {
+    {
         let dir = tempfile::tempdir().unwrap();
         let mut s = setup(dir.path());
         scramble(&mut s);
         open(&mut s, Preset::Fit(Model::Linear));
-        s.state.analysis_form_mut().unwrap().keep_results = keep;
         s.state.dispatch(Action::ApplyAnalysis);
         assert_eq!(kind_of_alert(&s), Some(AlertKind::LowRSquared));
-        assert!(s.state.analysis_form().is_none(), "keep = {keep}");
-        assert!(s.state.dialog_error().is_none(), "keep = {keep}");
+        assert!(s.state.analysis_form().is_none(), "the window closed");
+        assert!(s.state.dialog_error().is_none(), "the window closed");
         s.state.dispatch(Action::DismissAlert);
         assert!(s.state.alert().is_none());
     }
@@ -1443,7 +1401,7 @@ fn a_project_opened_with_a_low_r2_reopens_nothing_on_later_snapshots() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = setup(dir.path());
     scramble(&mut s);
-    fit(&mut s, true, true);
+    fit(&mut s, true);
     s.state.dispatch(Action::DismissAlert);
     let mut again = AppState::new_with_preferences(
         s._session.handle(),
@@ -1474,7 +1432,7 @@ fn the_dialog_reopens_when_r2_rises_then_falls_again() {
             text: text.to_string(),
         });
     };
-    fit(&mut s, true, true);
+    fit(&mut s, true);
     assert!(s.state.alert().is_none());
     edit(&mut s, "1000000");
     assert_eq!(kind_of_alert(&s), Some(AlertKind::LowRSquared));
@@ -1500,7 +1458,7 @@ fn a_deleted_calculation_is_purged_from_memory_and_undo_reports_it() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = setup(dir.path());
     scramble(&mut s);
-    fit(&mut s, true, true);
+    fit(&mut s, true);
     s.state.dispatch(Action::DismissAlert);
     let id = only_calculation(&s);
     s.state.dispatch(Action::RequestDeleteCalculation(id));
@@ -1527,7 +1485,7 @@ fn an_existing_alert_is_not_overwritten_and_the_warning_is_lost() {
     s.state.set_path(dir.path().display().to_string());
     s.state.dispatch(Action::Save);
     assert_eq!(kind_of_alert(&s), Some(AlertKind::SaveFailed));
-    fit(&mut s, true, true);
+    fit(&mut s, true);
     assert_eq!(kind_of_alert(&s), Some(AlertKind::SaveFailed));
     s.state.dispatch(Action::DismissAlert);
     s.state.dispatch(Action::AddColumn { sheet: s.sheet });
@@ -1536,30 +1494,12 @@ fn an_existing_alert_is_not_overwritten_and_the_warning_is_lost() {
     assert_eq!(s.state.low_r2_total(), 1, "the badge keeps it");
 }
 
-/// A "Show" calculation only goes through `ApplyAnalysis`: only its application
-/// speaks, no later recalculation reopens the dialog.
-#[test]
-fn a_show_calculation_speaks_to_the_application_only() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut s = setup(dir.path());
-    scramble(&mut s);
-    fit(&mut s, false, true);
-    assert_eq!(kind_of_alert(&s), Some(AlertKind::LowRSquared));
-    s.state.dispatch(Action::DismissAlert);
-    s.state.dispatch(Action::CommitCell {
-        column: s.y,
-        row: 0,
-        text: "50".to_string(),
-    });
-    assert!(s.state.alert().is_none());
-}
-
 /// A good fit that stays good says nothing, even after edits.
 #[test]
 fn a_good_fit_stays_silent_after_editing() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = setup(dir.path());
-    fit(&mut s, true, true);
+    fit(&mut s, true);
     s.state.dispatch(Action::CommitCell {
         column: s.y,
         row: 3,
@@ -1622,8 +1562,8 @@ fn a_write_error_on_the_preference_is_reported_and_the_state_is_applied() {
 fn the_dialog_and_the_badge_list_have_the_same_text() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = setup(dir.path());
-    fit(&mut s, true, true);
-    fit(&mut s, true, true);
+    fit(&mut s, true);
+    fit(&mut s, true);
     scramble(&mut s);
     assert_eq!(groups(&s), vec![(OperationKind::Fit, 2)]);
     let dialog_alert = s.state.alert().expect("a dialog").message.clone();
@@ -1638,7 +1578,7 @@ fn the_list_closes_when_the_last_low_r2_calculation_is_deleted() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = setup(dir.path());
     scramble(&mut s);
-    fit(&mut s, true, false);
+    fit(&mut s, false);
     s.state.dispatch(Action::OpenLowR2List);
     assert!(s.state.low_r2_list_open());
     let id = only_calculation(&s);
@@ -1704,7 +1644,6 @@ fn dragging_a_handle_of_a_stored_fit_with_an_out_of_range_number_is_refused() {
                 aux: None,
                 outputs: vec![],
                 results: vec![],
-                keep_results: true,
                 auto_recalc: false,
                 low_r2_dialog: false,
             })

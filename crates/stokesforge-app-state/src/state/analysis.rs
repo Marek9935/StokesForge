@@ -100,21 +100,7 @@ impl AppState {
             self.fail(tr!("status-analysis-no-series"));
             return;
         }
-        let keep = self.keep_results_for(preset.kind());
-        self.analysis = Some(AnalysisForm::new(preset, series, keep));
-    }
-
-    /// "Keep in Results" an analysis window of `kind` opens with: the last
-    /// choice validated for this operation, else the Preferences default (M5).
-    pub(super) fn keep_results_for(&self, kind: OperationKind) -> bool {
-        self.object_manager_preferences
-            .analysis_keep_results_for(kind)
-    }
-
-    /// The Preferences default of "Keep in Results" (General › Analysis).
-    pub fn analysis_keep_results_default(&self) -> bool {
-        self.object_manager_preferences
-            .analysis_keep_results_default()
+        self.analysis = Some(AnalysisForm::new(preset, series));
     }
 
     /// The graph designates its own X/Y: no sheet pairing here.
@@ -165,8 +151,7 @@ impl AppState {
             self.fail(tr!("status-analysis-no-series"));
             return;
         };
-        let keep = self.keep_results_for(preset.kind());
-        let mut form = AnalysisForm::new(preset, series, keep);
+        let mut form = AnalysisForm::new(preset, series);
         form.graph = Some(graph);
         form.add_to_graph = true;
         form.graph_source = Some((spec, sources.to_vec()));
@@ -316,7 +301,7 @@ impl AppState {
                 return;
             }
         }
-        let (mut draft, all_values) = match form.draft_with_values(&self.snapshot.tree) {
+        let mut draft = match form.draft(&self.snapshot.tree) {
             Ok(drafted) => drafted,
             Err(issue) => {
                 self.fail(issue_message(&issue));
@@ -372,25 +357,8 @@ impl AppState {
         // stays open.
         if !self.gesture_failed() {
             self.remember_analysis(&form);
-            // The choice is remembered for this operation only: the Preferences
-            // default is not changed by validating a window (#148, M5).
-            // An unreadable preferences file must not undo a successful calculation.
-            let _ = self
-                .object_manager_preferences
-                .save_analysis_keep_results_for(form.kind, form.keep_results);
             self.analysis = None;
             self.end_row_macro();
-            // A "Show" calculation does not keep its values: recalculation will
-            // never see them, so this is where a very low R² is reported (#288).
-            // A calculation that keeps its values is seen by `watch_low_r2`.
-            if !form.keep_results && !form.replace_original && form.low_r2_dialog {
-                let kind = form.kind;
-                let count = all_values
-                    .iter()
-                    .filter(|result| low_r2_of(&result.values).is_some())
-                    .count();
-                self.raise_low_r2(&[(kind, count)]);
-            }
         }
     }
 
@@ -702,7 +670,8 @@ impl AppState {
             .collect()
     }
 
-    /// The calculations that keep their results ("Keep in Results") for the
+    /// The calculations that are of a family that produces values (a fit, an integral,
+    /// peaks…; not a correction, a baseline or a smoothing, #564) for the
     /// workbook `book`: those whose first series lives in one of its
     /// sheets, restricted to `sheet` when it is given (Results pane,
     /// M7).
@@ -710,7 +679,7 @@ impl AppState {
         let tree = &self.snapshot.tree;
         tree.calculations()
             .iter()
-            .filter(|(_, calc)| calc.keep_results)
+            .filter(|(_, calc)| crate::result_table::shows_values(calc.operation.kind()))
             .filter(|(_, calc)| {
                 let Some(first) = calc.series.first() else {
                     return false;
@@ -851,53 +820,5 @@ impl AppState {
             }
         }
         self.run_export(action);
-    }
-}
-
-/// The R² of a series that crosses the threshold of the box, if there is one
-/// (the lowest if several: a global fit has only one per series).
-fn low_r2_of(values: &[stokesforge_core::ResultValue]) -> Option<f64> {
-    values
-        .iter()
-        .filter(|v| r_squared::level_of_value(&v.key, v.value) == r_squared::RSquaredLevel::Dialog)
-        .map(|v| v.value)
-        .min_by(f64::total_cmp)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::low_r2_of;
-    use stokesforge_core::ResultValue;
-
-    fn value_of(key: &str, value: f64) -> ResultValue {
-        ResultValue {
-            key: key.to_string(),
-            index: None,
-            value,
-            error: None,
-        }
-    }
-
-    #[test]
-    fn low_r2_of_returns_the_lowest_below_the_box_threshold() {
-        let values = [
-            value_of("stat.r_squared", 0.4),
-            value_of("stat.r_squared", -2.0),
-            value_of("stat.r_squared", 0.5),
-            value_of("param.tau", -9.0),
-        ];
-        assert_eq!(low_r2_of(&values), Some(-2.0));
-    }
-
-    #[test]
-    fn low_r2_of_returns_nothing_outside_the_threshold_or_the_key() {
-        assert_eq!(low_r2_of(&[]), None);
-        assert_eq!(low_r2_of(&[value_of("stat.r_squared", 0.6)]), None);
-        assert_eq!(low_r2_of(&[value_of("stat.r_squared", f64::NAN)]), None);
-        assert_eq!(low_r2_of(&[value_of("param.tau", 0.1)]), None);
-        assert_eq!(
-            low_r2_of(&[value_of("stat.r_squared", f64::NEG_INFINITY)]),
-            Some(f64::NEG_INFINITY)
-        );
     }
 }

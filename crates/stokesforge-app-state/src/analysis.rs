@@ -618,8 +618,6 @@ pub struct AnalysisForm {
     pub series: Vec<SeriesRef>,
     /// Reference of a correction, instrument response of a deconvolution.
     pub aux: Option<AuxRef>,
-    /// "Keep in Results" rather than "Show" (M5).
-    pub keep_results: bool,
     /// Automatic recalculation (M9 b).
     pub auto_recalc: bool,
     /// The user touched the checkbox: a change of family no longer resets it to the
@@ -646,7 +644,7 @@ pub struct AnalysisForm {
 
 impl AnalysisForm {
     /// A fresh form for `preset` on `series`.
-    pub fn new(preset: &Preset, series: Vec<SeriesRef>, keep_results: bool) -> Self {
+    pub fn new(preset: &Preset, series: Vec<SeriesRef>) -> Self {
         let mut setup = Setup::default();
         match preset {
             Preset::BaselineConstant => setup.baseline.shape = BaselineShape::Constant,
@@ -673,7 +671,6 @@ impl AnalysisForm {
             setup,
             series,
             aux: None,
-            keep_results,
             auto_recalc: true,
             auto_recalc_chosen: false,
             low_r2_dialog: true,
@@ -706,13 +703,18 @@ impl AnalysisForm {
             && self.setup == other.setup
     }
 
+    /// Do the two forms give the same values for every series? Like
+    /// [`Self::same_preview`] without the series shown (#564).
+    pub fn same_values(&self, other: &Self) -> bool {
+        self.kind == other.kind
+            && self.aux == other.aux
+            && self.series == other.series
+            && self.setup == other.setup
+    }
+
     /// The form that reopens an existing computation ("Edit Calculation…").
     pub fn from_calculation(id: NodeId, calc: &Calculation) -> Self {
-        let mut form = Self::new(
-            &preset_of(&calc.operation),
-            calc.series.clone(),
-            calc.keep_results,
-        );
+        let mut form = Self::new(&preset_of(&calc.operation), calc.series.clone());
         form.editing = Some(id);
         form.aux = calc.aux.clone();
         form.auto_recalc = calc.auto_recalc;
@@ -990,20 +992,11 @@ impl AnalysisForm {
     }
 
     /// The batch to save: all the series computed, the requested columns with their
-    /// long name (M6), the values if they are kept.
+    /// long name (M6), the values (always kept, #564).
     ///
     /// When editing, a column that already exists keeps its metadata (long name,
     /// unit, comment that the user may have touched up).
     pub fn draft(&self, tree: &Tree) -> Result<CalculationDraft, Issue> {
-        self.draft_with_values(tree).map(|(draft, _)| draft)
-    }
-
-    /// [`Self::draft`], and in addition **all** the computed values, kept or not:
-    /// the low R² warning (#288) also judges a "Show" computation.
-    pub fn draft_with_values(
-        &self,
-        tree: &Tree,
-    ) -> Result<(CalculationDraft, Vec<stokesforge_core::SeriesResult>), Issue> {
         if let Some(issue) = self.issues().into_iter().next() {
             return Err(issue);
         }
@@ -1045,22 +1038,16 @@ impl AnalysisForm {
                 }
             })
             .collect();
-        let all_values = computed.results.clone();
         let draft = CalculationDraft {
             operation,
             series,
             aux: self.aux.clone(),
             outputs,
-            results: if self.keep_results || self.replace_original {
-                computed.results
-            } else {
-                Vec::new()
-            },
-            keep_results: self.keep_results,
+            results: computed.results,
             auto_recalc: self.auto_recalc,
             low_r2_dialog: self.low_r2_dialog,
         };
-        Ok((draft, all_values))
+        Ok(draft)
     }
 }
 

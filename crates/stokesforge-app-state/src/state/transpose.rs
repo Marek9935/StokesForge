@@ -174,8 +174,7 @@ impl AppState {
             self.fail(tr!("status-analysis-no-series"));
             return;
         };
-        let keep = self.keep_results_for(preset.kind());
-        self.analysis = Some(AnalysisForm::new(preset, series, keep));
+        self.analysis = Some(AnalysisForm::new(preset, series));
         self.analysis_rows_macro = true;
         if !index_sheets.is_empty() {
             self.raise_no_x_prime(tr!(

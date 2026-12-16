@@ -114,7 +114,6 @@ impl World {
                 } else {
                     Vec::new()
                 },
-                keep_results: keep,
                 auto_recalc: false,
                 low_r2_dialog: dialog,
             })
@@ -161,7 +160,7 @@ fn twelve_reconvolutions_and_one_fit_read_end_to_end() {
     }
     // What must not count.
     world.add_calculation(fit_operation(), &[0.95, 0.6, f64::NAN], true, true); // good, right at the threshold, NaN
-    world.add_calculation(reconvolution(), &[0.2], false, true); // "Show": nothing kept
+    world.add_calculation(reconvolution(), &[0.2], false, true); // an old file saved in "Show": no values
     world.add_calculation(
         Operation::Correct {
             op: CorrectOp::Subtract,

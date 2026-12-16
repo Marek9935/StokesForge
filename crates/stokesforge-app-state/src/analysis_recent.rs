@@ -264,7 +264,6 @@ mod tests {
                 y: stokesforge_core::NodeId::from_raw(1),
                 sigma: None,
             }],
-            false,
         )
     }
 

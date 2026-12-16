@@ -1609,6 +1609,15 @@ pub enum Action {
         /// Framed spec to copy.
         spec: Box<PlotSpec>,
     },
+    /// "Copy All" of a table of computed values (#564): its tab-separated
+    /// text and its HTML table, offered together to the system clipboard by the
+    /// window ([`AppState::take_table_clipboard`]). No command, no history.
+    CopyResultTable {
+        /// Headers and exact values, tab-separated.
+        text: String,
+        /// The same cells as an HTML table.
+        html: String,
+    },
     /// [`Action::CopyGraphFigure`] whose SVG and PNG also carry `graph` and the
     /// workbooks it reads or depends on (#576), framed like the image. The
     /// LibreOffice drawing is prepared too
@@ -1731,9 +1740,6 @@ pub enum Action {
     /// The « Text from » and custom template given to the legend of new
     /// graphs (#499, #502); the graphs that exist keep their own.
     SetNewGraphLegendText(stokesforge_plot::LegendText),
-    /// The default of "Keep in Results" for the analyses (M5, #148); the choice
-    /// of an operation already run is remembered apart.
-    SetAnalysisKeepResults(bool),
     /// Remembers the size and position of a kind of dialog when it is
     /// closed (S-F8, #228). Application preference: no command, no
     /// history, no `.stf`.
@@ -2016,6 +2022,14 @@ pub struct FigureBytes {
     pub format: stokesforge_render_svg::ExportFormat,
     /// The content.
     pub bytes: Vec<u8>,
+}
+
+/// A table of values to offer to the system clipboard (#564): plain text and
+/// HTML, neutral toward the system like [`FigureBytes`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct TableClipboard {
+    pub text: String,
+    pub html: String,
 }
 
 /// The OLE object of a copy with data (#579): the compound file of
@@ -3977,6 +3991,8 @@ pub struct AppState {
     /// The representations of the figure to offer to the system, prepared by
     /// [`Action::CopyGraphFigure`] and picked up by the window (#149).
     figure_clipboard: Option<Vec<FigureBytes>>,
+    /// The table of values of a "Copy All", waiting for the window (#564).
+    table_clipboard: Option<TableClipboard>,
     /// The LibreOffice drawing of a copy with data (#576), picked up with it.
     figure_drawing: Option<Vec<u8>>,
     /// The OLE object of the copy with data just prepared (Windows, #579).
@@ -4357,6 +4373,7 @@ impl AppState {
             cut_mark: None,
             consumed_cut: None,
             figure_clipboard: None,
+            table_clipboard: None,
             figure_drawing: None,
             figure_object: None,
             copy_object_only: cfg!(windows),
@@ -7977,6 +7994,10 @@ impl AppState {
                 self.replace_saved_colors(target, next);
             }
             Action::PickFile(_) => {}
+            Action::CopyResultTable { text, html } => {
+                self.table_clipboard = Some(TableClipboard { text, html });
+                self.notice(tr!("status-results-copied"));
+            }
             Action::ExportGraph { .. }
             | Action::CopyGraphFigure { .. }
             | Action::CopyGraphWithData { .. } => self.export_unless_stale(action),
@@ -8220,17 +8241,6 @@ impl AppState {
             }
             Action::SetAutoMargins(margins) => {
                 if let Err(error) = self.object_manager_preferences.save_auto_margins(margins) {
-                    self.fail(tr!(
-                        "error-preferences-not-saved",
-                        cause = errors::io::error_message(&error)
-                    ));
-                }
-            }
-            Action::SetAnalysisKeepResults(keep) => {
-                if let Err(error) = self
-                    .object_manager_preferences
-                    .save_analysis_keep_results(keep)
-                {
                     self.fail(tr!(
                         "error-preferences-not-saved",
                         cause = errors::io::error_message(&error)
@@ -10873,6 +10883,12 @@ impl AppState {
     /// (`figure_copy.rs`), which alone knows `stokesforge-clipboard`.
     pub fn take_figure_clipboard(&mut self) -> Option<Vec<FigureBytes>> {
         self.figure_clipboard.take()
+    }
+
+    /// The table of the "Copy All" just requested, to offer as text and HTML;
+    /// read only once.
+    pub fn take_table_clipboard(&mut self) -> Option<TableClipboard> {
+        self.table_clipboard.take()
     }
 
     /// The system refused the offer of the figure: the "copied" message gives

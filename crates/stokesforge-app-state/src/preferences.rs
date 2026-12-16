@@ -22,7 +22,6 @@
 use crate::length_unit::LengthUnit;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use stokesforge_analysis::ops::OperationKind;
 use stokesforge_render_svg::SvgTextMode;
 
 use crate::default_folders::FolderKind;
@@ -281,10 +280,6 @@ struct PreferencesFile {
     /// version wrote there.
     #[serde(default)]
     toolbars: Option<serde_json::Value>,
-    /// Default output of the analyses: `true` "Keep in Results", `false` "Show"
-    /// (#200, mockup M5).
-    #[serde(default, deserialize_with = "lenient")]
-    analysis_keep_results: Option<bool>,
     /// Dialog box when the R² of a computation is very low (#288); missing: on.
     #[serde(default, deserialize_with = "lenient")]
     analysis_low_r2_dialog: Option<bool>,
@@ -354,10 +349,6 @@ struct PreferencesFile {
     /// none.
     #[serde(default, deserialize_with = "lenient")]
     new_graph_theme: Option<String>,
-    /// "Keep in Results" remembered per analysis operation (M5, #148), by
-    /// [`OperationKind::key`]. Kept raw: an unreadable entry is dropped alone.
-    #[serde(default)]
-    analysis_keep_by_operation: Option<serde_json::Value>,
     /// Layout of the three fixed panels (#148), read entry by entry by
     /// [`PanelLayout::from_json`].
     #[serde(default)]
@@ -425,7 +416,6 @@ pub struct Preferences {
     autosave: bool,
     autosave_minutes: u32,
     toolbars: Option<serde_json::Value>,
-    analysis_keep_results: bool,
     analysis_low_r2_dialog: bool,
     workbook_show_metadata: bool,
     workbook_show_x_prime: bool,
@@ -442,7 +432,6 @@ pub struct Preferences {
     auto_margins: stokesforge_render::AutoMargins,
     new_graph_legend_text: stokesforge_plot::LegendText,
     new_graph_theme: Option<crate::user_themes::ThemeRef>,
-    analysis_keep_by_operation: BTreeMap<String, bool>,
     panels: PanelLayout,
     main_window: Option<MainWindowGeometry>,
     default_folders: [Option<String>; 3],
@@ -499,7 +488,6 @@ impl Preferences {
                 .autosave_minutes
                 .map_or(DEFAULT_AUTOSAVE_MINUTES, clamp_autosave_minutes),
             toolbars: file.toolbars,
-            analysis_keep_results: file.analysis_keep_results.unwrap_or(false),
             analysis_low_r2_dialog: file.analysis_low_r2_dialog.unwrap_or(true),
             workbook_show_metadata: file.workbook_show_metadata.unwrap_or(true),
             workbook_show_x_prime: file.workbook_show_x_prime.unwrap_or(false),
@@ -530,7 +518,6 @@ impl Preferences {
                 .as_deref()
                 .and_then(crate::user_themes::ThemeRef::from_key)
                 .filter(|theme| !matches!(theme, crate::user_themes::ThemeRef::Project(_))),
-            analysis_keep_by_operation: read_keep_by_operation(file.analysis_keep_by_operation),
             panels: PanelLayout::from_json(file.panels.as_ref()),
             main_window: file
                 .main_window
@@ -889,52 +876,6 @@ impl Preferences {
         self.save_field("autosave_minutes", self.autosave_minutes.into())
     }
 
-    /// The default output of the analyses: keep the values in Results (`true`) or
-    /// only show them (`false`, default).
-    pub fn analysis_keep_results(&self) -> bool {
-        self.analysis_keep_results
-    }
-
-    /// Remembers the choice without replacing the other preferences.
-    pub fn save_analysis_keep_results(&mut self, keep: bool) -> std::io::Result<()> {
-        self.analysis_keep_results = keep;
-        self.save_field("analysis_keep_results", keep.into())
-    }
-
-    /// The default of "Keep in Results" for an operation that was never run:
-    /// the Preferences setting.
-    ///
-    /// The choice of an operation is remembered apart
-    /// ([`Preferences::analysis_keep_results_for`]): validating an analysis never
-    /// changes this default.
-    pub fn analysis_keep_results_default(&self) -> bool {
-        self.analysis_keep_results
-    }
-
-    /// "Keep in Results" for `kind`: its last validated choice, else the default.
-    pub fn analysis_keep_results_for(&self, kind: OperationKind) -> bool {
-        self.analysis_keep_by_operation
-            .get(kind.key())
-            .copied()
-            .unwrap_or(self.analysis_keep_results)
-    }
-
-    /// Remembers the choice made for `kind`, keeping the other preferences.
-    pub fn save_analysis_keep_results_for(
-        &mut self,
-        kind: OperationKind,
-        keep: bool,
-    ) -> std::io::Result<()> {
-        if self.analysis_keep_by_operation.get(kind.key()) == Some(&keep) {
-            return Ok(());
-        }
-        self.analysis_keep_by_operation
-            .insert(kind.key().to_string(), keep);
-        let value = serde_json::to_value(&self.analysis_keep_by_operation)
-            .map_err(std::io::Error::other)?;
-        self.save_field("analysis_keep_by_operation", value)
-    }
-
     /// Is the "very low R²" dialog box allowed (#288)? On by default; the setting
     /// of each computation turns it off too (OR).
     pub fn analysis_low_r2_dialog(&self) -> bool {
@@ -1169,20 +1110,6 @@ fn folder_index(kind: FolderKind) -> usize {
     }
 }
 
-/// The per-operation "Keep in Results" choices read from the file: an entry with
-/// an unknown operation or a non-boolean value is dropped alone.
-fn read_keep_by_operation(value: Option<serde_json::Value>) -> BTreeMap<String, bool> {
-    let Some(serde_json::Value::Object(map)) = value else {
-        return BTreeMap::new();
-    };
-    map.into_iter()
-        .filter_map(|(key, value)| {
-            OperationKind::from_key(&key)?;
-            Some((key, value.as_bool()?))
-        })
-        .collect()
-}
-
 /// The recent analyses read from the file: an unreadable entry is dropped, the
 /// list is capped (#249).
 fn read_recent_analyses(
@@ -1331,7 +1258,7 @@ mod tests {
         let mut preferences = Preferences::load_from(Some(path.clone()));
         assert!(!preferences.analysis_low_r2_dialog());
         // Writing another field keeps the unknown field and the setting.
-        preferences.save_analysis_keep_results(true).unwrap();
+        preferences.save_autosave_minutes(10).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("future_field"), "{text}");
         assert!(!Preferences::load_from(Some(path)).analysis_low_r2_dialog());
@@ -1352,7 +1279,7 @@ mod tests {
     }
 
     #[test]
-    fn the_default_analysis_output_is_written_and_read_back_without_losing_the_language() {
+    fn the_header_rows_are_written_and_read_back_without_losing_the_language() {
         let (_dir, path) = written(r#"{ "language": "fr" }"#);
         let mut preferences = Preferences::load_from(Some(path.clone()));
         assert_eq!(preferences.workbook_header_rows(), (true, false));
@@ -1361,10 +1288,7 @@ mod tests {
             Preferences::load_from(preferences.path.clone()).workbook_header_rows(),
             (false, true)
         );
-        assert!(!preferences.analysis_keep_results(), "Show by default");
-        preferences.save_analysis_keep_results(true).unwrap();
         let reloaded = Preferences::load_from(Some(path));
-        assert!(reloaded.analysis_keep_results());
         assert_eq!(reloaded.language(), Some("fr"));
     }
 
@@ -1645,46 +1569,21 @@ mod tests {
         assert!(text.contains("new_graph_legend_template"), "{text}");
     }
 
-    /// M5: the per-operation choices are read entry by entry: an unknown
-    /// operation or a garbled value is dropped alone; an absent one takes the
-    /// default.
+    /// #564: the Show / Keep in Results preferences are gone; a file written by
+    /// an older version still loads, the old keys are ignored and the other
+    /// keys are kept.
     #[test]
-    fn the_per_operation_output_choice_is_read_entry_by_entry() {
+    fn the_old_keep_results_preferences_are_ignored_and_the_other_keys_kept() {
         let (_dir, path) = written(
-            r#"{"analysis_keep_results":true,"analysis_keep_by_operation":{"fit":false,"integrate":"yes","nonsense":true,"peaks":true}}"#,
+            r#"{"language":"fr","analysis_keep_results":true,"analysis_keep_by_operation":{"fit":false,"peaks":true},"autosave_minutes":7}"#,
         );
-        let preferences = Preferences::load_from(Some(path));
-        assert!(preferences.analysis_keep_results_default());
-        assert!(!preferences.analysis_keep_results_for(OperationKind::Fit));
-        assert!(
-            preferences.analysis_keep_results_for(OperationKind::Integrate),
-            "garbled entry: the default"
-        );
-        assert!(preferences.analysis_keep_results_for(OperationKind::Peaks));
-        assert!(
-            preferences.analysis_keep_results_for(OperationKind::Smooth),
-            "never run: the default"
-        );
-        let (_dir, path) = written(r#"{"analysis_keep_by_operation":[1,2]}"#);
-        let preferences = Preferences::load_from(Some(path));
-        assert!(!preferences.analysis_keep_results_for(OperationKind::Fit));
-    }
-
-    /// Writing the choice of one operation keeps the others and the default.
-    #[test]
-    fn saving_an_operation_choice_keeps_the_default_and_the_other_operations() {
-        let (_dir, path) = written(r#"{"analysis_keep_results":true}"#);
         let mut preferences = Preferences::load_from(Some(path.clone()));
-        preferences
-            .save_analysis_keep_results_for(OperationKind::Fit, false)
-            .unwrap();
-        preferences
-            .save_analysis_keep_results_for(OperationKind::Peaks, true)
-            .unwrap();
+        assert_eq!(preferences.language(), Some("fr"));
+        assert_eq!(preferences.autosave_minutes(), 7);
+        preferences.save_autosave_minutes(9).unwrap();
         let reread = Preferences::load_from(Some(path));
-        assert!(reread.analysis_keep_results_default());
-        assert!(!reread.analysis_keep_results_for(OperationKind::Fit));
-        assert!(reread.analysis_keep_results_for(OperationKind::Peaks));
+        assert_eq!(reread.language(), Some("fr"));
+        assert_eq!(reread.autosave_minutes(), 9);
     }
 
     // -- Layout of the fixed panels (#148, lot B) --
