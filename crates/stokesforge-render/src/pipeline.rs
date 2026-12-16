@@ -4220,10 +4220,12 @@ fn draw_panel<DB: DrawingBackend>(
         let bar = &*bar;
         let segments = crate::color_bar::bar_segments(panel);
         let bar_ink = graph_inks.text("", ink);
+        // The bar's own font, its empty fields following the legend's (#614).
+        let bar_font = bar.shown_font(&spec.legend.font);
         let placed = crate::color_bar::draw(
             canvas,
             bar,
-            &spec.legend.font,
+            &bar_font,
             graph,
             &segments,
             &crate::color_bar::BarFrame {
@@ -4238,12 +4240,11 @@ fn draw_panel<DB: DrawingBackend>(
                 center: usable_anchor(bar.anchor).and_then(|anchor| projection.pixel(anchor)),
             },
             &{
-                let (small, tick) =
-                    crate::color_bar::label_styles(&spec.legend.font, graph, bar_ink);
+                let (small, tick) = crate::color_bar::label_styles(&bar_font, graph, bar_ink);
                 crate::color_bar::BarStyles {
                     rich: font_style(
-                        &spec.legend.font,
-                        LABEL_SIZE,
+                        &bar_font,
+                        AXIS_DESC_SIZE,
                         graph,
                         bar_ink,
                         canvas.dim_in_pixel().0,

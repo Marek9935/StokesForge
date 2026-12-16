@@ -121,6 +121,9 @@ impl PlotSpec {
         for panel in self.panels.iter_mut() {
             Self::clear_font(&mut panel.title_font);
             Self::clear_font(&mut panel.legend.font);
+            if let Some(bar) = panel.color_bar.as_mut() {
+                Self::clear_font(&mut bar.font);
+            }
             for side in SIDES {
                 let axis = panel.axis_mut(side);
                 Self::clear_font(&mut axis.title_font);
@@ -158,6 +161,7 @@ impl PlotSpec {
                 .map(|panel| {
                     own(&panel.title_font)
                         + own(&panel.legend.font)
+                        + panel.color_bar.as_ref().map_or(0, |bar| own(&bar.font))
                         + SIDES
                             .iter()
                             .map(|&side| {
@@ -390,6 +394,26 @@ mod tests {
         assert_eq!(spec.text_scale, Some(1.5));
         assert_eq!(spec.text_color, "#123456");
         assert_eq!(first.series[0].line.color, "#0000ff");
+    }
+
+    /// #614: the colour bar's own font is a part of its own for the count and
+    /// for the reset. Witness: a reset or count that skips the bar fails.
+    #[test]
+    fn the_color_bar_font_is_reset_and_counted_with_the_parts() {
+        let mut spec = spec_with_own_fonts_and_sizes();
+        spec.panels.get_mut(0).unwrap().color_bar = Some(crate::ColorBarSpec {
+            font: crate::TextFont {
+                family: "Libertinus Mono".into(),
+                size: Some(30.0),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        assert_eq!(spec.parts_with_own_font_or_size(), 7);
+        spec.reset_parts_to_graph();
+        assert_eq!(spec.parts_with_own_font_or_size(), 0);
+        let bar = spec.panels.as_slice()[0].color_bar.as_ref().unwrap();
+        assert!(bar.font.is_default());
     }
 
     #[test]

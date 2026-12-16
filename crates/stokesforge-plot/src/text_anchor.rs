@@ -238,13 +238,29 @@ impl TextTarget {
                 .legend
                 .font
                 .clone(),
-            // The bar shares the legend's font (#507, D7).
+            // The bar's own font (#614), empty fields follow the legend's.
+            Self::ColorBar { .. } => spec
+                .panels
+                .get(self.panel_index(spec)?)?
+                .color_bar
+                .as_ref()?
+                .font
+                .clone(),
+        })
+    }
+
+    /// The font the text is **shown** with: [`Self::font`], except for the
+    /// colour bar whose empty fields follow the legend's (#614,
+    /// [`crate::ColorBarSpec::shown_font`]).
+    pub fn shown_font(&self, spec: &PlotSpec) -> Option<crate::TextFont> {
+        let own = self.font(spec)?;
+        match *self {
             Self::ColorBar { .. } => {
                 let panel = spec.panels.get(self.panel_index(spec)?)?;
-                panel.color_bar.as_ref()?;
-                panel.legend.font.clone()
+                Some(panel.color_bar.as_ref()?.shown_font(&panel.legend.font))
             }
-        })
+            _ => Some(own),
+        }
     }
 
     /// Sets the font and size of the text. Returns `false` without changing anything if
@@ -266,10 +282,10 @@ impl TextTarget {
             Self::AxisTitle { side, .. } => panel.axis_mut(side).title_font = font,
             Self::Legend { .. } => panel.legend.font = font,
             Self::ColorBar { .. } => {
-                if panel.color_bar.is_none() {
+                let Some(bar) = panel.color_bar.as_mut() else {
                     return false;
-                }
-                panel.legend.font = font;
+                };
+                bar.font = font;
             }
         }
         true
@@ -449,8 +465,9 @@ mod tests {
         assert_eq!(spec.reset_text_anchors(), 0);
     }
 
-    /// #507 (D7): the bar's font is the legend's; without a bar there is
-    /// nothing to set. Witness: the bar writing a font of its own.
+    /// #614: the bar has a font of its own, empty fields follow the legend's;
+    /// without a bar there is nothing to set. Witness: the bar writing the
+    /// legend's font (the legend assertion fails).
     #[test]
     fn the_color_bar_font_is_set_and_read() {
         let mut spec = PlotSpec::empty("T");
@@ -464,14 +481,25 @@ mod tests {
         assert_eq!(bar.font(&spec), Some(crate::TextFont::default()));
         assert!(bar.set_font(&mut spec, font.clone()));
         assert_eq!(bar.font(&spec), Some(font.clone()));
-        assert_eq!(spec.panels[0].legend.font, font);
+        assert_eq!(
+            spec.panels[0].legend.font,
+            crate::TextFont::default(),
+            "the legend keeps its own font"
+        );
+        // The legend's font reaches the bar only through the merge.
         let legend = TextTarget::Legend { panel: 0 };
         let other = crate::TextFont {
+            family: "Legend Sans".into(),
             size: Some(9.0),
             ..Default::default()
         };
         assert!(legend.set_font(&mut spec, other.clone()));
-        assert_eq!(bar.font(&spec), Some(other));
+        assert_eq!(bar.font(&spec), Some(font));
+        let shown = bar.shown_font(&spec).expect("shown");
+        assert_eq!(
+            (shown.family.as_str(), shown.size),
+            ("Legend Sans", Some(14.0))
+        );
     }
 
     #[test]
