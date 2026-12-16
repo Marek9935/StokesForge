@@ -205,6 +205,23 @@ pub(super) fn plot_settings_window(
     }
 }
 
+/// The label of an original header line in the interface language: the
+/// stored label is the English name of the role(s) (`Long Name/Units`,
+/// `Column names`, `x'`); an unknown label stays as stored.
+fn original_header_label(stored: &str) -> String {
+    stored
+        .split('/')
+        .map(|part| match part {
+            "Column names" => tr!("workbook-original-column-names"),
+            "Long Name" => tr!("column-long-name"),
+            "Units" => tr!("column-units"),
+            "Comments" => tr!("column-comments"),
+            other => other.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
 /// The "Note" window of a column (#565, formerly the read-only metadata
 /// window of issue #5): the metadata (the original header lines, then the
 /// metadata of the original file; key / value rows, sections included), which
@@ -227,6 +244,11 @@ pub(super) fn column_metadata_window(
         .iter()
         .chain(&meta.file_metadata)
         .cloned()
+        .collect();
+    // The original header lines carry their English label as data; it is
+    // shown in the interface language, the file's own lines stay as read.
+    let line_is_original: Vec<bool> = (0..lines.len())
+        .map(|index| index < meta.original_header.len())
         .collect();
     let title = if meta.long_name.is_empty() {
         tr!("workbook-metadata-title")
@@ -264,7 +286,7 @@ pub(super) fn column_metadata_window(
                         .num_columns(3)
                         .striped(true)
                         .show(ui, |ui| {
-                            for line in &lines {
+                            for (index, line) in lines.iter().enumerate() {
                                 if line.is_section() {
                                     ui.add(
                                         egui::Label::new(crate::theme::table_header(&line.key))
@@ -275,7 +297,12 @@ pub(super) fn column_metadata_window(
                                     ui.label("");
                                     ui.add(egui::Label::new(&line.value).selectable(true));
                                 } else {
-                                    ui.add(egui::Label::new(&line.key).selectable(true));
+                                    let key = if line_is_original[index] {
+                                        original_header_label(&line.key)
+                                    } else {
+                                        line.key.clone()
+                                    };
+                                    ui.add(egui::Label::new(&key).selectable(true));
                                     ui.add(egui::Label::new(&line.value).selectable(true));
                                 }
                                 // Mini import picker (#164): a numeric value

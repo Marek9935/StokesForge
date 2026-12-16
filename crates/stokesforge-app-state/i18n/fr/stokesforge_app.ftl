@@ -1430,6 +1430,7 @@ workbook-metadata-title-named = Note — { $name }
 workbook-metadata-copy = Copier
     .hint = Copie les métadonnées sous forme de texte
 workbook-metadata-none = Aucune métadonnée
+workbook-original-column-names = Noms des colonnes
 workbook-note-label = Note
 column-show-metadata = Afficher les métadonnées
     .hint = Ouvre la fenêtre Note de cette colonne : ses métadonnées et votre note

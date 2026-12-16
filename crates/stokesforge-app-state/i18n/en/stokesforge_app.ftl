@@ -1431,6 +1431,7 @@ workbook-metadata-title-named = Note — { $name }
 workbook-metadata-copy = Copy
     .hint = Copies the metadata as text
 workbook-metadata-none = No metadata
+workbook-original-column-names = Column names
 workbook-note-label = Note
 column-show-metadata = Show Metadata
     .hint = Opens the Note window of this column: its metadata and your note
