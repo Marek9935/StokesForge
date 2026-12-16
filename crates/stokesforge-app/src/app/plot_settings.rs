@@ -19,7 +19,9 @@ use stokesforge_plot::{
 use crate::color_picker::{ColorUsage, PickerEnv, SavedColorEdit};
 use crate::field_state::{self, FieldIssue};
 use crate::icons::{icon_button, Icon, IconRole, ICON_SIZE};
-use crate::number_field::{auto_number_field, format_value, number_field};
+use crate::number_field::{
+    auto_number_field, auto_number_field_effective, format_value, number_field,
+};
 use crate::theme::{table_header, FieldWidth};
 use stokesforge_app_state::cell_sides::{self, PLACES};
 use stokesforge_app_state::figure_texts::legend_text_from_label;
@@ -794,20 +796,25 @@ fn text_size_row(
     scale: f64,
     enabled: bool,
 ) -> bool {
+    let effective = stokesforge_plot::GraphText {
+        family: None,
+        scale,
+    }
+    .size(None, built_in);
     let auto = tr!(
         "common-auto-value",
-        value = crate::number_field::format_value(
-            stokesforge_plot::GraphText {
-                family: None,
-                scale,
-            }
-            .size(None, built_in),
-            quantities::TEXT_FORMAT_SIZE.decimals
-        )
+        value = crate::number_field::format_value(effective, quantities::TEXT_FORMAT_SIZE.decimals)
     );
     form.row(label, |ui| {
         ui.add_enabled_ui(enabled, |ui| {
-            let field = auto_number_field(ui, id, size, &quantities::TEXT_FORMAT_SIZE, &auto);
+            let field = auto_number_field_effective(
+                ui,
+                id,
+                size,
+                &quantities::TEXT_FORMAT_SIZE,
+                &auto,
+                Some(effective),
+            );
             field.response.clone().on_hover_text(hint);
             field.changed
         })
@@ -2545,23 +2552,22 @@ fn legend_font_section(
     let mut commit = form.row(tr!("format-font"), |ui| {
         font_row(ui, "plot_legend_font", &mut legend.font.family)
     });
+    let auto_size = stokesforge_plot::GraphText {
+        family: None,
+        scale,
+    }
+    .size(None, stokesforge_render_egui::LABEL_SIZE);
     commit |= form.row(tr!("plot-text-size"), |ui| {
-        auto_number_field(
+        auto_number_field_effective(
             ui,
             "plot_legend_font_size",
             &mut legend.font.size,
             &quantities::TEXT_FORMAT_SIZE,
             &tr!(
                 "common-auto-value",
-                value = format_value(
-                    stokesforge_plot::GraphText {
-                        family: None,
-                        scale
-                    }
-                    .size(None, stokesforge_render_egui::LABEL_SIZE),
-                    quantities::TEXT_FORMAT_SIZE.decimals
-                )
+                value = format_value(auto_size, quantities::TEXT_FORMAT_SIZE.decimals)
             ),
+            Some(auto_size),
         )
         .changed
     });
