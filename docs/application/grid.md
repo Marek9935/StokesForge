@@ -13,7 +13,7 @@ windows, never in the model or the `.stf`; it is lost when the application
 closes.
 
 The setting for **new** workbooks is a preference (Preferences › Display;
-`preferences.json`, `workbook_show_metadata` shown by default,
+`preferences.json`, `workbook_show_metadata` hidden by default since #565,
 `workbook_show_x_prime` hidden by default; `Action::SetWorkbookHeaderDefaults`).
 `app.rs` publishes it in the `Context` on every frame
 (`grid::publish_header_row_defaults`): a workbook the user has not set follows
@@ -21,6 +21,15 @@ it, a workbook that was set keeps its own. The header height loses one
 sub-row for each hidden row (`stacked_header_height`). Known limit: keyboard
 navigation can still reach the hidden x' row.
 
+
+The metadata of a column (#565) is read in the "Note" window, which the Metadata
+row and **Show Metadata** (last entry of the right-click of a single column)
+both open; the metadata part is never editable, the free Note is. A full-column
+copy (Ctrl+Shift+C) carries the role, the display format, the file metadata and
+the original header (not the import source, the extension notes or the free
+note); a paste replaces the target's with them, inside the one `PasteCells`
+entry. Ctrl+C on the letters stays values only and the system clipboard text is
+unchanged.
 
 ### Grid context menus
 

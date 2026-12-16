@@ -330,6 +330,15 @@ pub fn make_import_column(
                 value: line.value.clone(),
             })
             .collect(),
+        // The header lines as the file had them for this column (#565).
+        original_header: parsed_column
+            .original_header
+            .iter()
+            .map(|(key, value)| stokesforge_core::MetaLine {
+                key: key.clone(),
+                value: value.clone(),
+            })
+            .collect(),
         // By default the first imported column is the abscissa
         // (`ImportRecipe::column_role`).
         role,
