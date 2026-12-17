@@ -302,11 +302,9 @@ fn detail(
     } else {
         brief_series_table(state.tree(), &calc.series, &calc.results)
     };
-    if ui
-        .checkbox(&mut details, tr!("results-details"))
-        .on_hover_text(tr!("results-details", "hint"))
-        .changed()
-    {
+    if super::hover_help::help_beside(ui, tr!("results-details", "hint"), |ui| {
+        ui.checkbox(&mut details, tr!("results-details")).changed()
+    }) {
         ui.data_mut(|d| d.insert_temp(details_id, details));
     }
     table_title_row(ui, None, &table, actions);
