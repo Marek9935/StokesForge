@@ -2761,11 +2761,7 @@ fn legend_font_section(
     let mut commit = form.row(tr!("format-font"), |ui| {
         font_row(ui, "plot_legend_font", &mut legend.font.family)
     });
-    let auto_size = stokesforge_plot::GraphText {
-        family: None,
-        scale,
-    }
-    .size(None, stokesforge_render_egui::LABEL_SIZE);
+    let auto_size = scale.auto_size(stokesforge_plot::TextRole::Label);
     commit |= form.row(tr!("plot-text-size"), |ui| {
         auto_number_field_effective(
             ui,

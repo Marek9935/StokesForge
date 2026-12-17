@@ -615,6 +615,7 @@ pub(super) fn annotation_editor_ui(
                         Some(editor.draft.resolved_size(stokesforge_plot::GraphText {
                             family: None,
                             scale: text_scale,
+                            base: None,
                         })),
                     );
                     if response.changed {
