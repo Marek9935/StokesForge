@@ -69,7 +69,12 @@ fn bench() -> Bench {
         })
         .unwrap();
     let session = Session::spawn(project, None).unwrap();
-    let state = AppState::new(session.handle(), "test.stf".into()).unwrap();
+    let state = AppState::new_with_preferences(
+        session.handle(),
+        "test.stf".into(),
+        stokesforge_app_state::preferences::Preferences::load_from(None),
+    )
+    .unwrap();
     Bench {
         _session: session,
         state,

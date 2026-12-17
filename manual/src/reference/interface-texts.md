@@ -177,6 +177,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Reset Zoom | Réinitialiser le zoom |
 | Restore Original Data | Restaurer les données originales |
 | Result Edited | Résultat modifié |
+| Results | Résultats |
 | Right | Droite |
 | Right | À droite |
 | Right Mirror Axis | Axe miroir de droite |

@@ -53,25 +53,26 @@ pub(super) fn column_results_window(
     let title = tr!("column-results-title-named", name = name.as_str());
     let blocks = state.column_result_blocks(column);
     let copy_all = copy_all_action(&blocks);
-    let id = egui::Id::new("stokesforge_column_results");
+    let id = egui::Id::new("stokesforge_column_results_blocks");
     // Two closures paint the window (footer, body): each fills its own list.
     let mut footer_actions = Vec::new();
     let mut body_actions = Vec::new();
     let outcome = modal_read_only_with(
         ctx,
-        id,
+        egui::Id::new("stokesforge_column_results"),
         &title,
         PlainSize::Class(SizeClass::Medium),
         |ui| {
-            if ui
-                .add_enabled(
-                    copy_all.is_some(),
-                    egui::Button::new(tr!("results-copy-all")),
-                )
-                .on_hover_text(tr!("results-copy-all", "hint"))
-                .clicked()
-            {
-                footer_actions.extend(copy_all.clone());
+            // Nothing to copy (no calculation has values): no button, as in
+            // the Results pane.
+            if let Some(copy_all) = &copy_all {
+                if ui
+                    .button(tr!("results-copy-all"))
+                    .on_hover_text(tr!("results-copy-all", "hint"))
+                    .clicked()
+                {
+                    footer_actions.push(copy_all.clone());
+                }
             }
         },
         |ui| {
@@ -82,7 +83,7 @@ pub(super) fn column_results_window(
             theme::page_scroll_area().show(ui, |ui| {
                 for block in &blocks {
                     block_contents(ui, id, block, &mut body_actions);
-                    ui.add_space(8.0);
+                    ui.add_space(theme::SPACE_SECTION);
                 }
             });
         },
