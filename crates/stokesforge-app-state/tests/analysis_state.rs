@@ -1799,3 +1799,24 @@ fn the_data_of_a_copied_figure_are_taken_after_the_answer() {
         assert!(warned, "the carried graph keeps its warning");
     }
 }
+
+#[test]
+fn the_output_of_the_calculation_being_edited_cannot_be_its_reference() {
+    use stokesforge_app_state::analysis::{aux_pick_verdict, AuxRefusal};
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = setup(dir.path());
+    launch_integrate(&mut s, true);
+    let id = only_calculation(&s);
+    let tree = s.state.tree();
+    let calc = tree.calculation(id).unwrap();
+    let output = calc.outputs.iter().find_map(|o| o.column).unwrap();
+    let series = calc.series.clone();
+    assert_eq!(
+        aux_pick_verdict(tree, &series, Some(id), output).unwrap_err(),
+        AuxRefusal::OwnOutput
+    );
+    assert!(
+        aux_pick_verdict(tree, &series, None, output).is_ok(),
+        "another calculation may read it"
+    );
+}

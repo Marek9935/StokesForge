@@ -163,7 +163,7 @@ Check **Write the baseline** to also write the baseline itself in a column. This
 A reference correction combines your data with a reference curve, such as a blank or the spectral response of a detector. The window title of this family is **Reference**.
 
 1. Select the Y columns to correct and choose **Analysis ▸ Data Manipulation ▸ Reference Correction…**.
-2. In **Reference column**, choose the column that holds the reference. The list shows the other Y columns of the workbook. If there are none, the window says so.
+2. In **Reference column**, choose the column that holds the reference. The list shows the other Y columns of the workbook. To use a column of another workbook or folder, type its path in the field, for example `[Book2]Sheet1!B` (or `/Lab/[Book2]Sheet1!B`), and press Enter. A column that cannot be used (an X column, a text column, an empty column, one of the analysed series, a result of this calculation) is refused with the reason, and the previous choice stays. A reference from another workbook is shown by its path.
 3. Choose the operation: **Divide** (`y / reference`), **Multiply** (`y × reference`) or **Subtract** (`y − reference`).
 4. Press **Create**.
 
@@ -319,7 +319,7 @@ The output block lets you add **Write one column per peak** (the peaks and the b
 **Reconvolution** analyses a decay measured with an instrument response function (IRF), for example a fluorescence lifetime. It fits a sum of exponentials convolved with the response.
 
 1. Choose **Analysis ▸ Peaks and Deconvolution ▸ Reconvolution…**.
-2. In **Instrument response**, choose the column that holds the measured response.
+2. In **Instrument response**, choose the column that holds the measured response, from the list of the workbook or by typing its path (`[Book2]Sheet1!B`) when it sits in another workbook or folder. A column that cannot be used is refused with the reason.
 3. Set the number of **Exponentials** (1 to 4).
 4. Set the **Response shift** and check **Fit the shift** if it should be fitted.
 5. Adjust the starting values in the table, then press **Create**.
@@ -330,7 +330,7 @@ Beyond the usual statistics, the window gives **τ (amplitude-weighted)** and **
 
 ### Direct deconvolution
 
-**Direct Deconvolution** recovers the signal before the instrument response, without a model. Choose the **Instrument response** column, then an algorithm.
+**Direct Deconvolution** recovers the signal before the instrument response, without a model. Choose the **Instrument response** column (from the list of the workbook, or by typing its path such as `[Book2]Sheet1!B` for a column of another workbook or folder), then an algorithm.
 
 | Algorithm | Setting |
 |---|---|

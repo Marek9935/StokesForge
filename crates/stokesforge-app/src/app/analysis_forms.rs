@@ -24,8 +24,9 @@ use crate::number_field::{number_field, NumberResponse};
 use crate::theme;
 use crate::theme::FieldWidth;
 use stokesforge_app_state::analysis::{
-    aux_candidates, aux_for, kind_title, reference_label, series_label, AnalysisForm,
-    BaselineShape, Category, DirectAlgorithm, Preset, SmoothAlgorithm, SmoothUnit,
+    aux_by_path, aux_candidates, aux_field_text, aux_for, aux_refusal_text, kind_title,
+    series_label, AnalysisForm, BaselineShape, Category, DirectAlgorithm, Preset, SmoothAlgorithm,
+    SmoothUnit,
 };
 use stokesforge_app_state::quantities;
 use stokesforge_app_state::tr;
@@ -364,48 +365,60 @@ fn input_block(rows: &mut Form<'_>, form: &mut AnalysisForm, tree: &Tree) {
 }
 
 /// The selector of the auxiliary column (Reference / Response), at the top of
-/// the family block, under "Analysis type" (#252).
+/// the family block, under "Analysis type" (#252). A text field takes a column
+/// of any workbook by its Origin path (`[Book2]Sheet1!B`), and a drop-down
+/// lists the columns of the series' workbook (#630); a column that cannot be
+/// used is refused with its reason, the old value staying.
 fn aux_block(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: &Tree) {
-    if form.needs_aux() {
-        let candidates = aux_candidates(tree, &form.series);
-        let selected = form
-            .aux
-            .as_ref()
-            .and_then(|a| {
-                // A frozen reference (#248) is not a column to choose: it
-                // reads "copy of ...".
-                if tree.is_analysis_copy(a.y) {
-                    Some(reference_label(tree, a))
-                } else {
-                    candidates
-                        .iter()
-                        .find(|(y, _)| *y == a.y)
-                        .map(|(_, label)| label.clone())
-                }
-            })
-            .unwrap_or_else(|| tr!("analysis-field-choose-column"));
-        let heading = if form.kind == OperationKind::Correct {
-            tr!("analysis-field-reference")
-        } else {
-            tr!("analysis-field-response")
-        };
-        // A list of project columns, not a fixed set of options: a dropdown
-        // whatever their number.
-        rows.row(heading, |ui| {
-            egui::ComboBox::from_id_salt(id.with("aux"))
-                .selected_text(selected)
-                .show_ui(ui, |ui| {
-                    for (y, label) in &candidates {
-                        let current = form.aux.as_ref().is_some_and(|a| a.y == *y);
-                        if ui.selectable_label(current, label).clicked() {
-                            form.aux = Some(aux_for(tree, *y));
-                        }
-                    }
-                });
-        });
-        if candidates.is_empty() {
-            rows.note_dimmed(tr!("analysis-field-no-candidate"));
+    if !form.needs_aux() {
+        return;
+    }
+    let candidates = aux_candidates(tree, &form.series, form.editing);
+    let shown = form
+        .aux
+        .as_ref()
+        .map(|a| aux_field_text(tree, &form.series, form.editing, a))
+        .unwrap_or_default();
+    let heading = if form.kind == OperationKind::Correct {
+        tr!("analysis-field-reference")
+    } else {
+        tr!("analysis-field-response")
+    };
+    let mut picked = None;
+    rows.row(heading, |ui| {
+        let (series, editing) = (form.series.clone(), form.editing);
+        let edited = field_state::edit_text_hinted(
+            ui,
+            id.with("aux_text"),
+            (ui.available_width() - 36.0).max(theme::FIELD_WIDTH_MEDIUM),
+            &shown,
+            &tr!("analysis-field-path-hint"),
+            |text| match aux_by_path(tree, &series, editing, text) {
+                Ok(aux) => field_state::Verdict::Valid(aux),
+                Err(refusal) => field_state::Verdict::Refused(aux_refusal_text(refusal)),
+            },
+        );
+        if let Some(aux) = edited.value {
+            picked = Some(aux);
         }
+        // The list: the columns of the series' workbook, whatever their number.
+        egui::ComboBox::from_id_salt(id.with("aux"))
+            .selected_text("")
+            .width(0.0)
+            .show_ui(ui, |ui| {
+                for (y, label) in &candidates {
+                    let current = form.aux.as_ref().is_some_and(|a| a.y == *y);
+                    if ui.selectable_label(current, label).clicked() {
+                        picked = Some(aux_for(tree, *y));
+                    }
+                }
+            });
+    });
+    if let Some(aux) = picked {
+        form.aux = Some(aux);
+    }
+    if candidates.is_empty() {
+        rows.note_dimmed(tr!("analysis-field-no-candidate"));
     }
 }
 
@@ -1279,6 +1292,110 @@ mod tests {
         let reference = y(stokesforge_app_state::tr!("analysis-field-reference"));
         assert!(input < type_, "Input above Analysis type");
         assert!(type_ < reference, "Reference below Analysis type");
+    }
+
+    /// The analysed series in `Book`, and a Y column `B` of workbook `Other`
+    /// in the folder `Lab` (#630).
+    fn aux_world() -> (
+        stokesforge_core::Project,
+        stokesforge_app_state::analysis::AnalysisForm,
+        stokesforge_core::NodeId,
+        stokesforge_core::NodeId,
+    ) {
+        use stokesforge_app_state::analysis::{AnalysisForm, Preset};
+        use stokesforge_core::{Column, Project, SeriesRef};
+        let mut project = Project::new("trial").unwrap();
+        let book = project.add_workbook(project.root(), Some("Book")).unwrap();
+        let sheet = project.tree().children(book).unwrap()[0];
+        let y = project
+            .add_column(sheet, None, Some("B"), Column::from_f64(&[1.0, 2.0, 3.0]))
+            .unwrap();
+        let lab = project.add_folder(project.root(), "Lab").unwrap();
+        let other = project.add_workbook(lab, Some("Other")).unwrap();
+        let other_sheet = project.tree().children(other).unwrap()[0];
+        let reference = project
+            .add_column(other_sheet, None, Some("B"), Column::from_f64(&[4.0, 5.0]))
+            .unwrap();
+        let form = AnalysisForm::new(
+            &Preset::Correct,
+            vec![SeriesRef {
+                x: None,
+                y,
+                sigma: None,
+            }],
+        );
+        (project, form, reference, other_sheet)
+    }
+
+    fn paint_aux(
+        context: &egui::Context,
+        form: &mut stokesforge_app_state::analysis::AnalysisForm,
+        tree: &Tree,
+        events: Vec<egui::Event>,
+    ) -> Vec<egui::epaint::ClippedShape> {
+        image(context, events, |ui| {
+            super::super::form::form(ui, "aux", |rows| {
+                super::aux_block(rows, egui::Id::new("aux"), form, tree);
+            });
+        })
+    }
+
+    /// #630: a reference set in another workbook shows its path, not
+    /// "Choose a column".
+    #[test]
+    fn the_field_shows_a_reference_of_another_workbook() {
+        let context = context();
+        let (project, mut form, reference, _) = aux_world();
+        form.aux = Some(stokesforge_app_state::analysis::aux_for(
+            project.tree(),
+            reference,
+        ));
+        paint_aux(&context, &mut form, project.tree(), vec![]);
+        let shapes = paint_aux(&context, &mut form, project.tree(), vec![]);
+        let shown: Vec<String> = texts(&shapes).into_iter().map(|t| t.text).collect();
+        assert!(
+            shown.contains(&"/Lab/[Other]Sheet1!B".to_string()),
+            "{shown:?}"
+        );
+    }
+
+    /// Types `typed` in the reference field and validates with Enter.
+    fn type_in_aux(typed: &str) -> (Option<stokesforge_core::NodeId>, usize) {
+        let context = context();
+        let (project, mut form, _, _) = aux_world();
+        let tree = project.tree().clone();
+        paint_aux(&context, &mut form, &tree, vec![]);
+        let shapes = paint_aux(&context, &mut form, &tree, vec![]);
+        let hint = stokesforge_app_state::tr!("analysis-field-path-hint");
+        let field = text_exact(&texts(&shapes), &hint).center;
+        click(&context, field, egui::PointerButton::Primary, |ui| {
+            super::super::form::form(ui, "aux", |rows| {
+                super::aux_block(rows, egui::Id::new("aux"), &mut form, &tree);
+            });
+        });
+        paint_aux(
+            &context,
+            &mut form,
+            &tree,
+            vec![egui::Event::Text(typed.into())],
+        );
+        paint_aux(&context, &mut form, &tree, vec![key(egui::Key::Enter)]);
+        let shapes = paint_aux(&context, &mut form, &tree, vec![]);
+        (form.aux.map(|a| a.y), red_frames(&shapes))
+    }
+
+    #[test]
+    fn a_typed_path_sets_the_reference() {
+        let (project, _, reference, _) = aux_world();
+        let _ = project;
+        assert_eq!(type_in_aux("/Lab/[Other]Sheet1!B").0, Some(reference));
+    }
+
+    #[test]
+    fn a_typed_refused_path_leaves_the_reference_unchanged_under_a_red_frame() {
+        let (aux, red) = type_in_aux("[Nowhere]Sheet1!B");
+        assert_eq!(aux, None);
+        assert_eq!(red, 1);
     }
 
     /// A frame of the Custom model field with a refused model; `focus` gives it
