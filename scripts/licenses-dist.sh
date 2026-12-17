@@ -48,6 +48,8 @@ else
 fi
 NUMPY_LICENSES="$PYTHON_LIB/site-packages/numpy-${NUMPY_VERSION}.dist-info/licenses"
 SCIPY_LICENSE="$PYTHON_LIB/site-packages/scipy-${SCIPY_VERSION}.dist-info/LICENSE.txt"
+# uv notices (#641): checked first, only when the package carries uv.
+"$REPO_ROOT/scripts/licenses-uv.sh" "$PACKAGE_DIR"
 for notice in "$PYTHON_RUNTIME_LICENSE" "$NUMPY_LICENSES/LICENSE.txt" "$SCIPY_LICENSE"; do
     [[ -s "$notice" ]] || {
         echo "[licences] ERROR: notice missing from the package: $notice" >&2

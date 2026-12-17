@@ -50,6 +50,8 @@ htmlcov/
 /vendor/python/extracted/
 /vendor/uv/*
 !/vendor/uv/lock.env
+!/vendor/uv/licenses-linux/
+!/vendor/uv/licenses-windows/
 
 # Phosphor icons: only `SVGs/` (source of the embedded icons, see docs/icons.md)
 # and `LICENSE` are versioned; the rest of the downloaded package is local.

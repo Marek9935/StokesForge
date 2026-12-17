@@ -44,6 +44,38 @@ for platform in linux windows; do
 done
 unset STOKESFORGE_LICENSES_PLATFORM
 
+# uv notices (#641): absent uv = nothing delivered; present = delivered;
+# notices of another uv version = refused (both platforms).
+mkdir -p "$PROBE_DIR/uvrepo/scripts" "$PROBE_DIR/uvrepo/vendor/uv"
+cp "$REPO_ROOT/scripts/licenses-uv.sh" "$PROBE_DIR/uvrepo/scripts/"
+cp "$REPO_ROOT/vendor/uv/lock.env" "$PROBE_DIR/uvrepo/vendor/uv/"
+cp -a "$REPO_ROOT/vendor/uv/licenses-linux" "$REPO_ROOT/vendor/uv/licenses-windows" "$PROBE_DIR/uvrepo/vendor/uv/"
+mkdir -p "$PROBE_DIR/uv-none"
+"$PROBE_DIR/uvrepo/scripts/licenses-uv.sh" "$PROBE_DIR/uv-none" > /dev/null
+[[ ! -e "$PROBE_DIR/uv-none/licenses" ]] || {
+    echo "[licences] ERROR: uv notices delivered into a package without uv" >&2
+    exit 1
+}
+for entry in linux:uv windows:uv.exe; do
+    platform="${entry%%:*}"; binary="${entry#*:}"
+    mkdir -p "$PROBE_DIR/uv-$platform"
+    : > "$PROBE_DIR/uv-$platform/$binary"
+    "$PROBE_DIR/uvrepo/scripts/licenses-uv.sh" "$PROBE_DIR/uv-$platform" > /dev/null
+    for notice in THIRD-PARTY-LICENSES.txt LICENSE-MIT LICENSE-APACHE; do
+        [[ -s "$PROBE_DIR/uv-$platform/licenses/uv/$notice" ]] || {
+            echo "[licences] ERROR: uv notice $notice not delivered ($platform)" >&2
+            exit 1
+        }
+    done
+    sed -i 's/^LICENSE_UV_VERSION=.*/LICENSE_UV_VERSION=0.0.0/' "$PROBE_DIR/uvrepo/vendor/uv/licenses-$platform/versions.env"
+    rm -rf "$PROBE_DIR/uv-$platform/licenses"
+    if "$PROBE_DIR/uvrepo/scripts/licenses-uv.sh" "$PROBE_DIR/uv-$platform" > "$PROBE_DIR/uv-stale-$platform.log" 2>&1; then
+        echo "[licences] ERROR: stale uv notices were accepted ($platform)" >&2
+        exit 1
+    fi
+    grep -Fq "update vendor/uv/licenses-$platform" "$PROBE_DIR/uv-stale-$platform.log"
+done
+
 mkdir -p "$PROBE_DIR/repo/vendor/crate-license-notices"
 cp "$REPO_ROOT/scripts/licenses-rust.sh" "$PROBE_DIR/repo/scripts/"
 cp "$REPO_ROOT/vendor/crate-license-notices/"{checksums.sha256,NOTICE.txt,provenance.json} \
@@ -98,4 +130,4 @@ if cargo deny --offline --manifest-path "$PROBE_DIR/crate/Cargo.toml" \
     exit 1
 fi
 grep -Fq 'error[rejected]' "$PROBE_DIR/rejected.log"
-echo "[licences] OK: missing and stale notices, notices of another platform, different lock, unreadable output and out-of-policy license refused"
+echo "[licences] OK: missing and stale notices, uv notices (delivered, stale refused), notices of another platform, different lock, unreadable output and out-of-policy license refused"
