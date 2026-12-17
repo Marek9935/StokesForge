@@ -65,28 +65,45 @@ const HEADER_SUBROW_HEIGHT: f32 = 18.0;
 /// Height of the long-name row, slightly taller — it is the column's main name.
 const HEADER_LONGNAME_HEIGHT: f32 = 20.0;
 /// Total height of the stacked header of the docked grid with all its rows
-/// (letter, x', long name, unit, comment, formula, metadata).
-const HEADER_HEIGHT_STACKED: f32 = HEADER_LONGNAME_HEIGHT + 6.0 * HEADER_SUBROW_HEIGHT;
+/// (letter, x', long name, unit, comment, formula, metadata, results).
+const HEADER_HEIGHT_STACKED: f32 = HEADER_LONGNAME_HEIGHT + 7.0 * HEADER_SUBROW_HEIGHT;
 
-/// The optional rows of a workbook's header: "Metadata" and x'.
+/// The optional rows of a workbook's header: "Metadata", "Results" and x'.
+/// `results` is what the user asked for; the row is painted only when the sheet
+/// also has a result ([`painted_header_rows`], #564).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct HeaderRows {
     pub(super) metadata: bool,
+    pub(super) results: bool,
     pub(super) x_prime: bool,
 }
 
 impl HeaderRows {
-    /// Without a stored preference: Metadata shown, x' hidden.
+    /// Without a stored preference: Metadata and Results shown, x' hidden.
     const DEFAULT: Self = Self {
         metadata: true,
+        results: true,
         x_prime: false,
     };
 }
 
 /// Height of the stacked header according to the displayed rows.
 fn stacked_header_height(rows: HeaderRows) -> f32 {
-    let hidden = usize::from(!rows.metadata) + usize::from(!rows.x_prime);
+    let hidden =
+        usize::from(!rows.metadata) + usize::from(!rows.results) + usize::from(!rows.x_prime);
     HEADER_HEIGHT_STACKED - hidden as f32 * HEADER_SUBROW_HEIGHT
+}
+
+/// The rows a sheet really paints: the workbook's setting, except that the
+/// Results row exists only while a column of the sheet has a result (#564).
+pub(super) fn painted_header_rows(
+    ctx: &egui::Context,
+    state: &AppState,
+    sheet: NodeId,
+) -> HeaderRows {
+    let mut rows = header_rows(ctx, book_of(state.tree(), sheet));
+    rows.results = rows.results && state.sheet_has_results(sheet);
+    rows
 }
 
 fn header_rows_default_id() -> egui::Id {
@@ -95,9 +112,21 @@ fn header_rows_default_id() -> egui::Id {
 
 /// Publishes the setting for **new** workbooks (preferences), every frame: the
 /// only channel shared by the viewports, which share the `Context`.
-pub(super) fn publish_header_row_defaults(ctx: &egui::Context, metadata: bool, x_prime: bool) {
+pub(super) fn publish_header_row_defaults(
+    ctx: &egui::Context,
+    metadata: bool,
+    x_prime: bool,
+    results: bool,
+) {
     ctx.data_mut(|data| {
-        data.insert_temp(header_rows_default_id(), HeaderRows { metadata, x_prime });
+        data.insert_temp(
+            header_rows_default_id(),
+            HeaderRows {
+                metadata,
+                results,
+                x_prime,
+            },
+        );
     });
 }
 
@@ -134,6 +163,8 @@ pub(super) fn toggle_header_row_menu(ui: &mut egui::Ui, book: NodeId) {
     let before = rows;
     ui.checkbox(&mut rows.metadata, tr!("menu-window-show-metadata-row"))
         .on_hover_text(tr!("menu-window-show-metadata-row", "hint"));
+    ui.checkbox(&mut rows.results, tr!("menu-workbook-show-results-row"))
+        .on_hover_text(tr!("menu-workbook-show-results-row", "hint"));
     ui.checkbox(&mut rows.x_prime, tr!("menu-workbook-show-x-prime-row"))
         .on_hover_text(tr!("menu-workbook-show-x-prime-row", "hint"));
     if rows != before {
@@ -661,7 +692,7 @@ fn column_header_widget(
         ui.spacing_mut().item_spacing.y = 0.0;
         let is_column_selected =
             column_letter_widget(ui, state, actions, sheet, column, column_index);
-        let rows = header_rows(ui.ctx(), book_of(state.tree(), sheet));
+        let rows = painted_header_rows(ui.ctx(), state, sheet);
         if rows.x_prime {
             header_field_widget(
                 ui,
@@ -716,6 +747,9 @@ fn column_header_widget(
         );
         if rows.metadata {
             metadata_cell_widget(ui, state, actions, column);
+        }
+        if rows.results {
+            results_cell_widget(ui, state, actions, column);
         }
     });
 }
@@ -1308,6 +1342,43 @@ fn metadata_cell_widget(
     });
 }
 
+/// "Results" box of the header (#564): the title of the latest calculation of
+/// the column, then "+N" for N other ones; empty when none. A click opens the
+/// column-results window
+/// ([`column_results_window`](crate::app::window_column_results::column_results_window)).
+fn results_cell_widget(
+    ui: &mut egui::Ui,
+    state: &AppState,
+    actions: &mut Vec<Action>,
+    column: NodeId,
+) {
+    ui.scope(|ui| {
+        ui.set_min_height(HEADER_SUBROW_HEIGHT);
+        ui.set_max_height(HEADER_SUBROW_HEIGHT);
+        let rect = ui.available_rect_before_wrap();
+        header_row_separator(ui, rect);
+        let summary = state.column_results_summary(column);
+        if summary.is_empty() {
+            return;
+        }
+        let response = ui.interact(
+            rect,
+            ui.id().with(("stokesforge_results_cell", column.raw())),
+            egui::Sense::click(),
+        );
+        ui.put(
+            rect,
+            egui::Label::new(egui::RichText::new(summary).color(crate::theme::gutter_text_color()))
+                .selectable(false)
+                .truncate(),
+        );
+        if response.clicked() {
+            actions.push(Action::ViewColumnResults { column });
+        }
+        response.on_hover_text(tr!("column-results-summary", "hint"));
+    });
+}
+
 /// Thin separator line under a row of the stacked header (letter, or one of the
 /// four fields): without it, the four field rows had no fill of their own and
 /// blended visually into one another (unlike the data rows, striped by
@@ -1677,7 +1748,7 @@ fn row_number_header_widget(
             });
         });
         let book = book_of(state.tree(), sheet);
-        let rows = header_rows(ui.ctx(), book);
+        let rows = painted_header_rows(ui.ctx(), state, sheet);
         if rows.x_prime {
             header_row_label_widget(
                 ui,
@@ -1725,42 +1796,72 @@ fn row_number_header_widget(
             HEADER_SUBROW_HEIGHT,
             &tr!("workbook-header-formula"),
         );
+        let ctx = ui.ctx().clone();
         if rows.metadata {
-            ui.scope(|ui| {
-                ui.set_min_height(HEADER_SUBROW_HEIGHT);
-                ui.set_max_height(HEADER_SUBROW_HEIGHT);
-                let rect = ui.available_rect_before_wrap();
-                ui.painter()
-                    .rect_filled(rect, 0.0, gutter_fill(false, false));
-                header_row_separator(ui, rect);
-                let response = ui.put(
-                    rect,
-                    egui::Label::new(
-                        egui::RichText::new(tr!("common-metadata"))
-                            .color(crate::theme::gutter_text_color()),
-                    )
-                    .selectable(false)
-                    .truncate()
-                    .sense(egui::Sense::click()),
-                );
-                // Mirror of the Window menu: nothing is reachable by right-click alone.
-                response.context_menu(|ui| {
-                    if ui.button(tr!("workbook-metadata-hide")).clicked() {
-                        if let Some(book) = book {
-                            set_header_rows(
-                                ui.ctx(),
-                                book,
-                                HeaderRows {
-                                    metadata: false,
-                                    ..rows
-                                },
-                            );
-                        }
-                        ui.close();
+            static_row_label(
+                ui,
+                &tr!("common-metadata"),
+                &tr!("workbook-metadata-hide"),
+                || {
+                    if let Some(book) = book {
+                        set_header_rows(
+                            &ctx,
+                            book,
+                            HeaderRows {
+                                metadata: false,
+                                ..rows
+                            },
+                        );
                     }
-                });
-            });
+                },
+            );
         }
+        if rows.results {
+            static_row_label(
+                ui,
+                &tr!("common-results"),
+                &tr!("workbook-results-hide"),
+                || {
+                    if let Some(book) = book {
+                        set_header_rows(
+                            &ctx,
+                            book,
+                            HeaderRows {
+                                results: false,
+                                ..rows
+                            },
+                        );
+                    }
+                },
+            );
+        }
+    });
+}
+
+/// The gutter label of a read-only header row (Metadata, Results): its name,
+/// and in the right-click the entry that hides the row (`on_hide`).
+fn static_row_label(ui: &mut egui::Ui, label: &str, hide: &str, on_hide: impl FnOnce()) {
+    ui.scope(|ui| {
+        ui.set_min_height(HEADER_SUBROW_HEIGHT);
+        ui.set_max_height(HEADER_SUBROW_HEIGHT);
+        let rect = ui.available_rect_before_wrap();
+        ui.painter()
+            .rect_filled(rect, 0.0, gutter_fill(false, false));
+        header_row_separator(ui, rect);
+        let response = ui.put(
+            rect,
+            egui::Label::new(egui::RichText::new(label).color(crate::theme::gutter_text_color()))
+                .selectable(false)
+                .truncate()
+                .sense(egui::Sense::click()),
+        );
+        // Mirror of the Workbook menu: nothing is reachable by right-click alone.
+        response.context_menu(|ui| {
+            if ui.button(hide).clicked() {
+                on_hide();
+                ui.close();
+            }
+        });
     });
 }
 
@@ -1911,7 +2012,7 @@ pub(super) fn grid_contents(
     let was_editing = state.editing().is_some() || state.header_editing().is_some();
     let mut extents: Vec<ColumnExtent> = Vec::new();
     let mut row_extents: Vec<RowExtent> = Vec::new();
-    let header_rows = header_rows(ui.ctx(), book_of(state.tree(), sheet));
+    let header_rows = painted_header_rows(ui.ctx(), state, sheet);
     let header_height = stacked_header_height(header_rows);
     // #325: the width of a column is a fact of the **column** (`NodeId`, in the
     // actor and the `.stf`), not of its position. egui_extras keeps its own by
@@ -4138,6 +4239,7 @@ mod tests {
                 book,
                 HeaderRows {
                     metadata: true,
+                    results: true,
                     x_prime: true,
                 },
             );
@@ -5148,29 +5250,33 @@ mod tests {
             header_rows(&context, Some(a)),
             HeaderRows {
                 metadata: true,
+                results: true,
                 x_prime: false
             }
         );
         // The preference applies to workbooks with no setting…
-        publish_header_row_defaults(&context, false, true);
+        publish_header_row_defaults(&context, false, true, true);
         assert_eq!(
             header_rows(&context, Some(b)),
             HeaderRows {
                 metadata: false,
+                results: true,
                 x_prime: true
             }
         );
         // …but not to the one that has its own setting.
         let own = HeaderRows {
             metadata: true,
+            results: true,
             x_prime: false,
         };
         set_header_rows(&context, a, own);
-        publish_header_row_defaults(&context, true, true);
+        publish_header_row_defaults(&context, true, true, true);
         assert_eq!(header_rows(&context, Some(a)), own);
         assert!(header_rows(&context, Some(b)).x_prime);
         let all = HeaderRows {
             metadata: true,
+            results: true,
             x_prime: true,
         };
         assert_eq!(
@@ -5181,10 +5287,64 @@ mod tests {
             stacked_header_height(all)
                 - stacked_header_height(HeaderRows {
                     metadata: false,
+                    results: false,
                     x_prime: false
                 }),
-            2.0 * HEADER_SUBROW_HEIGHT
+            3.0 * HEADER_SUBROW_HEIGHT
         );
+    }
+
+    /// #564: the Results row has no label while the sheet holds no result; once a
+    /// calculation with values concerns it, the label and the cell (the name of
+    /// the calculation) appear, a click on the cell opens the results window, and
+    /// the row can be hidden from the workbook setting.
+    #[test]
+    fn the_results_row_follows_the_results_of_the_sheet() {
+        let mut bench = Bench::new();
+        bench.image(Vec::new());
+        assert!(bench.center_of(&tr!("common-results")).is_none());
+        let height_without = painted_header_rows(&bench.context, &bench.state, bench.sheet);
+        assert!(!height_without.results, "no result: no row");
+
+        bench.state.dispatch(Action::OpenAnalysis {
+            preset: stokesforge_app_state::analysis::Preset::Integrate,
+            sheet: bench.sheet,
+            columns: vec![bench.columns[0], bench.columns[1]],
+        });
+        bench.state.dispatch(Action::ApplyAnalysis);
+        bench.image(Vec::new());
+        bench.image(Vec::new());
+        assert!(
+            bench.center_of(&tr!("common-results")).is_some(),
+            "{:?}",
+            bench.texts()
+        );
+        let cell = bench
+            .center_of(&tr!("analysis-kind-integrate"))
+            .unwrap_or_else(|| panic!("no Results cell: {:?}", bench.texts()));
+        click_at(&mut bench, cell);
+        assert!(
+            bench
+                .seen
+                .iter()
+                .any(|action| matches!(action, Action::ViewColumnResults { .. })),
+            "{:?}",
+            bench.seen
+        );
+
+        set_header_rows(
+            &bench.context,
+            bench.book,
+            HeaderRows {
+                metadata: true,
+                results: false,
+                x_prime: true,
+            },
+        );
+        bench.image(Vec::new());
+        bench.image(Vec::new());
+        assert!(bench.center_of(&tr!("common-results")).is_none());
+        assert!(bench.center_of(&tr!("analysis-kind-integrate")).is_none());
     }
 
     /// The stacked header, as painted: the gutter carries "#" on the letter row,
@@ -5253,6 +5413,7 @@ mod tests {
             bench.book,
             HeaderRows {
                 metadata: false,
+                results: true,
                 x_prime: true,
             },
         );
@@ -7693,6 +7854,7 @@ mod tests {
             bench.book,
             HeaderRows {
                 metadata: all_header_rows,
+                results: all_header_rows,
                 x_prime: all_header_rows,
             },
         );

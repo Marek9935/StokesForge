@@ -328,19 +328,75 @@ pub fn shows_values(kind: OperationKind) -> bool {
     )
 }
 
+/// One calculation of a column in the column-results window (#564): its
+/// title, its inputs and its table, `None` when the calculation holds no
+/// values yet (a file saved by an older version: Recalculate fills it).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResultBlock {
+    pub calculation: stokesforge_core::NodeId,
+    pub title: String,
+    pub inputs: Vec<String>,
+    pub table: Option<ResultTable>,
+}
+
+/// The blocks with a table as one TSV text: per block its title, then the
+/// table with its headers, a blank line between blocks.
+pub fn blocks_tsv(blocks: &[ResultBlock]) -> String {
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    for block in blocks {
+        let Some(table) = &block.table else {
+            continue;
+        };
+        if !rows.is_empty() {
+            rows.push(Vec::new());
+        }
+        rows.push(vec![block.title.clone()]);
+        rows.extend(table.text_rows());
+    }
+    stokesforge_core::tsv::encode(&rows)
+}
+
+/// The same blocks as HTML: a heading per block, then its `<table>`.
+pub fn blocks_html(blocks: &[ResultBlock]) -> String {
+    let mut out = String::new();
+    for block in blocks {
+        let Some(table) = &block.table else {
+            continue;
+        };
+        out.push_str(&format!("<p>{}</p>\n", escape_html(&block.title)));
+        out.push_str(&table.html());
+    }
+    out
+}
+
 /// The inputs the calculation reads, as copyable text lines: the series, the
 /// reference column or instrument response, the ranges.
 pub fn input_lines(form: &AnalysisForm, tree: &Tree) -> Vec<String> {
+    operation_input_lines(
+        tree,
+        &form.series,
+        form.aux.as_ref(),
+        form.operation().as_ref(),
+    )
+}
+
+/// [`input_lines`] for what a kept calculation stores (the column-results
+/// window, #564).
+pub fn operation_input_lines(
+    tree: &Tree,
+    series: &[SeriesRef],
+    aux: Option<&stokesforge_core::AuxRef>,
+    operation: Option<&stokesforge_analysis::ops::Operation>,
+) -> Vec<String> {
     use stokesforge_analysis::ops::Operation;
-    let mut lines: Vec<String> = form
-        .series
+    let mut lines: Vec<String> = series
         .iter()
         .map(|s| {
             let name = series_label(tree, s);
             tr!("analysis-input-series", name = name.as_str())
         })
         .collect();
-    if let Some(aux) = &form.aux {
+    if let Some(aux) = aux {
         let reference = crate::analysis::reference_label(tree, aux);
         lines.push(tr!(
             "analysis-reference-line",
@@ -355,9 +411,9 @@ pub fn input_lines(form: &AnalysisForm, tree: &Tree) -> Vec<String> {
             to = to.as_str()
         )
     };
-    match form.operation() {
+    match operation {
         Some(Operation::Fit { range: Some(r), .. } | Operation::Peaks { range: Some(r), .. }) => {
-            lines.push(range(r));
+            lines.push(range(*r));
         }
         Some(Operation::Reconvolution { spec, .. }) => {
             if let Some(window) = spec.window {

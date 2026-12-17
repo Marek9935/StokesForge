@@ -366,6 +366,8 @@ fn object_manager_tab(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Act
 fn new_tab(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Action>) {
     let (mut metadata, mut x_prime) = state.workbook_header_defaults();
     let before = (metadata, x_prime);
+    let mut results = state.workbook_results_row_default();
+    let results_before = results;
     let mut comma = state.new_graph_decimal_comma();
     let comma_before = comma;
     let legend_text = state.new_graph_legend_text();
@@ -379,6 +381,9 @@ fn new_tab(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Action>) {
         rows.note(tr!("preferences-new-workbooks-note"));
         rows.field(|ui| {
             ui.checkbox(&mut metadata, tr!("preferences-show-metadata-row"));
+        });
+        rows.field(|ui| {
+            ui.checkbox(&mut results, tr!("preferences-show-results-row"));
         });
         rows.field(|ui| {
             ui.checkbox(&mut x_prime, tr!("preferences-show-x-prime-row"));
@@ -423,6 +428,9 @@ fn new_tab(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Action>) {
     });
     if (metadata, x_prime) != before {
         actions.push(Action::SetWorkbookHeaderDefaults { metadata, x_prime });
+    }
+    if results != results_before {
+        actions.push(Action::SetWorkbookResultsRowDefault(results));
     }
     if comma != comma_before {
         actions.push(Action::SetNewGraphDecimalComma(comma));

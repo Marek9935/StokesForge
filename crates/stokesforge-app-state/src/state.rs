@@ -830,6 +830,14 @@ pub enum Action {
     },
     /// Closes the metadata window.
     CloseColumnMetadata,
+    /// Opens the "Results of <column>" window (#564), or shows `column` in it
+    /// when it is already open: click on the Results row of the header.
+    ViewColumnResults {
+        /// Column whose results are viewed.
+        column: NodeId,
+    },
+    /// Closes the column-results window.
+    CloseColumnResults,
     /// Writes the free note of `column` (#565), one undoable entry; nothing if
     /// the text is unchanged.
     SetColumnNote {
@@ -1802,6 +1810,9 @@ pub enum Action {
         metadata: bool,
         x_prime: bool,
     },
+    /// Sets whether **new** workbooks show the Results row (#564).
+    /// Application preference, like [`Action::SetWorkbookHeaderDefaults`].
+    SetWorkbookResultsRowDefault(bool),
     /// Allows or turns off the "Very low R²" box (#288). Application
     /// preference, like [`Action::SetWorkbookHeaderDefaults`]; the setting
     /// of each calculation (`Calculation::low_r2_dialog`) turns it off too.
@@ -4184,6 +4195,8 @@ pub struct AppState {
     /// Column whose file metadata window is open
     /// (read-only, transient: never in the history).
     metadata_view: Option<NodeId>,
+    /// Column shown in the column-results window (#564); one window only.
+    results_view: Option<NodeId>,
     /// Form of the analysis window, if it is open (#181).
     analysis: Option<crate::analysis::AnalysisForm>,
     /// For each calculation with a very low R², the fingerprint of that R² at the last
@@ -4456,6 +4469,7 @@ impl AppState {
             import_state: None,
             projects_to_open: Vec::new(),
             metadata_view: None,
+            results_view: None,
             analysis: None,
             low_r2_seen: std::collections::BTreeMap::new(),
             analysis_recent,
@@ -7511,6 +7525,8 @@ impl AppState {
             Action::RefreshFromSource { sheet } => self.refresh_from_source(sheet),
             Action::ViewColumnMetadata { column } => self.metadata_view = Some(column),
             Action::CloseColumnMetadata => self.metadata_view = None,
+            Action::ViewColumnResults { column } => self.results_view = Some(column),
+            Action::CloseColumnResults => self.results_view = None,
             Action::SetColumnNote { column, note } => self.set_column_note(column, note),
             Action::OpenStatusHistory => self.status_history_open = true,
             Action::CloseStatusHistory => self.status_history_open = false,
@@ -8172,6 +8188,17 @@ impl AppState {
                 if let Err(error) = self
                     .object_manager_preferences
                     .save_workbook_header_rows(metadata, x_prime)
+                {
+                    self.fail(tr!(
+                        "error-preferences-not-saved",
+                        cause = errors::io::error_message(&error)
+                    ));
+                }
+            }
+            Action::SetWorkbookResultsRowDefault(shown) => {
+                if let Err(error) = self
+                    .object_manager_preferences
+                    .save_workbook_results_row(shown)
                 {
                     self.fail(tr!(
                         "error-preferences-not-saved",
@@ -9155,6 +9182,11 @@ impl AppState {
         } else {
             tr!("status-import-reopened-kept")
         });
+    }
+
+    /// Column shown in the column-results window, if it is open (#564).
+    pub fn column_results_view(&self) -> Option<NodeId> {
+        self.results_view
     }
 
     /// Column whose metadata window is open, if there is one.
@@ -10481,6 +10513,11 @@ impl AppState {
         self.object_manager_preferences.show_column_formula_help()
     }
 
+    /// Whether new workbooks show the Results row (#564).
+    pub fn workbook_results_row_default(&self) -> bool {
+        self.object_manager_preferences.workbook_results_row()
+    }
+
     /// The header rows `(Metadata, x')` of new workbooks.
     pub fn workbook_header_defaults(&self) -> (bool, bool) {
         self.object_manager_preferences.workbook_header_rows()
@@ -11197,6 +11234,7 @@ impl AppState {
         self.plot_edit = None;
         self.plot_settings = None;
         self.metadata_view = None;
+        self.results_view = None;
         self.analysis = None;
         self.import_state = None;
         self.last_import = None;

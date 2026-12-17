@@ -289,6 +289,9 @@ struct PreferencesFile {
     workbook_show_metadata: Option<bool>,
     #[serde(default, deserialize_with = "lenient")]
     workbook_show_x_prime: Option<bool>,
+    /// The Results row of **new** workbooks (#564), shown by default.
+    #[serde(default, deserialize_with = "lenient")]
+    workbook_show_results: Option<bool>,
     /// The most recently run analyses (#249). Kept raw: an unreadable entry is
     /// ignored without erasing the others.
     #[serde(default)]
@@ -419,6 +422,7 @@ pub struct Preferences {
     analysis_low_r2_dialog: bool,
     workbook_show_metadata: bool,
     workbook_show_x_prime: bool,
+    workbook_show_results: bool,
     analysis_recent: Vec<crate::analysis_recent::RecentAnalysis>,
     dialogs: BTreeMap<String, DialogGeometry>,
     copy_formats: Vec<CopyFormatEntry>,
@@ -491,6 +495,7 @@ impl Preferences {
             analysis_low_r2_dialog: file.analysis_low_r2_dialog.unwrap_or(true),
             workbook_show_metadata: file.workbook_show_metadata.unwrap_or(false),
             workbook_show_x_prime: file.workbook_show_x_prime.unwrap_or(false),
+            workbook_show_results: file.workbook_show_results.unwrap_or(true),
             analysis_recent: read_recent_analyses(file.analysis_recent),
             dialogs: read_dialogs(file.dialogs),
             copy_formats: file
@@ -907,6 +912,18 @@ impl Preferences {
         self.save_field("workbook_show_x_prime", x_prime.into())
     }
 
+    /// Whether new workbooks show the Results row (#564); `true` by default.
+    pub fn workbook_results_row(&self) -> bool {
+        self.workbook_show_results
+    }
+
+    /// Remembers the Results row of new workbooks without replacing the other
+    /// preferences.
+    pub fn save_workbook_results_row(&mut self, shown: bool) -> std::io::Result<()> {
+        self.workbook_show_results = shown;
+        self.save_field("workbook_show_results", shown.into())
+    }
+
     /// The most recently run analyses, the latest first (#249).
     pub fn analysis_recent(&self) -> &[crate::analysis_recent::RecentAnalysis] {
         &self.analysis_recent
@@ -1290,6 +1307,15 @@ mod tests {
         );
         let reloaded = Preferences::load_from(Some(path));
         assert_eq!(reloaded.language(), Some("fr"));
+    }
+
+    #[test]
+    fn the_results_row_of_new_workbooks_is_shown_by_default_and_remembered() {
+        let (_dir, path) = written("{}");
+        let mut preferences = Preferences::load_from(Some(path));
+        assert!(preferences.workbook_results_row());
+        preferences.save_workbook_results_row(false).unwrap();
+        assert!(!Preferences::load_from(preferences.path.clone()).workbook_results_row());
     }
 
     /// S-F8 (#228): a dialog's geometry is written without losing the other

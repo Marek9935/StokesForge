@@ -696,6 +696,103 @@ impl AppState {
 }
 
 impl AppState {
+    /// The calculations that concern `column` and produce values (the same
+    /// filter as the Results pane: [`crate::result_table::shows_values`]),
+    /// newest first (highest id first): those that analyse it (the Y of a
+    /// series) and the one that created it (an output). The X, error and
+    /// reference columns of a calculation are not concerned (#564).
+    pub fn column_calculations(&self, column: NodeId) -> Vec<NodeId> {
+        let mut found: Vec<NodeId> = self
+            .snapshot
+            .tree
+            .calculations()
+            .iter()
+            .filter(|(_, calc)| crate::result_table::shows_values(calc.operation.kind()))
+            .filter(|(_, calc)| {
+                calc.series.iter().any(|s| s.y == column)
+                    || calc.outputs.iter().any(|o| o.column == Some(column))
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        found.reverse();
+        found
+    }
+
+    /// The text of the Results cell of the header (#564): the title of the
+    /// latest calculation of the column, then "+N" for N other ones; empty
+    /// when none.
+    pub fn column_results_summary(&self, column: NodeId) -> String {
+        let calculations = self.column_calculations(column);
+        let Some(latest) = calculations.first() else {
+            return String::new();
+        };
+        let name = self.calculation_method_title(*latest);
+        match calculations.len() - 1 {
+            0 => name,
+            others => tr!(
+                "column-results-summary",
+                name = name.as_str(),
+                others = i64::try_from(others).unwrap_or(i64::MAX)
+            ),
+        }
+    }
+
+    /// Does any column of `sheet` show a Results cell? Decides whether the
+    /// Results row exists at all (#564).
+    pub fn sheet_has_results(&self, sheet: NodeId) -> bool {
+        let tree = &self.snapshot.tree;
+        let in_sheet = |column: NodeId| tree.node(column).and_then(Node::parent) == Some(sheet);
+        tree.calculations()
+            .values()
+            .filter(|calc| crate::result_table::shows_values(calc.operation.kind()))
+            .any(|calc| {
+                calc.series.iter().any(|s| in_sheet(s.y))
+                    || calc.outputs.iter().any(|o| o.column.is_some_and(in_sheet))
+            })
+    }
+
+    /// The method title of a calculation, as the user reads it: "Exponential
+    /// Fit", "Integration"… (the name of a fit model, else the family).
+    pub fn calculation_method_title(&self, calculation: NodeId) -> String {
+        use stokesforge_analysis::ops::Operation;
+        let Some(calc) = self.snapshot.tree.calculation(calculation) else {
+            return String::new();
+        };
+        match &calc.operation {
+            Operation::Fit { spec, .. } => {
+                let model = crate::analysis_recent::model_name(&spec.model);
+                tr!("analysis-recent-fit", model = model.as_str())
+            }
+            other => crate::analysis::kind_title(other.kind()),
+        }
+    }
+
+    /// The blocks of the column-results window (#564): one per calculation
+    /// that concerns `column`, newest first.
+    pub fn column_result_blocks(&self, column: NodeId) -> Vec<crate::result_table::ResultBlock> {
+        let tree = &self.snapshot.tree;
+        self.column_calculations(column)
+            .into_iter()
+            .filter_map(|id| {
+                let calc = tree.calculation(id)?;
+                let has_values = calc.results.iter().any(|r| !r.values.is_empty());
+                Some(crate::result_table::ResultBlock {
+                    calculation: id,
+                    title: self.calculation_method_title(id),
+                    inputs: crate::result_table::operation_input_lines(
+                        tree,
+                        &calc.series,
+                        calc.aux.as_ref(),
+                        Some(&calc.operation),
+                    ),
+                    table: has_values.then(|| {
+                        crate::result_table::series_table(tree, &calc.series, &calc.results)
+                    }),
+                })
+            })
+            .collect()
+    }
+
     /// Why an output column is not up to date, if it belongs to an
     /// out-of-date calculation (M9 a).
     pub fn column_staleness(&self, column: NodeId) -> Option<&stokesforge_core::Staleness> {

@@ -229,6 +229,7 @@ mod transpose_ui;
 mod viewport_ghosts;
 mod window_band;
 mod window_chrome;
+mod window_column_results;
 mod window_detach;
 mod window_placement;
 mod window_stack;
@@ -1328,7 +1329,12 @@ impl eframe::App for StokesForgeApp {
         publish_saved_colors(&ctx, &self.state);
         extension_panel::publish(&ctx, &self.state);
         let (metadata, x_prime) = self.state.workbook_header_defaults();
-        grid::publish_header_row_defaults(&ctx, metadata, x_prime);
+        grid::publish_header_row_defaults(
+            &ctx,
+            metadata,
+            x_prime,
+            self.state.workbook_results_row_default(),
+        );
         analysis_menu::publish_last_presets(&ctx, &self.state);
         theme_menu::publish(&ctx, &self.state);
         graph_targets::publish(&ctx, &self.floating_tabs, self.detached_tab_list().iter());
@@ -1705,6 +1711,7 @@ impl StokesForgeApp {
             }
         }
         column_metadata_window(ctx, &self.state, actions);
+        window_column_results::column_results_window(ctx, &self.state, actions);
         status_history_window(ctx, &self.state, actions);
         low_r2_list_window(ctx, &self.state, actions);
         keyboard_shortcuts_window(ctx, &self.state, actions);
@@ -3840,6 +3847,7 @@ mod tests {
             book,
             HeaderRows {
                 metadata: false,
+                results: false,
                 x_prime: false,
             },
         );

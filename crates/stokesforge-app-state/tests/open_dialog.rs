@@ -55,6 +55,7 @@ fn open(s: &mut Setup, which: OpenDialog) {
         OpenDialog::FormulaFunctions => s.state.dispatch(Action::OpenFormulaFunctions),
         OpenDialog::StatusHistory => s.state.dispatch(Action::OpenStatusHistory),
         OpenDialog::ColumnMetadata => s.state.dispatch(Action::ViewColumnMetadata { column: s.y }),
+        OpenDialog::ColumnResults => s.state.dispatch(Action::ViewColumnResults { column: s.y }),
         OpenDialog::Analysis => s.state.dispatch(Action::OpenAnalysis {
             preset: Preset::Integrate,
             sheet: s.sheet,
@@ -99,6 +100,7 @@ fn each_dialog_answers_and_nothing_open_answers_none() {
         OpenDialog::FormulaFunctions,
         OpenDialog::StatusHistory,
         OpenDialog::ColumnMetadata,
+        OpenDialog::ColumnResults,
         OpenDialog::Analysis,
         OpenDialog::ImportWizard,
         OpenDialog::GraphProperties,

@@ -270,6 +270,8 @@ action-copy-graph-with-data = Copier le graphique avec les données
 
 menu-window-show-metadata-row = Afficher la ligne Métadonnées
     .hint = Affiche les métadonnées des fichiers importés dans les en-têtes de colonnes
+menu-workbook-show-results-row = Afficher la ligne Résultats
+    .hint = Affiche, sous la ligne Métadonnées, le calcul dont chaque colonne porte les résultats. La ligne n'existe que dans une feuille qui a des résultats
 menu-workbook-show-x-prime-row = Afficher la ligne x'
     .hint = Affiche la ligne x' dans les en-têtes de colonnes de ce classeur
 action-maximize-window = Agrandir la fenêtre
@@ -1418,6 +1420,13 @@ formula-help-std = Écart-type d'échantillon (divisé par n − 1) de la colonn
 formula-help-integral = Aire sous la colonne B par la méthode des trapèzes, même résultat que l'outil Intégration sans ligne de base. Ajouter deux valeurs de X pour intégrer entre elles : integral(B, x1, x2). Une borne 1/0 signifie « jusqu'au bout ».
 common-metadata = Métadonnées
 workbook-metadata-hide = Masquer la ligne Métadonnées
+common-results = Résultats
+workbook-results-hide = Masquer la ligne Résultats
+column-results-summary = { $name } +{ $others }
+    .hint = Affiche les résultats de cette colonne
+column-results-title = Résultats
+column-results-title-named = Résultats de { $name }
+column-results-none = Cette colonne ne porte aucun résultat
 workbook-metadata-summary =
     { $count ->
         [one] { $count } clé
@@ -2416,6 +2425,7 @@ preferences-low-r2-dialog = Avertir quand R² est faible
 preferences-new-workbooks = Nouveaux classeurs
 preferences-new-workbooks-note = Lignes de l'en-tête de colonnes affichées à l'ouverture d'un classeur. Chaque classeur règle ensuite les siennes depuis son menu Classeur ou sa case #.
 preferences-show-metadata-row = Afficher la ligne Métadonnées
+preferences-show-results-row = Afficher la ligne Résultats
 preferences-show-x-prime-row = Afficher la ligne x'
 preferences-copy-graph = Copier le graphique
 preferences-copy-graph-note = Formats offerts ensemble aux autres applications, dans cet ordre. Glissez une ligne pour la déplacer.

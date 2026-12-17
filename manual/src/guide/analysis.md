@@ -96,7 +96,7 @@ Rows without a valid X, Y or error value are ignored, and the window says how ma
 
 ## Output settings
 
-The **Output** block decides what is written and how the analysis is kept. **Create** (or **Update**) always keeps the computed values, which you find again in the [Results pane](#the-results-pane); closing the window without it keeps nothing.
+The **Output** block decides what is written and how the analysis is kept. **Create** (or **Update**) always keeps the computed values, which you find again in the [Results pane](#the-results-pane) and, for one column, in the [Results row of its header](#the-results-of-a-column); closing the window without it keeps nothing.
 
 ### The results zone
 
@@ -404,6 +404,12 @@ Inserting or deleting rows in the source sheet also marks a result out of date w
 ### Undo
 
 Creating, editing and deleting an analysis are steps of the history. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes them. The entries read, for example, **Add Fit Calculation**, **Edit Fit Calculation** and **Delete Fit Calculation**. A recalculation is not a step of its own: it follows the data.
+
+## The results of a column
+
+To see every result attached to one column, show the **Results** row of the sheet header (see [Header rows](projects-and-workbooks.md#header-rows)). Its cell holds the name of the latest calculation of the column, followed by **+N** when N other calculations concern it. Click the cell: the **Results of** window opens, with one titled block per calculation, the newest on top. Each block shows the method, the inputs used (series, reference column, ranges) and the table of values (name, value, its **±** in its own column, one column per series). **Copy All** at the bottom copies every block, headers included, as text and as an HTML table that Excel and Word paste as tables; the numbers are exact and written with a dot. A calculation from an older file that holds no values says so and offers **Recalculate**.
+
+Only one such window is open at a time: clicking the Results cell of another column shows that column in the same window.
 
 ## The Results pane
 

@@ -271,6 +271,8 @@ action-copy-graph-with-data = Copy Graph with Data
 
 menu-window-show-metadata-row = Show Metadata Row
     .hint = Shows the metadata of imported files in the column headers
+menu-workbook-show-results-row = Show Results Row
+    .hint = Shows, under the Metadata row, the calculation whose results each column holds. The row only exists in a sheet that has results
 menu-workbook-show-x-prime-row = Show x' Row
     .hint = Shows the x' row in the column headers of this workbook
 action-maximize-window = Maximize Window
@@ -1419,6 +1421,13 @@ formula-help-std = Sample standard deviation (divided by n − 1) of column B, w
 formula-help-integral = Area under column B by the trapezoid method, the same result as the Integration tool without a baseline. Add two X values to integrate between them: integral(B, x1, x2). A bound of 1/0 means "to the end".
 common-metadata = Metadata
 workbook-metadata-hide = Hide Metadata Row
+common-results = Results
+workbook-results-hide = Hide Results Row
+column-results-summary = { $name } +{ $others }
+    .hint = Shows the results of this column
+column-results-title = Results
+column-results-title-named = Results of { $name }
+column-results-none = This column holds no results
 workbook-metadata-summary =
     { $count ->
         [one] { $count } key
@@ -2419,6 +2428,7 @@ preferences-low-r2-dialog = Warn when R² is low
 preferences-new-workbooks = New workbooks
 preferences-new-workbooks-note = Rows of the column header shown when a workbook opens. Each workbook can then change its own from its Workbook menu or from its # cell.
 preferences-show-metadata-row = Show Metadata Row
+preferences-show-results-row = Show Results Row
 preferences-show-x-prime-row = Show x' Row
 preferences-copy-graph = Copy Graph
 preferences-copy-graph-note = Formats offered together to other applications, in this order. Drag a row to reorder.

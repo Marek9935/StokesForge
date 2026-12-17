@@ -42,6 +42,8 @@ pub enum OpenDialog {
     Analysis,
     /// The file metadata of a column.
     ColumnMetadata,
+    /// The results of a column (#564).
+    ColumnResults,
     /// The message history.
     StatusHistory,
     /// The list of the fits with a low R².
@@ -73,6 +75,7 @@ impl OpenDialog {
             | Self::GraphProperties
             | Self::Analysis => DialogKind::Editing,
             Self::ColumnMetadata
+            | Self::ColumnResults
             | Self::StatusHistory
             | Self::LowR2List
             | Self::KeyboardShortcuts
@@ -95,6 +98,7 @@ impl OpenDialog {
             Self::GraphProperties => tr!("dialog-name-graph-properties"),
             Self::Analysis => tr!("dialog-name-analysis"),
             Self::ColumnMetadata => tr!("workbook-metadata-title"),
+            Self::ColumnResults => tr!("column-results-title"),
             Self::StatusHistory => tr!("status-history-title"),
             Self::LowR2List => tr!("alert-low-r2-title"),
             Self::KeyboardShortcuts => tr!("keyboard-shortcuts-title"),
@@ -156,6 +160,10 @@ impl AppState {
             (
                 self.column_metadata_view().is_some(),
                 OpenDialog::ColumnMetadata,
+            ),
+            (
+                self.column_results_view().is_some(),
+                OpenDialog::ColumnResults,
             ),
             (self.status_history_open(), OpenDialog::StatusHistory),
             (self.low_r2_list_open(), OpenDialog::LowR2List),
