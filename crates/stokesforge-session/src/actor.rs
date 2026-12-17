@@ -744,12 +744,12 @@ struct RawColumn {
 }
 
 impl RawWatch {
-    /// Nothing is captured inside an `Import` or `RefreshFromSource` macro:
-    /// those write the values and never rename.
+    /// Nothing is captured inside an `Import` macro: it writes the values and
+    /// never renames.
     pub(crate) fn capture(tree: &stokesforge_core::Tree, history: &History) -> Self {
         if history
             .open_macro_kinds()
-            .any(|kind| matches!(kind, MacroKind::Import | MacroKind::RefreshFromSource))
+            .any(|kind| matches!(kind, MacroKind::Import))
         {
             return Self::default();
         }
@@ -763,7 +763,9 @@ impl RawWatch {
                     .iter()
                     .filter_map(|id| {
                         let column = tree.node(*id)?.as_column()?;
-                        column.meta().import_source.as_ref()?;
+                        if !column.meta().imported {
+                            return None;
+                        }
                         Some(RawColumn {
                             id: *id,
                             version: column.version(),

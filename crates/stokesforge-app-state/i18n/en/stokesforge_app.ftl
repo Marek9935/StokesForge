@@ -136,8 +136,6 @@ discarded-save-replace = Replace
     .hint = Saves the project over the file; the discarded data cannot be recovered
 action-import = Import…
     .hint = Reads instrument files into sheets
-action-refresh-from-source = Refresh from Source
-    .hint = Re-reads the source files of the active sheet's columns
 action-reopen-last-import = Reopen Last Import…
     .hint = Reopens the Import window with the last files and template
 action-open = Open…
@@ -617,7 +615,6 @@ history-extension = { $name }
 history-macro-paste-cells = Paste
 history-macro-clear-selection = Clear Selection
 history-macro-graph-properties = Edit Graph Properties
-history-macro-refresh-from-source = Refresh from Source
 history-macro-import = Import
 history-macro-add-workbook = Add Workbook
 history-macro-add-worksheet = Add Sheet
@@ -2114,18 +2111,6 @@ status-import-progress = Importing… { $done } of { $total } { $total ->
     }
 error-import-start = Could not start the import: { $cause }
 error-import-stopped = The import stopped before the end
-error-refresh-no-imported-column = This sheet has no column imported from a file
-error-refresh-failed = Could not refresh: { $failures }
-error-refresh-group = Could not refresh the columns
-error-refresh-close-group = the refresh could not be completed as a single undo step
-status-refresh-done = { $count ->
-    [one] { $count } column refreshed from its file
-   *[other] { $count } columns refreshed from their files
-    }
-error-refresh-partial = { $count ->
-    [one] { $count } column refreshed from its file
-   *[other] { $count } columns refreshed from their files
-}: { $failures }
 error-import-nothing-to-reopen = There is no import to reopen
 status-import-reopened-undone = Last import undone. Adjust its settings, then run it again
 status-import-reopened-kept = Adjust the last import settings, then run it again. The previous import stays in place
@@ -2306,7 +2291,6 @@ disabled-nothing-to-redo = Nothing to redo
 disabled-new-project-busy = Finish or cancel the running script, import or edit first
 disabled-column-type-formula = This column is computed by a formula. Remove the formula to change its type
 disabled-column-type-calculated = This column is produced by a calculation. Detach it from the calculation to change its type
-disabled-no-source-file = No column of this sheet can be read again from its file
 disabled-origin-import-nothing-ticked = Check at least one column first
 disabled-origin-sheet-empty = This sheet has no column to import
 disabled-import-folder-name-empty = Type a name for the new folder first

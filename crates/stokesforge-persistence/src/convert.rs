@@ -17,9 +17,6 @@ use stokesforge_plot::{
     SymbolSpec, TickDirection,
 };
 
-use stokesforge_import::recipe::ImportRecipe;
-
-use crate::recipe_record::ImportSourceRecord;
 use crate::schema::{
     AnnotationSpecRecord, AxisScaleRecord, AxisSpecRecord, ColorBarRecord, ColorBarSegmentRecord,
     ExtensionNotesRecord, FormulaPartRecord, FreeFrameRecord, FreePageRecord, GridSlackRecord,
@@ -1167,17 +1164,7 @@ pub(crate) fn kind_to_record(kind: &NodeKind) -> KindRecord {
                 note: meta.note.clone(),
                 x_prime: meta.x_prime,
                 extension_notes: notes_to_record(&meta.extension_notes),
-                // An unreadable recipe (column crafted by hand) is written
-                // without a source: the save never stops on that.
-                import_source: meta.import_source.as_ref().and_then(|source| {
-                    let recipe = ImportRecipe::from_json(&source.recipe_json).ok()?;
-                    Some(Box::new(ImportSourceRecord {
-                        path: source.path.clone(),
-                        recipe: (&recipe).into(),
-                        column: source.column as u64,
-                        block: source.block as u64,
-                    }))
-                }),
+                imported: meta.imported,
             }
         }
         NodeKind::Graph { meta, spec } => KindRecord::Graph {
@@ -1251,7 +1238,7 @@ pub(crate) fn record_to_kind(record: KindRecord) -> Result<NodeKind, ConvertErro
             file_metadata,
             original_header,
             note,
-            import_source,
+            imported,
             x_prime,
             extension_notes,
         } => {
@@ -1325,15 +1312,7 @@ pub(crate) fn record_to_kind(record: KindRecord) -> Result<NodeKind, ConvertErro
                     .map(|(key, value)| stokesforge_core::MetaLine { key, value })
                     .collect(),
                 note,
-                import_source: import_source.map(|source| {
-                    let source = *source;
-                    stokesforge_core::ImportSource {
-                        path: source.path,
-                        recipe_json: ImportRecipe::from(source.recipe).to_json(),
-                        column: usize::try_from(source.column).unwrap_or(usize::MAX),
-                        block: usize::try_from(source.block).unwrap_or(usize::MAX),
-                    }
-                }),
+                imported,
             };
             // `from_block_with_version`, not `from_block`: the counter must
             // go through the disk, otherwise it lies after a reload.

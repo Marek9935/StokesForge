@@ -79,8 +79,7 @@ pub use calc::{
 };
 pub use column::{
     Cell, Column, ColumnMeta, ColumnRole, ColumnType, ColumnValues, ExtensionNoteEntry,
-    ExtensionNotes, ImportSource, MetaLine, MixedCell, NoteValue, NumericStatus, ValueBlock,
-    ValuesDelta,
+    ExtensionNotes, MetaLine, MixedCell, NoteValue, NumericStatus, ValueBlock, ValuesDelta,
 };
 pub use compose::PlannedSeries;
 pub use copy::{CopyInsertion, NodeCopy};

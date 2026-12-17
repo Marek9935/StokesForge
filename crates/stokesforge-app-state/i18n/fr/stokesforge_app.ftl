@@ -136,8 +136,6 @@ discarded-save-replace = Remplacer
     .hint = Enregistre le projet sur le fichier ; les données écartées ne pourront pas être récupérées
 action-import = Importer…
     .hint = Lit des fichiers d'appareil dans des feuilles
-action-refresh-from-source = Actualiser depuis la source
-    .hint = Relit les fichiers source des colonnes de la feuille active
 action-reopen-last-import = Rouvrir le dernier import…
     .hint = Rouvre la fenêtre d'import avec les derniers fichiers et le dernier modèle
 action-open = Ouvrir…
@@ -617,7 +615,6 @@ history-extension = { $name }
 history-macro-paste-cells = Coller
 history-macro-clear-selection = Effacer la sélection
 history-macro-graph-properties = Modifier les propriétés du graphique
-history-macro-refresh-from-source = Actualiser depuis la source
 history-macro-import = Importer
 history-macro-add-workbook = Ajouter un classeur
 history-macro-add-worksheet = Ajouter une feuille
@@ -2113,18 +2110,6 @@ status-import-progress = Import en cours… { $done } sur { $total } { $total ->
     }
 error-import-start = Impossible de lancer l'import : { $cause }
 error-import-stopped = L'import s'est arrêté avant la fin
-error-refresh-no-imported-column = Cette feuille n'a aucune colonne importée d'un fichier
-error-refresh-failed = Actualisation impossible : { $failures }
-error-refresh-group = Impossible d'actualiser les colonnes
-error-refresh-close-group = l'actualisation n'a pas pu être regroupée en une seule étape d'annulation
-status-refresh-done = { $count ->
-    [one] { $count } colonne actualisée depuis son fichier
-   *[other] { $count } colonnes actualisées depuis leurs fichiers
-    }
-error-refresh-partial = { $count ->
-    [one] { $count } colonne actualisée depuis son fichier
-   *[other] { $count } colonnes actualisées depuis leurs fichiers
-} : { $failures }
 error-import-nothing-to-reopen = Il n'y a aucun import à rouvrir
 status-import-reopened-undone = Dernier import annulé. Régler ses paramètres, puis le relancer
 status-import-reopened-kept = Régler les paramètres du dernier import, puis le relancer. L'import précédent reste en place
@@ -2303,7 +2288,6 @@ disabled-office-module-no-office = LibreOffice est introuvable sur cet ordinateu
 disabled-office-module-busy = Attendez la fin de la tâche en cours
 disabled-nothing-to-redo = Rien à rétablir
 disabled-new-project-busy = Terminez ou annulez d'abord le script, l'import ou la modification en cours
-disabled-no-source-file = Aucune colonne de cette feuille ne peut être relue depuis son fichier
 disabled-origin-import-nothing-ticked = Cochez d'abord au moins une colonne
 disabled-origin-sheet-empty = Cette feuille n'a aucune colonne à importer
 disabled-import-folder-name-empty = Saisissez d'abord un nom pour le nouveau dossier

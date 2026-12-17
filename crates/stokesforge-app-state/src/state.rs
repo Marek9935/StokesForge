@@ -814,13 +814,6 @@ pub enum Action {
     ImportOriginFormulas,
     /// The same window, Cancel: nothing is imported, the chooser stays open.
     CancelOriginFormulas,
-    /// Refreshes the imported columns of `sheet` from their source files
-    /// (reread with the stored recipe), **in place**: the columns keep
-    /// their identity, so the graphs that plot them stay valid.
-    RefreshFromSource {
-        /// Sheet to refresh.
-        sheet: NodeId,
-    },
     /// Opens the "Note" window of `column` (#565): its read-only metadata and
     /// the free note — click on the "Metadata" row of the header, or "Show
     /// Metadata" in the right-click of a column.
@@ -3055,9 +3048,8 @@ enum RelativeCopy {
 struct FullColumnCopy {
     /// What a paste writes into the target's metadata (#565): the plot role,
     /// the display format, the metadata of the original file and the
-    /// original header lines. Not the import source (the target is not
-    /// refreshed from the source's file), not the extension notes, not the
-    /// free note. The system clipboard text does not carry them.
+    /// original header lines. Not the imported flag, not the extension
+    /// notes, not the free note. The system clipboard text does not carry them.
     role: ColumnRole,
     display_format: String,
     file_metadata: Vec<stokesforge_core::MetaLine>,
@@ -7502,7 +7494,6 @@ impl AppState {
             Action::CheckAllOriginFormulas(ticked) => self.check_all_origin_formulas(ticked),
             Action::ImportOriginFormulas => self.confirm_origin_formulas(),
             Action::CancelOriginFormulas => self.cancel_origin_formulas(),
-            Action::RefreshFromSource { sheet } => self.refresh_from_source(sheet),
             Action::ViewColumnMetadata { column } => self.metadata_view = Some(column),
             Action::CloseColumnMetadata => self.metadata_view = None,
             Action::SetColumnNote { column, note } => self.set_column_note(column, note),
@@ -8931,166 +8922,6 @@ impl AppState {
     /// recent files (emptied: each file is recorded only once).
     pub fn take_imported_paths(&mut self) -> Vec<PathBuf> {
         std::mem::take(&mut self.recent_to_record)
-    }
-
-    /// At least one column of `sheet` comes from a file that can be read again.
-    pub fn can_refresh_from_source(&self, sheet: NodeId) -> bool {
-        self.visible_columns(sheet)
-            .iter()
-            .any(|(column, ..)| self.column_meta(*column).import_source.is_some())
-    }
-
-    /// [`Action::RefreshFromSource`]: re-reads the source files of the columns of
-    /// `sheet` and rewrites their values in place, in a single history
-    /// entry. A column whose file has disappeared or can no longer be read is
-    /// left as it is, with a message.
-    fn refresh_from_source(&mut self, sheet: NodeId) {
-        let sources: Vec<(NodeId, stokesforge_core::ImportSource)> = self
-            .visible_columns(sheet)
-            .iter()
-            .filter_map(|(column, ..)| {
-                self.column_meta(*column)
-                    .import_source
-                    .map(|source| (*column, source))
-            })
-            .collect();
-        if sources.is_empty() {
-            self.fail(tr!("error-refresh-no-imported-column"));
-            return;
-        }
-        // A source file is re-read only once, even if it feeds several
-        // columns.
-        let mut items: Vec<ImportItem> = Vec::new();
-        let mut failures: Vec<String> = Vec::new();
-        let mut read_paths: Vec<String> = Vec::new();
-        for (_, source) in &sources {
-            if read_paths.contains(&source.path) {
-                continue;
-            }
-            read_paths.push(source.path.clone());
-            let recipe = match stokesforge_import::ImportRecipe::from_json(&source.recipe_json) {
-                Ok(recipe) => recipe,
-                Err(message) => {
-                    failures.push(format!("{}: {message}", source.path));
-                    continue;
-                }
-            };
-            for item in import_items(&PathBuf::from(&source.path), &recipe) {
-                if let Err(message) = &item.table {
-                    failures.push(errors::import::failure_message(message));
-                } else {
-                    items.push(item);
-                }
-            }
-        }
-        // Each column finds its block (file, rank) then its column.
-        let refreshed: Vec<(NodeId, PlannedColumn)> = sources
-            .iter()
-            .filter_map(|(column, source)| {
-                let item = items.iter().position(|item| {
-                    item.path.display().to_string() == source.path
-                        && item.block.unwrap_or(0) == source.block
-                })?;
-                Some((
-                    *column,
-                    PlannedColumn {
-                        item,
-                        column: source.column,
-                    },
-                ))
-            })
-            .collect();
-        if refreshed.is_empty() {
-            self.fail(tr!("error-refresh-failed", failures = failures.join(" ; ")));
-            return;
-        }
-        if self
-            .handle
-            .begin_macro(MacroKind::RefreshFromSource)
-            .is_err()
-        {
-            self.fail(tr!("error-refresh-group"));
-            return;
-        }
-        // The rows of the sheet follow the longest of the new contents;
-        // they shrink only if **all** the columns without a formula are
-        // refreshed (a hand-typed column is never truncated). A formula column
-        // has no source and is recomputed on the new length (#433).
-        let new_len = refreshed
-            .iter()
-            .filter_map(|(_, planned)| stokesforge_importer::import_block(&items, *planned))
-            .map(|block| match block {
-                ValueBlock::Float(values) => values.len(),
-                ValueBlock::Mixed(cells) => cells.len(),
-            })
-            .max()
-            .unwrap_or(0);
-        let rows = self.row_count(sheet);
-        let all_refreshed = self
-            .visible_columns(sheet)
-            .iter()
-            .filter(|(id, _, _)| {
-                !self
-                    .snapshot
-                    .tree
-                    .node(*id)
-                    .and_then(Node::as_column)
-                    .is_some_and(|column| column.meta().formula.is_some())
-            })
-            .all(|(id, _, _)| refreshed.iter().any(|(refreshed_id, _)| refreshed_id == id));
-        if new_len > rows {
-            self.execute(Command::InsertRows {
-                sheet,
-                at: rows,
-                count: new_len - rows,
-            });
-        } else if new_len < rows && all_refreshed {
-            self.execute(Command::DeleteRows {
-                sheet,
-                at: new_len,
-                count: rows - new_len,
-            });
-        }
-        let mut updated = 0usize;
-        for (column, planned) in &refreshed {
-            let Some(mut block) = stokesforge_importer::import_block(&items, *planned) else {
-                continue;
-            };
-            let length = self
-                .snapshot
-                .tree
-                .node(*column)
-                .and_then(Node::as_column)
-                .map_or(0, Column::len);
-            // Cells past the new content are emptied, and nothing is
-            // written past the column.
-            match &mut block {
-                ValueBlock::Float(values) => {
-                    values.resize(length, f64::NAN);
-                }
-                ValueBlock::Mixed(cells) => cells.resize(length, MixedCell::Empty),
-            }
-            self.execute(Command::SetCellsPromoting {
-                column: *column,
-                start: 0,
-                values: block,
-                expected_version: None,
-            });
-            updated += 1;
-        }
-        if self.handle.end_macro().is_err() {
-            failures.push(tr!("error-refresh-close-group"));
-        }
-        self.refresh();
-        if failures.is_empty() {
-            self.notice(tr!("status-refresh-done", count = updated));
-        } else {
-            self.fail(tr!(
-                "error-refresh-partial",
-                count = updated,
-                failures = failures.join(" ; ")
-            ));
-        }
     }
 
     /// A last import exists and can be resumed in the wizard.

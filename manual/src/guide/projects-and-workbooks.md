@@ -299,7 +299,7 @@ The right-click menu has **Clear** and **Delete and Shift Up**. **Delete and Shi
 | **Paste in Place** | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> | Pastes at the position the cells were copied from |
 | **Paste Transposed** | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>V</kbd> | Pastes the copied cells with rows and columns swapped |
 
-<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> copies the whole columns that the selection touches, with their role, display format and metadata (the lines read from the imported file, and the original header). Pasting them replaces the metadata of the target columns, and one **Undo** puts everything back. The free note and the link to the source file are not copied. <kbd>Ctrl</kbd>+<kbd>C</kbd> on a column letter copies the values only.
+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> copies the whole columns that the selection touches, with their role, display format and metadata (the lines read from the imported file, and the original header). Pasting them replaces the metadata of the target columns, and one **Undo** puts everything back. The free note is not copied. <kbd>Ctrl</kbd>+<kbd>C</kbd> on a column letter copies the values only.
 
 Copied cells are placed on the system clipboard as tab-separated text. You can paste them into a spreadsheet or a text editor, and paste from a spreadsheet into StokesForge.
 

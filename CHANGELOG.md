@@ -24,6 +24,10 @@ without a message, see `docs/persistence.md`).
 
 ## [Unreleased]
 
+### Removed
+
+- The link between a column and the file it came from is gone (#633), with **File ▸ Import ▸ Refresh from Source** and its history entry: it made no sense in this project. To read a file again, use **Reopen Last Import** or import it again. The `.stf` format stops writing `import_source` and gains an additive `imported` marker (only when true, no version change): a file saved before reads as before and loses nothing visible when this version saves it again; versions up to 1.2 that open a file saved by this version see no source on its columns.
+
 ### Added
 
 - The color bar has a font of its own (#614): **Font** and **Font size (pt)** in the **Color bar** section of Graph Properties and on the **Text format** toolbar when the bar is selected. On Auto the bar follows the legend's font, and its texts are bigger than before: tick numbers and break labels take the size of the axis tick numbers, the title the size of the axis titles. A graph that already has a bar looks different. The font is a new field of the `.stf` file (under `text_font` in the bar record, written only when set): an older version that saves the file again drops it without a message.
