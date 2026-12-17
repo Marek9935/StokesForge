@@ -11,6 +11,15 @@
 # clean (untracked files included) when the run started and HEAD did not move during it;
 # otherwise a notice is printed and nothing is written. Stamps older than 30 days are pruned.
 #
+# SHORT RUN (#619). When every file changed since a commit that passed the FULL run (a stamp
+# `<sha>`, any ancestor of HEAD) is documentation, only the checks that read documentation run:
+# fmt, French guard, license supplements, stokesforge-arch-guard, the guards of stokesforge-app
+# (docs/gestures.md, docs/windows.md), the frozen pyst API test and, when manual/ changed, the manual
+# tests. It writes the stamp `<sha>.doc`, which deliver.sh accepts but which never serves as a
+# baseline, so a chain of short runs cannot drift away from a full one. Documentation = root
+# *.md, docs/**/*.md, .claude/**/*.md, .codex/**/*.md, manual/src/**/*.md. Scripts, CI files, code,
+# images and everything else need the full run. `SF_FULL=1` forces the full run.
+#
 #   scripts/test-all.sh
 set -euo pipefail
 if [ "$#" -ne 0 ]; then
@@ -33,7 +42,46 @@ if [ -f "$notices/checksums.sha256" ] && ! sha256sum --check --quiet "$notices/c
     echo "test-all: license supplements are stale, see $notices/README.md (Updating)" >&2
     exit 1
 fi
-if cargo nextest --version > /dev/null 2>&1; then
+
+# Documentation-only change against a fully tested ancestor (#619)?
+is_doc_path() {
+    case "$1" in
+        docs/*.md | .claude/*.md | .claude/*/*.md | .claude/*/*/*.md | .claude/*/*/*/*.md | .codex/*.md | manual/src/*.md | manual/src/*/*.md | manual/src/*/*/*.md) return 0 ;;
+        */*) return 1 ;;
+        *.md) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+short=0
+stamps_dir="$(git rev-parse --path-format=absolute --git-common-dir 2> /dev/null || true)/sf-tested"
+if [ -z "${SF_FULL:-}" ] && [ -n "$start_head" ] && [ -d "$stamps_dir" ]; then
+    # Newest full stamps first (a stamp is a file named by the 40-hex sha, no suffix).
+    for st in $(cd "$stamps_dir" && ls -t | grep -E '^[0-9a-f]{40}$' | head -60); do
+        [ "$st" != "$start_head" ] || continue   # the head itself: rerun in full, never a no-op
+        git merge-base --is-ancestor "$st" "$start_head" 2> /dev/null || continue
+        changed="$(git diff --name-only "$st" "$start_head" 2> /dev/null)" || continue
+        ok=1
+        while IFS= read -r f; do
+            [ -z "$f" ] || is_doc_path "$f" || { ok=0; break; }
+        done <<< "$changed"
+        [ "$ok" = 1 ] || continue
+        short=1
+        base="$st"
+        break
+    done
+fi
+
+if [ "$short" = 1 ]; then
+    echo "test-all: only documentation changed since the fully tested commit $base: short run (#619)"
+    manual_changed="$(git diff --name-only "$base" "$start_head" -- manual | head -1)"
+    cargo test -p stokesforge-arch-guard
+    cargo test -p stokesforge-app --test guards
+    cargo test -p stokesforge-script --test frozen_api
+    if [ -n "$manual_changed" ]; then
+        cargo test -p stokesforge-app --test manual_labels
+        cargo test -p stokesforge-app --lib manual
+    fi
+elif cargo nextest --version > /dev/null 2>&1; then
     cargo nextest run --workspace --no-fail-fast
     cargo test --workspace --doc
 else
@@ -50,7 +98,12 @@ elif [ "$(git rev-parse HEAD)" != "$start_head" ]; then
 else
     stamps="$(git rev-parse --path-format=absolute --git-common-dir)/sf-tested"
     mkdir -p "$stamps"
-    : > "$stamps/$start_head"
+    if [ "$short" = 1 ]; then
+        : > "$stamps/$start_head.doc"
+        echo "test-all: short-run stamp written for $start_head"
+    else
+        : > "$stamps/$start_head"
+        echo "test-all: stamp written for $start_head"
+    fi
     find "$stamps" -type f -mtime +30 -delete
-    echo "test-all: stamp written for $start_head"
 fi
