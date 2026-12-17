@@ -833,7 +833,7 @@ impl History {
 
     /// Kinds of the open macros, from the outermost to the innermost (#488:
     /// the actor does not rename an untouched import sheet while an `Import`
-    /// or `RefreshFromSource` macro is open).
+    /// macro is open).
     pub fn open_macro_kinds(&self) -> impl Iterator<Item = MacroKind> + '_ {
         self.macros.iter().filter_map(|(label, _)| match label {
             HistoryLabel::Macro(kind) => Some(*kind),

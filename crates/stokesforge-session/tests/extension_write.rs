@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 
 use stokesforge_commands::{HistoryLabel, MacroKind};
 use stokesforge_core::{
-    Column, ColumnMeta, ColumnType, ColumnValues, ImportSource, MixedCell, NodeId, NoteValue,
-    Project, RawSheetMark,
+    Column, ColumnMeta, ColumnType, ColumnValues, MixedCell, NodeId, NoteValue, Project,
+    RawSheetMark,
 };
 use stokesforge_session::{
     ExtensionNotesWrite, ExtensionOverwrite, ExtensionWrite, ExtensionWriteError, FollowUp,
@@ -526,12 +526,7 @@ fn an_untouched_import_sheet_is_renamed_in_the_same_entry() {
         .add_column(sheet, None, Some("A"), Column::from_f64(&[1.0, 2.0]))
         .expect("A");
     let mut column_meta = meta_of_project(&project, a);
-    column_meta.import_source = Some(ImportSource {
-        path: "/tmp/m.csv".into(),
-        recipe_json: "{}".into(),
-        column: 0,
-        block: 0,
-    });
+    column_meta.imported = true;
     project.set_column_meta(a, column_meta).expect("meta");
     project
         .set_raw_mark(

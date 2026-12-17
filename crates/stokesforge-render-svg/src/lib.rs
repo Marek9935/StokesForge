@@ -74,7 +74,7 @@ pub use typst_export::SvgTextMode;
 pub use emf::{document_to_emf, document_to_emf_sized, EmfError};
 pub use pdf::{document_to_pdf, render_to_pdf, render_to_pdf_file, PdfError};
 pub use png::{document_to_png, render_to_png, render_to_png_file, PngError};
-pub use stokesforge_render::pipeline::{FittedFigure, FittedFrames, SizeAxis};
+pub use stokesforge_render::pipeline::{freeze_base, FittedFigure, FittedFrames, SizeAxis};
 pub use stokesforge_render::text::{font_definitions, TextMeasurer as SvgTextMeasurer};
 pub use stokesforge_render::{bind_spec, AutoMargins, FigureTexts, FontChoice};
 

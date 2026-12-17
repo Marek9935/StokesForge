@@ -131,10 +131,20 @@ fn exact_spec_stable_export_and_style_witness() {
     panel.left.auto_range = false;
     panel.left.range_min = left.range_min;
     panel.left.range_max = left.range_max;
+    // The legend position is written once too (#634), like the ranges.
+    let legend = graph_spec(&b).panels[0].legend.clone();
+    assert!(
+        legend.anchor.is_some() && legend.anchor_auto,
+        "frozen at creation"
+    );
+    panel.legend.anchor = legend.anchor;
+    panel.legend.anchor_auto = legend.anchor_auto;
     // A new graph has no legend frame (#507, D6).
     panel.legend.frame = false;
     // A graph created by a script is explicit (#394): the frames of the
     // 480 x 360 pt figure, the title band inside.
+    // The automatic values of the base are written too (#634).
+    stokesforge_render_svg::freeze_base(&mut expected);
     let legacy = layout_of(&expected);
     expected.frame_widths = legacy.frame_widths;
     expected.frame_heights = legacy.frame_heights;

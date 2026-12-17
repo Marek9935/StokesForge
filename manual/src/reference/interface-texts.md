@@ -161,7 +161,6 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Reconvolution… | Reconvolution… |
 | Recover Projects | Récupérer des projets |
 | Reference Correction… | Correction par référence… |
-| Refresh from Source | Actualiser depuis la source |
 | Regular Grid | Grille régulière |
 | Relink transposed sheet | Relier de nouveau la feuille transposée |
 | Remove Formula, Keep Data | Retirer la formule, garder les données |

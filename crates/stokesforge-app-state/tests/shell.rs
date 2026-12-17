@@ -5021,7 +5021,7 @@ fn one_file_into_a_new_workbook_is_named_like_a_workbook_per_file() {
 
 /// #488: a new workbook per file holds a sheet "Raw Data" until a value of an
 /// imported column changes; the change renames it "Sheet1" in the same history
-/// step, and "Refresh from Source" keeps the current name.
+/// step.
 #[test]
 fn the_raw_data_sheet_of_a_new_book_renames_at_the_first_change() {
     let dir = tempfile::tempdir().expect("temporary directory");
@@ -5088,30 +5088,6 @@ fn files_side_by_side_do_not_get_a_raw_data_sheet() {
         "no sheet is called Raw Data"
     );
     assert!(state.tree().raw_sheets().is_empty());
-}
-
-#[test]
-fn refreshing_from_the_source_keeps_the_raw_data_name() {
-    let dir = tempfile::tempdir().expect("temporary directory");
-    let (_session, mut state) = start_demo(dir.path());
-    let file = dir.path().join("measure_a.csv");
-    std::fs::write(&file, "1,10\n2,20\n").unwrap();
-    state.dispatch(Action::ImportFiles {
-        destination: ImportDestination::NewBookPerFile,
-        recipe: ImportRecipe::new("Untitled"),
-        paths: vec![file.clone()],
-    });
-    let book = book_named(state.tree(), "measure_a");
-    let sheet = state.worksheets_of(book)[0].0;
-    std::fs::write(&file, "1,10\n2,20\n3,30\n").unwrap();
-    state.dispatch(Action::RefreshFromSource { sheet });
-    let column = state.visible_columns(sheet)[0].0;
-    assert_eq!(
-        cell(&state, column, 2),
-        Cell::Float(3.0),
-        "the file was re-read"
-    );
-    assert_eq!(state.tree().node(sheet).unwrap().name(), "Raw Data");
 }
 
 /// An unreadable file produces no empty workbook; a later valid file
@@ -5263,55 +5239,6 @@ fn a_drop_with_a_template_saved_before_join_lines_joins_the_long_name() {
     let sheet = sheet_named(state.tree(), "two_lines");
     let columns = state.visible_columns(sheet);
     assert_eq!(state.column_meta(columns[0].0).long_name, "Abs low");
-}
-
-/// #488: "Refresh from Source" re-reads with the stored recipe as it is: a
-/// column imported with the old reading (`join_lines` false) keeps reading the
-/// first line of a multi-line range.
-#[test]
-fn refreshing_from_the_source_keeps_the_stored_sub_header_reading() {
-    let _recipes = isolate_recipe_store();
-    let dir = tempfile::tempdir().unwrap();
-    let (_session, mut state) = start_demo(dir.path());
-    let book = book_named(state.tree(), "Book1");
-    let file = write_csv(dir.path(), "old.csv", "A,B\na,b\n1,2\n");
-    let mut recipe = ImportRecipe::new("Old reading");
-    recipe.header_layout = stokesforge_import::HeaderLayout {
-        main_header_lines: 0,
-        subheader_lines: 2,
-        auto_detect: false,
-    };
-    recipe.subheader_roles = stokesforge_import::SubheaderRoles {
-        long_name: Some(stokesforge_import::SubheaderLineRange { from: 1, to: 2 }),
-        join_lines: false,
-        ..Default::default()
-    };
-    state.dispatch(Action::ImportFiles {
-        destination: ImportDestination::ActiveBook(book),
-        recipe,
-        paths: vec![file],
-    });
-    let sheet = sheet_named(state.tree(), "old");
-    let stored = |state: &AppState| {
-        let columns = state.visible_columns(sheet);
-        let source = state.column_meta(columns[0].0).import_source.unwrap();
-        ImportRecipe::from_json(&source.recipe_json).unwrap()
-    };
-    assert!(!stored(&state).subheader_roles.join_lines);
-    assert_eq!(
-        state
-            .column_meta(state.visible_columns(sheet)[0].0)
-            .long_name,
-        "A"
-    );
-
-    write_csv(dir.path(), "old.csv", "C,D\nc,d\n5,6\n");
-    state.dispatch(Action::RefreshFromSource { sheet });
-    assert!(state.status().is_some_and(|s| !s.is_error()));
-    assert!(
-        !stored(&state).subheader_roles.join_lines,
-        "the refresh keeps the stored reading"
-    );
 }
 
 /// S-T1 (#224): during typing, the import previews keep the previous
@@ -10799,6 +10726,74 @@ fn saving_during_a_heavy_recalculation_clears_the_unsaved_mark() {
     assert!(state.take_quit_ready());
 }
 
+// -- Layout-only change (#632) --
+
+/// Moves the first top-level window; returns nothing, the state is refreshed.
+fn move_a_window(session: &Session, state: &mut AppState) {
+    let node = state.tree().node(state.tree().root()).unwrap().children()[0];
+    session
+        .handle()
+        .set_window_geometry(
+            node,
+            stokesforge_session::WindowGeometry {
+                x: 11.0,
+                y: 22.0,
+                width: 410.0,
+                height: 310.0,
+                view: None,
+            },
+        )
+        .unwrap();
+    state.refresh();
+}
+
+/// A layout-only change asks nothing when quitting, and shows no mark.
+#[test]
+fn a_layout_only_change_does_not_ask_to_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let (session, mut state) = start_demo(dir.path());
+    state.dispatch(Action::Save);
+    move_a_window(&session, &mut state);
+    assert!(!state.window_title().contains('•'));
+    state.dispatch(Action::Quit {
+        pending_edits: false,
+    });
+    assert!(state.unsaved_pending().is_none());
+    assert!(state.take_quit_ready());
+}
+
+/// A layout change plus a model change still asks.
+#[test]
+fn a_layout_change_with_a_model_change_still_asks() {
+    let dir = tempfile::tempdir().unwrap();
+    let (session, mut state) = start_demo(dir.path());
+    state.dispatch(Action::Save);
+    move_a_window(&session, &mut state);
+    state.dispatch(Action::AddGraph);
+    state.dispatch(Action::Quit {
+        pending_edits: false,
+    });
+    assert!(state.unsaved_pending().is_some());
+}
+
+/// Ctrl+S after a layout-only change writes the layout: reopening restores it.
+#[test]
+fn saving_after_a_layout_only_change_writes_the_layout() {
+    let dir = tempfile::tempdir().unwrap();
+    let (session, mut state) = start_demo(dir.path());
+    state.dispatch(Action::Save);
+    move_a_window(&session, &mut state);
+    state.dispatch(Action::Save);
+    let node = state.tree().node(state.tree().root()).unwrap().children()[0];
+    let file = dir.path().join("projet.stf");
+    let (_, geometries) = stokesforge_persistence::load_with_geometries(&file).expect("reload");
+    let geometry = geometries
+        .iter()
+        .find(|(_, g)| (g.x - 11.0).abs() < 1e-9)
+        .map(|(_, g)| g.width);
+    assert_eq!(geometry, Some(410.0), "node {node:?}");
+}
+
 // -- Death of the session actor (#310) --
 
 /// The actor dies: a single blocking alert, a readable rescue copy
@@ -11812,57 +11807,10 @@ fn several_files_can_share_one_sheet_side_by_side_or_with_a_common_x() {
     assert_eq!(state.column_meta(columns[2].0).long_name, "spec_b");
 }
 
-/// Re-import (issue #7): the imported columns are re-read from their file
-/// with the memorized recipe, **in place** — same columns (so the graphs
-/// that plot them stay valid), new values, row count followed —,
-/// in a single undoable entry.
-#[test]
-fn refreshing_from_the_source_file_updates_the_columns_in_place() {
-    let _recipes = isolate_recipe_store();
-    let dir = tempfile::tempdir().unwrap();
-    let (_session, mut state) = start_demo(dir.path());
-    let book = book_named(state.tree(), "Book1");
-    let file = write_csv(dir.path(), "mesure.csv", "1;10\n2;20\n");
-    let mut recipe = ImportRecipe::new("Point-virgule");
-    recipe.separator = Separator::Semicolon;
-    state.dispatch(Action::ImportFiles {
-        destination: ImportDestination::ActiveBook(book),
-        recipe,
-        paths: vec![file.clone()],
-    });
-    let sheet = sheet_named(state.tree(), "mesure");
-    assert!(state.can_refresh_from_source(sheet));
-    let ids_before: Vec<NodeId> = state.visible_columns(sheet).iter().map(|c| c.0).collect();
-
-    // The file changes: more lines, other values.
-    write_csv(dir.path(), "mesure.csv", "5;50\n6;60\n7;70\n");
-    state.dispatch(Action::RefreshFromSource { sheet });
-
-    let ids_after: Vec<NodeId> = state.visible_columns(sheet).iter().map(|c| c.0).collect();
-    assert_eq!(ids_before, ids_after, "the columns keep their identity");
-    assert_eq!(column_values(&state, sheet, 0), vec![5.0, 6.0, 7.0]);
-    assert_eq!(column_values(&state, sheet, 1), vec![50.0, 60.0, 70.0]);
-    assert!(state.status().is_some_and(|s| !s.is_error()));
-
-    // A single Ctrl+Z goes back to the values from before the refresh.
-    state.dispatch(Action::Undo);
-    assert_eq!(column_values(&state, sheet, 0), vec![1.0, 2.0]);
-
-    // A vanished file is reported without breaking anything.
-    std::fs::remove_file(&file).unwrap();
-    state.dispatch(Action::RefreshFromSource { sheet });
-    assert!(state.status().is_some_and(|s| s.is_error()));
-    assert_eq!(column_values(&state, sheet, 0), vec![1.0, 2.0]);
-    // The demo sheet, typed by hand, has nothing to refresh.
-    let demo_sheet = state.selected_sheet_in(book).unwrap();
-    assert!(!state.can_refresh_from_source(demo_sheet));
-}
-
 /// A file with several blocks gives one sheet per block (named after the
-/// file and the rank), or a common sheet depending on the chosen distribution;
-/// the refresh finds the right block of each column (issue #7).
+/// file and the rank), or a common sheet depending on the chosen distribution.
 #[test]
-fn a_multi_block_file_gives_one_sheet_per_block_and_refreshes_per_block() {
+fn a_multi_block_file_gives_one_sheet_per_block() {
     use stokesforge_import::{BlockSplit, HeaderSkip};
     let _recipes = isolate_recipe_store();
     let dir = tempfile::tempdir().unwrap();
@@ -11894,17 +11842,6 @@ fn a_multi_block_file_gives_one_sheet_per_block_and_refreshes_per_block() {
         state.status().unwrap().text,
         stokesforge_app_state::tr!("status-import-done", imported = 1, total = 1)
     );
-
-    // The file changes: each block updates in its own sheet.
-    write_csv(
-        dir.path(),
-        "spectres.csv",
-        "TITLE;a\nXYDATA\n1;11\n2;22\nTITLE;b\nXYDATA\n3;33\n4;44\n5;55\n",
-    );
-    state.dispatch(Action::RefreshFromSource { sheet: first });
-    state.dispatch(Action::RefreshFromSource { sheet: second });
-    assert_eq!(column_values(&state, first, 1), vec![11.0, 22.0]);
-    assert_eq!(column_values(&state, second, 1), vec![33.0, 44.0, 55.0]);
 
     // A single Ctrl+Z for the whole import.
     while state.can_undo() {
@@ -18915,8 +18852,8 @@ mod origin_import {
         assert_eq!(state.column_meta(columns[0].0).role, ColumnRole::X);
         assert_eq!(cell_f64(&state, columns[1].0, 2), 30.0);
         assert!(
-            !state.can_refresh_from_source(sheets[1].0),
-            "an Origin column has no file to read again"
+            !state.column_meta(columns[0].0).imported,
+            "an Origin column is not marked as imported from a file"
         );
         let kinetics = book_named(state.tree(), "Kinetics");
         assert_eq!(state.worksheets_of(kinetics).len(), 1);
@@ -19982,7 +19919,7 @@ mod origin_import {
             .map(|c| state.column_meta(c.0).comment.clone())
             .collect();
         assert_eq!(comments, ["S1", "S1", "S2", "S3", "S3"]);
-        assert!(state.column_meta(columns[1].0).import_source.is_none());
+        assert!(!state.column_meta(columns[1].0).imported);
         state.dispatch(Action::Undo);
     }
 
@@ -20402,14 +20339,6 @@ mod origin_import {
                 }
             );
         }
-    }
-
-    #[test]
-    fn the_refresh_reason_is_true_for_columns_that_cannot_be_read_again() {
-        assert_eq!(
-            tr!("disabled-no-source-file"),
-            "No column of this sheet can be read again from its file"
-        );
     }
 
     // ---- Graphs (#557) ------------------------------------------------------
