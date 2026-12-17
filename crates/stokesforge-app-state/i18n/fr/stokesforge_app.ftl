@@ -3400,7 +3400,6 @@ results-copy-all = Tout copier
     .hint = Copie les en-têtes et les valeurs exactes ; se colle comme un tableau dans Excel et Word
 results-copy-value = Copier la valeur exacte
     .hint = Copie le nombre seul, sans unité ni incertitude
-    .done = Copié
 analysis-input-series = Série : { $name }
 analysis-input-range = Plage : de { $from } à { $to }
 analysis-results-zone = Résultats

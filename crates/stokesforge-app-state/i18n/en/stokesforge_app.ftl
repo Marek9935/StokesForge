@@ -3401,7 +3401,6 @@ results-copy-all = Copy All
     .hint = Copies the headers and the exact values; pastes as a table in Excel and Word
 results-copy-value = Copy the exact value
     .hint = Copies the bare number, without unit or uncertainty
-    .done = Copied
 analysis-input-series = Series: { $name }
 analysis-input-range = Range: { $from } to { $to }
 analysis-results-zone = Results

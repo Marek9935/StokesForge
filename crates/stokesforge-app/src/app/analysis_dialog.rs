@@ -287,6 +287,9 @@ pub(super) fn analysis_window(
                             )
                             .inner;
                         ui.data_mut(|data| data.insert_temp(failed_id, result.issue.is_some()));
+                        // A line between the preview and the results (trial 564-4),
+                        // like the one between the settings and the preview.
+                        ui.separator();
                         values_panel(ui, id, form, &result, &tree, actions);
                     },
                 );

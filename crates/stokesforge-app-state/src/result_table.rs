@@ -265,7 +265,7 @@ pub fn series_table(tree: &Tree, series: &[SeriesRef], results: &[SeriesResult])
 /// The brief version of [`series_table`] (Results pane, trial 564-3 and form
 /// 564-6): the values a reader needs without opening the calculation. Fits keep
 /// R² and their parameters with ±; integrals keep everything (areas and their
-/// bounds); peaks keep center, height and area; lifetimes keep their taus and
+/// bounds); peaks keep center and height (trial 564-6); lifetimes keep their taus and
 /// amplitudes. A key not listed here stays visible.
 pub fn brief_series_table(
     tree: &Tree,
@@ -297,6 +297,7 @@ pub fn is_in_brief(key: &str) -> bool {
         "peak.fwhm",
         "peak.fwhm_gauss",
         "peak.fwhm_lorentz",
+        "peak.area",
         "peak.area_percent",
     ];
     const LEFT_OUT_FAMILIES: &[&str] = &["count.", "baseline.", "background."];
@@ -471,7 +472,6 @@ mod tests {
             "area.total",
             "peak.center",
             "peak.height",
-            "peak.area",
             "stat.tau_amplitude",
         ] {
             assert!(is_in_brief(kept), "{kept}");
@@ -482,6 +482,7 @@ mod tests {
             "stat.reduced_chi2",
             "stat.noise_ratio",
             "peak.fwhm",
+            "peak.area",
             "peak.area_percent",
             "background.y0",
             "baseline.slope",

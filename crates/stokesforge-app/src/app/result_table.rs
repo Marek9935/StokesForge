@@ -51,11 +51,11 @@ pub(super) fn result_table(ui: &mut egui::Ui, id: egui::Id, table: &ResultTable)
                 }
             }
             ui.end_row();
-            for (row_index, row) in table.rows.iter().enumerate() {
+            for row in &table.rows {
                 for (column, cell) in row.iter().enumerate() {
                     let last = column + 1 == row.len();
                     let icon = has_icons.get(column).copied().unwrap_or(false);
-                    draw_cell(ui, id.with((row_index, column)), cell, last, icon);
+                    draw_cell(ui, cell, last, icon);
                 }
                 ui.end_row();
             }
@@ -97,11 +97,7 @@ fn copy_all_button(ui: &mut egui::Ui, table: &ResultTable, actions: &mut Vec<Act
     }
 }
 
-/// How long the copy icon shows a check mark after a click (trial 564-1: the
-/// click gave no visual answer).
-const COPIED_FEEDBACK_SECS: f64 = 1.0;
-
-fn draw_cell(ui: &mut egui::Ui, id: egui::Id, cell: &Cell, last: bool, icon: bool) {
+fn draw_cell(ui: &mut egui::Ui, cell: &Cell, last: bool, icon: bool) {
     match &cell.kind {
         CellKind::Empty => {
             cell_label(ui, egui::RichText::new(""), last && !icon, None);
@@ -125,31 +121,29 @@ fn draw_cell(ui: &mut egui::Ui, id: egui::Id, cell: &Cell, last: bool, icon: boo
             let hover = hover_text(cell, *exact);
             cell_label(ui, rich, last && !icon, Some((*exact, hover)));
             if icon {
-                copy_icon(ui, id, *exact);
+                copy_icon(ui, *exact);
             }
         }
     }
 }
 
-/// The copy icon of a value; after a click it shows a check mark for
-/// [`COPIED_FEEDBACK_SECS`].
-fn copy_icon(ui: &mut egui::Ui, id: egui::Id, exact: f64) {
-    let now = ui.input(|i| i.time);
-    let copied_at: Option<f64> = ui.data(|d| d.get_temp(id.with("copied")));
-    let recent = copied_at.is_some_and(|t| now - t < COPIED_FEEDBACK_SECS);
-    let (icon, hint) = if recent {
-        (Icon::Check, tr!("results-copy-value", "done"))
-    } else {
-        (Icon::Copy, tr!("results-copy-value", "hint"))
-    };
-    if icon_button(ui, icon, IconRole::Neutral, hint).clicked() {
+/// The copy icon of a value. It darkens while the button is held down and comes
+/// back at release: an instant answer to the click (trial 564-4: a check mark
+/// that lingered made quick clicks look like several copies).
+fn copy_icon(ui: &mut egui::Ui, exact: f64) {
+    let response = icon_button(
+        ui,
+        Icon::Copy,
+        IconRole::Neutral,
+        tr!("results-copy-value", "hint"),
+    );
+    if response.is_pointer_button_down_on() {
+        let shade = ui.visuals().widgets.active.bg_fill.linear_multiply(0.5);
+        ui.painter()
+            .rect_filled(response.rect.expand(2.0), 2.0, shade);
+    }
+    if response.clicked() {
         copy_bare(ui.ctx(), exact);
-        ui.data_mut(|d| d.insert_temp(id.with("copied"), now));
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_secs_f64(COPIED_FEEDBACK_SECS));
-    } else if recent {
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_secs_f64(COPIED_FEEDBACK_SECS));
     }
 }
 
