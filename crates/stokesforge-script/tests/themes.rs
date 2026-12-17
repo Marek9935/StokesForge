@@ -103,14 +103,17 @@ fn expected(
     add: bool,
 ) -> PlotSpec {
     let snap = b.session.snapshot().unwrap();
-    stokesforge_render_svg::themed_spec(
+    let mut spec = stokesforge_render_svg::themed_spec(
         &snap.tree,
         before,
         theme,
         families,
         add,
         &stokesforge_render_svg::FigureTexts::default(),
-    )
+    );
+    // A graph edited by a script has its base kept in step (#634).
+    stokesforge_render_svg::freeze_base(&mut spec);
+    spec
 }
 
 fn default_families() -> ThemeFamilies {
