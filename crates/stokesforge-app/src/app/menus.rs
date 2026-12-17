@@ -533,6 +533,9 @@ impl StokesForgeApp {
                 !stokesforge_app_state::state::graph_data_books(self.state.tree(), graph)
                     .is_empty();
             let moved = spec.as_ref().is_some_and(|spec| spec.has_text_anchors());
+            let base_current = spec
+                .as_ref()
+                .is_none_or(stokesforge_app_state::frame_sizes::base_is_current);
             let mut sections = MenuSections::new();
             sections.section(ui, true, |ui| {
                 if ui
@@ -772,6 +775,19 @@ impl StokesForgeApp {
                 ui.menu_button(tr!("menu-properties"), |ui| {
                     graph_properties_menu(ui, graph, actions);
                 });
+            });
+            // The last entry, discreet (#634): greyed while the graph's stored
+            // defaults are the software's current ones.
+            sections.section(ui, true, |ui| {
+                if ui
+                    .add_enabled(!base_current, egui::Button::new(tr!("action-update-base")))
+                    .on_hover_text(tr!("action-update-base", "hint"))
+                    .on_disabled_hover_text(tr!("action-update-base", "disabled"))
+                    .clicked()
+                {
+                    actions.push(Action::UpdateBase { graph });
+                    ui.close();
+                }
             });
         })
         .response

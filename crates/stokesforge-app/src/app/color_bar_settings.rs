@@ -132,7 +132,7 @@ pub(super) fn color_bar_section(
     tree: &Tree,
     row_columns: &[(NodeId, String)],
     unfold: bool,
-    scale: f64,
+    scale: super::plot_settings::TextBasis,
 ) -> bool {
     let shown = panel.color_bar.as_ref().is_some_and(|bar| bar.visible);
     let was_shown_id = ui.make_persistent_id("color_bar_section_was_shown");
@@ -164,7 +164,7 @@ pub(super) fn color_bar_editor(
     panel: &mut PanelSpec,
     tree: &Tree,
     row_columns: &[(NodeId, String)],
-    scale: f64,
+    scale: super::plot_settings::TextBasis,
 ) -> bool {
     // The legend's font: what the bar's empty Font and Size follow (#614).
     let legend_font = panel.legend.font.clone();
@@ -576,7 +576,7 @@ fn layout_section(
     form: &mut Form<'_>,
     bar: &mut ColorBarSpec,
     legend_font: &stokesforge_plot::TextFont,
-    scale: f64,
+    scale: super::plot_settings::TextBasis,
     commit: &mut bool,
 ) {
     form.section(tr!("plot-color-bar-look-section"));
@@ -669,14 +669,9 @@ fn layout_section(
     *commit |= form.row(tr!("format-font"), |ui| {
         super::plot_settings::font_row(ui, "color_bar_font", &mut bar.font.family)
     });
-    let auto_size = legend_font.size.unwrap_or_else(|| {
-        stokesforge_plot::GraphText {
-            family: None,
-            scale,
-            base: None,
-        }
-        .size(None, stokesforge_render_egui::LABEL_SIZE)
-    });
+    let auto_size = legend_font
+        .size
+        .unwrap_or_else(|| scale.auto_size(stokesforge_plot::TextRole::Label));
     *commit |= form.row(tr!("plot-text-size"), |ui| {
         auto_number_field(
             ui,
@@ -684,7 +679,7 @@ fn layout_section(
             &mut bar.font.size,
             &quantities::TEXT_FORMAT_SIZE,
             &tr!(
-                "common-auto-value",
+                "common-value-auto",
                 value = crate::number_field::format_value(
                     auto_size,
                     quantities::TEXT_FORMAT_SIZE.decimals

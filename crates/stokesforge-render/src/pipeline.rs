@@ -4964,7 +4964,7 @@ fn custom_ticks(axis: &AxisSpec, base: Option<&GraphBase>, plot_size: (u32, u32)
         || base.is_some_and(|base| {
             // A base that says what Plotters would draw anyway keeps the
             // default path (#634): only a different value switches.
-            base.tick_length_px().round() as i32 != tick_length(plot_size)
+            base.major_tick_px(plot_size.0.min(plot_size.1)) != tick_length(plot_size)
                 || base.tick_width_pt() != 1.0
         })
 }
@@ -5065,7 +5065,7 @@ impl MarkStyle {
             Some(len) if len.is_finite() => len.clamp(0.0, MAX_TICK_LENGTH).round() as i32,
             _ => base.map_or_else(
                 || tick_length(plot_size),
-                |base| base.tick_length_px().round() as i32,
+                |base| base.major_tick_px(plot_size.0.min(plot_size.1)),
             ),
         };
         Self::with_len(axis, base, len, ink)
@@ -5083,7 +5083,9 @@ impl MarkStyle {
             Some(len) if len.is_finite() => len.clamp(0.0, MAX_TICK_LENGTH).round() as i32,
             _ => match (axis.tick_length, base) {
                 // A hand-set major length keeps the half rule (#344).
-                (None, Some(base)) => base.minor_tick_length_px().round() as i32,
+                (None, Some(base)) => {
+                    base.minor_tick_px(Self::major(axis, Some(base), plot_size, ink).len)
+                }
                 _ => (Self::major(axis, base, plot_size, ink).len + 1) / 2,
             },
         };

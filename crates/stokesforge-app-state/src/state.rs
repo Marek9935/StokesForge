@@ -1898,6 +1898,12 @@ pub enum Action {
         /// Its new color (`#RRGGBB[AA]`), empty for automatic.
         color: String,
     },
+    /// « Update Base » (#634): the graph's base becomes the software's current
+    /// rules, one undoable step.
+    UpdateBase {
+        /// The graph.
+        graph: NodeId,
+    },
     /// Puts **all** the titles and the legend of the graph back at their
     /// default place (*Graph* menu).
     ResetTextAnchors {
@@ -8054,6 +8060,11 @@ impl AppState {
                 target,
                 color,
             } => self.edit_annotations(graph, |spec| target.set_color(spec, color)),
+            Action::UpdateBase { graph } => self.edit_plot_object(
+                graph,
+                PlotEditKind::UpdateBase,
+                crate::frame_sizes::update_base,
+            ),
             Action::ResetTextAnchors { graph } => {
                 self.edit_annotations(graph, |spec| spec.reset_text_anchors() > 0)
             }

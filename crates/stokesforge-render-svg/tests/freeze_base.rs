@@ -236,7 +236,7 @@ fn the_base_family_is_the_default_family() {
     assert_eq!(export(&spec, &project), graph_level);
 }
 
-/// Tick marks stored in pixels: a base length different from what the plot
+/// Tick marks stored as the software's rule (a share of the plot area, capped): a base length different from what the plot
 /// area gave is drawn; a hand-set length wins. Witness: the base length
 /// ignored (equal figures) or preferred to the axis's own value.
 #[test]
@@ -264,7 +264,7 @@ fn the_base_tick_marks_are_pixels_and_a_hand_set_value_wins() {
                 axis.tick_length = length;
                 axis.tick_width = width;
                 // The minor marks of the base keep their own length.
-                axis.minor_tick_length = Some(3.0);
+                axis.minor_tick_length = Some(if length.is_some() { 5.0 } else { 3.0 });
             }
         });
         typed.base = Some(legacy_base());
@@ -288,7 +288,7 @@ fn the_base_tick_marks_are_pixels_and_a_hand_set_value_wins() {
     let mut by_hand = spec_edited(&mut project, None, &[0.0, 5.0], hand);
     by_hand.base = Some(GraphBase {
         tick_length: 9.0,
-        minor_tick_length: 7.0,
+        minor_tick_share: 1.0,
         tick_width: 3.0,
         ..legacy_base()
     });
@@ -376,4 +376,24 @@ fn the_legend_place_and_the_bar_width_are_written_where_they_were_drawn() {
     assert!(panel.series[0].bar_width.is_some());
     let after = legend_centre(&project, &spec);
     assert!((before.0 - after.0).abs() <= 2.0 && (before.1 - after.1).abs() <= 2.0);
+}
+
+/// The tick rule is stored as a rule, not a number of pixels: a small plot
+/// area still gets shorter marks, like before the base existed, and a larger
+/// share is drawn. Witness: the length frozen in pixels (the small graph would
+/// draw the cap, 5 px, instead of its 3).
+#[test]
+fn the_base_tick_rule_keeps_rescaling_with_the_plot_area() {
+    let mut project = Project::new("Small").expect("project");
+    let mut small = spec_with(&mut project, None, &[0.0, 5.0]);
+    small.frame_widths = vec![60.0];
+    small.frame_heights = vec![60.0];
+    let legacy = export(&small, &project);
+    small.base = Some(legacy_base());
+    assert_eq!(export(&small, &project), legacy);
+    small.base = Some(GraphBase {
+        tick_length_share: 0.2,
+        ..legacy_base()
+    });
+    assert_ne!(export(&small, &project), legacy);
 }

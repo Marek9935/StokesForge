@@ -199,14 +199,17 @@ impl StokesForgeApp {
                 // colour bar follows the legend field by field, #614) what is drawn.
                 let font = target.font(&spec)?;
                 let shown = target.shown_font(&spec)?;
-                let default_size = match target {
-                    TextTarget::Title => stokesforge_render_egui::TITLE_SIZE,
-                    TextTarget::PanelTitle { .. } => stokesforge_render_egui::PANEL_TITLE_SIZE,
-                    TextTarget::AxisTitle { .. } => stokesforge_render_egui::AXIS_DESC_SIZE,
-                    TextTarget::Legend { .. } => stokesforge_render_egui::LABEL_SIZE,
+                use stokesforge_plot::TextRole;
+                let role = match target {
+                    TextTarget::Title => TextRole::Title,
+                    TextTarget::PanelTitle { .. } => TextRole::PanelTitle,
+                    TextTarget::AxisTitle { .. } => TextRole::AxisTitle,
+                    TextTarget::Legend { .. } => TextRole::Label,
                     // The bar's title, which the toolbar edits (#614).
-                    TextTarget::ColorBar { .. } => stokesforge_render_egui::AXIS_DESC_SIZE,
+                    TextTarget::ColorBar { .. } => TextRole::AxisTitle,
                 };
+                // The size an Auto text starts from: the graph's base (#634).
+                let default_size = spec.graph_text().base_size(role);
                 let text = editor
                     .as_ref()
                     .map(|editor| editor.buffer.clone())

@@ -60,11 +60,16 @@ pub struct GraphBase {
     /// Font family of every text left on Auto (the embedded default's name
     /// today). Empty = none: the embedded default, as before the base held one.
     pub family: String,
-    /// Length of the major tick marks, in **pixels** (not a share of the plot
-    /// area): resizing a graph no longer rescales them.
+    /// The rule of the major tick length, as the software defines it: a
+    /// **share** of the smaller side of the plot area (0.05), capped at
+    /// [`Self::tick_length`] pixels. Resizing a graph keeps rescaling the
+    /// marks until the cap.
+    pub tick_length_share: f64,
+    /// Cap of the major tick length, in pixels.
     pub tick_length: f64,
-    /// Length of the minor tick marks, in pixels.
-    pub minor_tick_length: f64,
+    /// Length of the minor tick marks as a share of the major ones, rounded
+    /// up (0.5 = half).
+    pub minor_tick_share: f64,
     /// Thickness of the tick marks, in points.
     pub tick_width: f64,
     /// Thickness of a colour-bar strip, in points.
@@ -96,8 +101,9 @@ impl GraphBase {
             legend_column_gap: LegendSpec::DEFAULT_COLUMN_GAP,
             legend_swatch_length: LegendSpec::DEFAULT_SWATCH_LENGTH,
             family: Self::DEFAULT_FAMILY.to_string(),
+            tick_length_share: 0.05,
             tick_length: 5.0,
-            minor_tick_length: 3.0,
+            minor_tick_share: 0.5,
             tick_width: 1.0,
             color_bar_thickness: 12.0,
             ink: String::new(),
@@ -137,14 +143,27 @@ impl GraphBase {
         }
     }
 
-    /// Major tick length in pixels, bounded like a hand-set one.
-    pub fn tick_length_px(&self) -> f64 {
-        Self::pixels(self.tick_length, 5.0)
+    /// Major tick length in pixels for a plot area whose smaller side is
+    /// `side` pixels: the share of it, rounded, capped (bounded like a
+    /// hand-set length). With the software's rule this is Plotters' own length.
+    pub fn major_tick_px(&self, side: u32) -> i32 {
+        let share = if self.tick_length_share.is_finite() {
+            self.tick_length_share.clamp(0.0, 1.0)
+        } else {
+            0.05
+        };
+        ((f64::from(side) * share).round() as i32)
+            .min(Self::pixels(self.tick_length, 5.0).round() as i32)
     }
 
-    /// Minor tick length in pixels, bounded.
-    pub fn minor_tick_length_px(&self) -> f64 {
-        Self::pixels(self.minor_tick_length, 3.0)
+    /// Minor tick length in pixels for a major one of `major` pixels.
+    pub fn minor_tick_px(&self, major: i32) -> i32 {
+        let share = if self.minor_tick_share.is_finite() {
+            self.minor_tick_share.clamp(0.0, 1.0)
+        } else {
+            0.5
+        };
+        (f64::from(major) * share).ceil() as i32
     }
 
     /// Tick thickness in points, bounded.
@@ -208,8 +227,17 @@ impl GraphBase {
                 LegendSpec::MIN_SWATCH_LENGTH,
             ),
             family: self.family.trim().chars().take(120).collect(),
+            tick_length_share: if self.tick_length_share.is_finite() {
+                self.tick_length_share.clamp(0.0, 1.0)
+            } else {
+                cur.tick_length_share
+            },
             tick_length: Self::pixels(self.tick_length, cur.tick_length),
-            minor_tick_length: Self::pixels(self.minor_tick_length, cur.minor_tick_length),
+            minor_tick_share: if self.minor_tick_share.is_finite() {
+                self.minor_tick_share.clamp(0.0, 1.0)
+            } else {
+                cur.minor_tick_share
+            },
             tick_width: self.tick_width_pt(),
             color_bar_thickness: self.color_bar_thickness_pt(),
             ink: hex_or_empty(&self.ink),
@@ -292,5 +320,22 @@ mod tests {
         };
         base.update();
         assert_eq!(base, GraphBase::current());
+    }
+}
+
+#[cfg(test)]
+mod rule_tests {
+    use super::*;
+
+    /// The rule of the software, as stored: 5 % of the smaller side, capped
+    /// at 5 px, minor marks half of the major ones rounded up. Witness: the
+    /// result frozen in pixels (a 60 px side would give 5, not 3).
+    #[test]
+    fn the_stored_tick_rule_is_the_one_plotters_uses() {
+        let base = GraphBase::current();
+        assert_eq!(base.major_tick_px(60), 3);
+        assert_eq!(base.major_tick_px(248), 5);
+        assert_eq!(base.minor_tick_px(5), 3);
+        assert_eq!(base.minor_tick_px(3), 2);
     }
 }

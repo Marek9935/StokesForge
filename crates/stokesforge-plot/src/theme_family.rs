@@ -602,8 +602,9 @@ impl PlotSpec {
             base.family = from.family.clone();
         }
         if families.contains(ThemeFamily::Axes) {
+            base.tick_length_share = from.tick_length_share;
             base.tick_length = from.tick_length;
-            base.minor_tick_length = from.minor_tick_length;
+            base.minor_tick_share = from.minor_tick_share;
             base.tick_width = from.tick_width;
         }
         if families.contains(ThemeFamily::Legend) {
@@ -719,7 +720,8 @@ fn every_field_has_a_family(
         label_size: _,           // TitleFonts
         family: _,               // TitleFonts
         tick_length: _,          // Axes
-        minor_tick_length: _,    // Axes
+        minor_tick_share: _,     // Axes
+        tick_length_share: _,    // Axes
         tick_width: _,           // Axes
         legend_frame_width: _,   // Legend
         legend_row_gap: _,       // Legend
@@ -817,6 +819,7 @@ fn every_field_has_a_family(
         visible: _,        // never: state of the data
         show_in_legend: _, // never: state of the data
         bar_width: _,      // never: tied to the data
+        bar_width_auto: _, // never: tied to the data
         histogram_bins: _, // never: tied to the data
         row: _,            // never: data
         group: _,          // never: data (gradients are Curves)
@@ -825,6 +828,7 @@ fn every_field_has_a_family(
         visible: _,       // Legend
         position: _,      // Legend
         anchor: _,        // never: dragged position
+        anchor_auto: _,   // never: dragged position
         font: _,          // Legend
         color: _,         // Legend
         text: _,          // Texts (from, template); row_column is data

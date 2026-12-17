@@ -26,6 +26,10 @@ pub struct LegendSpec {
     /// Position of the frame (its center) if it was moved (issue #53);
     /// takes precedence over [`Self::position`]. `None` = the anchor corner.
     pub anchor: Option<TextAnchor>,
+    /// The anchor was written by the software (the automatic place, #634),
+    /// not dragged: shown as « Auto », never counted as a moved text. Dragging
+    /// or choosing a corner clears it.
+    pub anchor_auto: bool,
     /// Font and size of the series names in the legend (issue #77).
     pub font: crate::TextFont,
     /// Color of the series names in the legend (issue #90); empty =
@@ -126,6 +130,7 @@ impl LegendSpec {
     pub fn set_position(&mut self, position: LegendPosition) {
         self.position = position;
         self.anchor = None;
+        self.anchor_auto = false;
     }
 
     /// Number of columns asked, at least 1.
@@ -140,6 +145,7 @@ impl Default for LegendSpec {
             visible: true,
             position: LegendPosition::TopRight,
             anchor: None,
+            anchor_auto: false,
             font: crate::TextFont::default(),
             color: String::new(),
             text: LegendText::default(),

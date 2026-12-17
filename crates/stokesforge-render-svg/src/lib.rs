@@ -267,6 +267,7 @@ pub fn freeze_auto_ranges(
     for (p, i, width) in widths {
         if let Some(series) = spec.panels.get_mut(p).and_then(|t| t.series.get_mut(i)) {
             series.bar_width = Some(width);
+            series.bar_width_auto = true;
             written = true;
         }
     }
@@ -304,6 +305,7 @@ pub fn freeze_auto_ranges(
             });
         if let Some((x, y)) = moved {
             target.legend.anchor = Some(stokesforge_plot::TextAnchor::new(x, y));
+            target.legend.anchor_auto = true;
             written = true;
         }
     }

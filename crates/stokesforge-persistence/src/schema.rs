@@ -939,10 +939,12 @@ pub(crate) struct GraphBaseRecord {
     pub(crate) legend_swatch_length: f64,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) family: String,
+    #[serde(default = "base_tick_length_share")]
+    pub(crate) tick_length_share: f64,
     #[serde(default = "base_tick_length")]
     pub(crate) tick_length: f64,
-    #[serde(default = "base_minor_tick_length")]
-    pub(crate) minor_tick_length: f64,
+    #[serde(default = "base_minor_tick_share")]
+    pub(crate) minor_tick_share: f64,
     #[serde(default = "base_tick_width")]
     pub(crate) tick_width: f64,
     #[serde(default = "base_color_bar_thickness")]
@@ -956,8 +958,11 @@ pub(crate) struct GraphBaseRecord {
 fn base_tick_length() -> f64 {
     5.0
 }
-fn base_minor_tick_length() -> f64 {
-    3.0
+fn base_tick_length_share() -> f64 {
+    0.05
+}
+fn base_minor_tick_share() -> f64 {
+    0.5
 }
 fn base_tick_width() -> f64 {
     1.0
@@ -1442,6 +1447,9 @@ pub(crate) struct SeriesSpecRecord {
     pub(crate) visible: bool,
     pub(crate) show_in_legend: bool,
     pub(crate) bar_width: Option<f64>,
+    /// The width is the derived one the software wrote (#634); absent = typed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) bar_width_auto: bool,
     pub(crate) histogram_bins: u32,
     /// `SeriesSpec::row` (#166). Absent from earlier files.
     #[serde(default)]
@@ -1588,6 +1596,10 @@ pub(crate) struct LegendSpecRecord {
     /// Legend moved (issue #53), like `PlotSpecRecord::title_anchor`.
     #[serde(default)]
     pub(crate) anchor: Option<TextAnchorRecord>,
+    /// The anchor is the automatic place the software wrote (#634); absent =
+    /// dragged. Written only when set.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) anchor_auto: bool,
     /// Font and size of the legend (issue #77).
     #[serde(default)]
     pub(crate) font: TextFontRecord,
@@ -1655,6 +1667,7 @@ impl Default for LegendSpecRecord {
             visible: true,
             position: LegendPositionRecord::default(),
             anchor: None,
+            anchor_auto: false,
             font: TextFontRecord::default(),
             color: String::new(),
             text_from: String::new(),
@@ -1730,7 +1743,8 @@ mod tests {
                 legend_swatch_length: 26.0,
                 family: "Noto Sans".into(),
                 tick_length: 5.0,
-                minor_tick_length: 3.0,
+                minor_tick_share: 0.5,
+                tick_length_share: 0.05,
                 tick_width: 1.0,
                 color_bar_thickness: 12.0,
                 ink: String::new(),

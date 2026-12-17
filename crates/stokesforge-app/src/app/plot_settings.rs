@@ -482,7 +482,7 @@ fn plot_settings_contents(
                         );
                     }
                     PlotSettingsTab::PlotArea => {
-                        let scale = spec.graph_text().scale;
+                        let scale = TextBasis::of(spec);
                         let Some(panel) = spec.panels.get_mut(edit.selected_panel) else {
                             return;
                         };
@@ -495,7 +495,7 @@ fn plot_settings_contents(
                     // The theme manager has its own layout: see above.
                     PlotSettingsTab::Theme => {}
                     PlotSettingsTab::Legend => {
-                        let scale = spec.graph_text().scale;
+                        let scale = TextBasis::of(spec);
                         let Some(panel) = spec.panels.get_mut(edit.selected_panel) else {
                             return;
                         };
@@ -782,6 +782,42 @@ fn global_text_rows(form: &mut Form<'_>, spec: &mut PlotSpec) -> bool {
     commit
 }
 
+/// What an Auto text size starts from in the form (#634): the graph's base
+/// sizes times the text scale, the same numbers rendering uses.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct TextBasis {
+    scale: f64,
+    base: [f64; 4],
+}
+
+impl TextBasis {
+    pub(super) fn of(spec: &PlotSpec) -> Self {
+        use stokesforge_plot::TextRole::{AxisTitle, Label, PanelTitle, Title};
+        let graph = spec.graph_text();
+        Self {
+            scale: graph.scale,
+            base: [Title, PanelTitle, AxisTitle, Label].map(|role| graph.base_size(role)),
+        }
+    }
+
+    /// The size an Auto text of `role` is drawn at.
+    pub(super) fn auto_size(self, role: stokesforge_plot::TextRole) -> f64 {
+        use stokesforge_plot::TextRole::{AxisTitle, Label, PanelTitle, Title};
+        let index = match role {
+            Title => 0,
+            PanelTitle => 1,
+            AxisTitle => 2,
+            Label => 3,
+        };
+        stokesforge_plot::GraphText {
+            family: None,
+            scale: self.scale,
+            base: None,
+        }
+        .size(None, self.base[index])
+    }
+}
+
 /// A row of the size of a text, Auto-capable like the format toolbar's: Auto
 /// reads « Auto (N) » with the size drawn (`built_in` times the graph text
 /// scale), a typed size is absolute (#545).
@@ -790,19 +826,14 @@ fn text_size_row(
     (label, hint): (String, String),
     id: &'static str,
     size: &mut Option<f64>,
-    built_in: f64,
-    scale: f64,
+    role: stokesforge_plot::TextRole,
+    scale: TextBasis,
     enabled: bool,
 ) -> bool {
     let auto = tr!(
-        "common-auto-value",
+        "common-value-auto",
         value = crate::number_field::format_value(
-            stokesforge_plot::GraphText {
-                family: None,
-                scale,
-                base: None,
-            }
-            .size(None, built_in),
+            scale.auto_size(role),
             quantities::TEXT_FORMAT_SIZE.decimals
         )
     );
@@ -859,13 +890,13 @@ fn graph_settings_page(
             Some(&tr!("plot-color-auto-graph")),
             env,
         );
-        let scale = spec.graph_text().scale;
+        let scale = TextBasis::of(spec);
         commit |= text_size_row(
             form,
             (tr!("plot-title-size"), tr!("plot-title-size", "hint")),
             "plot_title_size",
             &mut spec.title_font.size,
-            stokesforge_render_egui::TITLE_SIZE,
+            stokesforge_plot::TextRole::Title,
             scale,
             true,
         );
@@ -1438,7 +1469,7 @@ fn offset_rows(
 }
 
 /// Layer page: title and gridlines.
-fn plot_area_settings_page(ui: &mut egui::Ui, panel: &mut PanelSpec, scale: f64) -> bool {
+fn plot_area_settings_page(ui: &mut egui::Ui, panel: &mut PanelSpec, scale: TextBasis) -> bool {
     form(ui, "plot_area_page", |form| {
         let mut commit = false;
         commit |= formula_field(
@@ -1455,7 +1486,7 @@ fn plot_area_settings_page(ui: &mut egui::Ui, panel: &mut PanelSpec, scale: f64)
             ),
             "plot_layer_title_size",
             &mut panel.title_font.size,
-            stokesforge_render_egui::PANEL_TITLE_SIZE,
+            stokesforge_plot::TextRole::PanelTitle,
             scale,
             true,
         );
@@ -1540,7 +1571,7 @@ pub(super) fn axes_settings_page(
                     AxisSide::Left => bounds.left,
                     _ => bounds.right,
                 });
-                let scale = spec.graph_text().scale;
+                let scale = TextBasis::of(spec);
                 let Some(panel) = spec.panels.get_mut(panel_index) else {
                     return false;
                 };
@@ -1941,7 +1972,7 @@ fn axis_editor(
     axis: &mut AxisSpec,
     computed: Option<(f64, f64)>,
     own_scale: Option<&mut bool>,
-    scale: f64,
+    scale: TextBasis,
     env: &mut PickerEnv,
 ) -> bool {
     let mut commit = false;
@@ -1968,7 +1999,7 @@ fn axis_editor(
         ),
         "plot_axis_title_size",
         &mut axis.title_font.size,
-        stokesforge_render_egui::AXIS_DESC_SIZE,
+        stokesforge_plot::TextRole::AxisTitle,
         scale,
         true,
     );
@@ -2093,7 +2124,7 @@ fn axis_editor(
         ),
         "plot_axis_tick_label_size",
         &mut axis.tick_label_size,
-        stokesforge_render_egui::LABEL_SIZE,
+        stokesforge_plot::TextRole::Label,
         scale,
         axis.tick_labels,
     );
@@ -2385,19 +2416,32 @@ fn width_row(
     auto_bar_width: f64,
 ) -> bool {
     let hint = tr!(
-        "common-auto-value",
+        "common-value-auto",
         value = crate::number_field::format_value(auto_bar_width, quantities::BAR_WIDTH.decimals)
     );
-    form.row(tr!("plot-series-bar-width"), |ui| {
+    // A width the software wrote (#634) is shown as Auto; typing one, even
+    // equal to it, makes it a hand value for good (the flag, never a number
+    // comparison).
+    let mut shown = if series.bar_width_auto {
+        None
+    } else {
+        series.bar_width
+    };
+    let changed = form.row(tr!("plot-series-bar-width"), |ui| {
         auto_number_field(
             ui,
             "series_bar_width",
-            &mut series.bar_width,
+            &mut shown,
             &quantities::BAR_WIDTH,
             &hint,
         )
         .changed
-    })
+    });
+    if changed {
+        series.bar_width = shown;
+        series.bar_width_auto = false;
+    }
+    changed
 }
 
 /// The Y axis row (#358): Left or Right. Only the series field changes; the
@@ -2491,7 +2535,7 @@ fn legend_editor(
     ui: &mut egui::Ui,
     legend: &mut stokesforge_plot::LegendSpec,
     row_columns: &[(NodeId, String)],
-    scale: f64,
+    scale: TextBasis,
     env: &mut PickerEnv,
 ) -> bool {
     form(ui, "plot_legend_page", |form| {
@@ -2508,7 +2552,7 @@ fn legend_editor(
 /// Position: a dragged legend (its anchor wins over the corner) shows
 /// « Dragged »; choosing any corner, even the one it names, drops the anchor.
 fn legend_position_row(form: &mut Form<'_>, legend: &mut stokesforge_plot::LegendSpec) -> bool {
-    let dragged = legend.anchor.is_some();
+    let dragged = legend.anchor.is_some() && !legend.anchor_auto;
     let mut shown = (!dragged).then_some(legend.position);
     let mut options: Vec<ChoiceOption<Option<LegendPosition>>> = [
         LegendPosition::TopLeft,
@@ -2539,7 +2583,7 @@ fn legend_position_row(form: &mut Form<'_>, legend: &mut stokesforge_plot::Legen
 fn legend_font_section(
     form: &mut Form<'_>,
     legend: &mut stokesforge_plot::LegendSpec,
-    scale: f64,
+    scale: TextBasis,
     env: &mut PickerEnv,
 ) -> bool {
     form.section(tr!("plot-legend-text-section"));
@@ -2553,14 +2597,9 @@ fn legend_font_section(
             &mut legend.font.size,
             &quantities::TEXT_FORMAT_SIZE,
             &tr!(
-                "common-auto-value",
+                "common-value-auto",
                 value = format_value(
-                    stokesforge_plot::GraphText {
-                        family: None,
-                        scale,
-                        base: None,
-                    }
-                    .size(None, stokesforge_render_egui::LABEL_SIZE),
+                    scale.auto_size(stokesforge_plot::TextRole::Label),
                     quantities::TEXT_FORMAT_SIZE.decimals
                 )
             ),
@@ -3456,31 +3495,31 @@ mod tests {
                 PlotSettingsTab::Graph,
                 None,
                 tr!("plot-title-size"),
-                "Auto (36)",
+                "36 (auto)",
             ),
             (
                 PlotSettingsTab::PlotArea,
                 None,
                 tr!("plot-layer-title-size"),
-                "Auto (24)",
+                "24 (auto)",
             ),
             (
                 PlotSettingsTab::Axes,
                 Some(PlotAxis::Left),
                 tr!("plot-axes-title-size"),
-                "Auto (24)",
+                "24 (auto)",
             ),
             (
                 PlotSettingsTab::Axes,
                 Some(PlotAxis::Left),
                 tr!("plot-axes-tick-label-size"),
-                "Auto (21)",
+                "21 (auto)",
             ),
             (
                 PlotSettingsTab::Legend,
                 None,
                 tr!("plot-text-size"),
-                "Auto (21)",
+                "21 (auto)",
             ),
         ];
         for (tab, axis, label, hint) in rows {
@@ -3502,7 +3541,7 @@ mod tests {
         let mut harness = harness(|spec| spec.text_scale = Some(1.5));
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Left));
         let context = test_support::context();
-        type_into(&context, &mut harness, "Auto (24)", "10");
+        type_into(&context, &mut harness, "24 (auto)", "10");
         let model = harness.model();
         let axis = &model.panels[0].left;
         assert_eq!(axis.title_font.size, Some(10.0));
@@ -3516,7 +3555,7 @@ mod tests {
         let label = tr!("plot-axes-title-size");
         let field = in_the_row(&painted, &label, "10");
         assert_eq!(field.text, "10");
-        assert!(!is_painted(&painted, "Auto (24)"));
+        assert!(!is_painted(&painted, "24 (auto)"));
         assert!(!is_painted(&painted, "15"));
     }
 
@@ -4845,8 +4884,10 @@ mod tests {
         expected.left = after.panels[0].left.clone();
         // ... and the legend's place and the bars' width (#634).
         expected.legend.anchor = after.panels[0].legend.anchor;
+        expected.legend.anchor_auto = after.panels[0].legend.anchor_auto;
         for (e, a) in expected.series.iter_mut().zip(&after.panels[0].series) {
             e.bar_width = a.bar_width;
+            e.bar_width_auto = a.bar_width_auto;
         }
         assert!(!expected.bottom.auto_range && !expected.left.auto_range);
         assert_eq!(after.panels[0], expected);
@@ -5453,7 +5494,7 @@ mod tests {
 
     /// The "Auto (...)" text of the bar width, if painted.
     fn auto_width_text(painted: &[Text]) -> Option<&Text> {
-        painted.iter().find(|t| t.text.starts_with("Auto ("))
+        painted.iter().find(|t| t.text.ends_with(" (auto)"))
     }
 
     /// Types `typed` in the field showing `value`, then Enter.
@@ -6370,7 +6411,7 @@ mod tests {
         });
         harness.open(PlotSettingsTab::Legend, None);
         scroll_page(&context, &mut harness, -1000.0);
-        type_into(&context, &mut harness, "Auto (18)", "30");
+        type_into(&context, &mut harness, "18 (auto)", "30");
         let model = harness.model();
         let panel = &model.panels[0];
         assert_eq!(panel.color_bar.as_ref().unwrap().font.size, Some(30.0));
@@ -6999,7 +7040,14 @@ mod tests {
         let mut commit = true;
         let painted = texts(&image(context, Vec::new(), |ui| {
             commit = form(ui, "trial", |form| {
-                super::axis_editor(form, axis, computed, None, 1.0, &mut env)
+                super::axis_editor(
+                    form,
+                    axis,
+                    computed,
+                    None,
+                    super::TextBasis::of(&PlotSpec::empty("")),
+                    &mut env,
+                )
             });
         }));
         (commit, painted)

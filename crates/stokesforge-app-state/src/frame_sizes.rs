@@ -87,6 +87,20 @@ pub fn auto_text_size(spec: &PlotSpec, role: stokesforge_plot::TextRole) -> f64 
     spec.base_in_use().text_size(role)
 }
 
+/// True when the base of `spec` already is the software's current one (its
+/// stored ink aside, which follows the background): « Update Base » has
+/// nothing to do. A graph with no base counts as current: it is given one by
+/// its next command.
+pub fn base_is_current(spec: &PlotSpec) -> bool {
+    spec.base.as_ref().is_none_or(|base| {
+        stokesforge_plot::GraphBase {
+            ink: String::new(),
+            ink_background: String::new(),
+            ..base.clone()
+        } == stokesforge_plot::GraphBase::current()
+    })
+}
+
 /// "Update base" (#634): the base of `spec` becomes today's constants. The
 /// caller submits the result in the command of the gesture, so it is
 /// undoable. `false` when the base already was current.

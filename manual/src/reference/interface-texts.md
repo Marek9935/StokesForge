@@ -224,6 +224,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Ungroup | Dissoudre le groupe |
 | Unsaved Changes | Modifications non enregistrées |
 | Untitled project | Projet sans titre |
+| Update Base | Mettre à jour la base |
 | Update Document | Mettre à jour le document |
 | Vertical Center | Centre vertical |
 | View | Affichage |
