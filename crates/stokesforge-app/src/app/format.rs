@@ -195,14 +195,17 @@ impl StokesForgeApp {
                         TextEditTarget::GroupName(_) => None,
                     })
                     .unwrap_or_else(|| view.selected_text())?;
+                // The stored font decides what is Auto; the shown one (the
+                // colour bar follows the legend field by field, #614) what is drawn.
                 let font = target.font(&spec)?;
+                let shown = target.shown_font(&spec)?;
                 let default_size = match target {
                     TextTarget::Title => stokesforge_render_egui::TITLE_SIZE,
                     TextTarget::PanelTitle { .. } => stokesforge_render_egui::PANEL_TITLE_SIZE,
                     TextTarget::AxisTitle { .. } => stokesforge_render_egui::AXIS_DESC_SIZE,
-                    TextTarget::Legend { .. } | TextTarget::ColorBar { .. } => {
-                        stokesforge_render_egui::LABEL_SIZE
-                    }
+                    TextTarget::Legend { .. } => stokesforge_render_egui::LABEL_SIZE,
+                    // The bar's title, which the toolbar edits (#614).
+                    TextTarget::ColorBar { .. } => stokesforge_render_egui::AXIS_DESC_SIZE,
                 };
                 let text = editor
                     .as_ref()
@@ -217,7 +220,8 @@ impl StokesForgeApp {
                             editor.as_ref().map(|editor| editor.target),
                         ))),
                         family: Some(
-                            font.resolved_family(spec.graph_text())
+                            shown
+                                .resolved_family(spec.graph_text())
                                 .unwrap_or(
                                     stokesforge_render_egui::FontSet::default().sans_family_name(),
                                 )
@@ -225,7 +229,7 @@ impl StokesForgeApp {
                         ),
                         // The size actually drawn: the graph text scale
                         // included (#545), so "Auto (N)" shows the real N.
-                        size: Some(font.resolved_size(spec.graph_text(), default_size)),
+                        size: Some(shown.resolved_size(spec.graph_text(), default_size)),
                         color: target.color(&spec),
                         auto_family: font.family().is_none(),
                         auto_size: font.size.is_none(),
@@ -869,6 +873,44 @@ mod tests {
         output.textures_delta.clear();
         find_text_center(&output.shapes, "Fira Sans");
         find_text_center(&output.shapes, "28");
+        session.shutdown().unwrap();
+    }
+
+    /// #614: with the colour bar selected, the bar shows what is drawn (its own
+    /// size, else the legend's, else the size of the axis titles) and
+    /// « Auto » only while its own field is empty. Witness: showing the stored
+    /// size alone, or flagging Auto from the shown one, fails.
+    #[test]
+    fn the_bar_shows_the_shown_font_of_the_selected_color_bar() {
+        let (session, graph) = plotted_graph();
+        let mut state = AppState::new(session.handle(), String::new()).unwrap();
+        let mut spec = stokesforge_core::compose::current_plot_spec(state.tree(), graph).unwrap();
+        spec.panels.get_mut(0).unwrap().color_bar = Some(stokesforge_plot::ColorBarSpec {
+            segments: vec![stokesforge_plot::ColorBarSegment::new(1)],
+            ..Default::default()
+        });
+        spec.panels.get_mut(0).unwrap().legend.font.size = Some(20.0);
+        state.dispatch(Action::SetPlotSpec { graph, spec });
+        let mut app = StokesForgeApp::new(state);
+        app.open_tab(Tab::Graph(graph));
+        let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+        let target = TextTarget::ColorBar { panel: 0 };
+        app.with_graph_view(graph, |view| view.select_text(Some(target), &spec));
+        let ctx = egui::Context::default();
+        let shown = app.text_format_state(&ctx, Some(Tab::Graph(graph)));
+        assert_eq!(shown.size, Some(20.0), "follows the legend");
+        assert!(shown.auto_size);
+        app.state.dispatch(Action::SetTextFont {
+            graph,
+            target,
+            font: stokesforge_plot::TextFont {
+                size: Some(30.0),
+                ..Default::default()
+            },
+        });
+        let shown = app.text_format_state(&ctx, Some(Tab::Graph(graph)));
+        assert_eq!(shown.size, Some(30.0));
+        assert!(!shown.auto_size);
         session.shutdown().unwrap();
     }
 

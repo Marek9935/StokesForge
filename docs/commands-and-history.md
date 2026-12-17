@@ -330,6 +330,13 @@ Manager; a drop between two rows is a `MoveObjects` group made of `SetFolderOrde
 single `execute` with no macro for one column); an intermediate failure aborts
 the whole group. These labels stay data and are not recorded in the `.stf`.
 
+Adding the graphs of an Office document to the project is the group
+`MacroKind::AddDocumentGraphs` (#623): one `Command::InsertCopies` per chosen row
+(rows cannot share a call, their decoded identifiers collide), then
+`Command::SetProjectThemes` and `Command::SetSavedColors` when the rows bring
+new entries, so one Undo removes the objects, the themes and the colours
+together. A failure aborts the group and leaves the project as it was.
+
 Applying a graph theme to N graphs is the group `MacroKind::ApplyTheme` (#538):
 `Action::ApplyTheme` computes, for each graph, the spec the theme gives
 (`stokesforge_app_state::theme_apply::themed_spec`), keeps the graphs whose spec

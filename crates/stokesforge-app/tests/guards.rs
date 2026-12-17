@@ -1173,7 +1173,7 @@ fn every_font_list_goes_through_the_font_field_block() {
     assert!(unique_function(&sources, "font_row")
         .body
         .contains("font_list::font_field("));
-    for caller in ["global_text_rows", "legend_font_section"] {
+    for caller in ["global_text_rows", "legend_font_section", "layout_section"] {
         assert!(
             unique_function(&sources, caller).body.contains("font_row("),
             "{caller} places the font through `font_row`"

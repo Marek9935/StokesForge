@@ -482,6 +482,7 @@ fn apply_color_bar(to: &mut ColorBarSpec, from: &ColorBarSpec) {
     to.scale = from.scale.clone();
     to.length = from.length;
     to.thickness = from.thickness;
+    to.font = from.font.clone();
     to.visible = from.visible;
 }
 
@@ -789,6 +790,7 @@ fn every_field_has_a_family(
         anchor: _,      // never: dragged position
         ticks: _,       // ColorBar
         title: _,       // Texts
+        font: _,        // ColorBar
         length: _,      // ColorBar
         thickness: _,   // ColorBar
         visible: _,     // ColorBar

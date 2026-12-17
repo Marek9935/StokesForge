@@ -2043,6 +2043,7 @@ impl StokesForgeApp {
                 | Action::NewProject { .. }
                 | Action::OpenProject { .. }
                 | Action::OpenDocumentGraph(_)
+                | Action::OpenDocumentGraphs
                 | Action::Quit { .. }
         ) {
             self.commit_view_entries(ctx);
@@ -2133,7 +2134,12 @@ impl StokesForgeApp {
                 | Action::SaveAs { .. }
                 | Action::ConfirmUnsaved(_)
                 | Action::RecoveryOpen { .. }
-                | Action::OpenDocumentGraph(_)
+        );
+        // A document gives its graphs to the project, which stays (#623): each
+        // graph gets its window, with no change of project.
+        let adds_graphs = matches!(
+            action,
+            Action::OpenProject { .. } | Action::OpenDocumentGraph(_) | Action::OpenDocumentGraphs
         );
         // The history and the gestures that change the rank of the series or the
         // composition of a group (#197, including its deletion: several
@@ -2276,7 +2282,12 @@ impl StokesForgeApp {
             // The new project's windows come back as at startup (#513).
             self.restore_project_windows(true);
             // An image with data (#576) holds no window states: show its graph.
-            if let Some(graph) = self.state.take_opened_figure_graph() {
+            for graph in self.state.take_opened_figure_graphs() {
+                self.open_tab(Tab::Graph(graph));
+            }
+        }
+        if adds_graphs {
+            for graph in self.state.take_opened_figure_graphs() {
                 self.open_tab(Tab::Graph(graph));
             }
         }
@@ -4043,7 +4054,7 @@ mod tests {
 
     /// #576: a dropped image with data replaces the project and shows its
     /// graph, with no path; unsaved work is asked about first. Witness: remove
-    /// the `take_figure_to_open` or the `take_opened_figure_graph` of
+    /// the `take_figure_to_open` or the `take_opened_figure_graphs` of
     /// `dispatch_one` / `dispatch_action`.
     #[test]
     fn a_dropped_image_with_data_opens_and_shows_its_graph() {

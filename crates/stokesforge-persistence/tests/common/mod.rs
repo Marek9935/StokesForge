@@ -374,6 +374,8 @@ pub fn non_trivial_spec(
             anchor: None,
             ticks: stokesforge_plot::ColorBarTicks::Auto,
             title: "Time".to_string(),
+            // Default on purpose (#614): the witness stays byte-identical.
+            font: stokesforge_plot::TextFont::default(),
             length: Some(180.0),
             thickness: Some(10.0),
             visible: true,

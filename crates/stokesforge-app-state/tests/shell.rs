@@ -9011,7 +9011,7 @@ fn resizing_the_color_bar_is_one_bounded_undo_step() {
         position: ColorBarPosition::BottomRight,
         ..ColorBarSpec::default()
     });
-    // The bar's font is the legend's (#507): resizing leaves it alone.
+    // Resizing the bar leaves the legend's font alone.
     panel.legend.font = TextFont {
         size: Some(17.0),
         ..TextFont::default()
@@ -12382,6 +12382,43 @@ fn the_font_of_a_text_area_is_set_in_one_undoable_step() {
         state.dispatch(Action::Undo);
         assert_eq!(font(&state, target), Some(TextFont::default()));
     }
+}
+
+/// #614: the colour bar has a font of its own: one undoable step, the legend's
+/// font untouched. Witness: a bar that writes the legend font fails the
+/// legend assertion.
+#[test]
+fn the_font_of_the_color_bar_is_set_in_one_undoable_step() {
+    use stokesforge_plot::{ColorBarSegment, ColorBarSpec, TextFont, TextTarget};
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (_session, mut state, graph) = demo_with_graph(dir.path());
+    let mut spec = graph_spec(&state, graph);
+    spec.panels.get_mut(0).expect("panel").color_bar = Some(ColorBarSpec {
+        segments: vec![ColorBarSegment::new(1)],
+        ..ColorBarSpec::default()
+    });
+    state.dispatch(Action::SetPlotSpec { graph, spec });
+    let target = TextTarget::ColorBar { panel: 0 };
+    let font = |state: &AppState, target: TextTarget| target.font(&graph_spec(state, graph));
+    let wanted = TextFont {
+        family: "Fira Sans".to_string(),
+        size: Some(20.0),
+        ..Default::default()
+    };
+    assert_eq!(font(&state, target), Some(TextFont::default()));
+    state.dispatch(Action::SetTextFont {
+        graph,
+        target,
+        font: wanted.clone(),
+    });
+    assert_eq!(font(&state, target), Some(wanted));
+    assert_eq!(
+        font(&state, TextTarget::Legend { panel: 0 }),
+        Some(TextFont::default()),
+        "the legend keeps its own font"
+    );
+    state.dispatch(Action::Undo);
+    assert_eq!(font(&state, target), Some(TextFont::default()));
 }
 
 #[test]
@@ -23043,7 +23080,7 @@ fn opening_an_image_with_data_gives_an_untitled_project() {
     assert!(state.unsaved_pending().is_none());
     assert_eq!(state.path(), "", "Save must ask for a path");
     assert_eq!(state.graphs().len(), 1);
-    assert_eq!(state.take_opened_figure_graph(), Some(state.graphs()[0].0));
+    assert_eq!(state.take_opened_figure_graphs(), vec![state.graphs()[0].0]);
     assert!(
         state
             .tree()

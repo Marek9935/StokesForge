@@ -40,7 +40,7 @@ use stokesforge_plot::{PlotType, TextAlign};
 use stokesforge_render_egui::GraphTool;
 
 use crate::color_picker::{ColorUsage, PickerEnv};
-use crate::number_field::{auto_number_field, number_field};
+use crate::number_field::{auto_number_field_effective, number_field};
 use stokesforge_app_state::object_format::ObjectFormat;
 use stokesforge_app_state::quantities;
 use stokesforge_app_state::text_format::TextFormat;
@@ -1033,12 +1033,16 @@ fn text_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<Tool
             tr!("format-size")
         };
         let field = crate::field_state::for_target(ui, env.text_style.source, |ui| {
-            auto_number_field(
+            auto_number_field_effective(
                 ui,
                 "stokesforge_format_size",
                 &mut size,
                 &quantities::TEXT_FORMAT_SIZE,
                 &hint,
+                env.text_style
+                    .auto_size
+                    .then_some(env.text_style.size)
+                    .flatten(),
             )
         });
         on_hover(

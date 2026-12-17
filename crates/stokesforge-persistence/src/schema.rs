@@ -996,6 +996,14 @@ pub(crate) struct TextFontRecord {
     pub(crate) align: TextAlignRecord,
 }
 
+impl TextFontRecord {
+    /// True when nothing is set: such a font is not written where it is
+    /// optional (#614).
+    pub(crate) fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// [`stokesforge_plot::TextAnchor`], flat.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub(crate) struct TextAnchorRecord {
@@ -1111,6 +1119,11 @@ pub(crate) struct ColorBarRecord {
     pub(crate) ticks: String,
     #[serde(default)]
     pub(crate) title: String,
+    /// The bar's own font (#614), under `text_font`: the key `font` was
+    /// written by a pre-release build for a different meaning and is ignored.
+    /// Not written when default, so an older file stays byte-identical.
+    #[serde(default, skip_serializing_if = "TextFontRecord::is_default")]
+    pub(crate) text_font: TextFontRecord,
     /// Strip length and thickness (#499); absent = automatic, not written, so
     /// an older file stays byte-identical.
     #[serde(default, skip_serializing_if = "Option::is_none")]

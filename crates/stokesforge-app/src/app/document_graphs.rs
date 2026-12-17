@@ -3,12 +3,17 @@
 //!
 //! A `Choice` window (a pick among rows, `[Cancel] [Open]`, no field to fill
 //! in), Large (S-F11). One row per graph: its thumbnail, drawn from the data,
-//! at the left; its name, then dimmed the slide and the number of copies. One
-//! row is selected; a click selects, a double-click opens, ↑ and ↓ move the
-//! choice, Enter opens it and Esc cancels. A graph that cannot be read is
-//! greyed with its reason and cannot be chosen. The list comes from
-//! `AppState::document_graphs`; the window decides nothing. Reference twin:
-//! the chooser of `origin_import.rs` (rows) and `stale_export.rs` (nature).
+//! its name, then dimmed the slide and the number of copies. Several rows can
+//! be selected and added together to the current project (#623): the rows
+//! answer like the Project Manager (a click selects that row alone, Ctrl+click
+//! toggles one, Shift+click selects a range, ↑ and ↓ move the selection), Space
+//! toggles the focused row, Enter adds the selected rows and Esc cancels. A
+//! double-click adds that row alone, whatever the selection. Select All and
+//! Select None sit in the footer. Open stays greyed, with its reason, while
+//! nothing is selected. A graph that cannot be read is greyed with its reason
+//! and cannot be selected. The list comes from `AppState::document_graphs`; the
+//! window decides nothing. Reference twin: the tree of `origin_import.rs`
+//! (Check All) and `stale_export.rs` (nature).
 
 use eframe::egui;
 
@@ -65,26 +70,46 @@ pub(super) fn document_graphs_window(
         .filter_map(|(index, row)| row.unreadable.is_none().then_some(index))
         .collect();
     if let Some(step) = read_step(ctx) {
-        if let Some(next) = super::list_row::neighbour(&selectable, view.selected, step) {
+        if let Some(next) = super::list_row::neighbour(&selectable, view.focus, step) {
             actions.push(Action::SelectDocumentGraph(next));
+        }
+    }
+    if ctx.input_mut(|input| input.consume_shortcut(&super::shortcuts::KEY_SPACE)) {
+        if let Some(focus) = view.focus {
+            actions.push(Action::ToggleDocumentGraph(focus));
         }
     }
     let accept_label = tr!("document-graphs-open");
     let accept_hint = tr!("document-graphs-open", "hint");
-    let reason = tr!("document-graphs-none-selectable");
+    let reason = if view.any_readable {
+        tr!("document-graphs-none-selected")
+    } else {
+        tr!("document-graphs-none-selectable")
+    };
     let mut requested = Vec::new();
+    let mut footer_requested = Vec::new();
     let outcome = modal_dialog_with(
         ctx,
         egui::Id::new("stokesforge_document_graphs"),
         &tr!("document-graphs-title"),
         DialogNature::Choice(PlainSize::Class(SizeClass::Large)),
-        DialogFooter::gated(
-            &accept_label,
-            &accept_hint,
-            view.selected.is_some(),
-            &reason,
-        ),
-        |_| {},
+        DialogFooter::gated(&accept_label, &accept_hint, view.selected > 0, &reason),
+        |ui| {
+            if ui
+                .button(tr!("document-graphs-select-all"))
+                .on_hover_text(tr!("document-graphs-select-all", "hint"))
+                .clicked()
+            {
+                footer_requested.push(Action::SelectAllDocumentGraphs(true));
+            }
+            if ui
+                .button(tr!("document-graphs-select-none"))
+                .on_hover_text(tr!("document-graphs-select-none", "hint"))
+                .clicked()
+            {
+                footer_requested.push(Action::SelectAllDocumentGraphs(false));
+            }
+        },
         |ui| {
             ui.label(tr!(
                 "document-graphs-message",
@@ -102,7 +127,7 @@ pub(super) fn document_graphs_window(
                             ui,
                             index,
                             row,
-                            view.selected == Some(index),
+                            view.focus == Some(index),
                             texture,
                             &mut requested,
                         );
@@ -110,12 +135,13 @@ pub(super) fn document_graphs_window(
                 });
         },
     );
+    actions.extend(footer_requested);
     actions.extend(requested);
     match outcome {
         DialogOutcome::Open => {}
         DialogOutcome::Accept => {
-            if let Some(index) = view.selected {
-                actions.push(Action::OpenDocumentGraph(index));
+            if view.selected > 0 {
+                actions.push(Action::OpenDocumentGraphs);
             }
         }
         DialogOutcome::Cancel => actions.push(Action::CloseDocumentGraphs),
@@ -186,13 +212,14 @@ fn decode_png(bytes: &[u8]) -> Option<egui::ColorImage> {
     Some(egui::ColorImage::from_rgba_unmultiplied(size, &icon.rgba))
 }
 
-/// One row: the thumbnail, the name, then the slide and the copies, dimmed. A
-/// row that cannot be read is greyed, says why on hover and does not answer.
+/// One row: the thumbnail, the name, then the slide and the copies,
+/// dimmed. A row that cannot be read is greyed, says why on hover and does not
+/// answer. A selected row is highlighted like a Project Manager row.
 fn paint_row(
     ui: &mut egui::Ui,
     index: usize,
     row: &DocumentRowView<'_>,
-    selected: bool,
+    focused: bool,
     texture: Option<&egui::TextureHandle>,
     requested: &mut Vec<Action>,
 ) {
@@ -204,6 +231,7 @@ fn paint_row(
         egui::Sense::hover()
     };
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, ROW_HEIGHT), sense);
+    let selected = row.selected;
     let name = if readable {
         row.name.to_owned()
     } else {
@@ -213,12 +241,12 @@ fn paint_row(
         egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, readable, selected, &name)
     });
     paint_row_look(ui, rect, selected, readable && response.hovered());
-    if response.has_focus() {
+    if focused || response.has_focus() {
         paint_focus_outline(ui, rect);
     }
     // The thumbnail, centred in its box, over a light frame.
     let frame = egui::Rect::from_min_size(
-        rect.min + egui::vec2(MARGIN + 3.0, (ROW_HEIGHT - THUMB.y) / 2.0),
+        rect.min + egui::vec2(MARGIN, (ROW_HEIGHT - THUMB.y) / 2.0),
         THUMB,
     );
     ui.painter().rect_stroke(
@@ -280,10 +308,17 @@ fn paint_row(
         response.on_hover_text(reason);
         return;
     }
-    if response.double_clicked() {
+    let modifiers = ui.input(|input| input.modifiers);
+    if response.double_clicked() && modifiers.is_none() {
         requested.push(Action::OpenDocumentGraph(index));
     } else if response.clicked() {
-        requested.push(Action::SelectDocumentGraph(index));
+        requested.push(if modifiers.shift {
+            Action::SelectDocumentGraphRange(index)
+        } else if modifiers.command {
+            Action::ToggleDocumentGraph(index)
+        } else {
+            Action::SelectDocumentGraph(index)
+        });
     }
 }
 
@@ -299,7 +334,7 @@ fn fit(size: egui::Vec2, bound: egui::Vec2) -> egui::Vec2 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_support::{click, context, frame_of, key, painted, text_exact, texts};
+    use super::super::test_support::{context, frame_of, key, painted, text_exact, texts};
     use super::*;
     use std::io::{Cursor, Write};
     use std::path::Path;
@@ -418,40 +453,148 @@ mod tests {
         assert_eq!(pictures, 2, "a thumbnail for each readable row");
     }
 
-    /// A click chooses a row, a click on the damaged one does nothing, Open
-    /// opens the choice and Esc cancels.
-    #[test]
-    fn a_click_chooses_the_footer_opens_and_escape_cancels() {
-        let dir = tempfile::tempdir().unwrap();
-        let (_session, state) = bench(dir.path());
-        let ctx = context();
+    /// A frame with `events`, then returns what the window asked for.
+    fn asked(ctx: &egui::Context, state: &AppState, events: Vec<egui::Event>) -> Vec<Action> {
+        let mut actions = Vec::new();
+        paint(ctx, state, events, &mut actions);
+        actions
+    }
+
+    /// A click at `pos` with `modifiers` held, over four frames.
+    fn click_with(
+        ctx: &egui::Context,
+        state: &AppState,
+        pos: egui::Pos2,
+        modifiers: egui::Modifiers,
+    ) -> Vec<Action> {
+        let mut actions = Vec::new();
+        let mut run = |events: Vec<egui::Event>| {
+            paint(ctx, state, events, &mut actions);
+        };
+        run(vec![
+            egui::Event::ModifiersChanged(modifiers),
+            egui::Event::PointerMoved(pos),
+        ]);
+        for pressed in [true, false] {
+            run(vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers,
+            }]);
+        }
+        run(vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)]);
+        actions
+    }
+
+    /// The window settled (thumbnails made), with the painted texts.
+    fn settled(ctx: &egui::Context, state: &AppState) -> egui::FullOutput {
         let mut actions = Vec::new();
         let mut output = egui::FullOutput::default();
         for _ in 0..3 {
-            output = paint(&ctx, &state, Vec::new(), &mut actions);
+            output = paint(ctx, state, Vec::new(), &mut actions);
         }
-        let shown = texts(&output.shapes);
+        output
+    }
+
+    /// A plain click on a row selects it alone, Ctrl+click toggles it,
+    /// Shift+click selects a range; a damaged row answers nothing. Witness: ignore the
+    /// modifiers, or let the damaged row answer.
+    #[test]
+    fn the_row_clicks_follow_the_project_manager() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_session, state) = bench(dir.path());
+        let ctx = context();
+        let shown = texts(&settled(&ctx, &state).shapes);
         let gamma = text_exact(&shown, "Gamma").center;
         let damaged = text_exact(&shown, &tr!("document-graphs-damaged")).center;
+        let none = egui::Modifiers::NONE;
+        assert_eq!(click_with(&ctx, &state, damaged, none), []);
+        assert_eq!(
+            click_with(&ctx, &state, gamma, none),
+            [Action::SelectDocumentGraph(2)]
+        );
+        assert_eq!(
+            click_with(&ctx, &state, gamma, egui::Modifiers::COMMAND),
+            [Action::ToggleDocumentGraph(2)]
+        );
+        assert_eq!(
+            click_with(&ctx, &state, gamma, egui::Modifiers::SHIFT),
+            [Action::SelectDocumentGraphRange(2)]
+        );
+    }
+
+    /// Open is greyed while nothing is selected, even on Enter; selected, it
+    /// adds the selected rows (button and Enter); Esc cancels; Select All and
+    /// Select None are in the footer. Witness: gate on the focus instead of the
+    /// selection.
+    #[test]
+    fn open_needs_a_selection_and_the_footer_selects_all_or_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_session, mut state) = bench(dir.path());
+        let ctx = context();
+        let shown = texts(&settled(&ctx, &state).shapes);
         let open = text_exact(&shown, &tr!("document-graphs-open")).center;
-        actions.clear();
-        click(&ctx, damaged, egui::PointerButton::Primary, |ui| {
-            document_graphs_window(ui.ctx(), &state, &mut actions);
-        });
-        assert_eq!(actions, [], "a damaged row does not answer");
-        click(&ctx, gamma, egui::PointerButton::Primary, |ui| {
-            document_graphs_window(ui.ctx(), &state, &mut actions);
-        });
-        assert_eq!(actions, [Action::SelectDocumentGraph(2)]);
-        // Open acts on the row selected in the state (the first readable).
-        actions.clear();
-        click(&ctx, open, egui::PointerButton::Primary, |ui| {
-            document_graphs_window(ui.ctx(), &state, &mut actions);
-        });
-        assert_eq!(actions, [Action::OpenDocumentGraph(1)]);
-        actions.clear();
-        paint(&ctx, &state, vec![key(egui::Key::Escape)], &mut actions);
-        assert_eq!(actions, [Action::CloseDocumentGraphs]);
+        let check_all = text_exact(&shown, &tr!("document-graphs-select-all")).center;
+        let check_none = text_exact(&shown, &tr!("document-graphs-select-none")).center;
+        let none = egui::Modifiers::NONE;
+        assert_eq!(click_with(&ctx, &state, open, none), [], "greyed");
+        assert_eq!(asked(&ctx, &state, vec![key(egui::Key::Enter)]), []);
+        assert_eq!(
+            click_with(&ctx, &state, check_all, none),
+            [Action::SelectAllDocumentGraphs(true)]
+        );
+        assert_eq!(
+            click_with(&ctx, &state, check_none, none),
+            [Action::SelectAllDocumentGraphs(false)]
+        );
+        state.dispatch(Action::SelectAllDocumentGraphs(true));
+        settled(&ctx, &state);
+        assert_eq!(
+            click_with(&ctx, &state, open, none),
+            [Action::OpenDocumentGraphs]
+        );
+        assert_eq!(
+            asked(&ctx, &state, vec![key(egui::Key::Enter)]),
+            [Action::OpenDocumentGraphs]
+        );
+        assert_eq!(
+            asked(&ctx, &state, vec![key(egui::Key::Escape)]),
+            [Action::CloseDocumentGraphs]
+        );
+    }
+
+    /// Space toggles the focused row, ↓ and ↑ select the next readable row
+    /// alone (never a damaged one). Witness: let the arrows add to the
+    /// selection, or leave Space out.
+    #[test]
+    fn space_toggles_the_focus_and_the_arrows_select() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_session, state) = bench(dir.path());
+        let ctx = context();
+        settled(&ctx, &state);
+        assert_eq!(
+            asked(&ctx, &state, vec![key(egui::Key::Space)]),
+            [Action::ToggleDocumentGraph(1)],
+            "the focus starts on the first readable row"
+        );
+        assert_eq!(
+            asked(&ctx, &state, vec![key(egui::Key::ArrowDown)]),
+            [Action::SelectDocumentGraph(2)]
+        );
+    }
+
+    /// Escape cancels the list.
+    #[test]
+    fn escape_cancels() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_session, state) = bench(dir.path());
+        let ctx = context();
+        settled(&ctx, &state);
+        assert_eq!(
+            asked(&ctx, &state, vec![key(egui::Key::Escape)]),
+            [Action::CloseDocumentGraphs]
+        );
     }
 
     /// Nothing is painted, and the textures are given back, once the list is

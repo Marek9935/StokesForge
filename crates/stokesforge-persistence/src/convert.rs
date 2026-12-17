@@ -643,6 +643,7 @@ fn color_bar_to_record(bar: &ColorBarSpec) -> ColorBarRecord {
         anchor: bar.anchor.map(anchor_to_record),
         ticks: key(bar.ticks.key(), ColorBarTicks::default().key()),
         title: bar.title.clone(),
+        text_font: font_to_record(&bar.font),
         length: bar.length,
         thickness: bar.thickness,
         visible: bar.visible,
@@ -670,6 +671,7 @@ fn record_to_color_bar(record: ColorBarRecord) -> ColorBarSpec {
         anchor: record.anchor.map(record_to_anchor),
         ticks: ColorBarTicks::from_key(&record.ticks),
         title: record.title,
+        font: record_to_font(record.text_font),
         length: record.length,
         thickness: record.thickness,
         visible: record.visible,
@@ -1719,6 +1721,11 @@ mod tests {
             anchor: None,
             ticks: ColorBarTicks::Auto,
             title: "Time".to_string(),
+            font: stokesforge_plot::TextFont {
+                family: "Bar Serif".to_string(),
+                size: Some(18.0),
+                ..stokesforge_plot::TextFont::default()
+            },
             length: Some(140.0),
             thickness: Some(9.0),
             visible: false,
@@ -1731,10 +1738,10 @@ mod tests {
         let back = record_to_panel_spec(rmp_serde::from_slice(&bytes).unwrap()).unwrap();
         assert_eq!(back.color_bar, Some(bar));
 
-        // A default bar writes none of the optional keys: a file stays
-        // byte-identical to an older one. The bar has no font key any more
-        // (it shares the legend's, #507): one written by an earlier build of
-        // the branch is ignored, not refused (checked below).
+        // A default bar writes none of the optional keys (`text_font`
+        // included, #614): a file stays byte-identical to an older one. The
+        // key `font`, written by an earlier build of the branch, is ignored,
+        // not refused (checked below).
         let plain = PanelSpec {
             color_bar: Some(ColorBarSpec::default()),
             ..PanelSpec::at(0, 0)
@@ -1752,9 +1759,26 @@ mod tests {
         let rmpv::Value::Map(bar_fields) = bar_map else {
             panic!("a bar is a map");
         };
-        assert!(bar_fields
-            .iter()
-            .all(|(key, _)| !matches!(key.as_str(), Some("font" | "length" | "thickness"))));
+        assert!(bar_fields.iter().all(|(key, _)| !matches!(
+            key.as_str(),
+            Some("font" | "text_font" | "length" | "thickness")
+        )));
+        // Witness: a set font is written, under `text_font`.
+        let styled = PanelSpec {
+            color_bar: Some(ColorBarSpec {
+                font: stokesforge_plot::TextFont {
+                    size: Some(30.0),
+                    ..stokesforge_plot::TextFont::default()
+                },
+                ..ColorBarSpec::default()
+            }),
+            ..PanelSpec::at(0, 0)
+        };
+        let written = rmp_serde::to_vec_named(&panel_spec_to_record(&styled)).unwrap();
+        assert!(
+            written.windows(9).any(|w| w == b"text_font"),
+            "a bar font is written"
+        );
 
         // A `font` key left in a bar record by an earlier build is ignored.
         let mut value = rmpv::decode::read_value(&mut std::io::Cursor::new(
