@@ -2774,10 +2774,7 @@ fn legend_font_section(
             &quantities::TEXT_FORMAT_SIZE,
             &tr!(
                 "common-value-auto",
-                value = format_value(
-                    auto_size,
-                    quantities::TEXT_FORMAT_SIZE.decimals
-                )
+                value = format_value(auto_size, quantities::TEXT_FORMAT_SIZE.decimals)
             ),
             Some(auto_size),
         )
