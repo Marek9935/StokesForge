@@ -69,7 +69,7 @@ The wheel alone does nothing. The method chooses the tool for you: zones for **P
 
 ### Computed values
 
-Under the preview, the window lists the computed values: areas, fit parameters, R² and so on. A value is shown with its standard error, for example `12.346 ± 0.052`. Hover a value to see it with full precision. While the pointer is over a value, <kbd>Ctrl</kbd>+<kbd>C</kbd> copies the exact number, with a decimal point and without unit or uncertainty.
+Under the settings, the **Results** zone lists the computed values: areas, fit parameters, R² and so on, with the standard error in its own **±** column. Values are shown without unit. Hover a value to see it with full precision. To copy, see the gestures below.
 
 Warnings appear above the values. The warnings you may meet are:
 
@@ -221,7 +221,7 @@ Settings:
 - **Write the cumulative integral**: writes a column with the running integral.
 - **Write the normalized integral**: writes the curve divided by the total area.
 
-The values shown are **Area 1**, **Area 1: from**, **Area 1: to** and so on for each range, then **Total area**. The area carries the product of the units of X and Y when both columns have a unit. The edges of a range are interpolated on the curve.
+The values shown are **Area 1**, **Area 1: from**, **Area 1: to** and so on for each range, then **Total area**. The edges of a range are interpolated on the curve.
 
 To use the area inside a column formula, for instance to normalize a spectrum to its area, write `integral(B)` (or `integral(B, 300, 400)` for a range) in the **F(x)=** row: it gives the same result as this tool with the area down to zero. See [Values of a whole column](projects-and-workbooks.md#values-of-a-whole-column).
 

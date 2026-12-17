@@ -12,7 +12,7 @@ use stokesforge_analysis::ops::OperationKind;
 use stokesforge_core::number_format::{format_exact, format_results, format_value_and_uncertainty};
 use stokesforge_core::{SeriesRef, SeriesResult, Tree};
 
-use crate::analysis::{series_label, value_label, value_unit, with_unit, AnalysisForm};
+use crate::analysis::{series_label, value_label, AnalysisForm};
 use crate::r_squared::{level_of_value, RSquaredLevel};
 use crate::tr;
 
@@ -223,10 +223,8 @@ pub fn values_table(tree: &Tree, series: &[SeriesRef], values: &[SeriesValues<'_
             match found {
                 Some(v) => {
                     let (shown, error) = format_value_and_uncertainty(v.value, v.error);
-                    let unit = series
-                        .get(rank)
-                        .map_or_else(String::new, |s| value_unit(tree, s, key));
-                    let mut cell = Cell::number(with_unit(shown, &unit), v.value);
+                    // No unit on any value for now, the area included (form 564-5, F1).
+                    let mut cell = Cell::number(shown, v.value);
                     cell.level = level_of_value(key, v.value);
                     row.push(cell);
                     if with_error {
@@ -295,8 +293,8 @@ pub fn series_table(tree: &Tree, series: &[SeriesRef], results: &[SeriesResult])
             match find(rank, key, *index) {
                 Some(v) => {
                     let (shown, error) = format_value_and_uncertainty(v.value, v.error);
-                    let unit = value_unit(tree, s, key);
-                    let mut cell = Cell::number(with_unit(shown, &unit), v.value);
+                    // No unit on any value for now (form 564-5, F1).
+                    let mut cell = Cell::number(shown, v.value);
                     cell.level = level_of_value(key, v.value);
                     row.push(cell);
                     if *has {
