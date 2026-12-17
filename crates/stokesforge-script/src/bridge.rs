@@ -595,7 +595,7 @@ pub(crate) fn fix_frames(
 /// (the same figure on every machine). Rides in the command of the edit.
 pub(crate) fn freeze_ranges(tree: &stokesforge_core::Tree, spec: &mut PlotSpec) {
     // The base of the graph (#634) rides in the same command.
-    stokesforge_render::pipeline::freeze_base(spec);
+    stokesforge_render_svg::freeze_base(spec);
     let measurer = stokesforge_render_svg::SvgTextMeasurer::default();
     let choice = stokesforge_render_svg::FontChoice::default();
     let _ = stokesforge_render_svg::freeze_auto_ranges(
