@@ -151,7 +151,9 @@ SHOT_PATHS=(crates assets manual/screenshots.json Cargo.lock
 # Tested commit and manual screenshots (#515), before the lock. Skipped when the branch is already
 # in the line (an earlier run merged it: this run only pushes or records).
 common="$(git rev-parse --path-format=absolute --git-common-dir)"
-stamp_ok() { [ -e "$common/sf-tested/$(git rev-parse "$branch")" ]; }
+# A full stamp `<sha>` or a short-run stamp `<sha>.doc` (documentation-only change, #619).
+stamp_ok() { [ -e "$common/sf-tested/$(git rev-parse "$branch")" ] || [ -e "$common/sf-tested/$(git rev-parse "$branch").doc" ]; }
+stamp_full() { [ -e "$common/sf-tested/$(git rev-parse "$branch")" ]; }
 stamp_refuse() { die "$branch (commit $(git rev-parse --short "$branch")) has no test stamp: run scripts/test-all.sh in ${wt:-its worktree}, then rerun"; }
 if [ -n "$branch" ] && ! git merge-base --is-ancestor "$branch" "$line"; then
     stamp_ok || stamp_refuse
@@ -238,6 +240,12 @@ if [ -z "$m" ]; then
         die "the merge of $branch failed; $line is unchanged"
     fi
     m="$(git rev-parse HEAD)"
+    # #619: M has the tree of the branch head. When that head passed the FULL run, M is a baseline
+    # for the short runs of later documentation-only branches.
+    if stamp_full; then
+        mkdir -p "$common/sf-tested"
+        : > "$common/sf-tested/$m"
+    fi
 fi
 
 delays="${SF_DELIVER_DELAYS:-2 4 8 16}"
