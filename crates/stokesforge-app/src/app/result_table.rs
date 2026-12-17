@@ -40,7 +40,7 @@ pub(super) fn result_table(ui: &mut egui::Ui, id: egui::Id, table: &ResultTable)
                 })
         })
         .collect();
-    egui::Grid::new(id.with("grid"))
+    let grid = egui::Grid::new(id.with("grid"))
         .striped(true)
         .show(ui, |ui| {
             for (column, header) in table.headers.iter().enumerate() {
@@ -60,22 +60,46 @@ pub(super) fn result_table(ui: &mut egui::Ui, id: egui::Id, table: &ResultTable)
                 ui.end_row();
             }
         });
+    // Copy All sits at the right edge of the table (trial 564-7): the title row
+    // reads this width on the next frame.
+    // The striped rows reach half an item spacing beyond the grid's rect.
+    let width = grid.response.rect.width() + ui.spacing().item_spacing.x * 0.5;
+    let key = grid_width_id(id);
+    let known: Option<f32> = ui.data(|d| d.get_temp(key));
+    if known.is_none_or(|old| (old - width).abs() > 0.5) {
+        ui.data_mut(|d| d.insert_temp(key, width));
+        ui.ctx().request_repaint();
+    }
+}
+
+fn grid_width_id(id: egui::Id) -> egui::Id {
+    id.with("grid-width")
 }
 
 /// The title of a table at the left and its "Copy All" button at the right
 /// (trial 564-1: above the table, not under it).
 pub(super) fn table_title_row(
     ui: &mut egui::Ui,
+    id: egui::Id,
     title: Option<egui::RichText>,
     table: &ResultTable,
     actions: &mut Vec<Action>,
 ) {
-    ui.horizontal(|ui| {
-        if let Some(title) = title {
-            ui.label(title);
+    // `id` is the one given to `result_table`: its grid width, remembered from
+    // the previous frame, is the width of this row (the first frame uses the
+    // whole width).
+    let width: Option<f32> = ui.data(|d| d.get_temp(grid_width_id(id)));
+    ui.scope(|ui| {
+        if let Some(width) = width.filter(|w| *w > 1.0) {
+            ui.set_max_width(width.min(ui.available_width()));
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            copy_all_button(ui, table, actions);
+        ui.horizontal(|ui| {
+            if let Some(title) = title {
+                ui.label(title);
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                copy_all_button(ui, table, actions);
+            });
         });
     });
 }

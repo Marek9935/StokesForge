@@ -144,6 +144,7 @@ fn values_panel(
             let table = values_table(tree, &form.series, &values);
             table_title_row(
                 ui,
+                id.with("zone"),
                 Some(theme::bold(tr!("analysis-results-zone"))),
                 &table,
                 actions,
@@ -220,8 +221,8 @@ pub(super) fn analysis_window(
         |_| {},
         |ui| {
             let full = ui.available_size();
-            #[cfg(test)]
             let content_rect = ui.max_rect();
+            let line_stroke = ui.visuals().widgets.noninteractive.bg_stroke;
             ui.horizontal_top(|ui| {
                 ui.allocate_ui_with_layout(
                     egui::vec2(FORM_WIDTH, full.y),
@@ -233,7 +234,14 @@ pub(super) fn analysis_window(
                             .show(ui, |ui| form_body(ui, id, form, &tree, &graphs));
                     },
                 );
-                ui.separator();
+                // The vertical line runs the whole height of the body, from the
+                // top of the window content down to the footer line it meets,
+                // and sits in the middle of the gap between the two columns.
+                // (The layout already puts one item spacing on each side.)
+                let (gap_rect, _) =
+                    ui.allocate_exact_size(egui::vec2(0.0, full.y), egui::Sense::hover());
+                ui.painter()
+                    .vline(gap_rect.center().x, content_rect.y_range(), line_stroke);
                 // The width that really remains after the form, which can be
                 // wider than `FORM_WIDTH` (#384): not a width computed as if it
                 // had exactly that size, which pushed the preview out of the
@@ -288,8 +296,15 @@ pub(super) fn analysis_window(
                             .inner;
                         ui.data_mut(|data| data.insert_temp(failed_id, result.issue.is_some()));
                         // A line between the preview and the results (trial 564-4),
-                        // like the one between the settings and the preview.
-                        ui.separator();
+                        // from the vertical line to the right edge of the window
+                        // content, like the footer line.
+                        let line_y = ui.cursor().top() + ui.spacing().item_spacing.y;
+                        ui.painter().hline(
+                            (gap_rect.center().x)..=content_rect.right(),
+                            line_y,
+                            line_stroke,
+                        );
+                        ui.add_space(ui.spacing().item_spacing.y * 2.0);
                         values_panel(ui, id, form, &result, &tree, actions);
                     },
                 );

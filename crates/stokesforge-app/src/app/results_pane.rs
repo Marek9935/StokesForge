@@ -307,7 +307,7 @@ fn detail(
     }) {
         ui.data_mut(|d| d.insert_temp(details_id, details));
     }
-    table_title_row(ui, None, &table, actions);
+    table_title_row(ui, id.with(("grid", calc_id.raw())), None, &table, actions);
     // RAW-SCROLL(#347): table, rows are the content: no end margin
     egui::ScrollArea::both()
         .id_salt(id.with(("table", calc_id.raw())))
