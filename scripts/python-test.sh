@@ -16,6 +16,11 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$REPO_ROOT/scripts/python-env.sh"
 
 cd "$REPO_ROOT"
+# The uv tests of the extensions (#638) need the vendored uv (scripts/uv-vendor.sh)
+# and the network; without the binary they print that they are skipped.
+if [[ -z "${STOKESFORGE_UV:-}" && -x "$REPO_ROOT/vendor/uv/uv" ]]; then
+    export STOKESFORGE_UV="$REPO_ROOT/vendor/uv/uv"
+fi
 # One invocation per crate rather than a single `-p A -p B`: each has its own
 # `python` feature, and `set -e` stops everything as soon as one fails.
 cargo test -p stokesforge-python --features python "$@"
