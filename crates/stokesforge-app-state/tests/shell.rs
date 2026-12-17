@@ -10800,6 +10800,74 @@ fn saving_during_a_heavy_recalculation_clears_the_unsaved_mark() {
     assert!(state.take_quit_ready());
 }
 
+// -- Layout-only change (#632) --
+
+/// Moves the first top-level window; returns nothing, the state is refreshed.
+fn move_a_window(session: &Session, state: &mut AppState) {
+    let node = state.tree().node(state.tree().root()).unwrap().children()[0];
+    session
+        .handle()
+        .set_window_geometry(
+            node,
+            stokesforge_session::WindowGeometry {
+                x: 11.0,
+                y: 22.0,
+                width: 410.0,
+                height: 310.0,
+                view: None,
+            },
+        )
+        .unwrap();
+    state.refresh();
+}
+
+/// A layout-only change asks nothing when quitting, and shows no mark.
+#[test]
+fn a_layout_only_change_does_not_ask_to_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let (session, mut state) = start_demo(dir.path());
+    state.dispatch(Action::Save);
+    move_a_window(&session, &mut state);
+    assert!(!state.window_title().contains('•'));
+    state.dispatch(Action::Quit {
+        pending_edits: false,
+    });
+    assert!(state.unsaved_pending().is_none());
+    assert!(state.take_quit_ready());
+}
+
+/// A layout change plus a model change still asks.
+#[test]
+fn a_layout_change_with_a_model_change_still_asks() {
+    let dir = tempfile::tempdir().unwrap();
+    let (session, mut state) = start_demo(dir.path());
+    state.dispatch(Action::Save);
+    move_a_window(&session, &mut state);
+    state.dispatch(Action::AddGraph);
+    state.dispatch(Action::Quit {
+        pending_edits: false,
+    });
+    assert!(state.unsaved_pending().is_some());
+}
+
+/// Ctrl+S after a layout-only change writes the layout: reopening restores it.
+#[test]
+fn saving_after_a_layout_only_change_writes_the_layout() {
+    let dir = tempfile::tempdir().unwrap();
+    let (session, mut state) = start_demo(dir.path());
+    state.dispatch(Action::Save);
+    move_a_window(&session, &mut state);
+    state.dispatch(Action::Save);
+    let node = state.tree().node(state.tree().root()).unwrap().children()[0];
+    let file = dir.path().join("projet.stf");
+    let (_, geometries) = stokesforge_persistence::load_with_geometries(&file).expect("reload");
+    let geometry = geometries
+        .iter()
+        .find(|(_, g)| (g.x - 11.0).abs() < 1e-9)
+        .map(|(_, g)| g.width);
+    assert_eq!(geometry, Some(410.0), "node {node:?}");
+}
+
 // -- Death of the session actor (#310) --
 
 /// The actor dies: a single blocking alert, a readable rescue copy
