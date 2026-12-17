@@ -23,33 +23,65 @@ use stokesforge_app_state::tr;
 use crate::icons::{icon_button, Icon, IconRole};
 use crate::theme;
 
-/// Draws `table` as a grid and answers its copy gestures.
+/// Draws `table` as a grid and answers its copy gestures. The copy icons have
+/// their own column right of each value column, so they line up (trial 564-1).
 pub(super) fn result_table(ui: &mut egui::Ui, id: egui::Id, table: &ResultTable) {
     let width = table.headers.len();
+    // A value column (not a name, not an uncertainty) carries copy icons.
+    let has_icons: Vec<bool> = (0..width)
+        .map(|column| {
+            let uncertainty = table.headers[column].starts_with('±');
+            !uncertainty
+                && table.rows.iter().any(|row| {
+                    matches!(
+                        row.get(column).map(|c| &c.kind),
+                        Some(CellKind::Number { .. })
+                    )
+                })
+        })
+        .collect();
     egui::Grid::new(id.with("grid"))
         .striped(true)
         .show(ui, |ui| {
             for (column, header) in table.headers.iter().enumerate() {
                 let rich = theme::table_header(header.as_str());
                 cell_label(ui, rich, column + 1 == width, None);
+                if has_icons[column] {
+                    ui.label("");
+                }
             }
             ui.end_row();
-            for row in &table.rows {
+            for (row_index, row) in table.rows.iter().enumerate() {
                 for (column, cell) in row.iter().enumerate() {
                     let last = column + 1 == row.len();
-                    let uncertainty = table
-                        .headers
-                        .get(column)
-                        .is_some_and(|h| h.starts_with('±'));
-                    draw_cell(ui, cell, last, !uncertainty);
+                    let icon = has_icons.get(column).copied().unwrap_or(false);
+                    draw_cell(ui, id.with((row_index, column)), cell, last, icon);
                 }
                 ui.end_row();
             }
         });
 }
 
+/// The title of a table at the left and its "Copy All" button at the right
+/// (trial 564-1: above the table, not under it).
+pub(super) fn table_title_row(
+    ui: &mut egui::Ui,
+    title: Option<egui::RichText>,
+    table: &ResultTable,
+    actions: &mut Vec<Action>,
+) {
+    ui.horizontal(|ui| {
+        if let Some(title) = title {
+            ui.label(title);
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            copy_all_button(ui, table, actions);
+        });
+    });
+}
+
 /// The "Copy All" button of a table: pushes [`Action::CopyResultTable`].
-pub(super) fn copy_all_button(ui: &mut egui::Ui, table: &ResultTable, actions: &mut Vec<Action>) {
+fn copy_all_button(ui: &mut egui::Ui, table: &ResultTable, actions: &mut Vec<Action>) {
     if table.is_empty() {
         return;
     }
@@ -65,13 +97,23 @@ pub(super) fn copy_all_button(ui: &mut egui::Ui, table: &ResultTable, actions: &
     }
 }
 
-fn draw_cell(ui: &mut egui::Ui, cell: &Cell, last: bool, icon: bool) {
+/// How long the copy icon shows a check mark after a click (trial 564-1: the
+/// click gave no visual answer).
+const COPIED_FEEDBACK_SECS: f64 = 1.0;
+
+fn draw_cell(ui: &mut egui::Ui, id: egui::Id, cell: &Cell, last: bool, icon: bool) {
     match &cell.kind {
         CellKind::Empty => {
-            cell_label(ui, egui::RichText::new(""), last, None);
+            cell_label(ui, egui::RichText::new(""), last && !icon, None);
+            if icon {
+                ui.label("");
+            }
         }
         CellKind::Text(text) => {
-            cell_label(ui, egui::RichText::new(text.as_str()), last, None);
+            cell_label(ui, egui::RichText::new(text.as_str()), last && !icon, None);
+            if icon {
+                ui.label("");
+            }
         }
         CellKind::Number { shown, exact } => {
             let rich = if cell.level.is_warning() {
@@ -80,22 +122,34 @@ fn draw_cell(ui: &mut egui::Ui, cell: &Cell, last: bool, icon: bool) {
             } else {
                 egui::RichText::new(shown.as_str())
             };
-            ui.horizontal(|ui| {
-                let hover = hover_text(cell, *exact);
-                cell_label(ui, rich, last && !icon, Some((*exact, hover)));
-                if icon
-                    && icon_button(
-                        ui,
-                        Icon::Copy,
-                        IconRole::Neutral,
-                        tr!("results-copy-value", "hint"),
-                    )
-                    .clicked()
-                {
-                    copy_bare(ui.ctx(), *exact);
-                }
-            });
+            let hover = hover_text(cell, *exact);
+            cell_label(ui, rich, last && !icon, Some((*exact, hover)));
+            if icon {
+                copy_icon(ui, id, *exact);
+            }
         }
+    }
+}
+
+/// The copy icon of a value; after a click it shows a check mark for
+/// [`COPIED_FEEDBACK_SECS`].
+fn copy_icon(ui: &mut egui::Ui, id: egui::Id, exact: f64) {
+    let now = ui.input(|i| i.time);
+    let copied_at: Option<f64> = ui.data(|d| d.get_temp(id.with("copied")));
+    let recent = copied_at.is_some_and(|t| now - t < COPIED_FEEDBACK_SECS);
+    let (icon, hint) = if recent {
+        (Icon::Check, tr!("results-copy-value", "done"))
+    } else {
+        (Icon::Copy, tr!("results-copy-value", "hint"))
+    };
+    if icon_button(ui, icon, IconRole::Neutral, hint).clicked() {
+        copy_bare(ui.ctx(), exact);
+        ui.data_mut(|d| d.insert_temp(id.with("copied"), now));
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs_f64(COPIED_FEEDBACK_SECS));
+    } else if recent {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs_f64(COPIED_FEEDBACK_SECS));
     }
 }
 

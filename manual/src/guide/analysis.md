@@ -105,8 +105,10 @@ Under the preview, the window shows the computed values live, in the **Results**
 To copy:
 
 - Select with the mouse, as in any text. The tabs between the cells are kept, so the selection pastes as a table in Excel.
-- Double-click a value, or click the copy icon beside it (**Copy the exact value**): the number alone, with a dot and all its digits, without unit or uncertainty.
-- **Copy All** copies the headers and the exact values. It pastes as a real table in Excel and Word.
+- Double-click a value, or click the copy icon right of it (**Copy the exact value**): the number alone, with a dot and all its digits, without unit or uncertainty. The icon turns into a check mark for a moment.
+- **Copy All**, at the top right of the table, copies the headers and the exact values. It pastes as a real table in Excel and Word.
+
+A value keeps at most 6 significant digits, and its uncertainty is rounded to the same decimal.
 
 | Setting | Effect |
 |---|---|
@@ -415,7 +417,7 @@ Only one such window is open at a time: clicking the Results cell of another col
 
 When a workbook holds an analysis that produces values (fit, integral, peaks, reconvolution, deconvolution), or when original data were replaced, a **Results** pane appears under the sheet. Corrections, baselines and smoothing are not listed, except for the **Restore Original Data** entry of a correction that replaced original data. It is collapsed by default, as a banner with the count, for example **Results (3)**. Use the arrow (<img class="icon" src="../images/icons/caret-right.neutral.svg" alt=""> **Show the results**, <img class="icon" src="../images/icons/caret-down.neutral.svg" alt=""> **Hide the results**) to show or hide it.
 
-When open, the pane has a list of analyses on the left and the detail on the right. The detail has one row per series and one column per value, each value followed by its **±** column when it has an uncertainty; the R² of a fit comes first. The values use the same copy gestures as the results zone, and **Copy All** copies the whole table. The buttons **This sheet** and **Workbook** choose whether the list shows the current sheet or the whole workbook.
+When open, the pane has a list of analyses on the left and the detail on the right. The detail is laid out like the results zone of the analysis window: one row per value, one column per series, each followed by its **±** column when it has an uncertainty; the R² of a fit comes first. It shows the main values only: R² and parameters of a fit, areas and their bounds, center, height and area of each peak, the decay times and amplitudes of a lifetime. **Details** shows every value. The values use the same copy gestures as the results zone, and **Copy All** copies the table as shown. The buttons **This sheet** and **Workbook** choose whether the list shows the current sheet or the whole workbook.
 
 Each row of the list names the method and the place where it ran. An out-of-date analysis is marked `(out of date)`. For the selected analysis, the pane has **Edit Calculation…**, **Recalculate** and **Delete Calculation…**, which do the same as the column menu. For a correction that replaced original data, it shows the settings, the reference used (**Reference: …**) and the button **Restore Original Data**.
 

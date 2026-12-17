@@ -17,11 +17,11 @@ use super::analysis_handles::select_calculation;
 use super::empty_state::empty_state;
 use super::form::{choice, ChoiceOption};
 use super::list_row::list_row;
-use super::result_table::{copy_all_button, result_table};
+use super::result_table::{result_table, table_title_row};
 use crate::icons::{icon_button, Icon, IconRole};
 use crate::theme;
 use stokesforge_app_state::analysis::{kind_title, reference_label, series_label};
-use stokesforge_app_state::result_table::series_table;
+use stokesforge_app_state::result_table::{brief_series_table, series_table};
 use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_app_state::tr;
 
@@ -293,14 +293,29 @@ fn detail(
         ui.label(crate::theme::dimmed_text(tr!("results-no-values")));
         return;
     }
-    let table = series_table(state.tree(), &calc.series, &calc.results);
+    // Brief by default; Details shows every value (form 564-6). Copy All copies
+    // the table as shown.
+    let details_id = id.with(("details", calc_id.raw()));
+    let mut details: bool = ui.data(|d| d.get_temp(details_id)).unwrap_or(false);
+    let table = if details {
+        series_table(state.tree(), &calc.series, &calc.results)
+    } else {
+        brief_series_table(state.tree(), &calc.series, &calc.results)
+    };
+    if ui
+        .checkbox(&mut details, tr!("results-details"))
+        .on_hover_text(tr!("results-details", "hint"))
+        .changed()
+    {
+        ui.data_mut(|d| d.insert_temp(details_id, details));
+    }
+    table_title_row(ui, None, &table, actions);
     // RAW-SCROLL(#347): table, rows are the content: no end margin
     egui::ScrollArea::both()
         .id_salt(id.with(("table", calc_id.raw())))
         .auto_shrink([false, false])
         .show(ui, |ui| {
             result_table(ui, id.with(("grid", calc_id.raw())), &table);
-            copy_all_button(ui, &table, actions);
         });
 }
 
@@ -366,7 +381,7 @@ fn correction_settings(ui: &mut egui::Ui, operation: &stokesforge_analysis::ops:
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_support::{click, context, frame_of, painted, text_exact, texts};
+    use super::super::test_support::{click, context, frame_of, image, painted, text_exact, texts};
     use super::*;
     use stokesforge_app_state::analysis::{value_label, Preset};
     use stokesforge_core::{Column, ColumnMeta, ColumnRole, Project};
@@ -533,9 +548,14 @@ mod tests {
         let (session, state, book, sheet) = bench();
         let mut actions = Vec::new();
         open_pane(&ctx, book);
-        frame(&ctx, &state, book, sheet, &mut actions);
-        let output = frame(&ctx, &state, book, sheet, &mut actions);
-        let copy = text_exact(&texts(&output.shapes), &tr!("results-copy-all")).center;
+        // Same frame size as `click`: Copy All sits at the right edge.
+        let mut shapes = Vec::new();
+        for _ in 0..2 {
+            shapes = image(&ctx, Vec::new(), |ui| {
+                results_pane(ui, &state, &mut actions, book, sheet)
+            });
+        }
+        let copy = text_exact(&texts(&shapes), &tr!("results-copy-all")).center;
         click(&ctx, copy, egui::PointerButton::Primary, |ui| {
             results_pane(ui, &state, &mut actions, book, sheet)
         });
@@ -546,8 +566,12 @@ mod tests {
             panic!("{actions:?}");
         };
         let header = value_label("area.total", None);
-        assert!(text.lines().next().unwrap().contains(&header), "{text:?}");
-        assert!(html.contains(&format!("<th>{header}</th>")));
+        // One row per value: the value name starts a row.
+        assert!(
+            text.lines().any(|l| l.starts_with(&format!("{header}\t"))),
+            "{text:?}"
+        );
+        assert!(html.contains(&header));
         session.shutdown().unwrap();
     }
 

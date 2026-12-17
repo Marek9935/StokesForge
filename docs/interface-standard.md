@@ -445,6 +445,9 @@ History: #223.
     changed;
   - with uncertainty: uncertainty to 2 significant digits, value to the
     same decimal (`12.346 ± 0.052`); without uncertainty: 3 digits;
+  - in a table of results (analysis window zone, Results pane, results of
+    a column; #564): at most 6 significant digits, the uncertainty rounded
+    to the same decimal; without uncertainty: 6 digits (`TABLE_DIGITS`);
   - exact value of a result in a hover tooltip; **Ctrl+C always copies
     the exact value**, with a dot.
 - **Where**: `format_results` (3 digits: Results panel, preview tooltip),

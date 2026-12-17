@@ -254,67 +254,53 @@ pub fn values_table(tree: &Tree, series: &[SeriesRef], values: &[SeriesValues<'_
     ResultTable { headers, rows }
 }
 
-/// The table of a calculation: one row per series, one column per value
-/// (`R²` first), each followed by its uncertainty column when a series has one.
+/// The table of a kept calculation (Results pane, results of a column): the same
+/// layout as the live zone of the analysis window, one row per value and one
+/// column per series (trial 564-2: one row per series did not fit).
 pub fn series_table(tree: &Tree, series: &[SeriesRef], results: &[SeriesResult]) -> ResultTable {
-    let mut keys: Vec<(String, Option<usize>)> = Vec::new();
-    for result in results {
-        for v in &result.values {
-            let key = (v.key.clone(), v.index);
-            if !keys.contains(&key) {
-                keys.push(key);
-            }
-        }
-    }
-    keys.sort_by_key(|(key, _)| key != crate::r_squared::R_SQUARED_KEY);
-    let find = |rank: usize, key: &str, index: Option<usize>| {
-        results
-            .get(rank)
-            .and_then(|r| r.values.iter().find(|v| v.key == key && v.index == index))
-    };
-    let mut headers = vec![String::new()];
-    let mut with_error = Vec::new();
-    for (key, index) in &keys {
-        let has = (0..series.len()).any(|rank| {
-            find(rank, key, *index)
-                .is_some_and(|v| v.error.is_some_and(|e| e.is_finite() && e > 0.0))
-        });
-        let label = value_label(key, *index);
-        headers.push(label.clone());
-        if has {
-            headers.push(tr!("results-header-uncertainty-of", name = label.as_str()));
-        }
-        with_error.push(has);
-    }
-    let mut rows = Vec::new();
-    for (rank, s) in series.iter().enumerate() {
-        let mut row = vec![Cell::text(series_label(tree, s))];
-        for ((key, index), has) in keys.iter().zip(&with_error) {
-            match find(rank, key, *index) {
-                Some(v) => {
-                    let (shown, error) = format_value_and_uncertainty(v.value, v.error);
-                    // No unit on any value for now (form 564-5, F1).
-                    let mut cell = Cell::number(shown, v.value);
-                    cell.level = level_of_value(key, v.value);
-                    row.push(cell);
-                    if *has {
-                        row.push(match (error, v.error) {
-                            (Some(text), Some(e)) => Cell::number(text, e.abs()),
-                            _ => Cell::empty(),
-                        });
-                    }
-                }
-                None => {
-                    row.push(Cell::empty());
-                    if *has {
-                        row.push(Cell::empty());
-                    }
-                }
-            }
-        }
-        rows.push(row);
-    }
-    ResultTable { headers, rows }
+    let values: Vec<SeriesValues<'_>> = results.iter().map(SeriesValues::Ready).collect();
+    values_table(tree, series, &values)
+}
+
+/// The brief version of [`series_table`] (Results pane, trial 564-3 and form
+/// 564-6): the values a reader needs without opening the calculation. Fits keep
+/// R² and their parameters with ±; integrals keep everything (areas and their
+/// bounds); peaks keep center, height and area; lifetimes keep their taus and
+/// amplitudes. A key not listed here stays visible.
+pub fn brief_series_table(
+    tree: &Tree,
+    series: &[SeriesRef],
+    results: &[SeriesResult],
+) -> ResultTable {
+    let brief: Vec<SeriesResult> = results
+        .iter()
+        .map(|r| SeriesResult {
+            values: r
+                .values
+                .iter()
+                .filter(|v| is_in_brief(&v.key))
+                .cloned()
+                .collect(),
+            ..r.clone()
+        })
+        .collect();
+    series_table(tree, series, &brief)
+}
+
+/// Is the value `key` part of the brief table?
+pub fn is_in_brief(key: &str) -> bool {
+    const LEFT_OUT: &[&str] = &[
+        "stat.points",
+        "stat.reduced_chi2",
+        "stat.dof",
+        "stat.noise_ratio",
+        "peak.fwhm",
+        "peak.fwhm_gauss",
+        "peak.fwhm_lorentz",
+        "peak.area_percent",
+    ];
+    const LEFT_OUT_FAMILIES: &[&str] = &["count.", "baseline.", "background."];
+    !LEFT_OUT.contains(&key) && !LEFT_OUT_FAMILIES.iter().any(|f| key.starts_with(f))
 }
 
 /// Does the window of this family show a live results zone? Corrections,
@@ -473,5 +459,35 @@ mod tests {
         assert_eq!(bare_number(f64::NAN), "");
         assert_eq!(Cell::number("0.300", 0.1 + 0.2).exact(), Some(0.1 + 0.2));
         assert_eq!(Cell::text("x").exact(), None);
+    }
+
+    #[test]
+    fn the_brief_table_keeps_the_main_values() {
+        for kept in [
+            "stat.r_squared",
+            "param.tau",
+            "area",
+            "area.from",
+            "area.total",
+            "peak.center",
+            "peak.height",
+            "peak.area",
+            "stat.tau_amplitude",
+        ] {
+            assert!(is_in_brief(kept), "{kept}");
+        }
+        for left in [
+            "stat.points",
+            "stat.dof",
+            "stat.reduced_chi2",
+            "stat.noise_ratio",
+            "peak.fwhm",
+            "peak.area_percent",
+            "background.y0",
+            "baseline.slope",
+            "count.window",
+        ] {
+            assert!(!is_in_brief(left), "{left}");
+        }
     }
 }

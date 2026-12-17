@@ -20,7 +20,7 @@ use super::dialogs::{
     InteractiveSize, PlainSize,
 };
 use super::form::{toggle_texts, ChoiceOption};
-use super::result_table::{copy_all_button, result_table};
+use super::result_table::{result_table, table_title_row};
 use crate::theme;
 use stokesforge_app_state::analysis::{
     issue_message, kind_title, AnalysisForm, Category, PreviewTool,
@@ -142,9 +142,13 @@ fn values_panel(
                 return;
             }
             let table = values_table(tree, &form.series, &values);
-            ui.label(theme::bold(tr!("analysis-results-zone")));
+            table_title_row(
+                ui,
+                Some(theme::bold(tr!("analysis-results-zone"))),
+                &table,
+                actions,
+            );
             result_table(ui, id.with("zone"), &table);
-            copy_all_button(ui, &table, actions);
             ui.add_space(theme::SPACE_ITEM);
             for line in input_lines(form, tree) {
                 ui.label(line);
@@ -394,7 +398,7 @@ pub(super) fn analysis_replace_window(
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_support::{click, context, frame_of, painted, text_exact, texts};
+    use super::super::test_support::{click, context, frame_of, image, painted, text_exact, texts};
     use super::*;
     use stokesforge_analysis::model::Model;
     use stokesforge_app_state::analysis::Preset;
@@ -682,11 +686,27 @@ mod tests {
         let (session, state, _sheet, ids) = bench();
         let fit = form_of(&ids, &Preset::Integrate);
         let result = outcome(vec![], vec![("area.total", 21.5, Some(0.5))]);
-        zone(&ctx, &state, &fit, &result, Vec::new());
-        let (shown, _) = zone(&ctx, &state, &fit, &result, Vec::new());
-        let button = text_exact(&texts(&shown.shapes), &tr!("results-copy-all")).center;
         let mut actions = Vec::new();
         let tree = state.tree().clone();
+        // Same frame size as `click`: Copy All sits at the right edge.
+        let mut shapes = Vec::new();
+        for _ in 0..2 {
+            shapes = image(&ctx, Vec::new(), |ui| {
+                values_panel(
+                    ui,
+                    egui::Id::new("zone-test"),
+                    &fit,
+                    &result,
+                    &tree,
+                    &mut Vec::new(),
+                );
+            });
+        }
+        let shown = egui::FullOutput {
+            shapes,
+            ..Default::default()
+        };
+        let button = text_exact(&texts(&shown.shapes), &tr!("results-copy-all")).center;
         click(&ctx, button, egui::PointerButton::Primary, |ui| {
             values_panel(
                 ui,
