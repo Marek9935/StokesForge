@@ -80,7 +80,7 @@ fn imports_a_jasco_file_with_the_model_chosen_from_its_content() {
         .unwrap();
     assert_eq!(first.meta().role, stokesforge_core::ColumnRole::X);
     assert_eq!(first.len(), 6);
-    assert!(first.meta().import_source.is_some(), "source remembered");
+    assert!(first.meta().imported, "marked as imported");
 }
 
 /// A named old template still works.
@@ -248,7 +248,7 @@ fn an_origin_project_keeps_books_names_units_roles_and_horiba_metadata() {
     // from the stored ones (#556): it keeps its values and the note.
     assert_eq!(y.comment, "first run; Origin formula: col(A)*0.5+1");
     assert!(y.formula.is_none());
-    assert!(y.import_source.is_none());
+    assert!(!y.imported);
     assert!(
         y.file_metadata
             .iter()

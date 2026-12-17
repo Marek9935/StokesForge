@@ -63,7 +63,7 @@ pub fn fixture_project() -> Project {
                 file_metadata: Vec::new(),
                 original_header: Vec::new(),
                 note: String::new(),
-                import_source: None,
+                imported: false,
                 extension_notes: [(
                     "Smoothing".to_string(),
                     [
@@ -144,7 +144,7 @@ pub fn fixture_project() -> Project {
                 file_metadata: Vec::new(),
                 original_header: Vec::new(),
                 note: String::new(),
-                import_source: None,
+                imported: false,
                 extension_notes: Default::default(),
             },
         )
@@ -459,77 +459,6 @@ pub fn non_trivial_spec(
         text_font: "Fira Sans".to_string(),
         text_scale: Some(1.25),
         ..PlotSpec::empty("Mesure du 11/09").with_panels(vec![panel_a, panel_b])
-    }
-}
-
-/// A recipe in which every field differs from its default value: a field
-/// forgotten by the file mirror would come back to its default value and
-/// make the equality fail (S2, #323).
-pub fn recipe_non_default() -> stokesforge_import::recipe::ImportRecipe {
-    use stokesforge_import::recipe::*;
-    ImportRecipe {
-        name: "Spectro".into(),
-        separator: Separator::FixedWidth(vec![4, 9, 15]),
-        decimal: DecimalStyle::Comma,
-        header: HeaderSkip::UntilMarker("[DATA]".into()),
-        footer_skip_lines: 3,
-        has_column_header_row: false,
-        name_source: NameSource::HeaderKey("TITLE".into()),
-        header_layout: HeaderLayout {
-            main_header_lines: 2,
-            subheader_lines: 4,
-            auto_detect: true,
-        },
-        subheader_roles: SubheaderRoles {
-            long_name: Some(SubheaderLineRange { from: 1, to: 2 }),
-            unit: Some(SubheaderLineRange::single(3)),
-            comment: Some(SubheaderLineRange { from: 4, to: 5 }),
-            x_prime: Some(SubheaderLineRange::single(6)),
-            same_line_name_unit: true,
-            join_lines: true,
-        },
-        skip_chars: 5,
-        preview_lines: 33,
-        data_end: DataEnd::Marker("END".into()),
-        keep_header_metadata: false,
-        keep_footer_metadata: true,
-        excluded_metadata: vec!["SERIAL".into(), "DATE".into()],
-        column_roles: vec![ColumnRoleChoice::X, ColumnRoleChoice::YError],
-        thousands: Some('\''),
-        date_order: DateOrder::MonthFirst,
-        missing_tokens: vec!["n/a".into()],
-        comment_prefix: "#".into(),
-        skip_data_rows: 7,
-        encoding: Encoding::Utf16Be,
-        auto_match: AutoMatch {
-            extensions: vec!["asc".into()],
-            name_contains: "sp".into(),
-            content_contains: "JASCO".into(),
-        },
-        column_kinds: vec![ColumnKind::Text, ColumnKind::DateTime],
-        import_mode: ImportMode::AddRows,
-        files_layout: FilesLayout::SharedX,
-        block_split: BlockSplit::BeforeLine("XYDATA".into()),
-        main_until_marker: Some("XYDATA".into()),
-        header_props: vec![
-            HeaderProp {
-                key: "XUNITS".into(),
-                field: PropField::Units,
-                target: PropTarget::X,
-                short_unit: true,
-            },
-            HeaderProp {
-                key: "TITLE".into(),
-                field: PropField::LongName,
-                target: PropTarget::All,
-                short_unit: false,
-            },
-        ],
-        skip_text_rows: true,
-        format: FileFormat::Jcamp,
-        name_unit_slash: true,
-        strip_unit_brackets: true,
-        sheet_name_from_file: true,
     }
 }
 

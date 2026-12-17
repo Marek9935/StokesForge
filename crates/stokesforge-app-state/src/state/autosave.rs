@@ -248,11 +248,11 @@ impl AppState {
     }
 
     /// The revisions of the project as it is now.
+    ///
+    /// The second term stays 0: a layout-only change (#632) is no reason to
+    /// leave a copy that would be offered at the next start.
     fn autosave_revisions(&self) -> (u64, u64) {
-        (
-            self.snapshot.revision.max(self.applied_revision),
-            self.snapshot.geometry_revision,
-        )
+        (self.snapshot.revision.max(self.applied_revision), 0)
     }
 
     /// The project has just been saved, loaded or replaced: there is nothing

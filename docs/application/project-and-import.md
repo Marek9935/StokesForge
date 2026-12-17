@@ -171,8 +171,7 @@ go to the Project Manager folder (the same default as the window). `Action::Impo
 sheets in one `MacroKind::Import` group (one
 history entry, one undo); a name the model would refuse (invalid, or already a
 sibling's, case aside) is not sent: the object keeps its automatic name and
-nothing is said. Origin columns have no import source, so Refresh from Source
-stays greyed for them. A formula column is created with its values first, then given its formula. `OriginFileView::partial` (from `OriginProject::partial`, an `.opju` read as far as it goes) makes the chooser print the `origin-import-partial` orange note under that file name (S-R18), and, after the import, an orange status line (`status-import-origin-partial`). Sheets left without a name by a partial read are `Sheet1`, `Sheet2`… (set by `assemble`). Reopen Last Import after an Origin import undoes it (if
+nothing is said. A formula column is created with its values first, then given its formula. `OriginFileView::partial` (from `OriginProject::partial`, an `.opju` read as far as it goes) makes the chooser print the `origin-import-partial` orange note under that file name (S-R18), and, after the import, an orange status line (`status-import-origin-partial`). Sheets left without a name by a partial read are `Sheet1`, `Sheet2`… (set by `assemble`). Reopen Last Import after an Origin import undoes it (if
 still on top) and reopens the chooser on the same parsed files, ticks, layouts and
 folder (the Import window gets its folder back the same way); the
 most recent import, text or Origin, decides between wizard and chooser.
@@ -413,13 +412,10 @@ creates one sheet per block (`fichier_1`, `fichier_2`…) or spreads them
 according to `FilesLayout`. The preview shows the first block and the number of
 blocks.
 
-**Refresh.** Each imported column keeps its source
-(`ColumnMeta::import_source`: path, recipe as JSON in the template, column
-index; in the `.stf` file, the recipe has its own types, `docs/persistence.md`).
-"File › Import › Refresh from Source" (`Action::RefreshFromSource`)
-rereads the files **with the stored recipe, without running the detector**, and rewrites the values **in place**. It is not promised to reproduce an import from one version to the next (a newer reader may read the same recipe differently; `docs/persistence.md`). The columns keep their
-identity, the graphs stay valid. The rows of the sheet follow the longest of the
-new contents; they shrink only if all the columns are refreshed.
+**No refresh (#633).** A column does not remember its file: there is no
+Refresh from Source. `ColumnMeta::imported` only marks the column as imported
+(it drives the "Raw Data" rename; `docs/persistence.md`). To read a file again,
+use Reopen Last Import or import it again.
 
 ### Drag and drop: the window backend
 
