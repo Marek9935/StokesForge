@@ -202,7 +202,7 @@ const ORDER=['🟦','🟩','🟧','🟪','🟥','🟨'];
 const STATES=[['questions','Questions'],['code','Code'],['essai','Essai'],['fusion','Fusion']];
 const $=id=>document.getElementById(id);
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
-let S=null,etag=null,timer=null,openBack=null,askWithdraw=null,failed=false;
+let S=null,etag=null,timer=null,pollMs=2000,openBack=null,askWithdraw=null,failed=false;
 const drafts={};
 const imgDrafts={};   // per trial entry: {names:[sent or uploaded], busy:n uploads in flight, lines:[refusals]}; survives the re-render
 function store(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v);}catch(e){return null;}}
@@ -334,7 +334,7 @@ async function sendBuild(patch){
     const r=await fetch('/api/build-mode',{method:'POST',headers:{'X-Suivi':'1','Content-Type':'application/json'},body:JSON.stringify(patch)});
     if(!r.ok)throw new Error(r.status);
   }catch(e){$('sub').textContent='Mode de build inchangé : réessaie dans un instant.';}
-  etag=null;load();
+  etag=null;pollMs=2000;load();
 }
 /*CARDLINE-START*/
 const isSettled=x=>!!(x&&x.settled&&typeof x.settled==='object');   // a retour the agent or the user filed as handled (#496)
@@ -874,7 +874,8 @@ if(location.hash)applyHash();
 async function load(){
   try{
     const r=await fetch('/api/state',{headers:etag?{'If-None-Match':etag}:{}});
-    if(r.status===304){failed=false;return;}
+    if(r.status===304){failed=false;pollMs=Math.min(pollMs*1.5,10000);return;}
+    pollMs=2000;
     if(!r.ok)throw new Error(r.status);
     etag=r.headers.get('ETag');S=await r.json();failed=false;
     // Do not rebuild under a textarea the user is typing in.
@@ -891,7 +892,7 @@ async function send(x,patch,onOk){
     if(!r.ok)throw new Error(r.status);
     if(onOk)onOk();
   }catch(e){$('sub').textContent=(patch.idea&&String(e.message)==='400')?'Ce serveur ne connaît pas encore « OK + idée » : relance le serveur (systemctl --user restart stokesforge-suivi).':'Pas enregistré : réessaie dans un instant.';ok=false;}
-  etag=null;load();
+  etag=null;pollMs=2000;load();
   return ok;
 }
 async function settleTest(x){
@@ -899,7 +900,7 @@ async function settleTest(x){
     const r=await fetch('/api/tests/'+encodeURIComponent(x.id),{method:'POST',headers:{'X-Suivi':'1','Content-Type':'application/json'},body:JSON.stringify({settle:true})});
     if(!r.ok)throw new Error(r.status);
   }catch(e){$('sub').textContent='Pas classé : le retour a peut-être changé, réessaie dans un instant.';}
-  etag=null;load();
+  etag=null;pollMs=2000;load();
 }
 async function withdrawForm(q){
   askWithdraw=null;
@@ -907,7 +908,7 @@ async function withdrawForm(q){
     const r=await fetch('/api/qcm/'+encodeURIComponent(q.id)+'/withdraw',{method:'POST',headers:{'X-Suivi':'1','Content-Type':'application/json'},body:'{}'});
     if(!r.ok)throw new Error(r.status);
   }catch(e){$('sub').textContent='Formulaire non retiré : il est peut-être déjà fini ou retiré, ou le serveur ne répond pas.';}
-  etag=null;load();
+  etag=null;pollMs=2000;load();
 }
 function mergeRefusal(status,text){
   if(status===409&&/not prepared|no stored message/.test(text||''))return 'Fusion non lancée : l’agent n’a pas encore préparé la fusion.';
@@ -920,16 +921,18 @@ async function askMerge(n){
     const r=await fetch('/api/issue/'+encodeURIComponent(n)+'/merge',{method:'POST',headers:{'X-Suivi':'1','Content-Type':'application/json'},body:'{}'});
     if(!r.ok){$('sub').textContent=mergeRefusal(r.status,await r.text());}
   }catch(e){$('sub').textContent=mergeRefusal(0,'');}
-  etag=null;load();
+  etag=null;pollMs=2000;load();
 }
-function startPolling(){if(timer==null)timer=setInterval(load,2000);}
-function stopPolling(){if(timer!=null){clearInterval(timer);timer=null;}}
+/* Adaptive polling (#642): 2 s after a change or an action, backing off x1.5 to 10 s while nothing changes. */
+async function pollTick(){timer=null;await load();if(document.visibilityState==='visible')timer=setTimeout(pollTick,pollMs);}
+function startPolling(){if(timer==null){pollMs=2000;timer=setTimeout(pollTick,pollMs);}}
+function stopPolling(){if(timer!=null){clearTimeout(timer);timer=null;}}
 document.addEventListener('visibilitychange',()=>{
-  if(document.visibilityState==='visible'){etag=null;load();startPolling();}else stopPolling();
+  if(document.visibilityState==='visible'){etag=null;pollMs=2000;load();startPolling();}else stopPolling();
 });
 $('bauto').onchange=()=>sendBuild({auto:$('bauto').checked});
 setInterval(()=>{if(document.visibilityState==='visible')renderBuild();},30000);
-$('refresh').onclick=()=>{etag=null;load();};
+$('refresh').onclick=()=>{etag=null;pollMs=2000;load();};
 load();
 if(document.visibilityState==='visible')startPolling();
 </script>
