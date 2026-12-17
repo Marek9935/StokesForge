@@ -1431,6 +1431,41 @@ Crates and files:
   settings and the columns, returning values, no hidden state (the host may
   restart the process between two gestures).
 
+**The pure-Python child (#638, lot L1).** The extension process is becoming a
+Python process of its own, with no Rust twin: the package
+`stokesforge-extensions/python/stokesforge_extension/` holds `__init__.py` (the
+author API: `tool`, `ui`, `slider`, `number`, `choice`, `button`, `text`,
+`Result`; same names and docstring as the embedded module, which stays until the
+embedded child is dropped), `_protocol.py` (frames and hello of protocol 1,
+standard library only, reusable by another client such as the console of #639)
+and `_child.py` (the script). `stokesforge_extensions::python::install` embeds
+them with `include_str!` and writes them under a runtime folder the caller
+passes (`extension-python-<content hash>/`, a temporary folder then an atomic
+rename, so two starts at once are safe). `Launcher::python_child` runs
+`<python> -I -B _child.py <extension file>`; the interpreter is an **absolute
+path** (a relative one is refused, nothing is ever found through `PATH`; a test
+forbids a bare `python`, `py` or `uv` command in the sources), and every
+`PYTHON*` and `UV_*` variable is removed from the environment. `PythonStarter`
+(`process.rs`) starts it; the application does not use it yet (its starter is
+still `HostStarter`).
+
+Order of start of the Python child: the channel is moved to private
+non-inheritable descriptors, fd 0 to the null device and fd 1 to fd 2, **before
+anything but the standard library is imported** (Windows: binary mode); then
+numpy, then the extension file. A failure there is an `error` without request id
+(`python_unavailable` for numpy, `import_error` for the file). Columns are
+read-only `float64` views of immutable `bytes`. A watcher thread ends the process
+with `os._exit` when the host goes away, but it cannot run while a tool holds the
+interpreter lock in C code, so the **host** guarantees the death of the child:
+Linux `PR_SET_PDEATHSIG(SIGKILL)` plus a `getppid` check, set from a spawner
+thread that lives as long as the process (the signal is tied to the spawning
+thread); Windows a job object with kill-on-close held by the process (written
+from the documentation, to prove on a real Windows). Tests:
+`stokesforge-extensions/tests/python_{child,lifetime,path}.rs`, which need
+`STOKESFORGE_EXTENSION_PYTHON` or `STOKESFORGE_PYTHON_HOME` (a prefix with numpy;
+set by `scripts/python-env.sh`, so `scripts/python-test.sh` runs them) and
+otherwise print `SKIPPED`.
+
 Order of start, which matters: the child takes the protocol channel (stdin and
 stdout) to private descriptors **first**, on the main thread, before Python
 exists; it points fd 0 at the null device and fd 1 at fd 2 (the log), so a
