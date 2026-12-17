@@ -556,6 +556,9 @@ impl PlotSpec {
         if families.contains(ThemeFamily::Background) {
             self.background = style.background.clone();
         }
+        if let Some(theme_base) = style.base.as_ref() {
+            self.replace_base(theme_base, families);
+        }
         if families.contains(ThemeFamily::Texts) {
             self.title = style.title.clone();
         }
@@ -582,10 +585,51 @@ impl PlotSpec {
         }
     }
 
+    /// Applying a theme replaces the graph's base group by group (#634), each
+    /// behind the family it belongs to: text sizes and family with the title
+    /// fonts, ticks with the axes, legend metrics with the legend, the strip
+    /// thickness with the colour bar, the stored ink with the background.
+    /// Values set by hand live in the spec, not here, so they are kept. The
+    /// stored ink is rewritten for the new background by the command that
+    /// carries the application.
+    fn replace_base(&mut self, from: &crate::GraphBase, families: ThemeFamilies) {
+        let base = self.base.get_or_insert_with(crate::GraphBase::current);
+        if families.contains(ThemeFamily::TitleFonts) {
+            base.title_size = from.title_size;
+            base.panel_title_size = from.panel_title_size;
+            base.axis_title_size = from.axis_title_size;
+            base.label_size = from.label_size;
+            base.family = from.family.clone();
+        }
+        if families.contains(ThemeFamily::Axes) {
+            base.tick_length = from.tick_length;
+            base.minor_tick_length = from.minor_tick_length;
+            base.tick_width = from.tick_width;
+        }
+        if families.contains(ThemeFamily::Legend) {
+            base.legend_frame_width = from.legend_frame_width;
+            base.legend_row_gap = from.legend_row_gap;
+            base.legend_column_gap = from.legend_column_gap;
+            base.legend_swatch_length = from.legend_swatch_length;
+        }
+        if families.contains(ThemeFamily::ColorBar) {
+            base.color_bar_thickness = from.color_bar_thickness;
+        }
+        // A theme with no ink of its own (Light and Dark) leaves the stored one:
+        // the command that carries the application rewrites it if the
+        // background changed.
+        if families.contains(ThemeFamily::Background) && !from.ink.is_empty() {
+            base.ink = from.ink.clone();
+            base.ink_background = from.ink_background.clone();
+        }
+    }
+
     /// The colour-only application of Light and Dark: the three colours of
     /// `theme` (read as the « Theme » tab reads them), each behind the family
     /// it belongs to.
     fn apply_theme_colors(&mut self, theme: &PlotSpec, families: ThemeFamilies) {
+        // Light and Dark carry the software's current base (#634).
+        self.replace_base(&crate::GraphBase::current(), families);
         if families.contains(ThemeFamily::Background) {
             self.background = theme.background.clone();
         }
@@ -666,7 +710,25 @@ fn every_field_has_a_family(
     series: &SeriesSpec,
     legend: &LegendSpec,
     bar: &ColorBarSpec,
+    base: &crate::GraphBase,
 ) {
+    let crate::GraphBase {
+        title_size: _,           // TitleFonts
+        panel_title_size: _,     // TitleFonts
+        axis_title_size: _,      // TitleFonts
+        label_size: _,           // TitleFonts
+        family: _,               // TitleFonts
+        tick_length: _,          // Axes
+        minor_tick_length: _,    // Axes
+        tick_width: _,           // Axes
+        legend_frame_width: _,   // Legend
+        legend_row_gap: _,       // Legend
+        legend_column_gap: _,    // Legend
+        legend_swatch_length: _, // Legend
+        color_bar_thickness: _,  // ColorBar
+        ink: _,                  // Background
+        ink_background: _,       // Background
+    } = base;
     let PlotSpec {
         title: _,           // Texts
         title_visible: _,   // TitleFonts
@@ -689,7 +751,7 @@ fn every_field_has_a_family(
         grid_slack: _,      // SizeAndPage (grid)
         text_font: _,       // TitleFonts (#545)
         text_scale: _,      // TitleFonts (#545)
-        base: _,            // never: the software's defaults of this graph, not a style (#634)
+        base: _,            // per group, see `replace_base` and `GraphBase` below (#634)
     } = plot;
     let PanelSpec {
         title: _,         // Texts
@@ -1090,6 +1152,44 @@ mod tests {
         assert_eq!(a.series[0].line.color, "#111111");
     }
 
+    /// #634: applying a theme replaces the graph's base group by group,
+    /// behind the families that were ticked, and a colour-only theme brings the
+    /// software's current base. Witness: the base left alone by the
+    /// application (the sizes stay 30), or a group copied behind the wrong
+    /// family (the ticks change with only TitleFonts ticked).
+    #[test]
+    fn applying_a_theme_replaces_the_base_by_family() {
+        let mut target = PlotSpec::empty("t");
+        target.base = Some(crate::GraphBase {
+            title_size: 30.0,
+            tick_length: 9.0,
+            ..crate::GraphBase::current()
+        });
+        let mut style = PlotSpec::empty("style");
+        style.base = Some(crate::GraphBase {
+            title_size: 40.0,
+            tick_length: 2.0,
+            family: "Fira Sans".into(),
+            ..crate::GraphBase::current()
+        });
+        let theme = GraphTheme::capture("Mine", &style);
+        target.apply_theme_families(&theme, ThemeFamilies::only(ThemeFamily::TitleFonts));
+        let base = target.base.clone().expect("base");
+        assert_eq!((base.title_size, base.family.as_str()), (40.0, "Fira Sans"));
+        assert_eq!(base.tick_length, 9.0, "ticks belong to the Axes family");
+        target.apply_theme_families(&theme, ThemeFamilies::only(ThemeFamily::Axes));
+        assert_eq!(target.base.as_ref().expect("base").tick_length, 2.0);
+        // Light and Dark carry the current software base.
+        let mut dark = PlotSpec::empty("d");
+        dark.base = Some(crate::GraphBase {
+            title_size: 99.0,
+            ..crate::GraphBase::current()
+        });
+        let light = GraphTheme::from_colors("Light", &THEMES[0]);
+        dark.apply_theme_families(&light, ThemeFamilies::all());
+        assert_eq!(dark.base.as_ref().expect("base").title_size, 24.0);
+    }
+
     #[test]
     fn capture_strips_every_data_reference() {
         let mut spec = styled();
@@ -1243,9 +1343,12 @@ mod tests {
         // The same result as today's whole-theme path.
         let mut expected = before.clone();
         expected.apply_theme(&THEMES[1]);
+        // Except the base, which a theme replaces with the current one (#634).
+        expected.base = Some(crate::GraphBase::current());
         assert_eq!(target, expected);
         // And nothing but colours moved.
         let mut restored = target.clone();
+        restored.base = before.base.clone();
         restored.background = before.background.clone();
         restored.title_color = before.title_color.clone();
         for side in SIDES {

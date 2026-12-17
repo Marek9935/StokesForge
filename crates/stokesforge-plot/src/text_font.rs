@@ -37,7 +37,7 @@ pub struct GraphText<'a> {
     pub scale: f64,
     /// The graph's stored base (#634): what a role's built-in size is replaced
     /// by. `None` = no base, today's constants.
-    pub base: Option<crate::GraphBase>,
+    pub base: Option<&'a crate::GraphBase>,
 }
 
 impl GraphText<'static> {
@@ -190,7 +190,7 @@ mod tests {
         let mut spec = crate::PlotSpec::empty("g");
         spec.base = Some(crate::GraphBase {
             title_size: 30.0,
-            ..crate::GraphBase::CURRENT
+            ..crate::GraphBase::current()
         });
         spec.text_scale = Some(1.5);
         let graph = spec.graph_text();

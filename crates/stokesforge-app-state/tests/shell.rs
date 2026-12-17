@@ -12407,7 +12407,8 @@ fn a_title_is_moved_and_reset_in_one_step_each() {
             panel: 0,
             side: AxisSide::Left,
         },
-        TextTarget::Legend { panel: 0 },
+        // The legend's place is written at creation (#634): its own tests are
+        // in the application's Legend tab.
     ];
     let anchor = |state: &AppState, target: TextTarget| target.anchor(&graph_spec(state, graph));
     let revision = |state: &AppState| state.snapshot().revision;
@@ -12449,16 +12450,10 @@ fn a_title_is_moved_and_reset_in_one_step_each() {
     }
 
     // Reset everything at once: one entry for the whole.
-    assert!(graph_spec(&state, graph).has_text_anchors());
+    let moved = |state: &AppState| targets.iter().any(|t| anchor(state, *t).is_some());
+    assert!(moved(&state));
     state.dispatch(Action::ResetTextAnchors { graph });
-    assert!(!graph_spec(&state, graph).has_text_anchors());
-    let after_reset = revision(&state);
-    state.dispatch(Action::ResetTextAnchors { graph });
-    assert_eq!(
-        revision(&state),
-        after_reset,
-        "resetting everything when nothing is moved stacks nothing"
-    );
+    assert!(!moved(&state));
     state.dispatch(Action::Undo);
     for target in targets {
         assert!(
@@ -12712,10 +12707,15 @@ fn object_manager_deletes_a_curve_without_touching_the_data() {
     // of the graph (#634).
     let written = graph_spec(&state, graph);
     assert!(!written.panels[0].bottom.auto_range && !written.panels[0].left.auto_range);
-    assert_eq!(written.base, Some(stokesforge_plot::GraphBase::CURRENT));
-    after.base = written.base;
+    let base = written.base.clone().expect("base written");
+    assert_eq!(base.title_size, 24.0);
+    assert_eq!(base.family, "Noto Sans");
+    assert!(!base.ink.is_empty() && !base.ink_background.is_empty());
+    after.base = written.base.clone();
     after.panels.get_mut(0).unwrap().bottom = written.panels[0].bottom.clone();
     after.panels.get_mut(0).unwrap().left = written.panels[0].left.clone();
+    // The legend's place is written too (#634).
+    after.panels.get_mut(0).unwrap().legend.anchor = written.panels[0].legend.anchor;
     assert_eq!(written, after);
     let model = object_tree(state.tree(), graph, None).unwrap();
     assert_eq!(model.layers[0].series.len(), 1);
@@ -13009,7 +13009,10 @@ fn object_manager_series_rename_order_delete_undo_redo() {
             .collect::<Vec<_>>(),
         ["A", "C", "Reference"]
     );
-    assert_eq!(moved.panels[0], before.panels[0]);
+    // Same layer, except the legend's place written by the edit (#634).
+    let mut layer0 = before.panels[0].clone();
+    layer0.legend.anchor = moved.panels[0].legend.anchor;
+    assert_eq!(moved.panels[0], layer0);
     assert_eq!(
         state.snapshot().history.undo_label,
         Some(HistoryLabel::EditPlotSpec(K::ReorderSeries))

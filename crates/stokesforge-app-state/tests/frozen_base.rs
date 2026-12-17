@@ -77,7 +77,17 @@ fn a_new_graph_holds_its_base_from_the_creation_step() {
     let (_session, mut state, sheet, [x, y, ..]) = start(dir.path(), TOP_10);
     let graph = plot(&mut state, sheet, &[x, y]);
     let spec: PlotSpec = state.plot_spec(graph).expect("spec");
-    assert_eq!(spec.base, Some(GraphBase::CURRENT));
+    let base = spec.base.clone().expect("base");
+    assert_eq!(
+        GraphBase {
+            ink: String::new(),
+            ink_background: String::new(),
+            ..base.clone()
+        },
+        GraphBase::current()
+    );
+    // The ink is the one computed for the background the graph has.
+    assert!(!base.ink.is_empty() && !base.ink_background.is_empty());
     // One history entry: a single Undo removes the graph.
     state.dispatch(Action::Undo);
     assert!(state.plot_spec(graph).is_none());
@@ -94,7 +104,7 @@ fn the_auto_size_reads_the_base_and_update_base_is_undoable() {
     assert_eq!(frame_sizes::auto_text_size(&spec, TextRole::Title), 24.0);
     spec.base = Some(GraphBase {
         title_size: 30.0,
-        ..GraphBase::CURRENT
+        ..GraphBase::current()
     });
     state.dispatch(Action::SetPlotSpec {
         graph,

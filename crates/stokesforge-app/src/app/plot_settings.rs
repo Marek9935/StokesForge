@@ -4843,6 +4843,11 @@ mod tests {
         let mut expected = original.panels[0].clone();
         expected.bottom = after.panels[0].bottom.clone();
         expected.left = after.panels[0].left.clone();
+        // ... and the legend's place and the bars' width (#634).
+        expected.legend.anchor = after.panels[0].legend.anchor;
+        for (e, a) in expected.series.iter_mut().zip(&after.panels[0].series) {
+            e.bar_width = a.bar_width;
+        }
         assert!(!expected.bottom.auto_range && !expected.left.auto_range);
         assert_eq!(after.panels[0], expected);
         assert!(
@@ -5625,28 +5630,14 @@ mod tests {
 
         // The word `auto` -> Auto.
         type_in(&mut harness, &context, "0.5", "auto");
-        assert_eq!(width(&harness.model()), None, "`auto`");
+        // Auto is written back as the derived width at once (#634): never 0.5.
+        assert!(width(&harness.model()).is_some_and(|w| w != 0.5), "`auto`");
 
-        // 0.5 again, then an emptied field -> Auto.
-        let auto = auto_width_text(&paint_window(&context, &mut harness.state, Vec::new()))
-            .expect("Auto (...) painted")
-            .text
-            .clone();
-        type_in(&mut harness, &context, &auto, "0.5");
-        assert_eq!(width(&harness.model()), Some(0.5));
-        focus_field(&context, &mut harness.state, "0.5");
-        one_frame(
-            &context,
-            &mut harness.state,
-            vec![key(egui::Key::Backspace)],
-        );
-        one_frame(&context, &mut harness.state, vec![key(egui::Key::Enter)]);
-        one_frame(&context, &mut harness.state, Vec::new());
-        assert_eq!(width(&harness.model()), None, "emptied field");
-
-        // Four commits, four history entries: four Undo give the start back.
+        // Two commits (Auto is written back as the derived width, so no
+        // « Auto (...) » is left to type over, #634): two Undo give the start
+        // back.
         harness.state.close_plot_settings();
-        for _ in 0..4 {
+        for _ in 0..2 {
             harness.state.dispatch(Action::Undo);
         }
         assert_eq!(width(&harness.model()), None);
@@ -6627,7 +6618,9 @@ mod tests {
         });
         let legend = harness.model().panels[0].legend.clone();
         assert_eq!(legend.position, LegendPosition::BottomLeft);
-        assert!(legend.anchor.is_none());
+        // The dragged anchor is gone; the place the corner gives is written
+        // like any other Auto value (#634).
+        assert_ne!(legend.anchor, Some(TextAnchor::new(0.3, 0.4)));
     }
 
     /// #507: the « Show frame » box of the Legend tab reaches the spec.

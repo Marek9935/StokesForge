@@ -201,7 +201,14 @@ fn witness_project() -> (Project, ViewTables) {
     all_types.base = Some(stokesforge_plot::GraphBase {
         title_size: 30.0,
         legend_swatch_length: 40.0,
-        ..stokesforge_plot::GraphBase::CURRENT
+        family: "Fira Sans".into(),
+        tick_length: 7.0,
+        minor_tick_length: 4.0,
+        tick_width: 1.5,
+        color_bar_thickness: 20.0,
+        ink: "#202020".into(),
+        ink_background: "#FFFFFFFF".into(),
+        ..stokesforge_plot::GraphBase::current()
     });
     project
         .add_graph(root, Some("Fig2"), all_types)
@@ -596,7 +603,7 @@ fn a_file_written_before_the_graph_base_reads_back_without_one() {
             .tree()
             .iter()
             .filter_map(|(_, node)| match node.kind() {
-                stokesforge_core::NodeKind::Graph { spec, .. } => Some(spec.base),
+                stokesforge_core::NodeKind::Graph { spec, .. } => Some(spec.base.clone()),
                 _ => None,
             })
             .collect()
@@ -611,6 +618,9 @@ fn a_file_written_before_the_graph_base_reads_back_without_one() {
         .expect("a base in the current witness");
     assert_eq!(base.title_size, 30.0);
     assert_eq!(base.legend_swatch_length, 40.0);
+    assert_eq!(base.family, "Fira Sans");
+    assert_eq!(base.tick_length, 7.0);
+    assert_eq!(base.ink_background, "#FFFFFFFF");
 }
 
 #[test]

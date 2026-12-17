@@ -208,11 +208,22 @@ pub fn freeze_auto_ranges(
                     .any(|segment| segment.from.is_none() || segment.to.is_none())
         })
     };
-    if !spec
-        .panels
-        .iter()
-        .any(|p| p.bottom.auto_range || p.left.auto_range || p.right.auto_range || open_bar(p))
-    {
+    // The legend's place and the width of the bars (#634) are written like
+    // the ranges: the position the legend is drawn at, the width derived from
+    // the abscissa step.
+    let open_layout = |p: &stokesforge_plot::PanelSpec| {
+        (p.legend.visible && p.legend.anchor.is_none())
+            || p.series
+                .iter()
+                .any(|s| s.plot_type == stokesforge_plot::PlotType::Bar && s.bar_width.is_none())
+    };
+    if !spec.panels.iter().any(|p| {
+        p.bottom.auto_range
+            || p.left.auto_range
+            || p.right.auto_range
+            || open_bar(p)
+            || open_layout(p)
+    }) {
         return Ok(false);
     }
     let texts = FigureTexts::default().with_margins(margins);
@@ -226,7 +237,76 @@ pub fn freeze_auto_ranges(
         .iter()
         .map(stokesforge_render::color_bar::bar_segments)
         .collect();
+    // Bar width: the width the drawing derives from the abscissa step.
+    let mut widths: Vec<(usize, usize, f64)> = Vec::new();
+    for (p, panel) in plot.panels.iter().enumerate() {
+        for (i, resolved) in panel.series.iter().enumerate() {
+            if resolved.spec.plot_type != stokesforge_plot::PlotType::Bar
+                || resolved.spec.bar_width.is_some()
+            {
+                continue;
+            }
+            let Some(ys) = resolved.y.as_ref().map(|y| y.as_slice()) else {
+                continue;
+            };
+            let implicit: Vec<f64>;
+            let xs = match resolved.x.as_ref().map(|x| x.as_slice()) {
+                Some(xs) => xs,
+                None => {
+                    implicit = (0..ys.len()).map(|i| i as f64).collect();
+                    &implicit
+                }
+            };
+            let width = stokesforge_core::resolve::bar_width(Some(xs), None);
+            if width.is_finite() && width > 0.0 {
+                widths.push((p, i, width));
+            }
+        }
+    }
     let mut written = false;
+    for (p, i, width) in widths {
+        if let Some(series) = spec.panels.get_mut(p).and_then(|t| t.series.get_mut(i)) {
+            series.bar_width = Some(width);
+            written = true;
+        }
+    }
+    // Legend: its centre as drawn, as an anchor in the layer's data frame.
+    for panel in &drawn.panels {
+        let Some(target) = spec.panels.get_mut(panel.index) else {
+            continue;
+        };
+        if !target.legend.visible || target.legend.anchor.is_some() {
+            continue;
+        }
+        let Some(text) = panel
+            .texts
+            .iter()
+            .find(|t| t.target == stokesforge_plot::TextTarget::Legend { panel: panel.index })
+        else {
+            continue;
+        };
+        if text.anchored {
+            continue;
+        }
+        let moved =
+            stokesforge_render::PanelTransform::of_axis(panel, false).and_then(|transform| {
+                // The legend places its frame at `centre - size / 2` in
+                // integer pixels: the centre that gives the same corner back
+                // is `corner + size / 2` rounded down.
+                let corner = (
+                    text.center.0 - f64::from(text.size.0) / 2.0,
+                    text.center.1 - f64::from(text.size.1) / 2.0,
+                );
+                transform.pixel_to_data(
+                    corner.0 + f64::from(text.size.0 / 2),
+                    corner.1 + f64::from(text.size.1 / 2),
+                )
+            });
+        if let Some((x, y)) = moved {
+            target.legend.anchor = Some(stokesforge_plot::TextAnchor::new(x, y));
+            written = true;
+        }
+    }
     for (target, segments) in spec.panels.iter_mut().zip(&bar_ends) {
         let Some(bar) = target.color_bar.as_mut() else {
             continue;

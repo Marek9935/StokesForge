@@ -39,7 +39,7 @@ impl TextRole {
 }
 
 /// The values a graph's Auto fields start from, stored with the graph.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct GraphBase {
     /// Size of the graph title.
     pub title_size: f64,
@@ -57,45 +57,129 @@ pub struct GraphBase {
     pub legend_column_gap: f64,
     /// Legend thumbnail length, in points.
     pub legend_swatch_length: f64,
+    /// Font family of every text left on Auto (the embedded default's name
+    /// today). Empty = none: the embedded default, as before the base held one.
+    pub family: String,
+    /// Length of the major tick marks, in **pixels** (not a share of the plot
+    /// area): resizing a graph no longer rescales them.
+    pub tick_length: f64,
+    /// Length of the minor tick marks, in pixels.
+    pub minor_tick_length: f64,
+    /// Thickness of the tick marks, in points.
+    pub tick_width: f64,
+    /// Thickness of a colour-bar strip, in points.
+    pub color_bar_thickness: f64,
+    /// The automatic ink (`#RRGGBB`) of the graph, as computed when the base
+    /// was written, with the background it was computed for. Empty = not
+    /// written yet (the live rule applies).
+    pub ink: String,
+    /// The background (`#RRGGBBAA`) [`Self::ink`] was computed for. The stored
+    /// ink is used only while the graph still has this background.
+    pub ink_background: String,
 }
 
 impl GraphBase {
-    /// Today's constants: what the software writes at creation and what a
-    /// base left alone by a newer version would hold. [`Self::update`] writes
-    /// this again.
-    pub const CURRENT: GraphBase = GraphBase {
-        title_size: TextRole::Title.built_in(),
-        panel_title_size: TextRole::PanelTitle.built_in(),
-        axis_title_size: TextRole::AxisTitle.built_in(),
-        label_size: TextRole::Label.built_in(),
-        legend_frame_width: LegendSpec::DEFAULT_FRAME_WIDTH,
-        legend_row_gap: LegendSpec::DEFAULT_ROW_GAP,
-        legend_column_gap: LegendSpec::DEFAULT_COLUMN_GAP,
-        legend_swatch_length: LegendSpec::DEFAULT_SWATCH_LENGTH,
-    };
+    /// The default family name stored in a new base: the embedded default.
+    pub const DEFAULT_FAMILY: &'static str = "Noto Sans";
+
+    /// Today's rules, as values: what the software writes at creation and
+    /// what [`Self::update`] writes again. The ink is left empty: the renderer
+    /// computes it for the background (`pipeline::freeze_base`).
+    pub fn current() -> GraphBase {
+        GraphBase {
+            title_size: TextRole::Title.built_in(),
+            panel_title_size: TextRole::PanelTitle.built_in(),
+            axis_title_size: TextRole::AxisTitle.built_in(),
+            label_size: TextRole::Label.built_in(),
+            legend_frame_width: LegendSpec::DEFAULT_FRAME_WIDTH,
+            legend_row_gap: LegendSpec::DEFAULT_ROW_GAP,
+            legend_column_gap: LegendSpec::DEFAULT_COLUMN_GAP,
+            legend_swatch_length: LegendSpec::DEFAULT_SWATCH_LENGTH,
+            family: Self::DEFAULT_FAMILY.to_string(),
+            tick_length: 5.0,
+            minor_tick_length: 3.0,
+            tick_width: 1.0,
+            color_bar_thickness: 12.0,
+            ink: String::new(),
+            ink_background: String::new(),
+        }
+    }
 
     /// Accepted text size, like [`crate::TextFont::SIZE_RANGE`].
     const SIZE_RANGE: (f64, f64) = (4.0, 200.0);
 
     /// The base size of a text role.
     pub fn text_size(&self, role: TextRole) -> f64 {
-        match role {
-            TextRole::Title => self.title_size,
-            TextRole::PanelTitle => self.panel_title_size,
-            TextRole::AxisTitle => self.axis_title_size,
-            TextRole::Label => self.label_size,
+        self.sanitized_size(
+            match role {
+                TextRole::Title => self.title_size,
+                TextRole::PanelTitle => self.panel_title_size,
+                TextRole::AxisTitle => self.axis_title_size,
+                TextRole::Label => self.label_size,
+            },
+            role.built_in(),
+        )
+    }
+
+    fn sanitized_size(&self, value: f64, default: f64) -> f64 {
+        if value.is_finite() {
+            value.clamp(Self::SIZE_RANGE.0, Self::SIZE_RANGE.1)
+        } else {
+            default
         }
+    }
+
+    fn pixels(value: f64, default: f64) -> f64 {
+        if value.is_finite() {
+            value.clamp(0.0, 50.0)
+        } else {
+            default
+        }
+    }
+
+    /// Major tick length in pixels, bounded like a hand-set one.
+    pub fn tick_length_px(&self) -> f64 {
+        Self::pixels(self.tick_length, 5.0)
+    }
+
+    /// Minor tick length in pixels, bounded.
+    pub fn minor_tick_length_px(&self) -> f64 {
+        Self::pixels(self.minor_tick_length, 3.0)
+    }
+
+    /// Tick thickness in points, bounded.
+    pub fn tick_width_pt(&self) -> f64 {
+        if self.tick_width.is_finite() {
+            self.tick_width.clamp(0.25, 20.0)
+        } else {
+            1.0
+        }
+    }
+
+    /// Colour-bar strip thickness in points, bounded.
+    pub fn color_bar_thickness_pt(&self) -> f64 {
+        if self.color_bar_thickness.is_finite() {
+            self.color_bar_thickness.clamp(4.0, 400.0)
+        } else {
+            12.0
+        }
+    }
+
+    /// The family, or `None` when blank.
+    pub fn family_name(&self) -> Option<&str> {
+        let family = self.family.trim();
+        (!family.is_empty()).then_some(family)
     }
 
     /// Replaces the base by today's constants ("Update base", #634).
     pub fn update(&mut self) {
-        *self = Self::CURRENT;
+        *self = Self::current();
     }
 
     /// The base made usable: a value that is not finite is today's constant,
     /// any other is clamped (a file can hold anything, invariant 10).
     pub fn sanitized(&self) -> GraphBase {
-        let cur = Self::CURRENT;
+        let cur = Self::current();
         let size = |v: f64, d: f64| {
             if v.is_finite() {
                 v.clamp(Self::SIZE_RANGE.0, Self::SIZE_RANGE.1)
@@ -123,13 +207,29 @@ impl GraphBase {
                 cur.legend_swatch_length,
                 LegendSpec::MIN_SWATCH_LENGTH,
             ),
+            family: self.family.trim().chars().take(120).collect(),
+            tick_length: Self::pixels(self.tick_length, cur.tick_length),
+            minor_tick_length: Self::pixels(self.minor_tick_length, cur.minor_tick_length),
+            tick_width: self.tick_width_pt(),
+            color_bar_thickness: self.color_bar_thickness_pt(),
+            ink: hex_or_empty(&self.ink),
+            ink_background: hex_or_empty(&self.ink_background),
         }
+    }
+}
+
+/// A colour that parses, else empty (a hostile text is dropped).
+fn hex_or_empty(value: &str) -> String {
+    if crate::parse_hex(value).is_some() {
+        value.to_string()
+    } else {
+        String::new()
     }
 }
 
 impl Default for GraphBase {
     fn default() -> Self {
-        Self::CURRENT
+        Self::current()
     }
 }
 
@@ -145,7 +245,7 @@ mod tests {
             panel_title_size: 20.0,
             axis_title_size: 18.0,
             label_size: 12.0,
-            ..GraphBase::CURRENT
+            ..GraphBase::current()
         };
         assert_eq!(base.text_size(TextRole::Title), 30.0);
         assert_eq!(base.text_size(TextRole::PanelTitle), 20.0);
@@ -165,8 +265,15 @@ mod tests {
             legend_row_gap: -1.0,
             legend_column_gap: f64::NAN,
             legend_swatch_length: 0.0,
+            tick_length: 1e30,
+            tick_width: f64::NAN,
+            ink: "not a colour".into(),
+            ..GraphBase::current()
         }
         .sanitized();
+        assert_eq!(hostile.tick_length, 50.0);
+        assert_eq!(hostile.tick_width, 1.0);
+        assert!(hostile.ink.is_empty());
         assert_eq!(hostile.title_size, 24.0);
         assert_eq!(hostile.panel_title_size, 200.0);
         assert_eq!(hostile.axis_title_size, 4.0);
@@ -181,9 +288,9 @@ mod tests {
     fn update_writes_the_constants_again() {
         let mut base = GraphBase {
             title_size: 40.0,
-            ..GraphBase::CURRENT
+            ..GraphBase::current()
         };
         base.update();
-        assert_eq!(base, GraphBase::CURRENT);
+        assert_eq!(base, GraphBase::current());
     }
 }

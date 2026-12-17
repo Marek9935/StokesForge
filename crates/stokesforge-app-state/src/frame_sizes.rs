@@ -77,7 +77,7 @@ pub fn freeze_ranges(
 /// [`PlotSpec::fix_base`]. Data-independent, so it also runs during a
 /// recalculation. Returns `true` if it wrote.
 pub fn freeze_base(spec: &mut PlotSpec) -> bool {
-    spec.fix_base()
+    stokesforge_render::pipeline::freeze_base(spec)
 }
 
 /// The base an Auto field of `spec` starts from for `role` (#634): the stored
@@ -91,8 +91,9 @@ pub fn auto_text_size(spec: &PlotSpec, role: stokesforge_plot::TextRole) -> f64 
 /// caller submits the result in the command of the gesture, so it is
 /// undoable. `false` when the base already was current.
 pub fn update_base(spec: &mut PlotSpec) -> bool {
-    let before = spec.base;
-    spec.base = Some(stokesforge_plot::GraphBase::CURRENT);
+    let before = spec.base.clone();
+    spec.base = Some(stokesforge_plot::GraphBase::current());
+    freeze_base(spec);
     before != spec.base
 }
 

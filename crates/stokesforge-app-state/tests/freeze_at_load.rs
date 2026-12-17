@@ -76,6 +76,9 @@ fn write_file_with(dir: &Path, auto: bool, stale_formula: bool, with_base: bool)
             .expect("meta");
     }
     let mut panel = PanelSpec::default();
+    // The legend's place is written at opening too (#634): hide it so a file
+    // with nothing left to write opens unmodified.
+    panel.legend.visible = auto;
     panel.series.push(SeriesSpec::new_xy(x, y));
     if !auto {
         panel.bottom = written(1.0, 3.0);
@@ -84,11 +87,13 @@ fn write_file_with(dir: &Path, auto: bool, stale_formula: bool, with_base: bool)
     // A file that already holds its base (#634) has nothing left to fix when
     // its axes are written; one without it is fixed at opening, see
     // `an_old_file_without_a_base_is_given_one_at_opening`.
-    let spec = PlotSpec {
+    let mut spec = PlotSpec {
         panels: Panels::new(vec![panel]),
-        base: (!auto && with_base).then_some(stokesforge_plot::GraphBase::CURRENT),
         ..PlotSpec::default()
     };
+    if !auto && with_base {
+        stokesforge_render::pipeline::freeze_base(&mut spec);
+    }
     let graph = project
         .add_graph(root, Some("Graph1"), spec)
         .expect("graph");
@@ -193,7 +198,7 @@ fn an_old_file_without_a_base_is_given_one_at_opening() {
     let fixture = write_file_with(dir.path(), false, false, false);
     let (_session, mut state) = open(dir.path(), &fixture);
     let spec = state.plot_spec(fixture.graph).expect("spec");
-    assert_eq!(spec.base, Some(stokesforge_plot::GraphBase::CURRENT));
+    assert!(spec.base.is_some());
     assert!(modified(&mut state));
 }
 

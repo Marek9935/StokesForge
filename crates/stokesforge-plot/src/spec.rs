@@ -399,15 +399,21 @@ impl PlotSpec {
     /// [`GraphText::SCALE_RANGE`]. The stored base (#634) is sanitized too.
     pub fn graph_text(&self) -> GraphText<'_> {
         let family = self.text_font.trim();
+        // The graph family, else the one stored in the base (#634).
+        let family = if family.is_empty() {
+            self.base.as_ref().and_then(GraphBase::family_name)
+        } else {
+            Some(family)
+        };
         GraphText {
-            family: (!family.is_empty()).then_some(family),
+            family,
             scale: self
                 .text_scale
                 .filter(|scale| scale.is_finite())
                 .map_or(1.0, |scale| {
                     scale.clamp(GraphText::SCALE_RANGE.0, GraphText::SCALE_RANGE.1)
                 }),
-            base: self.base.map(|base| base.sanitized()),
+            base: self.base.as_ref(),
         }
     }
 
@@ -420,7 +426,7 @@ impl PlotSpec {
         if self.base.is_some() {
             return false;
         }
-        self.base = Some(GraphBase::CURRENT);
+        self.base = Some(GraphBase::current());
         true
     }
 
@@ -428,7 +434,8 @@ impl PlotSpec {
     /// one, sanitized, else today's constants.
     pub fn base_in_use(&self) -> GraphBase {
         self.base
-            .map_or(GraphBase::CURRENT, |base| base.sanitized())
+            .as_ref()
+            .map_or_else(GraphBase::current, GraphBase::sanitized)
     }
 
     /// [`PlotSpec::grid_slack`] made usable (see [`GridSlack::sanitized`]);

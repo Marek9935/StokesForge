@@ -927,7 +927,7 @@ pub(crate) struct PlotSpecRecord {
 
 /// [`stokesforge_plot::GraphBase`], flat. Written as held; hostile values are
 /// bounded when the graph is used (`GraphBase::sanitized`).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct GraphBaseRecord {
     pub(crate) title_size: f64,
     pub(crate) panel_title_size: f64,
@@ -937,6 +937,33 @@ pub(crate) struct GraphBaseRecord {
     pub(crate) legend_row_gap: f64,
     pub(crate) legend_column_gap: f64,
     pub(crate) legend_swatch_length: f64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) family: String,
+    #[serde(default = "base_tick_length")]
+    pub(crate) tick_length: f64,
+    #[serde(default = "base_minor_tick_length")]
+    pub(crate) minor_tick_length: f64,
+    #[serde(default = "base_tick_width")]
+    pub(crate) tick_width: f64,
+    #[serde(default = "base_color_bar_thickness")]
+    pub(crate) color_bar_thickness: f64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) ink: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) ink_background: String,
+}
+
+fn base_tick_length() -> f64 {
+    5.0
+}
+fn base_minor_tick_length() -> f64 {
+    3.0
+}
+fn base_tick_width() -> f64 {
+    1.0
+}
+fn base_color_bar_thickness() -> f64 {
+    12.0
 }
 
 /// [`stokesforge_plot::GridSlack`], flat, in points. Written as held.
@@ -1701,6 +1728,13 @@ mod tests {
                 legend_row_gap: 4.0,
                 legend_column_gap: 12.0,
                 legend_swatch_length: 26.0,
+                family: "Noto Sans".into(),
+                tick_length: 5.0,
+                minor_tick_length: 3.0,
+                tick_width: 1.0,
+                color_bar_thickness: 12.0,
+                ink: String::new(),
+                ink_background: String::new(),
             }),
             ..PlotSpecRecord::default()
         };

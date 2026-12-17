@@ -942,7 +942,7 @@ pub(crate) fn plot_spec_to_record(spec: &PlotSpec) -> PlotSpecRecord {
         }),
         text_font: spec.text_font.clone(),
         text_scale: spec.text_scale,
-        base: spec.base.map(|base| GraphBaseRecord {
+        base: spec.base.as_ref().map(|base| GraphBaseRecord {
             title_size: base.title_size,
             panel_title_size: base.panel_title_size,
             axis_title_size: base.axis_title_size,
@@ -951,6 +951,13 @@ pub(crate) fn plot_spec_to_record(spec: &PlotSpec) -> PlotSpecRecord {
             legend_row_gap: base.legend_row_gap,
             legend_column_gap: base.legend_column_gap,
             legend_swatch_length: base.legend_swatch_length,
+            family: base.family.clone(),
+            tick_length: base.tick_length,
+            minor_tick_length: base.minor_tick_length,
+            tick_width: base.tick_width,
+            color_bar_thickness: base.color_bar_thickness,
+            ink: base.ink.clone(),
+            ink_background: base.ink_background.clone(),
         }),
     }
 }
@@ -1011,6 +1018,13 @@ pub(crate) fn record_to_plot_spec(record: PlotSpecRecord) -> Result<PlotSpec, Co
                 legend_row_gap: base.legend_row_gap,
                 legend_column_gap: base.legend_column_gap,
                 legend_swatch_length: base.legend_swatch_length,
+                family: base.family,
+                tick_length: base.tick_length,
+                minor_tick_length: base.minor_tick_length,
+                tick_width: base.tick_width,
+                color_bar_thickness: base.color_bar_thickness,
+                ink: base.ink,
+                ink_background: base.ink_background,
             }
             .sanitized()
         }),
@@ -1613,10 +1627,10 @@ mod tests {
         let base = stokesforge_plot::GraphBase {
             title_size: 30.0,
             legend_swatch_length: 40.0,
-            ..stokesforge_plot::GraphBase::CURRENT
+            ..stokesforge_plot::GraphBase::current()
         };
         let spec = PlotSpec {
-            base: Some(base),
+            base: Some(base.clone()),
             ..PlotSpec::empty("base")
         };
         let back = record_to_plot_spec(plot_spec_to_record(&spec)).unwrap();
@@ -1631,7 +1645,7 @@ mod tests {
                 title_size: f64::NAN,
                 axis_title_size: 1e30,
                 legend_row_gap: -4.0,
-                ..stokesforge_plot::GraphBase::CURRENT
+                ..stokesforge_plot::GraphBase::current()
             }),
             ..PlotSpec::empty("hostile")
         };

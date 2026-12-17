@@ -940,6 +940,10 @@ fn b13_a_hostile_graph_base_is_bounded_and_draws() {
             legend_row_gap: f64::NAN,
             legend_column_gap: -1e30,
             legend_swatch_length: 0.0,
+            tick_length: 1e30,
+            tick_width: f64::NAN,
+            ink: "zzz".into(),
+            ..stokesforge_plot::GraphBase::current()
         }),
         title: "T".into(),
         ..PlotSpec::default()
@@ -953,7 +957,7 @@ fn b13_a_hostile_graph_base_is_bounded_and_draws() {
     else {
         panic!("expected a graph");
     };
-    let base = spec.base.expect("base");
+    let base = spec.base.clone().expect("base");
     assert_eq!(base.title_size, 24.0);
     assert_eq!(base.panel_title_size, 200.0);
     assert_eq!(base.axis_title_size, 4.0);
@@ -964,6 +968,9 @@ fn b13_a_hostile_graph_base_is_bounded_and_draws() {
     );
     assert_eq!(base.legend_row_gap, 4.0);
     assert_eq!(base.legend_column_gap, 0.0);
+    assert_eq!(base.tick_length, 50.0);
+    assert_eq!(base.tick_width, 1.0);
+    assert!(base.ink.is_empty());
     let plot = stokesforge_core::resolve::resolve_spec(reloaded.tree(), spec);
     stokesforge_render_svg::render_to_string(
         &plot,
