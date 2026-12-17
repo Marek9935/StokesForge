@@ -53,7 +53,7 @@ permission goes through a lawyer.
 ## Extensions as separate processes (#616)
 
 An extension of #616 is a Python file that StokesForge runs in a **process of its
-own** (`stokesforge-app --extension-host <file>`, crate `stokesforge-extensions`),
+own** (a Python child run by a uv-managed Python, crate `stokesforge-extensions`, #638),
 which talks to the application over a framed protocol on its standard streams:
 columns go in as numbers, values come out, and nothing names a project node.
 The boundary exists for robustness (a crash or an endless loop costs one

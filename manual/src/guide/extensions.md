@@ -60,3 +60,27 @@ If the graph is closed, or another project is opened, the panel becomes a free w
 ## Write an extension
 
 The Python side (the file, the tools, the settings) is described in [The pyst API](../scripting/api.md).
+
+### Declare what the extension needs
+
+An extension runs in a Python that StokesForge installs and manages for itself, never in the Python of your system. If your file needs a package, list it at the top of the file in a comment block (this is the standard "inline script metadata" of Python, PEP 723):
+
+```python
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["scipy", "lmfit"]
+# ///
+from stokesforge_extension import tool
+import numpy as np
+
+
+@tool
+def smooth(settings, y):
+    ...
+```
+
+- Without such a block, the extension gets numpy and scipy. With a block, numpy is always added: StokesForge needs it.
+- `requires-python` says which Python versions are accepted; leave it out for `>=3.12`.
+- Write the block as it is shown: the lines start with `# `, the first is exactly `# /// script` and the last is `# ///`. A file with two blocks, or a block that is never closed, does not start.
+- The first time an extension is opened (or after you change its list), StokesForge downloads Python and the packages, which needs an internet connection and can take a few minutes. The panel shows **Starting…** meanwhile. The next openings are immediate.
+- If the download fails (no connection, a package name that does not exist), the panel stops; **Open Log** shows what the installer said.

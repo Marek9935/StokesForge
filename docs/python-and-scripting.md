@@ -1406,37 +1406,86 @@ A `pyst` script runs **inside** the application, under the interruption of
 [`ScriptEngine`](#two-threads-not-one). An **extension** does not: it is a Python
 file that StokesForge runs in a separate process, so that a crash, an endless
 loop or a memory blow-up costs that process and never the user's project. The
-process is the application's own binary, started as
-`stokesforge-app --extension-host <file>` (the one place that starts it is
+process is a **pure-Python child** (below) run by a Python that StokesForge's
+own `uv` installed (the one place that starts a process is
 `stokesforge-extensions::launch::start`). It is **not** `pyst`: `import pyst`
 fails there (`ModuleNotFoundError`), no session exists in the child, and a
-tool never sees a node of the project.
+tool never sees a node of the project. The embedded interpreter is **not** used
+for extensions any more (#638); the console and the script files still use it
+(later: #639).
 
 Crates and files:
 
 - `stokesforge-extensions` (no Python, no UI): the framed protocol, the host
-  (reader thread, writer thread, mailbox, status), the Rust half of the child
-  (`child`), and the session client that turns a result into one
-  `apply_extension_write` ([`session.md`](session.md#an-extensions-write-616)).
-- `stokesforge-app/src/extension_host.rs`: the child mode. Checked at the very
-  start of `main`, before `attach_parent` and before `--edit-object`; nothing
-  else runs (no window, no preferences, no recovery scan, no actor).
-- `stokesforge-python/src/extension.rs` (feature `python`): starts the embedded
-  interpreter with the usual isolation, runs the file, calls one tool at a time.
-  Plain Rust types only: settings and notes cross as JSON text, columns as
-  `Arc<Vec<f64>>`, outputs as `Vec<f64>`.
-- `stokesforge-python/python/stokesforge_extension.py`: the pure-Python module
-  an extension imports (`@tool`, `Result`), embedded with `include_str!`. Its
+  (reader thread, writer thread, mailbox, status), the Python child and the
+  environment code (`python`, `environment`), the Rust half of a child
+  (`child`, used by the fake child of the tests only), and the session client
+  that turns a result into one `apply_extension_write`
+  ([`session.md`](session.md#an-extensions-write-616)).
+- `stokesforge-extensions/python/stokesforge_extension/`: the pure-Python
+  package an extension imports (`@tool`, `Result`, the panel widgets). Its
   docstring is the author's documentation: one function per tool, receiving the
   settings and the columns, returning values, no hidden state (the host may
   restart the process between two gestures).
+
+### Which Python an extension runs in (#638, a trial)
+
+Extensions run **only** in a Python installed and managed by StokesForge's own
+`uv`: never a system Python, never a program found through `PATH`, never an
+interpreter the user picked.
+
+1. **uv** is found by `environment::find_uv`, never through `PATH`: the variable
+   `STOKESFORGE_UV` (an absolute path; development and tests), then `uv[.exe]`
+   next to the executable (future packages), then, in a build made from this
+   repository, `vendor/uv/uv[.exe]` (a path fixed at compile time, used if the
+   file exists). `scripts/uv-vendor.sh` downloads the release pinned in
+   `vendor/uv/lock.env` (version and sha256 per platform) into `vendor/uv/`,
+   ignored by git; run it once per checkout (a worktree needs its own run).
+2. **What the extension needs** is its PEP 723 `# /// script` block
+   (`requires-python`, `dependencies`), read with the anchoring of PEP 723's
+   reference (a whole line opens the block, the last `# ///` of the run of
+   comment lines closes it; two blocks or an unclosed one are errors, the TOML
+   is checked). No block: `requires-python = ">=3.12"`, numpy and scipy. A block
+   without numpy gets numpy added: the child imports it.
+3. **A proxy script** holding only the merged block is written under
+   `<data>/python/runtime/envs/env-<hash of the block>.py`, so nothing is ever
+   written next to the extension and one environment serves every extension
+   with the same dependencies. uv then runs twice, with `--no-config`,
+   `--managed-python`, `UV_CACHE_DIR=<data>/python/cache`,
+   `UV_PYTHON_INSTALL_DIR=<data>/python/install`, `UV_PYTHON_INSTALL_BIN=0` (no
+   shims in `~/.local/bin`) and every other `UV_*` and `PYTHON*` variable
+   removed: `uv sync --script <proxy>` (builds or reuses the environment;
+   downloads Python and the packages on first use) and `uv python find --script
+   <proxy>` (prints the interpreter). The child is then started on that
+   interpreter by `Launcher::python_child`: `uv run` is not used, because it
+   would keep Python as a child of uv, out of reach of the death-with-the-host
+   guarantee, and uv's output would share the channel.
+4. `<data>/python` is `stokesforge_import::config_dir::python_dir()`:
+   `<STOKESFORGE_CONFIG_DIR>/python`, else `python/` in the system data folder
+   (`$XDG_DATA_HOME/stokesforge`, `~/.local/share/stokesforge/python` on
+   Linux). Never the home root.
+5. **Starting does not block.** `UvStarter::start` returns at once with the
+   status `Starting` (`Host::start_deferred`); the preparation runs on a thread
+   of its own and can take minutes on first use. Any failure (no uv, no
+   network, an unknown package, a broken block, a Python that cannot start)
+   ends the host as crashed, with the reason and uv's own output in the log of
+   the extension (uv's output, then the child's). No new text: the panel shows
+   its existing "Starting…" then the stopped state with Open Log.
+   A second open of the same extension rebuilds nothing (uv's cache: the log
+   says `Using script environment`).
+
+Not done in this trial: an offline base set (the first open needs internet),
+packaging `uv` in the release packages and its licence notices
+([`license-and-extensions.md`](license-and-extensions.md)), a clean-up of the
+cache, killing uv when the user closes the panel during a first build (it
+finishes in the background), a per-extension interpreter, and any proof on
+Windows (the Windows archive is pinned in the lock, nothing was run).
 
 **The pure-Python child (#638, lot L1).** The extension process is becoming a
 Python process of its own, with no Rust twin: the package
 `stokesforge-extensions/python/stokesforge_extension/` holds `__init__.py` (the
 author API: `tool`, `ui`, `slider`, `number`, `choice`, `button`, `text`,
-`Result`; same names and docstring as the embedded module, which stays until the
-embedded child is dropped), `_protocol.py` (frames and hello of protocol 1,
+`Result`), `_protocol.py` (frames and hello of protocol 1,
 standard library only, reusable by another client such as the console of #639)
 and `_child.py` (the script). `stokesforge_extensions::python::install` embeds
 them with `include_str!` and writes them under a runtime folder the caller
@@ -1446,8 +1495,8 @@ rename, so two starts at once are safe). `Launcher::python_child` runs
 path** (a relative one is refused, nothing is ever found through `PATH`; a test
 forbids a bare `python`, `py` or `uv` command in the sources), and every
 `PYTHON*` and `UV_*` variable is removed from the environment. `PythonStarter`
-(`process.rs`) starts it; the application does not use it yet (its starter is
-still `HostStarter`).
+(`process.rs`) starts it on a fixed interpreter (the tests); the application
+uses `UvStarter`, which prepares the interpreter first (above).
 
 Order of start of the Python child: the channel is moved to private
 non-inheritable descriptors, fd 0 to the null device and fd 1 to fd 2, **before
@@ -1466,16 +1515,10 @@ from the documentation, to prove on a real Windows). Tests:
 set by `scripts/python-env.sh`, so `scripts/python-test.sh` runs them) and
 otherwise print `SKIPPED`.
 
-Order of start, which matters: the child takes the protocol channel (stdin and
-stdout) to private descriptors **first**, on the main thread, before Python
-exists; it points fd 0 at the null device and fd 1 at fd 2 (the log), so a
-`print`, a C `printf` or an `os.write(1, …)` of the extension cannot corrupt a
-frame. A thread owns the channel input and ends the process with `_exit`
-(Windows: `TerminateProcess`) the moment the host goes away, even while a tool
-holds the interpreter lock for ever. Processes an extension starts itself may
-outlive it: documented, not prevented. Without the `python` feature the child
-completes the handshake and answers every run with the error kind
-`unsupported`.
+The Rust `child` module (the same order of start in Rust, with `take_channel`
+and `hard_exit`) serves the fake child `stokesforge-fake-extension` of the
+tests; the application no longer has a child mode (`--extension-host` was
+removed in #638).
 
 Protocol summary (the detail is the `//!` of `message.rs` and `frame.rs`): each
 side sends `hello` with `protocol` first (a mismatch ends the session); a frame
@@ -1533,7 +1576,7 @@ curve's place and the old one is hidden in the same entry (`Replacement::earlier
 The columns an extension is opened on are kept until its panel is known, so a
 panel with two Data rows gets both. Two example extensions, not shipped
 (`stokesforge-app/tests/fixtures/extensions/{phase,normalize}.py`), are run end to
-end by `stokesforge-app/tests/extension_examples.rs` (real Python child). A button may rescale the axes, a slider
+end by `stokesforge-app/tests/extension_examples.rs` (real Python child, fixed interpreter). A button may rescale the axes, a slider
 never. The widget values follow the notes the extension keeps on its Data column
 (U9), an edit of that column says "Data changed" (U10). The client has no busy
 timeout while the extension is open; `poll_extensions` is called where the other
@@ -1554,9 +1597,11 @@ folder (`~/.local/state/stokesforge/logs` on Linux), otherwise `logs/` in the
 local data folder. stdout, stderr, `print` and the traceback of a failing file
 or tool all go there; never a file at the root of the home folder.
 
-Tests: `stokesforge-app/tests/extension_host.rs` (real child, run by
-`scripts/python-test.sh`), `stokesforge-extensions/tests/` (fake child, real
-session), and the T12 bench `scripts/extension-bench.sh` ([`tests.md`](tests.md)).
+Tests: `stokesforge-extensions/tests/python_*.rs` (real Python child),
+`uv_environment.rs` (uv, with the network, skipped without `STOKESFORGE_UV`),
+`stokesforge-extensions/tests/{process,session}.rs` (fake child, real session),
+`stokesforge-app/tests/extension_examples.rs` (real child, fixed interpreter),
+and the T12 bench `scripts/extension-bench.sh` ([`tests.md`](tests.md)).
 
 ## What to know before modifying
 
