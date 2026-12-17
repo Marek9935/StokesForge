@@ -1,7 +1,7 @@
 //! The pure-Python child (#638) against the real host.
 //!
-//! The 11 cases of `stokesforge-app/tests/extension_host.rs` (the embedded
-//! child), plus the child-side cases of `process.rs` replayed against Python.
+//! The 11 cases of the former embedded child's tests, plus the child-side
+//! cases of `process.rs` replayed against Python.
 //! The interpreter comes from `STOKESFORGE_EXTENSION_PYTHON`, else from
 //! `STOKESFORGE_PYTHON_HOME` (set by `scripts/python-env.sh`): a prefix with
 //! numpy. Without either the tests print that they are skipped, so a plain
@@ -55,6 +55,62 @@ macro_rules! python_or_skip {
         }
     };
 }
+
+/// Kills a process that is still running after `seconds`, unless dropped
+/// first. The tests that talk to the child over the raw channel block on a
+/// pipe read; without this a broken child (a mutant: no watcher thread, no
+/// descriptor shuffle...) would make the test hang instead of fail.
+struct Watchdog {
+    cancel: Option<std::sync::mpsc::Sender<()>>,
+    fired: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Watchdog {
+    fn new(pid: u32, seconds: u64) -> Watchdog {
+        let (cancel, cancelled) = std::sync::mpsc::channel::<()>();
+        let fired = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = Arc::clone(&fired);
+        std::thread::spawn(move || {
+            if cancelled
+                .recv_timeout(Duration::from_secs(seconds))
+                .is_err_and(|e| e == std::sync::mpsc::RecvTimeoutError::Timeout)
+            {
+                flag.store(true, Ordering::SeqCst);
+                let pid = pid.to_string();
+                let _ = if cfg!(windows) {
+                    std::process::Command::new("taskkill")
+                        .args(["/F", "/PID", &pid])
+                        .output()
+                } else {
+                    std::process::Command::new("kill")
+                        .args(["-9", &pid])
+                        .output()
+                };
+            }
+        });
+        Watchdog {
+            cancel: Some(cancel),
+            fired,
+        }
+    }
+
+    /// Panics if the watchdog had to kill the process.
+    fn assert_quiet(&self, what: &str) {
+        assert!(
+            !self.fired.load(Ordering::SeqCst),
+            "timed out: {what} (the child was killed by the watchdog)"
+        );
+    }
+}
+
+impl Drop for Watchdog {
+    fn drop(&mut self) {
+        self.cancel.take();
+    }
+}
+
+/// How long a raw-channel step may take before the child is killed.
+const RAW_LIMIT: u64 = 20;
 
 struct Beacon {
     count: AtomicUsize,
@@ -324,7 +380,10 @@ fn a_tool_that_never_returns_dies_with_its_host() {
     let child = runtime_child(dir.path());
     let launcher = Launcher::python_child(&python, &child, &file);
     let mut channel = launch::start(&launcher, &log).unwrap();
-    expect_child_hello(&mut channel.stdout).unwrap();
+    let watchdog = Watchdog::new(channel.child.id(), RAW_LIMIT);
+    let hello = expect_child_hello(&mut channel.stdout);
+    watchdog.assert_quiet("the hello of the child");
+    hello.unwrap();
     write_message(
         &mut channel.stdin,
         &HostMessage::Hello { protocol: PROTOCOL },
@@ -355,6 +414,7 @@ fn a_tool_that_never_returns_dies_with_its_host() {
     } = channel;
     drop(stdin);
     drop(stdout);
+    drop(watchdog);
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         if child.try_wait().unwrap().is_some() {
@@ -581,7 +641,10 @@ fn child_exit_after(python: &Path, raw: &[u8]) -> i32 {
     let child = runtime_child(dir.path());
     let launcher = Launcher::python_child(python, &child, &file);
     let mut channel = launch::start(&launcher, &dir.path().join("l.log")).unwrap();
-    expect_child_hello(&mut channel.stdout).unwrap();
+    let watchdog = Watchdog::new(channel.child.id(), RAW_LIMIT);
+    let hello = expect_child_hello(&mut channel.stdout);
+    watchdog.assert_quiet("the hello of the child");
+    hello.unwrap();
     write_message(
         &mut channel.stdin,
         &HostMessage::Hello { protocol: PROTOCOL },
@@ -591,6 +654,7 @@ fn child_exit_after(python: &Path, raw: &[u8]) -> i32 {
     channel.stdin.write_all(raw).unwrap();
     channel.stdin.flush().unwrap();
     let status = channel.child.wait().unwrap();
+    watchdog.assert_quiet("the child never left after a malformed frame");
     status.code().unwrap_or(-1)
 }
 
@@ -629,7 +693,10 @@ fn a_host_of_another_protocol_is_refused_by_the_child() {
     let child = runtime_child(dir.path());
     let launcher = Launcher::python_child(&python, &child, &file);
     let mut channel = launch::start(&launcher, &dir.path().join("l.log")).unwrap();
-    expect_child_hello(&mut channel.stdout).unwrap();
+    let watchdog = Watchdog::new(channel.child.id(), RAW_LIMIT);
+    let hello = expect_child_hello(&mut channel.stdout);
+    watchdog.assert_quiet("the hello of the child");
+    hello.unwrap();
     write_message(
         &mut channel.stdin,
         &HostMessage::Hello {
@@ -638,7 +705,9 @@ fn a_host_of_another_protocol_is_refused_by_the_child() {
         &[],
     )
     .unwrap();
-    let err = expect_child_hello(&mut channel.stdout).unwrap_err();
+    let err = expect_child_hello(&mut channel.stdout);
+    watchdog.assert_quiet("the refusal of the child");
+    let err = err.unwrap_err();
     assert!(err.to_string().contains("protocol_mismatch"), "{err}");
     assert_eq!(channel.child.wait().unwrap().code(), Some(1));
 }

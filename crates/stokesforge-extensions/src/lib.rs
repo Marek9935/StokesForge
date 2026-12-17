@@ -15,9 +15,9 @@
 //!   `test-support`);
 //! - [`python`]: the pure-Python child (#638): its files, embedded and written
 //!   under a runtime folder;
-//! - [`child`]: the Rust half of the child side, shared with the fake child
-//!   (`stokesforge-fake-extension`) of the tests and with the application's
-//!   `--extension-host` mode;
+//! - [`environment`]: the uv-managed Python the child runs in (#638);
+//! - [`child`]: the Rust half of the child side, used by the fake child
+//!   (`stokesforge-fake-extension`) of the tests;
 //! - [`client`]: turns a result into a write of the session and applies the
 //!   retry rules.
 //!
@@ -31,6 +31,7 @@
 
 pub mod child;
 pub mod client;
+pub mod environment;
 pub mod frame;
 pub mod handshake;
 pub mod host;

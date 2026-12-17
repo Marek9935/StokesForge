@@ -30,8 +30,9 @@
 use std::collections::{HashMap, VecDeque};
 use std::io::Write;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
@@ -247,8 +248,9 @@ struct State {
 struct Shared {
     state: Mutex<State>,
     changed: Condvar,
-    child: Mutex<Child>,
-    pid: u32,
+    /// `None` while a deferred start is still preparing its environment.
+    child: Mutex<Option<Child>>,
+    pid: AtomicU32,
     wake: Wake,
 }
 
@@ -257,6 +259,39 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Shared {
+    fn new(child: Option<Child>, wake: Wake) -> Arc<Shared> {
+        let pid = child.as_ref().map_or(0, Child::id);
+        Arc::new(Shared {
+            state: Mutex::new(State {
+                status: Status::Starting,
+                mailbox: Mailbox::default(),
+                in_flight: None,
+                events: VecDeque::new(),
+                tools: Vec::new(),
+                ui: None,
+                next_id: 1,
+                stopping: false,
+            }),
+            changed: Condvar::new(),
+            child: Mutex::new(child),
+            pid: AtomicU32::new(pid),
+            wake,
+        })
+    }
+
+    /// Starts the writer and reader threads of a started process.
+    fn run_channel(shared: &Arc<Shared>, stdin: ChildStdin, stdout: ChildStdout) {
+        let writer_shared = Arc::clone(shared);
+        std::thread::spawn(move || writer_loop(writer_shared, stdin));
+        let reader_shared = Arc::clone(shared);
+        std::thread::spawn(move || {
+            let guarded = Arc::clone(&reader_shared);
+            if catch_unwind(AssertUnwindSafe(|| reader_loop(guarded, stdout))).is_err() {
+                reader_shared.crash("internal error in the reader of the channel".into());
+            }
+        });
+    }
+
     /// Ends the session as crashed (unless it was stopped): empties the
     /// mailbox, kills and reaps the process, wakes the UI.
     fn crash(&self, reason: String) {
@@ -275,9 +310,10 @@ impl Shared {
     }
 
     fn kill_and_reap(&self) {
-        let mut child = lock(&self.child);
-        let _ = child.kill();
-        let _ = child.wait();
+        if let Some(child) = lock(&self.child).as_mut() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
 }
 
@@ -289,7 +325,7 @@ pub struct Host {
 impl std::fmt::Debug for Host {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Host")
-            .field("pid", &self.shared.pid)
+            .field("pid", &self.pid())
             .field("status", &self.status())
             .finish()
     }
@@ -299,35 +335,49 @@ impl Host {
     /// Starts the process through [`launch::start`] and its two threads.
     pub fn start(launcher: &Launcher, log: &Path, wake: Wake) -> Result<Host, LaunchError> {
         let channel = launch::start(launcher, log)?;
-        let pid = channel.child.id();
-        let shared = Arc::new(Shared {
-            state: Mutex::new(State {
-                status: Status::Starting,
-                mailbox: Mailbox::default(),
-                in_flight: None,
-                events: VecDeque::new(),
-                tools: Vec::new(),
-                ui: None,
-                next_id: 1,
-                stopping: false,
-            }),
-            changed: Condvar::new(),
-            child: Mutex::new(channel.child),
-            pid,
-            wake,
-        });
-        let writer_shared = Arc::clone(&shared);
-        let stdin = channel.stdin;
-        std::thread::spawn(move || writer_loop(writer_shared, stdin));
-        let reader_shared = Arc::clone(&shared);
-        let stdout = channel.stdout;
-        std::thread::spawn(move || {
-            let guarded = Arc::clone(&reader_shared);
-            if catch_unwind(AssertUnwindSafe(|| reader_loop(guarded, stdout))).is_err() {
-                reader_shared.crash("internal error in the reader of the channel".into());
-            }
-        });
+        let shared = Shared::new(Some(channel.child), wake);
+        Shared::run_channel(&shared, channel.stdin, channel.stdout);
         Ok(Host { shared })
+    }
+
+    /// A host whose process is started later (#638): returns at once with the
+    /// status `Starting`, and `prepare` runs on a thread of its own. It may
+    /// take minutes (a Python environment built on first use); it returns the
+    /// launcher and the log of the process, or the reason why there is none,
+    /// which ends the host as crashed. Jobs posted meanwhile wait in the
+    /// mailbox like in any `Starting` host. A stop during the preparation
+    /// prevents the start.
+    pub fn start_deferred<F>(wake: Wake, prepare: F) -> Host
+    where
+        F: FnOnce() -> Result<(Launcher, PathBuf), String> + Send + 'static,
+    {
+        let shared = Shared::new(None, wake);
+        let thread_shared = Arc::clone(&shared);
+        std::thread::spawn(move || {
+            let shared = thread_shared;
+            let prepared = catch_unwind(AssertUnwindSafe(prepare))
+                .unwrap_or_else(|_| Err("internal error while preparing the environment".into()));
+            let (launcher, log) = match prepared {
+                Ok(ready) => ready,
+                Err(reason) => return shared.crash(reason),
+            };
+            if lock(&shared.state).stopping {
+                return;
+            }
+            let channel = match launch::start(&launcher, &log) {
+                Ok(channel) => channel,
+                Err(err) => return shared.crash(err.to_string()),
+            };
+            shared.pid.store(channel.child.id(), Ordering::Relaxed);
+            *lock(&shared.child) = Some(channel.child);
+            if lock(&shared.state).stopping {
+                // `stop` ran between the check and the store: it found no child.
+                shared.kill_and_reap();
+                return;
+            }
+            Shared::run_channel(&shared, channel.stdin, channel.stdout);
+        });
+        Host { shared }
     }
 
     /// Posts a job without ever blocking on the process. Returns the request
@@ -388,12 +438,14 @@ impl Host {
 
     /// Process identifier.
     pub fn pid(&self) -> u32 {
-        self.shared.pid
+        self.shared.pid.load(Ordering::Relaxed)
     }
 
     /// True once the process has been reaped (or has ended).
     pub fn has_exited(&self) -> bool {
-        matches!(lock(&self.shared.child).try_wait(), Ok(Some(_)))
+        lock(&self.shared.child)
+            .as_mut()
+            .is_some_and(|child| matches!(child.try_wait(), Ok(Some(_))))
     }
 
     /// Kills the process now and reaps it. Pending jobs are dropped (a commit
@@ -503,7 +555,9 @@ fn reader_loop(shared: Arc<Shared>, mut stdout: ChildStdout) {
 fn describe_end(shared: &Shared, err: FrameError) -> String {
     match err {
         FrameError::Eof => {
-            let status = lock(&shared.child).try_wait().ok().flatten();
+            let status = lock(&shared.child)
+                .as_mut()
+                .and_then(|child| child.try_wait().ok().flatten());
             match status {
                 Some(status) => format!("the extension process ended ({status})"),
                 None => "the extension process closed its output".to_string(),

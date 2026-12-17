@@ -45,10 +45,6 @@ use std::sync::Mutex;
 
 use crate::python::PythonChild;
 
-/// Command-line flag that puts `stokesforge-app` in extension-host mode; the
-/// path of the extension file follows. Shared with the child side.
-pub const EXTENSION_HOST_FLAG: &str = "--extension-host";
-
 /// The log file of an extension: `<logs>/extensions/<file stem>.log`. The caller
 /// gets `<logs>` from `stokesforge_import::config_dir::log_dir`; [`start`]
 /// empties the file at each start and nothing caps its size (documented).
@@ -61,6 +57,30 @@ pub fn log_path(logs: &Path, extension_file: &Path) -> PathBuf {
     logs.join("extensions").join(name)
 }
 
+/// Creates the log of an extension (and its folder) empty.
+pub fn reset_log(log: &Path) -> Result<(), LaunchError> {
+    let error = |source| LaunchError::Log {
+        path: log.to_path_buf(),
+        source,
+    };
+    if let Some(folder) = log.parent() {
+        std::fs::create_dir_all(folder).map_err(error)?;
+    }
+    File::create(log).map(drop).map_err(error)
+}
+
+/// Appends a line to the log, best effort (the log is where a failure is told).
+pub fn note_in_log(log: &Path, line: &str) {
+    use std::io::Write;
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log)
+    {
+        let _ = writeln!(file, "{line}");
+    }
+}
+
 static SPAWN_LOCK: Mutex<()> = Mutex::new(());
 
 /// What to run.
@@ -70,6 +90,9 @@ pub struct Launcher {
     args: Vec<OsString>,
     /// A Python child: controlled environment, dies with the host.
     python: bool,
+    /// Keep what the log already holds (what uv wrote while preparing the
+    /// environment) instead of emptying it.
+    append_log: bool,
 }
 
 impl Launcher {
@@ -79,6 +102,7 @@ impl Launcher {
             program: program.into(),
             args: Vec::new(),
             python: false,
+            append_log: false,
         }
     }
 
@@ -95,17 +119,16 @@ impl Launcher {
         launcher
     }
 
+    /// The log is appended to, not emptied: it already holds the output of uv.
+    pub fn append_log(mut self) -> Self {
+        self.append_log = true;
+        self
+    }
+
     /// Adds an argument.
     pub fn arg(mut self, arg: impl Into<OsString>) -> Self {
         self.args.push(arg.into());
         self
-    }
-
-    /// The application in extension-host mode on `file`.
-    pub fn extension_host(exe: impl Into<PathBuf>, file: &Path) -> Self {
-        Launcher::new(exe)
-            .arg(EXTENSION_HOST_FLAG)
-            .arg(file.as_os_str())
     }
 
     /// The program path.
@@ -156,7 +179,15 @@ pub fn start(launcher: &Launcher, log: &Path) -> Result<Channel, LaunchError> {
     if let Some(folder) = log.parent() {
         std::fs::create_dir_all(folder).map_err(log_error)?;
     }
-    let log_file = File::create(log).map_err(log_error)?;
+    let log_file = if launcher.append_log {
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log)
+    } else {
+        File::create(log)
+    }
+    .map_err(log_error)?;
     if launcher.python && !launcher.program.is_absolute() {
         return Err(LaunchError::Spawn {
             program: launcher.program.clone(),

@@ -260,6 +260,12 @@ mod real {
         );
     }
 
+    /// The interpreter of the pure-Python child (#638): a prefix with numpy.
+    fn interpreter() -> Option<std::path::PathBuf> {
+        let home = std::path::PathBuf::from(std::env::var_os("STOKESFORGE_PYTHON_HOME")?);
+        Some(home.join("bin").join("python3")).filter(|path| path.is_file())
+    }
+
     fn load() -> String {
         std::fs::read_to_string("/proc/loadavg").unwrap_or_default()
     }
@@ -279,6 +285,10 @@ mod real {
             println!("extension-bench: NOT RUN (no headless compositor)");
             return;
         };
+        let Some(python) = interpreter() else {
+            println!("extension-bench: NOT RUN (no interpreter: STOKESFORGE_PYTHON_HOME)");
+            return;
+        };
         build_example();
         let dir = tempfile::tempdir().expect("scratch folder");
         let stats = dir.path().join("stats.tsv");
@@ -292,7 +302,7 @@ mod real {
             .env("WGPU_BACKEND", "gl")
             .env("BENCH_DIR", dir.path())
             .env("BENCH_EXTENSION", &fixture)
-            .env("BENCH_APP_EXE", env!("CARGO_BIN_EXE_stokesforge-app"))
+            .env("BENCH_PYTHON", &python)
             .env("STOKESFORGE_EXTENSION_STATS", &stats)
             // The scratch configuration: never the user's.
             .env("STOKESFORGE_CONFIG_DIR", dir.path().join("config"))

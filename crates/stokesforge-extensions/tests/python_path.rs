@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use stokesforge_extensions::host::{Host, Status};
 use stokesforge_extensions::launch::{self, log_path, LaunchError, Launcher};
+use stokesforge_extensions::process::{ProcessStarter, UvStarter};
 use stokesforge_extensions::python::install;
 
 fn python() -> Option<PathBuf> {
@@ -92,6 +93,47 @@ fn nothing_named_python_py_or_uv_on_the_path_is_ever_run() {
         "a program found through PATH was run: {}",
         std::fs::read_to_string(&marker).unwrap_or_default()
     );
+}
+
+/// uv is never looked up through `PATH` either: with no uv given and a fake
+/// `uv` and `python` first on `PATH`, the start ends crashed, says that uv was
+/// not found, and runs nothing.
+#[cfg(unix)]
+#[test]
+fn a_uv_on_the_path_is_never_run_by_the_uv_starter() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let fakes = dir.path().join("bin2");
+    std::fs::create_dir_all(&fakes).unwrap();
+    let marker = dir.path().join("marker2");
+    for name in ["python", "python3", "uv"] {
+        let path = fakes.join(name);
+        std::fs::write(
+            &path,
+            format!("#!/bin/sh\necho {name} >> '{}'\nexit 1\n", marker.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let old = std::env::var_os("PATH").unwrap_or_default();
+    let mut paths = vec![fakes];
+    paths.extend(std::env::split_paths(&old));
+    std::env::set_var("PATH", std::env::join_paths(paths).unwrap());
+
+    let file = dir.path().join("ext.py");
+    std::fs::write(&file, "x = 1\n").unwrap();
+    let starter = UvStarter::new(None, dir.path().join("data"), dir.path().join("logs"));
+    let process = starter.start(&file, Arc::new(|| {})).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while matches!(process.status(), Status::Starting) {
+        assert!(Instant::now() < deadline, "the start never ended");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(matches!(process.status(), Status::Crashed(_)));
+    let log = std::fs::read_to_string(starter.log_path(&file).unwrap()).unwrap();
+    assert!(log.contains("uv was not found"), "log: {log}");
+    assert!(!marker.exists(), "a program found through PATH was run");
 }
 
 #[test]
