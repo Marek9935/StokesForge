@@ -56,7 +56,7 @@ StokesForge refuses to open a very large file, to protect your computer. The lim
 
 If you are still typing in a cell, a header field or a note, saving enters what you typed first, in a detached window as well. The same goes for a graph title, legend name or free text you are still editing. A number the cell refuses (out of range) stays open and is not saved.
 
-The title bar shows a dot after the project name while there are unsaved changes. If saving fails, a message explains why and your changes are kept.
+The title bar shows a dot after the project name while there are unsaved changes. Moving, resizing or reordering windows alone is not an unsaved change: no dot and no question when you close. <kbd>Ctrl</kbd>+<kbd>S</kbd> still saves the layout. If saving fails, a message explains why and your changes are kept.
 
 **Save** is not available while a script is running.
 

@@ -11044,16 +11044,16 @@ impl AppState {
             .tree
             .node(self.snapshot.tree.root())
             .is_some_and(|node| !node.children().is_empty());
-        // The editor of an object of a document (#577) sends back the model, not
-        // the place of its windows: a window that moves is no change to send.
+        // Only the model counts (#632, as for the editor of an object of a
+        // document, #577): a window that moves, a size or a width that changes
+        // is a view setting (`geometry_revision`), never a reason to ask. A
+        // save (Ctrl+S) still writes the current layout.
         let changed = if self.object_edit.is_some() {
             self.saved_revision
                 .is_none_or(|(saved, _)| saved != revision)
         } else {
             self.saved_revision
-                .map_or(has_content || revision != 0, |saved| {
-                    saved != (revision, self.snapshot.geometry_revision)
-                })
+                .map_or(has_content || revision != 0, |(saved, _)| saved != revision)
         };
         changed
             || pending_edits
