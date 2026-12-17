@@ -29,7 +29,6 @@
 use serde::{Deserialize, Serialize};
 use stokesforge_plot::RawVariant;
 
-use crate::recipe_record::ImportSourceRecord;
 use crate::unknown::{deserialize_with_fallback, serialize_raw_variant};
 
 /// File signature: the first four bytes, even before the version
@@ -268,9 +267,11 @@ pub(crate) enum KindRecord {
         /// Free note of the column (`ColumnMeta::note`, #565): additive side
         /// field, written only when non-empty, absent from earlier files.
         note: String,
-        /// Import source (`ColumnMeta::import_source`): path, recipe, column
-        /// and block index. Absent from earlier files.
-        import_source: Option<Box<ImportSourceRecord>>,
+        /// The column came from an import (`ColumnMeta::imported`, #633):
+        /// additive side field, written only when `true`, absent from
+        /// earlier files (`false`; `KindRecordKnown` sets it to `true` when
+        /// such a file still carries the old `import_source`).
+        imported: bool,
         /// Value of the special x' row (`ColumnMeta::x_prime`, #164).
         /// Absent from earlier files: `None`.
         x_prime: Option<f64>,
@@ -374,8 +375,12 @@ enum KindRecordKnown {
         original_header: Vec<(String, String)>,
         #[serde(default)]
         note: String,
+        /// The old column source (removed in #633): read and ignored, but
+        /// its presence marks the column as imported.
         #[serde(default)]
-        import_source: Option<Box<ImportSourceRecord>>,
+        import_source: Option<serde::de::IgnoredAny>,
+        #[serde(default)]
+        imported: bool,
         #[serde(default)]
         x_prime: Option<f64>,
         #[serde(default)]
@@ -448,6 +453,7 @@ impl From<KindRecordKnown> for KindRecord {
                 original_header,
                 note,
                 import_source,
+                imported,
                 x_prime,
                 extension_notes,
             } => KindRecord::Column {
@@ -464,7 +470,7 @@ impl From<KindRecordKnown> for KindRecord {
                 file_metadata,
                 original_header,
                 note,
-                import_source,
+                imported: imported || import_source.is_some(),
                 x_prime,
                 extension_notes,
             },
@@ -609,7 +615,8 @@ enum KindRecordRef<'a> {
         original_header: &'a Vec<(String, String)>,
         #[serde(skip_serializing_if = "str::is_empty")]
         note: &'a str,
-        import_source: &'a Option<Box<ImportSourceRecord>>,
+        #[serde(skip_serializing_if = "is_false")]
+        imported: bool,
         x_prime: Option<f64>,
         #[serde(skip_serializing_if = "ExtensionNotesRecord::is_empty")]
         extension_notes: &'a ExtensionNotesRecord,
@@ -682,7 +689,7 @@ impl Serialize for KindRecord {
                 file_metadata,
                 original_header,
                 note,
-                import_source,
+                imported,
                 x_prime,
                 extension_notes,
             } => KindRecordRef::Column {
@@ -699,7 +706,7 @@ impl Serialize for KindRecord {
                 file_metadata,
                 original_header,
                 note,
-                import_source,
+                imported: *imported,
                 x_prime: *x_prime,
                 extension_notes,
             }

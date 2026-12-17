@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use stokesforge_commands::{HistoryLabel, MacroKind};
-use stokesforge_core::{Column, ImportSource, Project, RawSheetMark};
+use stokesforge_core::{Column, Project, RawSheetMark};
 use stokesforge_python::interpreter::{self, EmbeddedPython};
 use stokesforge_script::ScriptEngine;
 use stokesforge_session::Session;
@@ -28,10 +28,7 @@ fn a_pyst_write_renames_the_sheet_and_the_old_path_stops_resolving() {
         .unwrap()
         .meta()
         .clone();
-    meta.import_source = Some(ImportSource {
-        path: "/tmp/x.csv".into(),
-        ..Default::default()
-    });
+    meta.imported = true;
     project.set_column_meta(a, meta).unwrap();
     project
         .set_raw_mark(

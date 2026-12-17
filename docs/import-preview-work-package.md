@@ -231,8 +231,7 @@ and of each sub-header line that carries a role (`Long Name`, `Units`,
 `Comments`, `x'`, joined by `/` for a line with several roles), in file order,
 an empty token left out. An Origin file keeps its long name, unit and comment
 the same way. They are written once by the import, never editable: editing the
-title, the unit or the comment leaves them as read, and Refresh from Source does
-not touch them. JCAMP is unchanged.
+title, the unit or the comment leaves them as read. JCAMP is unchanged.
 
 `ImportRecipe::keep_header_metadata` (true), `keep_footer_metadata` (false) and
 `excluded_metadata` (excluded keys or sections) drive `ParsedTable::metadata()`

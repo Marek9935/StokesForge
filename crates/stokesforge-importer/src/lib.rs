@@ -43,9 +43,7 @@ use std::path::{Path, PathBuf};
 pub use planner::same_x_values;
 use planner::{plan_tables, PlanColumn, PlanTable};
 
-use stokesforge_core::{
-    Column, ColumnMeta, ColumnRole, ColumnType, ImportSource, MixedCell, ValueBlock,
-};
+use stokesforge_core::{Column, ColumnMeta, ColumnRole, ColumnType, MixedCell, ValueBlock};
 use stokesforge_import::{
     ColumnKind, ColumnRoleChoice, FilesLayout, ImportError, ImportRecipe, ParsedTable,
 };
@@ -257,7 +255,7 @@ pub fn make_import_column(
         path,
         recipe,
         table,
-        block: item_block,
+        ..
     } = items.get(planned.item)?;
     let table = table.as_ref().ok()?;
     let index = planned.column;
@@ -342,13 +340,7 @@ pub fn make_import_column(
         // By default the first imported column is the abscissa
         // (`ImportRecipe::column_role`).
         role,
-        // Enough to refresh the column from its file.
-        import_source: Some(ImportSource {
-            path: path.display().to_string(),
-            recipe_json: recipe.to_json(),
-            column: index,
-            block: item_block.unwrap_or(0),
-        }),
+        imported: true,
         ..Default::default()
     });
     Some(column)

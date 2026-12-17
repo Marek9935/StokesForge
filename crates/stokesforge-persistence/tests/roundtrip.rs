@@ -4,7 +4,7 @@
 use std::path::Path;
 
 mod common;
-use common::{fixture_project, non_trivial_spec, recipe_non_default};
+use common::{fixture_project, non_trivial_spec};
 
 use stokesforge_core::{Column, ColumnMeta, ColumnType, MixedCell, NodeKind, Project, ValueBlock};
 use stokesforge_persistence::{load, save, PersistenceError};
@@ -1194,13 +1194,11 @@ fn column_original_header_and_note_survive_save_and_load() {
     assert_eq!(meta.note, "free\ntext");
 }
 
-/// `ColumnMeta::import_source` (path, recipe, column and block index)
-/// survives `save`/`load`: this is what makes it possible to refresh a column after
-/// reopening the project (issue #7). Each field of the recipe is
-/// non-default.
+/// `ColumnMeta::imported` (#633) survives `save`/`load`, a column that is not
+/// imported stays so, and the file carries no `import_source` key any more
+/// (the column source link was removed: nothing writes it).
 #[test]
-fn column_import_source_survives_save_and_load() {
-    use stokesforge_core::ImportSource;
+fn column_imported_flag_survives_save_and_load_without_a_source_key() {
     let mut project = Project::new("Demo").expect("valid project");
     let root = project.root();
     let book = project
@@ -1213,88 +1211,61 @@ fn column_import_source_survives_save_and_load() {
     let b = project
         .add_column(sheet, None, Some("B"), Column::from_f64(&[1.0]))
         .expect("column B");
-    let source = ImportSource {
-        path: "/data/measure.csv".into(),
-        recipe_json: recipe_non_default().to_json(),
-        column: 3,
-        block: 2,
-    };
     project
         .set_column_meta(
             a,
             ColumnMeta {
-                import_source: Some(source.clone()),
+                imported: true,
                 ..Default::default()
             },
         )
-        .expect("source set");
-    // An unreadable recipe (column crafted by hand) is written without a source.
-    project
-        .set_column_meta(
-            b,
-            ColumnMeta {
-                import_source: Some(ImportSource {
-                    recipe_json: "{\"name\":\"x\"}".into(),
-                    ..source.clone()
-                }),
-                ..Default::default()
-            },
-        )
-        .expect("unreadable source set");
+        .expect("imported set");
     let dir = tempfile::tempdir().expect("temporary directory");
-    let path = dir.path().join("source.plyx");
+    let path = dir.path().join("imported.stf");
     save(&project, &path).expect("save succeeded");
     let loaded = load(&path).expect("load succeeded");
-    let column = loaded.tree().node(a).unwrap().as_column().unwrap();
-    assert_eq!(column.meta().import_source, Some(source));
-    let column = loaded.tree().node(b).unwrap().as_column().unwrap();
-    assert_eq!(column.meta().import_source, None);
+    assert!(
+        loaded
+            .tree()
+            .node(a)
+            .unwrap()
+            .as_column()
+            .unwrap()
+            .meta()
+            .imported
+    );
+    assert!(
+        !loaded
+            .tree()
+            .node(b)
+            .unwrap()
+            .as_column()
+            .unwrap()
+            .meta()
+            .imported
+    );
+    let bytes = std::fs::read(&path).expect("read");
+    let has = |needle: &[u8]| bytes.windows(needle.len()).any(|w| w == needle);
+    assert!(!has(b"import_source"), "the removed source key is written");
+    assert!(has(b"imported"), "the imported flag is not written");
 }
 
-/// #488: a source whose recipe was written before `join_lines` keeps the old
-/// reading (first line of a range) through a save and a load; the recipe
-/// itself, with the field on, round-trips (see the test above).
+/// An all-default project writes no `imported` key: the field is additive and
+/// only written when `true`, so a file with no imported column is unchanged.
 #[test]
-fn a_source_recipe_without_join_lines_keeps_the_old_reading() {
-    use stokesforge_core::ImportSource;
-    let mut recipe = recipe_non_default();
-    recipe.subheader_roles.join_lines = false;
-    // The JSON of a recipe written before the field: the key is not there.
-    let written = recipe.to_json();
-    assert!(written.contains("\"join_lines\""));
-    let old_json = written.replace("\"join_lines\"", "\"former_key\"");
+fn a_project_without_imported_column_writes_no_imported_key() {
     let mut project = Project::new("Demo").expect("valid project");
     let root = project.root();
-    let book = project
-        .add_empty_workbook(root, Some("B"))
-        .expect("workbook");
+    let book = project.add_empty_workbook(root, Some("B")).expect("book");
     let sheet = project.add_worksheet(book, Some("S")).expect("sheet");
-    let a = project
-        .add_column(sheet, None, Some("A"), Column::from_f64(&[1.0]))
-        .unwrap();
     project
-        .set_column_meta(
-            a,
-            ColumnMeta {
-                import_source: Some(ImportSource {
-                    path: "/data/old.csv".into(),
-                    recipe_json: old_json,
-                    column: 0,
-                    block: 0,
-                }),
-                ..Default::default()
-            },
-        )
-        .unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("old.plyx");
-    save(&project, &path).unwrap();
-    let loaded = load(&path).unwrap();
-    let column = loaded.tree().node(a).unwrap().as_column().unwrap();
-    let back = column.meta().import_source.clone().expect("source kept");
-    let reread = stokesforge_import::ImportRecipe::from_json(&back.recipe_json).unwrap();
-    assert!(!reread.subheader_roles.join_lines);
-    assert_eq!(reread, recipe);
+        .add_column(sheet, None, Some("A"), Column::from_f64(&[1.0]))
+        .expect("column");
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let path = dir.path().join("plain.stf");
+    save(&project, &path).expect("save succeeded");
+    let bytes = std::fs::read(&path).expect("read");
+    assert!(!bytes.windows(8).any(|w| w == b"imported"));
 }
 
 /// A file that carries the `STKF` signature but cannot be read (interrupted

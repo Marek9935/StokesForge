@@ -4,7 +4,7 @@
 
 use stokesforge_app_state::i18n::{self, Language};
 use stokesforge_app_state::state::{Action, AppState};
-use stokesforge_core::{Column, ColumnMeta, ColumnRole, ImportSource, MetaLine, NodeId, Project};
+use stokesforge_core::{Column, ColumnMeta, ColumnRole, MetaLine, NodeId, Project};
 use stokesforge_session::Session;
 
 struct Setup {
@@ -36,12 +36,7 @@ fn setup(dir: &std::path::Path) -> Setup {
             file_metadata: vec![line("XUNITS", "NANOMETERS")],
             original_header: vec![line("Long Name", "Wavelength"), line("Units", "nm")],
             note: "note of A".to_string(),
-            import_source: Some(ImportSource {
-                path: "a.csv".to_string(),
-                recipe_json: String::new(),
-                column: 0,
-                block: 0,
-            }),
+            imported: true,
             ..ColumnMeta::default()
         },
         ColumnMeta {
@@ -104,8 +99,12 @@ fn a_full_column_paste_replaces_the_target_metadata_in_one_undo() {
     assert_eq!(b.file_metadata, a.file_metadata);
     assert_eq!(b.original_header, a.original_header);
     assert_eq!(b.note, "note of B", "the free note stays the target's");
-    assert!(b.import_source.is_none(), "the source file is not copied");
-    assert_eq!(s.state.column_meta(s.cols[0]), a, "the source is untouched");
+    assert!(!b.imported, "the imported flag is not copied");
+    assert_eq!(
+        s.state.column_meta(s.cols[0]),
+        a,
+        "the copied column is untouched"
+    );
 
     s.state.dispatch(Action::Undo);
     assert!(!s.state.can_undo(), "metadata and values: one entry");

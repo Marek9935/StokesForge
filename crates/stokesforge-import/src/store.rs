@@ -29,9 +29,7 @@ impl RecipeStore {
     /// template adopts the current reading of the sub-header roles
     /// (`join_lines`, #488) here, the one place templates enter from disk, so
     /// the wizard, a file drop and a reopened import agree. Templates live in
-    /// preferences, not in the `.stf` (invariant 12 does not apply); the
-    /// `.stf` column sources keep their stored value, and Refresh from Source
-    /// rewrites values only, never titles.
+    /// preferences, not in the `.stf` (invariant 12 does not apply).
     pub(crate) fn from_json(text: &str) -> Option<Self> {
         let mut store: Self = serde_json::from_str(text).ok()?;
         for recipe in &mut store.recipes {

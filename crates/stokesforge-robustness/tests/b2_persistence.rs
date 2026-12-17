@@ -177,7 +177,7 @@ fn b2_round_trip_preserves_everything() {
                 file_metadata: Vec::new(),
                 original_header: Vec::new(),
                 note: String::new(),
-                import_source: None,
+                imported: false,
                 extension_notes: Default::default(),
             },
         )

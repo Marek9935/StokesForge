@@ -100,7 +100,6 @@ mod error;
 pub mod graph_payload;
 pub mod office_document;
 pub mod ole_object;
-mod recipe_record;
 mod schema;
 mod themes;
 mod transposes;
@@ -1235,7 +1234,7 @@ mod tests {
                 file_metadata: Vec::new(),
                 original_header: Vec::new(),
                 note: String::new(),
-                import_source: None,
+                imported: false,
                 x_prime: None,
                 extension_notes: Default::default(),
             },
@@ -1738,7 +1737,7 @@ mod tests {
                 file_metadata: Vec::new(),
                 original_header: Vec::new(),
                 note: String::new(),
-                import_source: None,
+                imported: false,
                 x_prime: None,
                 extension_notes: Default::default(),
             }

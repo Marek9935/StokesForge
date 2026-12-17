@@ -80,7 +80,6 @@ Before proposing a synonym or a new term, reread § 4 Decisions: a term already 
 | Open / Save / Save As / Quit | Ouvrir / Enregistrer / Enregistrer sous / Quitter | File commands | Sauvegarder, Fermer (pour Quitter) | G |
 | Undo / Redo | Annuler / Rétablir | Undo / redo the last action | Refaire, Répéter | G |
 | Import / Export | Importer / Exporter | Read an instrument file / write a graph | Charger, Sauvegarder | O |
-| Refresh | Actualiser | Reread the source file of a column | Rafraîchir, Recharger | G |
 | Properties | Propriétés | Settings of a specific object | Options, Paramètres | O |
 | Preferences† | Préférences | Application settings | Options, Paramètres | G |
 | Folders | Dossiers | Rubric of Preferences: the configuration folder and the default folders of the file dialogs | Chemins, Répertoires | #148 |
@@ -178,7 +177,6 @@ Before proposing a synonym or a new term, reread § 4 Decisions: a term already 
 | Skipped line | Ligne ignorée | Line that the import does not use | — | G |
 | Block | Bloc | Series of data in a file, separated from the others | Section | O |
 | Missing values | Valeurs manquantes | Texts read as an empty cell | Jetons, Nulls | G |
-| Source file | Fichier source | File a column comes from | Origine | O |
 | Header key | Clé d'en-tête | Name of a header metadata item | — | — |
 | Destination | Destination | Where the import writes its columns | Cible | O |
 | To check | À vérifier | Tag and block of the import screen: what the detector is not sure of, listed as sentences (« Check Now » walks through them). Never « Warnings » | Avertissements, Alertes | O |
