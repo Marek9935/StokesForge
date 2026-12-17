@@ -257,6 +257,7 @@ The status bar ends with the count, for example "2 formulas set, 1 kept as value
 ### What is kept
 
 - The column names, long names, units and comments, and the X and Y roles.
+- The header lines that the import reads as names, long names, units or comments are also kept as they were in the file, per column, in the **Note** window of the column (**Show Metadata**). Editing a title or a unit afterwards does not change them. An Origin file keeps its long names, units and comments the same way.
 - The information of a Horiba file, when the workbook holds some, goes into the metadata of the columns.
 
 These columns do not remember a source file, so **Refresh from Source** does not apply to them.

@@ -61,6 +61,8 @@ pub fn fixture_project() -> Project {
                 display_format: "0.000".to_string(),
                 formula: None,
                 file_metadata: Vec::new(),
+                original_header: Vec::new(),
+                note: String::new(),
                 import_source: None,
                 extension_notes: [(
                     "Smoothing".to_string(),
@@ -140,6 +142,8 @@ pub fn fixture_project() -> Project {
                 display_format: String::new(),
                 formula: None,
                 file_metadata: Vec::new(),
+                original_header: Vec::new(),
+                note: String::new(),
                 import_source: None,
                 extension_notes: Default::default(),
             },
@@ -370,6 +374,8 @@ pub fn non_trivial_spec(
             anchor: None,
             ticks: stokesforge_plot::ColorBarTicks::Auto,
             title: "Time".to_string(),
+            // Default on purpose (#614): the witness stays byte-identical.
+            font: stokesforge_plot::TextFont::default(),
             length: Some(180.0),
             thickness: Some(10.0),
             visible: true,

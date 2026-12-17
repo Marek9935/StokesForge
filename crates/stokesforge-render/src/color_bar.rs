@@ -66,15 +66,12 @@ const STEP: i32 = 2;
 const BRIDGE: i32 = 2;
 /// Corner radius of a segment.
 const RADIUS: f64 = 4.0;
-/// Size of a break label against the other labels: it reads like a
-/// subscript of the break value.
-pub const BREAK_LABEL_SCALE: f64 = 0.8;
 /// Distance between the strip and its tick labels.
 const TICK_GAP: i32 = 8;
 /// Height of the row of tick labels under a horizontal bar.
 const TICK_ROW: i32 = 18;
 /// Height of the title row under a horizontal bar (width beside a vertical one).
-const TITLE_ROW: i32 = 22;
+const TITLE_ROW: i32 = 24;
 /// Gap between the tick labels and the break label of a vertical bar, and
 /// between the last label column and the title.
 const COL_GAP: i32 = 4;
@@ -324,14 +321,32 @@ fn label_columns<DB: DrawingBackend>(
     Ok((ticks, breaks))
 }
 
+/// Size of the tick and break labels (#614): the bar's own size, else the
+/// legend's (both merged in `font`, see `ColorBarSpec::shown_font`), else
+/// the size of the axis tick labels.
+fn label_size(font: &stokesforge_plot::TextFont, graph: stokesforge_plot::GraphText<'_>) -> f64 {
+    font.resolved_size(graph, crate::pipeline::LABEL_SIZE)
+}
+
+/// Size of the title (#614): the same chain, ending at the size of the axis
+/// titles.
+pub fn title_size(
+    font: &stokesforge_plot::TextFont,
+    graph: stokesforge_plot::GraphText<'_>,
+) -> f64 {
+    font.resolved_size(graph, crate::pipeline::AXIS_DESC_SIZE)
+}
+
 /// The text styles of the tick labels and the break labels `(small, tick)`.
+/// `font` is the bar's shown font (`ColorBarSpec::shown_font`). Both labels
+/// have the size of the axis tick labels unless a size was set.
 pub fn label_styles(
     font: &stokesforge_plot::TextFont,
     graph: stokesforge_plot::GraphText<'_>,
     ink: (u8, u8, u8, u8),
 ) -> (TextStyle<'static>, TextStyle<'static>) {
     let small = crate::formula::rich_style_layout(
-        font.resolved_size(graph, crate::pipeline::LABEL_SIZE) * BREAK_LABEL_SCALE,
+        label_size(font, graph),
         ink,
         font.resolved_family(graph),
         None,
@@ -340,7 +355,7 @@ pub fn label_styles(
         crate::pipeline::tick_style(graph, None, ink)
     } else {
         crate::formula::literal_style_font(
-            font.resolved_size(graph, crate::pipeline::LABEL_SIZE),
+            label_size(font, graph),
             ink,
             font.resolved_family(graph),
         )
@@ -360,7 +375,11 @@ fn cross_size<DB: DrawingBackend>(
 ) -> Result<i32, DrawingAreaErrorKind<DB::ErrorType>> {
     let (labels, title) = extras(bar);
     let title = if title {
-        grown(font, graph, TITLE_ROW)
+        grown(
+            title_size(font, graph),
+            crate::pipeline::AXIS_DESC_SIZE,
+            TITLE_ROW,
+        )
     } else {
         0
     };
@@ -368,7 +387,11 @@ fn cross_size<DB: DrawingBackend>(
         i32::from(labels) * MARKER_ROW
             + thick(bar)
             + TICK_GAP
-            + grown(font, graph, TICK_ROW)
+            + grown(
+                label_size(font, graph),
+                crate::pipeline::LABEL_SIZE,
+                TICK_ROW,
+            )
             + title
     } else {
         let (ticks, breaks) = label_columns(area, bar, font, graph)?;
@@ -480,15 +503,11 @@ pub fn resized(
     }
 }
 
-/// A text row or column, grown with the bar's font size above the default
-/// label size (never shrunk: a smaller font keeps today's room).
-fn grown(
-    font: &stokesforge_plot::TextFont,
-    graph: stokesforge_plot::GraphText<'_>,
-    size: i32,
-) -> i32 {
-    let ratio =
-        font.resolved_size(graph, crate::pipeline::LABEL_SIZE) / crate::pipeline::LABEL_SIZE;
+/// A text row or column of `size`, grown with the font size above the
+/// built-in one of its text, `built_in` (never shrunk: a smaller font keeps
+/// the room), `resolved` being the size drawn.
+fn grown(resolved: f64, built_in: f64, size: i32) -> i32 {
+    let ratio = resolved / built_in;
     if ratio > 1.0 {
         (f64::from(size) * ratio).round() as i32
     } else {
@@ -510,6 +529,7 @@ pub fn band<DB: DrawingBackend>(
     let Some(bar) = bar.filter(|bar| bar.visible && !bar.segments.is_empty()) else {
         return Ok((0, 0));
     };
+    let font = &bar.shown_font(font);
     Ok(match place_of(bar) {
         Place::Below => ((GAP + cross_size(probe, bar, font, graph, true)?) as u32, 0),
         Place::Right => (
@@ -524,7 +544,7 @@ pub fn band<DB: DrawingBackend>(
 pub struct BarStyles {
     /// Title (`formula::rich_style`).
     pub rich: TextStyle<'static>,
-    /// Break labels: the same, smaller.
+    /// Break labels: the same size as the tick labels.
     pub small: TextStyle<'static>,
     /// Tick labels (epaint, never Typst).
     pub tick: TextStyle<'static>,
@@ -793,7 +813,12 @@ pub fn draw<DB: DrawingBackend>(
         if along_x {
             let (x, y) = (
                 bx + length / 2,
-                by + cross - grown(font, graph, TITLE_ROW) / 2,
+                by + cross
+                    - grown(
+                        title_size(font, graph),
+                        crate::pipeline::AXIS_DESC_SIZE,
+                        TITLE_ROW,
+                    ) / 2,
             );
             area.draw(&Text::new(
                 bar.title.as_str(),
@@ -802,7 +827,12 @@ pub fn draw<DB: DrawingBackend>(
             ))?;
         } else {
             let (x, y) = (
-                bx + cross - grown(font, graph, TITLE_ROW) / 2,
+                bx + cross
+                    - grown(
+                        title_size(font, graph),
+                        crate::pipeline::AXIS_DESC_SIZE,
+                        TITLE_ROW,
+                    ) / 2,
                 by + length / 2,
             );
             crate::pipeline::draw_centered_text(area, &bar.title, &styles.rich, -90.0, (x, y))?;

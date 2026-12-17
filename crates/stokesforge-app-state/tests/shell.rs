@@ -9012,7 +9012,7 @@ fn resizing_the_color_bar_is_one_bounded_undo_step() {
         position: ColorBarPosition::BottomRight,
         ..ColorBarSpec::default()
     });
-    // The bar's font is the legend's (#507): resizing leaves it alone.
+    // Resizing the bar leaves the legend's font alone.
     panel.legend.font = TextFont {
         size: Some(17.0),
         ..TextFont::default()
@@ -10230,6 +10230,60 @@ fn import_keeps_file_metadata_on_every_column() {
         .worksheets_of(book)
         .iter()
         .all(|(id, _)| state.tree().node(*id).unwrap().name() != "jasco"));
+}
+
+/// #565: the sub-header lines read as Long Name and Units, and the column
+/// names line, stay visible as the original header of each column after the
+/// user edits the long name; a hand-typed column has none.
+#[test]
+fn import_keeps_the_original_header_after_the_title_is_edited() {
+    let _recipes = isolate_recipe_store();
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let (_session, mut state) = start_demo(dir.path());
+    let book = book_named(state.tree(), "Book1");
+    let file = dir.path().join("spectra.csv");
+    std::fs::write(&file, "Wavelength;Absorbance\nnm;AU\nx;y\n1;2\n3;4\n").unwrap();
+    let mut recipe = ImportRecipe::new("Roles");
+    recipe.separator = Separator::Semicolon;
+    recipe.has_column_header_row = true;
+    recipe.header_layout = stokesforge_import::HeaderLayout {
+        main_header_lines: 0,
+        subheader_lines: 2,
+        auto_detect: false,
+    };
+    recipe.subheader_roles = stokesforge_import::SubheaderRoles {
+        long_name: Some(stokesforge_import::SubheaderLineRange::single(1)),
+        unit: Some(stokesforge_import::SubheaderLineRange::single(2)),
+        join_lines: true,
+        ..Default::default()
+    };
+    state.dispatch(Action::ImportFiles {
+        destination: ImportDestination::ActiveBook(book),
+        recipe,
+        paths: vec![file],
+    });
+    let sheet = sheet_named(state.tree(), "spectra");
+    let first = state.visible_columns(sheet)[0].0;
+    let pairs = |state: &AppState| -> Vec<(String, String)> {
+        state
+            .column_meta(first)
+            .original_header
+            .iter()
+            .map(|l| (l.key.clone(), l.value.clone()))
+            .collect()
+    };
+    let expected = vec![
+        ("Long Name".to_string(), "Wavelength".to_string()),
+        ("Units".to_string(), "nm".to_string()),
+        ("Column names".to_string(), "x".to_string()),
+    ];
+    assert_eq!(pairs(&state), expected);
+
+    state.begin_header_edit(first, HeaderField::LongName);
+    state.header_editing_mut().unwrap().buffer = "Edited title".to_string();
+    state.commit_header_edit();
+    assert_eq!(state.column_meta(first).long_name, "Edited title");
+    assert_eq!(pairs(&state), expected, "the original stays as read");
 }
 
 /// A column typed by hand has no metadata: empty cell.
@@ -12329,6 +12383,43 @@ fn the_font_of_a_text_area_is_set_in_one_undoable_step() {
         state.dispatch(Action::Undo);
         assert_eq!(font(&state, target), Some(TextFont::default()));
     }
+}
+
+/// #614: the colour bar has a font of its own: one undoable step, the legend's
+/// font untouched. Witness: a bar that writes the legend font fails the
+/// legend assertion.
+#[test]
+fn the_font_of_the_color_bar_is_set_in_one_undoable_step() {
+    use stokesforge_plot::{ColorBarSegment, ColorBarSpec, TextFont, TextTarget};
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (_session, mut state, graph) = demo_with_graph(dir.path());
+    let mut spec = graph_spec(&state, graph);
+    spec.panels.get_mut(0).expect("panel").color_bar = Some(ColorBarSpec {
+        segments: vec![ColorBarSegment::new(1)],
+        ..ColorBarSpec::default()
+    });
+    state.dispatch(Action::SetPlotSpec { graph, spec });
+    let target = TextTarget::ColorBar { panel: 0 };
+    let font = |state: &AppState, target: TextTarget| target.font(&graph_spec(state, graph));
+    let wanted = TextFont {
+        family: "Fira Sans".to_string(),
+        size: Some(20.0),
+        ..Default::default()
+    };
+    assert_eq!(font(&state, target), Some(TextFont::default()));
+    state.dispatch(Action::SetTextFont {
+        graph,
+        target,
+        font: wanted.clone(),
+    });
+    assert_eq!(font(&state, target), Some(wanted));
+    assert_eq!(
+        font(&state, TextTarget::Legend { panel: 0 }),
+        Some(TextFont::default()),
+        "the legend keeps its own font"
+    );
+    state.dispatch(Action::Undo);
+    assert_eq!(font(&state, target), Some(TextFont::default()));
 }
 
 #[test]
