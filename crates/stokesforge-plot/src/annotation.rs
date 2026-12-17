@@ -112,7 +112,7 @@ impl AnnotationSpec {
     /// (see [`GraphText::size`]).
     pub fn resolved_size(&self, graph: GraphText<'_>) -> f64 {
         let local = (!self.follows_graph_size).then_some(self.size);
-        graph.size(local, Self::DEFAULT_SIZE)
+        graph.size(local, graph.base_size(crate::TextRole::AxisTitle))
     }
 
     /// The family plotted under the graph settings (#545), `None` = default.
@@ -249,6 +249,7 @@ mod tests {
         let graph = GraphText {
             family: None,
             scale: 1.5,
+            base: None,
         };
         let fresh = AnnotationSpec::new("x", 0.0, 0.0);
         assert_eq!(fresh.resolved_size(graph), 24.0);

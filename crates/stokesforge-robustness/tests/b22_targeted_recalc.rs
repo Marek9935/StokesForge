@@ -751,7 +751,6 @@ fn correction_command(tree: &Tree, columns: &[NodeId], rank: usize) -> Option<Co
                 })
                 .collect(),
             results: result.results,
-            keep_results: true,
             auto_recalc: false,
             low_r2_dialog: true,
         },
@@ -1029,7 +1028,6 @@ fn command(step: &Step, tree: &Tree, rank: usize) -> Option<Command> {
                         })
                         .collect(),
                     results: computation.results,
-                    keep_results: true,
                     auto_recalc: automatic,
                     low_r2_dialog: true,
                 },

@@ -110,6 +110,7 @@ no longer a Zoom tool or a reframe button.
 | Click | preview, Point gesture | adds a point, a peak seed or a bound depending on the analysis (Shift: snapped to the curve) |
 | Drag | preview, Zone gesture | draws a zone or a range |
 | Double-click | preview | reframes (original frame) |
+| Double-click | a value of the results zone, the Results pane (`app/result_table.rs`, #564) | copies the bare exact number (a dot, no unit, no uncertainty); the copy icon beside it does the same; a mouse drag selects text, tabs kept between cells |
 | Wheel | — | — (the wheel alone no longer zooms) |
 | Ctrl + wheel (or pinch) | plot | zoom anchored under the pointer, same factor as the graph |
 | Ctrl + wheel | an axis (X ticks under the plot, Y ticks on the left) | zoom of this scale only |
@@ -270,6 +271,7 @@ Surfaces read (paths relative to `src/`; `render-egui/` for
 
 - `render-egui/lib.rs`, `render-egui/shape_tools.rs`: the graph;
 - `app/analysis_preview.rs`, `app/analysis_handles.rs`: the analysis preview;
+- `app/result_table.rs`: the values of the analysis window and of the Results pane;
 - `app/grid.rs`: the grid;
 - `app/object_manager_ui.rs`, `app/project_manager.rs`: the trees;
 - `app/tab_strip.rs`: the tabs;

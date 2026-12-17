@@ -38,6 +38,8 @@ pub(crate) struct CalculationRecord {
     pub(crate) outputs: Vec<OutputRefRecord>,
     #[serde(default)]
     pub(crate) results: Vec<SeriesResultRecord>,
+    /// Written for older v1.x readers (always `true`, #564: the values are
+    /// always kept); ignored on read.
     #[serde(default)]
     pub(crate) keep_results: bool,
     #[serde(default)]
@@ -284,7 +286,7 @@ fn map_to_records(
                     warnings: r.warnings.iter().map(warning_to_record).collect(),
                 })
                 .collect(),
-            keep_results: calc.keep_results,
+            keep_results: true,
             auto_recalc: calc.auto_recalc,
             low_r2_dialog: calc.low_r2_dialog,
             stale: calc.stale.as_ref().map(|s| {
@@ -337,7 +339,6 @@ pub(crate) fn corrections_to_records(tree: &ModelTree) -> Vec<CorrectionTraceRec
                     aux: trace.aux.clone(),
                     outputs: Vec::new(),
                     results: trace.results.clone(),
-                    keep_results: true,
                     auto_recalc: false,
                     low_r2_dialog: true,
                     stale: None,
@@ -557,7 +558,6 @@ pub(crate) fn records_to_calculations_with_digests(
                     warnings: s.warnings.iter().filter_map(record_to_warning).collect(),
                 })
                 .collect(),
-            keep_results: r.keep_results,
             auto_recalc: r.auto_recalc,
             low_r2_dialog: r.low_r2_dialog,
             stale: match r.stale.as_deref() {

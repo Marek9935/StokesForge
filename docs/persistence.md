@@ -1086,6 +1086,47 @@ did not move.** A 1.1 reader that saves the file again drops them without a
 message. Witness `tests/witnesses/v1/project.stf` regenerated with non-default
 values (`v1-before-themes` still reads back).
 
+## The base of a graph: additive field (#634)
+
+No purely automatic value stays in the file. `PlotSpecRecord` gains `base`
+(`GraphBaseRecord`), `#[serde(default, skip_serializing_if = "Option::is_none")]`:
+absent = no base, not written when absent, so a file without it is
+byte-identical to before. The record holds the four built-in text sizes
+(graph title, layer title, axis title, label), the font family (the embedded
+default's name), the four legend metrics, the tick marks **in pixels** (major
+length, minor length, thickness), the colour-bar strip thickness, and the
+automatic ink with the background it was computed for (`ink`,
+`ink_background`; the four automatic colours title / text / axes / tick are
+all this one ink). A graph with no base is drawn with today's rules (the
+pixels of the previous version, no family) and is given its base at creation
+(`AppState::with_fixed_frames`, `pyst`'s `bridge::freeze_ranges`) and at
+opening for an old file (the load normaliser, `frame_sizes::freeze_loaded_graphs`,
+which marks the project modified like the ranges of #529): `pipeline::freeze_base`.
+Three levels decide what is drawn: a value set by hand, then the graph-level
+setting (`text_font`, `text_scale`, `text_color`, `axes_color`), then the base,
+then (no base) the constant. A text on Auto keeps following the graph scale;
+only the size it started from is read from the base. The stored ink applies
+only while the graph's background is the one it was computed for; when the user
+changes the background, the live rule applies and the next command rewrites the
+base ink. Consequence of pixel ticks: resizing a graph no longer rescales its
+tick marks. Hostile numbers (NaN, 1e30, negative) and unreadable colours are
+bounded on reading (`GraphBase::sanitized`, invariant 10). **Applying a theme
+replaces the base group by group** behind the families ticked (text sizes and
+family with Title fonts, ticks with Axes, legend metrics with Legend, strip
+thickness with Colour bar, ink with Background); Light and Dark bring the
+current software base; values set by hand are untouched
+(`theme_family::every_field_has_a_family` classes every `GraphBase` field).
+Written like the axis ranges (data-dependent: never during a recalculation):
+the ends of a colour-bar segment, the width of bars (`bar_width`), and the
+place of the legend (`legend.anchor`, the centre it is drawn at, in the layer's
+data frame; the freeze draws with the export's measurement, so it can sit a
+pixel off on screen). Not written: the figure margins (Left / Top stay
+computed), the graph and layer title anchors, the colour-bar anchor, the minor
+tick count (a step-dependent Auto per axis). **`FORMAT_VERSION` did not
+move.** A 1.2 reader that saves the file again drops the base without a
+message. Witness `tests/witnesses/v1/project.stf` regenerated with a base off
+the constants (`v1-before-graph-base` still reads back, `graph-payload-v1` too).
+
 ## Graph payload (#576)
 
 The data a copied figure carries inside its SVG or PNG bytes

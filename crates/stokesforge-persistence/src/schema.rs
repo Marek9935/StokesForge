@@ -940,6 +940,58 @@ pub(crate) struct PlotSpecRecord {
     /// Graph text scale (#545), a multiplier: absent = 100 %.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) text_scale: Option<f64>,
+    /// The base of the graph (#634): the values every Auto field starts from.
+    /// Absent = none (an old file: today's constants, fixed at opening).
+    /// Written only when present, so a file without it stays byte for byte
+    /// what it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) base: Option<GraphBaseRecord>,
+}
+
+/// [`stokesforge_plot::GraphBase`], flat. Written as held; hostile values are
+/// bounded when the graph is used (`GraphBase::sanitized`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct GraphBaseRecord {
+    pub(crate) title_size: f64,
+    pub(crate) panel_title_size: f64,
+    pub(crate) axis_title_size: f64,
+    pub(crate) label_size: f64,
+    pub(crate) legend_frame_width: f64,
+    pub(crate) legend_row_gap: f64,
+    pub(crate) legend_column_gap: f64,
+    pub(crate) legend_swatch_length: f64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) family: String,
+    #[serde(default = "base_tick_length_share")]
+    pub(crate) tick_length_share: f64,
+    #[serde(default = "base_tick_length")]
+    pub(crate) tick_length: f64,
+    #[serde(default = "base_minor_tick_share")]
+    pub(crate) minor_tick_share: f64,
+    #[serde(default = "base_tick_width")]
+    pub(crate) tick_width: f64,
+    #[serde(default = "base_color_bar_thickness")]
+    pub(crate) color_bar_thickness: f64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) ink: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) ink_background: String,
+}
+
+fn base_tick_length() -> f64 {
+    5.0
+}
+fn base_tick_length_share() -> f64 {
+    0.05
+}
+fn base_minor_tick_share() -> f64 {
+    0.5
+}
+fn base_tick_width() -> f64 {
+    1.0
+}
+fn base_color_bar_thickness() -> f64 {
+    12.0
 }
 
 /// [`stokesforge_plot::GridSlack`], flat, in points. Written as held.
@@ -1036,6 +1088,7 @@ impl Default for PlotSpecRecord {
             grid_slack: None,
             text_font: String::new(),
             text_scale: None,
+            base: None,
         }
     }
 }
@@ -1417,6 +1470,9 @@ pub(crate) struct SeriesSpecRecord {
     pub(crate) visible: bool,
     pub(crate) show_in_legend: bool,
     pub(crate) bar_width: Option<f64>,
+    /// The width is the derived one the software wrote (#634); absent = typed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) bar_width_auto: bool,
     pub(crate) histogram_bins: u32,
     /// `SeriesSpec::row` (#166). Absent from earlier files.
     #[serde(default)]
@@ -1563,6 +1619,10 @@ pub(crate) struct LegendSpecRecord {
     /// Legend moved (issue #53), like `PlotSpecRecord::title_anchor`.
     #[serde(default)]
     pub(crate) anchor: Option<TextAnchorRecord>,
+    /// The anchor is the automatic place the software wrote (#634); absent =
+    /// dragged. Written only when set.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) anchor_auto: bool,
     /// Font and size of the legend (issue #77).
     #[serde(default)]
     pub(crate) font: TextFontRecord,
@@ -1630,6 +1690,7 @@ impl Default for LegendSpecRecord {
             visible: true,
             position: LegendPositionRecord::default(),
             anchor: None,
+            anchor_auto: false,
             font: TextFontRecord::default(),
             color: String::new(),
             text_from: String::new(),
@@ -1686,6 +1747,45 @@ mod tests {
         let known = rmp_serde::to_vec_named(&Future::In).expect("encoding");
         let reloaded: TickDirectionRecord = rmp_serde::from_slice(&known).expect("decoding");
         assert_eq!(reloaded, TickDirectionRecord::In);
+    }
+
+    /// A graph written before the base (#634) reads with none, and one with a
+    /// base keeps its eight numbers. Witness: `#[serde(default)]` removed from
+    /// `PlotSpecRecord::base` makes the old record fail to decode.
+    #[test]
+    fn a_graph_record_without_a_base_reads_with_none() {
+        let with = PlotSpecRecord {
+            base: Some(GraphBaseRecord {
+                title_size: 30.0,
+                panel_title_size: 16.0,
+                axis_title_size: 16.0,
+                label_size: 14.0,
+                legend_frame_width: 1.0,
+                legend_row_gap: 4.0,
+                legend_column_gap: 12.0,
+                legend_swatch_length: 26.0,
+                family: "Noto Sans".into(),
+                tick_length: 5.0,
+                minor_tick_share: 0.5,
+                tick_length_share: 0.05,
+                tick_width: 1.0,
+                color_bar_thickness: 12.0,
+                ink: String::new(),
+                ink_background: String::new(),
+            }),
+            ..PlotSpecRecord::default()
+        };
+        let bytes = rmp_serde::to_vec_named(&with).expect("encoding");
+        let mut value: rmpv::Value = rmp_serde::from_slice(&bytes).expect("value");
+        let rmpv::Value::Map(entries) = &mut value else {
+            panic!("a record is a map");
+        };
+        entries.retain(|(key, _)| key.as_str() != Some("base"));
+        let old = rmp_serde::to_vec_named(&value).expect("encoding");
+        let record: PlotSpecRecord = rmp_serde::from_slice(&old).expect("decoding");
+        assert_eq!(record.base, None);
+        let back: PlotSpecRecord = rmp_serde::from_slice(&bytes).expect("decoding");
+        assert_eq!(back.base.map(|base| base.title_size), Some(30.0));
     }
 
     /// A legend written before « Text from » (#499) reads as today's text

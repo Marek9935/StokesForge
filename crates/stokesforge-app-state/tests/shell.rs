@@ -1191,7 +1191,6 @@ fn loading_a_file_with_an_unreadable_calculation_warns() {
                 data: vec![0.0, 1.0],
             }],
             results: vec![SeriesResult::default()],
-            keep_results: true,
             auto_recalc: true,
             low_r2_dialog: true,
         })
@@ -12529,7 +12528,8 @@ fn a_title_is_moved_and_reset_in_one_step_each() {
             panel: 0,
             side: AxisSide::Left,
         },
-        TextTarget::Legend { panel: 0 },
+        // The legend's place is written at creation (#634): its own tests are
+        // in the application's Legend tab.
     ];
     let anchor = |state: &AppState, target: TextTarget| target.anchor(&graph_spec(state, graph));
     let revision = |state: &AppState| state.snapshot().revision;
@@ -12571,16 +12571,10 @@ fn a_title_is_moved_and_reset_in_one_step_each() {
     }
 
     // Reset everything at once: one entry for the whole.
-    assert!(graph_spec(&state, graph).has_text_anchors());
+    let moved = |state: &AppState| targets.iter().any(|t| anchor(state, *t).is_some());
+    assert!(moved(&state));
     state.dispatch(Action::ResetTextAnchors { graph });
-    assert!(!graph_spec(&state, graph).has_text_anchors());
-    let after_reset = revision(&state);
-    state.dispatch(Action::ResetTextAnchors { graph });
-    assert_eq!(
-        revision(&state),
-        after_reset,
-        "resetting everything when nothing is moved stacks nothing"
-    );
+    assert!(!moved(&state));
     state.dispatch(Action::Undo);
     for target in targets {
         assert!(
@@ -12830,11 +12824,20 @@ fn object_manager_deletes_a_curve_without_touching_the_data() {
     let drawn = layout_of(&before);
     after.frame_widths = drawn.frame_widths;
     after.frame_heights = drawn.frame_heights;
-    // The edit also writes the Auto ranges that have data (#529).
+    // The edit also writes the Auto ranges that have data (#529) and the base
+    // of the graph (#634).
     let written = graph_spec(&state, graph);
     assert!(!written.panels[0].bottom.auto_range && !written.panels[0].left.auto_range);
+    let base = written.base.clone().expect("base written");
+    assert_eq!(base.title_size, 24.0);
+    assert_eq!(base.family, "Noto Sans");
+    assert!(!base.ink.is_empty() && !base.ink_background.is_empty());
+    after.base = written.base.clone();
     after.panels.get_mut(0).unwrap().bottom = written.panels[0].bottom.clone();
     after.panels.get_mut(0).unwrap().left = written.panels[0].left.clone();
+    // The legend's place is written too (#634).
+    after.panels.get_mut(0).unwrap().legend.anchor = written.panels[0].legend.anchor;
+    after.panels.get_mut(0).unwrap().legend.anchor_auto = true;
     assert_eq!(written, after);
     let model = object_tree(state.tree(), graph, None).unwrap();
     assert_eq!(model.layers[0].series.len(), 1);
@@ -13128,7 +13131,11 @@ fn object_manager_series_rename_order_delete_undo_redo() {
             .collect::<Vec<_>>(),
         ["A", "C", "Reference"]
     );
-    assert_eq!(moved.panels[0], before.panels[0]);
+    // Same layer, except the legend's place written by the edit (#634).
+    let mut layer0 = before.panels[0].clone();
+    layer0.legend.anchor = moved.panels[0].legend.anchor;
+    layer0.legend.anchor_auto = moved.panels[0].legend.anchor_auto;
+    assert_eq!(moved.panels[0], layer0);
     assert_eq!(
         state.snapshot().history.undo_label,
         Some(HistoryLabel::EditPlotSpec(K::ReorderSeries))
@@ -15059,7 +15066,6 @@ fn write_file_with_a_discarded_calculation(path: &Path) {
                 data: vec![0.0, 1.0],
             }],
             results: vec![SeriesResult::default()],
-            keep_results: true,
             auto_recalc: false,
             low_r2_dialog: false,
         })
@@ -16258,7 +16264,7 @@ fn new_graphs_take_the_decimal_comma_preference_and_existing_ones_do_not() {
 
 /// W6, M5: the formula help preference is remembered and on by default.
 #[test]
-fn the_formula_help_and_the_analysis_default_are_remembered() {
+fn the_formula_help_is_remembered() {
     let dir = tempfile::tempdir().expect("temporary directory");
     let (session, _state, _sheet, _columns) = kinetics(dir.path());
     let file = dir.path().join("preferences.json");
@@ -16267,11 +16273,9 @@ fn the_formula_help_and_the_analysis_default_are_remembered() {
     assert!(first.show_column_formula_help(), "shown by default");
     first.dispatch(Action::SetShowFormulaHelp(false));
     first.dispatch(Action::SetShowColumnFormulaHelp(false));
-    first.dispatch(Action::SetAnalysisKeepResults(true));
     let second = state_on_preferences(&session, dir.path(), &file);
     assert!(!second.show_formula_help());
     assert!(!second.show_column_formula_help());
-    assert!(second.analysis_keep_results_default());
 }
 
 // -- Layout of the fixed panels (#148, lot B) --

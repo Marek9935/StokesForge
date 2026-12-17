@@ -177,12 +177,13 @@ Click a label at the left of the header (for example **Long Name**) to select th
 
 #### Header rows
 
-Two more rows can be shown above these four:
+Three more rows can be shown below or above these four:
 
 - **Metadata**: a summary of the information read from the imported file. Click it to open the **Note** window of the column: the metadata, which you can select and copy but not change, then a free **Note** field that you can always edit.
+- **Results**: the name of the latest calculation that gives values for the column, for example **Exponential Fit**, followed by **+2** when two other calculations also concern it. It is shown on the column you analysed and on the column the calculation created; the X, error and reference columns have nothing, and corrections, baselines and smoothing are not counted. Click the cell to open the **Results of** window of the column, described in [Analysis](analysis.md#the-results-of-a-column). The row appears as soon as one column of the sheet has a result; a sheet without any calculation has no Results row.
 - **x'**: a number attached to each column, for example the time of a measurement. It is used to plot rows.
 
-Both rows are hidden by default. Choose **Workbook ▸ Show Metadata Row** or **Workbook ▸ Show x' Row** to show or hide them in the active workbook. Without the Metadata row, right-click a column letter and choose **Show Metadata** to open the **Note** window of that column. These choices apply to this workbook until you close StokesForge. The setting for new workbooks is in **File ▸ Preferences… ▸ Display ▸ New**.
+The Metadata and x' rows are hidden by default; the Results row is shown by default (once the sheet has a result). Choose **Workbook ▸ Show Metadata Row**, **Workbook ▸ Show Results Row** or **Workbook ▸ Show x' Row** to show or hide them in the active workbook. Without the Metadata row, right-click a column letter and choose **Show Metadata** to open the **Note** window of that column. These choices apply to this workbook until you close StokesForge. The setting for new workbooks is in **File ▸ Preferences… ▸ Display ▸ New**.
 
 ### Add a column
 

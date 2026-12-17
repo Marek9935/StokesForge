@@ -147,7 +147,16 @@ impl GraphView {
                 return false;
             };
             let (Some(bar), Some(drawn), Some(scale)) = (
-                spec.panels.get(panel).and_then(|p| p.color_bar.clone()),
+                spec.panels
+                    .get(panel)
+                    .and_then(|p| p.color_bar.clone())
+                    .map(|mut bar| {
+                        // The thickness on Auto starts from the base (#634).
+                        if let (None, Some(base)) = (bar.thickness, spec.base.as_ref()) {
+                            bar.thickness = Some(base.color_bar_thickness_pt());
+                        }
+                        bar
+                    }),
                 self.drawn_text(TextTarget::ColorBar { panel }).copied(),
                 self.display_scale(),
             ) else {

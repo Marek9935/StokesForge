@@ -485,7 +485,7 @@ Each function:
 
 `y` can also be a list of handles. The calculation is then done on all the series in one step, and the result is `{"series": [one dictionary per series, in the same order]}`. `x` is then one handle shared by all the series, or a list with one handle per series.
 
-All the functions accept `keep_results` and `auto_recalc`. `auto_recalc=True` recalculates the result when the source data changes, as in the analysis window.
+All the functions accept `keep_results` (kept for old scripts and ignored: the values are always kept) and `auto_recalc`. `auto_recalc=True` recalculates the result when the source data changes, as in the analysis window.
 
 ### Functions
 

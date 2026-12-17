@@ -93,7 +93,6 @@ fn draft(
     op: Operation,
     aux: Option<AuxRef>,
     computed: Computed,
-    keep_results: bool,
     auto_recalc: bool,
     peaks: PeakOutputs,
 ) -> CalculationDraft {
@@ -123,12 +122,7 @@ fn draft(
         series: series.to_vec(),
         aux,
         outputs,
-        results: if keep_results {
-            computed.results
-        } else {
-            Vec::new()
-        },
-        keep_results,
+        results: computed.results,
         auto_recalc,
         low_r2_dialog: true,
     }
@@ -300,12 +294,14 @@ fn series_dict<'py>(
 }
 
 /// Records the operation and returns the results dictionary: flat for a
-/// single series, `{"series": [dict, ...]}` for a batch.
+/// single series, `{"series": [dict, ...]}` for a batch. The values are always
+/// kept (#564): `_keep_results` is the old `keep_results=` parameter, accepted
+/// and ignored.
 fn run(
     py: Python<'_>,
     op: Operation,
     inputs: Inputs,
-    keep_results: bool,
+    _keep_results: bool,
     auto_recalc: bool,
     replace_original: bool,
     peaks: PeakOutputs,
@@ -356,7 +352,6 @@ fn run(
                 op.clone(),
                 aux,
                 computed,
-                keep_results || replace_original,
                 auto_recalc,
                 peaks,
             );
@@ -410,7 +405,6 @@ fn run(
                         })
                         .collect(),
                     results: values.clone(),
-                    keep_results: true,
                     auto_recalc: false,
                     low_r2_dialog: true,
                     stale: None,
@@ -1155,7 +1149,8 @@ StokesForge analysis calculations: one call, one project calculation. y can be a
 
     pyst.analysis.readiness(kind, **options)   # what is missing before a calculation, without writing anything
 
-Each function also accepts keep_results=False and auto_recalc=True (False for
+Each function also accepts keep_results (ignored: the values are always kept) and
+auto_recalc=True (False for
 reconvolve and deconvolve). It returns a dict: columns (output key -> Handle),
 values, errors and warnings.
 ";

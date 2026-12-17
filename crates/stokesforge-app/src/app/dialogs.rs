@@ -616,6 +616,32 @@ pub(super) fn modal_read_only_with(
     .dialog()
 }
 
+/// [`modal_read_only_with`] that does not capture the clicks of the rest of
+/// the interface: the window of the Results of a column (#564), where the next
+/// click on another Results cell shows that column in the same window.
+pub(super) fn floating_read_only_with(
+    ctx: &egui::Context,
+    id: egui::Id,
+    title: &str,
+    size: PlainSize,
+    extra_buttons: impl FnOnce(&mut egui::Ui),
+    add_contents: impl FnOnce(&mut egui::Ui),
+) -> DialogOutcome {
+    let label = tr!("dialog-close");
+    let hint = tr!("dialog-close", "hint");
+    dialog_frame(
+        ctx,
+        id,
+        title,
+        DialogNature::ReadOnly(size),
+        DialogFooter::always(&label, &hint),
+        false,
+        extra_buttons,
+        add_contents,
+    )
+    .dialog()
+}
+
 /// Outcome of one frame of [`modal_confirm`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ConfirmOutcome {
@@ -902,6 +928,33 @@ fn modal_frame(
     extra_buttons: impl FnOnce(&mut egui::Ui),
     add_contents: impl FnOnce(&mut egui::Ui),
 ) -> FrameOutcome {
+    dialog_frame(
+        ctx,
+        id,
+        title,
+        nature,
+        footer_spec,
+        true,
+        extra_buttons,
+        add_contents,
+    )
+}
+
+/// [`modal_frame`] without the click-capturing backdrop (`blocking == false`):
+/// the rest of the interface stays clickable while the window is open (#564:
+/// the next click on a Results cell must reach the grid). Keys still stand
+/// aside for it, and Enter is left to the workspace.
+#[allow(clippy::too_many_arguments)]
+fn dialog_frame(
+    ctx: &egui::Context,
+    id: egui::Id,
+    title: &str,
+    nature: DialogNature,
+    footer_spec: DialogFooter<'_>,
+    blocking: bool,
+    extra_buttons: impl FnOnce(&mut egui::Ui),
+    add_contents: impl FnOnce(&mut egui::Ui),
+) -> FrameOutcome {
     mark_modal_shown(ctx);
     let screen = ctx.input(|input| input.content_rect());
     let geometry_id = id.with("geometry");
@@ -971,18 +1024,21 @@ fn modal_frame(
     // so that one keeps seeing the graph rendering while adjusting its
     // properties (issue #20). The flashing outline already says that the
     // rest is blocked.
-    let backdrop = egui::Area::new(id.with("backdrop"))
-        .order(egui::Order::Foreground)
-        .fixed_pos(screen.min)
-        .sense(egui::Sense::click_and_drag())
-        .show(ctx, |ui| {
-            ui.allocate_exact_size(screen.size(), egui::Sense::click_and_drag());
-        });
+    let backdrop = blocking.then(|| {
+        egui::Area::new(id.with("backdrop"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(screen.min)
+            .sense(egui::Sense::click_and_drag())
+            .show(ctx, |ui| {
+                ui.allocate_exact_size(screen.size(), egui::Sense::click_and_drag());
+            })
+    });
     // A gesture refused elsewhere (the window's cross, #533) flashes the same way.
     let blocked_gesture_id = blocked_gesture_id(ctx);
     let blocked_gesture = ctx.data_mut(|data| data.remove_temp::<bool>(blocked_gesture_id));
     let blocked_click = blocked_gesture.unwrap_or(false)
-        || backdrop.response.contains_pointer() && ctx.input(|input| input.pointer.any_pressed());
+        || backdrop.is_some_and(|backdrop| backdrop.response.contains_pointer())
+            && ctx.input(|input| input.pointer.any_pressed());
     let now = ctx.input(|input| input.time);
     if blocked_click {
         ctx.data_mut(|data| data.insert_temp(flash_id, now));
@@ -1126,6 +1182,7 @@ fn modal_frame(
         && ctx.input_mut(|input| input.consume_shortcut(&super::shortcuts::KEY_ESCAPE))
         && !editing_before;
     let enter = !popup_open
+        && blocking
         && !keyboard_focus_outside_grid(ctx)
         && ctx.input_mut(|input| input.consume_shortcut(&super::shortcuts::KEY_ENTER));
     let outcome = if header_actions.close || escape {

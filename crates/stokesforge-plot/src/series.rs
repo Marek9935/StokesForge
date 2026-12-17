@@ -184,6 +184,10 @@ pub struct SeriesSpec {
     pub show_in_legend: bool,
     /// Bar width. `None` = derived from the abscissa step.
     pub bar_width: Option<f64>,
+    /// The width in [`Self::bar_width`] was written by the software (the
+    /// width derived from the abscissa step, #634), not typed: shown as
+    /// « Auto », and a typed value, even equal, clears the flag.
+    pub bar_width_auto: bool,
     /// Number of bins of a histogram, never zero, never huge (B4).
     pub histogram_bins: BinCount,
     /// Row of the sheet of `y` plotted **as a series** (#166). When present, the
@@ -219,6 +223,7 @@ impl SeriesSpec {
             visible: true,
             show_in_legend: true,
             bar_width: None,
+            bar_width_auto: false,
             histogram_bins: DEFAULT_HISTOGRAM_BINS,
             row: None,
             group: None,
