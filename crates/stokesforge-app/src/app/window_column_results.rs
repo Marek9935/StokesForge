@@ -5,8 +5,8 @@
 //! Opened by a click on the Results cell of a column header
 //! (`Action::ViewColumnResults`). One window only: a click on the Results cell
 //! of another column shows that column in the same window. Read-only, hence
-//! `modal_read_only_with` (the twin of the Note window of the column
-//! metadata): Copy All at the bottom, then Close. Nothing here is stored: the
+//! `floating_read_only_with` (a read-only dialog that does not block the
+//! grid, so the next Results cell stays clickable): Copy All at the bottom, then Close. Nothing here is stored: the
 //! blocks are read from the calculations of the project on every frame
 //! (`AppState::column_result_blocks`).
 
@@ -15,7 +15,7 @@ use stokesforge_app_state::result_table::{blocks_html, blocks_tsv, ResultBlock};
 use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_app_state::tr;
 
-use super::dialogs::{modal_read_only_with, DialogOutcome, PlainSize, SizeClass};
+use super::dialogs::{floating_read_only_with, DialogOutcome, PlainSize, SizeClass};
 use super::result_table::result_table;
 use crate::theme;
 
@@ -57,7 +57,7 @@ pub(super) fn column_results_window(
     // Two closures paint the window (footer, body): each fills its own list.
     let mut footer_actions = Vec::new();
     let mut body_actions = Vec::new();
-    let outcome = modal_read_only_with(
+    let outcome = floating_read_only_with(
         ctx,
         egui::Id::new("stokesforge_column_results"),
         &title,

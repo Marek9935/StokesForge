@@ -1368,14 +1368,20 @@ fn results_cell_widget(
         );
         ui.put(
             rect,
-            egui::Label::new(egui::RichText::new(summary).color(crate::theme::gutter_text_color()))
-                .selectable(false)
-                .truncate(),
+            egui::Label::new(
+                egui::RichText::new(summary.as_str()).color(crate::theme::gutter_text_color()),
+            )
+            .selectable(false)
+            .truncate(),
         );
         if response.clicked() {
             actions.push(Action::ViewColumnResults { column });
         }
-        response.on_hover_text(tr!("column-results-summary", "hint"));
+        // A narrow column cuts the text (and its "+N"): the tooltip has it whole.
+        response.on_hover_text(format!(
+            "{summary}\n{}",
+            tr!("column-results-summary", "hint")
+        ));
     });
 }
 
