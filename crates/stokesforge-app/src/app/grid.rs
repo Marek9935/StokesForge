@@ -2118,6 +2118,7 @@ pub(super) fn grid_contents(
         &AutoscrollView {
             body: table_output.inner_rect,
             content_height: table_output.content_size.y,
+            content_width: table_output.content_size.x,
             row_count,
         },
     );
@@ -2583,6 +2584,9 @@ struct AutoscrollView {
     /// The body of the table (rows), on screen.
     body: egui::Rect,
     content_height: f32,
+    /// Width of the table's content as egui laid it out: the real scroll range
+    /// (#636), not a sum rebuilt from the column widths.
+    content_width: f32,
     row_count: usize,
 }
 
@@ -2643,13 +2647,7 @@ fn grid_autoscroll(
         clip.left()
     };
     let (horizontal, vertical) = ((left, clip.right()), (view.body.top(), view.body.bottom()));
-    let content_width = geometry
-        .widths
-        .iter()
-        .fold(geometry.gutter + geometry.spacing, |sum, width| {
-            sum + width + geometry.spacing
-        });
-    let max_x = (content_width - geometry.viewport.width).max(0.0);
+    let max_x = (view.content_width - geometry.viewport.width).max(0.0);
     let max_y = (view.content_height - view.body.height()).max(0.0);
     let (offset_x, offset_y) = (geometry.viewport.left, geometry.body_offset);
     let (use_x, use_y) = (zone.scrolls_horizontally(), zone.scrolls_vertically());
@@ -8623,6 +8621,35 @@ mod tests {
         };
         let (slow, fast) = (scrolled(20.0), scrolled(120.0));
         assert!(slow > 0 && fast > slow, "slow {slow}, fast {fast}");
+    }
+
+    /// #636: held past the right edge once the sheet is at its end, the grid stays
+    /// still and the selection stays on the last column: neither the scroll
+    /// offset nor the cursor goes back and forth. Witness: the scroll target
+    /// computed past the real maximum (the offset is pulled back each frame).
+    #[test]
+    fn a_cell_drag_held_at_the_right_end_does_not_jitter() {
+        for (step, push, columns) in [(0.1, 40.0, 40), (0.016, 300.0, 33)] {
+            let mut bench = wide_bench(columns, false);
+            bench.step = Some(step);
+            let from = bench.center_of(&cell_text_of(0)).unwrap();
+            let to = egui::pos2(viewport_right(&bench) + push, from.y);
+            press_and_drag(&mut bench, from, to);
+            hold(&mut bench, (20.0 / step) as usize);
+            let mut trace = Vec::new();
+            for _ in 0..30 {
+                bench.image(Vec::new());
+                trace.push((
+                    first_painted(&bench),
+                    cursor_rank(&bench),
+                    letter_rect(&bench, columns as usize - 1).map(|r| r.left()),
+                ));
+            }
+            assert!(
+                trace.windows(2).all(|pair| pair[0] == pair[1]),
+                "the view moved while held at the end: {trace:?}"
+            );
+        }
     }
 
     /// Held past the edge the grid asks for repaints while it can move, and stops
