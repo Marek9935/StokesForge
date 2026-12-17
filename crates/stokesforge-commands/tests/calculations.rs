@@ -61,7 +61,6 @@ fn draft(w: &World, data: Vec<f64>) -> CalculationDraft {
             data,
         }],
         results: vec![SeriesResult::default()],
-        keep_results: true,
         auto_recalc: true,
         low_r2_dialog: true,
     }

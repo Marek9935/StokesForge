@@ -78,6 +78,10 @@ pub mod mime {
     pub const OLE_OBJECT: &str = "application/x-ole-storage";
     /// Enhanced metafile: the vector picture of an [`OLE_OBJECT`] on Windows.
     pub const EMF: &str = "image/emf";
+    /// Plain text, UTF-8 (#564): a table copied as tab-separated text.
+    pub const TEXT_PLAIN: &str = "text/plain;charset=utf-8";
+    /// An HTML fragment (#564): a table that Excel and Word paste as a table.
+    pub const TEXT_HTML: &str = "text/html";
 }
 
 /// One form of the offered content: its bytes under a MIME type.
@@ -244,7 +248,54 @@ fn windows_format_name(mime: &str) -> &str {
     match mime {
         mime::PNG => "PNG",
         mime::DRAWING => "Drawing Format",
+        mime::TEXT_HTML => "HTML Format",
         other => other,
+    }
+}
+
+/// The text of the Windows `HTML Format` clipboard format (#564): a header
+/// of byte offsets, then the fragment between its two markers. Office reads
+/// the table between `StartFragment` and `EndFragment`.
+#[cfg(any(windows, test))]
+fn cf_html(fragment: &str) -> Vec<u8> {
+    const PREFIX: &str = "<html><body>\r\n<!--StartFragment-->";
+    const SUFFIX: &str = "<!--EndFragment-->\r\n</body></html>";
+    let header = |start_html: usize,
+                  end_html: usize,
+                  start_fragment: usize,
+                  end_fragment: usize| {
+        format!(
+            "Version:0.9\r\nStartHTML:{start_html:010}\r\nEndHTML:{end_html:010}\r\nStartFragment:{start_fragment:010}\r\nEndFragment:{end_fragment:010}\r\n"
+        )
+    };
+    // The header has a fixed length: the offsets are known before writing it.
+    let header_len = header(0, 0, 0, 0).len();
+    let start_fragment = header_len + PREFIX.len();
+    let end_fragment = start_fragment + fragment.len();
+    let end_html = end_fragment + SUFFIX.len();
+    let mut out = header(header_len, end_html, start_fragment, end_fragment).into_bytes();
+    out.extend_from_slice(PREFIX.as_bytes());
+    out.extend_from_slice(fragment.as_bytes());
+    out.extend_from_slice(SUFFIX.as_bytes());
+    out
+}
+
+/// UTF-16 little-endian text ended by a NUL: `CF_UNICODETEXT`.
+#[cfg(any(windows, test))]
+fn utf16_nul(text: &str) -> Vec<u8> {
+    text.encode_utf16()
+        .chain(std::iter::once(0))
+        .flat_map(u16::to_le_bytes)
+        .collect()
+}
+
+/// The X11 targets under which a type is served: plain text also answers
+/// `UTF8_STRING`, the name most applications ask for.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn x11_target_names(mime: &str) -> Vec<&str> {
+    match mime {
+        mime::TEXT_PLAIN => vec![mime::TEXT_PLAIN, "UTF8_STRING"],
+        other => vec![other],
     }
 }
 
@@ -256,6 +307,8 @@ fn macos_uti(mime: &str) -> Option<&'static str> {
         mime::PNG => Some("public.png"),
         mime::SVG => Some("public.svg-image"),
         mime::PDF => Some("com.adobe.pdf"),
+        mime::TEXT_PLAIN => Some("public.utf8-plain-text"),
+        mime::TEXT_HTML => Some("public.html"),
         _ => None,
     }
 }
@@ -299,7 +352,38 @@ mod tests {
         assert_eq!(macos_uti(mime::SVG), Some("public.svg-image"));
         assert_eq!(macos_uti(mime::PDF), Some("com.adobe.pdf"));
         // An unknown type is not invented.
-        assert_eq!(macos_uti("text/plain"), None);
+        assert_eq!(macos_uti("application/unknown"), None);
+    }
+
+    /// #564: a table is offered as text and as HTML on every platform.
+    #[test]
+    fn text_and_html_have_their_platform_names() {
+        assert_eq!(windows_format_name(mime::TEXT_HTML), "HTML Format");
+        assert_eq!(macos_uti(mime::TEXT_PLAIN), Some("public.utf8-plain-text"));
+        assert_eq!(macos_uti(mime::TEXT_HTML), Some("public.html"));
+        assert_eq!(
+            x11_target_names(mime::TEXT_PLAIN),
+            [mime::TEXT_PLAIN, "UTF8_STRING"]
+        );
+        assert_eq!(x11_target_names(mime::TEXT_HTML), [mime::TEXT_HTML]);
+        assert_eq!(utf16_nul("a€"), [0x61, 0, 0xAC, 0x20, 0, 0]);
+    }
+
+    /// The offsets of the Windows HTML format point at the fragment.
+    #[test]
+    fn the_windows_html_header_points_at_the_fragment() {
+        let bytes = cf_html("<table></table>");
+        let text = String::from_utf8(bytes).unwrap();
+        let read = |name: &str| -> usize {
+            let at = text.find(name).unwrap() + name.len();
+            text[at..at + 10].parse().unwrap()
+        };
+        assert_eq!(
+            &text[read("StartFragment:")..read("EndFragment:")],
+            "<table></table>"
+        );
+        assert_eq!(read("EndHTML:"), text.len());
+        assert!(text[read("StartHTML:")..].starts_with("<html>"));
     }
 
     #[test]

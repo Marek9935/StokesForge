@@ -1283,7 +1283,7 @@ fingerprint, strict bounds.
 Grouped box and badge (#290): `app-state/tests/analysis_state.rs` (end of the
 file) holds the state "low R² of the project" — counted despite the calculation
 setting off, the preference off, an alert already open; kept after the
-box; absent for a "Show" calculation and for a good R²; back to 0 after a
+box; absent for a good R² and for an old "Show" calculation without values; back to 0 after a
 recalculation that raises R² or the deletion of the calculation (and restored by undo);
 counted per series; two types in the fixed order; list open/closed without
 touching `alert`. `app-state/tests/low_r2_text.rs` holds the text (merge and

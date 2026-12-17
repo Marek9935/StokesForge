@@ -126,6 +126,20 @@ print('ok')
         .is_empty());
 }
 
+/// #564: `keep_results=False` is accepted and ignored, the values are always
+/// kept. Witness: honouring the parameter again.
+#[test]
+fn keep_results_false_is_accepted_and_the_values_are_kept_anyway() {
+    let bench = bench();
+    run(
+        &bench,
+        "r = pyst.analysis.fit(y, x, model='linear', keep_results=False)\nassert abs(r['values']['param.slope'] - 2.0) < 1e-6\n",
+    );
+    let snapshot = bench.session.snapshot().unwrap();
+    let calc = snapshot.tree.calculations().values().next().unwrap();
+    assert!(!calc.results.is_empty() && !calc.results[0].values.is_empty());
+}
+
 #[test]
 fn integral_correction_baseline_and_peaks_write_their_columns() {
     let bench = bench();

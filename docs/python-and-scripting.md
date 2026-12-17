@@ -234,8 +234,8 @@ of points or, with `window_unit="x"`, a width in X units; the written column is
 on **one** Y column (handle, optional X) and records it as a project calculation
 through `Command::AddCalculation`, in the script's group of writes: a
 single `pyst.undo()` undoes it with its columns. Same `compute` as the
-interface, same automatic recalculation (`auto_recalc`) and same `keep_results`
-option.
+interface and same automatic recalculation (`auto_recalc`). The `keep_results`
+parameter is accepted and ignored (#564): the values are always kept.
 Return: a dictionary `{columns, values, errors, warnings}` with the stable keys
 of the calculation crate (`"area.total"`, `"param.tau"`, `"peak.height.1"`…);
 the warnings are in English. Long name, unit and comment of the output columns
@@ -1555,7 +1555,8 @@ r = pyst.analysis.baseline(y, x, method="constant", points=[(0., 1.)],
 ```
 
 The correction is no longer re-editable nor recalculated; its trace and settings
-are kept in Results and in the `.stf`, even if `keep_results=False`.
+are kept in Results and in the `.stf` (the values of every call are kept, #564:
+`keep_results` is ignored).
 `auto_recalc` and the additional columns do not apply to
 replacement. Formula or calculated columns are refused. A batch that
 produces contradictory corrections on the same Y is refused before any

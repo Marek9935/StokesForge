@@ -101,6 +101,9 @@ separately: **each variant (icon, role) is baked into the SVG** by
   install `egui_extras::install_image_loaders` and paint **two images**
   (the texture is ready in the second) — see `find_icon_centers`.
 
+The copy icon of a computed value (#564, `app/result_table.rs`) uses the Phosphor
+`copy` in the `Neutral` role (`Icon::Copy`), with the tooltip « Copy the exact value ».
+
 Script Settings (#548) uses the Phosphor `gear-six` in the `Neutral` role (no new
 colour role: it would need the user's agreement), `Icon::ScriptSettings`.
 

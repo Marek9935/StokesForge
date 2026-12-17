@@ -139,9 +139,9 @@ The window **New analysis: Integrate** opens. It shows the curve, with the setti
 
 1. Click **Add Range**. Type `420` in the first bound and `480` in the second. The two bounds are separated by **to**.
 2. Choose **Area above the line between the bounds**. This measures the peak above the straight line that joins the curve at 420 nm and 480 nm.
-3. In the **Output** block, choose **Keep in Results**. If **Add to graph** is ticked, untick it, so that the graph keeps only the spectrum.
+3. In the **Output** block, if **Add to graph** is ticked, untick it, so that the graph keeps only the spectrum.
 
-Under the preview, **Area 1** shows the area of the peak. It is close to 21.5. Click **Create**.
+Under the preview, the **Results** zone shows **Area 1**, the area of the peak. It is close to 21.5. Click **Create**: the values are always kept.
 
 A **Results** pane appears under the sheet, collapsed to a banner, **Results (1)**. Click its arrow (<img class="icon" src="../images/icons/caret-right.neutral.svg" alt=""> **Show the results**) to read the value again.
 

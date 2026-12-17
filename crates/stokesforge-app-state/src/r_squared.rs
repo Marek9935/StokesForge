@@ -349,7 +349,6 @@ mod tests {
                     ..Default::default()
                 })
                 .collect(),
-            keep_results: true,
             auto_recalc: false,
             low_r2_dialog: true,
             stale: None,

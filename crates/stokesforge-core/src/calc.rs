@@ -147,11 +147,9 @@ pub struct Calculation {
     pub series: Vec<SeriesRef>,
     pub aux: Option<AuxRef>,
     pub outputs: Vec<OutputRef>,
-    /// One entry per series, or empty when results are not kept.
+    /// One entry per series: the values are always kept (#564) and shown in
+    /// the Results pane.
     pub results: Vec<SeriesResult>,
-    /// "Keep in Results" (M5): the values are kept and shown in the
-    /// Results pane. Otherwise the trace only serves the columns.
-    pub keep_results: bool,
     /// Rerun automatically when a source changes (M9 b).
     pub auto_recalc: bool,
     /// Opens a dialog box when the R² of a fit is very low
@@ -280,7 +278,6 @@ pub struct CalculationDraft {
     pub aux: Option<AuxRef>,
     pub outputs: Vec<OutputDraft>,
     pub results: Vec<SeriesResult>,
-    pub keep_results: bool,
     pub auto_recalc: bool,
     /// See [`Calculation::low_r2_dialog`].
     pub low_r2_dialog: bool,
@@ -675,12 +672,7 @@ impl Project {
             series: draft.series,
             aux,
             outputs,
-            results: if draft.keep_results {
-                draft.results
-            } else {
-                Vec::new()
-            },
-            keep_results: draft.keep_results,
+            results: draft.results,
             auto_recalc: draft.auto_recalc,
             low_r2_dialog: draft.low_r2_dialog,
             stale: None,
@@ -815,12 +807,7 @@ impl Project {
             series: draft.series,
             aux,
             outputs,
-            results: if draft.keep_results {
-                draft.results
-            } else {
-                Vec::new()
-            },
-            keep_results: draft.keep_results,
+            results: draft.results,
             auto_recalc: draft.auto_recalc,
             low_r2_dialog: draft.low_r2_dialog,
             stale: None,
@@ -915,9 +902,7 @@ impl Project {
             }
         }
         let mut next = (*calc).clone();
-        if next.keep_results {
-            next.results = results;
-        }
+        next.results = results;
         next.stale = None;
         if next != *calc {
             Arc::make_mut(self.tree_arc_mut())
@@ -1538,7 +1523,6 @@ mod inputs_digest_tests {
             aux: None,
             outputs: Vec::new(),
             results: Vec::new(),
-            keep_results: false,
             auto_recalc: false,
             low_r2_dialog: true,
             stale: None,

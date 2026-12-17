@@ -700,7 +700,6 @@ fn record_calculation(
             aux: columns.reference.clone(),
             outputs,
             results: computed.results,
-            keep_results: true,
             auto_recalc: dataset.operation.auto_recalc_by_default(1),
             low_r2_dialog: true,
         })

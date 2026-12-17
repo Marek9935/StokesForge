@@ -16,7 +16,6 @@ use stokesforge_analysis::ops::OperationKind;
 use stokesforge_analysis::peaks::{PeakBackground, PeakShape};
 use stokesforge_core::{NodeId, Tree};
 
-use super::analysis_dialog::{exact_result_label, format_value};
 use super::form::{choice, choice_by, ChoiceOption, Form};
 use super::hover_help::{help_beside, help_text};
 use crate::field_state::{self, FieldIssue};
@@ -25,11 +24,10 @@ use crate::number_field::{number_field, NumberResponse};
 use crate::theme;
 use crate::theme::FieldWidth;
 use stokesforge_app_state::analysis::{
-    aux_candidates, aux_for, kind_title, reference_label, series_label, with_unit, AnalysisForm,
+    aux_candidates, aux_for, kind_title, reference_label, series_label, AnalysisForm,
     BaselineShape, Category, DirectAlgorithm, Preset, SmoothAlgorithm, SmoothUnit,
 };
 use stokesforge_app_state::quantities;
-use stokesforge_app_state::r_squared::RSquaredLevel;
 use stokesforge_app_state::tr;
 
 /// An editable real number, without bounds but **finite** (the building block
@@ -1052,19 +1050,6 @@ fn output_block(
     if form.editing.is_none() && !graphs.is_empty() {
         graph_target(rows, id, form, graphs);
     }
-    rows.field(|ui| {
-        choice(
-            ui,
-            id.with("keep-results"),
-            &mut form.keep_results,
-            &[
-                ChoiceOption::new(false, tr!("analysis-output-show"))
-                    .hint(tr!("analysis-output-show", "hint")),
-                ChoiceOption::new(true, tr!("analysis-output-keep"))
-                    .hint(tr!("analysis-output-keep", "hint")),
-            ],
-        )
-    });
     if rows.checkbox(
         &mut form.auto_recalc,
         tr!("analysis-output-auto"),
@@ -1119,27 +1104,6 @@ fn graph_target(
                 });
         });
     }
-}
-
-/// A value computed below the preview: its dimmed label, then the number.
-pub(super) fn value_row(
-    ui: &mut egui::Ui,
-    label: &str,
-    value: f64,
-    error: Option<f64>,
-    level: RSquaredLevel,
-    unit: &str,
-) {
-    ui.horizontal(|ui| {
-        ui.label(crate::theme::dimmed_text(label));
-        exact_result_label(
-            ui,
-            with_unit(format_value(value, error), unit),
-            value,
-            error,
-            level,
-        );
-    });
 }
 
 #[cfg(test)]
@@ -1269,7 +1233,7 @@ mod tests {
     fn painting_a_constant_does_not_destroy_the_settings_of_the_other_shapes() {
         use stokesforge_app_state::analysis::{AnalysisForm, BaselineShape, Preset};
         let context = context();
-        let mut form = AnalysisForm::new(&Preset::BaselineAnchors, vec![], false);
+        let mut form = AnalysisForm::new(&Preset::BaselineAnchors, vec![]);
         let points = vec![(1.0, 2.0), (3.0, 4.0), (5.0, 6.0)];
         let zones = vec![(1.0, 2.0), (3.0, 4.0)];
         form.setup.baseline.points = points.clone();
@@ -1304,7 +1268,7 @@ mod tests {
         let context = context();
         let project = Project::new("trial").unwrap();
         let tree = project.tree().clone();
-        let mut form = AnalysisForm::new(&Preset::Correct, vec![], false);
+        let mut form = AnalysisForm::new(&Preset::Correct, vec![]);
         let shapes = image(&context, vec![], |ui| {
             super::form_body(ui, egui::Id::new("trial"), &mut form, &tree, &[]);
         });

@@ -178,7 +178,7 @@ impl RecentAnalysis {
 }
 
 /// The name of a fit model in a recent entry.
-fn model_name(model: &Model) -> String {
+pub(crate) fn model_name(model: &Model) -> String {
     match model {
         Model::Linear => tr!("analysis-fit-linear"),
         Model::Polynomial { .. } => tr!("analysis-fit-polynomial"),
@@ -264,7 +264,6 @@ mod tests {
                 y: stokesforge_core::NodeId::from_raw(1),
                 sigma: None,
             }],
-            false,
         )
     }
 
