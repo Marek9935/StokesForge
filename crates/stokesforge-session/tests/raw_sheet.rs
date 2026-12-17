@@ -3,9 +3,7 @@
 //! entry of that change (#488). Public API of `stokesforge-session` only.
 
 use stokesforge_commands::{Command, HistoryLabel, MacroKind};
-use stokesforge_core::{
-    Column, ColumnMeta, ColumnType, ImportSource, NodeId, Project, RawSheetMark, ValueBlock,
-};
+use stokesforge_core::{Column, ColumnMeta, ColumnType, NodeId, Project, RawSheetMark, ValueBlock};
 use stokesforge_session::{Session, SessionHandle};
 
 struct Fixture {
@@ -17,26 +15,17 @@ struct Fixture {
     c: NodeId,
 }
 
-fn source(column: usize) -> ImportSource {
-    ImportSource {
-        path: "/tmp/measure.csv".into(),
-        recipe_json: "{}".into(),
-        column,
-        block: 0,
-    }
-}
-
 fn fixture() -> Fixture {
     let mut project = Project::new("Demo").expect("project");
     let root = project.root();
     let book = project.add_workbook(root, Some("measure")).expect("book");
     let sheet = project.tree().children(book).expect("sheets")[0];
     project.rename(sheet, "Raw Data").expect("rename");
-    let mut add = |name: &str, values: &[f64], imported: Option<usize>| {
+    let mut add = |name: &str, values: &[f64], imported: bool| {
         let id = project
             .add_column(sheet, None, Some(name), Column::from_f64(values))
             .expect("column");
-        if let Some(index) = imported {
+        if imported {
             let mut meta = project
                 .tree()
                 .node(id)
@@ -44,14 +33,14 @@ fn fixture() -> Fixture {
                 .expect("column")
                 .meta()
                 .clone();
-            meta.import_source = Some(source(index));
+            meta.imported = true;
             project.set_column_meta(id, meta).expect("meta");
         }
         id
     };
-    let a = add("A", &[1.0, 2.0, 3.0], Some(0));
-    let b = add("B", &[10.0, 20.0, 30.0], Some(1));
-    let c = add("C", &[7.0, 8.0, 9.0], None);
+    let a = add("A", &[1.0, 2.0, 3.0], true);
+    let b = add("B", &[10.0, 20.0, 30.0], true);
+    let c = add("C", &[7.0, 8.0, 9.0], false);
     project
         .set_raw_mark(
             sheet,
@@ -196,7 +185,7 @@ fn each_change_of_a_value_renames() {
             x_prime: Some(5.0),
             ..Default::default()
         };
-        meta.import_source = Some(source(0));
+        meta.imported = true;
         Command::SetColumnMeta { column: f.a, meta }
     });
 }
@@ -231,7 +220,7 @@ fn headers_are_not_a_change() {
             display_format: "0.00".into(),
             ..Default::default()
         };
-        meta.import_source = Some(source(0));
+        meta.imported = true;
         Command::SetColumnMeta { column: f.a, meta }
     });
 }
@@ -252,7 +241,7 @@ fn writing_a_hand_made_column_is_not_a_change() {
 }
 
 #[test]
-fn a_column_added_without_a_source_then_written_is_not_a_change() {
+fn a_column_added_not_imported_then_written_is_not_a_change() {
     let f = fixture();
     let sheet = f.sheet;
     let session = Session::spawn(f.project, None).expect("spawn");
@@ -277,18 +266,17 @@ fn a_column_added_without_a_source_then_written_is_not_a_change() {
 }
 
 #[test]
-fn writes_inside_import_and_refresh_macros_never_rename() {
-    for kind in [MacroKind::Import, MacroKind::RefreshFromSource] {
-        let f = fixture();
-        let (sheet, a) = (f.sheet, f.a);
-        let session = Session::spawn(f.project, None).expect("spawn");
-        let handle = session.handle();
-        handle.begin_macro(kind).expect("begin");
-        handle.execute(set(a, 99.0)).expect("write");
-        handle.end_macro().expect("end");
-        assert_eq!(name_of(&handle, sheet), "Raw Data", "{kind:?}");
-        assert!(marked(&handle, sheet));
-    }
+fn writes_inside_an_import_macro_never_rename() {
+    let kind = MacroKind::Import;
+    let f = fixture();
+    let (sheet, a) = (f.sheet, f.a);
+    let session = Session::spawn(f.project, None).expect("spawn");
+    let handle = session.handle();
+    handle.begin_macro(kind).expect("begin");
+    handle.execute(set(a, 99.0)).expect("write");
+    handle.end_macro().expect("end");
+    assert_eq!(name_of(&handle, sheet), "Raw Data", "{kind:?}");
+    assert!(marked(&handle, sheet));
 }
 
 #[test]

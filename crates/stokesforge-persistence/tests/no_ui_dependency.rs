@@ -7,9 +7,6 @@
 const ALLOWED_DEPENDENCIES: &[&str] = &[
     "stokesforge-analysis", // `Operation` of a calculation: its tree shape goes through the file (#181)
     "stokesforge-core",
-    // the import recipe of an imported column goes through the file: its
-    // mirror (recipe_record.rs) converts from `ImportRecipe` (S2, #323)
-    "stokesforge-import",
     // the PlotSpec carried by NodeKind::Graph (phase R3): the conversion to
     // its own schema (schema.rs) needs the full type, not only what
     // stokesforge-core re-exports of it

@@ -144,7 +144,7 @@ In the two sheet layouts that share an X, only the first X is kept. A later X wh
 
 The **Folder:** menu lists the folders of the project, indented, with **Project** (the root) first. It starts on the folder selected in the Project Manager (the root when none is). **New Folder…** adds a name field: the folder is created with the import, in the same step of the history, inside the folder that was chosen. **Import** is greyed out, and says why, while that name is empty or already used. The menu is greyed out when the destination is **Active Workbook**, which keeps its own place. If the chosen folder was deleted before you click **Import**, the new workbooks go to the root and the status bar says so. An import with no window (a drop that needs no check) goes to the same folder, the one selected in the Project Manager.
 
-With **One Workbook per File** and **One sheet per file**, or a single file imported into **New Workbook**, each workbook takes the title of the file (else its name) and holds one sheet called **Raw Data**. The sheet keeps that name as long as no value of an imported column changes. As soon as you type or paste a value, clear a cell, add, delete or sort rows, change the type of a column, change an x′ value, put a formula on an imported column or delete one, the sheet renames itself **Sheet1** (or **Sheet2** if that name is taken), in the same step: **Undo** gives back **Raw Data** and the old value. Editing a header (**Long Name**, **Units**, **Comments**), a role or a display format, moving columns or adding a calculated column beside the data does not count. A sheet you renamed yourself is never renamed again, and **Refresh from Source** keeps the current name. The other destinations name the sheet after the title or the file.
+With **One Workbook per File** and **One sheet per file**, or a single file imported into **New Workbook**, each workbook takes the title of the file (else its name) and holds one sheet called **Raw Data**. The sheet keeps that name as long as no value of an imported column changes. As soon as you type or paste a value, clear a cell, add, delete or sort rows, change the type of a column, change an x′ value, put a formula on an imported column or delete one, the sheet renames itself **Sheet1** (or **Sheet2** if that name is taken), in the same step: **Undo** gives back **Raw Data** and the old value. Editing a header (**Long Name**, **Units**, **Comments**), a role or a display format, moving columns or adding a calculated column beside the data does not count. A sheet you renamed yourself is never renamed again, The other destinations name the sheet after the title or the file.
 
 The whole import is a single entry in the history: one **Undo** removes it.
 
@@ -184,17 +184,6 @@ The command line (`stokesforge-cli import`) and the `pyst.import_file` scripts u
 An import runs in the background. For long files, the status bar shows "Importing… *k* of *n* files" with a **Stop** button. If you stop it, nothing is imported.
 
 A message at the end tells you how many files were imported. If some failed, the message gives the reason for each. Files that did import are kept. You cannot start a second import while one is running.
-
-## Refresh from the source files
-
-Each imported column remembers the file it came from and the settings used. When the file changes, for example after a new measurement run, you can read it again:
-
-1. Click a sheet with imported columns.
-2. Choose **File ▸ Import ▸ Refresh from Source**.
-
-The values are rewritten in place. The columns keep their identity, so graphs that use them stay valid. The number of rows follows the longest of the new contents. It shrinks only if all the columns of the sheet are refreshed; a column you typed by hand is never cut.
-
-**Limit.** Refresh from Source reads the file again with the **stored settings as they are**, without detecting anything again. It does not promise to give the same result from one version of StokesForge to the next: a newer version may read the same settings a little differently. The entry is greyed out when no column of the sheet comes from a file. The entry is also greyed out for a sheet imported from an Origin project.
 
 ## Origin projects (.opj and .opju)
 
@@ -259,8 +248,6 @@ The status bar ends with the count, for example "2 formulas set, 1 kept as value
 - The column names, long names, units and comments, and the X and Y roles.
 - The header lines that the import reads as names, long names, units or comments are also kept as they were in the file, per column, in the **Note** window of the column (**Show Metadata**). Editing a title or a unit afterwards does not change them. An Origin file keeps its long names, units and comments the same way.
 - The information of a Horiba file, when the workbook holds some, goes into the metadata of the columns.
-
-These columns do not remember a source file, so **Refresh from Source** does not apply to them.
 
 ### Reopen the last import
 

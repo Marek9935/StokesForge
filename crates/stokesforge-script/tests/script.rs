@@ -222,7 +222,7 @@ fn python_import_by_template_reads_and_undoes_in_one_gesture() {
     );
     assert_eq!(y.meta().long_name, "Fixture_Jasco_UVVis");
     assert!(y.meta().file_metadata.iter().any(|m| m.key == "XUNITS"));
-    assert!(y.meta().import_source.is_some());
+    assert!(y.meta().imported);
     assert_eq!(
         imported.history.undo_label,
         Some(HistoryLabel::Macro(MacroKind::Script))
@@ -243,40 +243,6 @@ fn python_import_by_template_reads_and_undoes_in_one_gesture() {
     assert!(!undone.history.can_undo);
     bench.session.redo().unwrap();
     assert_eq!(*bench.session.snapshot().unwrap().tree, *imported.tree);
-}
-
-/// The same rule as the application (F1 of #488): the test store holds
-/// old-format templates, kept but not picked by themselves; the detector
-/// reads the file. A named template is used (see the test above).
-#[test]
-fn python_import_does_not_pick_an_old_template_by_itself() {
-    let bench = bench();
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../test/import/jasco_uvvis_semicolon.csv");
-    execute(
-        &bench,
-        &format!(
-            "from pathlib import Path\nassert len(pyst.import_file(Path({:?}))) == 1",
-            path.to_str().unwrap()
-        ),
-    );
-    let snapshot = bench.session.snapshot().unwrap();
-    let source = snapshot
-        .tree
-        .walk_all()
-        .into_iter()
-        .filter_map(|id| {
-            snapshot
-                .tree
-                .node(id)?
-                .as_column()?
-                .meta()
-                .import_source
-                .as_ref()
-        })
-        .next()
-        .unwrap();
-    assert!(!source.recipe_json.contains("Jasco (semicolon)"));
 }
 
 /// An Origin `.opj` imports one workbook per book and one sheet per `Data`
@@ -336,7 +302,7 @@ fn python_import_reads_origin_workbooks_in_one_gesture() {
             .node(imported.tree.node(sheets[0]).unwrap().children()[0]);
         let meta = column.unwrap().as_column().unwrap().meta();
         assert_eq!(meta.role, stokesforge_core::ColumnRole::X);
-        assert!(meta.import_source.is_none());
+        assert!(!meta.imported);
     }
     execute(&bench, "assert pyst.undo()\n");
     assert_eq!(*bench.session.snapshot().unwrap().tree, *before.tree);
