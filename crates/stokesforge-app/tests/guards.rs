@@ -194,7 +194,15 @@ fn the_properties_window_is_built_like_the_others() {
             .body
             .contains("modal_frame("));
     }
-    let body = unique_function(&sources, "modal_frame");
+    // `modal_frame` is `dialog_frame` with the click-capturing backdrop (#564:
+    // the window of the Results of a column calls it without).
+    assert!(unique_function(&sources, "floating_read_only_with")
+        .body
+        .contains("dialog_frame("));
+    assert!(unique_function(&sources, "modal_frame")
+        .body
+        .contains("dialog_frame("));
+    let body = unique_function(&sources, "dialog_frame");
     assert!(body.body.contains("show_window_in_layer("));
     assert!(body.body.contains("window_header("));
 }
@@ -2430,12 +2438,13 @@ fn the_scroll_area_guard_sees_a_bare_area() {
 
 /// The modal dialog functions: a `stokesforge_…` identifier passed to
 /// one of them is that of a window of the catalog.
-const MODAL_CALLS: [&str; 9] = [
+const MODAL_CALLS: [&str; 10] = [
     "modal_dialog_with",
     "modal_dialog",
     "modal_wizard",
     "modal_live_settings",
     "modal_read_only_with",
+    "floating_read_only_with",
     "modal_read_only",
     "modal_confirm",
     "modal_save_changes",

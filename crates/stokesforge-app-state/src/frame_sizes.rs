@@ -73,6 +73,44 @@ pub fn freeze_ranges(
         .unwrap_or(false)
 }
 
+/// Writes the base of `spec` (#634) if it has none: see
+/// [`PlotSpec::fix_base`]. Data-independent, so it also runs during a
+/// recalculation. Returns `true` if it wrote.
+pub fn freeze_base(spec: &mut PlotSpec) -> bool {
+    stokesforge_render::pipeline::freeze_base(spec)
+}
+
+/// The base an Auto field of `spec` starts from for `role` (#634): the stored
+/// base, else today's constant. What the interface shows greyed as the value
+/// of an Auto size.
+pub fn auto_text_size(spec: &PlotSpec, role: stokesforge_plot::TextRole) -> f64 {
+    spec.base_in_use().text_size(role)
+}
+
+/// True when the base of `spec` already is the software's current one (its
+/// stored ink aside, which follows the background): « Update Base » has
+/// nothing to do. A graph with no base counts as current: it is given one by
+/// its next command.
+pub fn base_is_current(spec: &PlotSpec) -> bool {
+    spec.base.as_ref().is_none_or(|base| {
+        stokesforge_plot::GraphBase {
+            ink: String::new(),
+            ink_background: String::new(),
+            ..base.clone()
+        } == stokesforge_plot::GraphBase::current()
+    })
+}
+
+/// "Update base" (#634): the base of `spec` becomes today's constants. The
+/// caller submits the result in the command of the gesture, so it is
+/// undoable. `false` when the base already was current.
+pub fn update_base(spec: &mut PlotSpec) -> bool {
+    let before = spec.base.clone();
+    spec.base = Some(stokesforge_plot::GraphBase::current());
+    freeze_base(spec);
+    before != spec.base
+}
+
 /// The normaliser of a loaded project (#529): every graph with an axis still on
 /// Auto and data gets its ranges written, with the user's `margins`. The
 /// project is not installed yet and nobody holds a copy: the load exception of
@@ -90,9 +128,11 @@ pub fn freeze_loaded_graphs(
             continue;
         };
         let mut frozen = spec.clone();
-        if freeze_ranges(project.tree(), &mut frozen, margins)
-            && project.set_plot_spec(id, frozen).is_ok()
-        {
+        // The base is written for every graph, data or not (#634); the ranges
+        // only where there is data.
+        let based = freeze_base(&mut frozen);
+        let ranged = freeze_ranges(project.tree(), &mut frozen, margins);
+        if (based || ranged) && project.set_plot_spec(id, frozen).is_ok() {
             written += 1;
         }
     }

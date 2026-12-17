@@ -368,6 +368,11 @@ migrating arm to `version::decode_body`; adding a `#[serde(default)]` field
 stays additive and regenerates the witness. Full rule:
 [`persistence.md`](persistence.md), "Version rule: every V1 file can be read back up to V3".
 
+The **base** of a graph (#634) is an additive field of the same kind: no
+value the software takes from a constant stays purely automatic in the file, a
+version that changes a constant cannot move an old project. Full rule:
+[`persistence.md`](persistence.md), "The base of a graph: additive field (#634)".
+
 The **graph payload** a copied SVG or PNG figure carries (#576) is held to the
 same two points: its envelope has its own number (a newer one is refused with
 `GraphPayloadError::NewerVersion`), and the figures of

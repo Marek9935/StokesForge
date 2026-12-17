@@ -823,6 +823,14 @@ pub enum Action {
     },
     /// Closes the metadata window.
     CloseColumnMetadata,
+    /// Opens the "Results of <column>" window (#564), or shows `column` in it
+    /// when it is already open: click on the Results row of the header.
+    ViewColumnResults {
+        /// Column whose results are viewed.
+        column: NodeId,
+    },
+    /// Closes the column-results window.
+    CloseColumnResults,
     /// Writes the free note of `column` (#565), one undoable entry; nothing if
     /// the text is unchanged.
     SetColumnNote {
@@ -1611,6 +1619,15 @@ pub enum Action {
         /// Framed spec to copy.
         spec: Box<PlotSpec>,
     },
+    /// "Copy All" of a table of computed values (#564): its tab-separated
+    /// text and its HTML table, offered together to the system clipboard by the
+    /// window ([`AppState::take_table_clipboard`]). No command, no history.
+    CopyResultTable {
+        /// Headers and exact values, tab-separated.
+        text: String,
+        /// The same cells as an HTML table.
+        html: String,
+    },
     /// [`Action::CopyGraphFigure`] whose SVG and PNG also carry `graph` and the
     /// workbooks it reads or depends on (#576), framed like the image. The
     /// LibreOffice drawing is prepared too
@@ -1733,9 +1750,6 @@ pub enum Action {
     /// The « Text from » and custom template given to the legend of new
     /// graphs (#499, #502); the graphs that exist keep their own.
     SetNewGraphLegendText(stokesforge_plot::LegendText),
-    /// The default of "Keep in Results" for the analyses (M5, #148); the choice
-    /// of an operation already run is remembered apart.
-    SetAnalysisKeepResults(bool),
     /// Remembers the size and position of a kind of dialog when it is
     /// closed (S-F8, #228). Application preference: no command, no
     /// history, no `.stf`.
@@ -1801,6 +1815,9 @@ pub enum Action {
         metadata: bool,
         x_prime: bool,
     },
+    /// Sets whether **new** workbooks show the Results row (#564).
+    /// Application preference, like [`Action::SetWorkbookHeaderDefaults`].
+    SetWorkbookResultsRowDefault(bool),
     /// Allows or turns off the "Very low R²" box (#288). Application
     /// preference, like [`Action::SetWorkbookHeaderDefaults`]; the setting
     /// of each calculation (`Calculation::low_r2_dialog`) turns it off too.
@@ -1911,6 +1928,12 @@ pub enum Action {
         target: TextTarget,
         /// Its new color (`#RRGGBB[AA]`), empty for automatic.
         color: String,
+    },
+    /// « Update Base » (#634): the graph's base becomes the software's current
+    /// rules, one undoable step.
+    UpdateBase {
+        /// The graph.
+        graph: NodeId,
     },
     /// Puts **all** the titles and the legend of the graph back at their
     /// default place (*Graph* menu).
@@ -2030,6 +2053,14 @@ pub struct FigureBytes {
     pub format: stokesforge_render_svg::ExportFormat,
     /// The content.
     pub bytes: Vec<u8>,
+}
+
+/// A table of values to offer to the system clipboard (#564): plain text and
+/// HTML, neutral toward the system like [`FigureBytes`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct TableClipboard {
+    pub text: String,
+    pub html: String,
 }
 
 /// The OLE object of a copy with data (#579): the compound file of
@@ -3996,6 +4027,8 @@ pub struct AppState {
     /// The representations of the figure to offer to the system, prepared by
     /// [`Action::CopyGraphFigure`] and picked up by the window (#149).
     figure_clipboard: Option<Vec<FigureBytes>>,
+    /// The table of values of a "Copy All", waiting for the window (#564).
+    table_clipboard: Option<TableClipboard>,
     /// The LibreOffice drawing of a copy with data (#576), picked up with it.
     figure_drawing: Option<Vec<u8>>,
     /// The OLE object of the copy with data just prepared (Windows, #579).
@@ -4169,6 +4202,8 @@ pub struct AppState {
     /// Column whose file metadata window is open
     /// (read-only, transient: never in the history).
     metadata_view: Option<NodeId>,
+    /// Column shown in the column-results window (#564); one window only.
+    results_view: Option<NodeId>,
     /// Form of the analysis window, if it is open (#181).
     analysis: Option<crate::analysis::AnalysisForm>,
     /// For each calculation with a very low R², the fingerprint of that R² at the last
@@ -4376,6 +4411,7 @@ impl AppState {
             cut_mark: None,
             consumed_cut: None,
             figure_clipboard: None,
+            table_clipboard: None,
             figure_drawing: None,
             figure_object: None,
             copy_object_only: cfg!(windows),
@@ -4440,6 +4476,7 @@ impl AppState {
             import_state: None,
             projects_to_open: Vec::new(),
             metadata_view: None,
+            results_view: None,
             analysis: None,
             low_r2_seen: std::collections::BTreeMap::new(),
             analysis_recent,
@@ -7496,6 +7533,8 @@ impl AppState {
             Action::CancelOriginFormulas => self.cancel_origin_formulas(),
             Action::ViewColumnMetadata { column } => self.metadata_view = Some(column),
             Action::CloseColumnMetadata => self.metadata_view = None,
+            Action::ViewColumnResults { column } => self.results_view = Some(column),
+            Action::CloseColumnResults => self.results_view = None,
             Action::SetColumnNote { column, note } => self.set_column_note(column, note),
             Action::OpenStatusHistory => self.status_history_open = true,
             Action::CloseStatusHistory => self.status_history_open = false,
@@ -8002,6 +8041,10 @@ impl AppState {
                 self.replace_saved_colors(target, next);
             }
             Action::PickFile(_) => {}
+            Action::CopyResultTable { text, html } => {
+                self.table_clipboard = Some(TableClipboard { text, html });
+                self.notice(tr!("status-results-copied"));
+            }
             Action::ExportGraph { .. }
             | Action::CopyGraphFigure { .. }
             | Action::CopyGraphWithData { .. } => self.export_unless_stale(action),
@@ -8079,6 +8122,11 @@ impl AppState {
                 target,
                 color,
             } => self.edit_annotations(graph, |spec| target.set_color(spec, color)),
+            Action::UpdateBase { graph } => self.edit_plot_object(
+                graph,
+                PlotEditKind::UpdateBase,
+                crate::frame_sizes::update_base,
+            ),
             Action::ResetTextAnchors { graph } => {
                 self.edit_annotations(graph, |spec| spec.reset_text_anchors() > 0)
             }
@@ -8157,6 +8205,17 @@ impl AppState {
                 if let Err(error) = self
                     .object_manager_preferences
                     .save_workbook_header_rows(metadata, x_prime)
+                {
+                    self.fail(tr!(
+                        "error-preferences-not-saved",
+                        cause = errors::io::error_message(&error)
+                    ));
+                }
+            }
+            Action::SetWorkbookResultsRowDefault(shown) => {
+                if let Err(error) = self
+                    .object_manager_preferences
+                    .save_workbook_results_row(shown)
                 {
                     self.fail(tr!(
                         "error-preferences-not-saved",
@@ -8249,17 +8308,6 @@ impl AppState {
             }
             Action::SetAutoMargins(margins) => {
                 if let Err(error) = self.object_manager_preferences.save_auto_margins(margins) {
-                    self.fail(tr!(
-                        "error-preferences-not-saved",
-                        cause = errors::io::error_message(&error)
-                    ));
-                }
-            }
-            Action::SetAnalysisKeepResults(keep) => {
-                if let Err(error) = self
-                    .object_manager_preferences
-                    .save_analysis_keep_results(keep)
-                {
                     self.fail(tr!(
                         "error-preferences-not-saved",
                         cause = errors::io::error_message(&error)
@@ -8993,6 +9041,11 @@ impl AppState {
         });
     }
 
+    /// Column shown in the column-results window, if it is open (#564).
+    pub fn column_results_view(&self) -> Option<NodeId> {
+        self.results_view
+    }
+
     /// Column whose metadata window is open, if there is one.
     pub fn column_metadata_view(&self) -> Option<NodeId> {
         self.metadata_view
@@ -9669,6 +9722,8 @@ impl AppState {
     /// formula column, so nothing is frozen then and the axes stay Auto, to
     /// freeze at the next command.
     fn freeze_auto_ranges(&self, spec: &mut PlotSpec) {
+        // The base depends on no data: written even during a recalculation (#634).
+        crate::frame_sizes::freeze_base(spec);
         if self.recalc_since.is_some() && self.handle.recalc_running().is_some() {
             return;
         }
@@ -10317,6 +10372,11 @@ impl AppState {
         self.object_manager_preferences.show_column_formula_help()
     }
 
+    /// Whether new workbooks show the Results row (#564).
+    pub fn workbook_results_row_default(&self) -> bool {
+        self.object_manager_preferences.workbook_results_row()
+    }
+
     /// The header rows `(Metadata, x')` of new workbooks.
     pub fn workbook_header_defaults(&self) -> (bool, bool) {
         self.object_manager_preferences.workbook_header_rows()
@@ -10744,6 +10804,12 @@ impl AppState {
         self.figure_clipboard.take()
     }
 
+    /// The table of the "Copy All" just requested, to offer as text and HTML;
+    /// read only once.
+    pub fn take_table_clipboard(&mut self) -> Option<TableClipboard> {
+        self.table_clipboard.take()
+    }
+
     /// The system refused the offer of the figure: the "copied" message gives
     /// way to the cause, which the window has already put into a sentence.
     pub fn figure_clipboard_failed(&mut self, message: String) {
@@ -11025,6 +11091,7 @@ impl AppState {
         self.plot_edit = None;
         self.plot_settings = None;
         self.metadata_view = None;
+        self.results_view = None;
         self.analysis = None;
         self.import_state = None;
         self.last_import = None;

@@ -164,6 +164,7 @@ pub fn history_text_in(loader: &FluentLanguageLoader, label: &HistoryLabel) -> S
             PlotEditKind::FitPage => tr!("history-plot-fit-page"),
             PlotEditKind::FitLayout => tr!("history-plot-fit-layout"),
             PlotEditKind::WidenRanges => tr!("history-plot-widen-ranges"),
+            PlotEditKind::UpdateBase => tr!("history-plot-update-base"),
         },
         HistoryLabel::SetProjectThemes => tr!("history-set-project-themes"),
         HistoryLabel::SetSavedColors => tr!("history-set-saved-colors"),

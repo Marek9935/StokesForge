@@ -26,6 +26,10 @@ pub struct LegendSpec {
     /// Position of the frame (its center) if it was moved (issue #53);
     /// takes precedence over [`Self::position`]. `None` = the anchor corner.
     pub anchor: Option<TextAnchor>,
+    /// The anchor was written by the software (the automatic place, #634),
+    /// not dragged: shown as « Auto », never counted as a moved text. Dragging
+    /// or choosing a corner clears it.
+    pub anchor_auto: bool,
     /// Font and size of the series names in the legend (issue #77).
     pub font: crate::TextFont,
     /// Color of the series names in the legend (issue #90); empty =
@@ -82,6 +86,20 @@ impl LegendSpec {
         }
     }
 
+    /// This legend with the metrics left on Auto filled from the graph's base
+    /// (#634), so that drawing reads one resolved spec. With no base, or the
+    /// base equal to the constants, the result draws exactly as `self`.
+    pub fn with_base(&self, base: Option<&crate::GraphBase>) -> LegendSpec {
+        let mut resolved = self.clone();
+        if let Some(base) = base {
+            resolved.frame_width = self.frame_width.or(Some(base.legend_frame_width));
+            resolved.row_gap = self.row_gap.or(Some(base.legend_row_gap));
+            resolved.column_gap = self.column_gap.or(Some(base.legend_column_gap));
+            resolved.swatch_length = self.swatch_length.or(Some(base.legend_swatch_length));
+        }
+        resolved
+    }
+
     /// Frame thickness in points (at least 0.25).
     pub fn frame_width_pt(&self) -> f64 {
         Self::length(self.frame_width, Self::DEFAULT_FRAME_WIDTH, 0.25)
@@ -112,6 +130,7 @@ impl LegendSpec {
     pub fn set_position(&mut self, position: LegendPosition) {
         self.position = position;
         self.anchor = None;
+        self.anchor_auto = false;
     }
 
     /// Number of columns asked, at least 1.
@@ -126,6 +145,7 @@ impl Default for LegendSpec {
             visible: true,
             position: LegendPosition::TopRight,
             anchor: None,
+            anchor_auto: false,
             font: crate::TextFont::default(),
             color: String::new(),
             text: LegendText::default(),

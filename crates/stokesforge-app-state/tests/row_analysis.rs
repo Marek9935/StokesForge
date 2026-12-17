@@ -694,7 +694,6 @@ fn a_low_r2_does_not_open_while_the_no_x_prime_alert_is_up() {
     scramble_row_one(&mut s);
     open_rows(&mut s, &[1]);
     assert_eq!(s.state.alert().map(|a| a.kind), Some(AlertKind::NoXPrime));
-    s.state.analysis_form_mut().unwrap().keep_results = true;
     s.state.dispatch(Action::ApplyAnalysis);
     assert_eq!(s.state.alert().map(|a| a.kind), Some(AlertKind::NoXPrime));
     assert!(s.state.low_r2_total() > 0, "the badge still says it");

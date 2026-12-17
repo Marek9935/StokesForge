@@ -346,9 +346,11 @@ pub enum PlotEditKind {
     /// The written axis ranges widened to show a series just added (#529):
     /// its own history step, after the add.
     WidenRanges,
+    /// The base of a graph replaced by the software's current rules (#634).
+    UpdateBase,
 }
 impl PlotEditKind {
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 31] = [
         Self::Visibility,
         Self::RenameSeries,
         Self::ReorderSeries,
@@ -379,6 +381,7 @@ impl PlotEditKind {
         Self::FitPage,
         Self::FitLayout,
         Self::WidenRanges,
+        Self::UpdateBase,
     ];
 }
 impl std::fmt::Display for PlotEditKind {
@@ -414,6 +417,7 @@ impl std::fmt::Display for PlotEditKind {
             Self::FitPage => "Fit Page to Layout",
             Self::FitLayout => "Fit Layout to Page",
             Self::WidenRanges => "Widen Axis Ranges",
+            Self::UpdateBase => "Update Base",
         })
     }
 }

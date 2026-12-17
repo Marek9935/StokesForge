@@ -19,15 +19,15 @@ use stokesforge_plot::{
 
 use crate::schema::{
     AnnotationSpecRecord, AxisScaleRecord, AxisSpecRecord, ColorBarRecord, ColorBarSegmentRecord,
-    ExtensionNotesRecord, FormulaPartRecord, FreeFrameRecord, FreePageRecord, GridSlackRecord,
-    GroupGradientRecord, GroupNameRecord, KindRecord, LayerPlacementRecord, LegendPositionRecord,
-    LegendSpecRecord, LineSpecRecord, LineStyleRecord, NodeRecord, NoteValueRecord,
-    OverlaySpecRecord, PanelSpecRecord, PlotSpecRecord, PlotTypeRecord, RemoteRefRecord,
-    RoleRecord, SavedColorsRecord, SavedGradientRecord, SeriesAxisRecord, SeriesSpecRecord,
-    ShapeKindRecord, ShapeSpecRecord, SymbolShapeRecord, SymbolSpecRecord, TextAlignRecord,
-    TextAnchorRecord, TextFontRecord, TickDirectionRecord, TypeRecord, ValuesRecord,
-    WindowGeometryRecord, WindowModeRecord, WindowViewRecord, MIXED_TAG_EMPTY, MIXED_TAG_NUMBER,
-    MIXED_TAG_TEXT,
+    ExtensionNotesRecord, FormulaPartRecord, FreeFrameRecord, FreePageRecord, GraphBaseRecord,
+    GridSlackRecord, GroupGradientRecord, GroupNameRecord, KindRecord, LayerPlacementRecord,
+    LegendPositionRecord, LegendSpecRecord, LineSpecRecord, LineStyleRecord, NodeRecord,
+    NoteValueRecord, OverlaySpecRecord, PanelSpecRecord, PlotSpecRecord, PlotTypeRecord,
+    RemoteRefRecord, RoleRecord, SavedColorsRecord, SavedGradientRecord, SeriesAxisRecord,
+    SeriesSpecRecord, ShapeKindRecord, ShapeSpecRecord, SymbolShapeRecord, SymbolSpecRecord,
+    TextAlignRecord, TextAnchorRecord, TextFontRecord, TickDirectionRecord, TypeRecord,
+    ValuesRecord, WindowGeometryRecord, WindowModeRecord, WindowViewRecord, MIXED_TAG_EMPTY,
+    MIXED_TAG_NUMBER, MIXED_TAG_TEXT,
 };
 
 /// Upper bound of a panel coordinate (`row`/`column`) read from a file
@@ -482,6 +482,7 @@ impl From<&LegendSpec> for LegendSpecRecord {
             visible: value.visible,
             position: value.position.into(),
             anchor: value.anchor.map(anchor_to_record),
+            anchor_auto: value.anchor_auto,
             font: font_to_record(&value.font),
             color: value.color.clone(),
             // The default source is written as nothing: a file with no
@@ -511,6 +512,7 @@ impl From<LegendSpecRecord> for LegendSpec {
             visible: value.visible,
             position: value.position.into(),
             anchor: value.anchor.map(record_to_anchor),
+            anchor_auto: value.anchor_auto,
             font: record_to_font(value.font),
             color: value.color,
             text: LegendText {
@@ -546,6 +548,7 @@ fn series_spec_to_record(series: &SeriesSpec) -> SeriesSpecRecord {
         visible: series.visible,
         show_in_legend: series.show_in_legend,
         bar_width: series.bar_width,
+        bar_width_auto: series.bar_width_auto,
         histogram_bins: series.histogram_bins.get(),
         row: series.row.map(|row| row as u64),
         group: series.group,
@@ -584,6 +587,7 @@ fn record_to_series_spec(record: SeriesSpecRecord) -> Result<SeriesSpec, Convert
         visible: record.visible,
         show_in_legend: record.show_in_legend,
         bar_width: record.bar_width,
+        bar_width_auto: record.bar_width_auto,
         histogram_bins,
         row: record.row.and_then(|row| usize::try_from(row).ok()),
         group: record.group,
@@ -939,6 +943,24 @@ pub(crate) fn plot_spec_to_record(spec: &PlotSpec) -> PlotSpecRecord {
         }),
         text_font: spec.text_font.clone(),
         text_scale: spec.text_scale,
+        base: spec.base.as_ref().map(|base| GraphBaseRecord {
+            title_size: base.title_size,
+            panel_title_size: base.panel_title_size,
+            axis_title_size: base.axis_title_size,
+            label_size: base.label_size,
+            legend_frame_width: base.legend_frame_width,
+            legend_row_gap: base.legend_row_gap,
+            legend_column_gap: base.legend_column_gap,
+            legend_swatch_length: base.legend_swatch_length,
+            family: base.family.clone(),
+            tick_length_share: base.tick_length_share,
+            tick_length: base.tick_length,
+            minor_tick_share: base.minor_tick_share,
+            tick_width: base.tick_width,
+            color_bar_thickness: base.color_bar_thickness,
+            ink: base.ink.clone(),
+            ink_background: base.ink_background.clone(),
+        }),
     }
 }
 
@@ -987,6 +1009,28 @@ pub(crate) fn record_to_plot_spec(record: PlotSpecRecord) -> Result<PlotSpec, Co
         }),
         text_font: record.text_font,
         text_scale: record.text_scale,
+        // A file can hold anything: bounded on reading (#634, invariant 10).
+        base: record.base.map(|base| {
+            stokesforge_plot::GraphBase {
+                title_size: base.title_size,
+                panel_title_size: base.panel_title_size,
+                axis_title_size: base.axis_title_size,
+                label_size: base.label_size,
+                legend_frame_width: base.legend_frame_width,
+                legend_row_gap: base.legend_row_gap,
+                legend_column_gap: base.legend_column_gap,
+                legend_swatch_length: base.legend_swatch_length,
+                family: base.family,
+                tick_length_share: base.tick_length_share,
+                tick_length: base.tick_length,
+                minor_tick_share: base.minor_tick_share,
+                tick_width: base.tick_width,
+                color_bar_thickness: base.color_bar_thickness,
+                ink: base.ink,
+                ink_background: base.ink_background,
+            }
+            .sanitized()
+        }),
     })
 }
 
@@ -1570,6 +1614,44 @@ mod tests {
         let bytes = rmp_serde::to_vec_named(&plot_spec_to_record(&none)).unwrap();
         assert!(!bytes.windows(9).any(|w| w == b"text_font"));
         assert!(!bytes.windows(10).any(|w| w == b"text_scale"));
+    }
+
+    /// #634: the base round-trips as written, a graph without one writes no
+    /// key (an old file stays byte for byte), and a hostile base is bounded on
+    /// reading. Witness: the field dropped by one direction, or the clamp
+    /// removed (1e30 survives).
+    #[test]
+    fn a_graph_base_round_trips_is_absent_when_none_and_is_bounded_on_read() {
+        let base = stokesforge_plot::GraphBase {
+            title_size: 30.0,
+            legend_swatch_length: 40.0,
+            ..stokesforge_plot::GraphBase::current()
+        };
+        let spec = PlotSpec {
+            base: Some(base.clone()),
+            ..PlotSpec::empty("base")
+        };
+        let back = record_to_plot_spec(plot_spec_to_record(&spec)).unwrap();
+        assert_eq!(back.base, Some(base));
+        let none = PlotSpec::empty("none");
+        let back = record_to_plot_spec(plot_spec_to_record(&none)).unwrap();
+        assert_eq!(back.base, None);
+        let bytes = rmp_serde::to_vec_named(&plot_spec_to_record(&none)).unwrap();
+        assert!(!bytes.windows(4).any(|w| w == b"base"));
+        let hostile = PlotSpec {
+            base: Some(stokesforge_plot::GraphBase {
+                title_size: f64::NAN,
+                axis_title_size: 1e30,
+                legend_row_gap: -4.0,
+                ..stokesforge_plot::GraphBase::current()
+            }),
+            ..PlotSpec::empty("hostile")
+        };
+        let back = record_to_plot_spec(plot_spec_to_record(&hostile)).unwrap();
+        let read = back.base.expect("base");
+        assert_eq!(read.title_size, 24.0);
+        assert_eq!(read.axis_title_size, 200.0);
+        assert_eq!(read.legend_row_gap, 0.0);
     }
 
     /// #505: the empty space around a grid round-trips as written, and a graph

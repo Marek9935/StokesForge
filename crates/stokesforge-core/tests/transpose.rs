@@ -617,7 +617,6 @@ fn an_analysis_reading_the_followed_sheet_may_not_land_in_the_source() {
             data: vec![1.0, 2.0, 3.0],
         }],
         results: vec![SeriesResult::default()],
-        keep_results: false,
         auto_recalc: true,
         low_r2_dialog: true,
     };

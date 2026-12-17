@@ -2007,7 +2007,6 @@ fn draft_from(
             })
             .collect(),
         results: result.results,
-        keep_results: true,
         auto_recalc: auto,
         low_r2_dialog: false,
     }
@@ -3218,7 +3217,6 @@ fn add_fit_chain(h: &SessionHandle, x: NodeId, y: NodeId) -> NodeId {
             aux: None,
             outputs,
             results: computed.results,
-            keep_results: true,
             auto_recalc: true,
             low_r2_dialog: true,
         },

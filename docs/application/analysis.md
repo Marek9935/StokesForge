@@ -120,11 +120,19 @@ The mathematical processing interface is split as follows:
   graph shows the curve; `AppState::graphs_plotting`) creates the calculation **and**
   plots its columns (except residuals, `PanelSpec::push_series_batch` via
   `AddSeriesToGraph`) in a single macro `MacroKind::AnalysisToGraph`;
-  Show / Keep in Results is remembered **per operation** from one session to the next
-  (`preferences.json`, `analysis_keep_by_operation`, keyed by `OperationKind::key`,
-  read entry by entry); an operation never run takes the default of Preferences ›
-  General › Analysis (`analysis_keep_results`, `Action::SetAnalysisKeepResults`).
-  Validating a window never changes that default; the header of a column not up to
+  The Show / Keep in Results choice is gone (#564): Create always keeps the values
+  (`Calculation::results`, one per series), closing the window keeps nothing. The
+  `.stf` record keeps a `keep_results` field written `true` so that an older v1.x
+  application still shows the values; it is ignored on read, and an old
+  Show calculation (empty `results`) is filled at its next recalculation, or by
+  Recalculate, which is offered while `results` is empty. The old preferences
+  `analysis_keep_results` and `analysis_keep_by_operation` are ignored on load. The
+  window's live results zone is `app/result_table.rs` (shared with the Results pane,
+  text built in `app-state/src/result_table.rs`): all series computed one after the
+  other in a background thread (`ValueJobs`, `analysis_preview.rs`), a series not ready
+  shows « Calculating… »; a correction, a baseline and a smoothing show no zone
+  (`shows_values`) and are not listed in the Results pane (their trace, with
+  Restore Original Data, is). The header of a column not up to
   date carries the `Icon::Stale` icon (Phosphor `warning`, neutral role) to the left of
   its tinted letter.
 - Analysis from a curve (#210): the right-click of the figure and of the

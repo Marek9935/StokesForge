@@ -84,16 +84,16 @@ use crate::series::{self, Geometry, Prepared};
 use crate::texts::FigureTexts;
 
 /// Size (in Plotters' sense) of the graph title.
-pub const TITLE_SIZE: f64 = 24.0;
+pub const TITLE_SIZE: f64 = TextRole::Title.built_in();
 /// Size (in Plotters' sense) of a panel title.
 ///
 /// Smaller than the graph's: in a grid, the graph title must remain the one
 /// read first.
-pub const PANEL_TITLE_SIZE: f64 = 16.0;
+pub const PANEL_TITLE_SIZE: f64 = TextRole::PanelTitle.built_in();
 /// Size (in Plotters' sense) of the tick numbers.
-pub const LABEL_SIZE: f64 = 14.0;
+pub const LABEL_SIZE: f64 = TextRole::Label.built_in();
 /// Size (in Plotters' sense) of the axis titles.
-pub const AXIS_DESC_SIZE: f64 = 16.0;
+pub const AXIS_DESC_SIZE: f64 = TextRole::AxisTitle.built_in();
 /// Outer margin of the graph, in backend units.
 pub const MARGIN: u32 = 12;
 /// Height reserved for the ticks and the title of the bottom axis.
@@ -124,7 +124,7 @@ pub const FONT_FAMILY: &str = "sans-serif";
 /// many is impossible; the fallback is described in [`grid_of`].
 pub const MAX_CELLS: usize = 256;
 
-use stokesforge_plot::{GraphText, MAX_FRAME_SIZE, MIN_FRAME_SIZE};
+use stokesforge_plot::{GraphBase, GraphText, TextRole, MAX_FRAME_SIZE, MIN_FRAME_SIZE};
 pub use stokesforge_plot::{DEFAULT_FIGURE_SIZE, FALLBACK_FRAME, MIN_CELL};
 
 /// Which axes of a drawn layer had data to frame, see [`DrawnPanel::has_data`].
@@ -387,7 +387,44 @@ fn figure_background(spec: &PlotSpec) -> (u8, u8, u8, u8) {
 /// dark background, dark otherwise. A (semi-)transparent background is judged
 /// composited on white, as the screen paints it.
 pub fn figure_ink(spec: &PlotSpec) -> (u8, u8, u8) {
-    auto_ink(over_white(figure_background(spec)))
+    ink_on(spec.graph_text(), figure_background(spec))
+}
+
+/// The automatic ink on `background` (#634): the one stored in the graph's
+/// base while the background is still the one it was computed for (a later
+/// version of the rule does not change an old file), else the live rule.
+pub fn ink_on(graph: GraphText<'_>, background: (u8, u8, u8, u8)) -> (u8, u8, u8) {
+    if let Some(base) = graph.base {
+        if let (Some(ink), Some(computed)) = (parse_hex(&base.ink), parse_hex(&base.ink_background))
+        {
+            if computed == background {
+                return (ink.0, ink.1, ink.2);
+            }
+        }
+    }
+    auto_ink(over_white(background))
+}
+
+/// Writes the base of `spec` (#634) if there is none, and keeps its stored ink
+/// in step with the figure's background: today's rule is computed once for
+/// the background the graph has, and recomputed when the user changes it
+/// (Light / Dark). `true` if something was written. Data-independent.
+pub fn freeze_base(spec: &mut PlotSpec) -> bool {
+    let mut written = spec.fix_base();
+    let background = figure_background(spec);
+    let hex = |c: (u8, u8, u8, u8)| format!("#{:02X}{:02X}{:02X}{:02X}", c.0, c.1, c.2, c.3);
+    let wanted = hex(background);
+    if let Some(base) = spec.base.as_mut() {
+        let stale =
+            parse_hex(&base.ink_background) != Some(background) || parse_hex(&base.ink).is_none();
+        if stale {
+            let ink = auto_ink(over_white(background));
+            base.ink = format!("#{:02X}{:02X}{:02X}", ink.0, ink.1, ink.2);
+            base.ink_background = wanted;
+            written = true;
+        }
+    }
+    written
 }
 
 /// The graph-level colours (#550): what a part left on automatic follows.
@@ -484,7 +521,7 @@ pub fn draw_on_with_texts<DB: DrawingBackend>(
     let title_color = graph_inks.text(&spec.title_color, ink);
     let title_style = font_style(
         &spec.title_font,
-        TITLE_SIZE,
+        spec.graph_text().base_size(TextRole::Title),
         spec.graph_text(),
         title_color,
         root.dim_in_pixel().0,
@@ -1068,7 +1105,12 @@ fn panel_bands<E>(
             with_base.insert(cell);
         }
         if panel.title_visible && !panel.title.is_empty() {
-            let band = measure(&panel.title, &panel.title_font, PANEL_TITLE_SIZE, width)?;
+            let band = measure(
+                &panel.title,
+                &panel.title_font,
+                spec.graph_text().base_size(TextRole::PanelTitle),
+                width,
+            )?;
             let entry = bands.entry(cell).or_insert(0);
             *entry = (*entry).max(band);
         }
@@ -2605,7 +2647,7 @@ fn graph_title_band<DB: DrawingBackend>(
         probe,
         &spec.title,
         &spec.title_font,
-        TITLE_SIZE,
+        spec.graph_text().base_size(TextRole::Title),
         spec.graph_text(),
         width,
     )
@@ -2853,12 +2895,13 @@ impl Grow {
         Self {
             ticks: grown_room(
                 shrink.band(ticks_depth),
-                graph.size(axis.tick_label_size, LABEL_SIZE),
+                graph.size(axis.tick_label_size, graph.base_size(TextRole::Label)),
                 shrink.text(LABEL_SIZE),
             ),
             title: grown_room(
                 shrink.band(title_zone),
-                axis.title_font.resolved_size(graph, AXIS_DESC_SIZE),
+                axis.title_font
+                    .resolved_size(graph, graph.base_size(TextRole::AxisTitle)),
                 shrink.text(AXIS_DESC_SIZE),
             ),
         }
@@ -3102,7 +3145,7 @@ fn draw_panel<DB: DrawingBackend>(
     let x_own = overlay.is_none_or(|o| o.x_top);
     let y_own = overlay.is_none_or(|o| o.y_right);
     // Automatic ink of the panel, see `draw_on`.
-    let ink = auto_ink(over_white(background));
+    let ink = ink_on(graph, background);
     let x_scale = match base {
         Some(base) if !x_own => base.x_scale,
         _ => spec.bottom.scale,
@@ -3196,7 +3239,7 @@ fn draw_panel<DB: DrawingBackend>(
         usable_anchor(spec.title_anchor).filter(|_| spec.title_visible && !spec.title.is_empty());
     let title_style = font_style(
         &spec.title_font,
-        PANEL_TITLE_SIZE,
+        graph.base_size(TextRole::PanelTitle),
         graph,
         graph_inks.text(&spec.title_color, ink),
         canvas.dim_in_pixel().0,
@@ -3532,7 +3575,7 @@ fn draw_panel<DB: DrawingBackend>(
     // axes (same frame as the layer itself, see below).
     if overlay.is_none() {
         let colors = AxisColors::of(&spec.bottom, ink, &graph_inks, figure_width, graph);
-        let custom = custom_ticks(&spec.bottom);
+        let custom = custom_ticks(&spec.bottom, graph.base, frame.1);
         for pass in mesh_passes(custom, spec.bottom.tick_labels) {
             let mut mesh = chart.configure_mesh();
             colors.apply(&mut mesh);
@@ -3563,6 +3606,7 @@ fn draw_panel<DB: DrawingBackend>(
                 &spec.bottom,
                 &x_ticks_px,
                 frame,
+                graph.base,
                 colors.ticks,
             )?;
         }
@@ -3573,13 +3617,14 @@ fn draw_panel<DB: DrawingBackend>(
                 &spec.bottom,
                 &x_minor_px,
                 frame,
+                graph.base,
                 colors.ticks,
             )?;
         }
     }
     if overlay.is_none() {
         let colors = AxisColors::of(&spec.left, ink, &graph_inks, figure_width, graph);
-        let custom = custom_ticks(&spec.left);
+        let custom = custom_ticks(&spec.left, graph.base, frame.1);
         for pass in mesh_passes(custom, spec.left.tick_labels) {
             let mut mesh = chart.configure_mesh();
             colors.apply(&mut mesh);
@@ -3610,6 +3655,7 @@ fn draw_panel<DB: DrawingBackend>(
                 &spec.left,
                 &y_ticks_px,
                 frame,
+                graph.base,
                 colors.ticks,
             )?;
         }
@@ -3620,6 +3666,7 @@ fn draw_panel<DB: DrawingBackend>(
                 &spec.left,
                 &y_minor_px,
                 frame,
+                graph.base,
                 colors.ticks,
             )?;
         }
@@ -3638,8 +3685,8 @@ fn draw_panel<DB: DrawingBackend>(
         };
         let colors = AxisColors::of(&spec.right, ink, &graph_inks, figure_width, graph);
         // The top tick marks only count if the top mirror is drawn.
-        let top_custom = mirror_top && custom_ticks(&spec.top);
-        let custom = custom_ticks(&spec.right) || top_custom;
+        let top_custom = mirror_top && custom_ticks(&spec.top, graph.base, frame.1);
+        let custom = custom_ticks(&spec.right, graph.base, frame.1) || top_custom;
         for pass in mesh_passes(
             custom,
             spec.right.tick_labels || (mirror_top && spec.top.tick_labels),
@@ -3672,6 +3719,7 @@ fn draw_panel<DB: DrawingBackend>(
                 &spec.right,
                 &y2_ticks_px,
                 frame,
+                graph.base,
                 colors.ticks,
             )?;
             if mirror_top {
@@ -3681,6 +3729,7 @@ fn draw_panel<DB: DrawingBackend>(
                     &spec.top,
                     &x2_ticks_px,
                     frame,
+                    graph.base,
                     colors.ticks,
                 )?;
             }
@@ -3691,6 +3740,7 @@ fn draw_panel<DB: DrawingBackend>(
             &spec.right,
             &y2_minor_px,
             frame,
+            graph.base,
             colors.ticks,
         )?;
         if mirror_top {
@@ -3700,6 +3750,7 @@ fn draw_panel<DB: DrawingBackend>(
                 &spec.top,
                 &x2_minor_px,
                 frame,
+                graph.base,
                 colors.ticks,
             )?;
         }
@@ -3710,8 +3761,8 @@ fn draw_panel<DB: DrawingBackend>(
     // above; only the top mirror is then added.
     if (mirror_top || mirror_right) && y2_range.is_none() {
         let colors = AxisColors::of(&spec.bottom, ink, &graph_inks, figure_width, graph);
-        let custom_top = mirror_top && custom_ticks(&spec.top);
-        let custom_right = mirror_right && custom_ticks(&spec.right);
+        let custom_top = mirror_top && custom_ticks(&spec.top, graph.base, frame.1);
+        let custom_right = mirror_right && custom_ticks(&spec.right, graph.base, frame.1);
         let custom = custom_top || custom_right;
         let labels =
             (mirror_top && spec.top.tick_labels) || (mirror_right && spec.right.tick_labels);
@@ -3747,6 +3798,7 @@ fn draw_panel<DB: DrawingBackend>(
                     &spec.top,
                     &x2_ticks_px,
                     frame,
+                    graph.base,
                     colors.ticks,
                 )?;
             }
@@ -3757,6 +3809,7 @@ fn draw_panel<DB: DrawingBackend>(
                     &spec.right,
                     &y2_ticks_px,
                     frame,
+                    graph.base,
                     colors.ticks,
                 )?;
             }
@@ -3768,6 +3821,7 @@ fn draw_panel<DB: DrawingBackend>(
                 &spec.top,
                 &x2_minor_px,
                 frame,
+                graph.base,
                 colors.ticks,
             )?;
         }
@@ -3778,6 +3832,7 @@ fn draw_panel<DB: DrawingBackend>(
                 &spec.right,
                 &y2_minor_px,
                 frame,
+                graph.base,
                 colors.ticks,
             )?;
         }
@@ -4164,18 +4219,20 @@ fn draw_panel<DB: DrawingBackend>(
         canvas,
         origin,
         size,
-        &spec.legend,
+        &spec.legend.with_base(graph.base),
         &entries,
         &legend::LegendText {
             typed: font_style(
                 &spec.legend.font,
-                LABEL_SIZE,
+                graph.base_size(TextRole::Label),
                 graph,
                 legend_ink,
                 canvas.dim_in_pixel().0,
             ),
             literal: literal_style_font(
-                spec.legend.font.resolved_size(graph, LABEL_SIZE),
+                spec.legend
+                    .font
+                    .resolved_size(graph, graph.base_size(TextRole::Label)),
                 legend_ink,
                 spec.legend.font.resolved_family(graph),
             ),
@@ -4244,7 +4301,7 @@ fn draw_panel<DB: DrawingBackend>(
                 crate::color_bar::BarStyles {
                     rich: font_style(
                         &bar_font,
-                        AXIS_DESC_SIZE,
+                        graph.base_size(TextRole::AxisTitle),
                         graph,
                         bar_ink,
                         canvas.dim_in_pixel().0,
@@ -4836,7 +4893,7 @@ pub(crate) fn tick_style(
     size: Option<f64>,
     color: (u8, u8, u8, u8),
 ) -> TextStyle<'static> {
-    let size = graph.size(size, LABEL_SIZE);
+    let size = graph.size(size, graph.base_size(TextRole::Label));
     match graph.family {
         None => text_style(size, color),
         family => crate::formula::literal_style_font(size, color, family),
@@ -4898,12 +4955,18 @@ const NO_INK: RGBAColor = RGBAColor(0, 0, 0, 0.0);
 /// The tick marks of this axis are not Plotters' (#344): cut, of a direction
 /// other than outward, or set in "Advanced" (length, thickness, color). The
 /// default stays Plotters', so that existing figures do not move by a pixel.
-fn custom_ticks(axis: &AxisSpec) -> bool {
+fn custom_ticks(axis: &AxisSpec, base: Option<&GraphBase>, plot_size: (u32, u32)) -> bool {
     !axis.ticks
         || axis.tick_direction != TickDirection::Out
         || axis.tick_length.is_some()
         || axis.tick_width.is_some()
         || !axis.tick_mark_color.is_empty()
+        || base.is_some_and(|base| {
+            // A base that says what Plotters would draw anyway keeps the
+            // default path (#634): only a different value switches.
+            base.major_tick_px(plot_size.0.min(plot_size.1)) != tick_length(plot_size)
+                || base.tick_width_pt() != 1.0
+        })
 }
 
 /// One pass of `configure_mesh` / `configure_secondary_axes` on an axis.
@@ -4992,28 +5055,55 @@ struct MarkStyle {
 impl MarkStyle {
     /// The major tick marks: the requested length if it is a finite number
     /// (bounded to `0..=MAX_TICK_LENGTH`), otherwise the automatic one.
-    fn major(axis: &AxisSpec, plot_size: (u32, u32), ink: (u8, u8, u8, u8)) -> Self {
+    fn major(
+        axis: &AxisSpec,
+        base: Option<&GraphBase>,
+        plot_size: (u32, u32),
+        ink: (u8, u8, u8, u8),
+    ) -> Self {
         let len = match axis.tick_length {
             Some(len) if len.is_finite() => len.clamp(0.0, MAX_TICK_LENGTH).round() as i32,
-            _ => tick_length(plot_size),
+            _ => base.map_or_else(
+                || tick_length(plot_size),
+                |base| base.major_tick_px(plot_size.0.min(plot_size.1)),
+            ),
         };
-        Self::with_len(axis, len, ink)
+        Self::with_len(axis, base, len, ink)
     }
 
     /// The minor tick marks: the requested length, otherwise half (rounded up) of
     /// the effective major tick marks.
-    fn minor(axis: &AxisSpec, plot_size: (u32, u32), ink: (u8, u8, u8, u8)) -> Self {
+    fn minor(
+        axis: &AxisSpec,
+        base: Option<&GraphBase>,
+        plot_size: (u32, u32),
+        ink: (u8, u8, u8, u8),
+    ) -> Self {
         let len = match axis.minor_tick_length {
             Some(len) if len.is_finite() => len.clamp(0.0, MAX_TICK_LENGTH).round() as i32,
-            _ => (Self::major(axis, plot_size, ink).len + 1) / 2,
+            _ => match (axis.tick_length, base) {
+                // A hand-set major length keeps the half rule (#344).
+                (None, Some(base)) => {
+                    base.minor_tick_px(Self::major(axis, Some(base), plot_size, ink).len)
+                }
+                _ => (Self::major(axis, base, plot_size, ink).len + 1) / 2,
+            },
         };
-        Self::with_len(axis, len, ink)
+        Self::with_len(axis, base, len, ink)
     }
 
-    fn with_len(axis: &AxisSpec, len: i32, ink: (u8, u8, u8, u8)) -> Self {
+    fn with_len(
+        axis: &AxisSpec,
+        base: Option<&GraphBase>,
+        len: i32,
+        ink: (u8, u8, u8, u8),
+    ) -> Self {
         Self {
             len,
-            width: axis.tick_width.map_or(1, paint::stroke_width),
+            width: axis.tick_width.map_or_else(
+                || base.map_or(1, |base| paint::stroke_width(base.tick_width_pt())),
+                paint::stroke_width,
+            ),
             color: rgba_or(&axis.tick_mark_color, ink),
         }
     }
@@ -5028,6 +5118,7 @@ fn draw_ticks<DB: DrawingBackend>(
     axis: &AxisSpec,
     positions: &[i32],
     frame: ((i32, i32), (u32, u32)),
+    base: Option<&GraphBase>,
     ink: (u8, u8, u8, u8),
 ) -> Result<(), DrawingAreaErrorKind<DB::ErrorType>> {
     if !axis.ticks {
@@ -5039,7 +5130,7 @@ fn draw_ticks<DB: DrawingBackend>(
         axis.tick_direction,
         positions,
         frame,
-        MarkStyle::major(axis, frame.1, ink),
+        MarkStyle::major(axis, base, frame.1, ink),
     )
 }
 
@@ -5052,6 +5143,7 @@ fn draw_minor_ticks<DB: DrawingBackend>(
     axis: &AxisSpec,
     positions: &[i32],
     frame: ((i32, i32), (u32, u32)),
+    base: Option<&GraphBase>,
     ink: (u8, u8, u8, u8),
 ) -> Result<(), DrawingAreaErrorKind<DB::ErrorType>> {
     if !axis.minor_ticks {
@@ -5063,7 +5155,7 @@ fn draw_minor_ticks<DB: DrawingBackend>(
         axis.tick_direction,
         positions,
         frame,
-        MarkStyle::minor(axis, frame.1, ink),
+        MarkStyle::minor(axis, base, frame.1, ink),
     )
 }
 
@@ -5144,7 +5236,13 @@ impl AxisColors {
         Self {
             ticks,
             tick_style: tick_style(graph, axis.tick_label_size, ticks),
-            title_style: font_style(&axis.title_font, AXIS_DESC_SIZE, graph, title, figure_width),
+            title_style: font_style(
+                &axis.title_font,
+                graph.base_size(TextRole::AxisTitle),
+                graph,
+                title,
+                figure_width,
+            ),
         }
     }
 
