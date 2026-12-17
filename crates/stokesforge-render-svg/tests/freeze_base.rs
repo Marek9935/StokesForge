@@ -1,0 +1,399 @@
+//! #634: the base stored with a graph (every default the software takes from a
+//! constant) and the colour-bar ends written by `freeze_auto_ranges`.
+
+use stokesforge_core::column::{Column, ColumnMeta, ColumnType, ValueBlock};
+use stokesforge_core::resolve::resolve_spec;
+use stokesforge_core::{NodeId, Project};
+use stokesforge_plot::{
+    ColorBarSegment, ColorBarSpec, GraphBase, PanelSpec, Panels, PlotSpec, SeriesSpec,
+};
+use stokesforge_render::{AutoMargins, FontChoice, TextMeasurer};
+use stokesforge_render_svg::{freeze_auto_ranges, render_to_string};
+
+fn spec_edited(
+    project: &mut Project,
+    bar: Option<ColorBarSpec>,
+    x_primes: &[f64],
+    edit: impl FnOnce(&mut PanelSpec),
+) -> PlotSpec {
+    let root = project.root();
+    let book = project.add_empty_workbook(root, None).expect("workbook");
+    let sheet = project.add_worksheet(book, None).expect("worksheet");
+    let mut add = |name: &str, x_prime: Option<f64>| -> NodeId {
+        let column = Column::from_block(
+            ColumnType::Numeric,
+            ValueBlock::Float(vec![0.0, 1.0, 2.0]),
+            ColumnMeta {
+                x_prime,
+                ..ColumnMeta::default()
+            },
+        )
+        .expect("column");
+        project
+            .add_column(sheet, None, Some(name), column)
+            .expect("column")
+    };
+    let x = add("X", None);
+    let mut panel = PanelSpec::at(0, 0);
+    for (name, x_prime) in ["A", "B"].into_iter().zip(x_primes.iter().copied()) {
+        let y = add(name, Some(x_prime));
+        let mut series = SeriesSpec::new_xy(x, y);
+        series.group = Some(1);
+        panel.series.push(series);
+    }
+    panel.color_bar = bar;
+    panel.left.label = "Left".into();
+    edit(&mut panel);
+    PlotSpec::empty("Title").with_panels(Panels::new(vec![panel]))
+}
+
+fn spec_with(project: &mut Project, bar: Option<ColorBarSpec>, x_primes: &[f64]) -> PlotSpec {
+    spec_edited(project, bar, x_primes, |_| {})
+}
+
+/// Today's constants with no family: draws exactly as a graph with no base.
+fn legacy_base() -> GraphBase {
+    GraphBase {
+        family: String::new(),
+        ..GraphBase::current()
+    }
+}
+
+fn bar() -> ColorBarSpec {
+    ColorBarSpec {
+        segments: vec![ColorBarSegment::new(1)],
+        ..ColorBarSpec::default()
+    }
+}
+
+fn export(spec: &PlotSpec, project: &Project) -> String {
+    let plot = resolve_spec(project.tree(), spec);
+    let measurer = TextMeasurer::default();
+    let size = stokesforge_render_svg::figure_size(spec, &measurer, &FontChoice::default());
+    render_to_string(&plot, size, &measurer).expect("export")
+}
+
+fn freeze(project: &Project, spec: &mut PlotSpec) -> bool {
+    freeze_auto_ranges(
+        project.tree(),
+        spec,
+        AutoMargins::default(),
+        &TextMeasurer::default(),
+        &FontChoice::default(),
+    )
+    .expect("freeze")
+}
+
+/// A file without a base reads as today's constants, and a base holding the
+/// constants draws the very same figure (old files do not move by a pixel).
+/// Witness: an absent base read as another constant (e.g. 25 for the title).
+#[test]
+fn a_graph_without_base_draws_like_one_holding_the_constants() {
+    let mut project = Project::new("Base").expect("project");
+    let mut spec = spec_with(&mut project, None, &[0.0, 5.0]);
+    let legacy = export(&spec, &project);
+    // The legacy reading is the constants without a family (a family of the
+    // base switches the ticks to the Typst path): ticks, sizes, metrics equal.
+    spec.base = Some(legacy_base());
+    assert_eq!(export(&spec, &project), legacy);
+}
+
+/// The stored base decides the built-in size: a constant that changed after
+/// the file was written does not change the reopened file, and a base that
+/// differs from the constants is what is drawn. Witness: the renderer reading
+/// the constant (the two figures would be equal).
+#[test]
+fn the_stored_base_is_what_the_graph_is_drawn_with() {
+    let mut project = Project::new("Base").expect("project");
+    let mut spec = spec_edited(&mut project, None, &[0.0, 5.0], |panel| {
+        panel.title = "Layer".into();
+    });
+    let constants = export(&spec, &project);
+    // Each role reads its own field: changing one alone moves the figure.
+    let roles: [(&str, GraphBase); 4] = [
+        (
+            "title",
+            GraphBase {
+                title_size: 40.0,
+                ..legacy_base()
+            },
+        ),
+        (
+            "layer title",
+            GraphBase {
+                panel_title_size: 40.0,
+                ..legacy_base()
+            },
+        ),
+        (
+            "axis title",
+            GraphBase {
+                axis_title_size: 30.0,
+                ..legacy_base()
+            },
+        ),
+        (
+            "label",
+            GraphBase {
+                label_size: 20.0,
+                ..legacy_base()
+            },
+        ),
+    ];
+    for (role, base) in roles {
+        spec.base = Some(base);
+        assert_ne!(export(&spec, &project), constants, "{role}");
+    }
+    // A hand-set size is untouched by the base: the same sizes typed by hand
+    // draw the same with or without it.
+    let hand = |panel: &mut PanelSpec| {
+        for axis in [&mut panel.left, &mut panel.bottom] {
+            axis.title_font.size = Some(16.0);
+            axis.tick_label_size = Some(14.0);
+        }
+        panel.legend.font.size = Some(14.0);
+    };
+    let mut project = Project::new("Hand").expect("project");
+    let mut by_hand = spec_edited(&mut project, None, &[0.0, 5.0], hand);
+    by_hand.title_font.size = Some(24.0);
+    let without = export(&by_hand, &project);
+    by_hand.base = Some(GraphBase {
+        title_size: 40.0,
+        axis_title_size: 30.0,
+        label_size: 20.0,
+        ..legacy_base()
+    });
+    assert_eq!(export(&by_hand, &project), without);
+}
+
+/// Legend metrics on Auto start from the base as well.
+/// Witness: `with_base` ignored by the pipeline.
+#[test]
+fn the_legend_metrics_start_from_the_base() {
+    let mut project = Project::new("Base").expect("project");
+    let mut spec = spec_with(&mut project, None, &[0.0, 5.0]);
+    let constants = export(&spec, &project);
+    spec.base = Some(GraphBase {
+        legend_swatch_length: 60.0,
+        ..legacy_base()
+    });
+    assert_ne!(export(&spec, &project), constants);
+}
+
+/// The ends of a colour-bar segment left on Auto are written as drawn, and the
+/// figure does not move. Witness: no write (the ends stay `None`).
+#[test]
+fn the_colour_bar_ends_are_written_when_there_is_data() {
+    let mut project = Project::new("Bar").expect("project");
+    let mut spec = spec_with(&mut project, Some(bar()), &[3.0, 57.0]);
+    let before = export(&spec, &project);
+    assert!(freeze(&project, &mut spec));
+    let segment = &spec.panels[0].color_bar.as_ref().expect("bar").segments[0];
+    assert_eq!((segment.from, segment.to), (Some(3.0), Some(57.0)));
+    assert_eq!(export(&spec, &project), before);
+    // Written once: nothing left to freeze on the bar.
+    assert!(!freeze(&project, &mut spec));
+}
+
+/// A typed end is kept; an end with no data behind it stays Auto.
+/// Witness: the typed end overwritten.
+#[test]
+fn a_typed_end_is_kept_and_no_data_writes_nothing() {
+    let mut project = Project::new("Bar").expect("project");
+    let mut typed = bar();
+    typed.segments[0].from = Some(-1.0);
+    let mut spec = spec_with(&mut project, Some(typed), &[3.0, 57.0]);
+    freeze(&project, &mut spec);
+    let segment = &spec.panels[0].color_bar.as_ref().expect("bar").segments[0];
+    assert_eq!((segment.from, segment.to), (Some(-1.0), Some(57.0)));
+
+    let mut empty_project = Project::new("Empty").expect("project");
+    let mut none = spec_with(&mut empty_project, Some(bar()), &[]);
+    freeze(&empty_project, &mut none);
+    let segment = &none.panels[0].color_bar.as_ref().expect("bar").segments[0];
+    assert_eq!((segment.from, segment.to), (None, None));
+}
+
+/// The family stored in the base is the graph's default family (#634, lot 2):
+/// a text with its own family or a graph family keeps winning.
+/// Witness: the base family ignored (the figures would be equal).
+#[test]
+fn the_base_family_is_the_default_family() {
+    let mut project = Project::new("Family").expect("project");
+    let mut spec = spec_with(&mut project, None, &[0.0, 5.0]);
+    spec.base = Some(legacy_base());
+    let plain = export(&spec, &project);
+    spec.base = Some(GraphBase {
+        family: "Fira Sans".into(),
+        ..legacy_base()
+    });
+    let fira = export(&spec, &project);
+    assert_ne!(fira, plain);
+    // The graph-level family wins over the base's.
+    spec.text_font = "Libertinus Sans".into();
+    let graph_level = export(&spec, &project);
+    spec.base = Some(legacy_base());
+    assert_eq!(export(&spec, &project), graph_level);
+}
+
+/// Tick marks stored as the software's rule (a share of the plot area, capped): a base length different from what the plot
+/// area gave is drawn; a hand-set length wins. Witness: the base length
+/// ignored (equal figures) or preferred to the axis's own value.
+#[test]
+fn the_base_tick_marks_are_pixels_and_a_hand_set_value_wins() {
+    let mut project = Project::new("Ticks").expect("project");
+    let mut spec = spec_with(&mut project, None, &[0.0, 5.0]);
+    spec.base = Some(legacy_base());
+    let constants = export(&spec, &project);
+    spec.base = Some(GraphBase {
+        tick_length: 9.0,
+        ..legacy_base()
+    });
+    assert_ne!(export(&spec, &project), constants);
+    spec.base = Some(GraphBase {
+        tick_width: 3.0,
+        ..legacy_base()
+    });
+    assert_ne!(export(&spec, &project), constants);
+    // A base value draws exactly like the same value typed on every axis
+    // (both take the custom path): the base is read, in pixels.
+    for (length, width) in [(Some(9.0), None), (None, Some(3.0))] {
+        let mut project = Project::new("Same").expect("project");
+        let mut typed = spec_edited(&mut project, None, &[0.0, 5.0], |panel| {
+            for axis in [&mut panel.left, &mut panel.bottom] {
+                axis.tick_length = length;
+                axis.tick_width = width;
+                // The minor marks of the base keep their own length.
+                axis.minor_tick_length = Some(if length.is_some() { 5.0 } else { 3.0 });
+            }
+        });
+        typed.base = Some(legacy_base());
+        let mut based = spec_edited(&mut project, None, &[0.0, 5.0], |_| {});
+        based.base = Some(GraphBase {
+            tick_length: length.unwrap_or(5.0),
+            tick_width: width.unwrap_or(1.0),
+            ..legacy_base()
+        });
+        assert_eq!(export(&based, &project), export(&typed, &project));
+    }
+    // Hand-set length 5 and width 1 on every axis: the base is out of it.
+    let mut project = Project::new("Hand").expect("project");
+    let hand = |panel: &mut PanelSpec| {
+        for axis in [&mut panel.left, &mut panel.bottom] {
+            axis.tick_length = Some(5.0);
+            axis.tick_width = Some(1.0);
+            axis.minor_tick_length = Some(3.0);
+        }
+    };
+    let mut by_hand = spec_edited(&mut project, None, &[0.0, 5.0], hand);
+    by_hand.base = Some(GraphBase {
+        tick_length: 9.0,
+        minor_tick_share: 1.0,
+        tick_width: 3.0,
+        ..legacy_base()
+    });
+    let mut other = by_hand.clone();
+    other.base = Some(legacy_base());
+    assert_eq!(export(&by_hand, &project), export(&other, &project));
+}
+
+/// The automatic ink is stored with the background it was computed for: it is
+/// used while the background is the same, and the live rule applies (and
+/// `freeze_base` rewrites it) once the background changes. Witness: the
+/// stored ink used whatever the background.
+#[test]
+fn the_stored_ink_follows_its_background_only() {
+    let mut project = Project::new("Ink").expect("project");
+    let mut spec = spec_with(&mut project, None, &[0.0, 5.0]);
+    assert!(stokesforge_render::pipeline::freeze_base(&mut spec));
+    assert!(
+        !stokesforge_render::pipeline::freeze_base(&mut spec),
+        "idempotent"
+    );
+    let live = export(&spec, &project);
+    // An evolution of the software's rule does not change an old file.
+    spec.base.as_mut().expect("base").ink = "#123456".into();
+    let stored = export(&spec, &project);
+    assert!(stored.contains("#123456") && !live.contains("#123456"));
+    // Dark background: the stored ink no longer applies, the base is rewritten.
+    spec.background = "#000000".into();
+    assert!(!export(&spec, &project).contains("#123456"));
+    assert!(stokesforge_render::pipeline::freeze_base(&mut spec));
+    let base = spec.base.as_ref().expect("base");
+    assert_ne!(base.ink, "#123456");
+    assert_eq!(base.ink_background, "#000000FF");
+}
+
+/// The colour-bar strip thickness starts from the base. Witness: ignored.
+#[test]
+fn the_base_colour_bar_thickness_is_drawn() {
+    let mut project = Project::new("Bar").expect("project");
+    let mut spec = spec_with(&mut project, Some(bar()), &[3.0, 57.0]);
+    spec.base = Some(legacy_base());
+    let constants = export(&spec, &project);
+    spec.base = Some(GraphBase {
+        color_bar_thickness: 30.0,
+        ..legacy_base()
+    });
+    assert_ne!(export(&spec, &project), constants);
+}
+
+/// The legend centre as drawn, in figure pixels.
+fn legend_centre(project: &Project, spec: &PlotSpec) -> (f64, f64) {
+    let measurer = TextMeasurer::default();
+    let size = stokesforge_render_svg::figure_size(spec, &measurer, &FontChoice::default());
+    let plot = resolve_spec(project.tree(), spec);
+    let (_, geometry) = stokesforge_render_svg::render_to_string_with_geometry_and_texts(
+        &plot,
+        size,
+        &measurer,
+        &stokesforge_render::FigureTexts::default(),
+    )
+    .expect("draw");
+    geometry.panels[0]
+        .texts
+        .iter()
+        .find(|t| t.target == stokesforge_plot::TextTarget::Legend { panel: 0 })
+        .expect("legend")
+        .center
+}
+
+/// The place of the legend and the width of the bars are written as drawn.
+/// The legend lands where it was, to the pixel the two measurements agree on
+/// (the freeze draws with the export's measurer: at most 2 px apart); the bar
+/// width is the derived one, so the bars do not move. Witness: no write (both
+/// stay `None`), or the anchor taken from another corner.
+#[test]
+fn the_legend_place_and_the_bar_width_are_written_where_they_were_drawn() {
+    let mut project = Project::new("Layout").expect("project");
+    let mut spec = spec_edited(&mut project, None, &[0.0, 5.0], |panel| {
+        panel.series[0].plot_type = stokesforge_plot::PlotType::Bar;
+    });
+    let before = legend_centre(&project, &spec);
+    assert!(freeze(&project, &mut spec));
+    let panel = &spec.panels[0];
+    assert!(panel.legend.anchor.is_some());
+    assert!(panel.series[0].bar_width.is_some());
+    let after = legend_centre(&project, &spec);
+    assert!((before.0 - after.0).abs() <= 2.0 && (before.1 - after.1).abs() <= 2.0);
+}
+
+/// The tick rule is stored as a rule, not a number of pixels: a small plot
+/// area still gets shorter marks, like before the base existed, and a larger
+/// share is drawn. Witness: the length frozen in pixels (the small graph would
+/// draw the cap, 5 px, instead of its 3).
+#[test]
+fn the_base_tick_rule_keeps_rescaling_with_the_plot_area() {
+    let mut project = Project::new("Small").expect("project");
+    let mut small = spec_with(&mut project, None, &[0.0, 5.0]);
+    small.frame_widths = vec![60.0];
+    small.frame_heights = vec![60.0];
+    let legacy = export(&small, &project);
+    small.base = Some(legacy_base());
+    assert_eq!(export(&small, &project), legacy);
+    small.base = Some(GraphBase {
+        tick_length_share: 0.2,
+        ..legacy_base()
+    });
+    assert_ne!(export(&small, &project), legacy);
+}

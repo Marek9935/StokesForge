@@ -494,6 +494,11 @@ The **Text format** toolbar has a row of its own and is always shown; its button
 - **Reset one**: right-click the title and choose **Reset Position**.
 - **Reset all**: choose **Graph ▸ Reset Text Positions**.
 
+## Defaults stored with the graph
+
+Each graph keeps in its file the defaults its Auto fields start from (text sizes, font, tick marks, legend spacing, colour-bar thickness, the automatic text colour). An Auto field shows its value in grey, for example **16 (auto)**; typing a number, even the same one, makes it your own value, and the **Auto** entry of the field gives it back. A newer version of StokesForge never changes how an old project looks. To adopt the defaults of the version you run, choose **Graph ▸ Update Base** (last entry, greyed when there is nothing to update); **Ctrl+Z** takes it back. **Reset Parts to Graph Settings** in Graph Properties makes every text follow the graph's font and text scale again.
+
+
 ## Text on the graph
 
 You can place free text on the figure, for example to label a peak. The text is tied to a point in the data, so it moves with the data when you zoom or pan.

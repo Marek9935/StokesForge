@@ -918,3 +918,64 @@ fn b13_project_themes_are_bounded() {
     assert_eq!(back.len(), 1, "names cut to the same text collide");
     assert_eq!(back[0].name.chars().count(), MAX_THEME_NAME_CHARS);
 }
+
+// -- the base of a graph (#634) ----------------------------------------------
+
+/// A graph whose stored base holds hostile numbers (NaN, 1e30, negative)
+/// crosses the disk, is bounded when read, and draws without incident.
+/// Witness: removing `GraphBase::sanitized` from the read gives 1e30 back.
+#[test]
+fn b13_a_hostile_graph_base_is_bounded_and_draws() {
+    let dir = TempDir::new().expect("temporary directory");
+    let path = dir.path().join("base.stf");
+    let mut project = Project::new("Demo").expect("valid project");
+    let root = project.root();
+    let spec = PlotSpec {
+        base: Some(stokesforge_plot::GraphBase {
+            title_size: f64::NAN,
+            panel_title_size: 1e30,
+            axis_title_size: -7.0,
+            label_size: f64::INFINITY,
+            legend_frame_width: 1e30,
+            legend_row_gap: f64::NAN,
+            legend_column_gap: -1e30,
+            legend_swatch_length: 0.0,
+            tick_length: 1e30,
+            tick_width: f64::NAN,
+            ink: "zzz".into(),
+            ..stokesforge_plot::GraphBase::current()
+        }),
+        title: "T".into(),
+        ..PlotSpec::default()
+    };
+    project.add_graph(root, Some("Fig1"), spec).expect("graph");
+    stokesforge_persistence::save(&project, &path).expect("save");
+    let reloaded = stokesforge_persistence::load(&path).expect("reload");
+    let fig = reloaded.resolve_path("[Fig1]").expect("graph present");
+    let stokesforge_core::NodeKind::Graph { spec, .. } =
+        reloaded.tree().node(fig).expect("node").kind()
+    else {
+        panic!("expected a graph");
+    };
+    let base = spec.base.clone().expect("base");
+    assert_eq!(base.title_size, 24.0);
+    assert_eq!(base.panel_title_size, 200.0);
+    assert_eq!(base.axis_title_size, 4.0);
+    assert_eq!(base.label_size, 14.0);
+    assert_eq!(
+        base.legend_frame_width,
+        stokesforge_plot::LegendSpec::MAX_LENGTH
+    );
+    assert_eq!(base.legend_row_gap, 4.0);
+    assert_eq!(base.legend_column_gap, 0.0);
+    assert_eq!(base.tick_length, 50.0);
+    assert_eq!(base.tick_width, 1.0);
+    assert!(base.ink.is_empty());
+    let plot = stokesforge_core::resolve::resolve_spec(reloaded.tree(), spec);
+    stokesforge_render_svg::render_to_string(
+        &plot,
+        (480, 360),
+        &stokesforge_render::TextMeasurer::default(),
+    )
+    .expect("a bounded base draws");
+}

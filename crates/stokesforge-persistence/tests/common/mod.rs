@@ -276,6 +276,7 @@ pub fn non_trivial_spec(
             visible: true,
             position: LegendPosition::BottomLeft,
             anchor: Some(stokesforge_plot::TextAnchor::new(-2.0, 8.0)),
+            anchor_auto: true,
             font: stokesforge_plot::TextFont {
                 family: "Libertinus Sans".to_string(),
                 size: Some(11.0),

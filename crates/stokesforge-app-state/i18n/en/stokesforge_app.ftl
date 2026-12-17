@@ -203,6 +203,9 @@ action-reset-text-position = Reset Position
 action-reset-text-positions = Reset Text Positions
     .hint = Puts every title and the legend back in their default places
     .disabled = No title or legend has been moved
+action-update-base = Update Base
+    .hint = Replaces the defaults stored with this graph (sizes, tick marks, legend metrics, font, colour) by the ones of this version of the software. Values you set yourself are kept
+    .disabled = The defaults of this graph already are the current ones
 action-bring-to-front = Bring to Front
     .hint = Puts the selected object above the other objects
     .disabled = Select an object first
@@ -437,6 +440,7 @@ import-button-finish = Finish
 common-auto = Auto
 common-advanced = Advanced
 common-auto-value = Auto ({ $value })
+common-value-auto = { $value } (auto)
 import-option-none = None
 import-option-comma = Comma
 import-option-dot = Dot
@@ -1666,6 +1670,7 @@ history-plot-color-bar = Change Color Bar
 history-plot-fit-page = Fit Page to Layout
 history-plot-fit-layout = Fit Layout to Page
 history-plot-widen-ranges = Widen Axis Ranges
+history-plot-update-base = Update Base
 
 # Fixed panels and detached windows (#100)
 panel-expand = Expand the panel

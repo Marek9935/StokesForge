@@ -202,6 +202,9 @@ action-reset-text-position = Réinitialiser la position
 action-reset-text-positions = Réinitialiser la position des textes
     .hint = Remet tous les titres et la légende à leur place par défaut
     .disabled = Aucun titre ni aucune légende n'a été déplacé
+action-update-base = Mettre à jour la base
+    .hint = Remplace les valeurs par défaut enregistrées avec ce graphe (tailles, graduations, légende, police, couleur) par celles de cette version du logiciel. Les valeurs que vous avez fixées sont conservées
+    .disabled = Les valeurs par défaut de ce graphe sont déjà les valeurs actuelles
 action-bring-to-front = Amener devant
     .hint = Place l'objet sélectionné au-dessus des autres objets
     .disabled = Sélectionnez d'abord un objet
@@ -438,6 +441,7 @@ import-button-finish = Terminer
 common-auto = Auto
 common-advanced = Avancé
 common-auto-value = Auto ({ $value })
+common-value-auto = { $value } (auto)
 import-option-none = Aucun
 import-option-comma = Virgule
 import-option-dot = Point
@@ -1665,6 +1669,7 @@ history-plot-color-bar = Changer la barre de couleurs
 history-plot-fit-page = Ajuster la page à la disposition
 history-plot-fit-layout = Ajuster la disposition à la page
 history-plot-widen-ranges = Élargir les plages des axes
+history-plot-update-base = Mettre à jour la base
 
 # Panneaux fixes et fenêtres détachées (#100)
 panel-expand = Déployer le panneau
