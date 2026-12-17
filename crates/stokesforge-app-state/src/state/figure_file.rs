@@ -40,9 +40,10 @@ impl AppState {
         self.figure_to_open.take()
     }
 
-    /// The graph of the image just opened, whose window to show. Read once.
-    pub fn take_opened_figure_graph(&mut self) -> Option<NodeId> {
-        self.opened_figure_graph.take()
+    /// The graphs of the image or document just opened, whose windows to show,
+    /// in order. Read once.
+    pub fn take_opened_figure_graphs(&mut self) -> Vec<NodeId> {
+        std::mem::take(&mut self.opened_figure_graphs)
     }
 
     /// The bytes of the file `path`. A file over the opening cap is refused
@@ -124,7 +125,7 @@ impl AppState {
                 if let Some(text) = discarded_calculations_text(&report) {
                     self.warn(text);
                 }
-                self.opened_figure_graph = graph;
+                self.opened_figure_graphs = graph.into_iter().collect();
             }
             Err(error) => {
                 self.alert = Some(Alert {

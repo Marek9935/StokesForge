@@ -133,7 +133,7 @@ Ctrl + wheel is not taken.
 | Drag | cell | rectangle selection; **past an edge of the grid it keeps scrolling** (#535, below the table) |
 | Ctrl + drag | cell | adds a rectangle, the previous ones stay |
 | Double-click | cell or header field | in-place editing |
-| Click, Ctrl, Shift, drag | column letter | selects, toggles, extends or adds columns (same modifiers) |
+| Click, Ctrl, Shift, drag | column letter | selects, toggles, extends or adds columns (same modifiers). A drag started here keeps selecting whole columns, whatever the pointer's vertical position (over header fields, cells, row numbers), until the release (#629) |
 | Click, Shift + click, drag | row number | selects the rows |
 | Click | corner box "#" | selects all |
 | Drag | left or right edge of a column selection, under the row of letters (or top or bottom edge of a block of rows, if the sheet has an x' row) | drops a plot on a graph |
@@ -155,10 +155,17 @@ thumbnail; the window is the **Open from Document** `Choice` of
 
 | Gesture | On | Effect |
 |---|---|---|
-| Click | row | selects the graph (the accent strip of a list row) |
-| Double-click | row | opens that graph: the same as selecting it and pressing Open (unsaved-work question first) |
-| ↑, ↓ | list | selects the previous or next readable row, without wrapping |
-| Enter, Esc | window | Open (the main button of the footer), Cancel |
+| Click | row | selects that row alone (the highlight of a list row) |
+| Ctrl+click (Cmd on macOS) | row | toggles the selection of that row (#623) |
+| Shift+click | row | selects the readable rows between the anchor and that row |
+| Double-click | row | adds that graph alone to the current project, whatever the selection |
+| Space | list | toggles the selection of the focused row |
+| ↑, ↓ | list | selects the previous or next readable row alone, without wrapping |
+| Select All, Select None | footer | selects every readable row, or none |
+| Enter, Esc | window | Open the selected rows (greyed while none is selected), Cancel |
+
+There is no box on a row: a selected row is highlighted like a Project Manager
+row, a damaged row is never selected (Ctrl, Shift and Select All skip it).
 
 ## The trees: Object Manager and Project Manager
 

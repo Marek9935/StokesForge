@@ -224,6 +224,16 @@ in the metadata with `keep_footer_metadata`.
 
 ## File metadata per column (issue #5)
 
+Original header (#565): the header lines the import reads as column data are
+kept per column in `ColumnMeta::original_header` (`ParsedColumn::original_header`,
+`parse::original_header_of`): the raw token of the column-names line (`Column names`)
+and of each sub-header line that carries a role (`Long Name`, `Units`,
+`Comments`, `x'`, joined by `/` for a line with several roles), in file order,
+an empty token left out. An Origin file keeps its long name, unit and comment
+the same way. They are written once by the import, never editable: editing the
+title, the unit or the comment leaves them as read, and Refresh from Source does
+not touch them. JCAMP is unchanged.
+
 `ImportRecipe::keep_header_metadata` (true), `keep_footer_metadata` (false) and
 `excluded_metadata` (excluded keys or sections) drive `ParsedTable::metadata()`
 (`crate::metadata`, key / value lines, `[...]` sections, lines without a key
@@ -231,8 +241,10 @@ kept as they are; a sub-header line carrying a role (`Layout::subheader_roles`,
 the preview's own) is not metadata, #488). `stokesforge-app` copies them into `ColumnMeta::file_metadata`
 of each imported column — in the "Import" macro, with no
 edit command: read-only. Display: "Metadata" row of the header ("📋 N
-keys"), click → modal viewing window (`column_metadata_window`).
-The row can be hidden (Window menu); a key is kept or left out from the grid of
+keys", hidden by default since #565), click → the "Note" window
+(`column_metadata_window`: the metadata, selectable and with a Copy button, then
+the free note). The same window opens from the right-click of a column
+(Show Metadata). The row can be shown (Window menu); a key is kept or left out from the grid of
 the import screen (`GridCmd::Exclude`); units are filled from the file only
 where the detector reads them (`KEY;value` lines, `props`).
 

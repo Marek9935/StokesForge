@@ -20,7 +20,7 @@ use stokesforge_plot::{
     ColorBarTicks, ColorBarValue, PanelSpec, GRADIENT_PRESETS,
 };
 
-use crate::number_field::auto_number_field;
+use crate::number_field::{auto_number_field, auto_number_field_effective};
 use stokesforge_app_state::object_manager::group_title;
 use stokesforge_app_state::quantities;
 use stokesforge_app_state::tr;
@@ -673,7 +673,7 @@ fn layout_section(
         .size
         .unwrap_or_else(|| scale.auto_size(stokesforge_plot::TextRole::Label));
     *commit |= form.row(tr!("plot-text-size"), |ui| {
-        auto_number_field(
+        auto_number_field_effective(
             ui,
             "color_bar_font_size",
             &mut bar.font.size,
@@ -685,6 +685,7 @@ fn layout_section(
                     quantities::TEXT_FORMAT_SIZE.decimals
                 )
             ),
+            Some(auto_size),
         )
         .changed
     });

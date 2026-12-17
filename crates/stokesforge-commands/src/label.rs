@@ -98,11 +98,14 @@ pub enum MacroKind {
     /// Apply a graph theme (some style families) to one or several graphs
     /// (#538): one `SetPlotSpec` per changed graph, undone as one block.
     ApplyTheme,
+    /// Add the graphs chosen in an Office document to the project, with their
+    /// workbooks, project themes and saved colours (#623).
+    AddDocumentGraphs,
 }
 
 impl MacroKind {
     /// All the group kinds, for exhaustive tests.
-    pub const ALL: [MacroKind; 21] = [
+    pub const ALL: [MacroKind; 22] = [
         MacroKind::PasteCells,
         MacroKind::PasteObjects,
         MacroKind::DuplicateObjects,
@@ -124,6 +127,7 @@ impl MacroKind {
         MacroKind::MoveColumns,
         MacroKind::AnalyzeRows,
         MacroKind::ApplyTheme,
+        MacroKind::AddDocumentGraphs,
     ];
 }
 
@@ -454,6 +458,7 @@ impl fmt::Display for MacroKind {
             MacroKind::MoveColumns => "Move Columns",
             MacroKind::AnalyzeRows => "Analyze Rows",
             MacroKind::ApplyTheme => "Apply Theme",
+            MacroKind::AddDocumentGraphs => "Add Graphs from Document",
         })
     }
 }

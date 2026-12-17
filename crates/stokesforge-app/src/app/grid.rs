@@ -888,6 +888,22 @@ fn column_properties_menu(
     if let Some(menu) = &menu {
         grid_erase_section(ui, &mut sections, state, actions, sheet, menu);
     }
+    // Last, like the properties of an object (#565): the metadata of the
+    // column, hidden by default, one column at a time.
+    sections.section(ui, true, |ui| {
+        let single = (target_columns.len() == 1).then(|| target_columns[0]);
+        let response = ui
+            .add_enabled(
+                single.is_some(),
+                egui::Button::new(tr!("column-show-metadata")),
+            )
+            .on_hover_text(tr!("column-show-metadata", "hint"))
+            .on_disabled_hover_text(tr!("column-show-metadata", "disabled"));
+        if let (true, Some(column)) = (response.clicked(), single) {
+            actions.push(Action::ViewColumnMetadata { column });
+            ui.close();
+        }
+    });
 }
 
 /// Menu of a selection of **whole rows** of an x' sheet (#166): Plot and Send to
@@ -1577,6 +1593,7 @@ fn header_field_widget(
             && !press_started_in(ui, rect)
             && !grid_drag_in_progress(ui.ctx())
             && !cell_drag_marked(ui.ctx(), sheet)
+            && !letters_drag_marked(ui.ctx(), sheet)
             && ui.input(|i| i.pointer.primary_down())
             && state.selection(sheet).is_some();
         if response.drag_started() && command {
@@ -1585,6 +1602,8 @@ fn header_field_widget(
             state.toggle_header_field_selection(sheet, column, field);
         } else if response.drag_started() || (response.clicked() && !shift) {
             state.select_header_field(sheet, column, field);
+        } else if letters_drag_over(ui, &response, sheet) {
+            state.extend_column_selection(sheet, column);
         } else if (response.clicked() && shift) || dragging {
             state.extend_header_field_selection(sheet, column, field);
         } else if response.secondary_clicked() && !selected {
@@ -1788,6 +1807,7 @@ fn header_row_label_widget(
             state.extend_header_row_selection(sheet, field);
         } else if response.contains_pointer()
             && !cell_drag_marked(ui.ctx(), sheet)
+            && !letters_drag_marked(ui.ctx(), sheet)
             && ui.input(|i| i.pointer.primary_down())
             && state.selection(sheet).is_some()
         {
@@ -2098,6 +2118,7 @@ pub(super) fn grid_contents(
         &AutoscrollView {
             body: table_output.inner_rect,
             content_height: table_output.content_size.y,
+            content_width: table_output.content_size.x,
             row_count,
         },
     );
@@ -2535,6 +2556,22 @@ fn drag_zone(ctx: &egui::Context, sheet: NodeId) -> Option<DragZone> {
     ctx.data(|data| data.get_temp::<DragZone>(marker))
 }
 
+/// A drag that started on the column letters is in progress (#629): wherever the
+/// pointer goes, it keeps selecting whole columns until the release, so the
+/// header fields, the cells, the row numbers and the header row labels must not
+/// extend their own kind of selection.
+fn letters_drag_marked(ctx: &egui::Context, sheet: NodeId) -> bool {
+    drag_zone(ctx, sheet) == Some(DragZone::Letters)
+}
+
+/// The pointer is held down over `column` during a letters drag: the column joins
+/// the whole-column selection (#629).
+fn letters_drag_over(ui: &egui::Ui, response: &egui::Response, sheet: NodeId) -> bool {
+    response.contains_pointer()
+        && letters_drag_marked(ui.ctx(), sheet)
+        && ui.input(|i| i.pointer.primary_down())
+}
+
 /// A drag that started in a data cell is in progress: the header rows, the
 /// letters and the row numbers then act as edges of the grid and must not turn
 /// the cell rectangle into whole columns, rows or header fields (#535).
@@ -2547,6 +2584,9 @@ struct AutoscrollView {
     /// The body of the table (rows), on screen.
     body: egui::Rect,
     content_height: f32,
+    /// Width of the table's content as egui laid it out: the real scroll range
+    /// (#636), not a sum rebuilt from the column widths.
+    content_width: f32,
     row_count: usize,
 }
 
@@ -2607,13 +2647,7 @@ fn grid_autoscroll(
         clip.left()
     };
     let (horizontal, vertical) = ((left, clip.right()), (view.body.top(), view.body.bottom()));
-    let content_width = geometry
-        .widths
-        .iter()
-        .fold(geometry.gutter + geometry.spacing, |sum, width| {
-            sum + width + geometry.spacing
-        });
-    let max_x = (content_width - geometry.viewport.width).max(0.0);
+    let max_x = (view.content_width - geometry.viewport.width).max(0.0);
     let max_y = (view.content_height - view.body.height()).max(0.0);
     let (offset_x, offset_y) = (geometry.viewport.left, geometry.body_offset);
     let (use_x, use_y) = (zone.scrolls_horizontally(), zone.scrolls_vertically());
@@ -3534,6 +3568,7 @@ fn row_number_widget(
         && !press_started_in(ui, rect)
         && !grid_drag_in_progress(ui.ctx())
         && !cell_drag_marked(ui.ctx(), sheet)
+        && !letters_drag_marked(ui.ctx(), sheet)
         && ui.input(|i| i.pointer.primary_down())
         && state.selection(sheet).is_some()
     {
@@ -3818,6 +3853,8 @@ fn display_cell_widget(
         state.select_cell(sheet, column, row);
     } else if response.clicked() && shift {
         state.extend_selection(sheet, column, row);
+    } else if letters_drag_over(ui, &response, sheet) {
+        state.extend_column_selection(sheet, column);
     } else if response.contains_pointer()
         && !press_started_in(ui, rect)
         && !grid_drag_in_progress(ui.ctx())
@@ -8586,6 +8623,35 @@ mod tests {
         assert!(slow > 0 && fast > slow, "slow {slow}, fast {fast}");
     }
 
+    /// #636: held past the right edge once the sheet is at its end, the grid stays
+    /// still and the selection stays on the last column: neither the scroll
+    /// offset nor the cursor goes back and forth. Witness: the scroll target
+    /// computed past the real maximum (the offset is pulled back each frame).
+    #[test]
+    fn a_cell_drag_held_at_the_right_end_does_not_jitter() {
+        for (step, push, columns) in [(0.1, 40.0, 40), (0.016, 300.0, 33)] {
+            let mut bench = wide_bench(columns, false);
+            bench.step = Some(step);
+            let from = bench.center_of(&cell_text_of(0)).unwrap();
+            let to = egui::pos2(viewport_right(&bench) + push, from.y);
+            press_and_drag(&mut bench, from, to);
+            hold(&mut bench, (20.0 / step) as usize);
+            let mut trace = Vec::new();
+            for _ in 0..30 {
+                bench.image(Vec::new());
+                trace.push((
+                    first_painted(&bench),
+                    cursor_rank(&bench),
+                    letter_rect(&bench, columns as usize - 1).map(|r| r.left()),
+                ));
+            }
+            assert!(
+                trace.windows(2).all(|pair| pair[0] == pair[1]),
+                "the view moved while held at the end: {trace:?}"
+            );
+        }
+    }
+
     /// Held past the edge the grid asks for repaints while it can move, and stops
     /// asking at the end of the sheet. Witness: `request_repaint` removed (the
     /// first), `has_room` ignored (the second).
@@ -8706,6 +8772,38 @@ mod tests {
         );
         assert!(!bench.state.is_row_selected(bench.sheet, 200));
         assert_eq!(bench.seen.len(), seen, "no action");
+    }
+
+    /// #629: a drag started on a column letter keeps selecting whole columns when
+    /// the pointer goes down over the header fields and then the data cells.
+    /// Witness: drop the `letters_drag_over` branches of the header field and cell
+    /// widgets (the selection becomes header fields or a cell rectangle).
+    #[test]
+    fn a_letters_drag_keeps_selecting_whole_columns_below_the_letters() {
+        let mut bench = wide_bench(8, true);
+        let first = first_painted(&bench);
+        let from = letter_rect(&bench, first).unwrap().center();
+        let target = letter_rect(&bench, first + 2).unwrap().center();
+        for dy in [ROW_HEIGHT * 1.5, ROW_HEIGHT * 8.0] {
+            bench.image(vec![egui::Event::PointerMoved(from)]);
+            bench.image(vec![press_event(from)]);
+            let to = egui::pos2(target.x, from.y + dy);
+            for step in 1..=4 {
+                bench.image(vec![egui::Event::PointerMoved(
+                    from + (to - from) * (step as f32 / 4.0),
+                )]);
+            }
+            hold(&mut bench, 2);
+            let selection = bench.state.selection(bench.sheet).unwrap();
+            assert!(selection.is_columns(), "whole columns at dy={dy}");
+            assert!(
+                bench
+                    .state
+                    .is_selected(bench.sheet, bench.columns[first + 2], 0),
+                "reaches the third column at dy={dy}"
+            );
+            release_at(&mut bench, to);
+        }
     }
 
     /// An upward cell drag over the header rows and the letters scrolls the grid

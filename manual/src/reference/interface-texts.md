@@ -76,7 +76,6 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Export… | Exporter… |
 | Extensions | Extensions |
 | File | Fichier |
-| File Metadata | Métadonnées du fichier |
 | Fit Layout to Page | Ajuster la disposition à la page |
 | Fit Page to Layout | Ajuster la page à la disposition |
 | Fitting | Ajustement |
@@ -125,6 +124,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | New Layer Beside | Calque à côté |
 | New Project | Nouveau projet |
 | No x' Values | Pas de valeurs x' |
+| Note | Note |
 | Object Manager | Gestionnaire d'objets |
 | Object Properties | Propriétés de l'objet |
 | One name for every curve? | Un seul nom pour toutes les courbes ? |

@@ -118,6 +118,9 @@ enum Entry {
 struct Presets {
     open: bool,
     highlighted: usize,
+    /// The list was just opened: its first frame scrolls to the highlighted
+    /// entry, so that it is in view (#614).
+    reveal: bool,
 }
 
 /// Places a numeric field on the quantity `quantity`, in the current row.
@@ -129,7 +132,7 @@ pub fn number_field<T: Number>(
     value: &mut T,
     quantity: &Quantity,
 ) -> NumberResponse {
-    number_field_core(ui, id_salt, value, quantity, None)
+    number_field_core(ui, id_salt, value, quantity, None, None)
 }
 
 /// A field whose value can be automatic (#221): `None` shows `hint` in gray
@@ -143,9 +146,24 @@ pub fn auto_number_field<T: Number>(
     quantity: &Quantity,
     hint: &str,
 ) -> NumberResponse {
+    auto_number_field_effective(ui, id_salt, value, quantity, hint, None)
+}
+
+/// [`auto_number_field`] that also knows the value Auto stands for
+/// (`effective`): when the list opens on Auto, the entry equal to it is the
+/// highlighted one and the list is scrolled to it (#614).
+pub fn auto_number_field_effective<T: Number>(
+    ui: &mut egui::Ui,
+    id_salt: impl std::hash::Hash + std::fmt::Debug + Copy,
+    value: &mut Option<T>,
+    quantity: &Quantity,
+    hint: &str,
+    effective: Option<f64>,
+) -> NumberResponse {
     let mut scratch = value.map_or(0.0, |v| v.to_f64());
     let shown_auto = value.is_none().then_some(hint);
-    let mut response = number_field_core(ui, id_salt, &mut scratch, quantity, shown_auto);
+    let mut response =
+        number_field_core(ui, id_salt, &mut scratch, quantity, shown_auto, effective);
     if response.auto {
         *value = None;
         response.changed = true;
@@ -161,6 +179,7 @@ fn number_field_core<T: Number>(
     value: &mut T,
     quantity: &Quantity,
     auto_hint: Option<&str>,
+    auto_effective: Option<f64>,
 ) -> NumberResponse {
     let ctx = ui.ctx().clone();
     let id = field_state::field_id(ui, id_salt);
@@ -192,7 +211,9 @@ fn number_field_core<T: Number>(
         let alt_down = key(ui, &shortcuts::KEY_ALT_ARROW_DOWN);
         if alt_down && has_presets && !presets.open {
             presets.open = true;
-            presets.highlighted = nearest_preset(quantity, current) + offset;
+            presets.reveal = true;
+            presets.highlighted =
+                opening_highlight(quantity, auto_hint.is_some(), auto_effective, current);
         } else if presets.open {
             if key(ui, &shortcuts::KEY_ARROW_DOWN) {
                 presets.highlighted =
@@ -309,11 +330,9 @@ fn number_field_core<T: Number>(
         list_frame::paint_arrow(ui, arrow, &button);
         if button.clicked() {
             presets.open = !presets.open;
-            presets.highlighted = if auto_hint.is_some() {
-                0
-            } else {
-                nearest_preset(quantity, current) + offset
-            };
+            presets.reveal = presets.open;
+            presets.highlighted =
+                opening_highlight(quantity, auto_hint.is_some(), auto_effective, current);
         }
         if presets.open {
             let anchor = response.rect.left_bottom() + egui::vec2(0.0, 2.0);
@@ -324,9 +343,15 @@ fn number_field_core<T: Number>(
                 .constrain(true)
                 .show(&ctx, |ui| {
                     egui::Frame::popup(ui.style()).show(ui, |ui| {
-                        picked = preset_popup_contents(ui, quantity, presets.highlighted);
+                        picked = preset_popup_contents(
+                            ui,
+                            quantity,
+                            presets.highlighted,
+                            presets.reveal,
+                        );
                     });
                 });
+            presets.reveal = false;
             let pressed_at = ui.input(|input| {
                 input
                     .pointer
@@ -473,6 +498,29 @@ fn nearest_preset(quantity: &Quantity, value: f64) -> usize {
         .map_or(0, |(index, _)| index)
 }
 
+/// The entry highlighted when the list opens (#614): on a value, the nearest
+/// preset; on Auto, the preset equal to the value Auto stands for when there
+/// is one (so the list shows where the current size sits), else Auto itself.
+fn opening_highlight(
+    quantity: &Quantity,
+    auto_shown: bool,
+    effective: Option<f64>,
+    current: f64,
+) -> usize {
+    let offset = usize::from(quantity.auto == AutoKind::Field);
+    if !auto_shown {
+        return nearest_preset(quantity, current) + offset;
+    }
+    effective
+        .and_then(|value| {
+            quantity
+                .presets
+                .iter()
+                .position(|preset| (preset - value).abs() < 1e-6)
+        })
+        .map_or(0, |index| index + offset)
+}
+
 /// The contents of the list of values (the name contains "popup": it is an
 /// exclusive choice, `no_selectable_button_outside_a_menu`). Returns the
 /// clicked value.
@@ -480,6 +528,7 @@ fn preset_popup_contents(
     ui: &mut egui::Ui,
     quantity: &Quantity,
     highlighted: usize,
+    reveal: bool,
 ) -> Option<Option<f64>> {
     let offset = usize::from(quantity.auto == AutoKind::Field);
     let mut picked = None;
@@ -508,10 +557,11 @@ fn preset_popup_contents(
                         picked = Some(Some(*preset));
                     }
                     if index == highlighted
-                        && ui.input(|input| {
-                            input.key_pressed(egui::Key::ArrowDown)
-                                || input.key_pressed(egui::Key::ArrowUp)
-                        })
+                        && (reveal
+                            || ui.input(|input| {
+                                input.key_pressed(egui::Key::ArrowDown)
+                                    || input.key_pressed(egui::Key::ArrowUp)
+                            }))
                     {
                         entry.scroll_to_me(None);
                     }
@@ -780,6 +830,102 @@ mod tests {
         assert_eq!(step_value(width, 0.0, -1), 0.0);
         assert_eq!(step_value(width, 1.0, 10), 2.0, "a big step");
         assert_eq!(step_value(width, 5.0, -10), 4.0);
+    }
+
+    /// #614: on Auto, the list opens on the entry equal to the effective size.
+    /// Witness: without the effective value the highlight is Auto (0).
+    #[test]
+    fn on_auto_the_effective_size_is_highlighted() {
+        let q = &quantities::TEXT_FORMAT_SIZE;
+        let sixteen = q.presets.iter().position(|p| *p == 16.0).unwrap() + 1;
+        assert_eq!(opening_highlight(q, true, Some(16.0), 0.0), sixteen);
+        assert_eq!(opening_highlight(q, true, None, 0.0), 0, "unknown: Auto");
+        assert_eq!(opening_highlight(q, true, Some(15.5), 0.0), 0, "no entry");
+        assert_eq!(opening_highlight(q, false, Some(16.0), 16.0), sixteen);
+    }
+
+    /// #614: the list opened on Auto is scrolled so that the effective size is
+    /// painted (a row outside the scroll area is not). Witness: without the
+    /// effective value, the list opens at the top and "28" is not painted.
+    #[test]
+    fn the_list_opens_scrolled_to_the_effective_size() {
+        for (effective, expect_visible) in [(Some(28.0), true), (None, false)] {
+            let ctx = egui::Context::default();
+            crate::theme::install(&ctx);
+            let mut value: Option<f64> = None;
+            let mut painted = false;
+            for frame in 0..5 {
+                let events = if frame == 1 {
+                    vec![key_event_with(egui::Key::ArrowDown, egui::Modifiers::ALT)]
+                } else {
+                    Vec::new()
+                };
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(400.0, 400.0),
+                    )),
+                    events,
+                    time: Some(f64::from(frame) * 0.1),
+                    focused: true,
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| {
+                    let id = field_state::field_id(ui, "size");
+                    if frame == 0 {
+                        ui.memory_mut(|m| m.request_focus(id));
+                    }
+                    auto_number_field_effective(
+                        ui,
+                        "size",
+                        &mut value,
+                        &quantities::TEXT_FORMAT_SIZE,
+                        "Auto (28)",
+                        effective,
+                    );
+                });
+                output.textures_delta.clear();
+                painted = output.shapes.iter().any(|shape| {
+                    matches!(&shape.shape,
+                        egui::Shape::Text(t) if t.galley.job.text == "28")
+                });
+            }
+            assert_eq!(painted, expect_visible, "effective {effective:?}");
+        }
+    }
+
+    /// #614: every text size field passes the size Auto stands for, so its
+    /// list opens on it. Witness: a field going back to `auto_number_field`.
+    #[test]
+    fn every_text_size_field_knows_its_effective_size() {
+        let sources = [
+            ("toolbar.rs", include_str!("toolbar.rs")),
+            ("app/plot_settings.rs", include_str!("app/plot_settings.rs")),
+            (
+                "app/color_bar_settings.rs",
+                include_str!("app/color_bar_settings.rs"),
+            ),
+            (
+                "app/graph_text_edit.rs",
+                include_str!("app/graph_text_edit.rs"),
+            ),
+        ];
+        for (name, source) in sources {
+            let production = source.split("#[cfg(test)]").next().unwrap();
+            let mut rest = production;
+            while let Some(at) = rest.find("auto_number_field") {
+                let tail = &rest[at..];
+                let call_end = tail.find(");").unwrap_or(tail.len());
+                let call = &tail[..call_end];
+                let is_import = call.starts_with("auto_number_field,")
+                    || call.starts_with("auto_number_field}")
+                    || call.starts_with("auto_number_field_effective");
+                if !is_import && call.contains("TEXT_FORMAT_SIZE") {
+                    panic!("{name}: a text size field without its effective size");
+                }
+                rest = &tail["auto_number_field".len()..];
+            }
+        }
     }
 
     #[test]

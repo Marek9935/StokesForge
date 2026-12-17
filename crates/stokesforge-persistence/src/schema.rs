@@ -261,6 +261,13 @@ pub(crate) enum KindRecord {
         /// key / value pairs in order. Absent from files written
         /// before this field: `KindRecordKnown` brings them back to an empty list.
         file_metadata: Vec<(String, String)>,
+        /// Original header lines of the column (`ColumnMeta::original_header`,
+        /// #565): additive side field, written only when non-empty and absent
+        /// from earlier files (`#[serde(default)]`: none).
+        original_header: Vec<(String, String)>,
+        /// Free note of the column (`ColumnMeta::note`, #565): additive side
+        /// field, written only when non-empty, absent from earlier files.
+        note: String,
         /// Import source (`ColumnMeta::import_source`): path, recipe, column
         /// and block index. Absent from earlier files.
         import_source: Option<Box<ImportSourceRecord>>,
@@ -364,6 +371,10 @@ enum KindRecordKnown {
         #[serde(default)]
         file_metadata: Vec<(String, String)>,
         #[serde(default)]
+        original_header: Vec<(String, String)>,
+        #[serde(default)]
+        note: String,
+        #[serde(default)]
         import_source: Option<Box<ImportSourceRecord>>,
         #[serde(default)]
         x_prime: Option<f64>,
@@ -434,6 +445,8 @@ impl From<KindRecordKnown> for KindRecord {
                 formula_parts,
                 formula_remote,
                 file_metadata,
+                original_header,
+                note,
                 import_source,
                 x_prime,
                 extension_notes,
@@ -449,6 +462,8 @@ impl From<KindRecordKnown> for KindRecord {
                 formula_parts,
                 formula_remote,
                 file_metadata,
+                original_header,
+                note,
                 import_source,
                 x_prime,
                 extension_notes,
@@ -590,6 +605,10 @@ enum KindRecordRef<'a> {
         #[serde(skip_serializing_if = "<[RemoteRefRecord]>::is_empty")]
         formula_remote: &'a [RemoteRefRecord],
         file_metadata: &'a Vec<(String, String)>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        original_header: &'a Vec<(String, String)>,
+        #[serde(skip_serializing_if = "str::is_empty")]
+        note: &'a str,
         import_source: &'a Option<Box<ImportSourceRecord>>,
         x_prime: Option<f64>,
         #[serde(skip_serializing_if = "ExtensionNotesRecord::is_empty")]
@@ -661,6 +680,8 @@ impl Serialize for KindRecord {
                 formula_parts,
                 formula_remote,
                 file_metadata,
+                original_header,
+                note,
                 import_source,
                 x_prime,
                 extension_notes,
@@ -676,6 +697,8 @@ impl Serialize for KindRecord {
                 formula_parts,
                 formula_remote,
                 file_metadata,
+                original_header,
+                note,
                 import_source,
                 x_prime: *x_prime,
                 extension_notes,

@@ -606,12 +606,16 @@ pub(super) fn annotation_editor_ui(
                     // drawn (#545) while the text follows the graph.
                     let mut size = (!editor.draft.follows_graph_size).then_some(editor.draft.size);
                     let hint = size_hint(&editor.draft, text_scale);
-                    let response = crate::number_field::auto_number_field(
+                    let response = crate::number_field::auto_number_field_effective(
                         ui,
                         ("annotation_size", id),
                         &mut size,
                         &quantities::TEXT_FORMAT_SIZE,
                         &hint,
+                        Some(editor.draft.resolved_size(stokesforge_plot::GraphText {
+                            family: None,
+                            scale: text_scale,
+                        })),
                     );
                     if response.changed {
                         set_draft_size(&mut editor.draft, size);

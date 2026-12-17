@@ -139,7 +139,7 @@ To open such a graph again from a Word, PowerPoint or LibreOffice document witho
 
 ### Paste a graph into Word, PowerPoint or Excel (Windows)
 
-On Windows, **Copy Graph with Data** does not put a picture on the clipboard: it puts a StokesForge **object**, with the graph and its data inside. Paste it with <kbd>Ctrl</kbd>+<kbd>V</kbd> into Word, PowerPoint, Excel or LibreOffice and the document shows the graph as a sharp, vector picture with a transparent background. Nothing pastes into OnlyOffice. **Copy Graph** pastes a picture everywhere, with no data.
+On Windows, **Copy Graph with Data** does not put a picture on the clipboard: it puts a StokesForge **object**, with the graph and its data inside. Paste it with <kbd>Ctrl</kbd>+<kbd>V</kbd> into Word, PowerPoint, Excel or LibreOffice and the document shows the graph as a sharp, vector picture with a transparent background. Nothing pastes into OnlyOffice, and a StokesForge object that reaches it another way does not open there: see [Graphs in OnlyOffice](#graphs-in-onlyoffice). **Copy Graph** pastes a picture everywhere, with no data.
 
 Then **double-click the graph** in the document: StokesForge opens on the graph and its data. This needs StokesForge installed on that computer by its installer. Without it, the document still shows the picture, and a double-click says that the program cannot be found.
 
@@ -151,6 +151,12 @@ Then **double-click the graph** in the document: StokesForge opens on the graph 
 - While the document has not taken the graph yet, the status bar of StokesForge says "Sending the graph to the document…", or "StokesForge closes once the document has taken the graph…" when you closed the window meanwhile. After a few seconds a **Stop** button gives up waiting: the window stays, with your work, and <kbd>Ctrl</kbd>+<kbd>S</kbd> sends it again.
 - In PowerPoint, a graph you scaled down keeps its scale when its height changes in StokesForge: scaled to 50 %, it stays at 50 % and the shape grows in proportion. A change of colour or text keeps the size.
 - In LibreOffice for Windows without [StokesForge's module](#reopen-a-pasted-graph-from-libreoffice), or through its **Edit Object** menu entry, the first change to a reopened `.docx` or `.pptx` may not be kept by the document. StokesForge says so ("The document did not keep the change. Your work is still here: Ctrl+S tries again, Save As keeps a copy") and keeps your work open in its window.
+
+### Graphs in OnlyOffice
+
+OnlyOffice cannot reopen a StokesForge graph. On a StokesForge object that a Word or PowerPoint document brings, a double-click only selects it, nothing starts, and its **Edit object** entry stays greyed out. The graph is kept in the document, though, and StokesForge can read it from there.
+
+To get a graph back from a document that went through OnlyOffice, save the document in OnlyOffice, then open it in StokesForge with **File ▸ Open…** (see [Open a graph from a document](projects-and-workbooks.md#open-a-graph-from-a-word-powerpoint-or-libreoffice-document)). To put a graph into an OnlyOffice document on purpose, export it as a **PNG** with **Include data** ticked (see [Include the data in the file](#include-the-data-in-the-file)) and insert the file as a picture: OnlyOffice keeps the picture and its data in the saved `.docx` or `.pptx`.
 
 ### Reopen a pasted graph from LibreOffice
 

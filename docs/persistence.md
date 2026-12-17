@@ -63,6 +63,13 @@ Columns also carry `file_metadata` (issue #5): the key / value lines of the
 header of the imported file (and of the footer if the recipe asks for it), in
 order, sections included. Absent = empty list.
 
+Two more additive column fields (#565), written only when non-empty and read
+back as empty when absent (`#[serde(default)]`): `original_header` (the header
+lines of the imported file as they stood for the column: key / value pairs like
+`file_metadata`) and `note` (the free text of the "Note" window). The witness
+`v1-before-column-notes` freezes the file without them. A version that does not
+know them ignores them and loses them if it saves the file again.
+
 ## The format is not written into the model
 
 `stokesforge-core` derives no `Serialize`/`Deserialize`. This crate defines its
