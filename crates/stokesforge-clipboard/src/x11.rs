@@ -117,9 +117,11 @@ pub(crate) fn offer(representations: &[Representation]) -> Result<(), ClipboardE
         timestamp: intern("TIMESTAMP")?,
         scratch: intern("STOKESFORGE_CLIPBOARD_TIME")?,
     };
-    let mut offered = Vec::with_capacity(representations.len());
+    let mut offered = Vec::with_capacity(representations.len() + 1);
     for rep in representations {
-        offered.push((intern(rep.mime)?, rep.clone()));
+        for name in crate::x11_target_names(rep.mime) {
+            offered.push((intern(name)?, rep.clone()));
+        }
     }
 
     // A selection is taken "at a server time", not at `CurrentTime`:

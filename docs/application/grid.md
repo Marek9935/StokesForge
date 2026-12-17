@@ -2,10 +2,10 @@
 
 Continuation of the index [`README.md`](README.md). Contents: Metadata and x' rows, context menus and multiple selection of the grid, gutter, Tab and arrows, alignment, input.
 
-### The "Metadata" and x' header rows
+### The "Metadata", "Results" and x' header rows
 
-Two optional rows, **set per workbook**: Workbook › Show Metadata Row / Show x'
-Row, the right-click of the "#" cell (under the selection section), and, for
+Three optional rows, **set per workbook**: Workbook › Show Metadata Row / Show
+Results Row / Show x' Row, the right-click of the "#" cell (under the selection section), and, for
 Metadata, the right-click of its label. The setting of a workbook
 (`grid::HeaderRows`, `header_rows` / `set_header_rows`) is kept in egui's
 memory under the workbook's identifier, shared by its floating and detached
@@ -18,7 +18,15 @@ The setting for **new** workbooks is a preference (Preferences › Display;
 `app.rs` publishes it in the `Context` on every frame
 (`grid::publish_header_row_defaults`): a workbook the user has not set follows
 it, a workbook that was set keeps its own. The header height loses one
-sub-row for each hidden row (`stacked_header_height`). Known limit: keyboard
+sub-row for each hidden row (`stacked_header_height`). The **Results** row
+(#564, shown by default, `Action::SetWorkbookResultsRowDefault`,
+`workbook_show_results`) exists only while a column of the sheet has a result:
+the grid paints `painted_header_rows` (the workbook's setting AND
+`AppState::sheet_has_results`), and the header height, the cells and the
+gutter labels all read it. Its cell shows `AppState::column_results_summary`
+(latest calculation by id, then +N) on the analysed Y and on the created
+column; a click pushes `Action::ViewColumnResults` (one window,
+`window_column_results.rs`). Known limit: keyboard
 navigation can still reach the hidden x' row.
 
 

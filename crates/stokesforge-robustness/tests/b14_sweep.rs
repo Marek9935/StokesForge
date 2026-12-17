@@ -171,7 +171,6 @@ fn correction_command(tree: &Tree, columns: &[NodeId], rank: usize) -> Option<Co
                 })
                 .collect(),
             results: result.results,
-            keep_results: true,
             auto_recalc: false,
             low_r2_dialog: true,
         },

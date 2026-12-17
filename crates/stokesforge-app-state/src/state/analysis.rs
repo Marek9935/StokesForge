@@ -100,21 +100,7 @@ impl AppState {
             self.fail(tr!("status-analysis-no-series"));
             return;
         }
-        let keep = self.keep_results_for(preset.kind());
-        self.analysis = Some(AnalysisForm::new(preset, series, keep));
-    }
-
-    /// "Keep in Results" an analysis window of `kind` opens with: the last
-    /// choice validated for this operation, else the Preferences default (M5).
-    pub(super) fn keep_results_for(&self, kind: OperationKind) -> bool {
-        self.object_manager_preferences
-            .analysis_keep_results_for(kind)
-    }
-
-    /// The Preferences default of "Keep in Results" (General › Analysis).
-    pub fn analysis_keep_results_default(&self) -> bool {
-        self.object_manager_preferences
-            .analysis_keep_results_default()
+        self.analysis = Some(AnalysisForm::new(preset, series));
     }
 
     /// The graph designates its own X/Y: no sheet pairing here.
@@ -165,8 +151,7 @@ impl AppState {
             self.fail(tr!("status-analysis-no-series"));
             return;
         };
-        let keep = self.keep_results_for(preset.kind());
-        let mut form = AnalysisForm::new(preset, series, keep);
+        let mut form = AnalysisForm::new(preset, series);
         form.graph = Some(graph);
         form.add_to_graph = true;
         form.graph_source = Some((spec, sources.to_vec()));
@@ -316,7 +301,7 @@ impl AppState {
                 return;
             }
         }
-        let (mut draft, all_values) = match form.draft_with_values(&self.snapshot.tree) {
+        let mut draft = match form.draft(&self.snapshot.tree) {
             Ok(drafted) => drafted,
             Err(issue) => {
                 self.fail(issue_message(&issue));
@@ -372,25 +357,8 @@ impl AppState {
         // stays open.
         if !self.gesture_failed() {
             self.remember_analysis(&form);
-            // The choice is remembered for this operation only: the Preferences
-            // default is not changed by validating a window (#148, M5).
-            // An unreadable preferences file must not undo a successful calculation.
-            let _ = self
-                .object_manager_preferences
-                .save_analysis_keep_results_for(form.kind, form.keep_results);
             self.analysis = None;
             self.end_row_macro();
-            // A "Show" calculation does not keep its values: recalculation will
-            // never see them, so this is where a very low R² is reported (#288).
-            // A calculation that keeps its values is seen by `watch_low_r2`.
-            if !form.keep_results && !form.replace_original && form.low_r2_dialog {
-                let kind = form.kind;
-                let count = all_values
-                    .iter()
-                    .filter(|result| low_r2_of(&result.values).is_some())
-                    .count();
-                self.raise_low_r2(&[(kind, count)]);
-            }
         }
     }
 
@@ -702,7 +670,8 @@ impl AppState {
             .collect()
     }
 
-    /// The calculations that keep their results ("Keep in Results") for the
+    /// The calculations that are of a family that produces values (a fit, an integral,
+    /// peaks…; not a correction, a baseline or a smoothing, #564) for the
     /// workbook `book`: those whose first series lives in one of its
     /// sheets, restricted to `sheet` when it is given (Results pane,
     /// M7).
@@ -710,7 +679,7 @@ impl AppState {
         let tree = &self.snapshot.tree;
         tree.calculations()
             .iter()
-            .filter(|(_, calc)| calc.keep_results)
+            .filter(|(_, calc)| crate::result_table::shows_values(calc.operation.kind()))
             .filter(|(_, calc)| {
                 let Some(first) = calc.series.first() else {
                     return false;
@@ -727,6 +696,103 @@ impl AppState {
 }
 
 impl AppState {
+    /// The calculations that concern `column` and produce values (the same
+    /// filter as the Results pane: [`crate::result_table::shows_values`]),
+    /// newest first (highest id first): those that analyse it (the Y of a
+    /// series) and the one that created it (an output). The X, error and
+    /// reference columns of a calculation are not concerned (#564).
+    pub fn column_calculations(&self, column: NodeId) -> Vec<NodeId> {
+        let mut found: Vec<NodeId> = self
+            .snapshot
+            .tree
+            .calculations()
+            .iter()
+            .filter(|(_, calc)| crate::result_table::shows_values(calc.operation.kind()))
+            .filter(|(_, calc)| {
+                calc.series.iter().any(|s| s.y == column)
+                    || calc.outputs.iter().any(|o| o.column == Some(column))
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        found.reverse();
+        found
+    }
+
+    /// The text of the Results cell of the header (#564): the title of the
+    /// latest calculation of the column, then "+N" for N other ones; empty
+    /// when none.
+    pub fn column_results_summary(&self, column: NodeId) -> String {
+        let calculations = self.column_calculations(column);
+        let Some(latest) = calculations.first() else {
+            return String::new();
+        };
+        let name = self.calculation_method_title(*latest);
+        match calculations.len() - 1 {
+            0 => name,
+            others => tr!(
+                "column-results-summary",
+                name = name.as_str(),
+                others = i64::try_from(others).unwrap_or(i64::MAX)
+            ),
+        }
+    }
+
+    /// Does any column of `sheet` show a Results cell? Decides whether the
+    /// Results row exists at all (#564).
+    pub fn sheet_has_results(&self, sheet: NodeId) -> bool {
+        let tree = &self.snapshot.tree;
+        let in_sheet = |column: NodeId| tree.node(column).and_then(Node::parent) == Some(sheet);
+        tree.calculations()
+            .values()
+            .filter(|calc| crate::result_table::shows_values(calc.operation.kind()))
+            .any(|calc| {
+                calc.series.iter().any(|s| in_sheet(s.y))
+                    || calc.outputs.iter().any(|o| o.column.is_some_and(in_sheet))
+            })
+    }
+
+    /// The method title of a calculation, as the user reads it: "Exponential
+    /// Fit", "Integration"… (the name of a fit model, else the family).
+    pub fn calculation_method_title(&self, calculation: NodeId) -> String {
+        use stokesforge_analysis::ops::Operation;
+        let Some(calc) = self.snapshot.tree.calculation(calculation) else {
+            return String::new();
+        };
+        match &calc.operation {
+            Operation::Fit { spec, .. } => {
+                let model = crate::analysis_recent::model_name(&spec.model);
+                tr!("analysis-recent-fit", model = model.as_str())
+            }
+            other => crate::analysis::kind_title(other.kind()),
+        }
+    }
+
+    /// The blocks of the column-results window (#564): one per calculation
+    /// that concerns `column`, newest first.
+    pub fn column_result_blocks(&self, column: NodeId) -> Vec<crate::result_table::ResultBlock> {
+        let tree = &self.snapshot.tree;
+        self.column_calculations(column)
+            .into_iter()
+            .filter_map(|id| {
+                let calc = tree.calculation(id)?;
+                let has_values = calc.results.iter().any(|r| !r.values.is_empty());
+                Some(crate::result_table::ResultBlock {
+                    calculation: id,
+                    title: self.calculation_method_title(id),
+                    inputs: crate::result_table::operation_input_lines(
+                        tree,
+                        &calc.series,
+                        calc.aux.as_ref(),
+                        Some(&calc.operation),
+                    ),
+                    table: has_values.then(|| {
+                        crate::result_table::series_table(tree, &calc.series, &calc.results)
+                    }),
+                })
+            })
+            .collect()
+    }
+
     /// Why an output column is not up to date, if it belongs to an
     /// out-of-date calculation (M9 a).
     pub fn column_staleness(&self, column: NodeId) -> Option<&stokesforge_core::Staleness> {
@@ -851,53 +917,5 @@ impl AppState {
             }
         }
         self.run_export(action);
-    }
-}
-
-/// The R² of a series that crosses the threshold of the box, if there is one
-/// (the lowest if several: a global fit has only one per series).
-fn low_r2_of(values: &[stokesforge_core::ResultValue]) -> Option<f64> {
-    values
-        .iter()
-        .filter(|v| r_squared::level_of_value(&v.key, v.value) == r_squared::RSquaredLevel::Dialog)
-        .map(|v| v.value)
-        .min_by(f64::total_cmp)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::low_r2_of;
-    use stokesforge_core::ResultValue;
-
-    fn value_of(key: &str, value: f64) -> ResultValue {
-        ResultValue {
-            key: key.to_string(),
-            index: None,
-            value,
-            error: None,
-        }
-    }
-
-    #[test]
-    fn low_r2_of_returns_the_lowest_below_the_box_threshold() {
-        let values = [
-            value_of("stat.r_squared", 0.4),
-            value_of("stat.r_squared", -2.0),
-            value_of("stat.r_squared", 0.5),
-            value_of("param.tau", -9.0),
-        ];
-        assert_eq!(low_r2_of(&values), Some(-2.0));
-    }
-
-    #[test]
-    fn low_r2_of_returns_nothing_outside_the_threshold_or_the_key() {
-        assert_eq!(low_r2_of(&[]), None);
-        assert_eq!(low_r2_of(&[value_of("stat.r_squared", 0.6)]), None);
-        assert_eq!(low_r2_of(&[value_of("stat.r_squared", f64::NAN)]), None);
-        assert_eq!(low_r2_of(&[value_of("param.tau", 0.1)]), None);
-        assert_eq!(
-            low_r2_of(&[value_of("stat.r_squared", f64::NEG_INFINITY)]),
-            Some(f64::NEG_INFINITY)
-        );
     }
 }

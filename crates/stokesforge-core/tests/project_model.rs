@@ -1527,7 +1527,6 @@ mod folder_copy {
                     data: vec![1.0, 2.0, 3.0],
                 }],
                 results: vec![SeriesResult::default()],
-                keep_results: true,
                 auto_recalc: true,
                 low_r2_dialog: true,
             })

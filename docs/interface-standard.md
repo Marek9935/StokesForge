@@ -373,8 +373,8 @@ History: #219; wiring: #220, #224, #240 (S-N11, S-T3).
   footer "Close" alone (`modal_read_only`), Enter and Esc close. It opens
   **when the R² of a saved calculation changes**: apply, manual or
   automatic recalculation (`AppState::watch_low_r2`, fingerprint per calculation — a
-  snapshot that does not change the R² does not reopen it), or when applying a
-  "Show" calculation (whose values are not kept, seen only at apply).
+  snapshot that does not change the R² does not reopen it), including at apply
+  (every calculation keeps its values since #564).
   Never for the live preview nor when opening a project. An existing save or open
   alert is not overwritten; several calculations
   at the same snapshot: **a single box**, with text grouped by type (#290):
@@ -399,9 +399,8 @@ History: #219; wiring: #220, #224, #240 (S-N11, S-T3).
   R² < 0.6 (a recalculation or undo that raises them, a deleted calculation: it
   disappears). It counts **the whole project**, including calculations whose setting
   `low_r2_dialog` is off (the setting turns off the box, not
-  the information), and the cases where an alert was already waiting. "Show" calculations
-  do not keep their values: they are not counted there (the box tells them at apply
-  only). A click opens the **same grouped list** in a read-only window
+  the information), and the cases where an alert was already waiting. A calculation read
+  from an old file in "Show" has no values until it is recalculated: it is not counted before. A click opens the **same grouped list** in a read-only window
   (`Action::OpenLowR2List`/`CloseLowR2List`, state `low_r2_list_open` separate from
   `alert`: a save alert is never overwritten); the window
   closes itself when nothing is low anymore.
@@ -446,6 +445,9 @@ History: #223.
     changed;
   - with uncertainty: uncertainty to 2 significant digits, value to the
     same decimal (`12.346 ± 0.052`); without uncertainty: 3 digits;
+  - in a table of results (analysis window zone, Results pane, results of
+    a column; #564): at most 6 significant digits, the uncertainty rounded
+    to the same decimal; without uncertainty: 6 digits (`TABLE_DIGITS`);
   - exact value of a result in a hover tooltip; **Ctrl+C always copies
     the exact value**, with a dot.
 - **Where**: `format_results` (3 digits: Results panel, preview tooltip),
@@ -654,7 +656,7 @@ of their nature (`InteractiveSize`: default, class, free;
   takes the width that **really remains** after the column, never a width
   computed as if the column had exactly `FORM_WIDTH`. Witness:
   `analysis_dialog::tests::the_preview_stays_inside_the_window_and_the_widest_form_fits`
-  (preview inside the window for five analyses; "Keep in Results" on one line).
+  (preview inside the window for five analyses; "Recalculate automatically" on one line).
 - **`the_window_catalog_and_the_code_agree`**: every literal
   `"stokesforge_…"` passed as an argument of a `modal_*` function (before its
   closures) appears in backticks in `docs/windows.md`, and every

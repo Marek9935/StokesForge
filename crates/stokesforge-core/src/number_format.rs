@@ -29,6 +29,10 @@ pub const RESULT_DIGITS: usize = 3;
 pub const GRID_DIGITS: usize = 6;
 /// Significant digits of an uncertainty.
 pub const UNCERTAINTY_DIGITS: usize = 2;
+/// Significant digits of a value in a table of results (analysis window, Results
+/// pane, results of a column; #564, trial 564-1): at most 6, the uncertainty
+/// rounded to the same decimal.
+pub const TABLE_DIGITS: usize = 6;
 
 /// Minimum decimal exponent of the positional form (inclusive: 1e−4).
 const POSITIONAL_MIN_EXP: i32 = -4;
@@ -178,18 +182,58 @@ pub fn format_significant(value: f64, digits: usize) -> String {
 /// With no usable uncertainty (absent, zero, not finite) or for a value
 /// not finite: [`format_results`].
 pub fn format_with_uncertainty(value: f64, uncertainty: Option<f64>) -> String {
+    match split_with_uncertainty(value, uncertainty, None) {
+        (v, None, _) => v,
+        (v, Some(e), None) => format!("{v} ± {e}"),
+        (v, Some(e), Some(exp)) => format!("({v} ± {e})e{exp}"),
+    }
+}
+
+/// [`format_with_uncertainty`] with the uncertainty in its own text (#564:
+/// its own column): `("12.346", Some("0.052"))`. Outside the positional range
+/// both carry the common exponent: `("1.2346e-5", Some("0.0052e-5"))`.
+/// For a table: the value keeps at most [`TABLE_DIGITS`] significant digits,
+/// and the uncertainty is rounded to the same decimal, so a tiny uncertainty
+/// no longer stretches the value (`0.850000 ± 0.000000`); with no uncertainty
+/// the value has [`TABLE_DIGITS`] significant digits.
+pub fn format_value_and_uncertainty(
+    value: f64,
+    uncertainty: Option<f64>,
+) -> (String, Option<String>) {
+    match split_with_uncertainty(value, uncertainty, Some(TABLE_DIGITS)) {
+        (v, e, None) => (v, e),
+        (v, e, Some(exp)) => (format!("{v}e{exp}"), e.map(|e| format!("{e}e{exp}"))),
+    }
+}
+
+/// `(value, uncertainty, common exponent)`, the exponent only when the two
+/// are written in scientific form.
+fn split_with_uncertainty(
+    value: f64,
+    uncertainty: Option<f64>,
+    max_digits: Option<usize>,
+) -> (String, Option<String>, Option<i32>) {
+    let alone = |value: f64| match max_digits {
+        Some(digits) => format_significant(value, digits),
+        None => format_results(value),
+    };
     let Some(error) = uncertainty
         .map(f64::abs)
         .filter(|e| e.is_finite() && *e > 0.0)
     else {
-        return format_results(value);
+        return (alone(value), None, None);
     };
     if !value.is_finite() {
-        return format_results(value);
+        return (alone(value), None, None);
     }
     let (_, error_exp) = split_scientific(error, UNCERTAINTY_DIGITS - 1);
-    // Decimal of the last significant digit of the uncertainty.
-    let last_decimal = UNCERTAINTY_DIGITS as i32 - 1 - error_exp;
+    // Decimal of the last significant digit of the uncertainty, never finer
+    // than the last of the `max_digits` significant digits of the value.
+    let mut last_decimal = UNCERTAINTY_DIGITS as i32 - 1 - error_exp;
+    if let (Some(digits), true) = (max_digits, value != 0.0) {
+        let own_exp = split_scientific(value, 14).1;
+        last_decimal = last_decimal.min(digits as i32 - 1 - own_exp);
+    }
     // The common exponent is that of the larger of the two: a tiny value
     // next to a large uncertainty is written positionally (`0.00 ± 0.50`).
     let value_exp = if value == 0.0 {
@@ -198,15 +242,18 @@ pub fn format_with_uncertainty(value: f64, uncertainty: Option<f64>) -> String {
         split_scientific(value, 14).1.max(error_exp)
     };
     if (POSITIONAL_MIN_EXP..=POSITIONAL_MAX_EXP).contains(&value_exp) {
-        let (v, e) = (fixed(value, last_decimal), fixed(error, last_decimal));
-        return format!("{v} ± {e}");
+        return (
+            fixed(value, last_decimal),
+            Some(fixed(error, last_decimal)),
+            None,
+        );
     }
     let scale = 10f64.powi(value_exp);
-    let (v, e) = (
+    (
         fixed(value / scale, last_decimal + value_exp),
-        fixed(error / scale, last_decimal + value_exp),
-    );
-    format!("({v} ± {e})e{value_exp}")
+        Some(fixed(error / scale, last_decimal + value_exp)),
+        Some(value_exp),
+    )
 }
 
 /// `(mantissa, exponent)` of `value` rounded to `fraction_digits` decimals of
@@ -486,5 +533,37 @@ mod tests {
             MixedCell::from_text(Some("1,5 V".into())),
             MixedCell::Text(_)
         ));
+    }
+
+    #[test]
+    fn the_uncertainty_can_be_split_from_the_value() {
+        assert_eq!(
+            format_value_and_uncertainty(12.3456, Some(0.0523)),
+            ("12.346".to_string(), Some("0.052".to_string()))
+        );
+        assert_eq!(
+            format_value_and_uncertainty(12.3456, None),
+            ("12.3456".to_string(), None)
+        );
+        let (value, error) = format_value_and_uncertainty(1.2346e-5, Some(5.2e-8));
+        assert_eq!(value, "1.2346e-5");
+        assert_eq!(error.as_deref(), Some("0.0052e-5"));
+    }
+
+    #[test]
+    fn a_table_value_keeps_six_significant_digits() {
+        // Trial 564-1: a tiny uncertainty stretched the value to 18 decimals.
+        let (value, error) = format_value_and_uncertainty(0.850_000_000_000_000_1, Some(1.7e-17));
+        assert_eq!(value, "0.850000");
+        assert_eq!(error.as_deref(), Some("0.000000"));
+        let (value, error) = format_value_and_uncertainty(520.0, Some(5.7e-16));
+        assert_eq!(value, "520.000");
+        assert_eq!(error.as_deref(), Some("0.000"));
+        assert_eq!(
+            format_value_and_uncertainty(37.512_345_6, None).0,
+            "37.5123"
+        );
+        // Outside the table the uncertainty still decides alone.
+        assert!(format_with_uncertainty(520.0, Some(5.7e-16)).starts_with("520.00000000000000000 "));
     }
 }

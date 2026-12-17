@@ -330,7 +330,6 @@ fn datasets_are_placed_in_the_project_and_some_have_their_calculation() {
     assert_eq!(done.len(), expected);
     assert!(expected >= 3);
     for calculation in done.values() {
-        assert!(calculation.keep_results);
         assert!(!calculation.results.is_empty());
         assert!(calculation.results.iter().all(|r| !r.values.is_empty()));
         assert!(calculation.live_outputs(tree).count() > 0);

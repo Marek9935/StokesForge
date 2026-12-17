@@ -177,6 +177,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Reset Zoom | Réinitialiser le zoom |
 | Restore Original Data | Restaurer les données originales |
 | Result Edited | Résultat modifié |
+| Results | Résultats |
 | Right | Droite |
 | Right | À droite |
 | Right Mirror Axis | Axe miroir de droite |
@@ -204,6 +205,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Show | Afficher |
 | Show Data | Afficher les données |
 | Show Metadata Row | Afficher la ligne Métadonnées |
+| Show Results Row | Afficher la ligne Résultats |
 | Show x' Row | Afficher la ligne x' |
 | Sort | Trier |
 | StokesForge | StokesForge |

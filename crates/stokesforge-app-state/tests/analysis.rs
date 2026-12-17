@@ -60,15 +60,15 @@ fn series(f: &Fixture) -> Vec<SeriesRef> {
 #[test]
 fn a_new_form_starts_on_the_chosen_family_and_method() {
     let f = fixture();
-    let form = AnalysisForm::new(&Preset::BaselineLine, series(&f), false);
+    let form = AnalysisForm::new(&Preset::BaselineLine, series(&f));
     assert_eq!(form.kind, OperationKind::Baseline);
     assert_eq!(form.setup.baseline.shape, BaselineShape::TwoPoints);
 
-    let form = AnalysisForm::new(&Preset::BaselinePolynomial, series(&f), false);
+    let form = AnalysisForm::new(&Preset::BaselinePolynomial, series(&f));
     assert_eq!(form.setup.baseline.shape, BaselineShape::Zones);
     assert_eq!(form.setup.baseline.degree, 3);
 
-    let form = AnalysisForm::new(&Preset::Fit(Model::Gaussian), series(&f), false);
+    let form = AnalysisForm::new(&Preset::Fit(Model::Gaussian), series(&f));
     assert_eq!(form.kind, OperationKind::Fit);
     assert_eq!(form.setup.fit.model, Model::Gaussian);
     assert_eq!(form.setup.fit.params.len(), form.setup.fit.param_count());
@@ -79,7 +79,7 @@ fn a_new_form_starts_on_the_chosen_family_and_method() {
 #[test]
 fn recalculating_automatically_follows_the_operation_until_the_user_chooses() {
     let f = fixture();
-    let mut form = AnalysisForm::new(&Preset::Correct, series(&f), false);
+    let mut form = AnalysisForm::new(&Preset::Correct, series(&f));
     assert!(form.auto_recalc);
     form.set_kind(OperationKind::Reconvolution);
     assert!(!form.auto_recalc, "reconvolution defaults to manual");
@@ -92,21 +92,21 @@ fn recalculating_automatically_follows_the_operation_until_the_user_chooses() {
     assert!(!form.auto_recalc, "a choice made by the user is kept");
 
     let many: Vec<SeriesRef> = (0..=HEAVY_BATCH).flat_map(|_| series(&f)).collect();
-    let form = AnalysisForm::new(&Preset::Fit(Model::Linear), many, false);
+    let form = AnalysisForm::new(&Preset::Fit(Model::Linear), many);
     assert!(!form.auto_recalc, "a heavy batch defaults to manual");
 }
 
 #[test]
 fn what_is_missing_is_named_before_any_computation() {
     let f = fixture();
-    let form = AnalysisForm::new(&Preset::Correct, series(&f), false);
+    let form = AnalysisForm::new(&Preset::Correct, series(&f));
     assert_eq!(form.issues(), vec![Issue::NeedsReference]);
-    let form = AnalysisForm::new(&Preset::Reconvolution, series(&f), false);
+    let form = AnalysisForm::new(&Preset::Reconvolution, series(&f));
     assert_eq!(form.issues(), vec![Issue::NeedsResponse]);
-    let form = AnalysisForm::new(&Preset::Integrate, Vec::new(), false);
+    let form = AnalysisForm::new(&Preset::Integrate, Vec::new());
     assert_eq!(form.issues(), vec![Issue::NoSeries]);
 
-    let mut form = AnalysisForm::new(&Preset::BaselineLine, series(&f), false);
+    let mut form = AnalysisForm::new(&Preset::BaselineLine, series(&f));
     assert_eq!(
         form.issues(),
         vec![Issue::NeedsPoints { needed: 2, have: 0 }]
@@ -120,12 +120,12 @@ fn what_is_missing_is_named_before_any_computation() {
     form.setup.baseline.points.push((20.0, 41.0));
     assert!(form.issues().is_empty());
 
-    let mut form = AnalysisForm::new(&Preset::BaselinePolynomial, series(&f), false);
+    let mut form = AnalysisForm::new(&Preset::BaselinePolynomial, series(&f));
     assert_eq!(form.issues(), vec![Issue::NeedsZone]);
     form.setup.baseline.zones.push((0.0, 5.0));
     assert!(form.issues().is_empty());
 
-    let mut form = AnalysisForm::new(&Preset::Fit(Model::Linear), series(&f), false);
+    let mut form = AnalysisForm::new(&Preset::Fit(Model::Linear), series(&f));
     form.setup.fit.set_model(Model::Custom {
         formula: "a*".to_string(),
     });
@@ -137,7 +137,7 @@ fn what_is_missing_is_named_before_any_computation() {
 #[test]
 fn a_model_with_an_out_of_range_number_is_refused_with_the_number_sentence() {
     let f = fixture();
-    let mut form = AnalysisForm::new(&Preset::Fit(Model::Linear), series(&f), false);
+    let mut form = AnalysisForm::new(&Preset::Fit(Model::Linear), series(&f));
     form.setup.fit.set_model(Model::Custom {
         formula: "a*x+1e-400".to_string(),
     });
@@ -155,7 +155,7 @@ fn a_model_with_an_out_of_range_number_is_refused_with_the_number_sentence() {
 #[test]
 fn a_constant_baseline_names_its_missing_point_or_zone() {
     let f = fixture();
-    let mut form = AnalysisForm::new(&Preset::BaselineConstant, series(&f), false);
+    let mut form = AnalysisForm::new(&Preset::BaselineConstant, series(&f));
     assert_eq!(
         form.issues(),
         vec![Issue::NeedsPoints { needed: 1, have: 0 }]
@@ -173,7 +173,7 @@ fn a_constant_baseline_names_its_missing_point_or_zone() {
 #[test]
 fn a_huge_polynomial_degree_is_an_issue_not_an_allocation() {
     let f = fixture();
-    let mut form = AnalysisForm::new(&Preset::Fit(Model::Linear), series(&f), false);
+    let mut form = AnalysisForm::new(&Preset::Fit(Model::Linear), series(&f));
     form.setup.fit.model = Model::Polynomial { degree: u32::MAX };
     assert!(matches!(
         form.issues().as_slice(),
@@ -189,7 +189,7 @@ fn a_huge_polynomial_degree_is_an_issue_not_an_allocation() {
 #[test]
 fn auto_reads_only_the_fitted_range() {
     let f = fixture();
-    let mut form = AnalysisForm::new(&Preset::Fit(Model::Linear), series(&f), false);
+    let mut form = AnalysisForm::new(&Preset::Fit(Model::Linear), series(&f));
     let xs: Vec<f64> = (0..50).map(f64::from).collect();
     let ys: Vec<f64> = xs
         .iter()
@@ -219,7 +219,7 @@ fn auto_reads_only_the_fitted_range() {
 #[test]
 fn the_operation_reads_only_the_active_family() {
     let f = fixture();
-    let mut form = AnalysisForm::new(&Preset::BaselineLine, series(&f), false);
+    let mut form = AnalysisForm::new(&Preset::BaselineLine, series(&f));
     form.setup.baseline.points = vec![(0.0, 1.0), (20.0, 41.0)];
     form.setup.baseline.op = BaselineOp::Divide;
     form.setup.baseline.baseline_column = true;
@@ -247,7 +247,7 @@ fn the_operation_reads_only_the_active_family() {
 #[test]
 fn a_form_rebuilt_from_its_operation_describes_the_same_operation() {
     let mut f = fixture();
-    let mut form = AnalysisForm::new(&Preset::Fit(Model::Linear), series(&f), false);
+    let mut form = AnalysisForm::new(&Preset::Fit(Model::Linear), series(&f));
     form.setup.fit.residuals = true;
     form.setup.fit.range = Some((2.0, 18.0));
     let op = form.operation().unwrap();
@@ -266,7 +266,7 @@ fn a_form_rebuilt_from_its_operation_describes_the_same_operation() {
 #[test]
 fn the_saved_batch_names_columns_after_their_source() {
     let f = fixture();
-    let mut form = AnalysisForm::new(&Preset::BaselineLine, series(&f), true);
+    let mut form = AnalysisForm::new(&Preset::BaselineLine, series(&f));
     form.setup.baseline.points = vec![(0.0, 1.0), (20.0, 41.0)];
     form.setup.baseline.baseline_column = true;
     let draft = form.draft(f.project.tree()).unwrap();
@@ -286,20 +286,17 @@ fn the_saved_batch_names_columns_after_their_source() {
     assert!(draft.outputs.iter().all(|o| o.meta.comment == "Correction"));
     // The laid line is exactly the curve: the correction is zero.
     assert!(draft.outputs[0].data.iter().all(|v| v.abs() < 1e-9));
-    assert!(draft.keep_results);
-    assert_eq!(draft.results.len(), 1);
+    assert_eq!(draft.results.len(), 1, "the values are always kept (#564)");
 
     form.setup.baseline.baseline_column = false;
-    form.keep_results = false;
     let draft = form.draft(f.project.tree()).unwrap();
     assert_eq!(draft.outputs.len(), 1, "the baseline column is not asked");
-    assert!(draft.results.is_empty(), "Show: no results are kept");
 }
 
 #[test]
 fn the_preview_computes_the_help_columns_even_when_they_are_not_written() {
     let f = fixture();
-    let mut form = AnalysisForm::new(&Preset::BaselineLine, series(&f), false);
+    let mut form = AnalysisForm::new(&Preset::BaselineLine, series(&f));
     form.setup.baseline.points = vec![(0.0, 1.0), (20.0, 41.0)];
     let preview = form.preview(f.project.tree()).unwrap();
     assert!(preview.columns.iter().any(|c| c.key == "baseline"));
@@ -310,7 +307,7 @@ fn the_preview_computes_the_help_columns_even_when_they_are_not_written() {
 #[test]
 fn a_missing_input_column_is_an_issue_not_a_panic() {
     let f = fixture();
-    let mut form = AnalysisForm::new(&Preset::Integrate, series(&f), false);
+    let mut form = AnalysisForm::new(&Preset::Integrate, series(&f));
     form.series[0].y = NodeId::from_raw(999_999);
     assert_eq!(form.preview(f.project.tree()), Err(Issue::MissingColumn));
 }
@@ -320,7 +317,7 @@ fn editing_keeps_the_metadata_the_user_gave_to_an_output() {
     let f = fixture();
     let series = series(&f);
     let mut project = f.project;
-    let mut form = AnalysisForm::new(&Preset::BaselineLine, series, false);
+    let mut form = AnalysisForm::new(&Preset::BaselineLine, series);
     form.setup.baseline.points = vec![(0.0, 1.0), (20.0, 41.0)];
     let id = project
         .add_calculation(form.draft(project.tree()).unwrap())
@@ -348,13 +345,13 @@ fn editing_keeps_the_metadata_the_user_gave_to_an_output() {
 fn preview_gestures_write_into_the_active_family() {
     let f = fixture();
     // Line through two points: the third replaces the oldest.
-    let mut form = AnalysisForm::new(&Preset::BaselineLine, series(&f), false);
+    let mut form = AnalysisForm::new(&Preset::BaselineLine, series(&f));
     for p in [(1.0, 1.0), (2.0, 2.0), (3.0, 3.0)] {
         form.add_point(p.0, p.1);
     }
     assert_eq!(form.setup.baseline.points, vec![(2.0, 2.0), (3.0, 3.0)]);
     // Anchors: sorted by X.
-    let mut form = AnalysisForm::new(&Preset::BaselineAnchors, series(&f), false);
+    let mut form = AnalysisForm::new(&Preset::BaselineAnchors, series(&f));
     form.add_point(5.0, 1.0);
     form.add_point(1.0, 2.0);
     assert_eq!(form.setup.baseline.points, vec![(1.0, 2.0), (5.0, 1.0)]);
@@ -362,7 +359,7 @@ fn preview_gestures_write_into_the_active_family() {
     assert!(!form.remove_near(9.0, 0.5), "too far");
     assert_eq!(form.setup.baseline.points, vec![(1.0, 2.0)]);
     // Zones: bounds put back in order, an empty zone is ignored.
-    let mut form = AnalysisForm::new(&Preset::BaselinePolynomial, series(&f), false);
+    let mut form = AnalysisForm::new(&Preset::BaselinePolynomial, series(&f));
     form.add_zone(8.0, 2.0);
     form.add_zone(4.0, 4.0);
     assert_eq!(form.setup.baseline.zones, vec![(2.0, 8.0)]);
@@ -371,12 +368,12 @@ fn preview_gestures_write_into_the_active_family() {
         "a zone is removed by a point inside it"
     );
     // Fit range: only one.
-    let mut form = AnalysisForm::new(&Preset::Fit(Model::Linear), series(&f), false);
+    let mut form = AnalysisForm::new(&Preset::Fit(Model::Linear), series(&f));
     form.add_zone(1.0, 3.0);
     form.add_zone(5.0, 9.0);
     assert_eq!(form.setup.fit.range, Some((5.0, 9.0)));
     // Peaks: sorted positions.
-    let mut form = AnalysisForm::new(&Preset::Peaks, series(&f), false);
+    let mut form = AnalysisForm::new(&Preset::Peaks, series(&f));
     form.add_point(7.0, 1.0);
     form.add_point(3.0, 1.0);
     let centers: Vec<f64> = form.setup.peaks.seeds.iter().map(|s| s.center).collect();
@@ -387,7 +384,7 @@ fn preview_gestures_write_into_the_active_family() {
 fn the_natural_tool_follows_the_family() {
     use stokesforge_app_state::analysis::PreviewTool;
     let f = fixture();
-    let tool = |preset: Preset| AnalysisForm::new(&preset, series(&f), false).tool;
+    let tool = |preset: Preset| AnalysisForm::new(&preset, series(&f)).tool;
     assert_eq!(tool(Preset::BaselineAnchors), PreviewTool::Points);
     assert_eq!(tool(Preset::BaselinePolynomial), PreviewTool::Zone);
     assert_eq!(tool(Preset::Integrate), PreviewTool::Zone);
@@ -401,7 +398,7 @@ fn the_natural_tool_follows_the_family() {
 fn only_peaks_offer_a_choice_of_gesture() {
     use stokesforge_app_state::analysis::PreviewTool;
     let f = fixture();
-    let choices = |preset: Preset| AnalysisForm::new(&preset, series(&f), false).tool_choices();
+    let choices = |preset: Preset| AnalysisForm::new(&preset, series(&f)).tool_choices();
     assert_eq!(
         choices(Preset::Peaks),
         &[PreviewTool::Points, PreviewTool::Zone]
@@ -415,7 +412,7 @@ fn only_peaks_offer_a_choice_of_gesture() {
     ] {
         assert!(choices(preset.clone()).is_empty(), "{preset:?}");
     }
-    let mut form = AnalysisForm::new(&Preset::Peaks, series(&f), false);
+    let mut form = AnalysisForm::new(&Preset::Peaks, series(&f));
     assert!(form.tool_choices().contains(&form.natural_tool()));
     form.set_kind(stokesforge_analysis::ops::OperationKind::Integrate);
     assert!(
@@ -475,7 +472,7 @@ fn editing_a_weighted_fit_keeps_its_weighting() {
         y: f.y,
         sigma: Some(sigma),
     }];
-    let mut form = AnalysisForm::new(&Preset::Fit(Model::Linear), with_sigma, false);
+    let mut form = AnalysisForm::new(&Preset::Fit(Model::Linear), with_sigma);
     form.setup.fit.weighted = true;
     let id = f
         .project
@@ -490,7 +487,7 @@ fn editing_a_weighted_fit_keeps_its_weighting() {
 #[test]
 fn changing_the_components_keeps_the_shift_settings_at_the_end() {
     let f = fixture();
-    let mut form = AnalysisForm::new(&Preset::Reconvolution, series(&f), false);
+    let mut form = AnalysisForm::new(&Preset::Reconvolution, series(&f));
     let last = form.setup.reconv.spec.params.len() - 1;
     form.setup.reconv.spec.params[last].fixed = true;
     form.setup.reconv.spec.params[last].initial = Some(0.25);
@@ -509,11 +506,10 @@ fn changing_the_components_keeps_the_shift_settings_at_the_end() {
 fn the_preview_is_not_recomputed_for_the_tool_or_the_average() {
     use stokesforge_app_state::analysis::PreviewTool;
     let f = fixture();
-    let form = AnalysisForm::new(&Preset::BaselineLine, series(&f), false);
+    let form = AnalysisForm::new(&Preset::BaselineLine, series(&f));
     let mut other = form.clone();
     other.tool = PreviewTool::Zone;
     other.average = form.average + 3;
-    other.keep_results = !form.keep_results;
     assert!(
         form.same_preview(&other),
         "tool and average do not change the preview"
@@ -544,7 +540,7 @@ fn the_three_exponentials_are_three_distinct_fit_models() {
     ]
     .iter()
     .map(|m| {
-        AnalysisForm::new(&Preset::Fit(m.clone()), Vec::new(), false)
+        AnalysisForm::new(&Preset::Fit(m.clone()), Vec::new())
             .setup
             .fit
             .param_count()
@@ -556,14 +552,14 @@ fn the_three_exponentials_are_three_distinct_fit_models() {
 #[test]
 fn the_center_window_of_the_peaks_reaches_the_operation_and_comes_back() {
     let f = fixture();
-    let mut form = AnalysisForm::new(&Preset::Peaks, series(&f), false);
+    let mut form = AnalysisForm::new(&Preset::Peaks, series(&f));
     form.setup.peaks.center_window = Some(0.75);
     let Some(Operation::Peaks { spec, .. }) = form.operation() else {
         panic!("a peaks operation is expected");
     };
     assert_eq!(spec.center_window, Some(0.75));
     let op = form.operation().unwrap();
-    let mut reopened = AnalysisForm::new(&preset_of(&op), series(&f), false);
+    let mut reopened = AnalysisForm::new(&preset_of(&op), series(&f));
     reopened.setup.load(&op);
     assert_eq!(reopened.setup.peaks.center_window, Some(0.75));
     // Witness: without a window, the positions stay free.
@@ -611,7 +607,6 @@ fn auto_fills_the_starting_values_of_a_free_model_from_the_data() {
             formula: "a*x + b".into(),
         }),
         series(&f),
-        false,
     );
     let xs: Vec<f64> = (0..50).map(f64::from).collect();
     let ys: Vec<f64> = xs.iter().map(|x| 300.0 * x + 40.0).collect();
@@ -660,7 +655,7 @@ fn every_builtin_model_formula_compiles_in_typst() {
 fn handles_expose_points_edges_and_seeds_and_move_them() {
     let f = fixture();
     // Anchors: X and Y move, the points stay sorted.
-    let mut form = AnalysisForm::new(&Preset::BaselineAnchors, series(&f), false);
+    let mut form = AnalysisForm::new(&Preset::BaselineAnchors, series(&f));
     form.add_point(1.0, 2.0);
     form.add_point(5.0, 1.0);
     let handles = form.handles();
@@ -672,7 +667,7 @@ fn handles_expose_points_edges_and_seeds_and_move_them() {
     assert!(!form.move_handle(HandleSlot::Point(0), f64::NAN, 1.0));
 
     // Zones: two bounds per zone, never crossed nor reduced to a point.
-    let mut form = AnalysisForm::new(&Preset::BaselinePolynomial, series(&f), false);
+    let mut form = AnalysisForm::new(&Preset::BaselinePolynomial, series(&f));
     form.add_zone(2.0, 8.0);
     let edge = |e| HandleSlot::Edge(RangeSet::BaselineZones, 0, e);
     assert_eq!(form.handles().len(), 2);
@@ -690,16 +685,16 @@ fn handles_expose_points_edges_and_seeds_and_move_them() {
     );
 
     // Integral, fit, peaks: ranges and positions.
-    let mut form = AnalysisForm::new(&Preset::Integrate, series(&f), false);
+    let mut form = AnalysisForm::new(&Preset::Integrate, series(&f));
     form.add_zone(1.0, 3.0);
     assert!(form.move_handle(HandleSlot::Edge(RangeSet::Integrate, 0, Edge::Hi), 6.0, 0.0));
     assert_eq!(form.setup.integrate.ranges, vec![(1.0, 6.0)]);
-    let mut form = AnalysisForm::new(&Preset::Fit(Model::Linear), series(&f), false);
+    let mut form = AnalysisForm::new(&Preset::Fit(Model::Linear), series(&f));
     assert!(form.handles().is_empty(), "no range, no handle");
     form.add_zone(1.0, 3.0);
     assert!(form.move_handle(HandleSlot::Edge(RangeSet::Fit, 0, Edge::Lo), 0.5, 0.0));
     assert_eq!(form.setup.fit.range, Some((0.5, 3.0)));
-    let mut form = AnalysisForm::new(&Preset::Peaks, series(&f), false);
+    let mut form = AnalysisForm::new(&Preset::Peaks, series(&f));
     form.add_point(3.0, 1.0);
     form.add_point(7.0, 1.0);
     assert!(form.move_handle(HandleSlot::Seed(0), 9.0, 0.0));
@@ -710,7 +705,7 @@ fn handles_expose_points_edges_and_seeds_and_move_them() {
 #[test]
 fn constant_single_point_or_zone_and_exact_reopening() {
     let f = fixture();
-    let mut form = AnalysisForm::new(&Preset::BaselineConstant, series(&f), false);
+    let mut form = AnalysisForm::new(&Preset::BaselineConstant, series(&f));
     assert!(form.operation_for(false).is_none());
     form.add_point(3.0, 7.0);
     form.add_point(8.0, 17.0);
@@ -725,7 +720,7 @@ fn constant_single_point_or_zone_and_exact_reopening() {
             ..
         }
     ));
-    let mut restored = AnalysisForm::new(&preset_of(&operation), series(&f), false);
+    let mut restored = AnalysisForm::new(&preset_of(&operation), series(&f));
     restored.setup.load(&operation);
     assert_eq!(restored.operation_for(false), Some(operation));
     form.setup.baseline.shape = BaselineShape::ConstantZone;
@@ -744,7 +739,7 @@ fn constant_single_point_or_zone_and_exact_reopening() {
 #[test]
 fn changing_the_constant_shape_keeps_the_anchors_and_the_zones() {
     let f = fixture();
-    let mut form = AnalysisForm::new(&Preset::BaselineAnchors, series(&f), false);
+    let mut form = AnalysisForm::new(&Preset::BaselineAnchors, series(&f));
     for (x, y) in [(1.0, 3.0), (2.0, 5.0), (3.0, 7.0)] {
         form.add_point(x, y);
     }
@@ -815,7 +810,7 @@ fn a_smoothing_form_keeps_an_odd_window_and_round_trips() {
         .kinds()
         .contains(&OperationKind::Smooth));
 
-    let mut form = AnalysisForm::new(&Preset::SmoothSavitzkyGolay, series(&f), true);
+    let mut form = AnalysisForm::new(&Preset::SmoothSavitzkyGolay, series(&f));
     assert_eq!(form.kind, OperationKind::Smooth);
     form.setup.smooth.set_points(10);
     assert_eq!(form.setup.smooth.points, 11, "an even window is raised");
@@ -862,7 +857,7 @@ fn a_smoothing_form_keeps_an_odd_window_and_round_trips() {
     assert_eq!(again.setup.smooth.points, 9);
 
     // Smoothing can replace the data, like a correction.
-    let fresh = AnalysisForm::new(&Preset::SmoothMedian, series(&f), false);
+    let fresh = AnalysisForm::new(&Preset::SmoothMedian, series(&f));
     assert_eq!(fresh.replacement_disabled(f.project.tree()), None);
 }
 
@@ -872,7 +867,7 @@ fn a_smoothing_form_keeps_an_odd_window_and_round_trips() {
 fn the_custom_model_field_has_a_reason_exactly_when_the_model_is_refused() {
     let f = fixture();
     let field_issue = |model: Model| {
-        let mut form = AnalysisForm::new(&Preset::Fit(Model::Linear), series(&f), false);
+        let mut form = AnalysisForm::new(&Preset::Fit(Model::Linear), series(&f));
         form.setup.fit.set_model(model);
         form.model_field_issue()
     };
@@ -929,7 +924,6 @@ fn a_stored_fit_with_an_out_of_range_number_reopens_refused() {
                 aux: None,
                 outputs: vec![],
                 results: vec![],
-                keep_results: true,
                 auto_recalc: false,
                 low_r2_dialog: false,
             })

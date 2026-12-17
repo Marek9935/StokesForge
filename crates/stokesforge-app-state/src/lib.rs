@@ -65,6 +65,7 @@ pub mod preferences;
 pub mod quantities;
 pub mod r_squared;
 pub mod recovery;
+pub mod result_table;
 pub mod selection;
 pub mod spring_load;
 pub mod startup;

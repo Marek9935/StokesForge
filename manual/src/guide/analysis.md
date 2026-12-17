@@ -69,7 +69,7 @@ The wheel alone does nothing. The method chooses the tool for you: zones for **P
 
 ### Computed values
 
-Under the preview, the window lists the computed values: areas, fit parameters, R² and so on. A value is shown with its standard error, for example `12.346 ± 0.052`. Hover a value to see it with full precision. While the pointer is over a value, <kbd>Ctrl</kbd>+<kbd>C</kbd> copies the exact number, with a decimal point and without unit or uncertainty.
+Under the settings, the **Results** zone lists the computed values: areas, fit parameters, R² and so on, with the standard error in its own **±** column. Values are shown without unit. Hover a value to see it with full precision. To copy, see the gestures below.
 
 Warnings appear above the values. The warnings you may meet are:
 
@@ -96,13 +96,24 @@ Rows without a valid X, Y or error value are ignored, and the window says how ma
 
 ## Output settings
 
-The **Output** block decides what is written and how the analysis is kept.
+The **Output** block decides what is written and how the analysis is kept. **Create** (or **Update**) always keeps the computed values, which you find again in the [Results pane](#the-results-pane) and, for one column, in the [Results row of its header](#the-results-of-a-column); closing the window without it keeps nothing.
+
+### The results zone
+
+Under the preview, the window shows the computed values live, in the **Results** zone: one line per value (name, value, and its **±** uncertainty in its own column), with one column per series. A series that is still being computed shows **Calculating…**; the window stays usable. Below the table, the inputs used (the series, the reference column, the ranges) are plain text lines you can copy. Corrections, baselines and smoothing show no zone, only their warnings.
+
+To copy:
+
+- Select with the mouse, as in any text. The tabs between the cells are kept, so the selection pastes as a table in Excel.
+- Double-click a value, or click the copy icon right of it (**Copy the exact value**): the number alone, with a dot and all its digits, without unit or uncertainty. The icon darkens while you hold the click.
+- **Copy All**, at the top right of the table, copies the headers and the exact values. It pastes as a real table in Excel and Word.
+
+A value keeps at most 6 significant digits, and its uncertainty is rounded to the same decimal.
 
 | Setting | Effect |
 |---|---|
 | **New column** / **Replace original data** | Corrections and smoothing only. See [Replacing the original data](#replacing-the-original-data). |
 | **Add to graph** | Plots the new columns on the graph that shows the curve, in the same undo step. Only shown when a graph plots the curve. If several graphs plot it, a list lets you choose. |
-| **Show** / **Keep in Results** | **Show** writes the columns only. **Keep in Results** also keeps the computed values in the [Results pane](#the-results-pane). Each analysis remembers your last choice. An analysis you have never run starts on the choice set in **File ▸ Preferences… ▸ General ▸ Values**. |
 | **Recalculate automatically** | Recalculates the columns whenever the source data change. When off, the columns are marked out of date instead. |
 | **Warn when R² is low** | Opens a dialog after the calculation when the R² of a fit is below 0.6. |
 
@@ -212,7 +223,7 @@ Settings:
 - **Write the cumulative integral**: writes a column with the running integral.
 - **Write the normalized integral**: writes the curve divided by the total area.
 
-The values shown are **Area 1**, **Area 1: from**, **Area 1: to** and so on for each range, then **Total area**. The area carries the product of the units of X and Y when both columns have a unit. The edges of a range are interpolated on the curve.
+The values shown are **Area 1**, **Area 1: from**, **Area 1: to** and so on for each range, then **Total area**. The edges of a range are interpolated on the curve.
 
 To use the area inside a column formula, for instance to normalize a spectrum to its area, write `integral(B)` (or `integral(B, 300, 400)` for a range) in the **F(x)=** row: it gives the same result as this tool with the area down to zero. See [Values of a whole column](projects-and-workbooks.md#values-of-a-whole-column).
 
@@ -396,15 +407,21 @@ Inserting or deleting rows in the source sheet also marks a result out of date w
 
 Creating, editing and deleting an analysis are steps of the history. <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes them. The entries read, for example, **Add Fit Calculation**, **Edit Fit Calculation** and **Delete Fit Calculation**. A recalculation is not a step of its own: it follows the data.
 
+## The results of a column
+
+To see every result attached to one column, show the **Results** row of the sheet header (see [Header rows](projects-and-workbooks.md#header-rows)). Its cell holds the name of the latest calculation of the column, followed by **+N** when N other calculations concern it. Click the cell: the **Results of** window opens, with one titled block per calculation, the newest on top. Each block shows the method, the inputs used (series, reference column, ranges) and the table of values (name, value, its **±** in its own column, one column per series). **Copy All** at the bottom copies every block, headers included, as text and as an HTML table that Excel and Word paste as tables; the numbers are exact and written with a dot. A calculation from an older file that holds no values says so and offers **Recalculate**.
+
+Only one such window is open at a time: clicking the Results cell of another column shows that column in the same window.
+
 ## The Results pane
 
-When an analysis was created with **Keep in Results**, or when original data were replaced, a **Results** pane appears under the sheet. It is collapsed by default, as a banner with the count, for example **Results (3)**. Use the arrow (<img class="icon" src="../images/icons/caret-right.neutral.svg" alt=""> **Show the results**, <img class="icon" src="../images/icons/caret-down.neutral.svg" alt=""> **Hide the results**) to show or hide it.
+When a workbook holds an analysis that produces values (fit, integral, peaks, reconvolution, deconvolution), or when original data were replaced, a **Results** pane appears under the sheet. Corrections, baselines and smoothing are not listed, except for the **Restore Original Data** entry of a correction that replaced original data. It is collapsed by default, as a banner with the count, for example **Results (3)**. Use the arrow (<img class="icon" src="../images/icons/caret-right.neutral.svg" alt=""> **Show the results**, <img class="icon" src="../images/icons/caret-down.neutral.svg" alt=""> **Hide the results**) to show or hide it.
 
-When open, the pane has a list of analyses on the left and the detail on the right. The detail has one row per series and one column per value. The buttons **This sheet** and **Workbook** choose whether the list shows the current sheet or the whole workbook.
+When open, the pane has a list of analyses on the left and the detail on the right. The detail is laid out like the results zone of the analysis window: one row per value, one column per series, each followed by its **±** column when it has an uncertainty; the R² of a fit comes first. It shows the main values only: R² and parameters of a fit, areas and their bounds, center and height of each peak, the decay times and amplitudes of a lifetime. **Details** shows every value. The values use the same copy gestures as the results zone, and **Copy All** copies the table as shown. The buttons **This sheet** and **Workbook** choose whether the list shows the current sheet or the whole workbook.
 
 Each row of the list names the method and the place where it ran. An out-of-date analysis is marked `(out of date)`. For the selected analysis, the pane has **Edit Calculation…**, **Recalculate** and **Delete Calculation…**, which do the same as the column menu. For a correction that replaced original data, it shows the settings, the reference used (**Reference: …**) and the button **Restore Original Data**.
 
-If nothing is kept yet, the pane says **No kept results here. Run a calculation from the Analysis menu**.
+If nothing is listed yet, the pane says **No results here. Run a calculation from the Analysis menu**. A calculation from an older file that holds no values says **This calculation holds no values yet. Use Recalculate to fill them.**; **Recalculate** is then available even when the calculation is up to date.
 
 ## Scripting
 

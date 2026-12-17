@@ -671,7 +671,6 @@ mod startup_tests {
                     data: vec![0.0, 1.0],
                 }],
                 results: vec![SeriesResult::default()],
-                keep_results: true,
                 auto_recalc: false,
                 low_r2_dialog: false,
             })

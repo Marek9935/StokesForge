@@ -183,7 +183,6 @@ fn write_file_with_a_damaged_calculation(path: &std::path::Path) {
                 data: vec![0.0, 1.0],
             }],
             results: vec![SeriesResult::default()],
-            keep_results: true,
             auto_recalc: false,
             low_r2_dialog: false,
         })

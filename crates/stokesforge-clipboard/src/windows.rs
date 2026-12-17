@@ -31,11 +31,23 @@ pub(crate) fn offer(representations: &[Representation]) -> Result<(), ClipboardE
     let mut last_error = None;
     for rep in representations {
         let name = windows_format_name(rep.mime);
-        let Some(format) = raw::register_format(name) else {
+        // Text is `CF_UNICODETEXT`; HTML is `HTML Format` with its header (#564).
+        let (format, bytes) = match rep.mime {
+            crate::mime::TEXT_PLAIN => (
+                std::num::NonZeroU32::new(13), // CF_UNICODETEXT
+                crate::utf16_nul(&String::from_utf8_lossy(&rep.bytes)),
+            ),
+            crate::mime::TEXT_HTML => (
+                raw::register_format(name),
+                crate::cf_html(&String::from_utf8_lossy(&rep.bytes)),
+            ),
+            _ => (raw::register_format(name), rep.bytes.to_vec()),
+        };
+        let Some(format) = format else {
             last_error = Some(format!("could not register the {name} format"));
             continue;
         };
-        match raw::set_without_clear(format.get(), &rep.bytes) {
+        match raw::set_without_clear(format.get(), &bytes) {
             Ok(()) => offered += 1,
             Err(err) => last_error = Some(format!("could not set {name}: {err}")),
         }

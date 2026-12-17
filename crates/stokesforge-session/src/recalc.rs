@@ -996,7 +996,6 @@ struct CalcDefinition {
     series: Vec<SeriesRef>,
     aux: Option<AuxRef>,
     auto_recalc: bool,
-    keep_results: bool,
     outputs: Vec<(NodeId, Option<u64>)>,
 }
 
@@ -1016,7 +1015,6 @@ fn calc_fingerprint(project: &Project, calc: &Calculation) -> Result<CalcFingerp
             series: calc.series.clone(),
             aux: calc.aux.clone(),
             auto_recalc: calc.auto_recalc,
-            keep_results: calc.keep_results,
             outputs: calc
                 .outputs
                 .iter()
