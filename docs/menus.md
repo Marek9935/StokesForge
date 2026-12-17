@@ -31,8 +31,8 @@ An empty section disappears with its separators.
 5. **Delete**: Clear, Delete…
 6. **Output**: Export ▸.
 7. **Properties…**, always last, a direct action that opens the existing window
-   on the target's page. One exception, in the Graph menu only: **Update Base**
-   (#634) follows Properties as a discreet last entry, greyed while the graph's
+   on the target's page. No exception: in the Graph menu, **Update Base** (#634)
+   sits in its own section just before Properties, greyed while the graph's
    stored defaults are the current ones.
 
 ## Rules

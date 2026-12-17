@@ -771,12 +771,7 @@ impl StokesForgeApp {
                     });
                 });
             });
-            sections.section(ui, true, |ui| {
-                ui.menu_button(tr!("menu-properties"), |ui| {
-                    graph_properties_menu(ui, graph, actions);
-                });
-            });
-            // The last entry, discreet (#634): greyed while the graph's stored
+            // Discreet entry just before Properties, which stays last (#634): greyed while the graph's stored
             // defaults are the software's current ones.
             sections.section(ui, true, |ui| {
                 if ui
@@ -788,6 +783,11 @@ impl StokesForgeApp {
                     actions.push(Action::UpdateBase { graph });
                     ui.close();
                 }
+            });
+            sections.section(ui, true, |ui| {
+                ui.menu_button(tr!("menu-properties"), |ui| {
+                    graph_properties_menu(ui, graph, actions);
+                });
             });
         })
         .response
