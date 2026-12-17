@@ -1440,7 +1440,8 @@ interpreter the user picked.
    repository, `vendor/uv/uv[.exe]` (a path fixed at compile time, used if the
    file exists). `scripts/uv-vendor.sh` downloads the release pinned in
    `vendor/uv/lock.env` (version and sha256 per platform) into `vendor/uv/`,
-   ignored by git; run it once per checkout (a worktree needs its own run).
+   ignored by git; run it once per checkout (a worktree needs its own run;
+   `scripts/try.sh` runs it itself when the checkout has none).
 2. **What the extension needs** is its PEP 723 `# /// script` block
    (`requires-python`, `dependencies`), read with the anchoring of PEP 723's
    reference (a whole line opens the block, the last `# ///` of the run of
