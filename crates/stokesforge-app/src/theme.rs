@@ -268,6 +268,27 @@ pub fn drop_target_stroke() -> egui::Stroke {
     egui::Stroke::new(2.5, Color32::from_rgb(70, 150, 230))
 }
 
+/// The frame of the **pick mode** (#630), painted on the border of the whole
+/// workspace of the main window and of every detached window, like
+/// [`drop_target_stroke`] and, like it, used for nothing else: a violet (red and
+/// blue high, green low), no other colour of the theme sits there. The frame says
+/// "the next click picks a column"; it flashes when a gesture is refused.
+pub fn pick_mode_stroke() -> egui::Stroke {
+    egui::Stroke::new(3.0, Color32::from_rgb(150, 70, 220))
+}
+
+/// Fill of the column selected in the pick mode (#630): the pick colour, light.
+pub fn pick_selected_fill() -> Color32 {
+    let c = pick_mode_stroke().color;
+    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 70)
+}
+
+/// Fill of the acceptable column under the pointer in the pick mode (#630).
+pub fn pick_hover_fill() -> Color32 {
+    let c = pick_mode_stroke().color;
+    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 28)
+}
+
 /// Edge bands of a graph while columns are dragged over it (#357): dropping
 /// there creates a new cell beside the nearest one. The stroke outlines the
 /// band; the fill marks the band under the pointer.
@@ -684,6 +705,21 @@ mod tests {
             color,
             r_squared_color(stokesforge_app_state::r_squared::RSquaredLevel::Red, false)
         );
+    }
+
+    /// The pick frame (#630) is a violet of its own: red and blue dominant over
+    /// green, and not the colour of the drop frame, the accent or an error.
+    #[test]
+    fn the_pick_mode_stroke_is_a_violet_of_its_own() {
+        let color = pick_mode_stroke().color;
+        assert!(
+            color.r() > color.g() && color.b() > color.g() && color.b() > color.r(),
+            "violet: blue over red over green"
+        );
+        assert_ne!(color, drop_target_stroke().color);
+        assert_ne!(color, ACCENT);
+        assert_ne!(color, field_refused_color());
+        assert_ne!(pick_selected_fill().a(), 255, "the column stays readable");
     }
 
     /// The R² red (#288) is a token apart: distinct from that of field

@@ -364,6 +364,25 @@ fn input_block(rows: &mut Form<'_>, form: &mut AnalysisForm, tree: &Tree) {
     }
 }
 
+/// What the "Pick in Workbook" button takes from the field beside it.
+const PICK_BUTTON_ROOM: f32 = 125.0;
+
+fn pick_request_id() -> egui::Id {
+    egui::Id::new("stokesforge_analysis_pick_request")
+}
+
+/// The button of the auxiliary-column field asks for the pick mode; the window
+/// turns it into [`Action::StartAuxPick`] once its form is no longer borrowed.
+fn request_pick(ctx: &egui::Context) {
+    ctx.data_mut(|data| data.insert_temp(pick_request_id(), true));
+}
+
+/// Takes the request of [`request_pick`], once.
+pub(super) fn take_pick_request(ctx: &egui::Context) -> bool {
+    ctx.data_mut(|data| data.remove_temp::<bool>(pick_request_id()))
+        .unwrap_or(false)
+}
+
 /// The selector of the auxiliary column (Reference / Response), at the top of
 /// the family block, under "Analysis type" (#252). A text field takes a column
 /// of any workbook by its Origin path (`[Book2]Sheet1!B`), and a drop-down
@@ -390,7 +409,7 @@ fn aux_block(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: &
         let edited = field_state::edit_text_hinted(
             ui,
             id.with("aux_text"),
-            (ui.available_width() - 36.0).max(theme::FIELD_WIDTH_MEDIUM),
+            (ui.available_width() - 36.0 - PICK_BUTTON_ROOM).max(100.0),
             &shown,
             &tr!("analysis-field-path-hint"),
             |text| match aux_by_path(tree, &series, editing, text) {
@@ -413,6 +432,14 @@ fn aux_block(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: &
                     }
                 }
             });
+        // Browse the project and click the column (#630): the window steps aside.
+        if ui
+            .button(tr!("analysis-pick-button"))
+            .on_hover_text(tr!("analysis-pick-button", "hint"))
+            .clicked()
+        {
+            request_pick(ui.ctx());
+        }
     });
     if let Some(aux) = picked {
         form.aux = Some(aux);

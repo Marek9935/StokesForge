@@ -119,6 +119,11 @@ impl StokesForgeApp {
     /// panel whose window registered itself needs one pass of that window to
     /// leave egui: it is woken once ([`Self::wake_released_windows`]).
     pub(super) fn set_panel_detached(&mut self, kind: PanelKind, detached: bool) {
+        // The pick mode (#630) gives the windows back as they were.
+        if self.state.picking() {
+            self.state.note_pick_refusal();
+            return;
+        }
         match kind {
             PanelKind::Project => self.pm_detached = detached,
             PanelKind::Object => self.om_detached = detached,
@@ -254,6 +259,10 @@ impl StokesForgeApp {
         // The dialog is the application's: seen at once, not at the next root
         // pass.
         super::window_band::publish_dialog(&ctx, self.state.open_dialog());
+        // The pick mode (#630): Esc ends it, before any key reader.
+        if let Some(action) = self.pick_pass_start(&ctx) {
+            self.apply_pass_actions(&ctx, viewport, vec![action], Vec::new(), true);
+        }
         super::window_band::stop_keys(&ctx);
         super::shortcuts::refuse_quit_in_detached(&ctx);
         if kind == PanelKind::Project {
@@ -280,6 +289,7 @@ impl StokesForgeApp {
         }
         super::page_layout::note_field_focus(&ctx);
         super::window_band::paint(&ctx);
+        super::pick_mode::paint_frame(&ctx, &self.state);
     }
 
     /// Paints the panel with the function of the docked one and collects the
@@ -333,7 +343,7 @@ impl StokesForgeApp {
         // Windows opened or closed by a click in the tree: the same application
         // of the requests as the root's, after the painting.
         self.apply_window_requests(&ctx, opened, Vec::new(), closed);
-        if reattach {
+        if reattach && !super::pick_mode::refuse_window_gesture(&ctx) {
             self.panel_windows[panel_index(kind)].reattach = true;
         }
         let after = self.panels_view();

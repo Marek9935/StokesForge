@@ -163,13 +163,26 @@ Check **Write the baseline** to also write the baseline itself in a column. This
 A reference correction combines your data with a reference curve, such as a blank or the spectral response of a detector. The window title of this family is **Reference**.
 
 1. Select the Y columns to correct and choose **Analysis ▸ Data Manipulation ▸ Reference Correction…**.
-2. In **Reference column**, choose the column that holds the reference. The list shows the other Y columns of the workbook. To use a column of another workbook or folder, type its path in the field, for example `[Book2]Sheet1!B` (or `/Lab/[Book2]Sheet1!B`), and press Enter. A column that cannot be used (an X column, a text column, an empty column, one of the analysed series, a result of this calculation) is refused with the reason, and the previous choice stays. A reference from another workbook is shown by its path.
+2. In **Reference column**, choose the column that holds the reference. The list shows the other Y columns of the workbook. To use a column of another workbook or folder, type its path in the field, for example `[Book2]Sheet1!B` (or `/Lab/[Book2]Sheet1!B`), and press Enter. A column that cannot be used (an X column, a text column, an empty column, one of the analysed series, a result of this calculation) is refused with the reason, and the previous choice stays. A reference from another workbook is shown by its path. To browse instead of typing, press **Pick in Workbook** beside the field (see [Picking a column in a workbook](#picking-a-column-in-a-workbook)).
 3. Choose the operation: **Divide** (`y / reference`), **Multiply** (`y × reference`) or **Subtract** (`y − reference`).
 4. Press **Create**.
 
 The reference is interpolated linearly on the X values of your data. Where your data lie outside the X range of the reference, the corrected cell stays empty: StokesForge does not extend a measurement it does not have. The window counts these points as **Points outside the reference**. An empty cell in the middle of the reference is bridged by interpolation and reported in a warning.
 
 The analysis keeps its own copy of the reference values, shown as `copy of <name>`. The copy is taken when you create the analysis.
+
+### Picking a column in a workbook
+
+**Pick in Workbook**, beside the **Reference column** field (and the **Instrument response** field of Reconvolution and Direct Deconvolution), hides the analysis window so you can browse the project and choose the column by clicking it.
+
+- A violet frame appears around the main window and around every detached window. A small hint in the bottom right corner of the main window says what to pick.
+- Browse as usual: double-click a workbook in the Project Manager to open it, switch window or sheet tabs, scroll, move or resize windows. Windows can be docked or detached.
+- Click a column, its letter, a header row or a cell: the whole column is highlighted and its name appears in the hint. Press **Use This Column** to confirm. A **double-click on the column letter** picks the column at once.
+- A column that cannot be used is not highlighted. Hover over it to read the reason; clicking it does nothing.
+- Press **Esc** (in any window) to cancel. The analysis window comes back unchanged.
+- While you pick, nothing can be edited: typing, undo, drops, menus that change the project, deleting, detaching and closing windows are refused, and the frame flashes.
+
+When you confirm or cancel, the windows are put back as they were: the workbooks you opened to browse close again, the active window and the sheet shown by each workbook return. The position of the scroll bars inside a sheet is not restored.
 
 ### Smoothing
 
@@ -319,7 +332,7 @@ The output block lets you add **Write one column per peak** (the peaks and the b
 **Reconvolution** analyses a decay measured with an instrument response function (IRF), for example a fluorescence lifetime. It fits a sum of exponentials convolved with the response.
 
 1. Choose **Analysis ▸ Peaks and Deconvolution ▸ Reconvolution…**.
-2. In **Instrument response**, choose the column that holds the measured response, from the list of the workbook or by typing its path (`[Book2]Sheet1!B`) when it sits in another workbook or folder. A column that cannot be used is refused with the reason.
+2. In **Instrument response**, choose the column that holds the measured response, from the list of the workbook by typing its path (`[Book2]Sheet1!B`) when it sits in another workbook or folder, or with **Pick in Workbook** (see [Picking a column in a workbook](#picking-a-column-in-a-workbook)). A column that cannot be used is refused with the reason.
 3. Set the number of **Exponentials** (1 to 4).
 4. Set the **Response shift** and check **Fit the shift** if it should be fitted.
 5. Adjust the starting values in the table, then press **Create**.
@@ -330,7 +343,7 @@ Beyond the usual statistics, the window gives **τ (amplitude-weighted)** and **
 
 ### Direct deconvolution
 
-**Direct Deconvolution** recovers the signal before the instrument response, without a model. Choose the **Instrument response** column (from the list of the workbook, or by typing its path such as `[Book2]Sheet1!B` for a column of another workbook or folder), then an algorithm.
+**Direct Deconvolution** recovers the signal before the instrument response, without a model. Choose the **Instrument response** column (from the list of the workbook, or by typing its path such as `[Book2]Sheet1!B` for a column of another workbook or folder, or **Pick in Workbook** to click it, see [Picking a column in a workbook](#picking-a-column-in-a-workbook)), then an algorithm.
 
 | Algorithm | Setting |
 |---|---|

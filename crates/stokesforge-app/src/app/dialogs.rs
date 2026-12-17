@@ -90,6 +90,16 @@ pub(super) const FOOTER_BUTTON_SIZE: egui::Vec2 = egui::vec2(84.0, 24.0);
 /// Duration of a blocked-click alert ([`modal_dialog`]): two pulses.
 const MODAL_FLASH_SECONDS: f64 = 0.6;
 
+/// The strength (0 to 1) of the blocked-click flash `elapsed` seconds after it
+/// started, `None` once it is over: two pulses over [`MODAL_FLASH_SECONDS`]. Shared
+/// with the frame of the pick mode (#630), which flashes the same way when a
+/// gesture is refused.
+pub(super) fn flash_intensity(elapsed: f64) -> Option<f64> {
+    (elapsed < MODAL_FLASH_SECONDS).then(|| {
+        0.5 * (1.0 - (std::f64::consts::TAU * elapsed / (MODAL_FLASH_SECONDS / 2.0)).cos())
+    })
+}
+
 /// Number of widgets the initial focus (S-F9) walks through at most before
 /// giving up.
 const FOCUS_WALK_STEPS: u8 = 32;
@@ -1049,12 +1059,8 @@ fn dialog_frame(
     let flash = ctx
         .data(|data| data.get_temp::<f64>(flash_id))
         .map(|start| now - start)
-        .filter(|elapsed| *elapsed < MODAL_FLASH_SECONDS)
-        .map(|elapsed| {
-            ctx.request_repaint();
-            // Two pulses over the duration: 0 → 1 → 0, twice.
-            0.5 * (1.0 - (std::f64::consts::TAU * elapsed / (MODAL_FLASH_SECONDS / 2.0)).cos())
-        });
+        .and_then(flash_intensity)
+        .inspect(|_| ctx.request_repaint());
 
     let error = ctx
         .data(|data| data.get_temp::<Option<String>>(dialog_error_id()))

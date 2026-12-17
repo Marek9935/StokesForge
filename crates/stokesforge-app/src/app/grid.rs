@@ -2173,38 +2173,53 @@ pub(super) fn grid_contents(
 
     paint_formula_help_icon(ui, actions, sheet, &extents);
 
-    // The free area after the last column exists only when the last column is
-    // painted: otherwise the right spacer covers the viewport.
-    grid_blank_column_target(
-        ui,
-        actions,
-        sheet,
-        grid_rect,
-        last_column_right(&window, &extents, grid_rect.left()),
-    );
-    let beyond = (
-        window.start.checked_sub(1).map(|index| column_ids[index]),
-        column_ids.get(window.end).copied(),
-    );
-    grid_column_drag_source(ui, state, sheet, grid_rect, &extents, beyond);
-    grid_row_drag_source(
-        ui,
-        state,
-        sheet,
-        (grid_rect.right(), grid_rect.top() + header_height),
-        grid_rect.bottom(),
-        &extents,
-        &row_extents,
-    );
-    grid_keyboard(
-        ui,
-        state,
-        actions,
-        sheet,
-        grid_rect,
-        focus_anchor,
-        was_editing,
-    );
+    if state.picking() {
+        // The pick mode (#630): one surface over the table takes every click,
+        // so that a column is picked and nothing is selected, edited, resized or
+        // dragged. No keyboard either: typing would start an entry.
+        super::pick_mode::grid_overlay(
+            ui,
+            state,
+            actions,
+            sheet,
+            grid_rect,
+            &extents,
+            HEADER_SUBROW_HEIGHT,
+        );
+    } else {
+        // The free area after the last column exists only when the last column is
+        // painted: otherwise the right spacer covers the viewport.
+        grid_blank_column_target(
+            ui,
+            actions,
+            sheet,
+            grid_rect,
+            last_column_right(&window, &extents, grid_rect.left()),
+        );
+        let beyond = (
+            window.start.checked_sub(1).map(|index| column_ids[index]),
+            column_ids.get(window.end).copied(),
+        );
+        grid_column_drag_source(ui, state, sheet, grid_rect, &extents, beyond);
+        grid_row_drag_source(
+            ui,
+            state,
+            sheet,
+            (grid_rect.right(), grid_rect.top() + header_height),
+            grid_rect.bottom(),
+            &extents,
+            &row_extents,
+        );
+        grid_keyboard(
+            ui,
+            state,
+            actions,
+            sheet,
+            grid_rect,
+            focus_anchor,
+            was_editing,
+        );
+    }
     let geometry = FollowGeometry {
         column_ids: &column_ids,
         widths: &nominal,
@@ -9168,5 +9183,228 @@ mod tests {
         assert_eq!(icon, egui::CursorIcon::Default, "the system cursor stays");
         release_at(&mut bench, from);
         assert!(commands(&bench).iter().all(|c| !c.contains("Cursor")));
+    }
+
+    // --- The pick mode (#630) -----------------------------------------------
+
+    /// A bench in the pick mode: the analysis (a correction) of the first column
+    /// is open and hidden, the second and third columns are acceptable references.
+    fn picking_bench() -> Bench {
+        let mut bench = Bench::new();
+        bench.state.dispatch(Action::OpenAnalysis {
+            preset: stokesforge_app_state::analysis::Preset::Correct,
+            sheet: bench.sheet,
+            columns: vec![bench.columns[0]],
+        });
+        bench.state.dispatch(Action::StartAuxPick);
+        assert!(bench.state.picking());
+        bench.image(Vec::new());
+        bench.image(Vec::new());
+        bench
+    }
+
+    fn letter_of(bench: &Bench, letter: &str) -> String {
+        bench
+            .texts()
+            .into_iter()
+            .find(|text| text.starts_with(&format!("{letter}(")))
+            .unwrap_or_else(|| panic!("no letter {letter} in {:?}", bench.texts()))
+    }
+
+    fn double_click_at(bench: &mut Bench, position: egui::Pos2) {
+        bench.image(vec![egui::Event::PointerMoved(position)]);
+        for _ in 0..2 {
+            for pressed in [true, false] {
+                bench.image(vec![egui::Event::PointerButton {
+                    pos: position,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }]);
+            }
+        }
+        bench.image(Vec::new());
+    }
+
+    /// A click in a column letter or in a cell selects the column for the pick,
+    /// and only that: no grid selection, no entry (#630).
+    #[test]
+    fn while_picking_a_click_selects_the_column_and_nothing_else() {
+        let mut bench = picking_bench();
+        let second = bench.columns[1];
+        let letter = letter_of(&bench, "B");
+        bench.click_on(&letter);
+        assert!(
+            bench.seen.contains(&Action::SelectPickColumn(second)),
+            "letter: {:?}",
+            bench.seen
+        );
+        bench.seen.clear();
+        bench.click_on("202");
+        assert!(
+            bench.seen.contains(&Action::SelectPickColumn(second)),
+            "cell: {:?}",
+            bench.seen
+        );
+        assert!(
+            bench.state.selection(bench.sheet).is_none(),
+            "the grid selected nothing"
+        );
+        assert!(bench.state.editing().is_none());
+        assert!(
+            bench
+                .seen
+                .iter()
+                .all(|a| matches!(a, Action::SelectPickColumn(_))),
+            "{:?}",
+            bench.seen
+        );
+    }
+
+    /// A double click on the letter picks at once; on a cell it only selects.
+    #[test]
+    fn while_picking_a_double_click_on_the_letter_picks_at_once() {
+        let mut bench = picking_bench();
+        let second = bench.columns[1];
+        let letter = letter_of(&bench, "B");
+        let at = bench.center_of(&letter).unwrap();
+        double_click_at(&mut bench, at);
+        assert!(
+            bench.seen.contains(&Action::PickColumnNow(second)),
+            "{:?}",
+            bench.seen
+        );
+        bench.seen.clear();
+        let cell = bench.center_of("202").unwrap();
+        double_click_at(&mut bench, cell);
+        assert!(
+            !bench
+                .seen
+                .iter()
+                .any(|a| matches!(a, Action::PickColumnNow(_))),
+            "{:?}",
+            bench.seen
+        );
+    }
+
+    /// A refused column (here the analysed one) does nothing on click and says
+    /// why on hover; witness: outside the pick mode a click on a letter pushes
+    /// no pick action and selects the column as usual.
+    #[test]
+    fn while_picking_a_refused_column_does_nothing() {
+        let mut bench = picking_bench();
+        let letter = letter_of(&bench, "A");
+        bench.click_on(&letter);
+        assert!(bench.seen.is_empty(), "{:?}", bench.seen);
+        // Witness.
+        let mut normal = Bench::new();
+        let letter = letter_of(&normal, "B");
+        normal.click_on(&letter);
+        assert!(normal
+            .seen
+            .iter()
+            .all(|a| !matches!(a, Action::SelectPickColumn(_))));
+        assert!(normal.state.selection(normal.sheet).is_some());
+    }
+
+    /// The pick colour paints the selected column and the acceptable one under
+    /// the pointer, never a refused one.
+    #[test]
+    fn while_picking_the_selected_column_is_highlighted_and_a_refused_one_is_not() {
+        let mut bench = picking_bench();
+        let fills = |bench: &Bench| -> Vec<egui::Rect> {
+            bench
+                .last_frame
+                .as_ref()
+                .unwrap()
+                .shapes
+                .iter()
+                .filter_map(|painted| match &painted.shape {
+                    egui::Shape::Rect(rect)
+                        if rect.fill == theme::pick_selected_fill()
+                            || rect.fill == theme::pick_hover_fill() =>
+                    {
+                        Some(rect.rect)
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        assert!(fills(&bench).is_empty(), "nothing is selected or hovered");
+        let second = bench.columns[1];
+        bench.state.dispatch(Action::SelectPickColumn(second));
+        bench.image(Vec::new());
+        assert_eq!(fills(&bench).len(), 1, "the selected column");
+        // The pointer over the refused column paints nothing more.
+        let refused = bench.center_of(&letter_of(&bench, "A")).unwrap();
+        bench.image(vec![egui::Event::PointerMoved(refused)]);
+        bench.image(Vec::new());
+        assert_eq!(fills(&bench).len(), 1);
+        // Over an acceptable one it paints the light hover.
+        let third = bench.center_of(&letter_of(&bench, "C")).unwrap();
+        bench.image(vec![egui::Event::PointerMoved(third)]);
+        bench.image(Vec::new());
+        assert_eq!(fills(&bench).len(), 2);
+    }
+
+    /// The frame of the mode is painted in `pick_mode_stroke` while picking and
+    /// not otherwise, and flashes when a gesture is refused.
+    #[test]
+    fn the_pick_frame_is_painted_only_while_picking_and_flashes_on_a_refusal() {
+        let mut bench = picking_bench();
+        // The strokes of the frame layer: the violet frame, then, while it
+        // flashes, a second one over it.
+        let frame_strokes = |bench: &Bench| {
+            bench
+                .last_frame
+                .as_ref()
+                .unwrap()
+                .shapes
+                .iter()
+                .filter(|painted| {
+                    matches!(&painted.shape, egui::Shape::Rect(rect)
+                        if rect.stroke.width == theme::pick_mode_stroke().width)
+                })
+                .count()
+        };
+        let violet = |bench: &Bench| {
+            bench
+                .last_frame
+                .as_ref()
+                .unwrap()
+                .shapes
+                .iter()
+                .any(|painted| {
+                    matches!(&painted.shape, egui::Shape::Rect(rect)
+                    if rect.stroke.color == theme::pick_mode_stroke().color)
+                })
+        };
+        let paint = |bench: &mut Bench| {
+            let (state, context) = (&bench.state, bench.context.clone());
+            let output = frame_in_after(
+                &context,
+                bench.viewport,
+                bench.size,
+                Vec::new(),
+                None,
+                |ui| {
+                    crate::app::pick_mode::paint_frame(ui.ctx(), state);
+                },
+            );
+            bench.last_frame = Some(output);
+        };
+        paint(&mut bench);
+        assert!(violet(&bench));
+        assert_eq!(frame_strokes(&bench), 1, "the frame alone");
+        // A refused gesture: the next paints flash dark red over the frame.
+        bench.state.dispatch(Action::Undo);
+        paint(&mut bench);
+        paint(&mut bench);
+        assert_eq!(frame_strokes(&bench), 2, "the flash is painted over it");
+        // Witness: not picking, no frame.
+        bench.state.dispatch(Action::CancelPick);
+        paint(&mut bench);
+        assert!(!violet(&bench));
+        assert_eq!(frame_strokes(&bench), 0);
     }
 }

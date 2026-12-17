@@ -396,6 +396,10 @@ impl StokesForgeApp {
         // The dialog is the application's: seen at once, not at the next root
         // pass.
         super::window_band::publish_dialog(&ctx, self.state.open_dialog());
+        // The pick mode (#630): Esc ends it, before any key reader.
+        if let Some(action) = self.pick_pass_start(&ctx) {
+            self.apply_pass_actions(&ctx, viewport, vec![action], Vec::new(), true);
+        }
         super::window_band::stop_keys(&ctx);
         super::shortcuts::refuse_quit_in_detached(&ctx);
         begin_file_drop(&ctx);
@@ -414,6 +418,7 @@ impl StokesForgeApp {
         }
         super::page_layout::note_field_focus(&ctx);
         super::window_band::paint(&ctx);
+        super::pick_mode::paint_frame(&ctx, &self.state);
     }
 
     /// Native Wayland (L4): the end of the window's pass. Reattach or Close
@@ -519,7 +524,9 @@ impl StokesForgeApp {
             // size; redrawing once rebuilds the grid with its real rectangle.
             ui.ctx().request_repaint();
         }
-        if ui.ctx().input(|input| input.viewport().close_requested()) {
+        if ui.ctx().input(|input| input.viewport().close_requested())
+            && !super::pick_mode::refuse_window_gesture(ui.ctx())
+        {
             window.close = true;
         }
         let raised = window.reattach || window.close;
@@ -648,10 +655,10 @@ fn apply_window_actions(ui: &mut egui::Ui, window: &mut DetachedBook, frame: Fra
         ui.ctx()
             .send_viewport_cmd(egui::ViewportCommand::Maximized(!is_maximized));
     }
-    if header_actions.detach {
+    if header_actions.detach && !super::pick_mode::refuse_window_gesture(ui.ctx()) {
         window.reattach = true;
     }
-    if header_actions.close {
+    if header_actions.close && !super::pick_mode::refuse_window_gesture(ui.ctx()) {
         window.close = true;
     }
 }

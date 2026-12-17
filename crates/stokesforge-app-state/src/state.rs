@@ -108,6 +108,7 @@ mod import_tocheck;
 mod object_edit;
 mod office_document;
 pub mod office_module;
+pub mod pick;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub use object_edit::object_for_tests;
@@ -951,6 +952,17 @@ pub enum Action {
         x: f64,
         y: f64,
     },
+    /// "Pick in Workbook" (#630): the analysis window steps aside and the
+    /// person clicks the auxiliary column in any workbook.
+    StartAuxPick,
+    /// A click on a column while picking: it is the selection, if acceptable.
+    SelectPickColumn(NodeId),
+    /// "Use This Column": the selection fills the field, the pick ends.
+    ConfirmPick,
+    /// A double click on a column letter while picking: that column, at once.
+    PickColumnNow(NodeId),
+    /// Esc while picking: the pick ends, the analysis window comes back as it was.
+    CancelPick,
     /// Closes the analysis window without saving anything.
     CloseAnalysis,
     /// Commits the analysis window: a new or modified calculation, a single
@@ -4208,6 +4220,10 @@ pub struct AppState {
     results_view: Option<NodeId>,
     /// Form of the analysis window, if it is open (#181).
     analysis: Option<crate::analysis::AnalysisForm>,
+    /// The pick mode started from the analysis window (#630), while it is on.
+    pick: Option<pick::PickMode>,
+    /// Gestures the pick mode has refused (a window flashes its frame).
+    pick_refusals: u64,
     /// For each calculation with a very low R², the fingerprint of that R² at the last
     /// snapshot: the box (#288) opens only when it changes.
     low_r2_seen: std::collections::BTreeMap<NodeId, Vec<(usize, u64)>>,
@@ -4480,6 +4496,8 @@ impl AppState {
             metadata_view: None,
             results_view: None,
             analysis: None,
+            pick: None,
+            pick_refusals: 0,
             low_r2_seen: std::collections::BTreeMap::new(),
             analysis_recent,
             pending_calculation_delete: None,
@@ -7184,6 +7202,12 @@ impl AppState {
         if !self.modal_dialog_open() {
             self.dialog_error = None;
         }
+        // The pick mode (#630) lets navigation through and refuses the rest,
+        // from whatever window it comes.
+        if self.pick.is_some() && !pick::pick_allows(&action) {
+            self.pick_refusals += 1;
+            return;
+        }
         match action {
             // Undo and Redo always end the orange of a comma rewrite (#433):
             // the same stored formula can come back, but the warning was about
@@ -7598,8 +7622,14 @@ impl AppState {
                 x,
                 y,
             } => self.move_calculation_handle(calculation, slot, x, y),
+            Action::StartAuxPick => self.start_aux_pick(),
+            Action::SelectPickColumn(node) => self.select_pick_column(node),
+            Action::ConfirmPick => self.confirm_pick(),
+            Action::PickColumnNow(node) => self.pick_column_now(node),
+            Action::CancelPick => self.cancel_pick(),
             Action::CloseAnalysis => {
                 self.abort_row_macro();
+                self.end_pick();
                 self.analysis = None;
                 self.pending_analysis_replacement = false;
             }

@@ -766,6 +766,11 @@ impl StokesForgeApp {
 
     /// Applies the closings requested by the header of the floating windows.
     pub(super) fn close_floating_tabs(&mut self, close_requests: Vec<Tab>) {
+        // The pick mode (#630) gives the windows back as they were: none closes.
+        if self.state.picking() && !close_requests.is_empty() {
+            self.state.note_pick_refusal();
+            return;
+        }
         for tab in close_requests {
             if let Some(pos) = self.floating_tabs.iter().position(|t| *t == tab) {
                 self.floating_tabs.remove(pos);

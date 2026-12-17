@@ -28,6 +28,20 @@ Before changing a family of gestures, and for the feedback checklist: `.claude/s
 `Ctrl` means `Command` on macOS (`modifiers.command`). "—": the
 gesture does nothing on this surface.
 
+## The pick mode (#630)
+
+Source: `app/pick_mode.rs`, `app/grid.rs` (`grid_overlay`). Started by **Pick in Workbook** in the analysis window, which hides while it lasts. A violet frame surrounds every window; a refused gesture makes it flash.
+
+| Gesture | On | Effect |
+|---|---|---|
+| Click | column letter, header rows or cell of any workbook, docked or detached | selects the whole column for the pick (not the grid selection); nothing is edited |
+| Hover | an acceptable column | light highlight; a refused column is not highlighted and says why in a tooltip, the click does nothing |
+| Double-click | column letter | picks that column at once |
+| Click | **Use This Column** (hint, main window) | confirms the selected column |
+| Esc | any window | ends the pick; the analysis window returns unchanged |
+| Double-click, window tabs, sheet tabs, scrolling, moving, resizing | Project Manager entry, windows, grids | work as usual: browsing opens windows that close again at the end |
+| Typing, Ctrl+Z, drops, menus that modify, delete, detach, reattach, close | anywhere | refused: the frames flash, no message |
+
 ## The graph (figure)
 
 Source: `render-egui/lib.rs` (navigation, objects), `render-egui/shape_tools.rs`
