@@ -538,6 +538,12 @@ git branch -q -D feature/40-x feature/41-x feature/42-x feature/43-x feature/30d
     refused_nostamp "stamp of the parent commit"; untouched "stamp of the parent commit" "$base"
     stamp
     deliver || fail "stamped head: $(cat "$sb/out")"
+    # #619: the merge commit of a fully tested head is a baseline for later short runs; a .doc stamp is enough to deliver but leaves none.
+    [ -e "$sb/StokesForge/.git/sf-tested/$(main_head)" ] || fail "full stamp: the merge commit got no baseline stamp"
+    dsb; rm -rf "$sb/StokesForge/.git/sf-tested"; mkdir -p "$sb/StokesForge/.git/sf-tested"
+    : > "$sb/StokesForge/.git/sf-tested/$(git -C "$wt" rev-parse HEAD).doc"
+    deliver || fail "doc stamp: $(cat "$sb/out")"
+    [ ! -e "$sb/StokesForge/.git/sf-tested/$(main_head)" ] || fail "doc stamp: the merge commit must not become a baseline"
     # A rerun that only pushes needs no stamp: the merge is done.
     dsb; base="$(main_head)"
     printf '#!/bin/sh\nexit 1\n' > "$sb/remote.git/hooks/pre-receive"; chmod +x "$sb/remote.git/hooks/pre-receive"
@@ -1683,6 +1689,41 @@ mkdir -p "$tas/.target-copying"; echo x > "$tas/.target-copying/x"
 ta || fail "test-all: leftover copy folder, exit code"
 [ -e "$tstamp" ] || fail "test-all: a leftover .target-copying blocked the stamp"
 rm -rf "$tas/.target-copying"
+# #619: short run when only documentation changed since a fully stamped commit.
+head_of() { git -C "$tas" rev-parse HEAD; }
+sd="$tas/.git/sf-tested"
+ta || fail "test-all: full run before the short-run cases"
+full_base="$(head_of)"; [ -e "$sd/$full_base" ] || fail "test-all: no full stamp on the baseline"
+mkdir -p "$tas/docs"; echo a > "$tas/docs/a.md"; echo c > "$tas/NOTES.md"
+git -C "$tas" add docs NOTES.md; git -C "$tas" commit -q -m doc1
+ta || fail "test-all: doc-only change, exit code"
+grep -q 'nextest run' "$tmp/fake.log" && fail "test-all: a doc-only change ran the full tests"
+grep -q 'test -p stokesforge-arch-guard' "$tmp/fake.log" || fail "test-all: the short run skipped arch-guard"
+grep -q 'test -p stokesforge-app --test guards' "$tmp/fake.log" || fail "test-all: the short run skipped the app guards"
+grep -q 'manual_labels' "$tmp/fake.log" && fail "test-all: manual tests ran without a manual/ change"
+[ -e "$sd/$(head_of).doc" ] && [ ! -e "$sd/$(head_of)" ] || fail "test-all: a short run must write only the .doc stamp"
+# A second doc commit is still judged against the full baseline (a .doc stamp is no baseline).
+mkdir -p "$tas/manual/src"; echo m > "$tas/manual/src/p.md"; git -C "$tas" add manual; git -C "$tas" commit -q -m doc2
+ta || fail "test-all: second doc-only change"
+grep -q 'test -p stokesforge-app --test manual_labels' "$tmp/fake.log" || fail "test-all: manual/ change did not run manual_labels"
+grep -q 'nextest run' "$tmp/fake.log" && fail "test-all: second doc-only change ran the full tests"
+# SF_FULL forces the full run.
+SF_FULL=1 ta || fail "test-all: SF_FULL"
+grep -q 'nextest run' "$tmp/fake.log" || fail "test-all: SF_FULL did not run the full tests"
+[ -e "$sd/$(head_of)" ] || fail "test-all: SF_FULL wrote no full stamp"
+# A script, a code file or an image makes it full (the SF_FULL run above stamped the head: go back to the baseline).
+rm -f "$sd/$(head_of)"
+for f in scripts/x.sh crates/y.rs manual/src/z.png docs/q.rs sub/README.txt; do
+    mkdir -p "$tas/$(dirname "$f")"; echo 1 > "$tas/$f"; git -C "$tas" add "$f"; git -C "$tas" commit -q -m "non-doc $f"
+    ta || fail "test-all: $f"
+    grep -q 'nextest run' "$tmp/fake.log" || fail "test-all: $f counted as documentation"
+    [ -e "$sd/$(head_of)" ] && rm -f "$sd/$(head_of)"
+    git -C "$tas" rm -q -f "$f"; git -C "$tas" commit -q -m "rm $f"; rm -f "$sd/$(head_of)"
+done
+# No full baseline at all (stamps gone): full run even for a doc-only change.
+rm -rf "$sd"; echo b >> "$tas/docs/a.md"; git -C "$tas" commit -q -am doc3
+ta || fail "test-all: no baseline"
+grep -q 'nextest run' "$tmp/fake.log" || fail "test-all: no full baseline but a short run"
 # Old stamps are pruned, recent ones kept.
 mkdir -p "$tas/.git/sf-tested"; : > "$tas/.git/sf-tested/old"; : > "$tas/.git/sf-tested/recent"
 touch -d '40 days ago' "$tas/.git/sf-tested/old"
