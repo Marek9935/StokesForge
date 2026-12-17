@@ -8,7 +8,7 @@
 //!
 //! - `BENCH_DIR`: scratch folder (preferences, logs).
 //! - `BENCH_EXTENSION`: the Python file of the extension (a slider `gain`).
-//! - `BENCH_APP_EXE`: the `stokesforge-app` binary, the child process.
+//! - `BENCH_PYTHON`: the interpreter of the pure-Python child (#638).
 //! - `BENCH_POINTS` (65536), `BENCH_STEPS` (300), `BENCH_HZ` (60),
 //!   `BENCH_WARMUP` (30 steps, forgotten).
 //! - `STOKESFORGE_EXTENSION_STATS`: where the samples go.
@@ -33,7 +33,7 @@ use stokesforge_app_state::extensions::ExtensionValue;
 use stokesforge_app_state::preferences::Preferences;
 use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_core::{Column, NodeId, Project};
-use stokesforge_extensions::process::HostStarter;
+use stokesforge_extensions::process::PythonStarter;
 use stokesforge_session::Session;
 
 fn env(name: &str) -> Option<String> {
@@ -251,7 +251,7 @@ fn pass_hook(plan: Plan, passes: Arc<AtomicU64>, measuring: Arc<AtomicBool>) -> 
 fn main() -> eframe::Result {
     let dir = PathBuf::from(env("BENCH_DIR").expect("BENCH_DIR"));
     let file = PathBuf::from(env("BENCH_EXTENSION").expect("BENCH_EXTENSION"));
-    let app_exe = PathBuf::from(env("BENCH_APP_EXE").expect("BENCH_APP_EXE"));
+    let python = PathBuf::from(env("BENCH_PYTHON").expect("BENCH_PYTHON"));
     let points: usize = env_num("BENCH_POINTS", 65_536);
     let hz: f64 = env_num("BENCH_HZ", 60.0);
     let (project, sheet, y, graph) = build_project(points);
@@ -278,7 +278,10 @@ fn main() -> eframe::Result {
     .expect("state");
     state.set_recovery_dir(Some(dir.join("recovery")));
     state.set_quit_without_prompt(true);
-    state.set_extension_starter(Arc::new(HostStarter::new(app_exe, dir.join("logs"))));
+    state.set_extension_starter(Arc::new(
+        PythonStarter::new(python, &dir.join("runtime"), dir.join("logs"))
+            .expect("the Python child is written"),
+    ));
     let passes = Arc::new(AtomicU64::new(0));
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()

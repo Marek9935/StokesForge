@@ -4,7 +4,8 @@
 //! itself, so that its tests need no child binary: the real implementation is
 //! [`Host`], an in-memory one (`fake`, feature `test-support`) answers from a
 //! closure. [`ProcessStarter`] is the one thing that creates a process; the
-//! real one, [`HostStarter`], goes through [`launch::start`].
+//! real ones, [`PythonStarter`] (a fixed interpreter) and [`UvStarter`] (the
+//! uv-managed Python), go through [`launch::start`].
 //!
 //! The contract is the one of [`Host`]: `post` never blocks on a pipe, a
 //! crash or a stop empties the mailbox, every change the UI may want to show
@@ -12,8 +13,10 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::environment::{find_uv, UvEnvironment};
 use crate::host::{Event, Host, Job, PostError, Status, Wake};
 use crate::launch::{self, LaunchError, Launcher};
+use crate::python::{self, PythonChild};
 use crate::ui::{DescribeError, UiDescription};
 
 /// A running (or ended) extension process, as the application state sees it.
@@ -68,28 +71,108 @@ pub trait ProcessStarter: Send + Sync {
     fn log_path(&self, file: &Path) -> Option<PathBuf>;
 }
 
-/// The real starter: the application's own binary in `--extension-host` mode.
+/// The pure-Python child (#638): `<python> -I -B <child script> <file>` with an
+/// explicit absolute interpreter, never found through `PATH`. The child dies
+/// with the host (see [`launch`]).
 #[derive(Debug, Clone)]
-pub struct HostStarter {
-    exe: PathBuf,
+pub struct PythonStarter {
+    python: PathBuf,
+    child: PythonChild,
     logs: PathBuf,
 }
 
-impl HostStarter {
-    /// A starter that runs `exe` and writes the logs under `logs`
-    /// (`<logs>/extensions/<stem>.log`).
-    pub fn new(exe: impl Into<PathBuf>, logs: impl Into<PathBuf>) -> Self {
-        HostStarter {
-            exe: exe.into(),
+impl PythonStarter {
+    /// A starter that runs `python` (an absolute path) on the embedded child,
+    /// written under `runtime` (see [`python::install`]), and writes the logs
+    /// under `logs`.
+    pub fn new(
+        python: impl Into<PathBuf>,
+        runtime: &Path,
+        logs: impl Into<PathBuf>,
+    ) -> std::io::Result<Self> {
+        Ok(PythonStarter {
+            python: python.into(),
+            child: python::install(runtime)?,
             logs: logs.into(),
-        }
+        })
     }
 }
 
-impl ProcessStarter for HostStarter {
+impl ProcessStarter for PythonStarter {
     fn start(&self, file: &Path, wake: Wake) -> Result<Box<dyn ExtensionProcess>, LaunchError> {
-        let launcher = Launcher::extension_host(&self.exe, file);
+        let launcher = Launcher::python_child(&self.python, &self.child, file);
         let host = Host::start(&launcher, &launch::log_path(&self.logs, file), wake)?;
+        Ok(Box::new(host))
+    }
+
+    fn log_path(&self, file: &Path) -> Option<PathBuf> {
+        Some(launch::log_path(&self.logs, file))
+    }
+}
+
+/// The starter of the application (#638, a trial): the extension runs in a
+/// Python that StokesForge's own uv installed, with the packages its
+/// `# /// script` block asks for (see [`crate::environment`]).
+///
+/// `start` returns at once with a host in the status `Starting`: preparing the
+/// environment may take minutes on first use (downloads), so it runs on a
+/// thread of its own ([`Host::start_deferred`]). Any failure there (no uv, no
+/// network, an unknown package, a broken block) ends the host as crashed, with
+/// the reason and uv's own output in the log of the extension.
+#[derive(Debug, Clone)]
+pub struct UvStarter {
+    uv: Option<PathBuf>,
+    root: PathBuf,
+    logs: PathBuf,
+}
+
+impl UvStarter {
+    /// A starter that runs uv at `uv` (absolute; `None` when none was found:
+    /// every start then fails with that reason in the log), with everything
+    /// uv writes under `root` and the logs under `logs`.
+    pub fn new(uv: Option<PathBuf>, root: impl Into<PathBuf>, logs: impl Into<PathBuf>) -> Self {
+        UvStarter {
+            uv,
+            root: root.into(),
+            logs: logs.into(),
+        }
+    }
+
+    /// The starter of this process: uv found by [`find_uv`].
+    pub fn discover(root: impl Into<PathBuf>, logs: impl Into<PathBuf>) -> Self {
+        UvStarter::new(find_uv(), root, logs)
+    }
+
+    fn prepare(&self, file: &Path, log: &Path) -> Result<(Launcher, PathBuf), String> {
+        let uv = self.uv.clone().ok_or_else(|| {
+            format!(
+                "uv was not found: set {} to its absolute path, or put it next to the executable",
+                crate::environment::UV_VARIABLE
+            )
+        })?;
+        let environment = UvEnvironment::new(uv, &self.root);
+        std::fs::create_dir_all(environment.runtime_dir())
+            .map_err(|err| format!("cannot create the runtime folder: {err}"))?;
+        let child = python::install(&environment.runtime_dir())
+            .map_err(|err| format!("cannot write the Python child: {err}"))?;
+        let interpreter = environment.prepare(file, log)?;
+        let launcher = Launcher::python_child(interpreter, &child, file).append_log();
+        Ok((launcher, log.to_path_buf()))
+    }
+}
+
+impl ProcessStarter for UvStarter {
+    fn start(&self, file: &Path, wake: Wake) -> Result<Box<dyn ExtensionProcess>, LaunchError> {
+        let log = launch::log_path(&self.logs, file);
+        // The log is emptied here, before the thread: what follows only appends.
+        launch::reset_log(&log)?;
+        let starter = self.clone();
+        let file = file.to_path_buf();
+        let host = Host::start_deferred(wake, move || {
+            starter.prepare(&file, &log).inspect_err(|reason| {
+                launch::note_in_log(&log, &format!("[stokesforge] {reason}"));
+            })
+        });
         Ok(Box::new(host))
     }
 

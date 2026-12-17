@@ -54,6 +54,23 @@ pub fn log_dir() -> Option<PathBuf> {
     log_dir_from(std::env::var_os(CONFIG_DIR_VARIABLE))
 }
 
+/// The folder of the Python that extensions run in (#638): uv's cache, the
+/// Pythons it installs and the runtime files, all under it. From the process
+/// environment: `<STOKESFORGE_CONFIG_DIR>/python` when the variable is set,
+/// otherwise `python/` in the system data folder (`$XDG_DATA_HOME/stokesforge`,
+/// i.e. `~/.local/share/stokesforge/python`, on Linux). Never the home root.
+pub fn python_dir() -> Option<PathBuf> {
+    python_dir_from(std::env::var_os(CONFIG_DIR_VARIABLE))
+}
+
+/// [`python_dir`] for a given variable value.
+pub fn python_dir_from(variable: Option<OsString>) -> Option<PathBuf> {
+    match explicit(variable) {
+        Some(dir) => Some(dir.join("python")),
+        None => system_dirs().map(|dirs| dirs.data_dir().join("python")),
+    }
+}
+
 /// The folder the Extensions menu lists (#617): `extensions/` in
 /// [`config_dir`]. The user puts `.py` files there; nothing is created by
 /// listing it.
@@ -171,5 +188,17 @@ mod tests {
         let base = dirs.state_dir().unwrap_or_else(|| dirs.data_local_dir());
         assert_eq!(log_dir_from(None), Some(base.join("logs")));
         assert_eq!(log_dir_from(Some(OsString::new())), Some(base.join("logs")));
+    }
+
+    #[test]
+    fn the_python_folder_follows_the_variable_otherwise_the_data_folder() {
+        let folder = std::env::temp_dir().join("profile");
+        assert_eq!(
+            python_dir_from(Some(folder.clone().into_os_string())),
+            Some(folder.join("python"))
+        );
+        let data = system_dirs().unwrap().data_dir().join("python");
+        assert_eq!(python_dir_from(None), Some(data.clone()));
+        assert_eq!(python_dir_from(Some(OsString::new())), Some(data));
     }
 }

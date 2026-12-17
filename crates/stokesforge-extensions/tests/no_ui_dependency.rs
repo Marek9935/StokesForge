@@ -9,6 +9,7 @@ const ALLOWED_DEPENDENCIES: &[&str] = &[
     "serde",
     "serde_json",
     "thiserror",
+    "toml", // the `# /// script` block of an extension file (#638)
 ];
 
 #[test]
