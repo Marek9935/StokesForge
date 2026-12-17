@@ -241,7 +241,7 @@ pub(super) fn grid_overlay(
     };
     match state.pick_verdict(column) {
         Err(refusal) => {
-            response.on_hover_text(aux_refusal_text(refusal));
+            response.on_hover_text_at_pointer(aux_refusal_text(refusal));
         }
         Ok(()) => {
             let on_letter = pos.y < grid_rect.top() + letter_height;
@@ -355,7 +355,14 @@ impl StokesForgeApp {
         self.saved_window_geometries = snapshot.saved_window_geometries;
         self.workspace_scroll = snapshot.workspace_scroll;
         self.pm_selection = snapshot.pm_selection;
-        self.focus_next = None;
+        // egui's layer order is the truth of the stack (the stack is re-read
+        // from it every frame): a window clicked while browsing would stay on
+        // top. Raise the window that was active before the mode.
+        self.focus_next = if self.active_detached.is_some() {
+            None
+        } else {
+            self.floating_tabs.last().copied()
+        };
     }
 
     /// Every open window paints again (the frame appears, flashes or goes).
@@ -501,6 +508,11 @@ mod tests {
         app.state.dispatch(Action::CancelPick);
         app.follow_pick_mode(&egui::Context::default());
         assert_eq!(app.floating_tabs, before, "witness: restore skipped");
+        assert_eq!(
+            app.focus_next,
+            before.last().copied(),
+            "the window that was active is raised again, whatever was clicked"
+        );
         assert_eq!(app.window_positions.get(&graph).copied(), place);
         assert_eq!(
             app.state.snapshot().geometry_revision,

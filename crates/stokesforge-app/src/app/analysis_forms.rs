@@ -420,6 +420,10 @@ fn aux_block(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: &
         if let Some(aux) = edited.value {
             picked = Some(aux);
         }
+        // The path is longer than the field: the whole of it on hover.
+        if !shown.is_empty() && !edited.response.has_focus() {
+            edited.response.on_hover_text(&shown);
+        }
         // The list: the columns of the series' workbook, whatever their number.
         egui::ComboBox::from_id_salt(id.with("aux"))
             .selected_text("")
