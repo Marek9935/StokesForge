@@ -1672,7 +1672,7 @@ and the T12 bench `scripts/extension-bench.sh` ([`tests.md`](tests.md)).
 - Run the Python tests: `scripts/python-test.sh`. The tests use a **pinned test
   interpreter** prepared by the vendored uv (`scripts/python-env.sh` exports
   `STOKESFORGE_SCRIPT_PYTHON` and `STOKESFORGE_EXTENSION_PYTHON`; exact pins
-  of numpy and scipy in a lock under `vendor/uv/`) <!-- L5: script name -->. Without an
+  of numpy and scipy in a lock under `vendor/uv/`). Without an
   interpreter a Python test prints `SKIPPED`; `STOKESFORGE_REQUIRE_PYTHON=1`
   (CI, `scripts/test-all.sh`) makes that a failure. The `script_panel`
   scenario (`stokesforge-app-state/tests/`) reads numpy, creates the results and a

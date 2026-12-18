@@ -251,7 +251,7 @@ the runner does (the run's undo group is aborted), is in
 [`python-and-scripting.md`](python-and-scripting.md).
 
 The guard: an architecture test of `stokesforge-script`
-(`tests/no_ui_dependency.rs` family, <!-- L5: name of the arch test -->) that fails if `pyo3` or
+(`stokesforge-arch-guard/tests/no_python_binding.rs`, which reads `Cargo.lock`) that fails if `pyo3` or
 `numpy` appears in the workspace resolution, and the allowlist of
 `stokesforge-script`'s dependencies of invariant 2 (`stokesforge-extensions`,
 `serde`, `serde_json`, plus the model crates).

@@ -4,7 +4,7 @@ Read at step 3 of `stokesforge-verification`. CI: Linux, Windows and the publica
 
 | The change touches… | Also run |
 |---|---|
-| `stokesforge-script`, the `pyst` surface (`python/pyst/`, the runner) | `scripts/python-test.sh` (prepares the pinned test interpreter with the vendored uv, `STOKESFORGE_REQUIRE_PYTHON=1`: a `SKIPPED` is a failure) <!-- L5: script name -->; a surface change also bumps `PYST_API_VERSION` and adds `tests/api-witnesses/vX.Y.txt`, checked by `scripts/versions-aligned.sh` (#356) |
+| `stokesforge-script`, the `pyst` surface (`python/pyst/`, the runner) | `scripts/python-test.sh` (prepares the pinned test interpreter with the vendored uv, `STOKESFORGE_REQUIRE_PYTHON=1`: a `SKIPPED` is a failure); a surface change also bumps `PYST_API_VERSION` and adds `tests/api-witnesses/vX.Y.txt`, checked by `scripts/versions-aligned.sh` (#356) |
 | Python integration of `stokesforge-app-state` / `stokesforge-app`, or CLI `run` | `scripts/python-test.sh` covers these crates (same test interpreter); `scripts/cli-dist.sh` if CLI packaging changes |
 | Typst formulas, `stokesforge-render::formula` | nothing more: `cargo test --workspace` covers them (firm dependency), exports included |
 | a workflow script (`scripts/chantier.sh`, `try.sh`, `main-lock.sh`, `deliver.sh`, `workflow-lib.sh`), the `run-stokesforge` driver, the decision form template | `scripts/workflow-test.sh` (in the `fmt` job; it covers the test stamp of `test-all.sh` and the stamp and screenshot steps of `deliver.sh`, #515); for a driver change also `python3 scripts/driver-test.py`; `bash -n` on each script, `node --check` on the script extracted from `decision-form.html` |
