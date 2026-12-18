@@ -286,6 +286,10 @@ impl StokesForgeApp {
         // The dialog is the application's: seen at once, not at the next root
         // pass.
         super::window_band::publish_dialog(&ctx, self.state.open_dialog());
+        // The pick mode (#630): Esc ends it, before any key reader.
+        if let Some(action) = self.pick_pass_start(&ctx) {
+            self.apply_pass_actions(&ctx, viewport, vec![action], Vec::new(), true);
+        }
         // The bands of the extensions attached to this graph (#617) read the
         // state as it is now, like the figure.
         super::extension_panel::publish(&ctx, &self.state);
@@ -313,6 +317,7 @@ impl StokesForgeApp {
         }
         super::page_layout::note_field_focus(&ctx);
         super::window_band::paint(&ctx);
+        super::pick_mode::paint_frame(&ctx, &self.state);
     }
 
     /// Native Wayland (#475, L4): the end of the window's pass. Reattach or

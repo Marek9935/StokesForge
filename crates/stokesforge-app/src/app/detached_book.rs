@@ -396,6 +396,10 @@ impl StokesForgeApp {
         // The dialog is the application's: seen at once, not at the next root
         // pass.
         super::window_band::publish_dialog(&ctx, self.state.open_dialog());
+        // The pick mode (#630): Esc ends it, before any key reader.
+        if let Some(action) = self.pick_pass_start(&ctx) {
+            self.apply_pass_actions(&ctx, viewport, vec![action], Vec::new(), true);
+        }
         super::window_band::stop_keys(&ctx);
         super::shortcuts::refuse_quit_in_detached(&ctx);
         begin_file_drop(&ctx);
@@ -414,6 +418,7 @@ impl StokesForgeApp {
         }
         super::page_layout::note_field_focus(&ctx);
         super::window_band::paint(&ctx);
+        super::pick_mode::paint_frame(&ctx, &self.state);
     }
 
     /// Native Wayland (L4): the end of the window's pass. Reattach or Close

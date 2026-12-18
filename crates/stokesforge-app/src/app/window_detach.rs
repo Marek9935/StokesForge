@@ -285,6 +285,11 @@ impl StokesForgeApp {
     /// [`StokesForgeApp::detach_project_manager`] and
     /// [`StokesForgeApp::detach_script_console`] for their own paths.
     pub(super) fn detach_tab(&mut self, tab: Tab) {
+        // The buttons are greyed out while a column is picked (#630); this
+        // guards the other paths.
+        if self.state.picking() {
+            return;
+        }
         if self.is_tab_detached(tab) {
             return;
         }
@@ -344,6 +349,9 @@ impl StokesForgeApp {
     /// detaching/reattaching, as it already survives the closing of a floating
     /// window.
     pub(super) fn reattach_tab(&mut self, tab: Tab) {
+        if self.state.picking() {
+            return;
+        }
         if let Tab::Graph(graph) = tab {
             let Some(window) = self.release_graph_window(graph) else {
                 return;
