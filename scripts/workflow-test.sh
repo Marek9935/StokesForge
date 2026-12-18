@@ -1625,6 +1625,8 @@ chmod +x "$fc/cargo"
 tas="$tmp/tasb"; mkdir -p "$tas/scripts"
 cp "$here/test-all.sh" "$here/python3-fallback.sh" "$tas/scripts/"
 printf 'import os, sys\nsys.exit(1 if os.environ.get("FAKE_RED") == "french" else 0)\n' > "$tas/scripts/french-guard.py"
+# test-all.sh sources the test-interpreter script (#639): a stub, no uv here.
+printf '#!/usr/bin/env bash\nexport STOKESFORGE_REQUIRE_PYTHON=1\n' > "$tas/scripts/python-env.sh"
 git init -q -b main "$tas"; git -C "$tas" config user.name t; git -C "$tas" config user.email t@t
 git -C "$tas" add scripts; git -C "$tas" commit -q -m init
 ta() { : > "$tmp/fake.log"; PATH="$fc:$PATH" FAKE_LOG="$tmp/fake.log" "$tas/scripts/test-all.sh" "$@" > /dev/null 2>&1; }
