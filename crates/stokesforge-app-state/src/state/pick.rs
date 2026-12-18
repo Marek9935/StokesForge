@@ -11,11 +11,8 @@
 //! nothing edits the project: [`pick_allows`] is the whitelist, every other
 //! action is refused here, in [`AppState::dispatch`], whatever window it came
 //! from, and counted in [`AppState::pick_refusal_count`] so that each window
-//! can flash its frame. The mode takes a snapshot of what navigation can move in
-//! this state (the sheet shown by each workbook); the shell takes its own of
-//! the windows. Both are given back when the mode ends.
-
-use std::collections::HashMap;
+//! can flash its frame. Nothing is given back when the mode ends: the windows,
+//! the sheets and the scroll stay where the person left them.
 
 use stokesforge_core::NodeId;
 
@@ -36,8 +33,6 @@ pub enum PickPurpose {
 pub struct PickMode {
     purpose: PickPurpose,
     selected: Option<NodeId>,
-    /// The sheet each workbook showed when the mode started.
-    sheets: HashMap<NodeId, NodeId>,
 }
 
 impl PickMode {
@@ -94,13 +89,14 @@ impl AppState {
         self.pick_refusals
     }
 
-    /// The shell refused a gesture no action carries (a window's Close or
-    /// Reattach, the cross of an OS window) while the mode is on: counted like
-    /// a refused action, so every window flashes its frame.
-    pub fn note_pick_refusal(&mut self) {
-        if self.pick.is_some() {
-            self.pick_refusals += 1;
-        }
+    /// Is `column` the column selected by the pick mode? The grid then paints it
+    /// like a column selected by a click on its letter (#630): the same fill, the
+    /// same header, no colour of its own.
+    #[must_use]
+    pub fn pick_selects(&self, column: NodeId) -> bool {
+        self.pick
+            .as_ref()
+            .is_some_and(|pick| pick.selected == Some(column))
     }
 
     /// May `node` be picked? `Ok` or the reason it is refused (its tooltip).
@@ -149,7 +145,6 @@ impl AppState {
         self.pick = Some(PickMode {
             purpose: PickPurpose::AuxColumn,
             selected: None,
-            sheets: self.selected_sheets.clone(),
         });
     }
 
@@ -191,10 +186,8 @@ impl AppState {
         self.end_pick();
     }
 
-    /// Ends the mode and gives back the sheet each workbook showed.
+    /// Ends the mode; what navigation moved stays as it is.
     pub(super) fn end_pick(&mut self) {
-        if let Some(pick) = self.pick.take() {
-            self.selected_sheets = pick.sheets;
-        }
+        self.pick = None;
     }
 }

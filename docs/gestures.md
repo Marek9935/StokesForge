@@ -30,17 +30,18 @@ gesture does nothing on this surface.
 
 ## The pick mode (#630)
 
-Source: `app/pick_mode.rs`, `app/grid.rs` (`grid_overlay`). Started by **Pick in Workbook** in the analysis window, which hides while it lasts. A violet frame surrounds every window; a refused gesture makes it flash.
+Source: `app/pick_mode.rs`, `app/grid.rs` (`grid_overlay`). Started by **Pick in Workbook** in the analysis window, which hides while it lasts. A violet frame surrounds every window (the grid itself has no violet); a refused action makes it flash.
 
 | Gesture | On | Effect |
 |---|---|---|
-| Click | column letter, header rows or cell of any workbook, docked or detached | selects the whole column for the pick (not the grid selection); nothing is edited |
-| Hover | an acceptable column | light highlight; a refused column is not highlighted and says why in a tooltip, the click does nothing |
+| Click | column letter, header rows or cell of any workbook, docked or detached | selects the whole column for the pick, painted like a column selected by a click on its letter (not the grid selection); nothing is edited |
+| Hover | a refused column | says why in a tooltip, the click does nothing; no highlight on hover |
 | Double-click | column letter | picks that column at once |
 | Click | **Use This Column** (hint, main window) | confirms the selected column |
 | Esc | any window | ends the pick; the analysis window returns unchanged |
-| Double-click, window tabs, sheet tabs, scrolling, moving, resizing | Project Manager entry, windows, grids | work as usual: browsing opens windows that close again at the end |
-| Typing, Ctrl+Z, drops, menus that modify, delete, detach, reattach, close | anywhere | refused: the frames flash, no message |
+| Double-click, window tabs, sheet tabs, scrolling, moving, resizing, maximizing, closing (cross) | Project Manager entry, windows, grids | work as usual; nothing is put back at the end |
+| Typing, Ctrl+Z, drops, menus that modify, delete | anywhere | refused: the frames flash, no message |
+| Detach, Reattach | window and panel headers, Window menu | greyed out, tooltip says why |
 
 ## The graph (figure)
 

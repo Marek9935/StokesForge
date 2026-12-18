@@ -885,18 +885,29 @@ impl StokesForgeApp {
                 }
             });
             sections.section(ui, true, |ui| {
+                // Detaching and reattaching wait for the end of a column pick
+                // (#630).
+                let picking = self.state.picking();
                 if self.pm_detached {
                     if ui
-                        .button(tr!("action-reattach-project-manager"))
+                        .add_enabled(
+                            !picking,
+                            egui::Button::new(tr!("action-reattach-project-manager")),
+                        )
                         .on_hover_text(tr!("action-reattach-project-manager", "hint"))
+                        .on_disabled_hover_text(tr!("action-reattach-project-manager", "disabled"))
                         .clicked()
                     {
                         self.reattach_project_manager();
                         ui.close();
                     }
                 } else if ui
-                    .button(tr!("action-detach-project-manager"))
+                    .add_enabled(
+                        !picking,
+                        egui::Button::new(tr!("action-detach-project-manager")),
+                    )
                     .on_hover_text(tr!("action-detach-project-manager", "hint"))
+                    .on_disabled_hover_text(tr!("action-detach-project-manager", "disabled"))
                     .clicked()
                 {
                     self.detach_project_manager();

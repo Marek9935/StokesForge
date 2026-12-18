@@ -5698,6 +5698,9 @@ impl AppState {
     /// A selection of whole columns (letter click, Ctrl+A) never contains the
     /// entry row ([`AppState::entry_row`]).
     pub fn is_selected(&self, sheet: NodeId, column: NodeId, row: usize) -> bool {
+        if self.pick_selects(column) {
+            return row < self.sheet_index(sheet).rows;
+        }
         let Some(selection) = self.selection.get(&sheet) else {
             return false;
         };
@@ -5711,9 +5714,10 @@ impl AppState {
     /// True if `column` is selected entirely (click on its header
     /// letter).
     pub fn is_column_selected(&self, sheet: NodeId, column: NodeId) -> bool {
-        self.selection.get(&sheet).is_some_and(|selection| {
-            selection.is_column_selected_ranked(&self.sheet_index(sheet).ranks, column)
-        })
+        self.pick_selects(column)
+            || self.selection.get(&sheet).is_some_and(|selection| {
+                selection.is_column_selected_ranked(&self.sheet_index(sheet).ranks, column)
+            })
     }
 
     /// True if `row` is selected entirely (click on its number
@@ -5739,9 +5743,10 @@ impl AppState {
     /// [`AppState::is_column_selected`], which holds only for a direct click
     /// on the letter row.
     pub fn column_touched_by_selection(&self, sheet: NodeId, column: NodeId) -> bool {
-        self.selection.get(&sheet).is_some_and(|selection| {
-            selection.touches_column_ranked(&self.sheet_index(sheet).ranks, column)
-        })
+        self.pick_selects(column)
+            || self.selection.get(&sheet).is_some_and(|selection| {
+                selection.touches_column_ranked(&self.sheet_index(sheet).ranks, column)
+            })
     }
 
     /// True if `row` is touched by the current selection of `sheet` —

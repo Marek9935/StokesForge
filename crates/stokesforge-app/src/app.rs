@@ -479,9 +479,9 @@ pub struct StokesForgeApp {
     /// (#394). Window geometry: stays in the shell (invariant 2). Cleared with
     /// the windows when a project is opened, so that opening resizes nothing.
     figure_follow: HashMap<NodeId, window_placement::FigureFollow>,
-    /// The windows as they were when the pick mode started (#630), given back
-    /// when it ends.
-    pick_snapshot: Option<pick_mode::WorkspaceSnapshot>,
+    /// Was the pick mode on at the end of the last pass (#630)? The windows are
+    /// woken when it changes, so that the frames appear and go.
+    pick_was_on: bool,
     /// The refusals of the pick mode the windows were already woken for.
     pick_refusals_told: u64,
     /// Current scroll of the workspace (MDI area, no fixed size: its extent is
@@ -626,7 +626,7 @@ impl StokesForgeApp {
             window_positions: HashMap::new(),
             window_sizes: HashMap::new(),
             figure_follow: HashMap::new(),
-            pick_snapshot: None,
+            pick_was_on: false,
             pick_refusals_told: 0,
             workspace_scroll: egui::Vec2::ZERO,
             saved_window_geometries: restored.saved_window_geometries,
@@ -1415,7 +1415,7 @@ impl eframe::App for StokesForgeApp {
         self.drain_layout_actions(&mut actions);
         actions.extend(history);
         self.dispatch_actions(&ctx, actions);
-        // The windows opened or moved to browse are given back when the pick ends.
+        // The windows are woken when the pick starts or ends (their frames).
         self.follow_pick_mode(&ctx);
         self.close_when_ready(&ctx);
         self.capture_figure_offer(frame);

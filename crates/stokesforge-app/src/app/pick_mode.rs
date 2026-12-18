@@ -10,8 +10,8 @@
 //!   without the application lock and paints its frame;
 //! - **the frame** ([`paint_frame`]): a violet border
 //!   ([`theme::pick_mode_stroke`]) around the whole content of each window,
-//!   main and detached, which flashes dark red like a blocked modal when a
-//!   gesture is refused (the count moved);
+//!   main and detached, which flashes dark red like a blocked modal when an
+//!   action is refused (the count moved);
 //! - **Esc** ([`take_escape`]): read first in every viewport, it ends the pick
 //!   and nothing else;
 //! - **the hint** ([`show_hint`]): a small overlay in a corner of the main
@@ -19,20 +19,17 @@
 //! - **the grid** ([`grid_overlay`]): while picking, a click in a column letter,
 //!   header rows or cell selects the column instead of editing; a double click
 //!   on the letter picks it at once;
-//! - **the workspace snapshot** ([`WorkspaceSnapshot`]): taken when the mode
-//!   starts, given back when it ends, so that windows opened or moved to browse
-//!   leave no trace. Window layout is view state, never a command.
-
-use std::collections::{HashMap, HashSet};
+//!
+//! Nothing is given back when the mode ends: the windows opened, closed, moved or
+//! maximized to browse stay as they are. Closing, moving and maximizing work as
+//! usual; only Detach and Reattach are greyed out (a window cannot change its
+//! kind in the middle of the pick).
 
 use eframe::egui;
 use stokesforge_app_state::analysis::aux_refusal_text;
 use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_core::NodeId;
-use stokesforge_session::WindowGeometry;
 
-use super::project_manager::PmEntry;
-use super::tab::Tab;
 use super::{dialogs, StokesForgeApp};
 use crate::theme;
 use stokesforge_app_state::tr;
@@ -46,10 +43,6 @@ struct PickView {
 
 fn view_id() -> egui::Id {
     egui::Id::new("stokesforge_pick_view")
-}
-
-fn refused_flag_id() -> egui::Id {
-    egui::Id::new("stokesforge_pick_refused_gesture")
 }
 
 fn flash_id(viewport: egui::ViewportId) -> egui::Id {
@@ -66,6 +59,12 @@ pub(super) fn publish(ctx: &egui::Context, state: &AppState) {
         refusals: state.pick_refusal_count(),
     });
     ctx.data_mut(|data| data.insert_temp(view_id(), view));
+}
+
+/// For the tests of the windows: the mode is on for this context.
+#[cfg(test)]
+pub(super) fn publish_for_test(ctx: &egui::Context) {
+    ctx.data_mut(|data| data.insert_temp(view_id(), Some(PickView { refusals: 0 })));
 }
 
 fn view(ctx: &egui::Context) -> Option<PickView> {
@@ -86,24 +85,6 @@ pub(super) fn take_escape(ctx: &egui::Context) -> Option<Action> {
     }
     ctx.input_mut(|input| input.consume_shortcut(&super::shortcuts::KEY_ESCAPE))
         .then_some(Action::CancelPick)
-}
-
-/// A gesture of a detached window that no action carries (its Reattach, its
-/// Close, the cross of its OS window) is refused while the mode is on:
-/// returns whether it was. The root counts it at its next pass.
-pub(super) fn refuse_window_gesture(ctx: &egui::Context) -> bool {
-    if !active(ctx) {
-        return false;
-    }
-    ctx.data_mut(|data| data.insert_temp(refused_flag_id(), true));
-    ctx.request_repaint_of(egui::ViewportId::ROOT);
-    true
-}
-
-/// Takes the refusals the viewports noted with [`refuse_window_gesture`].
-pub(super) fn take_refused_gesture(ctx: &egui::Context) -> bool {
-    ctx.data_mut(|data| data.remove_temp::<bool>(refused_flag_id()))
-        .unwrap_or(false)
 }
 
 /// The frame of the mode around the whole content of this window, flashing when
@@ -199,8 +180,8 @@ type Extents<'a> = &'a [(NodeId, f32, f32)];
 /// The pick layer of a grid, docked or detached: one surface over the table
 /// that takes every click, so that nothing below selects, edits, resizes or
 /// drags. A click picks the column under the pointer, a double click on its
-/// letter picks it at once; a refused column is not highlighted and says why on
-/// hover. `letter_height` is the height of the letter row.
+/// letter picks it at once; a refused column says why on hover. The selected
+/// column is painted by the grid itself, like any selected column. `letter_height` is the height of the letter row.
 pub(super) fn grid_overlay(
     ui: &mut egui::Ui,
     state: &AppState,
@@ -220,22 +201,6 @@ pub(super) fn grid_overlay(
             .find(|(_, left, right)| pos.x >= *left && pos.x < *right)
             .map(|(column, ..)| *column)
     });
-    let selected = state.pick_mode().and_then(|pick| pick.selected());
-    let painter = ui.painter().with_clip_rect(grid_rect);
-    for (column, left, right) in &spans {
-        let fill = if Some(*column) == selected {
-            theme::pick_selected_fill()
-        } else if hovered == Some(*column) && state.pick_verdict(*column).is_ok() {
-            theme::pick_hover_fill()
-        } else {
-            continue;
-        };
-        let band = egui::Rect::from_min_max(
-            egui::pos2(*left, grid_rect.top()),
-            egui::pos2(*right, grid_rect.bottom()),
-        );
-        painter.rect_filled(band, 0.0, fill);
-    }
     let (Some(column), Some(pos)) = (hovered, hover) else {
         return;
     };
@@ -269,100 +234,16 @@ fn spans_of(extents: Extents<'_>, gap: f32) -> Vec<(NodeId, f32, f32)> {
         .collect()
 }
 
-/// What the windows looked like when the mode started: what browsing can move
-/// and the mode must give back (#630). Window layout is view state; nothing
-/// here is a command and nothing marks the project modified.
-pub(super) struct WorkspaceSnapshot {
-    floating_tabs: Vec<Tab>,
-    detached: HashSet<Tab>,
-    cascade_rank: HashMap<Tab, u32>,
-    next_cascade: u32,
-    active_detached: Option<Tab>,
-    collapsed_tabs: HashSet<Tab>,
-    maximized_tab: Option<Tab>,
-    window_positions: HashMap<Tab, egui::Pos2>,
-    window_sizes: HashMap<Tab, egui::Vec2>,
-    floating_rects: HashMap<NodeId, egui::Rect>,
-    saved_window_geometries: HashMap<NodeId, WindowGeometry>,
-    workspace_scroll: egui::Vec2,
-    pm_selection: HashSet<PmEntry>,
-}
-
 impl StokesForgeApp {
-    /// Starts or ends the snapshot as the state's mode starts or ends. Called
-    /// by the root after the actions of its pass are dispatched.
+    /// The windows are woken when the mode starts or ends, so that each one
+    /// paints its frame or drops it. Called by the root after the actions of
+    /// its pass are dispatched.
     pub(super) fn follow_pick_mode(&mut self, ctx: &egui::Context) {
-        match (self.pick_snapshot.is_some(), self.state.picking()) {
-            (false, true) => self.pick_snapshot = Some(self.take_workspace_snapshot()),
-            (true, false) => {
-                if let Some(snapshot) = self.pick_snapshot.take() {
-                    self.restore_workspace(snapshot);
-                }
-                self.wake_everything(ctx);
-            }
-            _ => {}
+        let on = self.state.picking();
+        if on != self.pick_was_on {
+            self.pick_was_on = on;
+            self.wake_everything(ctx);
         }
-    }
-
-    fn take_workspace_snapshot(&self) -> WorkspaceSnapshot {
-        WorkspaceSnapshot {
-            floating_tabs: self.floating_tabs.clone(),
-            detached: self.detached_tab_list().into_iter().collect(),
-            cascade_rank: self.cascade_rank.clone(),
-            next_cascade: self.next_cascade,
-            active_detached: self.active_detached,
-            collapsed_tabs: self.collapsed_tabs.clone(),
-            maximized_tab: self.maximized_tab,
-            window_positions: self.window_positions.clone(),
-            window_sizes: self.window_sizes.clone(),
-            floating_rects: self.floating_rects.clone(),
-            saved_window_geometries: self.saved_window_geometries.clone(),
-            workspace_scroll: self.workspace_scroll,
-            pm_selection: self.pm_selection.clone(),
-        }
-    }
-
-    /// Closes the windows opened while browsing and gives back the layout of the
-    /// others: the stack (so the active window), positions, sizes, collapse,
-    /// maximize, scroll. The geometry sent to the session is kept as it was, so
-    /// the project is not marked modified. The scroll position inside a grid is
-    /// not restored (it belongs to egui's own memory).
-    fn restore_workspace(&mut self, snapshot: WorkspaceSnapshot) {
-        let opened: Vec<Tab> = self
-            .floating_tabs
-            .iter()
-            .copied()
-            .chain(self.detached_tab_list())
-            .filter(|tab| !snapshot.floating_tabs.contains(tab) && !snapshot.detached.contains(tab))
-            .collect();
-        for tab in &opened {
-            self.close_detached_tab(*tab);
-        }
-        self.close_floating_tabs(opened);
-        self.floating_tabs = snapshot
-            .floating_tabs
-            .into_iter()
-            .filter(|tab| self.state.tree().node(super::tab::tab_node(*tab)).is_some())
-            .collect();
-        self.cascade_rank = snapshot.cascade_rank;
-        self.next_cascade = snapshot.next_cascade;
-        self.active_detached = snapshot.active_detached;
-        self.collapsed_tabs = snapshot.collapsed_tabs;
-        self.maximized_tab = snapshot.maximized_tab;
-        self.window_positions = snapshot.window_positions;
-        self.window_sizes = snapshot.window_sizes;
-        self.floating_rects = snapshot.floating_rects;
-        self.saved_window_geometries = snapshot.saved_window_geometries;
-        self.workspace_scroll = snapshot.workspace_scroll;
-        self.pm_selection = snapshot.pm_selection;
-        // egui's layer order is the truth of the stack (the stack is re-read
-        // from it every frame): a window clicked while browsing would stay on
-        // top. Raise the window that was active before the mode.
-        self.focus_next = if self.active_detached.is_some() {
-            None
-        } else {
-            self.floating_tabs.last().copied()
-        };
     }
 
     /// Every open window paints again (the frame appears, flashes or goes).
@@ -384,12 +265,8 @@ impl StokesForgeApp {
     }
 
     /// The start of every pass, in the root and in each detached window: the
-    /// view is published, a refusal noted by a window is counted, Esc ends the
-    /// pick.
+    /// view is published, Esc ends the pick.
     pub(super) fn pick_pass_start(&mut self, ctx: &egui::Context) -> Option<Action> {
-        if take_refused_gesture(ctx) {
-            self.state.note_pick_refusal();
-        }
         publish(ctx, &self.state);
         take_escape(ctx)
     }
@@ -399,6 +276,7 @@ impl StokesForgeApp {
 mod tests {
     use std::time::Instant;
 
+    use super::super::tab::Tab;
     use super::super::test_support::bench::{Bench, Pass};
     use super::super::test_support::key;
     use super::super::window_band;
@@ -485,56 +363,55 @@ mod tests {
         assert!(!has_frame(&output), "the frame goes with the mode");
     }
 
-    /// Case 3. The windows opened while browsing are closed again, the active
-    /// one is active again, and the project is not marked modified.
+    /// Case 3. The workspace is left as it is when the pick ends, by "Use This
+    /// Column" as by Esc: a window opened while browsing is still open, one moved
+    /// stays where it was put, one maximized stays maximized, and the geometry
+    /// is written like any window move outside the pick. Witness: restoring the
+    /// windows at the end closes the graph again.
     #[test]
-    fn the_workspace_comes_back_as_it_was_when_the_pick_ends() {
-        let (mut bench, _, _) = picking();
-        let graph = Tab::Graph(bench.graph);
-        let app = &mut *bench.app;
-        // The graph window is not open when the mode starts.
-        app.floating_tabs.retain(|tab| *tab != graph);
-        // The snapshot is taken by the root once the mode is on.
-        app.follow_pick_mode(&egui::Context::default());
-        let before = app.floating_tabs.clone();
-        let place = app.window_positions.get(&graph).copied();
-        let geometry = app.state.snapshot().geometry_revision;
-        let title = app.state.window_title();
-        assert!(!before.contains(&graph));
-        // Browsing: a window opens and takes the front, a position moves.
-        app.open_tab(graph);
-        app.window_positions.insert(graph, egui::pos2(300.0, 200.0));
-        assert!(app.floating_tabs.contains(&graph));
-        app.state.dispatch(Action::CancelPick);
-        app.follow_pick_mode(&egui::Context::default());
-        assert_eq!(app.floating_tabs, before, "witness: restore skipped");
-        assert_eq!(
-            app.focus_next,
-            before.last().copied(),
-            "the window that was active is raised again, whatever was clicked"
-        );
-        assert_eq!(app.window_positions.get(&graph).copied(), place);
-        assert_eq!(
-            app.state.snapshot().geometry_revision,
-            geometry,
-            "no geometry was written"
-        );
-        assert_eq!(app.state.window_title(), title, "not marked modified");
+    fn the_workspace_is_left_as_it_is_when_the_pick_ends() {
+        for end in [Action::CancelPick, Action::ConfirmPick] {
+            let (mut bench, reference, _) = picking();
+            let graph = Tab::Graph(bench.graph);
+            let book = Tab::Book(bench.book());
+            let app = &mut *bench.app;
+            app.floating_tabs.retain(|tab| *tab != graph);
+            app.state.dispatch(Action::SelectPickColumn(reference));
+            app.follow_pick_mode(&egui::Context::default());
+            // Browsing: a window opens, another moves, a third is maximized.
+            app.open_tab(graph);
+            app.window_positions.insert(graph, egui::pos2(300.0, 200.0));
+            app.maximized_tab = Some(book);
+            let geometry = app.state.snapshot().geometry_revision;
+            app.sync_window_views();
+            app.state.dispatch(end);
+            app.follow_pick_mode(&egui::Context::default());
+            assert!(!app.state.picking());
+            assert!(app.floating_tabs.contains(&graph), "witness: restore ran");
+            assert_eq!(
+                app.window_positions.get(&graph).copied(),
+                Some(egui::pos2(300.0, 200.0))
+            );
+            assert_eq!(app.maximized_tab, Some(book), "still maximized");
+            assert!(
+                app.state.snapshot().geometry_revision >= geometry,
+                "the geometry sync ran during the pick"
+            );
+        }
     }
 
-    /// Case 4. Detaching, closing and the window's own cross are refused during
-    /// the mode and counted.
+    /// Case 4. Closing a window during the pick is navigation: it closes. The
+    /// pick goes on. Witness: refusing the close while picking keeps the window.
     #[test]
-    fn closing_and_detaching_windows_are_refused_while_picking() {
+    fn closing_a_window_while_picking_is_accepted() {
         let (mut bench, _, _) = picking();
         let graph = Tab::Graph(bench.graph);
         let app = &mut *bench.app;
         app.open_tab(graph);
         let refused = app.state.pick_refusal_count();
-        app.detach_tab(graph);
-        assert!(app.floating_tabs.contains(&graph), "still floating");
         app.close_floating_tabs(vec![graph]);
-        assert!(app.floating_tabs.contains(&graph), "still open");
-        assert_eq!(app.state.pick_refusal_count(), refused + 2);
+        assert!(!app.floating_tabs.contains(&graph), "closed");
+        assert_eq!(app.state.pick_refusal_count(), refused, "not a refusal");
+        assert!(app.state.picking(), "the pick goes on");
     }
 }

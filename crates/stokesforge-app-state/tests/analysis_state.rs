@@ -2014,7 +2014,7 @@ fn the_pick_mode_refuses_every_edit_and_counts_the_refusals() {
 }
 
 #[test]
-fn the_sheet_each_workbook_shows_comes_back_when_the_pick_ends() {
+fn the_sheet_each_workbook_shows_stays_as_left_when_the_pick_ends() {
     for end in [
         Action::CancelPick,
         Action::PickColumnNow(NodeId::from_raw(0)),
@@ -2033,8 +2033,8 @@ fn the_sheet_each_workbook_shows_comes_back_when_the_pick_ends() {
         assert!(!p.s.state.picking());
         assert_eq!(
             p.s.state.selected_sheet_in(p.book),
-            Some(p.sheet),
-            "witness: restore skipped"
+            Some(p.sheet2),
+            "witness: a restore at the end brings the first sheet back"
         );
     }
 }

@@ -12,7 +12,7 @@ Read when creating or changing a content window, dialog, wizard, confirmation or
 - Fixed panels: `.claude/rules/menus-panels.md` § Object Manager, fixed panels, menus ; `docs/application/windows-and-panels.md` § Collapsible and detached panels (#100).
 - Failure of a dialog gesture: `.claude/rules/windows.md` § Interface: wiring not to forget (detached window, layer, dialog).
 - History macro of an editing dialog: `docs/commands-and-history.md` § Macros.
-- Browsing the project to choose a node while a window steps aside (a column today, a workbook or a sheet later): the pick mode is the reusable building block, `AppState::pick` (`PickMode` with a `PickPurpose`, `state/pick.rs`) and the shell in `app/pick_mode.rs` (frames, hint, grid overlay, workspace snapshot); a new purpose adds a variant and its verdict, not a second mode (#630).
+- Browsing the project to choose a node while a window steps aside (a column today, a workbook or a sheet later): the pick mode is the reusable building block, `AppState::pick` (`PickMode` with a `PickPurpose`, `state/pick.rs`) and the shell in `app/pick_mode.rs` (frames, hint, grid overlay; nothing is restored at the end, Detach and Reattach are greyed out meanwhile); a new purpose adds a variant and its verdict, not a second mode (#630).
 - Workspace keyboard under a modal: a new key consumer of the main window checks `dialogs::modal_shown` (#406), see `.claude/rules/app.md` § Application.
 - Screenshot to compare: `docs/windows.md` § Taking a screenshot.
 

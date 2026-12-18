@@ -9307,12 +9307,13 @@ mod tests {
         assert!(normal.state.selection(normal.sheet).is_some());
     }
 
-    /// The pick colour paints the selected column and the acceptable one under
-    /// the pointer, never a refused one.
+    /// The column selected by the pick looks exactly like a column selected by a
+    /// click on its letter: the same fills (cells, letter row), and no colour of
+    /// the pick mode anywhere in the grid, whatever the pointer hovers (#630).
+    /// Witness: a violet fill painted by the overlay breaks the last assertions.
     #[test]
-    fn while_picking_the_selected_column_is_highlighted_and_a_refused_one_is_not() {
-        let mut bench = picking_bench();
-        let fills = |bench: &Bench| -> Vec<egui::Rect> {
+    fn while_picking_the_selected_column_looks_like_a_normally_selected_one() {
+        let fills = |bench: &Bench| -> Vec<(egui::Rect, egui::Color32)> {
             bench
                 .last_frame
                 .as_ref()
@@ -9320,31 +9321,66 @@ mod tests {
                 .shapes
                 .iter()
                 .filter_map(|painted| match &painted.shape {
-                    egui::Shape::Rect(rect)
-                        if rect.fill == theme::pick_selected_fill()
-                            || rect.fill == theme::pick_hover_fill() =>
-                    {
-                        Some(rect.rect)
+                    egui::Shape::Rect(rect) if rect.fill != egui::Color32::TRANSPARENT => {
+                        Some((rect.rect, rect.fill))
                     }
                     _ => None,
                 })
                 .collect()
         };
-        assert!(fills(&bench).is_empty(), "nothing is selected or hovered");
+        let mut bench = picking_bench();
         let second = bench.columns[1];
+        let selection_fill = bench
+            .context
+            .global_style()
+            .visuals
+            .selection
+            .bg_fill
+            .linear_multiply(0.35);
+        let count_of = |bench: &Bench, color: egui::Color32| {
+            fills(bench)
+                .iter()
+                .filter(|(_, fill)| *fill == color)
+                .count()
+        };
+        assert_eq!(count_of(&bench, selection_fill), 0, "nothing is selected");
         bench.state.dispatch(Action::SelectPickColumn(second));
         bench.image(Vec::new());
-        assert_eq!(fills(&bench).len(), 1, "the selected column");
-        // The pointer over the refused column paints nothing more.
-        let refused = bench.center_of(&letter_of(&bench, "A")).unwrap();
-        bench.image(vec![egui::Event::PointerMoved(refused)]);
-        bench.image(Vec::new());
-        assert_eq!(fills(&bench).len(), 1);
-        // Over an acceptable one it paints the light hover.
-        let third = bench.center_of(&letter_of(&bench, "C")).unwrap();
-        bench.image(vec![egui::Event::PointerMoved(third)]);
-        bench.image(Vec::new());
-        assert_eq!(fills(&bench).len(), 2);
+        // The pointer over a refused and over an acceptable column adds nothing.
+        for letter in ["A", "C"] {
+            let at = bench.center_of(&letter_of(&bench, letter)).unwrap();
+            bench.image(vec![egui::Event::PointerMoved(at)]);
+            bench.image(Vec::new());
+        }
+        let picked_cells = count_of(&bench, selection_fill);
+        assert!(picked_cells > 0, "the cells of the column are painted");
+        assert_eq!(
+            count_of(&bench, theme::header_letter_row_selected_fill()),
+            1,
+            "its letter row looks selected"
+        );
+        // The same column selected by a click on its letter paints the same.
+        let mut normal = Bench::new();
+        normal.click_on(&letter_of(&normal, "B"));
+        normal.image(Vec::new());
+        assert_eq!(count_of(&normal, selection_fill), picked_cells);
+        assert_eq!(
+            count_of(&normal, theme::header_letter_row_selected_fill()),
+            1
+        );
+        // No colour of its own: every fill of the grid in the pick is one the
+        // grid paints for a normal selection.
+        let colors = |bench: &Bench| -> std::collections::HashSet<egui::Color32> {
+            fills(bench).into_iter().map(|(_, fill)| fill).collect()
+        };
+        let own: Vec<_> = colors(&bench)
+            .difference(&colors(&normal))
+            .copied()
+            .collect();
+        assert!(
+            own.is_empty(),
+            "the pick paints colours of its own: {own:?}"
+        );
     }
 
     /// The frame of the mode is painted in `pick_mode_stroke` while picking and

@@ -285,9 +285,9 @@ impl StokesForgeApp {
     /// [`StokesForgeApp::detach_project_manager`] and
     /// [`StokesForgeApp::detach_script_console`] for their own paths.
     pub(super) fn detach_tab(&mut self, tab: Tab) {
-        // The pick mode (#630) restores the workspace exactly: no detaching.
+        // The buttons are greyed out while a column is picked (#630); this
+        // guards the other paths.
         if self.state.picking() {
-            self.state.note_pick_refusal();
             return;
         }
         if self.is_tab_detached(tab) {
@@ -350,7 +350,6 @@ impl StokesForgeApp {
     /// window.
     pub(super) fn reattach_tab(&mut self, tab: Tab) {
         if self.state.picking() {
-            self.state.note_pick_refusal();
             return;
         }
         if let Tab::Graph(graph) = tab {
@@ -380,10 +379,6 @@ impl StokesForgeApp {
     /// and the graph's cache returns to the application, as after the
     /// closing of a floating window.
     pub(super) fn close_detached_tab(&mut self, tab: Tab) {
-        if self.state.picking() {
-            self.state.note_pick_refusal();
-            return;
-        }
         if let Tab::Graph(graph) = tab {
             let Some(window) = self.release_graph_window(graph) else {
                 return;
@@ -412,11 +407,6 @@ impl StokesForgeApp {
     /// A detached window counts as open: the detaching is not
     /// remembered, and the position of its OS window is never written.
     pub(super) fn sync_window_views(&mut self) {
-        // Browsing moves windows without writing their places into the project
-        // (#630): the layout is given back when the pick mode ends.
-        if self.state.picking() {
-            return;
-        }
         // A detached window owns its collapse flag; `collapsed_tabs` no longer
         // holds it while detached (#513).
         let detached_collapsed = |node: NodeId| -> Option<bool> {

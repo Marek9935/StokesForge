@@ -453,9 +453,7 @@ impl StokesForgeApp {
             // rectangle configured by WGPU. This pass's own viewport.
             ui.ctx().request_repaint();
         }
-        if ui.ctx().input(|input| input.viewport().close_requested())
-            && !super::pick_mode::refuse_window_gesture(ui.ctx())
-        {
+        if ui.ctx().input(|input| input.viewport().close_requested()) {
             window.close = true;
         }
         wake_others || window.reattach || window.close
@@ -595,10 +593,10 @@ fn apply_window_actions(
             super::page_layout::leave_mode(&mut window.view, graph, own);
         }
     }
-    if header_actions.detach && !super::pick_mode::refuse_window_gesture(ui.ctx()) {
+    if header_actions.detach {
         window.reattach = true;
     }
-    if header_actions.close && !super::pick_mode::refuse_window_gesture(ui.ctx()) {
+    if header_actions.close {
         window.close = true;
     }
 }
