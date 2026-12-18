@@ -1,68 +1,29 @@
-//! Integration tests of the script thread (tasks 5.3 to 5.5).
-//!
-//! They run only with the `python` feature and require the vendored prefix:
-//! run `scripts/python-vendor.sh` then `scripts/python-test.sh`.
+//! Integration tests of the script engine (tasks 5.3 to 5.5), on the
+//! out-of-process runner (#639, lot L3a).
 //!
 //! Each test matches an acceptance criterion. Only one deserves to be read
-//! before the others: [`end_criterion_zero_copy_read_write_through_the_bus_undo_with_ctrl_z`],
-//! which crosses the actor, the GIL, the lifetime of the shared buffers and
+//! before the others: [`end_criterion_read_write_through_the_bus_undo_with_ctrl_z`],
+//! which crosses the actor, the channel to the runner, the shared buffers and
 //! the history in one go. Until it passes, the bridge is not proven.
 //!
-//! As in `stokesforge-python/tests/zerocopy.rs`, CPython starts only once per
-//! process; here the script thread of the **first** engine created takes care
-//! of it, and the following engines reuse the interpreter.
+//! They need an interpreter with numpy (see `common`). The tests that were about
+//! the embedded interpreter itself (zero-copy view, the GIL released while
+//! waiting, `print` at the descriptor level) have no meaning with a separate
+//! process: the first became "a read-only, bit-identical copy", the others are
+//! covered by `child_protocol.rs` and `host_engine.rs`.
 
-#![cfg(feature = "python")]
+mod common;
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{mpsc, Arc, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{mpsc, Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use pyo3::prelude::*;
 use stokesforge_commands::{Command, HistoryLabel, MacroKind};
 use stokesforge_core::{Column, NodeId, Project, Tree};
-use stokesforge_python::interpreter::{self, EmbeddedPython};
-use stokesforge_script::{ScriptEngine, ScriptError, ScriptOutcome};
+use stokesforge_script::host::ScriptError;
+use stokesforge_script::ScriptOutcome;
 use stokesforge_session::{Session, SessionHandle};
-
-/// Resolves the embedded prefix: `STOKESFORGE_PYTHON_HOME` if set by the test
-/// script, otherwise `vendor/python/extracted/python` relative to the manifest.
-fn home() -> PathBuf {
-    match std::env::var_os(interpreter::HOME_ENV) {
-        Some(value) => PathBuf::from(value),
-        None => {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../vendor/python/extracted/python")
-        }
-    }
-}
-
-/// Interpreter access lock, **shared by the whole test binary**.
-///
-/// `sys.setswitchinterval` is a setting **global to the interpreter**.
-/// Criterion 11 must push it very high to be decisive, and meanwhile every
-/// other Python thread of the binary is starved: measured, a single test left
-/// running in parallel with that one raised the duration of the suite from
-/// 0.1 s to over 60 s. This reader/writer lock states exactly the constraint:
-/// any test that runs a script takes **shared** access; the only one that
-/// moves the switch interval takes **exclusive** access.
-fn interpreter_lock() -> &'static RwLock<()> {
-    static LOCK: OnceLock<RwLock<()>> = OnceLock::new();
-    LOCK.get_or_init(|| RwLock::new(()))
-}
-
-/// The interpreter access held by a bench, kept alive as long as the bench is.
-///
-/// The guards are never *read*: their only purpose is their lifetime, hence
-/// the `allow`; a guard that was read would be a guard misunderstood.
-#[allow(dead_code)]
-enum Access {
-    /// Coexists with the other tests.
-    Shared(RwLockReadGuard<'static, ()>),
-    /// Excludes any other test that would run Python.
-    Exclusive(RwLockWriteGuard<'static, ()>),
-}
 
 /// The bench: a project "Demo", its actor, and a script engine plugged into it.
 ///
@@ -72,7 +33,7 @@ enum Access {
 struct Bench {
     /// The engine, in an `Arc` so it can be shared with a test thread that
     /// must be abandonable if a bounded criterion expires.
-    engine: Arc<ScriptEngine>,
+    engine: Arc<common::HostEngine>,
     /// Client handle to the actor, on the Rust side ("what the window would do").
     session: SessionHandle,
     /// The actor itself; keeping it alive is its whole role here.
@@ -81,26 +42,11 @@ struct Bench {
     a: NodeId,
     /// Colonne `B`.
     b: NodeId,
-    /// Interpreter access, released when the bench is dropped.
-    _access: Access,
 }
 
-/// Builds a fresh bench, coexisting with the other tests.
+/// Builds a fresh bench.
 fn bench() -> Bench {
-    build_bench(Access::Shared(
-        interpreter_lock()
-            .read()
-            .unwrap_or_else(PoisonError::into_inner),
-    ))
-}
-
-/// Builds a fresh bench that **excludes** any other test running Python.
-fn exclusive_bench() -> Bench {
-    build_bench(Access::Exclusive(
-        interpreter_lock()
-            .write()
-            .unwrap_or_else(PoisonError::into_inner),
-    ))
+    build_bench()
 }
 
 /// Isolates the import template store from the machine running the tests.
@@ -134,7 +80,7 @@ fn hermetic_configuration() {
 }
 
 /// Builds the project "Demo", its actor and a script engine plugged into it.
-fn build_bench(access: Access) -> Bench {
+fn build_bench() -> Bench {
     hermetic_configuration();
     let mut project = Project::new("Demo").expect("project Demo");
     let root = project.root();
@@ -164,8 +110,7 @@ fn build_bench(access: Access) -> Bench {
 
     let actor = Session::spawn(project, None).expect("actor started");
     let session = actor.handle();
-    let engine = ScriptEngine::spawn(session.clone(), EmbeddedPython::with_home(home()))
-        .expect("script engine started");
+    let engine = common::host_engine(session.clone());
 
     Bench {
         engine: Arc::new(engine),
@@ -173,7 +118,6 @@ fn build_bench(access: Access) -> Bench {
         _actor: actor,
         a,
         b,
-        _access: access,
     }
 }
 
@@ -222,7 +166,7 @@ fn python_import_by_template_reads_and_undoes_in_one_gesture() {
     );
     assert_eq!(y.meta().long_name, "Fixture_Jasco_UVVis");
     assert!(y.meta().file_metadata.iter().any(|m| m.key == "XUNITS"));
-    assert!(y.meta().import_source.is_some());
+    assert!(y.meta().imported);
     assert_eq!(
         imported.history.undo_label,
         Some(HistoryLabel::Macro(MacroKind::Script))
@@ -243,40 +187,6 @@ fn python_import_by_template_reads_and_undoes_in_one_gesture() {
     assert!(!undone.history.can_undo);
     bench.session.redo().unwrap();
     assert_eq!(*bench.session.snapshot().unwrap().tree, *imported.tree);
-}
-
-/// The same rule as the application (F1 of #488): the test store holds
-/// old-format templates, kept but not picked by themselves; the detector
-/// reads the file. A named template is used (see the test above).
-#[test]
-fn python_import_does_not_pick_an_old_template_by_itself() {
-    let bench = bench();
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../test/import/jasco_uvvis_semicolon.csv");
-    execute(
-        &bench,
-        &format!(
-            "from pathlib import Path\nassert len(pyst.import_file(Path({:?}))) == 1",
-            path.to_str().unwrap()
-        ),
-    );
-    let snapshot = bench.session.snapshot().unwrap();
-    let source = snapshot
-        .tree
-        .walk_all()
-        .into_iter()
-        .filter_map(|id| {
-            snapshot
-                .tree
-                .node(id)?
-                .as_column()?
-                .meta()
-                .import_source
-                .as_ref()
-        })
-        .next()
-        .unwrap();
-    assert!(!source.recipe_json.contains("Jasco (semicolon)"));
 }
 
 /// An Origin `.opj` imports one workbook per book and one sheet per `Data`
@@ -336,7 +246,7 @@ fn python_import_reads_origin_workbooks_in_one_gesture() {
             .node(imported.tree.node(sheets[0]).unwrap().children()[0]);
         let meta = column.unwrap().as_column().unwrap().meta();
         assert_eq!(meta.role, stokesforge_core::ColumnRole::X);
-        assert!(meta.import_source.is_none());
+        assert!(!meta.imported);
     }
     execute(&bench, "assert pyst.undo()\n");
     assert_eq!(*bench.session.snapshot().unwrap().tree, *before.tree);
@@ -579,21 +489,6 @@ fn values(session: &SessionHandle, id: NodeId) -> Vec<f64> {
         .to_vec()
 }
 
-/// Address of a column's `Vec<f64>`, as Rust sees it.
-fn rust_address(session: &SessionHandle, id: NodeId) -> usize {
-    session
-        .snapshot()
-        .expect("snapshot")
-        .tree
-        .node(id)
-        .expect("node present")
-        .as_column()
-        .expect("column")
-        .float_values()
-        .expect("numeric column")
-        .as_ptr() as usize
-}
-
 /// Current tree of the project.
 fn tree(session: &SessionHandle) -> Arc<Tree> {
     session.snapshot().expect("snapshot").tree
@@ -639,6 +534,7 @@ fn the_engine_starts_and_runs_an_empty_script() {
     assert!(!bench.engine.is_running(), "nothing runs afterwards");
 
     Arc::try_unwrap(bench.engine)
+        .ok()
         .expect("a single holder of the engine")
         .shutdown()
         .expect("clean shutdown");
@@ -650,66 +546,13 @@ fn the_engine_starts_and_runs_an_empty_script() {
 /// it by chance.
 const MARKER: &str = "hello-4f1c9a2e-witness";
 
-/// Redirects descriptor 1 of the **process** to a pipe for the duration of
-/// `action`, then returns what flowed into it.
-///
-/// This is the only honest way to check that "nothing appears on the process
-/// output": `sys.stdout` as seen from Python says nothing about what actually
-/// reaches the descriptor. The assertion is on the **absence of the marker**,
-/// not on an empty pipe: other tests may write to the process output during
-/// this window (the `libtest` harness, notably).
-fn process_output_during<T>(action: impl FnOnce() -> T) -> (T, String) {
-    let (saved, read_end) = Python::attach(|py| {
-        let os = py.import("os").expect("import os");
-        let saved: i32 = os
-            .call_method1("dup", (1,))
-            .expect("dup")
-            .extract()
-            .expect("descriptor");
-        let pipe = os.call_method0("pipe").expect("pipe");
-        let read_end: i32 = pipe
-            .get_item(0)
-            .expect("read end")
-            .extract()
-            .expect("descriptor");
-        let write_end: i32 = pipe
-            .get_item(1)
-            .expect("write end")
-            .extract()
-            .expect("descriptor");
-        os.call_method1("dup2", (write_end, 1)).expect("dup2");
-        os.call_method1("close", (write_end,)).expect("close");
-        (saved, read_end)
-    });
-
-    let value = action();
-
-    let leak = Python::attach(|py| {
-        let os = py.import("os").expect("import os");
-        // Putting the real output back closes the last write end of the pipe:
-        // the read that follows therefore sees end of file and does not
-        // block.
-        os.call_method1("dup2", (saved, 1)).expect("dup2");
-        os.call_method1("close", (saved,)).expect("close");
-        let bytes: Vec<u8> = os
-            .call_method1("read", (read_end, 65_536))
-            .expect("read")
-            .extract()
-            .expect("bytes");
-        os.call_method1("close", (read_end,)).expect("close");
-        String::from_utf8_lossy(&bytes).into_owned()
-    });
-
-    (value, leak)
-}
-
 #[test]
-fn print_is_captured_and_does_not_leak_onto_the_process_output() {
+fn print_is_captured_per_run_and_stderr_apart() {
     let bench = bench();
     let source =
         format!("print(\"{MARKER}\")\nimport sys\nprint(\"to stderr\", file=sys.stderr)\n");
 
-    let (outcome, leak) = process_output_during(|| execute(&bench, &source));
+    let outcome = execute(&bench, &source);
 
     assert!(
         outcome.stdout.contains(MARKER),
@@ -722,8 +565,8 @@ fn print_is_captured_and_does_not_leak_onto_the_process_output() {
         outcome.stderr
     );
     assert!(
-        !leak.contains(MARKER),
-        "the marker leaked onto the process output: {leak:?}"
+        !outcome.stdout.contains("to stderr") && !outcome.stderr.contains(MARKER),
+        "the two streams stay apart: {outcome:?}"
     );
 }
 
@@ -809,31 +652,46 @@ for path in ("[Absent]Sheet1!A", "[Book1]Sheet1!NonexistentColumn", "[Book1", ""
     }
 }
 
-// --- 5. `column` without copy -------------------------------------------------
+// --- 5. `column` is a read-only copy ----------------------------------------------
 
+/// The script runs in its own process: `column` cannot be a view of the model's
+/// memory any more. It is a **bit-identical, read-only copy** (NaN and `-0.0`
+/// included), and a write never shows in an array read before.
 #[test]
-fn column_is_a_zero_copy_view_on_the_model_buffer() {
+fn column_is_a_read_only_bit_identical_copy() {
     let bench = bench();
-    let expected = rust_address(&bench.session, bench.a);
 
     let outcome = execute(
         &bench,
         r#"
+import numpy
 v = pyst.column(pyst.resolve("[Book1]Sheet1!A"))
 print([float(x) for x in v])
 print(v.flags.writeable)
-print(v.__array_interface__["data"][0])
+print(v.dtype)
+try:
+    v[0] = 5.0
+    print("WRITTEN")
+except ValueError:
+    print("READ-ONLY")
+w = pyst.column(pyst.resolve("[Book1]Sheet1!A"))
+print(numpy.shares_memory(v, w))
+pyst.set_column(pyst.resolve("[Book1]Sheet1!A"), numpy.array([7.0, 8.0, 9.0]))
+print([float(x) for x in v])
 "#,
     );
 
-    let stdout_lines = stdout_lines(&outcome);
-    assert_eq!(stdout_lines[0], "[1.0, 2.0, 3.0]");
-    assert_eq!(stdout_lines[1], "False", "the view must be read-only");
-    let view: usize = stdout_lines[2].parse().expect("integer address");
     assert_eq!(
-        view, expected,
-        "numpy must look at EXACTLY the model's Vec: a silent copy \
-         would return the same values at another address"
+        stdout_lines(&outcome),
+        vec![
+            "[1.0, 2.0, 3.0]".to_owned(),
+            "False".to_owned(),
+            "float64".to_owned(),
+            "READ-ONLY".to_owned(),
+            "False".to_owned(),
+            "[1.0, 2.0, 3.0]".to_owned(),
+        ],
+        "the array is a snapshot: a copy, read-only, not shared"
     );
 }
 
@@ -1006,31 +864,24 @@ fn a_single_history_stack_for_the_actor_and_the_script() {
 // --- 10. THE END CRITERION --------------------------------------------------
 
 #[test]
-fn end_criterion_zero_copy_read_write_through_the_bus_undo_with_ctrl_z() {
+fn end_criterion_read_write_through_the_bus_undo_with_ctrl_z() {
     let bench = bench();
     let tree_before = tree(&bench.session);
-    let address_of_a = rust_address(&bench.session, bench.a);
 
-    // A script reads A without copying and writes B through the bus.
+    // A script reads A and writes B through the bus.
     let outcome = execute(
         &bench,
         r#"
 a = pyst.resolve("[Book1]Sheet1!A")
 b = pyst.resolve("[Book1]Sheet1!B")
 view_read = pyst.column(a)
-print(view_read.__array_interface__["data"][0])
 pyst.set_column(b, view_read)
 print([float(x) for x in pyst.column(b)])
 "#,
     );
 
     let stdout_lines = stdout_lines(&outcome);
-    let address_seen_by_numpy: usize = stdout_lines[0].parse().expect("integer address");
-    assert_eq!(
-        address_seen_by_numpy, address_of_a,
-        "the read must be WITHOUT COPY: numpy looks at the model's Vec"
-    );
-    assert_eq!(stdout_lines[1], "[1.0, 2.0, 3.0]");
+    assert_eq!(stdout_lines[0], "[1.0, 2.0, 3.0]");
     assert_eq!(values(&bench.session, bench.b), vec![1.0, 2.0, 3.0]);
 
     // Ctrl+Z in the window: an undo coming from the Rust side.
@@ -1045,74 +896,6 @@ print([float(x) for x in pyst.column(b)])
     );
 }
 
-// --- 11. The GIL is released while waiting for the actor -------------------
-
-#[test]
-fn the_gil_is_released_while_waiting_for_the_actor() {
-    // Exclusive access: this test moves a global setting of the interpreter.
-    let bench = exclusive_bench();
-
-    // A huge switch interval prevents the interpreter from releasing the GIL
-    // on its own between two instructions. If another thread nonetheless
-    // manages to run Python during the loop, the script thread released it
-    // EXPLICITLY, meaning `Python::detach` does its job. Without this
-    // precaution, the test would pass by itself: CPython yields every 5 ms,
-    // whatever the script does.
-    let source = r#"
-import sys
-previous = sys.getswitchinterval()
-sys.setswitchinterval(5.0)
-try:
-    b = pyst.resolve("[Book1]Sheet1!B")
-    values = pyst.column(pyst.resolve("[Book1]Sheet1!A"))
-    for _ in range(500):
-        pyst.set_column(b, values)
-finally:
-    sys.setswitchinterval(previous)
-"#;
-
-    let counter = Arc::new(AtomicUsize::new(0));
-    let witness_counter = Arc::clone(&counter);
-    let witness_engine = Arc::clone(&bench.engine);
-    let witness = thread::spawn(move || {
-        if !wait_until(Duration::from_secs(30), || witness_engine.is_running()) {
-            return;
-        }
-        while witness_engine.is_running() {
-            Python::attach(|py| {
-                let _ = py.eval(c"1 + 1", None, None);
-            });
-            witness_counter.fetch_add(1, Ordering::Relaxed);
-            // Without this pause, the witness thread retakes the GIL as soon as
-            // it is released and puts the script thread in a convoy: the
-            // 500-round loop went from a few tens of milliseconds to about
-            // twenty seconds. The test measures the POSSIBILITY of taking the
-            // GIL, not the ability to monopolize it.
-            thread::sleep(Duration::from_micros(200));
-        }
-    });
-
-    let outcome = bench
-        .engine
-        .run(source)
-        .expect("the engine accepts the script");
-    witness.join().expect("the witness thread finishes");
-
-    assert!(
-        outcome.error.is_none(),
-        "script failed:\n{}",
-        outcome.error.clone().unwrap_or_default()
-    );
-    let rounds = counter.load(Ordering::Relaxed);
-    assert!(
-        rounds >= 20,
-        "another thread must be able to run Python during the loop: \
-         {rounds} round(s) obtained. With a switch interval of 5 s, \
-         a script thread that kept the GIL during its round trips would let \
-         none through."
-    );
-}
-
 // --- 12. Interruption -------------------------------------------------------
 
 /// Runs `source` on a detached thread and returns the channel that will carry
@@ -1121,7 +904,7 @@ finally:
 /// Detached, and not `thread::scope`: if a bounded criterion expires, the
 /// thread must be abandonable rather than blocking the test on its join.
 fn spawn_in_background(
-    engine: &Arc<ScriptEngine>,
+    engine: &Arc<common::HostEngine>,
     source: &'static str,
 ) -> mpsc::Receiver<Result<ScriptOutcome, ScriptError>> {
     let (tx, rx) = mpsc::channel();

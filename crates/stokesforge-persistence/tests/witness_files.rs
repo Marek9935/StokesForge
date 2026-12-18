@@ -20,12 +20,12 @@ mod common;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use common::{fixture_project, non_trivial_spec, recipe_non_default};
+use common::{fixture_project, non_trivial_spec};
 use stokesforge_analysis::correct::CorrectOp;
 use stokesforge_analysis::ops::{Operation, Warning};
 use stokesforge_core::{
-    AuxRef, CalculationDraft, Column, ColumnMeta, ColumnRole, ImportSource, MetaLine, NodeId,
-    NoteValue, OutputDraft, Project, ResultValue, SeriesRef, SeriesResult,
+    AuxRef, CalculationDraft, Column, ColumnMeta, ColumnRole, MetaLine, NodeId, NoteValue,
+    OutputDraft, Project, ResultValue, SeriesRef, SeriesResult,
 };
 use stokesforge_persistence::{
     load_with_report, save_with_geometries, ViewTables, WindowGeometry, WindowMode, WindowView,
@@ -174,12 +174,7 @@ fn witness_project() -> (Project, ViewTables) {
                     },
                 ],
                 note: "Note libre é".into(),
-                import_source: Some(ImportSource {
-                    path: "/data/mesure.asc".into(),
-                    recipe_json: recipe_non_default().to_json(),
-                    column: 3,
-                    block: 2,
-                }),
+                imported: true,
                 ..Default::default()
             },
         )
@@ -203,10 +198,25 @@ fn witness_project() -> (Project, ViewTables) {
         ..SeriesSpec::new_xy(x, y1)
     })
     .collect::<Vec<_>>();
-    let all_types = PlotSpec::empty("Tous les types").with_panels(vec![PanelSpec {
+    let mut all_types = PlotSpec::empty("Tous les types").with_panels(vec![PanelSpec {
         series,
         ..PanelSpec::at(0, 0)
     }]);
+    // The base of the graph (#634): a value off the constants, so the witness
+    // carries every number.
+    all_types.base = Some(stokesforge_plot::GraphBase {
+        title_size: 30.0,
+        legend_swatch_length: 40.0,
+        family: "Fira Sans".into(),
+        tick_length: 7.0,
+        minor_tick_share: 0.6,
+        tick_length_share: 0.08,
+        tick_width: 1.5,
+        color_bar_thickness: 20.0,
+        ink: "#202020".into(),
+        ink_background: "#FFFFFFFF".into(),
+        ..stokesforge_plot::GraphBase::current()
+    });
     project
         .add_graph(root, Some("Fig2"), all_types)
         .expect("graph");
@@ -499,6 +509,26 @@ fn a_file_written_before_the_project_themes_reads_back_without_any() {
     assert_eq!(names, ["Zeta thesis", "Dark copy"]);
 }
 
+/// The V1 witness as it was before the column source was removed (#633): its
+/// sourced column still carries `import_source`, which is read and ignored. It
+/// loads clean, the sourced column reads as imported and no other does.
+#[test]
+fn a_file_written_with_a_column_source_reads_back_as_imported() {
+    let path = witnesses_dir()
+        .join("v1-before-source-removal")
+        .join("project.stf");
+    let (read_back, _, report) = load_with_report(&path).expect("the old witness reads back");
+    assert!(report.is_clean(), "{report:?}");
+    let imported: Vec<String> = read_back
+        .tree()
+        .iter()
+        .filter_map(|(_, node)| node.as_column())
+        .filter(|column| column.meta().imported)
+        .map(|column| column.meta().note.clone())
+        .collect();
+    assert_eq!(imported, ["Note libre é"]);
+}
+
 /// The V1 witness as it was before the notes of extensions (#616): the
 /// additive column field is absent from it, and it reads back clean with
 /// empty notes everywhere.
@@ -608,6 +638,41 @@ fn the_written_format_does_not_drift_without_a_version_change() {
          (removal, rename, change of meaning) or regenerate the witness \
          (addition), see docs/persistence.md, « Version rule »"
     );
+}
+
+/// The V1 witness as it was before the base of the graphs (#634): the field is
+/// absent from it, so every graph reads back with none (today's constants,
+/// fixed at opening by the application), and the current witness carries one.
+#[test]
+fn a_file_written_before_the_graph_base_reads_back_without_one() {
+    let path = witnesses_dir()
+        .join("v1-before-graph-base")
+        .join("project.stf");
+    let (read_back, _, report) = load_with_report(&path).expect("the old witness reads back");
+    assert!(report.is_clean(), "{report:?}");
+    let bases = |project: &Project| -> Vec<Option<stokesforge_plot::GraphBase>> {
+        project
+            .tree()
+            .iter()
+            .filter_map(|(_, node)| match node.kind() {
+                stokesforge_core::NodeKind::Graph { spec, .. } => Some(spec.base.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    let old = bases(&read_back);
+    assert!(!old.is_empty() && old.iter().all(Option::is_none));
+    let (current, _, _) = load_with_report(&v1_file()).expect("current witness");
+    let base = bases(&current)
+        .into_iter()
+        .flatten()
+        .next()
+        .expect("a base in the current witness");
+    assert_eq!(base.title_size, 30.0);
+    assert_eq!(base.legend_swatch_length, 40.0);
+    assert_eq!(base.family, "Fira Sans");
+    assert_eq!(base.tick_length, 7.0);
+    assert_eq!(base.ink_background, "#FFFFFFFF");
 }
 
 #[test]

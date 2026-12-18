@@ -1,11 +1,11 @@
 # Script writes, plotting and messages
 
-Read from `stokesforge-python` before adding or changing what a script writes or sees. Contracts live in the tests named below and in `docs/python-and-scripting.md`.
+Read from `stokesforge-script` before adding or changing what a script writes or sees. Contracts live in the tests named below and in `docs/python-and-scripting.md`.
 
 ## Writes go through the same undoable commands
 
-- `Ctrl+Z` undoes what a script just wrote: that is the end criterion of the core, replayed by `stokesforge-script::run_selftest`. Source: `docs/python-and-scripting.md` § Writes and undo of a script (#67).
-- The first write reserves a `Script` macro (reads open none); revalidate the handle after acquiring it. Success closes it; an uncaught error or a requested interruption aborts it, GIL released. Imports nest their macro. `undo()` ends then undoes the current group.
+- `Ctrl+Z` undoes what a script just wrote: that is the end criterion of the core, checked by `stokesforge-script/tests/mutations.rs` and `script_panel`. Source: `docs/python-and-scripting.md` § Writes and undo of a script (#67).
+- The first write reserves a `Script` macro (reads open none); revalidate the handle after acquiring it. Success closes it; an uncaught error, a requested interruption or the death of the runner aborts it. Imports nest their macro. `undo()` ends then undoes the current group.
 - `set_column` keeps a fixed length; `set_values` replaces length and cells without changing type or provenance; `True`/`False` are refused (`PyBool` tested before `PyInt`). Contract: `stokesforge-script/tests/mutations.rs`.
 - **Read version (#312)**: a new write exposed to scripts carries `expected_version` (kept at read by `ScriptContext`, optional keyword `expected_version=`, immediate `ConcurrentWriteError`, no retry). Source: `docs/python-and-scripting.md` § Read version (#312).
 - **Formulas (#321)**: `meta["formula"]` reads and writes **column letters**; the only passage is `Tree::formula_from_letters`; writing another field keeps the **stored** formula, never a round trip through letters. A script never sees an id.
@@ -19,8 +19,8 @@ Read from `stokesforge-python` before adding or changing what a script writes or
 
 ## Texts a script sees are raw English
 
-Exception messages of `pyst` (`UnknownPathError`, `BrokenReferenceError`, `InvalidValueError`, `ConcurrentWriteError`), numpy, interpreter and script-thread errors are **raw English**, never translated (#47). The console phrases `ScriptError` through `errors::script::error_message`; the traceback stays Python's. Output column names written by `pyst.analysis` come from `stokesforge_core::OutputName::english()` (#256): `pyst` never builds an output name itself. Docstrings (since #376) and parameter names are English.
+Exception messages of `pyst` (`UnknownPathError`, `BrokenReferenceError`, `InvalidValueError`, `ConcurrentWriteError`), numpy, interpreter and runner errors are **raw English**, never translated (#47). The console phrases `ScriptError` through `errors::script::error_message`; the traceback stays Python's. Output column names written by `pyst.analysis` come from `stokesforge_core::OutputName::english()` (#256): `pyst` never builds an output name itself. Docstrings (since #376) and parameter names are English.
 
 ## Tests
 
-`stokesforge-script/tests/selftest.rs` (end criterion), `graphs.rs`, `mutations.rs`, `navigation.rs`, `analysis.rs`, `frozen_api.rs`; `stokesforge-cli/tests/run.rs`; `stokesforge-app-state/tests/script_panel.rs` and `script_bridge_lazy.rs`; robustness `b7` (Rust ↔ Python boundary) and `b9` (script under stress).
+`stokesforge-script/tests/graphs.rs`, `mutations.rs`, `navigation.rs`, `analysis.rs`, `frozen_api.rs`; `stokesforge-cli/tests/run.rs`; `stokesforge-app-state/tests/script_panel.rs` and `script_bridge_lazy.rs`; robustness `b7` (Rust ↔ Python boundary) and `b9` (script under stress).

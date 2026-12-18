@@ -1,6 +1,6 @@
 //! Guard of #616: `stokesforge-extensions` runs a process and speaks a
 //! protocol; it must **never** depend on a UI library, nor on Python (PyO3).
-//! The Python half lives in `stokesforge-python`, the glue in `stokesforge-app`.
+//! The glue lives in `stokesforge-app`.
 //! Any addition to `Cargo.toml` must be added here explicitly.
 
 const ALLOWED_DEPENDENCIES: &[&str] = &[
@@ -9,6 +9,7 @@ const ALLOWED_DEPENDENCIES: &[&str] = &[
     "serde",
     "serde_json",
     "thiserror",
+    "toml", // the `# /// script` block of an extension file (#638)
 ];
 
 #[test]

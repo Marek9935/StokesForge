@@ -1,7 +1,6 @@
 //! The headless CLI: no interface, so usable in batch. The single
 //! `import` command reads instrument files with a template (chosen
-//! from the file, or named) and writes a `.stf` project. With the `python`
-//! feature, `run` executes a script in a session and saves its result.
+//! from the file, or named) and writes a `.stf` project. `run` executes a script in a session and saves its result.
 //!
 //! ```text
 //! stokesforge-cli import [--recipe NAME] [--layout per-file|side-by-side|shared-x]
@@ -17,9 +16,10 @@
 //! project (`.opj`) is recognised by its extension or its content: one
 //! workbook per book, one sheet per `Data` sheet, `--recipe` and `--layout`
 //! do not apply to it.
-//! `run` (python feature) starts a session without a window: pyst keeps
-//! the same actor, commands and undo as in the console. The
-//! output file is saved only after a successful run.
+//! `run` starts a session without a window: pyst keeps the same actor, commands
+//! and undo as in the console. The script runs in a Python process (the uv-managed
+//! one of the extensions, or `STOKESFORGE_SCRIPT_PYTHON`, #639). The output file is
+//! saved only after a successful run.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -35,7 +35,6 @@ const USAGE: &str = "usage:
 
 /// The warning (English, stderr) about what a read discarded, `None`
 /// for a clean file (#309).
-#[cfg(feature = "python")]
 fn discarded_warning(
     path: &std::path::Path,
     report: &stokesforge_persistence::LoadReport,
@@ -366,13 +365,6 @@ fn import(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     Ok(())
 }
 
-/// The refusal is detectable without loading Python, and explains how to enable it.
-#[cfg(not(feature = "python"))]
-fn run_script(_args: &[String], _out: &mut dyn Write) -> Result<(), String> {
-    Err("Python scripting is unavailable: build stokesforge-cli with --features python".into())
-}
-
-#[cfg(feature = "python")]
 fn run_script(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     let mut input = None;
     let mut output = None;
@@ -428,13 +420,13 @@ fn run_script(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     let actor =
         stokesforge_session::Session::spawn(project, None).map_err(|err| err.to_string())?;
     let session = actor.handle();
-    let engine = stokesforge_script::ScriptEngine::spawn(
+    let engine = stokesforge_script::host::ScriptEngine::spawn(
         session.clone(),
-        stokesforge_python::interpreter::EmbeddedPython::locate().map_err(|err| err.to_string())?,
+        script_python()?.inherit_stderr(),
     )
     .map_err(|err| err.to_string())?;
     let outcome = engine.run_file(&path).map_err(|err| match err {
-        stokesforge_script::ScriptError::ReadFile { path, source } => {
+        stokesforge_script::host::ScriptError::ReadFile { path, source } => {
             format!("cannot read script {}: {source}", path.display())
         }
         other => other.to_string(),
@@ -457,4 +449,38 @@ fn run_script(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     }
     actor.shutdown().map_err(|err| err.to_string())?;
     Ok(())
+}
+
+/// Where the script runs: the interpreter named by `STOKESFORGE_SCRIPT_PYTHON`
+/// (an absolute path; the tests use it), else the one of the default uv
+/// environment (numpy and scipy), prepared on first use and shared with the
+/// application's console and the extensions without a PEP 723 block.
+fn script_python() -> Result<stokesforge_script::host::ScriptPython, String> {
+    let root = stokesforge_import::config_dir::python_dir()
+        .ok_or_else(|| "no folder for the Python environment of the scripts".to_owned())?;
+    let logs = root.join("logs");
+    std::fs::create_dir_all(&logs)
+        .map_err(|err| format!("cannot create {}: {err}", logs.display()))?;
+    let log = logs.join("script.log");
+    let runtime = root.join("runtime");
+    let explicit = std::env::var_os("STOKESFORGE_SCRIPT_PYTHON")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from);
+    let python = match explicit {
+        Some(python) => python,
+        None => {
+            let uv = stokesforge_extensions::environment::find_uv().ok_or_else(|| {
+                format!(
+                    "uv was not found: set {} to its absolute path, or put it next to the executable",
+                    stokesforge_extensions::environment::UV_VARIABLE
+                )
+            })?;
+            stokesforge_extensions::environment::UvEnvironment::new(uv, &root)
+                .with_python_dist(stokesforge_extensions::environment::find_python_dist())
+                .prepare_default(&log)?
+        }
+    };
+    Ok(stokesforge_script::host::ScriptPython::new(
+        python, runtime, log,
+    ))
 }

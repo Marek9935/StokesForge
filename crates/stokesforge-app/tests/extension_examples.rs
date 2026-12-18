@@ -1,7 +1,8 @@
 //! #618: the two example extensions (`tests/fixtures/extensions/phase.py` and
 //! `normalize.py`, test benches that are not shipped) run end to end: the real
 //! `AppState`, the real session and history, and the real Python child
-//! process of each extension (`HostStarter` on this crate's own binary).
+//! process of each extension (`PythonStarter`: the pure-Python child on the
+//! vendored interpreter, #638; no uv, no network).
 //!
 //! Run through `scripts/python-test.sh` (the vendored interpreter). Nothing
 //! here waits on a fixed sleep: each step waits for a condition, woken by the
@@ -12,7 +13,7 @@
 //! - P2: normalize through its button: the result peaks at 1, the ranges are
 //!   frozen again around it, one Ctrl+Z gives the data and the ranges back.
 //! - P3: a crash of one extension leaves the preview and the commit of another.
-#![cfg(all(unix, feature = "python"))]
+#![cfg(unix)]
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -26,7 +27,7 @@ use stokesforge_app_state::i18n::{self, Language};
 use stokesforge_app_state::preferences::Preferences;
 use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_core::{Column, ColumnMeta, ColumnRole, NodeId, Project};
-use stokesforge_extensions::process::HostStarter;
+use stokesforge_extensions::process::PythonStarter;
 use stokesforge_plot::{AxisSpec, PanelSpec, PlotSpec, SeriesSpec};
 use stokesforge_session::Session;
 
@@ -59,6 +60,35 @@ impl Beacon {
     }
 }
 
+/// The interpreter of the tests (a prefix with numpy: `STOKESFORGE_EXTENSION_PYTHON`,
+/// else `STOKESFORGE_PYTHON_HOME`, set by `scripts/python-env.sh`), or `None`:
+/// the test then prints that it is skipped. Extensions run on it through a
+/// `PythonStarter`, so these tests need neither uv nor the network.
+fn python() -> Option<PathBuf> {
+    let found = std::env::var_os("STOKESFORGE_EXTENSION_PYTHON")
+        .map(PathBuf::from)
+        .or_else(|| {
+            let home = PathBuf::from(std::env::var_os("STOKESFORGE_PYTHON_HOME")?);
+            Some(home.join("bin").join("python3"))
+        })
+        .filter(|path| path.is_file());
+    if found.is_none() {
+        eprintln!(
+            "SKIPPED: no interpreter (set STOKESFORGE_EXTENSION_PYTHON or STOKESFORGE_PYTHON_HOME)"
+        );
+    }
+    found
+}
+
+macro_rules! python_or_skip {
+    () => {
+        match python() {
+            Some(python) => python,
+            None => return,
+        }
+    };
+}
+
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/extensions")
@@ -87,7 +117,13 @@ struct World {
 
 /// A sheet with the columns `names` (the first is X, the others Y), a graph
 /// that plots the second against the first with written ranges `x` and `y`.
-fn world(columns: &[(&str, Vec<f64>)], x: (f64, f64), y: (f64, f64), extra: &[&Path]) -> World {
+fn world(
+    python: PathBuf,
+    columns: &[(&str, Vec<f64>)],
+    x: (f64, f64),
+    y: (f64, f64),
+    extra: &[&Path],
+) -> World {
     let language = i18n::test_language(Language::English);
     let dir = tempfile::tempdir().expect("scratch folder");
     let mut project = Project::new("Examples").expect("project");
@@ -145,10 +181,10 @@ fn world(columns: &[(&str, Vec<f64>)], x: (f64, f64), y: (f64, f64), extra: &[&P
         cv: Condvar::new(),
     });
     state.set_waker(Beacon::wake(&beacon));
-    state.set_extension_starter(Arc::new(HostStarter::new(
-        env!("CARGO_BIN_EXE_stokesforge-app"),
-        dir.path().join("logs"),
-    )));
+    state.set_extension_starter(Arc::new(
+        PythonStarter::new(python, &dir.path().join("runtime"), dir.path().join("logs"))
+            .expect("the Python child is written"),
+    ));
     World {
         _language: language,
         session,
@@ -313,7 +349,9 @@ fn max_abs_difference(a: &[f64], b: &[f64]) -> f64 {
 fn p1_phase_of_ninety_degrees_turns_the_real_part_into_minus_the_imaginary_part() {
     let phase = fixture("phase.py");
     let (x, re, im) = real_and_imaginary();
+    let python = python_or_skip!();
     let mut w = world(
+        python,
         &[("X", x), ("Real", re), ("Imaginary", im.clone())],
         (0.0, 1100.0),
         (-5.0, 5.0),
@@ -367,7 +405,9 @@ fn p2_normalize_peaks_at_one_freezes_the_ranges_again_and_is_one_undo() {
     let x: Vec<f64> = (0..POINTS).map(|i| i as f64).collect();
     let y: Vec<f64> = x.iter().map(|t| (t * 0.02).sin() * 40.0 + 10.0).collect();
     let peak = y.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+    let python = python_or_skip!();
     let mut w = world(
+        python,
         &[("X", x), ("Curve", y.clone())],
         (0.0, 1100.0),
         (-60.0, 60.0),
@@ -409,7 +449,9 @@ fn p2_normalize_peaks_at_one_freezes_the_ranges_again_and_is_one_undo() {
 fn p3_one_extension_crashing_leaves_the_preview_and_the_commit_of_another() {
     let phase = fixture("phase.py");
     let (x, re, im) = real_and_imaginary();
+    let python = python_or_skip!();
     let mut w = world(
+        python,
         &[("X", x), ("Real", re), ("Imaginary", im.clone())],
         (0.0, 1100.0),
         (-5.0, 5.0),

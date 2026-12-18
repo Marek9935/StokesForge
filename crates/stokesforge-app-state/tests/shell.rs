@@ -4500,83 +4500,43 @@ fn the_grid_menu_is_absent_without_a_selection() {
     assert!(state.grid_menu(sheet1).is_none());
 }
 
-// -- 13. The Python script — what must hold WITHOUT the `python` feature --
+// -- 13. The Python script — what holds without any interpreter --
 //
-// What requires an interpreter (execution, output, undoing a script
-// write, lazy startup proven at runtime) lives in
-// `tests/script_panel.rs`, which compiles only with the feature. Here, the proof
-// that the interpreter **never** starts in this configuration is not
-// a separate test: it is **structural**. `Cargo.toml` declares
-// `stokesforge-script` and `stokesforge-python` as optional dependencies enabled
-// only by the `python` feature of this crate; without it, neither
-// is compiled into the binary — so there is literally no code
-// able to start CPython, however `AppState` is
-// built or used. `cargo tree -p stokesforge-app-state` (without `--features
-// python`) confirms it: neither `stokesforge-python` nor `stokesforge-script`
-// appears there.
-//
-// The two tests that follow assume the feature is ABSENT ("without the Python
-// bridge, RunScript is refused"); they are therefore `#[cfg(not(feature =
-// "python"))]` — otherwise, compiled with the feature (`cargo test --features
-// python`), `script_available()` would be true and they would rightly
-// fail. The "with the feature" counterpart of these criteria lives in
-// `tests/script_panel.rs`.
+// What requires an interpreter (execution, output, undoing a script write, the
+// lazy start proven at runtime) lives in `tests/script_panel.rs` and
+// `tests/script_bridge_lazy.rs`. The console is always available (#639): the
+// Python it runs in is prepared at the first run, never at the opening, so
+// here nothing of the script can be refused in advance.
 
-#[cfg(not(feature = "python"))]
 #[test]
-fn script_available_is_false_and_run_script_explains_why_without_the_feature() {
+fn the_console_is_always_available_and_stop_with_nothing_running_says_so() {
     let dir = tempfile::tempdir().expect("temporary directory");
     let (_session, mut state) = start_demo(dir.path());
     let before = state.snapshot().revision;
 
     assert!(
-        !state.script_available(),
-        "the Python bridge is not compiled in this configuration"
+        state.script_blocked_reason().is_none(),
+        "nothing prevents a run: the Python is prepared at the first run"
     );
     assert!(state.script_output().is_none(), "nothing has run yet");
 
-    state.dispatch(Action::RunScript);
+    state.dispatch(Action::InterruptScript);
 
     let status = state.status().expect("an explicit message");
     assert!(
-        status.is_error(),
-        "being unable to run a script is not a silent success"
+        !status.is_error(),
+        "a Stop with nothing to stop is no error"
     );
     assert_eq!(
         status.text,
-        stokesforge_app_state::tr!("error-script-unavailable"),
-        "the message explains why: {}",
-        status.text
+        stokesforge_app_state::tr!("status-script-none-running")
     );
     assert_eq!(
         state.snapshot().revision,
         before,
         "no command was sent to the actor"
     );
-    assert!(
-        !state.can_undo(),
-        "nothing to undo: nothing was run by the script"
-    );
-    assert!(
-        state.script_output().is_none(),
-        "no output: the refused script never ran"
-    );
-}
-
-#[cfg(not(feature = "python"))]
-#[test]
-fn interrupt_script_is_also_explained_without_the_feature() {
-    let dir = tempfile::tempdir().expect("temporary directory");
-    let (_session, mut state) = start_demo(dir.path());
-
-    state.dispatch(Action::InterruptScript);
-
-    let status = state.status().expect("an explicit message");
-    assert!(status.is_error());
-    assert_eq!(
-        status.text,
-        stokesforge_app_state::tr!("error-script-unavailable")
-    );
+    assert!(!state.can_undo(), "nothing to undo: nothing was run");
 }
 
 #[test]
@@ -5021,7 +4981,7 @@ fn one_file_into_a_new_workbook_is_named_like_a_workbook_per_file() {
 
 /// #488: a new workbook per file holds a sheet "Raw Data" until a value of an
 /// imported column changes; the change renames it "Sheet1" in the same history
-/// step, and "Refresh from Source" keeps the current name.
+/// step.
 #[test]
 fn the_raw_data_sheet_of_a_new_book_renames_at_the_first_change() {
     let dir = tempfile::tempdir().expect("temporary directory");
@@ -5088,30 +5048,6 @@ fn files_side_by_side_do_not_get_a_raw_data_sheet() {
         "no sheet is called Raw Data"
     );
     assert!(state.tree().raw_sheets().is_empty());
-}
-
-#[test]
-fn refreshing_from_the_source_keeps_the_raw_data_name() {
-    let dir = tempfile::tempdir().expect("temporary directory");
-    let (_session, mut state) = start_demo(dir.path());
-    let file = dir.path().join("measure_a.csv");
-    std::fs::write(&file, "1,10\n2,20\n").unwrap();
-    state.dispatch(Action::ImportFiles {
-        destination: ImportDestination::NewBookPerFile,
-        recipe: ImportRecipe::new("Untitled"),
-        paths: vec![file.clone()],
-    });
-    let book = book_named(state.tree(), "measure_a");
-    let sheet = state.worksheets_of(book)[0].0;
-    std::fs::write(&file, "1,10\n2,20\n3,30\n").unwrap();
-    state.dispatch(Action::RefreshFromSource { sheet });
-    let column = state.visible_columns(sheet)[0].0;
-    assert_eq!(
-        cell(&state, column, 2),
-        Cell::Float(3.0),
-        "the file was re-read"
-    );
-    assert_eq!(state.tree().node(sheet).unwrap().name(), "Raw Data");
 }
 
 /// An unreadable file produces no empty workbook; a later valid file
@@ -5263,55 +5199,6 @@ fn a_drop_with_a_template_saved_before_join_lines_joins_the_long_name() {
     let sheet = sheet_named(state.tree(), "two_lines");
     let columns = state.visible_columns(sheet);
     assert_eq!(state.column_meta(columns[0].0).long_name, "Abs low");
-}
-
-/// #488: "Refresh from Source" re-reads with the stored recipe as it is: a
-/// column imported with the old reading (`join_lines` false) keeps reading the
-/// first line of a multi-line range.
-#[test]
-fn refreshing_from_the_source_keeps_the_stored_sub_header_reading() {
-    let _recipes = isolate_recipe_store();
-    let dir = tempfile::tempdir().unwrap();
-    let (_session, mut state) = start_demo(dir.path());
-    let book = book_named(state.tree(), "Book1");
-    let file = write_csv(dir.path(), "old.csv", "A,B\na,b\n1,2\n");
-    let mut recipe = ImportRecipe::new("Old reading");
-    recipe.header_layout = stokesforge_import::HeaderLayout {
-        main_header_lines: 0,
-        subheader_lines: 2,
-        auto_detect: false,
-    };
-    recipe.subheader_roles = stokesforge_import::SubheaderRoles {
-        long_name: Some(stokesforge_import::SubheaderLineRange { from: 1, to: 2 }),
-        join_lines: false,
-        ..Default::default()
-    };
-    state.dispatch(Action::ImportFiles {
-        destination: ImportDestination::ActiveBook(book),
-        recipe,
-        paths: vec![file],
-    });
-    let sheet = sheet_named(state.tree(), "old");
-    let stored = |state: &AppState| {
-        let columns = state.visible_columns(sheet);
-        let source = state.column_meta(columns[0].0).import_source.unwrap();
-        ImportRecipe::from_json(&source.recipe_json).unwrap()
-    };
-    assert!(!stored(&state).subheader_roles.join_lines);
-    assert_eq!(
-        state
-            .column_meta(state.visible_columns(sheet)[0].0)
-            .long_name,
-        "A"
-    );
-
-    write_csv(dir.path(), "old.csv", "C,D\nc,d\n5,6\n");
-    state.dispatch(Action::RefreshFromSource { sheet });
-    assert!(state.status().is_some_and(|s| !s.is_error()));
-    assert!(
-        !stored(&state).subheader_roles.join_lines,
-        "the refresh keeps the stored reading"
-    );
 }
 
 /// S-T1 (#224): during typing, the import previews keep the previous
@@ -10799,6 +10686,74 @@ fn saving_during_a_heavy_recalculation_clears_the_unsaved_mark() {
     assert!(state.take_quit_ready());
 }
 
+// -- Layout-only change (#632) --
+
+/// Moves the first top-level window; returns nothing, the state is refreshed.
+fn move_a_window(session: &Session, state: &mut AppState) {
+    let node = state.tree().node(state.tree().root()).unwrap().children()[0];
+    session
+        .handle()
+        .set_window_geometry(
+            node,
+            stokesforge_session::WindowGeometry {
+                x: 11.0,
+                y: 22.0,
+                width: 410.0,
+                height: 310.0,
+                view: None,
+            },
+        )
+        .unwrap();
+    state.refresh();
+}
+
+/// A layout-only change asks nothing when quitting, and shows no mark.
+#[test]
+fn a_layout_only_change_does_not_ask_to_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let (session, mut state) = start_demo(dir.path());
+    state.dispatch(Action::Save);
+    move_a_window(&session, &mut state);
+    assert!(!state.window_title().contains('•'));
+    state.dispatch(Action::Quit {
+        pending_edits: false,
+    });
+    assert!(state.unsaved_pending().is_none());
+    assert!(state.take_quit_ready());
+}
+
+/// A layout change plus a model change still asks.
+#[test]
+fn a_layout_change_with_a_model_change_still_asks() {
+    let dir = tempfile::tempdir().unwrap();
+    let (session, mut state) = start_demo(dir.path());
+    state.dispatch(Action::Save);
+    move_a_window(&session, &mut state);
+    state.dispatch(Action::AddGraph);
+    state.dispatch(Action::Quit {
+        pending_edits: false,
+    });
+    assert!(state.unsaved_pending().is_some());
+}
+
+/// Ctrl+S after a layout-only change writes the layout: reopening restores it.
+#[test]
+fn saving_after_a_layout_only_change_writes_the_layout() {
+    let dir = tempfile::tempdir().unwrap();
+    let (session, mut state) = start_demo(dir.path());
+    state.dispatch(Action::Save);
+    move_a_window(&session, &mut state);
+    state.dispatch(Action::Save);
+    let node = state.tree().node(state.tree().root()).unwrap().children()[0];
+    let file = dir.path().join("projet.stf");
+    let (_, geometries) = stokesforge_persistence::load_with_geometries(&file).expect("reload");
+    let geometry = geometries
+        .iter()
+        .find(|(_, g)| (g.x - 11.0).abs() < 1e-9)
+        .map(|(_, g)| g.width);
+    assert_eq!(geometry, Some(410.0), "node {node:?}");
+}
+
 // -- Death of the session actor (#310) --
 
 /// The actor dies: a single blocking alert, a readable rescue copy
@@ -11812,57 +11767,10 @@ fn several_files_can_share_one_sheet_side_by_side_or_with_a_common_x() {
     assert_eq!(state.column_meta(columns[2].0).long_name, "spec_b");
 }
 
-/// Re-import (issue #7): the imported columns are re-read from their file
-/// with the memorized recipe, **in place** — same columns (so the graphs
-/// that plot them stay valid), new values, row count followed —,
-/// in a single undoable entry.
-#[test]
-fn refreshing_from_the_source_file_updates_the_columns_in_place() {
-    let _recipes = isolate_recipe_store();
-    let dir = tempfile::tempdir().unwrap();
-    let (_session, mut state) = start_demo(dir.path());
-    let book = book_named(state.tree(), "Book1");
-    let file = write_csv(dir.path(), "mesure.csv", "1;10\n2;20\n");
-    let mut recipe = ImportRecipe::new("Point-virgule");
-    recipe.separator = Separator::Semicolon;
-    state.dispatch(Action::ImportFiles {
-        destination: ImportDestination::ActiveBook(book),
-        recipe,
-        paths: vec![file.clone()],
-    });
-    let sheet = sheet_named(state.tree(), "mesure");
-    assert!(state.can_refresh_from_source(sheet));
-    let ids_before: Vec<NodeId> = state.visible_columns(sheet).iter().map(|c| c.0).collect();
-
-    // The file changes: more lines, other values.
-    write_csv(dir.path(), "mesure.csv", "5;50\n6;60\n7;70\n");
-    state.dispatch(Action::RefreshFromSource { sheet });
-
-    let ids_after: Vec<NodeId> = state.visible_columns(sheet).iter().map(|c| c.0).collect();
-    assert_eq!(ids_before, ids_after, "the columns keep their identity");
-    assert_eq!(column_values(&state, sheet, 0), vec![5.0, 6.0, 7.0]);
-    assert_eq!(column_values(&state, sheet, 1), vec![50.0, 60.0, 70.0]);
-    assert!(state.status().is_some_and(|s| !s.is_error()));
-
-    // A single Ctrl+Z goes back to the values from before the refresh.
-    state.dispatch(Action::Undo);
-    assert_eq!(column_values(&state, sheet, 0), vec![1.0, 2.0]);
-
-    // A vanished file is reported without breaking anything.
-    std::fs::remove_file(&file).unwrap();
-    state.dispatch(Action::RefreshFromSource { sheet });
-    assert!(state.status().is_some_and(|s| s.is_error()));
-    assert_eq!(column_values(&state, sheet, 0), vec![1.0, 2.0]);
-    // The demo sheet, typed by hand, has nothing to refresh.
-    let demo_sheet = state.selected_sheet_in(book).unwrap();
-    assert!(!state.can_refresh_from_source(demo_sheet));
-}
-
 /// A file with several blocks gives one sheet per block (named after the
-/// file and the rank), or a common sheet depending on the chosen distribution;
-/// the refresh finds the right block of each column (issue #7).
+/// file and the rank), or a common sheet depending on the chosen distribution.
 #[test]
-fn a_multi_block_file_gives_one_sheet_per_block_and_refreshes_per_block() {
+fn a_multi_block_file_gives_one_sheet_per_block() {
     use stokesforge_import::{BlockSplit, HeaderSkip};
     let _recipes = isolate_recipe_store();
     let dir = tempfile::tempdir().unwrap();
@@ -11894,17 +11802,6 @@ fn a_multi_block_file_gives_one_sheet_per_block_and_refreshes_per_block() {
         state.status().unwrap().text,
         stokesforge_app_state::tr!("status-import-done", imported = 1, total = 1)
     );
-
-    // The file changes: each block updates in its own sheet.
-    write_csv(
-        dir.path(),
-        "spectres.csv",
-        "TITLE;a\nXYDATA\n1;11\n2;22\nTITLE;b\nXYDATA\n3;33\n4;44\n5;55\n",
-    );
-    state.dispatch(Action::RefreshFromSource { sheet: first });
-    state.dispatch(Action::RefreshFromSource { sheet: second });
-    assert_eq!(column_values(&state, first, 1), vec![11.0, 22.0]);
-    assert_eq!(column_values(&state, second, 1), vec![33.0, 44.0, 55.0]);
 
     // A single Ctrl+Z for the whole import.
     while state.can_undo() {
@@ -12460,7 +12357,8 @@ fn a_title_is_moved_and_reset_in_one_step_each() {
             panel: 0,
             side: AxisSide::Left,
         },
-        TextTarget::Legend { panel: 0 },
+        // The legend's place is written at creation (#634): its own tests are
+        // in the application's Legend tab.
     ];
     let anchor = |state: &AppState, target: TextTarget| target.anchor(&graph_spec(state, graph));
     let revision = |state: &AppState| state.snapshot().revision;
@@ -12502,16 +12400,10 @@ fn a_title_is_moved_and_reset_in_one_step_each() {
     }
 
     // Reset everything at once: one entry for the whole.
-    assert!(graph_spec(&state, graph).has_text_anchors());
+    let moved = |state: &AppState| targets.iter().any(|t| anchor(state, *t).is_some());
+    assert!(moved(&state));
     state.dispatch(Action::ResetTextAnchors { graph });
-    assert!(!graph_spec(&state, graph).has_text_anchors());
-    let after_reset = revision(&state);
-    state.dispatch(Action::ResetTextAnchors { graph });
-    assert_eq!(
-        revision(&state),
-        after_reset,
-        "resetting everything when nothing is moved stacks nothing"
-    );
+    assert!(!moved(&state));
     state.dispatch(Action::Undo);
     for target in targets {
         assert!(
@@ -12761,11 +12653,20 @@ fn object_manager_deletes_a_curve_without_touching_the_data() {
     let drawn = layout_of(&before);
     after.frame_widths = drawn.frame_widths;
     after.frame_heights = drawn.frame_heights;
-    // The edit also writes the Auto ranges that have data (#529).
+    // The edit also writes the Auto ranges that have data (#529) and the base
+    // of the graph (#634).
     let written = graph_spec(&state, graph);
     assert!(!written.panels[0].bottom.auto_range && !written.panels[0].left.auto_range);
+    let base = written.base.clone().expect("base written");
+    assert_eq!(base.title_size, 24.0);
+    assert_eq!(base.family, "Noto Sans");
+    assert!(!base.ink.is_empty() && !base.ink_background.is_empty());
+    after.base = written.base.clone();
     after.panels.get_mut(0).unwrap().bottom = written.panels[0].bottom.clone();
     after.panels.get_mut(0).unwrap().left = written.panels[0].left.clone();
+    // The legend's place is written too (#634).
+    after.panels.get_mut(0).unwrap().legend.anchor = written.panels[0].legend.anchor;
+    after.panels.get_mut(0).unwrap().legend.anchor_auto = true;
     assert_eq!(written, after);
     let model = object_tree(state.tree(), graph, None).unwrap();
     assert_eq!(model.layers[0].series.len(), 1);
@@ -13059,7 +12960,11 @@ fn object_manager_series_rename_order_delete_undo_redo() {
             .collect::<Vec<_>>(),
         ["A", "C", "Reference"]
     );
-    assert_eq!(moved.panels[0], before.panels[0]);
+    // Same layer, except the legend's place written by the edit (#634).
+    let mut layer0 = before.panels[0].clone();
+    layer0.legend.anchor = moved.panels[0].legend.anchor;
+    layer0.legend.anchor_auto = moved.panels[0].legend.anchor_auto;
+    assert_eq!(moved.panels[0], layer0);
     assert_eq!(
         state.snapshot().history.undo_label,
         Some(HistoryLabel::EditPlotSpec(K::ReorderSeries))
@@ -18907,8 +18812,8 @@ mod origin_import {
         assert_eq!(state.column_meta(columns[0].0).role, ColumnRole::X);
         assert_eq!(cell_f64(&state, columns[1].0, 2), 30.0);
         assert!(
-            !state.can_refresh_from_source(sheets[1].0),
-            "an Origin column has no file to read again"
+            !state.column_meta(columns[0].0).imported,
+            "an Origin column is not marked as imported from a file"
         );
         let kinetics = book_named(state.tree(), "Kinetics");
         assert_eq!(state.worksheets_of(kinetics).len(), 1);
@@ -19974,7 +19879,7 @@ mod origin_import {
             .map(|c| state.column_meta(c.0).comment.clone())
             .collect();
         assert_eq!(comments, ["S1", "S1", "S2", "S3", "S3"]);
-        assert!(state.column_meta(columns[1].0).import_source.is_none());
+        assert!(!state.column_meta(columns[1].0).imported);
         state.dispatch(Action::Undo);
     }
 
@@ -20394,14 +20299,6 @@ mod origin_import {
                 }
             );
         }
-    }
-
-    #[test]
-    fn the_refresh_reason_is_true_for_columns_that_cannot_be_read_again() {
-        assert_eq!(
-            tr!("disabled-no-source-file"),
-            "No column of this sheet can be read again from its file"
-        );
     }
 
     // ---- Graphs (#557) ------------------------------------------------------
@@ -22725,38 +22622,25 @@ fn the_script_picker_starts_in_the_last_script_folder_and_leaves_import_alone() 
     );
 }
 
-/// Without the Python bridge a file run, a Run Again and a dropped script are
-/// refused with the existing reason, no dialog and no command.
-#[cfg(not(feature = "python"))]
+/// A dropped script asks for its confirmation without any interpreter: nothing
+/// runs, and no Python is looked for, before the answer.
 #[test]
-fn a_script_file_is_refused_without_the_python_bridge() {
+fn a_dropped_script_asks_before_anything_is_prepared() {
     let dir = tempfile::tempdir().expect("temporary directory");
     let (_session, mut state) = start_demo(dir.path());
     let script = dir.path().join("run.py");
     std::fs::write(&script, "print(1)\n").unwrap();
     let before = state.snapshot().revision;
 
-    state.dispatch(Action::RunScriptFile {
-        path: script.clone(),
-    });
-    let status = state.status().expect("a message");
-    assert!(status.is_error());
-    assert_eq!(
-        status.text,
-        stokesforge_app_state::tr!("error-script-unavailable")
-    );
-    assert!(state.script_output().is_none());
-    assert!(state.last_script_file().is_none(), "nothing ran");
-
     state.dispatch(Action::DropFiles {
-        paths: vec![script],
+        paths: vec![script.clone()],
         target_book: None,
     });
-    assert!(state.pending_script_drop().is_none(), "no dialog");
-    assert!(!state.blocking_dialog());
-    assert!(state.status().expect("a message").is_error());
+    assert_eq!(state.pending_script_drop(), Some(script.as_path()));
+    assert!(!state.script_running(), "asking runs nothing");
+    assert!(state.script_output().is_none());
+    assert!(state.last_script_file().is_none(), "nothing ran");
     assert_eq!(state.snapshot().revision, before);
-    assert!(state.script_blocked_reason().is_some());
 }
 
 fn text_of_settings(state: &AppState, name: &str) -> String {

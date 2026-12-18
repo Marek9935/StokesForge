@@ -1,7 +1,8 @@
 //! The Rust half of the extension process (the child).
 //!
-//! `stokesforge-app --extension-host` (lot 2b) and the fake child of the tests
-//! share this module; the Python half only supplies the handler of [`serve`].
+//! The fake child of the tests (`stokesforge-fake-extension`) is its only user
+//! since the extension child became pure Python (#638); the handler of [`serve`]
+//! is what a child supplies.
 //! It uses no Python and starts no session or actor.
 //!
 //! # Order of start (matters)

@@ -321,10 +321,11 @@ pub struct ColumnMeta {
     /// part of the "Note" window. Empty by default. Not read by any formula
     /// (invariant 11: no fingerprint).
     pub note: String,
-    /// Where the values come from when the column was imported from a file:
-    /// what is needed to **refresh** them from that file (equivalent of Origin's
-    /// *Data Connector*). `None` for a hand-typed column.
-    pub import_source: Option<ImportSource>,
+    /// `true` when the column came from an import (a file, not typed by
+    /// hand). Plain metadata: no formula reads it, so it draws no version and
+    /// is not part of any fingerprint (invariant 11). It decides whether the
+    /// first change renames a "Raw Data" sheet to "Sheet1" (#633).
+    pub imported: bool,
     /// Notes an extension keeps about this column (#616): per extension name,
     /// a few named settings (a baseline order, a window width…), so that the
     /// extension can recompute the same way next time. Free metadata: no
@@ -347,22 +348,6 @@ pub type ExtensionNoteEntry = std::collections::BTreeMap<String, NoteValue>;
 
 /// The notes of all extensions about one column: extension name to its entry.
 pub type ExtensionNotes = std::collections::BTreeMap<String, ExtensionNoteEntry>;
-
-/// Source of an imported column: the file, the recipe that read it
-/// (serialized as JSON, the model does not know `stokesforge-import`) and the
-/// position of the column in the file.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct ImportSource {
-    /// Path of the source file.
-    pub path: String,
-    /// The import recipe, as JSON.
-    pub recipe_json: String,
-    /// Index of the column in the file (0 = the first).
-    pub column: usize,
-    /// Rank of the data block in the file (0 = the first), for a
-    /// multi-block file.
-    pub block: usize,
-}
 
 /// A file metadata line, split into key / value
 /// (`XUNITS;NANOMETERS` → `XUNITS` | `NANOMETERS`). A `[Section]` line is

@@ -1,4 +1,4 @@
-# Checks the whole workspace, all platforms and the python feature included.
+# Checks the whole workspace, all platforms included.
 # The distribution texts are produced with about.toml; keep the two policies
 # in agreement when Cargo.lock changes.
 [graph]

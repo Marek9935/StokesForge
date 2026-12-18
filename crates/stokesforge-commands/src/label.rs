@@ -68,8 +68,6 @@ pub enum MacroKind {
     ClearSelection,
     /// Apply the properties window of a graph.
     GraphProperties,
-    /// Refresh columns from their source file.
-    RefreshFromSource,
     /// Import instrument files.
     Import,
     /// Create a workbook and fill it (plot, import into a new workbook).
@@ -105,7 +103,7 @@ pub enum MacroKind {
 
 impl MacroKind {
     /// All the group kinds, for exhaustive tests.
-    pub const ALL: [MacroKind; 22] = [
+    pub const ALL: [MacroKind; 21] = [
         MacroKind::PasteCells,
         MacroKind::PasteObjects,
         MacroKind::DuplicateObjects,
@@ -114,7 +112,6 @@ impl MacroKind {
         MacroKind::RenameObjects,
         MacroKind::ClearSelection,
         MacroKind::GraphProperties,
-        MacroKind::RefreshFromSource,
         MacroKind::Import,
         MacroKind::AddWorkbook,
         MacroKind::AddWorksheet,
@@ -349,9 +346,11 @@ pub enum PlotEditKind {
     /// The written axis ranges widened to show a series just added (#529):
     /// its own history step, after the add.
     WidenRanges,
+    /// The base of a graph replaced by the software's current rules (#634).
+    UpdateBase,
 }
 impl PlotEditKind {
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 31] = [
         Self::Visibility,
         Self::RenameSeries,
         Self::ReorderSeries,
@@ -382,6 +381,7 @@ impl PlotEditKind {
         Self::FitPage,
         Self::FitLayout,
         Self::WidenRanges,
+        Self::UpdateBase,
     ];
 }
 impl std::fmt::Display for PlotEditKind {
@@ -417,6 +417,7 @@ impl std::fmt::Display for PlotEditKind {
             Self::FitPage => "Fit Page to Layout",
             Self::FitLayout => "Fit Layout to Page",
             Self::WidenRanges => "Widen Axis Ranges",
+            Self::UpdateBase => "Update Base",
         })
     }
 }
@@ -441,7 +442,6 @@ impl fmt::Display for MacroKind {
             MacroKind::RenameObjects => "Rename Objects",
             MacroKind::ClearSelection => "Clear Selection",
             MacroKind::GraphProperties => "Edit Graph Properties",
-            MacroKind::RefreshFromSource => "Refresh from Source",
             MacroKind::Import => "Import",
             MacroKind::AddWorkbook => "Add Workbook",
             MacroKind::AddWorksheet => "Add Sheet",

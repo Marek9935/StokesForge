@@ -47,18 +47,6 @@ geometry carries a `view` (old file) opens with no window (`new_from_file`); onl
 project not read from a file (in-memory demo, tests) opens its first workbook and
 first graph.
 
-Columns also carry `import_source` (issue #7, S2 of #323): an
-`ImportSourceRecord` with named fields — file path, recipe, column index,
-block rank —, enough to refresh the column after reopening. The recipe has its
-own mirror types (`recipe_record.rs`, one per type of
-`stokesforge_import::recipe`, exhaustive `match` without `_`): the format does
-not depend on the internal shape of the recipe, and the dependency
-`persistence → import` is declared in the allow list. The model keeps the
-recipe as JSON (`ImportSource::recipe_json`): the conversion reads it back on
-writing and rewrites it on reading. An unreadable recipe (column built by
-hand) is written **without a source**: saving does not stop on it. Absent for
-a column typed in by hand.
-
 Columns also carry `file_metadata` (issue #5): the key / value lines of the
 header of the imported file (and of the footer if the recipe asks for it), in
 order, sections included. Absent = empty list.
@@ -234,6 +222,37 @@ and the FNV-1a are frozen by `the_digest_is_frozen_on_known_inputs`
 (literal values); changing it would make every calculation of the files already
 written stale on reading.
 
+## Column source: no longer written (#633)
+
+The link of an imported column to its file (`import_source`: path, recipe,
+column index, block rank, issue #7) and its menu entry Refresh from Source were
+removed. `ColumnMeta` has a plain `imported: bool` instead: the column came from
+an import. It is metadata like `note`: no version, no fingerprint, never read by
+a formula. It only decides whether the first change to an untouched "Raw Data"
+sheet renames it to "Sheet1" (#488), so that behaviour is unchanged.
+
+- **Writing:** nothing writes `import_source` any more, and `imported` is
+  written only when `true` (`skip_serializing_if`). The recipe mirror
+  (`recipe_record.rs`) and the dependency `persistence → import` are gone.
+- **Reading:** `KindRecordKnown::Column` keeps `import_source` as
+  `Option<serde::de::IgnoredAny>`: the old record is skipped without being
+  decoded, and its presence reads as `imported = true`. A column written with
+  neither field reads as not imported.
+- **Why no version bump:** the field is gone from new files but the readers
+  from v1.0.1 on give every column field a default (`#[serde(default)]`), so
+  those versions read a new file; they just see no source. A version up to 1.2
+  that opens a new file shows no source and no Refresh from Source for the
+  columns, and an old file re-saved by this version keeps every visible thing.
+  `FORMAT_VERSION` stays 1.
+- **Witnesses:** `tests/witnesses/v1/project.stf` regenerated (its sourced
+  column now carries `imported`); the file as it was before is frozen in
+  `tests/witnesses/v1-before-source-removal/`, and
+  `a_file_written_with_a_column_source_reads_back_as_imported` reads it clean.
+
+The sections about the recipe below (`join_lines`, detector fields,
+`sheet_name_from_file`) describe the record that column source used to hold,
+and are kept as history.
+
 ## Import recipe: `join_lines` (#488)
 
 `SubheaderRolesRecord` (the recipe stored with the source of an imported
@@ -241,8 +260,7 @@ column) gained `join_lines` (`bool`, `#[serde(default)]`): Long Name and
 Comments ranges of several sub-header lines are joined with a space. **Absent
 means false, the reading from before: the first line of the range only**, so a
 stored range `1` to `2` keeps its meaning in an older file and `FORMAT_VERSION`
-stays 1 (changing the meaning of the range would have raised it). Refresh from
-Source keeps the stored value; a recipe opened in the import window is switched
+stays 1 (changing the meaning of the range would have raised it). a recipe opened in the import window is switched
 to true. Witness `tests/witnesses/v1/project.stf` regenerated. A 1.0 that opens
 and saves the file again loses the field (CHANGELOG).
 
@@ -258,11 +276,8 @@ and every existing `.stf` loads. Witness `tests/witnesses/v1/project.stf`
 regenerated with non-default values. A 1.0 that opens and saves the file again
 loses the six fields (CHANGELOG).
 
-**Limitation (user decision, 2026-11-09).** Refresh from Source re-reads the
-source file with the **stored recipe as it is**, without running the detector.
-It is not promised to reproduce an import from one version to the next: a
-newer reader may interpret the same recipe differently (a recipe stored by an
-older version has no detector fields, a newer detector may know more).
+**Limitation (user decision, 2026-11-09).** Refresh from Source re-read the
+source file with the stored recipe as it was; the feature is gone (#633).
 
 ## Import recipe: `sheet_name_from_file` (#488)
 
@@ -1085,6 +1100,47 @@ empty. They are also part of a theme's style (same record). **`FORMAT_VERSION`
 did not move.** A 1.1 reader that saves the file again drops them without a
 message. Witness `tests/witnesses/v1/project.stf` regenerated with non-default
 values (`v1-before-themes` still reads back).
+
+## The base of a graph: additive field (#634)
+
+No purely automatic value stays in the file. `PlotSpecRecord` gains `base`
+(`GraphBaseRecord`), `#[serde(default, skip_serializing_if = "Option::is_none")]`:
+absent = no base, not written when absent, so a file without it is
+byte-identical to before. The record holds the four built-in text sizes
+(graph title, layer title, axis title, label), the font family (the embedded
+default's name), the four legend metrics, the tick marks **in pixels** (major
+length, minor length, thickness), the colour-bar strip thickness, and the
+automatic ink with the background it was computed for (`ink`,
+`ink_background`; the four automatic colours title / text / axes / tick are
+all this one ink). A graph with no base is drawn with today's rules (the
+pixels of the previous version, no family) and is given its base at creation
+(`AppState::with_fixed_frames`, `pyst`'s `bridge::freeze_ranges`) and at
+opening for an old file (the load normaliser, `frame_sizes::freeze_loaded_graphs`,
+which marks the project modified like the ranges of #529): `pipeline::freeze_base`.
+Three levels decide what is drawn: a value set by hand, then the graph-level
+setting (`text_font`, `text_scale`, `text_color`, `axes_color`), then the base,
+then (no base) the constant. A text on Auto keeps following the graph scale;
+only the size it started from is read from the base. The stored ink applies
+only while the graph's background is the one it was computed for; when the user
+changes the background, the live rule applies and the next command rewrites the
+base ink. Consequence of pixel ticks: resizing a graph no longer rescales its
+tick marks. Hostile numbers (NaN, 1e30, negative) and unreadable colours are
+bounded on reading (`GraphBase::sanitized`, invariant 10). **Applying a theme
+replaces the base group by group** behind the families ticked (text sizes and
+family with Title fonts, ticks with Axes, legend metrics with Legend, strip
+thickness with Colour bar, ink with Background); Light and Dark bring the
+current software base; values set by hand are untouched
+(`theme_family::every_field_has_a_family` classes every `GraphBase` field).
+Written like the axis ranges (data-dependent: never during a recalculation):
+the ends of a colour-bar segment, the width of bars (`bar_width`), and the
+place of the legend (`legend.anchor`, the centre it is drawn at, in the layer's
+data frame; the freeze draws with the export's measurement, so it can sit a
+pixel off on screen). Not written: the figure margins (Left / Top stay
+computed), the graph and layer title anchors, the colour-bar anchor, the minor
+tick count (a step-dependent Auto per axis). **`FORMAT_VERSION` did not
+move.** A 1.2 reader that saves the file again drops the base without a
+message. Witness `tests/witnesses/v1/project.stf` regenerated with a base off
+the constants (`v1-before-graph-base` still reads back, `graph-payload-v1` too).
 
 ## Graph payload (#576)
 

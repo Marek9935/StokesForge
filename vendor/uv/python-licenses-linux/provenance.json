@@ -1,0 +1,159 @@
+{
+  "archive": "cpython-3.12.16+20261215-x86_64-unknown-linux-gnu-pgo+lto-full.tar.zst",
+  "build_options": "pgo+lto",
+  "extensions": {
+    "_bz2": {
+      "license_paths": [
+        "licenses/LICENSE.bzip2.txt"
+      ],
+      "licenses": [
+        "bzip2-1.0.6"
+      ]
+    },
+    "_ctypes": {
+      "license_paths": [
+        "licenses/LICENSE.libffi.txt"
+      ],
+      "licenses": [
+        "MIT"
+      ]
+    },
+    "_curses": {
+      "license_paths": [
+        "licenses/LICENSE.ncurses.txt"
+      ],
+      "licenses": [
+        "X11"
+      ]
+    },
+    "_curses_panel": {
+      "license_paths": [
+        "licenses/LICENSE.ncurses.txt"
+      ],
+      "licenses": [
+        "X11"
+      ]
+    },
+    "_dbm": {
+      "license_paths": [
+        "licenses/LICENSE.bdb.txt"
+      ],
+      "licenses": [
+        "Sleepycat"
+      ]
+    },
+    "_decimal": {
+      "license_paths": [
+        "licenses/LICENSE.mpdecimal.txt"
+      ],
+      "licenses": [
+        "BSD-2-Clause"
+      ]
+    },
+    "_hashlib": {
+      "license_paths": [
+        "licenses/LICENSE.openssl-3.txt"
+      ],
+      "licenses": [
+        "Apache-2.0"
+      ]
+    },
+    "_lzma": {
+      "license_paths": [
+        "licenses/LICENSE.liblzma.txt"
+      ],
+      "licenses": [
+        "0BSD"
+      ]
+    },
+    "_sqlite3": {
+      "license_paths": [
+        "licenses/LICENSE.sqlite.txt"
+      ],
+      "licenses": []
+    },
+    "_ssl": {
+      "license_paths": [
+        "licenses/LICENSE.openssl-3.txt"
+      ],
+      "licenses": [
+        "Apache-2.0"
+      ]
+    },
+    "_tkinter": {
+      "license_paths": [
+        "licenses/LICENSE.expat.txt",
+        "licenses/LICENSE.fontconfig.txt",
+        "licenses/LICENSE.freetype.txt",
+        "licenses/LICENSE.libX11.txt",
+        "licenses/LICENSE.libXau.txt",
+        "licenses/LICENSE.libXft.txt",
+        "licenses/LICENSE.libXrender.txt",
+        "licenses/LICENSE.libxcb.txt",
+        "licenses/LICENSE.tcl.txt",
+        "licenses/LICENSE.zlib-ng.txt",
+        "licenses/LICENSE.zlib.txt"
+      ],
+      "licenses": [
+        "FTL",
+        "MIT",
+        "TCL",
+        "X11",
+        "Zlib"
+      ]
+    },
+    "_uuid": {
+      "license_paths": [
+        "licenses/LICENSE.libuuid.txt"
+      ],
+      "licenses": [
+        "BSD-3-Clause"
+      ]
+    },
+    "binascii": {
+      "license_paths": [
+        "licenses/LICENSE.zlib-ng.txt",
+        "licenses/LICENSE.zlib.txt"
+      ],
+      "licenses": [
+        "Zlib"
+      ]
+    },
+    "pyexpat": {
+      "license_paths": [
+        "licenses/LICENSE.expat.txt"
+      ],
+      "licenses": [
+        "MIT"
+      ]
+    },
+    "readline": {
+      "license_paths": [
+        "licenses/LICENSE.libedit.txt",
+        "licenses/LICENSE.ncurses.txt"
+      ],
+      "licenses": [
+        "BSD-3-Clause",
+        "X11"
+      ]
+    },
+    "zlib": {
+      "license_paths": [
+        "licenses/LICENSE.zlib-ng.txt",
+        "licenses/LICENSE.zlib.txt"
+      ],
+      "licenses": [
+        "Zlib"
+      ]
+    }
+  },
+  "license_path": "licenses/LICENSE.cpython.txt",
+  "licenses": [
+    "Python-2.0",
+    "CNRI-Python"
+  ],
+  "python_version": "3.12.16",
+  "release": "20261215",
+  "sha256": "eff872bb6a82e410bc3299ebde0ab017db93baace8635215644c27ed1a9c5cdf",
+  "target_triple": "x86_64-unknown-linux-gnu"
+}

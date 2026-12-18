@@ -63,6 +63,7 @@ class Base(unittest.TestCase):
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "SF_"))}
         self.env["SF_TODAY"] = "2026-11-03"
         self.env["SF_SUIVI_CI"] = "off"     # the CI watcher would call glab and the network (#452)
+        self.env["SF_SUIVI_STATE_TTL"] = "0"     # #642: tests change files behind the server and read at once
         # The build modes (#476) never touch the real queue or the real systemd: own state, a fake systemctl.
         self.cqdir = os.path.join(self.tmp.name, "cq")
         fake = os.path.join(self.tmp.name, "fakebin")
@@ -4108,11 +4109,11 @@ class TestCiWindows(CiBase):
     def test_windows_pending_or_missing_is_not_green(self):
         self.jobs(**{"test_windows": "RUNNING"})
         self.assertEqual(self.poll()["verdict"], "pending")
-        self.jobs(**{"test_python_windows": None})
+        self.jobs(**{"dist_windows": None})
         self.assertEqual(self.poll()["verdict"], "pending")
 
     def test_windows_jobs_are_in_the_blocking_list_and_no_github_read_remains(self):
-        for j in ("test-windows", "test-python-windows", "dist-windows"):
+        for j in ("test-windows", "dist-windows"):
             self.assertIn(j, suivi.CI_JOBS)
         for gone in ("ci_windows_verdict", "ci_github_runs", "CI_WINDOWS_JOBS", "GITHUB_API"):
             self.assertFalse(hasattr(suivi, gone), gone)
@@ -6221,6 +6222,53 @@ class TestStatusOverlap(Base):
         shutil.rmtree(os.path.join(self.root, "feature2"))
         self.assertEqual(self.overlap_lines(), [])
         self.assertEqual(self.status()["overlaps"], [])
+
+
+class TestServerSpeed(Base):
+    """#642: no git fork per call, no answers read for finished forms, a shared state build, a threaded server."""
+
+    def test_main_dir_is_cached_per_cwd(self):
+        suivi._MAIN_DIR_CACHE.clear()
+        with mock.patch.object(suivi, "git", return_value="/x/StokesForge/.git") as g:
+            self.assertEqual(suivi.main_dir(), "/x/StokesForge")
+            self.assertEqual(suivi.main_dir(), "/x/StokesForge")
+        self.assertEqual(g.call_count, 1)
+        suivi._MAIN_DIR_CACHE.clear()
+        with mock.patch.object(suivi, "git", return_value="") as g:
+            suivi.main_dir()
+            suivi.main_dir()
+        self.assertEqual(g.call_count, 2)      # a failure is not cached
+        suivi._MAIN_DIR_CACHE.clear()
+
+    def test_finished_forms_cost_no_answer_read(self):
+        for qid, fin in (("1-1", True), ("1-2", False)):
+            d = os.path.join(self.state, "qcm", qid)
+            os.makedirs(d)
+            with open(os.path.join(d, "meta.json"), "w") as f:
+                json.dump({"issue": 1, "title": "t", "cards": 1, "finished": fin}, f)
+        with mock.patch.dict(os.environ, {"SF_SUIVI_DIR": self.state}), \
+                mock.patch.object(suivi, "qcm_progress", return_value={"answered": 0, "total": 1}) as qp:
+            self.assertEqual([q["id"] for q in suivi.open_qcms()], ["1-2"])
+            self.assertEqual(qp.call_count, 1)
+            self.assertEqual(len(suivi.all_qcms()), 2)
+
+    def test_state_body_is_shared_until_ttl_or_a_write(self):
+        suivi.invalidate_state()
+        with mock.patch.object(suivi, "build_state", side_effect=[{"n": 1}, {"n": 2}, {"n": 3}]) as b:
+            first = suivi.state_body(ttl=60)
+            self.assertEqual(suivi.state_body(ttl=60), first)
+            self.assertEqual(b.call_count, 1)
+            suivi.invalidate_state()
+            self.assertNotEqual(suivi.state_body(ttl=60), first)
+            self.assertNotEqual(suivi.state_body(ttl=0), first)
+        suivi.invalidate_state()
+
+    def test_server_is_threaded_and_page_polls_adaptively(self):
+        src = open(SUIVI).read()
+        self.assertIn("ThreadingHTTPServer((", src)
+        page = open(os.path.join(os.path.dirname(SUIVI), "suivi-page.html")).read()
+        self.assertNotIn("setInterval(load", page)
+        self.assertIn("pollMs=Math.min(pollMs*1.5,10000)", page)
 
 
 class TestHelp(Base):

@@ -51,7 +51,7 @@ err() { echo "[packages] ERROR: $*" >&2; exit 1; }
 
 [ -n "$VERSION" ] || err "version missing (argument vX.Y.Z or STOKESFORGE_VERSION)"
 PKG_VERSION="$(pkg_version "$VERSION")" || err "unexpected version \"$VERSION\" (expected X.Y.Z or X.Y.Z-rcN)"
-for needed in stokesforge-app stokesforge-selftest lib/python; do
+for needed in stokesforge-app; do
     [ -e "$DIST/$needed" ] || err "$DIST/$needed missing, run scripts/app-dist.sh"
 done
 compgen -G "$DIST/*[Ll][Ii][Cc][Ee][Nn]*" > /dev/null || err "no license notice in $DIST"

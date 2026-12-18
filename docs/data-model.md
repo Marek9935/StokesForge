@@ -166,8 +166,9 @@ Three decisions structure the module:
   `Text` (distinct from `Some(String::new())`, which is a deliberate empty
   string), `MixedCell::Empty` for `Mixed`.
 - **Contiguous buffers, never chunked**, shared behind an `Arc` and mutated
-  by `Arc::make_mut`. This is what lets the Python bridge hold a numpy view
-  **without copy** as long as it holds a clone of the `Arc`.
+  by `Arc::make_mut`. This is what makes a read cheap and lets a column be
+  handed out (a script's `column` call copies it once, bit for bit, into the block
+  of a `reply`).
 - **Modification counter** (`Column::version`): to know that a column has
   changed without rereading its values. It is also the optimistic condition that
   `Command::SetCells { expected_version }` checks, and that closes the TOCTOU
@@ -203,8 +204,8 @@ Four things to know before touching it.
 **The three homogeneous types remain fast paths.** Making *every* column a
 `Vec<MixedCell>` would cost 32 bytes per row instead of 8 (a `MixedCell` has the
 size of a `String` plus its discriminant) and, above all, would remove the
-contiguous `Arc<Vec<f64>>` buffer on which the copy-free numpy view of the Python
-bridge and the zero-copy resolution of a series rest. `Mixed` is **one more**
+contiguous `Arc<Vec<f64>>` buffer on which the single-copy read of a script's
+`column` and the zero-copy resolution of a series rest. `Mixed` is **one more**
 type, paid for by whoever uses it.
 
 **Three distinct "missing" values in storage, one in display.**

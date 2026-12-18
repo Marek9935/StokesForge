@@ -136,8 +136,6 @@ discarded-save-replace = Replace
     .hint = Saves the project over the file; the discarded data cannot be recovered
 action-import = Import…
     .hint = Reads instrument files into sheets
-action-refresh-from-source = Refresh from Source
-    .hint = Re-reads the source files of the active sheet's columns
 action-reopen-last-import = Reopen Last Import…
     .hint = Reopens the Import window with the last files and template
 action-open = Open…
@@ -203,6 +201,9 @@ action-reset-text-position = Reset Position
 action-reset-text-positions = Reset Text Positions
     .hint = Puts every title and the legend back in their default places
     .disabled = No title or legend has been moved
+action-update-base = Update Base
+    .hint = Replaces the defaults stored with this graph (sizes, tick marks, legend metrics, font, colour) by the ones of this version of the software. Values you set yourself are kept
+    .disabled = The defaults of this graph already are the current ones
 action-bring-to-front = Bring to Front
     .hint = Puts the selected object above the other objects
     .disabled = Select an object first
@@ -439,6 +440,7 @@ import-button-finish = Finish
 common-auto = Auto
 common-advanced = Advanced
 common-auto-value = Auto ({ $value })
+common-value-auto = { $value } (auto)
 import-option-none = None
 import-option-comma = Comma
 import-option-dot = Dot
@@ -622,7 +624,6 @@ history-extension = { $name }
 history-macro-paste-cells = Paste
 history-macro-clear-selection = Clear Selection
 history-macro-graph-properties = Edit Graph Properties
-history-macro-refresh-from-source = Refresh from Source
 history-macro-import = Import
 history-macro-add-workbook = Add Workbook
 history-macro-add-worksheet = Add Sheet
@@ -880,15 +881,14 @@ error-export-emf-too-large = The vector picture of the graph is too large (more 
 
 # Scripts
 error-script-thread = Could not start the script engine: { $detail }
-error-script-install = Could not set up the pyst module: { $detail }
 error-script-read-file = Could not read the script file { $path }: { $cause }
 error-script-busy = A script is already running
 error-script-stopped = The script engine has stopped. Run the script again
-error-python-home = Python was not found in { $path }
-error-python-init = Could not start Python: { $detail }
-error-python-trace =
-    Python error:
-    { $trace }
+error-script-runner-files = Could not write the files the script runner needs: { $cause }
+error-script-log = The log file of the Python that runs scripts could not be created: { $cause }
+error-script-launch = Python could not be started for scripts: { $cause }
+error-script-startup = Python did not start properly for scripts: { $detail }
+error-script-process-ended = Python stopped during the script, so its changes were undone. Run the script again to start a new Python
 
 ## Graph properties and export (#43)
 ##
@@ -1499,7 +1499,6 @@ note-deleted = This note was deleted
 
 # Script console
 script-title = Python Script
-script-unavailable = — Not available in this build
 script-run = Run
 script-stop = Stop
 script-running = Running…
@@ -1668,6 +1667,7 @@ history-plot-color-bar = Change Color Bar
 history-plot-fit-page = Fit Page to Layout
 history-plot-fit-layout = Fit Layout to Page
 history-plot-widen-ranges = Widen Axis Ranges
+history-plot-update-base = Update Base
 
 # Fixed panels and detached windows (#100)
 panel-expand = Expand the panel
@@ -2142,18 +2142,6 @@ status-import-progress = Importing… { $done } of { $total } { $total ->
     }
 error-import-start = Could not start the import: { $cause }
 error-import-stopped = The import stopped before the end
-error-refresh-no-imported-column = This sheet has no column imported from a file
-error-refresh-failed = Could not refresh: { $failures }
-error-refresh-group = Could not refresh the columns
-error-refresh-close-group = the refresh could not be completed as a single undo step
-status-refresh-done = { $count ->
-    [one] { $count } column refreshed from its file
-   *[other] { $count } columns refreshed from their files
-    }
-error-refresh-partial = { $count ->
-    [one] { $count } column refreshed from its file
-   *[other] { $count } columns refreshed from their files
-}: { $failures }
 error-import-nothing-to-reopen = There is no import to reopen
 status-import-reopened-undone = Last import undone. Adjust its settings, then run it again
 status-import-reopened-kept = Adjust the last import settings, then run it again. The previous import stays in place
@@ -2201,9 +2189,8 @@ error-import-create-book = { $name }: the workbook could not be created
 error-import-create-sheet = { $name }: the sheet could not be created
 error-plot-no-y = No Y column selected. Select a Y column to plot
 error-add-no-y = No Y column selected. Select a Y column to add
-error-script-unavailable = Scripts are not available in this build of StokesForge
 error-script-running = A script is already running
-error-script-no-python = Python was not found. Set STOKESFORGE_PYTHON_HOME or reinstall StokesForge
+error-script-no-python = Python could not be prepared for scripts. Its log has the details: { $log }
 status-script-running = Running script…
 error-script-start = Could not start the script: { $cause }
 status-script-interrupted = Script interrupted
@@ -2334,7 +2321,6 @@ disabled-nothing-to-redo = Nothing to redo
 disabled-new-project-busy = Finish or cancel the running script, import or edit first
 disabled-column-type-formula = This column is computed by a formula. Remove the formula to change its type
 disabled-column-type-calculated = This column is produced by a calculation. Detach it from the calculation to change its type
-disabled-no-source-file = No column of this sheet can be read again from its file
 disabled-origin-import-nothing-ticked = Check at least one column first
 disabled-origin-sheet-empty = This sheet has no column to import
 disabled-import-folder-name-empty = Type a name for the new folder first
@@ -2346,7 +2332,6 @@ disabled-add-file-first = Add a file first
 disabled-no-readable-file = None of these files can be read
 disabled-import-no-active-book = Bring a workbook to the front first
 disabled-script-running = Wait for the script to finish
-disabled-script-unavailable = Python is not available in this build
 disabled-script-not-running = No script is running
 disabled-color-invalid = Enter a valid color first
 disabled-gradient-min-colors = A gradient needs at least two colors

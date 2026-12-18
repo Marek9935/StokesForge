@@ -62,11 +62,11 @@
 //! fix pitfalls checked on the repository (including this one: a fix of C3
 //! that made an empty block *fail* would break undo).
 //!
-//! # The `python` feature
+//! # The script batteries
 //!
-//! Batteries `b7` and `b9` are behind `#![cfg(feature = "python")]`: without
-//! the feature, they compile empty. They require the three environment
-//! variables of `scripts/python-test.sh`, which already runs them.
+//! Batteries `b7` and `b9` run scripts on the out-of-process engine (#639). They
+//! need `STOKESFORGE_SCRIPT_PYTHON` (a Python with numpy); without it they print
+//! `SKIPPED`, unless `STOKESFORGE_REQUIRE_PYTHON=1` makes that a failure.
 
 #![cfg_attr(
     not(test),

@@ -19,15 +19,17 @@
 //!    what [`AppState::refresh`] does, called by `dispatch` after any action
 //!    that may have changed the model.
 //!
-//! # The Python script (feature `python`)
+//! # The Python script
 //!
 //! Three decisions, made here and nowhere else:
 //!
-//! 1. **The interpreter never starts when the window opens.**
-//!    [`AppState::new`] neither builds nor touches `stokesforge_script::
+//! 1. **No Python process starts when the window opens.**
+//!    [`AppState::new`] neither builds nor touches `stokesforge_script::host::
 //!    ScriptEngine`; only the first [`Action::RunScript`] does, through
-//!    `AppState::run_script`. The interpreter startup time is one of the
-//!    reasons for the port — losing it at opening would cancel the benefit.
+//!    `AppState::run_script`: its detached thread prepares the default uv
+//!    environment ([`script_python`]) and starts the engine, which starts the
+//!    Python process. The preparation and the start time are not paid at
+//!    opening.
 //! 2. **`RunScript` never blocks the caller.** `ScriptEngine::run`, on the
 //!    other hand, blocks until the script ends — calling it from the render
 //!    loop would freeze the window, including the "Stop" button. `run_script`
@@ -46,7 +48,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::sync::Arc;
-#[cfg(feature = "python")]
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 
@@ -73,10 +74,8 @@ use stokesforge_plot::{
     PanelSpec, Panels, PlotSpec, PlotType, SavedColors, SeriesRef, ShapeRef, ShapeSpec, TextAnchor,
     TextTarget,
 };
-#[cfg(feature = "python")]
-use stokesforge_python::interpreter::EmbeddedPython;
-#[cfg(feature = "python")]
-use stokesforge_script::{ScriptEngine, ScriptError, ScriptOutcome};
+use stokesforge_script::host::{ScriptEngine, ScriptError};
+use stokesforge_script::ScriptOutcome;
 use stokesforge_session::{RecalcEnd, SessionHandle, SessionResult, Snapshot};
 
 use crate::cell_sides;
@@ -143,6 +142,7 @@ pub use import_tocheck::{ShownFileStatus, ToCheckPoint, ToCheckSource};
 pub mod open_dialog;
 mod origin_formulas;
 mod origin_import;
+pub mod script_python;
 mod transpose;
 pub use analysis::{CalculationDelete, StaleExport};
 pub use autosave::{AutosaveJob, Garbage, RecoveryRow, ServerTick, AUTOSAVE_RETRY};
@@ -495,8 +495,7 @@ pub enum Action {
     /// ([`AppState::script_source`]).
     ///
     /// **Does not block**: see the section "The Python script" at the top of
-    /// this module. Without the `python` feature, produces an explicit
-    /// [`StatusMessage`] and sends no command.
+    /// this module.
     RunScript,
     /// Runs a Python file with its own folder importable (#552): File ▸ Run
     /// Script File…, the console's Run File… and a confirmed drop. Does not
@@ -815,13 +814,6 @@ pub enum Action {
     ImportOriginFormulas,
     /// The same window, Cancel: nothing is imported, the chooser stays open.
     CancelOriginFormulas,
-    /// Refreshes the imported columns of `sheet` from their source files
-    /// (reread with the stored recipe), **in place**: the columns keep
-    /// their identity, so the graphs that plot them stay valid.
-    RefreshFromSource {
-        /// Sheet to refresh.
-        sheet: NodeId,
-    },
     /// Opens the "Note" window of `column` (#565): its read-only metadata and
     /// the free note — click on the "Metadata" row of the header, or "Show
     /// Metadata" in the right-click of a column.
@@ -1948,6 +1940,12 @@ pub enum Action {
         /// Its new color (`#RRGGBB[AA]`), empty for automatic.
         color: String,
     },
+    /// « Update Base » (#634): the graph's base becomes the software's current
+    /// rules, one undoable step.
+    UpdateBase {
+        /// The graph.
+        graph: NodeId,
+    },
     /// Puts **all** the titles and the legend of the graph back at their
     /// default place (*Graph* menu).
     ResetTextAnchors {
@@ -2128,10 +2126,8 @@ impl StatusMessage {
 /// presents it.
 ///
 /// A copy **deliberately independent** of `stokesforge_script::ScriptOutcome`:
-/// `state.rs` must stay readable, and its public surface stable, whether the
-/// `python` feature is active or not — [`AppState::script_output`] returns this
-/// type in both configurations rather than exposing a type that
-/// would only exist under the feature.
+/// `state.rs` must stay readable and its public surface stable, whatever the
+/// engine crate does to its own type.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ScriptOutput {
     /// What the script wrote on standard output (`print`).
@@ -2147,7 +2143,6 @@ pub struct ScriptOutput {
     pub interrupted: bool,
 }
 
-#[cfg(feature = "python")]
 impl From<ScriptOutcome> for ScriptOutput {
     fn from(outcome: ScriptOutcome) -> Self {
         Self {
@@ -3092,9 +3087,8 @@ enum RelativeCopy {
 struct FullColumnCopy {
     /// What a paste writes into the target's metadata (#565): the plot role,
     /// the display format, the metadata of the original file and the
-    /// original header lines. Not the import source (the target is not
-    /// refreshed from the source's file), not the extension notes, not the
-    /// free note. The system clipboard text does not carry them.
+    /// original header lines. Not the imported flag, not the extension
+    /// notes, not the free note. The system clipboard text does not carry them.
     role: ColumnRole,
     display_format: String,
     file_metadata: Vec<stokesforge_core::MetaLine>,
@@ -4313,29 +4307,20 @@ pub struct AppState {
     script_reveal: bool,
     /// Output of the last script run, if there has been one.
     script_output: Option<ScriptOutput>,
-    /// Descriptor of the embedded interpreter, set by [`AppState::
-    /// set_python`]. `None` until it has been set — the interpreter
-    /// itself is started neither here nor there, only at the first script.
-    #[cfg(feature = "python")]
-    python: Option<EmbeddedPython>,
     /// The script engine, once started (lazily, at the first run). A **shared
     /// slot**: the detached run thread fills it the moment the engine exists,
     /// so Stop reaches it during the very first run too (#552). One engine
     /// for the whole session, shared by `Arc` with the run thread.
-    #[cfg(feature = "python")]
     engine: EngineSlot,
     /// Stop clicked while the run had not yet entered the script (Python
     /// still starting): applied by [`AppState::poll_script`] as soon as the
     /// script runs, cleared at the start and at the end of every run, so it
     /// never leaks into the next one.
-    #[cfg(feature = "python")]
     script_stop_pending: bool,
     /// Reply channel of a run in progress on a detached thread.
     /// `Some` until [`AppState::poll_script`] has received a reply.
-    #[cfg(feature = "python")]
     pending_script: Option<mpsc::Receiver<PendingScriptResult>>,
     /// The axis ranges of every graph when the running script started (#583).
-    #[cfg(feature = "python")]
     script_ranges_before: Option<GraphRanges>,
     /// The (graph, layer, axis) whose range a script wrote, until the app
     /// drains them with [`AppState::take_script_range_writes`] (#583).
@@ -4343,25 +4328,29 @@ pub struct AppState {
 }
 
 /// Shared slot holding the script engine once the run thread has created it.
-#[cfg(feature = "python")]
 type EngineSlot = Arc<Mutex<Option<Arc<ScriptEngine>>>>;
 
 /// What a script run executes (#552): the console's text, or a file.
-#[cfg(feature = "python")]
 enum ScriptJob {
     Text(String),
     File(PathBuf),
 }
 
+/// Why a run did not produce an outcome.
+enum ScriptFailure {
+    /// The Python environment of the scripts could not be prepared (#639): the
+    /// log says why.
+    Environment(PathBuf),
+    /// The engine refused or lost the run.
+    Engine(ScriptError),
+}
+
 /// What the detached run thread hands back to [`AppState::poll_script`]: the
 /// engine (newly created or reused, so the caller can put it in
-/// the cache) and the script result, already reduced to a message if the host
-/// refused or failed — a [`stokesforge_script::ScriptError`] need not cross
-/// this channel, `state.rs` does not need it beyond its message.
-#[cfg(feature = "python")]
+/// the cache) and the script result.
 type PendingScriptResult = (
     Option<Arc<ScriptEngine>>,
-    Result<ScriptOutcome, ScriptError>,
+    Result<ScriptOutcome, ScriptFailure>,
 );
 
 impl AppState {
@@ -4530,15 +4519,9 @@ impl AppState {
             pending_script_drop: None,
             script_reveal: false,
             script_output: None,
-            #[cfg(feature = "python")]
-            python: None,
-            #[cfg(feature = "python")]
             engine: EngineSlot::default(),
-            #[cfg(feature = "python")]
             script_stop_pending: false,
-            #[cfg(feature = "python")]
             pending_script: None,
-            #[cfg(feature = "python")]
             script_ranges_before: None,
             script_range_writes: Vec::new(),
         };
@@ -4893,27 +4876,12 @@ impl AppState {
         self.script_output.as_ref()
     }
 
-    /// True if this binary embeds the Python bridge (feature `python`).
-    ///
-    /// Reflects only the **compilation**, not the location of an
-    /// interpreter: a binary compiled with the feature but that did not
-    /// find its embedded prefix (`AppState::set_python` never called)
-    /// stays `true` here, and [`Action::RunScript`] explains it at run time —
-    /// the same choice as for every other action of this bench (fail with a
-    /// message rather than grey out in advance).
-    #[must_use]
-    pub fn script_available(&self) -> bool {
-        cfg!(feature = "python")
-    }
-
     /// Why a script cannot start now (#552): the reason shown on a greyed-out
     /// Run, Run File… or Run Again; `None` when one can.
     #[must_use]
     pub fn script_blocked_reason(&self) -> Option<String> {
         if self.script_running() {
             Some(tr!("disabled-script-running"))
-        } else if !self.script_available() {
-            Some(tr!("disabled-script-unavailable"))
         } else {
             None
         }
@@ -4935,23 +4903,7 @@ impl AppState {
     /// [`AppState::poll_script`] that collects its result).
     #[must_use]
     pub fn script_running(&self) -> bool {
-        #[cfg(feature = "python")]
-        {
-            self.pending_script.is_some()
-        }
-        #[cfg(not(feature = "python"))]
-        {
-            false
-        }
-    }
-
-    /// Sets the descriptor of the embedded interpreter to use at the first
-    /// script. **Starts nothing**: `EmbeddedPython::locate`/`with_home` do not
-    /// touch CPython, only `ScriptEngine::spawn` does — and it
-    /// is called only from [`AppState::run_script`].
-    #[cfg(feature = "python")]
-    pub fn set_python(&mut self, python: EmbeddedPython) {
-        self.python = Some(python);
+        self.pending_script.is_some()
     }
 
     /// Label of the "Undo" action: `Some("Undo Edit Cells in Column A")`
@@ -7562,7 +7514,6 @@ impl AppState {
             Action::CheckAllOriginFormulas(ticked) => self.check_all_origin_formulas(ticked),
             Action::ImportOriginFormulas => self.confirm_origin_formulas(),
             Action::CancelOriginFormulas => self.cancel_origin_formulas(),
-            Action::RefreshFromSource { sheet } => self.refresh_from_source(sheet),
             Action::ViewColumnMetadata { column } => self.metadata_view = Some(column),
             Action::CloseColumnMetadata => self.metadata_view = None,
             Action::ViewColumnResults { column } => self.results_view = Some(column),
@@ -8160,6 +8111,11 @@ impl AppState {
                 target,
                 color,
             } => self.edit_annotations(graph, |spec| target.set_color(spec, color)),
+            Action::UpdateBase { graph } => self.edit_plot_object(
+                graph,
+                PlotEditKind::UpdateBase,
+                crate::frame_sizes::update_base,
+            ),
             Action::ResetTextAnchors { graph } => {
                 self.edit_annotations(graph, |spec| spec.reset_text_anchors() > 0)
             }
@@ -8502,7 +8458,6 @@ impl AppState {
     }
 
     fn poll_script_pass(&mut self) {
-        #[cfg(feature = "python")]
         {
             self.apply_pending_script_stop();
             let received = match &self.pending_script {
@@ -8539,7 +8494,15 @@ impl AppState {
             }
             match result {
                 Ok(outcome) => self.finish_script_run(outcome),
-                Err(error) => self.fail(errors::script::error_message(&error)),
+                Err(ScriptFailure::Engine(error)) => {
+                    self.fail(errors::script::error_message(&error));
+                }
+                Err(ScriptFailure::Environment(log)) => {
+                    self.fail(tr!(
+                        "error-script-no-python",
+                        log = log.display().to_string()
+                    ));
+                }
             }
         }
     }
@@ -8660,7 +8623,7 @@ impl AppState {
     /// A dropped script (#552): asks the user to run it, through the
     /// confirmation of [`AppState::pending_script_drop`]. Nothing is asked, and
     /// a message says why, when several scripts came together, while a script
-    /// runs, without Python, or while the import window or the Origin chooser
+    /// runs, or while the import window or the Origin chooser
     /// is open (Graph Properties is refused earlier, for every file).
     fn ask_script_drop(&mut self, scripts: Vec<PathBuf>) {
         let mut scripts = scripts.into_iter();
@@ -8669,28 +8632,12 @@ impl AppState {
         };
         if scripts.next().is_some() {
             self.fail(tr!("error-script-drop-several"));
-        } else if !self.script_available() {
-            self.fail(tr!("error-script-unavailable"));
         } else if self.script_running() {
             self.fail(tr!("error-script-running"));
-        } else if !self.python_found() {
-            self.fail(tr!("error-script-no-python"));
         } else if self.origin_import_open() || self.import_state.is_some() {
             self.fail(tr!("error-script-drop-import-open"));
         } else {
             self.pending_script_drop = Some(script);
-        }
-    }
-
-    /// Was the embedded interpreter located ([`AppState::set_python`])?
-    fn python_found(&self) -> bool {
-        #[cfg(feature = "python")]
-        {
-            self.python.is_some()
-        }
-        #[cfg(not(feature = "python"))]
-        {
-            false
         }
     }
 
@@ -9003,166 +8950,6 @@ impl AppState {
     /// recent files (emptied: each file is recorded only once).
     pub fn take_imported_paths(&mut self) -> Vec<PathBuf> {
         std::mem::take(&mut self.recent_to_record)
-    }
-
-    /// At least one column of `sheet` comes from a file that can be read again.
-    pub fn can_refresh_from_source(&self, sheet: NodeId) -> bool {
-        self.visible_columns(sheet)
-            .iter()
-            .any(|(column, ..)| self.column_meta(*column).import_source.is_some())
-    }
-
-    /// [`Action::RefreshFromSource`]: re-reads the source files of the columns of
-    /// `sheet` and rewrites their values in place, in a single history
-    /// entry. A column whose file has disappeared or can no longer be read is
-    /// left as it is, with a message.
-    fn refresh_from_source(&mut self, sheet: NodeId) {
-        let sources: Vec<(NodeId, stokesforge_core::ImportSource)> = self
-            .visible_columns(sheet)
-            .iter()
-            .filter_map(|(column, ..)| {
-                self.column_meta(*column)
-                    .import_source
-                    .map(|source| (*column, source))
-            })
-            .collect();
-        if sources.is_empty() {
-            self.fail(tr!("error-refresh-no-imported-column"));
-            return;
-        }
-        // A source file is re-read only once, even if it feeds several
-        // columns.
-        let mut items: Vec<ImportItem> = Vec::new();
-        let mut failures: Vec<String> = Vec::new();
-        let mut read_paths: Vec<String> = Vec::new();
-        for (_, source) in &sources {
-            if read_paths.contains(&source.path) {
-                continue;
-            }
-            read_paths.push(source.path.clone());
-            let recipe = match stokesforge_import::ImportRecipe::from_json(&source.recipe_json) {
-                Ok(recipe) => recipe,
-                Err(message) => {
-                    failures.push(format!("{}: {message}", source.path));
-                    continue;
-                }
-            };
-            for item in import_items(&PathBuf::from(&source.path), &recipe) {
-                if let Err(message) = &item.table {
-                    failures.push(errors::import::failure_message(message));
-                } else {
-                    items.push(item);
-                }
-            }
-        }
-        // Each column finds its block (file, rank) then its column.
-        let refreshed: Vec<(NodeId, PlannedColumn)> = sources
-            .iter()
-            .filter_map(|(column, source)| {
-                let item = items.iter().position(|item| {
-                    item.path.display().to_string() == source.path
-                        && item.block.unwrap_or(0) == source.block
-                })?;
-                Some((
-                    *column,
-                    PlannedColumn {
-                        item,
-                        column: source.column,
-                    },
-                ))
-            })
-            .collect();
-        if refreshed.is_empty() {
-            self.fail(tr!("error-refresh-failed", failures = failures.join(" ; ")));
-            return;
-        }
-        if self
-            .handle
-            .begin_macro(MacroKind::RefreshFromSource)
-            .is_err()
-        {
-            self.fail(tr!("error-refresh-group"));
-            return;
-        }
-        // The rows of the sheet follow the longest of the new contents;
-        // they shrink only if **all** the columns without a formula are
-        // refreshed (a hand-typed column is never truncated). A formula column
-        // has no source and is recomputed on the new length (#433).
-        let new_len = refreshed
-            .iter()
-            .filter_map(|(_, planned)| stokesforge_importer::import_block(&items, *planned))
-            .map(|block| match block {
-                ValueBlock::Float(values) => values.len(),
-                ValueBlock::Mixed(cells) => cells.len(),
-            })
-            .max()
-            .unwrap_or(0);
-        let rows = self.row_count(sheet);
-        let all_refreshed = self
-            .visible_columns(sheet)
-            .iter()
-            .filter(|(id, _, _)| {
-                !self
-                    .snapshot
-                    .tree
-                    .node(*id)
-                    .and_then(Node::as_column)
-                    .is_some_and(|column| column.meta().formula.is_some())
-            })
-            .all(|(id, _, _)| refreshed.iter().any(|(refreshed_id, _)| refreshed_id == id));
-        if new_len > rows {
-            self.execute(Command::InsertRows {
-                sheet,
-                at: rows,
-                count: new_len - rows,
-            });
-        } else if new_len < rows && all_refreshed {
-            self.execute(Command::DeleteRows {
-                sheet,
-                at: new_len,
-                count: rows - new_len,
-            });
-        }
-        let mut updated = 0usize;
-        for (column, planned) in &refreshed {
-            let Some(mut block) = stokesforge_importer::import_block(&items, *planned) else {
-                continue;
-            };
-            let length = self
-                .snapshot
-                .tree
-                .node(*column)
-                .and_then(Node::as_column)
-                .map_or(0, Column::len);
-            // Cells past the new content are emptied, and nothing is
-            // written past the column.
-            match &mut block {
-                ValueBlock::Float(values) => {
-                    values.resize(length, f64::NAN);
-                }
-                ValueBlock::Mixed(cells) => cells.resize(length, MixedCell::Empty),
-            }
-            self.execute(Command::SetCellsPromoting {
-                column: *column,
-                start: 0,
-                values: block,
-                expected_version: None,
-            });
-            updated += 1;
-        }
-        if self.handle.end_macro().is_err() {
-            failures.push(tr!("error-refresh-close-group"));
-        }
-        self.refresh();
-        if failures.is_empty() {
-            self.notice(tr!("status-refresh-done", count = updated));
-        } else {
-            self.fail(tr!(
-                "error-refresh-partial",
-                count = updated,
-                failures = failures.join(" ; ")
-            ));
-        }
     }
 
     /// A last import exists and can be resumed in the wizard.
@@ -9915,6 +9702,8 @@ impl AppState {
     /// formula column, so nothing is frozen then and the axes stay Auto, to
     /// freeze at the next command.
     fn freeze_auto_ranges(&self, spec: &mut PlotSpec) {
+        // The base depends on no data: written even during a recalculation (#634).
+        crate::frame_sizes::freeze_base(spec);
         if self.recalc_since.is_some() && self.handle.recalc_running().is_some() {
             return;
         }
@@ -11235,16 +11024,16 @@ impl AppState {
             .tree
             .node(self.snapshot.tree.root())
             .is_some_and(|node| !node.children().is_empty());
-        // The editor of an object of a document (#577) sends back the model, not
-        // the place of its windows: a window that moves is no change to send.
+        // Only the model counts (#632, as for the editor of an object of a
+        // document, #577): a window that moves, a size or a width that changes
+        // is a view setting (`geometry_revision`), never a reason to ask. A
+        // save (Ctrl+S) still writes the current layout.
         let changed = if self.object_edit.is_some() {
             self.saved_revision
                 .is_none_or(|(saved, _)| saved != revision)
         } else {
             self.saved_revision
-                .map_or(has_content || revision != 0, |saved| {
-                    saved != (revision, self.snapshot.geometry_revision)
-                })
+                .map_or(has_content || revision != 0, |(saved, _)| saved != revision)
         };
         changed
             || pending_edits
@@ -14680,22 +14469,7 @@ impl AppState {
         self.execute(Command::SetNoteText { id: note, text });
     }
 
-    /// Refuses to run a script: this binary does not embed the Python bridge
-    /// (criterion 1 of `tests/shell.rs`). Sends no command, the revision does
-    /// not move.
-    #[cfg(not(feature = "python"))]
-    fn run_script(&mut self) {
-        self.fail(tr!("error-script-unavailable"));
-    }
-
-    /// Same refusal for a file run (#552).
-    #[cfg(not(feature = "python"))]
-    fn run_script_file(&mut self, _path: PathBuf) {
-        self.fail(tr!("error-script-unavailable"));
-    }
-
     /// Runs the text of the console (see [`AppState::start_script`]).
-    #[cfg(feature = "python")]
     fn run_script(&mut self) {
         let source = self.script_source.clone();
         self.start_script(ScriptJob::Text(source));
@@ -14704,7 +14478,6 @@ impl AppState {
     /// Runs a file with its folder importable (#552). The session remembers
     /// it for "Run Again" and the console shows itself, once the run is
     /// accepted; the file itself is read by the detached thread.
-    #[cfg(feature = "python")]
     fn run_script_file(&mut self, path: PathBuf) {
         if self.start_script(ScriptJob::File(path.clone())) {
             self.last_script_file = Some(path);
@@ -14718,16 +14491,14 @@ impl AppState {
     /// script (interpreter startup cost included) never freezes the window.
     /// The result is only collected by [`AppState::poll_script`]. Returns
     /// whether the run started.
-    #[cfg(feature = "python")]
     fn start_script(&mut self, job: ScriptJob) -> bool {
         if self.pending_script.is_some() {
             self.fail(tr!("error-script-running"));
             return false;
         }
-        let Some(python) = self.python.clone() else {
-            self.fail(tr!("error-script-no-python"));
-            return false;
-        };
+        // Read here, on the calling thread: the thread below must not depend on
+        // the environment of a later moment.
+        let fixed_python = std::env::var_os(script_python::SCRIPT_PYTHON_VARIABLE);
         let slot = Arc::clone(&self.engine);
         self.script_ranges_before = Some(graph_ranges(self.snapshot().tree.as_ref()));
         self.script_stop_pending = false;
@@ -14754,13 +14525,19 @@ impl AppState {
                 let existing = slot.lock().unwrap_or_else(PoisonError::into_inner).clone();
                 let engine = match existing {
                     Some(engine) => Ok(engine),
-                    None => ScriptEngine::spawn(handle, python)
-                        .map(Arc::new)
-                        .inspect(|engine| {
-                            // Reachable by Stop from now on, not at the end of the run.
-                            *slot.lock().unwrap_or_else(PoisonError::into_inner) =
-                                Some(Arc::clone(engine));
-                        }),
+                    // The Python is prepared here, never at construction: the first
+                    // run may wait for uv, the window does not.
+                    None => match script_python::prepare(fixed_python) {
+                        Err(failure) => Err(ScriptFailure::Environment(failure.log)),
+                        Ok(python) => ScriptEngine::spawn(handle, python)
+                            .map(Arc::new)
+                            .map_err(ScriptFailure::Engine)
+                            .inspect(|engine| {
+                                // Reachable by Stop from now on, not at the end of the run.
+                                *slot.lock().unwrap_or_else(PoisonError::into_inner) =
+                                    Some(Arc::clone(engine));
+                            }),
+                    },
                 };
                 let reply = match engine {
                     Ok(engine) => {
@@ -14771,7 +14548,7 @@ impl AppState {
                             ScriptJob::Text(source) => engine.run(source),
                             ScriptJob::File(path) => engine.run_file(path),
                         };
-                        (Some(engine), outcome)
+                        (Some(engine), outcome.map_err(ScriptFailure::Engine))
                     }
                     Err(message) => (None, Err(message)),
                 };
@@ -14809,7 +14586,6 @@ impl AppState {
     ///
     /// If the refresh that follows fails (actor unreachable), its red wins over
     /// this plain message, whatever the order (S-R18).
-    #[cfg(feature = "python")]
     fn finish_script_run(&mut self, outcome: ScriptOutcome) {
         let interrupted = outcome.interrupted;
         let failed = outcome.error.is_some();
@@ -14833,18 +14609,10 @@ impl AppState {
         }
     }
 
-    /// Refuses to interrupt a script: this binary does not embed the Python
-    /// bridge.
-    #[cfg(not(feature = "python"))]
-    fn interrupt_script(&mut self) {
-        self.fail(tr!("error-script-unavailable"));
-    }
-
     /// Requests the stop of the running script. Does not block: sets a flag
     /// that the detached thread consults at its next checkpoint (see
     /// `stokesforge_script::ScriptEngine::interrupt`). No effect if there is
     /// no running script.
-    #[cfg(feature = "python")]
     fn interrupt_script(&mut self) {
         // The `Arc` is cloned then the borrow released before `notice`: the two
         // fields of `self` cannot be borrowed at the same time as
@@ -14863,7 +14631,6 @@ impl AppState {
     }
 
     /// Forwards a pending Stop to the engine once its script is running.
-    #[cfg(feature = "python")]
     fn apply_pending_script_stop(&mut self) {
         if !self.script_stop_pending || self.pending_script.is_none() {
             return;
@@ -14880,13 +14647,11 @@ impl AppState {
     }
 }
 
-#[cfg(feature = "python")]
 /// The axes of a graph that a script wrote a range on (#583), per layer and
 /// field, for the app to remove their zoom. Undo, redo and the widening of an
 /// added curve do not feed it: only a script run does.
 type GraphRanges = std::collections::HashMap<NodeId, Vec<[(bool, Option<f64>, Option<f64>); 4]>>;
 
-#[cfg(feature = "python")]
 const RANGE_SIDES: [stokesforge_plot::AxisSide; 4] = [
     stokesforge_plot::AxisSide::Bottom,
     stokesforge_plot::AxisSide::Left,
@@ -14894,7 +14659,6 @@ const RANGE_SIDES: [stokesforge_plot::AxisSide; 4] = [
     stokesforge_plot::AxisSide::Top,
 ];
 
-#[cfg(feature = "python")]
 fn graph_ranges(tree: &Tree) -> GraphRanges {
     let mut out = GraphRanges::new();
     for (id, node) in tree.iter() {
@@ -14915,7 +14679,6 @@ fn graph_ranges(tree: &Tree) -> GraphRanges {
     out
 }
 
-#[cfg(feature = "python")]
 fn range_writes_between(
     before: &GraphRanges,
     after: &GraphRanges,

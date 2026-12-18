@@ -136,8 +136,6 @@ discarded-save-replace = Remplacer
     .hint = Enregistre le projet sur le fichier ; les données écartées ne pourront pas être récupérées
 action-import = Importer…
     .hint = Lit des fichiers d'appareil dans des feuilles
-action-refresh-from-source = Actualiser depuis la source
-    .hint = Relit les fichiers source des colonnes de la feuille active
 action-reopen-last-import = Rouvrir le dernier import…
     .hint = Rouvre la fenêtre d'import avec les derniers fichiers et le dernier modèle
 action-open = Ouvrir…
@@ -202,6 +200,9 @@ action-reset-text-position = Réinitialiser la position
 action-reset-text-positions = Réinitialiser la position des textes
     .hint = Remet tous les titres et la légende à leur place par défaut
     .disabled = Aucun titre ni aucune légende n'a été déplacé
+action-update-base = Mettre à jour la base
+    .hint = Remplace les valeurs par défaut enregistrées avec ce graphe (tailles, graduations, légende, police, couleur) par celles de cette version du logiciel. Les valeurs que vous avez fixées sont conservées
+    .disabled = Les valeurs par défaut de ce graphe sont déjà les valeurs actuelles
 action-bring-to-front = Amener devant
     .hint = Place l'objet sélectionné au-dessus des autres objets
     .disabled = Sélectionnez d'abord un objet
@@ -440,6 +441,7 @@ import-button-finish = Terminer
 common-auto = Auto
 common-advanced = Avancé
 common-auto-value = Auto ({ $value })
+common-value-auto = { $value } (auto)
 import-option-none = Aucun
 import-option-comma = Virgule
 import-option-dot = Point
@@ -622,7 +624,6 @@ history-extension = { $name }
 history-macro-paste-cells = Coller
 history-macro-clear-selection = Effacer la sélection
 history-macro-graph-properties = Modifier les propriétés du graphique
-history-macro-refresh-from-source = Actualiser depuis la source
 history-macro-import = Importer
 history-macro-add-workbook = Ajouter un classeur
 history-macro-add-worksheet = Ajouter une feuille
@@ -879,15 +880,14 @@ error-export-emf-too-large = L'image vectorielle du graphique est trop grande (p
 
 # Scripts
 error-script-thread = Impossible de démarrer le moteur de script : { $detail }
-error-script-install = Impossible de configurer le module pyst : { $detail }
 error-script-read-file = Impossible de lire le fichier de script { $path } : { $cause }
 error-script-busy = Un script est déjà en cours
 error-script-stopped = Le moteur de script s'est arrêté. Relancer le script
-error-python-home = Python est introuvable dans { $path }
-error-python-init = Impossible de démarrer Python : { $detail }
-error-python-trace =
-    Erreur Python :
-    { $trace }
+error-script-runner-files = Impossible d'écrire les fichiers dont le lanceur de scripts a besoin : { $cause }
+error-script-log = Le fichier journal du Python des scripts n'a pas pu être créé : { $cause }
+error-script-launch = Python n'a pas pu démarrer pour les scripts : { $cause }
+error-script-startup = Python n'a pas démarré correctement pour les scripts : { $detail }
+error-script-process-ended = Python s'est arrêté pendant le script, ses modifications sont annulées. Relancer le script pour démarrer un nouveau Python
 
 ## Propriétés du graphique et export (#43)
 ##
@@ -1498,7 +1498,6 @@ note-deleted = Cette note a été supprimée
 
 # Console de script
 script-title = Script Python
-script-unavailable = — Indisponible dans cette version
 script-run = Exécuter
 script-stop = Arrêter
 script-running = Exécution…
@@ -1667,6 +1666,7 @@ history-plot-color-bar = Changer la barre de couleurs
 history-plot-fit-page = Ajuster la page à la disposition
 history-plot-fit-layout = Ajuster la disposition à la page
 history-plot-widen-ranges = Élargir les plages des axes
+history-plot-update-base = Mettre à jour la base
 
 # Panneaux fixes et fenêtres détachées (#100)
 panel-expand = Déployer le panneau
@@ -2141,18 +2141,6 @@ status-import-progress = Import en cours… { $done } sur { $total } { $total ->
     }
 error-import-start = Impossible de lancer l'import : { $cause }
 error-import-stopped = L'import s'est arrêté avant la fin
-error-refresh-no-imported-column = Cette feuille n'a aucune colonne importée d'un fichier
-error-refresh-failed = Actualisation impossible : { $failures }
-error-refresh-group = Impossible d'actualiser les colonnes
-error-refresh-close-group = l'actualisation n'a pas pu être regroupée en une seule étape d'annulation
-status-refresh-done = { $count ->
-    [one] { $count } colonne actualisée depuis son fichier
-   *[other] { $count } colonnes actualisées depuis leurs fichiers
-    }
-error-refresh-partial = { $count ->
-    [one] { $count } colonne actualisée depuis son fichier
-   *[other] { $count } colonnes actualisées depuis leurs fichiers
-} : { $failures }
 error-import-nothing-to-reopen = Il n'y a aucun import à rouvrir
 status-import-reopened-undone = Dernier import annulé. Régler ses paramètres, puis le relancer
 status-import-reopened-kept = Régler les paramètres du dernier import, puis le relancer. L'import précédent reste en place
@@ -2200,9 +2188,8 @@ error-import-create-book = { $name } : le classeur n'a pas pu être créé
 error-import-create-sheet = { $name } : la feuille n'a pas pu être créée
 error-plot-no-y = Aucune colonne Y sélectionnée. Sélectionner une colonne Y à tracer
 error-add-no-y = Aucune colonne Y sélectionnée. Sélectionner une colonne Y à ajouter
-error-script-unavailable = Les scripts ne sont pas disponibles dans cette version de StokesForge
 error-script-running = Un script est déjà en cours d'exécution
-error-script-no-python = Python est introuvable. Définir STOKESFORGE_PYTHON_HOME ou réinstaller StokesForge
+error-script-no-python = Python n'a pas pu être préparé pour les scripts. Son journal donne le détail : { $log }
 status-script-running = Exécution du script…
 error-script-start = Impossible de démarrer le script : { $cause }
 status-script-interrupted = Script interrompu
@@ -2331,7 +2318,6 @@ disabled-office-module-no-office = LibreOffice est introuvable sur cet ordinateu
 disabled-office-module-busy = Attendez la fin de la tâche en cours
 disabled-nothing-to-redo = Rien à rétablir
 disabled-new-project-busy = Terminez ou annulez d'abord le script, l'import ou la modification en cours
-disabled-no-source-file = Aucune colonne de cette feuille ne peut être relue depuis son fichier
 disabled-origin-import-nothing-ticked = Cochez d'abord au moins une colonne
 disabled-origin-sheet-empty = Cette feuille n'a aucune colonne à importer
 disabled-import-folder-name-empty = Saisissez d'abord un nom pour le nouveau dossier
@@ -2343,7 +2329,6 @@ disabled-add-file-first = Ajoutez d'abord un fichier
 disabled-no-readable-file = Aucun de ces fichiers ne peut être lu
 disabled-import-no-active-book = Mettez d'abord un classeur au premier plan
 disabled-script-running = Attendez la fin du script
-disabled-script-unavailable = Python n'est pas disponible dans cette version
 disabled-script-not-running = Aucun script en cours
 disabled-color-invalid = Saisissez d'abord une couleur valide
 disabled-gradient-min-colors = Un dégradé a besoin d'au moins deux couleurs

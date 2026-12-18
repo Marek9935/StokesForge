@@ -191,24 +191,6 @@ impl StokesForgeApp {
                         self.open_import_dialog();
                         ui.close();
                     }
-                    let active_sheet = self
-                        .active_book()
-                        .and_then(|book| self.state.selected_sheet_in(book));
-                    if ui
-                        .add_enabled(
-                            active_sheet
-                                .is_some_and(|sheet| self.state.can_refresh_from_source(sheet)),
-                            egui::Button::new(tr!("action-refresh-from-source")),
-                        )
-                        .on_hover_text(tr!("action-refresh-from-source", "hint"))
-                        .on_disabled_hover_text(tr!("disabled-no-source-file"))
-                        .clicked()
-                    {
-                        if let Some(sheet) = active_sheet {
-                            actions.push(Action::RefreshFromSource { sheet });
-                        }
-                        ui.close();
-                    }
                     if ui
                         .add_enabled(
                             self.state.can_reopen_last_import(),
@@ -533,6 +515,9 @@ impl StokesForgeApp {
                 !stokesforge_app_state::state::graph_data_books(self.state.tree(), graph)
                     .is_empty();
             let moved = spec.as_ref().is_some_and(|spec| spec.has_text_anchors());
+            let base_current = spec
+                .as_ref()
+                .is_none_or(stokesforge_app_state::frame_sizes::base_is_current);
             let mut sections = MenuSections::new();
             sections.section(ui, true, |ui| {
                 if ui
@@ -767,6 +752,19 @@ impl StokesForgeApp {
                         }
                     });
                 });
+            });
+            // Discreet entry just before Properties, which stays last (#634): greyed while the graph's stored
+            // defaults are the software's current ones.
+            sections.section(ui, true, |ui| {
+                if ui
+                    .add_enabled(!base_current, egui::Button::new(tr!("action-update-base")))
+                    .on_hover_text(tr!("action-update-base", "hint"))
+                    .on_disabled_hover_text(tr!("action-update-base", "disabled"))
+                    .clicked()
+                {
+                    actions.push(Action::UpdateBase { graph });
+                    ui.close();
+                }
             });
             sections.section(ui, true, |ui| {
                 ui.menu_button(tr!("menu-properties"), |ui| {
@@ -2043,13 +2041,12 @@ mod tests {
 
     #[test]
     fn the_file_menu_greys_out_according_to_the_active_workbook_and_the_last_import() {
-        // Without an import: nothing to re-read or reopen.
+        // Without an import: nothing to reopen.
         let (session, mut app, _) = bench();
         let tab = app.floating_tabs.last().copied();
         let (_, menu) = open_menu(&mut app, tab, &tr!("menu-file"));
         assert!(active(&menu, &tr!("action-save")).enabled, "witness");
         assert!(find_entry(&menu, &tr!("action-add-workbook")).is_none());
-        assert!(find_entry(&menu, &tr!("action-refresh-from-source")).is_none());
         let (_, new_menu) = open_path(&mut app, tab, &[tr!("menu-file"), tr!("menu-new")]);
         assert!(active(&new_menu, &tr!("action-add-workbook")).enabled);
         assert!(active(&new_menu, &tr!("action-add-folder")).enabled);
@@ -2059,11 +2056,9 @@ mod tests {
         );
         let (_, menu) = open_path(&mut app, tab, &[tr!("menu-file"), tr!("menu-import")]);
         assert!(!active(&menu, &tr!("action-reopen-last-import")).enabled);
-        assert!(!active(&menu, &tr!("action-refresh-from-source")).enabled);
         session.shutdown().unwrap();
 
-        // After an import into a new workbook: the re-read follows the
-        // foreground workbook, not the mere existence of a source.
+        // After an import into a new workbook: Reopen Last Import is on.
         let (session, app, _) = bench();
         let mut state = app.state;
         let dir = tempfile::tempdir().unwrap();
@@ -2074,14 +2069,8 @@ mod tests {
         assert!(matches!(tab, Some(Tab::Graph(_))));
         let (_, menu) = open_path(&mut app, tab, &[tr!("menu-file"), tr!("menu-import")]);
         assert!(active(&menu, &tr!("action-reopen-last-import")).enabled);
-        assert!(
-            !active(&menu, &tr!("action-refresh-from-source")).enabled,
-            "a graph in the foreground has no sheet to re-read"
-        );
         app.open_tab(Tab::Book(imported));
         let tab = app.floating_tabs.last().copied();
-        let (_, menu) = open_path(&mut app, tab, &[tr!("menu-file"), tr!("menu-import")]);
-        assert!(active(&menu, &tr!("action-refresh-from-source")).enabled);
 
         // A clicked entry pushes its action, nothing more.
         let (ctx, menu) = open_path(&mut app, tab, &[tr!("menu-file"), tr!("menu-new")]);

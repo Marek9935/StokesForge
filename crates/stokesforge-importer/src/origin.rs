@@ -480,7 +480,7 @@ pub fn make_origin_column_in(
             })
             .collect(),
         role,
-        import_source: None,
+        imported: false,
         ..Default::default()
     });
     built
@@ -545,7 +545,7 @@ mod tests {
             assert_eq!(column.designation, designation);
             let built = make_origin_column(origin_book, column);
             assert_eq!(built.meta().role, role, "{designation:?}");
-            assert!(built.meta().import_source.is_none());
+            assert!(!built.meta().imported);
         }
     }
 

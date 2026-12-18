@@ -91,9 +91,9 @@ else
     ok "window opened and closed with exit 0"
 fi
 
-step "selftest as root, then removal leaves nothing"
-/opt/stokesforge/stokesforge-selftest > /dev/null
-ok "stokesforge-selftest"
+step "the program is installed and runnable by root, then removal leaves nothing"
+test -x /opt/stokesforge/stokesforge-app || die "/opt/stokesforge/stokesforge-app is not executable"
+ok "stokesforge-app"
 
 step "the installer of the archive refuses a folder owned by the package"
 work="$(mktemp -d)"

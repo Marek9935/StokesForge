@@ -1,24 +1,23 @@
 //! `pyst.apply_theme` and `pyst.themes` (#546): a graph theme applied by name
 //! from a script, in the script's undoable group.
-#![cfg(feature = "python")]
+mod common;
 
-use std::path::PathBuf;
+use std::path::Path;
 
 use stokesforge_commands::{HistoryLabel, MacroKind};
 use stokesforge_core::{Column, NodeId, NodeKind, Project};
 use stokesforge_plot::{builtin_themes, GraphTheme, PlotSpec, ThemeFamilies, ThemeFamily};
-use stokesforge_python::interpreter::{self, EmbeddedPython};
-use stokesforge_script::{ScriptEngine, ThemeLibrary, ThemeLibraryEntry, ThemeSource};
+use stokesforge_script::{ThemeLibrary, ThemeLibraryEntry, ThemeSource};
 use stokesforge_session::{Session, SessionHandle};
 
 struct Bench {
-    engine: ScriptEngine,
+    engine: common::HostEngine,
     session: SessionHandle,
     _actor: Session,
 }
 
 /// A project with `[Book1]Sheet1` (X, Y) and the given project themes.
-fn bench_with(project_themes: Vec<GraphTheme>) -> Bench {
+fn bench_with(_python: &Path, project_themes: Vec<GraphTheme>) -> Bench {
     let mut project = Project::new("Themes").unwrap();
     project.add_workbook(project.root(), Some("Book1")).unwrap();
     let sheet = project.resolve_path("[Book1]Sheet1").unwrap();
@@ -31,12 +30,7 @@ fn bench_with(project_themes: Vec<GraphTheme>) -> Bench {
     project.set_project_themes(project_themes).unwrap();
     let actor = Session::spawn(project, None).unwrap();
     let session = actor.handle();
-    let home = std::env::var_os(interpreter::HOME_ENV)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../vendor/python/extracted/python")
-        });
-    let engine = ScriptEngine::spawn(session.clone(), EmbeddedPython::with_home(home)).unwrap();
+    let engine = common::host_engine(session.clone());
     Bench {
         engine,
         session,
@@ -44,8 +38,8 @@ fn bench_with(project_themes: Vec<GraphTheme>) -> Bench {
     }
 }
 
-fn bench() -> Bench {
-    bench_with(Vec::new())
+fn bench(_python: &Path) -> Bench {
+    bench_with(_python, Vec::new())
 }
 
 const HANDLES: &str = "x = pyst.resolve('[Book1]Sheet1!X')\ny = pyst.resolve('[Book1]Sheet1!Y')\n";
@@ -103,14 +97,17 @@ fn expected(
     add: bool,
 ) -> PlotSpec {
     let snap = b.session.snapshot().unwrap();
-    stokesforge_render_svg::themed_spec(
+    let mut spec = stokesforge_render_svg::themed_spec(
         &snap.tree,
         before,
         theme,
         families,
         add,
         &stokesforge_render_svg::FigureTexts::default(),
-    )
+    );
+    // A graph edited by a script has its base kept in step (#634).
+    stokesforge_render_svg::freeze_base(&mut spec);
+    spec
 }
 
 fn default_families() -> ThemeFamilies {
@@ -174,7 +171,8 @@ fn plot_graph(b: &Bench) -> PlotSpec {
 
 #[test]
 fn a_built_in_is_applied_by_its_key() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     let before = plot_graph(&b);
     run(&b, "pyst.apply_theme(g, 'publication-wide')");
     let want = expected(
@@ -190,7 +188,8 @@ fn a_built_in_is_applied_by_its_key() {
 
 #[test]
 fn a_built_in_is_found_by_its_name_whatever_the_case_and_spaces() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     b.engine.set_theme_library(Some(library(
         &[("publication-wide", "Publication large")],
         vec![],
@@ -218,7 +217,8 @@ fn a_built_in_is_found_by_its_name_whatever_the_case_and_spaces() {
 
 #[test]
 fn a_name_in_another_language_is_found_only_when_the_host_injected_it() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     plot_graph(&b);
     let message = refused(
         &b,
@@ -230,7 +230,8 @@ fn a_name_in_another_language_is_found_only_when_the_host_injected_it() {
 
 #[test]
 fn a_project_theme_is_found_without_any_injection() {
-    let b = bench_with(vec![named("Fig A", 5.0)]);
+    let python = python_or_skip!();
+    let b = bench_with(&python, vec![named("Fig A", 5.0)]);
     let before = plot_graph(&b);
     run(&b, "pyst.apply_theme(g, 'fig a')");
     let want = expected(&b, &before, &named("Fig A", 5.0), default_families(), false);
@@ -240,7 +241,8 @@ fn a_project_theme_is_found_without_any_injection() {
 
 #[test]
 fn an_injected_user_theme_is_applied_and_unknown_headless_with_a_clear_message() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     let before = plot_graph(&b);
     let poster = named("Poster", 6.0);
     // Headless: a user theme does not exist, and the message says why.
@@ -257,7 +259,8 @@ fn an_injected_user_theme_is_applied_and_unknown_headless_with_a_clear_message()
 
 #[test]
 fn a_missing_name_raises_and_changes_neither_graph_nor_history() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     plot_graph(&b);
     let before = b.session.snapshot().unwrap();
     let message = refused(
@@ -279,7 +282,8 @@ fn a_missing_name_raises_and_changes_neither_graph_nor_history() {
 
 #[test]
 fn a_prefix_restricts_the_source() {
-    let b = bench_with(vec![named("Publication", 5.0)]);
+    let python = python_or_skip!();
+    let b = bench_with(&python, vec![named("Publication", 5.0)]);
     b.engine
         .set_theme_library(Some(library(&[], vec![named("Poster", 6.0)])));
     let before = plot_graph(&b);
@@ -338,7 +342,8 @@ fn a_prefix_restricts_the_source() {
 
 #[test]
 fn the_default_families_keep_the_titles_and_the_axis_ranges() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     plot_graph(&b);
     run(
         &b,
@@ -356,7 +361,8 @@ fn the_default_families_keep_the_titles_and_the_axis_ranges() {
 
 #[test]
 fn naming_the_families_applies_only_those() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     let before = plot_graph(&b);
     run(
         &b,
@@ -392,7 +398,8 @@ fn naming_the_families_applies_only_those() {
 
 #[test]
 fn bad_families_are_refused_and_nothing_is_written() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     plot_graph(&b);
     let before = b.session.snapshot().unwrap();
     let message = refused(
@@ -427,7 +434,8 @@ fn bad_families_are_refused_and_nothing_is_written() {
 
 #[test]
 fn missing_layers_are_added_only_on_request() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     plot_graph(&b);
     run(&b, "pyst.apply_theme(g, 'fit-residuals')");
     assert_eq!(graph_spec(&b).panels.len(), 1);
@@ -442,7 +450,8 @@ fn missing_layers_are_added_only_on_request() {
 
 #[test]
 fn plot_then_apply_is_one_history_entry_and_one_undo_removes_all() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     let start = b.session.snapshot().unwrap();
     run(
         &b,
@@ -461,7 +470,8 @@ fn plot_then_apply_is_one_history_entry_and_one_undo_removes_all() {
 
 #[test]
 fn the_same_theme_twice_writes_nothing_the_second_time() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     plot_graph(&b);
     run(&b, "pyst.apply_theme(g, 'publication')");
     let first = b.session.snapshot().unwrap();
@@ -480,7 +490,8 @@ fn the_same_theme_twice_writes_nothing_the_second_time() {
 
 #[test]
 fn a_stale_handle_a_non_graph_and_hostile_names_are_refused() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     plot_graph(&b);
     let before = b.session.snapshot().unwrap();
     let message = refused(
@@ -509,7 +520,8 @@ fn a_stale_handle_a_non_graph_and_hostile_names_are_refused() {
 
 #[test]
 fn themes_lists_built_ins_then_user_then_project_with_their_keys() {
-    let b = bench_with(vec![named("Fig A", 5.0)]);
+    let python = python_or_skip!();
+    let b = bench_with(&python, vec![named("Fig A", 5.0)]);
     let headless = run(
         &b,
         "print([(t['key'], t['source'], t['modified']) for t in pyst.themes()])\nprint(sorted(pyst.themes()[0].keys()))",
@@ -555,7 +567,8 @@ fn stderr_of(b: &Bench, source: &str) -> String {
 
 #[test]
 fn conflict_policy_the_project_theme_wins_over_the_user_one_with_one_warning() {
-    let b = bench_with(vec![named("Fig A", 5.0)]);
+    let python = python_or_skip!();
+    let b = bench_with(&python, vec![named("Fig A", 5.0)]);
     b.engine
         .set_theme_library(Some(library(&[], vec![named("Fig A", 6.0)])));
     let before = plot_graph(&b);
@@ -576,7 +589,8 @@ fn conflict_policy_the_project_theme_wins_over_the_user_one_with_one_warning() {
 
 #[test]
 fn conflict_policy_a_user_theme_wins_over_a_built_in_in_any_language() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     b.engine.set_theme_library(Some(library(
         &[("light", "Clair")],
         vec![named("Clair", 6.0)],
@@ -595,7 +609,8 @@ fn conflict_policy_a_user_theme_wins_over_a_built_in_in_any_language() {
 
 #[test]
 fn conflict_policy_a_prefix_settles_it_without_a_warning() {
-    let b = bench_with(vec![named("Fig A", 5.0)]);
+    let python = python_or_skip!();
+    let b = bench_with(&python, vec![named("Fig A", 5.0)]);
     b.engine
         .set_theme_library(Some(library(&[], vec![named("Fig A", 6.0)])));
     let before = plot_graph(&b);
@@ -611,7 +626,8 @@ fn conflict_policy_a_prefix_settles_it_without_a_warning() {
 
 #[test]
 fn conflict_policy_two_themes_of_one_source_take_the_first_and_warn() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     b.engine.set_theme_library(Some(library(
         &[],
         vec![named("Twin", 5.0), named("twin", 6.0)],
@@ -642,12 +658,13 @@ fn french_family_library() -> ThemeLibrary {
 
 #[test]
 fn an_injected_family_name_is_found_and_normalised() {
+    let python = python_or_skip!();
     for (families, only) in [
         ("['courbes']", ThemeFamily::Curves),
         ("['  POLICES  des titres ']", ThemeFamily::TitleFonts),
         ("['Taille']", ThemeFamily::SizeAndPage),
     ] {
-        let b = bench();
+        let b = bench(&python);
         b.engine.set_theme_library(Some(french_family_library()));
         let before = plot_graph(&b);
         run(
@@ -667,7 +684,8 @@ fn an_injected_family_name_is_found_and_normalised() {
 
 #[test]
 fn an_injected_library_still_accepts_keys_and_english_names() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     b.engine.set_theme_library(Some(french_family_library()));
     let before = plot_graph(&b);
     for families in ["['size_and_page']", "['Size and page']", "['Size']"] {
@@ -690,7 +708,8 @@ fn an_injected_library_still_accepts_keys_and_english_names() {
 
 #[test]
 fn accents_are_not_folded() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     b.engine.set_theme_library(Some(french_family_library()));
     plot_graph(&b);
     let message = refused(
@@ -707,7 +726,8 @@ fn accents_are_not_folded() {
 
 #[test]
 fn headless_french_names_are_refused_and_the_error_lists_style() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     plot_graph(&b);
     let message = refused(
         &b,
@@ -722,6 +742,7 @@ fn headless_french_names_are_refused_and_the_error_lists_style() {
 
 #[test]
 fn headless_english_labels_and_style_work() {
+    let python = python_or_skip!();
     let size = ThemeFamilies::only(ThemeFamily::SizeAndPage);
     let style_parts = stokesforge_plot::STYLE_PARTS
         .iter()
@@ -739,7 +760,7 @@ fn headless_english_labels_and_style_work() {
         ),
         ("['style', 'Curves']", style_parts),
     ] {
-        let b = bench();
+        let b = bench(&python);
         let before = plot_graph(&b);
         run(
             &b,
@@ -752,7 +773,8 @@ fn headless_english_labels_and_style_work() {
 
 #[test]
 fn an_injected_style_name_means_the_six_parts() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     let library = library(&[], Vec::new()).with_family_names(Vec::new(), vec!["Stil".to_owned()]);
     b.engine.set_theme_library(Some(library));
     let before = plot_graph(&b);

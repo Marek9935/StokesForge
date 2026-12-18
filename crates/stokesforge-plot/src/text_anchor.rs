@@ -157,7 +157,10 @@ impl TextTarget {
                     .axis(side)
                     .title_anchor
             }
-            Self::Legend { .. } => spec.panels.get(self.panel_index(spec)?)?.legend.anchor,
+            Self::Legend { .. } => {
+                let legend = &spec.panels.get(self.panel_index(spec)?)?.legend;
+                legend.anchor.filter(|_| !legend.anchor_auto)
+            }
             Self::ColorBar { .. } => {
                 spec.panels
                     .get(self.panel_index(spec)?)?
@@ -204,6 +207,7 @@ impl TextTarget {
                     return false;
                 };
                 panel.legend.anchor = anchor;
+                panel.legend.anchor_auto = false;
                 true
             }
             Self::ColorBar { .. } => {
@@ -407,7 +411,9 @@ impl PlotSpec {
         let mut removed = usize::from(self.title_anchor.take().is_some());
         for panel in self.panels.iter_mut() {
             removed += usize::from(panel.title_anchor.take().is_some());
-            removed += usize::from(panel.legend.anchor.take().is_some());
+            removed +=
+                usize::from(panel.legend.anchor.take().is_some() && !panel.legend.anchor_auto);
+            panel.legend.anchor_auto = false;
             for side in [
                 AxisSide::Bottom,
                 AxisSide::Left,
@@ -425,7 +431,7 @@ impl PlotSpec {
         self.title_anchor.is_some()
             || self.panels.iter().any(|panel| {
                 panel.title_anchor.is_some()
-                    || panel.legend.anchor.is_some()
+                    || (panel.legend.anchor.is_some() && !panel.legend.anchor_auto)
                     || [
                         AxisSide::Bottom,
                         AxisSide::Left,

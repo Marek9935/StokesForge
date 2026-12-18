@@ -1,7 +1,8 @@
 # Architecture
 
-Twenty-two crates, one direction of dependency, and one optional feature
-(`python`). This page gives the map; the detail of each tier is in
+Twenty-one crates, one direction of dependency, and no optional feature
+(since #639 there is no `python` feature and no Python in the application
+process). This page gives the map; the detail of each tier is in
 its own page.
 
 ## The graph, from bottom to top
@@ -28,17 +29,17 @@ stokesforge-session       the actor: the session's &mut Project
 (commands, persistence, core)
    ↑            ↑
 stokesforge-script   stokesforge-render-egui (core, plot, render, session)
-(analysis, commands, core, import, importer, plot, python, render-svg, session)
-+ stokesforge-python (no stokesforge dependency)
+(analysis, commands, core, extensions, import, importer, plot, render-svg, session)
 
-stokesforge-extensions (id, session) — the process of an extension (#616): framed
-               protocol over the child's stdin/stdout, host threads, mailbox, the
-               client that writes a result through the session. No Python, no UI;
-               read by app (the `--extension-host` child mode) and, later, by app-state
+stokesforge-extensions (id, session) — the process of an extension (#616) and of
+               the script runner (#639): framed protocol over the child's
+               stdin/stdout, launcher, uv-managed environment, host threads,
+               mailbox, the client that writes a result through the session.
+               No Python linked, no UI; read by script and app-state
 
 stokesforge-cli    (core, commands, import, importer, persistence)
                import: a fresh `Project` built directly, then `.stf`
-               run (python): script, python, session; same actor as the console
+               run: script, extensions, session; same actor as the console
 stokesforge-import (no stokesforge dependency) — reading instrument files;
                read by persistence: the mirror of the recipe in the `.stf` (S2, #323)
 stokesforge-importer (core, import) — plan of sheets and model columns, without
@@ -46,11 +47,11 @@ stokesforge-importer (core, import) — plan of sheets and model columns, withou
 stokesforge-clipboard (no stokesforge dependency) — multi-format offer to the
                system clipboard (SVG, PNG, PDF), one backend per display server
 stokesforge-app-state (analysis, commands, core, import, importer, persistence, plot,
-               render, render-svg, session ; script and python optional) — the state of
+               render, render-svg, session, script) — the state of
                the application WITHOUT an interface: AppState, selection, preferences,
                analysis forms, texts (Fluent) and errors put into sentences
 stokesforge-app    (app-state, analysis, clipboard, commands, core, extensions, import,
-               plot, render, render-egui, render-svg, session ; python optional) — the
+               plot, render, render-egui, render-svg, session) — the
                eframe shell: paints the state, turns keyboard and mouse into actions
 stokesforge-logo-gen (no stokesforge dependency; resvg, image) — release tool:
                rasterises the icon SVG into PNG and .ico files (#388)
@@ -58,7 +59,7 @@ stokesforge-ole    (no stokesforge dependency; `windows` on Windows only) — th
                server Word and PowerPoint start at a double-click on a graph (#579)
 ```
 
-`stokesforge-robustness` stands apart: it depends on the foundation and the Python bridge, and
+`stokesforge-robustness` stands apart: it depends on the foundation, and
 contains no production code ([`tests.md`](tests.md)). `stokesforge-arch-guard`
 is a test tool: the shared reading of manifests for the dependency
 guards.
@@ -78,12 +79,11 @@ guards.
 | `stokesforge-render` | text measurement, Plotters pipeline, **all the rendering** | [rendering](rendering.md) |
 | `stokesforge-render-egui` | screen backend (`DrawingBackend` → `egui::Shape`), shape cache, reading of egui inputs (wheel, drag), feathering; the computation of zoom/pan and of the nearest point is in `stokesforge-render` (#262) | [rendering](rendering.md) |
 | `stokesforge-render-svg` | SVG export, and PDF and PNG on top of it; the application of a graph theme to a spec (`themed_spec`, placement switch and missing layers, #546) | [rendering](rendering.md) |
-| `stokesforge-python` | embedded CPython interpreter, numpy round trip | [python](python-and-scripting.md) |
-| `stokesforge-extensions` | runs a Python extension as a **separate process** (#616): framed protocol (`frame`, `message`, `handshake`) over the child's stdin and stdout, `launch` (the one place a process starts), `host` (reader and writer threads, mailbox, status, stop), `child` (the Rust half of the child), `client` (a result becomes one `apply_extension_write`, with the retry rules); no Python, no UI, nothing on the wire names a project node. Guarded by `tests/no_ui_dependency.rs` | [python](python-and-scripting.md) |
-| `stokesforge-script` | the script thread, the `pyst` surface, the interruption | [python](python-and-scripting.md) |
+| `stokesforge-extensions` | runs a Python extension as a **separate process** (#616): framed protocol (`frame`, `message`, `handshake`) over the child's stdin and stdout, `launch` (the one place a process starts), `environment` (the uv-managed Python, shared by extensions and scripts), `host` (reader and writer threads, mailbox, status, stop), `child` (the Rust half of the child), `client` (a result becomes one `apply_extension_write`, with the retry rules); no Python, no UI, nothing on the wire names a project node. Guarded by `tests/no_ui_dependency.rs` | [python](python-and-scripting.md) |
+| `stokesforge-script` | the host side of the script runner (#639): the engine thread, the Rust logic of every `pyst` operation, the messages (`wire`), and the Python half (`python/pyst/`, embedded and written to disk); no Python in the process | [python](python-and-scripting.md) |
 | `stokesforge-app-state` | the application state **without egui** (#263): `AppState` and its `Action`s, selection, preferences, analysis forms, Object Manager, interface text (`tr!`, Fluent catalogs `en`/`fr`) and errors turned into sentences; testable without a window (`tests/shell.rs`). No `egui`, no `eframe`, no `winit`, no `wgpu`: the compiler holds the boundary | [application](application/state-and-console.md) |
 | `stokesforge-app` | the eframe UI shell (test bench): windows, grid, menus, theme, icons, copy of the figure to the clipboard; paints the state of `stokesforge-app-state`. Together with it, the **only** crates that translate the interface (Fluent: `i18n-embed`, `i18n-embed-fl`, `rust-embed`, `fluent-syntax`) | [application](application/shell-and-code.md) |
-| `stokesforge-cli` | import and Python scripts without an interface | [application](application/state-and-console.md) |
+| `stokesforge-cli` | import and Python scripts without an interface (the script runner, like the console) | [application](application/state-and-console.md) |
 | `stokesforge-importer` | from the result of `stokesforge-import` to the columns of the model (sheet plan, column construction) — no commands, no interface, shared by the application, the CLI and the scripts | [application](application/project-and-import.md) |
 | `stokesforge-clipboard` | offers the same content to the system clipboard under several MIME types (the figure of a graph: SVG, PNG, PDF); Wayland, X11, Windows, macOS; independent of the rest of the workspace | [application](application/graph.md) |
 | `stokesforge-robustness` | 23 test batteries at the limits, 2 out-of-process probes | [tests](tests.md) |
@@ -160,18 +160,14 @@ is at the top of `crates/stokesforge-id/src/lib.rs`.
 
 ## Features
 
-Only one feature is outside `default`, `python`: the workspace builds and
-tests entirely without it.
-
-| Feature | Crates | What it adds | What it requires |
-|---|---|---|---|
-| `python` | `stokesforge-python`, `stokesforge-script`, `stokesforge-app-state`, `stokesforge-app`, `stokesforge-cli`, `stokesforge-robustness` | PyO3, embedded interpreter, script thread, script console | `PYO3_CONFIG_FILE` (see `scripts/python-config.sh`) and the vendored interpreter in `vendor/python/` |
-
-Without the `python` feature, the crates concerned compile empty — this is the
-condition for the right to drop Python without taking anything apart. Practical
-consequence: `cargo build --workspace` **does not compile** this path; to
-exercise it, `scripts/python-test.sh` sets the environment variables
-(reference commands: [`.codex/README.md`](../.codex/README.md)).
+**No feature is outside `default`.** The `python` feature (PyO3, an embedded
+CPython, `PYO3_CONFIG_FILE`, `vendor/python/`) was removed by #639: the
+console, the script files and `stokesforge-cli run` run in a separate Python
+process prepared by StokesForge's uv, so `cargo build --workspace` and
+`cargo test --workspace` compile and test everything. Tests that need a Python
+use a prepared test interpreter (`scripts/python-env.sh`, `scripts/python-test.sh`;
+[`tests.md`](tests.md)). An architecture test (invariant 9) refuses pyo3 and
+numpy in the workspace resolution.
 
 **Typst is not a feature.** Since issue #29, `typst`, `typst-layout`,
 `typst-render` and `typst-svg` (all `=0.15.1`) are hard dependencies of
@@ -184,11 +180,9 @@ or in plain text), detailed in [`rendering.md`](rendering.md#typst-r8).
 
 | Binary | Crate | What it is for |
 |---|---|---|
-| `stokesforge-app` | `stokesforge-app` | the window — `stokesforge-app [chemin]`; `--extension-host <file>` is the process of one extension, with no window (#616) |
+| `stokesforge-app` | `stokesforge-app` | the window — `stokesforge-app [chemin]` (extensions and scripts run in separate Python processes, #616, #638, #639) |
 | `stokesforge-fake-extension` | `stokesforge-extensions` | a fake extension process for the host's tests (#616), never shipped |
-| `stokesforge-cli` | `stokesforge-cli` | `import`: instruments → `.stf`, new project without a session; `recipes`; `run` (python): script through a session without a window |
-| `stokesforge-selftest` | `stokesforge-script` | replay the end criterion of the foundation from a packaged distribution |
-| `stokesforge-pyhello` | `stokesforge-python` | prove the isolation of the packaged Python stack |
+| `stokesforge-cli` | `stokesforge-cli` | `import`: instruments → `.stf`, new project without a session; `recipes`; `run`: script through a session without a window |
 | `stokesforge-logo-gen` | `stokesforge-logo-gen` | `--icon --project --out`: the icon files of a release (#388), run by `scripts/logo-dist.sh` |
 | `stokesforge-ole` | `stokesforge-ole` | Windows only: the COM local server started with `-Embedding` by Word or PowerPoint (#579); registered by the installer, never run by hand |
 | `stokesforge-alloc-probe`, `stokesforge-stack-probe` | `stokesforge-robustness` | two out-of-process probes (allocation failure, stack overflow) |
@@ -248,19 +242,10 @@ Setup installer** (`scripts/stokesforge.iss`, `ISCC.exe` required; per user with
 administrator rights, "Open with" association of `.stf` files, full
 uninstall). No code signing for now: Windows shows "unknown
 publisher". The Visual C++ DLLs are shipped next to the executable;
-tkinter/Tcl/Tk, the tests and pip are removed from the embedded Python. Notices per
-platform (`vendor/python/licenses-linux`, `licenses-windows`). The GitHub CI jobs
-`dist-windows` and `test-python-windows` run automatically on `main` and
-on a `vX.Y.Z` tag. In release, `stokesforge-app` is of the
-windowed subsystem. The scripts
-`python-vendor.sh`, `python-config.sh` (template
-`pyo3-config.windows.template.txt`) and `python-test.sh` detect Windows.
-The embedded prefix there has the python-build-standalone layout
-(`lib/python/{Lib,DLLs}`, `python312.dll` next to the executable), handled
-by `EmbeddedPython` (`cfg(windows)`). Left to lift before V1:
-cross-check the Windows notices against the full python-build-standalone
-Windows archive (`licenses-windows/README.md`). The distribution is proven on a
-GitHub hosted runner (`dist-windows` and `test-python-windows`; tools:
+no Python is shipped (#639; uv comes with #641). The GitHub CI job
+`dist-windows` runs automatically on `main` and on a `vX.Y.Z` tag. In release, `stokesforge-app` is of the
+windowed subsystem.
+The distribution is proven on a GitHub hosted runner (`dist-windows`; tools:
 Git Bash, Rust MSVC, cargo-deny, cargo-about, Inno Setup).
 
 ## Vocabulary

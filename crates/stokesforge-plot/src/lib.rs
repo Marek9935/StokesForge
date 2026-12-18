@@ -87,6 +87,7 @@ pub mod axis;
 pub mod builtin_themes;
 pub mod color_bar;
 pub mod gradient;
+pub mod graph_base;
 pub mod legend;
 pub mod length_unit;
 pub mod palettes;
@@ -109,6 +110,7 @@ pub use color_bar::{
     ColorBarSpec, ColorBarTicks, ColorBarValue,
 };
 pub use gradient::{gradient_at, gradient_colors, GradientPreset, GRADIENT_PRESETS};
+pub use graph_base::{GraphBase, TextRole};
 pub use legend::{
     typst_literal, typst_string, LegendField, LegendPosition, LegendSpec, LegendText,
     LegendTextFrom, VARIABLES,

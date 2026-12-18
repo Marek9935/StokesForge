@@ -10,12 +10,6 @@ workspace = true
 
 [features]
 default = []
-# The Python bridge (script thread + embedded interpreter) is optional:
-# without this feature, the crate compiles, tests and runs without pulling in
-# PyO3 or requiring a vendored interpreter. The script console stays visible
-# but disabled (see `state::AppState::script_available`). `stokesforge-app`
-# relays it through its own `python` feature.
-python = ["dep:stokesforge-script", "dep:stokesforge-python"]
 # The isolation guards for everything that touches the real user (#250): the
 # preferences path (`preferences::default_path`), the startup language
 # (`i18n::startup_language`) and `set_object_manager_open_for_test` are
@@ -40,11 +34,9 @@ stokesforge-render = { path = "../stokesforge-render" }
 # Graph export to SVG, PDF or PNG (issue #34): the same pipeline as the
 # screen. No command: the export does not touch the model.
 stokesforge-render-svg = { path = "../stokesforge-render-svg" }
-# Optional paths, turned on only by the `python` feature of THIS crate: it
-# turns on the `python` feature of each one (the existence of their public
-# types depends on it, see the top doc of their `lib.rs`).
-stokesforge-script = { path = "../stokesforge-script", optional = true, features = ["python"] }
-stokesforge-python = { path = "../stokesforge-python", optional = true, features = ["python"] }
+# The out-of-process script engine (#639): the console, Run Script File and the
+# Python they run in. No Python in this process.
+stokesforge-script = { path = "../stokesforge-script" }
 # Native file picker (`file_picker`). Brings in only `raw-window-handle`
 # here: neither egui nor winit.
 rfd = "0.17.2"

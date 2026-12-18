@@ -35,6 +35,9 @@ pub struct GraphText<'a> {
     pub family: Option<&'a str>,
     /// Multiplier of the Auto sizes, within [`GraphText::SCALE_RANGE`]; 1 = today.
     pub scale: f64,
+    /// The graph's stored base (#634): what a role's built-in size is replaced
+    /// by. `None` = no base, today's constants.
+    pub base: Option<&'a crate::GraphBase>,
 }
 
 impl GraphText<'static> {
@@ -42,6 +45,7 @@ impl GraphText<'static> {
     pub const NEUTRAL: GraphText<'static> = GraphText {
         family: None,
         scale: 1.0,
+        base: None,
     };
 }
 
@@ -76,6 +80,14 @@ impl<'a> GraphText<'a> {
         } else {
             Some(local)
         }
+    }
+
+    /// The size an Auto text of `role` starts from, before the scale: the
+    /// graph's stored base (#634), else the built-in constant of the role.
+    /// Layout bands keep measuring against [`TextRole::built_in`].
+    pub fn base_size(&self, role: crate::TextRole) -> f64 {
+        self.base
+            .map_or_else(|| role.built_in(), |base| base.text_size(role))
     }
 
     /// The scale as a percentage, for display.
@@ -140,6 +152,7 @@ mod tests {
     const GRAPH_150: GraphText<'static> = GraphText {
         family: Some("Libertinus Sans"),
         scale: 1.5,
+        base: None,
     };
 
     /// #545. Witness: the scale applied to the local size too (12 would
@@ -167,6 +180,36 @@ mod tests {
         };
         assert_eq!(by_hand.resolved_family(GRAPH_150), Some("Fira Sans"));
         assert_eq!(auto.resolved_family(GraphText::NEUTRAL), None);
+    }
+
+    /// #634: an Auto text starts from the stored base and still follows the
+    /// graph scale; a size set by hand ignores both. Witness: the base size
+    /// treated as hand-set (45 would read 30), or the constant used (36).
+    #[test]
+    fn an_auto_size_starts_from_the_base_and_still_follows_the_scale() {
+        let mut spec = crate::PlotSpec::empty("g");
+        spec.base = Some(crate::GraphBase {
+            title_size: 30.0,
+            ..crate::GraphBase::current()
+        });
+        spec.text_scale = Some(1.5);
+        let graph = spec.graph_text();
+        let auto = TextFont::default();
+        assert_eq!(
+            auto.resolved_size(graph, graph.base_size(crate::TextRole::Title)),
+            45.0
+        );
+        let by_hand = TextFont {
+            size: Some(12.0),
+            ..TextFont::default()
+        };
+        assert_eq!(
+            by_hand.resolved_size(graph, graph.base_size(crate::TextRole::Title)),
+            12.0
+        );
+        // No base: today's constant.
+        let plain = crate::PlotSpec::empty("g");
+        assert_eq!(plain.graph_text().base_size(crate::TextRole::Title), 24.0);
     }
 
     #[test]

@@ -1,17 +1,15 @@
 //! Native graphs built by Python: same identities, spec and export.
-#![cfg(feature = "python")]
+mod common;
 
-use std::path::PathBuf;
+use std::path::Path;
 use stokesforge_core::{Column, NodeId, NodeKind, Project};
 use stokesforge_plot::{
     AxisScale, LineStyle, PlotSpec, PlotType, SeriesAxis, SeriesSpec, SymbolShape,
 };
-use stokesforge_python::interpreter::{self, EmbeddedPython};
-use stokesforge_script::ScriptEngine;
 use stokesforge_session::{Session, SessionHandle};
 
 struct Bench {
-    engine: ScriptEngine,
+    engine: common::HostEngine,
     session: SessionHandle,
     _actor: Session,
     x: NodeId,
@@ -19,13 +17,13 @@ struct Bench {
     /// Third column "E" (no role), only for `bench_with_error`.
     e: Option<NodeId>,
 }
-fn bench() -> Bench {
-    bench_columns(false)
+fn bench(_python: &Path) -> Bench {
+    bench_columns(_python, false)
 }
-fn bench_with_error() -> Bench {
-    bench_columns(true)
+fn bench_with_error(_python: &Path) -> Bench {
+    bench_columns(_python, true)
 }
-fn bench_columns(with_error: bool) -> Bench {
+fn bench_columns(_python: &Path, with_error: bool) -> Bench {
     let mut project = Project::new("Graphs").unwrap();
     project.add_workbook(project.root(), Some("Book1")).unwrap();
     let sheet = project.resolve_path("[Book1]Sheet1").unwrap();
@@ -42,12 +40,7 @@ fn bench_columns(with_error: bool) -> Bench {
     });
     let actor = Session::spawn(project, None).unwrap();
     let session = actor.handle();
-    let home = std::env::var_os(interpreter::HOME_ENV)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../vendor/python/extracted/python")
-        });
-    let engine = ScriptEngine::spawn(session.clone(), EmbeddedPython::with_home(home)).unwrap();
+    let engine = common::host_engine(session.clone());
     Bench {
         engine,
         session,
@@ -74,11 +67,12 @@ const HANDLES: &str = "x = pyst.resolve('[Book1]Sheet1!X')\ny = pyst.resolve('[B
 /// #103: neither the graph name nor the column name becomes an implicit title.
 #[test]
 fn a_python_graph_without_a_title_option_stays_untitled() {
+    let python = python_or_skip!();
     for expression in [
         "pyst.plot(y, x, name='Graph1')",
         "pyst.plot(y, name='Graph1')",
     ] {
-        let b = bench();
+        let b = bench(&python);
         run(&b, &format!("{HANDLES}g = {expression}"));
         let spec = graph_spec(&b);
         assert!(
@@ -95,7 +89,8 @@ fn a_python_graph_without_a_title_option_stays_untitled() {
 
 #[test]
 fn exact_spec_stable_export_and_style_witness() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     let before = b.session.snapshot().unwrap();
     run(&b, &format!("{HANDLES}g = pyst.plot(y, x, name='Graph1', plot_type='line_scatter', color='#12345680', line_style='dash', line_width=2.5, symbol='square', symbol_size=9., title='$alpha$', x_title='Temps (s)', y_title='$I$', x_scale='log', x_from=1., x_to=10., label='Signal')"));
     let mut expected = PlotSpec {
@@ -131,10 +126,20 @@ fn exact_spec_stable_export_and_style_witness() {
     panel.left.auto_range = false;
     panel.left.range_min = left.range_min;
     panel.left.range_max = left.range_max;
+    // The legend position is written once too (#634), like the ranges.
+    let legend = graph_spec(&b).panels[0].legend.clone();
+    assert!(
+        legend.anchor.is_some() && legend.anchor_auto,
+        "frozen at creation"
+    );
+    panel.legend.anchor = legend.anchor;
+    panel.legend.anchor_auto = legend.anchor_auto;
     // A new graph has no legend frame (#507, D6).
     panel.legend.frame = false;
     // A graph created by a script is explicit (#394): the frames of the
     // 480 x 360 pt figure, the title band inside.
+    // The automatic values of the base are written too (#634).
+    stokesforge_render_svg::freeze_base(&mut expected);
     let legacy = layout_of(&expected);
     expected.frame_widths = legacy.frame_widths;
     expected.frame_heights = legacy.frame_heights;
@@ -167,7 +172,8 @@ fn exact_spec_stable_export_and_style_witness() {
 
 #[test]
 fn adds_without_overwriting_series_panels_and_settings() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(
         &b,
         &format!("{HANDLES}g = pyst.plot(y, x, name='Graph1', title='Premier', x_title='Temps')"),
@@ -222,7 +228,8 @@ fn adds_without_overwriting_series_panels_and_settings() {
 
 #[test]
 fn types_errors_histograms_and_mixed_cells_use_the_model() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(
         &b,
         &format!(
@@ -312,7 +319,8 @@ pyst.plot(y, graph=g, plot_type='line_scatter', symbol_every=3)
 
 #[test]
 fn refusals_change_neither_graph_nor_history() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(&b, &format!("{HANDLES}g = pyst.plot(y, name='Graph1')"));
     let before = b.session.snapshot().unwrap();
     run(
@@ -336,7 +344,8 @@ for cible in (pyst.root(), pyst.info(y)['parent']):
 
 #[test]
 fn exception_undoes_creation_and_additions_and_load_invalidates_the_handles() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     let before = b.session.snapshot().unwrap();
     let out = b.engine.run(&format!("{HANDLES}g = pyst.plot(y, x, name='Graph1')\npyst.plot(y, graph=g)\nraise RuntimeError('failure')")).unwrap();
     assert!(out.error.unwrap().contains("failure"));
@@ -364,7 +373,8 @@ for action in (lambda: pyst.plot(y), lambda: pyst.plot(fresh_y, x), lambda: pyst
 
 #[test]
 fn graphic_objects_alone_or_with_data_join_the_script_group() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(&b, &format!("{HANDLES}g = pyst.plot(y, x, name='Graph1')"));
     run(&b, "pyst.add_shape(g, 'rectangle', 0, 0, 1, 1)");
     let before = b.session.snapshot().unwrap();
@@ -412,7 +422,8 @@ fn graphic_objects_alone_or_with_data_join_the_script_group() {
 /// together from the interface; a single column does not form one.
 #[test]
 fn several_columns_form_a_group_and_a_single_one_does_not() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(
         &b,
         &format!("{HANDLES}g = pyst.plot([y, y, y], x, name='Graph1', label=['A', 'B', 'C'], group_name='Lots')"),
@@ -441,7 +452,7 @@ fn several_columns_form_a_group_and_a_single_one_does_not() {
         stokesforge_plot::palette_color(4)
     );
 
-    let b = bench();
+    let b = bench(&python);
     run(
         &b,
         &format!("{HANDLES}g = pyst.plot([y], x, name='Graph1')"),
@@ -451,7 +462,8 @@ fn several_columns_form_a_group_and_a_single_one_does_not() {
 
 #[test]
 fn read_the_series_and_the_groups() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(
         &b,
         &format!(
@@ -481,7 +493,8 @@ assert pyst.series_groups(g)[0]['name'] is None
 /// style, color gradient) are undone by a single `undo`.
 #[test]
 fn changing_the_groups_joins_the_undoable_script_group() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(
         &b,
         &format!("{HANDLES}g = pyst.plot(y, x, name='Graph1', label='A')\nfor n in 'BCD':\n    pyst.plot(y, graph=g, label=n)"),
@@ -544,7 +557,8 @@ assert [r['name'] for r in pyst.series(g)] == ['A', 'D']
 
 #[test]
 fn a_script_in_error_leaves_no_group() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(
         &b,
         &format!("{HANDLES}g = pyst.plot([y, y], x, name='Graph1')"),
@@ -562,7 +576,8 @@ fn a_script_in_error_leaves_no_group() {
 
 #[test]
 fn incorrect_group_gestures_are_refused_without_changing_anything() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(
         &b,
         &format!("{HANDLES}g = pyst.plot([y, y], x, name='Graph1')\npyst.plot(y, graph=g)"),
@@ -615,7 +630,8 @@ for action in refus:
 
 #[test]
 fn a_stale_graph_handle_is_refused_by_group_gestures() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(
         &b,
         &format!("{HANDLES}g = pyst.plot([y, y], x, name='Graph1')"),
@@ -642,7 +658,8 @@ for action in (lambda: pyst.series(g), lambda: pyst.series_groups(g), lambda: py
 /// A group gesture with no effect opens no macro and writes no history.
 #[test]
 fn a_group_gesture_with_no_effect_writes_nothing() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(
         &b,
         &format!("{HANDLES}g = pyst.plot([y, y], x, name='Graph1', group_name='Lots')\npyst.apply_gradient(g, 1, 'blue-red')"),
@@ -667,13 +684,14 @@ pyst.apply_gradient(g, gid, 'blue-red')
 /// the abscissa stays the row number; an explicit `x=` takes precedence.
 #[test]
 fn plot_without_x_takes_the_x_column_on_the_left_by_role() {
+    let python = python_or_skip!();
     // No column with the X role: row number, as before.
-    let b = bench();
+    let b = bench(&python);
     run(&b, &format!("{HANDLES}g = pyst.plot(y, name='Graph1')"));
     assert_eq!(graph_spec(&b).panels[0].series[0].x, None);
 
     // X has the X role and is left of Y: Y pairs with it without the script saying so.
-    let b = bench();
+    let b = bench(&python);
     run(
         &b,
         &format!("{HANDLES}pyst.set_column_meta(x, role='x')\ng = pyst.plot(y, name='Graph1')"),
@@ -682,7 +700,7 @@ fn plot_without_x_takes_the_x_column_on_the_left_by_role() {
     assert_eq!((series[0].x, series[0].y), (Some(b.x), b.y));
 
     // An X column located to the right of y does not count: row number.
-    let b = bench();
+    let b = bench(&python);
     run(
         &b,
         &format!("{HANDLES}pyst.set_column_meta(y, role='x')\ng = pyst.plot(x, name='Graph1')"),
@@ -690,7 +708,7 @@ fn plot_without_x_takes_the_x_column_on_the_left_by_role() {
     assert_eq!(graph_spec(&b).panels[0].series[0].x, None);
 
     // An explicit `x=` wins over the role, and the palette follows the rank.
-    let b = bench();
+    let b = bench(&python);
     run(
         &b,
         &format!(
@@ -716,7 +734,8 @@ fn plot_without_x_takes_the_x_column_on_the_left_by_role() {
 /// all the series; a list of the wrong length is refused.
 #[test]
 fn color_as_a_list_gives_one_color_per_series() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(
         &b,
         &format!("{HANDLES}g = pyst.plot([y, y, y], x, name='Graph1', color=['#ff0000', '#00ff00', '#0000ff80'])"),
@@ -752,7 +771,8 @@ for colors in (['#ff0000'], ['#ff0000', '#00ff00', '#0000ff'], []):
 /// wins over the pairing.
 #[test]
 fn plot_pairs_the_error_column_like_the_window_unless_told_otherwise() {
-    let b = bench_with_error();
+    let python = python_or_skip!();
+    let b = bench_with_error(&python);
     let e = b.e.unwrap();
     let setup = format!(
         "{HANDLES}e = pyst.resolve('[Book1]Sheet1!E')\n\
@@ -793,7 +813,8 @@ fn layout_of(spec: &PlotSpec) -> stokesforge_render::pipeline::FigureLayout {
 /// figure is exactly 480 x 360 pt, like one created by the application.
 #[test]
 fn a_python_graph_is_created_explicit_and_480_by_360() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(&b, &format!("{HANDLES}pyst.plot(y, x, name='Graph1')"));
     let spec = graph_spec(&b);
     assert_eq!(spec.frame_widths.len(), 1);
@@ -806,7 +827,8 @@ fn a_python_graph_is_created_explicit_and_480_by_360() {
 /// the title leaves the plot area as it was and shrinks the figure.
 #[test]
 fn a_script_edit_of_a_legacy_graph_fixes_its_frames() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(&b, &format!("{HANDLES}pyst.plot(y, x, name='Graph1')"));
     let snap = b.session.snapshot().unwrap();
     let graph = snap.tree.resolve("[Graph1]").unwrap();
@@ -834,7 +856,8 @@ fn a_script_edit_of_a_legacy_graph_fixes_its_frames() {
 /// series; several calls in one script each see the previous graph.
 #[test]
 fn an_unnamed_python_graph_is_named_after_its_workbook() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(
         &b,
         &format!("{HANDLES}pyst.plot(y, x)\npyst.plot(y, x)\npyst.plot(y, x, name='Fig')\n"),
@@ -851,7 +874,8 @@ fn an_unnamed_python_graph_is_named_after_its_workbook() {
 /// "not given" fails the assertions.
 #[test]
 fn color_bar_keeps_visible_and_clears_row_column() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(
         &b,
         &format!("{HANDLES}g = pyst.plot([y, y, y], x, name='Graph1')\ngid = pyst.group_series(g, [0, 1])\npyst.color_bar(g, [gid], row_column=x, visible=False)\npyst.color_bar(g, title='t')\n"),
@@ -869,7 +893,8 @@ fn color_bar_keeps_visible_and_clears_row_column() {
 /// size reset by the second call, or no bound, fails the assertions.
 #[test]
 fn color_bar_sets_and_keeps_its_size() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(
         &b,
         &format!("{HANDLES}g = pyst.plot([y, y, y], x, name='Graph1')\ngid = pyst.group_series(g, [0, 1])\npyst.color_bar(g, [gid], length=150, thickness=1)\npyst.color_bar(g, title='t')\n"),
@@ -887,7 +912,8 @@ fn color_bar_sets_and_keeps_its_size() {
 /// the order of the list reverses the segments.
 #[test]
 fn color_bar_follows_the_graph_order_of_the_groups() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(
         &b,
         &format!("{HANDLES}g = pyst.plot([y, y, y, y], x, name='Graph1')\npyst.group_series(g, [0, 1])\npyst.group_series(g, [2, 3])\nids = [d['id'] for d in pyst.series_groups(g)]\npyst.color_bar(g, [ids[1], ids[0]], labels=['second', 'first'])\n"),
@@ -909,7 +935,8 @@ fn color_bar_follows_the_graph_order_of_the_groups() {
 /// refusal, fails the assertions.
 #[test]
 fn color_bar_is_one_undo_step_and_refuses_unknown_options() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(
         &b,
         &format!("{HANDLES}g = pyst.plot([y, y, y], x, name='Graph1')\ngid = pyst.group_series(g, [0, 1])\n"),
@@ -954,4 +981,156 @@ pyst.color_bar(g, scale='log')
         assert!(out.error.is_some(), "{refused} should be refused");
     }
     assert_eq!(*b.session.snapshot().unwrap().tree, *after_refusals.tree);
+}
+
+/// The options cross the channel in the order the script wrote them, a number
+/// JSON cannot carry stays "not finite" (never `None`), and a dictionary is
+/// not a handle (#639).
+#[test]
+fn options_keep_their_order_and_a_non_finite_number_is_refused_as_such() {
+    let python = python_or_skip!();
+    let b = bench(&python);
+    let source = format!(
+        "{HANDLES}
+def reason(**options):
+    try:
+        pyst.plot(y, x, name='Never', **options)
+    except pyst.InvalidValueError as e:
+        return str(e)
+    raise AssertionError('accepted')
+print(reason(unknown=1, line_width=-1))
+print(reason(line_width=-1, unknown=1))
+print(reason(line_width=float('nan')))
+print(reason(symbol_size=float('inf')))
+print(reason(x_from=float('-inf'), x_to=1.))
+print(reason(x_error={{'id': 1, 'epoch': 1}}))
+print(reason(histogram_bins='3'))
+"
+    );
+    let out = b.engine.run(&source).unwrap();
+    assert!(out.error.is_none(), "{:?}", out.error);
+    let lines: Vec<&str> = out.stdout.lines().collect();
+    assert!(
+        lines[0].starts_with("unknown plot option: unknown"),
+        "{lines:?}"
+    );
+    assert_eq!(lines[1], "line_width must be finite and positive");
+    assert_eq!(lines[2], "line_width must be finite and positive");
+    assert_eq!(lines[3], "symbol_size must be finite and positive");
+    assert_eq!(lines[4], "x_from must be a finite number");
+    assert_eq!(lines[5], "x_error must be a column handle");
+    assert_eq!(lines[6], "histogram_bins must be a positive integer");
+    assert!(
+        b.session
+            .snapshot()
+            .unwrap()
+            .tree
+            .resolve("[Never]")
+            .is_err(),
+        "a refused call writes nothing"
+    );
+}
+
+/// The signature of every graph function of the stubs is the frozen one
+/// (`docs/python-and-scripting.md`): a renamed parameter or a changed default
+/// is red here before `frozen_api.rs` is switched to the new engine.
+#[test]
+fn the_graph_stubs_have_the_frozen_signatures() {
+    let python = python_or_skip!();
+    let b = bench(&python);
+    let doc = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/python-and-scripting.md"),
+    )
+    .unwrap();
+    let block = doc
+        .split("```pyst-api module pyst\n")
+        .nth(1)
+        .and_then(|rest| rest.split("```").next())
+        .unwrap();
+    let ours = [
+        "apply_gradient",
+        "apply_theme",
+        "color_bar",
+        "group_series",
+        "plot",
+        "remove_group",
+        "rename_group",
+        "series",
+        "series_groups",
+        "set_graph",
+        "set_group_style",
+        "set_series_group",
+        "themes",
+        "ungroup",
+    ];
+    let wanted: Vec<&str> = block
+        .lines()
+        .filter_map(|line| line.strip_prefix("function "))
+        .filter(|signature| {
+            ours.iter()
+                .any(|name| signature.starts_with(&format!("{name}(")))
+        })
+        .collect();
+    assert_eq!(wanted.len(), ours.len(), "{wanted:?}");
+    let source = format!(
+        "import inspect\nfor name in {ours:?}:\n    print(name + str(inspect.signature(getattr(pyst, name))))\n"
+    );
+    let out = b.engine.run(&source).unwrap();
+    assert!(out.error.is_none(), "{:?}", out.error);
+    let mut got: Vec<&str> = out.stdout.lines().collect();
+    let mut wanted = wanted;
+    got.sort_unstable();
+    wanted.sort_unstable();
+    assert_eq!(
+        got.iter().map(|s| s.replace('"', "'")).collect::<Vec<_>>(),
+        wanted.iter().map(|s| s.to_string()).collect::<Vec<_>>()
+    );
+}
+
+/// A signature argument of the wrong type is a `TypeError` (as the PyO3
+/// extraction made it); a wrong **option** stays an `InvalidValueError`.
+#[test]
+fn a_wrong_argument_type_is_a_type_error_and_a_wrong_option_is_not() {
+    let python = python_or_skip!();
+    let b = bench(&python);
+    let source = format!(
+        "{HANDLES}g = pyst.plot(y, x, name='G')
+def kind(call):
+    try:
+        call()
+    except TypeError:
+        return 'TypeError'
+    except pyst.InvalidValueError:
+        return 'InvalidValueError'
+    return 'accepted'
+print(kind(lambda: pyst.rename_group(g, 0, None)))
+print(kind(lambda: pyst.rename_group(g, 'zero', 'a')))
+print(kind(lambda: pyst.plot(y, name=5)))
+print(kind(lambda: pyst.set_graph(g, axis=3)))
+print(kind(lambda: pyst.set_group_style(g, 0, line_width='wide')))
+print(kind(lambda: pyst.apply_theme(g, 5)))
+print(kind(lambda: pyst.color_bar(g, [0], title=5)))
+print(kind(lambda: pyst.set_graph(g, panel=(0,))))
+print(kind(lambda: pyst.plot(y, title=5)))
+print(kind(lambda: pyst.set_graph(g, title=5)))
+"
+    );
+    let out = b.engine.run(&source).unwrap();
+    assert!(out.error.is_none(), "{:?}", out.error);
+    let lines: Vec<&str> = out.stdout.lines().collect();
+    assert_eq!(
+        lines,
+        [
+            "TypeError",
+            "TypeError",
+            "TypeError",
+            "TypeError",
+            "TypeError",
+            "TypeError",
+            "TypeError",
+            "TypeError",
+            "InvalidValueError",
+            "InvalidValueError"
+        ]
+    );
 }

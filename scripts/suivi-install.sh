@@ -37,9 +37,8 @@ WorkingDirectory=$main
 ExecStart=$py -I $main/scripts/suivi.py serve --port $port
 Restart=on-failure
 RestartSec=3
-# Lowest priority: the page must never slow down a build or the app.
-Nice=19
-CPUSchedulingPolicy=idle
+# Low priority, but not the idle class (#642): idle starved the server under a build (6 s per request).
+Nice=10
 IOSchedulingClass=idle
 
 [Install]

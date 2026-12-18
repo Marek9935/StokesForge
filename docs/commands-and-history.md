@@ -78,7 +78,7 @@ recalculation pass, which never counts: a column's version covers type and
 values, so headers, role, display format, order, hidden state and a calculated
 column beside are not changes. Inside an open user macro the rename is a plain
 `execute` in the macro (invariant 8), so `abort_macro` and an interrupted Stop
-give "Raw Data" back; inside an `Import` or `RefreshFromSource` macro nothing is
+give "Raw Data" back; inside an `Import` macro nothing is
 watched. `Project::rename` clears the mark, so a sheet renamed by hand is never
 renamed again, and the undo of that rename (a tree snapshot, `Rename` is
 structural) puts the mark back with the name. A duplicated or pasted sheet loses

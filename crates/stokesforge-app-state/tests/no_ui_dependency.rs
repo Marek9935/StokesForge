@@ -28,9 +28,8 @@ const ALLOWED_DEPENDENCIES: &[&str] = &[
     // only `epaint` for text measurement (deliberate choice)
     "stokesforge-render",
     "stokesforge-render-svg", // SVG/PDF/PNG export, no graphics server
-    // Python bridge, `python` feature only
+    // script host (out-of-process Python, no PyO3)
     "stokesforge-script",
-    "stokesforge-python",
     // native file picker (`file_picker`): only brings `raw-window-handle` here,
     // neither egui nor winit
     "rfd",

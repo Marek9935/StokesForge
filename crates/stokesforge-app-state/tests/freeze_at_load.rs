@@ -26,6 +26,10 @@ struct Fixture {
 }
 
 fn write_file(dir: &Path, auto: bool, stale_formula: bool) -> Fixture {
+    write_file_with(dir, auto, stale_formula, true)
+}
+
+fn write_file_with(dir: &Path, auto: bool, stale_formula: bool, with_base: bool) -> Fixture {
     let mut project = Project::new("Old").expect("project");
     let root = project.root();
     let book = project.add_workbook(root, Some("Book1")).expect("book");
@@ -72,15 +76,24 @@ fn write_file(dir: &Path, auto: bool, stale_formula: bool) -> Fixture {
             .expect("meta");
     }
     let mut panel = PanelSpec::default();
+    // The legend's place is written at opening too (#634): hide it so a file
+    // with nothing left to write opens unmodified.
+    panel.legend.visible = auto;
     panel.series.push(SeriesSpec::new_xy(x, y));
     if !auto {
         panel.bottom = written(1.0, 3.0);
         panel.left = written(3.0, 7.0);
     }
-    let spec = PlotSpec {
+    // A file that already holds its base (#634) has nothing left to fix when
+    // its axes are written; one without it is fixed at opening, see
+    // `an_old_file_without_a_base_is_given_one_at_opening`.
+    let mut spec = PlotSpec {
         panels: Panels::new(vec![panel]),
         ..PlotSpec::default()
     };
+    if !auto && with_base {
+        stokesforge_render::pipeline::freeze_base(&mut spec);
+    }
     let graph = project
         .add_graph(root, Some("Graph1"), spec)
         .expect("graph");
@@ -174,6 +187,19 @@ fn a_file_with_no_auto_axis_opens_unmodified_and_silent() {
         Some(StatusLevel::Warning),
         "no message"
     );
+}
+
+/// #634: an old file with no base is given one at opening (today's constants,
+/// like the ranges: no history, the project is marked modified). Witness: the
+/// call dropped from `freeze_loaded_graphs`.
+#[test]
+fn an_old_file_without_a_base_is_given_one_at_opening() {
+    let dir = tempfile::tempdir().expect("dir");
+    let fixture = write_file_with(dir.path(), false, false, false);
+    let (_session, mut state) = open(dir.path(), &fixture);
+    let spec = state.plot_spec(fixture.graph).expect("spec");
+    assert!(spec.base.is_some());
+    assert!(modified(&mut state));
 }
 
 /// The ranges read the values the opening recalculation has just written, not

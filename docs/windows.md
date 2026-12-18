@@ -82,7 +82,7 @@ mandatory, S-F10).
 | **Settings applied live** (S-F2) | `modal_live_settings` | `LiveSettings` | `[message] [Close]` | adjust with nothing to confirm or cancel: read-only footer, but with fields (focus, size by class) |
 | **Read-only** (S-F2) | `modal_read_only` | `ReadOnly` | `[secondaires] [message] [Close]` | view only |
 | **Confirmation** (S-F3 to S-F5) | `modal_confirm` | `Confirm` | `[message] [Cancel] [verbe]` | only what Ctrl+Z cannot recover |
-| **Save?** | `modal_save_changes` | `SaveChanges` | `[Discard Changes] [message] [Cancel] [Save]` | unsaved project |
+| **Save?** | `modal_save_changes` | `SaveChanges` | `[Discard Changes] [message] [Cancel] [Save]` | unsaved project (model changes and inputs in progress; a layout-only change, `geometry_revision`, never counts, #632) |
 | **Serious failure** (S-M8) | `modal_alert` | `Alert` | `[action] [message] [Close]` | failure with a possible action |
 | **Content window** (non-modal) | `window_chrome::show_floating_window` | none | none | workbook, graph, matrix, note, Script Settings |
 | **Extension panel** (non-modal, #617) | `extension_panel::panel_contents`, in `show_floating_window` (free) or in a band of `graph_view_contents` (attached) | none | the panel's own (extension buttons, status, Attach) | the panel of an open extension |

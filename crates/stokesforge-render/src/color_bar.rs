@@ -325,7 +325,7 @@ fn label_columns<DB: DrawingBackend>(
 /// legend's (both merged in `font`, see `ColorBarSpec::shown_font`), else
 /// the size of the axis tick labels.
 fn label_size(font: &stokesforge_plot::TextFont, graph: stokesforge_plot::GraphText<'_>) -> f64 {
-    font.resolved_size(graph, crate::pipeline::LABEL_SIZE)
+    font.resolved_size(graph, graph.base_size(stokesforge_plot::TextRole::Label))
 }
 
 /// Size of the title (#614): the same chain, ending at the size of the axis
@@ -334,7 +334,10 @@ pub fn title_size(
     font: &stokesforge_plot::TextFont,
     graph: stokesforge_plot::GraphText<'_>,
 ) -> f64 {
-    font.resolved_size(graph, crate::pipeline::AXIS_DESC_SIZE)
+    font.resolved_size(
+        graph,
+        graph.base_size(stokesforge_plot::TextRole::AxisTitle),
+    )
 }
 
 /// The text styles of the tick labels and the break labels `(small, tick)`.
@@ -385,7 +388,7 @@ fn cross_size<DB: DrawingBackend>(
     };
     Ok(if horizontal {
         i32::from(labels) * MARKER_ROW
-            + thick(bar)
+            + thick(bar, graph)
             + TICK_GAP
             + grown(
                 label_size(font, graph),
@@ -396,7 +399,7 @@ fn cross_size<DB: DrawingBackend>(
     } else {
         let (ticks, breaks) = label_columns(area, bar, font, graph)?;
         i32::from(labels) * MARKER_ROW
-            + thick(bar)
+            + thick(bar, graph)
             + TICK_GAP
             + ticks
             + if labels { COL_GAP + breaks } else { 0 }
@@ -406,9 +409,15 @@ fn cross_size<DB: DrawingBackend>(
 }
 
 /// Thickness of the strip in points: the stored one, bounded, or [`THICK`].
-pub fn thick(bar: &ColorBarSpec) -> i32 {
-    ColorBarSpec::clamp_size(bar.thickness, ColorBarSpec::MIN_THICKNESS)
-        .map_or(THICK, |value| value.round() as i32)
+pub fn thick(bar: &ColorBarSpec, graph: stokesforge_plot::GraphText<'_>) -> i32 {
+    ColorBarSpec::clamp_size(bar.thickness, ColorBarSpec::MIN_THICKNESS).map_or_else(
+        || {
+            graph
+                .base
+                .map_or(THICK, |base| base.color_bar_thickness_pt().round() as i32)
+        },
+        |value| value.round() as i32,
+    )
 }
 
 /// The resize handles the bar offers, as `(hx, hy)` sides of its box
@@ -479,7 +488,7 @@ pub fn resized(
     } else {
         ((grow.1, handle.1), (grow.0, handle.0))
     };
-    let thick_now = f64::from(thick(bar));
+    let thick_now = f64::from(thick(bar, stokesforge_plot::GraphText::NEUTRAL));
     let new_length = (length + dl).clamp(ColorBarSpec::MIN_LENGTH, ColorBarSpec::MAX_SIZE);
     let new_thickness = (thick_now + dt).clamp(ColorBarSpec::MIN_THICKNESS, ColorBarSpec::MAX_SIZE);
     let (applied_l, applied_t) = (new_length - length, new_thickness - thick_now);
@@ -593,7 +602,7 @@ pub fn draw<DB: DrawingBackend>(
     let ((fx, fy), (fw, fh)) = placing.frame;
     let (fw, fh) = (fw as i32, fh as i32);
     let cross = cross_size(area, bar, font, graph, along_x)?;
-    let thick = thick(bar);
+    let thick = thick(bar, graph);
     let (labels, title) = extras(bar);
 
     // Length of the strip.
