@@ -75,6 +75,10 @@ impl AppState {
                     MacroKind::AnalysisToWorkbook,
                 )));
                 self.refresh();
+                // The new workbook opens as a window, like the ones an import creates.
+                if let Some(book) = self.snapshot.tree.node(target.sheet).and_then(Node::parent) {
+                    self.books_to_open.push(book);
+                }
                 Some(target)
             }
             Err(err) => {

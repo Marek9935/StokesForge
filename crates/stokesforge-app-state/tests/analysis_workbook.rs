@@ -163,6 +163,9 @@ fn the_outputs_go_into_a_new_workbook_in_one_undo_step() {
         s.state.undo_label().as_deref(),
         Some("Undo Analyze into New Workbook")
     );
+    // The new workbook opens as a window, once. Witness: no book queued.
+    assert_eq!(s.state.take_books_to_open(), vec![book]);
+    assert!(s.state.take_books_to_open().is_empty(), "once");
 
     s.state.dispatch(Action::Undo);
     assert!(s.state.tree().calculations().is_empty());
