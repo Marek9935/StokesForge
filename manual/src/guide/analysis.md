@@ -114,6 +114,7 @@ A value keeps at most 6 significant digits, and its uncertainty is rounded to th
 |---|---|
 | **New column** / **Replace original data** | Corrections and smoothing only. See [Replacing the original data](#replacing-the-original-data). |
 | **After the source** / **New workbook** | Where the new columns go: right after the source Y (default), or into a new workbook. See [Where the results go](#where-the-results-go). Not offered with **Replace original data**, for a calculation that writes no column, nor when editing a calculation. |
+| **Columns** | Which columns the method writes, one checkbox per kind of column. See [Choosing the columns](#choosing-the-columns). Not shown with **Replace original data**. |
 | **Add to graph** | Plots the new columns on the graph that shows the curve, in the same undo step. Only shown when a graph plots the curve. If several graphs plot it, a list lets you choose. |
 | **Recalculate automatically** | Recalculates the columns whenever the source data change. When off, the columns are marked out of date instead. |
 | **Warn when R² is low** | Opens a dialog after the calculation when the R² of a fit is below 0.6. |
@@ -134,12 +135,16 @@ Result columns are inserted in the same sheet, right after the Y column they com
 | Integration | Optionally `Cumulative integral of <column>` and `Normalized integral of <column>` |
 | Fit | `<name> (fit)`; optionally `<name> (resid.)` |
 | Peak decomposition | `<name> (fit)`; optionally residuals, `Peak N of <column>`, `Background of <column>` and `Sum of peaks of <column>` |
-| Reconvolution | `<name> (fit)`; optionally residuals |
+| Reconvolution | `<name> (fit)`; optionally residuals, `Exponential N of <column>` (one per exponential) and `Background of <column>` |
 | Direct deconvolution | `<name> (deconvolved)` |
+
+#### Choosing the columns
+
+The **Columns** list of the Output block has one row per kind of column the method can write, each with a checkbox: **Fit**, **Residuals**, **Peaks** (one column per peak), **Exponentials** (one column per exponential), **Background**, **Sum of peaks**, **Baseline**, **Cumulative integral** and **Normalized integral**. It is the same list for both destinations, after the source or in a new workbook, and it is the only place where these choices are made. The main curve of a method (the fit, the corrected curve, the smoothed curve, the deconvolved curve) is always written: its row is ticked and greyed. Editing a calculation shows the columns it writes; unticking a row removes its columns, ticking one adds them after the existing ones. A recalculation never adds a column.
 
 #### Writing into a new workbook
 
-With **New workbook**, the result columns go into a new workbook of one sheet, created in the folder of the source workbook and named `<source workbook> – <method>` (made unique). The X column of the series is always written first. Under the choice, one checkbox per input column, unticked by default, adds a copy of it next to the result: **Copy** the source Y, **Copy (errors)** its ± column, and, for a reconvolution, a direct deconvolution or a reference correction, **Copy with its X** the instrument response or the reference, with its own X column, as measured. A calculation on several series writes one sheet, the series side by side, with a single X when they share the same X column.
+With **New workbook**, the result columns go into a new workbook of one sheet, created in the folder of the source workbook and named `<source workbook> – <method>` (made unique). The X column of the series is always written first. Under the choice, one checkbox per input column, unticked by default, adds a copy of it next to the result: **Copy** the source Y, **Copy (errors)** its ± column, and, for a reconvolution, a direct deconvolution or a reference correction, **Copy with its X** the instrument response or the reference, with its own X column, as measured. A calculation on several series writes one sheet: the X columns first (a single one when the series share it), then for each series its ticked copies followed by its result columns, and last the instrument response or the reference with its own X.
 
 The result columns stay linked to the calculation exactly as after the source Y: **Recalculate**, **Edit Calculation…**, the Results and **Delete** work as before, and the columns stay read-only. The copies are read-only too: they read their source column, so they follow it when the data change. **Add to graph** plots the result against the X of the new workbook. The whole is one undo step. **Edit Calculation…** cannot change the destination; a column you tick later (the residuals, for example) is added after the existing ones in the new workbook.
 
@@ -163,7 +168,7 @@ The window title of this family is **Correction**. Choose the shape of the backg
 
 Outside the first and last anchor, the curve is extended. Two anchors must not share the same X value. The polynomial needs enough points in the zones for its degree; if not, the window tells you to widen the zones or lower the degree.
 
-Check **Write the baseline** to also write the baseline itself in a column. This helps to check the correction on a graph.
+Tick **Baseline** in the **Columns** list of the Output block to also write the baseline itself in a column. This helps to check the correction on a graph.
 
 ### Reference correction
 
@@ -240,8 +245,8 @@ Settings:
 
 - **Range**: use **Add Range** or drag across the preview to add an X range. Each range has two bounds, separated by **to**, and a <img class="icon" src="../images/icons/trash.danger.svg" alt=""> **Remove** button. Leave a bound empty to take the end of the data. Without any range, the whole curve is integrated. A range that holds no point is refused.
 - **Area down to zero** or **Area above the line between the bounds**. The first integrates down to Y = 0. The second subtracts the straight line that joins the curve at the two bounds, which gives the area of a peak above its local baseline.
-- **Write the cumulative integral**: writes a column with the running integral.
-- **Write the normalized integral**: writes the curve divided by the total area.
+
+In the **Columns** list of the Output block, **Cumulative integral** writes a column with the running integral and **Normalized integral** writes the curve divided by the total area.
 
 The values shown are **Area 1**, **Area 1: from**, **Area 1: to** and so on for each range, then **Total area**. The edges of a range are interpolated on the curve.
 
@@ -297,7 +302,8 @@ You can use `+ - * / ^`, parentheses and these functions: `exp`, `ln`, `log` (ba
 
 - **Range**: fits only the X range you give. Leave both bounds empty to fit all the data.
 - **Weight by the error column**: shown when the series has an error column, for example the Y Error column to the right of its Y column (see [How columns become series](graphs.md#how-columns-become-series)). It is ticked when you open the fit on a series that has an error column; untick it to fit without weights. The error is used as the standard deviation of each point. A missing, zero or negative error makes the fit stop with a message; fix it or turn weighting off.
-- **Write the residuals**: writes the `data − fit` column.
+
+**Residuals**, in the **Columns** list of the Output block, writes the `data − fit` column.
 
 ### Goodness of fit
 
@@ -330,7 +336,7 @@ To place peaks yourself, switch to the **Point** tool and click the preview. Eac
 
 The values are listed for each peak: **Peak 1: height**, **center**, **FWHM**, **area** and **area (%)**. For a Voigt peak, the Gaussian and Lorentzian widths are given too. The background appears as **Background: offset** and **Background: slope**. The fit statistics are the same as for a fit.
 
-The output block lets you add **Write one column per peak** (the peaks and the background) and **Write the sum of the peaks**. **Write the residuals** is in the method settings.
+The **Columns** list of the Output block chooses what is written: **Peaks** (one column per peak), **Background** (when the decomposition has one), **Sum of peaks** and **Residuals**. The first three are ticked by default.
 
 <img src="../images/analysis-peaks.png" alt="The New analysis: Peaks and Deconvolution window on Graph1, with Peak Decomposition chosen: Gaussian peaks with a Constant background detected on the spectrum. The preview shows the two fitted peaks (centred near 520 and 610 nm), their sum and the Residuals; the list gives Peak 1 and Peak 2 with height, center, FWHM, area and area (%), the background offset, Points used, R², Reduced χ² and Degrees of freedom." width="1000">
 
@@ -345,6 +351,8 @@ The output block lets you add **Write one column per peak** (the peaks and the b
 5. Adjust the starting values in the table, then press **Create**.
 
 The signal and the response must share the origin of the X axis. The response is normalised to a sum of 1 and resampled on the signal grid. The model is the sum `Σ Aᵢ e^(−t/τᵢ)` convolved with the response shifted by `shift`, plus the constant background `bkg`. The parameters are `bkg`, `A1`, `tau1`, `A2`, `tau2`, … and `shift`. You can fix them, bound them, or leave them to the automatic start, as in a fit.
+
+By default the output is the fit. In the **Columns** list of the Output block, **Exponentials** also writes one column per exponential, `Aᵢ e^(−t/τᵢ)` convolved with the shifted response and named `Exponential N of <column>`, and **Background** writes the constant `bkg`. The background plus the exponentials add up to the fit. Both are unticked by default, and the preview draws them when they are ticked.
 
 Beyond the usual statistics, the window gives **τ (amplitude-weighted)** and **τ (intensity-weighted)**. If the response is cut off above 1% of its peak at the chosen shift, a warning tells you the lifetimes may be biased.
 

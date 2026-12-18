@@ -176,7 +176,7 @@ The best attempt is still drawn. See [Fitting](../guide/analysis.md#fitting).
 
 **Cause.** The model does not describe the data well. A dialog titled **Low R²** says "Some results follow the data poorly (R² below 0.6). Check the model and the starting values." The status bar shows a badge such as **⚠ 3 low R²**.
 
-**What to do.** Look at the residuals: tick **Write the residuals** and plot them. Check that the model has the right shape, that the range excludes other bands, and that the starting values are good. To stop the dialog, untick **Warn when R² is low** in the **Output** block or in **File ▸ Preferences…**. See [Goodness of fit](../guide/analysis.md#goodness-of-fit).
+**What to do.** Look at the residuals: tick **Residuals** in the **Columns** list of the **Output** block and plot them. Check that the model has the right shape, that the range excludes other bands, and that the starting values are good. To stop the dialog, untick **Warn when R² is low** in the **Output** block or in **File ▸ Preferences…**. See [Goodness of fit](../guide/analysis.md#goodness-of-fit).
 
 ### Analysis messages
 

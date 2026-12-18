@@ -26,7 +26,7 @@ use crate::theme::FieldWidth;
 use stokesforge_app_state::analysis::{
     aux_by_path, aux_candidates, aux_field_text, aux_for, aux_refusal_text, column_label,
     kind_title, series_label, AnalysisForm, BaselineShape, Category, DirectAlgorithm, InputKind,
-    Preset, SmoothAlgorithm, SmoothUnit,
+    OutputRowId, Preset, SmoothAlgorithm, SmoothUnit,
 };
 use stokesforge_app_state::quantities;
 use stokesforge_app_state::tr;
@@ -624,12 +624,6 @@ fn integrate_form(
             ],
         )
     });
-    rows.checkbox(
-        &mut i.cumulative,
-        tr!("analysis-integrate-cumulative"),
-        None,
-    );
-    rows.checkbox(&mut i.normalize, tr!("analysis-integrate-normalize"), None);
 }
 
 /// The name of a model in the dropdown.
@@ -774,7 +768,6 @@ fn fit_form(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: &T
             Some(tr!("analysis-fit-weighted", "hint")),
         );
     }
-    rows.checkbox(&mut f.residuals, tr!("analysis-fit-residuals"), None);
 }
 
 /// The table of the parameters of a fit: starting value, fixed, bounds and,
@@ -905,7 +898,6 @@ fn peaks_form(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: 
     rows.row(tr!("analysis-field-range"), |ui| {
         optional_range(ui, id.with("peaks-range"), &mut p.range, extent);
     });
-    rows.checkbox(&mut p.residuals, tr!("analysis-fit-residuals"), None);
 }
 
 fn reconv_form(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: &Tree) {
@@ -935,7 +927,6 @@ fn reconv_form(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree:
     rows.row(tr!("analysis-field-range"), |ui| {
         optional_range(ui, id.with("reconv-window"), &mut r.spec.window, extent);
     });
-    rows.checkbox(&mut r.residuals, tr!("analysis-fit-residuals"), None);
 }
 
 fn direct_form(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm) {
@@ -1069,29 +1060,7 @@ fn output_block(
         return;
     }
     destination_block(rows, id, form, tree);
-    // The columns this family can write besides the main one.
-    match form.kind {
-        OperationKind::Baseline => {
-            rows.checkbox(
-                &mut form.setup.baseline.baseline_column,
-                tr!("analysis-output-baseline-column"),
-                None,
-            );
-        }
-        OperationKind::Peaks => {
-            rows.checkbox(
-                &mut form.setup.peaks.peak_columns,
-                tr!("analysis-output-peak-columns"),
-                None,
-            );
-            rows.checkbox(
-                &mut form.setup.peaks.sum_column,
-                tr!("analysis-output-sum-column"),
-                None,
-            );
-        }
-        _ => {}
-    }
+    columns_list(rows, id, form);
     if form.editing.is_none() && !graphs.is_empty() {
         graph_target(rows, id, form, graphs);
     }
@@ -1109,6 +1078,58 @@ fn output_block(
     );
     if !form.auto_recalc && form.series.len() > stokesforge_analysis::ops::HEAVY_BATCH {
         rows.note_dimmed(tr!("analysis-output-heavy"));
+    }
+}
+
+/// The **Columns** list (#631): one row per family of output column the method
+/// can write, a checkbox each, as an aligned striped table (the look of the
+/// parameters table). The main curve is ticked and greyed: it is always written.
+fn columns_list(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm) {
+    let items = form.output_rows();
+    let mut changed = Vec::new();
+    egui::Grid::new(id.with("columns"))
+        .num_columns(2)
+        .striped(true)
+        .show(rows.ui(), |ui| {
+            ui.label("");
+            ui.label(crate::theme::table_header(tr!("analysis-columns-title")));
+            ui.end_row();
+            for item in &items {
+                let mut on = item.checked;
+                let mut toggled = false;
+                if item.locked {
+                    // The main curve: always written, ticked and greyed.
+                    ui.add_enabled(false, egui::Checkbox::new(&mut on, ""))
+                        .on_disabled_hover_text(tr!("analysis-columns-main-tip"));
+                    ui.add_enabled(false, egui::Label::new(&item.label))
+                        .on_disabled_hover_text(tr!("analysis-columns-main-tip"));
+                } else {
+                    let tip = match item.id {
+                        OutputRowId::Peaks => Some(tr!("analysis-column-peaks", "hint")),
+                        OutputRowId::Exponentials => {
+                            Some(tr!("analysis-column-exponentials", "hint"))
+                        }
+                        _ => None,
+                    };
+                    let hover = |response: egui::Response| match &tip {
+                        Some(tip) => response.on_hover_text(tip),
+                        None => response,
+                    };
+                    toggled = hover(ui.checkbox(&mut on, "")).changed();
+                    let label = ui.add(egui::Label::new(&item.label).sense(egui::Sense::click()));
+                    if hover(label).clicked() {
+                        on = !on;
+                        toggled = true;
+                    }
+                }
+                if toggled {
+                    changed.push((item.id, on));
+                }
+                ui.end_row();
+            }
+        });
+    for (row, on) in changed {
+        form.set_output_row(row, on);
     }
 }
 

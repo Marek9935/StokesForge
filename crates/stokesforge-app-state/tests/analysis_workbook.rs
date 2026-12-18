@@ -193,7 +193,7 @@ fn the_x_copy_follows_its_source_and_keeps_its_role() {
 }
 
 /// A checked input is copied with its role; the reference comes with its own X,
-/// placed right before it. Witness: the reference copied without its X.
+/// placed after the series. Witness: the reference copied without its X.
 #[test]
 fn input_copies_keep_their_roles_and_the_reference_comes_with_its_x() {
     let dir = tempfile::tempdir().unwrap();
@@ -221,16 +221,60 @@ fn input_copies_keep_their_roles_and_the_reference_comes_with_its_x() {
         s.state.dialog_error()
     );
     let (_, columns) = new_sheet(&s).unwrap();
-    // Reference X, reference, X, Y, then the corrected result.
+    // X, Y, the corrected result, then the reference X and the reference.
     assert_eq!(columns.len(), 5);
     let roles: Vec<ColumnRole> = columns.iter().map(|c| meta(&s, *c).role).collect();
     assert_eq!(roles[0], ColumnRole::X);
-    assert_eq!(roles[2], ColumnRole::X);
-    assert_eq!(values(&s, columns[0]), values(&s, s.rx));
-    assert_eq!(values(&s, columns[1]), values(&s, s.ry));
-    assert_eq!(values(&s, columns[2]), values(&s, s.x));
-    assert_eq!(values(&s, columns[3]), values(&s, s.y));
-    assert!(columns[..4].iter().all(|c| meta(&s, *c).formula.is_some()));
+    assert_eq!(roles[3], ColumnRole::X);
+    assert_eq!(values(&s, columns[0]), values(&s, s.x));
+    assert_eq!(values(&s, columns[1]), values(&s, s.y));
+    assert_eq!(values(&s, columns[3]), values(&s, s.rx));
+    assert_eq!(values(&s, columns[4]), values(&s, s.ry));
+    assert!(meta(&s, columns[2]).formula.is_none(), "the result");
+    assert!(columns
+        .iter()
+        .enumerate()
+        .all(|(i, c)| (i == 2) != meta(&s, *c).formula.is_some()));
+}
+
+/// Two series sharing their X, inputs ticked: the shared X first, then each
+/// series with its input copy followed by its result, the reference pair last.
+/// Witness: the lot A order (all the results in one block at the end).
+#[test]
+fn the_new_workbook_groups_the_columns_per_series() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = setup(dir.path());
+    open(&mut s, Preset::Correct, |s| vec![s.x, s.y, s.y2]);
+    {
+        let form = s.state.analysis_form_mut().unwrap();
+        assert_eq!(form.series.len(), 2);
+        form.aux = Some(AuxRef {
+            x: Some(s.rx),
+            y: s.ry,
+        });
+        form.new_workbook = true;
+        form.copy_inputs.extend([s.y, s.y2, s.ry]);
+    }
+    s.state.dispatch(Action::ApplyAnalysis);
+    assert!(
+        s.state.analysis_form().is_none(),
+        "{:?}",
+        s.state.dialog_error()
+    );
+    let (_, columns) = new_sheet(&s).unwrap();
+    assert_eq!(columns.len(), 7, "X, B, B result, C, C result, DX, DY");
+    let is_copy: Vec<bool> = columns
+        .iter()
+        .map(|c| meta(&s, *c).formula.is_some())
+        .collect();
+    assert_eq!(is_copy, [true, true, false, true, false, true, true]);
+    assert_eq!(values(&s, columns[0]), values(&s, s.x));
+    assert_eq!(values(&s, columns[1]), values(&s, s.y));
+    assert_eq!(values(&s, columns[3]), values(&s, s.y2));
+    assert_eq!(values(&s, columns[5]), values(&s, s.rx));
+    assert_eq!(values(&s, columns[6]), values(&s, s.ry));
+    // Each result sits right after the copy of its own series.
+    assert_ne!(values(&s, columns[2]), values(&s, columns[4]));
 }
 
 /// Two series that share their X column get one X copy. Witness: one X per

@@ -33,6 +33,8 @@ use stokesforge_analysis::model::Model;
 use stokesforge_analysis::ops::Operation;
 use stokesforge_analysis::tree::Tree as OpTree;
 
+use stokesforge_core::OutputChoice;
+
 use crate::analysis::{preset_of, AnalysisForm, Preset};
 use crate::tr;
 
@@ -49,6 +51,8 @@ pub struct RecentAnalysis {
     /// "New workbook" was chosen (#631): the output columns go into a new
     /// workbook. The input copies ticked are not remembered.
     pub new_workbook: bool,
+    /// The boxes of the Columns list that the operation does not hold (#631).
+    pub outputs: OutputChoice,
 }
 
 impl RecentAnalysis {
@@ -62,6 +66,7 @@ impl RecentAnalysis {
             operation: forgotten(form.operation()?),
             replace_original: form.replace_original,
             new_workbook: form.wants_new_workbook(),
+            outputs: form.output_choice(),
         })
     }
 
@@ -77,6 +82,7 @@ impl RecentAnalysis {
         // An entry coming from the preferences may keep positions (hand-edited
         // file, old version): they are forgotten on reading too.
         form.setup.load(&forgotten(self.operation.clone()));
+        form.set_output_choice(self.outputs);
         form.tool = form.natural_tool();
     }
 
@@ -166,6 +172,13 @@ impl RecentAnalysis {
             "operation": tree_to_json(&self.operation.to_tree()),
             "replace_original": self.replace_original,
             "new_workbook": self.new_workbook,
+            "outputs": {
+                "peak_columns": self.outputs.peak_columns,
+                "peak_background": self.outputs.peak_background,
+                "sum_column": self.outputs.sum_column,
+                "components": self.outputs.components,
+                "reconv_background": self.outputs.reconv_background,
+            },
         })
     }
 
@@ -182,6 +195,24 @@ impl RecentAnalysis {
                 .get("new_workbook")
                 .and_then(serde_json::Value::as_bool)
                 .unwrap_or(false),
+            outputs: {
+                // Additive: an entry written before #631 has no such object.
+                let saved = value.get("outputs");
+                let flag = |key: &str, default: bool| {
+                    saved
+                        .and_then(|o| o.get(key))
+                        .and_then(serde_json::Value::as_bool)
+                        .unwrap_or(default)
+                };
+                let d = OutputChoice::default();
+                OutputChoice {
+                    peak_columns: flag("peak_columns", d.peak_columns),
+                    peak_background: flag("peak_background", d.peak_background),
+                    sum_column: flag("sum_column", d.sum_column),
+                    components: flag("components", d.components),
+                    reconv_background: flag("reconv_background", d.reconv_background),
+                }
+            },
         })
     }
 }
@@ -281,7 +312,27 @@ mod tests {
             operation,
             replace_original: false,
             new_workbook: false,
+            outputs: OutputChoice::default(),
         }
+    }
+
+    #[test]
+    fn the_columns_list_is_remembered_and_an_old_entry_reads_the_defaults() {
+        let mut f = form(&Preset::Reconvolution);
+        f.setup.reconv.component_columns = true;
+        f.setup.reconv.background_column = true;
+        let kept = RecentAnalysis::from_form(&f).unwrap();
+        let reread = RecentAnalysis::from_json(&kept.to_json()).unwrap();
+        assert_eq!(reread, kept);
+        let mut reopened = form(&Preset::Reconvolution);
+        reread.apply(&mut reopened);
+        assert!(reopened.setup.reconv.component_columns);
+        assert!(reopened.setup.reconv.background_column);
+        // An entry written before the list existed has no such object.
+        let mut old = kept.to_json();
+        old.as_object_mut().unwrap().remove("outputs");
+        let old = RecentAnalysis::from_json(&old).unwrap();
+        assert_eq!(old.outputs, OutputChoice::default());
     }
 
     #[test]

@@ -72,7 +72,7 @@ use stokesforge_analysis::AnalysisError;
 use stokesforge_commands::Command;
 use stokesforge_core::{
     compute, family_english, output_unit, wants_output, AuxRef, Calculation, CalculationDraft,
-    ColumnMeta, Computed, NodeId, OutputDraft, OutputName, PeakOutputs, SeriesRef, SeriesResult,
+    ColumnMeta, Computed, NodeId, OutputChoice, OutputDraft, OutputName, SeriesRef, SeriesResult,
     Tree,
 };
 
@@ -143,7 +143,7 @@ fn draft(
     aux: Option<AuxRef>,
     computed: Computed,
     auto_recalc: bool,
-    peaks: PeakOutputs,
+    peaks: OutputChoice,
 ) -> CalculationDraft {
     let kind = op.kind();
     let outputs = computed
@@ -308,7 +308,7 @@ pub(crate) fn run_operation(
     inputs: &Inputs,
     auto_recalc: bool,
     replace_original: bool,
-    peaks: PeakOutputs,
+    peaks: OutputChoice,
 ) -> Result<Recorded, HostError> {
     let session = context.session();
     let prepare = |snapshot: &stokesforge_session::Snapshot| {
@@ -1062,7 +1062,7 @@ fn record(
     inputs: &Inputs,
     auto_recalc: bool,
     replace_original: bool,
-    peaks: PeakOutputs,
+    peaks: OutputChoice,
 ) -> Result<Answer, Refusal> {
     let recorded = run_operation(
         context,
@@ -1099,7 +1099,7 @@ pub(crate) fn serve(context: &ScriptContext, op: &str, args: &Value) -> Result<A
                 &inputs,
                 auto_recalc,
                 replace,
-                PeakOutputs::default(),
+                OutputChoice::default(),
             )
         }
         "analysis.correct" => {
@@ -1113,7 +1113,7 @@ pub(crate) fn serve(context: &ScriptContext, op: &str, args: &Value) -> Result<A
                 &inputs,
                 auto_recalc,
                 replace,
-                PeakOutputs::default(),
+                OutputChoice::default(),
             )
         }
         "analysis.smooth" => {
@@ -1132,7 +1132,7 @@ pub(crate) fn serve(context: &ScriptContext, op: &str, args: &Value) -> Result<A
                 &inputs,
                 auto_recalc,
                 replace,
-                PeakOutputs::default(),
+                OutputChoice::default(),
             )
         }
         "analysis.integrate" => {
@@ -1150,7 +1150,7 @@ pub(crate) fn serve(context: &ScriptContext, op: &str, args: &Value) -> Result<A
                 &inputs,
                 auto_recalc,
                 false,
-                PeakOutputs::default(),
+                OutputChoice::default(),
             )
         }
         "analysis.fit" => {
@@ -1173,7 +1173,7 @@ pub(crate) fn serve(context: &ScriptContext, op: &str, args: &Value) -> Result<A
                 &inputs,
                 auto_recalc,
                 false,
-                PeakOutputs::default(),
+                OutputChoice::default(),
             )
         }
         "analysis.peaks" => {
@@ -1190,9 +1190,13 @@ pub(crate) fn serve(context: &ScriptContext, op: &str, args: &Value) -> Result<A
             )?;
             let inputs = inputs(args, false, None)?;
             let auto_recalc = args.flag("auto_recalc", true)?;
-            let peaks = PeakOutputs {
-                peak_columns: args.flag("peak_columns", true)?,
+            // `peak_columns` covers the peaks and the background, as before.
+            let peak_columns = args.flag("peak_columns", true)?;
+            let peaks = OutputChoice {
+                peak_columns,
+                peak_background: peak_columns,
                 sum_column: args.flag("sum_column", true)?,
+                ..OutputChoice::default()
             };
             record(context, operation, &inputs, auto_recalc, false, peaks)
         }
@@ -1212,7 +1216,7 @@ pub(crate) fn serve(context: &ScriptContext, op: &str, args: &Value) -> Result<A
                 &inputs,
                 auto_recalc,
                 false,
-                PeakOutputs::default(),
+                OutputChoice::default(),
             )
         }
         "analysis.deconvolve" => {
@@ -1230,7 +1234,7 @@ pub(crate) fn serve(context: &ScriptContext, op: &str, args: &Value) -> Result<A
                 &inputs,
                 auto_recalc,
                 false,
-                PeakOutputs::default(),
+                OutputChoice::default(),
             )
         }
         "analysis.readiness" => Ok(answer(readiness(args)?)),

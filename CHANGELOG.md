@@ -27,6 +27,8 @@ without a message, see `docs/persistence.md`).
 ### Added
 
 - The Output block of the analysis window has a **New workbook** destination (#631): the columns the calculation creates (fit, residuals, peaks, corrected, smoothed, deconvolved, baseline, integrals) go into a new workbook, in the folder of the source workbook, named "<source> – <method>". The X column always comes with them, and one checkbox per input column copies the source Y, its errors, or the reference or response with its own X. The copies follow their source. The calculation stays linked (Recalculate, Edit Calculation, Delete with columns) and the whole is one undo step. The `.stf` format does not change.
+- The Output block of the analysis window has one **Columns** list (#631): a table with one row per kind of column the method can write, each with a checkbox, the same for both destinations (after the source and New workbook). It replaces the scattered boxes (Write the residuals, Write one column per peak, Write the sum of the peaks, Write the baseline, the two integral boxes). The main curve (fit, corrected, smoothed, deconvolved) is shown ticked and greyed: it is always written. In a new workbook, the columns are grouped per series: the X, then each series' copies and results, the reference last.
+- A reconvolution can write one column per exponential (`Exponential N of <column>`, `Aᵢ e^(−t/τᵢ)` convolved with the shifted response) and its constant background; with the fit, they add up. Both are off by default, the preview draws them when ticked. The `.stf` format and `pyst` do not change.
 
 ### Removed
 

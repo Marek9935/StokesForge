@@ -29,6 +29,8 @@ pub(super) struct WorkbookTarget {
     /// For each series, the copy of its X column in the new sheet, if it has one:
     /// "Add to graph" plots the results against it.
     pub x_of_series: Vec<Option<NodeId>>,
+    /// The copy made of each source column.
+    copy_of: BTreeMap<NodeId, NodeId>,
 }
 
 impl AppState {
@@ -59,8 +61,10 @@ impl AppState {
             return None;
         };
         draft.destination = Some(target.sheet);
-        self.execute(Command::AddCalculation { draft });
-        if self.gesture_failed() {
+        self.execute(Command::AddCalculation {
+            draft: draft.clone(),
+        });
+        if self.gesture_failed() || !self.arrange_workbook_columns(form, &draft, &target) {
             let _ = self.handle.abort_macro();
             self.refresh();
             return None;
@@ -137,7 +141,86 @@ impl AppState {
             .iter()
             .map(|s| s.x.and_then(|x| copy_of.get(&x).copied()))
             .collect();
-        Some(WorkbookTarget { sheet, x_of_series })
+        Some(WorkbookTarget {
+            sheet,
+            x_of_series,
+            copy_of,
+        })
+    }
+
+    /// Puts the columns of the new sheet in their reading order (#631): the X
+    /// columns, then for each series its input copies followed by its results,
+    /// side by side, and the reference pair (its X, then itself) last. The
+    /// calculation appended its results after the copies; each is moved next to
+    /// its series. Returns `false` when a move fails.
+    fn arrange_workbook_columns(
+        &mut self,
+        form: &AnalysisForm,
+        draft: &CalculationDraft,
+        target: &WorkbookTarget,
+    ) -> bool {
+        let sheet = target.sheet;
+        let Some(children) = self
+            .snapshot
+            .tree
+            .children(sheet)
+            .ok()
+            .map(<[NodeId]>::to_vec)
+        else {
+            return false;
+        };
+        let copies: Vec<NodeId> = form
+            .workbook_copies()
+            .iter()
+            .filter_map(|source| target.copy_of.get(source).copied())
+            .collect();
+        let results = children.get(copies.len()..).unwrap_or_default();
+        let copy = |source: Option<NodeId>| source.and_then(|s| target.copy_of.get(&s).copied());
+        let mut desired: Vec<NodeId> = Vec::new();
+        let push = |id: Option<NodeId>, desired: &mut Vec<NodeId>| {
+            if let Some(id) = id.filter(|id| !desired.contains(id)) {
+                desired.push(id);
+            }
+        };
+        for series in &draft.series {
+            push(copy(series.x), &mut desired);
+        }
+        for (rank, series) in draft.series.iter().enumerate() {
+            push(copy(Some(series.y)), &mut desired);
+            push(copy(series.sigma), &mut desired);
+            for (out, column) in draft.outputs.iter().zip(results) {
+                if out.series == rank {
+                    push(Some(*column), &mut desired);
+                }
+            }
+        }
+        if let Some(aux) = draft.aux.as_ref() {
+            push(copy(aux.x), &mut desired);
+            push(copy(Some(aux.y)), &mut desired);
+        }
+        for column in &children {
+            push(Some(*column), &mut desired);
+        }
+        for (index, column) in desired.into_iter().enumerate() {
+            let at = self
+                .snapshot
+                .tree
+                .children(sheet)
+                .ok()
+                .and_then(|c| c.get(index).copied());
+            if at == Some(column) {
+                continue;
+            }
+            self.execute(Command::Move {
+                id: column,
+                new_parent: sheet,
+                index,
+            });
+            if self.gesture_failed() {
+                return false;
+            }
+        }
+        true
     }
 
     /// Appends to `sheet` a formula column that reads `source` (#403): its

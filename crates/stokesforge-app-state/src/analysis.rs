@@ -40,8 +40,8 @@ use stokesforge_analysis::series::Series;
 use stokesforge_analysis::smooth::{self, SmoothMethod, SmoothSpec, SmoothWindow};
 use stokesforge_analysis::AnalysisError;
 use stokesforge_core::{
-    compute, AuxRef, Calculation, CalculationDraft, ComputeError, Computed, NodeId, OutputDraft,
-    OutputName, SeriesRef, Tree,
+    compute, AuxRef, Calculation, CalculationDraft, ComputeError, Computed, NodeId, OutputChoice,
+    OutputDraft, OutputName, SeriesRef, Tree,
 };
 
 use i18n_embed::fluent::FluentLanguageLoader;
@@ -391,6 +391,8 @@ pub struct PeaksSetup {
     pub residuals: bool,
     /// One column per peak.
     pub peak_columns: bool,
+    /// The background column (offered when the decomposition has a background).
+    pub background_column: bool,
     /// One column for the sum of the peaks (background included).
     pub sum_column: bool,
 }
@@ -408,6 +410,7 @@ impl Default for PeaksSetup {
             range: None,
             residuals: false,
             peak_columns: true,
+            background_column: true,
             sum_column: true,
         }
     }
@@ -418,6 +421,10 @@ impl Default for PeaksSetup {
 pub struct ReconvSetup {
     pub spec: ReconvSpec,
     pub residuals: bool,
+    /// One column per exponential (#631); off by default, the output stays the fit.
+    pub component_columns: bool,
+    /// The constant background as a column (#631); off by default.
+    pub background_column: bool,
 }
 
 impl Default for ReconvSetup {
@@ -431,6 +438,8 @@ impl Default for ReconvSetup {
                 window: None,
             },
             residuals: false,
+            component_columns: false,
+            background_column: false,
         };
         setup.resize_params();
         setup
@@ -652,6 +661,36 @@ pub struct AnalysisForm {
     pub copy_inputs: BTreeSet<NodeId>,
 }
 
+/// A family of output columns of the Columns list (#631).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutputRowId {
+    /// The main curve (fit, corrected, smoothed, deconvolved): always written.
+    Main,
+    Residuals,
+    KeepBaseline,
+    Cumulative,
+    Normalized,
+    /// One column per peak.
+    Peaks,
+    /// The background of the peaks or of the reconvolution.
+    Background,
+    PeaksSum,
+    /// One column per exponential of a reconvolution.
+    Exponentials,
+}
+
+/// One row of the Columns list: what the method can write.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutputRow {
+    pub id: OutputRowId,
+    /// The output key it stands for.
+    pub key: &'static str,
+    pub label: String,
+    pub checked: bool,
+    /// Always written: shown ticked and greyed.
+    pub locked: bool,
+}
+
 /// The role of an input column that "New workbook" can copy (#631).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputKind {
@@ -748,8 +787,15 @@ impl AnalysisForm {
         // Weighting is not in the operation: it is read from the series.
         form.setup.fit.weighted = calc.series.iter().any(|s| s.sigma.is_some());
         let has = |key: &str| calc.outputs.iter().any(|o| o.key == key);
+        // The boxes the operation does not hold come from the outputs that
+        // exist (#631). A decomposition without background has no such column:
+        // its box keeps the default.
         form.setup.peaks.peak_columns = has("peak");
+        form.setup.peaks.background_column =
+            has("background") || form.setup.peaks.background == PeakBackground::None;
         form.setup.peaks.sum_column = has("peaks_sum");
+        form.setup.reconv.component_columns = has("component");
+        form.setup.reconv.background_column = has("background");
         form
     }
 
@@ -1035,9 +1081,154 @@ impl AnalysisForm {
     /// The calculation creates at least one column (an integration with no box
     /// ticked creates none: its values stay in Results).
     pub fn writes_columns(&self) -> bool {
-        match self.operation() {
-            Some(Operation::Integrate { spec }) => spec.cumulative || spec.normalize,
-            _ => true,
+        self.output_rows().iter().any(|r| r.checked)
+    }
+
+    /// The boxes of the Columns list that the operation does not hold.
+    pub fn output_choice(&self) -> OutputChoice {
+        let s = &self.setup;
+        OutputChoice {
+            peak_columns: s.peaks.peak_columns,
+            peak_background: s.peaks.background_column,
+            sum_column: s.peaks.sum_column,
+            components: s.reconv.component_columns,
+            reconv_background: s.reconv.background_column,
+        }
+    }
+
+    /// Sets those boxes (recent analyses).
+    pub fn set_output_choice(&mut self, choice: OutputChoice) {
+        let s = &mut self.setup;
+        s.peaks.peak_columns = choice.peak_columns;
+        s.peaks.background_column = choice.peak_background;
+        s.peaks.sum_column = choice.sum_column;
+        s.reconv.component_columns = choice.components;
+        s.reconv.background_column = choice.reconv_background;
+    }
+
+    /// The **Columns** list (#631): one row per family of output column the
+    /// method can write, in the order of the window. The main curve (fit,
+    /// corrected, smoothed, deconvolved) is always written: locked and checked.
+    pub fn output_rows(&self) -> Vec<OutputRow> {
+        let s = &self.setup;
+        let row = |id: OutputRowId, key: &'static str, label: String, checked: bool| OutputRow {
+            id,
+            key,
+            label,
+            checked,
+            locked: false,
+        };
+        let main = |key: &'static str, label: String| OutputRow {
+            id: OutputRowId::Main,
+            key,
+            label,
+            checked: true,
+            locked: true,
+        };
+        let residuals = |checked| {
+            row(
+                OutputRowId::Residuals,
+                "residuals",
+                tr!("analysis-column-residuals"),
+                checked,
+            )
+        };
+        match self.kind {
+            OperationKind::Baseline => vec![
+                main("corrected", tr!("analysis-column-corrected")),
+                row(
+                    OutputRowId::KeepBaseline,
+                    "baseline",
+                    tr!("analysis-column-baseline"),
+                    s.baseline.baseline_column,
+                ),
+            ],
+            OperationKind::Correct => vec![main("corrected", tr!("analysis-column-corrected"))],
+            OperationKind::Integrate => vec![
+                row(
+                    OutputRowId::Cumulative,
+                    "cumulative",
+                    tr!("analysis-column-cumulative"),
+                    s.integrate.cumulative,
+                ),
+                row(
+                    OutputRowId::Normalized,
+                    "normalized",
+                    tr!("analysis-column-normalized"),
+                    s.integrate.normalize,
+                ),
+            ],
+            OperationKind::Fit => vec![
+                main("fit", tr!("analysis-column-fit")),
+                residuals(s.fit.residuals),
+            ],
+            OperationKind::Peaks => {
+                let mut rows = vec![row(
+                    OutputRowId::Peaks,
+                    "peak",
+                    tr!("analysis-column-peaks"),
+                    s.peaks.peak_columns,
+                )];
+                if s.peaks.background != PeakBackground::None {
+                    rows.push(row(
+                        OutputRowId::Background,
+                        "background",
+                        tr!("analysis-column-background"),
+                        s.peaks.background_column,
+                    ));
+                }
+                rows.push(row(
+                    OutputRowId::PeaksSum,
+                    "peaks_sum",
+                    tr!("analysis-column-peaks-sum"),
+                    s.peaks.sum_column,
+                ));
+                rows.push(residuals(s.peaks.residuals));
+                rows
+            }
+            OperationKind::Reconvolution => vec![
+                main("fit", tr!("analysis-column-fit")),
+                row(
+                    OutputRowId::Exponentials,
+                    "component",
+                    tr!("analysis-column-exponentials"),
+                    s.reconv.component_columns,
+                ),
+                row(
+                    OutputRowId::Background,
+                    "background",
+                    tr!("analysis-column-background"),
+                    s.reconv.background_column,
+                ),
+                residuals(s.reconv.residuals),
+            ],
+            OperationKind::Smooth => vec![main("smoothed", tr!("analysis-column-smoothed"))],
+            OperationKind::DirectDeconvolution => {
+                vec![main("deconvolved", tr!("analysis-column-deconvolved"))]
+            }
+        }
+    }
+
+    /// Ticks or unticks a row of the Columns list; a locked row never changes.
+    pub fn set_output_row(&mut self, id: OutputRowId, on: bool) {
+        let kind = self.kind;
+        let s = &mut self.setup;
+        match (id, kind) {
+            (OutputRowId::Main, _) => {}
+            (OutputRowId::KeepBaseline, _) => s.baseline.baseline_column = on,
+            (OutputRowId::Cumulative, _) => s.integrate.cumulative = on,
+            (OutputRowId::Normalized, _) => s.integrate.normalize = on,
+            (OutputRowId::Residuals, OperationKind::Fit) => s.fit.residuals = on,
+            (OutputRowId::Residuals, OperationKind::Peaks) => s.peaks.residuals = on,
+            (OutputRowId::Residuals, OperationKind::Reconvolution) => s.reconv.residuals = on,
+            (OutputRowId::Residuals, _) => {}
+            (OutputRowId::Peaks, _) => s.peaks.peak_columns = on,
+            (OutputRowId::PeaksSum, _) => s.peaks.sum_column = on,
+            (OutputRowId::Exponentials, _) => s.reconv.component_columns = on,
+            (OutputRowId::Background, OperationKind::Reconvolution) => {
+                s.reconv.background_column = on;
+            }
+            (OutputRowId::Background, _) => s.peaks.background_column = on,
         }
     }
 
@@ -1070,9 +1261,10 @@ impl AnalysisForm {
     }
 
     /// The source columns copied into the new workbook, each once, in the
-    /// order they are written: the reference with its own X, then for each
-    /// series its X (once per distinct X column), its Y and its error column
-    /// when ticked (#631).
+    /// order they are written: the X columns first (once per distinct X), then
+    /// for each series its Y and its error column when ticked, the reference
+    /// with its own X last (#631). The results of each series follow its copies
+    /// (`arrange_workbook_columns`).
     pub fn workbook_copies(&self) -> Vec<NodeId> {
         let mut seen = BTreeSet::new();
         let mut out = Vec::new();
@@ -1081,6 +1273,18 @@ impl AnalysisForm {
                 out.push(id);
             }
         };
+        let series = self.effective_series();
+        for x in series.iter().filter_map(|s| s.x) {
+            push(x);
+        }
+        for series in &series {
+            if self.copy_inputs.contains(&series.y) {
+                push(series.y);
+            }
+            if let Some(sigma) = series.sigma.filter(|s| self.copy_inputs.contains(s)) {
+                push(sigma);
+            }
+        }
         if let Some(aux) = self
             .aux
             .as_ref()
@@ -1090,17 +1294,6 @@ impl AnalysisForm {
                 push(x);
             }
             push(aux.y);
-        }
-        for series in self.effective_series() {
-            if let Some(x) = series.x {
-                push(x);
-            }
-            if self.copy_inputs.contains(&series.y) {
-                push(series.y);
-            }
-            if let Some(sigma) = series.sigma.filter(|s| self.copy_inputs.contains(s)) {
-                push(sigma);
-            }
         }
         out
     }
@@ -1117,12 +1310,9 @@ impl AnalysisForm {
         let operation = self.operation().ok_or(Issue::NoSeries)?;
         let series = self.effective_series();
         let computed = run(tree, &operation, &series, self.aux.as_ref())?;
-        // The helper columns follow the operation; the two peak checkboxes are the
-        // only ones to live in the form (the list is the core's).
-        let peak_outputs = stokesforge_core::PeakOutputs {
-            peak_columns: self.setup.peaks.peak_columns,
-            sum_column: self.setup.peaks.sum_column,
-        };
+        // The helper columns follow the operation; the other boxes of the Columns
+        // list live in the form (the list is the core's).
+        let peak_outputs = self.output_choice();
         let existing = self
             .editing
             .and_then(|id| tree.calculation(id))
@@ -1238,6 +1428,11 @@ pub fn output_name_text_in(loader: &FluentLanguageLoader, name: &OutputName) -> 
         OutputName::PeaksSum { column } => {
             tr!("analysis-output-peaks-sum", column = column.as_str())
         }
+        OutputName::Component { index, column } => tr!(
+            "analysis-output-component",
+            index = i64::try_from(*index).unwrap_or(i64::MAX),
+            column = column.as_str()
+        ),
         OutputName::Deconvolved { name } => {
             tr!("analysis-output-deconvolved", name = name.as_str())
         }
