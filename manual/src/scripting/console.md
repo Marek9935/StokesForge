@@ -12,7 +12,7 @@ The console is a panel at the bottom of the main window, titled **Python Script*
 
 It is not a line-by-line prompt. You write a whole script, then you run it. The script text stays in the box after the run, so you can edit it and run it again.
 
-The console runs in a Python that StokesForge installs and manages itself, with numpy and scipy included; your system Python is not used. The first time you run a script, the status bar shows "Running script…" a little longer while it is set up, and the computer must be online. Other packages (matplotlib, pandas…) are not included. The standard library is available.
+The console runs in a Python that StokesForge installs and manages itself, with numpy and scipy included; your system Python is not used. The first time you run a script, the status bar shows "Preparing Python…" while it is set up, then "Running script…". Other packages (matplotlib, pandas…) are not included. The standard library is available.
 
 Scripts reach your project through a module called `pyst`. It is already loaded: you do not need to write `import pyst`. numpy and scipy are not loaded for you; import them as usual:
 
@@ -20,14 +20,14 @@ Scripts reach your project through a module called `pyst`. It is already loaded:
 import numpy as np
 ```
 
-If you see the message "Python could not be prepared for scripts", the status bar names a log file with the details; run the script again. If the problem persists, the log file says what uv reported.
+If you see the message "The Python packages could not be installed", the status bar names a log file with the details; run the script again. If the problem persists, the log file says what uv reported.
 
 ## Run a script
 
 1. Click in the text box and type your script.
 2. Click **Run**, or press <kbd>Ctrl</kbd>+<kbd>Enter</kbd> (<kbd>Cmd</kbd>+<kbd>Enter</kbd> on macOS).
 
-The status bar shows "Running script…" and the output area shows a busy indicator. The window stays responsive while the script runs.
+The status bar shows "Running script…" (on the very first run, "Preparing Python…" comes first) and the output area shows a busy indicator. The window stays responsive while the script runs.
 
 The first run takes a little longer, because Python is prepared and started then (a few seconds; Python comes with StokesForge, so no internet connection is needed). Later runs start at once.
 

@@ -43,6 +43,7 @@ use stokesforge_app_state::quantities;
 use stokesforge_app_state::state::office_module::{
     OfficeJob, OfficeModule, OfficeNotice, OfficeStatus,
 };
+use stokesforge_app_state::state::python_environments::PythonJob;
 use stokesforge_app_state::state::{Action, AppState, PNG_EXPORT_SCALES};
 use stokesforge_app_state::tr;
 use stokesforge_plot::LegendTextFrom;
@@ -56,6 +57,7 @@ enum Page {
     Display,
     Export,
     Folders,
+    Python,
 }
 
 /// The sub-tabs of the Display rubric.
@@ -84,6 +86,15 @@ pub(super) fn preferences_window(
     let page_id = egui::Id::new("stokesforge_preferences_page");
     let display_id = egui::Id::new("stokesforge_preferences_display_tab");
     let mut page: Page = ctx.data(|data| data.get_temp(page_id)).unwrap_or_default();
+    // Extensions ▸ Python Environments… opens the window on the Python tab.
+    let requests_id = egui::Id::new("stokesforge_preferences_python_requests");
+    let requests = state.python_tab_requests();
+    if ctx.data(|data| data.get_temp::<u64>(requests_id)) != Some(requests) {
+        if ctx.data(|data| data.get_temp::<u64>(requests_id)).is_some() || requests > 0 {
+            page = Page::Python;
+        }
+        ctx.data_mut(|data| data.insert_temp(requests_id, requests));
+    }
     let mut display_tab: DisplayTab = ctx
         .data(|data| data.get_temp(display_id))
         .unwrap_or_default();
@@ -101,6 +112,7 @@ pub(super) fn preferences_window(
                 (Page::Display, tr!("preferences-display")),
                 (Page::Export, tr!("preferences-export")),
                 (Page::Folders, tr!("preferences-folders")),
+                (Page::Python, tr!("preferences-python")),
             ];
             tab_strip(
                 ui,
@@ -117,6 +129,7 @@ pub(super) fn preferences_window(
                 Page::Display => display_page(ui, state, actions, &mut display_tab),
                 Page::Export => export_page(ui, state, actions),
                 Page::Folders => folders_page(ui, state, actions),
+                Page::Python => python_page(ui, state, actions),
             }
         },
     );
@@ -610,6 +623,143 @@ fn export_page(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Action>) {
     }
 }
 
+/// Python (#641): one row per known extension with its Python, its packages
+/// and the room its environment takes, Choose… / Reset, then Remove Unused.
+/// Looked at once when the page is opened, like the LibreOffice module row of
+/// the Export page, whose status line and busy greying it imitates.
+fn python_page(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Action>) {
+    let ctx = ui.ctx().clone();
+    if page_newly_shown(&ctx, egui::Id::new("preferences_python_seen")) {
+        actions.push(Action::PythonEnvironments(PythonJob::Look));
+    }
+    let tab = state.python_tab();
+    ui.label(tr!("preferences-python-note"));
+    ui.add_space(theme::SPACE_ITEM);
+    if tab.looking {
+        ui.weak(tr!("python-env-looking"));
+    } else if tab.rows.is_empty() {
+        ui.weak(tr!("python-env-empty"));
+    }
+    // The cells share the width: a long text wraps in its cell instead of
+    // pushing the buttons out of the window (the pseudo-language is 30 % longer).
+    let room = (ui.max_rect().width() - 6.0 * theme::SPACE_ITEM - 24.0).max(300.0);
+    let widths = [
+        0.17 * room,
+        0.19 * room,
+        0.25 * room,
+        0.09 * room,
+        0.2 * room,
+    ];
+    theme::page_scroll_area()
+        .max_height((ui.available_height() - 60.0).max(80.0))
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            egui::Grid::new("preferences_python_rows")
+                .num_columns(5)
+                .spacing([theme::SPACE_ITEM, theme::SPACE_ITEM])
+                .show(ui, |ui| {
+                    if !tab.rows.is_empty() {
+                        for head in [
+                            tr!("python-env-column-extension"),
+                            tr!("python-env-column-python"),
+                            tr!("python-env-column-packages"),
+                            tr!("python-env-column-size"),
+                        ] {
+                            ui.label(theme::bold(head));
+                        }
+                        ui.label("");
+                        ui.end_row();
+                    }
+                    for row in &tab.rows {
+                        python_row(ui, row, tab.busy, widths, actions);
+                    }
+                });
+        });
+    ui.add_space(theme::SPACE_ITEM);
+    ui.horizontal(|ui| {
+        if let Some(unused) = &tab.unused {
+            ui.label(unused);
+        }
+        let button = ui
+            .add_enabled(
+                tab.remove_disabled.is_none(),
+                egui::Button::new(tr!("python-env-remove-unused")),
+            )
+            .on_hover_text(tr!("python-env-remove-unused", "hint"))
+            .on_disabled_hover_text(
+                tab.remove_disabled
+                    .clone()
+                    .unwrap_or_else(|| tr!("disabled-python-env-busy")),
+            );
+        if button.clicked() {
+            actions.push(Action::PythonEnvironments(PythonJob::RemoveUnused));
+        }
+        if let Some(status) = &tab.status {
+            ui.label(status);
+        }
+    });
+}
+
+/// One extension of the Python tab: the five cells of the grid.
+fn python_row(
+    ui: &mut egui::Ui,
+    row: &stokesforge_app_state::state::python_environments::PythonRowView,
+    busy: bool,
+    widths: [f32; 5],
+    actions: &mut Vec<Action>,
+) {
+    ui.vertical(|ui| {
+        ui.set_max_width(widths[0]);
+        ui.label(row.name.as_str())
+            .on_hover_text(row.path.display().to_string());
+        if let Some(missing) = &row.missing {
+            ui.weak(missing.as_str());
+        }
+        if let Some(error) = &row.error {
+            ui.colored_label(theme::field_refused_color(), error.as_str());
+        }
+    });
+    for (text, width) in [
+        (row.python.as_str(), widths[1]),
+        (row.packages.as_str(), widths[2]),
+        (row.size.as_str(), widths[3]),
+    ] {
+        ui.scope(|ui| {
+            ui.set_max_width(width);
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+            ui.label(text);
+        });
+    }
+    ui.horizontal_wrapped(|ui| {
+        ui.set_max_width(widths[4]);
+        if row.checking {
+            ui.label(tr!("python-env-checking"));
+        }
+        if ui
+            .add_enabled(!busy, egui::Button::new(tr!("python-env-choose")))
+            .on_hover_text(tr!("python-env-choose", "hint"))
+            .on_disabled_hover_text(tr!("disabled-python-env-busy"))
+            .clicked()
+        {
+            actions.push(Action::PickFile(PickRequest::ChoosePythonInterpreter {
+                extension: row.path.clone(),
+            }));
+        }
+        if row.own
+            && ui
+                .add_enabled(!busy, egui::Button::new(tr!("python-env-reset")))
+                .on_hover_text(tr!("python-env-reset", "hint"))
+                .on_disabled_hover_text(tr!("disabled-python-env-busy"))
+                .clicked()
+        {
+            actions.push(Action::PythonEnvironments(PythonJob::Reset(
+                row.path.clone(),
+            )));
+        }
+    });
+    ui.end_row();
+}
+
 /// Is this the first pass in which the page is painted since it was last away?
 /// The passes numbered one after another are one continuous stay on the page.
 fn page_newly_shown(ctx: &egui::Context, id: egui::Id) -> bool {
@@ -972,6 +1122,7 @@ mod tests {
                 |ui, bench: &mut Bench| {
                     let mut actions = Vec::new();
                     bench.state.poll_office_module();
+                    bench.state.poll_python_environments();
                     preferences_window(ui.ctx(), &bench.state, &mut actions);
                     for action in actions {
                         bench.seen.push(action.clone());
@@ -995,6 +1146,70 @@ mod tests {
         crate::theme::install(&harness.ctx);
         harness.run();
         harness
+    }
+
+    /// #641: Extensions ▸ Python Environments… opens the window on the Python
+    /// tab, which lists the known extension (file name, packages, "—" space)
+    /// and its Choose… asks for a Python; Remove Unused is greyed with its
+    /// reason while nothing is unused. Witness: the page not switched by the
+    /// request, or Choose… sending another action.
+    #[test]
+    fn the_python_tab_opens_on_request_lists_the_extensions_and_asks_for_a_python() {
+        use stokesforge_app_state::extensions::confirmation_key;
+        use stokesforge_app_state::state::python_environments::PythonFolders;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("tool.py");
+        std::fs::write(&file, "x = 1\n").unwrap();
+        let mut preferences = stokesforge_app_state::preferences::Preferences::load_from(Some(
+            dir.path().join("preferences.json"),
+        ));
+        preferences
+            .save_confirmed_extension(&confirmation_key(&file))
+            .unwrap();
+        let mut harness = bench_with(preferences);
+        harness
+            .state_mut()
+            .state
+            .set_python_folders_for_test(PythonFolders {
+                root: dir.path().join("python"),
+                logs: dir.path().join("logs"),
+                uv: None,
+                python_dist: None,
+            });
+        // On the General page until the menu entry is chosen.
+        assert!(harness
+            .query_by_label(&tr!("python-env-remove-unused"))
+            .is_none());
+        harness
+            .state_mut()
+            .state
+            .dispatch(Action::OpenPythonEnvironments);
+        let mut waited = 0;
+        while harness.query_by_label("tool.py").is_none() {
+            harness.run();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            waited += 1;
+            assert!(waited < 500, "the row never came");
+        }
+        assert!(harness
+            .query_by_label(&tr!("python-env-column-packages"))
+            .is_some());
+        assert!(harness.query_by_label("numpy, scipy").is_some());
+        assert!(harness
+            .query_by_label(&tr!("python-env-remove-unused"))
+            .is_some());
+        harness.get_by_label(&tr!("python-env-choose")).click();
+        harness.run();
+        assert!(
+            harness.state().seen.iter().any(|action| matches!(
+                action,
+                Action::PickFile(
+                    stokesforge_app_state::file_picker::PickRequest::ChoosePythonInterpreter { .. }
+                )
+            )),
+            "{:?}",
+            harness.state().seen
+        );
     }
 
     fn order(harness: &egui_kittest::Harness<'static, Bench>) -> Vec<(CopyFormat, bool)> {

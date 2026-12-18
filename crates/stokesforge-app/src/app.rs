@@ -1040,6 +1040,11 @@ impl StokesForgeApp {
                     actions.push(Action::ExtensionOpen { path, sheet: None });
                 }
             }
+            PickRequest::ChoosePythonInterpreter { extension } => {
+                if let Some(path) = first {
+                    self.state.choose_extension_interpreter(&extension, &path);
+                }
+            }
         }
     }
 

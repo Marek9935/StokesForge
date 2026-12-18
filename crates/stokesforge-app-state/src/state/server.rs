@@ -36,6 +36,7 @@ struct ServerStamp {
     import_ready: bool,
     import_applying: bool,
     office: (bool, u64),
+    python: (bool, u64),
     object: u64,
     lost: bool,
     extensions: u64,
@@ -55,6 +56,7 @@ impl AppState {
             import_ready: self.import_job.as_ref().is_some_and(|j| j.ready.is_some()),
             import_applying: self.import_applying,
             office: self.office_module.stamp(),
+            python: self.python_environments.stamp(),
             object: self.object_link_stamp(),
             lost: self.session_lost,
             extensions: self.extensions_stamp(),
@@ -73,6 +75,7 @@ impl AppState {
         self.poll_recalc();
         self.poll_extensions();
         self.poll_office_module();
+        self.poll_python_environments();
         self.poll_object_link();
         self.background(|state| {
             state.poll_import_progress();
@@ -112,6 +115,7 @@ impl AppState {
         if self.recalc_since.is_some()
             || self.import_job.is_some()
             || self.office_module.running().is_some()
+            || self.python_environments.busy()
         {
             sooner(WORK_LOOK);
         }

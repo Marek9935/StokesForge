@@ -227,6 +227,75 @@ pub fn merged_block(source: &str) -> Result<String, BlockError> {
     Ok(render_block(&requires, &dependencies))
 }
 
+/// The dependencies the PEP 723 block of `source` declares, as written, in
+/// order (#641: the confirmation before a first open lists them). Empty
+/// without a block, without dependencies, or when the block is invalid (the
+/// failure then shows when the environment is built). Nothing is added: numpy,
+/// which the merged block always gets, is listed only if the file writes it.
+pub fn declared_dependencies(source: &str) -> Vec<String> {
+    let Ok(Some(text)) = block_text(source) else {
+        return Vec::new();
+    };
+    let Ok(table) = text.parse::<toml::Table>() else {
+        return Vec::new();
+    };
+    if !matches!(
+        table.get("requires-python"),
+        None | Some(toml::Value::String(_))
+    ) {
+        return Vec::new();
+    }
+    match table.get("dependencies") {
+        Some(toml::Value::Array(items)) => items
+            .iter()
+            .map(|item| item.as_str().map(String::from))
+            .collect::<Option<Vec<_>>>()
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
+/// What an extension file asks of its environment (#641): the proxy name, the
+/// Python it needs and its packages, as the merged block says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Described {
+    /// The environment's id, `env-<16 hex digits>`: the stem of its proxy
+    /// script and the start of its folder name in uv's cache.
+    pub id: String,
+    /// `requires-python` of the merged block.
+    pub requires_python: String,
+    /// The dependencies of the merged block (numpy always included).
+    pub dependencies: Vec<String>,
+    /// Does the file carry a PEP 723 block at all?
+    pub has_block: bool,
+}
+
+/// The id of the environment of a merged `block`.
+fn block_id(block: &str) -> String {
+    format!("env-{:016x}", hash(block))
+}
+
+/// Describes the environment of the extension whose text is `source`. A block
+/// that cannot be read is an error (the text says why, in English).
+pub fn describe_source(source: &str) -> Result<Described, String> {
+    let has_block = matches!(block_text(source), Ok(Some(_)));
+    let block = merged_block(source).map_err(|err| err.to_string())?;
+    let table = block
+        .parse::<toml::Table>()
+        .map_err(|err| err.to_string())?;
+    let requires_python = table
+        .get("requires-python")
+        .and_then(toml::Value::as_str)
+        .unwrap_or(DEFAULT_REQUIRES_PYTHON)
+        .to_string();
+    Ok(Described {
+        id: block_id(&block),
+        requires_python,
+        dependencies: declared_dependencies(&block),
+        has_block,
+    })
+}
+
 /// A TOML basic string (JSON escapes are valid TOML ones).
 fn quoted(text: &str) -> String {
     serde_json::Value::from(text).to_string()
@@ -414,6 +483,59 @@ impl UvEnvironment {
         self.root.join("runtime")
     }
 
+    /// The folder everything uv and StokesForge write for Python lives in.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// The id ([`Described::id`]) of the **default** environment: the one the
+    /// console, the CLI and every extension with no block use
+    /// ([`Self::prepare_default`]). One id, pinned when a base set ships.
+    /// Never removed. A list, so the callers keep one shape.
+    pub fn default_ids(&self) -> Vec<String> {
+        self.default_block()
+            .map(|block| vec![block_id(&block)])
+            .unwrap_or_default()
+    }
+
+    /// [`describe_source`], with the environment this one really gives a file
+    /// with no block: the default block (pinned with a shipped base set).
+    pub fn describe(&self, source: &str) -> Result<Described, String> {
+        let mut described = describe_source(source)?;
+        if !described.has_block {
+            let block = self.default_block()?;
+            described.id = block_id(&block);
+            if let Some(table) = block_text(&block)
+                .ok()
+                .flatten()
+                .and_then(|text| text.parse::<toml::Table>().ok())
+            {
+                if let Some(requires) = table.get("requires-python").and_then(toml::Value::as_str) {
+                    described.requires_python = requires.to_string();
+                }
+            }
+            described.dependencies = declared_dependencies(&block);
+        }
+        Ok(described)
+    }
+
+    /// `uv cache prune`: drops what uv's cache holds that nothing refers to
+    /// any more (#641). uv's output is appended to `log`.
+    pub fn prune_cache(&self, log: &Path) -> Result<(), String> {
+        std::fs::create_dir_all(self.runtime_dir())
+            .map_err(|err| format!("cannot create {}: {err}", self.runtime_dir().display()))?;
+        let (status, _) = self.run(
+            self.command().args(["cache", "prune"]),
+            log,
+            &Cancel::never(),
+        )?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!("uv could not prune its cache ({status})"))
+        }
+    }
+
     /// The proxy script of a merged block.
     fn proxy_path(&self, block: &str) -> PathBuf {
         self.runtime_dir()
@@ -466,7 +588,12 @@ impl UvEnvironment {
     ) -> Result<PathBuf, String> {
         let source = std::fs::read_to_string(extension)
             .map_err(|err| format!("cannot read {}: {err}", extension.display()))?;
-        let block = merged_block(&source).map_err(|err| err.to_string())?;
+        // No block: exactly the console's default (same proxy, same pins).
+        let block = if matches!(block_text(&source), Ok(None)) {
+            self.default_block()?
+        } else {
+            merged_block(&source).map_err(|err| err.to_string())?
+        };
         self.prepare_block(&block, log, cancel)
     }
 
@@ -658,6 +785,65 @@ impl UvEnvironment {
     }
 }
 
+/// The oldest Python an extension runs in (the child and the protocol need it).
+pub const MIN_PYTHON: (u32, u32) = (3, 11);
+
+/// Checks that `python`, an interpreter the user picked (#641), can run an
+/// extension: an absolute path, Python 3.11 or later, numpy importable. It is
+/// run once (`-I`, a few lines of Python), its output **appended** to `log`.
+/// The error is raw English; the application phrases the kind.
+pub fn check_interpreter(python: &Path, log: &Path, cancel: &Cancel) -> Result<(), String> {
+    if !python.is_absolute() {
+        return Err(format!(
+            "the interpreter {} is not an absolute path",
+            python.display()
+        ));
+    }
+    if cancel.is_cancelled() {
+        return Err(CANCELLED.into());
+    }
+    let mut note = append_to(log)?;
+    let _ = writeln!(
+        note,
+        "[stokesforge] checking the interpreter {}",
+        python.display()
+    );
+    drop(note);
+    let probe = format!(
+        "import sys\nif sys.version_info < ({}, {}):\n    sys.exit('Python ' + sys.version.split()[0] + ' is too old')\nimport numpy\n",
+        MIN_PYTHON.0, MIN_PYTHON.1
+    );
+    let mut command = Command::new(python);
+    command
+        .args(["-I", "-B", "-c", &probe])
+        .stdin(Stdio::null())
+        .stdout(append_to(log)?)
+        .stderr(append_to(log)?);
+    let mut child = crate::launch::spawn_tied(command)
+        .map_err(|err| format!("cannot start {}: {err}", python.display()))?;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(status)) => {
+                return Err(format!(
+                "{} cannot run extensions ({status}): it needs Python {}.{} or later with numpy",
+                python.display(),
+                MIN_PYTHON.0,
+                MIN_PYTHON.1
+            ))
+            }
+            Ok(None) => {}
+            Err(err) => return Err(format!("cannot wait for {}: {err}", python.display())),
+        }
+        if cancel.is_cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(CANCELLED.into());
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
 /// The reason of a preparation ended by [`Cancel`].
 const CANCELLED: &str = "the preparation was cancelled";
 
@@ -737,6 +923,25 @@ mod tests {
         );
     }
 
+    /// Witness: with a shipped set a block-less extension gets the console's
+    /// pinned default (same proxy, same id), not the unpinned merged block.
+    #[test]
+    fn a_blockless_extension_uses_the_console_default_with_a_shipped_set() {
+        let dist = fake_dist("3.12.16", &WHEELS);
+        let environment =
+            UvEnvironment::new("/uv", "/root").with_python_dist(Some(dist.path().to_path_buf()));
+        let described = environment.describe("import os\n").unwrap();
+        let default = environment.default_block().unwrap();
+        assert_eq!(described.id, block_id(&default));
+        assert_eq!(environment.default_ids(), vec![described.id.clone()]);
+        assert_eq!(described.requires_python, "==3.12.16");
+        assert_eq!(described.dependencies, ["numpy==2.5.3", "scipy==1.18.1"]);
+        // A block keeps its own (merged, unpinned) environment.
+        let own = environment.describe(BLOCK).unwrap();
+        assert_eq!(own.id, describe_source(BLOCK).unwrap().id);
+        assert_ne!(own.id, described.id);
+    }
+
     #[test]
     fn the_default_block_is_unpinned_without_a_shipped_set() {
         let none = UvEnvironment::new("/uv", "/root");
@@ -766,6 +971,17 @@ mod tests {
         }
         let near = "# /// script\n# dependencies = [\"numpy-financial\"]\n# ///\n";
         assert_eq!(deps(&merged_block(near).unwrap()).len(), 2);
+    }
+
+    #[test]
+    fn the_declared_dependencies_are_listed_as_written() {
+        assert_eq!(
+            declared_dependencies(BLOCK),
+            vec!["scipy>=1.10".to_string(), "Requests".to_string()]
+        );
+        assert!(declared_dependencies("import x\n").is_empty());
+        assert!(declared_dependencies("# /// script\n# dependencies = [\n# ///\n").is_empty());
+        assert!(declared_dependencies("# /// script\n# dependencies = [1]\n# ///\n").is_empty());
     }
 
     #[test]

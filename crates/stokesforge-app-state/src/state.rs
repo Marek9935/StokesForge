@@ -108,6 +108,7 @@ mod object_edit;
 mod office_document;
 pub mod office_module;
 pub mod pick;
+pub mod python_environments;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub use object_edit::object_for_tests;
@@ -1666,6 +1667,11 @@ pub enum Action {
     /// Handled by the window layer, which owns the system the job runs on; the
     /// state does nothing.
     OfficeModule(office_module::OfficeJob),
+    /// Extensions ▸ Python Environments… (#641): opens Preferences on its
+    /// Python tab.
+    OpenPythonEnvironments,
+    /// A job of the Python tab (#641): look again, Remove Unused, Reset.
+    PythonEnvironments(python_environments::PythonJob),
     /// Opens an extension file (#617): asks the first-time question for a file
     /// never opened (`AppState::extension_trust_question`), brings the window
     /// of a file already open to the front, otherwise starts its process. With
@@ -3999,6 +4005,8 @@ pub struct AppState {
     object_edit: Option<object_edit::ObjectEdit>,
     /// The LibreOffice module section of Preferences (#577).
     office_module: office_module::OfficeModule,
+    /// The Python tab of Preferences (#641).
+    python_environments: python_environments::PythonEnvironments,
     /// The open extensions and their previews (#617).
     extensions: crate::extensions::ExtensionsState,
     /// The graph of the image just opened (#576).
@@ -4320,6 +4328,10 @@ pub struct AppState {
     /// Reply channel of a run in progress on a detached thread.
     /// `Some` until [`AppState::poll_script`] has received a reply.
     pending_script: Option<mpsc::Receiver<PendingScriptResult>>,
+    /// Raised by the detached thread of the **first** run once Python is
+    /// prepared (#641): until then the status bar reads "Preparing Python…",
+    /// then "Running script…". `None` when the engine already existed.
+    script_prepared: Option<Arc<std::sync::atomic::AtomicBool>>,
     /// The axis ranges of every graph when the running script started (#583).
     script_ranges_before: Option<GraphRanges>,
     /// The (graph, layer, axis) whose range a script wrote, until the app
@@ -4398,6 +4410,7 @@ impl AppState {
             documents: office_document::Documents::default(),
             object_edit: None,
             office_module: office_module::OfficeModule::default(),
+            python_environments: python_environments::PythonEnvironments::default(),
             extensions: crate::extensions::ExtensionsState::new(),
             opened_figure_graphs: Vec::new(),
             pm_selection: Vec::new(),
@@ -4522,6 +4535,7 @@ impl AppState {
             engine: EngineSlot::default(),
             script_stop_pending: false,
             pending_script: None,
+            script_prepared: None,
             script_ranges_before: None,
             script_range_writes: Vec::new(),
         };
@@ -8238,6 +8252,9 @@ impl AppState {
             }
             Action::SetDefaultFolder { kind, folder } => self.set_default_folder(kind, &folder),
             Action::OpenFolder(_) | Action::OfficeModule(_) => {}
+            Action::OpenPythonEnvironments | Action::PythonEnvironments(_) => {
+                self.python_environments_action(action);
+            }
             Action::ExtensionOpen { .. }
             | Action::ExtensionTrust(_)
             | Action::ExtensionClose(_)
@@ -8460,6 +8477,16 @@ impl AppState {
     fn poll_script_pass(&mut self) {
         {
             self.apply_pending_script_stop();
+            if self
+                .script_prepared
+                .as_ref()
+                .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Acquire))
+            {
+                self.script_prepared = None;
+                if self.pending_script.is_some() {
+                    self.notice(tr!("status-script-running"));
+                }
+            }
             let received = match &self.pending_script {
                 Some(receiver) => match receiver.try_recv() {
                     Ok(reply) => Some(reply),
@@ -8476,6 +8503,7 @@ impl AppState {
                 return;
             };
             self.pending_script = None;
+            self.script_prepared = None;
             self.script_stop_pending = false;
             if let Some(engine) = engine {
                 // `pyst.save_as(path)` may have changed the project path: the
@@ -10252,12 +10280,16 @@ impl AppState {
             PickRequest::OpenExtensionFile => {
                 session_last = self.extensions.folder.clone().filter(|dir| dir.is_dir());
             }
+            // #641: a Python is not an imported file.
+            PickRequest::ChoosePythonInterpreter { .. } => session_last = None,
             _ => {}
         }
         let fallback = (kind == FolderKind::Import
             && !matches!(
                 request,
-                PickRequest::RunScriptFile | PickRequest::OpenExtensionFile
+                PickRequest::RunScriptFile
+                    | PickRequest::OpenExtensionFile
+                    | PickRequest::ChoosePythonInterpreter { .. }
             ))
         .then(|| {
             self.import_state
@@ -14500,6 +14532,14 @@ impl AppState {
         // the environment of a later moment.
         let fixed_python = std::env::var_os(script_python::SCRIPT_PYTHON_VARIABLE);
         let slot = Arc::clone(&self.engine);
+        // The first run prepares Python (uv: minutes the very first time):
+        // the status bar says so until it is ready (#641).
+        let first_run = slot
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_none();
+        let prepared = first_run.then(|| Arc::new(std::sync::atomic::AtomicBool::new(false)));
+        let prepared_in_thread = prepared.clone();
         self.script_ranges_before = Some(graph_ranges(self.snapshot().tree.as_ref()));
         self.script_stop_pending = false;
         // Identity of the script's own: a macro opened by the interface
@@ -14527,17 +14567,26 @@ impl AppState {
                     Some(engine) => Ok(engine),
                     // The Python is prepared here, never at construction: the first
                     // run may wait for uv, the window does not.
-                    None => match script_python::prepare(fixed_python) {
-                        Err(failure) => Err(ScriptFailure::Environment(failure.log)),
-                        Ok(python) => ScriptEngine::spawn(handle, python)
-                            .map(Arc::new)
-                            .map_err(ScriptFailure::Engine)
-                            .inspect(|engine| {
-                                // Reachable by Stop from now on, not at the end of the run.
-                                *slot.lock().unwrap_or_else(PoisonError::into_inner) =
-                                    Some(Arc::clone(engine));
-                            }),
-                    },
+                    None => {
+                        let prepared_python = script_python::prepare(fixed_python);
+                        // No wake: the end of the run is the only wake of a
+                        // script (#475); the poll of every frame while it
+                        // runs moves the status bar on.
+                        if let Some(flag) = &prepared_in_thread {
+                            flag.store(true, std::sync::atomic::Ordering::Release);
+                        }
+                        match prepared_python {
+                            Err(failure) => Err(ScriptFailure::Environment(failure.log)),
+                            Ok(python) => ScriptEngine::spawn(handle, python)
+                                .map(Arc::new)
+                                .map_err(ScriptFailure::Engine)
+                                .inspect(|engine| {
+                                    // Reachable by Stop from now on, not at the end of the run.
+                                    *slot.lock().unwrap_or_else(PoisonError::into_inner) =
+                                        Some(Arc::clone(engine));
+                                }),
+                        }
+                    }
                 };
                 let reply = match engine {
                     Ok(engine) => {
@@ -14565,7 +14614,12 @@ impl AppState {
         match spawned {
             Ok(_detached) => {
                 self.pending_script = Some(reply_rx);
-                self.notice(tr!("status-script-running"));
+                self.notice(if prepared.is_some() {
+                    tr!("status-script-preparing")
+                } else {
+                    tr!("status-script-running")
+                });
+                self.script_prepared = prepared;
                 true
             }
             Err(err) => {

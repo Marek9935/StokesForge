@@ -25,10 +25,10 @@ fn the_default_starter_runs_an_example_extension_without_any_setting() {
     let file = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../stokesforge-app/tests/fixtures/extensions/normalize.py");
     let process = DefaultStarter.start(&file, Arc::new(|| {})).unwrap();
-    assert_eq!(process.status(), Status::Starting);
+    assert_eq!(process.status(), Status::Preparing);
     let started = Instant::now();
     let deadline = started + Duration::from_secs(900);
-    while matches!(process.status(), Status::Starting) {
+    while matches!(process.status(), Status::Preparing | Status::Starting) {
         assert!(Instant::now() < deadline, "still starting");
         std::thread::sleep(Duration::from_millis(50));
     }
