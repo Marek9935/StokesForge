@@ -72,3 +72,5 @@ def set_column(handle, values, *, expected_version=None):
         handle._args(expected_version=expected_version),
         array.astype("<f8", copy=False).tobytes(),
     )
+
+from . import analysis  # noqa: E402  (the submodule; it imports Handle lazily)

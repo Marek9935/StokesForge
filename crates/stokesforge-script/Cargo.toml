@@ -14,7 +14,6 @@ default = []
 # over every consumer (#639, lots L3-L5). The runner itself (`host`, `wire`,
 # `runtime`) does not need it: it is always compiled and pulls in no PyO3.
 python = [
-    "dep:stokesforge-analysis",
     "dep:stokesforge-python",
     "dep:pyo3",
     "dep:numpy",
@@ -36,7 +35,8 @@ stokesforge-render-svg = { path = "../stokesforge-render-svg" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1"
 thiserror = "2.0"
-stokesforge-analysis = { version = "1.2.0", path = "../stokesforge-analysis", optional = true }
+# `pyst.analysis` (host/ops/analysis.rs): pure computation, no Python.
+stokesforge-analysis = { version = "1.2.0", path = "../stokesforge-analysis" }
 stokesforge-python = { version = "1.2.0", path = "../stokesforge-python", optional = true, features = ["python"] }
 # Versions EXACTLY those of stokesforge-python: the numpy ABI is tied to the
 # CPython ABI and rust-numpy to a precise PyO3 version (see vendor/python/lock.env).

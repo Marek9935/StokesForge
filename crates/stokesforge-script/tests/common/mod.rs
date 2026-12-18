@@ -124,3 +124,27 @@ pub fn bounded<T: Send + 'static>(
         Err(error) => panic!("{what}: no answer after {seconds} s ({error})"),
     }
 }
+
+/// The out-of-process script engine of a test (#639): the runner on the test
+/// interpreter, with its runtime folder and log in a temporary folder that
+/// lives as long as the returned guard. `None` (the test is skipped) without an
+/// interpreter.
+pub fn host_engine(
+    session: stokesforge_session::SessionHandle,
+) -> Option<(
+    Arc<stokesforge_script::host::ScriptEngine>,
+    tempfile::TempDir,
+)> {
+    let python = python()?;
+    let dir = tempfile::tempdir().unwrap();
+    let engine = stokesforge_script::host::ScriptEngine::spawn(
+        session,
+        stokesforge_script::host::ScriptPython::new(
+            python,
+            dir.path().join("runtime"),
+            dir.path().join("log.txt"),
+        ),
+    )
+    .unwrap();
+    Some((Arc::new(engine), dir))
+}

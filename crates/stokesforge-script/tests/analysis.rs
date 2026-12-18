@@ -1,31 +1,35 @@
 //! `pyst.analysis` (#181): the same computations as the Analysis menu, from a
 //! script: same columns, same trace, a single undo group.
-#![cfg(feature = "python")]
+//!
+//! Runs on the out-of-process engine (#639, lot L3b): the real runner and a real
+//! session actor; skipped without an interpreter (see `common`).
 
-use std::path::PathBuf;
+mod common;
+
 use std::sync::Arc;
 
 use stokesforge_analysis::ops::OperationKind;
 use stokesforge_core::{Column, ColumnMeta, ColumnRole, NodeId, Project};
-use stokesforge_python::interpreter::{self, EmbeddedPython};
-use stokesforge_script::{ScriptEngine, ScriptOutcome};
+use stokesforge_script::host::ScriptEngine;
+use stokesforge_script::ScriptOutcome;
 use stokesforge_session::{Session, SessionHandle};
 
 struct Bench {
     engine: Arc<ScriptEngine>,
     session: SessionHandle,
     _actor: Session,
+    _dir: tempfile::TempDir,
     sheet: NodeId,
 }
 
 /// A sheet `[Book1]Sheet1`: X = 0..20, Y = 2x + 1, Ref = 2.
-fn bench() -> Bench {
+fn bench() -> Option<Bench> {
     bench_with(false)
 }
 
 /// Like [`bench`], plus (if `peak`) a column `G`: a Gaussian with
 /// xc = 8, A = 5, fwhm = 3 (#281).
-fn bench_with(peak: bool) -> Bench {
+fn bench_with(peak: bool) -> Option<Bench> {
     let mut project = Project::new("Analysis").unwrap();
     project.add_workbook(project.root(), Some("Book1")).unwrap();
     let sheet = project.resolve_path("[Book1]Sheet1").unwrap();
@@ -60,19 +64,14 @@ fn bench_with(peak: bool) -> Bench {
         .unwrap();
     let actor = Session::spawn(project, None).unwrap();
     let session = actor.handle();
-    let prefix = std::env::var_os(interpreter::HOME_ENV)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../vendor/python/extracted/python")
-        });
-    let engine =
-        Arc::new(ScriptEngine::spawn(session.clone(), EmbeddedPython::with_home(prefix)).unwrap());
-    Bench {
+    let (engine, dir) = common::host_engine(session.clone())?;
+    Some(Bench {
         engine,
         session,
         _actor: actor,
+        _dir: dir,
         sheet,
-    }
+    })
 }
 
 const SETUP: &str = "
@@ -94,7 +93,9 @@ fn columns(bench: &Bench) -> usize {
 
 #[test]
 fn a_fit_returns_the_parameters_and_writes_an_undoable_column() {
-    let bench = bench();
+    let Some(bench) = bench() else {
+        return;
+    };
     let before = columns(&bench);
     let outcome = run(
         &bench,
@@ -130,7 +131,9 @@ print('ok')
 /// kept. Witness: honouring the parameter again.
 #[test]
 fn keep_results_false_is_accepted_and_the_values_are_kept_anyway() {
-    let bench = bench();
+    let Some(bench) = bench() else {
+        return;
+    };
     run(
         &bench,
         "r = pyst.analysis.fit(y, x, model='linear', keep_results=False)\nassert abs(r['values']['param.slope'] - 2.0) < 1e-6\n",
@@ -142,7 +145,9 @@ fn keep_results_false_is_accepted_and_the_values_are_kept_anyway() {
 
 #[test]
 fn integral_correction_baseline_and_peaks_write_their_columns() {
-    let bench = bench();
+    let Some(bench) = bench() else {
+        return;
+    };
     let outcome = run(
         &bench,
         r#"
@@ -183,7 +188,9 @@ print('ok')
 
 #[test]
 fn an_invalid_argument_raises_invalid_value_error_without_writing_anything() {
-    let bench = bench();
+    let Some(bench) = bench() else {
+        return;
+    };
     let before = columns(&bench);
     for bad in [
         "pyst.analysis.fit(y, x, model='a*')",
@@ -226,7 +233,9 @@ else:
 
 #[test]
 fn a_computed_column_refuses_direct_writing() {
-    let bench = bench();
+    let Some(bench) = bench() else {
+        return;
+    };
     run(
         &bench,
         r#"
@@ -244,7 +253,9 @@ else:
 
 #[test]
 fn the_computation_recomputes_when_the_source_changes() {
-    let bench = bench();
+    let Some(bench) = bench() else {
+        return;
+    };
     run(
         &bench,
         r#"
@@ -263,7 +274,9 @@ assert pyst.column(out)[2] == 5.0, list(pyst.column(out))[:4]
 
 #[test]
 fn the_peaks_are_detected_and_each_peak_has_its_column() {
-    let bench = bench();
+    let Some(bench) = bench() else {
+        return;
+    };
     let outcome = run(
         &bench,
         r#"
@@ -317,7 +330,9 @@ fn outputs(bench: &Bench) -> Vec<(String, String, String, String)> {
 /// `the_saved_batch_names_columns_after_their_source` on the interface side.
 #[test]
 fn the_baseline_carries_the_names_unit_and_comment_of_the_interface() {
-    let bench = bench();
+    let Some(bench) = bench() else {
+        return;
+    };
     run(
         &bench,
         "
@@ -339,7 +354,9 @@ pyst.analysis.baseline(y, x, method='line', points=[(0, 1), (20, 41)], keep_base
 
 #[test]
 fn without_a_written_baseline_only_the_corrected_curve_is_added() {
-    let bench = bench();
+    let Some(bench) = bench() else {
+        return;
+    };
     run(
         &bench,
         "pyst.analysis.baseline(y, x, method='line', points=[(0, 1), (20, 41)])",
@@ -366,7 +383,9 @@ pyst.set_column_meta(sx, role='x')
 /// #256: `peaks` has the two options of the window, checked by default.
 #[test]
 fn peaks_write_by_default_the_peaks_the_background_and_the_sum() {
-    let bench = bench();
+    let Some(bench) = bench() else {
+        return;
+    };
     run(
         &bench,
         &format!("{TWO_PEAKS}\nr = pyst.analysis.peaks(sy, sx, max_peaks=2)\nprint(sorted(r['columns']))"),
@@ -395,8 +414,12 @@ fn peaks_write_by_default_the_peaks_the_background_and_the_sum() {
 
 #[test]
 fn the_peak_options_remove_the_columns_like_the_window_checkboxes() {
+    if common::python().is_none() {
+        return;
+    }
     let keys = |options: &str| {
-        let bench = bench();
+        // Each case starts from an empty sheet again.
+        let bench = bench().unwrap();
         run(
             &bench,
             &format!("{TWO_PEAKS}\npyst.analysis.peaks(sy, sx, max_peaks=2{options})"),
@@ -415,7 +438,9 @@ fn the_peak_options_remove_the_columns_like_the_window_checkboxes() {
 /// center window bounds the peaks.
 #[test]
 fn the_three_exponentials_and_the_center_window_have_their_name() {
-    let bench = bench();
+    let Some(bench) = bench() else {
+        return;
+    };
     let outcome = run(
         &bench,
         r#"
@@ -451,7 +476,9 @@ print('ok')
 /// by series, undone in one go; `shared=[…]` makes it a global fit.
 #[test]
 fn a_batch_is_a_single_multi_series_computation_undone_in_one_go() {
-    let bench = bench();
+    let Some(bench) = bench() else {
+        return;
+    };
     let outcome = run(
         &bench,
         r#"
@@ -498,7 +525,9 @@ print('ok')
 
 #[test]
 fn a_malformed_batch_is_refused_with_a_message() {
-    let bench = bench();
+    let Some(bench) = bench() else {
+        return;
+    };
     for (source, needle) in [
         ("pyst.analysis.fit([], x)", "empty"),
         ("pyst.analysis.fit([y, y], [x])", "one per series"),
@@ -519,7 +548,9 @@ fn a_malformed_batch_is_refused_with_a_message() {
 /// prefix.
 #[test]
 fn scipy_fits_an_exponential_from_a_script() {
-    let bench = bench();
+    let Some(bench) = bench() else {
+        return;
+    };
     let before = columns(&bench);
     let outcome = run(
         &bench,
@@ -553,7 +584,9 @@ print('scipy', scipy.__version__)
 
 #[test]
 fn constant_baseline_by_point_or_zone_mean() {
-    let bench = bench();
+    let Some(bench) = bench() else {
+        return;
+    };
     let before = columns(&bench);
     run(
         &bench,
@@ -580,7 +613,9 @@ for kwargs in [dict(points=[]), dict(points=[(0., 1.), (1., 2.)]), dict(points=[
 
 #[test]
 fn python_replacement_uses_the_source_column_and_the_undoable_group() {
-    let b = bench();
+    let Some(b) = bench() else {
+        return;
+    };
     let before = b.session.snapshot().unwrap();
     run(
         &b,
@@ -606,7 +641,9 @@ assert abs(pyst.column(y)[3] - 3.0) < 1e-10
 #[test]
 fn a_fit_stopped_on_a_plateau_says_it_did_not_converge() {
     // #281: xc = 1000, far from the peak. The `warnings` messages are in English.
-    let b = bench_with(true);
+    let Some(b) = bench_with(true) else {
+        return;
+    };
     run(
         &b,
         r#"
@@ -627,7 +664,9 @@ assert ok['warnings'] == [], ok['warnings']
 /// stays a line under the three methods (away from the edges for the mean).
 #[test]
 fn smoothing_writes_its_named_column_and_replaces_the_y_values_on_request() {
-    let bench = bench();
+    let Some(bench) = bench() else {
+        return;
+    };
     run(
         &bench,
         "
@@ -647,7 +686,9 @@ assert r['values']['count.window'] == 5.0
     assert_eq!(outputs[0].2, "counts");
     assert_eq!(outputs[0].3, "Smoothing");
 
-    let bench = bench_with(false);
+    let Some(bench) = bench_with(false) else {
+        return;
+    };
     let before = bench.session.snapshot().unwrap();
     run(
         &bench,

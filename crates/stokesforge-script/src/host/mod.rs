@@ -13,9 +13,12 @@
 //!   a tiny interruption thread exists so that [`ScriptEngine::interrupt`] never
 //!   blocks.
 //! - `dispatch`: the operations a script can ask (`call{op, args}`).
+//! - `analysis_ops` (`ops/analysis.rs`): the `pyst.analysis` operations.
 //! - `error`: [`ScriptError`].
 //! - the messages are [`crate::wire`]; the Python half is `python/pyst/`.
 
+#[path = "ops/analysis.rs"]
+pub(crate) mod analysis_ops;
 mod dispatch;
 mod engine;
 mod error;

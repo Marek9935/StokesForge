@@ -19,6 +19,9 @@
 //! | `column`     | `{id, epoch}`                 | `{version}` + the values        | [`bridge::float_buffer`]  |
 //! | `set_column` | `{id, epoch, expected_version?}` + the values | `{}`            | [`bridge::set_column`]    |
 //!
+//! The `analysis.*` operations (`pyst.analysis`, lot L3b) are served by
+//! `host/ops/analysis.rs`, reached through the last arm of [`serve`].
+//!
 //! A refusal is a [`Refusal`]: the `kind` is what the runner turns into an
 //! exception class (`stokesforge-script/python/pyst/_client.py`).
 
@@ -27,6 +30,7 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use stokesforge_core::NodeId;
 
+use super::analysis_ops;
 use crate::bridge::{self, HostError};
 use crate::context::ScriptContext;
 
@@ -59,7 +63,7 @@ pub(crate) struct Refusal {
 
 impl Refusal {
     /// A failure that is the runner's or the host's bug, not the script's.
-    fn runtime(message: impl Into<String>) -> Self {
+    pub(crate) fn runtime(message: impl Into<String>) -> Self {
         Self {
             kind: "runtime",
             message: message.into(),
@@ -137,6 +141,8 @@ pub(crate) fn serve(
             bridge::set_column(context, id, epoch, block, expected)?;
             Ok(Answer::default())
         }
+        // `pyst.analysis` (lot L3b): `host/ops/analysis.rs`.
+        other if analysis_ops::serves(other) => analysis_ops::serve(context, other, args),
         other => Err(Refusal::runtime(format!(
             "the host has no operation named {other:?}"
         ))),
