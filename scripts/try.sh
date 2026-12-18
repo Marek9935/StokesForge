@@ -158,8 +158,12 @@ fi
 # vendor/uv/ (ignored by git, so a fresh worktree has none yet), never one on PATH.
 need_uv=0
 if [ -f "$wt/vendor/uv/lock.env" ] && [ ! -x "$wt/vendor/uv/uv" ] && [ -x "$wt/scripts/uv-vendor.sh" ]; then need_uv=1; fi
+# The base set (Python + numpy and scipy wheels, #641) the default environment builds from offline.
+need_dist=0
+if [ -f "$wt/vendor/uv/lock.env" ] && [ ! -f "$wt/vendor/uv/python-dist/python-version" ] && [ -x "$wt/scripts/python-dist-vendor.sh" ]; then need_dist=1; fi
 if [ "$dry" = 1 ]; then
     [ "$need_uv" = 0 ] || echo "would vendor uv: $wt/scripts/uv-vendor.sh"
+    [ "$need_dist" = 0 ] || echo "would vendor the base set: $wt/scripts/python-dist-vendor.sh"
     echo "CARGO_TARGET_DIR=$CARGO_TARGET_DIR"
     printf 'would build:'; printf ' %q' "${build[@]}"; printf '\n'
     printf 'would run:'; printf ' %q' "${run[@]}"; printf '\n'
@@ -167,6 +171,9 @@ if [ "$dry" = 1 ]; then
 fi
 if [ "$need_uv" = 1 ]; then
     "$wt/scripts/uv-vendor.sh" || echo "try: uv could not be vendored (network?): extensions will not start, their log says why" >&2
+fi
+if [ "$need_dist" = 1 ]; then
+    "$wt/scripts/python-dist-vendor.sh" || echo "try: the base set could not be fetched (network?): the first Python use will need the network" >&2
 fi
 "${build[@]}"
 unset STOKESFORGE_X11

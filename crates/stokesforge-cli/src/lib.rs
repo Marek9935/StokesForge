@@ -476,6 +476,7 @@ fn script_python() -> Result<stokesforge_script::host::ScriptPython, String> {
                 )
             })?;
             stokesforge_extensions::environment::UvEnvironment::new(uv, &root)
+                .with_python_dist(stokesforge_extensions::environment::find_python_dist())
                 .prepare_default(&log)?
         }
     };

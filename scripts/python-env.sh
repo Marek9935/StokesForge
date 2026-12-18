@@ -14,6 +14,10 @@
 # Exports:
 #   STOKESFORGE_SCRIPT_PYTHON, STOKESFORGE_EXTENSION_PYTHON  the interpreter
 #   STOKESFORGE_UV                                           the vendored uv
+#   STOKESFORGE_PYTHON_DIST        the base set of the packages (Python + wheels,
+#                                  scripts/python-dist-vendor.sh): the offline
+#                                  tests of #641 and the build of the default
+#                                  environment use it
 #   STOKESFORGE_REQUIRE_PYTHON=1   a missing interpreter fails the tests instead
 #                                  of printing SKIPPED
 # Needs nothing from the caller (REPO_ROOT is computed here).
@@ -25,6 +29,7 @@ _py_env_run() (
     # shellcheck source=vendor/uv/lock.env
     source "$root/vendor/uv/lock.env"
     "$root/scripts/uv-vendor.sh" >&2
+    "$root/scripts/python-dist-vendor.sh" >&2
     local uv="$root/vendor/uv/uv"
     [[ -x "$uv" ]] || uv="$root/vendor/uv/uv.exe"
 
@@ -52,6 +57,7 @@ _py_env_run() (
     fi
     printf '%s\n' "$python"
     printf '%s\n' "$uv"
+    printf '%s\n' "$root/vendor/uv/python-dist"
 )
 
 _py_env_out="$(_py_env_run "$_py_env_root")" || {
@@ -60,12 +66,14 @@ _py_env_out="$(_py_env_run "$_py_env_root")" || {
 }
 STOKESFORGE_SCRIPT_PYTHON="$(sed -n 1p <<< "$_py_env_out")"
 STOKESFORGE_UV="$(sed -n 2p <<< "$_py_env_out")"
+STOKESFORGE_PYTHON_DIST="$(sed -n 3p <<< "$_py_env_out")"
 # Git Bash on Windows: the tests are native programs, they need C:/... paths.
 if command -v cygpath > /dev/null 2>&1; then
     STOKESFORGE_SCRIPT_PYTHON="$(cygpath -m "$STOKESFORGE_SCRIPT_PYTHON")"
     STOKESFORGE_UV="$(cygpath -m "$STOKESFORGE_UV")"
+    STOKESFORGE_PYTHON_DIST="$(cygpath -m "$STOKESFORGE_PYTHON_DIST")"
 fi
-export STOKESFORGE_SCRIPT_PYTHON STOKESFORGE_UV
+export STOKESFORGE_SCRIPT_PYTHON STOKESFORGE_UV STOKESFORGE_PYTHON_DIST
 export STOKESFORGE_EXTENSION_PYTHON="$STOKESFORGE_SCRIPT_PYTHON"
 export STOKESFORGE_REQUIRE_PYTHON=1
 unset _py_env_root _py_env_out

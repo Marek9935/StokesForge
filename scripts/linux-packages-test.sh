@@ -58,6 +58,11 @@ mkdist() { # mkdist <dir> [icon]
     chmod +x "$d/stokesforge-app" "$d/stokesforge-selftest"
     : > "$d/lib/python/x.py"
     : > "$d/LICENSE"
+    # uv and the base set (#641) travel with the program.
+    mkdir -p "$d/python-dist/wheels"
+    printf '#!/bin/sh\nexit 0\n' > "$d/uv"; chmod +x "$d/uv"
+    echo 3.12.0 > "$d/python-dist/python-version"
+    : > "$d/python-dist/wheels/numpy-0-py3-none-any.whl"
     cp "$HERE/install-linux.sh" "$d/install.sh"
     if [ "${2:-}" = icon ]; then
         mkdir -p "$d/share/icons/hicolor/48x48/apps"
@@ -113,6 +118,8 @@ t "nfpm gets the ~ version" test "$(cat "$snap/version")" = '1.2.3~rc4'
 t "install.sh is not staged" test ! -e "$snap/opt/stokesforge/install.sh"
 t "the program is staged" test -x "$snap/opt/stokesforge/stokesforge-app"
 t "python folder staged" test -f "$snap/opt/stokesforge/lib/python/x.py"
+t "uv staged and executable" test -x "$snap/opt/stokesforge/uv"
+t "base set staged" test -f "$snap/opt/stokesforge/python-dist/wheels/numpy-0-py3-none-any.whl"
 t "desktop: MimeType" has 'MimeType=application/x-stokesforge-project;' "$snap/usr/share/applications/stokesforge.desktop"
 t "desktop: quoted Exec in /opt" has 'Exec="/opt/stokesforge/stokesforge-app" %f' "$snap/usr/share/applications/stokesforge.desktop"
 t "desktop: no Icon= without icon" hasnt 'Icon=' "$snap/usr/share/applications/stokesforge.desktop"

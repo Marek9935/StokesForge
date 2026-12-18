@@ -68,7 +68,8 @@ pub(super) fn prepare(fixed: Option<OsString>) -> Result<ScriptPython, PrepareFa
     };
     std::fs::create_dir_all(&logs)
         .map_err(|err| failed(format!("cannot create {}: {err}", logs.display())))?;
-    let uv = UvEnvironment::new(find_uv().unwrap_or_default(), &python_root);
+    let uv = UvEnvironment::new(find_uv().unwrap_or_default(), &python_root)
+        .with_python_dist(stokesforge_extensions::environment::find_python_dist());
     let runtime = uv.runtime_dir();
     std::fs::create_dir_all(&runtime)
         .map_err(|err| failed(format!("cannot create {}: {err}", runtime.display())))?;

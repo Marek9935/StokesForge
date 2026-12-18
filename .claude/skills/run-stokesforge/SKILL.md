@@ -7,7 +7,7 @@ StokesForge is an egui desktop app with no port and no API. Drive it with `drive
 
 ## Steps
 
-1. **Build**: `cargo build -p stokesforge-app -p stokesforge-cli`. The console needs network on its first run (StokesForge's uv prepares Python); for a fixed interpreter set `STOKESFORGE_SCRIPT_PYTHON` (`scripts/python-test.sh` prepares one).
+1. **Build**: `cargo build -p stokesforge-app -p stokesforge-cli`. The console builds its Python on its first run with StokesForge's uv, offline from `vendor/uv/python-dist/` when present (`scripts/python-dist-vendor.sh`, which `scripts/try.sh` runs), else from the network; for a fixed interpreter set `STOKESFORGE_SCRIPT_PYTHON` (`scripts/python-test.sh` prepares one).
 2. **Drive**:
 
    ```sh

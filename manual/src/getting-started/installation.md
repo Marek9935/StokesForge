@@ -9,7 +9,7 @@ This page tells you what you need to run StokesForge, where to download it, and 
 | System | 64-bit Windows | 64-bit Linux on an x86-64 processor, with a graphical desktop and glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36, or later) |
 | Display server | The Windows desktop | Wayland or X11 |
 | Graphics | A graphics driver with DirectX 12 or Vulkan | A graphics driver with Vulkan |
-| Python | Installed by StokesForge on first use | Installed by StokesForge on first use |
+| Python | Comes with StokesForge | Comes with StokesForge |
 
 There is no package for macOS.
 
@@ -17,7 +17,7 @@ StokesForge draws its windows with the graphics card, through the `wgpu` library
 
 On Linux, Vulkan comes with the driver of your graphics card (Mesa for Intel and AMD, the proprietary driver for NVIDIA). A computer without a graphics card, or a virtual machine, can use the software driver of Mesa. On Debian and Ubuntu it is the package `mesa-vulkan-drivers`.
 
-Python is not part of the package: StokesForge installs its own Python, with numpy and scipy, the first time you run a script, which needs an internet connection. You do not need to install Python, numpy or scipy, and a Python that is already on your computer is not used. See [The script console](../scripting/console.md).
+Python comes with StokesForge: the package carries its own Python, with numpy and scipy, and prepares it the first time you run a script or open an extension. This works without an internet connection. You do not need to install Python, numpy or scipy, and a Python that is already on your computer is not used. An extension that asks for another package in its header downloads it once, so that one needs an internet connection the first time. See [The script console](../scripting/console.md).
 
 StokesForge keeps the whole project in memory while it is open. A project with very large tables needs enough free memory for its data. See [File size](../reference/project-files.md#file-size).
 

@@ -13,7 +13,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::environment::{find_uv, UvEnvironment};
+use crate::environment::{find_python_dist, find_uv, Cancel, UvEnvironment};
 use crate::host::{Event, Host, Job, PostError, Status, Wake};
 use crate::launch::{self, LaunchError, Launcher};
 use crate::python::{self, PythonChild};
@@ -122,6 +122,7 @@ impl ProcessStarter for PythonStarter {
 #[derive(Debug, Clone)]
 pub struct UvStarter {
     uv: Option<PathBuf>,
+    python_dist: Option<PathBuf>,
     root: PathBuf,
     logs: PathBuf,
 }
@@ -133,29 +134,44 @@ impl UvStarter {
     pub fn new(uv: Option<PathBuf>, root: impl Into<PathBuf>, logs: impl Into<PathBuf>) -> Self {
         UvStarter {
             uv,
+            python_dist: None,
             root: root.into(),
             logs: logs.into(),
         }
     }
 
-    /// The starter of this process: uv found by [`find_uv`].
-    pub fn discover(root: impl Into<PathBuf>, logs: impl Into<PathBuf>) -> Self {
-        UvStarter::new(find_uv(), root, logs)
+    /// The same, with the python-dist folder tried before the network (#641).
+    #[must_use]
+    pub fn with_python_dist(mut self, python_dist: Option<PathBuf>) -> Self {
+        self.python_dist = python_dist;
+        self
     }
 
-    fn prepare(&self, file: &Path, log: &Path) -> Result<(Launcher, PathBuf), String> {
+    /// The starter of this process: uv found by [`find_uv`], the shipped
+    /// Python and packages by [`find_python_dist`].
+    pub fn discover(root: impl Into<PathBuf>, logs: impl Into<PathBuf>) -> Self {
+        UvStarter::new(find_uv(), root, logs).with_python_dist(find_python_dist())
+    }
+
+    fn prepare(
+        &self,
+        file: &Path,
+        log: &Path,
+        cancel: &Cancel,
+    ) -> Result<(Launcher, PathBuf), String> {
         let uv = self.uv.clone().ok_or_else(|| {
             format!(
                 "uv was not found: set {} to its absolute path, or put it next to the executable",
                 crate::environment::UV_VARIABLE
             )
         })?;
-        let environment = UvEnvironment::new(uv, &self.root);
+        let environment =
+            UvEnvironment::new(uv, &self.root).with_python_dist(self.python_dist.clone());
         std::fs::create_dir_all(environment.runtime_dir())
             .map_err(|err| format!("cannot create the runtime folder: {err}"))?;
         let child = python::install(&environment.runtime_dir())
             .map_err(|err| format!("cannot write the Python child: {err}"))?;
-        let interpreter = environment.prepare(file, log)?;
+        let interpreter = environment.prepare_cancellable(file, log, cancel)?;
         let launcher = Launcher::python_child(interpreter, &child, file).append_log();
         Ok((launcher, log.to_path_buf()))
     }
@@ -168,8 +184,8 @@ impl ProcessStarter for UvStarter {
         launch::reset_log(&log)?;
         let starter = self.clone();
         let file = file.to_path_buf();
-        let host = Host::start_deferred(wake, move || {
-            starter.prepare(&file, &log).inspect_err(|reason| {
+        let host = Host::start_deferred(wake, move |cancel| {
+            starter.prepare(&file, &log, cancel).inspect_err(|reason| {
                 launch::note_in_log(&log, &format!("[stokesforge] {reason}"));
             })
         });

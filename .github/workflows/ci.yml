@@ -157,6 +157,7 @@ jobs:
             ~/.cache/stokesforge/test-python
             vendor/uv/*.tar.gz
             vendor/uv/*.zip
+            vendor/uv/python-dist
           key: test-python-${{ runner.os }}-${{ hashFiles('vendor/uv/lock.env', 'vendor/uv/test-requirements.txt') }}
       - name: Test Python interpreter
         run: |
@@ -430,6 +431,7 @@ jobs:
             ~/.cache/stokesforge/test-python
             vendor/uv/*.tar.gz
             vendor/uv/*.zip
+            vendor/uv/python-dist
           key: test-python-${{ runner.os }}-${{ hashFiles('vendor/uv/lock.env', 'vendor/uv/test-requirements.txt') }}
       - name: Test Python interpreter
         run: |
