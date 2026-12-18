@@ -9,6 +9,9 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VENDOR_DIR="$REPO_ROOT/vendor/uv"
+# Git Bash on Windows has `python`, not `python3` (#627): the zip extraction below needs it.
+# shellcheck source=scripts/python3-fallback.sh
+. "$REPO_ROOT/scripts/python3-fallback.sh"
 # shellcheck source=../vendor/uv/lock.env
 source "$VENDOR_DIR/lock.env"
 

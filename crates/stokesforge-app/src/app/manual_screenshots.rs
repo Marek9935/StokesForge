@@ -25,8 +25,8 @@
 //!   disk, so an unchanged screen leaves the repository untouched.
 //! - Only what the bench can render is illustrated: nothing that depends on
 //!   the operating system (system file chooser, OS drag and drop, detached OS
-//!   window) has a screenshot. The Python console needs the `python` feature
-//!   (`"feature": "python"` in the manifest).
+//!   window) has a screenshot. The Python console runs its example script
+//!   for real, out of process (the interpreter of `scripts/python-env.sh`).
 
 use std::path::{Path, PathBuf};
 
@@ -1336,9 +1336,7 @@ fn render_manual_screenshots() {
 
 /// The manifest `manual/screenshots.json` and [`SHOTS`] describe the same
 /// images, in the same order: every shot has an entry, every entry names the
-/// page it illustrates and its image exists. An entry with `"feature":
-/// "python"` is rendered only by a build with that feature: it is a shot only
-/// then (its image must exist anyway).
+/// page it illustrates and its image exists.
 #[test]
 fn the_manifest_and_the_shots_agree() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../manual");

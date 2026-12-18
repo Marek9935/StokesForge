@@ -6,45 +6,14 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROBE_DIR="$(mktemp -d)"
 trap 'rm -rf "$PROBE_DIR"' EXIT
 
-# The refusals hold for each package platform (#332): a delivery without a
-# notice, notices of another version or of another triple.
-mkdir -p "$PROBE_DIR/repo/scripts" "$PROBE_DIR/repo/vendor/python"
-cp "$REPO_ROOT/scripts/licenses-dist.sh" "$REPO_ROOT/scripts/licenses-tools.env" \
-    "$PROBE_DIR/repo/scripts/"
-cp "$REPO_ROOT/vendor/python/lock.env" "$PROBE_DIR/repo/vendor/python/"
-for platform in linux windows; do
-    export STOKESFORGE_LICENSES_PLATFORM="$platform"
-    mkdir -p "$PROBE_DIR/package-$platform"
-    if "$REPO_ROOT/scripts/licenses-dist.sh" "$PROBE_DIR/package-$platform" > "$PROBE_DIR/missing-$platform.log" 2>&1; then
-        echo "[licences] ERROR: a $platform runtime without a notice was accepted" >&2
-        exit 1
-    fi
-    grep -Fq 'notice missing from the package' "$PROBE_DIR/missing-$platform.log"
-    # Minimal copy: never alter the repository lock for these witnesses.
-    mkdir -p "$PROBE_DIR/repo/vendor/python/licenses-$platform"
-    versions="$REPO_ROOT/vendor/python/licenses-$platform/versions.env"
-    sed 's/^LICENSE_PYTHON_VERSION=.*/LICENSE_PYTHON_VERSION=0.0.0/' "$versions" \
-        > "$PROBE_DIR/repo/vendor/python/licenses-$platform/versions.env"
-    if "$PROBE_DIR/repo/scripts/licenses-dist.sh" "$PROBE_DIR/package-$platform" > "$PROBE_DIR/stale-$platform.log" 2>&1; then
-        echo "[licences] ERROR: stale $platform notices were accepted" >&2
-        exit 1
-    fi
-    grep -Fq "update vendor/python/licenses-$platform" "$PROBE_DIR/stale-$platform.log"
+# A delivery into a folder that does not exist is refused (usage).
+if "$REPO_ROOT/scripts/licenses-dist.sh" "$PROBE_DIR/no-such-package" > "$PROBE_DIR/usage.log" 2>&1; then
+    echo "[licences] ERROR: a delivery into a missing folder was accepted" >&2
+    exit 1
+fi
+grep -Fq 'Usage: scripts/licenses-dist.sh' "$PROBE_DIR/usage.log"
 
-    # Notices of another platform (different triple): refused.
-    other_triple="x86_64-unknown-linux-gnu"
-    [[ "$platform" == linux ]] && other_triple="x86_64-pc-windows-msvc"
-    sed "s/^LICENSE_PBS_TRIPLE=.*/LICENSE_PBS_TRIPLE=$other_triple/" "$versions" \
-        > "$PROBE_DIR/repo/vendor/python/licenses-$platform/versions.env"
-    if "$PROBE_DIR/repo/scripts/licenses-dist.sh" "$PROBE_DIR/package-$platform" > "$PROBE_DIR/triple-$platform.log" 2>&1; then
-        echo "[licences] ERROR: notices of another platform were accepted ($platform)" >&2
-        exit 1
-    fi
-    grep -Fq "update vendor/python/licenses-$platform" "$PROBE_DIR/triple-$platform.log"
-done
-unset STOKESFORGE_LICENSES_PLATFORM
-
-mkdir -p "$PROBE_DIR/repo/vendor/crate-license-notices"
+mkdir -p "$PROBE_DIR/repo/scripts" "$PROBE_DIR/repo/vendor/crate-license-notices"
 cp "$REPO_ROOT/scripts/licenses-rust.sh" "$PROBE_DIR/repo/scripts/"
 cp "$REPO_ROOT/vendor/crate-license-notices/"{checksums.sha256,NOTICE.txt,provenance.json} \
     "$PROBE_DIR/repo/vendor/crate-license-notices/"
@@ -98,4 +67,4 @@ if cargo deny --offline --manifest-path "$PROBE_DIR/crate/Cargo.toml" \
     exit 1
 fi
 grep -Fq 'error[rejected]' "$PROBE_DIR/rejected.log"
-echo "[licences] OK: missing and stale notices, notices of another platform, different lock, unreadable output and out-of-policy license refused"
+echo "[licences] OK: missing folder, supplements for another lock, unreadable output and out-of-policy license refused"
