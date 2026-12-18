@@ -19,8 +19,8 @@ name: CI
 
 on:
   push:
-    # Linux on all these branches (PostV1.1 and extensions: the integration lines, #480, #615); Windows only outside
-    # `feature/**` (see the `if` of `test-windows` and `dist-windows`).
+    # Linux on all these branches (PostV1.1 and extensions: the integration lines, #480, #615); Windows outside
+    # `feature/**`, and on a `feature/**` push whose head commit message contains `[ci windows]` (#647; see the `if` of `test-windows` and `dist-windows`).
     branches: [main, PostV1.1, extensions, 'feature/**', 'v[0-9]*', 'release/**']
     tags: ['v*']
   pull_request:
@@ -408,11 +408,12 @@ jobs:
   # #412: the crates of the formula engine (parser, evaluation, recalculation,
   # `.stf` round trip) on Windows: float formatting, paths and stack depth
   # differ there. In the `JOBS` of scripts/gitlab-status.py (#452): it is
-  # skipped on `feature/**` pushes, where the reporter posts it as skipped.
+  # skipped on `feature/**` pushes unless the head commit message contains
+  # `[ci windows]` (#647), where the reporter posts it as skipped.
   # #639: it also runs the tests that need the out-of-process Python (script
   # engine, extension host, robustness b7/b9, application state, CLI).
   test-windows:
-    if: github.event_name == 'push' && !startsWith(github.ref, 'refs/heads/feature/')
+    if: github.event_name == 'push' && (!startsWith(github.ref, 'refs/heads/feature/') || contains(github.event.head_commit.message, '[ci windows]'))
     runs-on: windows-latest
     defaults:
       run:
@@ -463,7 +464,7 @@ jobs:
       - run: python -X utf8 scripts/libreoffice-module-test.py
 
   dist-windows:
-    if: github.event_name == 'push' && !startsWith(github.ref, 'refs/heads/feature/')
+    if: github.event_name == 'push' && (!startsWith(github.ref, 'refs/heads/feature/') || contains(github.event.head_commit.message, '[ci windows]'))
     runs-on: windows-latest
     # #388: an official build carries the logo; this is the only line to change
     # to build the installer without it on every push.

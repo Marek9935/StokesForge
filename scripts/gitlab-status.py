@@ -24,7 +24,8 @@ GITHUB = f"https://api.github.com/repos/{REPOSITORY}"
 GITLAB = "https://gitlab.com/api/v4/projects/86104040"
 JOBS = ("fmt", "licenses", "clippy", "test", "robustness", "manual", "linux-packages",
         "test-windows", "dist-windows")
-# `if:` of ci.yml: these jobs do not run on feature/** pushes. GitHub lists a skipped job; if a
+# `if:` of ci.yml: these jobs do not run on feature/** pushes, unless the head commit message
+# contains `[ci windows]` (#647). GitHub lists a skipped job; if a
 # push ever omitted it, "missing" must not be posted as a failure there.
 NOT_ON_FEATURE = ("test-windows", "dist-windows")
 # GitLab caps the description of an external status.

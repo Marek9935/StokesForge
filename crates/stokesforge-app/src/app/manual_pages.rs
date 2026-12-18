@@ -110,10 +110,7 @@ fn shortcuts_page() -> String {
 /// with a placeable (variable, selector, reference) has no readable fixed
 /// text and is left out.
 fn plain_messages(source: &str) -> Vec<(String, String)> {
-    // A Windows checkout (core.autocrlf) gives CRLF catalogs: without this,
-    // the `\r` would end up in multi-line texts and differ from Linux.
-    let source = source.replace("\r\n", "\n");
-    let resource = match fluent_syntax::parser::parse(source.as_str()) {
+    let resource = match fluent_syntax::parser::parse(source) {
         Ok(resource) => resource,
         Err((resource, _)) => resource,
     };
@@ -208,10 +205,7 @@ fn manual_file(name: &str) -> PathBuf {
 /// when `UPDATE_MANUAL_PAGES=1`. Returns an error message when it is stale.
 fn check(name: &str, generated: &str) -> Result<(), String> {
     let path = manual_file(name);
-    // Same line endings on every platform (CRLF on a Windows checkout).
-    let committed = std::fs::read_to_string(&path)
-        .unwrap_or_default()
-        .replace("\r\n", "\n");
+    let committed = std::fs::read_to_string(&path).unwrap_or_default();
     if committed == generated {
         return Ok(());
     }
