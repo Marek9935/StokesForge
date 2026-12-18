@@ -53,7 +53,7 @@ On a Wayland session this runs it through XWayland.
 
 **What to do.** Use a more recent distribution, or report the problem.
 
-### "Python could not be prepared for scripts"
+### "The Python packages could not be installed"
 
 **Cause.** The first script downloads and installs its Python (the same one the extensions use). That failed, usually because the computer is offline, or because uv, the tool that does it, is missing next to the program.
 

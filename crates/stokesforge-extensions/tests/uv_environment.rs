@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use stokesforge_extensions::host::{ColumnData, Event, Job, Status};
+use stokesforge_extensions::host::{ColumnData, Event, Job, SetupFailure, Status};
 use stokesforge_extensions::message::Purpose;
 use stokesforge_extensions::process::{ExtensionProcess, ProcessStarter, UvStarter};
 
@@ -30,7 +30,7 @@ fn wait_while_starting(process: &dyn ExtensionProcess, limit: Duration, what: &s
     let deadline = Instant::now() + limit;
     loop {
         let status = process.status();
-        if !matches!(status, Status::Starting) {
+        if !matches!(status, Status::Preparing | Status::Starting) {
             return status;
         }
         assert!(Instant::now() < deadline, "still starting after {what}");
@@ -135,7 +135,7 @@ fn an_extension_runs_in_a_uv_python_with_its_declared_packages() {
         started.elapsed() < Duration::from_secs(5),
         "start must return at once, not wait for uv"
     );
-    assert_eq!(process.status(), Status::Starting);
+    assert_eq!(process.status(), Status::Preparing);
     let status = wait_while_starting(&*process, Duration::from_secs(900), "the first build");
     let log = log_of(&starter, &file);
     assert_eq!(status, Status::Ready, "log: {log}");
@@ -169,7 +169,7 @@ fn an_extension_runs_in_a_uv_python_with_its_declared_packages() {
     let status = wait_while_starting(&*process, Duration::from_secs(300), "the failing build");
     let log = log_of(&starter, &unknown);
     assert!(
-        matches!(status, Status::Crashed(_)),
+        matches!(status, Status::SetupFailed(SetupFailure::Packages(_))),
         "{status:?}\nlog: {log}"
     );
     assert!(
@@ -193,7 +193,10 @@ fn an_extension_runs_in_a_uv_python_with_its_declared_packages() {
     std::fs::write(&two, TWO_BLOCKS).unwrap();
     let process = starter.start(&two, Arc::clone(&wake)).unwrap();
     let status = wait_while_starting(&*process, Duration::from_secs(60), "a broken block");
-    assert!(matches!(status, Status::Crashed(_)), "{status:?}");
+    assert!(
+        matches!(status, Status::SetupFailed(SetupFailure::Packages(_))),
+        "{status:?}"
+    );
     assert!(
         log_of(&starter, &two).contains("two `# /// script` blocks"),
         "log: {}",

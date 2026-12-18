@@ -124,6 +124,20 @@ impl FakeProcess {
         lock(&self.shared.state).tools = tools;
     }
 
+    /// Puts the process in any status (`Preparing`, `SetupFailed`…): the
+    /// mailbox is emptied when it is over (#641).
+    pub fn set_status(&self, status: Status) {
+        {
+            let mut state = lock(&self.shared.state);
+            if status.is_over() {
+                state.mailbox.clear();
+                state.in_flight = None;
+            }
+            state.status = status;
+        }
+        (self.shared.wake)();
+    }
+
     /// Goes back to `Starting` (no hello yet).
     pub fn set_starting(&self) {
         lock(&self.shared.state).status = Status::Starting;
@@ -240,7 +254,7 @@ impl FakeProcess {
 impl ExtensionProcess for FakeProcess {
     fn post(&self, job: Job) -> Result<u64, PostError> {
         let mut state = lock(&self.shared.state);
-        if matches!(state.status, Status::Crashed(_) | Status::Stopped) {
+        if state.status.is_over() {
             return Err(PostError::NotRunning);
         }
         let id = state.next_id;
@@ -289,6 +303,7 @@ pub struct FakeStarter {
     started: Mutex<Vec<(PathBuf, FakeProcess)>>,
     setup: Mutex<Setup>,
     refuse: Mutex<Option<String>>,
+    interpreters: Mutex<Vec<(PathBuf, PathBuf)>>,
     logs: Option<PathBuf>,
 }
 
@@ -299,6 +314,7 @@ impl FakeStarter {
             started: Mutex::new(Vec::new()),
             setup: Mutex::new(Box::new(|_| {})),
             refuse: Mutex::new(None),
+            interpreters: Mutex::new(Vec::new()),
             logs: Some(PathBuf::from("logs")),
         })
     }
@@ -328,6 +344,12 @@ impl FakeStarter {
         lock(&self.started).last().map(|(_, p)| p.clone())
     }
 
+    /// The (file, interpreter) pairs of the starts that were given an
+    /// interpreter picked by the user (#641), in order.
+    pub fn interpreters(&self) -> Vec<(PathBuf, PathBuf)> {
+        lock(&self.interpreters).clone()
+    }
+
     /// The file the `index`-th process was started on.
     pub fn file(&self, index: usize) -> Option<PathBuf> {
         lock(&self.started).get(index).map(|(f, _)| f.clone())
@@ -346,6 +368,16 @@ impl ProcessStarter for FakeStarter {
         (lock(&self.setup))(&process);
         lock(&self.started).push((file.to_path_buf(), process.clone()));
         Ok(Box::new(process))
+    }
+
+    fn start_with_interpreter(
+        &self,
+        file: &Path,
+        interpreter: &Path,
+        wake: Wake,
+    ) -> Result<Box<dyn ExtensionProcess>, LaunchError> {
+        lock(&self.interpreters).push((file.to_path_buf(), interpreter.to_path_buf()));
+        self.start(file, wake)
     }
 
     fn log_path(&self, file: &Path) -> Option<PathBuf> {

@@ -7,7 +7,7 @@
 //! `Action::Extension*`; it adds no decision. A dead or mute process is a
 //! status of the panel, never an error of `dispatch` (invariant 10).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use stokesforge_core::NodeId;
@@ -245,7 +245,11 @@ impl AppState {
             Action::ExtensionStop(id) => self.extensions.stop(id),
             Action::ExtensionRestart(id) => {
                 let wake = self.extension_wake();
-                effects.merge(self.extensions.restart(id, wake));
+                let interpreter = self
+                    .extensions
+                    .file_of(id)
+                    .and_then(|file| self.extension_interpreter(&file));
+                effects.merge(self.extensions.restart(id, interpreter.as_deref(), wake));
             }
             Action::ExtensionAnswer(answer) => {
                 let ctx = context(&self.snapshot, margins);
@@ -272,6 +276,34 @@ impl AppState {
         }
     }
 
+    /// The interpreter the user picked for the extension file `path` (#641),
+    /// an absolute path; `None`: the default environment.
+    #[must_use]
+    pub fn extension_interpreter(&self, path: &Path) -> Option<PathBuf> {
+        self.object_manager_preferences
+            .extension_interpreter(&confirmation_key(path))
+            .map(Path::to_path_buf)
+    }
+
+    /// Picks `interpreter` (an absolute path) for the extension file `path`:
+    /// its next start uses it instead of uv. Nothing changes for a relative
+    /// path. The packages are the user's (#641).
+    pub fn set_extension_interpreter(
+        &mut self,
+        path: &Path,
+        interpreter: &Path,
+    ) -> std::io::Result<()> {
+        self.object_manager_preferences
+            .set_extension_interpreter(&confirmation_key(path), interpreter)
+    }
+
+    /// Forgets the interpreter picked for `path`: the default environment
+    /// again, at its next start.
+    pub fn reset_extension_interpreter(&mut self, path: &Path) -> std::io::Result<()> {
+        self.object_manager_preferences
+            .reset_extension_interpreter(&confirmation_key(path))
+    }
+
     fn extension_start(&mut self, path: PathBuf, sheet: Option<NodeId>) {
         let columns = sheet
             .map(|s| self.selected_columns_of(s))
@@ -279,10 +311,15 @@ impl AppState {
         let wake = self.extension_wake();
         let margins = self.object_manager_preferences.auto_margins();
         let ctx = context(&self.snapshot, margins);
-        match self
-            .extensions
-            .open(&path, &ctx, &self.handle, wake, &columns)
-        {
+        let interpreter = self.extension_interpreter(&path);
+        match self.extensions.open(
+            &path,
+            interpreter.as_deref(),
+            &ctx,
+            &self.handle,
+            wake,
+            &columns,
+        ) {
             Ok(id) => self.extensions.bring_to_front(id),
             Err(text) => self.fail(text),
         }

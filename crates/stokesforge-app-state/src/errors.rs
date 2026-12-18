@@ -350,6 +350,7 @@ pub mod session {
 /// Errors of the write of an extension's result (#616, `stokesforge-session`).
 pub mod extension {
     use stokesforge_extensions::client::DeclareError;
+    use stokesforge_extensions::host::SetupFailure;
     use stokesforge_extensions::launch::LaunchError;
     use stokesforge_extensions::ui::{DescribeError, InvalidReason};
     use stokesforge_session::{ExtensionWriteError, NotWritableReason};
@@ -395,6 +396,14 @@ pub mod extension {
                 "error-extension-launch",
                 cause = super::io::error_message(source)
             ),
+        }
+    }
+
+    /// The sentence of a [`SetupFailure`] (no process could be prepared, #641).
+    pub fn setup_failure_message(failure: &SetupFailure) -> String {
+        match failure {
+            SetupFailure::Packages(_) => tr!("error-extension-setup-packages"),
+            SetupFailure::Interpreter(_) => tr!("error-extension-setup-interpreter"),
         }
     }
 
@@ -559,6 +568,12 @@ pub mod extension {
             ];
             for error in &launch {
                 crate::errors::tests_support::check(error, &launch_message(error));
+            }
+            for failure in [
+                SetupFailure::Packages("uv failed".into()),
+                SetupFailure::Interpreter("too old".into()),
+            ] {
+                crate::errors::tests_support::check(&failure, &setup_failure_message(&failure));
             }
             for kind in [
                 "tool_error",

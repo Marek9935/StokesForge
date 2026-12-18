@@ -1524,12 +1524,29 @@ interpreter the user picked.
    (`$XDG_DATA_HOME/stokesforge`, `~/.local/share/stokesforge/python` on
    Linux). Never the home root.
 5. **Starting does not block.** `UvStarter::start` returns at once with the
-   status `Starting` (`Host::start_deferred`); the preparation runs on a thread
-   of its own and can take minutes on first use. Any failure (no uv, no
-   network, an unknown package, a broken block, a Python that cannot start)
-   ends the host as crashed, with the reason and uv's own output in the log of
-   the extension (uv's output, then the child's). No new text: the panel shows
-   its existing "Starting…" then the stopped state with Open Log.
+   status `Preparing` (`Host::start_deferred`; `Starting` follows once the
+   environment is ready and the child is launched, then `Ready` at its hello);
+   the preparation runs on a thread of its own and can take minutes on first
+   use. Any failure (no uv, no network, an unknown package, a broken block)
+   ends the host as `SetupFailed(SetupFailure::Packages)`, with the reason and
+   uv's own output in the log of the extension; a child that dies later is
+   `Crashed`. The panel says "Preparing Python…", then for a setup failure
+   "The Python packages could not be installed" (red, with Open Log), and
+   "The extension stopped" for a crash (#641). The console's first run reads
+   "Preparing Python…" in the status bar until Python is ready, then
+   "Running script…"; its failure sentence is the same one.
+   **User-picked interpreter (#641, no interface yet).** The preferences keep
+   an optional absolute interpreter per extension file
+   (`extension_interpreters`, keyed like `confirmed_extensions`; set, reset and
+   read through `AppState::{set,reset,}_extension_interpreter`). Such a start
+   (`ProcessStarter::start_with_interpreter`) runs no uv and ignores the
+   PEP 723 block (the user manages the packages): `check_interpreter` runs the
+   interpreter once (`-I`, Python 3.11 or later, numpy importable), a failure is
+   `SetupFailure::Interpreter` ("This Python cannot run extensions: it needs
+   Python 3.11 or later with numpy", detail in the log), then
+   `Launcher::python_child` as usual. Never `PATH`; a relative path is refused.
+   The confirmation question of the first open adds "It installs: <packages>"
+   when the file's block declares dependencies.
    A second open of the same extension rebuilds nothing (uv's cache: the log
    says `Using script environment`).
 

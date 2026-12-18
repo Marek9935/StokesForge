@@ -227,6 +227,34 @@ pub fn merged_block(source: &str) -> Result<String, BlockError> {
     Ok(render_block(&requires, &dependencies))
 }
 
+/// The dependencies the PEP 723 block of `source` declares, as written, in
+/// order (#641: the confirmation before a first open lists them). Empty
+/// without a block, without dependencies, or when the block is invalid (the
+/// failure then shows when the environment is built). Nothing is added: numpy,
+/// which the merged block always gets, is listed only if the file writes it.
+pub fn declared_dependencies(source: &str) -> Vec<String> {
+    let Ok(Some(text)) = block_text(source) else {
+        return Vec::new();
+    };
+    let Ok(table) = text.parse::<toml::Table>() else {
+        return Vec::new();
+    };
+    if !matches!(
+        table.get("requires-python"),
+        None | Some(toml::Value::String(_))
+    ) {
+        return Vec::new();
+    }
+    match table.get("dependencies") {
+        Some(toml::Value::Array(items)) => items
+            .iter()
+            .map(|item| item.as_str().map(String::from))
+            .collect::<Option<Vec<_>>>()
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
 /// A TOML basic string (JSON escapes are valid TOML ones).
 fn quoted(text: &str) -> String {
     serde_json::Value::from(text).to_string()
@@ -658,6 +686,65 @@ impl UvEnvironment {
     }
 }
 
+/// The oldest Python an extension runs in (the child and the protocol need it).
+pub const MIN_PYTHON: (u32, u32) = (3, 11);
+
+/// Checks that `python`, an interpreter the user picked (#641), can run an
+/// extension: an absolute path, Python 3.11 or later, numpy importable. It is
+/// run once (`-I`, a few lines of Python), its output **appended** to `log`.
+/// The error is raw English; the application phrases the kind.
+pub fn check_interpreter(python: &Path, log: &Path, cancel: &Cancel) -> Result<(), String> {
+    if !python.is_absolute() {
+        return Err(format!(
+            "the interpreter {} is not an absolute path",
+            python.display()
+        ));
+    }
+    if cancel.is_cancelled() {
+        return Err(CANCELLED.into());
+    }
+    let mut note = append_to(log)?;
+    let _ = writeln!(
+        note,
+        "[stokesforge] checking the interpreter {}",
+        python.display()
+    );
+    drop(note);
+    let probe = format!(
+        "import sys\nif sys.version_info < ({}, {}):\n    sys.exit('Python ' + sys.version.split()[0] + ' is too old')\nimport numpy\n",
+        MIN_PYTHON.0, MIN_PYTHON.1
+    );
+    let mut command = Command::new(python);
+    command
+        .args(["-I", "-B", "-c", &probe])
+        .stdin(Stdio::null())
+        .stdout(append_to(log)?)
+        .stderr(append_to(log)?);
+    let mut child = crate::launch::spawn_tied(command)
+        .map_err(|err| format!("cannot start {}: {err}", python.display()))?;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(status)) => {
+                return Err(format!(
+                "{} cannot run extensions ({status}): it needs Python {}.{} or later with numpy",
+                python.display(),
+                MIN_PYTHON.0,
+                MIN_PYTHON.1
+            ))
+            }
+            Ok(None) => {}
+            Err(err) => return Err(format!("cannot wait for {}: {err}", python.display())),
+        }
+        if cancel.is_cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(CANCELLED.into());
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
 /// The reason of a preparation ended by [`Cancel`].
 const CANCELLED: &str = "the preparation was cancelled";
 
@@ -766,6 +853,17 @@ mod tests {
         }
         let near = "# /// script\n# dependencies = [\"numpy-financial\"]\n# ///\n";
         assert_eq!(deps(&merged_block(near).unwrap()).len(), 2);
+    }
+
+    #[test]
+    fn the_declared_dependencies_are_listed_as_written() {
+        assert_eq!(
+            declared_dependencies(BLOCK),
+            vec!["scipy>=1.10".to_string(), "Requests".to_string()]
+        );
+        assert!(declared_dependencies("import x\n").is_empty());
+        assert!(declared_dependencies("# /// script\n# dependencies = [\n# ///\n").is_empty());
+        assert!(declared_dependencies("# /// script\n# dependencies = [1]\n# ///\n").is_empty());
     }
 
     #[test]

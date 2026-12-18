@@ -126,11 +126,11 @@ fn a_uv_on_the_path_is_never_run_by_the_uv_starter() {
     let starter = UvStarter::new(None, dir.path().join("data"), dir.path().join("logs"));
     let process = starter.start(&file, Arc::new(|| {})).unwrap();
     let deadline = Instant::now() + Duration::from_secs(60);
-    while matches!(process.status(), Status::Starting) {
+    while matches!(process.status(), Status::Preparing | Status::Starting) {
         assert!(Instant::now() < deadline, "the start never ended");
         std::thread::sleep(Duration::from_millis(20));
     }
-    assert!(matches!(process.status(), Status::Crashed(_)));
+    assert!(matches!(process.status(), Status::SetupFailed(_)));
     let log = std::fs::read_to_string(starter.log_path(&file).unwrap()).unwrap();
     assert!(log.contains("uv was not found"), "log: {log}");
     assert!(!marker.exists(), "a program found through PATH was run");

@@ -26,7 +26,7 @@ use stokesforge_core::{
     ValueBlock,
 };
 use stokesforge_extensions::fake::{FakeProcess, FakeReply, FakeStarter};
-use stokesforge_extensions::host::{Job, OutputData, Status};
+use stokesforge_extensions::host::{Job, OutputData, SetupFailure, Status};
 use stokesforge_extensions::message::Purpose;
 use stokesforge_extensions::process::ExtensionProcess;
 use stokesforge_extensions::ui::UiDescription;
@@ -1543,4 +1543,172 @@ fn the_first_drag_of_a_reopened_extension_previews_on_the_curve_on_screen() {
         Some(scaled(7.0)),
         "the preview takes the place of the curve that is on screen"
     );
+}
+
+// -- #641: what the panel says while Python is prepared, and when it fails ----
+
+fn status_of(fx: &mut Fx, id: ExtensionId) -> (String, StatusTone) {
+    fx.state.poll_extensions();
+    let view = fx.state.extension_view(id).expect("view");
+    (view.status.text, view.status.tone)
+}
+
+#[test]
+fn the_panel_says_preparing_python_then_the_usual_statuses() {
+    let mut fx = fixture();
+    let id = fx.open();
+    fx.process().set_status(Status::Preparing);
+    assert_eq!(
+        status_of(&mut fx, id),
+        ("Preparing Python…".to_string(), StatusTone::Plain)
+    );
+    fx.process().set_status(Status::Starting);
+    assert_eq!(status_of(&mut fx, id).0, "Starting…");
+    fx.process().set_status(Status::Ready);
+    assert_eq!(status_of(&mut fx, id).0, "Ready");
+}
+
+#[test]
+fn a_failed_preparation_says_the_packages_could_not_be_installed() {
+    let mut fx = fixture();
+    let id = fx.open();
+    fx.process()
+        .set_status(Status::SetupFailed(SetupFailure::Packages("uv".into())));
+    assert_eq!(
+        status_of(&mut fx, id),
+        (
+            "The Python packages could not be installed".to_string(),
+            StatusTone::Error
+        )
+    );
+    // The log stays reachable from the panel.
+    assert!(fx
+        .state
+        .extension_view(id)
+        .expect("view")
+        .log_path
+        .is_some());
+}
+
+#[test]
+fn a_crash_keeps_its_own_sentence() {
+    let mut fx = fixture();
+    let id = fx.open();
+    fx.process().crash("the child died");
+    assert_eq!(
+        status_of(&mut fx, id),
+        ("The extension stopped".to_string(), StatusTone::Error)
+    );
+}
+
+#[test]
+fn an_interpreter_that_cannot_run_extensions_has_its_own_sentence() {
+    let mut fx = fixture();
+    let id = fx.open();
+    fx.process()
+        .set_status(Status::SetupFailed(SetupFailure::Interpreter("old".into())));
+    assert_eq!(
+        status_of(&mut fx, id),
+        (
+            "This Python cannot run extensions: it needs Python 3.11 or later with numpy"
+                .to_string(),
+            StatusTone::Error
+        )
+    );
+}
+
+fn trust_question_of(source: &str) -> Option<String> {
+    let _language = i18n::test_language(Language::English);
+    let dir = tempfile::tempdir().expect("dir");
+    let (project, sheet, _, _, _) = project();
+    let session = Session::spawn(project, None).expect("session");
+    let file = dir.path().join("fresh.py");
+    std::fs::write(&file, source).expect("file");
+    let mut state = AppState::new_with_preferences(
+        session.handle(),
+        String::new(),
+        Preferences::load_from(Some(dir.path().join("preferences.json"))),
+    )
+    .expect("state");
+    state.set_extension_starter(FakeStarter::new());
+    state.dispatch(Action::ExtensionOpen {
+        path: file,
+        sheet: Some(sheet),
+    });
+    state
+        .extension_trust_question()
+        .expect("a question")
+        .installs
+}
+
+#[test]
+fn the_first_open_question_lists_what_the_file_installs() {
+    assert_eq!(
+        trust_question_of(
+            "# /// script\n# dependencies = [\"scipy>=1.10\", \"Requests\"]\n# ///\nx = 1\n"
+        ),
+        Some("It installs: scipy>=1.10, Requests".to_string())
+    );
+    // No block, an empty list, an invalid block: the plain question.
+    assert_eq!(trust_question_of("x = 1\n"), None);
+    assert_eq!(
+        trust_question_of("# /// script\n# dependencies = []\n# ///\n"),
+        None
+    );
+    assert_eq!(
+        trust_question_of("# /// script\n# dependencies = [oops\n# ///\n"),
+        None
+    );
+}
+
+#[test]
+fn a_picked_interpreter_is_remembered_per_file_and_used_by_the_next_start() {
+    let mut fx = fixture();
+    let python = Path::new("/opt/py/bin/python3");
+    // Absolute path only.
+    let refused = fx
+        .state
+        .set_extension_interpreter(&fx.file.clone(), Path::new("python3"));
+    assert!(refused.is_err());
+    assert_eq!(fx.state.extension_interpreter(&fx.file), None);
+
+    fx.state
+        .set_extension_interpreter(&fx.file.clone(), python)
+        .expect("saved");
+    assert_eq!(
+        fx.state.extension_interpreter(&fx.file),
+        Some(python.to_path_buf())
+    );
+    // Written under the canonical path, like the confirmations, and read back.
+    let again = Preferences::load_from(Some(fx.dir.path().join("preferences.json")));
+    assert_eq!(
+        again.extension_interpreter(&confirmation_key(&fx.file)),
+        Some(python)
+    );
+    // Another file keeps the default.
+    let other = fx.dir.path().join("extensions").join("other.py");
+    assert_eq!(fx.state.extension_interpreter(&other), None);
+
+    let id = fx.open();
+    assert_eq!(fx.starter.starts(), 1);
+    assert_eq!(
+        fx.starter.interpreters(),
+        vec![(fx.file.clone(), python.to_path_buf())]
+    );
+    // A restart uses it too.
+    fx.process().crash("gone");
+    fx.state.poll_extensions();
+    fx.state.dispatch(Action::ExtensionRestart(id));
+    assert_eq!(fx.starter.interpreters().len(), 2);
+
+    // Reset: the default environment again.
+    fx.state
+        .reset_extension_interpreter(&fx.file.clone())
+        .expect("reset");
+    assert_eq!(fx.state.extension_interpreter(&fx.file), None);
+    fx.state.dispatch(Action::ExtensionStop(id));
+    fx.state.dispatch(Action::ExtensionClose(id));
+    fx.open();
+    assert_eq!(fx.starter.interpreters().len(), 2, "no interpreter given");
+    assert_eq!(fx.starter.starts(), 3);
 }

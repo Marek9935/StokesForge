@@ -14,7 +14,7 @@ Choose **Extensions** in the menu bar. The menu lists the Python files of the ex
 
 When the folder holds no Python file, the menu shows **No extensions**, greyed out; the tooltip says where to put the files.
 
-The first time you open a file, StokesForge asks "Open Extension": the file is a Python file that runs on this computer. Click **Open** only if you trust where it comes from. The question is not asked again for that file. If you opened the extension while columns were selected in a worksheet, they become its data.
+The first time you open a file, StokesForge asks "Open Extension": the file is a Python file that runs on this computer. Click **Open** only if you trust where it comes from. When the file lists packages in its header (see below), the question adds a line "It installs:" followed by their names. The question is not asked again for that file. If you opened the extension while columns were selected in a worksheet, they become its data.
 
 Opening the same file twice brings its window to the front.
 
@@ -82,5 +82,5 @@ def smooth(settings, y):
 - Without such a block, the extension gets numpy and scipy. With a block, numpy is always added: StokesForge needs it.
 - `requires-python` says which Python versions are accepted; leave it out for `>=3.12`.
 - Write the block as it is shown: the lines start with `# `, the first is exactly `# /// script` and the last is `# ///`. A file with two blocks, or a block that is never closed, does not start.
-- The first time an extension is opened (or after you change its list), StokesForge prepares its Python. Python, numpy and scipy come with StokesForge, so an extension that needs nothing else starts in a few seconds without an internet connection. A package named in the header of the extension, other than numpy and scipy, is downloaded once, which needs an internet connection and can take a few minutes. The panel shows **Starting…** meanwhile. The next openings are immediate.
-- If the download fails (no connection, a package name that does not exist), the panel stops; **Open Log** shows what the installer said.
+- The first time an extension is opened (or after you change its list), StokesForge prepares its Python. Python, numpy and scipy come with StokesForge, so an extension that needs nothing else starts in a few seconds without an internet connection. A package named in the header of the extension, other than numpy and scipy, is downloaded once, which needs an internet connection and can take a few minutes. The panel shows **Preparing Python…** meanwhile, then **Starting…** for a moment. The next openings are immediate.
+- If the download fails (no connection, a package name that does not exist), the panel turns red and says "The Python packages could not be installed"; **Open Log** shows what the installer said. An extension that crashes later says "The extension stopped" instead.
