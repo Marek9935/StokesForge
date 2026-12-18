@@ -489,12 +489,18 @@ jobs:
             ~/.cargo/bin/cargo-deny.exe
             ~/.cargo/bin/cargo-about.exe
           key: outils-licences-windows-${{ hashFiles('scripts/licenses-tools.env') }}
+      # Without that cache (a `feature/**` push with `[ci windows]`, #647), the
+      # `~/.cargo/bin` that rust-cache restores may already hold the tools, which
+      # a plain `cargo install` refuses: keep a binary of the right version,
+      # replace any other.
       - name: License tools
         if: steps.outils.outputs.cache-hit != 'true'
         run: |
           source scripts/licenses-tools.env
-          cargo install cargo-deny --locked --version "$CARGO_DENY_VERSION"
-          cargo install cargo-about --locked --features cli --version "$CARGO_ABOUT_VERSION"
+          cargo deny --version 2>/dev/null | grep -qF " $CARGO_DENY_VERSION" ||
+            cargo install --force cargo-deny --locked --version "$CARGO_DENY_VERSION"
+          cargo about --version 2>/dev/null | grep -qF " $CARGO_ABOUT_VERSION" ||
+            cargo install --force cargo-about --locked --features cli --version "$CARGO_ABOUT_VERSION"
       # Inno Setup 6: already on the image, otherwise installed by Chocolatey.
       - name: Inno Setup
         run: |

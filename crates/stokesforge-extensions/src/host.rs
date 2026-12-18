@@ -296,12 +296,22 @@ impl Shared {
         });
     }
 
-    /// Ends the session as crashed (unless it was stopped): empties the
-    /// mailbox, kills and reaps the process, wakes the UI.
+    /// Ends the session as crashed (unless it was stopped): kills and reaps the
+    /// process, empties the mailbox, wakes the UI. The process is reaped
+    /// before `Crashed` is published, so whoever sees the crash also sees the
+    /// process gone (#647: a poll between the two flaked on Windows, where the
+    /// kill takes longer).
     fn crash(&self, reason: String) {
+        let over = |state: &State| {
+            state.stopping || matches!(state.status, Status::Crashed(_) | Status::Stopped)
+        };
+        if over(&lock(&self.state)) {
+            return;
+        }
+        self.kill_and_reap();
         {
             let mut state = lock(&self.state);
-            if state.stopping || matches!(state.status, Status::Crashed(_) | Status::Stopped) {
+            if over(&state) {
                 return;
             }
             state.status = Status::Crashed(reason);
@@ -309,7 +319,6 @@ impl Shared {
             state.in_flight = None;
         }
         self.changed.notify_all();
-        self.kill_and_reap();
         (self.wake)();
     }
 
