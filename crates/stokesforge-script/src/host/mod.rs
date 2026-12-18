@@ -1,6 +1,6 @@
 //! Scripts that run **out of process** (#639).
 //!
-//! [`ScriptEngine`] keeps the public shape of the embedded engine (`spawn`,
+//! [`ScriptEngine`] has this public shape (`spawn`,
 //! `run`, `run_file`, `interrupt`, `is_running`, `shutdown`, the `set_*`
 //! methods), but the Python runs in a **child process**: the interpreter the
 //! extensions use (uv-managed, see `stokesforge_extensions::environment`),
@@ -35,6 +35,4 @@ mod ops_values;
 
 pub use engine::{ScriptEngine, ScriptPython};
 pub use error::ScriptError;
-#[cfg(feature = "python")]
-pub(crate) use ops_surface::COLUMN_META_FIELDS;
 pub use ops_surface::PYST_API_VERSION;

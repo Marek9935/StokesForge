@@ -3,7 +3,7 @@
 //! # One write group per run, kept on the host
 //!
 //! The context ([`crate::context::ScriptContext`]) opens an exclusive macro at the
-//! first mutation, like the embedded engine did. A read-only run leaves the
+//! first mutation. A read-only run leaves the
 //! session available. When the runner says `done`, the group is committed or
 //! aborted (exception, Stop requested). **New**: if the process ends in the
 //! middle of a run (it crashed, was killed, `os._exit`), the group is aborted:

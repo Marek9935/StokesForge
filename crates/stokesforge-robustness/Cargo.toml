@@ -9,13 +9,6 @@ description = "Robustness bench: failure reproductions and non-regression guards
 [lints]
 workspace = true
 
-[features]
-default = []
-# No longer gates anything: the script batteries (`b7`, `b9`) run on the
-# out-of-process engine in every build (#639). Declared until the scripts and CI
-# that name it are updated (lot L5).
-python = []
-
 [dependencies]
 stokesforge-analysis = { path = "../stokesforge-analysis" }
 stokesforge-core = { path = "../stokesforge-core" }

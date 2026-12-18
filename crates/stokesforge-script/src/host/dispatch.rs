@@ -3,7 +3,7 @@
 //!
 //! One `match` on the operation name, and one decoder of the arguments per
 //! operation. Every operation runs **on the engine thread**, with nothing
-//! Python around: the bridge functions are the ones the embedded engine used.
+//! Python around: the bridge functions are plain Rust.
 //!
 //! # The table lot L3 fills
 //!

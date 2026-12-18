@@ -9,18 +9,13 @@
 //! column: its following writes do not refuse themselves.
 //!
 //! The logic is plain Rust over the host context, served to the out-of-process
-//! runner by `host/ops/surface.rs` (#639); only the thin wrappers at the end of
-//! the functions are PyO3 (feature `python`, removed with the embedded engine).
+//! runner by `host/ops/surface.rs` (#639).
 
 use stokesforge_commands::Command;
 use stokesforge_core::{same_name_ignoring_case, ColumnType, NodeCopy, NodeId};
 
 use crate::bridge::{self, HostError};
 use crate::context::ScriptContext;
-#[cfg(feature = "python")]
-use crate::surface::{to_py_error, Handle};
-#[cfg(feature = "python")]
-use pyo3::prelude::*;
 
 /// The columns of worksheet `sheet` (the ones that rows touch).
 fn sheet_columns(
@@ -227,152 +222,3 @@ pub(crate) fn set_note_text(
 ) -> Result<(), HostError> {
     bridge::mutate_node(context, id, epoch, Command::SetNoteText { id, text })
 }
-
-/// The PyO3 wrappers of the embedded engine (removed with it, #639).
-#[cfg(feature = "python")]
-mod embedded {
-    use super::*;
-    use crate::engine;
-
-    fn row_count_ok(count: usize) -> PyResult<()> {
-        check_row_count(count).map_err(to_py_error)
-    }
-
-    /// Inserts `count` empty rows (one by default) at row `at` (0 = at the top)
-    /// of the worksheet: all its columns of at least `at` rows grow, the following
-    /// cells move down. An `at` equal to the worksheet's row count appends at the
-    /// end; a column shorter than `at` is not touched. Undoable with
-    /// `pyst.undo()`.
-    ///
-    /// Raises `InvalidValueError` for a handle that is not a worksheet, an
-    /// `at` past the last row or a total above the model's cap;
-    /// `BrokenReferenceError` for a stale handle.
-    #[pyfunction]
-    #[pyo3(signature = (worksheet, at, count=1))]
-    pub(crate) fn insert_rows(
-        py: Python<'_>,
-        worksheet: &Handle,
-        at: usize,
-        count: usize,
-    ) -> PyResult<()> {
-        let context = engine::current_context()?;
-        context.check_interrupt()?;
-        row_count_ok(count)?;
-        let (id, epoch) = (worksheet.id, worksheet.epoch);
-        py.detach(|| edit_rows(&context, id, epoch, at, count, true))
-            .map_err(to_py_error)
-    }
-
-    /// Deletes `count` rows (one by default) starting at row `at` (0 = the
-    /// first) in the worksheet's columns that have a row `at`, and moves up
-    /// what follows. Undoable with `pyst.undo()`, which returns the removed cells.
-    ///
-    /// Raises `InvalidValueError` for a handle that is not a worksheet or an
-    /// `at` past the last row; `BrokenReferenceError` for a stale handle.
-    #[pyfunction]
-    #[pyo3(signature = (worksheet, at, count=1))]
-    pub(crate) fn delete_rows(
-        py: Python<'_>,
-        worksheet: &Handle,
-        at: usize,
-        count: usize,
-    ) -> PyResult<()> {
-        let context = engine::current_context()?;
-        context.check_interrupt()?;
-        let (id, epoch) = (worksheet.id, worksheet.epoch);
-        py.detach(|| edit_rows(&context, id, epoch, at, count, false))
-            .map_err(to_py_error)
-    }
-
-    /// Changes a column's type: `'numeric'`, `'datetime'` or `'mixed'` (text
-    /// columns are `'mixed'`). **The conversion can lose values** (a text turned
-    /// into `'numeric'` does not read back); `pyst.undo()` restores type and
-    /// values. Role, unit and name stay. A formula column or a calculation output
-    /// keeps its type (#431).
-    ///
-    /// Raises `InvalidValueError` for an unknown type, a handle that is not
-    /// a column, or a formula column or calculation output (read-only column); `BrokenReferenceError` for a stale handle.
-    #[pyfunction]
-    #[pyo3(signature = (column, column_type))]
-    pub(crate) fn set_column_type(
-        py: Python<'_>,
-        column: &Handle,
-        column_type: &str,
-    ) -> PyResult<()> {
-        let context = engine::current_context()?;
-        context.check_interrupt()?;
-        let column_type = crate::surface::parse_column_type(column_type)?;
-        let (id, epoch) = (column.id, column.epoch);
-        py.detach(|| change_column_type(&context, id, epoch, column_type))
-            .map_err(to_py_error)
-    }
-
-    /// Moves an object under `parent` (folder, workbook or worksheet depending on
-    /// its kind) to position `index` among `parent`'s other children; without
-    /// `index`, last. With the same parent, it is a plain reordering.
-    /// The handle stays valid. Undoable with `pyst.undo()`.
-    ///
-    /// Raises `InvalidValueError` if `parent` does not accept this kind of object,
-    /// if the move is circular, if the name is already taken in `parent`, if
-    /// `index` is out of bounds or if the object is the root; `BrokenReferenceError`
-    /// for a stale handle.
-    #[pyfunction]
-    #[pyo3(name = "move", signature = (handle, parent, index=None))]
-    pub(crate) fn move_node(
-        py: Python<'_>,
-        handle: &Handle,
-        parent: &Handle,
-        index: Option<usize>,
-    ) -> PyResult<()> {
-        let context = engine::current_context()?;
-        context.check_interrupt()?;
-        let (id, epoch) = (handle.id, handle.epoch);
-        let parent = (parent.id, parent.epoch);
-        py.detach(|| move_under(&context, id, epoch, parent, index))
-            .map_err(to_py_error)
-    }
-
-    /// Duplicates an object (and its descendants, with new identifiers) in the same
-    /// parent and returns the copy's handle. A worksheet is copied right after
-    /// the original, other objects at the end of the parent. `name` names the copy;
-    /// without it, the first free "<name> copy N". Undoable with `pyst.undo()`.
-    ///
-    /// Raises `InvalidValueError` for the root, a refused or already taken name,
-    /// or an object the model does not copy; `BrokenReferenceError` for a stale
-    /// handle.
-    #[pyfunction]
-    #[pyo3(signature = (handle, name=None))]
-    pub(crate) fn duplicate(
-        py: Python<'_>,
-        handle: &Handle,
-        name: Option<String>,
-    ) -> PyResult<Handle> {
-        let context = engine::current_context()?;
-        context.check_interrupt()?;
-        let (id, epoch) = (handle.id, handle.epoch);
-        let created = py
-            .detach(|| duplicate_node(&context, id, epoch, name))
-            .map_err(to_py_error)?;
-        Ok(Handle { id: created, epoch })
-    }
-
-    /// Replaces a note's text (`text` is the whole text, line breaks
-    /// included). Undoable with `pyst.undo()`.
-    ///
-    /// Raises `InvalidValueError` if the handle is not a note;
-    /// `BrokenReferenceError` for a stale handle.
-    #[pyfunction]
-    #[pyo3(signature = (note, text))]
-    pub(crate) fn set_note(py: Python<'_>, note: &Handle, text: String) -> PyResult<()> {
-        let context = engine::current_context()?;
-        context.check_interrupt()?;
-        let (id, epoch) = (note.id, note.epoch);
-        py.detach(|| set_note_text(&context, id, epoch, text))
-            .map_err(to_py_error)
-    }
-}
-
-#[cfg(feature = "python")]
-pub(crate) use embedded::{
-    delete_rows, duplicate, insert_rows, move_node, set_column_type, set_note,
-};

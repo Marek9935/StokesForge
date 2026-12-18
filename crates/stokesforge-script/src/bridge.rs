@@ -1,9 +1,6 @@
 //! The **host** side of the `pyst` surface: navigation, metadata, column
-//! reading and writing, undo, all of it **without ever touching the GIL**.
-//!
-//! This whole module runs inside a `Python::detach`, that is, with the GIL
-//! released. Nothing here names a PyO3 type: this is what lets the `Ungil` marker
-//! check at compile time that no GIL-bound value crosses the wait for the actor.
+//! reading and writing, undo, all of it plain Rust: nothing here names a Python
+//! object (the scripts run in another process, invariant 9).
 //!
 //! # Path resolution is no longer rewritten here
 //!
@@ -426,11 +423,6 @@ pub(crate) fn save(context: &ScriptContext, path: Option<&Path>) -> Result<(), H
     }
     Ok(())
 }
-
-/// Default PNG rasterization factor of `pyst.export_graph`: the
-/// application's (`DEFAULT_PNG_EXPORT_SCALE` of `stokesforge-app-state`, which this
-/// crate cannot read).
-pub(crate) const DEFAULT_PNG_SCALE: f32 = 4.0;
 
 /// `pyst.export_graph`: the same rendering as the application's export (size
 /// of the figure, default fonts, Typst), the format coming from the extension.

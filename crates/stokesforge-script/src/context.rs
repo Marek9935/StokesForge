@@ -1,8 +1,8 @@
 //! What a script run needs on the **host** side: the session, the flags shared
 //! with the client threads, the script's write group and the read-version table.
 //!
-//! No Python here, no PyO3 type: the same context serves the out-of-process
-//! runner ([`crate::host`]) and, until it is removed, the embedded engine.
+//! No Python here: the context serves the out-of-process runner
+//! ([`crate::host`]).
 //!
 //! The context lives as long as the engine: the read-version table survives from
 //! one console input to the next (#312).
@@ -36,9 +36,6 @@ pub(crate) struct Shared {
     /// script. An interruption message carries the number it targeted and strikes
     /// no other script.
     pub(crate) generation: AtomicU64,
-    /// Python identifier (`threading.get_ident()`) of the script thread, `0` until
-    /// the interpreter has started.
-    pub(crate) py_thread_ident: AtomicU64,
     /// Current project path, for `pyst.save()`: set by the host
     /// (`ScriptEngine::set_project_path`) and updated by `pyst.save_as`.
     /// Pure Rust data; the session itself knows no path.

@@ -8,12 +8,6 @@ description = "Headless binary: imports files and runs Python scripts in a sessi
 [lints]
 workspace = true
 
-[features]
-default = []
-# Scripts run on every build now (out of process, #639); the feature stays
-# declared, empty, until the scripts and CI that name it are updated (lot L5).
-python = []
-
 [dependencies]
 stokesforge-session = { path = "../stokesforge-session" }
 stokesforge-script = { path = "../stokesforge-script" }

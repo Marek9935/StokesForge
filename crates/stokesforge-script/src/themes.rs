@@ -21,10 +21,6 @@
 //! changes nothing writes nothing. Scripts never take a default theme, the
 //! application's recent-theme order and use counters are not touched.
 
-#[cfg(feature = "python")]
-use pyo3::prelude::*;
-#[cfg(feature = "python")]
-use pyo3::types::{PyAny, PyDict, PyList, PyString};
 use stokesforge_core::{NodeId, Tree};
 use stokesforge_plot::{
     builtin_themes, default_theme_families, same_theme_name, GraphTheme, ThemeFamilies,
@@ -35,8 +31,6 @@ use stokesforge_session::Snapshot;
 
 use crate::bridge::{self, HostError};
 use crate::context::ScriptContext;
-#[cfg(feature = "python")]
-use crate::surface::{to_py_error, Handle};
 
 /// Longest theme name a call accepts, in characters (a stored name is at most
 /// [`stokesforge_plot::MAX_THEME_NAME_CHARS`] long; the rest is room for a
@@ -461,106 +455,4 @@ pub(crate) fn list_native(context: &ScriptContext) -> Result<Vec<ThemeInfo>, Hos
             modified: entry.modified,
         })
         .collect())
-}
-
-/// Applies the graph theme `theme` to `graph`, in the script's undoable group.
-///
-/// `theme` is a built-in theme (its key, `'publication-wide'`, or its name in
-/// any language of the application, `'Publication Wide'`, `'Publication
-/// large'`), a user theme of this machine or a theme of the project, by name.
-/// Case and extra spaces are ignored; a `builtin:`, `user:` or `project:`
-/// prefix restricts the source. A built-in the user modified applies modified.
-///
-/// `families` names the families to copy (`'background'`, `'texts'`,
-/// `'title-fonts'`, `'axes'`, `'axis-ranges'`, `'size-and-page'`, `'legend'`,
-/// `'curves'`, `'color-bar'`; `'title_fonts'` works too, and so do the names
-/// the Apply Theme window shows, in English or French whatever the interface
-/// language: `'Curves'`, `'Courbes'`, `'Size'`). `'style'` is the six style
-/// parts, like the Style box. Left out, it is every family but the texts and the axis ranges, as for
-/// the default theme of new graphs; an empty list is refused.
-/// `add_missing_layers=True` adds empty layers up to the theme's count.
-///
-/// A script that names a user theme is not portable: user themes stay on one
-/// machine and the command line does not know them. A project theme travels
-/// with the project; a built-in may have been modified on a machine. The robust
-/// script draws its own style and uses no theme.
-///
-/// When several themes answer to the name, the project's wins over the user's,
-/// which wins over the built-in, and a `UserWarning` names the theme applied and
-/// the ones ignored (`user:Fig A`); a prefix settles it.
-///
-/// Raises `UnknownThemeError` for a name no theme answers to, `InvalidValueError` for a bad family or a handle that is not a
-/// graph, `BrokenReferenceError` for a stale handle.
-#[cfg(feature = "python")]
-#[pyfunction]
-#[pyo3(signature = (graph, theme, *, families=None, add_missing_layers=false))]
-pub(crate) fn apply_theme(
-    py: Python<'_>,
-    graph: &Handle,
-    theme: &str,
-    families: Option<&Bound<'_, PyAny>>,
-    add_missing_layers: bool,
-) -> PyResult<()> {
-    let context = crate::engine::current_context()?;
-    context.check_interrupt()?;
-    let names = families.map(family_names).transpose()?;
-    let library = context.theme_library();
-    let families = parse_families(names.as_deref(), library.as_deref()).map_err(to_py_error)?;
-    let (id, epoch) = (graph.id, graph.epoch);
-    let warning = py
-        .detach(|| apply_native(&context, id, epoch, theme, families, add_missing_layers))
-        .map_err(to_py_error)?;
-    if let Some(message) = warning {
-        warn(py, &message)?;
-    }
-    Ok(())
-}
-
-/// A `UserWarning` that shows every time, even from the same line of a loop
-/// (`warn_explicit` with no registry skips the "once per place" filter); it
-/// lands in the script's stderr, so the console shows it. A script that turns
-/// warnings into errors gets the exception, as with any warning.
-#[cfg(feature = "python")]
-fn warn(py: Python<'_>, message: &str) -> PyResult<()> {
-    let category = py.get_type::<pyo3::exceptions::PyUserWarning>();
-    py.import("warnings")?.call_method1(
-        "warn_explicit",
-        (message, category, "<pyst.apply_theme>", 1),
-    )?;
-    Ok(())
-}
-
-/// The names of a `families` argument: a list or tuple of strings.
-#[cfg(feature = "python")]
-fn family_names(value: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
-    let refused = || {
-        crate::graph::invalid("families is a list of family names, for example ['curves', 'axes']")
-    };
-    if value.is_instance_of::<PyString>() {
-        return Err(refused());
-    }
-    value.extract::<Vec<String>>().map_err(|_| refused())
-}
-
-/// The themes a script can name, as a list of dictionaries: `name`, `key` (the
-/// stable reference, `builtin:<key>` or `user:<id>` or `project:<name>`, which
-/// `apply_theme` accepts), `source` (`'builtin'`, `'user'` or `'project'`) and
-/// `modified` (a built-in the user changed). Built-ins first, then the user's,
-/// then the project's. From the command line no user theme is listed.
-#[cfg(feature = "python")]
-#[pyfunction]
-pub(crate) fn themes(py: Python<'_>) -> PyResult<Bound<'_, PyList>> {
-    let context = crate::engine::current_context()?;
-    context.check_interrupt()?;
-    let infos = py.detach(|| list_native(&context)).map_err(to_py_error)?;
-    let list = PyList::empty(py);
-    for info in infos {
-        let item = PyDict::new(py);
-        item.set_item("name", info.name)?;
-        item.set_item("key", info.key)?;
-        item.set_item("source", info.source)?;
-        item.set_item("modified", info.modified)?;
-        list.append(item)?;
-    }
-    Ok(list)
 }
