@@ -933,6 +933,64 @@ impl Tree {
             .ok_or_else(|| CoreError::Path(format!("column not found: {}", format_path(path))))
     }
 
+    /// Canonical rooted path of a node (`/Folder/[Book1]Sheet1!B`); what
+    /// `Project::path_of` returns. Lives here so a holder of the `Tree` alone
+    /// (the interface) names a column the same way.
+    pub fn path_of(&self, id: NodeId) -> CoreResult<String> {
+        let node = self.get(id)?;
+        let path = match node.kind() {
+            NodeKind::Folder { .. } => {
+                let mut folders = self.folder_names_above(id)?;
+                if id != self.root() {
+                    folders.push(node.name().to_string());
+                }
+                ObjectPath {
+                    folders,
+                    rooted: true,
+                    ..Default::default()
+                }
+            }
+            NodeKind::Workbook { .. }
+            | NodeKind::Graph { .. }
+            | NodeKind::Matrix { .. }
+            | NodeKind::Note { .. }
+            | NodeKind::ScriptSettings { .. }
+            | NodeKind::Unknown(_) => ObjectPath {
+                folders: self.folder_names_above(id)?,
+                window: Some(node.name().to_string()),
+                rooted: true,
+                ..Default::default()
+            },
+            NodeKind::Worksheet { .. } => {
+                let book = self.required_parent_of(id)?;
+                ObjectPath {
+                    folders: self.folder_names_above(book)?,
+                    window: Some(self.get(book)?.name().to_string()),
+                    sheet: Some(node.name().to_string()),
+                    rooted: true,
+                    ..Default::default()
+                }
+            }
+            NodeKind::Column(_) => {
+                let sheet = self.required_parent_of(id)?;
+                let book = self.required_parent_of(sheet)?;
+                ObjectPath {
+                    folders: self.folder_names_above(book)?,
+                    window: Some(self.get(book)?.name().to_string()),
+                    sheet: Some(self.get(sheet)?.name().to_string()),
+                    column: Some(node.name().to_string()),
+                    rooted: true,
+                }
+            }
+        };
+        Ok(format_path(&path))
+    }
+
+    fn required_parent_of(&self, id: NodeId) -> CoreResult<NodeId> {
+        self.parent(id)?
+            .ok_or_else(|| CoreError::Structure(format!("{id} has no parent")))
+    }
+
     /// Names of the folders above `id`, from the root (excluded) towards `id`.
     ///
     /// Serves both sides of the path: resolution uses it to check a

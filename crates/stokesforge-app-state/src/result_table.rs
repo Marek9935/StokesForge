@@ -382,7 +382,7 @@ pub fn operation_input_lines(
         })
         .collect();
     if let Some(aux) = aux {
-        let reference = crate::analysis::reference_label(tree, aux);
+        let reference = crate::analysis::reference_label(tree, aux, series);
         lines.push(tr!(
             "analysis-reference-line",
             reference = reference.as_str()

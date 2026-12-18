@@ -3,7 +3,7 @@
 //!
 //! Every test mutates process-global interpreter state (`sys.path`,
 //! `sys.modules`), so they take one exclusive lock and run one after the other.
-#![cfg(feature = "python")]
+mod common;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -12,14 +12,14 @@ use std::time::{Duration, Instant};
 
 use stokesforge_commands::Command;
 use stokesforge_core::{Column, NodeId, Project, ValueBlock};
-use stokesforge_python::interpreter::{self, EmbeddedPython};
-use stokesforge_script::{ScriptEngine, ScriptError, ScriptOutcome};
+use stokesforge_script::host::ScriptError;
+use stokesforge_script::ScriptOutcome;
 use stokesforge_session::{Session, SessionHandle};
 
 static EXCLUSIVE: Mutex<()> = Mutex::new(());
 
 struct Bench {
-    engine: Arc<ScriptEngine>,
+    engine: Arc<common::HostEngine>,
     session: SessionHandle,
     _actor: Session,
     a: NodeId,
@@ -38,13 +38,7 @@ fn exclusive_bench() -> Bench {
         .unwrap();
     let actor = Session::spawn(project, None).unwrap();
     let session = actor.handle();
-    let prefix = std::env::var_os(interpreter::HOME_ENV)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../vendor/python/extracted/python")
-        });
-    let engine =
-        Arc::new(ScriptEngine::spawn(session.clone(), EmbeddedPython::with_home(prefix)).unwrap());
+    let engine = Arc::new(common::host_engine(session.clone()));
     Bench {
         engine,
         session,
@@ -192,26 +186,26 @@ fn an_edited_helper_a_new_sibling_and_a_namespace_package_are_read_again() {
 }
 
 #[test]
-fn a_folder_above_the_embedded_prefix_keeps_numpy_and_json_identities() {
+fn a_folder_above_the_interpreter_prefix_keeps_numpy_and_json_identities() {
     let bench = exclusive_bench();
-    let root = std::fs::canonicalize(
-        std::env::var_os(interpreter::HOME_ENV)
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../vendor/python/extracted/python")
-            }),
-    )
-    .unwrap();
-    // A script directly in the parent of the embedded prefix: the folder is an
-    // ancestor of numpy and json.
+    // The purge targets `sys.prefix` of the child interpreter: the prefix of the
+    // test interpreter (`<prefix>/bin/python3`).
+    let python = common::python().unwrap();
+    let root = std::fs::canonicalize(python.parent().unwrap().parent().unwrap()).unwrap();
+    // A script directly in the parent of the prefix: the folder is an ancestor of
+    // numpy and json.
     let parent = root.parent().unwrap().to_path_buf();
     let script = parent.join(format!("stokesforge_552_probe_{}.py", std::process::id()));
-    std::fs::write(
+    if std::fs::write(
         &script,
         b"import numpy, json\nprint(id(numpy), id(json), id(numpy.core if hasattr(numpy, 'core') else numpy))\n",
     )
-    .unwrap();
+    .is_err()
+    {
+        // A read-only interpreter folder (a shared checkout): nothing to probe.
+        eprintln!("SKIPPED: {} is not writable", parent.display());
+        return;
+    }
     let first = bench.text_ok("import numpy, json\nprint(id(numpy), id(json))\n");
     let ids: Vec<String> = first.stdout.split_whitespace().map(str::to_owned).collect();
     let outcome = bench.engine.run_file(&script);
@@ -424,7 +418,6 @@ fn open_without_encoding_reads_utf8() {
 #[test]
 fn the_interpreter_runs_in_utf8_mode_and_isolated() {
     let bench = exclusive_bench();
-    bench.text_ok("pass\n");
-    assert!(interpreter::sys_flags_utf8_mode().unwrap());
-    assert!(interpreter::sys_flags_isolated().unwrap());
+    let flags = bench.text_ok("import sys\nprint(sys.flags.utf8_mode, sys.flags.isolated)\n");
+    assert_eq!(flags.stdout.trim(), "1 1");
 }

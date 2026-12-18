@@ -8,22 +8,17 @@
 //! before the first write: an unknown key or a refused value leaves nothing
 //! behind. A call that changes nothing writes nothing.
 
-use pyo3::prelude::*;
-use pyo3::types::PyDict;
 use stokesforge_core::compose::{self, FigureOffset, FrameAxis, FreeField};
 use stokesforge_core::NodeId;
 use stokesforge_plot::{
     AxisScale, AxisSpec, LayerPlacement, LegendPosition, LengthUnit, PlotSpec, SeriesAxis,
-    MAX_FIGURE_EXTENT, MAX_FRAME_SIZE, MIN_FRAME_SIZE,
 };
 use stokesforge_render_svg::SizeAxis;
 use stokesforge_session::Snapshot;
 
 use crate::bridge::{self, HostError};
-use crate::engine::{self, ScriptContext};
-use crate::graph::{axis_range, invalid, update_axis};
-use crate::graph_size::parse_unit;
-use crate::surface::{to_py_error, Handle};
+use crate::context::ScriptContext;
+use crate::graph::{axis_range, update_axis};
 
 /// The keys `set_graph` accepts, in one place: option parsing, the
 /// documentation and the surface test all start from this list.
@@ -93,35 +88,35 @@ pub(crate) const SET_GRAPH_OPTIONS: &[&str] = &[
 
 /// A length in `unit` at most as precise as this once in points: the
 /// comparison against the bounds tolerates the rounding of the conversion.
-const LENGTH_TOLERANCE: f64 = 1e-9;
+pub(crate) const LENGTH_TOLERANCE: f64 = 1e-9;
 
 /// `value` rounded up to two decimals (the least a user can type and be
 /// accepted at the bottom of a range).
-fn ceil_2(value: f64) -> f64 {
+pub(crate) fn ceil_2(value: f64) -> f64 {
     (value * 100.0 - 1e-6).ceil() / 100.0
 }
 
 /// `value` rounded down to two decimals.
-fn floor_2(value: f64) -> f64 {
+pub(crate) fn floor_2(value: f64) -> f64 {
     (value * 100.0 + 1e-6).floor() / 100.0
 }
 
 /// A number with at most two decimals, no trailing zero: `1.27`, `70.56`, `36`.
-fn short_number(value: f64) -> String {
+pub(crate) fn short_number(value: f64) -> String {
     let text = format!("{value:.2}");
     text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
 /// What is asked to change on an axis; `None` = leave it alone.
 #[derive(Default)]
-struct AxisChange {
-    title: Option<String>,
-    scale: Option<AxisScale>,
-    bounds: (Option<f64>, Option<f64>),
-    auto_range: Option<bool>,
-    inverted: Option<bool>,
-    grid: Option<bool>,
-    visible: Option<bool>,
+pub(crate) struct AxisChange {
+    pub(crate) title: Option<String>,
+    pub(crate) scale: Option<AxisScale>,
+    pub(crate) bounds: (Option<f64>, Option<f64>),
+    pub(crate) auto_range: Option<bool>,
+    pub(crate) inverted: Option<bool>,
+    pub(crate) grid: Option<bool>,
+    pub(crate) visible: Option<bool>,
 }
 
 impl AxisChange {
@@ -152,57 +147,57 @@ impl AxisChange {
 
 /// The requested changes: Rust data only, they cross `Python::detach`.
 #[derive(Default)]
-struct Changes {
-    title: Option<String>,
-    title_visible: Option<bool>,
-    title_color: Option<String>,
-    text_color: Option<String>,
-    axes_color: Option<String>,
-    background: Option<String>,
-    stale_warning: Option<bool>,
-    decimal_comma: Option<bool>,
-    text_font: Option<String>,
+pub(crate) struct Changes {
+    pub(crate) title: Option<String>,
+    pub(crate) title_visible: Option<bool>,
+    pub(crate) title_color: Option<String>,
+    pub(crate) text_color: Option<String>,
+    pub(crate) axes_color: Option<String>,
+    pub(crate) background: Option<String>,
+    pub(crate) stale_warning: Option<bool>,
+    pub(crate) decimal_comma: Option<bool>,
+    pub(crate) text_font: Option<String>,
     /// Percent, `Some(None)` = Auto (100 %).
-    text_scale: Option<Option<f64>>,
-    panel_title: Option<String>,
-    x: AxisChange,
-    y: AxisChange,
-    legend_visible: Option<bool>,
-    legend_position: Option<LegendPosition>,
-    legend_text_from: Option<stokesforge_plot::LegendTextFrom>,
-    legend_template: Option<String>,
-    legend_frame: Option<bool>,
-    legend_frame_color: Option<String>,
-    legend_frame_width: Option<f64>,
-    legend_background: Option<String>,
-    legend_columns: Option<u32>,
-    legend_row_gap: Option<f64>,
-    legend_column_gap: Option<f64>,
-    legend_swatch_length: Option<f64>,
+    pub(crate) text_scale: Option<Option<f64>>,
+    pub(crate) panel_title: Option<String>,
+    pub(crate) x: AxisChange,
+    pub(crate) y: AxisChange,
+    pub(crate) legend_visible: Option<bool>,
+    pub(crate) legend_position: Option<LegendPosition>,
+    pub(crate) legend_text_from: Option<stokesforge_plot::LegendTextFrom>,
+    pub(crate) legend_template: Option<String>,
+    pub(crate) legend_frame: Option<bool>,
+    pub(crate) legend_frame_color: Option<String>,
+    pub(crate) legend_frame_width: Option<f64>,
+    pub(crate) legend_background: Option<String>,
+    pub(crate) legend_columns: Option<u32>,
+    pub(crate) legend_row_gap: Option<f64>,
+    pub(crate) legend_column_gap: Option<f64>,
+    pub(crate) legend_swatch_length: Option<f64>,
     /// Sizes in points (already converted and checked). Left / Top: the inner
     /// `None` is Auto.
-    plot_width: Option<f64>,
-    plot_height: Option<f64>,
-    plot_left: Option<Option<f64>>,
-    plot_top: Option<Option<f64>>,
-    fixed_size: Option<bool>,
+    pub(crate) plot_width: Option<f64>,
+    pub(crate) plot_height: Option<f64>,
+    pub(crate) plot_left: Option<Option<f64>>,
+    pub(crate) plot_top: Option<Option<f64>>,
+    pub(crate) fixed_size: Option<bool>,
     /// The total size of the image in points (#407); checked against the
     /// range the graph allows when applied.
-    figure_width: Option<f64>,
-    figure_height: Option<f64>,
+    pub(crate) figure_width: Option<f64>,
+    pub(crate) figure_height: Option<f64>,
     /// The unit the call was given in, for the messages.
-    unit: LengthUnit,
+    pub(crate) unit: LengthUnit,
     /// `true` = free placement, `false` = regular grid (#411).
-    free_placement: Option<bool>,
+    pub(crate) free_placement: Option<bool>,
     /// Page coordinates of the layer of `panel` in free placement, in points.
-    layer_left: Option<f64>,
-    layer_top: Option<f64>,
+    pub(crate) layer_left: Option<f64>,
+    pub(crate) layer_top: Option<f64>,
 }
 
 impl Changes {
     /// True if a key needs the plot areas to be stored: a graph from an old
     /// file is given the ones it is drawn with first.
-    fn sets_size(&self) -> bool {
+    pub(crate) fn sets_size(&self) -> bool {
         self.plot_width.is_some()
             || self.plot_height.is_some()
             || self.plot_left.is_some()
@@ -213,239 +208,9 @@ impl Changes {
     }
 
     /// The placement the graph has once the call is applied.
-    fn target_free(&self, before: &PlotSpec) -> bool {
+    pub(crate) fn target_free(&self, before: &PlotSpec) -> bool {
         self.free_placement
             .unwrap_or(before.layer_placement == LayerPlacement::Free)
-    }
-
-    fn parse(options: &Bound<'_, PyDict>, unit: LengthUnit) -> PyResult<Self> {
-        let mut changes = Self {
-            unit,
-            ..Self::default()
-        };
-        for (key, value) in options.iter() {
-            let key: String = key.extract()?;
-            let string = || {
-                value
-                    .extract::<String>()
-                    .map_err(|_| invalid(format!("{key} must be a string")))
-            };
-            let boolean = || {
-                value
-                    .extract::<bool>()
-                    .map_err(|_| invalid(format!("{key} must be True or False")))
-            };
-            // Empty = automatic, otherwise `#RRGGBB` or `#RRGGBBAA`.
-            let color = || {
-                let text = string()?;
-                if !text.is_empty() && stokesforge_plot::parse_hex(&text).is_none() {
-                    return Err(invalid(format!(
-                        "{key} must be a hexadecimal RGB or RGBA color, or an empty string"
-                    )));
-                }
-                Ok(text)
-            };
-            let scale = || match string()?.as_str() {
-                "linear" => Ok(AxisScale::Linear),
-                "log" => Ok(AxisScale::Log),
-                _ => Err(invalid("unknown axis scale: use linear or log")),
-            };
-            let bound = || {
-                value
-                    .extract::<f64>()
-                    .ok()
-                    .filter(|v| v.is_finite())
-                    .ok_or_else(|| invalid(format!("{key} must be a finite number")))
-            };
-            // A length in `unit`, refused (never brought back) outside
-            // `[low, high]` points; the message gives the range in `unit`.
-            let length = |low: f64, high: f64| {
-                let number = value
-                    .extract::<f64>()
-                    .ok()
-                    .filter(|v| v.is_finite())
-                    .ok_or_else(|| invalid(format!("{key} must be a finite number")))?;
-                let points = unit.to_points(number);
-                if points < low - LENGTH_TOLERANCE || points > high + LENGTH_TOLERANCE {
-                    return Err(invalid(format!(
-                        "{key} must be between {} and {} {}",
-                        short_number(unit.from_points(low)),
-                        short_number(unit.from_points(high)),
-                        unit.symbol()
-                    )));
-                }
-                Ok(points.clamp(low, high))
-            };
-            // A legend length in points (D4: never `unit`), refused outside
-            // `[low, high]`.
-            let points = |low: f64, high: f64| {
-                let number = value
-                    .extract::<f64>()
-                    .ok()
-                    .filter(|v| v.is_finite())
-                    .ok_or_else(|| invalid(format!("{key} must be a finite number")))?;
-                if number < low || number > high {
-                    return Err(invalid(format!(
-                        "{key} must be between {} and {} pt",
-                        short_number(low),
-                        short_number(high)
-                    )));
-                }
-                Ok(number)
-            };
-            // Left / Top: a length from the image edge, or `None` = Auto.
-            let offset = || {
-                if value.is_none() {
-                    Ok(None)
-                } else {
-                    length(0.0, MAX_FRAME_SIZE).map(Some)
-                }
-            };
-            // A page coordinate: may be negative, refused beyond the bound
-            // the stored position is brought into.
-            let position = || length(-MAX_FIGURE_EXTENT / 2.0, MAX_FIGURE_EXTENT / 2.0);
-            match key.as_str() {
-                "layer_placement" => {
-                    changes.free_placement = Some(match string()?.as_str() {
-                        "grid" => false,
-                        "free" => true,
-                        _ => return Err(invalid("unknown layer placement: use grid or free")),
-                    })
-                }
-                "layer_left" => changes.layer_left = Some(position()?),
-                "layer_top" => changes.layer_top = Some(position()?),
-                "plot_width" => changes.plot_width = Some(length(MIN_FRAME_SIZE, MAX_FRAME_SIZE)?),
-                "plot_height" => {
-                    changes.plot_height = Some(length(MIN_FRAME_SIZE, MAX_FRAME_SIZE)?)
-                }
-                "figure_width" => changes.figure_width = Some(unit.to_points(bound()?)),
-                "figure_height" => changes.figure_height = Some(unit.to_points(bound()?)),
-                "plot_left" => changes.plot_left = Some(offset()?),
-                "plot_top" => changes.plot_top = Some(offset()?),
-                "fixed_size" => changes.fixed_size = Some(boolean()?),
-                "title" => changes.title = Some(string()?),
-                "title_visible" => changes.title_visible = Some(boolean()?),
-                "title_color" => changes.title_color = Some(color()?),
-                "text_color" => changes.text_color = Some(color()?),
-                "axes_color" => changes.axes_color = Some(color()?),
-                "background" => changes.background = Some(color()?),
-                "stale_warning" => changes.stale_warning = Some(boolean()?),
-                "decimal_comma" => changes.decimal_comma = Some(boolean()?),
-                "text_font" => changes.text_font = Some(string()?.trim().to_owned()),
-                "text_scale" => {
-                    // A percentage (25 to 400), or `None` = Auto (100 %).
-                    changes.text_scale = Some(if value.is_none() {
-                        None
-                    } else {
-                        let (low, high) = (
-                            stokesforge_plot::GraphText::SCALE_RANGE.0 * 100.0,
-                            stokesforge_plot::GraphText::SCALE_RANGE.1 * 100.0,
-                        );
-                        let percent = value
-                            .extract::<f64>()
-                            .ok()
-                            .filter(|v| v.is_finite())
-                            .ok_or_else(|| invalid("text_scale must be a finite number"))?;
-                        if percent < low || percent > high {
-                            return Err(invalid(format!(
-                                "text_scale must be between {} and {} %",
-                                short_number(low),
-                                short_number(high)
-                            )));
-                        }
-                        Some(percent)
-                    })
-                }
-                "panel_title" => changes.panel_title = Some(string()?),
-                "x_title" => changes.x.title = Some(string()?),
-                "y_title" => changes.y.title = Some(string()?),
-                "x_scale" => changes.x.scale = Some(scale()?),
-                "y_scale" => changes.y.scale = Some(scale()?),
-                "x_from" => changes.x.bounds.0 = Some(bound()?),
-                "x_to" => changes.x.bounds.1 = Some(bound()?),
-                "y_from" => changes.y.bounds.0 = Some(bound()?),
-                "y_to" => changes.y.bounds.1 = Some(bound()?),
-                "x_auto_range" => changes.x.auto_range = Some(boolean()?),
-                "y_auto_range" => changes.y.auto_range = Some(boolean()?),
-                "x_inverted" => changes.x.inverted = Some(boolean()?),
-                "y_inverted" => changes.y.inverted = Some(boolean()?),
-                "x_grid" => changes.x.grid = Some(boolean()?),
-                "y_grid" => changes.y.grid = Some(boolean()?),
-                "x_visible" => changes.x.visible = Some(boolean()?),
-                "y_visible" => changes.y.visible = Some(boolean()?),
-                "legend_visible" => changes.legend_visible = Some(boolean()?),
-                "legend_position" => {
-                    changes.legend_position = Some(match string()?.as_str() {
-                        "top_left" => LegendPosition::TopLeft,
-                        "top_right" => LegendPosition::TopRight,
-                        "bottom_left" => LegendPosition::BottomLeft,
-                        "bottom_right" => LegendPosition::BottomRight,
-                        _ => {
-                            return Err(invalid(
-                                "unknown legend position: use top_left, top_right, bottom_left or bottom_right",
-                            ))
-                        }
-                    })
-                }
-                "legend_text_from" => {
-                    let text = string()?;
-                    let from = stokesforge_plot::LegendTextFrom::from_key(&text);
-                    if matches!(from, stokesforge_plot::LegendTextFrom::Unknown(_)) {
-                        return Err(invalid(
-                            "unknown legend text source: use long_name, comments, x_prime, units, short_name, long_name_units, long_name_comments or custom",
-                        ));
-                    }
-                    changes.legend_text_from = Some(from);
-                }
-                "legend_template" => changes.legend_template = Some(string()?),
-                "legend_frame" => changes.legend_frame = Some(boolean()?),
-                "legend_frame_color" => changes.legend_frame_color = Some(color()?),
-                "legend_frame_width" => {
-                    changes.legend_frame_width =
-                        Some(points(0.25, stokesforge_plot::LegendSpec::MAX_LENGTH)?)
-                }
-                "legend_background" => changes.legend_background = Some(color()?),
-                "legend_columns" => {
-                    changes.legend_columns = Some(
-                        value
-                            .extract::<u32>()
-                            .ok()
-                            .filter(|n| (1..=1000).contains(n))
-                            .ok_or_else(|| {
-                                invalid(format!("{key} must be an integer between 1 and 1000"))
-                            })?,
-                    )
-                }
-                "legend_row_gap" => {
-                    changes.legend_row_gap =
-                        Some(points(0.0, stokesforge_plot::LegendSpec::MAX_LENGTH)?)
-                }
-                "legend_column_gap" => {
-                    changes.legend_column_gap =
-                        Some(points(0.0, stokesforge_plot::LegendSpec::MAX_LENGTH)?)
-                }
-                "legend_swatch_length" => {
-                    changes.legend_swatch_length = Some(points(
-                        stokesforge_plot::LegendSpec::MIN_SWATCH_LENGTH,
-                        stokesforge_plot::LegendSpec::MAX_LENGTH,
-                    )?)
-                }
-                _ => {
-                    return Err(invalid(format!(
-                        "unknown graph option: {key} (accepted: {})",
-                        SET_GRAPH_OPTIONS.join(", ")
-                    )))
-                }
-            }
-        }
-        if (changes.figure_width.is_some() || changes.figure_height.is_some())
-            && (changes.plot_width.is_some() || changes.plot_height.is_some())
-        {
-            return Err(invalid(
-                "figure_width and figure_height cannot be combined with plot_width or plot_height: give the size of the image or the size of the plot area",
-            ));
-        }
-        Ok(changes)
     }
 
     /// Fits the total size of the image along `axis`, measured on the text as
@@ -678,7 +443,7 @@ impl Changes {
     }
 }
 
-fn set_graph_native(
+pub(crate) fn set_graph_native(
     context: &ScriptContext,
     graph: NodeId,
     epoch: u64,
@@ -728,96 +493,6 @@ fn set_graph_native(
         bridge::set_graph_spec(session, graph, spec)?;
     }
     Ok(())
-}
-
-/// Sets an existing graph through the keys of the Graph Properties window; a
-/// single history entry (`pyst.undo()` undoes it). Keys not given change
-/// nothing.
-///
-/// The graph: `title`, `title_visible`, `title_color` (`'#RRGGBB'`, `''` =
-/// automatic), `text_color` and `axes_color` (`'#RRGGBB'`, `''` = automatic: the
-/// graph-level colours, which only the parts left on automatic follow, as the
-/// General tab does), `background` (`'#RRGGBB[AA]'`, `''` = white), `stale_warning`,
-/// `decimal_comma` (booleans), `text_font` (a family name, `''` = the embedded
-/// default) and `text_scale` (percent, 25 to 400, `None` = 100 %): the font and
-/// the scale of every text left on Auto (titles, ticks, legend, colour bar, new
-/// free texts); a text with its own font or size keeps it. The panel `panel=(row, column)`: `panel_title`,
-/// `legend_visible`, `legend_position` (`'top_left'`, `'top_right'`,
-/// `'bottom_left'`, `'bottom_right'`), `legend_text_from` (`'long_name'`,
-/// `'comments'`, `'x_prime'`, `'units'`, `'short_name'`, `'long_name_units'`,
-/// `'long_name_comments'`, `'custom'`) and `legend_template` (Typst markup of
-/// `'custom'`, which reads the string variables `long-name`/`ln`,
-/// `short-name`/`sn`, `units`/`u`, `comments`/`c`, `x-prime`/`xp`: for example
-/// `'*#ln* #if u != "" [(#u)]'`). The legend box, lengths in points (never
-/// `unit`): `legend_frame` (boolean), `legend_frame_color` (`'#RRGGBB'`, `''` =
-/// automatic), `legend_frame_width` (0.25 to 400), `legend_background`
-/// (`'#RRGGBB[AA]'`, `''` = automatic), `legend_columns` (1 to 1000, entries
-/// fill down first), `legend_row_gap` and `legend_column_gap` (0 to 400) and
-/// `legend_swatch_length` (4 to 400). The X axis (bottom) and the Y axis
-/// (`axis='left'` or `'right'`): `x_title`/`y_title`,
-/// `x_scale`/`y_scale` (`'linear'`, `'log'`), `x_from` and `x_to` (given
-/// together and different; `from > to` draws the axis reversed) and
-/// `y_from`/`y_to`, `x_auto_range`/`y_auto_range` (turns view framing back to
-/// automatic), `x_inverted`/`y_inverted`, `x_grid`/`y_grid`,
-/// `x_visible`/`y_visible`. Titles: Typst markup, as in `plot`.
-///
-/// The size, in `unit` (`'cm'` by default, `'mm'`, `'pt'` or `'in'`; never the
-/// unit of the Preferences): `plot_width` (plot area of the column of `panel`)
-/// and `plot_height` (of its row), each between 1.27 cm and 70.56 cm (36 to
-/// 2000 pt), `plot_left` and `plot_top` (distance from the image edge to the
-/// first plot area, `None` = Auto, 0 to 70.56 cm; a value below what the axes
-/// need is kept and drawn raised to it) and `fixed_size` (Figure size =
-/// Fixed). The total size of the image is set with `figure_width` and
-/// `figure_height` (#407): the frames follow in proportion, axes, margins and
-/// titles keeping their size (in free placement, positions and frames scale
-/// about the top-left layer). They are applied last, after everything else in
-/// the call, and cannot be combined with `plot_width` / `plot_height`. The
-/// range depends on the graph (smallest frame 1.27 cm, largest 70.56 cm, the
-/// bands around them); a value out of it is refused with the range. The image
-/// is whole points, so the size lands within half a point (read it with
-/// `pyst.graph_size`). A value out of range is refused, never brought back. A
-/// graph from an old file is given the plot areas it is drawn with in the same
-/// history entry.
-///
-/// Layer placement (#411): `layer_placement='grid'` or `'free'` switches the
-/// graph like Graph Properties does, first in the call (switching to free moves
-/// nothing; back to the grid, layers are put in rows then columns and each
-/// column and row takes its largest frame). `panel=(row, column)` is read in the
-/// placement the graph has when the call starts. In free placement
-/// `plot_width` and `plot_height` set the frame of `panel` alone, `layer_left`
-/// and `layer_top` its position in stable page coordinates (in `unit`, may be
-/// negative, at most 352.78 cm either side of the origin), and `plot_left` /
-/// `plot_top` are refused; on the regular grid `layer_left` / `layer_top` are
-/// refused.
-///
-/// An unknown key or unit, a value of the wrong type or refused bounds raise
-/// `InvalidValueError` without writing anything; `BrokenReferenceError` for a
-/// stale handle.
-#[pyfunction]
-#[pyo3(signature = (graph, *, panel=(0, 0), axis="left", unit="cm", **options))]
-pub(crate) fn set_graph(
-    py: Python<'_>,
-    graph: &Handle,
-    panel: (usize, usize),
-    axis: &str,
-    unit: &str,
-    options: Option<&Bound<'_, PyDict>>,
-) -> PyResult<()> {
-    let context = engine::current_context()?;
-    context.check_interrupt()?;
-    let side = match axis {
-        "left" => SeriesAxis::Left,
-        "right" => SeriesAxis::Right,
-        _ => return Err(invalid("unknown axis: use left or right")),
-    };
-    let unit = parse_unit(unit)?;
-    let changes = match options {
-        Some(options) => Changes::parse(options, unit)?,
-        None => Changes::default(),
-    };
-    let (id, epoch) = (graph.id, graph.epoch);
-    py.detach(|| set_graph_native(&context, id, epoch, panel, side, &changes))
-        .map_err(to_py_error)
 }
 
 /// The spec as drawn (#501): variables bound, for measuring only. Never stored.

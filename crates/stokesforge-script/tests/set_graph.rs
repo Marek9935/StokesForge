@@ -1,23 +1,22 @@
 //! `pyst.set_graph` (#331, batch 2, S4): settings of an existing graph through
 //! the Graph Properties keys, in a single undoable write.
-#![cfg(feature = "python")]
+mod common;
 
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::Arc;
 
 use stokesforge_core::{Column, NodeId, NodeKind, Project};
 use stokesforge_plot::{AxisScale, LegendPosition, PlotSpec};
-use stokesforge_python::interpreter::{self, EmbeddedPython};
-use stokesforge_script::{ScriptEngine, ScriptOutcome};
+use stokesforge_script::ScriptOutcome;
 use stokesforge_session::{Session, SessionHandle};
 
 struct Bench {
-    engine: Arc<ScriptEngine>,
+    engine: Arc<common::HostEngine>,
     session: SessionHandle,
     _actor: Session,
 }
 
-fn bench() -> Bench {
+fn bench(_python: &Path) -> Bench {
     let mut project = Project::new("Graph").unwrap();
     project.add_workbook(project.root(), Some("Book1")).unwrap();
     let sheet = project.resolve_path("[Book1]Sheet1").unwrap();
@@ -38,13 +37,7 @@ fn bench() -> Bench {
         .unwrap();
     let actor = Session::spawn(project, None).unwrap();
     let session = actor.handle();
-    let prefix = std::env::var_os(interpreter::HOME_ENV)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../vendor/python/extracted/python")
-        });
-    let engine =
-        Arc::new(ScriptEngine::spawn(session.clone(), EmbeddedPython::with_home(prefix)).unwrap());
+    let engine = Arc::new(common::host_engine(session.clone()));
     Bench {
         engine,
         session,
@@ -82,7 +75,8 @@ fn refused(bench: &Bench, body: &str) -> String {
 /// overwrites the left axis title.
 #[test]
 fn set_graph_text_and_axes_colors_are_graph_level_only() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(&b, GRAPH);
     run(
         &b,
@@ -114,7 +108,8 @@ fn set_graph_text_and_axes_colors_are_graph_level_only() {
 
 #[test]
 fn set_graph_sets_the_graph_and_the_panel() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(&b, GRAPH);
     run(
         &b,
@@ -169,7 +164,8 @@ fn set_graph_sets_the_graph_and_the_panel() {
 /// Witness: a key not applied, or a bound that lets a zero column through.
 #[test]
 fn set_graph_sets_the_legend_box_and_refuses_out_of_range_values() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(&b, GRAPH);
     run(
         &b,
@@ -217,7 +213,8 @@ fn set_graph_sets_the_legend_box_and_refuses_out_of_range_values() {
 /// font size set by hand (it is a graph setting only).
 #[test]
 fn set_graph_sets_the_graph_font_and_text_scale() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(&b, GRAPH);
     run(
         &b,
@@ -253,7 +250,8 @@ fn set_graph_sets_the_graph_font_and_text_scale() {
 
 #[test]
 fn set_graph_leaves_absent_keys_alone_and_targets_the_right_axis() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(&b, GRAPH);
     run(
         &b,
@@ -274,7 +272,8 @@ fn set_graph_leaves_absent_keys_alone_and_targets_the_right_axis() {
 
 #[test]
 fn set_graph_is_a_single_undoable_write() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(&b, GRAPH);
     let before = graph_spec(&b);
     // `undo` in the same script: everything `set_graph` set comes back at once.
@@ -299,7 +298,8 @@ fn set_graph_is_a_single_undoable_write() {
 
 #[test]
 fn set_graph_with_no_effect_writes_nothing() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(&b, GRAPH);
     let history = b.session.snapshot().unwrap().history;
     run(
@@ -311,7 +311,8 @@ fn set_graph_with_no_effect_writes_nothing() {
 
 #[test]
 fn set_graph_refuses_without_writing_anything() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(&b, GRAPH);
     let before = graph_spec(&b);
     let history = b.session.snapshot().unwrap().history;
@@ -346,7 +347,8 @@ fn set_graph_refuses_without_writing_anything() {
 /// range again once and writes it; the axis does not track the data after it.
 #[test]
 fn plot_and_x_auto_range_write_the_computed_range_once() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(&b, GRAPH);
     let panel = graph_spec(&b).panels[0].clone();
     assert!(
@@ -375,7 +377,8 @@ fn plot_and_x_auto_range_write_the_computed_range_once() {
 
 #[test]
 fn each_key_announced_by_the_error_is_really_accepted() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(&b, GRAPH);
     let message = refused(&b, "pyst.set_graph(g, nope=1)");
     let list = message
@@ -404,7 +407,8 @@ fn each_key_announced_by_the_error_is_really_accepted() {
 /// the `pyst` keys themselves do not change.
 #[test]
 fn set_graph_orients_the_axes_from_the_order_of_the_bounds() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(&b, GRAPH);
     run(
         &b,
@@ -456,8 +460,8 @@ fn store(bench: &Bench, spec: PlotSpec) {
 }
 
 /// The graph `[G]` laid out on a grid of one row and two columns.
-fn grid_1x2() -> Bench {
-    let b = bench();
+fn grid_1x2(python: &Path) -> Bench {
+    let b = bench(python);
     run(&b, GRAPH);
     let mut spec = graph_spec(&b);
     stokesforge_core::compose::insert_cell(
@@ -471,8 +475,8 @@ fn grid_1x2() -> Bench {
 }
 
 /// The graph `[G]` as an old file stores it: no plot area, a title.
-fn legacy_graph() -> Bench {
-    let b = bench();
+fn legacy_graph(python: &Path) -> Bench {
+    let b = bench(python);
     run(&b, GRAPH);
     let mut spec = graph_spec(&b);
     spec.title = "Old".to_owned();
@@ -501,7 +505,8 @@ fn near(value: f64, expected: f64) {
 
 #[test]
 fn the_size_keys_set_the_plot_area_of_the_column_and_the_row_of_the_panel() {
-    let b = grid_1x2();
+    let python = python_or_skip!();
+    let b = grid_1x2(&python);
     let before = graph_spec(&b);
     assert_eq!(before.frame_widths.len(), 2);
     run(
@@ -516,7 +521,8 @@ fn the_size_keys_set_the_plot_area_of_the_column_and_the_row_of_the_panel() {
 
 #[test]
 fn the_unit_keyword_converts_and_defaults_to_centimetres() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(&b, GRAPH);
     for call in [
         "plot_width=72, unit='pt'",
@@ -536,7 +542,8 @@ fn the_unit_keyword_converts_and_defaults_to_centimetres() {
 
 #[test]
 fn graph_size_reads_in_the_unit_asked_for() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(&b, GRAPH);
     let history = history_len(&b);
     let out = run(
@@ -561,7 +568,8 @@ fn graph_size_reads_in_the_unit_asked_for() {
 
 #[test]
 fn a_size_key_on_a_legacy_graph_fixes_the_drawn_plot_areas_in_one_entry() {
-    let b = legacy_graph();
+    let python = python_or_skip!();
+    let b = legacy_graph(&python);
     let drawn = layout_of(&graph_spec(&b));
     assert!(!drawn.is_explicit());
     let history = history_len(&b);
@@ -578,7 +586,8 @@ fn a_size_key_on_a_legacy_graph_fixes_the_drawn_plot_areas_in_one_entry() {
 
 #[test]
 fn a_size_call_that_changes_nothing_leaves_a_legacy_graph_legacy() {
-    let b = legacy_graph();
+    let python = python_or_skip!();
+    let b = legacy_graph(&python);
     let history = b.session.snapshot().unwrap().history;
     run(
         &b,
@@ -590,7 +599,8 @@ fn a_size_call_that_changes_nothing_leaves_a_legacy_graph_legacy() {
 
 #[test]
 fn size_keys_and_other_keys_share_a_single_entry() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(&b, GRAPH);
     let before = graph_spec(&b);
     let history = history_len(&b);
@@ -608,7 +618,8 @@ fn size_keys_and_other_keys_share_a_single_entry() {
 
 #[test]
 fn a_refused_size_leaves_the_graph_and_the_history_alone() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(&b, GRAPH);
     let before = graph_spec(&b);
     let history = b.session.snapshot().unwrap().history;
@@ -637,7 +648,8 @@ fn a_refused_size_leaves_the_graph_and_the_history_alone() {
 
 #[test]
 fn the_bounds_are_inclusive_to_the_rounding_of_the_conversion() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(&b, GRAPH);
     run(&b, "pyst.set_graph(pyst.resolve('[G]'), plot_width=1.27)");
     near(graph_spec(&b).frame_widths[0], 36.0);
@@ -651,7 +663,8 @@ fn the_bounds_are_inclusive_to_the_rounding_of_the_conversion() {
 
 #[test]
 fn graph_size_of_a_legacy_graph_reads_the_drawn_areas_and_writes_nothing() {
-    let b = legacy_graph();
+    let python = python_or_skip!();
+    let b = legacy_graph(&python);
     let drawn = layout_of(&graph_spec(&b));
     let history = b.session.snapshot().unwrap().history;
     let out = run(
@@ -669,7 +682,8 @@ fn graph_size_of_a_legacy_graph_reads_the_drawn_areas_and_writes_nothing() {
 
 #[test]
 fn left_below_the_minimum_is_stored_and_read_raised_and_auto_is_none() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(&b, GRAPH);
     run(
         &b,
@@ -694,7 +708,8 @@ fn left_below_the_minimum_is_stored_and_read_raised_and_auto_is_none() {
 
 #[test]
 fn fixed_size_is_stored_and_read() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(&b, GRAPH);
     run(&b, "pyst.set_graph(pyst.resolve('[G]'), fixed_size=True)");
     assert!(graph_spec(&b).fixed_figure);
@@ -707,7 +722,8 @@ fn fixed_size_is_stored_and_read() {
 
 #[test]
 fn a_legacy_graph_too_large_to_store_its_areas_refuses_a_size_key() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(&b, GRAPH);
     let mut spec = graph_spec(&b);
     spec.frame_widths.clear();
@@ -735,8 +751,8 @@ fn a_legacy_graph_too_large_to_store_its_areas_refuses_a_size_key() {
 /// The graph `[G]` on a 1 x 2 grid with a Left of 150 pt, put in free placement
 /// the way the application does (nothing moves), so that the image does not
 /// start at the stored origin.
-fn free_1x2() -> Bench {
-    let b = grid_1x2();
+fn free_1x2(python: &Path) -> Bench {
+    let b = grid_1x2(python);
     let mut spec = graph_spec(&b);
     spec.frame_widths = vec![300.0, 200.0];
     spec.frame_heights = vec![250.0];
@@ -777,7 +793,8 @@ fn frame_rects(spec: &PlotSpec) -> Vec<(u32, u32, u32, u32)> {
 /// size are the ones of the grid.
 #[test]
 fn switching_to_free_keeps_every_frame_and_the_image_size() {
-    let b = grid_1x2();
+    let python = python_or_skip!();
+    let b = grid_1x2(&python);
     run(&b, "pyst.set_graph(pyst.resolve('[G]'), plot_width=7)");
     let before = graph_spec(&b);
     let (rects, size) = (frame_rects(&before), layout_of(&before).size);
@@ -800,7 +817,8 @@ fn switching_to_free_keeps_every_frame_and_the_image_size() {
 /// `graph_size` reads the stored numbers back exactly, in the unit asked for.
 #[test]
 fn a_free_layer_is_positioned_and_sized_alone_and_read_back() {
-    let b = free_1x2();
+    let python = python_or_skip!();
+    let b = free_1x2(&python);
     let before = graph_spec(&b);
     assert_ne!(layout_of(&before).free_origin, (0.0, 0.0));
     run(
@@ -837,7 +855,8 @@ fn a_free_layer_is_positioned_and_sized_alone_and_read_back() {
 /// Refusals leave the graph and the history alone.
 #[test]
 fn free_placement_refusals_write_nothing() {
-    let b = free_1x2();
+    let python = python_or_skip!();
+    let b = free_1x2(&python);
     let before = graph_spec(&b);
     let history = history_len(&b);
     for (body, needle) in [
@@ -865,7 +884,8 @@ fn free_placement_refusals_write_nothing() {
 
 #[test]
 fn layer_position_keys_on_a_grid_graph_are_refused() {
-    let b = grid_1x2();
+    let python = python_or_skip!();
+    let b = grid_1x2(&python);
     let before = graph_spec(&b);
     let history = history_len(&b);
     for body in [
@@ -883,7 +903,8 @@ fn layer_position_keys_on_a_grid_graph_are_refused() {
 /// the free frames back.
 #[test]
 fn switching_back_to_the_grid_is_the_core_conversion_in_one_entry() {
-    let b = free_1x2();
+    let python = python_or_skip!();
+    let b = free_1x2(&python);
     run(
         &b,
         "pyst.set_graph(pyst.resolve('[G]'), panel=(0, 1), layer_top=50, plot_height=3)",
@@ -906,7 +927,8 @@ fn switching_back_to_the_grid_is_the_core_conversion_in_one_entry() {
 /// switch goes first so the size keys act on its result.
 #[test]
 fn a_switch_with_size_keys_and_a_title_is_a_single_entry() {
-    let b = grid_1x2();
+    let python = python_or_skip!();
+    let b = grid_1x2(&python);
     let history = history_len(&b);
     run(
         &b,
@@ -929,7 +951,8 @@ fn a_switch_with_size_keys_and_a_title_is_a_single_entry() {
 /// nothing.
 #[test]
 fn fixed_size_works_in_free_and_a_repeat_writes_nothing() {
-    let b = free_1x2();
+    let python = python_or_skip!();
+    let b = free_1x2(&python);
     run(&b, "pyst.set_graph(pyst.resolve('[G]'), fixed_size=True)");
     assert!(graph_spec(&b).fixed_figure);
     let history = history_len(&b);
@@ -944,7 +967,8 @@ fn fixed_size_works_in_free_and_a_repeat_writes_nothing() {
 /// their `(row, column)`, and an empty list on the grid.
 #[test]
 fn graph_size_lists_the_free_layers_in_stacking_order() {
-    let b = free_1x2();
+    let python = python_or_skip!();
+    let b = free_1x2(&python);
     let mut spec = graph_spec(&b);
     let mut panels: Vec<_> = spec.panels.iter().cloned().collect();
     panels.swap(0, 1);
@@ -969,7 +993,7 @@ fn graph_size_lists_the_free_layers_in_stacking_order() {
         })
         .collect();
     assert_eq!(lines[1], format!("[{}]", expected.join(", ")));
-    let grid = grid_1x2();
+    let grid = grid_1x2(&python);
     let out = run(
         &grid,
         "s = pyst.graph_size(pyst.resolve('[G]'))\nprint(s['layer_placement'], s['layers'])",
@@ -989,7 +1013,8 @@ fn within_half_point(value: u32, expected_points: f64) {
 
 #[test]
 fn figure_width_sets_the_image_and_keeps_the_ratio_of_the_frames_in_one_entry() {
-    let b = grid_1x2();
+    let python = python_or_skip!();
+    let b = grid_1x2(&python);
     let before = graph_spec(&b);
     let ratio = before.frame_widths[0] / before.frame_widths[1];
     let history = history_len(&b);
@@ -1005,7 +1030,8 @@ fn figure_width_sets_the_image_and_keeps_the_ratio_of_the_frames_in_one_entry() 
 
 #[test]
 fn figure_width_and_height_follow_the_unit_keyword() {
-    let b = grid_1x2();
+    let python = python_or_skip!();
+    let b = grid_1x2(&python);
     run(
         &b,
         "pyst.set_graph(pyst.resolve('[G]'), figure_width=170, figure_height=100, unit='mm')",
@@ -1025,7 +1051,8 @@ fn figure_width_and_height_follow_the_unit_keyword() {
 /// figure applied before `title=`.
 #[test]
 fn the_total_size_is_applied_after_the_title_of_the_same_call() {
-    let b = grid_1x2();
+    let python = python_or_skip!();
+    let b = grid_1x2(&python);
     run(
         &b,
         "pyst.set_graph(pyst.resolve('[G]'), title='A title', title_visible=True, figure_height=9)",
@@ -1038,7 +1065,8 @@ fn the_total_size_is_applied_after_the_title_of_the_same_call() {
 
 #[test]
 fn figure_width_on_a_legacy_graph_fixes_the_frames_in_the_same_entry() {
-    let b = legacy_graph();
+    let python = python_or_skip!();
+    let b = legacy_graph(&python);
     let history = history_len(&b);
     run(&b, "pyst.set_graph(pyst.resolve('[G]'), figure_width=12)");
     let spec = graph_spec(&b);
@@ -1049,7 +1077,8 @@ fn figure_width_on_a_legacy_graph_fixes_the_frames_in_the_same_entry() {
 
 #[test]
 fn figure_width_on_a_free_graph_scales_positions_and_frames_about_the_first_layer() {
-    let b = free_1x2();
+    let python = python_or_skip!();
+    let b = free_1x2(&python);
     let before = graph_spec(&b);
     run(&b, "pyst.set_graph(pyst.resolve('[G]'), figure_width=20)");
     let after = graph_spec(&b);
@@ -1068,7 +1097,8 @@ fn figure_width_on_a_free_graph_scales_positions_and_frames_about_the_first_laye
 /// written (never brought back). Witness: a silent clamp.
 #[test]
 fn a_total_size_out_of_range_is_refused_with_the_range_and_writes_nothing() {
-    let b = grid_1x2();
+    let python = python_or_skip!();
+    let b = grid_1x2(&python);
     let history = b.session.snapshot().unwrap().history;
     let spec = graph_spec(&b);
     let message = refused(&b, "pyst.set_graph(g, title='X', figure_width=1)");
@@ -1096,7 +1126,8 @@ fn a_total_size_out_of_range_is_refused_with_the_range_and_writes_nothing() {
 
 #[test]
 fn the_total_size_cannot_be_combined_with_a_plot_area_size() {
-    let b = grid_1x2();
+    let python = python_or_skip!();
+    let b = grid_1x2(&python);
     let spec = graph_spec(&b);
     for call in [
         "pyst.set_graph(g, figure_width=17, plot_width=6)",
@@ -1117,7 +1148,8 @@ fn the_total_size_cannot_be_combined_with_a_plot_area_size() {
 /// its own.
 #[test]
 fn pyst_adding_a_curve_beyond_the_ranges_leaves_them_alone() {
-    let b = bench();
+    let python = python_or_skip!();
+    let b = bench(&python);
     run(&b, GRAPH);
     let before = graph_spec(&b).panels[0].clone();
     run(

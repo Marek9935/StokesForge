@@ -16,7 +16,7 @@ priority: optional
 maintainer: StokesForge <34926298-askrzypczak@users.noreply.gitlab.com>
 description: |
   Analysis and plotting of scientific data.
-  Self-contained: the program carries its own Python.
+  The program ships uv and a base Python set (numpy, scipy): works offline.
 homepage: https://gitlab.com/askrzypczak/stokesforge
 license: GPL-3.0-or-later
 

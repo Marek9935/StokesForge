@@ -1,82 +1,40 @@
 #!/usr/bin/env bash
 # Assembles and VALIDATES the standalone distribution of the `stokesforge-app`
-# window, Python bridge included, **and** the `stokesforge-selftest`
-# self-check binary.
+# window.
 #
-# This is the lock of task 5.6, on the packaging side: if this script exits 0,
-# THREE things are true from a packaged binary, not from `cargo run`, and not
-# against the repository's vendored interpreter:
-#   1. the `stokesforge-app` window opens and closes cleanly;
-#   2. `stokesforge-selftest`, built and linked exactly like `stokesforge-app`
-#      (same relative rpath, same `lib/python` layout), REPLAYS the end
-#      criterion of the whole foundation: edit/undo/redo, a disk round trip,
-#      and a Python script that reads a column without copying, writes another
-#      one through the bus, undone from the host as well as from Python;
-#   3. this self-check binary exits with code 0.
+# If this script exits 0, from a packaged binary (not from `cargo run`): the
+# `stokesforge-app` window opens and closes cleanly in an emptied environment,
+# the first opening writes the demonstration, and the notices are delivered.
 #
-# Both binaries are built on the same model as `scripts/pyhello-dist.sh` (same
-# pitfalls no. 1/no. 2, same `lib/python` layout) and copied SIDE BY SIDE into
-# `dist/stokesforge-app/`, so that both find `lib/python` by the same relative
-# path (`<executable directory>/lib/python`, see `EmbeddedPython::locate`).
-#
-# # What this script does NOT prove
-#
-# `stokesforge-app` starts the interpreter **lazily**, at the first script
-# (see `stokesforge_app_state::state`): opening and closing it by auto-quit
-# therefore runs no script and never touches Python. This is exactly the gap
-# that `stokesforge-selftest` fills: it alone, in this script, really runs a
-# Python script from the package.
+# The program itself links no Python since #639 (no `lib/python`, no libpython,
+# no rpath to prove): scripts and extensions run in a separate Python prepared by
+# StokesForge's own uv. The package carries that uv (`uv`, next to the program)
+# and the base set of the default environment (`python-dist/`: the Python archive
+# and the numpy and scipy wheels), so the default case works offline (#641).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# shellcheck source=../vendor/python/lock.env
-source "$REPO_ROOT/vendor/python/lock.env"
-
-PREFIX="$REPO_ROOT/vendor/python/extracted/python"
 DIST="$REPO_ROOT/dist/stokesforge-app"
-SOFILE="libpython${PYTHON_XY}.so.1.0"
 AUTOQUIT_MS="${STOKESFORGE_APP_DIST_AUTOQUIT_MS:-1500}"
 
 # --- 1. Build ---------------------------------------------------------------
-# PYO3_CONFIG_FILE: find libpython at COMPILE time (pitfall no. 1).
-PYO3_CONFIG_FILE="$("$REPO_ROOT/scripts/python-config.sh")"
-export PYO3_CONFIG_FILE
-
-# RELATIVE rpath, as for pyhello: both binaries will find their libpython in
-# the folder where they are copied (pitfall no. 2), once moved out of the
-# repository; hence the need to copy them to the SAME place (step 2).
-export RUSTFLAGS='-C link-arg=-Wl,-rpath,$ORIGIN/lib'
-
-echo "[dist] release build of stokesforge-app (python feature)"
+echo "[dist] release build of stokesforge-app"
 cd "$REPO_ROOT"
-cargo build --locked -p stokesforge-app --features python --release --bin stokesforge-app
-
-echo "[dist] release build of stokesforge-selftest (python feature)"
-cargo build --locked -p stokesforge-script --features python --release --bin stokesforge-selftest
+cargo build --locked -p stokesforge-app --release --bin stokesforge-app
 
 # --- 2. Assembly ------------------------------------------------------------
 echo "[dist] assembling $DIST"
 rm -rf "$DIST"
-mkdir -p "$DIST/lib/python/lib"
+mkdir -p "$DIST"
 
 cp "$REPO_ROOT/target/release/stokesforge-app" "$DIST/stokesforge-app"
-# NEXT TO stokesforge-app, not in a subfolder: this is what makes it find
-# lib/python by the same relative path that EmbeddedPython::locate() resolves
-# for stokesforge-app (<executable directory>/lib/python).
-cp "$REPO_ROOT/target/release/stokesforge-selftest" "$DIST/stokesforge-selftest"
 
-# Same layout as dist/pyhello: libpython only once in lib/, where the rpath
-# points; the embedded prefix under lib/python/lib, where
-# EmbeddedPython::locate() expects it (<executable dir>/lib/python).
-cp "$PREFIX/lib/$SOFILE" "$DIST/lib/$SOFILE"
-ln -s "$SOFILE" "$DIST/lib/libpython${PYTHON_XY}.so"
-cp -a "$PREFIX/lib/python${PYTHON_XY}" "$DIST/lib/python/lib/"
-find "$PREFIX/lib" -maxdepth 1 -name '*.so*' ! -name 'libpython*' \
-    -exec cp -a {} "$DIST/lib/python/lib/" \;
-rm -rf "$DIST/lib/python/lib/python${PYTHON_XY}/site-packages/pip" \
-       "$DIST/lib/python/lib/python${PYTHON_XY}/site-packages/pip-"*.dist-info
-# __pycache__ kept: see the doc of pyhello-dist.sh (same reason, same gain of
-# ~165 ms at the first script).
+# uv and the base set (#641), both pinned and sha256-checked by their scripts;
+# they land next to the program, where find_uv and find_python_dist look.
+"$REPO_ROOT/scripts/uv-vendor.sh"
+install -m 755 "$REPO_ROOT/vendor/uv/uv" "$DIST/uv"
+"$REPO_ROOT/scripts/python-dist-vendor.sh" linux
+cp -a "$REPO_ROOT/vendor/uv/python-dist" "$DIST/python-dist"
 
 # The logo (#388): only an official build (STOKESFORGE_DIST_LOGO=1) carries it,
 # generated at each release from the SVG and installed where the application
@@ -88,28 +46,26 @@ rm -rf "$DIST/lib/python/lib/python${PYTHON_XY}/site-packages/pip" \
 "$REPO_ROOT/scripts/licenses-dist.sh" "$DIST"
 
 TAILLE="$(du -sm "$DIST" | cut -f1)"
-echo "[dist] size of $DIST: ${TAILLE} MB"
+echo "[dist] size of $DIST: ${TAILLE} MB (uv: $(du -sm "$DIST/uv" | cut -f1) MB, python-dist: $(du -sm "$DIST/python-dist" | cut -f1) MB)"
 
-# --- 3. Linking proof -------------------------------------------------------
-echo "[dist] ldd | grep python (stokesforge-app):"
-ldd "$DIST/stokesforge-app" | grep -i python
-if ! ldd "$DIST/stokesforge-app" | grep -q "$DIST/lib/$SOFILE"; then
-    echo "[dist] ERROR: $SOFILE is not resolved from $DIST/lib for stokesforge-app" >&2
-    exit 1
-fi
+# The pinned uv runs from the package in an emptied environment, and the base
+# set is complete (the Python archive, both wheels, the version file).
+env -i PATH=/usr/bin:/bin HOME=/tmp "$DIST/uv" --version | grep -q "^uv $(sed -n 's/^UV_VERSION=//p' "$REPO_ROOT/vendor/uv/lock.env")\b" \
+    || { echo "[dist] ERROR: the packaged uv is not the pinned version" >&2; exit 1; }
+for needed in python-version 'python/*/cpython-*-install_only_stripped.tar.gz' 'wheels/numpy-*.whl' 'wheels/scipy-*.whl'; do
+    compgen -G "$DIST/python-dist/$needed" > /dev/null \
+        || { echo "[dist] ERROR: python-dist/$needed missing from the package" >&2; exit 1; }
+done
+for notice in uv/THIRD-PARTY-LICENSES.txt uv/SOURCES.txt python/LICENSE.txt numpy/LICENSE.txt scipy/LICENSE.txt; do
+    [[ -s "$DIST/licenses/$notice" ]] \
+        || { echo "[dist] ERROR: notice licenses/$notice missing from the package" >&2; exit 1; }
+done
 
-echo "[dist] ldd | grep python (stokesforge-selftest):"
-ldd "$DIST/stokesforge-selftest" | grep -i python
-if ! ldd "$DIST/stokesforge-selftest" | grep -q "$DIST/lib/$SOFILE"; then
-    echo "[dist] ERROR: $SOFILE is not resolved from $DIST/lib for stokesforge-selftest" >&2
-    exit 1
-fi
-
-# --- 4. Proof that the packaged window opens and closes --------------------
+# --- 3. Proof that the packaged window opens and closes --------------------
 #
 # Cleaned environment (`env -i`): minimal PATH and HOME, plus the strict
 # minimum for a real window to open on THIS machine: a window needs a display
-# server, which `pyhello` (purely console) did not require.
+# server.
 #
 # `WAYLAND_DISPLAY` and `XDG_RUNTIME_DIR` are deliberately ABSENT from this
 # environment: on this machine (GNOME/Wayland session), the close scheduled by
@@ -163,26 +119,3 @@ if [[ ! -s "$CONFIG_DIR/demo.stf" ]] || ! grep -q '"first_run_done": true' "$CON
 fi
 
 echo "[dist] OK: packaged window opened then closed cleanly (code 0), ${TAILLE} MB"
-
-# --- 5. Proof that the foundation's end criterion holds FROM THE PACKAGE ---
-#
-# This is where this script stops being a proof that a window opens and becomes
-# the proof of the WHOLE end criterion. EMPTIED then TRAPPED environment, as
-# for pyhello-dist.sh: if the resolution of the embedded prefix or its
-# isolation leaked toward a system Python, the fake PYTHONPATH/PYTHONHOME would
-# reveal it rather than let it go unnoticed. No DISPLAY needed:
-# stokesforge-selftest is a console program, not a window.
-echo "[dist] self-check from the package, cleaned and trapped environment"
-set +e
-env -i PATH=/usr/bin:/bin HOME=/tmp \
-       PYTHONPATH=/tmp/piege PYTHONHOME=/tmp/piege2 \
-       "$DIST/stokesforge-selftest" 2>&1 | tee "$DIST/../stokesforge-selftest-run.log"
-CODE_SELFTEST="${PIPESTATUS[0]}"
-set -e
-
-if [[ "$CODE_SELFTEST" -ne 0 ]]; then
-    echo "[dist] ERROR: stokesforge-selftest exited with code $CODE_SELFTEST (expected 0); the foundation's end criterion is NOT verified from the package" >&2
-    exit 1
-fi
-
-echo "[dist] OK: packaged window AND foundation end criterion verified from the package (code 0), ${TAILLE} MB"

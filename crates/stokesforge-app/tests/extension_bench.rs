@@ -37,7 +37,7 @@ use stokesforge_extensions::ui::UiDescription;
 use stokesforge_plot::{PanelSpec, PlotSpec, SeriesSpec};
 use stokesforge_session::Session;
 
-#[cfg_attr(not(all(target_os = "linux", feature = "python")), allow(dead_code))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn percentile(sorted: &[u64], p: f64) -> u64 {
     let index = ((sorted.len() as f64 * p).ceil() as usize).clamp(1, sorted.len()) - 1;
     sorted[index]
@@ -212,11 +212,11 @@ fn the_latency_stats_make_one_sample_per_painted_request() {
 
 // -- the bench: manual ---------------------------------------------------------------
 
-#[cfg(all(target_os = "linux", feature = "python"))]
+#[cfg(target_os = "linux")]
 #[path = "support/compositor.rs"]
 mod compositor;
 
-#[cfg(all(target_os = "linux", feature = "python"))]
+#[cfg(target_os = "linux")]
 mod real {
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
@@ -246,8 +246,6 @@ mod real {
             "build",
             "-p",
             "stokesforge-app",
-            "--features",
-            "python",
             "--example",
             "extension_bench",
         ]);
@@ -258,6 +256,12 @@ mod real {
             cmd.status().expect("cargo runs").success(),
             "the bench builds"
         );
+    }
+
+    /// The interpreter of the pure-Python child (#638): a prefix with numpy.
+    fn interpreter() -> Option<std::path::PathBuf> {
+        let home = std::path::PathBuf::from(std::env::var_os("STOKESFORGE_PYTHON_HOME")?);
+        Some(home.join("bin").join("python3")).filter(|path| path.is_file())
     }
 
     fn load() -> String {
@@ -279,6 +283,10 @@ mod real {
             println!("extension-bench: NOT RUN (no headless compositor)");
             return;
         };
+        let Some(python) = interpreter() else {
+            println!("extension-bench: NOT RUN (no interpreter: STOKESFORGE_PYTHON_HOME)");
+            return;
+        };
         build_example();
         let dir = tempfile::tempdir().expect("scratch folder");
         let stats = dir.path().join("stats.tsv");
@@ -292,7 +300,7 @@ mod real {
             .env("WGPU_BACKEND", "gl")
             .env("BENCH_DIR", dir.path())
             .env("BENCH_EXTENSION", &fixture)
-            .env("BENCH_APP_EXE", env!("CARGO_BIN_EXE_stokesforge-app"))
+            .env("BENCH_PYTHON", &python)
             .env("STOKESFORGE_EXTENSION_STATS", &stats)
             // The scratch configuration: never the user's.
             .env("STOKESFORGE_CONFIG_DIR", dir.path().join("config"))

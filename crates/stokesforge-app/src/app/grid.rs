@@ -771,8 +771,11 @@ fn column_letter_widget(
         ui.set_min_height(HEADER_SUBROW_HEIGHT);
         ui.set_max_height(HEADER_SUBROW_HEIGHT);
         let rect = ui.available_rect_before_wrap();
-        ui.painter()
-            .rect_filled(rect, 0.0, gutter_fill(is_column_selected, touched));
+        ui.painter().rect_filled(
+            rect,
+            0.0,
+            gutter_fill_in(state, is_column_selected, touched),
+        );
         header_row_separator(ui, rect);
         // The whole row width selects the column — not only the letter —, dragging or
         // Shift-click extends to several columns (same logic as the multi-selection of
@@ -1480,6 +1483,34 @@ fn gutter_fill(selected: bool, touched: bool) -> egui::Color32 {
     }
 }
 
+/// [`gutter_fill`] in the pick mode's colour while a column is picked (#630):
+/// the picked column is painted like a selected one, the same three levels,
+/// in [`crate::theme::pick_mode_color`] instead of the accent.
+fn gutter_fill_in(state: &AppState, selected: bool, touched: bool) -> egui::Color32 {
+    if !state.picking() {
+        return gutter_fill(selected, touched);
+    }
+    let pick = crate::theme::pick_mode_color();
+    if selected {
+        pick.gamma_multiply(0.42)
+    } else if touched {
+        pick.gamma_multiply(0.24)
+    } else {
+        crate::theme::header_letter_row_fill()
+    }
+}
+
+/// The fill of a selected cell or header field: the selection colour, or the
+/// pick mode's colour while a column is picked (#630), painted the same way.
+fn selection_fill(ui: &egui::Ui, state: &AppState) -> egui::Color32 {
+    let base = if state.picking() {
+        crate::theme::pick_mode_color()
+    } else {
+        ui.visuals().selection.bg_fill
+    };
+    base.linear_multiply(0.35)
+}
+
 /// An editable row of the stacked header, for a single field of
 /// [`stokesforge_core::ColumnMeta`] — the same selection/edit scheme as
 /// [`cell_widget`] for a data cell: a single click selects (identical
@@ -1617,11 +1648,8 @@ fn header_field_widget(
         // row.
         let selected = column_selected || state.is_header_field_selected(sheet, column, field);
         if selected {
-            ui.painter().rect_filled(
-                rect,
-                0.0,
-                ui.visuals().selection.bg_fill.linear_multiply(0.35),
-            );
+            ui.painter()
+                .rect_filled(rect, 0.0, selection_fill(ui, state));
         }
         // The tint goes under the text.
         let issue = (field == HeaderField::Formula)
@@ -1725,7 +1753,7 @@ fn row_number_header_widget(
             let selected = state.is_all_selected(sheet);
             let rect = ui.available_rect_before_wrap();
             ui.painter()
-                .rect_filled(rect, 0.0, gutter_fill(selected, false));
+                .rect_filled(rect, 0.0, gutter_fill_in(state, selected, false));
             header_row_separator(ui, rect);
             let id = ui.id().with("stokesforge_select_all");
             let response = super::cursors::clickable(
@@ -1897,7 +1925,7 @@ fn header_row_label_widget(
         let selected = state.is_header_row_selected(sheet, field);
         let rect = ui.available_rect_before_wrap();
         ui.painter()
-            .rect_filled(rect, 0.0, gutter_fill(selected, false));
+            .rect_filled(rect, 0.0, gutter_fill_in(state, selected, false));
         header_row_separator(ui, rect);
         let id = ui.id().with(("stokesforge_header_row_label", field as u8));
         let response = ui.interact(rect, id, egui::Sense::click_and_drag());
@@ -2173,38 +2201,45 @@ pub(super) fn grid_contents(
 
     paint_formula_help_icon(ui, actions, sheet, &extents);
 
-    // The free area after the last column exists only when the last column is
-    // painted: otherwise the right spacer covers the viewport.
-    grid_blank_column_target(
-        ui,
-        actions,
-        sheet,
-        grid_rect,
-        last_column_right(&window, &extents, grid_rect.left()),
-    );
-    let beyond = (
-        window.start.checked_sub(1).map(|index| column_ids[index]),
-        column_ids.get(window.end).copied(),
-    );
-    grid_column_drag_source(ui, state, sheet, grid_rect, &extents, beyond);
-    grid_row_drag_source(
-        ui,
-        state,
-        sheet,
-        (grid_rect.right(), grid_rect.top() + header_height),
-        grid_rect.bottom(),
-        &extents,
-        &row_extents,
-    );
-    grid_keyboard(
-        ui,
-        state,
-        actions,
-        sheet,
-        grid_rect,
-        focus_anchor,
-        was_editing,
-    );
+    if state.picking() {
+        // The pick mode (#630): one surface over the table takes every click,
+        // so that a column is picked and nothing is selected, edited, resized or
+        // dragged. No keyboard either: typing would start an entry.
+        super::pick_mode::grid_overlay(ui, state, actions, sheet, grid_rect, &extents);
+    } else {
+        // The free area after the last column exists only when the last column is
+        // painted: otherwise the right spacer covers the viewport.
+        grid_blank_column_target(
+            ui,
+            actions,
+            sheet,
+            grid_rect,
+            last_column_right(&window, &extents, grid_rect.left()),
+        );
+        let beyond = (
+            window.start.checked_sub(1).map(|index| column_ids[index]),
+            column_ids.get(window.end).copied(),
+        );
+        grid_column_drag_source(ui, state, sheet, grid_rect, &extents, beyond);
+        grid_row_drag_source(
+            ui,
+            state,
+            sheet,
+            (grid_rect.right(), grid_rect.top() + header_height),
+            grid_rect.bottom(),
+            &extents,
+            &row_extents,
+        );
+        grid_keyboard(
+            ui,
+            state,
+            actions,
+            sheet,
+            grid_rect,
+            focus_anchor,
+            was_editing,
+        );
+    }
     let geometry = FollowGeometry {
         column_ids: &column_ids,
         widths: &nominal,
@@ -3648,7 +3683,7 @@ fn row_number_widget(
     let touched = state.row_touched_by_selection(sheet, row);
     let rect = ui.available_rect_before_wrap();
     ui.painter()
-        .rect_filled(rect, 0.0, gutter_fill(selected, touched));
+        .rect_filled(rect, 0.0, gutter_fill_in(state, selected, touched));
     let id = ui.id().with(("stokesforge_row_number", row));
     let response = super::cursors::clickable(ui.interact(rect, id, egui::Sense::click_and_drag()));
     ui.put(
@@ -3895,11 +3930,8 @@ fn display_cell_widget(
     let rect = ui.available_rect_before_wrap();
     let response = ui.interact(rect, ui.id().with("cell"), egui::Sense::click_and_drag());
     if selected {
-        ui.painter().rect_filled(
-            rect,
-            0.0,
-            ui.visuals().selection.bg_fill.linear_multiply(0.35),
-        );
+        ui.painter()
+            .rect_filled(rect, 0.0, selection_fill(ui, state));
     }
     // `.truncate()` rather than the default line wrapping of a `Label`: a value
     // too wide for its column is cut on the right (with a slight fade), never sent
@@ -9168,5 +9200,323 @@ mod tests {
         assert_eq!(icon, egui::CursorIcon::Default, "the system cursor stays");
         release_at(&mut bench, from);
         assert!(commands(&bench).iter().all(|c| !c.contains("Cursor")));
+    }
+
+    // --- The pick mode (#630) -----------------------------------------------
+
+    /// A bench in the pick mode: the analysis (a correction) of the first column
+    /// is open and hidden, the second and third columns are acceptable references.
+    fn picking_bench() -> Bench {
+        let mut bench = Bench::new();
+        bench.state.dispatch(Action::OpenAnalysis {
+            preset: stokesforge_app_state::analysis::Preset::Correct,
+            sheet: bench.sheet,
+            columns: vec![bench.columns[0]],
+        });
+        bench.state.dispatch(Action::StartAuxPick);
+        assert!(bench.state.picking());
+        bench.image(Vec::new());
+        bench.image(Vec::new());
+        bench
+    }
+
+    fn letter_of(bench: &Bench, letter: &str) -> String {
+        bench
+            .texts()
+            .into_iter()
+            .find(|text| text.starts_with(&format!("{letter}(")))
+            .unwrap_or_else(|| panic!("no letter {letter} in {:?}", bench.texts()))
+    }
+
+    fn double_click_at(bench: &mut Bench, position: egui::Pos2) {
+        bench.image(vec![egui::Event::PointerMoved(position)]);
+        for _ in 0..2 {
+            for pressed in [true, false] {
+                bench.image(vec![egui::Event::PointerButton {
+                    pos: position,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }]);
+            }
+        }
+        bench.image(Vec::new());
+    }
+
+    /// A click in a column letter or in a cell selects the column for the pick,
+    /// and only that: no grid selection, no entry (#630).
+    #[test]
+    fn while_picking_a_click_selects_the_column_and_nothing_else() {
+        let mut bench = picking_bench();
+        let second = bench.columns[1];
+        let letter = letter_of(&bench, "B");
+        bench.click_on(&letter);
+        assert!(
+            bench.seen.contains(&Action::SelectPickColumn(second)),
+            "letter: {:?}",
+            bench.seen
+        );
+        bench.seen.clear();
+        // A cell of another column (a second click on the same one right away
+        // would be a double click, which picks).
+        let third = bench.columns[2];
+        bench.click_on("302");
+        assert!(
+            bench.seen.contains(&Action::SelectPickColumn(third)),
+            "cell: {:?}",
+            bench.seen
+        );
+        assert!(
+            bench.state.selection(bench.sheet).is_none(),
+            "the grid selected nothing"
+        );
+        assert!(bench.state.editing().is_none());
+        assert!(
+            bench
+                .seen
+                .iter()
+                .all(|a| matches!(a, Action::SelectPickColumn(_))),
+            "{:?}",
+            bench.seen
+        );
+    }
+
+    /// A double click on the letter picks at once, and so does one on a cell of
+    /// the column (trial 630-7: the whole column, not only its letter). Witness:
+    /// the double click limited to the letter row fails the cell assertion.
+    #[test]
+    fn while_picking_a_double_click_anywhere_in_the_column_picks_at_once() {
+        let mut bench = picking_bench();
+        let second = bench.columns[1];
+        let letter = letter_of(&bench, "B");
+        let at = bench.center_of(&letter).unwrap();
+        double_click_at(&mut bench, at);
+        assert!(
+            bench.seen.contains(&Action::PickColumnNow(second)),
+            "{:?}",
+            bench.seen
+        );
+        bench.seen.clear();
+        let cell = bench.center_of("202").unwrap();
+        double_click_at(&mut bench, cell);
+        assert!(
+            bench.seen.contains(&Action::PickColumnNow(second)),
+            "{:?}",
+            bench.seen
+        );
+    }
+
+    /// A double click on a letter picks at once even when it follows two other
+    /// clicks closely (trial of #630: opening the workbook by a double click in
+    /// the Project Manager, then straight to the letter), or a first click that
+    /// selected the same column: egui reads such a second click as the *third*
+    /// of a series, not as a double click. The frames are 50 ms apart, as under a
+    /// busy machine. Witness: `Response::double_clicked` alone fails the first
+    /// two sequences; a slow second click (0.6 s later) selects only.
+    #[test]
+    fn while_picking_a_double_click_on_the_letter_picks_after_other_clicks() {
+        let button = |pos: egui::Pos2, pressed: bool| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let click = |bench: &mut Bench, pos: egui::Pos2| {
+            bench.image(vec![button(pos, true)]);
+            bench.image(vec![button(pos, false)]);
+        };
+        // (clicks made before the double click: far away twice, on the letter
+        // once, none; frames without event between the two clicks of the pair)
+        for (before_far, before_letter, gap, picks) in [
+            (2, 0, 0, true),
+            (0, 1, 0, true),
+            (2, 1, 0, true),
+            (0, 0, 0, true),
+            (0, 0, 12, false),
+        ] {
+            let mut bench = picking_bench();
+            bench.step = Some(0.05);
+            let second = bench.columns[1];
+            let at = bench.center_of(&letter_of(&bench, "B")).unwrap();
+            let far = egui::pos2(5.0, 300.0);
+            bench.image(vec![egui::Event::PointerMoved(far)]);
+            for _ in 0..before_far {
+                click(&mut bench, far);
+            }
+            bench.image(vec![egui::Event::PointerMoved(at)]);
+            bench.image(Vec::new());
+            for _ in 0..before_letter {
+                click(&mut bench, at);
+            }
+            click(&mut bench, at);
+            for _ in 0..gap {
+                bench.image(Vec::new());
+            }
+            click(&mut bench, at);
+            bench.image(Vec::new());
+            assert_eq!(
+                bench.seen.contains(&Action::PickColumnNow(second)),
+                picks,
+                "far {before_far}, letter {before_letter}, gap {gap}: {:?}",
+                bench.seen
+            );
+        }
+    }
+
+    /// A refused column (here the analysed one) does nothing on click and says
+    /// why on hover; witness: outside the pick mode a click on a letter pushes
+    /// no pick action and selects the column as usual.
+    #[test]
+    fn while_picking_a_refused_column_does_nothing() {
+        let mut bench = picking_bench();
+        let letter = letter_of(&bench, "A");
+        bench.click_on(&letter);
+        assert!(bench.seen.is_empty(), "{:?}", bench.seen);
+        // Witness.
+        let mut normal = Bench::new();
+        let letter = letter_of(&normal, "B");
+        normal.click_on(&letter);
+        assert!(normal
+            .seen
+            .iter()
+            .all(|a| !matches!(a, Action::SelectPickColumn(_))));
+        assert!(normal.state.selection(normal.sheet).is_some());
+    }
+
+    /// The column selected by the pick is painted the way a column selected by a
+    /// click on its letter is (the same cells and letter row, by the same fills),
+    /// in the pick mode's colour instead of the accent (#630, trial 630-5),
+    /// whatever the pointer hovers. Witness: the cells painted in the accent
+    /// (`selection_fill` ignoring the mode) break the colour assertions; an
+    /// overlay of its own breaks the count.
+    #[test]
+    fn while_picking_the_selected_column_is_painted_like_a_selection_in_the_pick_colour() {
+        let fills = |bench: &Bench| -> Vec<(egui::Rect, egui::Color32)> {
+            bench
+                .last_frame
+                .as_ref()
+                .unwrap()
+                .shapes
+                .iter()
+                .filter_map(|painted| match &painted.shape {
+                    egui::Shape::Rect(rect) if rect.fill != egui::Color32::TRANSPARENT => {
+                        Some((rect.rect, rect.fill))
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        let count_of = |bench: &Bench, color: egui::Color32| {
+            fills(bench)
+                .iter()
+                .filter(|(_, fill)| *fill == color)
+                .count()
+        };
+        let accent_fill = |bench: &Bench| {
+            bench
+                .context
+                .global_style()
+                .visuals
+                .selection
+                .bg_fill
+                .linear_multiply(0.35)
+        };
+        let pick_fill = theme::pick_mode_color().linear_multiply(0.35);
+        let pick_letter = theme::pick_mode_color().gamma_multiply(0.42);
+        let mut bench = picking_bench();
+        let second = bench.columns[1];
+        assert_eq!(count_of(&bench, pick_fill), 0, "nothing is selected");
+        bench.state.dispatch(Action::SelectPickColumn(second));
+        bench.image(Vec::new());
+        // The pointer over a refused and over an acceptable column adds nothing.
+        for letter in ["A", "C"] {
+            let at = bench.center_of(&letter_of(&bench, letter)).unwrap();
+            bench.image(vec![egui::Event::PointerMoved(at)]);
+            bench.image(Vec::new());
+        }
+        let picked_cells = count_of(&bench, pick_fill);
+        assert!(picked_cells > 0, "the cells of the column are painted");
+        assert_eq!(count_of(&bench, accent_fill(&bench)), 0, "no accent");
+        assert_eq!(
+            count_of(&bench, pick_letter),
+            1,
+            "its letter row looks selected"
+        );
+        // The same column selected by a click on its letter: the same shapes, in
+        // the accent.
+        let mut normal = Bench::new();
+        normal.click_on(&letter_of(&normal, "B"));
+        normal.image(Vec::new());
+        assert_eq!(count_of(&normal, accent_fill(&normal)), picked_cells);
+        assert_eq!(
+            count_of(&normal, theme::header_letter_row_selected_fill()),
+            1
+        );
+        assert_eq!(
+            fills(&bench).len(),
+            fills(&normal).len(),
+            "no shape of its own"
+        );
+    }
+
+    /// The frame of the mode is painted in `pick_mode_stroke` while picking and
+    /// not otherwise, and flashes when a gesture is refused.
+    #[test]
+    fn the_pick_frame_is_painted_only_while_picking_and_flashes_on_a_refusal() {
+        let mut bench = picking_bench();
+        // The strokes of the frame layer: the violet frame, then, while it
+        // flashes, a second one over it.
+        let frame_strokes = |bench: &Bench| {
+            bench
+                .last_frame
+                .as_ref()
+                .unwrap()
+                .shapes
+                .iter()
+                .filter(|painted| {
+                    matches!(&painted.shape, egui::Shape::Rect(rect)
+                        if rect.stroke.width == theme::pick_mode_stroke().width)
+                })
+                .count()
+        };
+        let violet = |bench: &Bench| {
+            bench
+                .last_frame
+                .as_ref()
+                .unwrap()
+                .shapes
+                .iter()
+                .any(|painted| {
+                    matches!(&painted.shape, egui::Shape::Rect(rect)
+                    if rect.stroke.color == theme::pick_mode_stroke().color)
+                })
+        };
+        let paint = |bench: &mut Bench| {
+            let (state, context) = (&bench.state, bench.context.clone());
+            let output = frame_in_after(
+                &context,
+                bench.viewport,
+                bench.size,
+                Vec::new(),
+                None,
+                |ui| {
+                    crate::app::pick_mode::paint_frame(ui.ctx(), state);
+                },
+            );
+            bench.last_frame = Some(output);
+        };
+        paint(&mut bench);
+        assert!(violet(&bench));
+        assert_eq!(frame_strokes(&bench), 1, "the frame alone");
+        // A refused gesture: the next paints flash dark red over the frame.
+        bench.state.dispatch(Action::Undo);
+        paint(&mut bench);
+        paint(&mut bench);
+        assert_eq!(frame_strokes(&bench), 2, "the flash is painted over it");
+        // Witness: not picking, no frame.
+        bench.state.dispatch(Action::CancelPick);
+        paint(&mut bench);
+        assert!(!violet(&bench));
+        assert_eq!(frame_strokes(&bench), 0);
     }
 }

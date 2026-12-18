@@ -235,9 +235,19 @@ def git_rc(*args, cwd=None):
     return r.returncode, r.stdout
 
 
+_MAIN_DIR_CACHE = {}
+
+
 def main_dir():
-    common = git("rev-parse", "--path-format=absolute", "--git-common-dir")
-    return os.path.dirname(common) if common else ""
+    """The main checkout. Cached per working directory (#642): the repository does not change during a
+    run, and uncached this was one `git` fork per call, hundreds per state build. A failure is not cached."""
+    key = os.getcwd()
+    if key not in _MAIN_DIR_CACHE:
+        common = git("rev-parse", "--path-format=absolute", "--git-common-dir")
+        if not common:
+            return ""
+        _MAIN_DIR_CACHE[key] = os.path.dirname(common)
+    return _MAIN_DIR_CACHE[key]
 
 
 def suivi_dir():
@@ -3029,28 +3039,33 @@ def qcm_progress(qid, meta, archived=False):
     return {"answered": answered, "total": meta.get("cards") or 0}
 
 
-def all_qcms():
+def all_qcms(with_finished=True):
+    """Every form; `with_finished=False` skips the finished ones before reading their answers (#642: about 180
+    forms and growing, and the page only shows the open ones)."""
     out = []
     for p in sorted(glob.glob(os.path.join(suivi_dir(), "qcm", "*", "meta.json")), key=natural):
         qid = os.path.basename(os.path.dirname(p))
         m = read_json(p)
         if not safe_id(qid) or not isinstance(m, dict):
             continue
-        out.append({"id": qid, "issue": m.get("issue"), "title": m.get("title", ""), "finished": bool(m.get("finished")),
+        finished = bool(m.get("finished"))
+        if finished and not with_finished:
+            continue
+        out.append({"id": qid, "issue": m.get("issue"), "title": m.get("title", ""), "finished": finished,
                     "progress": qcm_progress(qid, m), "since": m.get("created", "")})
     return out
 
 
 def open_qcms():
-    return [q for q in all_qcms() if not q["finished"]]
+    return all_qcms(with_finished=False)
 
 
 # ------------------------------------------------------------ CI watcher (#452)
 HERE = os.path.dirname(os.path.abspath(__file__))
 CI_STATUS = os.path.join(HERE, "ci-status.sh")
 # Same list as JOBS of scripts/gitlab-status.py (a test compares them).
-CI_JOBS = ("fmt", "licenses", "clippy", "test", "robustness", "test-python", "manual", "linux-packages",
-           "test-windows", "test-python-windows", "dist-windows")
+CI_JOBS = ("fmt", "licenses", "clippy", "test", "robustness", "manual", "linux-packages",
+           "test-windows", "dist-windows")
 CI_NON_BLOCKING = ("robustness",)      # a failure is posted as skipped, not failed
 CI_PENDING_MAX = 3600                  # seconds a head may stay pending before it is `unknown`
 CI_VERDICTS = ("green", "red", "pending", "unknown")
@@ -4017,6 +4032,27 @@ def line_rows():
     return rows
 
 
+_STATE_CACHE = {"at": 0.0, "body": None}
+_STATE_LOCK = threading.Lock()
+STATE_TTL = float(os.environ.get("SF_SUIVI_STATE_TTL", "1.0"))
+
+
+def state_body(ttl=None):
+    """The JSON body of /api/state, rebuilt at most once per `ttl` seconds (#642) so concurrent pollers share
+    one build. A write (POST) calls `invalidate_state()` so the page sees its own change at once."""
+    ttl = STATE_TTL if ttl is None else ttl
+    with _STATE_LOCK:
+        now = time.monotonic()
+        if _STATE_CACHE["body"] is None or now - _STATE_CACHE["at"] >= ttl:
+            _STATE_CACHE["body"] = json.dumps(build_state(), ensure_ascii=False, sort_keys=True).encode("utf-8")
+            _STATE_CACHE["at"] = time.monotonic()
+        return _STATE_CACHE["body"]
+
+
+def invalidate_state():
+    _STATE_CACHE["body"] = None
+
+
 def build_state():
     s = build_status()
     recs = load_all()
@@ -4105,7 +4141,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send(200, page, "text/html; charset=utf-8")
         if path == "/api/state":
             try:
-                body = json.dumps(build_state(), ensure_ascii=False, sort_keys=True).encode("utf-8")
+                body = state_body()
             except Exception as e:     # a half-written folder must not kill the server
                 return self.fail(500, "state unreadable: %s" % e)
             etag = '"%s"' % hashlib.sha1(body).hexdigest()[:20]
@@ -4244,6 +4280,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send(200, json.dumps({"ok": True, "name": name}), "application/json")
 
     def do_POST(self):
+        invalidate_state()
         if not self.guard(write=True):
             return
         path = self.route()
@@ -4446,7 +4483,7 @@ def cmd_serve(a):
         os.environ["SF_SUIVI_DIR"] = os.path.abspath(a.state)
     state = suivi_dir()
     try:
-        srv = http.server.HTTPServer(("127.0.0.1", port), Handler)
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
     except OSError as e:
         if e.errno == errno.EADDRINUSE:
             raise Fail("port %d is already in use (another suivi.py serve? see `ss -ltnp`)" % port)

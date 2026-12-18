@@ -29,7 +29,6 @@ impl AppState {
     /// then the user's themes. Set on the engine before **every** run: the
     /// library changes between two runs of the same engine. The themes of the
     /// project are not here, a script reads them from the project it runs on.
-    #[cfg(feature = "python")]
     pub(crate) fn script_theme_library(&self) -> stokesforge_script::ThemeLibrary {
         use crate::i18n::{build_loader, Language};
         use stokesforge_script::{ThemeLibrary, ThemeLibraryEntry, ThemeSource};

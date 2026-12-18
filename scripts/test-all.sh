@@ -43,6 +43,13 @@ if [ -f "$notices/checksums.sha256" ] && ! sha256sum --check --quiet "$notices/c
     exit 1
 fi
 
+# #639: tests that run the out-of-process Python (script engine, extension host, robustness
+# b7/b9, application state, CLI) need an interpreter: the test one of scripts/python-env.sh
+# (vendored uv, exact numpy/scipy pins, cached under ~/.cache/stokesforge/test-python). It also
+# sets STOKESFORGE_REQUIRE_PYTHON=1, so such a test cannot skip silently.
+# shellcheck source=python-env.sh
+. scripts/python-env.sh
+
 # Documentation-only change against a fully tested ancestor (#619)?
 is_doc_path() {
     case "$1" in

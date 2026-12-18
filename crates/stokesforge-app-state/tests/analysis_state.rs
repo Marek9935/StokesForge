@@ -1800,3 +1800,242 @@ fn the_data_of_a_copied_figure_are_taken_after_the_answer() {
         assert!(warned, "the carried graph keeps its warning");
     }
 }
+
+#[test]
+fn the_output_of_the_calculation_being_edited_cannot_be_its_reference() {
+    use stokesforge_app_state::analysis::{aux_pick_verdict, AuxRefusal};
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = setup(dir.path());
+    launch_integrate(&mut s, true);
+    let id = only_calculation(&s);
+    let tree = s.state.tree();
+    let calc = tree.calculation(id).unwrap();
+    let output = calc.outputs.iter().find_map(|o| o.column).unwrap();
+    let series = calc.series.clone();
+    assert_eq!(
+        aux_pick_verdict(tree, &series, Some(id), output).unwrap_err(),
+        AuxRefusal::OwnOutput
+    );
+    assert!(
+        aux_pick_verdict(tree, &series, None, output).is_ok(),
+        "another calculation may read it"
+    );
+}
+
+// ---- The pick mode (#630) -------------------------------------------------
+
+/// The `setup` project plus a folder `F` holding a workbook `Ref` with two
+/// sheets: a Y column `R` (numbers), a text column `T` on the first, and a second
+/// sheet to browse to.
+struct Picking {
+    s: Setup,
+    book: NodeId,
+    sheet: NodeId,
+    sheet2: NodeId,
+    reference: NodeId,
+    text: NodeId,
+}
+
+fn picking(dir: &std::path::Path) -> Picking {
+    let language = i18n::test_language(Language::English);
+    let mut project = Project::new("P").unwrap();
+    let book0 = project.add_workbook(project.root(), Some("Book")).unwrap();
+    let sheet0 = project.tree().children(book0).unwrap()[0];
+    let xs: Vec<f64> = (0..11).map(f64::from).collect();
+    let ys: Vec<f64> = xs.iter().map(|x| 2.0 * x + 1.0).collect();
+    let x = project
+        .add_column(sheet0, None, Some("A"), Column::from_f64(&xs))
+        .unwrap();
+    let y = project
+        .add_column(sheet0, None, Some("B"), Column::from_f64(&ys))
+        .unwrap();
+    project
+        .set_column_meta(
+            x,
+            ColumnMeta {
+                role: ColumnRole::X,
+                ..ColumnMeta::default()
+            },
+        )
+        .unwrap();
+    let folder = project.add_folder(project.root(), "F").unwrap();
+    let book = project.add_workbook(folder, Some("Ref")).unwrap();
+    let sheet = project.tree().children(book).unwrap()[0];
+    let sheet2 = project.add_worksheet(book, Some("Second")).unwrap();
+    let reference = project
+        .add_column(sheet, None, Some("R"), Column::from_f64(&ys))
+        .unwrap();
+    let text = project
+        .add_column(
+            sheet,
+            None,
+            Some("T"),
+            Column::from_text(&[Some("a".to_string()), Some("b".to_string())]),
+        )
+        .unwrap();
+    let session = Session::spawn(project, None).unwrap();
+    let state = AppState::new_with_preferences(
+        session.handle(),
+        dir.join("p.stf").display().to_string(),
+        stokesforge_app_state::preferences::Preferences::load_from(None),
+    )
+    .unwrap();
+    let mut picking = Picking {
+        s: Setup {
+            _language: language,
+            _session: session,
+            state,
+            sheet: sheet0,
+            x,
+            y,
+        },
+        book,
+        sheet,
+        sheet2,
+        reference,
+        text,
+    };
+    open(&mut picking.s, Preset::Correct);
+    picking
+}
+
+fn aux_y(p: &Picking) -> Option<NodeId> {
+    p.s.state.analysis_form().unwrap().aux.as_ref().map(|a| a.y)
+}
+
+#[test]
+fn a_picked_column_of_another_folder_fills_the_field_and_the_form_stays_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = picking(dir.path());
+    p.s.state.dispatch(Action::StartAuxPick);
+    assert!(p.s.state.picking());
+    assert!(
+        p.s.state.open_dialog().is_none(),
+        "the analysis window is hidden, not a dialog that refuses detached windows"
+    );
+    p.s.state.dispatch(Action::SelectPickColumn(p.reference));
+    assert_eq!(p.s.state.pick_mode().unwrap().selected(), Some(p.reference));
+    assert_eq!(aux_y(&p), None, "selected is not confirmed");
+    p.s.state.dispatch(Action::ConfirmPick);
+    assert!(!p.s.state.picking(), "witness: Confirm ends the mode");
+    assert_eq!(aux_y(&p), Some(p.reference), "witness: Confirm sets aux");
+    assert!(p.s.state.analysis_form().is_some());
+    // Create freezes the picked reference into the calculation.
+    p.s.state.dispatch(Action::ApplyAnalysis);
+    assert!(p.s.state.dialog_error().is_none());
+    assert_eq!(p.s.state.tree().calculations().len(), 1);
+}
+
+#[test]
+fn confirming_without_a_selection_does_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = picking(dir.path());
+    p.s.state.dispatch(Action::StartAuxPick);
+    p.s.state.dispatch(Action::ConfirmPick);
+    assert!(p.s.state.picking());
+    assert_eq!(aux_y(&p), None);
+}
+
+#[test]
+fn a_double_click_on_a_letter_picks_the_column_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = picking(dir.path());
+    p.s.state.dispatch(Action::StartAuxPick);
+    p.s.state.dispatch(Action::PickColumnNow(p.reference));
+    assert_eq!(aux_y(&p), Some(p.reference));
+    assert!(!p.s.state.picking());
+}
+
+#[test]
+fn escape_ends_the_pick_and_the_form_comes_back_unchanged() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = picking(dir.path());
+    p.s.state.dispatch(Action::StartAuxPick);
+    p.s.state.dispatch(Action::SelectPickColumn(p.reference));
+    p.s.state.dispatch(Action::CancelPick);
+    assert!(!p.s.state.picking());
+    assert_eq!(aux_y(&p), None, "aux unchanged");
+    assert!(
+        p.s.state.analysis_form().is_some(),
+        "witness: Cancel is not CloseAnalysis"
+    );
+}
+
+#[test]
+fn a_refused_column_is_not_selected_and_a_double_click_on_it_does_nothing() {
+    use stokesforge_app_state::analysis::AuxRefusal;
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = picking(dir.path());
+    p.s.state.dispatch(Action::StartAuxPick);
+    for (column, why) in [
+        (p.text, AuxRefusal::NotNumeric),
+        (p.s.y, AuxRefusal::AnalysedSeries),
+        (p.s.x, AuxRefusal::NotY),
+        (p.sheet, AuxRefusal::NotAColumn),
+    ] {
+        assert_eq!(p.s.state.pick_verdict(column), Err(why));
+        p.s.state.dispatch(Action::SelectPickColumn(column));
+        assert_eq!(p.s.state.pick_mode().unwrap().selected(), None, "{why:?}");
+        p.s.state.dispatch(Action::PickColumnNow(column));
+        assert!(p.s.state.picking(), "{why:?}");
+        assert_eq!(aux_y(&p), None);
+    }
+}
+
+#[test]
+fn the_pick_mode_refuses_every_edit_and_counts_the_refusals() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = picking(dir.path());
+    p.s.state.dispatch(Action::CommitCell {
+        column: p.s.y,
+        row: 0,
+        text: "7".into(),
+    });
+    p.s.state.dispatch(Action::StartAuxPick);
+    let revision = p.s.state.revision();
+    let undo = p.s.state.snapshot().history.undo_label.clone();
+    let before = p.s.state.pick_refusal_count();
+    p.s.state.dispatch(Action::CommitCell {
+        column: p.s.y,
+        row: 1,
+        text: "9".into(),
+    });
+    p.s.state.dispatch(Action::Undo);
+    p.s.state.dispatch(Action::DeleteObjects(vec![p.reference]));
+    p.s.state.dispatch(Action::CloseAnalysis);
+    assert_eq!(p.s.state.pick_refusal_count(), before + 4);
+    assert_eq!(p.s.state.revision(), revision, "no command ran");
+    assert_eq!(p.s.state.snapshot().history.undo_label, undo);
+    assert!(p.s.state.tree().node(p.reference).is_some());
+    assert!(p.s.state.analysis_form().is_some());
+    // Navigation is not refused.
+    p.s.state.dispatch(Action::SelectSheet(p.sheet2));
+    assert_eq!(p.s.state.pick_refusal_count(), before + 4);
+    assert_eq!(p.s.state.selected_sheet_in(p.book), Some(p.sheet2));
+}
+
+#[test]
+fn the_sheet_each_workbook_shows_stays_as_left_when_the_pick_ends() {
+    for end in [
+        Action::CancelPick,
+        Action::PickColumnNow(NodeId::from_raw(0)),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut p = picking(dir.path());
+        assert_eq!(p.s.state.selected_sheet_in(p.book), Some(p.sheet));
+        p.s.state.dispatch(Action::StartAuxPick);
+        p.s.state.dispatch(Action::SelectSheet(p.sheet2));
+        assert_eq!(p.s.state.selected_sheet_in(p.book), Some(p.sheet2));
+        let end = match end {
+            Action::PickColumnNow(_) => Action::PickColumnNow(p.reference),
+            other => other,
+        };
+        p.s.state.dispatch(end);
+        assert!(!p.s.state.picking());
+        assert_eq!(
+            p.s.state.selected_sheet_in(p.book),
+            Some(p.sheet2),
+            "witness: a restore at the end brings the first sheet back"
+        );
+    }
+}

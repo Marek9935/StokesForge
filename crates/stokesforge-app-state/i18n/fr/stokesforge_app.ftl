@@ -281,8 +281,10 @@ action-restore-window = Restaurer « { $title } »
     .hint = Réaffiche toutes les fenêtres
 action-detach-project-manager = Détacher le gestionnaire de projet
     .hint = Place le gestionnaire de projet dans sa propre fenêtre
+    .disabled = Indisponible pendant le choix d'une colonne
 action-reattach-project-manager = Réattacher le gestionnaire de projet
     .hint = Replace le gestionnaire de projet dans la fenêtre principale
+    .disabled = Indisponible pendant le choix d'une colonne
 
 action-cut = Couper
 action-copy = Copier
@@ -879,15 +881,14 @@ error-export-emf-too-large = L'image vectorielle du graphique est trop grande (p
 
 # Scripts
 error-script-thread = Impossible de démarrer le moteur de script : { $detail }
-error-script-install = Impossible de configurer le module pyst : { $detail }
 error-script-read-file = Impossible de lire le fichier de script { $path } : { $cause }
 error-script-busy = Un script est déjà en cours
 error-script-stopped = Le moteur de script s'est arrêté. Relancer le script
-error-python-home = Python est introuvable dans { $path }
-error-python-init = Impossible de démarrer Python : { $detail }
-error-python-trace =
-    Erreur Python :
-    { $trace }
+error-script-runner-files = Impossible d'écrire les fichiers dont le lanceur de scripts a besoin : { $cause }
+error-script-log = Le fichier journal du Python des scripts n'a pas pu être créé : { $cause }
+error-script-launch = Python n'a pas pu démarrer pour les scripts : { $cause }
+error-script-startup = Python n'a pas démarré correctement pour les scripts : { $detail }
+error-script-process-ended = Python s'est arrêté pendant le script, ses modifications sont annulées. Relancer le script pour démarrer un nouveau Python
 
 ## Propriétés du graphique et export (#43)
 ##
@@ -1498,7 +1499,6 @@ note-deleted = Cette note a été supprimée
 
 # Console de script
 script-title = Script Python
-script-unavailable = — Indisponible dans cette version
 script-run = Exécuter
 script-stop = Arrêter
 script-running = Exécution…
@@ -1673,14 +1673,18 @@ history-plot-update-base = Mettre à jour la base
 panel-expand = Déployer le panneau
 panel-collapse = Replier le panneau
 panel-detach = Détacher dans une fenêtre séparée
+    .disabled = Indisponible pendant le choix d'une colonne
 panel-reattach = Rattacher à la fenêtre principale
+    .disabled = Indisponible pendant le choix d'une colonne
 window-header-show-workbook = Afficher le contenu du classeur
 window-header-hide-workbook = Masquer le contenu du classeur
 window-header-show-graph = Afficher le contenu du graphe
 window-header-hide-graph = Masquer le contenu du graphe
 window-header-close = Fermer la fenêtre
 window-header-detach = Détacher dans une fenêtre séparée
+    .disabled = Indisponible pendant le choix d'une colonne
 window-header-reattach = Réattacher à la fenêtre principale
+    .disabled = Indisponible pendant le choix d'une colonne
 window-header-maximize = Maximiser la fenêtre
 
 history-macro-paste-objects = Coller des objets
@@ -1944,8 +1948,24 @@ analysis-series-next = Série suivante
 analysis-series-position = Série { $current } sur { $total }
 analysis-field-reference = Colonne de référence
 analysis-field-response = Réponse instrumentale
-analysis-field-choose-column = Choisir une colonne
 analysis-field-no-candidate = Aucune autre colonne Y dans ce classeur
+analysis-pick-refused-not-found = Aucune colonne de ce nom dans le projet
+analysis-pick-refused-not-column = Ce n'est pas une colonne
+analysis-pick-refused-not-y = Seule une colonne Y convient, pas une colonne X ni un autre rôle
+analysis-pick-refused-text = Cette colonne contient du texte, pas des nombres
+analysis-pick-refused-empty = Cette colonne est vide
+analysis-pick-refused-series = Cette colonne fait partie des séries analysées
+analysis-pick-refused-own-output = Cette colonne est un résultat de ce calcul : elle se lirait elle-même
+analysis-pick-refused-analysis-data = Cette colonne est une copie conservée des données d'analyse
+analysis-field-path-hint = Saisir un chemin de colonne, par exemple [Book2]Sheet1!B
+analysis-pick-button = Choisir dans un classeur
+    .hint = Masque cette fenêtre pour que vous cliquiez sur une colonne de n'importe quel classeur
+analysis-pick-prompt-reference = Colonne de référence : sélectionnez une colonne dans un classeur
+analysis-pick-prompt-response = Réponse instrumentale : sélectionnez une colonne dans un classeur
+analysis-pick-selected = Sélection : { $name }
+analysis-pick-use = Utiliser cette colonne
+    .disabled = Sélectionnez d'abord une colonne
+analysis-pick-escape = Échap pour annuler
 analysis-field-auto = auto
 analysis-field-to = à
 analysis-field-range = Plage
@@ -2169,9 +2189,8 @@ error-import-create-book = { $name } : le classeur n'a pas pu être créé
 error-import-create-sheet = { $name } : la feuille n'a pas pu être créée
 error-plot-no-y = Aucune colonne Y sélectionnée. Sélectionner une colonne Y à tracer
 error-add-no-y = Aucune colonne Y sélectionnée. Sélectionner une colonne Y à ajouter
-error-script-unavailable = Les scripts ne sont pas disponibles dans cette version de StokesForge
 error-script-running = Un script est déjà en cours d'exécution
-error-script-no-python = Python est introuvable. Définir STOKESFORGE_PYTHON_HOME ou réinstaller StokesForge
+error-script-no-python = Python n'a pas pu être préparé pour les scripts. Son journal donne le détail : { $log }
 status-script-running = Exécution du script…
 error-script-start = Impossible de démarrer le script : { $cause }
 status-script-interrupted = Script interrompu
@@ -2311,7 +2330,6 @@ disabled-add-file-first = Ajoutez d'abord un fichier
 disabled-no-readable-file = Aucun de ces fichiers ne peut être lu
 disabled-import-no-active-book = Mettez d'abord un classeur au premier plan
 disabled-script-running = Attendez la fin du script
-disabled-script-unavailable = Python n'est pas disponible dans cette version
 disabled-script-not-running = Aucun script en cours
 disabled-color-invalid = Saisissez d'abord une couleur valide
 disabled-gradient-min-colors = Un dégradé a besoin d'au moins deux couleurs

@@ -1,13 +1,14 @@
 //! Battery 9: the script thread under stress: corruption through a masked
 //! array, race with the interface, interruption, and assorted pressures.
-#![cfg(feature = "python")]
+
+#[macro_use]
+mod script_bench;
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use stokesforge_commands::Command;
 use stokesforge_core::{Column, ColumnType, ColumnValues, NodeId, Project, ValueBlock};
-use stokesforge_python::interpreter::EmbeddedPython;
-use stokesforge_script::{ScriptEngine, ScriptError};
+use stokesforge_script::host::{ScriptEngine, ScriptError};
 use stokesforge_session::{Session, SessionHandle};
 
 struct Bench {
@@ -42,8 +43,8 @@ fn bench() -> &'static std::sync::Mutex<Bench> {
             .unwrap();
         let session = Session::spawn(p, None).unwrap();
         let handle = session.handle();
-        let python = EmbeddedPython::locate().expect("vendored interpreter not found");
-        let engine = ScriptEngine::spawn(handle.clone(), python).expect("engine start");
+        let engine =
+            ScriptEngine::spawn(handle.clone(), script_bench::launch()).expect("engine start");
         std::sync::Mutex::new(Bench {
             _session: session,
             handle,
@@ -100,6 +101,7 @@ fn reset_column(col: NodeId, v: Vec<f64>) {
 
 #[test]
 fn b9_masked_array_is_refused_rather_than_discovered() {
+    skip_without_python!();
     // A1 (`guide-de-correction-robustesse.md` §F1), decided: a value that
     // cannot be represented in the model's convention is REFUSED, never
     // silently converted. A `np.ma.masked_array` that carries at least one
@@ -140,6 +142,7 @@ fn b9_masked_array_is_refused_rather_than_discovered() {
 
 #[test]
 fn b9_masked_array_overwrites_missing_cells_with_values() {
+    skip_without_python!();
     // A1: THE case that matters: a mask placed on otherwise valid data,
     // numpy's standard idiom for "measure to discard"
     // (`np.ma.masked_where(quality < 3, measures)`). Fixed: refused by
@@ -182,6 +185,7 @@ fn b9_masked_array_overwrites_missing_cells_with_values() {
 
 #[test]
 fn b9_race_between_script_and_interface_on_the_length() {
+    skip_without_python!();
     // The script writes a whole column in a loop; the interface inserts and
     // deletes rows at the same time. The contract of `pyst.set_column` is
     // "never lengthens or truncates". It is checked continuously.
@@ -312,6 +316,7 @@ fn b9_race_between_script_and_interface_on_the_length() {
 
 #[test]
 fn b9_handle_to_a_deleted_then_restored_column() {
+    skip_without_python!();
     let h = session_handle();
     // Column created here, not in the bench: the other tests insert and
     // delete rows AT SHEET LEVEL, which would empty a shared short column and
@@ -365,6 +370,7 @@ fn b9_handle_to_a_deleted_then_restored_column() {
 
 #[test]
 fn b9_interruption_of_a_pure_python_loop() {
+    skip_without_python!();
     let g = bench().lock().unwrap();
     let engine = &g.engine;
     std::thread::scope(|s| {
@@ -406,6 +412,7 @@ fn b9_interruption_of_a_pure_python_loop() {
 
 #[test]
 fn b9_interruption_of_a_loop_that_swallows_exceptions() {
+    skip_without_python!();
     let g = bench().lock().unwrap();
     let engine = &g.engine;
     std::thread::scope(|s| {
@@ -439,6 +446,7 @@ fn b9_interruption_of_a_loop_that_swallows_exceptions() {
 
 #[test]
 fn b9_engine_refuses_a_second_concurrent_script() {
+    skip_without_python!();
     let g = bench().lock().unwrap();
     let engine = &g.engine;
     std::thread::scope(|s| {
@@ -464,6 +472,7 @@ fn b9_engine_refuses_a_second_concurrent_script() {
 
 #[test]
 fn b9_kept_view_retains_the_old_buffer() {
+    skip_without_python!();
     // Documented consequence: a view left in a variable retains the previous
     // buffer. It is checked that this is a stale value and never an invalid
     // access, on a buffer big enough for it to be visible.
@@ -490,6 +499,7 @@ fn b9_kept_view_retains_the_old_buffer() {
 
 #[test]
 fn b9_empty_column_and_large_column() {
+    skip_without_python!();
     let h = session_handle();
     let (_a, _b, sheet) = ids();
     // Empty column: the numpy view must be an empty array, not an error.
@@ -512,6 +522,7 @@ fn b9_empty_column_and_large_column() {
 
 #[test]
 fn b9_script_that_keeps_hundreds_of_views() {
+    skip_without_python!();
     let (_a, b, _s) = ids();
     reset_column(b, vec![0.0; 1000]);
     let out = run("import numpy as np\n\
@@ -531,6 +542,7 @@ fn b9_script_that_keeps_hundreds_of_views() {
 
 #[test]
 fn b9_host_error_does_not_leave_the_engine_in_a_shaky_state() {
+    skip_without_python!();
     for _ in 0..50 {
         let out = run(
             "try:\n    pyst.resolve('[Missing]X!Y')\nexcept pyst.UnknownPathError:\n    pass\n",
@@ -543,6 +555,7 @@ fn b9_host_error_does_not_leave_the_engine_in_a_shaky_state() {
 
 #[test]
 fn b9_swallowed_interruption_also_undoes_the_graph_and_the_values() {
+    skip_without_python!();
     // Clean bench: do not hold the lock of the shared bench while waiting for
     // the engine.
     let mut project = Project::new("Stop").unwrap();
@@ -554,8 +567,7 @@ fn b9_swallowed_interruption_also_undoes_the_graph_and_the_values() {
     let actor = Session::spawn(project, None).unwrap();
     let handle = actor.handle();
     let before = handle.snapshot().unwrap();
-    let engine =
-        Arc::new(ScriptEngine::spawn(handle.clone(), EmbeddedPython::locate().unwrap()).unwrap());
+    let engine = Arc::new(ScriptEngine::spawn(handle.clone(), script_bench::launch()).unwrap());
     let worker = Arc::clone(&engine);
     let job = std::thread::spawn(move || {
         worker

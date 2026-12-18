@@ -1289,9 +1289,11 @@ pub fn kind_title(kind: OperationKind) -> String {
 }
 
 /// The reference column of a correction, as the user reads it:
-/// "copy of /[Book1]Sheet1!B" when the computation reads its frozen copy (#248),
-/// otherwise the column's name.
-pub fn reference_label(tree: &Tree, aux: &AuxRef) -> String {
+/// "copy of /[Book1]Sheet1!B" when the computation reads its frozen copy (#248);
+/// the column's name when it sits in the workbook of the first of `series`
+/// ("long name (B)"); its Origin path (`[Book2]Sheet1!B`, with the folders when
+/// they differ from the series') when it sits in another workbook (#630).
+pub fn reference_label(tree: &Tree, aux: &AuxRef, series: &[SeriesRef]) -> String {
     if tree.is_analysis_copy(aux.y) {
         let source = tree
             .node(aux.y)
@@ -1300,14 +1302,34 @@ pub fn reference_label(tree: &Tree, aux: &AuxRef) -> String {
             .unwrap_or_default();
         return tr!("analysis-reference-copy", name = source.as_str());
     }
-    series_label(
-        tree,
-        &SeriesRef {
-            x: aux.x,
-            y: aux.y,
-            sigma: None,
-        },
-    )
+    let own_book = series.first().and_then(|s| book_of(tree, s.y));
+    if own_book.is_none() || book_of(tree, aux.y) == own_book {
+        return series_label_of(tree, aux.y);
+    }
+    let Ok(path) = tree.path_of(aux.y) else {
+        return series_label_of(tree, aux.y);
+    };
+    // `/Folder/[Book]Sheet!B`: the folders are said only when they differ.
+    let own_folders = series
+        .first()
+        .and_then(|s| tree.path_of(s.y).ok())
+        .map(|p| folders_of(&p).to_string());
+    if own_folders.as_deref() == Some(folders_of(&path)) {
+        path[path.find("/[").map_or(0, |i| i + 1)..].to_string()
+    } else {
+        path
+    }
+}
+
+/// The folder part of a canonical column path: what precedes `/[Book]`.
+fn folders_of(path: &str) -> &str {
+    path.find("/[").map_or("", |i| &path[..i])
+}
+
+/// The workbook holding a column.
+fn book_of(tree: &Tree, column: NodeId) -> Option<NodeId> {
+    let sheet = tree.node(column)?.parent()?;
+    tree.node(sheet)?.parent()
 }
 
 /// The preset that reopens an existing operation.
@@ -1929,30 +1951,23 @@ pub fn column_label(tree: &Tree, column: NodeId) -> String {
     }
 }
 
-/// The Y columns the window offers as reference or as instrument response:
-/// those of the first series' workbook, excluding the series being processed
-/// themselves. The name says the worksheet.
-pub fn aux_candidates(tree: &Tree, series: &[SeriesRef]) -> Vec<(NodeId, String)> {
-    let Some(first) = series.first() else {
-        return Vec::new();
-    };
-    let Some(book) = tree
-        .node(first.y)
-        .and_then(|n| n.parent())
-        .and_then(|sheet| tree.node(sheet))
-        .and_then(|n| n.parent())
-    else {
+/// The Y columns the drop-down of the window offers as reference or as
+/// instrument response: those of the first series' workbook that
+/// [`aux_pick_verdict`] accepts. The name says the worksheet. A column of
+/// another workbook is reached by its path, see [`aux_by_path`].
+pub fn aux_candidates(
+    tree: &Tree,
+    series: &[SeriesRef],
+    editing: Option<NodeId>,
+) -> Vec<(NodeId, String)> {
+    let Some(book) = series.first().and_then(|first| book_of(tree, first.y)) else {
         return Vec::new();
     };
     let mut out = Vec::new();
     for sheet in tree.children(book).unwrap_or_default().iter().copied() {
         let sheet_name = short_name(tree, sheet);
         for column in tree.children(sheet).unwrap_or_default().iter().copied() {
-            let is_y = tree
-                .node(column)
-                .and_then(|n| n.as_column())
-                .is_some_and(|c| c.meta().role == stokesforge_core::ColumnRole::Y);
-            if is_y && !series.iter().any(|s| s.y == column) {
+            if aux_pick_verdict(tree, series, editing, column).is_ok() {
                 out.push((
                     column,
                     format!("{sheet_name} / {}", series_label_of(tree, column)),
@@ -1961,6 +1976,160 @@ pub fn aux_candidates(tree: &Tree, series: &[SeriesRef]) -> Vec<(NodeId, String)
         }
     }
     out
+}
+
+/// Why a column cannot be the reference column or the instrument response
+/// (#630). Closed set: the interface phrases each one with
+/// [`aux_refusal_text`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuxRefusal {
+    /// A typed path that names nothing in the project.
+    NotFound,
+    /// The node is not a column (a sheet, a workbook, a folder).
+    NotAColumn,
+    /// An X column, or any role other than Y.
+    NotY,
+    /// A text column: no number to compute with.
+    NotNumeric,
+    /// A column without any value.
+    Empty,
+    /// One of the columns being analysed.
+    AnalysedSeries,
+    /// An output of the calculation being edited: it would read itself.
+    OwnOutput,
+    /// A column of the hidden "Analysis Data" workbook.
+    AnalysisData,
+}
+
+/// May `column` be the auxiliary column (reference, instrument response) of the
+/// analysis of `series`, being edited when `editing` is its calculation?
+/// Any workbook or folder of the project is fine; the answer is the
+/// [`AuxRef`] (the column and the X on its left in its own sheet, if any) or the
+/// reason it is refused. The single verdict of the drop-down, of the typed path
+/// and of the pick mode.
+pub fn aux_pick_verdict(
+    tree: &Tree,
+    series: &[SeriesRef],
+    editing: Option<NodeId>,
+    column: NodeId,
+) -> Result<AuxRef, AuxRefusal> {
+    use stokesforge_core::{ColumnRole, ColumnValues, MixedCell};
+    let Some(data) = tree.node(column).and_then(|n| n.as_column()) else {
+        return Err(AuxRefusal::NotAColumn);
+    };
+    if tree.is_analysis_copy(column) {
+        return Err(AuxRefusal::AnalysisData);
+    }
+    if data.meta().role != ColumnRole::Y {
+        return Err(AuxRefusal::NotY);
+    }
+    if series.iter().any(|s| s.y == column) {
+        return Err(AuxRefusal::AnalysedSeries);
+    }
+    if editing
+        .and_then(|id| tree.calculation(id))
+        .is_some_and(|calc| calc.outputs.iter().any(|o| o.column == Some(column)))
+    {
+        return Err(AuxRefusal::OwnOutput);
+    }
+    let values = data.values();
+    if (0..data.len()).any(|r| values.number_at(r).is_finite()) {
+        return Ok(aux_for(tree, column));
+    }
+    let has_text = match values {
+        ColumnValues::Mixed(cells) => cells.iter().any(|c| matches!(c, MixedCell::Text(_))),
+        ColumnValues::Float(_) => false,
+    };
+    Err(if has_text {
+        AuxRefusal::NotNumeric
+    } else {
+        AuxRefusal::Empty
+    })
+}
+
+/// The sentence that says why a column was refused.
+pub fn aux_refusal_text(refusal: AuxRefusal) -> String {
+    match refusal {
+        AuxRefusal::NotFound => tr!("analysis-pick-refused-not-found"),
+        AuxRefusal::NotAColumn => tr!("analysis-pick-refused-not-column"),
+        AuxRefusal::NotY => tr!("analysis-pick-refused-not-y"),
+        AuxRefusal::NotNumeric => tr!("analysis-pick-refused-text"),
+        AuxRefusal::Empty => tr!("analysis-pick-refused-empty"),
+        AuxRefusal::AnalysedSeries => tr!("analysis-pick-refused-series"),
+        AuxRefusal::OwnOutput => tr!("analysis-pick-refused-own-output"),
+        AuxRefusal::AnalysisData => tr!("analysis-pick-refused-analysis-data"),
+    }
+}
+
+/// The columns of the whole project that [`aux_pick_verdict`] accepts, each
+/// with its label (as [`reference_label`] says it), in project order.
+pub fn aux_project_columns(
+    tree: &Tree,
+    series: &[SeriesRef],
+    editing: Option<NodeId>,
+) -> Vec<(NodeId, String)> {
+    tree.walk_all()
+        .into_iter()
+        .filter(|id| aux_pick_verdict(tree, series, editing, *id).is_ok())
+        .map(|id| {
+            let aux = aux_for(tree, id);
+            (id, reference_label(tree, &aux, series))
+        })
+        .collect()
+}
+
+/// The auxiliary column a typed text designates, or the reason it cannot be
+/// used. The text is an Origin path (`[Book]Sheet!Col`, the grammar of
+/// `Tree::resolve`); failing that, the label of an acceptable column of the
+/// project, whole or in part when only one column contains it. Anything else is
+/// [`AuxRefusal::NotFound`].
+pub fn aux_by_path(
+    tree: &Tree,
+    series: &[SeriesRef],
+    editing: Option<NodeId>,
+    text: &str,
+) -> Result<AuxRef, AuxRefusal> {
+    let text = text.trim();
+    if let Ok(id) = tree.resolve(text) {
+        return aux_pick_verdict(tree, series, editing, id);
+    }
+    let wanted = text.to_lowercase();
+    let columns = aux_project_columns(tree, series, editing);
+    let exact: Vec<_> = columns
+        .iter()
+        .filter(|(_, label)| label.to_lowercase() == wanted)
+        .collect();
+    let found = if exact.len() == 1 {
+        exact
+    } else {
+        columns
+            .iter()
+            .filter(|(_, label)| !wanted.is_empty() && label.to_lowercase().contains(&wanted))
+            .collect()
+    };
+    match found.as_slice() {
+        [(id, _)] => aux_pick_verdict(tree, series, editing, *id),
+        _ => Err(AuxRefusal::NotFound),
+    }
+}
+
+/// What the auxiliary-column field shows for `aux`: the label of the column
+/// wherever it sits. In the drop-down's own list (the series' workbook) it is
+/// the listed label, otherwise [`reference_label`] (#630: it used to read
+/// "Choose a column" for a column from another workbook).
+pub fn aux_field_text(
+    tree: &Tree,
+    series: &[SeriesRef],
+    editing: Option<NodeId>,
+    aux: &AuxRef,
+) -> String {
+    if tree.is_analysis_copy(aux.y) {
+        return reference_label(tree, aux, series);
+    }
+    aux_candidates(tree, series, editing)
+        .into_iter()
+        .find(|(y, _)| *y == aux.y)
+        .map_or_else(|| reference_label(tree, aux, series), |(_, label)| label)
 }
 
 /// The columns the "Y error" / "X error" fields of the series properties

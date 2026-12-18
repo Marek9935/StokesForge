@@ -2,12 +2,11 @@
 # Packs the Linux distribution, already assembled and tested by
 # `scripts/app-dist.sh`, into a publishable archive (#333):
 #   dist/StokesForge-<version>-linux-x86_64.tar.gz
-# containing a folder `StokesForge-<version>/` (executables, lib/python,
+# containing a folder `StokesForge-<version>/` (executables,
 # license notices, `install.sh` from scripts/install-linux.sh, #387).
 #
 # Usage: scripts/release-linux.sh vX.Y.Z   (the tag, or STOKESFORGE_VERSION=X.Y.Z)
-# Rebuilds nothing: run scripts/python-vendor.sh first, then
-# scripts/app-dist.sh, which are the guards of the distribution.
+# Rebuilds nothing: run scripts/app-dist.sh first, the guard of the distribution.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -19,7 +18,7 @@ if [ -z "$VERSION" ]; then
     echo "[release] ERROR: version missing (argument vX.Y.Z or STOKESFORGE_VERSION)" >&2
     exit 1
 fi
-for needed in stokesforge-app stokesforge-selftest lib/python; do
+for needed in stokesforge-app; do
     if [ ! -e "$DIST/$needed" ]; then
         echo "[release] ERROR: $DIST/$needed missing, run scripts/app-dist.sh" >&2
         exit 1

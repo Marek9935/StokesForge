@@ -9,14 +9,6 @@ description = "Robustness bench: failure reproductions and non-regression guards
 [lints]
 workspace = true
 
-[features]
-default = []
-# Same rule as `stokesforge-python` and `stokesforge-script`: everything that
-# touches PyO3 is behind this feature, absent from `default`. Without it, the
-# two boundary batteries (`b7`, `b9`) compile empty and the bench stays green
-# on a machine without the vendored interpreter.
-python = ["dep:stokesforge-script", "dep:stokesforge-python"]
-
 [dependencies]
 stokesforge-analysis = { path = "../stokesforge-analysis" }
 stokesforge-core = { path = "../stokesforge-core" }
@@ -24,10 +16,10 @@ stokesforge-plot = { path = "../stokesforge-plot" }
 stokesforge-commands = { path = "../stokesforge-commands" }
 stokesforge-session = { path = "../stokesforge-session" }
 stokesforge-persistence = { path = "../stokesforge-persistence" }
-stokesforge-script = { path = "../stokesforge-script", optional = true, features = ["python"] }
-stokesforge-python = { path = "../stokesforge-python", optional = true, features = ["python"] }
 
 [dev-dependencies]
+# The out-of-process script engine, for the batteries b7 and b9.
+stokesforge-script = { path = "../stokesforge-script" }
 # The application state, for the batteries that test the cell <-> text
 # translation (`stokesforge-app-state` does not depend on egui: #263).
 stokesforge-app-state = { path = "../stokesforge-app-state" }

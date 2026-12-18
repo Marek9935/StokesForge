@@ -1,0 +1,78 @@
+{
+  "archive": "cpython-3.12.16+20261215-x86_64-pc-windows-msvc-pgo-full.tar.zst",
+  "build_options": "pgo",
+  "extensions": {
+    "_bz2": {
+      "license_paths": [
+        "licenses/LICENSE.bzip2.txt"
+      ],
+      "licenses": [
+        "bzip2-1.0.6"
+      ]
+    },
+    "_ctypes": {
+      "license_paths": [
+        "licenses/LICENSE.libffi.txt"
+      ],
+      "licenses": [
+        "MIT"
+      ]
+    },
+    "_hashlib": {
+      "license_paths": [
+        "licenses/LICENSE.openssl-3.txt"
+      ],
+      "licenses": [
+        "Apache-2.0"
+      ]
+    },
+    "_lzma": {
+      "license_paths": [
+        "licenses/LICENSE.liblzma.txt"
+      ],
+      "licenses": [
+        "0BSD"
+      ]
+    },
+    "_sqlite3": {
+      "license_paths": [
+        "licenses/LICENSE.sqlite.txt"
+      ],
+      "licenses": []
+    },
+    "_ssl": {
+      "license_paths": [
+        "licenses/LICENSE.openssl-3.txt"
+      ],
+      "licenses": [
+        "Apache-2.0"
+      ]
+    },
+    "_tkinter": {
+      "license_paths": [
+        "licenses/LICENSE.tcl.txt",
+        "licenses/LICENSE.tix.txt"
+      ],
+      "licenses": [
+        "TCL"
+      ]
+    },
+    "_uuid": {
+      "license_paths": [
+        "licenses/LICENSE.libuuid.txt"
+      ],
+      "licenses": [
+        "BSD-3-Clause"
+      ]
+    }
+  },
+  "license_path": "licenses/LICENSE.cpython.txt",
+  "licenses": [
+    "Python-2.0",
+    "CNRI-Python"
+  ],
+  "python_version": "3.12.16",
+  "release": "20261215",
+  "sha256": "87475d9bc1e8ede9fb01ccca6682302bc57ef2a8ea8e63cc489303a36b8f0e58",
+  "target_triple": "x86_64-pc-windows-msvc"
+}

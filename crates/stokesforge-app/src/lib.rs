@@ -42,7 +42,6 @@
 pub mod app;
 pub mod app_logo;
 pub mod color_picker;
-pub mod extension_host;
 pub mod field_state;
 pub mod font_list;
 pub mod icons;

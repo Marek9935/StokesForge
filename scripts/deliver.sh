@@ -20,8 +20,7 @@
 #
 # MANUAL SCREENSHOTS (#515). Before the lock, if the branch changed interface code under crates/
 # or assets/, manual/screenshots.json or Cargo.lock (against its merge base; SHOT_PATHS), deliver regenerates
-# ALL the manual screenshots in the branch worktree (scripts/manual-screenshots.sh --no-python:
-# the Python console shot is left out), commits the changed images ("manual: regenerate
+# ALL the manual screenshots in the branch worktree (scripts/manual-screenshots.sh), commits the changed images ("manual: regenerate
 # screenshots (#n)") and stamps that commit itself (it only adds images, which no test reads),
 # provided the previous head was stamped. A failure is a refusal, main unchanged. A branch
 # without a worktree that needs the shots is refused. Test seam: SF_MANUAL_SHOTS, a command run
@@ -140,11 +139,11 @@ if [ -n "$branch" ]; then
 fi
 
 # Paths whose change can alter a manual screenshot. Crates with no interface (guards, robustness,
-# CLI, Python bridge, logo generator), tests, benches and Markdown do not trigger the release
+# CLI, logo generator), tests, benches and Markdown do not trigger the release
 # rebuild: a test-only branch delivered in 5+ minutes for nothing (#516).
 SHOT_PATHS=(crates assets manual/screenshots.json Cargo.lock
     ':(exclude)crates/stokesforge-arch-guard' ':(exclude)crates/stokesforge-robustness'
-    ':(exclude)crates/stokesforge-cli' ':(exclude)crates/stokesforge-python'
+    ':(exclude)crates/stokesforge-cli'
     ':(exclude)crates/stokesforge-logo-gen' ':(exclude,glob)crates/*/tests/**'
     ':(exclude,glob)crates/*/benches/**' ':(exclude,glob)**/*.md')
 
@@ -159,11 +158,11 @@ if [ -n "$branch" ] && ! git merge-base --is-ancestor "$branch" "$line"; then
     stamp_ok || stamp_refuse
     if [ -n "$(git diff --name-only "$(git merge-base "$line" "$branch")" "$branch" -- "${SHOT_PATHS[@]}")" ]; then
         [ -n "$wt" ] || die "$branch changes the interface and has no worktree to regenerate the manual screenshots in"
-        echo "deliver: regenerating the manual screenshots (without the Python console shot)" >&2
+        echo "deliver: regenerating the manual screenshots" >&2
         if [ -n "${SF_MANUAL_SHOTS:-}" ]; then
             ( cd "$wt" && bash -c "$SF_MANUAL_SHOTS" ) > /dev/null || die "regenerating the manual screenshots failed; nothing merged"
         else
-            ( cd "$wt" && ./scripts/manual-screenshots.sh --no-python ) > /dev/null || die "regenerating the manual screenshots failed; nothing merged"
+            ( cd "$wt" && ./scripts/manual-screenshots.sh ) > /dev/null || die "regenerating the manual screenshots failed; nothing merged"
         fi
         if [ -n "$(git -C "$wt" status --porcelain manual/src/images)" ]; then
             git -C "$wt" add manual/src/images

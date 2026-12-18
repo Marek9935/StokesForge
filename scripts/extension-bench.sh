@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # T12 of #616: the round trip of an extension tool through the real child
-# process (stokesforge-app --extension-host), in release mode: p50/p95/p99 of
+# process (the pure-Python child), in release mode: p50/p95/p99 of
 # 1000 runs on 64 k points, and the cost of the first send. Fails if p95 > 10 ms.
 #
 #     scripts/extension-bench.sh            # the round trip (T12 of #616)
@@ -21,8 +21,8 @@ source "$REPO_ROOT/scripts/python-env.sh"
 cd "$REPO_ROOT"
 if [ "${1:-}" = "--drag" ]; then
     shift
-    exec cargo test --release -p stokesforge-app --features python --test extension_bench \
+    exec cargo test --release -p stokesforge-app --test extension_bench \
         "$@" -- --ignored --nocapture --test-threads=1
 fi
-cargo test --release -p stokesforge-app --features python --test extension_roundtrip \
+cargo test --release -p stokesforge-app --test extension_roundtrip \
     "$@" -- --ignored --nocapture

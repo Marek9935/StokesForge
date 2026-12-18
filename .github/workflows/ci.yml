@@ -3,21 +3,24 @@
 # Repeats the `tags: [linux]` jobs of `.gitlab-ci.yml`, disabled by default on
 # the GitLab side for lack of a Linux runner. The GitLab file is the reference:
 # any change to its commands is repeated here. The Windows jobs
-# (`dist-windows`, `test-python-windows`) and the release jobs (`release-linux`,
+# (`dist-windows`) and the release jobs (`release-linux`,
 # `release-manual`, `publier`) live only here, on hosted runners (#333):
 # GitLab runs only the `pages` job, started by `publier` (#362). So does
 # `test-windows` (#412): the formula crates on Windows, GitHub only, and the
 # repository guards of `stokesforge-arch-guard` (#627: path separators).
 #
-# As on the GitLab side, `fmt`, `clippy` and `test` never enable the `python`
-# feature: only `test-python` exercises the PyO3 bridge.
+# Scripts and extensions run in a separate uv-managed Python (#639), on every
+# build: no Cargo feature gates them. `test` and `test-windows` prepare a test
+# interpreter with the vendored uv (scripts/python-env.sh, exact pins in
+# vendor/uv/test-requirements.txt) and set STOKESFORGE_REQUIRE_PYTHON=1, so a
+# Python test cannot skip silently.
 
 name: CI
 
 on:
   push:
     # Linux on all these branches (PostV1.1 and extensions: the integration lines, #480, #615); Windows only outside
-    # `feature/**` (see the `if` of `test-windows`, `test-python-windows` and `dist-windows`).
+    # `feature/**` (see the `if` of `test-windows` and `dist-windows`).
     branches: [main, PostV1.1, extensions, 'feature/**', 'v[0-9]*', 'release/**']
     tags: ['v*']
   pull_request:
@@ -144,6 +147,28 @@ jobs:
       # has no GPU, lavapipe (Mesa) provides software rendering.
       - name: Software Vulkan driver
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
+      # The test interpreter (#639): the vendored uv builds a venv with exact numpy
+      # and scipy pins under ~/.cache/stokesforge/test-python. On a cache hit
+      # nothing is downloaded (UV_OFFLINE=1). The variables go to the next steps.
+      - uses: actions/cache@v6
+        id: testpython
+        with:
+          path: |
+            ~/.cache/stokesforge/test-python
+            vendor/uv/*.tar.gz
+            vendor/uv/*.zip
+            vendor/uv/python-dist
+          key: test-python-${{ runner.os }}-${{ hashFiles('vendor/uv/lock.env', 'vendor/uv/test-requirements.txt') }}
+      - name: Test Python interpreter
+        run: |
+          if [ "${{ steps.testpython.outputs.cache-hit }}" = "true" ]; then export UV_OFFLINE=1; fi
+          source scripts/python-env.sh
+          {
+            echo "STOKESFORGE_SCRIPT_PYTHON=$STOKESFORGE_SCRIPT_PYTHON"
+            echo "STOKESFORGE_EXTENSION_PYTHON=$STOKESFORGE_EXTENSION_PYTHON"
+            echo "STOKESFORGE_UV=$STOKESFORGE_UV"
+            echo "STOKESFORGE_REQUIRE_PYTHON=1"
+          } >> "$GITHUB_ENV"
       - run: cargo test --workspace
 
   # Reproductions of anomalies (`#[ignore]` in robustness; none today): they
@@ -172,29 +197,6 @@ jobs:
           fi
           exit "$code"
 
-  # Python bridge: blocking. The script vendors the interpreter, so no system
-  # Python is required (curl, tar and ca-certificates are enough).
-  test-python:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/cache@v6
-        with:
-          path: |
-            vendor/python/*.tar.gz
-            vendor/python/extracted/
-          key: python-${{ hashFiles('vendor/python/lock.env') }}
-      # The captures (egui_kittest + wgpu) need a Vulkan adapter: the runner
-      # has no GPU, lavapipe (Mesa) provides software rendering.
-      - name: Software Vulkan driver
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
-      # The build of `wayland-sys` (python feature) links with pkg-config.
-      - name: Wayland development files
-        run: sudo apt-get install -y --no-install-recommends libwayland-dev
-      - run: scripts/python-vendor.sh
-      - run: scripts/python-test.sh
-
   # #333: Linux release. On a tag vX.Y.Z or vX.Y.Z-rcN (the -rcN tests the
   # build and the upload, without a release), once the blocking checks are
   # green: checks the tag (crate versions, CHANGELOG.md section), builds and
@@ -204,7 +206,7 @@ jobs:
   # installer of `dist-windows` to it.
   release-linux:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [fmt, licenses, clippy, test, test-python]
+    needs: [fmt, licenses, clippy, test]
     # #389: the archive needs a glibc at least as recent as the machine that
     # builds it, so this job (and only this one) builds on the floor machine,
     # Ubuntu 22.04 = glibc 2.35 (scripts/glibc-floor.env). The day GitHub
@@ -229,12 +231,6 @@ jobs:
       - name: Tag and notes
         run: scripts/release-notes.sh "$GITHUB_REF_NAME" > /dev/null
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/cache@v6
-        with:
-          path: |
-            vendor/python/*.tar.gz
-            vendor/python/extracted/
-          key: python-${{ hashFiles('vendor/python/lock.env') }}
       - name: License tools
         run: |
           source scripts/licenses-tools.env
@@ -243,7 +239,6 @@ jobs:
       # The distribution opens the window: virtual screen and software rendering.
       - name: Runtime dependencies
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libwayland-dev libxkbcommon-x11-0 xvfb desktop-file-utils
-      - run: scripts/python-vendor.sh
       # On failure, the first errors and the end of the log are put in an
       # annotation (readable through the API without signing in).
       - run: |
@@ -412,9 +407,10 @@ jobs:
   # signing in). Git Bash (`shell: bash`): the scripts are the same as on Linux.
   # #412: the crates of the formula engine (parser, evaluation, recalculation,
   # `.stf` round trip) on Windows: float formatting, paths and stack depth
-  # differ there. In the `JOBS` of scripts/gitlab-status.py (#452): like
-  # `test-python-windows`, it is skipped on `feature/**` pushes, where the
-  # reporter posts it as skipped.
+  # differ there. In the `JOBS` of scripts/gitlab-status.py (#452): it is
+  # skipped on `feature/**` pushes, where the reporter posts it as skipped.
+  # #639: it also runs the tests that need the out-of-process Python (script
+  # engine, extension host, robustness b7/b9, application state, CLI).
   test-windows:
     if: github.event_name == 'push' && !startsWith(github.ref, 'refs/heads/feature/')
     runs-on: windows-latest
@@ -425,6 +421,28 @@ jobs:
       - run: git config --system core.longpaths true
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
+      # The test interpreter (#639): the vendored uv builds a venv with exact numpy
+      # and scipy pins under ~/.cache/stokesforge/test-python. On a cache hit
+      # nothing is downloaded (UV_OFFLINE=1). The variables go to the next steps.
+      - uses: actions/cache@v6
+        id: testpython
+        with:
+          path: |
+            ~/.cache/stokesforge/test-python
+            vendor/uv/*.tar.gz
+            vendor/uv/*.zip
+            vendor/uv/python-dist
+          key: test-python-${{ runner.os }}-${{ hashFiles('vendor/uv/lock.env', 'vendor/uv/test-requirements.txt') }}
+      - name: Test Python interpreter
+        run: |
+          if [ "${{ steps.testpython.outputs.cache-hit }}" = "true" ]; then export UV_OFFLINE=1; fi
+          source scripts/python-env.sh
+          {
+            echo "STOKESFORGE_SCRIPT_PYTHON=$STOKESFORGE_SCRIPT_PYTHON"
+            echo "STOKESFORGE_EXTENSION_PYTHON=$STOKESFORGE_EXTENSION_PYTHON"
+            echo "STOKESFORGE_UV=$STOKESFORGE_UV"
+            echo "STOKESFORGE_REQUIRE_PYTHON=1"
+          } >> "$GITHUB_ENV"
       - run: |
           set +e
           cargo test -p stokesforge-core -p stokesforge-analysis -p stokesforge-session -p stokesforge-persistence -p stokesforge-commands -p stokesforge-extensions -p stokesforge-ole -p stokesforge-arch-guard > windows-formula.log 2>&1
@@ -433,34 +451,16 @@ jobs:
             echo "::error title=test-windows::$( (grep -m6 -E '^error|panicked|FAILED' windows-formula.log; echo ...; tail -n 12 windows-formula.log) | tr '\n' '|' | cut -c1-1500)"
           fi
           exit "$code"
-      # #612: the retries of the LibreOffice module exist on Windows only.
-      - run: python -X utf8 scripts/libreoffice-module-test.py
-
-  test-python-windows:
-    if: github.event_name == 'push' && !startsWith(github.ref, 'refs/heads/feature/')
-    runs-on: windows-latest
-    defaults:
-      run:
-        shell: bash
-    steps:
-      # Long paths: `.cargo/registry` exceeds MAX_PATH (see .windows-job).
-      - run: git config --system core.longpaths true
-      - uses: actions/checkout@v7
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/cache@v6
-        with:
-          path: |
-            vendor/python/*.tar.gz
-            vendor/python/extracted/
-          key: python-windows-${{ hashFiles('vendor/python/lock.env') }}
       - run: |
           set +e
-          { bash scripts/python-vendor.sh && bash scripts/python-test.sh; } > windows-test.log 2>&1
+          bash scripts/python-test.sh > windows-python.log 2>&1
           code=$?
           if [ "$code" -ne 0 ]; then
-            echo "::error title=test-python-windows::$( (grep -m6 -E '^error|panicked|FAILED' windows-test.log; echo ...; tail -n 12 windows-test.log) | tr '\n' '|' | cut -c1-1500)"
+            echo "::error title=test-windows::$( (grep -m6 -E '^error|panicked|FAILED' windows-python.log; echo ...; tail -n 12 windows-python.log) | tr '\n' '|' | cut -c1-1500)"
           fi
           exit "$code"
+      # #612: the retries of the LibreOffice module exist on Windows only.
+      - run: python -X utf8 scripts/libreoffice-module-test.py
 
   dist-windows:
     if: github.event_name == 'push' && !startsWith(github.ref, 'refs/heads/feature/')
@@ -479,12 +479,6 @@ jobs:
       - run: git config --system core.longpaths true
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/cache@v6
-        with:
-          path: |
-            vendor/python/*.tar.gz
-            vendor/python/extracted/
-          key: python-windows-${{ hashFiles('vendor/python/lock.env') }}
       # License tools at the versions of scripts/licenses-tools.env, kept in
       # cache: compiling them from scratch is slow.
       - uses: actions/cache@v6
@@ -509,7 +503,7 @@ jobs:
       - run: |
           set +e
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export STOKESFORGE_VERSION="${GITHUB_REF_NAME#v}"; fi
-          { bash scripts/python-vendor.sh && bash scripts/app-dist-windows.sh; } > windows-dist.log 2>&1
+          bash scripts/app-dist-windows.sh > windows-dist.log 2>&1
           code=$?
           if [ "$code" -ne 0 ]; then
             echo "::error title=dist-windows::$( (grep -m6 -E '^error|ERROR|panicked|FAILED' windows-dist.log; echo ...; tail -n 12 windows-dist.log) | tr '\n' '|' | cut -c1-1500)"
@@ -536,7 +530,7 @@ jobs:
   # runner.
   publier:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [fmt, licenses, clippy, test, test-python, robustness, test-windows, test-python-windows, manual, linux-packages, release-linux, upload-linux-packages, release-manual, dist-windows]
+    needs: [fmt, licenses, clippy, test, robustness, test-windows, manual, linux-packages, release-linux, upload-linux-packages, release-manual, dist-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: read
