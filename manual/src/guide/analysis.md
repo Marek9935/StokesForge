@@ -177,7 +177,7 @@ The analysis keeps its own copy of the reference values, shown as `copy of <name
 
 - A violet frame appears around the main window and around every detached window. A small hint in the bottom right corner of the main window says what to pick.
 - Browse as usual: double-click a workbook in the Project Manager to open it, switch window or sheet tabs, scroll, move or resize windows. Windows can be docked or detached.
-- Click a column, its letter, a header row or a cell: the whole column is highlighted like any selected column and its name appears in the hint. Press **Use This Column** to confirm. A **double-click on the column letter** picks the column at once.
+- Click a column, its letter, a header row or a cell: the whole column is highlighted in violet, like a selected column and its name appears in the hint. Press **Use This Column** to confirm. A **double-click on the column letter** picks the column at once.
 - A column that cannot be used does nothing when clicked. Hover over it to read the reason.
 - Press **Esc** (in any window) to cancel. The analysis window comes back unchanged.
 - While you pick, nothing can be edited: typing, undo, drops, menus that change the project and deleting are refused, and the frame flashes. You can close windows with their cross, as usual. The **Detach** and **Reattach** buttons of the windows are greyed out until the pick ends.

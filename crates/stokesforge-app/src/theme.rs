@@ -274,7 +274,14 @@ pub fn drop_target_stroke() -> egui::Stroke {
 /// blue high, green low), no other colour of the theme sits there. The frame says
 /// "the next click picks a column"; it flashes when a gesture is refused.
 pub fn pick_mode_stroke() -> egui::Stroke {
-    egui::Stroke::new(3.0, Color32::from_rgb(150, 70, 220))
+    egui::Stroke::new(3.0, pick_mode_color())
+}
+
+/// The colour of the pick mode (#630): its frame, and the selection of the
+/// picked column, which the grid paints the usual way in this colour instead of
+/// the accent.
+pub fn pick_mode_color() -> Color32 {
+    Color32::from_rgb(150, 70, 220)
 }
 
 /// Edge bands of a graph while columns are dragged over it (#357): dropping

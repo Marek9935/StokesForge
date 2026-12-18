@@ -771,8 +771,11 @@ fn column_letter_widget(
         ui.set_min_height(HEADER_SUBROW_HEIGHT);
         ui.set_max_height(HEADER_SUBROW_HEIGHT);
         let rect = ui.available_rect_before_wrap();
-        ui.painter()
-            .rect_filled(rect, 0.0, gutter_fill(is_column_selected, touched));
+        ui.painter().rect_filled(
+            rect,
+            0.0,
+            gutter_fill_in(state, is_column_selected, touched),
+        );
         header_row_separator(ui, rect);
         // The whole row width selects the column — not only the letter —, dragging or
         // Shift-click extends to several columns (same logic as the multi-selection of
@@ -1480,6 +1483,34 @@ fn gutter_fill(selected: bool, touched: bool) -> egui::Color32 {
     }
 }
 
+/// [`gutter_fill`] in the pick mode's colour while a column is picked (#630):
+/// the picked column is painted like a selected one, the same three levels,
+/// in [`crate::theme::pick_mode_color`] instead of the accent.
+fn gutter_fill_in(state: &AppState, selected: bool, touched: bool) -> egui::Color32 {
+    if !state.picking() {
+        return gutter_fill(selected, touched);
+    }
+    let pick = crate::theme::pick_mode_color();
+    if selected {
+        pick.gamma_multiply(0.42)
+    } else if touched {
+        pick.gamma_multiply(0.24)
+    } else {
+        crate::theme::header_letter_row_fill()
+    }
+}
+
+/// The fill of a selected cell or header field: the selection colour, or the
+/// pick mode's colour while a column is picked (#630), painted the same way.
+fn selection_fill(ui: &egui::Ui, state: &AppState) -> egui::Color32 {
+    let base = if state.picking() {
+        crate::theme::pick_mode_color()
+    } else {
+        ui.visuals().selection.bg_fill
+    };
+    base.linear_multiply(0.35)
+}
+
 /// An editable row of the stacked header, for a single field of
 /// [`stokesforge_core::ColumnMeta`] — the same selection/edit scheme as
 /// [`cell_widget`] for a data cell: a single click selects (identical
@@ -1617,11 +1648,8 @@ fn header_field_widget(
         // row.
         let selected = column_selected || state.is_header_field_selected(sheet, column, field);
         if selected {
-            ui.painter().rect_filled(
-                rect,
-                0.0,
-                ui.visuals().selection.bg_fill.linear_multiply(0.35),
-            );
+            ui.painter()
+                .rect_filled(rect, 0.0, selection_fill(ui, state));
         }
         // The tint goes under the text.
         let issue = (field == HeaderField::Formula)
@@ -1725,7 +1753,7 @@ fn row_number_header_widget(
             let selected = state.is_all_selected(sheet);
             let rect = ui.available_rect_before_wrap();
             ui.painter()
-                .rect_filled(rect, 0.0, gutter_fill(selected, false));
+                .rect_filled(rect, 0.0, gutter_fill_in(state, selected, false));
             header_row_separator(ui, rect);
             let id = ui.id().with("stokesforge_select_all");
             let response = super::cursors::clickable(
@@ -1897,7 +1925,7 @@ fn header_row_label_widget(
         let selected = state.is_header_row_selected(sheet, field);
         let rect = ui.available_rect_before_wrap();
         ui.painter()
-            .rect_filled(rect, 0.0, gutter_fill(selected, false));
+            .rect_filled(rect, 0.0, gutter_fill_in(state, selected, false));
         header_row_separator(ui, rect);
         let id = ui.id().with(("stokesforge_header_row_label", field as u8));
         let response = ui.interact(rect, id, egui::Sense::click_and_drag());
@@ -3663,7 +3691,7 @@ fn row_number_widget(
     let touched = state.row_touched_by_selection(sheet, row);
     let rect = ui.available_rect_before_wrap();
     ui.painter()
-        .rect_filled(rect, 0.0, gutter_fill(selected, touched));
+        .rect_filled(rect, 0.0, gutter_fill_in(state, selected, touched));
     let id = ui.id().with(("stokesforge_row_number", row));
     let response = super::cursors::clickable(ui.interact(rect, id, egui::Sense::click_and_drag()));
     ui.put(
@@ -3910,11 +3938,8 @@ fn display_cell_widget(
     let rect = ui.available_rect_before_wrap();
     let response = ui.interact(rect, ui.id().with("cell"), egui::Sense::click_and_drag());
     if selected {
-        ui.painter().rect_filled(
-            rect,
-            0.0,
-            ui.visuals().selection.bg_fill.linear_multiply(0.35),
-        );
+        ui.painter()
+            .rect_filled(rect, 0.0, selection_fill(ui, state));
     }
     // `.truncate()` rather than the default line wrapping of a `Label`: a value
     // too wide for its column is cut on the right (with a slight fade), never sent
@@ -9307,12 +9332,14 @@ mod tests {
         assert!(normal.state.selection(normal.sheet).is_some());
     }
 
-    /// The column selected by the pick looks exactly like a column selected by a
-    /// click on its letter: the same fills (cells, letter row), and no colour of
-    /// the pick mode anywhere in the grid, whatever the pointer hovers (#630).
-    /// Witness: a violet fill painted by the overlay breaks the last assertions.
+    /// The column selected by the pick is painted the way a column selected by a
+    /// click on its letter is (the same cells and letter row, by the same fills),
+    /// in the pick mode's colour instead of the accent (#630, trial 630-5),
+    /// whatever the pointer hovers. Witness: the cells painted in the accent
+    /// (`selection_fill` ignoring the mode) break the colour assertions; an
+    /// overlay of its own breaks the count.
     #[test]
-    fn while_picking_the_selected_column_looks_like_a_normally_selected_one() {
+    fn while_picking_the_selected_column_is_painted_like_a_selection_in_the_pick_colour() {
         let fills = |bench: &Bench| -> Vec<(egui::Rect, egui::Color32)> {
             bench
                 .last_frame
@@ -9328,22 +9355,26 @@ mod tests {
                 })
                 .collect()
         };
-        let mut bench = picking_bench();
-        let second = bench.columns[1];
-        let selection_fill = bench
-            .context
-            .global_style()
-            .visuals
-            .selection
-            .bg_fill
-            .linear_multiply(0.35);
         let count_of = |bench: &Bench, color: egui::Color32| {
             fills(bench)
                 .iter()
                 .filter(|(_, fill)| *fill == color)
                 .count()
         };
-        assert_eq!(count_of(&bench, selection_fill), 0, "nothing is selected");
+        let accent_fill = |bench: &Bench| {
+            bench
+                .context
+                .global_style()
+                .visuals
+                .selection
+                .bg_fill
+                .linear_multiply(0.35)
+        };
+        let pick_fill = theme::pick_mode_color().linear_multiply(0.35);
+        let pick_letter = theme::pick_mode_color().gamma_multiply(0.42);
+        let mut bench = picking_bench();
+        let second = bench.columns[1];
+        assert_eq!(count_of(&bench, pick_fill), 0, "nothing is selected");
         bench.state.dispatch(Action::SelectPickColumn(second));
         bench.image(Vec::new());
         // The pointer over a refused and over an acceptable column adds nothing.
@@ -9352,34 +9383,28 @@ mod tests {
             bench.image(vec![egui::Event::PointerMoved(at)]);
             bench.image(Vec::new());
         }
-        let picked_cells = count_of(&bench, selection_fill);
+        let picked_cells = count_of(&bench, pick_fill);
         assert!(picked_cells > 0, "the cells of the column are painted");
+        assert_eq!(count_of(&bench, accent_fill(&bench)), 0, "no accent");
         assert_eq!(
-            count_of(&bench, theme::header_letter_row_selected_fill()),
+            count_of(&bench, pick_letter),
             1,
             "its letter row looks selected"
         );
-        // The same column selected by a click on its letter paints the same.
+        // The same column selected by a click on its letter: the same shapes, in
+        // the accent.
         let mut normal = Bench::new();
         normal.click_on(&letter_of(&normal, "B"));
         normal.image(Vec::new());
-        assert_eq!(count_of(&normal, selection_fill), picked_cells);
+        assert_eq!(count_of(&normal, accent_fill(&normal)), picked_cells);
         assert_eq!(
             count_of(&normal, theme::header_letter_row_selected_fill()),
             1
         );
-        // No colour of its own: every fill of the grid in the pick is one the
-        // grid paints for a normal selection.
-        let colors = |bench: &Bench| -> std::collections::HashSet<egui::Color32> {
-            fills(bench).into_iter().map(|(_, fill)| fill).collect()
-        };
-        let own: Vec<_> = colors(&bench)
-            .difference(&colors(&normal))
-            .copied()
-            .collect();
-        assert!(
-            own.is_empty(),
-            "the pick paints colours of its own: {own:?}"
+        assert_eq!(
+            fills(&bench).len(),
+            fills(&normal).len(),
+            "no shape of its own"
         );
     }
 

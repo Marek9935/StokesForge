@@ -34,7 +34,7 @@ Source: `app/pick_mode.rs`, `app/grid.rs` (`grid_overlay`). Started by **Pick in
 
 | Gesture | On | Effect |
 |---|---|---|
-| Click | column letter, header rows or cell of any workbook, docked or detached | selects the whole column for the pick, painted like a column selected by a click on its letter (not the grid selection); nothing is edited |
+| Click | column letter, header rows or cell of any workbook, docked or detached | selects the whole column for the pick, painted the way a column selected by a click on its letter is, in the violet of the mode; nothing is edited |
 | Hover | a refused column | says why in a tooltip, the click does nothing; no highlight on hover |
 | Double-click | column letter | picks that column at once |
 | Click | **Use This Column** (hint, main window) | confirms the selected column |
