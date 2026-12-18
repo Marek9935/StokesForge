@@ -28,7 +28,9 @@ Every function here is a stub of ``pyst``: it encodes its arguments, sends one `
 import math as _math
 
 from ._client import call as _call
-from ._values import Handle, handle_json, make_handle
+from ._values import Handle as _Handle
+from ._values import handle_json as _handle_json
+from ._values import make_handle as _make_handle
 
 
 def _encode(value):
@@ -38,8 +40,8 @@ def _encode(value):
     """
     if value is None or isinstance(value, (bool, str)):
         return value
-    if isinstance(value, Handle):
-        return handle_json(value)
+    if isinstance(value, _Handle):
+        return _handle_json(value)
     if isinstance(value, int):
         return int(value)
     if isinstance(value, float):
@@ -63,7 +65,7 @@ def _decode_number(value):
 
 def _decode_series(answer):
     return {
-        "columns": {key: make_handle(h) for key, h in answer["columns"]},
+        "columns": {key: _make_handle(h) for key, h in answer["columns"]},
         "values": {key: _decode_number(v) for key, v in answer["values"]},
         "errors": {key: _decode_number(v) for key, v in answer["errors"]},
         "warnings": list(answer["warnings"]),

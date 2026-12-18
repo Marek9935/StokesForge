@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 
 use stokesforge_commands::Command;
 use stokesforge_core::{Column, NodeId, Project, ValueBlock};
-use stokesforge_script::{ScriptError, ScriptOutcome};
+use stokesforge_script::host::ScriptError;
+use stokesforge_script::ScriptOutcome;
 use stokesforge_session::{Session, SessionHandle};
 
 static EXCLUSIVE: Mutex<()> = Mutex::new(());
@@ -417,7 +418,6 @@ fn open_without_encoding_reads_utf8() {
 #[test]
 fn the_interpreter_runs_in_utf8_mode_and_isolated() {
     let bench = exclusive_bench();
-    bench.text_ok("pass\n");
-    assert!(interpreter::sys_flags_utf8_mode().unwrap());
-    assert!(interpreter::sys_flags_isolated().unwrap());
+    let flags = bench.text_ok("import sys\nprint(sys.flags.utf8_mode, sys.flags.isolated)\n");
+    assert_eq!(flags.stdout.trim(), "1 1");
 }

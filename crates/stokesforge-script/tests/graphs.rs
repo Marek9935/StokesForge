@@ -18,10 +18,10 @@ struct Bench {
     e: Option<NodeId>,
 }
 fn bench(_python: &Path) -> Bench {
-    bench_columns(python, false)
+    bench_columns(_python, false)
 }
 fn bench_with_error(_python: &Path) -> Bench {
-    bench_columns(python, true)
+    bench_columns(_python, true)
 }
 fn bench_columns(_python: &Path, with_error: bool) -> Bench {
     let mut project = Project::new("Graphs").unwrap();

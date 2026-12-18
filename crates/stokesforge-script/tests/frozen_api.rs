@@ -221,23 +221,6 @@ fn python_list(values: &BTreeSet<String>) -> String {
 
 // --- 1. Names, kinds, signatures ----------------------------------------------
 
-/// Two defaults that PyO3 cannot write (a tuple, a constant): Python returns
-/// `Ellipsis`. The doc carries the real value; it is matched here.
-const ELLIPSIS_DEFAULTS: &[(&str, &str)] = &[
-    ("panel=(0, 0)", "panel=Ellipsis"),
-    ("png_scale=4.0", "png_scale=Ellipsis"),
-];
-
-fn as_python(line: &str) -> String {
-    let mut line = line.to_owned();
-    if line.starts_with("function ") {
-        for (doc, python) in ELLIPSIS_DEFAULTS {
-            line = line.replace(doc, python);
-        }
-    }
-    line
-}
-
 const SCRIPT_SURFACE: &str = "
 import inspect
 for modname, mod in (('pyst', pyst), ('pyst.analysis', pyst.analysis)):
@@ -289,8 +272,8 @@ fn the_pyst_surface_is_the_frozen_list() {
             functions >= if module == "pyst" { 30 } else { 8 },
             "{module}: only {functions} functions, the guard would pass vacuously"
         );
-        let expected = block(&blocks, "module", module)
-            .map(|b| b.iter().map(|l| as_python(l)).collect::<BTreeSet<_>>());
+        let expected =
+            block(&blocks, "module", module).map(|b| b.iter().cloned().collect::<BTreeSet<_>>());
         compare(&mut gaps, &format!("module {module}"), expected, &actual);
     }
 
@@ -701,6 +684,6 @@ fn the_api_version_of_the_module_is_the_constant() {
     let output = output(&bench, "print('VERSION|' + pyst.__api_version__)\n");
     assert_eq!(
         one(&output, "VERSION"),
-        stokesforge_script::PYST_API_VERSION
+        stokesforge_script::host::PYST_API_VERSION
     );
 }

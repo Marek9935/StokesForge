@@ -39,7 +39,7 @@ fn bench_with(_python: &Path, project_themes: Vec<GraphTheme>) -> Bench {
 }
 
 fn bench(_python: &Path) -> Bench {
-    bench_with(python, Vec::new())
+    bench_with(_python, Vec::new())
 }
 
 const HANDLES: &str = "x = pyst.resolve('[Book1]Sheet1!X')\ny = pyst.resolve('[Book1]Sheet1!Y')\n";

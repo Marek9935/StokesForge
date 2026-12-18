@@ -26,12 +26,12 @@ pub(crate) mod analysis_ops;
 mod dispatch;
 mod engine;
 mod error;
+#[path = "ops/graphs.rs"]
+mod graph_ops;
 #[path = "ops/surface.rs"]
 mod ops_surface;
 #[path = "ops/values.rs"]
 mod ops_values;
-#[path = "ops/graphs.rs"]
-mod graph_ops;
 
 pub use engine::{ScriptEngine, ScriptPython};
 pub use error::ScriptError;
