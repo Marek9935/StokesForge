@@ -488,22 +488,31 @@ impl UvEnvironment {
         &self.root
     }
 
-    /// The ids ([`Described::id`]) of the **default** environment: the one the
-    /// console and the CLI use ([`Self::prepare_default`]) and the one of a
-    /// file with no block. Both are named: with a shipped base set the pinned
-    /// block and the unpinned one are different environments. Never removed.
+    /// The id ([`Described::id`]) of the **default** environment: the one the
+    /// console, the CLI and every extension with no block use
+    /// ([`Self::prepare_default`]). One id, pinned when a base set ships.
+    /// Never removed. A list, so the callers keep one shape.
     pub fn default_ids(&self) -> Vec<String> {
-        let mut ids = Vec::new();
-        if let Ok(block) = self.default_block() {
-            ids.push(block_id(&block));
-        }
-        if let Ok(block) = merged_block("") {
-            let id = block_id(&block);
-            if !ids.contains(&id) {
-                ids.push(id);
+        self.default_block()
+            .map(|block| vec![block_id(&block)])
+            .unwrap_or_default()
+    }
+
+    /// [`describe_source`], with the environment this one really gives a file
+    /// with no block: the default block (pinned with a shipped base set).
+    pub fn describe(&self, source: &str) -> Result<Described, String> {
+        let mut described = describe_source(source)?;
+        if !described.has_block {
+            let block = self.default_block()?;
+            described.id = block_id(&block);
+            if let Ok(table) = block.parse::<toml::Table>() {
+                if let Some(requires) = table.get("requires-python").and_then(toml::Value::as_str) {
+                    described.requires_python = requires.to_string();
+                }
             }
+            described.dependencies = declared_dependencies(&block);
         }
-        ids
+        Ok(described)
     }
 
     /// `uv cache prune`: drops what uv's cache holds that nothing refers to
@@ -575,7 +584,12 @@ impl UvEnvironment {
     ) -> Result<PathBuf, String> {
         let source = std::fs::read_to_string(extension)
             .map_err(|err| format!("cannot read {}: {err}", extension.display()))?;
-        let block = merged_block(&source).map_err(|err| err.to_string())?;
+        // No block: exactly the console's default (same proxy, same pins).
+        let block = if matches!(block_text(&source), Ok(None)) {
+            self.default_block()?
+        } else {
+            merged_block(&source).map_err(|err| err.to_string())?
+        };
         self.prepare_block(&block, log, cancel)
     }
 
@@ -903,6 +917,25 @@ mod tests {
             environment.proxy_path(&block),
             environment.proxy_path(&merged_block("").unwrap())
         );
+    }
+
+    /// Witness: with a shipped set a block-less extension gets the console's
+    /// pinned default (same proxy, same id), not the unpinned merged block.
+    #[test]
+    fn a_blockless_extension_uses_the_console_default_with_a_shipped_set() {
+        let dist = fake_dist("3.12.16", &WHEELS);
+        let environment =
+            UvEnvironment::new("/uv", "/root").with_python_dist(Some(dist.path().to_path_buf()));
+        let described = environment.describe("import os\n").unwrap();
+        let default = environment.default_block().unwrap();
+        assert_eq!(described.id, block_id(&default));
+        assert_eq!(environment.default_ids(), vec![described.id.clone()]);
+        assert_eq!(described.requires_python, "==3.12.16");
+        assert_eq!(described.dependencies, ["numpy==2.5.3", "scipy==1.18.1"]);
+        // A block keeps its own (merged, unpinned) environment.
+        let own = environment.describe(BLOCK).unwrap();
+        assert_eq!(own.id, describe_source(BLOCK).unwrap().id);
+        assert_ne!(own.id, described.id);
     }
 
     #[test]

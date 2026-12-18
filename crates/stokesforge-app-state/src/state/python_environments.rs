@@ -622,9 +622,7 @@ fn entries(input: &Input, installed: &[String], record: &UsageRecord) -> Vec<Ent
         let described = if known.interpreter.is_none() && present {
             std::fs::read_to_string(&known.path)
                 .ok()
-                .and_then(|source| {
-                    stokesforge_extensions::environment::describe_source(&source).ok()
-                })
+                .and_then(|source| input.folders.environment().describe(&source).ok())
         } else {
             None
         };

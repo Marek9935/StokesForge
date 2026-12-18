@@ -286,11 +286,12 @@ fn locked<T>(action: impl FnOnce() -> T) -> T {
 /// The extension `file` is starting at `now`: records which environment it
 /// uses. Best effort: nothing is reported when the record cannot be written
 /// (the environment is then simply never forgotten by the 30-day rule).
-pub fn note_start(root: &Path, file: &Path, now: u64) {
+pub fn note_start(environment: &crate::environment::UvEnvironment, file: &Path, now: u64) {
+    let root = environment.root();
     let Ok(source) = std::fs::read_to_string(file) else {
         return;
     };
-    let Ok(described) = crate::environment::describe_source(&source) else {
+    let Ok(described) = environment.describe(&source) else {
         return;
     };
     locked(|| {
@@ -530,12 +531,13 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let file = root.path().join("a.py");
         std::fs::write(&file, "# /// script\n# dependencies = [\"six\"]\n# ///\n").unwrap();
-        note_start(root.path(), &file, 42);
+        let environment = crate::environment::UvEnvironment::new("/uv", root.path());
+        note_start(&environment, &file, 42);
         let record = UsageRecord::load(root.path());
-        let expected =
-            crate::environment::describe_source(&std::fs::read_to_string(&file).unwrap())
-                .unwrap()
-                .id;
+        let expected = environment
+            .describe(&std::fs::read_to_string(&file).unwrap())
+            .unwrap()
+            .id;
         assert_eq!(record.environment_of(&file), Some(expected.as_str()));
         assert_eq!(record.paths_of(&expected), vec![(file, 42)]);
     }
