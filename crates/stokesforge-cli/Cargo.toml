@@ -10,12 +10,14 @@ workspace = true
 
 [features]
 default = []
-python = ["dep:stokesforge-session", "dep:stokesforge-script", "dep:stokesforge-python"]
+# Scripts run on every build now (out of process, #639); the feature stays
+# declared, empty, until the scripts and CI that name it are updated (lot L5).
+python = []
 
 [dependencies]
-stokesforge-session = { path = "../stokesforge-session", optional = true }
-stokesforge-script = { path = "../stokesforge-script", optional = true, features = ["python"] }
-stokesforge-python = { path = "../stokesforge-python", optional = true, features = ["python"] }
+stokesforge-session = { path = "../stokesforge-session" }
+stokesforge-script = { path = "../stokesforge-script" }
+stokesforge-extensions = { path = "../stokesforge-extensions" }
 stokesforge-core = { path = "../stokesforge-core" }
 stokesforge-import = { path = "../stokesforge-import" }
 stokesforge-importer = { path = "../stokesforge-importer" }

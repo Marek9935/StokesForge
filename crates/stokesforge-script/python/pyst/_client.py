@@ -17,12 +17,28 @@ the request waits and is raised right after the write.
 """
 
 import ctypes
+import os
 import queue
 import threading
 import warnings
 
 STOP_MESSAGE = "script interrupted at the request of StokesForge"
 THREAD_MESSAGE = "the pyst surface can only be used from the StokesForge script thread"
+
+
+#: The variable that lowers the chunk size, for tests (``wire::CHUNK_VARIABLE``).
+CHUNK_VARIABLE = "STOKESFORGE_SCRIPT_CHUNK_F64"
+
+
+def chunk_bytes():
+    """The most bytes of block one frame of a call carries: the frame cap
+    (``wire::chunk_f64``), or the smaller value of the test variable."""
+    size = 1 << 25
+    try:
+        size = min(size, max(1, int(os.environ.get(CHUNK_VARIABLE, size))))
+    except ValueError:
+        pass
+    return size * 8
 
 
 class UnknownPathError(Exception):
@@ -80,12 +96,28 @@ class Link:
     # -- writing (main thread) ------------------------------------------------
 
     def send(self, header, block=b""):
-        """Writes one frame; an interrupt cannot cut it in two."""
-        frame = self.protocol.encode_frame(header, block)
+        """Writes one frame, or the several frames of a ``call`` whose block is
+        larger than one chunk (every one but the last has ``more``, see
+        ``wire.rs``); an interrupt cannot cut the sequence."""
+        step = chunk_bytes()
+        if header.get("type") != "call" or len(block) <= step:
+            frames = [self.protocol.encode_frame(header, block)]
+        else:
+            frames = None
         with self.lock:
             self.shield = True
         try:
-            self.protocol.write_all(self.out, frame)
+            if frames is not None:
+                for frame in frames:
+                    self.protocol.write_all(self.out, frame)
+            else:
+                view = memoryview(block)
+                for start in range(0, len(view), step):
+                    piece = view[start : start + step]
+                    part = dict(header, len=len(piece) // 8)
+                    if start + step < len(view):
+                        part["more"] = True
+                    self.protocol.write_all(self.out, self.protocol.encode_frame(part, piece))
         finally:
             with self.lock:
                 self.shield = False
@@ -167,9 +199,16 @@ def call(op, args=None, block=b""):
     header = {"type": "call", "id": request, "op": op, "args": {} if args is None else args}
     header["len"] = len(block) // 8
     link.send(header, block)
+    parts = []
     while True:
         reply, data = link.inbox.get()
         if reply.get("type") == "reply" and reply.get("id") == request:
+            if reply.get("more"):
+                parts.append(data)
+                continue
+            if parts:
+                parts.append(data)
+                data = b"".join(parts)
             break
     for text in reply.get("warnings") or ():
         warnings.warn(text, stacklevel=3)

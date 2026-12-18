@@ -23,6 +23,16 @@
 //! ([`pack_bytes`]), the header giving the length in bytes. The bytes are never
 //! converted to numbers: they are reinterpreted, and read back bit for bit.
 //!
+//! # Large blocks: chunks
+//!
+//! A frame's block is capped (`MAX_BLOCK_F64`, 32M values) while a column may
+//! hold up to the model's cap (100M rows). A `call` or a `reply` whose block is
+//! larger than [`chunk_f64`] is sent as **several frames**: every one but the last
+//! has `more: true`, they all carry the same `id`, and the receiver concatenates
+//! their blocks in order. The header content (`result`, `args`, ...) is read from
+//! the last frame. A small block stays a single frame, with no `more`. The frame
+//! caps and [`PROTOCOL`] are untouched.
+//!
 //! # Generations
 //!
 //! The host numbers every `run`; the number comes back in `started` and `done`,
@@ -35,6 +45,36 @@ use stokesforge_extensions::frame::WireMessage;
 
 /// Version of the framed protocol: the one of `stokesforge-extensions`.
 pub use stokesforge_extensions::handshake::PROTOCOL;
+
+/// The variable that lowers the chunk size, for tests: both sides read it, so a
+/// test does not have to move gigabytes to cross a chunk boundary.
+pub const CHUNK_VARIABLE: &str = "STOKESFORGE_SCRIPT_CHUNK_F64";
+
+/// Largest number of `f64` values a single frame of a `call` or `reply` carries:
+/// the frame cap, or the value of [`CHUNK_VARIABLE`] when it is a smaller positive
+/// number.
+#[must_use]
+pub fn chunk_f64() -> usize {
+    std::env::var(CHUNK_VARIABLE)
+        .ok()
+        .and_then(|text| text.parse::<usize>().ok())
+        .filter(|size| *size > 0)
+        .map_or(MAX_CHUNK_F64, |size| size.min(MAX_CHUNK_F64))
+}
+
+/// The frame cap of protocol 1, in `f64` values.
+const MAX_CHUNK_F64: usize = stokesforge_extensions::frame::MAX_BLOCK_F64;
+
+/// The pieces a block is sent in: slices of at most [`chunk_f64`] values, at least
+/// one (an empty block is one empty piece).
+pub fn chunks(block: &[f64]) -> impl Iterator<Item = &[f64]> {
+    let size = chunk_f64();
+    let count = block.len().div_ceil(size).max(1);
+    (0..count).map(move |index| {
+        let start = index * size;
+        &block[start..(start + size).min(block.len())]
+    })
+}
 
 /// Number of `f64` values that hold `bytes` bytes.
 #[must_use]
@@ -63,6 +103,10 @@ pub fn unpack_bytes(block: &[f64], len: usize) -> Vec<u8> {
     let mut bytes: Vec<u8> = block.iter().flat_map(|value| value.to_le_bytes()).collect();
     bytes.truncate(len);
     bytes
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// What a `run` carries.
@@ -116,9 +160,12 @@ pub enum HostMessage {
         /// Warnings the script must see through `warnings.warn`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         warnings: Vec<String>,
-        /// Number of `f64` values in the block.
+        /// Number of `f64` values in the block (of this frame).
         #[serde(default)]
         len: usize,
+        /// More frames of this reply follow: this one is a chunk of the block.
+        #[serde(default, skip_serializing_if = "is_false")]
+        more: bool,
     },
     /// Stop the run of this generation, if it is still the one in progress.
     Interrupt {
@@ -153,9 +200,12 @@ pub enum ChildMessage {
         /// Its arguments, a JSON value.
         #[serde(default)]
         args: serde_json::Value,
-        /// Number of `f64` values in the block.
+        /// Number of `f64` values in the block (of this frame).
         #[serde(default)]
         len: usize,
+        /// More frames of this call follow: this one is a chunk of the block.
+        #[serde(default, skip_serializing_if = "is_false")]
+        more: bool,
     },
     /// The run ended. The block holds, in this order and in bytes, the standard
     /// output, the error output and (if `has_error`) the traceback.
@@ -280,6 +330,17 @@ mod tests {
                 message: Some("no such path".into()),
                 warnings: vec!["careful".into()],
                 len: 0,
+                more: false,
+            },
+            HostMessage::Reply {
+                id: 6,
+                ok: true,
+                result: None,
+                kind: None,
+                message: None,
+                warnings: Vec::new(),
+                len: 4,
+                more: true,
             },
             HostMessage::Interrupt { generation: 9 },
             HostMessage::Shutdown,
@@ -292,6 +353,23 @@ mod tests {
             assert_eq!(back, message);
             assert_eq!(got, block);
         }
+    }
+
+    #[test]
+    fn a_block_is_cut_into_whole_chunks_that_join_back() {
+        std::env::set_var(CHUNK_VARIABLE, "4");
+        let block: Vec<f64> = (0..10).map(f64::from).collect();
+        let pieces: Vec<&[f64]> = chunks(&block).collect();
+        assert_eq!(
+            pieces.iter().map(|p| p.len()).collect::<Vec<_>>(),
+            [4, 4, 2]
+        );
+        assert_eq!(pieces.concat(), block);
+        // A multiple of the size does not end with an empty piece; an empty block is one piece.
+        assert_eq!(chunks(&block[..8]).count(), 2);
+        assert_eq!(chunks(&[]).count(), 1);
+        std::env::remove_var(CHUNK_VARIABLE);
+        assert_eq!(chunk_f64(), MAX_CHUNK_F64);
     }
 
     #[test]
