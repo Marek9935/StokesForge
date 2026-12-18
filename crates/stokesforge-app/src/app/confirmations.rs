@@ -271,6 +271,10 @@ fn extension_trust_dialog(
         &tr!("extension-trust-open", "hint"),
         |ui| {
             ui.label(&question.message);
+            if let Some(installs) = &question.installs {
+                ui.add_space(crate::theme::SPACE_ITEM);
+                ui.label(installs);
+            }
         },
     ) {
         ConfirmOutcome::Open => {}

@@ -714,6 +714,7 @@ extension-open-log = Ouvrir le journal
     .hint = Ouvre le fichier journal de cette extension
 extension-status-ready = Prêt
 extension-status-computing = Calcul…
+extension-status-preparing = Préparation de Python…
 extension-status-starting = Démarrage…
 extension-status-stopped = Arrêtée
 extension-status-crashed = L'extension s'est arrêtée
@@ -737,8 +738,48 @@ extension-open-title = Ouvrir une extension
 extension-file-filter = Extension (fichier Python)
 extension-trust-title = Ouvrir une extension
 extension-trust-message = « { $name } » est un fichier Python qui s'exécute sur cet ordinateur avec vos droits d'accès. Ne l'ouvrir que si sa source est de confiance
+extension-trust-installs = Elle installe : { $packages }
 extension-trust-open = Ouvrir
     .hint = Ouvre le fichier et l'exécute
+extension-menu-python = Environnements Python…
+    .hint = Affiche le Python de chaque extension et supprime ceux que rien n’utilise
+preferences-python = Python
+preferences-python-note = Chaque extension s’exécute dans un Python préparé d’après les paquets que son fichier déclare. Choisir… en exécute une dans un Python que vous avez installé (3.11 ou plus récent, avec numpy).
+python-env-empty = Aucune extension n’a encore été ouverte
+python-env-looking = Recherche…
+python-env-column-extension = Extension
+python-env-column-python = Python
+python-env-column-packages = Paquets
+python-env-column-size = Espace
+python-env-python-default = Python de StokesForge { $version }
+python-env-python-built = Python { $version }
+python-env-python-pending = Python { $requires }, pas encore préparé
+python-env-packages-own = Gérés par vous
+python-env-size = { $size } Mo
+python-env-missing = Fichier introuvable
+python-env-checking = Vérification…
+python-env-choose = Choisir…
+    .hint = Exécute cette extension dans un Python que vous avez installé
+python-env-reset = Réinitialiser
+    .hint = Exécute cette extension dans le Python que StokesForge prépare
+python-env-pick-title = Choisir un Python
+python-env-unused =
+    { $count ->
+        [one] Inutilisé : { $count } environnement, { $size } Mo
+       *[other] Inutilisés : { $count } environnements, { $size } Mo
+    }
+python-env-remove-unused = Supprimer les inutilisés
+    .hint = Supprime les environnements qu’aucun fichier d’extension n’utilise. Ils sont préparés à nouveau au besoin
+python-env-removing = Suppression…
+python-env-sweeping = Nettoyage…
+python-env-removed =
+    { $count ->
+        [one] { $count } environnement supprimé, { $size } Mo libérés
+       *[other] { $count } environnements supprimés, { $size } Mo libérés
+    }
+error-python-env-remove = Certains environnements n’ont pas pu être supprimés. Voir le journal
+disabled-python-env-busy = Attendez la fin de la tâche en cours
+disabled-python-env-nothing-unused = Aucun environnement n’est inutilisé
 extension-overwrite-title = Résultat modifié
 extension-overwrite-message = La colonne « { $column } » écrite par « { $name } » a été modifiée depuis. La remplacer, ou écrire le résultat dans une nouvelle colonne ?
 extension-overwrite-overwrite = Remplacer
@@ -751,6 +792,8 @@ error-extension-no-tool = L'extension ne déclare aucun outil à exécuter
 error-extension-unknown-input = Le résultat de l'extension désigne une courbe qu'elle n'a pas déclarée
 error-extension-log = Le fichier journal de l'extension n'a pas pu être créé : { $cause }
 error-extension-launch = L'extension n'a pas pu démarrer : { $cause }
+error-extension-setup-packages = Les paquets Python n'ont pas pu être installés
+error-extension-setup-interpreter = Ce Python ne peut pas exécuter d'extensions : il faut Python 3.11 ou plus récent avec numpy
 error-extension-ui-newer = Cette extension demande une version plus récente de StokesForge pour afficher son panneau
 error-extension-ui-unknown-widget = Le panneau de l'extension contient un contrôle que cette version ne connaît pas ({ $kind }, numéro { $position })
 error-extension-ui-invalid = Le panneau de l'extension n'est pas valide : { $what }, { $reason }
@@ -2185,7 +2228,8 @@ error-import-create-sheet = { $name } : la feuille n'a pas pu être créée
 error-plot-no-y = Aucune colonne Y sélectionnée. Sélectionner une colonne Y à tracer
 error-add-no-y = Aucune colonne Y sélectionnée. Sélectionner une colonne Y à ajouter
 error-script-running = Un script est déjà en cours d'exécution
-error-script-no-python = Python n'a pas pu être préparé pour les scripts. Son journal donne le détail : { $log }
+error-script-no-python = Les paquets Python n'ont pas pu être installés. Le journal donne le détail : { $log }
+status-script-preparing = Préparation de Python…
 status-script-running = Exécution du script…
 error-script-start = Impossible de démarrer le script : { $cause }
 status-script-interrupted = Script interrompu

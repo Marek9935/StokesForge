@@ -312,6 +312,11 @@ struct PreferencesFile {
     /// others.
     #[serde(default)]
     confirmed_extensions: Option<serde_json::Value>,
+    /// The interpreter the user picked per extension file (#641): canonical
+    /// path of the file to absolute path of the Python. Kept raw: an unreadable
+    /// entry is dropped without erasing the others.
+    #[serde(default)]
+    extension_interpreters: Option<serde_json::Value>,
     /// Magnification of PNG exports (#148); a value that is not one of
     /// [`PNG_EXPORT_SCALES`], or of the wrong type: the default (×4).
     #[serde(default, deserialize_with = "lenient")]
@@ -428,6 +433,7 @@ pub struct Preferences {
     copy_formats: Vec<CopyFormatEntry>,
     first_run_done: bool,
     confirmed_extensions: Vec<PathBuf>,
+    extension_interpreters: BTreeMap<PathBuf, PathBuf>,
     png_export_scale: f32,
     show_formula_help: bool,
     show_column_formula_help: bool,
@@ -504,6 +510,7 @@ impl Preferences {
                 .map_or_else(default_copy_formats, |list| normalize_copy_formats(&list)),
             first_run_done: file.first_run_done.unwrap_or(false),
             confirmed_extensions: read_confirmed_extensions(file.confirmed_extensions),
+            extension_interpreters: read_extension_interpreters(file.extension_interpreters),
             png_export_scale: file
                 .png_export_scale
                 .filter(|scale| PNG_EXPORT_SCALES.contains(scale))
@@ -1077,6 +1084,61 @@ impl Preferences {
         self.save_field("confirmed_extensions", serde_json::Value::Array(list))
     }
 
+    /// The interpreters picked per extension file (#641), keyed like
+    /// [`Self::confirmed_extensions`] (canonical path of the file).
+    pub fn extension_interpreters(&self) -> &BTreeMap<PathBuf, PathBuf> {
+        &self.extension_interpreters
+    }
+
+    /// The interpreter picked for the extension file `key`, if any.
+    pub fn extension_interpreter(&self, key: &Path) -> Option<&Path> {
+        self.extension_interpreters.get(key).map(PathBuf::as_path)
+    }
+
+    /// Remembers `interpreter` for the extension file `key` (the caller
+    /// canonicalizes it). Only an absolute path is accepted (never found
+    /// through `PATH`): a relative one is `InvalidInput` and changes nothing.
+    /// A path that is not valid UTF-8 is kept for the session only and the
+    /// error says so.
+    pub fn set_extension_interpreter(
+        &mut self,
+        key: &Path,
+        interpreter: &Path,
+    ) -> std::io::Result<()> {
+        if !interpreter.is_absolute() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "the interpreter must be an absolute path",
+            ));
+        }
+        self.extension_interpreters
+            .insert(key.to_path_buf(), interpreter.to_path_buf());
+        self.save_extension_interpreters()
+    }
+
+    /// Forgets the interpreter picked for `key`: the extension runs in the
+    /// default environment again. Nothing is written if there was none.
+    pub fn reset_extension_interpreter(&mut self, key: &Path) -> std::io::Result<()> {
+        if self.extension_interpreters.remove(key).is_none() {
+            return Ok(());
+        }
+        self.save_extension_interpreters()
+    }
+
+    fn save_extension_interpreters(&self) -> std::io::Result<()> {
+        let mut map = serde_json::Map::new();
+        for (file, python) in &self.extension_interpreters {
+            let (Some(file), Some(python)) = (file.to_str(), python.to_str()) else {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "path is not valid UTF-8",
+                ));
+            };
+            map.insert(file.to_string(), serde_json::Value::from(python));
+        }
+        self.save_field("extension_interpreters", serde_json::Value::Object(map))
+    }
+
     /// Where the demo file lives: `demo.stf`, next to the preferences file (the
     /// user's configuration folder). `None` without a preferences file.
     pub fn demo_file_path(&self) -> Option<PathBuf> {
@@ -1097,6 +1159,24 @@ fn read_confirmed_extensions(value: Option<serde_json::Value>) -> Vec<PathBuf> {
         .into_iter()
         .filter_map(|item| match item {
             serde_json::Value::String(text) if !text.is_empty() => Some(PathBuf::from(text)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The interpreters picked per extension, read from the file: an entry that is
+/// not a text pair, or whose interpreter is not an absolute path, is dropped.
+fn read_extension_interpreters(value: Option<serde_json::Value>) -> BTreeMap<PathBuf, PathBuf> {
+    let Some(serde_json::Value::Object(map)) = value else {
+        return BTreeMap::new();
+    };
+    map.into_iter()
+        .filter_map(|(file, python)| match python {
+            serde_json::Value::String(text)
+                if !file.is_empty() && Path::new(&text).is_absolute() =>
+            {
+                Some((PathBuf::from(file), PathBuf::from(text)))
+            }
             _ => None,
         })
         .collect()

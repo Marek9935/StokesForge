@@ -47,7 +47,9 @@ fetch() { # <url> <file> <sha256>
     fi
     mkdir -p "$(dirname "$file")"
     echo "[python-dist] downloading $url"
-    curl -fL --retry 3 -o "$file.part" "$url"
+    # Bare file name from inside the folder (a native Windows curl does not
+    # understand an absolute MSYS path, #641).
+    (cd "$(dirname "$file")" && curl -fL --retry 3 -o "$(basename "$file").part" "$url")
     got="$(sha256sum "$file.part" | cut -d' ' -f1)"
     if [[ "$got" != "$want" ]]; then
         rm -f "$file.part"

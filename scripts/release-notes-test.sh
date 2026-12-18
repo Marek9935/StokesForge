@@ -19,9 +19,9 @@ printf 'pub(crate) const FORMAT_VERSION: u32 = 1;\n' > "$pers/src/schema.rs"
 : > "$pers/tests/witnesses/v1/project.stf"
 
 # pyst API (#356): constant, doc with two blocks, frozen snapshot.
-surf="$tmp/crates/stokesforge-script/src/surface.rs"
+surf="$tmp/crates/stokesforge-script/src/host/ops/surface.rs"
 apid="$tmp/crates/stokesforge-script/tests/api-witnesses"
-mkdir -p "$tmp/crates/stokesforge-script/src" "$apid" "$tmp/docs"
+mkdir -p "$tmp/crates/stokesforge-script/src/host/ops" "$apid" "$tmp/docs"
 setver() { printf 'pub const PYST_API_VERSION: &str = "%s";\n' "$1" > "$surf"; }
 writedoc() { # writedoc <entries of the block "module pyst">
     printf 'Intro\n\n```pyst-api module pyst\n%s\n```\n\n```pyst-api returns info\nkind\nname\n```\n' "$1" > "$tmp/docs/python-and-scripting.md"

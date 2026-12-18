@@ -95,6 +95,9 @@ fn main() -> anyhow::Result<()> {
     // Backup copies of vanished processes (#317): only the root window offers
     // them.
     state.scan_recovery();
+    // Environments of extension files absent for 30 days (#641), in the
+    // background.
+    state.start_python_sweep();
     // The forced demo is disposable: no question on close. An existing project
     // passed as argument keeps the question.
     state.set_quit_without_prompt(

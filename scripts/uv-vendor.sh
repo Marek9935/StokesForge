@@ -35,7 +35,11 @@ fi
 if [[ ! -f "$ARCHIVE" ]]; then
     URL="https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-$TRIPLE.$EXT"
     echo "[uv] downloading $URL"
-    curl -fL --retry 3 -o "$ARCHIVE.part" "$URL"
+    mkdir -p "$VENDOR_DIR"
+    # A bare file name from inside the folder: on Windows a native curl does not
+    # understand the MSYS path (/d/a/...) of an absolute -o and fails with
+    # "No such file or directory" (dist-windows, #641).
+    (cd "$VENDOR_DIR" && curl -fL --retry 3 -o "$(basename "$ARCHIVE").part" "$URL")
     mv "$ARCHIVE.part" "$ARCHIVE"
 fi
 

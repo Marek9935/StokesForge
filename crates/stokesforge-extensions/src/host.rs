@@ -18,8 +18,10 @@
 //!   child is busy, a hundred previews cost one run, with the last settings.
 //! - **Columns** are sent once per (slot, epoch, version) ([`ColumnCache`]);
 //!   the key includes the epoch because versions restart in a new project.
-//! - **Status**: `Starting` until the child's hello, `Ready`, `Busy { since }`
-//!   while a run is in flight, `Crashed` when the process ends or breaks the
+//! - **Status**: `Preparing` while uv builds the environment (deferred hosts
+//!   only), `Starting` until the child's hello, `Ready`, `Busy { since }`
+//!   while a run is in flight, `SetupFailed` when no process could be
+//!   prepared (#641), `Crashed` when the process ends or breaks the
 //!   protocol (the host never restarts it by itself), `Stopped` after
 //!   [`Host::stop`]. The host never decides that a run hangs: it exposes
 //!   [`Host::busy_since`] and the caller picks a threshold (#617).
@@ -46,9 +48,27 @@ use crate::ui::{DescribeError, UiDescription};
 /// Callback that wakes the UI (same shape as the application state's).
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
+/// Why no process could be prepared for an extension (#641). Raw English (the
+/// log of the extension, never a dialog): the application phrases the kind.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SetupFailure {
+    /// uv could not build the environment: no uv, no network, an unknown
+    /// package, a broken `# /// script` block.
+    #[error("{0}")]
+    Packages(String),
+    /// The Python the user picked cannot run extensions (too old, no numpy,
+    /// not an absolute path, not there).
+    #[error("{0}")]
+    Interpreter(String),
+}
+
 /// State of the process, as the UI shows it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Status {
+    /// The Python environment of the extension is being prepared (uv
+    /// downloading Python and packages, #641): no process yet. Only a host
+    /// from [`Host::start_deferred`] is ever in it.
+    Preparing,
     /// Started, no hello yet.
     Starting,
     /// Idle.
@@ -60,8 +80,22 @@ pub enum Status {
     },
     /// The process ended or broke the protocol; the text says how.
     Crashed(String),
+    /// The environment could not be prepared (no uv, no network, an unknown
+    /// package, a broken block, an interpreter that cannot run extensions):
+    /// no process ever ran. The text says why (#641).
+    SetupFailed(SetupFailure),
     /// Stopped by [`Host::stop`] (or dropped).
     Stopped,
+}
+
+impl Status {
+    /// True once nothing more will happen: crashed, set-up failed or stopped.
+    pub fn is_over(&self) -> bool {
+        matches!(
+            self,
+            Status::Crashed(_) | Status::SetupFailed(_) | Status::Stopped
+        )
+    }
 }
 
 /// A column the run reads. `values` is shared, never copied by `post`.
@@ -262,11 +296,11 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Shared {
-    fn new(child: Option<Child>, wake: Wake) -> Arc<Shared> {
+    fn new(child: Option<Child>, wake: Wake, status: Status) -> Arc<Shared> {
         let pid = child.as_ref().map_or(0, Child::id);
         Arc::new(Shared {
             state: Mutex::new(State {
-                status: Status::Starting,
+                status,
                 mailbox: Mailbox::default(),
                 in_flight: None,
                 events: VecDeque::new(),
@@ -299,12 +333,17 @@ impl Shared {
     /// Ends the session as crashed (unless it was stopped): empties the
     /// mailbox, kills and reaps the process, wakes the UI.
     fn crash(&self, reason: String) {
+        self.end(Status::Crashed(reason));
+    }
+
+    /// [`Self::crash`] with the status to end in.
+    fn end(&self, over: Status) {
         {
             let mut state = lock(&self.state);
-            if state.stopping || matches!(state.status, Status::Crashed(_) | Status::Stopped) {
+            if state.stopping || state.status.is_over() {
                 return;
             }
-            state.status = Status::Crashed(reason);
+            state.status = over;
             state.mailbox.clear();
             state.in_flight = None;
         }
@@ -339,36 +378,47 @@ impl Host {
     /// Starts the process through [`launch::start`] and its two threads.
     pub fn start(launcher: &Launcher, log: &Path, wake: Wake) -> Result<Host, LaunchError> {
         let channel = launch::start(launcher, log)?;
-        let shared = Shared::new(Some(channel.child), wake);
+        let shared = Shared::new(Some(channel.child), wake, Status::Starting);
         Shared::run_channel(&shared, channel.stdin, channel.stdout);
         Ok(Host { shared })
     }
 
     /// A host whose process is started later (#638): returns at once with the
-    /// status `Starting`, and `prepare` runs on a thread of its own. It may
-    /// take minutes (a Python environment built on first use); it returns the
+    /// status `Preparing` (`Starting` once the environment is ready), and
+    /// `prepare` runs on a thread of its own. It may take minutes (a Python environment built on first use); it returns the
     /// launcher and the log of the process, or the reason why there is none,
-    /// which ends the host as crashed. Jobs posted meanwhile wait in the
+    /// which ends the host as `SetupFailed`. Jobs posted meanwhile wait in the
     /// mailbox like in any `Starting` host. A stop during the preparation
     /// prevents the start.
     pub fn start_deferred<F>(wake: Wake, prepare: F) -> Host
     where
-        F: FnOnce(&Cancel) -> Result<(Launcher, PathBuf), String> + Send + 'static,
+        F: FnOnce(&Cancel) -> Result<(Launcher, PathBuf), SetupFailure> + Send + 'static,
     {
-        let shared = Shared::new(None, wake);
+        let shared = Shared::new(None, wake, Status::Preparing);
         let thread_shared = Arc::clone(&shared);
         std::thread::spawn(move || {
             let shared = thread_shared;
             let cancel = shared.cancel.clone();
-            let prepared = catch_unwind(AssertUnwindSafe(|| prepare(&cancel)))
-                .unwrap_or_else(|_| Err("internal error while preparing the environment".into()));
+            let prepared =
+                catch_unwind(AssertUnwindSafe(|| prepare(&cancel))).unwrap_or_else(|_| {
+                    Err(SetupFailure::Packages(
+                        "internal error while preparing the environment".into(),
+                    ))
+                });
             let (launcher, log) = match prepared {
                 Ok(ready) => ready,
-                Err(reason) => return shared.crash(reason),
+                Err(reason) => return shared.end(Status::SetupFailed(reason)),
             };
-            if lock(&shared.state).stopping {
-                return;
+            {
+                let mut state = lock(&shared.state);
+                if state.stopping {
+                    return;
+                }
+                if state.status == Status::Preparing {
+                    state.status = Status::Starting;
+                }
             }
+            (shared.wake)();
             let channel = match launch::start(&launcher, &log) {
                 Ok(channel) => channel,
                 Err(err) => return shared.crash(err.to_string()),
@@ -391,7 +441,7 @@ impl Host {
     pub fn post(&self, job: Job) -> Result<u64, PostError> {
         let id = {
             let mut state = lock(&self.shared.state);
-            if matches!(state.status, Status::Crashed(_) | Status::Stopped) {
+            if state.status.is_over() {
                 return Err(PostError::NotRunning);
             }
             let id = state.next_id;
@@ -462,7 +512,7 @@ impl Host {
         {
             let mut state = lock(&self.shared.state);
             state.stopping = true;
-            if !matches!(state.status, Status::Crashed(_)) {
+            if !matches!(state.status, Status::Crashed(_) | Status::SetupFailed(_)) {
                 state.status = Status::Stopped;
             }
             state.mailbox.clear();
@@ -489,7 +539,7 @@ fn writer_loop(shared: Arc<Shared>, mut stdin: ChildStdin) {
         let queued = {
             let mut state = lock(&shared.state);
             loop {
-                if state.stopping || matches!(state.status, Status::Crashed(_) | Status::Stopped) {
+                if state.stopping || state.status.is_over() {
                     return;
                 }
                 if state.status == Status::Ready {

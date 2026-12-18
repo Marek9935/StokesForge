@@ -38,6 +38,11 @@ fn an_environment_that_cannot_be_prepared_is_one_sentence_and_the_next_run_retri
     std::env::set_var("STOKESFORGE_SCRIPT_PYTHON", "/nonexistent/python3");
     state.set_script_source("print('x')".to_string());
     state.dispatch(Action::RunScript);
+    // The first run prepares Python: the status bar says so (#641).
+    assert_eq!(
+        state.status().expect("a message").text,
+        stokesforge_app_state::tr!("status-script-preparing")
+    );
     wait(&mut state);
     let status = state.status().expect("a message");
     assert!(status.is_error(), "{status:?}");
@@ -63,4 +68,12 @@ fn an_environment_that_cannot_be_prepared_is_one_sentence_and_the_next_run_retri
     let output = state.script_output().expect("an output");
     assert!(output.error.is_none(), "{output:?}");
     assert!(output.stdout.contains('x'), "{:?}", output.stdout);
+
+    // The engine exists now: nothing is prepared, the next run says "Running".
+    state.dispatch(Action::RunScript);
+    assert_eq!(
+        state.status().expect("a message").text,
+        stokesforge_app_state::tr!("status-script-running")
+    );
+    wait(&mut state);
 }
