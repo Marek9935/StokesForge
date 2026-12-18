@@ -68,6 +68,9 @@ pub enum PickRequest {
     RunScriptFile,
     /// Extensions ▸ Open File… (#617): a `.py` extension file to open.
     OpenExtensionFile,
+    /// Preferences ▸ Python ▸ Choose… (#641): the Python executable one
+    /// extension file will run in.
+    ChoosePythonInterpreter { extension: PathBuf },
 }
 
 impl PickRequest {
@@ -82,7 +85,8 @@ impl PickRequest {
             | Self::AddImportFiles
             | Self::ImportScriptSettings
             | Self::RunScriptFile
-            | Self::OpenExtensionFile => FolderKind::Import,
+            | Self::OpenExtensionFile
+            | Self::ChoosePythonInterpreter { .. } => FolderKind::Import,
             Self::ChooseDefaultFolder { kind } => *kind,
         }
     }
@@ -101,9 +105,10 @@ impl PickRequest {
             | Self::ExportScriptSettings { .. } => true,
             // #552: the folder of the last script is its own memory
             // (`AppState::last_script_file`), never the Import folder's.
-            Self::ChooseDefaultFolder { .. } | Self::RunScriptFile | Self::OpenExtensionFile => {
-                false
-            }
+            Self::ChooseDefaultFolder { .. }
+            | Self::RunScriptFile
+            | Self::OpenExtensionFile
+            | Self::ChoosePythonInterpreter { .. } => false,
         }
     }
 
@@ -153,6 +158,7 @@ impl PickRequest {
             Self::OpenExtensionFile => dialog
                 .set_title(tr!("extension-open-title"))
                 .add_filter(tr!("extension-file-filter"), &["py"]),
+            Self::ChoosePythonInterpreter { .. } => dialog.set_title(tr!("python-env-pick-title")),
         }
     }
 
@@ -178,7 +184,8 @@ impl PickRequest {
             | Self::ImportImportRecipe
             | Self::ImportScriptSettings
             | Self::RunScriptFile
-            | Self::OpenExtensionFile => dialog.pick_file().map(|path| vec![path]),
+            | Self::OpenExtensionFile
+            | Self::ChoosePythonInterpreter { .. } => dialog.pick_file().map(|path| vec![path]),
             Self::AddImportFiles => dialog.pick_files(),
             Self::ChooseDefaultFolder { .. } => dialog.pick_folder().map(|path| vec![path]),
         }

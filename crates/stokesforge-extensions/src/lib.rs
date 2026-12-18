@@ -16,6 +16,8 @@
 //! - [`python`]: the pure-Python child (#638): its files, embedded and written
 //!   under a runtime folder;
 //! - [`environment`]: the uv-managed Python the child runs in (#638);
+//! - [`inventory`]: the environments uv built, what they take, which are unused
+//!   and the 30-day rule that forgets them (#641);
 //! - [`child`]: the Rust half of the child side, used by the fake child
 //!   (`stokesforge-fake-extension`) of the tests;
 //! - [`client`]: turns a result into a write of the session and applies the
@@ -35,6 +37,7 @@ pub mod environment;
 pub mod frame;
 pub mod handshake;
 pub mod host;
+pub mod inventory;
 pub mod launch;
 pub mod message;
 pub mod process;
