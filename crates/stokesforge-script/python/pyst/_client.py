@@ -52,6 +52,7 @@ _ERRORS = {
     "invalid_value": InvalidValueError,
     "concurrent_write": ConcurrentWriteError,
     "unknown_theme": UnknownThemeError,
+    "type": TypeError,
 }
 
 

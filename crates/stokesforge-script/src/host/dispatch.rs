@@ -137,6 +137,9 @@ pub(crate) fn serve(
             bridge::set_column(context, id, epoch, block, expected)?;
             Ok(Answer::default())
         }
+        other if super::graph_ops::OPS.contains(&other) => {
+            super::graph_ops::serve(context, other, args)
+        }
         other => Err(Refusal::runtime(format!(
             "the host has no operation named {other:?}"
         ))),

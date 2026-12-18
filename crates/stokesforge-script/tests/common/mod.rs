@@ -12,7 +12,8 @@
 //! return.
 #![allow(dead_code)]
 
-use std::path::PathBuf;
+use std::ops::Deref;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
@@ -123,4 +124,31 @@ pub fn bounded<T: Send + 'static>(
         Ok(value) => value,
         Err(error) => panic!("{what}: no answer after {seconds} s ({error})"),
     }
+}
+
+/// A script engine on the out-of-process runner (#639), with the folder its
+/// runtime and its log live in (removed when the engine goes).
+pub struct HostEngine {
+    engine: stokesforge_script::host::ScriptEngine,
+    _dir: tempfile::TempDir,
+}
+
+impl Deref for HostEngine {
+    type Target = stokesforge_script::host::ScriptEngine;
+
+    fn deref(&self) -> &Self::Target {
+        &self.engine
+    }
+}
+
+/// Starts the runner on `python` for `session`.
+pub fn host_engine(session: stokesforge_session::SessionHandle, python: &Path) -> HostEngine {
+    let dir = tempfile::tempdir().unwrap();
+    let launch = stokesforge_script::host::ScriptPython::new(
+        python.to_path_buf(),
+        dir.path().join("runtime"),
+        dir.path().join("log.txt"),
+    );
+    let engine = stokesforge_script::host::ScriptEngine::spawn(session, launch).unwrap();
+    HostEngine { engine, _dir: dir }
 }

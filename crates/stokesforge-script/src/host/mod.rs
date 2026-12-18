@@ -13,12 +13,16 @@
 //!   a tiny interruption thread exists so that [`ScriptEngine::interrupt`] never
 //!   blocks.
 //! - `dispatch`: the operations a script can ask (`call{op, args}`).
+//! - `graph_ops` (`ops/graphs.rs`): the decoders of `plot`, `set_graph`, the series
+//!   groups, the color bar and the themes (#639, lot L3c).
 //! - `error`: [`ScriptError`].
 //! - the messages are [`crate::wire`]; the Python half is `python/pyst/`.
 
 mod dispatch;
 mod engine;
 mod error;
+#[path = "ops/graphs.rs"]
+mod graph_ops;
 
 pub use engine::{ScriptEngine, ScriptPython};
 pub use error::ScriptError;

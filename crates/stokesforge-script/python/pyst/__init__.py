@@ -72,3 +72,11 @@ def set_column(handle, values, *, expected_version=None):
         handle._args(expected_version=expected_version),
         array.astype("<f8", copy=False).tobytes(),
     )
+
+
+# Graphs, series groups, color bar and themes (lot L3c).
+from ._graphs import (  # noqa: E402,F401
+    apply_gradient, apply_theme, color_bar, group_series, plot, remove_group,
+    rename_group, series, series_groups, set_graph, set_group_style,
+    set_series_group, themes, ungroup,
+)

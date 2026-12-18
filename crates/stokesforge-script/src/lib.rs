@@ -88,11 +88,9 @@ mod context;
 mod engine;
 #[cfg(feature = "python")]
 mod error;
-#[cfg(feature = "python")]
 mod graph;
 #[cfg(feature = "python")]
 mod graph_size;
-#[cfg(feature = "python")]
 mod groups;
 pub mod host;
 mod outcome;
@@ -101,7 +99,6 @@ pub mod runtime;
 mod script_file;
 #[cfg(feature = "python")]
 mod selftest;
-#[cfg(feature = "python")]
 mod set_graph;
 #[cfg(feature = "python")]
 mod settings;

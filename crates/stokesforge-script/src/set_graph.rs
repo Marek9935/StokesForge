@@ -8,21 +8,30 @@
 //! before the first write: an unknown key or a refused value leaves nothing
 //! behind. A call that changes nothing writes nothing.
 
+#[cfg(feature = "python")]
 use pyo3::prelude::*;
+#[cfg(feature = "python")]
 use pyo3::types::PyDict;
 use stokesforge_core::compose::{self, FigureOffset, FrameAxis, FreeField};
 use stokesforge_core::NodeId;
 use stokesforge_plot::{
     AxisScale, AxisSpec, LayerPlacement, LegendPosition, LengthUnit, PlotSpec, SeriesAxis,
-    MAX_FIGURE_EXTENT, MAX_FRAME_SIZE, MIN_FRAME_SIZE,
 };
+#[cfg(feature = "python")]
+use stokesforge_plot::{MAX_FIGURE_EXTENT, MAX_FRAME_SIZE, MIN_FRAME_SIZE};
 use stokesforge_render_svg::SizeAxis;
 use stokesforge_session::Snapshot;
 
 use crate::bridge::{self, HostError};
-use crate::engine::{self, ScriptContext};
-use crate::graph::{axis_range, invalid, update_axis};
+use crate::context::ScriptContext;
+#[cfg(feature = "python")]
+use crate::engine;
+#[cfg(feature = "python")]
+use crate::graph::invalid;
+use crate::graph::{axis_range, update_axis};
+#[cfg(feature = "python")]
 use crate::graph_size::parse_unit;
+#[cfg(feature = "python")]
 use crate::surface::{to_py_error, Handle};
 
 /// The keys `set_graph` accepts, in one place: option parsing, the
@@ -93,35 +102,35 @@ pub(crate) const SET_GRAPH_OPTIONS: &[&str] = &[
 
 /// A length in `unit` at most as precise as this once in points: the
 /// comparison against the bounds tolerates the rounding of the conversion.
-const LENGTH_TOLERANCE: f64 = 1e-9;
+pub(crate) const LENGTH_TOLERANCE: f64 = 1e-9;
 
 /// `value` rounded up to two decimals (the least a user can type and be
 /// accepted at the bottom of a range).
-fn ceil_2(value: f64) -> f64 {
+pub(crate) fn ceil_2(value: f64) -> f64 {
     (value * 100.0 - 1e-6).ceil() / 100.0
 }
 
 /// `value` rounded down to two decimals.
-fn floor_2(value: f64) -> f64 {
+pub(crate) fn floor_2(value: f64) -> f64 {
     (value * 100.0 + 1e-6).floor() / 100.0
 }
 
 /// A number with at most two decimals, no trailing zero: `1.27`, `70.56`, `36`.
-fn short_number(value: f64) -> String {
+pub(crate) fn short_number(value: f64) -> String {
     let text = format!("{value:.2}");
     text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
 /// What is asked to change on an axis; `None` = leave it alone.
 #[derive(Default)]
-struct AxisChange {
-    title: Option<String>,
-    scale: Option<AxisScale>,
-    bounds: (Option<f64>, Option<f64>),
-    auto_range: Option<bool>,
-    inverted: Option<bool>,
-    grid: Option<bool>,
-    visible: Option<bool>,
+pub(crate) struct AxisChange {
+    pub(crate) title: Option<String>,
+    pub(crate) scale: Option<AxisScale>,
+    pub(crate) bounds: (Option<f64>, Option<f64>),
+    pub(crate) auto_range: Option<bool>,
+    pub(crate) inverted: Option<bool>,
+    pub(crate) grid: Option<bool>,
+    pub(crate) visible: Option<bool>,
 }
 
 impl AxisChange {
@@ -152,57 +161,57 @@ impl AxisChange {
 
 /// The requested changes: Rust data only, they cross `Python::detach`.
 #[derive(Default)]
-struct Changes {
-    title: Option<String>,
-    title_visible: Option<bool>,
-    title_color: Option<String>,
-    text_color: Option<String>,
-    axes_color: Option<String>,
-    background: Option<String>,
-    stale_warning: Option<bool>,
-    decimal_comma: Option<bool>,
-    text_font: Option<String>,
+pub(crate) struct Changes {
+    pub(crate) title: Option<String>,
+    pub(crate) title_visible: Option<bool>,
+    pub(crate) title_color: Option<String>,
+    pub(crate) text_color: Option<String>,
+    pub(crate) axes_color: Option<String>,
+    pub(crate) background: Option<String>,
+    pub(crate) stale_warning: Option<bool>,
+    pub(crate) decimal_comma: Option<bool>,
+    pub(crate) text_font: Option<String>,
     /// Percent, `Some(None)` = Auto (100 %).
-    text_scale: Option<Option<f64>>,
-    panel_title: Option<String>,
-    x: AxisChange,
-    y: AxisChange,
-    legend_visible: Option<bool>,
-    legend_position: Option<LegendPosition>,
-    legend_text_from: Option<stokesforge_plot::LegendTextFrom>,
-    legend_template: Option<String>,
-    legend_frame: Option<bool>,
-    legend_frame_color: Option<String>,
-    legend_frame_width: Option<f64>,
-    legend_background: Option<String>,
-    legend_columns: Option<u32>,
-    legend_row_gap: Option<f64>,
-    legend_column_gap: Option<f64>,
-    legend_swatch_length: Option<f64>,
+    pub(crate) text_scale: Option<Option<f64>>,
+    pub(crate) panel_title: Option<String>,
+    pub(crate) x: AxisChange,
+    pub(crate) y: AxisChange,
+    pub(crate) legend_visible: Option<bool>,
+    pub(crate) legend_position: Option<LegendPosition>,
+    pub(crate) legend_text_from: Option<stokesforge_plot::LegendTextFrom>,
+    pub(crate) legend_template: Option<String>,
+    pub(crate) legend_frame: Option<bool>,
+    pub(crate) legend_frame_color: Option<String>,
+    pub(crate) legend_frame_width: Option<f64>,
+    pub(crate) legend_background: Option<String>,
+    pub(crate) legend_columns: Option<u32>,
+    pub(crate) legend_row_gap: Option<f64>,
+    pub(crate) legend_column_gap: Option<f64>,
+    pub(crate) legend_swatch_length: Option<f64>,
     /// Sizes in points (already converted and checked). Left / Top: the inner
     /// `None` is Auto.
-    plot_width: Option<f64>,
-    plot_height: Option<f64>,
-    plot_left: Option<Option<f64>>,
-    plot_top: Option<Option<f64>>,
-    fixed_size: Option<bool>,
+    pub(crate) plot_width: Option<f64>,
+    pub(crate) plot_height: Option<f64>,
+    pub(crate) plot_left: Option<Option<f64>>,
+    pub(crate) plot_top: Option<Option<f64>>,
+    pub(crate) fixed_size: Option<bool>,
     /// The total size of the image in points (#407); checked against the
     /// range the graph allows when applied.
-    figure_width: Option<f64>,
-    figure_height: Option<f64>,
+    pub(crate) figure_width: Option<f64>,
+    pub(crate) figure_height: Option<f64>,
     /// The unit the call was given in, for the messages.
-    unit: LengthUnit,
+    pub(crate) unit: LengthUnit,
     /// `true` = free placement, `false` = regular grid (#411).
-    free_placement: Option<bool>,
+    pub(crate) free_placement: Option<bool>,
     /// Page coordinates of the layer of `panel` in free placement, in points.
-    layer_left: Option<f64>,
-    layer_top: Option<f64>,
+    pub(crate) layer_left: Option<f64>,
+    pub(crate) layer_top: Option<f64>,
 }
 
 impl Changes {
     /// True if a key needs the plot areas to be stored: a graph from an old
     /// file is given the ones it is drawn with first.
-    fn sets_size(&self) -> bool {
+    pub(crate) fn sets_size(&self) -> bool {
         self.plot_width.is_some()
             || self.plot_height.is_some()
             || self.plot_left.is_some()
@@ -213,11 +222,12 @@ impl Changes {
     }
 
     /// The placement the graph has once the call is applied.
-    fn target_free(&self, before: &PlotSpec) -> bool {
+    pub(crate) fn target_free(&self, before: &PlotSpec) -> bool {
         self.free_placement
             .unwrap_or(before.layer_placement == LayerPlacement::Free)
     }
 
+    #[cfg(feature = "python")]
     fn parse(options: &Bound<'_, PyDict>, unit: LengthUnit) -> PyResult<Self> {
         let mut changes = Self {
             unit,
@@ -678,7 +688,7 @@ impl Changes {
     }
 }
 
-fn set_graph_native(
+pub(crate) fn set_graph_native(
     context: &ScriptContext,
     graph: NodeId,
     epoch: u64,
@@ -793,6 +803,7 @@ fn set_graph_native(
 /// An unknown key or unit, a value of the wrong type or refused bounds raise
 /// `InvalidValueError` without writing anything; `BrokenReferenceError` for a
 /// stale handle.
+#[cfg(feature = "python")]
 #[pyfunction]
 #[pyo3(signature = (graph, *, panel=(0, 0), axis="left", unit="cm", **options))]
 pub(crate) fn set_graph(
