@@ -33,6 +33,15 @@
 //!    shipped set does not meet (another package, a newer Python) makes that
 //!    attempt fail, and the build starts again as before, with the network.
 //!
+//!    **The default block pins what ships (#641).** With a python-dist folder,
+//!    the default block (console, CLI, block-less extensions) is
+//!    `requires-python = "==<python-version>"` plus `numpy==` and `scipy==` the
+//!    versions of the shipped wheels, so an environment an online run built
+//!    earlier (a newer Python or numpy) is never reused: the pinned block has
+//!    its own proxy hash and is built offline from the shipped set. Without a
+//!    python-dist folder the default stays unpinned. A block of an extension
+//!    is never pinned.
+//!
 //! uv is started tied to the host ([`crate::launch::spawn_tied`]) and polled:
 //! a [`Cancel`] (raised when the panel of the extension is closed) kills it.
 //!
@@ -321,6 +330,36 @@ pub fn find_python_dist() -> Option<PathBuf> {
     )
 }
 
+/// What a python-dist folder ships, as the pins of the default block: the
+/// `requires-python` (`==<python-version>`) and `numpy==<v>`, `scipy==<v>` read
+/// from the wheel file names under `wheels/` (one source of truth with the
+/// wheels themselves, which `scripts/python-dist-vendor.sh` checks against
+/// `vendor/uv/test-requirements.txt`). `None` if one is missing.
+fn shipped_pins(dist: &Path) -> Option<(String, Vec<String>)> {
+    let version = std::fs::read_to_string(dist.join("python-version")).ok()?;
+    let version = version.trim();
+    if version.is_empty() {
+        return None;
+    }
+    let mut found: [Option<String>; 2] = [None, None];
+    for entry in std::fs::read_dir(dist.join("wheels")).ok()?.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let mut parts = name.split('-');
+        if let (Some(package), Some(wheel_version)) = (parts.next(), parts.next()) {
+            if let Some(index) = BASE_DEPENDENCIES.iter().position(|d| *d == package) {
+                found[index] = Some(wheel_version.to_string());
+            }
+        }
+    }
+    let [Some(numpy), Some(scipy)] = found else {
+        return None;
+    };
+    Some((
+        format!("=={version}"),
+        vec![format!("numpy=={numpy}"), format!("scipy=={scipy}")],
+    ))
+}
+
 /// The `file://` URL of a folder (uv's mirror syntax): `/` separators, every
 /// byte outside the unreserved set and `/` percent-encoded, a Windows drive
 /// letter kept (`file:///C:/Program%20Files/...`).
@@ -437,8 +476,17 @@ impl UvEnvironment {
     /// after the block. The script console, `stokesforge-cli run` and the
     /// block-less extensions therefore share **one** environment (#639).
     pub fn prepare_default(&self, log: &Path) -> Result<PathBuf, String> {
-        let block = merged_block("").map_err(|err| err.to_string())?;
-        self.prepare_block(&block, log, &Cancel::never())
+        self.prepare_block(&self.default_block()?, log, &Cancel::never())
+    }
+
+    /// The default block: with a shipped base set, exactly what ships (Python
+    /// and numpy and scipy pinned, see [`shipped_pins`]), else the unpinned
+    /// [`merged_block`] of no block.
+    fn default_block(&self) -> Result<String, String> {
+        if let Some((requires, dependencies)) = self.python_dist.as_deref().and_then(shipped_pins) {
+            return Ok(render_block(&requires, &dependencies));
+        }
+        merged_block("").map_err(|err| err.to_string())
     }
 
     /// Builds (or reuses) the environment of a merged block.
@@ -658,6 +706,45 @@ mod tests {
             environment.proxy_path(&merged_block("").unwrap()),
             environment.proxy_path(&merged_block("x = 1\n").unwrap())
         );
+    }
+
+    fn fake_dist(python: &str, wheels: &[&str]) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("wheels")).unwrap();
+        std::fs::write(dir.path().join("python-version"), format!("{python}\n")).unwrap();
+        for wheel in wheels {
+            std::fs::write(dir.path().join("wheels").join(wheel), "").unwrap();
+        }
+        dir
+    }
+
+    const WHEELS: [&str; 2] = [
+        "numpy-2.5.3-cp312-cp312-manylinux_2_27_x86_64.whl",
+        "scipy-1.18.1-cp312-cp312-manylinux_2_27_x86_64.whl",
+    ];
+
+    #[test]
+    fn the_default_block_pins_the_shipped_set() {
+        let dist = fake_dist("3.12.16", &WHEELS);
+        let environment =
+            UvEnvironment::new("/uv", "/root").with_python_dist(Some(dist.path().to_path_buf()));
+        let block = environment.default_block().unwrap();
+        assert!(block.contains("requires-python = \"==3.12.16\""), "{block}");
+        assert_eq!(deps(&block), ["numpy==2.5.3", "scipy==1.18.1"]);
+        assert_ne!(
+            environment.proxy_path(&block),
+            environment.proxy_path(&merged_block("").unwrap())
+        );
+    }
+
+    #[test]
+    fn the_default_block_is_unpinned_without_a_shipped_set() {
+        let none = UvEnvironment::new("/uv", "/root");
+        assert_eq!(none.default_block().unwrap(), merged_block("").unwrap());
+        let incomplete = fake_dist("3.12.16", &WHEELS[..1]);
+        let partial = UvEnvironment::new("/uv", "/root")
+            .with_python_dist(Some(incomplete.path().to_path_buf()));
+        assert_eq!(partial.default_block().unwrap(), merged_block("").unwrap());
     }
 
     #[test]

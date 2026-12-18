@@ -101,6 +101,13 @@ fn the_default_environment_is_built_offline_from_the_shipped_base_set() {
         log_of(&log)
     );
 
+    // The default pins the shipped numpy and scipy: an unpinned default would
+    // resolve any newer cached version.
+    assert!(
+        printed.ends_with("2.5.3 1.18.1"),
+        "{printed} is not the shipped numpy and scipy"
+    );
+
     // 2. Witness: the same folder without its wheels (what dropping
     //    `--find-links` amounts to) cannot build the environment, and the
     //    network fallback, cut, fails too.

@@ -1555,8 +1555,13 @@ interpreter the user picked.
    that attempt fail; the log says `the shipped Python and packages are not
    enough (...); using the network`, and the build runs as before with the
    network (a package from an extension's block needs the network once). The
-   offline attempt is also what a default environment gets, so numpy and scipy
-   are the shipped versions, not the latest. A Windows folder with a space or an
+   offline attempt is also what a default environment gets, and the **default
+   block pins what ships** (`requires-python = "==<python-version>"`, `numpy==`
+   and `scipy==` the versions of the wheel file names): an environment an online
+   run built earlier (a newer Python or numpy) has another proxy hash and is
+   never reused, so numpy and scipy are the shipped versions, not the latest.
+   Without a python-dist folder the default stays unpinned; an extension's own
+   block is never pinned. A Windows folder with a space or an
    accent is percent-encoded by `file_url`.
 7. **uv dies with the preparation's owner (#641).** uv is started through
    `launch::spawn_tied` (Linux: `PR_SET_PDEATHSIG` from the spawner thread;
