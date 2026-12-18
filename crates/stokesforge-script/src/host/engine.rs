@@ -59,7 +59,7 @@ use crate::outcome::ScriptOutcome;
 use crate::runtime::{self, RunnerScript};
 use crate::themes::ThemeLibrary;
 use crate::wire::{
-    pack_bytes, split_done, ChildMessage, HostMessage, Source as WireSource, PROTOCOL,
+    chunks, pack_bytes, split_done, ChildMessage, HostMessage, Source as WireSource, PROTOCOL,
 };
 
 /// Where the standard error of the Python process goes.
@@ -650,6 +650,8 @@ impl Engine {
 
     /// Reads the runner's frames until `done`, serving its calls.
     fn read_run(&mut self, generation: u64) -> Ended {
+        // The chunks of a call whose last frame has not come yet.
+        let mut pending: Option<(u64, Vec<f64>)> = None;
         loop {
             let Some(child) = self.child.as_mut() else {
                 return Ended::Lost("there is no process".to_owned());
@@ -667,9 +669,27 @@ impl Engine {
                         self.shared.running.store(true, Ordering::Release);
                     }
                 }
-                ChildMessage::Call { id, op, args, .. } => {
+                ChildMessage::Call {
+                    id, op, args, more, ..
+                } => {
+                    // A large block arrives in several frames of one call (see
+                    // `wire`): keep them until the last one.
+                    let mut block = block;
+                    if let Some((pending_id, mut earlier)) = pending.take() {
+                        if pending_id != id {
+                            return Ended::Lost(format!(
+                                "call {id} came in the middle of the chunks of call {pending_id}"
+                            ));
+                        }
+                        earlier.append(&mut block);
+                        block = earlier;
+                    }
+                    if more {
+                        pending = Some((id, block));
+                        continue;
+                    }
                     let (message, values) = self.answer(id, &op, &args, block);
-                    if !self.writer.send(&message, &values) {
+                    if !self.send_reply(&message, &values) {
                         return Ended::Lost("it closed its input".to_owned());
                     }
                 }
@@ -697,6 +717,41 @@ impl Engine {
                 }
             }
         }
+    }
+
+    /// Writes a reply, cut into frames when its block is larger than one chunk.
+    /// Every frame is written on its own, so a Stop is never held back behind a
+    /// large reply.
+    fn send_reply(&self, message: &HostMessage, values: &[f64]) -> bool {
+        let pieces: Vec<&[f64]> = chunks(values).collect();
+        let last = pieces.len() - 1;
+        for (index, piece) in pieces.into_iter().enumerate() {
+            let sent = match message {
+                HostMessage::Reply {
+                    id,
+                    ok,
+                    result,
+                    kind,
+                    message,
+                    warnings,
+                    ..
+                } => HostMessage::Reply {
+                    id: *id,
+                    ok: *ok,
+                    result: result.clone(),
+                    kind: kind.clone(),
+                    message: message.clone(),
+                    warnings: warnings.clone(),
+                    len: piece.len(),
+                    more: index != last,
+                },
+                other => other.clone(),
+            };
+            if !self.writer.send(&sent, piece) {
+                return false;
+            }
+        }
+        true
     }
 
     /// The reply to one call. Half one of Stop: with an interruption
@@ -733,6 +788,7 @@ impl Engine {
                         message: None,
                         warnings,
                         len: values.len(),
+                        more: false,
                     },
                     values,
                 )
@@ -746,6 +802,7 @@ impl Engine {
                     message: Some(refusal.message),
                     warnings: Vec::new(),
                     len: 0,
+                    more: false,
                 },
                 Arc::default(),
             ),

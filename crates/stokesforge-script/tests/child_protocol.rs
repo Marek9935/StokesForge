@@ -159,6 +159,7 @@ fn ok_reply(result: serde_json::Value) -> HostMessage {
         message: None,
         warnings: Vec::new(),
         len: 0,
+        more: false,
     }
 }
 
@@ -171,6 +172,7 @@ fn refusal(kind: &str, message: &str) -> HostMessage {
         message: Some(message.to_owned()),
         warnings: Vec::new(),
         len: 0,
+        more: false,
     }
 }
 

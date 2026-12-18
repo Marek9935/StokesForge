@@ -1,32 +1,53 @@
 //! Headless Python execution, saving only after success.
 use std::process::Command;
 
-#[cfg(not(feature = "python"))]
-#[test]
-fn reports_the_missing_feature_without_an_interpreter() {
-    let output = Command::new(env!("CARGO_BIN_EXE_stokesforge-cli"))
-        .args(["run", "absent.pyst"])
-        .output()
-        .unwrap();
-    assert!(!output.status.success());
-    assert!(String::from_utf8(output.stderr)
-        .unwrap()
-        .contains("--features python"));
+/// The interpreter of the tests (`STOKESFORGE_SCRIPT_PYTHON`, a Python with numpy
+/// and scipy), or `None`: the test then prints `SKIPPED`, unless
+/// `STOKESFORGE_REQUIRE_PYTHON=1` forbids skipping.
+fn python() -> Option<String> {
+    let found = std::env::var("STOKESFORGE_SCRIPT_PYTHON")
+        .ok()
+        .filter(|path| std::path::Path::new(path).is_file());
+    if found.is_none() {
+        assert!(
+            std::env::var("STOKESFORGE_REQUIRE_PYTHON").map_or(true, |value| value != "1"),
+            "no interpreter, and STOKESFORGE_REQUIRE_PYTHON=1 forbids skipping \
+             (set STOKESFORGE_SCRIPT_PYTHON)"
+        );
+        eprintln!("SKIPPED: no interpreter (set STOKESFORGE_SCRIPT_PYTHON)");
+    }
+    found
 }
 
-#[cfg(feature = "python")]
-fn run(args: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_stokesforge-cli"))
-        .args(args)
+macro_rules! python_or_skip {
+    () => {
+        match python() {
+            Some(python) => python,
+            None => return,
+        }
+    };
+}
+
+/// The command line with the interpreter and a private configuration folder (the
+/// environment root of the scripts), so a test never touches the user's.
+fn command(python: &str, config: &std::path::Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_stokesforge-cli"));
+    command
+        .env("STOKESFORGE_SCRIPT_PYTHON", python)
+        .env("STOKESFORGE_CONFIG_DIR", config)
         .env("PYTHONPATH", "/tmp/stokesforge-trap")
-        .env("PYTHONHOME", "/tmp/stokesforge-trap")
-        .output()
-        .unwrap()
+        .env("PYTHONHOME", "/tmp/stokesforge-trap");
+    command
 }
 
-#[cfg(feature = "python")]
+fn run(python: &str, args: &[&str]) -> std::process::Output {
+    let config = tempfile::tempdir().unwrap();
+    command(python, config.path()).args(args).output().unwrap()
+}
+
 #[test]
 fn computes_plots_saves_reloads_and_undoes_without_a_window() {
+    let python = python_or_skip!();
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("computation.pyst");
     let project = dir.path().join("result.stf");
@@ -45,12 +66,15 @@ print('computation done')
 "#,
     )
     .unwrap();
-    let out = run(&[
-        "run",
-        "--out",
-        project.to_str().unwrap(),
-        script.to_str().unwrap(),
-    ]);
+    let out = run(
+        &python,
+        &[
+            "run",
+            "--out",
+            project.to_str().unwrap(),
+            script.to_str().unwrap(),
+        ],
+    );
     assert!(
         out.status.success(),
         "{}",
@@ -73,12 +97,15 @@ print('computation done')
     );
     assert!(loaded.resolve_path("[Graph1]").is_ok());
     std::fs::write(&script, "y = pyst.resolve('[Résultats]Calc!Y')\npyst.set_values(y, [42.])\nassert pyst.undo()\nassert pyst.values(y) == (0.,1.,4.)\nprint('undo verified')").unwrap();
-    let out = run(&[
-        "run",
-        "--project",
-        project.to_str().unwrap(),
-        script.to_str().unwrap(),
-    ]);
+    let out = run(
+        &python,
+        &[
+            "run",
+            "--project",
+            project.to_str().unwrap(),
+            script.to_str().unwrap(),
+        ],
+    );
     assert!(
         out.status.success(),
         "{}",
@@ -87,20 +114,23 @@ print('computation done')
     assert!(String::from_utf8_lossy(&out.stdout).contains("undo verified"));
 }
 
-#[cfg(feature = "python")]
 #[test]
 fn error_keeps_the_output_and_does_not_overwrite_the_file() {
+    let python = python_or_skip!();
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("error.pyst");
     let output = dir.path().join("to_preserve.stf");
     std::fs::write(&output, b"sentinel").unwrap();
     std::fs::write(&script, "import sys\nprint('stdout kept')\nprint('stderr kept', file=sys.stderr)\npyst.create_workbook()\nraise RuntimeError('deliberate failure')").unwrap();
-    let out = run(&[
-        "run",
-        "--out",
-        output.to_str().unwrap(),
-        script.to_str().unwrap(),
-    ]);
+    let out = run(
+        &python,
+        &[
+            "run",
+            "--out",
+            output.to_str().unwrap(),
+            script.to_str().unwrap(),
+        ],
+    );
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stdout).contains("stdout kept"));
     let err = String::from_utf8_lossy(&out.stderr);
@@ -110,7 +140,6 @@ fn error_keeps_the_output_and_does_not_overwrite_the_file() {
     assert_eq!(std::fs::read(&output).unwrap(), b"sentinel");
 }
 
-#[cfg(feature = "python")]
 #[test]
 fn refuses_arguments_and_missing_files_before_execution() {
     for args in [
@@ -120,24 +149,23 @@ fn refuses_arguments_and_missing_files_before_execution() {
         vec!["run", "a.pyst", "b.pyst"],
         vec!["run", "/does/not/exist.pyst"],
     ] {
-        assert!(!run(&args).status.success(), "{args:?}");
+        assert!(!run("unused", &args).status.success(), "{args:?}");
     }
 }
 
 /// #552: a module next to the script imports whatever the working directory.
-#[cfg(feature = "python")]
 #[test]
 fn imports_a_sibling_module_whatever_the_working_directory() {
+    let python = python_or_skip!();
+    let config = tempfile::tempdir().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let elsewhere = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("helper.py"), "VALUE = 'from helper'\n").unwrap();
     let script = dir.path().join("main.pyst");
     std::fs::write(&script, "import helper\nprint(helper.VALUE)\n").unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_stokesforge-cli"))
+    let out = command(&python, config.path())
         .args(["run", script.to_str().unwrap()])
         .current_dir(elsewhere.path())
-        .env("PYTHONPATH", "/tmp/stokesforge-trap")
-        .env("PYTHONHOME", "/tmp/stokesforge-trap")
         .output()
         .unwrap();
     assert!(
@@ -151,7 +179,6 @@ fn imports_a_sibling_module_whatever_the_working_directory() {
 
 /// A `.stf` whose only correction calculation is made unreadable in the
 /// bytes: the read discards it.
-#[cfg(feature = "python")]
 fn write_file_with_a_damaged_calculation(path: &std::path::Path) {
     use stokesforge_analysis::correct::CorrectOp;
     use stokesforge_analysis::ops::Operation;
@@ -199,20 +226,23 @@ fn write_file_with_a_damaged_calculation(path: &std::path::Path) {
 
 /// #309: `run --project` reports on stderr what the read discarded, then the
 /// script runs (exit code 0); a clean file reports nothing.
-#[cfg(feature = "python")]
 #[test]
 fn run_project_warns_about_discards_then_runs_the_script() {
+    let python = python_or_skip!();
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("hello.pyst");
     std::fs::write(&script, "print('script executed')").unwrap();
     let damaged = dir.path().join("damaged.stf");
     write_file_with_a_damaged_calculation(&damaged);
-    let out = run(&[
-        "run",
-        "--project",
-        damaged.to_str().unwrap(),
-        script.to_str().unwrap(),
-    ]);
+    let out = run(
+        &python,
+        &[
+            "run",
+            "--project",
+            damaged.to_str().unwrap(),
+            script.to_str().unwrap(),
+        ],
+    );
     assert!(
         out.status.success(),
         "{}",
@@ -227,12 +257,15 @@ fn run_project_warns_about_discards_then_runs_the_script() {
 
     let clean = dir.path().join("clean.stf");
     stokesforge_persistence::save(&stokesforge_core::Project::new("P").unwrap(), &clean).unwrap();
-    let out = run(&[
-        "run",
-        "--project",
-        clean.to_str().unwrap(),
-        script.to_str().unwrap(),
-    ]);
+    let out = run(
+        &python,
+        &[
+            "run",
+            "--project",
+            clean.to_str().unwrap(),
+            script.to_str().unwrap(),
+        ],
+    );
     assert!(out.status.success());
     assert!(!String::from_utf8_lossy(&out.stderr).contains("warning"));
 }
