@@ -1,6 +1,7 @@
 //! T12 of #616: the round trip of an extension tool through the real child
 //! process, measured. Costly, so `#[ignore]`d: run it with
-//! `scripts/extension-bench.sh` (release mode, with the vendored Python).
+//! `scripts/extension-bench.sh` (release mode, with the vendored Python as the
+//! interpreter of the pure-Python child, #638).
 //!
 //! What is timed: from `Host::post` to the moment the result is decoded and
 //! handed back (the wake plus `drain_events`), for a phase-like tool on 64 k
@@ -8,8 +9,9 @@
 //! run but the first reuses what the child already holds. The stop threshold
 //! of #616 is p95 <= 10 ms on a quiet machine; the machine's load is part of
 //! the result, so say it when quoting a number.
-#![cfg(all(unix, feature = "python"))]
+#![cfg(unix)]
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -18,6 +20,7 @@ use serde_json::json;
 use stokesforge_extensions::host::{ColumnData, Event, Host, Job, Status};
 use stokesforge_extensions::launch::{log_path, Launcher};
 use stokesforge_extensions::message::Purpose;
+use stokesforge_extensions::python::install;
 
 const POINTS: usize = 64 * 1024;
 const WARM_UP: usize = 20;
@@ -61,6 +64,26 @@ impl Beacon {
     }
 }
 
+/// The interpreter of the bench (a prefix with numpy: `STOKESFORGE_EXTENSION_PYTHON`,
+/// else `STOKESFORGE_PYTHON_HOME`, set by `scripts/python-env.sh`), or `None`:
+/// the test then prints that it is skipped. A fixed interpreter, so this bench
+/// needs neither uv nor the network.
+fn python() -> Option<PathBuf> {
+    let found = std::env::var_os("STOKESFORGE_EXTENSION_PYTHON")
+        .map(PathBuf::from)
+        .or_else(|| {
+            let home = PathBuf::from(std::env::var_os("STOKESFORGE_PYTHON_HOME")?);
+            Some(home.join("bin").join("python3"))
+        })
+        .filter(|path| path.is_file());
+    if found.is_none() {
+        eprintln!(
+            "SKIPPED: no interpreter (set STOKESFORGE_EXTENSION_PYTHON or STOKESFORGE_PYTHON_HOME)"
+        );
+    }
+    found
+}
+
 fn percentile(sorted: &[Duration], p: f64) -> Duration {
     let index = ((sorted.len() as f64 * p).ceil() as usize).clamp(1, sorted.len()) - 1;
     sorted[index]
@@ -69,6 +92,7 @@ fn percentile(sorted: &[Duration], p: f64) -> Duration {
 #[test]
 #[ignore = "T12 bench of #616: run it with scripts/extension-bench.sh"]
 fn a_phase_like_tool_answers_a_64k_point_run_within_the_stop_threshold() {
+    let Some(python) = python() else { return };
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("phase.py");
     std::fs::write(&file, PHASE).unwrap();
@@ -78,7 +102,8 @@ fn a_phase_like_tool_answers_a_64k_point_run_within_the_stop_threshold() {
         gate: Mutex::new(()),
         cv: Condvar::new(),
     });
-    let launcher = Launcher::extension_host(env!("CARGO_BIN_EXE_stokesforge-app"), &file);
+    let child = install(&dir.path().join("runtime")).unwrap();
+    let launcher = Launcher::python_child(&python, &child, &file);
     let host = Host::start(&launcher, &log, Beacon::wake(&beacon)).unwrap();
 
     let column = |slot: u32, phase: f64| ColumnData {

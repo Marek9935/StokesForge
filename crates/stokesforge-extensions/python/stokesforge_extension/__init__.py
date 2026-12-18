@@ -74,13 +74,6 @@ Rules
   ``__pycache__``). The StokesForge scripting module ``pyst`` is not available.
 """
 
-import json
-import os
-import sys
-import types
-
-import numpy as np
-
 _TOOLS = {}
 _UI = None
 
@@ -171,75 +164,3 @@ def tool(function=None, *, name=None):
     if function is not None:
         return register(function)
     return register
-
-
-def _load(path):
-    """Runs the extension file once: ``(tool names, ui as JSON text or None)``."""
-    global _UI
-    path = os.path.abspath(os.fspath(path))
-    folder = os.path.dirname(path)
-    sys.dont_write_bytecode = True
-    sys.path.insert(0, folder)
-    sys.argv = [path]
-    try:
-        sys.stdout.reconfigure(line_buffering=True)
-    except (AttributeError, ValueError):
-        pass
-    _TOOLS.clear()
-    _UI = None
-    with open(path, "rb") as handle:
-        source = handle.read()
-    main = types.ModuleType("__main__")
-    main.__file__ = path
-    sys.modules["__main__"] = main
-    exec(compile(source, path, "exec", 0, True), main.__dict__)
-    if not _TOOLS:
-        raise RuntimeError("no tool registered: decorate a function with @tool")
-    return list(_TOOLS), (None if _UI is None else json.dumps(_UI, allow_nan=False))
-
-
-def _output(name, values):
-    if not isinstance(name, str):
-        raise TypeError("an output name must be a text, got %r" % (name,))
-    array = np.asarray(values, dtype=np.float64)
-    if array.ndim != 1:
-        raise ValueError(
-            "output %r must be a one-dimensional list of numbers, got %d dimensions"
-            % (name, array.ndim)
-        )
-    return name, np.ascontiguousarray(array)
-
-
-def _run(tool_name, settings_json, columns):
-    """Calls one tool; returns ``([(name, array)], notes_json or None,
-    [(output, input id)], rescale)``."""
-    function = _TOOLS.get(tool_name)
-    if function is None:
-        raise LookupError("unknown tool %r" % (tool_name,))
-    settings = json.loads(settings_json)
-    returned = function(settings, *columns)
-    notes = None
-    replaces = {}
-    rescale = False
-    if isinstance(returned, Result):
-        notes = returned.notes
-        replaces = returned.replaces or {}
-        rescale = bool(returned.rescale)
-        returned = returned.outputs
-    if isinstance(returned, dict):
-        outputs = [_output(key, value) for key, value in returned.items()]
-    else:
-        outputs = [_output("result", returned)]
-    names = [name for name, _ in outputs]
-    for name, target in replaces.items():
-        if name not in names or not isinstance(target, str):
-            raise ValueError(
-                "replaces: %r is not an output (outputs: %s) or its input id is not a text"
-                % (name, ", ".join(names))
-            )
-    try:
-        sys.stdout.flush()
-    except ValueError:
-        pass
-    notes_json = None if not notes else json.dumps(notes, allow_nan=False)
-    return outputs, notes_json, list(replaces.items()), rescale

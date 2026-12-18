@@ -175,12 +175,20 @@ if [ -n "$file" ]; then
     fi
     run+=("$copy")
 fi
+# The extensions run in a uv-managed Python (#638): the build finds the uv of this checkout's
+# vendor/uv/ (ignored by git, so a fresh worktree has none yet), never one on PATH.
+need_uv=0
+if [ -f "$wt/vendor/uv/lock.env" ] && [ ! -x "$wt/vendor/uv/uv" ] && [ -x "$wt/scripts/uv-vendor.sh" ]; then need_uv=1; fi
 if [ "$dry" = 1 ]; then
+    [ "$need_uv" = 0 ] || echo "would vendor uv: $wt/scripts/uv-vendor.sh"
     echo "CARGO_TARGET_DIR=$CARGO_TARGET_DIR"
     [ "$python" = 0 ] || echo "STOKESFORGE_PYTHON_HOME=$STOKESFORGE_PYTHON_HOME"
     printf 'would build:'; printf ' %q' "${build[@]}"; printf '\n'
     printf 'would run:'; printf ' %q' "${run[@]}"; printf '\n'
     exit 0
+fi
+if [ "$need_uv" = 1 ]; then
+    "$wt/scripts/uv-vendor.sh" || echo "try: uv could not be vendored (network?): extensions will not start, their log says why" >&2
 fi
 "${build[@]}"
 unset STOKESFORGE_X11

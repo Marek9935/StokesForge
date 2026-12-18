@@ -34,7 +34,7 @@ stokesforge-script   stokesforge-render-egui (core, plot, render, session)
 stokesforge-extensions (id, session) — the process of an extension (#616): framed
                protocol over the child's stdin/stdout, host threads, mailbox, the
                client that writes a result through the session. No Python, no UI;
-               read by app (the `--extension-host` child mode) and, later, by app-state
+               read by the fake child of the tests and, later, by app-state
 
 stokesforge-cli    (core, commands, import, importer, persistence)
                import: a fresh `Project` built directly, then `.stf`
@@ -184,7 +184,7 @@ or in plain text), detailed in [`rendering.md`](rendering.md#typst-r8).
 
 | Binary | Crate | What it is for |
 |---|---|---|
-| `stokesforge-app` | `stokesforge-app` | the window — `stokesforge-app [chemin]`; `--extension-host <file>` is the process of one extension, with no window (#616) |
+| `stokesforge-app` | `stokesforge-app` | the window — `stokesforge-app [chemin]` (extensions run in a separate Python child, #616, #638) |
 | `stokesforge-fake-extension` | `stokesforge-extensions` | a fake extension process for the host's tests (#616), never shipped |
 | `stokesforge-cli` | `stokesforge-cli` | `import`: instruments → `.stf`, new project without a session; `recipes`; `run` (python): script through a session without a window |
 | `stokesforge-selftest` | `stokesforge-script` | replay the end criterion of the foundation from a packaged distribution |

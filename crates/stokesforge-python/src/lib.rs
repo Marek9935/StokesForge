@@ -31,8 +31,6 @@
 #[cfg(feature = "python")]
 pub mod array;
 #[cfg(feature = "python")]
-pub mod extension;
-#[cfg(feature = "python")]
 pub mod interpreter;
 
 /// Tells whether this binary embeds the Python bridge (`python` feature).

@@ -62,7 +62,7 @@ use stokesforge_extensions::client::{
 use stokesforge_extensions::host::{ColumnData, Event, Job, OutputData, Status, Wake};
 use stokesforge_extensions::launch::LaunchError;
 use stokesforge_extensions::message::Purpose;
-use stokesforge_extensions::process::{ExtensionProcess, HostStarter, ProcessStarter};
+use stokesforge_extensions::process::{ExtensionProcess, ProcessStarter, UvStarter};
 use stokesforge_extensions::ui::{Control, DescribeError, InputDecl, UiDescription};
 use stokesforge_session::{ExtensionWrite, FollowUp, SessionHandle};
 
@@ -377,8 +377,10 @@ pub fn confirmation_key(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// The real starter, resolved when an extension is opened: this very binary in
-/// `--extension-host` mode, logs under the log folder.
+/// The real starter, resolved when an extension is opened (#638, a trial): the
+/// extension runs in a Python installed and managed by StokesForge's own uv
+/// (never a system Python), under `<data folder>/python/`, logs under the log
+/// folder. The start returns at once; the environment is prepared on a thread.
 pub struct DefaultStarter;
 
 impl ProcessStarter for DefaultStarter {
@@ -387,12 +389,9 @@ impl ProcessStarter for DefaultStarter {
             program: PathBuf::from(what),
             source: std::io::Error::from(std::io::ErrorKind::NotFound),
         };
-        let exe = std::env::current_exe().map_err(|source| LaunchError::Spawn {
-            program: PathBuf::from("stokesforge"),
-            source,
-        })?;
         let logs = stokesforge_import::config_dir::log_dir().ok_or_else(|| missing("logs"))?;
-        HostStarter::new(exe, logs).start(file, wake)
+        let root = stokesforge_import::config_dir::python_dir().ok_or_else(|| missing("python"))?;
+        UvStarter::discover(root, logs).start(file, wake)
     }
 
     fn log_path(&self, file: &Path) -> Option<PathBuf> {
