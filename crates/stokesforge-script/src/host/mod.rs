@@ -15,9 +15,12 @@
 //! - `dispatch`: the operations a script can ask (`call{op, args}`).
 //! - `ops/`: the decoders of the operations, by lot of #639 (`ops_surface`: the flat
 //!   `pyst` functions; `ops_values`: how floats, cells and handles cross the channel).
+//! - `analysis_ops` (`ops/analysis.rs`): the `pyst.analysis` operations.
 //! - `error`: [`ScriptError`].
 //! - the messages are [`crate::wire`]; the Python half is `python/pyst/`.
 
+#[path = "ops/analysis.rs"]
+pub(crate) mod analysis_ops;
 mod dispatch;
 mod engine;
 mod error;

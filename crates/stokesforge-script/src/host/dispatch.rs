@@ -19,6 +19,9 @@
 //! | `column`     | `{id, epoch}`                 | `{version}` + the values        | [`bridge::float_buffer`]  |
 //! | `set_column` | `{id, epoch, expected_version?}` + the values | `{}`            | [`bridge::set_column`]    |
 //!
+//! The `analysis.*` operations (`pyst.analysis`, lot L3b) are served by
+//! `host/ops/analysis.rs`, reached through the last arm of [`serve`].
+//!
 //! A refusal is a [`Refusal`]: the `kind` is what the runner turns into an
 //! exception class (`stokesforge-script/python/pyst/_client.py`).
 
@@ -27,6 +30,7 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use stokesforge_core::NodeId;
 
+use super::analysis_ops;
 use crate::bridge::{self, HostError};
 use crate::context::ScriptContext;
 
@@ -140,6 +144,8 @@ pub(crate) fn serve(
         other if super::ops_surface::OPS.contains(&other) => {
             super::ops_surface::serve(context, other, args, block)
         }
+        // `pyst.analysis` (lot L3b): `host/ops/analysis.rs`.
+        other if analysis_ops::serves(other) => analysis_ops::serve(context, other, args),
         other => Err(Refusal::runtime(format!(
             "the host has no operation named {other:?}"
         ))),
