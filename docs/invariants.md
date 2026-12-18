@@ -17,7 +17,7 @@ gets lost.
 | 6 | *Feathering* does not enter the cache key | `stokesforge-render-egui/tests/feathering.rs` |
 | 7 | Identifiers never reused | the allocator lives outside the tree, in `Project` |
 | 8 | Strict LIFO on the history stack | the structure of `History`, checked by `tests/history.rs` |
-| 9 | No Python object crosses the actor channel | PyO3's `Ungil` marker, at compile time |
+| 9 | No Python in the application process | an architecture test: no `pyo3` or `numpy` in the workspace resolution; the script crate's dependencies are an allowlist (invariant 2) |
 | 10 | A data defect degrades, it does not crash | first-class states, not errors |
 | 11 | A targeted recalculation gives exactly the full recalculation | the fingerprint contains every piece of data of the calculation; `b22` and `b23` (twin oracle) and `stokesforge-session/tests/recalc_targeted.rs` |
 | 12 | A `.stf` file written by V1 can be read back up to V3, and an older version refuses a file of a newer format (number). Same for the graph payload a figure carries (#576), with its own envelope number | `version::decode_body` (one arm per version), the witness files (`stokesforge-persistence/tests/witness_files.rs`), `UnsupportedVersion`; `graph_payload::PAYLOAD_VERSION`, `tests/graph_payload.rs` and its witness figures, `GraphPayloadError::NewerVersion` |
@@ -227,26 +227,34 @@ meet derived columns that no longer fit their deltas; a derived column is made
 to fit and the next pass rewrites it, while ordinary columns stay exact
 (#448).
 
-## 9. No Python object crosses the actor channel
+## 9. No Python in the application process
 
-Three rules, two of which are held by the compiler:
+Two rules:
 
-1. the interface thread never touches Python;
-2. the script thread releases the GIL while it waits for the actor — each
-   call of the `pyst` surface goes through `Python::detach`, and PyO3's `Ungil`
-   marker **forbids at compile time** that a GIL-bound value enters the
-   waiting block or comes out of it;
-3. the actor never takes the GIL — `stokesforge-session` does not depend on
-   `stokesforge-python`, the type of a Python object could not even be named there.
+1. the application and every crate it links contain **no CPython and no
+   binding to it**: no `pyo3`, no `numpy`, no `python` feature, no
+   `PYO3_CONFIG_FILE`. Whatever Python runs (the console, a script file, an
+   extension) runs in a **separate process**, started by
+   `stokesforge-extensions::launch`, on a Python that StokesForge's own uv
+   installed (#638, #639);
+2. the actor never talks to Python: `stokesforge-session` knows no Python
+   type. A script's operation reaches it as an ordinary request made by the
+   host side of `stokesforge-script`, which decodes the JSON of a `call` coming
+   from the runner process; the answer goes back as a `reply`.
 
-The hidden path that these three rules close: a request or a response that
-carried a Python object would be **destroyed on the actor thread**; and
-destroying a Python object decrements its reference count, which is a
-Python operation. Hence the chosen wording — no Python object crosses
-the channel, neither on the way there, nor on the way back, nor as a field.
+The hidden path these rules close: a Python object (or the GIL it needs)
+reachable from the actor thread. The older form of this invariant (an embedded
+interpreter, `Python::detach`, PyO3's `Ungil` marker holding it at compile time)
+is gone with the embedded interpreter: with the process boundary there is no
+GIL to deadlock on. What the boundary costs in exchange, and what a crash of
+the runner does (the run's undo group is aborted), is in
+[`python-and-scripting.md`](python-and-scripting.md).
 
-Without these rules, the deadlock is structural: the script would hold the GIL
-while waiting for the actor, while the actor would wait for the GIL.
+The guard: an architecture test of `stokesforge-script`
+(`tests/no_ui_dependency.rs` family, <!-- L5: name of the arch test -->) that fails if `pyo3` or
+`numpy` appears in the workspace resolution, and the allowlist of
+`stokesforge-script`'s dependencies of invariant 2 (`stokesforge-extensions`,
+`serde`, `serde_json`, plus the model crates).
 
 ## 10. A data defect degrades, it does not crash
 

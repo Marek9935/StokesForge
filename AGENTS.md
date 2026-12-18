@@ -78,7 +78,7 @@ confirmation on the usual choices covered by the request.
   dependencies/eframe. `STOKESFORGE_X11=1` forces the X11 fallback.
 - Import from the application, the CLI and the scripts shares the plans and the
   conversion of `stokesforge-importer`; `pyst.import_file` writes through the commands
-  of its session, GIL released, in an undoable macro.
+  of its session, in an undoable macro.
 - Object copies (#105–106) reuse `NodeCopy` / `InsertCopy`, with no
   allocator and no source project carried over. Every kind is copyable by default;
   IDs are created in the destination and a failure restores the tree. Names are
@@ -103,12 +103,10 @@ confirmation on the usual choices covered by the request.
   identifiers are written in English from now on, even in a crate not yet
   translated; existing French ones are translated crate by crate (#372–#376). Explain non-obvious
   decisions as close to the code as possible.
-- Check the features actually exercised: the default Cargo commands
-  do not validate the Python bridge (feature `python`). Typst is compiled and tested
-  by default. `scripts/python-test.sh` also covers the application and the CLI,
-  and the CI job `test-python` is automatic and blocking. The CLI
-  distribution is checked with `scripts/cli-dist.sh`; Matplotlib remains an isolated spike
-  (`scripts/python-matplotlib-spike.sh`). The adapted commands are in
+- Check what is actually exercised: Typst is compiled and tested by default;
+  the Python tests need the pinned test interpreter (`scripts/python-test.sh`;
+  `STOKESFORGE_REQUIRE_PYTHON=1` makes a missing one a failure). The CLI
+  distribution is checked with `scripts/cli-dist.sh`. The adapted commands are in
   `.codex/README.md`.
 - CI: Linux runs on the GitHub mirror, Windows on GitLab. Keep the
   commands of `.gitlab-ci.yml` and `.github/workflows/ci.yml` together; the

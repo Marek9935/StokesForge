@@ -1,31 +1,33 @@
-# Bridge rules: GIL, arrays, interpreter isolation
+# Bridge rules: the channel, arrays, Stop
 
-Read from `stokesforge-python` before touching the bridge or the interpreter.
+Read from `stokesforge-script` before touching the host/runner channel or `python/pyst/`.
 
-## Invariant 9 — no Python object crosses the actor channel
+## Invariant 9 — no Python in the application process
 
-Source: `docs/invariants.md` § 9. No Python object crosses the actor channel ; `docs/python-and-scripting.md` § The GIL — the part the compiler holds.
+Source: `docs/invariants.md` § 9. No Python in the application process; `docs/python-and-scripting.md` § No Python in the application process — the part the build holds.
 
-1. The UI thread never touches Python.
-2. The script thread **releases the GIL** while waiting for the actor: every `pyst` call goes through `Python::detach`, and PyO3's `Ungil` marker forbids at compile time a GIL-bound value entering or leaving the waiting block.
-3. The actor never takes the GIL: `stokesforge-session` does not depend on `stokesforge-python`.
+1. The application and its crates link no CPython and no binding (`pyo3`, `numpy` crate): an architecture test refuses them in the workspace resolution.
+2. The actor never talks to Python: a script's operation reaches it as an ordinary request made by the host side of `stokesforge-script` (`host/dispatch.rs` decodes the JSON of a `call`, `bridge.rs` and the other operation files hold the Rust logic and name no Python type).
+3. The Python is a process started by `stokesforge-extensions::launch` (the one place a process starts) on a uv-managed interpreter: never PATH, never `uv run`.
 
-The hidden path these rules close: a request or response carrying a Python object would be dropped on the actor thread; dropping it decrements its refcount, a Python operation that needs the GIL. Script holds the GIL waiting for the actor, actor waits for the GIL: a structural deadlock. Hence: **not out, not back, not as a field**.
+If the runner dies in the middle of a run, the host aborts the run's `Script` group (one sentence to the user, a fresh runner at the next run, console variables lost).
 
-## The read/write asymmetry is a decision
+## Arrays: copies in both directions
 
-Source: `docs/python-and-scripting.md` § Arrays: the asymmetry is a decision.
+Source: `docs/python-and-scripting.md` § Arrays: copies in both directions.
 
-| Direction | Mechanism | Copy? |
-|---|---|---|
-| Rust → Python (`column`) | numpy array **borrowing** the `Arc<Vec<f64>>`, `writeable = False` | no |
-| Rust → Python (`values`) | tuple of cells `float` / `str` / `None` | yes |
-| Python → Rust (write) | numpy array copied into a new `Vec<f64>` | yes |
+| Direction | Mechanism |
+|---|---|
+| host → script (`column`) | one `f64` block, read in the runner as a read-only numpy array: a **bit-identical copy** (NaN, `-0.0`), 10M points = 80 MB per read |
+| host → script (`values`) | JSON cells `float` / `str` / `None` |
+| script → host (write) | the array's bytes in the block, copied into a new `Vec<f64>` |
 
-Writes copy on purpose: the model must own its buffers (adopting Python memory would tie a column's lifetime to a Python object), and a copied `Vec<f64>` is pure Rust, droppable on any thread. Do not "optimise" this copy without rereading both reasons. `values` never re-parses texts and never confuses `Empty` (`None`), `Text("")` (`""`) and `Number(NaN)`; `column` refuses mixed columns rather than hide a copy.
+NaN never travels through JSON (it would become `null`): the block carries bits, the header carries the kinds. `None`, `""`, NaN and `-0.0` stay distinct in `set_values`; `True` and integers beyond 2^53 are refused. A block larger than a frame is chunked (`wire::chunk_f64`; `STOKESFORGE_SCRIPT_CHUNK_F64` lowers it for tests). `values` never re-parses texts; `column` refuses mixed columns.
 
-## Interpreter isolation
+## Stop (generation-guarded, no kill)
 
-`PYTHONHOME` alone isolates nothing (it lets `PYTHONPATH`, user `site-packages` and system `.pth` in). Initialisation goes through `Py_InitializeFromConfig` with a `PyConfig` from `PyConfig_InitIsolatedConfig`, search paths set explicitly — via `pyo3::ffi` and `unsafe` (`interpreter.rs`; the crate's other `unsafe` is the zero-copy numpy borrow in `array.rs`, although the header of `interpreter.rs` still calls its own the only one). Consequences: initialisation is explicit and lazy (`auto-initialize` off), and `Py_Finalize` is **never** called, so Python `atexit` handlers do not run. `stokesforge-pyhello` proves the isolation holds **once packaged** (`scripts/pyhello-dist.sh`): an initialisation change is checked there, not only under `cargo test`.
+Half 1: the host answers the next `pyst` call with `interrupted`. Half 2: the runner's reader thread calls `PyThreadState_SetAsyncExc` on the main thread, held while a frame is being written and guarded by the run's generation, so a Stop after a run never hits the next one. The process is not killed (console variables survive); a bare `except:` loop that never touches `pyst` resists, as before; a native call runs to the end.
 
-The embedded stack carries numpy **and scipy** (#191), pinned in `vendor/python/lock.env`; scipy is for scripts only. Changing a version: `scripts/python-vendor.sh`, `scripts/python-test.sh`, notices (`scripts/licenses-dist.sh`).
+## Runner isolation and the test interpreter
+
+The runner starts as `<python> -I -B -X utf8 …/pyst/_runner.py`, with every `PYTHON*` and `UV_*` variable removed; its channel is moved to private descriptors before any import (fd 0 → null, fd 1 → fd 2). It has its own copy of the protocol module in `runtime/`, so an extension cannot `import pyst`. The default environment (numpy + scipy) is shared with block-less extensions; override with `STOKESFORGE_SCRIPT_PYTHON` (absolute path, tests and development). A PEP 723 block in a script file is ignored. Changing the pinned packages: `environment.rs` and the test lock under `vendor/uv/`; the interface and menus never depend on scipy.

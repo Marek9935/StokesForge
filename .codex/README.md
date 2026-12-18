@@ -59,7 +59,7 @@ checks the pointers of all project skills.
 | Change the model or add an undoable action | [`stokesforge-command`](../.agents/skills/stokesforge-command/SKILL.md) |
 | Plotting, axes, legends and exports | [`stokesforge-rendering`](../.agents/skills/stokesforge-rendering/SKILL.md) |
 | CSV/TXT/ASC import and preview | [`stokesforge-import`](../.agents/skills/stokesforge-import/SKILL.md) |
-| PyO3 bridge, scripts and Python console | [`stokesforge-python`](../.agents/skills/stokesforge-python/SKILL.md) |
+| Script runner, `pyst` and Python console | [`stokesforge-python`](../.agents/skills/stokesforge-python/SKILL.md) |
 | Tests, final verification and commit | [`stokesforge-verification`](../.agents/skills/stokesforge-verification/SKILL.md) |
 | Launch, drive and capture the real application on Linux | [`run-stokesforge`](../.agents/skills/run-stokesforge/SKILL.md) |
 | Explain what the software can do and how it is split | [`stokesforge-explain`](../.agents/skills/stokesforge-explain/SKILL.md) |
@@ -110,11 +110,11 @@ The paths in this table are relative to the repository root.
 | New window or dialog, interface gestures | `docs/windows.md`, `docs/ui-principles.md`, `docs/gestures.md` | a reference window of the same nature in `stokesforge-app/src/app/`, `app/dialogs.rs` (`DialogNature`) |
 | Interface smoothness | `docs/performance-measurement.md` | `scripts/perf/`, `.claude/skills/run-stokesforge/driver.py` (`SF_APP` to choose the binary); measure in release or compare debug/release |
 | CSV/TXT/ASC import and preview | `docs/import-preview-work-package.md` (handover) | `stokesforge-import/src/{recipe,parse,preview,store}.rs`, integration in `stokesforge-app-state/src/state.rs` and `src/app/import_wizard.rs`, `stokesforge-import/tests/fixtures.rs` |
-| Embedded Python and `pyst` scripts | `docs/python-and-scripting.md`, `crates/stokesforge-python/README.md` | `stokesforge-python`, `stokesforge-script`, `scripts/python-*.sh` |
+| Script runner and `pyst` scripts | `docs/python-and-scripting.md` | `stokesforge-script` (`src/host/`, `python/pyst/`), `stokesforge-extensions`, `scripts/python-*.sh` |
 | Tests and robustness | `docs/tests.md` | tests of the crate; index `stokesforge-robustness/src/lib.rs`, then the battery `bN` concerned |
 | Linux CI on GitHub, Windows on GitLab and results feedback | `docs/tests.md` (§ CI (GitHub Actions for Linux and Windows) and GitHub results visible in GitLab) | `.gitlab-ci.yml`, `.github/workflows/{ci,gitlab-status}.yml`, `scripts/gitlab-status{,-test}.py` |
-| Distribution | `crates/stokesforge-python/README.md`, `docs/application/state-and-console.md` | `scripts/app-dist.sh`, `scripts/cli-dist.sh`, `scripts/pyhello-dist.sh`, `vendor/python/lock.env` |
-| License, contributions and extension interfaces | `docs/license-and-extensions.md`, `CONTRIBUTING.md` | `LICENSE`, `deny.toml`, `about.toml`, `scripts/licenses-{tools.env,rust.sh,dist.sh,test.sh}`, `scripts/licenses.hbs`, `vendor/{crate-license-notices,epaint-default-fonts,python/licenses-{linux,windows}}/` |
+| Distribution | `docs/architecture.md` (§ Where the binaries are), `docs/application/state-and-console.md` | `scripts/app-dist.sh`, `scripts/cli-dist.sh` |
+| License, contributions and extension interfaces | `docs/license-and-extensions.md`, `CONTRIBUTING.md` | `LICENSE`, `deny.toml`, `about.toml`, `scripts/licenses-{tools.env,rust.sh,dist.sh,test.sh}`, `scripts/licenses.hbs`, `vendor/{crate-license-notices,epaint-default-fonts}/` |
 
 Crate names mean `crates/<name>/`. The root manifest includes
 `stokesforge-import`, even if some older pages do not list it.
@@ -213,27 +213,19 @@ no need to rebuild the workspace.
 
 ### Optional features
 
-The `python` feature is not enabled by default (it is the only one outside
-`default`). A check without the feature does not validate the code it guards.
+There is no optional feature since #639 (no `python` feature, no PyO3).
 
 Typst is no longer a feature (issue #29): it is a firm dependency of the three
 rendering crates. `cargo test --workspace` and `cargo clippy --workspace
 --all-targets -- -D warnings` build and test it; no targeted command
-is needed. `--all-features` now enables only Python and needs its
-environment.
+is needed.
 
-For Python, first examine the interpreter in
-`vendor/python/extracted/python/` and read the scripts. If needed,
-`scripts/python-vendor.sh` downloads the versions declared in
-`vendor/python/lock.env`. Then `scripts/python-test.sh` configures PyO3, the
-rpath and the embedded prefix, and tests `stokesforge-python`, `stokesforge-script`,
-`stokesforge-robustness` (serially), `stokesforge-app-state`, `stokesforge-app` and `stokesforge-cli` with `python`.
-The CI job `test-python` runs this script automatically and blocks on
-failure. The `#[ignore]` reproductions still need `-- --ignored`.
-Apply the same environment to the Clippy checks with
-`--features python`. Do not use the system Python as a substitute.
-The optional Matplotlib spike is replayed with `scripts/python-matplotlib-spike.sh`
-in a separate copy of the runtime; see `docs/python-matplotlib-spike.md`.
+For Python, `scripts/python-test.sh` prepares a pinned test interpreter with the
+vendored uv (`scripts/uv-vendor.sh` once per checkout) and tests the script runner,
+the extension child, robustness, application and CLI on it. A test that finds no
+interpreter prints `SKIPPED`; `STOKESFORGE_REQUIRE_PYTHON=1` (set by `test-all.sh`
+and CI) makes that a failure. The `#[ignore]` reproductions still need
+`-- --ignored`. Do not use the system Python as a substitute.
 
 ### Specific checks
 
@@ -268,10 +260,7 @@ in a separate copy of the runtime; see `docs/python-matplotlib-spike.md`.
   following `docs/license-and-extensions.md`, then `cargo deny --locked check licenses`.
   The CI job `licenses` also generates the notices with `cargo-about`, all
   platforms and features. Distributions call `scripts/licenses-dist.sh`
-  and refuse outdated Python notices or a runtime without its texts.
-  An update of `vendor/python/lock.env` refreshes `vendor/python/licenses-{linux,windows}/`
-  from the matching full archive, and the numpy notices come from
-  the wheel actually packaged. Keep `deny.toml` and `about.toml` in agreement.
+  (no Python is shipped, so no Python notice). Keep `deny.toml` and `about.toml` in agreement.
   `scripts/licenses-rust.sh` adds the missing upstream copyrights kept
   in `vendor/crate-license-notices/`; a change to `Cargo.lock`
   requires rereading them and refreshing their fingerprints before generation.

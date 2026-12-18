@@ -43,7 +43,7 @@ Use when a Rust term cannot be avoided in an answer. Each entry gives the closes
 |---|---|---|
 | `panic!` | an uncaught exception | stricter use: a panic signals a program bug, not invalid data (handled as a value) |
 | *thread* | `threading.Thread` | no GIL: two Rust threads really compute in parallel |
-| GIL | CPython's global lock | it still exists **in StokesForge's embedded Python**; that is the whole point of invariant 9 |
+| GIL | CPython's global lock | it exists only inside the separate Python processes (console, extensions); the application has none, which is invariant 9 |
 | `unsafe` | `ctypes` | rare and confined to system edges (CPython start-up and zero-copy arrays, script interruption, Wayland clipboard, Windows console); none in the data model |
 
 ## Repo tools
