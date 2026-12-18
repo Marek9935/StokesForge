@@ -24,6 +24,18 @@
 //!    because `uv run` would keep Python as a child of uv: the death with the
 //!    host would not reach it, and uv's output would share its channel.
 //!
+//! 4. **Offline first (#641).** The packages carry a *python-dist* folder
+//!    ([`find_python_dist`]): the default Python (a python-build-standalone
+//!    archive) and the numpy and scipy wheels. A build first tries to be
+//!    satisfied by it alone: `uv python install` reads the archive through a
+//!    `file://` mirror, then `uv sync --offline --no-index --find-links
+//!    <dist>/wheels` never touches the network. A block whose needs the
+//!    shipped set does not meet (another package, a newer Python) makes that
+//!    attempt fail, and the build starts again as before, with the network.
+//!
+//! uv is started tied to the host ([`crate::launch::spawn_tied`]) and polled:
+//! a [`Cancel`] (raised when the panel of the extension is closed) kills it.
+//!
 //! uv runs with `--no-config`, `--managed-python`, its cache, its Pythons and
 //! no executable shims under the folder the caller gives (`<data>/python/`),
 //! (its `XDG_DATA_HOME` too: it writes a lock file there) and every other
@@ -31,9 +43,12 @@
 //! the log file of the extension.
 
 use std::ffi::OsString;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
 
 /// `requires-python` of an extension without a block.
 pub const DEFAULT_REQUIRES_PYTHON: &str = ">=3.12";
@@ -43,6 +58,32 @@ pub const BASE_DEPENDENCIES: [&str; 2] = ["numpy", "scipy"];
 
 /// Variable that gives the absolute path of uv (development and tests).
 pub const UV_VARIABLE: &str = "STOKESFORGE_UV";
+
+/// Variable that gives the absolute path of the python-dist folder
+/// (development and tests).
+pub const PYTHON_DIST_VARIABLE: &str = "STOKESFORGE_PYTHON_DIST";
+
+/// A flag raised to end a preparation: uv is killed. Cheap to clone; the
+/// clones share the flag.
+#[derive(Debug, Clone, Default)]
+pub struct Cancel(Arc<AtomicBool>);
+
+impl Cancel {
+    /// A flag nobody raises.
+    pub fn never() -> Self {
+        Cancel::default()
+    }
+
+    /// Raises the flag.
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether the flag was raised.
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
 
 /// Why the `# /// script` block of a file cannot be used. Raw English (it goes
 /// to the log of the extension, never to a dialog).
@@ -239,11 +280,75 @@ pub fn find_uv() -> Option<PathBuf> {
     find_uv_from(std::env::var_os(UV_VARIABLE), exe_dir.as_deref(), &vendored)
 }
 
+/// A python-dist folder: the file `python-version` (the exact version of the
+/// archive under `python/`) and the `wheels/` folder.
+fn is_python_dist(folder: &Path) -> bool {
+    folder.join("python-version").is_file() && folder.join("wheels").is_dir()
+}
+
+/// Where the python-dist folder is, never through `PATH`: `variable` (the value
+/// of [`PYTHON_DIST_VARIABLE`], an absolute path), else `python-dist/` in
+/// `exe_dir`, else `vendored`; the first that is a python-dist folder.
+pub fn find_python_dist_from(
+    variable: Option<OsString>,
+    exe_dir: Option<&Path>,
+    vendored: &Path,
+) -> Option<PathBuf> {
+    let from_variable = variable
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute() && is_python_dist(path));
+    from_variable
+        .or_else(|| {
+            exe_dir
+                .map(|dir| dir.join("python-dist"))
+                .filter(|path| is_python_dist(path))
+        })
+        .or_else(|| is_python_dist(vendored).then(|| vendored.to_path_buf()))
+}
+
+/// [`find_python_dist_from`] for this process, like [`find_uv`]: the folder
+/// `scripts/python-dist-vendor.sh` fetched under `vendor/uv/python-dist/`.
+pub fn find_python_dist() -> Option<PathBuf> {
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf));
+    let vendored = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/uv/python-dist");
+    find_python_dist_from(
+        std::env::var_os(PYTHON_DIST_VARIABLE),
+        exe_dir.as_deref(),
+        &vendored,
+    )
+}
+
+/// The `file://` URL of a folder (uv's mirror syntax): `/` separators, every
+/// byte outside the unreserved set and `/` percent-encoded, a Windows drive
+/// letter kept (`file:///C:/Program%20Files/...`).
+pub fn file_url(folder: &Path) -> String {
+    let text = folder.to_string_lossy().replace('\\', "/");
+    let mut url = String::from("file://");
+    if !text.starts_with('/') {
+        url.push('/');
+    }
+    for (index, byte) in text.bytes().enumerate() {
+        let keep = byte.is_ascii_alphanumeric()
+            || matches!(byte, b'-' | b'.' | b'_' | b'~' | b'/')
+            || (byte == b':' && index == 1);
+        if keep {
+            url.push(char::from(byte));
+        } else {
+            url.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    url
+}
+
 /// uv and the folders it works in.
 #[derive(Debug, Clone)]
 pub struct UvEnvironment {
     uv: PathBuf,
     root: PathBuf,
+    python_dist: Option<PathBuf>,
 }
 
 impl UvEnvironment {
@@ -254,7 +359,15 @@ impl UvEnvironment {
         UvEnvironment {
             uv: uv.into(),
             root: root.into(),
+            python_dist: None,
         }
+    }
+
+    /// The same, with the python-dist folder to try before the network.
+    #[must_use]
+    pub fn with_python_dist(mut self, python_dist: Option<PathBuf>) -> Self {
+        self.python_dist = python_dist;
+        self
     }
 
     /// Where the embedded Python package and the proxy scripts are written.
@@ -300,12 +413,22 @@ impl UvEnvironment {
 
     /// Builds (or reuses) the environment of `extension` and returns its
     /// interpreter, an absolute path. uv's output is **appended** to `log`.
-    /// May take minutes on first use: it downloads Python and the packages.
+    /// May take minutes on first use when the network is needed.
     pub fn prepare(&self, extension: &Path, log: &Path) -> Result<PathBuf, String> {
+        self.prepare_cancellable(extension, log, &Cancel::never())
+    }
+
+    /// [`Self::prepare`], ended (uv killed) when `cancel` is raised.
+    pub fn prepare_cancellable(
+        &self,
+        extension: &Path,
+        log: &Path,
+        cancel: &Cancel,
+    ) -> Result<PathBuf, String> {
         let source = std::fs::read_to_string(extension)
             .map_err(|err| format!("cannot read {}: {err}", extension.display()))?;
         let block = merged_block(&source).map_err(|err| err.to_string())?;
-        self.prepare_block(&block, log)
+        self.prepare_block(&block, log, cancel)
     }
 
     /// The environment of the **default block** (numpy and scipy, no
@@ -315,11 +438,11 @@ impl UvEnvironment {
     /// block-less extensions therefore share **one** environment (#639).
     pub fn prepare_default(&self, log: &Path) -> Result<PathBuf, String> {
         let block = merged_block("").map_err(|err| err.to_string())?;
-        self.prepare_block(&block, log)
+        self.prepare_block(&block, log, &Cancel::never())
     }
 
     /// Builds (or reuses) the environment of a merged block.
-    fn prepare_block(&self, block: &str, log: &Path) -> Result<PathBuf, String> {
+    fn prepare_block(&self, block: &str, log: &Path, cancel: &Cancel) -> Result<PathBuf, String> {
         let proxy = self.proxy_path(block);
         let folder = proxy.parent().map(Path::to_path_buf).unwrap_or_default();
         std::fs::create_dir_all(&folder)
@@ -328,14 +451,7 @@ impl UvEnvironment {
             std::fs::write(&proxy, block)
                 .map_err(|err| format!("cannot write {}: {err}", proxy.display()))?;
         }
-        let append = || {
-            std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(log)
-                .map_err(|err| format!("cannot open the log {}: {err}", log.display()))
-        };
-        let mut note = append()?;
+        let mut note = append_to(log)?;
         let _ = writeln!(
             note,
             "[stokesforge] preparing the Python environment with {}\n{block}",
@@ -343,31 +459,89 @@ impl UvEnvironment {
         );
         drop(note);
 
-        let synced = self
-            .command()
-            .args(["sync", "--managed-python", "--script"])
-            .arg(&proxy)
-            .stdout(append()?)
-            .stderr(append()?)
-            .status()
-            .map_err(|err| format!("cannot start uv ({}): {err}", self.uv.display()))?;
-        if !synced.success() {
-            return Err(format!("uv could not build the environment ({synced})"));
+        if let Some(dist) = &self.python_dist {
+            match self.build_offline(dist, &proxy, log, cancel) {
+                Ok(interpreter) => return Ok(interpreter),
+                Err(_) if cancel.is_cancelled() => return Err(CANCELLED.into()),
+                Err(reason) => {
+                    let mut note = append_to(log)?;
+                    let _ = writeln!(
+                        note,
+                        "[stokesforge] the shipped Python and packages are not enough ({reason}); using the network"
+                    );
+                }
+            }
         }
-        let found = self
-            .command()
-            .args(["python", "find", "--managed-python", "--script"])
-            .arg(&proxy)
-            .stderr(append()?)
-            .output()
-            .map_err(|err| format!("cannot start uv ({}): {err}", self.uv.display()))?;
-        if !found.status.success() {
+        let synced = self.run(
+            self.command()
+                .args(["sync", "--managed-python", "--script"])
+                .arg(&proxy),
+            log,
+            cancel,
+        )?;
+        if !synced.0.success() {
+            return Err(format!("uv could not build the environment ({})", synced.0));
+        }
+        self.find_interpreter(&proxy, log, cancel)
+    }
+
+    /// The build that needs no network: the shipped Python archive through a
+    /// `file://` mirror, the shipped wheels as the only package source.
+    fn build_offline(
+        &self,
+        dist: &Path,
+        proxy: &Path,
+        log: &Path,
+        cancel: &Cancel,
+    ) -> Result<PathBuf, String> {
+        let version = std::fs::read_to_string(dist.join("python-version"))
+            .map_err(|err| format!("cannot read python-version: {err}"))?;
+        let version = version.trim();
+        let installed = self.run(
+            self.command()
+                .env("UV_PYTHON_INSTALL_MIRROR", file_url(&dist.join("python")))
+                .args(["python", "install", "--managed-python", version]),
+            log,
+            cancel,
+        )?;
+        if !installed.0.success() {
             return Err(format!(
-                "uv could not find the interpreter ({})",
-                found.status
+                "uv could not install Python {version} ({})",
+                installed.0
             ));
         }
-        let printed = String::from_utf8_lossy(&found.stdout);
+        let synced = self.run(
+            self.command()
+                .args(["sync", "--offline", "--no-index", "--find-links"])
+                .arg(dist.join("wheels"))
+                .args(["--managed-python", "--script"])
+                .arg(proxy),
+            log,
+            cancel,
+        )?;
+        if !synced.0.success() {
+            return Err(format!("uv could not build the environment ({})", synced.0));
+        }
+        self.find_interpreter(proxy, log, cancel)
+    }
+
+    fn find_interpreter(
+        &self,
+        proxy: &Path,
+        log: &Path,
+        cancel: &Cancel,
+    ) -> Result<PathBuf, String> {
+        let (status, printed) = self.run_capturing(
+            self.command()
+                .args(["python", "find", "--managed-python", "--script"])
+                .arg(proxy),
+            log,
+            cancel,
+        )?;
+        if !status.success() {
+            return Err(format!("uv could not find the interpreter ({status})"));
+        }
+        let printed = String::from_utf8_lossy(&printed);
         let interpreter = PathBuf::from(printed.trim());
         if !interpreter.is_absolute() || !interpreter.is_file() {
             return Err(format!(
@@ -377,6 +551,74 @@ impl UvEnvironment {
         }
         Ok(interpreter)
     }
+
+    /// Runs uv with its output appended to `log`.
+    fn run(
+        &self,
+        command: &mut Command,
+        log: &Path,
+        cancel: &Cancel,
+    ) -> Result<(ExitStatus, Vec<u8>), String> {
+        command.stdout(append_to(log)?).stderr(append_to(log)?);
+        self.wait(command, cancel)
+    }
+
+    /// Runs uv with its standard output captured (stderr in `log`).
+    fn run_capturing(
+        &self,
+        command: &mut Command,
+        log: &Path,
+        cancel: &Cancel,
+    ) -> Result<(ExitStatus, Vec<u8>), String> {
+        command.stdout(Stdio::piped()).stderr(append_to(log)?);
+        self.wait(command, cancel)
+    }
+
+    /// Starts uv tied to this process and waits for it, killing it when
+    /// `cancel` is raised.
+    fn wait(
+        &self,
+        command: &mut Command,
+        cancel: &Cancel,
+    ) -> Result<(ExitStatus, Vec<u8>), String> {
+        if cancel.is_cancelled() {
+            return Err(CANCELLED.into());
+        }
+        // `Command` is not `Clone`: take its description, leave an empty one.
+        let command = std::mem::replace(command, Command::new(&self.uv));
+        let mut child = crate::launch::spawn_tied(command)
+            .map_err(|err| format!("cannot start uv ({}): {err}", self.uv.display()))?;
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    let mut out = Vec::new();
+                    if let Some(mut stdout) = child.stdout.take() {
+                        let _ = stdout.read_to_end(&mut out);
+                    }
+                    return Ok((status, out));
+                }
+                Ok(None) => {}
+                Err(err) => return Err(format!("cannot wait for uv: {err}")),
+            }
+            if cancel.is_cancelled() {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(CANCELLED.into());
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+}
+
+/// The reason of a preparation ended by [`Cancel`].
+const CANCELLED: &str = "the preparation was cancelled";
+
+fn append_to(log: &Path) -> Result<std::fs::File, String> {
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log)
+        .map_err(|err| format!("cannot open the log {}: {err}", log.display()))
 }
 
 #[cfg(test)]
@@ -533,5 +775,51 @@ mod tests {
             Some(vendored.clone())
         );
         assert_eq!(found(None, None, &dir.path().join("none")), None);
+    }
+
+    #[test]
+    fn the_python_dist_is_found_by_variable_then_next_to_the_exe_then_vendored() {
+        let dir = tempfile::tempdir().unwrap();
+        let make = |sub: &str| {
+            let folder = dir.path().join(sub);
+            std::fs::create_dir_all(folder.join("wheels")).unwrap();
+            std::fs::write(folder.join("python-version"), "3.12.0\n").unwrap();
+            folder
+        };
+        let (var, vendored) = (make("var"), make("vendor"));
+        let exe_dir = make("exe");
+        let beside = exe_dir.join("python-dist");
+        std::fs::rename(&exe_dir, dir.path().join("exe-tmp")).unwrap();
+        std::fs::create_dir_all(&exe_dir).unwrap();
+        std::fs::rename(dir.path().join("exe-tmp"), &beside).unwrap();
+        let found = |v: Option<&Path>, e: Option<&Path>, vendor: &Path| {
+            find_python_dist_from(v.map(|p| p.as_os_str().to_owned()), e, vendor)
+        };
+        assert_eq!(
+            found(Some(&var), Some(&exe_dir), &vendored),
+            Some(var.clone())
+        );
+        assert_eq!(found(None, Some(&exe_dir), &vendored), Some(beside));
+        assert_eq!(found(None, None, &vendored), Some(vendored.clone()));
+        // A folder without `python-version` or `wheels` is not a python-dist.
+        std::fs::remove_file(vendored.join("python-version")).unwrap();
+        assert_eq!(found(None, None, &vendored), None);
+        assert_eq!(
+            found(Some(Path::new("relative")), None, &dir.path().join("none")),
+            None
+        );
+    }
+
+    #[test]
+    fn a_folder_becomes_a_file_url() {
+        assert_eq!(
+            file_url(Path::new("/opt/sf/python-dist/python")),
+            "file:///opt/sf/python-dist/python"
+        );
+        assert_eq!(file_url(Path::new("/a b/é")), "file:///a%20b/%C3%A9");
+        assert_eq!(
+            file_url(Path::new("C:\\Program Files\\StokesForge")),
+            "file:///C:/Program%20Files/StokesForge"
+        );
     }
 }
