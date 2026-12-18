@@ -878,20 +878,14 @@ error-export-emf-too-large = L'image vectorielle du graphique est trop grande (p
 
 # Scripts
 error-script-thread = Impossible de démarrer le moteur de script : { $detail }
-error-script-install = Impossible de configurer le module pyst : { $detail }
 error-script-read-file = Impossible de lire le fichier de script { $path } : { $cause }
 error-script-busy = Un script est déjà en cours
 error-script-stopped = Le moteur de script s'est arrêté. Relancer le script
-error-script-runner-files = Impossible d'écrire les fichiers dont le lanceur de scripts a besoin : { $cause }
-error-script-log = Le fichier journal du Python des scripts n'a pas pu être créé : { $cause }
-error-script-launch = Python n'a pas pu démarrer pour les scripts : { $cause }
-error-script-startup = Python n'a pas démarré correctement pour les scripts : { $detail }
+error-script-runner-files = Impossible d'écrire les fichiers dont le lanceur de scripts a besoin : { $cause }
+error-script-log = Le fichier journal du Python des scripts n'a pas pu être créé : { $cause }
+error-script-launch = Python n'a pas pu démarrer pour les scripts : { $cause }
+error-script-startup = Python n'a pas démarré correctement pour les scripts : { $detail }
 error-script-process-ended = Python s'est arrêté pendant le script, ses modifications sont annulées. Relancer le script pour démarrer un nouveau Python
-error-python-home = Python est introuvable dans { $path }
-error-python-init = Impossible de démarrer Python : { $detail }
-error-python-trace =
-    Erreur Python :
-    { $trace }
 
 ## Propriétés du graphique et export (#43)
 ##
@@ -1502,7 +1496,6 @@ note-deleted = Cette note a été supprimée
 
 # Console de script
 script-title = Script Python
-script-unavailable = — Indisponible dans cette version
 script-run = Exécuter
 script-stop = Arrêter
 script-running = Exécution…
@@ -2173,9 +2166,8 @@ error-import-create-book = { $name } : le classeur n'a pas pu être créé
 error-import-create-sheet = { $name } : la feuille n'a pas pu être créée
 error-plot-no-y = Aucune colonne Y sélectionnée. Sélectionner une colonne Y à tracer
 error-add-no-y = Aucune colonne Y sélectionnée. Sélectionner une colonne Y à ajouter
-error-script-unavailable = Les scripts ne sont pas disponibles dans cette version de StokesForge
 error-script-running = Un script est déjà en cours d'exécution
-error-script-no-python = Python est introuvable. Définir STOKESFORGE_PYTHON_HOME ou réinstaller StokesForge
+error-script-no-python = Python n'a pas pu être préparé pour les scripts. Son journal donne le détail : { $log }
 status-script-running = Exécution du script…
 error-script-start = Impossible de démarrer le script : { $cause }
 status-script-interrupted = Script interrompu
@@ -2315,7 +2307,6 @@ disabled-add-file-first = Ajoutez d'abord un fichier
 disabled-no-readable-file = Aucun de ces fichiers ne peut être lu
 disabled-import-no-active-book = Mettez d'abord un classeur au premier plan
 disabled-script-running = Attendez la fin du script
-disabled-script-unavailable = Python n'est pas disponible dans cette version
 disabled-script-not-running = Aucun script en cours
 disabled-color-invalid = Saisissez d'abord une couleur valide
 disabled-gradient-min-colors = Un dégradé a besoin d'au moins deux couleurs

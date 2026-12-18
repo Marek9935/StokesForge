@@ -404,14 +404,14 @@ fn row_drop_dialog(ctx: &egui::Context, actions: &mut Vec<Action>) {
     }
 }
 
-#[cfg(all(test, feature = "python"))]
+#[cfg(test)]
 mod tests {
+    use super::super::test_support::script_python;
     use super::{show, Action, AppState};
     use eframe::egui;
     use egui_kittest::kittest::Queryable;
     use std::path::PathBuf;
     use stokesforge_app_state::tr;
-    use stokesforge_python::interpreter::{self, EmbeddedPython};
 
     struct Bench {
         _session: stokesforge_session::Session,
@@ -420,7 +420,8 @@ mod tests {
         state: AppState,
     }
 
-    /// A state with a dropped script waiting for its answer (#552).
+    /// A state with a dropped script waiting for its answer (#552). The
+    /// test interpreter is chosen by the caller (`script_python`).
     fn bench() -> egui_kittest::Harness<'static, Bench> {
         let dir = tempfile::tempdir().unwrap();
         let script = dir.path().join("drop_run.py");
@@ -436,13 +437,6 @@ mod tests {
             stokesforge_app_state::preferences::Preferences::load_from(None),
         )
         .unwrap();
-        let home = std::env::var_os(interpreter::HOME_ENV)
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../vendor/python/extracted/python")
-            });
-        state.set_python(EmbeddedPython::with_home(home));
         state.dispatch(Action::DropFiles {
             paths: vec![
                 PathBuf::from(script.to_string_lossy().to_uppercase()),
@@ -505,6 +499,9 @@ mod tests {
     /// given). Witness: run on Cancel.
     #[test]
     fn cancel_and_escape_run_nothing_and_run_runs_the_file() {
+        if !script_python() {
+            return;
+        }
         let mut harness = bench();
         harness.get_by_label(&tr!("dialog-cancel")).click();
         harness.run();

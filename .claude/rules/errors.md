@@ -18,7 +18,7 @@ through `crates/stokesforge-app-state/src/errors.rs`:
   `number` (a typed number out of the `f64` range, shared by formulas, cells and
   custom Fit models, #429, #438: the model check lives in `Operation::readiness` only,
   never in `Expr::parse`, `Model::compile` or `validate`, which stay lenient for stored models),
-  `render`, `export`, `script` under the `python` feature);
+  `render`, `export`, `script`);
 - each variant → one key `error-<family>-<cause>` of the `en` catalog, its
   fields as named arguments (`tr!("error-file-corrupt", path = …, detail = …)`);
 - the `match` is **exhaustive, without `_`**: a new variant does not compile

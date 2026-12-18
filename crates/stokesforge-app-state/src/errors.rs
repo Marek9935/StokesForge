@@ -2276,30 +2276,14 @@ pub mod export {
     }
 }
 
-/// Errors of the script engine (`stokesforge-script`, `stokesforge-python`),
-/// only with the `python` feature that pulls them into the application.
-#[cfg(feature = "python")]
+/// Errors of the script engine (`stokesforge-script`).
 pub mod script {
-    use stokesforge_python::interpreter::PythonError;
-    use stokesforge_script::ScriptError;
-
     use crate::tr;
-
-    /// The sentence of a [`PythonError`].
-    pub fn python_error_message(error: &PythonError) -> String {
-        match error {
-            PythonError::HomeNotFound(path) => {
-                tr!("error-python-home", path = path.display().to_string())
-            }
-            PythonError::InitFailed(detail) => tr!("error-python-init", detail = detail.as_str()),
-            PythonError::Python(trace) => tr!("error-python-trace", trace = trace.as_str()),
-        }
-    }
 
     /// The sentence of a [`stokesforge_script::host::ScriptError`], the error of the
     /// out-of-process engine (#639). The match is exhaustive: a new variant does
     /// not compile until it has its sentence.
-    pub fn process_error_message(error: &stokesforge_script::host::ScriptError) -> String {
+    pub fn error_message(error: &stokesforge_script::host::ScriptError) -> String {
         use stokesforge_extensions::launch::LaunchError;
         use stokesforge_script::host::ScriptError as Process;
         match error {
@@ -2330,76 +2314,11 @@ pub mod script {
         }
     }
 
-    /// The sentence of a [`ScriptError`].
-    pub fn error_message(error: &ScriptError) -> String {
-        match error {
-            ScriptError::Thread(source) => {
-                tr!("error-script-thread", detail = source.to_string())
-            }
-            ScriptError::Interpreter(error) => python_error_message(error),
-            ScriptError::Install(detail) => tr!("error-script-install", detail = detail.as_str()),
-            ScriptError::ReadFile { path, source } => tr!(
-                "error-script-read-file",
-                path = path.display().to_string(),
-                cause = crate::errors::io::error_message(source)
-            ),
-            ScriptError::Busy => tr!("error-script-busy"),
-            ScriptError::Stopped => tr!("error-script-stopped"),
-        }
-    }
-
     #[cfg(test)]
     mod tests {
         use super::*;
 
-        fn python_variants() -> Vec<PythonError> {
-            let samples = vec![
-                PythonError::HomeNotFound("/opt/python".into()),
-                PythonError::InitFailed("bad config".into()),
-                PythonError::Python("Traceback (most recent call last)".into()),
-            ];
-            let mut seen = [false; 3];
-            for sample in &samples {
-                let index = match sample {
-                    PythonError::HomeNotFound(_) => 0,
-                    PythonError::InitFailed(_) => 1,
-                    PythonError::Python(_) => 2,
-                };
-                seen[index] = true;
-            }
-            assert!(seen.iter().all(|&s| s), "a variant has no example");
-            samples
-        }
-
-        fn script_variants() -> Vec<ScriptError> {
-            let samples = vec![
-                ScriptError::Thread(std::io::Error::other("out of threads")),
-                ScriptError::Interpreter(PythonError::InitFailed("bad config".into())),
-                ScriptError::Install("pyst missing".into()),
-                ScriptError::ReadFile {
-                    path: "/scripts/run.py".into(),
-                    source: std::io::Error::from(std::io::ErrorKind::NotFound),
-                },
-                ScriptError::Busy,
-                ScriptError::Stopped,
-            ];
-            let mut seen = [false; 6];
-            for sample in &samples {
-                let index = match sample {
-                    ScriptError::Thread(_) => 0,
-                    ScriptError::Interpreter(_) => 1,
-                    ScriptError::Install(_) => 2,
-                    ScriptError::ReadFile { .. } => 3,
-                    ScriptError::Busy => 4,
-                    ScriptError::Stopped => 5,
-                };
-                seen[index] = true;
-            }
-            assert!(seen.iter().all(|&s| s), "a variant has no example");
-            samples
-        }
-
-        fn process_variants() -> Vec<stokesforge_script::host::ScriptError> {
+        fn variants() -> Vec<stokesforge_script::host::ScriptError> {
             use stokesforge_extensions::launch::LaunchError;
             use stokesforge_script::host::ScriptError as Process;
             let samples = vec![
@@ -2442,18 +2361,8 @@ pub mod script {
         }
 
         #[test]
-        fn every_process_variant_has_its_sentence_and_no_jargon() {
-            for error in process_variants() {
-                crate::errors::tests_support::check(&error, &process_error_message(&error));
-            }
-        }
-
-        #[test]
         fn every_variant_has_its_sentence_and_no_jargon() {
-            for error in python_variants() {
-                crate::errors::tests_support::check(&error, &python_error_message(&error));
-            }
-            for error in script_variants() {
+            for error in variants() {
                 crate::errors::tests_support::check(&error, &error_message(&error));
             }
         }

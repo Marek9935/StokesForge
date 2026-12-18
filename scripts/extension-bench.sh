@@ -21,8 +21,8 @@ source "$REPO_ROOT/scripts/python-env.sh"
 cd "$REPO_ROOT"
 if [ "${1:-}" = "--drag" ]; then
     shift
-    exec cargo test --release -p stokesforge-app --features python --test extension_bench \
+    exec cargo test --release -p stokesforge-app --test extension_bench \
         "$@" -- --ignored --nocapture --test-threads=1
 fi
-cargo test --release -p stokesforge-app --features python --test extension_roundtrip \
+cargo test --release -p stokesforge-app --test extension_roundtrip \
     "$@" -- --ignored --nocapture

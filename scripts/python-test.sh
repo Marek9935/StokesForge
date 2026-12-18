@@ -51,6 +51,6 @@ RUST_TEST_THREADS=1 cargo test -p stokesforge-robustness --features python "$@"
 # Console integration and headless CLI: same variables, same runtime.
 # The state (script console, lazy bridge) lives in `stokesforge-app-state`
 # since #263; the `stokesforge-app` shell relays the feature.
-cargo test -p stokesforge-app-state --features python "$@"
-cargo test -p stokesforge-app --features python "$@"
+cargo test -p stokesforge-app-state "$@"
+cargo test -p stokesforge-app "$@"
 cargo test -p stokesforge-cli --features python "$@"

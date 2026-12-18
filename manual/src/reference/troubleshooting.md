@@ -53,17 +53,11 @@ On a Wayland session this runs it through XWayland.
 
 **What to do.** Use a more recent distribution, or report the problem.
 
-### "Python was not found in …"
+### "Python could not be prepared for scripts"
 
-**Cause.** The folder `lib/python` is missing next to the program, or the program was moved alone.
+**Cause.** The first script downloads and installs its Python. That failed, usually because the computer is offline, or because uv, the tool that does it, is missing next to the program.
 
-**What to do.** Unpack the package again and keep its files together. On Windows, run the installer again. To check the packaged Python, run `stokesforge-selftest` from the Linux folder. It prints its checks and ends with code 0 when everything works. See [Install on Linux](../getting-started/installation.md#install-on-linux).
-
-### The title of the Python Script panel says "— Not available in this build"
-
-**Cause.** This copy of StokesForge was built without Python.
-
-**What to do.** Install the packages from the releases page. They include Python. See [The script console](../scripting/console.md).
+**What to do.** Check the internet connection and run the script again. The message names a log file with the details. See [The script console](../scripting/console.md).
 
 ### The interface is not in the language I want
 
