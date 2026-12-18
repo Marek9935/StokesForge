@@ -19,7 +19,7 @@ use crate::error::{CoreError, CoreResult};
 use crate::id::{IdAllocator, NodeId};
 use crate::name::same_name_ignoring_case;
 use crate::node::{Node, NodeKind, WindowMeta};
-use crate::path::{format_path, ObjectPath};
+use crate::path::ObjectPath;
 use crate::tree::Tree;
 
 /// Name of a folder or a column "spreadsheet style": A, B, …, Z, AA, AB, …
@@ -1321,53 +1321,7 @@ impl Project {
     /// `/A/[Book1]Sheet1!Col` for the rest (the prefix is the sequence of
     /// folders containing the window, root excluded).
     pub fn path_of(&self, id: NodeId) -> CoreResult<String> {
-        let node = self.tree.get(id)?;
-        let path = match node.kind() {
-            NodeKind::Folder { .. } => {
-                let mut folders = self.folder_names_above(id)?;
-                if id != self.root() {
-                    folders.push(node.name().to_string());
-                }
-                ObjectPath {
-                    folders,
-                    rooted: true,
-                    ..Default::default()
-                }
-            }
-            NodeKind::Workbook { .. }
-            | NodeKind::Graph { .. }
-            | NodeKind::Matrix { .. }
-            | NodeKind::Note { .. }
-            | NodeKind::ScriptSettings { .. }
-            | NodeKind::Unknown(_) => ObjectPath {
-                folders: self.folder_names_above(id)?,
-                window: Some(node.name().to_string()),
-                rooted: true,
-                ..Default::default()
-            },
-            NodeKind::Worksheet { .. } => {
-                let book = self.required_parent(id)?;
-                ObjectPath {
-                    folders: self.folder_names_above(book)?,
-                    window: Some(self.tree.get(book)?.name().to_string()),
-                    sheet: Some(node.name().to_string()),
-                    rooted: true,
-                    ..Default::default()
-                }
-            }
-            NodeKind::Column(_) => {
-                let sheet = self.required_parent(id)?;
-                let book = self.required_parent(sheet)?;
-                ObjectPath {
-                    folders: self.folder_names_above(book)?,
-                    window: Some(self.tree.get(book)?.name().to_string()),
-                    sheet: Some(self.tree.get(sheet)?.name().to_string()),
-                    column: Some(node.name().to_string()),
-                    rooted: true,
-                }
-            }
-        };
-        Ok(format_path(&path))
+        self.tree.path_of(id)
     }
 
     /// First `{prefix}{n}` (n ≥ 1) that is the name of no window of the
@@ -1542,18 +1496,6 @@ impl Project {
             candidate = spreadsheet_name(index);
         }
         Ok(candidate)
-    }
-
-    /// Names of the folders containing `id`, root excluded, from top to bottom.
-    fn folder_names_above(&self, id: NodeId) -> CoreResult<Vec<String>> {
-        self.tree.folder_names_above(id)
-    }
-
-    /// Parent of `id`, or `Err(Structure)` if it has none (detached node or root).
-    fn required_parent(&self, id: NodeId) -> CoreResult<NodeId> {
-        self.tree
-            .parent(id)?
-            .ok_or_else(|| CoreError::Structure(format!("{id} has no parent")))
     }
 
     /// Checks read-only that `id` is a column — avoids cloning

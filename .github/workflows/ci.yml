@@ -167,6 +167,7 @@ jobs:
             echo "STOKESFORGE_SCRIPT_PYTHON=$STOKESFORGE_SCRIPT_PYTHON"
             echo "STOKESFORGE_EXTENSION_PYTHON=$STOKESFORGE_EXTENSION_PYTHON"
             echo "STOKESFORGE_UV=$STOKESFORGE_UV"
+            echo "STOKESFORGE_PYTHON_DIST=$STOKESFORGE_PYTHON_DIST"
             echo "STOKESFORGE_REQUIRE_PYTHON=1"
           } >> "$GITHUB_ENV"
       - run: cargo test --workspace
@@ -442,6 +443,7 @@ jobs:
             echo "STOKESFORGE_SCRIPT_PYTHON=$STOKESFORGE_SCRIPT_PYTHON"
             echo "STOKESFORGE_EXTENSION_PYTHON=$STOKESFORGE_EXTENSION_PYTHON"
             echo "STOKESFORGE_UV=$STOKESFORGE_UV"
+            echo "STOKESFORGE_PYTHON_DIST=$STOKESFORGE_PYTHON_DIST"
             echo "STOKESFORGE_REQUIRE_PYTHON=1"
           } >> "$GITHUB_ENV"
       # #647: every step runs and every test binary runs, whatever failed

@@ -156,7 +156,10 @@ impl AppState {
             (self.origin_import_open(), OpenDialog::OriginImport),
             (self.document_graphs_open(), OpenDialog::DocumentGraphs),
             (self.plot_settings().is_some(), OpenDialog::GraphProperties),
-            (self.analysis_form().is_some(), OpenDialog::Analysis),
+            (
+                self.analysis_form().is_some() && !self.picking(),
+                OpenDialog::Analysis,
+            ),
             (
                 self.column_metadata_view().is_some(),
                 OpenDialog::ColumnMetadata,

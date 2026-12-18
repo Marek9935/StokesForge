@@ -198,6 +198,7 @@ mod page_layout;
 mod panel_memory;
 #[cfg(test)]
 mod panel_tests;
+mod pick_mode;
 mod plot_settings;
 #[cfg(test)]
 mod preferences_proto;
@@ -478,6 +479,11 @@ pub struct StokesForgeApp {
     /// (#394). Window geometry: stays in the shell (invariant 2). Cleared with
     /// the windows when a project is opened, so that opening resizes nothing.
     figure_follow: HashMap<NodeId, window_placement::FigureFollow>,
+    /// Was the pick mode on at the end of the last pass (#630)? The windows are
+    /// woken when it changes, so that the frames appear and go.
+    pick_was_on: bool,
+    /// The refusals of the pick mode the windows were already woken for.
+    pick_refusals_told: u64,
     /// Current scroll of the workspace (MDI area, no fixed size: its extent is
     /// [`workspace_extent`](crate::app::window_placement::workspace_extent)) — see its doc. `window_positions`/`window_sizes`
     /// above, and the geometry persisted in the project, are expressed
@@ -620,6 +626,8 @@ impl StokesForgeApp {
             window_positions: HashMap::new(),
             window_sizes: HashMap::new(),
             figure_follow: HashMap::new(),
+            pick_was_on: false,
+            pick_refusals_told: 0,
             workspace_scroll: egui::Vec2::ZERO,
             saved_window_geometries: restored.saved_window_geometries,
             floating_rects: restored.floating_rects,
@@ -1032,6 +1040,11 @@ impl StokesForgeApp {
                     actions.push(Action::ExtensionOpen { path, sheet: None });
                 }
             }
+            PickRequest::ChoosePythonInterpreter { extension } => {
+                if let Some(path) = first {
+                    self.state.choose_extension_interpreter(&extension, &path);
+                }
+            }
         }
     }
 
@@ -1316,6 +1329,10 @@ impl eframe::App for StokesForgeApp {
         begin_file_drop(&ctx);
         self.poll_background_jobs(&ctx);
         window_band::publish_dialog(&ctx, self.state.open_dialog());
+        // The pick mode (#630): Esc ends it before any other key reader.
+        if let Some(action) = self.pick_pass_start(&ctx) {
+            actions.push(action);
+        }
         self.answer_refusals(&ctx);
         // One entry in the application: a press in the main window ends the
         // entry held by a detached workbook.
@@ -1403,6 +1420,8 @@ impl eframe::App for StokesForgeApp {
         self.drain_layout_actions(&mut actions);
         actions.extend(history);
         self.dispatch_actions(&ctx, actions);
+        // The windows are woken when the pick starts or ends (their frames).
+        self.follow_pick_mode(&ctx);
         self.close_when_ready(&ctx);
         self.capture_figure_offer(frame);
         self.offer_figure();
@@ -1439,6 +1458,7 @@ impl eframe::App for StokesForgeApp {
             );
         }
         self.wake_released_windows(&ctx);
+        pick_mode::paint_frame(&ctx, &self.state);
         self.screenshot(&ctx);
         self.autoquit(&ctx);
     }
@@ -1723,6 +1743,7 @@ impl StokesForgeApp {
             self.choose_language(language);
         }
         analysis_window(ctx, &mut self.state, actions);
+        pick_mode::show_hint(ctx, &self.state, actions);
         calculation_delete_window(ctx, &self.state, actions);
         analysis_replace_window(ctx, &self.state, actions);
         transpose_relink_window(ctx, &self.state, actions);
@@ -1894,6 +1915,8 @@ impl StokesForgeApp {
             }
         }
         window_band::publish_dialog(ctx, self.state.open_dialog());
+        pick_mode::publish(ctx, &self.state);
+        self.wake_pick_flash(ctx);
     }
 
     /// A dialog that just opened always belongs to the main window (#472). When

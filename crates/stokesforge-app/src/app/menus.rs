@@ -828,6 +828,16 @@ impl StokesForgeApp {
                     ui.close();
                 }
             });
+            sections.section(ui, true, |ui| {
+                if ui
+                    .button(tr!("extension-menu-python"))
+                    .on_hover_text(tr!("extension-menu-python", "hint"))
+                    .clicked()
+                {
+                    actions.push(Action::OpenPythonEnvironments);
+                    ui.close();
+                }
+            });
         })
         .response
     }
@@ -883,18 +893,29 @@ impl StokesForgeApp {
                 }
             });
             sections.section(ui, true, |ui| {
+                // Detaching and reattaching wait for the end of a column pick
+                // (#630).
+                let picking = self.state.picking();
                 if self.pm_detached {
                     if ui
-                        .button(tr!("action-reattach-project-manager"))
+                        .add_enabled(
+                            !picking,
+                            egui::Button::new(tr!("action-reattach-project-manager")),
+                        )
                         .on_hover_text(tr!("action-reattach-project-manager", "hint"))
+                        .on_disabled_hover_text(tr!("action-reattach-project-manager", "disabled"))
                         .clicked()
                     {
                         self.reattach_project_manager();
                         ui.close();
                     }
                 } else if ui
-                    .button(tr!("action-detach-project-manager"))
+                    .add_enabled(
+                        !picking,
+                        egui::Button::new(tr!("action-detach-project-manager")),
+                    )
                     .on_hover_text(tr!("action-detach-project-manager", "hint"))
+                    .on_disabled_hover_text(tr!("action-detach-project-manager", "disabled"))
                     .clicked()
                 {
                     self.detach_project_manager();
@@ -2025,6 +2046,35 @@ mod tests {
         order.sort_by(|a, b| a.center.y.total_cmp(&b.center.y));
         let sorted: Vec<f32> = order.iter().map(|entry| entry.center.y).collect();
         assert_eq!(given, sorted, "files by name, then the two openers");
+        session.shutdown().unwrap();
+    }
+
+    /// #641: Extensions ▸ Python Environments… is the last entry, in a section of
+    /// its own, and a click opens Preferences on the Python tab. Witness: the
+    /// entry above the openers, or an entry that does nothing.
+    #[test]
+    fn the_extensions_menu_ends_with_python_environments_that_opens_the_python_tab() {
+        let (session, mut app, _) = bench();
+        let tab = app.floating_tabs.last().copied();
+        let (ctx, menu) = open_menu(&mut app, tab, &tr!("extension-menu-title"));
+        let folder = active(&menu, &tr!("extension-menu-open-folder")).center.y;
+        let python = active(&menu, &tr!("extension-menu-python"));
+        assert!(python.enabled);
+        assert!(python.center.y > folder, "after the openers");
+        assert!(!app.state.preferences_open());
+        let before = app.state.python_tab_requests();
+        let actions = click_at(&mut app, &ctx, tab, python.center);
+        assert!(
+            actions
+                .iter()
+                .any(|action| matches!(action, Action::OpenPythonEnvironments)),
+            "{actions:?}"
+        );
+        for action in actions {
+            app.state.dispatch(action);
+        }
+        assert!(app.state.preferences_open());
+        assert_eq!(app.state.python_tab_requests(), before + 1);
         session.shutdown().unwrap();
     }
 

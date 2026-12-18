@@ -108,6 +108,17 @@ fn the_default_environment_is_built_offline_from_the_shipped_base_set() {
         "{printed} is not the shipped numpy and scipy"
     );
 
+    // A block-less extension shares that very environment (pinned, offline):
+    // the unpinned default could pick another managed Python and the network.
+    let plain = scratch.path().join("plain.py");
+    std::fs::write(&plain, "import numpy\n").unwrap();
+    let log_plain = scratch.path().join("plain.log");
+    let plain_python = environment
+        .prepare(&plain, &log_plain)
+        .unwrap_or_else(|err| panic!("{err}\nlog: {}", log_of(&log_plain)));
+    assert_eq!(plain_python, python);
+    assert!(!log_of(&log_plain).contains("using the network"));
+
     // 2. Witness: the same folder without its wheels (what dropping
     //    `--find-links` amounts to) cannot build the environment, and the
     //    network fallback, cut, fails too.

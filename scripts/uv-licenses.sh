@@ -26,8 +26,8 @@ CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/stokesforge/uv-src"
 ARCHIVE="$CACHE/uv-$UV_VERSION.tar.gz"
 mkdir -p "$CACHE"
 if [[ ! -f "$ARCHIVE" ]]; then
-    curl -fL --retry 3 -o "$ARCHIVE.part" \
-        "https://github.com/astral-sh/uv/archive/refs/tags/$UV_VERSION.tar.gz"
+    (cd "$CACHE" && curl -fL --retry 3 -o "$(basename "$ARCHIVE").part" \
+        "https://github.com/astral-sh/uv/archive/refs/tags/$UV_VERSION.tar.gz")
     mv "$ARCHIVE.part" "$ARCHIVE"
 fi
 GOT="$(sha256sum "$ARCHIVE" | cut -d' ' -f1)"

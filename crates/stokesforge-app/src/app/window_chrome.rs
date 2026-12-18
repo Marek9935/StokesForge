@@ -16,6 +16,7 @@ use eframe::egui;
 use crate::icons::{icon_image, Icon, IconRole, ICON_SIZE};
 use stokesforge_app_state::tr;
 
+use super::pick_mode;
 use super::tab::Tab;
 
 /// Height of the header band painted by [`window_header`] — shared
@@ -134,17 +135,45 @@ pub(super) fn header_icon(
     icon: Icon,
     tooltip: &str,
 ) -> bool {
-    let response = header.interact(rect, base_id.with(id_source), egui::Sense::click());
-    if response.hovered() {
+    header_icon_gated(header, base_id, id_source, rect, icon, tooltip, None)
+}
+
+/// [`header_icon`] that can be greyed out: with a `disabled` reason the icon is
+/// painted dimmed, nothing highlights on hover, the click does nothing and the
+/// tooltip is the reason (#630: Detach and Reattach while a column is picked).
+pub(super) fn header_icon_gated(
+    header: &mut egui::Ui,
+    base_id: egui::Id,
+    id_source: &str,
+    rect: egui::Rect,
+    icon: Icon,
+    tooltip: &str,
+    disabled: Option<&str>,
+) -> bool {
+    let sense = if disabled.is_some() {
+        egui::Sense::hover()
+    } else {
+        egui::Sense::click()
+    };
+    let response = header.interact(rect, base_id.with(id_source), sense);
+    if response.hovered() && disabled.is_none() {
         header
             .painter()
             .rect_filled(rect, 4.0, header.visuals().widgets.hovered.bg_fill);
     }
-    icon_image(icon, IconRole::Neutral).paint_at(
+    let image = icon_image(icon, IconRole::Neutral);
+    let image = if disabled.is_some() {
+        image.tint(egui::Color32::WHITE.gamma_multiply(0.3))
+    } else {
+        image
+    };
+    image.paint_at(
         header,
         egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(ICON_SIZE)),
     );
-    response.on_hover_text(tooltip).clicked()
+    response
+        .on_hover_text(disabled.unwrap_or(tooltip))
+        .clicked()
 }
 
 /// Minimum size of a content window, floating or detached — enough
@@ -656,21 +685,30 @@ pub(super) fn panel_header(
     }
     let shows_detach = !collapsed || placement == PanelPlacement::Detached;
     if shows_detach {
-        actions.detach = header_icon(
+        let reattach = placement == PanelPlacement::Detached;
+        let locked = pick_mode::active(header.ctx()).then(|| {
+            if reattach {
+                tr!("panel-reattach", "disabled")
+            } else {
+                tr!("panel-detach", "disabled")
+            }
+        });
+        actions.detach = header_icon_gated(
             &mut header,
             id,
             "detach",
             detach_rect,
-            if placement == PanelPlacement::Detached {
+            if reattach {
                 Icon::Reattach
             } else {
                 Icon::Detach
             },
-            &if placement == PanelPlacement::Detached {
+            &if reattach {
                 tr!("panel-reattach")
             } else {
                 tr!("panel-detach")
             },
+            locked.as_deref(),
         );
     }
     let title_rect = if vertical {
@@ -845,13 +883,20 @@ pub(super) fn window_header(
             }
             HeaderPlacement::Detached => (Icon::Reattach, tr!("window-header-reattach")),
         };
-        if header_icon(
+        // Detaching and reattaching are greyed out while a column is picked
+        // (#630); closing and maximizing stay as they are.
+        let locked = pick_mode::active(header.ctx()).then(|| match placement {
+            HeaderPlacement::Detached => tr!("window-header-reattach", "disabled"),
+            _ => tr!("window-header-detach", "disabled"),
+        });
+        if header_icon_gated(
             &mut header,
             id,
             "detach",
             action_rect(28.0),
             detach_icon,
             &detach_tooltip,
+            locked.as_deref(),
         ) {
             actions.detach = true;
         }
@@ -1535,6 +1580,58 @@ pub(super) mod tests {
         assert!(actions
             .iter()
             .all(|action| action.drag_delta == egui::Vec2::ZERO && !action.detach));
+    }
+
+    /// While a column is picked (#630) the Detach button of a workbook or graph
+    /// window is greyed out: painted dimmed, a click does nothing; Close and
+    /// Maximize keep working. Outside the pick the same click detaches. Witness:
+    /// an enabled button reports the click.
+    #[test]
+    fn the_detach_button_is_greyed_out_while_a_column_is_picked() {
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for tab in [
+            Tab::Book(NodeId::from_raw(1)),
+            Tab::Graph(NodeId::from_raw(1)),
+        ] {
+            let placement = HeaderPlacement::Floating;
+            // Collapse arrow, maximize, detach, close.
+            let icons = header_icons(Some(tab), placement);
+            assert_eq!(icons.len(), 4);
+            let click = |picking: bool, at: egui::Pos2| {
+                let context = egui::Context::default();
+                if picking {
+                    super::pick_mode::publish_for_test(&context);
+                }
+                let (_, actions) = paint_header(
+                    &context,
+                    "Title",
+                    Some(tab),
+                    placement,
+                    vec![
+                        vec![egui::Event::PointerMoved(at)],
+                        vec![button(at, true)],
+                        vec![button(at, false)],
+                    ],
+                );
+                actions
+            };
+            let (maximize, detach, close) = (icons[1], icons[2], icons[3]);
+            assert!(
+                click(false, detach).iter().any(|action| action.detach),
+                "witness: detaches outside the pick"
+            );
+            assert!(
+                click(true, detach).iter().all(|action| !action.detach),
+                "greyed out while picking"
+            );
+            assert!(click(true, maximize).iter().any(|action| action.maximize));
+            assert!(click(true, close).iter().any(|action| action.close));
+        }
     }
 
     /// Drags, on a `(300, 300)`, `400 × 300` window, the targeted resize

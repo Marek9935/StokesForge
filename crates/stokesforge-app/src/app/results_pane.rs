@@ -237,7 +237,7 @@ fn detail(
                 }
                 if let Some(aux) = &trace.aux {
                     ui.label(tr!("analysis-field-reference"));
-                    ui.label(reference_label(state.tree(), aux));
+                    ui.label(reference_label(state.tree(), aux, &trace.series));
                 }
                 correction_settings(ui, &trace.operation);
             });
@@ -251,7 +251,7 @@ fn detail(
         .aux
         .as_ref()
         .filter(|_| calc.operation.kind() == stokesforge_analysis::ops::OperationKind::Correct)
-        .map(|aux| reference_label(state.tree(), aux));
+        .map(|aux| reference_label(state.tree(), aux, &calc.series));
     ui.horizontal_wrapped(|ui| {
         ui.label(theme::bold(kind_title(calc.operation.kind())));
         if ui

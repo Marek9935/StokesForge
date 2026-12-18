@@ -163,6 +163,10 @@ pub(super) fn analysis_window(
     state: &mut AppState,
     actions: &mut Vec<Action>,
 ) {
+    // The pick mode hides the window; the form stays in memory (#630).
+    if state.picking() {
+        return;
+    }
     let tree = state.tree().clone();
     let revision = state.snapshot().revision;
     let ys: Vec<stokesforge_core::NodeId> = state
@@ -318,6 +322,10 @@ pub(super) fn analysis_window(
             });
         },
     );
+    if super::analysis_forms::take_pick_request(ctx) {
+        actions.push(Action::StartAuxPick);
+        return;
+    }
     match outcome {
         DialogOutcome::Accept => actions.push(Action::ApplyAnalysis),
         DialogOutcome::Cancel => actions.push(Action::CloseAnalysis),
@@ -785,6 +793,107 @@ mod tests {
             analysis_window(ui.ctx(), state, &mut actions);
         });
         (output, actions)
+    }
+
+    /// The "Pick in Workbook" button of the reference field asks for the pick
+    /// mode (#630); the analysis types without an auxiliary column have no button.
+    #[test]
+    fn the_pick_button_asks_for_the_pick_mode() {
+        let ctx = context();
+        let (session, mut state, sheet, ids) = bench();
+        state.dispatch(Action::OpenAnalysis {
+            preset: Preset::Correct,
+            sheet,
+            columns: vec![ids[0], ids[1]],
+        });
+        frame(&ctx, &mut state);
+        let (output, _) = frame(&ctx, &mut state);
+        let label = tr!("analysis-pick-button");
+        let button = text_exact(&texts(&output.shapes), &label).center;
+        let mut actions = Vec::new();
+        click(&ctx, button, egui::PointerButton::Primary, |ui| {
+            analysis_window(ui.ctx(), &mut state, &mut actions);
+        });
+        assert!(actions.contains(&Action::StartAuxPick), "{actions:?}");
+        session.shutdown().unwrap();
+
+        // Witness: a smoothing has no auxiliary column, so no button.
+        let ctx = context();
+        let (session, mut state, sheet, ids) = bench();
+        state.dispatch(Action::OpenAnalysis {
+            preset: Preset::SmoothAdjacent,
+            sheet,
+            columns: vec![ids[0], ids[1]],
+        });
+        frame(&ctx, &mut state);
+        let (output, _) = frame(&ctx, &mut state);
+        assert!(!painted(&output, &label));
+        session.shutdown().unwrap();
+    }
+
+    /// While the pick mode is on the analysis window is not painted (its form
+    /// stays in memory) and the small hint is: the prompt, the way out, and
+    /// "Use This Column", grey until a column is selected (#630).
+    #[test]
+    fn while_picking_the_window_is_hidden_and_the_hint_is_painted() {
+        let ctx = context();
+        let (session, mut state, sheet, ids) = bench();
+        state.dispatch(Action::OpenAnalysis {
+            preset: Preset::Correct,
+            sheet,
+            columns: vec![ids[0], ids[1]],
+        });
+        let title = tr!(
+            "analysis-window-new",
+            kind = Category::of(stokesforge_analysis::ops::OperationKind::Correct).title()
+        );
+        let both = |ctx: &egui::Context, state: &mut AppState, events: Vec<egui::Event>| {
+            let mut actions = Vec::new();
+            let output = frame_of(ctx, egui::vec2(1400.0, 900.0), events, |ui| {
+                analysis_window(ui.ctx(), state, &mut actions);
+                crate::app::pick_mode::show_hint(ui.ctx(), state, &mut actions);
+            });
+            (output, actions)
+        };
+        both(&ctx, &mut state, Vec::new());
+        let (output, _) = both(&ctx, &mut state, Vec::new());
+        assert!(painted(&output, &title), "the window is painted");
+        assert!(!painted(&output, &tr!("analysis-pick-escape")));
+
+        state.dispatch(Action::StartAuxPick);
+        both(&ctx, &mut state, Vec::new());
+        let (output, _) = both(&ctx, &mut state, Vec::new());
+        assert!(!painted(&output, &title), "no modal while picking");
+        assert!(state.analysis_form().is_some(), "the form stays in memory");
+        for text in [
+            tr!("analysis-pick-prompt-reference"),
+            tr!("analysis-pick-escape"),
+            tr!("analysis-pick-use"),
+        ] {
+            assert!(painted(&output, &text), "the hint says {text:?}");
+        }
+        assert!(!painted(&output, "Selected:"), "nothing selected yet");
+        // Grey: a click on it pushes nothing.
+        let use_at = text_exact(&texts(&output.shapes), &tr!("analysis-pick-use")).center;
+        let mut actions = Vec::new();
+        click(&ctx, use_at, egui::PointerButton::Primary, |ui| {
+            crate::app::pick_mode::show_hint(ui.ctx(), &state, &mut actions);
+        });
+        assert!(actions.is_empty(), "{actions:?}");
+
+        state.dispatch(Action::SelectPickColumn(ids[2]));
+        both(&ctx, &mut state, Vec::new());
+        let (output, _) = both(&ctx, &mut state, Vec::new());
+        assert!(
+            painted(&output, "Selected:"),
+            "the selected column is named"
+        );
+        let use_at = text_exact(&texts(&output.shapes), &tr!("analysis-pick-use")).center;
+        click(&ctx, use_at, egui::PointerButton::Primary, |ui| {
+            crate::app::pick_mode::show_hint(ui.ctx(), &state, &mut actions);
+        });
+        assert_eq!(actions, vec![Action::ConfirmPick]);
+        session.shutdown().unwrap();
     }
 
     /// #384: the preview stays inside the window for every analysis, and the

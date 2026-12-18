@@ -920,7 +920,7 @@ difference with the module actually built, saying which one.
 ### API version (#356)
 
 `pyst.__api_version__` is a string `"MAJOR.MINOR"`, the constant
-`PYST_API_VERSION` of `stokesforge-script/src/surface.rs` (currently `"0.12"`).
+`PYST_API_VERSION` of `stokesforge-script/src/host/ops/surface.rs` (currently `"0.12"`).
 It is independent of the software version.
 
 - **Alpha, `0.x`**: any change of the list (addition or break) raises the minor
@@ -1524,14 +1524,64 @@ interpreter the user picked.
    (`$XDG_DATA_HOME/stokesforge`, `~/.local/share/stokesforge/python` on
    Linux). Never the home root.
 5. **Starting does not block.** `UvStarter::start` returns at once with the
-   status `Starting` (`Host::start_deferred`); the preparation runs on a thread
-   of its own and can take minutes on first use. Any failure (no uv, no
-   network, an unknown package, a broken block, a Python that cannot start)
-   ends the host as crashed, with the reason and uv's own output in the log of
-   the extension (uv's output, then the child's). No new text: the panel shows
-   its existing "Starting…" then the stopped state with Open Log.
+   status `Preparing` (`Host::start_deferred`; `Starting` follows once the
+   environment is ready and the child is launched, then `Ready` at its hello);
+   the preparation runs on a thread of its own and can take minutes on first
+   use. Any failure (no uv, no network, an unknown package, a broken block)
+   ends the host as `SetupFailed(SetupFailure::Packages)`, with the reason and
+   uv's own output in the log of the extension; a child that dies later is
+   `Crashed`. The panel says "Preparing Python…", then for a setup failure
+   "The Python packages could not be installed" (red, with Open Log), and
+   "The extension stopped" for a crash (#641). The console's first run reads
+   "Preparing Python…" in the status bar until Python is ready, then
+   "Running script…"; its failure sentence is the same one.
+   **User-picked interpreter (#641).** The preferences keep
+   an optional absolute interpreter per extension file
+   (`extension_interpreters`, keyed like `confirmed_extensions`; set, reset and
+   read through `AppState::{set,reset,}_extension_interpreter`). Such a start
+   (`ProcessStarter::start_with_interpreter`) runs no uv and ignores the
+   PEP 723 block (the user manages the packages): `check_interpreter` runs the
+   interpreter once (`-I`, Python 3.11 or later, numpy importable), a failure is
+   `SetupFailure::Interpreter` ("This Python cannot run extensions: it needs
+   Python 3.11 or later with numpy", detail in the log), then
+   `Launcher::python_child` as usual. Never `PATH`; a relative path is refused.
+   The confirmation question of the first open adds "It installs: <packages>"
+   when the file's block declares dependencies.
    A second open of the same extension rebuilds nothing (uv's cache: the log
    says `Using script environment`).
+
+   **The Python tab (#641).** Preferences ▸ Python, also opened by
+   Extensions ▸ Python Environments… (`Action::OpenPythonEnvironments`, which
+   opens Preferences and moves `AppState::python_tab_requests`), lists one row
+   per known extension: the confirmed ones, the open ones, the ones with a
+   picked interpreter and the files of the extensions folder that have an
+   environment (`state/python_environments.rs`). Each row says its Python
+   (`StokesForge Python 3.12` for the default environments, the version of the
+   built environment read from its `pyvenv.cfg`, or the picked path), its
+   packages (the merged block, `numpy, scipy` for the default, "Managed by you"
+   for a picked Python) and the room its environment takes ("—" for the shared
+   default). Choose… (`PickRequest::ChoosePythonInterpreter`) runs
+   `check_interpreter` on a thread; a refusal is the lot-A sentence on the row,
+   success is saved through `set_extension_interpreter`; Reset forgets it.
+   Everything runs on a thread whose reply `poll_python_environments` collects
+   in the server tick; the folders sit in `PythonFolders`, so the tests use a
+   temporary data folder and a fake uv.
+   The logic is `stokesforge-extensions::inventory`: an environment id is the
+   stem of its proxy script (`env-<hash>`) and the start of its folder name in
+   `cache/environments-v2`, so sizes and deletions need no uv. **Remove
+   Unused** deletes the environments that are neither a default one (console,
+   CLI, file without a block) nor used by a known file that exists (an open
+   extension's file is known), then runs `uv cache prune` in the same isolated
+   environment. It asks nothing: the environments are derived data, set up
+   again when an extension needs them, and the line above the button says what
+   goes. **The 30-day rule:** `environments.json` in the Python data folder
+   records, per environment id, the extension files that used it and when each
+   was last seen present; it is written when an extension starts
+   (`UvStarter::prepare`) and by the startup sweep (`state.start_python_sweep()`
+   in `main.rs`, on a thread). The sweep marks the present files seen, then
+   removes the environments whose every recorded file has been absent for
+   30 days or more (29 keeps it; a file seen again starts the count over). A
+   file never seen present has no record and is only removed by Remove Unused.
 
 6. **The base set and the offline order (#641).** Every package carries, next
    to `stokesforge-app`, the pinned `uv[.exe]` and a `python-dist/` folder: the
