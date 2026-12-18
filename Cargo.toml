@@ -15,7 +15,6 @@ members = [
     "crates/stokesforge-analysis",
     "crates/stokesforge-clipboard",
     "crates/stokesforge-importer",
-    "crates/stokesforge-python",
     "crates/stokesforge-script",
     "crates/stokesforge-cli",
     "crates/stokesforge-app-state",

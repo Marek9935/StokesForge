@@ -103,7 +103,6 @@ fn main() -> anyhow::Result<()> {
     if startup.example_script {
         state.set_script_source(EXAMPLE_SCRIPT.to_string());
     }
-    configure_script_engine(&mut state);
     if startup.mark_first_run {
         // A failure (no configuration folder, two first launches at the same
         // time) is harmless: the demo will come back.
@@ -253,7 +252,6 @@ fn edit_object(request: Result<startup::EditObjectRequest, String>) -> anyhow::R
         let _ = session.shutdown();
         return unreadable(&message);
     }
-    configure_script_engine(&mut state);
     let (wire, ends) = stokesforge_app_state::state::object_wire();
     let accepted = std::sync::Arc::clone(&ends.accepted);
     state.attach_object_wire(wire);
@@ -451,33 +449,6 @@ fn write_and_reload_demo(
         .context("reading back")?;
     Ok(report)
 }
-
-/// Locates the embedded interpreter and sets it on `state`, **without starting
-/// it** — `EmbeddedPython::locate`/`with_home` do not touch CPython, only the
-/// first script does (see `stokesforge_app_state::state`, section "The Python
-/// script"). It is deliberately the binary, not `AppState`, that decides where
-/// the interpreter comes from: `AppState` stays independent of the layout of a
-/// packaged distribution.
-///
-/// A missing prefix (dev without `STOKESFORGE_PYTHON_HOME`, or unpackaged
-/// binary) is **not** fatal: the window opens anyway, the script console stays
-/// visible and [`AppState::script_available`] stays true (the bridge is
-/// compiled) — the absence of an interpreter is reported at the first attempt
-/// to run, like any other error of this bench.
-#[cfg(feature = "python")]
-fn configure_script_engine(state: &mut AppState) {
-    match stokesforge_python::interpreter::EmbeddedPython::locate() {
-        Ok(python) => state.set_python(python),
-        Err(err) => {
-            eprintln!("[stokesforge-app] Python bridge compiled, but interpreter not found: {err}");
-        }
-    }
-}
-
-/// Without the `python` feature, there is nothing to configure: `AppState` has
-/// no field for an interpreter at all.
-#[cfg(not(feature = "python"))]
-fn configure_script_engine(_state: &mut AppState) {}
 
 #[cfg(test)]
 mod startup_tests {

@@ -16,7 +16,7 @@ Read from `stokesforge-explain` before answering. Pages route; the code decides.
 | CSV/TXT/ASC import, preview | `docs/application/project-and-import.md` § Import wizard | `stokesforge-import`, `stokesforge-importer` |
 | menus, right-clicks, what is greyed or absent | `docs/menus.md` § Tree by surface | `stokesforge-app/src/app/menus.rs` |
 | analysis (baseline, fit, peaks) | `docs/application/analysis.md` | `stokesforge-analysis`, `stokesforge-app-state/src/analysis.rs` |
-| Python scripts, `pyst` | `docs/python-and-scripting.md` § The `pyst` surface | `stokesforge-script`, `stokesforge-python` |
+| Python scripts, `pyst` | `docs/python-and-scripting.md` § The `pyst` surface | `stokesforge-script` |
 | interface words, translation | `docs/ui-texts.md` § 2. Glossary | catalogues `crates/stokesforge-app-state/i18n/{en,fr}/` |
 | the split into crates and its reasons | `docs/architecture.md` § What each crate holds | `cargo metadata --no-deps --format-version 1 --offline` |
 | what must never break | `docs/invariants.md` | the « Ce qui la tient » column of its table |

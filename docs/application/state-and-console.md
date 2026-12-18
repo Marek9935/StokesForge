@@ -68,10 +68,12 @@ most visible flaw a script console can have.
 The remedy lives in `state`, not in `app`. Three decisions, made there and
 nowhere else:
 
-1. **The interpreter never starts when the window opens.**
+1. **No Python process starts when the window opens.**
    `AppState::new` does not touch `ScriptEngine`; only the first
-   `RunScript` builds it. The interpreter startup time is one
-   of the reasons for the port — losing it at opening would cancel the benefit.
+   `RunScript` prepares the interpreter (StokesForge's uv, default environment,
+   `state/script_python.rs`) and starts the script runner, in its detached thread.
+   Startup time is one of the reasons for the port — losing it at opening would
+   cancel the benefit.
    Locked by `stokesforge-app-state/tests/script_bridge_lazy.rs`.
 2. **`RunScript` never blocks the caller**: the work goes onto a **detached
    thread** (lazy creation of the engine included) and the call returns
@@ -95,10 +97,9 @@ window the answer came from. A dropped script (`file_drop_plan().scripts`) only
 sets `pending_script_drop`; `blocking_dialog` covers it. The console text is
 never read nor written by a file run.
 
-Without the `python` feature, the console stays visible but disabled
-(`AppState::script_available`). `ScriptOutput` is a **deliberately independent**
-copy of `stokesforge_script::ScriptOutcome`, so that the public surface
-of `state` is the same with and without the feature.
+`ScriptOutput` is a **deliberately independent** copy of
+`stokesforge_script::ScriptOutcome`, so that the public surface of `state` does
+not depend on the script crate's types.
 
 A script exception is not an application error: its full Python trace
 is shown, without ever marking the status as an error.
@@ -171,7 +172,7 @@ interaction (clicks, keyboard), see the `run-stokesforge` skill.
 
 In `stokesforge-app-state/tests/` (no window, and no egui or wgpu to
 compile): `shell.rs` (the complete loop), `script_panel.rs`,
-`script_bridge_lazy.rs` (the interpreter does not start by itself),
+`script_bridge_lazy.rs` (no Python process starts by itself),
 `perf_write_under_snapshot.rs`, `analysis.rs`, `analysis_state.rs`,
 `project_objects.rs`, `output_names.rs`, `history_text.rs`,
 `language_switch.rs` and the boundary guard `no_ui_dependency.rs`. In
@@ -182,13 +183,13 @@ sources of both crates), `preferences_isolation.rs`, `wayland_{uri,bridge}.rs`.
 ## `stokesforge-cli`
 
 Windowless binary: `import` builds a new project from instrument
-files, `recipes` lists the saved templates (nothing if none) and `run` (`python` feature) runs
+files, `recipes` lists the saved templates (nothing if none) and `run` runs
 a Python file through a headless session. The same `pyst` calls, commands
 and undoable groups are available in the CLI and the console; see
 [`python-and-scripting.md`](../python-and-scripting.md). The standalone Linux package is
 built and verified by `scripts/cli-dist.sh`.
 
 The application and CLI distributions also ship the licenses
-of StokesForge and the third-party notices (resources, patches, CPython and numpy)
+of StokesForge and the third-party notices (resources, patches; no Python is shipped)
 through `scripts/licenses-dist.sh`. Install its tools before assembly;
 see [`license-and-extensions.md`](../license-and-extensions.md).

@@ -4500,83 +4500,43 @@ fn the_grid_menu_is_absent_without_a_selection() {
     assert!(state.grid_menu(sheet1).is_none());
 }
 
-// -- 13. The Python script — what must hold WITHOUT the `python` feature --
+// -- 13. The Python script — what holds without any interpreter --
 //
-// What requires an interpreter (execution, output, undoing a script
-// write, lazy startup proven at runtime) lives in
-// `tests/script_panel.rs`, which compiles only with the feature. Here, the proof
-// that the interpreter **never** starts in this configuration is not
-// a separate test: it is **structural**. `Cargo.toml` declares
-// `stokesforge-script` and `stokesforge-python` as optional dependencies enabled
-// only by the `python` feature of this crate; without it, neither
-// is compiled into the binary — so there is literally no code
-// able to start CPython, however `AppState` is
-// built or used. `cargo tree -p stokesforge-app-state` (without `--features
-// python`) confirms it: neither `stokesforge-python` nor `stokesforge-script`
-// appears there.
-//
-// The two tests that follow assume the feature is ABSENT ("without the Python
-// bridge, RunScript is refused"); they are therefore `#[cfg(not(feature =
-// "python"))]` — otherwise, compiled with the feature (`cargo test --features
-// python`), `script_available()` would be true and they would rightly
-// fail. The "with the feature" counterpart of these criteria lives in
-// `tests/script_panel.rs`.
+// What requires an interpreter (execution, output, undoing a script write, the
+// lazy start proven at runtime) lives in `tests/script_panel.rs` and
+// `tests/script_bridge_lazy.rs`. The console is always available (#639): the
+// Python it runs in is prepared at the first run, never at the opening, so
+// here nothing of the script can be refused in advance.
 
-#[cfg(not(feature = "python"))]
 #[test]
-fn script_available_is_false_and_run_script_explains_why_without_the_feature() {
+fn the_console_is_always_available_and_stop_with_nothing_running_says_so() {
     let dir = tempfile::tempdir().expect("temporary directory");
     let (_session, mut state) = start_demo(dir.path());
     let before = state.snapshot().revision;
 
     assert!(
-        !state.script_available(),
-        "the Python bridge is not compiled in this configuration"
+        state.script_blocked_reason().is_none(),
+        "nothing prevents a run: the Python is prepared at the first run"
     );
     assert!(state.script_output().is_none(), "nothing has run yet");
 
-    state.dispatch(Action::RunScript);
+    state.dispatch(Action::InterruptScript);
 
     let status = state.status().expect("an explicit message");
     assert!(
-        status.is_error(),
-        "being unable to run a script is not a silent success"
+        !status.is_error(),
+        "a Stop with nothing to stop is no error"
     );
     assert_eq!(
         status.text,
-        stokesforge_app_state::tr!("error-script-unavailable"),
-        "the message explains why: {}",
-        status.text
+        stokesforge_app_state::tr!("status-script-none-running")
     );
     assert_eq!(
         state.snapshot().revision,
         before,
         "no command was sent to the actor"
     );
-    assert!(
-        !state.can_undo(),
-        "nothing to undo: nothing was run by the script"
-    );
-    assert!(
-        state.script_output().is_none(),
-        "no output: the refused script never ran"
-    );
-}
-
-#[cfg(not(feature = "python"))]
-#[test]
-fn interrupt_script_is_also_explained_without_the_feature() {
-    let dir = tempfile::tempdir().expect("temporary directory");
-    let (_session, mut state) = start_demo(dir.path());
-
-    state.dispatch(Action::InterruptScript);
-
-    let status = state.status().expect("an explicit message");
-    assert!(status.is_error());
-    assert_eq!(
-        status.text,
-        stokesforge_app_state::tr!("error-script-unavailable")
-    );
+    assert!(!state.can_undo(), "nothing to undo: nothing was run");
 }
 
 #[test]
@@ -22662,38 +22622,25 @@ fn the_script_picker_starts_in_the_last_script_folder_and_leaves_import_alone() 
     );
 }
 
-/// Without the Python bridge a file run, a Run Again and a dropped script are
-/// refused with the existing reason, no dialog and no command.
-#[cfg(not(feature = "python"))]
+/// A dropped script asks for its confirmation without any interpreter: nothing
+/// runs, and no Python is looked for, before the answer.
 #[test]
-fn a_script_file_is_refused_without_the_python_bridge() {
+fn a_dropped_script_asks_before_anything_is_prepared() {
     let dir = tempfile::tempdir().expect("temporary directory");
     let (_session, mut state) = start_demo(dir.path());
     let script = dir.path().join("run.py");
     std::fs::write(&script, "print(1)\n").unwrap();
     let before = state.snapshot().revision;
 
-    state.dispatch(Action::RunScriptFile {
-        path: script.clone(),
-    });
-    let status = state.status().expect("a message");
-    assert!(status.is_error());
-    assert_eq!(
-        status.text,
-        stokesforge_app_state::tr!("error-script-unavailable")
-    );
-    assert!(state.script_output().is_none());
-    assert!(state.last_script_file().is_none(), "nothing ran");
-
     state.dispatch(Action::DropFiles {
-        paths: vec![script],
+        paths: vec![script.clone()],
         target_book: None,
     });
-    assert!(state.pending_script_drop().is_none(), "no dialog");
-    assert!(!state.blocking_dialog());
-    assert!(state.status().expect("a message").is_error());
+    assert_eq!(state.pending_script_drop(), Some(script.as_path()));
+    assert!(!state.script_running(), "asking runs nothing");
+    assert!(state.script_output().is_none());
+    assert!(state.last_script_file().is_none(), "nothing ran");
     assert_eq!(state.snapshot().revision, before);
-    assert!(state.script_blocked_reason().is_some());
 }
 
 fn text_of_settings(state: &AppState, name: &str) -> String {

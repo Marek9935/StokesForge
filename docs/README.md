@@ -28,8 +28,7 @@ page that contradicts the code is wrong.
 | touch the `.stf` format, `save`/`load` | [`persistence.md`](persistence.md) |
 | touch the actor, concurrency, snapshots | [`session.md`](session.md) |
 | touch plotting, axes, SVG/PDF/PNG export, formulas | [`rendering.md`](rendering.md) |
-| touch the PyO3 bridge or the `pyst` surface of scripts | [`python-and-scripting.md`](python-and-scripting.md) |
-| reproduce the off-screen measurements of the Matplotlib prototype | [`python-matplotlib-spike.md`](python-matplotlib-spike.md) |
+| touch the script runner or the `pyst` surface of scripts | [`python-and-scripting.md`](python-and-scripting.md) |
 | touch the window, shortcuts, the grid | [`application/`](application/README.md) |
 | add or display an icon (color roles, contact sheet) | [`icons.md`](icons.md) |
 | use or change the StokesForge logo (current version in `00-final/`, drafts and generators beside it) | [`assets/logo/LISEZMOI.md`](../assets/logo/LISEZMOI.md) |

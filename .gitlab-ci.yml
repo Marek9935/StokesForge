@@ -1,19 +1,11 @@
-# Repository CI: Rust core and embedded Python integration.
+# Repository CI: Rust workspace and the out-of-process Python scripts.
 # This root file is the only one GitLab reads.
 #
-# WARNING — what `fmt`, `clippy` and `test` do NOT prove:
-#
-# These three jobs never enable the Cargo feature `python`. Everything that
-# touches PyO3 (crates `stokesforge-python`, `stokesforge-script`, and the
-# integration in `stokesforge-app`) is therefore compiled **empty** here: the
-# Python bridge — the riskiest part of the whole architecture — is neither
-# compiled, nor checked by clippy, nor tested by these three jobs. A green
-# pipeline on these three jobs only says that the pure Rust core compiles and
-# passes its tests; it says nothing about the Python bridge.
-#
-# The interpreter is not versioned; `test-python` vendors it, generates
-# PYO3_CONFIG_FILE and tests this path automatically. Its failure blocks the
-# pipeline; no system Python is required.
+# Scripts and extensions run in a separate, uv-managed Python process (#639):
+# no Cargo feature gates them. The `test` job prepares a test interpreter with
+# the vendored uv (scripts/python-env.sh: exact numpy and scipy pins in
+# vendor/uv/test-requirements.txt) and sets STOKESFORGE_REQUIRE_PYTHON=1, so a
+# Python test cannot skip silently.
 
 stages:
   - check
@@ -112,7 +104,7 @@ pages:
     paths:
       - public
 
-# #129: policy and notices, all platforms and the python feature included,
+# #129: policy and notices, all platforms included,
 # without compiling the workspace. Versions shared with the distribution.
 licenses:
   stage: check
@@ -159,9 +151,26 @@ test:
   stage: check
   extends: .linux-job
   image: rust:1
-  <<: *rust-cache
+  cache:
+    - key: cargo-${CI_JOB_NAME}-${CI_COMMIT_REF_SLUG}
+      paths:
+        - .cargo/
+        - target/
+    # The test interpreter (uv cache, managed Python, venv), keyed on its lock.
+    - key:
+        files:
+          - vendor/uv/lock.env
+          - vendor/uv/test-requirements.txt
+      paths:
+        - .cache/stokesforge/test-python/
+  variables:
+    XDG_CACHE_HOME: "$CI_PROJECT_DIR/.cache"
+  before_script:
+    # scripts/uv-vendor.sh needs curl, tar and ca-certificates.
+    - apt-get update && apt-get install -y --no-install-recommends ca-certificates curl tar
   script:
     - rm -rf assets/logo
+    - source scripts/python-env.sh
     - cargo test --workspace
 
 # Reproductions of anomalies of the robustness bench: the `#[ignore]` tests of
@@ -172,7 +181,7 @@ test:
 #
 # `allow_failure: true`: a reproduction fails until its anomaly is fixed;
 # making it blocking would keep the pipeline red all the time. The batteries
-# without `#[ignore]` run in `test` and `test-python`, which are blocking.
+# without `#[ignore]` run in `test`, which is blocking.
 #
 # **When a reproduction turns green**, remove its `#[ignore]` so that the
 # guard takes over in the `test` job. Original anomalies and fixing order:
@@ -186,41 +195,3 @@ robustness:
   allow_failure: true
   script:
     - cargo test -p stokesforge-robustness -- --ignored
-
-# Python #70: automatic and blocking, runtime and compilations cached.
-# scripts/python-test.sh covers bridge, scripts, robustness, application and CLI.
-# The ignored reproductions and the Matplotlib spike stay explicit trials.
-test-python:
-  stage: check
-  extends: .linux-job
-  image: rust:1
-  # Two separate caches (`.rust-cache` cannot be reused as is here: its anchor
-  # already carries the `cache` key, and merging it into a list item would
-  # nest `cache` under `cache`). The first has the same shape as `.rust-cache`
-  # (Cargo dependencies and artifacts, keys per branch); the second belongs to
-  # this job — see its comment.
-  cache:
-    - key: cargo-python-${CI_COMMIT_REF_SLUG}
-      paths:
-        - .cargo/
-        - target/
-    # Separate cache, keyed on the version lock: the archive and the extracted
-    # prefix change only if vendor/python/lock.env changes, so they stay
-    # cached from one run to the next without downloading again.
-    - key:
-        files:
-          - vendor/python/lock.env
-      paths:
-        - vendor/python/*.tar.gz
-        - vendor/python/extracted/
-  before_script:
-    # Minimum required by scripts/python-vendor.sh, checked in the script
-    # itself: `curl` (downloads the python-build-standalone archive),
-    # `tar` (extraction), `ca-certificates` (TLS validation by curl of the
-    # GitHub certificate). Nothing more: no compiler and no system Python
-    # are needed, the vendored interpreter bootstraps its own pip with
-    # `ensurepip` if needed.
-    - apt-get update && apt-get install -y --no-install-recommends ca-certificates curl tar
-  script:
-    - scripts/python-vendor.sh
-    - scripts/python-test.sh

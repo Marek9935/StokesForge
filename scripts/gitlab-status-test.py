@@ -104,7 +104,7 @@ class ReportTest(unittest.TestCase):
         self.assertEqual([p["state"] for p in self.posts], ["canceled"] * len(status.JOBS))
 
     def test_windows_jobs_are_reported_like_the_others(self):
-        for name in ("test-windows", "test-python-windows", "dist-windows"):
+        for name in ("test-windows", "dist-windows"):
             self.assertIn(name, status.JOBS)
         self.report()
         self.assertEqual({p["name"] for p in self.posts} >= {"github-actions/dist-windows"}, True)
@@ -119,7 +119,7 @@ class ReportTest(unittest.TestCase):
         self.jobs = [j for j in self.jobs if "windows" not in j["name"]]
         self.report()
         by = {p["name"]: p["state"] for p in self.posts}
-        for name in ("test-windows", "test-python-windows", "dist-windows"):
+        for name in ("test-windows", "dist-windows"):
             self.assertEqual(by["github-actions/" + name], "skipped")
         self.assertNotIn("failed", by.values())
         self.posts.clear()

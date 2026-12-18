@@ -1,14 +1,11 @@
 #!/usr/bin/env bash
-# Runs the Python tests: bridge, scripts, robustness, application and CLI
-# against the same vendored interpreter.
+# Runs the tests that need a Python interpreter (#639): the out-of-process script
+# engine, the extension host, the robustness batteries b7/b9, the application
+# state and the CLI. The interpreter is the test one of scripts/python-env.sh
+# (vendored uv, exact numpy/scipy pins); STOKESFORGE_REQUIRE_PYTHON=1 means a
+# test cannot silently skip for lack of it.
 #
-# Three things to set (by scripts/python-env.sh, shared with extension-bench.sh),
-# and nothing more:
-#   - PYO3_CONFIG_FILE: where PyO3 finds libpython at COMPILE time (pitfall no. 1);
-#   - RUSTFLAGS -rpath: where the test binary finds libpython at RUN time
-#     (pitfall no. 2). Here the rpath is absolute: the test binary is not
-#     distributed; the distribution is what uses $ORIGIN;
-#   - STOKESFORGE_PYTHON_HOME: the embedded prefix, for tests only.
+# Extra arguments go to every `cargo test` (e.g. `scripts/python-test.sh -- --ignored`).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -16,41 +13,15 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$REPO_ROOT/scripts/python-env.sh"
 
 cd "$REPO_ROOT"
-# The uv tests of the extensions (#638) need the vendored uv (scripts/uv-vendor.sh)
-# and the network; without the binary they print that they are skipped.
-if [[ -z "${STOKESFORGE_UV:-}" && -x "$REPO_ROOT/vendor/uv/uv" ]]; then
-    export STOKESFORGE_UV="$REPO_ROOT/vendor/uv/uv"
-fi
-# One invocation per crate rather than a single `-p A -p B`: each has its own
-# `python` feature, and `set -e` stops everything as soon as one fails.
-cargo test -p stokesforge-python --features python "$@"
-cargo test -p stokesforge-script --features python "$@"
-
-# The extension host (#616): no `python` feature in that crate (it never links
-# Python); the Python side is exercised through stokesforge-app below.
+cargo test -p stokesforge-script "$@"
 cargo test -p stokesforge-extensions "$@"
 
-# Robustness bench, boundary batteries (b7, b9).
-#
-# `RUST_TEST_THREADS=1` rather than `-- --test-threads=1`: the latter would
-# take the only `--` that cargo accepts, and so would prevent writing
-# `scripts/python-test.sh -- --ignored`. The variable does exactly the same,
-# without competing for the position of the arguments.
-#
-# Why a single thread: these batteries share one interpreter and one script
-# engine per test file (CPython starts only once per process), and the
-# interruption cases read `is_running()`, which only makes sense if a single
-# script runs at a time.
-#
-# The REPRODUCTIONS of anomalies are `#[ignore]` there (see the crate's top
-# doc): this line runs only the guards, and stays green. To replay the
-# reproductions of the Python boundary:
-#     scripts/python-test.sh -- --ignored
-RUST_TEST_THREADS=1 cargo test -p stokesforge-robustness --features python "$@"
+# Robustness batteries (b7, b9). `RUST_TEST_THREADS=1` rather than
+# `-- --test-threads=1`: the latter would take the only `--` cargo accepts, and
+# prevent `scripts/python-test.sh -- --ignored` (the reproductions of anomalies
+# are #[ignore]). One script at a time: the interruption cases read `is_running()`.
+RUST_TEST_THREADS=1 cargo test -p stokesforge-robustness "$@"
 
-# Console integration and headless CLI: same variables, same runtime.
-# The state (script console, lazy bridge) lives in `stokesforge-app-state`
-# since #263; the `stokesforge-app` shell relays the feature.
-cargo test -p stokesforge-app-state --features python "$@"
-cargo test -p stokesforge-app --features python "$@"
-cargo test -p stokesforge-cli --features python "$@"
+cargo test -p stokesforge-app-state "$@"
+cargo test -p stokesforge-app "$@"
+cargo test -p stokesforge-cli "$@"

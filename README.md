@@ -18,10 +18,9 @@ workspace at the root.
   (specifications, roadmaps, reports): history, not reference.
 - **`manual/`** — the user manual (mdBook), published at
   <https://askrzypczak.gitlab.io/stokesforge/> with each final release.
-- **`scripts/`** — vendoring of CPython, PyO3 configuration, assembly of the
+- **`scripts/`** — vendoring of uv, the test interpreter, assembly of the
   distributions in `dist/`.
-- **`vendor/`** — the frozen CPython interpreter (not versioned) and the
-  embedded fonts.
+- **`vendor/`** — uv (not versioned) and the embedded fonts.
 
 The old Python/Qt implementation was removed from this branch; it still exists
 under the `legacy-python` tag.
@@ -36,8 +35,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 `rust-toolchain.toml` pins the stable toolchain + `rustfmt`/`clippy`.
 
-The `python` feature (PyO3 bridge) is absent from `default`: the commands
-above do not compile it. Typst (scientific notation) is a hard dependency,
+There is no optional feature and no Python in the application: scripts run in a
+separate Python prepared by uv. Typst (scientific notation) is a hard dependency,
 always compiled. See
 [`docs/architecture.md`](docs/architecture.md#features).
 

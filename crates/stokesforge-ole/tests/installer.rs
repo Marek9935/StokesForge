@@ -122,7 +122,7 @@ fn the_distribution_script_and_the_ci_carry_the_executable() {
     let dist = read("scripts/app-dist-windows.sh");
     assert!(dist.contains("cargo build --locked -p stokesforge-ole --release"));
     assert!(dist.contains("target/release/stokesforge-ole.exe"));
-    assert!(dist.contains("selftest.exe stokesforge-ole.exe \"$DLL\""));
+    assert!(dist.contains("stokesforge-app.exe stokesforge-ole.exe LICENSE"));
     assert!(dist.contains("/reg:64") && dist.contains("/reg:32"));
     // Registered after the installation, absent after the uninstallation.
     assert!(dist.contains("missing from the $view-bit registry view"));
@@ -131,7 +131,7 @@ fn the_distribution_script_and_the_ci_carry_the_executable() {
     let windows_job = ci
         .split("  test-windows:")
         .nth(1)
-        .and_then(|rest| rest.split("  test-python-windows:").next())
+        .and_then(|rest| rest.split("  dist-windows:").next())
         .expect("test-windows job");
     assert!(windows_job.contains("-p stokesforge-ole"));
 }
