@@ -119,7 +119,7 @@ for column in pyst.children(sheet):
 
 ### Numeric columns as numpy arrays
 
-`pyst.column(handle)` returns the values of a numeric or date column as a numpy array of `float64`. The array shares the memory of the column: nothing is copied, so it is fast on large columns. In exchange, the array is **read-only**. To change values, make a new array (`data * 2`, `data.copy()`) and write it back.
+`pyst.column(handle)` returns the values of a numeric or date column as a numpy array of `float64`. The array is a copy of the column made at the time of the call (exactly the same numbers, including `nan`), so it is not changed by a later write: read the column again after writing. A column of ten million values takes 80 MB per read. The array is **read-only**. To change values, make a new array (`data * 2`, `data.copy()`) and write it back.
 
 Empty cells are `nan`. Dates are numbers: seconds since 1 January 1970 (POSIX time).
 

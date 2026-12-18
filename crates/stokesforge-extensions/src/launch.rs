@@ -93,6 +93,9 @@ pub struct Launcher {
     /// Keep what the log already holds (what uv wrote while preparing the
     /// environment) instead of emptying it.
     append_log: bool,
+    /// The child's stderr is the host's own (the CLI, where the user reads it in
+    /// the terminal) instead of the log file; no log is created then.
+    inherit_stderr: bool,
 }
 
 impl Launcher {
@@ -103,6 +106,7 @@ impl Launcher {
             args: Vec::new(),
             python: false,
             append_log: false,
+            inherit_stderr: false,
         }
     }
 
@@ -117,6 +121,27 @@ impl Launcher {
             .arg(file.as_os_str());
         launcher.python = true;
         launcher
+    }
+
+    /// The Python **script runner** of #639: `<python> -I -B -X utf8 <script>`,
+    /// no further argument. Same absolute-path rule, controlled environment and
+    /// death with the host as [`Launcher::python_child`]. `-X utf8` makes the
+    /// text the script reads and writes UTF-8 on every platform.
+    pub fn python_runner(python: impl Into<PathBuf>, script: &Path) -> Self {
+        let mut launcher = Launcher::new(python)
+            .arg("-I")
+            .arg("-B")
+            .arg("-X")
+            .arg("utf8")
+            .arg(script.as_os_str());
+        launcher.python = true;
+        launcher
+    }
+
+    /// The child's standard error is the host's own, not the log file.
+    pub fn inherit_stderr(mut self) -> Self {
+        self.inherit_stderr = true;
+        self
     }
 
     /// The log is appended to, not emptied: it already holds the output of uv.
@@ -170,24 +195,29 @@ pub enum LaunchError {
 }
 
 /// Starts the process with piped stdin/stdout and stderr in `log` (created,
-/// with its folder, and emptied).
+/// with its folder, and emptied), or inherited ([`Launcher::inherit_stderr`]:
+/// `log` is then not touched).
 pub fn start(launcher: &Launcher, log: &Path) -> Result<Channel, LaunchError> {
     let log_error = |source| LaunchError::Log {
         path: log.to_path_buf(),
         source,
     };
-    if let Some(folder) = log.parent() {
+    if let Some(folder) = log.parent().filter(|_| !launcher.inherit_stderr) {
         std::fs::create_dir_all(folder).map_err(log_error)?;
     }
-    let log_file = if launcher.append_log {
-        std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(log)
+    let log_file = if launcher.inherit_stderr {
+        None
     } else {
-        File::create(log)
-    }
-    .map_err(log_error)?;
+        let opened = if launcher.append_log {
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(log)
+        } else {
+            File::create(log)
+        };
+        Some(opened.map_err(log_error)?)
+    };
     if launcher.python && !launcher.program.is_absolute() {
         return Err(LaunchError::Spawn {
             program: launcher.program.clone(),
@@ -202,7 +232,7 @@ pub fn start(launcher: &Launcher, log: &Path) -> Result<Channel, LaunchError> {
         .args(&launcher.args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::from(log_file));
+        .stderr(log_file.map_or_else(Stdio::inherit, Stdio::from));
     if launcher.python {
         clean_environment(&mut command);
         #[cfg(target_os = "linux")]
@@ -284,6 +314,15 @@ fn die_with_parent(command: &mut Command) {
             Ok(())
         });
     }
+}
+
+/// Spawns a helper process (uv) so that it dies with the host, like a Python
+/// child: PDEATHSIG through the spawner thread on Linux, the job object on
+/// Windows (#641). The environment is the caller's.
+pub(crate) fn spawn_tied(mut command: Command) -> std::io::Result<Child> {
+    #[cfg(target_os = "linux")]
+    die_with_parent(&mut command);
+    spawn_python(command)
 }
 
 /// Spawns a Python child so that it dies with the host (see the module

@@ -1,19 +1,20 @@
 //! Battery 7: the Rust <-> Python boundary: type conversions, error
 //! propagation, and what crosses silently.
 //!
-//! Requires the `python` feature and the vendored interpreter (see
-//! `scripts/python-test.sh` for the three variables to set).
-#![cfg(feature = "python")]
+//! Scripts run in the Python process of the out-of-process engine (#639): see
+//! `script_bench` for the interpreter (`STOKESFORGE_SCRIPT_PYTHON`).
+
+#[macro_use]
+mod script_bench;
 
 use std::sync::OnceLock;
 use stokesforge_commands::Command;
 use stokesforge_core::{Column, ColumnType, ColumnValues, NodeId, Project, ValueBlock};
-use stokesforge_python::interpreter::EmbeddedPython;
-use stokesforge_script::ScriptEngine;
+use stokesforge_script::host::ScriptEngine;
 use stokesforge_session::{Session, SessionHandle};
 
-/// A single engine for the whole file: CPython starts only once per process,
-/// and a script's namespace persists from one run to the next (documented).
+/// A single engine for the whole file: the Python process starts only once, and
+/// a script's namespace persists from one run to the next (documented).
 struct Bench {
     _session: Session,
     handle: SessionHandle,
@@ -34,19 +35,31 @@ fn bench() -> &'static std::sync::Mutex<Bench> {
         let mut columns = Vec::new();
         for label in ["A", "B"] {
             columns.push(
-                p.add_column(sheet, None, Some(label), Column::from_f64(&[1.0, 2.0, 3.0, 4.0, 5.0]))
-                    .unwrap(),
+                p.add_column(
+                    sheet,
+                    None,
+                    Some(label),
+                    Column::from_f64(&[1.0, 2.0, 3.0, 4.0, 5.0]),
+                )
+                .unwrap(),
             );
         }
         // A mixed (text) column, for the type refusals.
-        columns.push(p.add_column(sheet, None, Some("T"), Column::new(ColumnType::Mixed)).unwrap());
+        columns.push(
+            p.add_column(sheet, None, Some("T"), Column::new(ColumnType::Mixed))
+                .unwrap(),
+        );
         let session = Session::spawn(p, None).unwrap();
         let handle = session.handle();
-        let python = EmbeddedPython::locate().expect(
-            "vendored interpreter not found: set STOKESFORGE_PYTHON_HOME (see scripts/python-test.sh)",
-        );
-        let engine = ScriptEngine::spawn(handle.clone(), python).expect("engine start");
-        std::sync::Mutex::new(Bench { _session: session, handle, engine, columns, sheet })
+        let engine =
+            ScriptEngine::spawn(handle.clone(), script_bench::launch()).expect("engine start");
+        std::sync::Mutex::new(Bench {
+            _session: session,
+            handle,
+            engine,
+            columns,
+            sheet,
+        })
     })
 }
 
@@ -108,6 +121,7 @@ fn reset() {
 
 #[test]
 fn b7_types_refused_by_set_column() {
+    skip_without_python!();
     reset();
     let cases: &[(&str, &str)] = &[
         ("a Python list", "[1.0, 2.0, 3.0, 4.0, 5.0]"),
@@ -152,6 +166,7 @@ fn b7_types_refused_by_set_column() {
 
 #[test]
 fn b7_byte_order_of_a_big_endian_array() {
+    skip_without_python!();
     // A '>f8' array has the right dtype "float64" but the opposite byte
     // order. If it passes the check, its bytes are reread as they are: silent
     // corruption.
@@ -180,6 +195,7 @@ fn b7_byte_order_of_a_big_endian_array() {
 
 #[test]
 fn b7_masked_array_loses_its_mask() {
+    skip_without_python!();
     reset();
     let src = "import numpy as np\n\
         h = pyst.resolve('[Book1]Sheet1!A')\n\
@@ -203,6 +219,7 @@ fn b7_masked_array_loses_its_mask() {
 
 #[test]
 fn b7_non_contiguous_arrays_are_read_correctly() {
+    skip_without_python!();
     reset();
     let src = "import numpy as np\n\
         h = pyst.resolve('[Book1]Sheet1!A')\n\
@@ -224,6 +241,7 @@ fn b7_non_contiguous_arrays_are_read_correctly() {
 
 #[test]
 fn b7_special_values_cross_faithfully() {
+    skip_without_python!();
     reset();
     let src = "import numpy as np\n\
         h = pyst.resolve('[Book1]Sheet1!A')\n\
@@ -247,14 +265,29 @@ fn b7_special_values_cross_faithfully() {
 }
 
 #[test]
-fn b7_zero_copy_view_points_at_the_model() {
+fn b7_column_is_a_bit_identical_read_only_copy() {
+    skip_without_python!();
     reset();
-    let src = "import numpy as np\n\
+    // The script runs in its own process: `column` is a copy of the model, not a
+    // view of it. Bit for bit (NaN payload, -0.0), and read-only.
+    let a = column_a();
+    {
+        let b = bench().lock().unwrap();
+        b.handle
+            .execute(Command::SetCells {
+                column: a,
+                start: 0,
+                values: ValueBlock::Float(vec![f64::NAN, -0.0, f64::INFINITY, 5e-324, 1.5]),
+                expected_version: None,
+            })
+            .unwrap();
+    }
+    let src = "import numpy as np, struct\n\
         h = pyst.resolve('[Book1]Sheet1!A')\n\
         v = pyst.column(h)\n\
-        print('writeable', v.flags.writeable, 'owndata', v.flags.owndata)\n\
-        print('base', type(v.base).__name__)\n\
-        print('values', list(v))\n\
+        print('writeable', v.flags.writeable)\n\
+        expected = np.array([float('nan'), -0.0, float('inf'), 5e-324, 1.5])\n\
+        print('identical', v.tobytes() == expected.tobytes())\n\
         try:\n    v[0] = 99.0\n    print('WRITE ACCEPTED')\n\
         except ValueError as e:\n    print('write refused')\n";
     let (out, _err, error) = run(src);
@@ -262,18 +295,20 @@ fn b7_zero_copy_view_points_at_the_model() {
     assert!(error.is_none(), "{error:?}");
     assert!(
         out.contains("writeable False"),
-        "the view is writable: {out}"
+        "the copy is writable: {out}"
     );
+    assert!(out.contains("identical True"), "the copy differs: {out}");
     assert!(out.contains("write refused"), "{out}");
     assert!(
         !values_of(column_a()).contains(&99.0),
-        "the model was modified through the read-only view"
+        "the model was modified through the read-only copy"
     );
     reset();
 }
 
 #[test]
 fn b7_view_kept_during_a_write_does_not_corrupt() {
+    skip_without_python!();
     // Documented contract: the view stays on the old buffer (stale snapshot),
     // NEVER an invalid access. It is checked on a big buffer, so that the
     // reallocation is certain if it happens.
@@ -300,6 +335,7 @@ fn b7_view_kept_during_a_write_does_not_corrupt() {
 
 #[test]
 fn b7_host_errors_become_the_three_announced_exceptions() {
+    skip_without_python!();
     let src = "import numpy as np\n\
         def attempt(f):\n\
         \x20   try:\n\
@@ -328,10 +364,11 @@ fn b7_host_errors_become_the_three_announced_exceptions() {
 
 #[test]
 fn b7_handle_is_opaque_and_cannot_be_forged() {
+    skip_without_python!();
     let src = "\
         h = pyst.resolve('[Book1]Sheet1!A')\n\
         print('repr', repr(h))\n\
-        print('attributes', [a for a in dir(h) if not a.startswith('__')])\n\
+        print('attributes', [a for a in dir(h) if not a.startswith('_')])\n\
         try:\n    pyst.Handle()\n    print('CONSTRUCTIBLE')\n\
         except TypeError:\n    print('not constructible')\n\
         import pickle\n\
@@ -352,6 +389,7 @@ fn b7_handle_is_opaque_and_cannot_be_forged() {
 
 #[test]
 fn b7_surface_unusable_from_a_python_thread() {
+    skip_without_python!();
     let src = "import threading\n\
         result = []\n\
         def work():\n\
@@ -374,6 +412,7 @@ fn b7_surface_unusable_from_a_python_thread() {
 
 #[test]
 fn b7_undo_from_python_is_the_hosts_stack() {
+    skip_without_python!();
     reset();
     let src = "import numpy as np\n\
         h = pyst.resolve('[Book1]Sheet1!A')\n\
@@ -395,6 +434,7 @@ fn b7_undo_from_python_is_the_hosts_stack() {
 
 #[test]
 fn b7_source_with_nul_byte_and_unicode() {
+    skip_without_python!();
     let (out, _err, error) = run("print('\u{e9}\u{1f980}')");
     assert!(error.is_none(), "{error:?}");
     assert_eq!(out.trim(), "é🦀");
@@ -417,6 +457,7 @@ fn b7_source_with_nul_byte_and_unicode() {
 
 #[test]
 fn b7_python_exception_comes_back_with_its_trace() {
+    skip_without_python!();
     let (_out, _err, error) = run("def f():\n    raise ValueError('boum')\nf()\n");
     let e = error.expect("an exception must come back");
     assert!(e.contains("ValueError"), "{e}");
@@ -426,6 +467,7 @@ fn b7_python_exception_comes_back_with_its_trace() {
 
 #[test]
 fn b7_deep_recursion_on_the_python_side() {
+    skip_without_python!();
     let (_out, _err, error) = run("def f(n):\n    return f(n+1)\ntry:\n    f(0)\nexcept RecursionError:\n    print('RecursionError')\n");
     assert!(
         error.is_none(),
@@ -435,6 +477,7 @@ fn b7_deep_recursion_on_the_python_side() {
 
 #[test]
 fn b7_massive_output_does_not_blow_up_the_capture() {
+    skip_without_python!();
     let (out, _err, error) = run("for i in range(20000):\n    print('x' * 40)\n");
     assert!(error.is_none(), "{error:?}");
     println!("captured output: {} bytes", out.len());
@@ -443,6 +486,7 @@ fn b7_massive_output_does_not_blow_up_the_capture() {
 
 #[test]
 fn b7_mixed_write_and_numpy_cap_preserve_the_distinctions() {
+    skip_without_python!();
     let (_, _, error) = run(r#"
 import math, numpy as np
 sheet = pyst.resolve('[Book1]Sheet1')

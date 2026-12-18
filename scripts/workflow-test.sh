@@ -167,17 +167,12 @@ for rel in "--dry-run --release 2" "--dry-run 2 --release" "--release --dry-run 
     echo "$rout" | grep -q 'would build: env SF_CARGO_QUEUE=off cargo build --release' || fail "try $rel build: $rout"
     echo "$rout" | grep -q "would run: $tmp/_stokesforge/feature2/target/release/stokesforge-app" || fail "try $rel run: $rout"
 done
-# --python (#549): the python feature, the PyO3 config, the rpath and the embedded home; absent, none of them.
-echo "$out" | grep -q -- '--features python' && fail "try dry-run builds python without --python"
-if "$here/try.sh" --dry-run --python 2 > /dev/null 2> "$tmp/err"; then fail "try --python accepted a checkout without the interpreter"; fi
-grep -q 'python-vendor.sh' "$tmp/err" || fail "try --python message: $(cat "$tmp/err")"
-mkdir -p "$main/vendor/python/extracted/python/bin"; : > "$main/vendor/python/extracted/python/bin/python3"
-chmod +x "$main/vendor/python/extracted/python/bin/python3"
-pout="$("$here/try.sh" --dry-run --python 2)" || fail "try --python failed"
-echo "$pout" | grep -q 'would build: env SF_CARGO_QUEUE=off PYO3_CONFIG_FILE=.*RUSTFLAGS=.*rpath.* cargo build -p stokesforge-app --features python' || fail "try --python build: $pout"
-echo "$pout" | grep -q "STOKESFORGE_PYTHON_HOME=$tmp/_stokesforge/feature2/vendor/python/extracted/python" || fail "try --python home: $pout"
-echo "$pout" | grep -q "would link $tmp/_stokesforge/feature2/vendor/python/extracted -> $main/vendor/python/extracted" || fail "try --python link: $pout"
-[ ! -e "$tmp/_stokesforge/feature2/vendor/python/extracted" ] || fail "try --python dry-run linked"
+# --python (#549) has no effect since #639: accepted, same build, no python feature, no interpreter link.
+echo "$out" | grep -q -- '--features python' && fail "try dry-run builds python"
+pout="$("$here/try.sh" --dry-run --python 2 2> "$tmp/err")" || fail "try --python failed"
+echo "$pout" | grep -q -- '--features' && fail "try --python still passes features: $pout"
+echo "$pout" | grep -q 'PYO3_CONFIG_FILE\|STOKESFORGE_PYTHON_HOME' && fail "try --python still sets the PyO3 environment: $pout"
+grep -q 'no effect' "$tmp/err" || fail "try --python note: $(cat "$tmp/err")"
 rm -rf "$main/vendor"
 if "$here/try.sh" --dry-run 99 2> "$tmp/err"; then fail "try.sh 99 should fail"; fi
 grep -q 'try.sh main' "$tmp/err" || fail "try.sh 99 message"
@@ -1630,6 +1625,8 @@ chmod +x "$fc/cargo"
 tas="$tmp/tasb"; mkdir -p "$tas/scripts"
 cp "$here/test-all.sh" "$here/python3-fallback.sh" "$tas/scripts/"
 printf 'import os, sys\nsys.exit(1 if os.environ.get("FAKE_RED") == "french" else 0)\n' > "$tas/scripts/french-guard.py"
+# test-all.sh sources the test-interpreter script (#639): a stub, no uv here.
+printf '#!/usr/bin/env bash\nexport STOKESFORGE_REQUIRE_PYTHON=1\n' > "$tas/scripts/python-env.sh"
 git init -q -b main "$tas"; git -C "$tas" config user.name t; git -C "$tas" config user.email t@t
 git -C "$tas" add scripts; git -C "$tas" commit -q -m init
 ta() { : > "$tmp/fake.log"; PATH="$fc:$PATH" FAKE_LOG="$tmp/fake.log" "$tas/scripts/test-all.sh" "$@" > /dev/null 2>&1; }

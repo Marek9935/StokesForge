@@ -282,8 +282,10 @@ action-restore-window = Restore “{ $title }”
     .hint = Shows all windows again
 action-detach-project-manager = Detach Project Manager
     .hint = Moves the Project Manager to its own window
+    .disabled = Not available while a column is being picked
 action-reattach-project-manager = Reattach Project Manager
     .hint = Puts the Project Manager back in the main window
+    .disabled = Not available while a column is being picked
 
 action-cut = Cut
 action-copy = Copy
@@ -879,15 +881,14 @@ error-export-emf-too-large = The vector picture of the graph is too large (more 
 
 # Scripts
 error-script-thread = Could not start the script engine: { $detail }
-error-script-install = Could not set up the pyst module: { $detail }
 error-script-read-file = Could not read the script file { $path }: { $cause }
 error-script-busy = A script is already running
 error-script-stopped = The script engine has stopped. Run the script again
-error-python-home = Python was not found in { $path }
-error-python-init = Could not start Python: { $detail }
-error-python-trace =
-    Python error:
-    { $trace }
+error-script-runner-files = Could not write the files the script runner needs: { $cause }
+error-script-log = The log file of the Python that runs scripts could not be created: { $cause }
+error-script-launch = Python could not be started for scripts: { $cause }
+error-script-startup = Python did not start properly for scripts: { $detail }
+error-script-process-ended = Python stopped during the script, so its changes were undone. Run the script again to start a new Python
 
 ## Graph properties and export (#43)
 ##
@@ -1498,7 +1499,6 @@ note-deleted = This note was deleted
 
 # Script console
 script-title = Python Script
-script-unavailable = — Not available in this build
 script-run = Run
 script-stop = Stop
 script-running = Running…
@@ -1673,14 +1673,18 @@ history-plot-update-base = Update Base
 panel-expand = Expand the panel
 panel-collapse = Collapse the panel
 panel-detach = Detach into a separate window
+    .disabled = Not available while a column is being picked
 panel-reattach = Reattach to the main window
+    .disabled = Not available while a column is being picked
 window-header-show-workbook = Show the workbook contents
 window-header-hide-workbook = Hide the workbook contents
 window-header-show-graph = Show the graph contents
 window-header-hide-graph = Hide the graph contents
 window-header-close = Close the window
 window-header-detach = Detach into a separate window
+    .disabled = Not available while a column is being picked
 window-header-reattach = Reattach to the main window
+    .disabled = Not available while a column is being picked
 window-header-maximize = Maximize the window
 
 history-macro-paste-objects = Paste Objects
@@ -1944,8 +1948,24 @@ analysis-series-next = Next series
 analysis-series-position = Series { $current } of { $total }
 analysis-field-reference = Reference column
 analysis-field-response = Instrument response
-analysis-field-choose-column = Choose a column
 analysis-field-no-candidate = No other Y column in this workbook
+analysis-pick-refused-not-found = No such column in the project
+analysis-pick-refused-not-column = This is not a column
+analysis-pick-refused-not-y = Only a Y column can be used, not an X or another role
+analysis-pick-refused-text = This column holds text, not numbers
+analysis-pick-refused-empty = This column is empty
+analysis-pick-refused-series = This column is one of the analysed series
+analysis-pick-refused-own-output = This column is a result of this calculation: it would read itself
+analysis-pick-refused-analysis-data = This column is a stored copy of the analysis data
+analysis-field-path-hint = Type a column path such as [Book2]Sheet1!B
+analysis-pick-button = Pick in Workbook
+    .hint = Hides this window so that you can click a column in any workbook
+analysis-pick-prompt-reference = Reference column: select a column in any workbook
+analysis-pick-prompt-response = Instrument response: select a column in any workbook
+analysis-pick-selected = Selected: { $name }
+analysis-pick-use = Use This Column
+    .disabled = Select a column first
+analysis-pick-escape = Press Esc to cancel
 analysis-field-auto = auto
 analysis-field-to = to
 analysis-field-range = Range
@@ -2169,9 +2189,8 @@ error-import-create-book = { $name }: the workbook could not be created
 error-import-create-sheet = { $name }: the sheet could not be created
 error-plot-no-y = No Y column selected. Select a Y column to plot
 error-add-no-y = No Y column selected. Select a Y column to add
-error-script-unavailable = Scripts are not available in this build of StokesForge
 error-script-running = A script is already running
-error-script-no-python = Python was not found. Set STOKESFORGE_PYTHON_HOME or reinstall StokesForge
+error-script-no-python = Python could not be prepared for scripts. Its log has the details: { $log }
 status-script-running = Running script…
 error-script-start = Could not start the script: { $cause }
 status-script-interrupted = Script interrupted
@@ -2313,7 +2332,6 @@ disabled-add-file-first = Add a file first
 disabled-no-readable-file = None of these files can be read
 disabled-import-no-active-book = Bring a workbook to the front first
 disabled-script-running = Wait for the script to finish
-disabled-script-unavailable = Python is not available in this build
 disabled-script-not-running = No script is running
 disabled-color-invalid = Enter a valid color first
 disabled-gradient-min-colors = A gradient needs at least two colors

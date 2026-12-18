@@ -4109,11 +4109,11 @@ class TestCiWindows(CiBase):
     def test_windows_pending_or_missing_is_not_green(self):
         self.jobs(**{"test_windows": "RUNNING"})
         self.assertEqual(self.poll()["verdict"], "pending")
-        self.jobs(**{"test_python_windows": None})
+        self.jobs(**{"dist_windows": None})
         self.assertEqual(self.poll()["verdict"], "pending")
 
     def test_windows_jobs_are_in_the_blocking_list_and_no_github_read_remains(self):
-        for j in ("test-windows", "test-python-windows", "dist-windows"):
+        for j in ("test-windows", "dist-windows"):
             self.assertIn(j, suivi.CI_JOBS)
         for gone in ("ci_windows_verdict", "ci_github_runs", "CI_WINDOWS_JOBS", "GITHUB_API"):
             self.assertFalse(hasattr(suivi, gone), gone)

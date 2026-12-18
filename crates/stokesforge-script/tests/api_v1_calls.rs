@@ -1,17 +1,15 @@
 //! Freezing the `pyst` API (#331, batch 1): English parameters, `redo`, `save` /
 //! `save_as`, `export_graph` and `analysis.readiness`.
-#![cfg(feature = "python")]
+mod common;
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use stokesforge_core::{Column, NodeId, Project};
-use stokesforge_python::interpreter::{self, EmbeddedPython};
-use stokesforge_script::{ScriptEngine, ScriptOutcome};
+use stokesforge_script::ScriptOutcome;
 use stokesforge_session::{Session, SessionHandle};
 
 struct Bench {
-    engine: Arc<ScriptEngine>,
+    engine: Arc<common::HostEngine>,
     session: SessionHandle,
     _actor: Session,
     a: NodeId,
@@ -30,13 +28,7 @@ fn bench() -> Bench {
         .unwrap();
     let actor = Session::spawn(project, None).unwrap();
     let session = actor.handle();
-    let prefix = std::env::var_os(interpreter::HOME_ENV)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../vendor/python/extracted/python")
-        });
-    let engine =
-        Arc::new(ScriptEngine::spawn(session.clone(), EmbeddedPython::with_home(prefix)).unwrap());
+    let engine = Arc::new(common::host_engine(session.clone()));
     Bench {
         engine,
         session,

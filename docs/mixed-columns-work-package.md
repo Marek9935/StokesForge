@@ -29,7 +29,7 @@ The need comes from a real import. A column of measurements holding
 
 The constraint that guided the design: **minimize breakage**. The `.stf`
 format already written, the existing commands, the rendering that assumes a homogeneous column,
-and the zero-copy numpy view of the Python bridge all had to survive.
+and the numpy array a script reads (a read-only copy of the column) all had to survive.
 
 ## What is in place
 
@@ -106,9 +106,8 @@ generic), and nothing was "fixed" that was merely a documented cap.
 ### Test side
 
 The test gaps listed at the close of the work package are filled, except one —
-the `python` feature, which stayed **unverified** (see the dedicated note after the
-table, not a code problem but a network access problem in the sandbox that
-handled this task). The detail, kept for the record:
+the Python scripts, which stayed **unverified** (see the dedicated note after the
+table). The detail, kept for the record:
 
 | Where | What was missing | State |
 |---|---|---|
@@ -118,26 +117,15 @@ handled this task). The detail, kept for the record:
 | `memory_pinning` | no scenario with a mixed column; `mixed_buffer_bytes` is an estimate modeled on `text_buffer_bytes`, not tested | **filled** — scenario 8: a deleted mixed column stays retained as long as its entry is on the stack then is released on eviction (same pattern as scenario 6), and `History::retained_bytes()` matches exactly the estimate of `mixed_buffer_bytes`, recomputed independently in the test |
 | `b10` (version counter) | no mixed case | **filled** — the tolerant input that promotes a column, then a second input on an already mixed column, both advance the counter |
 | `b2` (persistence) | the mixed case lives in `roundtrip.rs`, not in the battery | **filled** — added to `b2_round_trip_preserves_everything`, which already compares type/meta/version/cells node by node |
-| `python` feature | **not compiled by default, hence unverified.** `float_values()` returns `None` for a mixed column, which *should* give the expected refusal on the `pyst` side, but no test exercises it. To run with `scripts/python-test.sh` | **still open** — see the dedicated note below |
+| Python scripts | `float_values()` returns `None` for a mixed column, which *should* give the expected refusal on the `pyst` side, but no test was seen to exercise it | **open at the time** — see the note below |
 | `typst` feature (removed since: Typst is a firm dependency, issue #29) | not compiled either. No code under `typst` touches columns (checked), so the risk is low — but not zero | **verified** — `cargo build`/`cargo test` with `--features typst` on `stokesforge-render`, `stokesforge-render-svg` and `stokesforge-render-egui` all pass, with no code change required: confirms that nothing under `typst` touches columns |
 
-**Note on the `python` feature.** `scripts/python-test.sh` requires an embedded
-CPython interpreter that `scripts/python-vendor.sh` downloads
-(`vendor/python/lock.env`: CPython 3.12.14, ~90 MB, plus a pinned numpy wheel).
-The sandbox that handled this task has network access to
-`github.com` (checked with a simple `curl`), but the throughput to
-`objects.githubusercontent.com` (where GitHub redirects the download of the
-release archive) was around 100 to 150 KB/s — the archive alone
-did not finish downloading after several minutes, and the script fails if
-interrupted halfway (no resume: it rewrites `$ARCHIVE.part` from
-scratch). The missing test (`float_values()` returns `None` for a mixed
-column → `pyst.column`/`pyst.set_column` must refuse it while naming the right
-type, like the two other refusals already covered for `Text`) **could therefore not
-be written or run under this feature in this task.** The code concerned
-(`stokesforge-python`/`stokesforge-script`) has not changed since the close of the
-work package; nothing points to a correctness problem, only a coverage gap that
-remains to be filled as soon as an environment with enough network throughput
-(or the interpreter already vendored) is available.
+**Note on the Python side.** The `python` feature no longer exists (#639): the
+console runs in a separate Python process and `pyst.column` is a read-only copy.
+That the refusal of a mixed column (`float_values()` returns `None` → `pyst.column`
+and `pyst.set_column` refuse it, naming the type) is exercised by a Python test
+was never checked here: it belongs to the scripts' test files
+([`python-and-scripting.md`](python-and-scripting.md)).
 
 ### Feature side
 
@@ -164,7 +152,7 @@ remains to be filled as soon as an environment with enough network throughput
 
 - **`Mixed` is a fourth type, not an overhaul of the other three.** Making
   every column a `Vec<MixedCell>` would cost 32 bytes per row instead of 8
-  and would remove the contiguous buffer on which the zero-copy numpy view and the
+  and would remove the contiguous buffer on which the numeric read a script gets and the
   zero-copy resolution depend.
 - **`FORMAT_VERSION` does not move.** The addition is additive and the degradation of
   an earlier reader is tested. Incrementing would have made *all* following files

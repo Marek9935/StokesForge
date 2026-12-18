@@ -36,6 +36,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
+use crate::environment::Cancel;
 use crate::frame::{read_message, write_message, FrameError};
 use crate::handshake::{expect_child_hello, PROTOCOL};
 use crate::launch::{self, LaunchError, Launcher};
@@ -252,6 +253,8 @@ struct Shared {
     child: Mutex<Option<Child>>,
     pid: AtomicU32,
     wake: Wake,
+    /// Raised by `stop`: ends the preparation of a deferred start (uv).
+    cancel: Cancel,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -276,6 +279,7 @@ impl Shared {
             child: Mutex::new(child),
             pid: AtomicU32::new(pid),
             wake,
+            cancel: Cancel::default(),
         })
     }
 
@@ -349,13 +353,14 @@ impl Host {
     /// prevents the start.
     pub fn start_deferred<F>(wake: Wake, prepare: F) -> Host
     where
-        F: FnOnce() -> Result<(Launcher, PathBuf), String> + Send + 'static,
+        F: FnOnce(&Cancel) -> Result<(Launcher, PathBuf), String> + Send + 'static,
     {
         let shared = Shared::new(None, wake);
         let thread_shared = Arc::clone(&shared);
         std::thread::spawn(move || {
             let shared = thread_shared;
-            let prepared = catch_unwind(AssertUnwindSafe(prepare))
+            let cancel = shared.cancel.clone();
+            let prepared = catch_unwind(AssertUnwindSafe(|| prepare(&cancel)))
                 .unwrap_or_else(|_| Err("internal error while preparing the environment".into()));
             let (launcher, log) = match prepared {
                 Ok(ready) => ready,
@@ -451,6 +456,9 @@ impl Host {
     /// Kills the process now and reaps it. Pending jobs are dropped (a commit
     /// pending at Stop writes nothing). Idempotent.
     pub fn stop(&self) {
+        // First: a preparation still running (uv building the environment) is
+        // killed by its own thread within a few tens of milliseconds.
+        self.shared.cancel.cancel();
         {
             let mut state = lock(&self.shared.state);
             state.stopping = true;

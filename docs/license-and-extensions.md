@@ -53,7 +53,7 @@ permission goes through a lawyer.
 ## Extensions as separate processes (#616)
 
 An extension of #616 is a Python file that StokesForge runs in a **process of its
-own** (a Python child run by a uv-managed Python, crate `stokesforge-extensions`, #638),
+own** (a Python child run by a uv-managed Python, crate `stokesforge-extensions`, #638; the console and the script files run the same way since #639),
 which talks to the application over a framed protocol on its standard streams:
 columns go in as numbers, values come out, and nothing names a project node.
 The boundary exists for robustness (a crash or an endless loop costs one
@@ -63,7 +63,7 @@ parties) is unchanged and is decided with a lawyer, not in code.
 
 ## Cargo metadata
 
-The workspace declares `GPL-3.0-or-later`; the twenty-two crates inherit
+The workspace declares `GPL-3.0-or-later`; the twenty-one crates inherit
 `license`. The text is `LICENSE`.
 
 The Apache-2.0 licenses of `vendor/winit` and MIT of
@@ -73,8 +73,7 @@ described in [`vendor/winit/STOKESFORGE.md`](../vendor/winit/STOKESFORGE.md).
 ## Third-party licenses and distribution
 
 The policy [`deny.toml`](../deny.toml) checks all platforms and Cargo
-features, including `python` and the test dependencies, without compiling the
-interpreter. The accepted licenses
+features, including the test dependencies, without compiling. The accepted licenses
 are explicit. MPL-2.0 (`option-ext` 0.2.0, and `colored` 2.2.0, pulled in only by the
 `egui_kittest` → `dify` interface tests and never shipped) and Ubuntu-font-1.0
 (`epaint_default_fonts` 0.36.2) are allowed only for these versions.
@@ -103,7 +102,6 @@ is automatic and blocking: it runs the check then generates the notices,
 kept as an artifact. It also exercises the refusal witnesses of
 `scripts/licenses-test.sh` (missing/stale notices, different Cargo lock,
 forbidden license).
-It does not replace the Python tests.
 
 [`scripts/licenses-rust.sh`](../scripts/licenses-rust.sh) produces the same
 report in CI and in the distributions. It adds the notices/copyrights
@@ -112,7 +110,7 @@ missing from the crates.io packages, kept in
 with their exact references and fingerprints. It refuses a different Cargo lock
 as long as these supplements have not been reread and updated.
 
-The three scripts `app-dist.sh`, `cli-dist.sh` and `pyhello-dist.sh` call
+The two scripts `app-dist.sh` and `cli-dist.sh` call
 [`scripts/licenses-dist.sh`](../scripts/licenses-dist.sh) after assembly.
 The tools must be installed before running them. The generation may
 consult the upstream sources to retrieve a text missing from the Cargo package.
@@ -127,22 +125,61 @@ Each distribution contains:
 - `licenses/winit/` and `licenses/smithay-clipboard/`, notices of the patches;
 - `licenses/liborigin/NOTICE`, the copyright lines of the ported Origin reader
   (see "Ported source code" below);
-- `licenses/python/`, PSF texts and history of CPython, notices of its
-  native libraries, provenance and text of the runtime actually shipped;
-- `licenses/numpy/`, all the texts shipped by the numpy wheel, including
-  those of its native components. The `.dist-info/licenses` also remain
-  in the runtime;
-- `licenses/scipy/LICENSE.txt`, the text of the scipy wheel, which includes the
-  licenses of its native components (OpenBLAS, libgfortran, libquadmath…).
+- `licenses/uv/`, only when the package carries the `uv` binary (`uv` or
+  `uv.exe` next to the application): `THIRD-PARTY-LICENSES.txt` (the crates
+  statically linked into uv), `LICENSE-MIT`, `LICENSE-APACHE` and `SOURCES.txt`
+  (where the source of uv and of its four MPL-2.0 crates is: the tag tarball
+  with its sha256, and each crate's upstream and crates.io page; MPL-2.0 asks
+  it of whoever distributes the binary) (#641);
+- `licenses/python/`, `licenses/numpy/`, `licenses/scipy/`, only when the package
+  carries `python-dist/` (the base set, below): the CPython `LICENSE.txt` read
+  from the shipped archive and the notices of the native libraries of
+  python-build-standalone (`vendor/uv/python-licenses-{linux,windows}/`, from the
+  `python/licenses/` of the full archive of the pinned release; see its
+  `README.md`), all the texts of the numpy wheel's `.dist-info/licenses`, and the
+  scipy wheel's `LICENSE.txt` (native OpenBLAS, libgfortran, libquadmath…)
+  (`scripts/licenses-python-dist.sh`, refused when the Python lock moved).
 
-The native notices of Python come from the complete archive matching the
-lock, are versioned and their update is described in
-[`vendor/python/licenses-linux/README.md`](../vendor/python/licenses-linux/README.md)
-(Windows, #332: [`licenses-windows/`](../vendor/python/licenses-windows/README.md),
-notices derived from those of Linux until the complete Windows archive is
-cross-checked, which its README states).
-The packaging refuses a set of notices that no longer matches the lock, or
-a runtime without the texts of CPython, numpy and scipy. A delivery must also
+### uv notices (#641)
+
+uv is MIT OR Apache-2.0, but its binary links about 500 crates whose notices
+must travel with it. They are committed in
+[`vendor/uv/licenses-linux/`](../vendor/uv/licenses-linux/) and
+`licenses-windows/` (the crate set differs by target), generated by
+[`scripts/uv-licenses.sh`](../scripts/uv-licenses.sh) from the GitHub source
+tarball of the pinned tag (sha256 `UV_SOURCE_SHA256` in `vendor/uv/lock.env`),
+with the pinned cargo-about, the policy [`scripts/uv-about.toml`](../scripts/uv-about.toml)
+and the template `scripts/uv-licenses.hbs`. The policy accepts MPL-2.0
+(`priority-queue`, `astral-pubgrub`, `astral-version-ranges`, `option-ext`),
+CC0-1.0 (`tiny-keccak`) and CDLA-Permissive-2.0 (`webpki-root-certs`): they
+are outside `deny.toml`, which does not see uv's Cargo graph, and apply to uv's
+binary only. `versions.env` records the uv version, source hash and triple the
+notices belong to; [`scripts/licenses-uv.sh`](../scripts/licenses-uv.sh)
+(called by `licenses-dist.sh`) refuses a package whose notices differ from the
+lock.
+
+At every uv pin change: update `UV_VERSION`, the archive sha256 values and
+`UV_SOURCE_SHA256` in `vendor/uv/lock.env`, run `scripts/uv-licenses.sh`
+(needs network), review the licenses of the new crates against
+`scripts/uv-about.toml`, commit the result.
+
+**What ships (#639, #641).** The program links no Python. Each package carries
+next to the program `uv` and `python-dist/`: the python-build-standalone
+`install_only_stripped` archive of CPython (PSF license), and the numpy (BSD-3
+and its bundled components) and scipy (BSD-3 and its bundled components, OpenBLAS,
+libgfortran…) wheels, unmodified, so the default case works offline. A package
+built without them (a development build) downloads the same files at first use.
+The wheels and the archive are redistributed as upstream published them, with
+their license texts delivered as listed above; the corresponding sources are the
+upstream ones (CPython and python-build-standalone on GitHub, numpy and scipy on
+PyPI and GitHub, at the versions pinned in `vendor/uv/lock.env`).
+
+**Windows runtime (#641).** The executables are built with the C runtime
+linked statically, so no Visual C++ redistributable is shipped: uv.exe is built
+that way upstream, the Python archive carries its own `vcruntime140*.dll` and
+the numpy wheel its `msvcp140`, under their own terms.
+
+A delivery must also
 provide the corresponding sources according to the applicable licenses; the
 notices file is not a source archive.
 

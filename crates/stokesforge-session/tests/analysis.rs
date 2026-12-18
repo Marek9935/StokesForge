@@ -2257,3 +2257,116 @@ fn recalculate_fills_the_values_of_an_up_to_date_calculation_without_values() {
     assert!((slope(&after, id) - 1.0).abs() < 1e-9 || slope(&after, id).is_finite());
     assert!(!after.tree.calculation(id).unwrap().results.is_empty());
 }
+
+/// #630: an instrument response read from another workbook and folder is an
+/// input like any other: editing it recalculates the reconvolution that reads it.
+#[test]
+fn editing_a_response_in_another_workbook_recalculates_the_reconvolution() {
+    use stokesforge_analysis::deconv::ReconvSpec;
+    use stokesforge_core::AuxRef;
+    let step = 0.05;
+    let xs: Vec<f64> = (0..400).map(|i| f64::from(i) * step).collect();
+    let pulse = |centre: f64| -> Vec<f64> {
+        xs.iter()
+            .map(|t| (-(t - centre).powi(2) / (2.0 * 0.1 * 0.1)).exp())
+            .collect()
+    };
+    let h: Vec<f64> = {
+        let p = pulse(1.0);
+        let sum: f64 = p.iter().sum();
+        p.iter().map(|v| v / sum).collect()
+    };
+    let u: Vec<f64> = xs.iter().map(|t| 50.0 * (-t / 1.5).exp()).collect();
+    let signal: Vec<f64> = (0..xs.len())
+        .map(|k| (0..=k).map(|j| h[j] * u[k - j]).sum::<f64>())
+        .collect();
+    // The signal in Book1, the response in the folder Lab, workbook Other.
+    let mut project = Project::new("Demo").unwrap();
+    let root = project.root();
+    project.add_workbook(root, Some("Book1")).unwrap();
+    let sheet = project.resolve_path("[Book1]Sheet1").unwrap();
+    let x = project
+        .add_column(sheet, None, Some("X"), Column::from_f64(&xs))
+        .unwrap();
+    let y = project
+        .add_column(sheet, None, Some("Y"), Column::from_f64(&signal))
+        .unwrap();
+    let lab = project.add_folder(root, "Lab").unwrap();
+    project.add_workbook(lab, Some("Other")).unwrap();
+    let other = project.resolve_path("/Lab/[Other]Sheet1").unwrap();
+    let irf_x = project
+        .add_column(other, None, Some("X"), Column::from_f64(&xs))
+        .unwrap();
+    let irf = project
+        .add_column(other, None, Some("Y"), Column::from_f64(&pulse(1.0)))
+        .unwrap();
+    let session = Session::spawn_with_recalc(project, None, FormulaRecalc::Targeted).unwrap();
+    let handle = session.handle();
+
+    let op = Operation::Reconvolution {
+        spec: ReconvSpec {
+            components: 1,
+            params: vec![],
+            shift_initial: 0.0,
+            fit_shift: false,
+            window: None,
+        },
+        residuals: false,
+    };
+    let series = vec![SeriesRef {
+        x: Some(x),
+        y,
+        sigma: None,
+    }];
+    let aux = AuxRef {
+        x: Some(irf_x),
+        y: irf,
+    };
+    let snapshot = handle.snapshot().unwrap();
+    let computed = compute(&snapshot.tree, &op, &series, Some(&aux)).unwrap();
+    let outputs = computed
+        .columns
+        .iter()
+        .map(|c| OutputDraft {
+            series: c.series,
+            key: c.key.clone(),
+            index: c.index,
+            meta: ColumnMeta::default(),
+            data: c.data.clone(),
+        })
+        .collect();
+    handle
+        .execute(Command::AddCalculation {
+            draft: CalculationDraft {
+                operation: op.clone(),
+                series: series.clone(),
+                aux: Some(aux.clone()),
+                outputs,
+                results: computed.results,
+                auto_recalc: true,
+                low_r2_dialog: true,
+            },
+        })
+        .unwrap();
+    let id = *handle
+        .snapshot()
+        .unwrap()
+        .tree
+        .calculations()
+        .keys()
+        .max()
+        .unwrap();
+    let fit_of = |snapshot: &Snapshot| fit_column(snapshot, id);
+    let before = fit_of(&handle.snapshot().unwrap());
+
+    // A response shifted by half a unit changes the reconvolution.
+    handle.execute(enter(irf, &pulse(1.5))).unwrap();
+    let after = handle.snapshot().unwrap();
+    let fresh = compute(&after.tree, &op, &series, Some(&aux)).unwrap();
+    let fresh_fit = &fresh.columns.iter().find(|c| c.key == "fit").unwrap().data;
+    assert!(
+        !same_numbers(&before, &fit_of(&after)),
+        "the output follows the response of the other workbook"
+    );
+    assert!(same_numbers(fresh_fit, &fit_of(&after)));
+}

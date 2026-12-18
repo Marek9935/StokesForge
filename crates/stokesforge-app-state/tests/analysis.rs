@@ -440,7 +440,7 @@ fn reference_candidates_exclude_the_processed_series_and_pair_their_x() {
         )
         .unwrap();
     let tree = f.project.tree();
-    let candidates = aux_candidates(tree, &series(&f));
+    let candidates = aux_candidates(tree, &series(&f), None);
     assert_eq!(candidates.len(), 1);
     assert_eq!(candidates[0].0, other);
     assert!(candidates[0].1.contains('C'), "{}", candidates[0].1);
@@ -943,4 +943,150 @@ fn a_stored_fit_with_an_out_of_range_number_reopens_refused() {
         assert!(form.model_field_issue().is_some(), "{formula}");
         assert!(form.draft(project.tree()).is_err(), "{formula}");
     }
+}
+
+/// A project with the analysed series in `Book/Sheet1` (root folder) and, in the
+/// folder `Lab`, a workbook `Other` whose sheet holds an X `A` then a Y `B`.
+struct Wide {
+    f: Fixture,
+    other_x: NodeId,
+    other_y: NodeId,
+}
+
+fn wide() -> Wide {
+    let mut f = fixture();
+    let lab = f.project.add_folder(f.project.root(), "Lab").unwrap();
+    let book = f.project.add_workbook(lab, Some("Other")).unwrap();
+    let sheet = f.project.tree().children(book).unwrap()[0];
+    let other_x = f
+        .project
+        .add_column(sheet, None, Some("A"), Column::from_f64(&[0.0, 1.0, 2.0]))
+        .unwrap();
+    let other_y = f
+        .project
+        .add_column(sheet, None, Some("B"), Column::from_f64(&[5.0, 6.0, 7.0]))
+        .unwrap();
+    let role = |project: &mut Project, id, role| {
+        project
+            .set_column_meta(
+                id,
+                ColumnMeta {
+                    role,
+                    ..ColumnMeta::default()
+                },
+            )
+            .unwrap();
+    };
+    role(&mut f.project, other_x, stokesforge_core::ColumnRole::X);
+    role(&mut f.project, f.x, stokesforge_core::ColumnRole::X);
+    Wide {
+        f,
+        other_x,
+        other_y,
+    }
+}
+
+#[test]
+fn a_y_column_of_another_workbook_and_folder_is_accepted_with_its_own_x() {
+    use stokesforge_app_state::analysis::aux_pick_verdict;
+    let w = wide();
+    let tree = w.f.project.tree();
+    let aux = aux_pick_verdict(tree, &series(&w.f), None, w.other_y).unwrap();
+    assert_eq!(aux.y, w.other_y);
+    assert_eq!(aux.x, Some(w.other_x), "the X of its own sheet");
+}
+
+#[test]
+fn an_unfit_column_is_refused_with_its_own_reason() {
+    use stokesforge_app_state::analysis::{aux_pick_verdict, AuxRefusal};
+    use stokesforge_core::MixedCell;
+    let mut w = wide();
+    let sheet =
+        w.f.project
+            .tree()
+            .node(w.other_y)
+            .unwrap()
+            .parent()
+            .unwrap();
+    let text =
+        w.f.project
+            .add_column(
+                sheet,
+                None,
+                Some("T"),
+                Column::from_mixed(&[MixedCell::Text("a".into()), MixedCell::Text("b".into())]),
+            )
+            .unwrap();
+    let empty =
+        w.f.project
+            .add_column(sheet, None, Some("E"), Column::from_f64(&[f64::NAN; 3]))
+            .unwrap();
+    let tree = w.f.project.tree();
+    let verdict = |id| aux_pick_verdict(tree, &series(&w.f), None, id).unwrap_err();
+    assert_eq!(verdict(w.other_x), AuxRefusal::NotY);
+    assert_eq!(verdict(w.f.y), AuxRefusal::AnalysedSeries);
+    assert_eq!(verdict(text), AuxRefusal::NotNumeric);
+    assert_eq!(verdict(empty), AuxRefusal::Empty);
+    assert_eq!(verdict(sheet), AuxRefusal::NotAColumn);
+}
+
+#[test]
+fn a_typed_path_picks_a_column_of_any_workbook_or_says_why_not() {
+    use stokesforge_app_state::analysis::{aux_by_path, AuxRefusal};
+    let w = wide();
+    let tree = w.f.project.tree();
+    let by = |text: &str| aux_by_path(tree, &series(&w.f), None, text);
+    assert_eq!(by("/Lab/[Other]Sheet1!B").unwrap().y, w.other_y);
+    assert_eq!(by("[Other]Sheet1!B").unwrap().y, w.other_y);
+    assert_eq!(by("[Other]Sheet1!A").unwrap_err(), AuxRefusal::NotY);
+    assert_eq!(by("[Nowhere]Sheet1!B").unwrap_err(), AuxRefusal::NotFound);
+}
+
+#[test]
+fn the_label_of_a_reference_in_another_workbook_carries_its_book_and_sheet() {
+    use stokesforge_app_state::analysis::{aux_for, reference_label};
+    let mut w = wide();
+    let tree = w.f.project.tree();
+    let other = reference_label(tree, &aux_for(tree, w.other_y), &series(&w.f));
+    assert_eq!(
+        other, "/Lab/[Other]Sheet1!B",
+        "the folder differs: it is said"
+    );
+    // In the series' own workbook, the label stays the short one.
+    let sheet = tree.node(w.f.y).unwrap().parent().unwrap();
+    let same =
+        w.f.project
+            .add_column(sheet, None, Some("C"), Column::from_f64(&[1.0, 2.0]))
+            .unwrap();
+    let tree = w.f.project.tree();
+    assert_eq!(
+        reference_label(tree, &aux_for(tree, same), &series(&w.f)),
+        "C"
+    );
+    // Same folder, other workbook: no folder prefix.
+    let book2 =
+        w.f.project
+            .add_workbook(w.f.project.root(), Some("Book2"))
+            .unwrap();
+    let sheet2 = w.f.project.tree().children(book2).unwrap()[0];
+    let c2 =
+        w.f.project
+            .add_column(sheet2, None, Some("B"), Column::from_f64(&[1.0]))
+            .unwrap();
+    let tree = w.f.project.tree();
+    assert_eq!(
+        reference_label(tree, &aux_for(tree, c2), &series(&w.f)),
+        "[Book2]Sheet1!B"
+    );
+}
+
+#[test]
+fn the_drop_down_lists_the_series_workbook_only_and_without_unfit_columns() {
+    use stokesforge_app_state::analysis::aux_candidates;
+    let w = wide();
+    let tree = w.f.project.tree();
+    assert!(
+        aux_candidates(tree, &series(&w.f), None).is_empty(),
+        "the only Y column of the book is the series, the other workbook is not listed"
+    );
 }

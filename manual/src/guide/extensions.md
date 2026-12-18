@@ -82,5 +82,5 @@ def smooth(settings, y):
 - Without such a block, the extension gets numpy and scipy. With a block, numpy is always added: StokesForge needs it.
 - `requires-python` says which Python versions are accepted; leave it out for `>=3.12`.
 - Write the block as it is shown: the lines start with `# `, the first is exactly `# /// script` and the last is `# ///`. A file with two blocks, or a block that is never closed, does not start.
-- The first time an extension is opened (or after you change its list), StokesForge downloads Python and the packages, which needs an internet connection and can take a few minutes. The panel shows **Starting…** meanwhile. The next openings are immediate.
+- The first time an extension is opened (or after you change its list), StokesForge prepares its Python. Python, numpy and scipy come with StokesForge, so an extension that needs nothing else starts in a few seconds without an internet connection. A package named in the header of the extension, other than numpy and scipy, is downloaded once, which needs an internet connection and can take a few minutes. The panel shows **Starting…** meanwhile. The next openings are immediate.
 - If the download fails (no connection, a package name that does not exist), the panel stops; **Open Log** shows what the installer said.

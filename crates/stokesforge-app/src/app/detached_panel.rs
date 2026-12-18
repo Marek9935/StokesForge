@@ -254,6 +254,10 @@ impl StokesForgeApp {
         // The dialog is the application's: seen at once, not at the next root
         // pass.
         super::window_band::publish_dialog(&ctx, self.state.open_dialog());
+        // The pick mode (#630): Esc ends it, before any key reader.
+        if let Some(action) = self.pick_pass_start(&ctx) {
+            self.apply_pass_actions(&ctx, viewport, vec![action], Vec::new(), true);
+        }
         super::window_band::stop_keys(&ctx);
         super::shortcuts::refuse_quit_in_detached(&ctx);
         if kind == PanelKind::Project {
@@ -280,6 +284,7 @@ impl StokesForgeApp {
         }
         super::page_layout::note_field_focus(&ctx);
         super::window_band::paint(&ctx);
+        super::pick_mode::paint_frame(&ctx, &self.state);
     }
 
     /// Paints the panel with the function of the docked one and collects the
@@ -317,9 +322,6 @@ impl StokesForgeApp {
                 self.object_manager_body(ui, &ctx, active, own, Some(viewport));
             }
             PanelKind::Script => {
-                if !self.state.script_available() {
-                    ui.weak(tr!("script-unavailable"));
-                }
                 script_contents(ui, &ctx, &mut self.state, own);
             }
         });
@@ -922,19 +924,13 @@ mod tests {
 
     /// The console shows the output of a run started from its own window, and a
     /// run is refused while a macro of the main window is open, as for a script
-    /// (the script writes under an identity of its own). Python feature.
-    #[cfg(feature = "python")]
+    /// (the script writes under an identity of its own).
     #[test]
     fn a_command_typed_in_the_detached_console_runs_and_shows_its_output() {
-        use stokesforge_python::interpreter::{self, EmbeddedPython};
+        if !super::super::test_support::script_python() {
+            return;
+        }
         let mut bench = started(true);
-        let home = std::env::var_os(interpreter::HOME_ENV)
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| {
-                std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../vendor/python/extracted/python")
-            });
-        bench.app.state.set_python(EmbeddedPython::with_home(home));
         let console = bench.id_of(Window::Console);
         let run = egui::Event::Key {
             key: egui::Key::Enter,
@@ -986,21 +982,15 @@ mod tests {
 
     /// #552: **Run File…** in the detached console opens the picker, the answer
     /// runs the file and the output shows in that console, which also asks for
-    /// the console to be shown. Run Again then reruns it. Python feature.
+    /// the console to be shown. Run Again then reruns it.
     /// Witness: drop the picker's poll from the window's own pass and nothing runs.
-    #[cfg(feature = "python")]
     #[test]
     fn run_file_from_the_detached_console_runs_the_file_and_shows_its_output() {
         use stokesforge_app_state::file_picker::FilePicker;
-        use stokesforge_python::interpreter::{self, EmbeddedPython};
+        if !super::super::test_support::script_python() {
+            return;
+        }
         let mut bench = started(true);
-        let home = std::env::var_os(interpreter::HOME_ENV)
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| {
-                std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../vendor/python/extracted/python")
-            });
-        bench.app.state.set_python(EmbeddedPython::with_home(home));
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("detached_run.py");
         std::fs::write(&file, "print('file_out')\n").unwrap();

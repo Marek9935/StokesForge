@@ -697,3 +697,31 @@ pub(super) mod bench {
         output.viewport_output[&id].repaint_delay
     }
 }
+
+/// Chooses the interpreter of the tests that run a script (#639): the console
+/// runs in an out-of-process Python, here the fixed one of
+/// `STOKESFORGE_SCRIPT_PYTHON` (no uv, no network), its runtime files and logs
+/// under a scratch profile. `false`: there is none, the test returns, unless
+/// `STOKESFORGE_REQUIRE_PYTHON=1` (CI), where it fails.
+pub(super) fn script_python() -> bool {
+    use std::sync::OnceLock;
+    static PROFILE: OnceLock<tempfile::TempDir> = OnceLock::new();
+    let found = std::env::var_os("STOKESFORGE_SCRIPT_PYTHON")
+        .map(std::path::PathBuf::from)
+        .is_some_and(|path| path.is_absolute() && path.is_file());
+    if !found {
+        assert!(
+            std::env::var_os("STOKESFORGE_REQUIRE_PYTHON").is_none_or(|value| value != "1"),
+            "no interpreter, and STOKESFORGE_REQUIRE_PYTHON=1 forbids skipping \
+             (set STOKESFORGE_SCRIPT_PYTHON to an absolute path)"
+        );
+        eprintln!("SKIPPED: no interpreter (set STOKESFORGE_SCRIPT_PYTHON)");
+        return false;
+    }
+    PROFILE.get_or_init(|| {
+        let dir = tempfile::tempdir().expect("scratch profile");
+        std::env::set_var("STOKESFORGE_CONFIG_DIR", dir.path());
+        dir
+    });
+    true
+}

@@ -25,8 +25,8 @@
 //!   disk, so an unchanged screen leaves the repository untouched.
 //! - Only what the bench can render is illustrated: nothing that depends on
 //!   the operating system (system file chooser, OS drag and drop, detached OS
-//!   window) has a screenshot. The Python console needs the `python` feature
-//!   (`"feature": "python"` in the manifest).
+//!   window) has a screenshot. The Python console runs its example script
+//!   for real, out of process (the interpreter of `scripts/python-env.sh`).
 
 use std::path::{Path, PathBuf};
 
@@ -797,9 +797,8 @@ const SHOTS: &[Shot] = &[
         setup: open_origin_chooser,
         crop: Crop::Rect(dialog_rect),
     },
-    // The Python console needs the embedded interpreter: only with the
-    // `python` feature (scripts/manual-screenshots.sh runs both builds).
-    #[cfg(feature = "python")]
+    // The Python console runs its example for real: it needs an interpreter
+    // (`STOKESFORGE_SCRIPT_PYTHON`, else uv's default environment).
     Shot {
         name: "scripting-console",
         setup: |h| {
@@ -824,7 +823,6 @@ const SHOTS: &[Shot] = &[
 ];
 
 /// The script shown in the console shot; it is really run.
-#[cfg(feature = "python")]
 const SCRIPT_EXAMPLE: &str = "\
 import numpy as np
 
@@ -835,7 +833,6 @@ print(\"Maximum:\", round(float(y[peak]), 3), \"at\", float(x[peak]), \"nm\")
 ";
 
 /// The script console panel at the bottom of the window, 1000 points wide.
-#[cfg(feature = "python")]
 fn script_console_rect(h: &Harness<'static, Bench>) -> egui::Rect {
     let panel = panel_rect(h, "stokesforge_script");
     egui::Rect::from_min_size(panel.min, egui::vec2(1000.0, panel.height()))
@@ -1169,18 +1166,12 @@ impl Bench {
         // The formula columns of the demo carry only their formula until a
         // full recalculation (invariant 11).
         session.handle().recalculate(&[]).expect("recalculation");
-        #[cfg_attr(not(feature = "python"), allow(unused_mut))]
-        let mut state = AppState::new_with_preferences(
+        let state = AppState::new_with_preferences(
             session.handle(),
             "Demo.stf".to_string(),
             Preferences::load_from(None),
         )
         .expect("state");
-        #[cfg(feature = "python")]
-        state.set_python(
-            stokesforge_python::interpreter::EmbeddedPython::locate()
-                .expect("embedded Python (STOKESFORGE_PYTHON_HOME, see scripts/python-test.sh)"),
-        );
         let mut app = StokesForgeApp::new(state);
         app.open_tab(Tab::Book(book1));
         app.open_tab(Tab::Graph(graph1));
@@ -1345,9 +1336,7 @@ fn render_manual_screenshots() {
 
 /// The manifest `manual/screenshots.json` and [`SHOTS`] describe the same
 /// images, in the same order: every shot has an entry, every entry names the
-/// page it illustrates and its image exists. An entry with `"feature":
-/// "python"` is rendered only by a build with that feature: it is a shot only
-/// then (its image must exist anyway).
+/// page it illustrates and its image exists.
 #[test]
 fn the_manifest_and_the_shots_agree() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../manual");
@@ -1372,10 +1361,7 @@ fn the_manifest_and_the_shots_agree() {
             root.join("src/images").join(&image).exists(),
             "{image} is produced by scripts/manual-screenshots.sh and is missing"
         );
-        let needs_python = entry["feature"].as_str() == Some("python");
-        if cfg!(feature = "python") || !needs_python {
-            listed.push(image.trim_end_matches(".png").to_string());
-        }
+        listed.push(image.trim_end_matches(".png").to_string());
     }
     let shots: Vec<String> = SHOTS.iter().map(|shot| shot.name.to_string()).collect();
     assert_eq!(
