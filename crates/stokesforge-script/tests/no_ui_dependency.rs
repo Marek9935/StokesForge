@@ -18,6 +18,9 @@ const ALLOWED_DEPENDENCIES: &[&str] = &[
     "pyo3",                   // CPython binding, version locked with stokesforge-python
     "numpy",                  // binding of the numpy C-API, tied to pyo3's
     "thiserror",              // typed errors, no UI surface
+    "stokesforge-extensions", // the Python process the scripts run in (#639): launcher, frames, uv environment
+    "serde",                  // the messages of the runner channel (`wire.rs`)
+    "serde_json",             // their JSON headers
 ];
 
 #[test]

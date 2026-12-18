@@ -5497,10 +5497,13 @@ version = "1.2.0"
 dependencies = [
  "numpy",
  "pyo3",
+ "serde",
+ "serde_json",
  "stokesforge-analysis",
  "stokesforge-arch-guard",
  "stokesforge-commands",
  "stokesforge-core",
+ "stokesforge-extensions",
  "stokesforge-import",
  "stokesforge-importer",
  "stokesforge-plot",

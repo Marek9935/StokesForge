@@ -52,24 +52,38 @@
 //! and an interruption cancel the current group. The reservation stays lazy:
 //! a read run does not open it.
 //!
-//! # Feature `python`
+//! # Two engines while #639 is under way
 //!
-//! Everything sits behind the Cargo feature `python`, absent from `default`.
-//! Without it, this crate compiles **empty** and pulls in no PyO3 dependency:
-//! `cargo build`, `cargo test` and `cargo tree` stay clean on a machine
-//! with no vendored interpreter.
+//! The scripts are moving out of the application process (#639): they will run
+//! in a **separate Python process**, the uv-managed one of the extensions, and
+//! the embedded CPython disappears. Until the consumers are ported, both exist:
+//!
+//! - [`host`]: the new [`host::ScriptEngine`]. It starts the runner process
+//!   (`python/pyst/_runner.py`, written by [`runtime::install`]) and serves the
+//!   `pyst` operations the runner asks for over the framed channel of
+//!   [`wire`]. Always compiled, no PyO3.
+//! - the crate-root `ScriptEngine`, behind the Cargo feature `python`: the
+//!   embedded interpreter, with the whole PyO3 surface. Removed with the feature
+//!   when the last consumer has moved.
+//!
+//! Both sit on the same **host-side** logic: the write group, the read-version
+//! table and the operations of the bridge never name a Python object.
 
 #![cfg_attr(
     not(test),
     warn(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
+// Until every operation is wired to the runner (#639, lot L3), part of the
+// bridge, the context and the themes is reached only by the embedded engine.
 #[cfg(feature = "python")]
 mod analysis;
-#[cfg(feature = "python")]
+#[cfg_attr(not(feature = "python"), allow(dead_code))]
 mod bridge;
 #[cfg(feature = "python")]
 mod capture;
+#[cfg_attr(not(feature = "python"), allow(dead_code))]
+mod context;
 #[cfg(feature = "python")]
 mod engine;
 #[cfg(feature = "python")]
@@ -80,8 +94,8 @@ mod graph;
 mod graph_size;
 #[cfg(feature = "python")]
 mod groups;
-#[cfg(feature = "python")]
 mod outcome;
+pub mod runtime;
 #[cfg(feature = "python")]
 mod script_file;
 #[cfg(feature = "python")]
@@ -94,14 +108,14 @@ mod settings;
 mod sheet_edit;
 #[cfg(feature = "python")]
 mod surface;
-#[cfg(feature = "python")]
+#[cfg_attr(not(feature = "python"), allow(dead_code))]
 mod themes;
+pub mod wire;
 
 #[cfg(feature = "python")]
 pub use engine::ScriptEngine;
 #[cfg(feature = "python")]
 pub use error::ScriptError;
-#[cfg(feature = "python")]
 pub use outcome::ScriptOutcome;
 #[cfg(feature = "python")]
 pub use selftest::{run_selftest, SelfTestReport, SelfTestStep};
@@ -110,7 +124,6 @@ pub use surface::{
     BrokenReferenceError, Handle, InvalidValueError, UnknownPathError, UnknownThemeError,
     PYST_API_VERSION,
 };
-#[cfg(feature = "python")]
 pub use themes::{ThemeLibrary, ThemeLibraryEntry, ThemeSource};
 
 /// Tells whether this binary embeds the script thread (feature `python`).

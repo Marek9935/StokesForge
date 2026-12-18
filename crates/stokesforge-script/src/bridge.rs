@@ -20,7 +20,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::engine::ScriptContext;
+use crate::context::ScriptContext;
 use stokesforge_commands::{Command, CommandError, MacroKind};
 use stokesforge_core::{ColumnMeta, ColumnValues, CoreError, Node, NodeId, ValueBlock};
 use stokesforge_plot::{PlotSpec, SeriesAxis, ShapeKind, ShapeRef, ShapeSpec};

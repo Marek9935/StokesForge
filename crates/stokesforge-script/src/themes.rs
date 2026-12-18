@@ -6,7 +6,7 @@
 //!   Without a library injected by the host (the command line, the script
 //!   tests) they are the originals, named by their key (`publication-wide`) or
 //!   their English name. The application injects its own library before every
-//!   run ([`ThemeLibrary`], [`crate::ScriptEngine::set_theme_library`]): the
+//!   run ([`ThemeLibrary`], `ScriptEngine::set_theme_library`): the
 //!   built-ins as the user left them (a modified built-in applies modified),
 //!   each also named in every catalogue language, plus the user's themes;
 //! - **user** themes: kept on one machine, so only the application knows them;
@@ -21,7 +21,9 @@
 //! changes nothing writes nothing. Scripts never take a default theme, the
 //! application's recent-theme order and use counters are not touched.
 
+#[cfg(feature = "python")]
 use pyo3::prelude::*;
+#[cfg(feature = "python")]
 use pyo3::types::{PyAny, PyDict, PyList, PyString};
 use stokesforge_core::{NodeId, Tree};
 use stokesforge_plot::{
@@ -32,7 +34,8 @@ use stokesforge_render_svg::FigureTexts;
 use stokesforge_session::Snapshot;
 
 use crate::bridge::{self, HostError};
-use crate::engine;
+use crate::context::ScriptContext;
+#[cfg(feature = "python")]
 use crate::surface::{to_py_error, Handle};
 
 /// Longest theme name a call accepts, in characters (a stored name is at most
@@ -393,7 +396,7 @@ fn parse_families(
 }
 
 fn apply_native(
-    context: &engine::ScriptContext,
+    context: &ScriptContext,
     graph: NodeId,
     epoch: u64,
     query: &str,
@@ -441,7 +444,7 @@ struct ThemeInfo {
     modified: bool,
 }
 
-fn list_native(context: &engine::ScriptContext) -> Result<Vec<ThemeInfo>, HostError> {
+fn list_native(context: &ScriptContext) -> Result<Vec<ThemeInfo>, HostError> {
     let snapshot = context
         .session()
         .snapshot()
@@ -488,6 +491,7 @@ fn list_native(context: &engine::ScriptContext) -> Result<Vec<ThemeInfo>, HostEr
 ///
 /// Raises `UnknownThemeError` for a name no theme answers to, `InvalidValueError` for a bad family or a handle that is not a
 /// graph, `BrokenReferenceError` for a stale handle.
+#[cfg(feature = "python")]
 #[pyfunction]
 #[pyo3(signature = (graph, theme, *, families=None, add_missing_layers=false))]
 pub(crate) fn apply_theme(
@@ -497,7 +501,7 @@ pub(crate) fn apply_theme(
     families: Option<&Bound<'_, PyAny>>,
     add_missing_layers: bool,
 ) -> PyResult<()> {
-    let context = engine::current_context()?;
+    let context = crate::engine::current_context()?;
     context.check_interrupt()?;
     let names = families.map(family_names).transpose()?;
     let library = context.theme_library();
@@ -516,6 +520,7 @@ pub(crate) fn apply_theme(
 /// (`warn_explicit` with no registry skips the "once per place" filter); it
 /// lands in the script's stderr, so the console shows it. A script that turns
 /// warnings into errors gets the exception, as with any warning.
+#[cfg(feature = "python")]
 fn warn(py: Python<'_>, message: &str) -> PyResult<()> {
     let category = py.get_type::<pyo3::exceptions::PyUserWarning>();
     py.import("warnings")?.call_method1(
@@ -526,6 +531,7 @@ fn warn(py: Python<'_>, message: &str) -> PyResult<()> {
 }
 
 /// The names of a `families` argument: a list or tuple of strings.
+#[cfg(feature = "python")]
 fn family_names(value: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
     let refused = || {
         crate::graph::invalid("families is a list of family names, for example ['curves', 'axes']")
@@ -541,9 +547,10 @@ fn family_names(value: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
 /// `apply_theme` accepts), `source` (`'builtin'`, `'user'` or `'project'`) and
 /// `modified` (a built-in the user changed). Built-ins first, then the user's,
 /// then the project's. From the command line no user theme is listed.
+#[cfg(feature = "python")]
 #[pyfunction]
 pub(crate) fn themes(py: Python<'_>) -> PyResult<Bound<'_, PyList>> {
-    let context = engine::current_context()?;
+    let context = crate::engine::current_context()?;
     context.check_interrupt()?;
     let infos = py.detach(|| list_native(&context)).map_err(to_py_error)?;
     let list = PyList::empty(py);
