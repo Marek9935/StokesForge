@@ -16,7 +16,7 @@
 # stokesforge-persistence requires the witness tests/witnesses/vN/project.stf (#353).
 # Cargo.lock must hold each workspace crate at the same version (#351):
 # refused (code 1) if the lock file is missing or behind (`cargo update --workspace`).
-# The pyst API version (PYST_API_VERSION "X.Y" in stokesforge-script/src/surface.rs,
+# The pyst API version (PYST_API_VERSION "X.Y" in stokesforge-script/src/host/ops/surface.rs,
 # #356) requires the frozen snapshot crates/stokesforge-script/tests/api-witnesses/vX.Y.txt
 # (the `pyst-api` blocks of docs/python-and-scripting.md, one line
 # `<kind> <name><TAB><entry>`, sorted LC_ALL=C; print it with
@@ -182,7 +182,7 @@ else
 fi
 
 # pyst API version (#356): constant, frozen snapshot, bump rules, tags.
-PYST_SURFACE="$REPO_ROOT/crates/stokesforge-script/src/surface.rs"
+PYST_SURFACE="$REPO_ROOT/crates/stokesforge-script/src/host/ops/surface.rs"
 PYST_DIR="$REPO_ROOT/crates/stokesforge-script/tests/api-witnesses"
 PYST_REL="crates/stokesforge-script/tests/api-witnesses"
 pv_lines=""
