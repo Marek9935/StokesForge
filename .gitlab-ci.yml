@@ -163,6 +163,7 @@ test:
           - vendor/uv/test-requirements.txt
       paths:
         - .cache/stokesforge/test-python/
+        - vendor/uv/python-dist/
   variables:
     XDG_CACHE_HOME: "$CI_PROJECT_DIR/.cache"
   before_script:

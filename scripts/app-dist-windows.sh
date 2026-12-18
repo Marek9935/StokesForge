@@ -13,9 +13,19 @@
 # an accent, window from the installation, complete uninstallation).
 #
 # Staging layout: stokesforge-app.exe, stokesforge-ole.exe (the COM server of the
-# graph embedded in Word and PowerPoint, #579: the installer registers it), the
-# notices. No Python travels with the program (#639): scripts and extensions run
-# in a uv-managed Python that a later package carries (#641).
+# graph embedded in Word and PowerPoint, #579: the installer registers it), uv.exe
+# (the pinned uv, which prepares the Python of scripts and extensions, #639) and
+# python-dist/ (the base set: the Python archive and the numpy and scipy wheels,
+# so the default case works offline, #641), the notices. The program itself links
+# no Python.
+#
+# Visual C++ runtime (#641): the executables are built with the CRT linked
+# statically (`-C target-feature=+crt-static`), so no vcruntime140.dll or
+# msvcp140.dll has to be shipped or present on the machine (they used to be
+# copied from the embedded Python, gone since #639). uv.exe is built that way
+# upstream; the Python archive carries its own vcruntime140*.dll next to
+# python.exe and the numpy wheel its msvcp140. The staging check below refuses an
+# executable that still imports the dynamic runtime.
 #
 # Variables: STOKESFORGE_DIST_SKIP_LICENSES=1 (local trial without cargo-about,
 # package not publishable), STOKESFORGE_VERSION (default: version of
@@ -75,6 +85,9 @@ if [[ "${STOKESFORGE_DIST_LOGO:-0}" == "1" ]]; then
     EXE_ICON="$("$REPO_ROOT/scripts/logo-dist.sh" app-ico)"
 fi
 export STOKESFORGE_EXE_ICON="$EXE_ICON"
+# Static CRT for the shipped executables only (the dev and test builds keep the
+# default): RUSTFLAGS is read by this script's two cargo builds below.
+export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C target-feature=+crt-static"
 echo "[dist] release build of stokesforge-app"
 cargo build --locked -p stokesforge-app --release --bin stokesforge-app
 echo "[dist] release build of stokesforge-ole (COM server of the embedded graph, #579)"
@@ -84,6 +97,19 @@ echo "[dist] assembling $DIST"
 rm -rf "$DIST"
 mkdir -p "$DIST"
 cp target/release/stokesforge-app.exe target/release/stokesforge-ole.exe "$DIST/"
+# No dynamic Visual C++ runtime in what we built: its name would be in the import table.
+for exe in stokesforge-app.exe stokesforge-ole.exe; do
+    if grep -aqiE 'vcruntime140|msvcp140' "$DIST/$exe"; then
+        echo "[dist] ERROR: $exe imports the dynamic Visual C++ runtime (static CRT expected)" >&2
+        exit 1
+    fi
+done
+
+# uv and the base set (#641), pinned and sha256-checked by their scripts.
+"$REPO_ROOT/scripts/uv-vendor.sh"
+install -m 755 "$REPO_ROOT/vendor/uv/uv.exe" "$DIST/uv.exe"
+"$REPO_ROOT/scripts/python-dist-vendor.sh" windows
+cp -a "$REPO_ROOT/vendor/uv/python-dist" "$DIST/python-dist"
 
 "$REPO_ROOT/scripts/logo-dist.sh" install "$DIST" windows
 
@@ -99,7 +125,15 @@ else
     "$REPO_ROOT/scripts/licenses-dist.sh" "$DIST"
 fi
 
-echo "[dist] size of $DIST: $(du -sm "$DIST" | cut -f1) MB"
+echo "[dist] size of $DIST: $(du -sm "$DIST" | cut -f1) MB (uv: $(du -sm "$DIST/uv.exe" | cut -f1) MB, python-dist: $(du -sm "$DIST/python-dist" | cut -f1) MB)"
+for needed in uv.exe python-dist/python-version licenses/uv/THIRD-PARTY-LICENSES.txt licenses/uv/SOURCES.txt \
+    licenses/python/LICENSE.txt licenses/numpy/LICENSE.txt licenses/scipy/LICENSE.txt; do
+    if [[ "${STOKESFORGE_DIST_SKIP_LICENSES:-0}" == "1" && "$needed" == licenses/* ]]; then continue; fi
+    [[ -s "$DIST/$needed" ]] || { echo "[dist] ERROR: $needed missing from the staging" >&2; exit 1; }
+done
+# The packaged uv runs in the emptied environment (static CRT: no runtime DLL needed).
+clean_env "$DIST/uv.exe" --version | grep -q "^uv $(sed -n 's/^UV_VERSION=//p' "$REPO_ROOT/vendor/uv/lock.env")" \
+    || { echo "[dist] ERROR: the packaged uv.exe does not run or is not the pinned version" >&2; exit 1; }
 
 # --- Tests of the staging ---------------------------------------------------
 # Opens the window of <exe> in an emptied environment and checks that the first
@@ -153,7 +187,7 @@ WORK="$(mktemp -d)"
 INSTALL="$WORK/Stokes Forgé"
 "$SETUP" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER \
     "/DIR=$(cygpath -w "$INSTALL")" "/LOG=$(cygpath -w "$WORK/install.log")"
-for expected in stokesforge-app.exe stokesforge-ole.exe LICENSE unins000.exe; do
+for expected in stokesforge-app.exe stokesforge-ole.exe uv.exe python-dist/python-version LICENSE unins000.exe; do
     [[ -e "$INSTALL/$expected" ]] || { echo "[dist] ERROR: $expected missing from the installation" >&2; exit 1; }
 done
 if [[ "${STOKESFORGE_DIST_LOGO:-0}" == "1" ]]; then
