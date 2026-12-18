@@ -5328,6 +5328,21 @@ class TestPage(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(json.loads(r.stdout), [True, ["val:a\nb", "copy", "rm"]])
 
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_only_what_is_pasted_outside_the_software_is_copyable(self):
+        # #643 retour: menu paths and gestures get no button; files, commands, scripts and URLs do.
+        src = re.search(r"/\*COPY-START\*/(.*)/\*COPY-END\*/", self.page(), re.S).group(1)
+        no = ["Project Explorer ▸ Theme Playground ▸ Kin25 ▸ Graph Properties ▸ onglet Theme", "Graph ▸ Apply Theme…",
+              "Graph > Apply Theme", "Terminal", "Navigateur", "Apply Theme…", "File ▸ Open/Save"]
+        yes = ["/home/aliocha/demo.stf", "scripts/try.sh 632", "SF_SUIVI_PORT=8643 python3 scripts/suivi.py serve",
+               "http://127.0.0.1:8441/", "demo.stf", "cd /tmp/a", "python3 x.py", "~/dev_project", "https://gitlab.com/x/y/-/issues/1"]
+        code = src + "\nprocess.stdout.write(JSON.stringify([%s,%s].map(a=>a.map(pasteable))));" % (json.dumps(no), json.dumps(yes))
+        r = subprocess.run(["node", "-e", code], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = json.loads(r.stdout)
+        self.assertEqual(got[0], [False] * len(no))
+        self.assertEqual(got[1], [True] * len(yes))
+
     def page(self):
         with open(os.path.join(HERE, "suivi-page.html"), encoding="utf-8") as f:
             return f.read()
