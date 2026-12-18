@@ -444,15 +444,19 @@ jobs:
             echo "STOKESFORGE_UV=$STOKESFORGE_UV"
             echo "STOKESFORGE_REQUIRE_PYTHON=1"
           } >> "$GITHUB_ENV"
+      # #647: every step runs and every test binary runs, whatever failed
+      # before (`--no-fail-fast`, `!cancelled()`): one red must not hide the
+      # others, the Windows-only ones least of all.
       - run: |
           set +e
-          cargo test -p stokesforge-core -p stokesforge-analysis -p stokesforge-session -p stokesforge-persistence -p stokesforge-commands -p stokesforge-extensions -p stokesforge-ole -p stokesforge-arch-guard > windows-formula.log 2>&1
+          cargo test --no-fail-fast -p stokesforge-core -p stokesforge-analysis -p stokesforge-session -p stokesforge-persistence -p stokesforge-commands -p stokesforge-extensions -p stokesforge-ole -p stokesforge-arch-guard > windows-formula.log 2>&1
           code=$?
           if [ "$code" -ne 0 ]; then
             echo "::error title=test-windows::$( (grep -m6 -E '^error|panicked|FAILED' windows-formula.log; echo ...; tail -n 12 windows-formula.log) | tr '\n' '|' | cut -c1-1500)"
           fi
           exit "$code"
-      - run: |
+      - if: ${{ !cancelled() }}
+        run: |
           set +e
           bash scripts/python-test.sh > windows-python.log 2>&1
           code=$?
@@ -461,7 +465,8 @@ jobs:
           fi
           exit "$code"
       # #612: the retries of the LibreOffice module exist on Windows only.
-      - run: python -X utf8 scripts/libreoffice-module-test.py
+      - if: ${{ !cancelled() }}
+        run: python -X utf8 scripts/libreoffice-module-test.py
 
   dist-windows:
     if: github.event_name == 'push' && (!startsWith(github.ref, 'refs/heads/feature/') || contains(github.event.head_commit.message, '[ci windows]'))
