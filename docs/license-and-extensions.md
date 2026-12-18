@@ -127,7 +127,18 @@ Each distribution contains:
   (see "Ported source code" below);
 - `licenses/uv/`, only when the package carries the `uv` binary (`uv` or
   `uv.exe` next to the application): `THIRD-PARTY-LICENSES.txt` (the crates
-  statically linked into uv), `LICENSE-MIT` and `LICENSE-APACHE` (#641).
+  statically linked into uv), `LICENSE-MIT`, `LICENSE-APACHE` and `SOURCES.txt`
+  (where the source of uv and of its four MPL-2.0 crates is: the tag tarball
+  with its sha256, and each crate's upstream and crates.io page; MPL-2.0 asks
+  it of whoever distributes the binary) (#641);
+- `licenses/python/`, `licenses/numpy/`, `licenses/scipy/`, only when the package
+  carries `python-dist/` (the base set, below): the CPython `LICENSE.txt` read
+  from the shipped archive and the notices of the native libraries of
+  python-build-standalone (`vendor/uv/python-licenses-{linux,windows}/`, from the
+  `python/licenses/` of the full archive of the pinned release; see its
+  `README.md`), all the texts of the numpy wheel's `.dist-info/licenses`, and the
+  scipy wheel's `LICENSE.txt` (native OpenBLAS, libgfortran, libquadmath…)
+  (`scripts/licenses-python-dist.sh`, refused when the Python lock moved).
 
 ### uv notices (#641)
 
@@ -152,11 +163,21 @@ At every uv pin change: update `UV_VERSION`, the archive sha256 values and
 (needs network), review the licenses of the new crates against
 `scripts/uv-about.toml`, commit the result.
 
-**No Python is shipped (#639).** The packages carry no CPython, numpy or scipy,
-hence no notice for them: the interpreter and the packages are downloaded by
-StokesForge's uv at first use (the default environment), under their own
-licenses. The notices of `uv` itself (Apache-2.0 / MIT) belong to the package
-that ships it (#641, not this change).
+**What ships (#639, #641).** The program links no Python. Each package carries
+next to the program `uv` and `python-dist/`: the python-build-standalone
+`install_only_stripped` archive of CPython (PSF license), and the numpy (BSD-3
+and its bundled components) and scipy (BSD-3 and its bundled components, OpenBLAS,
+libgfortran…) wheels, unmodified, so the default case works offline. A package
+built without them (a development build) downloads the same files at first use.
+The wheels and the archive are redistributed as upstream published them, with
+their license texts delivered as listed above; the corresponding sources are the
+upstream ones (CPython and python-build-standalone on GitHub, numpy and scipy on
+PyPI and GitHub, at the versions pinned in `vendor/uv/lock.env`).
+
+**Windows runtime (#641).** The executables are built with the C runtime
+linked statically, so no Visual C++ redistributable is shipped: uv.exe is built
+that way upstream, the Python archive carries its own `vcruntime140*.dll` and
+the numpy wheel its `msvcp140`, under their own terms.
 
 A delivery must also
 provide the corresponding sources according to the applicable licenses; the

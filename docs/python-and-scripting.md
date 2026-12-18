@@ -49,9 +49,10 @@ serves the other.
 
 - The preparation (`UvEnvironment::prepare_default`) runs in the detached thread
   of the **first** run, never at start-up and never in `AppState::new`; it
-  takes a few seconds, or minutes the very first time (uv downloads Python and
-  the packages: **the first use needs the network**, until the offline base set
-  of #641 ships). The window shows its ordinary "running" status meanwhile.
+  takes a few seconds the first time: a package carries the **base set**
+  (below), so the default case works **offline**; a build made from the
+  repository without `vendor/uv/python-dist/` downloads Python and the packages
+  instead. The window shows its ordinary "running" status meanwhile.
 - Folders, all under the data folder (`stokesforge_import::config_dir::python_dir()`,
   the one of the extensions): the interpreter and uv's cache, and the runner files
   (`runtime/`, written like the extension child by a content-hashed atomic
@@ -767,7 +768,6 @@ Limits, stated in the manual:
 - `input()` is unsupported (there is no terminal to read from);
 - there is no `pip`: only the packages of the default environment (numpy, scipy);
   a PEP 723 block in a script file is ignored;
-- the first run needs the network (until #641);
 - run only scripts you trust: a script is a program with the user's rights.
 
 Contract:
@@ -790,7 +790,9 @@ code. `--out` is written only after success. Scripts go through the
 same `ScriptEngine`, actor and commands as the console.
 
 `scripts/cli-dist.sh` builds the Linux package `dist/stokesforge-cli/`. It
-carries no Python: the runner's interpreter comes from uv at the first `run`.
+carries `uv` and `python-dist/` (the base set, below) next to the executable, and
+its checks run in an emptied environment with the network cut and no interpreter
+named: the default environment is built offline from the package.
 
 ### Navigation and metadata
 
@@ -1492,7 +1494,7 @@ interpreter the user picked.
 
 1. **uv** is found by `environment::find_uv`, never through `PATH`: the variable
    `STOKESFORGE_UV` (an absolute path; development and tests), then `uv[.exe]`
-   next to the executable (future packages), then, in a build made from this
+   next to the executable (the packages, #641), then, in a build made from this
    repository, `vendor/uv/uv[.exe]` (a path fixed at compile time, used if the
    file exists). `scripts/uv-vendor.sh` downloads the release pinned in
    `vendor/uv/lock.env` (version and sha256 per platform) into `vendor/uv/`,
@@ -1531,12 +1533,49 @@ interpreter the user picked.
    A second open of the same extension rebuilds nothing (uv's cache: the log
    says `Using script environment`).
 
-Not done in this trial: an offline base set (the first open needs internet),
-packaging `uv` in the release packages and its licence notices
-([`license-and-extensions.md`](license-and-extensions.md)), a clean-up of the
-cache, killing uv when the user closes the panel during a first build (it
-finishes in the background), a per-extension interpreter, and any proof on
-Windows (the Windows archive is pinned in the lock, nothing was run).
+6. **The base set and the offline order (#641).** Every package carries, next
+   to `stokesforge-app`, the pinned `uv[.exe]` and a `python-dist/` folder: the
+   Python (a python-build-standalone `install_only_stripped` archive under
+   `python/<release>/`), the numpy and scipy wheels under `wheels/`, and
+   `python-version`. One lock, `vendor/uv/lock.env` (`PYTHON_VERSION`,
+   `PBS_RELEASE`, the sha256 and URL of each file): the **default environment
+   and the test interpreter are the same** Python patch version and the same
+   numpy and scipy (`scripts/python-dist-vendor.sh` refuses a wheel that differs
+   from the pins of `vendor/uv/test-requirements.txt`, which `scripts/python-env.sh`
+   installs). `find_python_dist` looks like `find_uv`: `STOKESFORGE_PYTHON_DIST`,
+   then `python-dist/` next to the executable, then `vendor/uv/python-dist/` of
+   the repository (fetched, ignored by git, by `scripts/python-dist-vendor.sh`,
+   which `scripts/python-env.sh`, `scripts/try.sh` and the dist scripts run).
+   When it is found, **every build tries the base set first**, three uv calls:
+   `python install --managed-python <version>` with `UV_PYTHON_INSTALL_MIRROR`
+   pointed at `file://<python-dist>/python` (uv reads the shipped archive; a no-op
+   once installed), `sync --offline --no-index --find-links <python-dist>/wheels
+   --script <proxy>` (the shipped wheels are the only source) and `python find`.
+   A block the base set cannot satisfy (another package, a newer Python) makes
+   that attempt fail; the log says `the shipped Python and packages are not
+   enough (...); using the network`, and the build runs as before with the
+   network (a package from an extension's block needs the network once). The
+   offline attempt is also what a default environment gets, so numpy and scipy
+   are the shipped versions, not the latest. A Windows folder with a space or an
+   accent is percent-encoded by `file_url`.
+7. **uv dies with the preparation's owner (#641).** uv is started through
+   `launch::spawn_tied` (Linux: `PR_SET_PDEATHSIG` from the spawner thread;
+   Windows: the job object with kill-on-close, like the Python child) and polled;
+   `Host::stop` raises the `Cancel` flag of a deferred start, so closing the panel
+   of an extension during its first build kills uv within a few tens of
+   milliseconds, and quitting the application (`Drop` of the host, or the death
+   of the process) does too. The host is then `Stopped`, not crashed, and the
+   log says nothing more. A build tool uv spawned itself (an sdist build) is not
+   tracked on Linux; the base set never needs one. Tests:
+   `stokesforge-extensions/tests/uv_stop.rs` (a fake uv that sleeps),
+   `uv_offline.rs` (real uv, every proxy variable pointed at a closed port; the
+   witness is a base set without its wheels).
+
+Not done: a clean-up of the prepared environments under the data folder, a
+per-extension interpreter (asked again before doing it), the sentences and
+statuses of the first build in the panel (form 641-1), and any proof on Windows
+of the job object, the binary-mode channel and the `file://` mirror with a
+Windows path (written from the documentation, never run).
 
 **The pure-Python child (#638, lot L1).** The extension process is becoming a
 Python process of its own, with no Rust twin: the package

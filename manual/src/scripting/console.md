@@ -20,7 +20,7 @@ Scripts reach your project through a module called `pyst`. It is already loaded:
 import numpy as np
 ```
 
-If you see the message "Python could not be prepared for scripts", the status bar names a log file with the details; check the internet connection and run the script again.
+If you see the message "Python could not be prepared for scripts", the status bar names a log file with the details; run the script again. If the problem persists, the log file says what uv reported.
 
 ## Run a script
 
@@ -29,7 +29,7 @@ If you see the message "Python could not be prepared for scripts", the status ba
 
 The status bar shows "Running script…" and the output area shows a busy indicator. The window stays responsive while the script runs.
 
-The first run takes a little longer, because Python is prepared and started then (a few seconds, or longer the very first time, when it is downloaded). Later runs start at once.
+The first run takes a little longer, because Python is prepared and started then (a few seconds; Python comes with StokesForge, so no internet connection is needed). Later runs start at once.
 
 When the script ends:
 
