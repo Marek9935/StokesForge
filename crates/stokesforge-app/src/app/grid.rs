@@ -9312,6 +9312,63 @@ mod tests {
         );
     }
 
+    /// A double click on a letter picks at once even when it follows two other
+    /// clicks closely (trial of #630: opening the workbook by a double click in
+    /// the Project Manager, then straight to the letter), or a first click that
+    /// selected the same column: egui reads such a second click as the *third*
+    /// of a series, not as a double click. The frames are 50 ms apart, as under a
+    /// busy machine. Witness: `Response::double_clicked` alone fails the first
+    /// two sequences; a slow second click (0.6 s later) selects only.
+    #[test]
+    fn while_picking_a_double_click_on_the_letter_picks_after_other_clicks() {
+        let button = |pos: egui::Pos2, pressed: bool| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let click = |bench: &mut Bench, pos: egui::Pos2| {
+            bench.image(vec![button(pos, true)]);
+            bench.image(vec![button(pos, false)]);
+        };
+        // (clicks made before the double click: far away twice, on the letter
+        // once, none; frames without event between the two clicks of the pair)
+        for (before_far, before_letter, gap, picks) in [
+            (2, 0, 0, true),
+            (0, 1, 0, true),
+            (2, 1, 0, true),
+            (0, 0, 0, true),
+            (0, 0, 12, false),
+        ] {
+            let mut bench = picking_bench();
+            bench.step = Some(0.05);
+            let second = bench.columns[1];
+            let at = bench.center_of(&letter_of(&bench, "B")).unwrap();
+            let far = egui::pos2(5.0, 300.0);
+            bench.image(vec![egui::Event::PointerMoved(far)]);
+            for _ in 0..before_far {
+                click(&mut bench, far);
+            }
+            bench.image(vec![egui::Event::PointerMoved(at)]);
+            bench.image(Vec::new());
+            for _ in 0..before_letter {
+                click(&mut bench, at);
+            }
+            click(&mut bench, at);
+            for _ in 0..gap {
+                bench.image(Vec::new());
+            }
+            click(&mut bench, at);
+            bench.image(Vec::new());
+            assert_eq!(
+                bench.seen.contains(&Action::PickColumnNow(second)),
+                picks,
+                "far {before_far}, letter {before_letter}, gap {gap}: {:?}",
+                bench.seen
+            );
+        }
+    }
+
     /// A refused column (here the analysed one) does nothing on click and says
     /// why on hover; witness: outside the pick mode a click on a letter pushes
     /// no pick action and selects the column as usual.

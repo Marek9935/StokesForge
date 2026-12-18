@@ -210,13 +210,40 @@ pub(super) fn grid_overlay(
         }
         Ok(()) => {
             let on_letter = pos.y < grid_rect.top() + letter_height;
-            if response.double_clicked() && on_letter {
-                actions.push(Action::PickColumnNow(column));
-            } else if response.clicked() {
-                actions.push(Action::SelectPickColumn(column));
+            if response.clicked() {
+                if on_letter && (response.double_clicked() || clicked_again(ui, id, column)) {
+                    actions.push(Action::PickColumnNow(column));
+                } else {
+                    actions.push(Action::SelectPickColumn(column));
+                }
             }
         }
     }
+}
+
+/// Is this click the second one, in time, on `column` of the pick layer `id`?
+/// egui counts a click made less than 0.6 s after the click two clicks before as
+/// a *triple* click, wherever that one was: a double click on a letter right
+/// after any other double click (opening the workbook from the Project Manager,
+/// say) is then no double click for `Response::double_clicked`. The layer keeps
+/// the last click itself. A click ends the memory when it is the second.
+fn clicked_again(ui: &egui::Ui, id: egui::Id, column: NodeId) -> bool {
+    let now = ui.input(|input| input.time);
+    let delay = ui
+        .ctx()
+        .options(|options| options.input_options.max_double_click_delay);
+    let memory = id.with("last_click");
+    let again = ui
+        .data(|data| data.get_temp::<(NodeId, f64)>(memory))
+        .is_some_and(|(last, at)| last == column && now - at < delay);
+    ui.data_mut(|data| {
+        if again {
+            data.remove::<(NodeId, f64)>(memory);
+        } else {
+            data.insert_temp(memory, (column, now));
+        }
+    });
+    again
 }
 
 /// The horizontal span each column answers for: its cells and half the gap to
