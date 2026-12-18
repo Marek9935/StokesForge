@@ -505,7 +505,11 @@ impl UvEnvironment {
         if !described.has_block {
             let block = self.default_block()?;
             described.id = block_id(&block);
-            if let Ok(table) = block.parse::<toml::Table>() {
+            if let Some(table) = block_text(&block)
+                .ok()
+                .flatten()
+                .and_then(|text| text.parse::<toml::Table>().ok())
+            {
                 if let Some(requires) = table.get("requires-python").and_then(toml::Value::as_str) {
                     described.requires_python = requires.to_string();
                 }
