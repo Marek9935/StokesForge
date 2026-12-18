@@ -124,3 +124,44 @@ pub fn bounded<T: Send + 'static>(
         Err(error) => panic!("{what}: no answer after {seconds} s ({error})"),
     }
 }
+
+/// An out-of-process script engine on its own runtime folder: derefs to
+/// [`stokesforge_script::host::ScriptEngine`] and keeps the folder alive.
+pub struct HostEngine {
+    engine: stokesforge_script::host::ScriptEngine,
+    _dir: tempfile::TempDir,
+}
+
+impl std::ops::Deref for HostEngine {
+    type Target = stokesforge_script::host::ScriptEngine;
+
+    fn deref(&self) -> &Self::Target {
+        &self.engine
+    }
+}
+
+impl HostEngine {
+    /// Stops the engine and waits for its thread.
+    pub fn shutdown(self) -> Result<(), stokesforge_script::host::ScriptError> {
+        self.engine.shutdown()
+    }
+}
+
+/// Starts the out-of-process engine over `session` with the tests' interpreter.
+///
+/// Panics without an interpreter (these tests exercise the whole surface; the
+/// message says how to give one).
+pub fn host_engine(session: stokesforge_session::SessionHandle) -> HostEngine {
+    let python = python().expect(
+        "the pyst tests need an interpreter with numpy: set STOKESFORGE_SCRIPT_PYTHON \
+         or STOKESFORGE_PYTHON_HOME",
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let launch = stokesforge_script::host::ScriptPython::new(
+        python,
+        dir.path().join("runtime"),
+        dir.path().join("log.txt"),
+    );
+    let engine = stokesforge_script::host::ScriptEngine::spawn(session, launch).unwrap();
+    HostEngine { engine, _dir: dir }
+}

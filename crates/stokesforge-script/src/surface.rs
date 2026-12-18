@@ -683,18 +683,7 @@ fn set_values(
         .map_err(to_py_error)
 }
 
-/// The fields that `set_column_meta` accepts, in one place: the error
-/// message for an unknown field and the surface test (`tests/frozen_api.rs`,
-/// #331) start from this list.
-pub(crate) const COLUMN_META_FIELDS: &[&str] = &[
-    "role",
-    "long_name",
-    "unit",
-    "comment",
-    "display_format",
-    "formula",
-    "keep_data",
-];
+use crate::host::COLUMN_META_FIELDS;
 
 /// Changes only the named fields: role (x, y, x2, y2, x3, y3, x4, y4, z, x_error, y_error,
 /// label, none), long_name, unit, comment, display_format, formula.
@@ -897,12 +886,7 @@ Known limits of this surface:
     ten million points will run to completion).
 ";
 
-/// Version of the `pyst` API, `"MAJOR.MINOR"` (`pyst.__api_version__`, #356).
-///
-/// Alpha while it is `0.x`: any change of surface (addition or break) bumps the
-/// minor. `scripts/versions-aligned.sh` checks it against the frozen snapshot
-/// `tests/api-witnesses/v<version>.txt` (see docs/python-and-scripting.md).
-pub const PYST_API_VERSION: &str = "0.12";
+pub use crate::host::PYST_API_VERSION;
 
 /// Builds the `pyst` module and registers it in `sys.modules`.
 ///

@@ -34,7 +34,8 @@ stokesforge-extensions = { version = "1.2.0", path = "../stokesforge-extensions"
 # No interface dependency comes in (render-svg pulls in neither egui nor winit).
 stokesforge-render-svg = { path = "../stokesforge-render-svg" }
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1"
+# `float_roundtrip`: a float a script sends (a cell, a bound) reads back bit for bit.
+serde_json = { version = "1", features = ["float_roundtrip"] }
 thiserror = "2.0"
 stokesforge-analysis = { version = "1.2.0", path = "../stokesforge-analysis", optional = true }
 stokesforge-python = { version = "1.2.0", path = "../stokesforge-python", optional = true, features = ["python"] }
