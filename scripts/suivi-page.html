@@ -66,6 +66,16 @@ a.st:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .chips code{font-family:var(--mono);font-size:.92rem;padding:2px 8px;border-radius:6px;background:var(--accent-soft);color:var(--fg)}
 .where{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
 .where code{font-family:var(--mono);font-size:.92rem;padding:2px 8px;border-radius:6px;background:var(--accent-soft);color:var(--fg)}
+.cpw{display:inline-flex;align-items:center;gap:6px;max-width:100%;vertical-align:baseline}
+.cpw code,pre.cp{font-family:var(--mono);font-size:.92rem;padding:2px 8px;border-radius:6px;background:var(--accent-soft);color:var(--fg);overflow-wrap:anywhere;cursor:pointer}
+pre.cp{margin:0;padding:8px 12px;white-space:pre-wrap;flex:1 1 auto}
+.cpw.blk{display:flex;align-items:flex-start;width:100%}
+button.cpb{padding:0;width:1.35em;height:1.35em;line-height:1;font-size:.85rem;border-radius:6px;border-width:1px;flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);background:transparent}
+button.cpb svg{width:.95em;height:.95em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+button.cpb:hover{color:var(--fg)}
+button.cpb:active,.cpw code:active,pre.cp:active{transform:translateY(1px);filter:brightness(.9)}
+button.cpb.done{border-color:var(--ok);color:var(--ok)}
+button.cpb.fail{border-color:var(--bad);color:var(--bad)}
 .where .sep{color:var(--muted)}
 .where a,.box li a{color:var(--accent);text-decoration:underline;word-break:break-all}
 .lbl{font-size:.8rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
@@ -724,31 +734,102 @@ function linkParts(text){
   if(last<t.length)out.push({text:t.slice(last)});
   return out;
 }
-function appendLinked(parent,text){
+function appendLinked(parent,text,noCopy){
   linkParts(text).forEach(p=>{
-    if(p.href){const a=el('a','',p.href);a.href=p.href;a.target='_blank';a.rel='noopener';parent.appendChild(a);}
+    if(p.href){const a=el('a','',p.href);a.href=p.href;a.target='_blank';a.rel='noopener';parent.appendChild(a);
+      if(!noCopy)parent.appendChild(copyButton(p.href));}
     else parent.appendChild(document.createTextNode(p.text));
   });
   return parent;
 }
 /*LINKS-END*/
+/*COPY-START*/
+/* One-click copy of every snippet meant to be pasted (#643). Rule: a ```fenced block``` or a `backticked span`
+   in a trial entry's text, a `where` path and the `try` command are copyable; nothing is asked of the writer.
+   The copied text is the snippet exactly as written, without the backticks. */
+/* What is pasted OUTSIDE the software gets a button; gestures inside it (menu paths, tabs, « Apply Theme… ») never do. */
+function pasteable(t){
+  t=String(t==null?'':t).trim();
+  if(!t||/[▸›]|\s>\s|…|\.\.\.$/.test(t))return false;   // menu path or menu entry
+  if(/^https?:\/\//.test(t)||t.includes('/'))return true;  // URL, file or folder path, scripts/x.sh
+  if(/^(~|\.\.?)(\/|$)/.test(t)||/^[A-Z_][A-Z0-9_]*=/.test(t))return true;
+  if(/^(python3?|bash|sh|cd|cargo|git|glab|node|systemctl|curl|ls|cat|rg|ss|kill|make)(\s|$)/.test(t))return true;
+  return /^[\w.-]+\.[A-Za-z0-9]{1,6}$/.test(t);              // a bare file name such as demo.stf
+}
+function richParts(text){
+  const t=String(text==null?'':text),out=[],re=/```[^\n]*\n([\s\S]*?)```|`([^`\n]+)`/g;
+  let last=0,m;
+  while((m=re.exec(t))){
+    if(m.index>last)out.push({text:t.slice(last,m.index)});
+    if(m[1]!==undefined)out.push({block:m[1].replace(/\n$/,'')});else out.push({code:m[2]});
+    last=m.index+m[0].length;
+  }
+  if(last<t.length)out.push({text:t.slice(last)});
+  return out;
+}
+async function copyText(txt){
+  try{if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(txt);return true;}}catch(e){}
+  try{
+    const ta=document.createElement('textarea');ta.value=txt;ta.setAttribute('readonly','');
+    ta.style.cssText='position:fixed;top:0;left:0;opacity:0';document.body.appendChild(ta);ta.select();
+    const ok=document.execCommand('copy');ta.remove();return ok;
+  }catch(e){return false;}
+}
+// Icons as path data, built with createElementNS (no markup is ever parsed from a string).
+const ICON_COPY=[['rect',{x:9,y:9,width:12,height:12,rx:2}],['path',{d:'M5 15V5a2 2 0 0 1 2-2h8'}]];
+const ICON_DONE=[['path',{d:'M5 12.5l4.5 4.5L19 7'}]];
+const ICON_FAIL=[['path',{d:'M6 6l12 12M18 6L6 18'}]];
+function iconSvg(shapes){
+  const NS='http://www.w3.org/2000/svg',v=document.createElementNS(NS,'svg');
+  v.setAttribute('viewBox','0 0 24 24');v.setAttribute('aria-hidden','true');
+  shapes.forEach(([t,a])=>{const n=document.createElementNS(NS,t);Object.keys(a).forEach(k=>n.setAttribute(k,a[k]));v.appendChild(n);});
+  return v;
+}
+function copyButton(txt){
+  const b=el('button','cpb');b.type='button';
+  const set=(icon,tip)=>{b.replaceChildren(iconSvg(icon));b.title=tip;b.setAttribute('aria-label',tip);};
+  set(ICON_COPY,'Copier');
+  b.onclick=async ev=>{
+    if(ev)ev.preventDefault();
+    const ok=await copyText(txt);set(ok?ICON_DONE:ICON_FAIL,ok?'Copié':'Copie impossible');
+    b.classList.toggle('done',ok);b.classList.toggle('fail',!ok);
+    setTimeout(()=>{set(ICON_COPY,'Copier');b.classList.remove('done','fail');},1200);
+  };
+  b.copy=()=>b.onclick();return b;
+}
+function copyable(txt,block,linked){
+  const w=el('span','cpw'+(block?' blk':'')),c=el(block?'pre':'code',block?'cp':'',linked?null:txt);
+  if(linked)appendLinked(c,txt,true);   // a link inside stays a link: only the button copies
+  const b=copyButton(txt);
+  if(!linked){c.title='Cliquer pour copier';c.onclick=()=>b.copy();}
+  w.appendChild(c);w.appendChild(b);return w;
+}
+function appendRich(parent,text){
+  richParts(text).forEach(p=>{
+    if(p.block!==undefined)parent.appendChild(copyable(p.block,true));
+    else if(p.code!==undefined)parent.appendChild(pasteable(p.code)?copyable(p.code,false):el('code','',p.code));
+    else appendLinked(parent,p.text);
+  });
+  return parent;
+}
+/*COPY-END*/
 function testBox(x){
   const b=el('div','box'+(x.status==='ok'?' isok':x.status==='retour'&&!isSettled(x)?' isback':''));
   b.appendChild(head(x,x.title||''));
   if(x.paused)b.appendChild(el('div','pausebadge','⏸ en pause'));
   const fr=trialFrame(x);
-  if(fr.goal)b.appendChild(el('div','goal',fr.goal));
-  if(x.intro)b.appendChild(el('div','intro',x.intro));
+  if(fr.goal)b.appendChild(appendRich(el('div','goal'),fr.goal));
+  if(x.intro)b.appendChild(appendRich(el('div','intro'),x.intro));
   if(Array.isArray(x.where)&&x.where.length){
     b.appendChild(el('div','lbl','Où'));
-    const w=el('div','where');x.where.forEach((p,i)=>{if(i)w.appendChild(el('span','sep','›'));w.appendChild(appendLinked(el('code'),p));});b.appendChild(w);
+    const w=el('div','where');x.where.forEach((p,i)=>{if(i)w.appendChild(el('span','sep','›'));w.appendChild(pasteable(p)?copyable(p,false,true):el('code','',p));});b.appendChild(w);
   }
   if(Array.isArray(x.steps)&&x.steps.length){
-    b.appendChild(el('div','lbl','Fais'));const o=el('ol');x.steps.forEach(s=>o.appendChild(appendLinked(el('li'),s)));b.appendChild(o);
+    b.appendChild(el('div','lbl','Fais'));const o=el('ol');x.steps.forEach(s=>o.appendChild(appendRich(el('li'),s)));b.appendChild(o);
   }
-  if(x.expect){b.appendChild(el('div','lbl','Tu dois voir'));b.appendChild(el('div','expect',x.expect));}
-  if(fr.around)b.appendChild(el('div','around',fr.around));
-  if(x.try){b.appendChild(el('div','lbl',x.kind==='measure'?"Lance d'abord":'Avant, lance (pas encore fusionné)'));b.appendChild(el('code','',x.try));}
+  if(x.expect){b.appendChild(el('div','lbl','Tu dois voir'));b.appendChild(appendRich(el('div','expect'),x.expect));}
+  if(fr.around)b.appendChild(appendRich(el('div','around'),fr.around));
+  if(x.try){b.appendChild(el('div','lbl',x.kind==='measure'?"Lance d'abord":'Avant, lance (pas encore fusionné)'));b.appendChild(copyable(x.try,true));}
   const m=[];if(x.date)m.push(String(x.date).slice(0,10));
   if(x.status==='ok'||x.status==='retour'){const v=dayText(x.reviewed||'','', x.status==='ok'?'validé le ':'retour envoyé le ');if(v)m.push(v);}if(x.commit)m.push('commit '+String(x.commit).slice(0,8));
   if(m.length)b.appendChild(el('div','meta',m.join(' · ')));
