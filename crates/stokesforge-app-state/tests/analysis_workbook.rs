@@ -314,8 +314,8 @@ fn a_column_added_by_edit_lands_in_the_new_workbook() {
     assert_eq!(s.state.tree().children(s.sheet).unwrap().len(), 5);
 }
 
-/// "Add to graph" plots the result against the X of the new workbook. Witness:
-/// the source X.
+/// "Add to graph" plots each result against the X copied for its own series, not
+/// against the last X of the sheet. Witness: the source X, or no explicit X.
 #[test]
 fn add_to_graph_plots_against_the_new_workbook_x() {
     let dir = tempfile::tempdir().unwrap();
@@ -326,25 +326,46 @@ fn add_to_graph_plots_against_the_new_workbook_x() {
         plot_type: stokesforge_plot::PlotType::Line,
     });
     let graph = s.state.graphs()[0].0;
-    open(&mut s, Preset::Fit(Model::Linear), |s| vec![s.x, s.y]);
+    // Two series on two different X columns.
+    open(&mut s, Preset::Fit(Model::Linear), |s| {
+        vec![s.x, s.y, s.rx, s.ry]
+    });
     let form = s.state.analysis_form_mut().unwrap();
+    assert_eq!(form.series.len(), 2);
     form.new_workbook = true;
     form.add_to_graph = true;
     form.graph = Some(graph);
     s.state.dispatch(Action::ApplyAnalysis);
-    let (_, columns) = new_sheet(&s).unwrap();
-    let fit = columns[1];
-    let spec = match s.state.tree().node(graph).unwrap().kind() {
+    assert!(
+        s.state.analysis_form().is_none(),
+        "{:?}",
+        s.state.dialog_error()
+    );
+    let (sheet, columns) = new_sheet(&s).unwrap();
+    // X, X', fit, fit'.
+    assert_eq!(columns.len(), 4);
+    let tree = s.state.tree().clone();
+    let calc = tree.calculations().values().next().unwrap();
+    let spec = match tree.node(graph).unwrap().kind() {
         NodeKind::Graph { spec, .. } => spec.clone(),
         _ => unreachable!(),
     };
-    let series = spec
-        .panels
-        .iter()
-        .flat_map(|p| p.series.iter())
-        .find(|series| series.y == fit)
-        .expect("the fit is plotted");
-    assert_eq!(series.x, Some(columns[0]), "against the new X");
+    for (rank, x_copy) in [(0, columns[0]), (1, columns[1])] {
+        let fit = calc
+            .outputs
+            .iter()
+            .find(|o| o.series == rank && o.key == "fit")
+            .and_then(|o| o.column)
+            .unwrap();
+        assert_eq!(tree.parent(fit).unwrap(), Some(sheet));
+        let series = spec
+            .panels
+            .iter()
+            .flat_map(|p| p.series.iter())
+            .find(|series| series.y == fit)
+            .expect("the fit is plotted");
+        assert_eq!(series.x, Some(x_copy), "series {rank} against its own X");
+    }
     // One undo removes the workbook, the calculation and the plot together.
     s.state.dispatch(Action::Undo);
     assert!(new_sheet(&s).is_none());

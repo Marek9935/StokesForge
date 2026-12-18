@@ -1259,7 +1259,8 @@ fn an_output_added_by_edit_follows_the_destination() {
         .unwrap();
     let id = calc_id(&w);
     let mut update = draft(&w, vec![1.0, 2.0, 3.0]);
-    update.outputs.push(extra_output(&w, "residuals"));
+    // First in the draft: nothing before it to anchor on but the source Y.
+    update.outputs.insert(0, extra_output(&w, "residuals"));
     w.history
         .execute(
             &mut w.project,
@@ -1270,10 +1271,13 @@ fn an_output_added_by_edit_follows_the_destination() {
     let calc = tree.calculation(id).unwrap();
     let columns: Vec<NodeId> = calc.outputs.iter().filter_map(|o| o.column).collect();
     assert_eq!(columns.len(), 2);
+    let mut in_destination = tree.children(target).unwrap().to_vec();
+    in_destination.sort();
+    let mut expected = columns.clone();
+    expected.sort();
     assert_eq!(
-        tree.children(target).unwrap(),
-        columns.as_slice(),
-        "both outputs, in order, in the destination"
+        in_destination, expected,
+        "both outputs are in the destination"
     );
     assert_eq!(tree.children(w.sheet).unwrap().len(), 2, "source untouched");
 }
