@@ -94,6 +94,7 @@ mod graph;
 mod graph_size;
 #[cfg(feature = "python")]
 mod groups;
+pub mod host;
 mod outcome;
 pub mod runtime;
 #[cfg(feature = "python")]

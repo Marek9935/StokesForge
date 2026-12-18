@@ -2296,6 +2296,40 @@ pub mod script {
         }
     }
 
+    /// The sentence of a [`stokesforge_script::host::ScriptError`], the error of the
+    /// out-of-process engine (#639). The match is exhaustive: a new variant does
+    /// not compile until it has its sentence.
+    pub fn process_error_message(error: &stokesforge_script::host::ScriptError) -> String {
+        use stokesforge_extensions::launch::LaunchError;
+        use stokesforge_script::host::ScriptError as Process;
+        match error {
+            Process::Thread(source) => {
+                tr!("error-script-thread", detail = source.to_string())
+            }
+            Process::Install(source) => tr!(
+                "error-script-runner-files",
+                cause = crate::errors::io::error_message(source)
+            ),
+            Process::Launch(LaunchError::Log { source, .. }) => tr!(
+                "error-script-log",
+                cause = crate::errors::io::error_message(source)
+            ),
+            Process::Launch(LaunchError::Spawn { source, .. }) => tr!(
+                "error-script-launch",
+                cause = crate::errors::io::error_message(source)
+            ),
+            Process::Startup(detail) => tr!("error-script-startup", detail = detail.as_str()),
+            Process::ProcessEnded(_) => tr!("error-script-process-ended"),
+            Process::ReadFile { path, source } => tr!(
+                "error-script-read-file",
+                path = path.display().to_string(),
+                cause = crate::errors::io::error_message(source)
+            ),
+            Process::Busy => tr!("error-script-busy"),
+            Process::Stopped => tr!("error-script-stopped"),
+        }
+    }
+
     /// The sentence of a [`ScriptError`].
     pub fn error_message(error: &ScriptError) -> String {
         match error {
@@ -2363,6 +2397,55 @@ pub mod script {
             }
             assert!(seen.iter().all(|&s| s), "a variant has no example");
             samples
+        }
+
+        fn process_variants() -> Vec<stokesforge_script::host::ScriptError> {
+            use stokesforge_extensions::launch::LaunchError;
+            use stokesforge_script::host::ScriptError as Process;
+            let samples = vec![
+                Process::Thread(std::io::Error::other("out of threads")),
+                Process::Install(std::io::Error::from(std::io::ErrorKind::PermissionDenied)),
+                Process::Launch(LaunchError::Log {
+                    path: "/logs/script.log".into(),
+                    source: std::io::Error::from(std::io::ErrorKind::PermissionDenied),
+                }),
+                Process::Launch(LaunchError::Spawn {
+                    program: "/opt/python3".into(),
+                    source: std::io::Error::from(std::io::ErrorKind::NotFound),
+                }),
+                Process::Startup("it ended before it greeted the application".into()),
+                Process::ProcessEnded("it ended (signal: 9)".into()),
+                Process::ReadFile {
+                    path: "/scripts/run.py".into(),
+                    source: std::io::Error::from(std::io::ErrorKind::NotFound),
+                },
+                Process::Busy,
+                Process::Stopped,
+            ];
+            let mut seen = [false; 9];
+            for sample in &samples {
+                let index = match sample {
+                    Process::Thread(_) => 0,
+                    Process::Install(_) => 1,
+                    Process::Launch(LaunchError::Log { .. }) => 2,
+                    Process::Launch(LaunchError::Spawn { .. }) => 3,
+                    Process::Startup(_) => 4,
+                    Process::ProcessEnded(_) => 5,
+                    Process::ReadFile { .. } => 6,
+                    Process::Busy => 7,
+                    Process::Stopped => 8,
+                };
+                seen[index] = true;
+            }
+            assert!(seen.iter().all(|&s| s), "a variant has no example");
+            samples
+        }
+
+        #[test]
+        fn every_process_variant_has_its_sentence_and_no_jargon() {
+            for error in process_variants() {
+                crate::errors::tests_support::check(&error, &process_error_message(&error));
+            }
         }
 
         #[test]
