@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Delivers the license texts into an already assembled package (#129).
 # The Cargo resolution includes transitive dependencies and all platforms; it
-# builds nothing. No Python notice: no Python travels with the package (#639;
-# the uv package of #641 brings its own).
+# builds nothing. The notices of uv and of the base set (Python, numpy, scipy)
+# are delivered only into a package that carries them (#641).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -16,6 +16,8 @@ source "$REPO_ROOT/scripts/licenses-tools.env"
 
 # uv notices (#641): delivered only when the package carries uv.
 "$REPO_ROOT/scripts/licenses-uv.sh" "$PACKAGE_DIR"
+# Base set (#641): delivered only when the package carries python-dist/.
+"$REPO_ROOT/scripts/licenses-python-dist.sh" "$PACKAGE_DIR"
 for tool in cargo-deny cargo-about; do
     command -v "$tool" >/dev/null || {
         echo "[licences] ERROR: install $tool (see docs/license-and-extensions.md)" >&2

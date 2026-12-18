@@ -6,10 +6,11 @@
 # `stokesforge-app` window opens and closes cleanly in an emptied environment,
 # the first opening writes the demonstration, and the notices are delivered.
 #
-# No Python travels with the program since #639: scripts and extensions run in a
-# separate, uv-managed Python, which a later package carries (#641). The program
-# itself links no Python, so there is no `lib/python`, no libpython and no rpath
-# to prove.
+# The program itself links no Python since #639 (no `lib/python`, no libpython,
+# no rpath to prove): scripts and extensions run in a separate Python prepared by
+# StokesForge's own uv. The package carries that uv (`uv`, next to the program)
+# and the base set of the default environment (`python-dist/`: the Python archive
+# and the numpy and scipy wheels), so the default case works offline (#641).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -28,6 +29,13 @@ mkdir -p "$DIST"
 
 cp "$REPO_ROOT/target/release/stokesforge-app" "$DIST/stokesforge-app"
 
+# uv and the base set (#641), both pinned and sha256-checked by their scripts;
+# they land next to the program, where find_uv and find_python_dist look.
+"$REPO_ROOT/scripts/uv-vendor.sh"
+install -m 755 "$REPO_ROOT/vendor/uv/uv" "$DIST/uv"
+"$REPO_ROOT/scripts/python-dist-vendor.sh" linux
+cp -a "$REPO_ROOT/vendor/uv/python-dist" "$DIST/python-dist"
+
 # The logo (#388): only an official build (STOKESFORGE_DIST_LOGO=1) carries it,
 # generated at each release from the SVG and installed where the application
 # and install.sh read it. Without the variable, both calls do nothing.
@@ -38,7 +46,20 @@ cp "$REPO_ROOT/target/release/stokesforge-app" "$DIST/stokesforge-app"
 "$REPO_ROOT/scripts/licenses-dist.sh" "$DIST"
 
 TAILLE="$(du -sm "$DIST" | cut -f1)"
-echo "[dist] size of $DIST: ${TAILLE} MB"
+echo "[dist] size of $DIST: ${TAILLE} MB (uv: $(du -sm "$DIST/uv" | cut -f1) MB, python-dist: $(du -sm "$DIST/python-dist" | cut -f1) MB)"
+
+# The pinned uv runs from the package in an emptied environment, and the base
+# set is complete (the Python archive, both wheels, the version file).
+env -i PATH=/usr/bin:/bin HOME=/tmp "$DIST/uv" --version | grep -q "^uv $(sed -n 's/^UV_VERSION=//p' "$REPO_ROOT/vendor/uv/lock.env")\b" \
+    || { echo "[dist] ERROR: the packaged uv is not the pinned version" >&2; exit 1; }
+for needed in python-version 'python/*/cpython-*-install_only_stripped.tar.gz' 'wheels/numpy-*.whl' 'wheels/scipy-*.whl'; do
+    compgen -G "$DIST/python-dist/$needed" > /dev/null \
+        || { echo "[dist] ERROR: python-dist/$needed missing from the package" >&2; exit 1; }
+done
+for notice in uv/THIRD-PARTY-LICENSES.txt uv/SOURCES.txt python/LICENSE.txt numpy/LICENSE.txt scipy/LICENSE.txt; do
+    [[ -s "$DIST/licenses/$notice" ]] \
+        || { echo "[dist] ERROR: notice licenses/$notice missing from the package" >&2; exit 1; }
+done
 
 # --- 3. Proof that the packaged window opens and closes --------------------
 #
