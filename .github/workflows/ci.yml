@@ -408,8 +408,8 @@ jobs:
   # #412: the crates of the formula engine (parser, evaluation, recalculation,
   # `.stf` round trip) on Windows: float formatting, paths and stack depth
   # differ there. In the `JOBS` of scripts/gitlab-status.py (#452): it is
-  # skipped on `feature/**` pushes unless the head commit message contains
-  # `[ci windows]` (#647), where the reporter posts it as skipped.
+  # skipped on `feature/**` pushes, where the reporter posts it as skipped,
+  # unless the head commit message contains `[ci windows]` (#647).
   # #639: it also runs the tests that need the out-of-process Python (script
   # engine, extension host, robustness b7/b9, application state, CLI).
   test-windows:
