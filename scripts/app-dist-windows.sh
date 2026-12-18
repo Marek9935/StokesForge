@@ -187,7 +187,7 @@ WORK="$(mktemp -d)"
 INSTALL="$WORK/Stokes Forgé"
 "$SETUP" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER \
     "/DIR=$(cygpath -w "$INSTALL")" "/LOG=$(cygpath -w "$WORK/install.log")"
-for expected in stokesforge-app.exe stokesforge-ole.exe uv.exe python-dist/python-version LICENSE unins000.exe; do
+for expected in stokesforge-app.exe stokesforge-ole.exe LICENSE uv.exe python-dist/python-version unins000.exe; do
     [[ -e "$INSTALL/$expected" ]] || { echo "[dist] ERROR: $expected missing from the installation" >&2; exit 1; }
 done
 if [[ "${STOKESFORGE_DIST_LOGO:-0}" == "1" ]]; then
