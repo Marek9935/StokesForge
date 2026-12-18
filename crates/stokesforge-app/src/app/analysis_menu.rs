@@ -557,6 +557,7 @@ mod tests {
                 keep_baseline: false,
             },
             replace_original: false,
+            new_workbook: false,
         };
         preferences.save_analysis_recent(&[recent]).unwrap();
         publish_last_presets(&ctx, &state(&preferences));

@@ -281,6 +281,11 @@ pub struct CalculationDraft {
     pub auto_recalc: bool,
     /// See [`Calculation::low_r2_dialog`].
     pub low_r2_dialog: bool,
+    /// The sheet that receives the output columns, **appended at its end** (the
+    /// "New workbook" destination, #631); `None`: right after the Y column of
+    /// each series. A new calculation only: an update keeps where the
+    /// calculation already writes ([`Tree::calculation_destination`]).
+    pub destination: Option<NodeId>,
 }
 
 /// Immutable trace of a correction that replaced its source data (#212).
@@ -658,7 +663,7 @@ impl Project {
         let mut last_after: Vec<NodeId> = draft.series.iter().map(|s| s.y).collect();
         let mut outputs = Vec::with_capacity(draft.outputs.len());
         for out in &draft.outputs {
-            let column = self.insert_output_column(&mut last_after, out)?;
+            let column = self.insert_output_column(&mut last_after, draft.destination, out)?;
             outputs.push(OutputRef {
                 series: out.series,
                 key: out.key.clone(),
@@ -712,12 +717,19 @@ impl Project {
         Ok(())
     }
 
-    /// Creates the column of `out`, right after `last_after[out.series]`.
+    /// Creates the column of `out`: at the end of `destination` when there is
+    /// one, otherwise right after `last_after[out.series]`.
     fn insert_output_column(
         &mut self,
         last_after: &mut [NodeId],
+        destination: Option<NodeId>,
         out: &OutputDraft,
     ) -> CoreResult<NodeId> {
+        if let Some(sheet) = destination {
+            let mut column = Column::from_f64(&out.data);
+            column.set_meta(out.meta.clone());
+            return self.add_column(sheet, None, None, column);
+        }
         let anchor = last_after[out.series];
         let sheet = self
             .tree()
@@ -765,6 +777,12 @@ impl Project {
     ) -> CoreResult<()> {
         let aux = self.frozen_aux(&draft.operation, draft.aux.as_ref())?;
         let mut last_after: Vec<NodeId> = draft.series.iter().map(|s| s.y).collect();
+        // A calculation that writes into another sheet (#631) keeps writing
+        // there: a new output lands after the existing ones, not after the
+        // source Y.
+        let destination = draft
+            .destination
+            .or_else(|| self.tree().calculation_destination(current));
         let mut outputs = Vec::with_capacity(draft.outputs.len());
         let mut kept: Vec<NodeId> = Vec::new();
         for out in &draft.outputs {
@@ -785,7 +803,7 @@ impl Project {
                     last_after[out.series] = col;
                     col
                 }
-                None => self.insert_output_column(&mut last_after, out)?,
+                None => self.insert_output_column(&mut last_after, destination, out)?,
             };
             kept.push(column);
             outputs.push(OutputRef {

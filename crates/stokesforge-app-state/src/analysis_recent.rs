@@ -46,6 +46,9 @@ pub struct RecentAnalysis {
     pub operation: Operation,
     /// "Replace original data" was chosen.
     pub replace_original: bool,
+    /// "New workbook" was chosen (#631): the output columns go into a new
+    /// workbook. The input copies ticked are not remembered.
+    pub new_workbook: bool,
 }
 
 impl RecentAnalysis {
@@ -58,6 +61,7 @@ impl RecentAnalysis {
         Some(Self {
             operation: forgotten(form.operation()?),
             replace_original: form.replace_original,
+            new_workbook: form.wants_new_workbook(),
         })
     }
 
@@ -161,6 +165,7 @@ impl RecentAnalysis {
         serde_json::json!({
             "operation": tree_to_json(&self.operation.to_tree()),
             "replace_original": self.replace_original,
+            "new_workbook": self.new_workbook,
         })
     }
 
@@ -171,6 +176,10 @@ impl RecentAnalysis {
             operation,
             replace_original: value
                 .get("replace_original")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false),
+            new_workbook: value
+                .get("new_workbook")
                 .and_then(serde_json::Value::as_bool)
                 .unwrap_or(false),
         })
@@ -271,6 +280,7 @@ mod tests {
         RecentAnalysis {
             operation,
             replace_original: false,
+            new_workbook: false,
         }
     }
 

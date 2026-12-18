@@ -422,6 +422,7 @@ fn samples(w: &World) -> Vec<(Command, HistoryLabel)> {
 
 fn calc_draft(w: &World) -> CalculationDraft {
     CalculationDraft {
+        destination: None,
         operation: Operation::Correct {
             op: CorrectOp::Divide,
         },

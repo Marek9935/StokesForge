@@ -26,6 +26,8 @@
 //! columns and gives them a long name (M6); this is what the `AddCalculation` /
 //! `UpdateCalculation` command receives.
 
+use std::collections::BTreeSet;
+
 use stokesforge_analysis::baseline::{BaselineMethod, BaselineOp, Interpolation};
 use stokesforge_analysis::correct::CorrectOp;
 use stokesforge_analysis::deconv::{DirectMethod, ReconvSpec};
@@ -640,6 +642,26 @@ pub struct AnalysisForm {
     pub tool: PreviewTool,
     /// Local mean of a snapped point (M4 b).
     pub average: usize,
+    /// The columns the calculation creates go into a **new workbook**
+    /// instead of after the source Y (#631). Not offered when editing, with
+    /// "Replace original data", nor for a calculation that writes no column.
+    pub new_workbook: bool,
+    /// Under "New workbook": the input columns (source Y, error column,
+    /// reference or response) whose copy is written next to the result. The X
+    /// column is always copied.
+    pub copy_inputs: BTreeSet<NodeId>,
+}
+
+/// The role of an input column that "New workbook" can copy (#631).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputKind {
+    /// The Y column of a series.
+    Source,
+    /// The error (±) column of a weighted series.
+    Error,
+    /// The reference of a correction or the response (IRF) of a deconvolution,
+    /// copied with its own X.
+    Reference,
 }
 
 impl AnalysisForm {
@@ -682,6 +704,8 @@ impl AnalysisForm {
             current: 0,
             tool: PreviewTool::default(),
             average: DEFAULT_AVERAGE,
+            new_workbook: false,
+            copy_inputs: BTreeSet::new(),
         };
         // A fit on a series that has an error column starts weighted (#360);
         // the user can untick it, and `from_calculation` restores the stored
@@ -991,6 +1015,96 @@ impl AnalysisForm {
         None
     }
 
+    /// Why the calculation cannot write into a new workbook, `None` when it
+    /// can (#631): an existing calculation keeps its destination, a
+    /// replacement writes no new column, and neither does a calculation whose
+    /// every output is unticked.
+    pub fn new_workbook_disabled(&self) -> Option<String> {
+        if self.editing.is_some() {
+            return Some(tr!("disabled-analysis-new-workbook-edit"));
+        }
+        if self.replace_original {
+            return Some(tr!("disabled-analysis-new-workbook-replace"));
+        }
+        if !self.writes_columns() {
+            return Some(tr!("disabled-analysis-new-workbook-no-column"));
+        }
+        None
+    }
+
+    /// The calculation creates at least one column (an integration with no box
+    /// ticked creates none: its values stay in Results).
+    pub fn writes_columns(&self) -> bool {
+        match self.operation() {
+            Some(Operation::Integrate { spec }) => spec.cumulative || spec.normalize,
+            _ => true,
+        }
+    }
+
+    /// The results go into a new workbook: chosen and possible.
+    pub fn wants_new_workbook(&self) -> bool {
+        self.new_workbook && self.new_workbook_disabled().is_none()
+    }
+
+    /// The input columns whose copy the user can ask for, each once, in the
+    /// order of the window: the reference (with its X) first, then per series
+    /// its Y and its error column (#631).
+    pub fn input_candidates(&self) -> Vec<(NodeId, InputKind)> {
+        let mut seen = BTreeSet::new();
+        let mut out = Vec::new();
+        let mut push = |id: NodeId, kind: InputKind| {
+            if seen.insert(id) {
+                out.push((id, kind));
+            }
+        };
+        if let Some(aux) = self.aux.as_ref().filter(|_| self.needs_aux()) {
+            push(aux.y, InputKind::Reference);
+        }
+        for series in self.effective_series() {
+            push(series.y, InputKind::Source);
+            if let Some(sigma) = series.sigma {
+                push(sigma, InputKind::Error);
+            }
+        }
+        out
+    }
+
+    /// The source columns copied into the new workbook, each once, in the
+    /// order they are written: the reference with its own X, then for each
+    /// series its X (once per distinct X column), its Y and its error column
+    /// when ticked (#631).
+    pub fn workbook_copies(&self) -> Vec<NodeId> {
+        let mut seen = BTreeSet::new();
+        let mut out = Vec::new();
+        let mut push = |id: NodeId| {
+            if seen.insert(id) {
+                out.push(id);
+            }
+        };
+        if let Some(aux) = self
+            .aux
+            .as_ref()
+            .filter(|a| self.needs_aux() && self.copy_inputs.contains(&a.y))
+        {
+            if let Some(x) = aux.x {
+                push(x);
+            }
+            push(aux.y);
+        }
+        for series in self.effective_series() {
+            if let Some(x) = series.x {
+                push(x);
+            }
+            if self.copy_inputs.contains(&series.y) {
+                push(series.y);
+            }
+            if let Some(sigma) = series.sigma.filter(|s| self.copy_inputs.contains(s)) {
+                push(sigma);
+            }
+        }
+        out
+    }
+
     /// The batch to save: all the series computed, the requested columns with their
     /// long name (M6), the values (always kept, #564).
     ///
@@ -1039,6 +1153,7 @@ impl AnalysisForm {
             })
             .collect();
         let draft = CalculationDraft {
+            destination: None,
             operation,
             series,
             aux: self.aux.clone(),
@@ -1799,8 +1914,14 @@ pub fn series_points(tree: &Tree, series: &SeriesRef) -> (Vec<f64>, Vec<f64>) {
 
 /// The name of a series for the window: "Sheet / long name (B)".
 pub fn series_label(tree: &Tree, series: &SeriesRef) -> String {
-    let short = short_name(tree, series.y);
-    let long = long_name(tree, series.y);
+    column_label(tree, series.y)
+}
+
+/// A column as the window names it: "Long name (B)", or "B" when it has no
+/// other name.
+pub fn column_label(tree: &Tree, column: NodeId) -> String {
+    let short = short_name(tree, column);
+    let long = long_name(tree, column);
     if long == short {
         short
     } else {

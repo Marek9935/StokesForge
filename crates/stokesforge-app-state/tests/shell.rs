@@ -1174,6 +1174,7 @@ fn loading_a_file_with_an_unreadable_calculation_warns() {
         .unwrap();
     project
         .add_calculation(CalculationDraft {
+            destination: None,
             operation: Operation::Correct {
                 op: CorrectOp::Subtract,
             },
@@ -14918,6 +14919,7 @@ fn write_file_with_a_discarded_calculation(path: &Path) {
         .unwrap();
     project
         .add_calculation(CalculationDraft {
+            destination: None,
             operation: Operation::Correct {
                 op: CorrectOp::Subtract,
             },

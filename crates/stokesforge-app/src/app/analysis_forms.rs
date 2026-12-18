@@ -24,8 +24,8 @@ use crate::number_field::{number_field, NumberResponse};
 use crate::theme;
 use crate::theme::FieldWidth;
 use stokesforge_app_state::analysis::{
-    aux_candidates, aux_for, kind_title, reference_label, series_label, AnalysisForm,
-    BaselineShape, Category, DirectAlgorithm, Preset, SmoothAlgorithm, SmoothUnit,
+    aux_candidates, aux_for, column_label, kind_title, reference_label, series_label, AnalysisForm,
+    BaselineShape, Category, DirectAlgorithm, InputKind, Preset, SmoothAlgorithm, SmoothUnit,
 };
 use stokesforge_app_state::quantities;
 use stokesforge_app_state::tr;
@@ -1024,6 +1024,7 @@ fn output_block(
         rows.note(tr!("analysis-output-replace-hint"));
         return;
     }
+    destination_block(rows, id, form, tree);
     // The columns this family can write besides the main one.
     match form.kind {
         OperationKind::Baseline => {
@@ -1064,6 +1065,52 @@ fn output_block(
     );
     if !form.auto_recalc && form.series.len() > stokesforge_analysis::ops::HEAVY_BATCH {
         rows.note_dimmed(tr!("analysis-output-heavy"));
+    }
+}
+
+/// Where the new columns go (#631): after the source Y, or into a new
+/// workbook, with one box per input column to copy next to the result (the X
+/// is always copied). An existing calculation keeps its destination, which is
+/// shown greyed.
+fn destination_block(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: &Tree) {
+    let disabled = form.new_workbook_disabled();
+    if let Some(calc) = form.editing.and_then(|e| tree.calculation(e)) {
+        form.new_workbook = tree.calculation_destination(calc).is_some();
+    } else if disabled.is_some() {
+        form.new_workbook = false;
+    }
+    let after_disabled = form.editing.and(disabled.clone());
+    rows.field(|ui| {
+        choice(
+            ui,
+            id.with("destination"),
+            &mut form.new_workbook,
+            &[
+                ChoiceOption::new(false, tr!("analysis-output-after-source"))
+                    .disabled(after_disabled),
+                ChoiceOption::new(true, tr!("analysis-output-new-workbook")).disabled(disabled),
+            ],
+        )
+    });
+    if !form.wants_new_workbook() {
+        return;
+    }
+    rows.note_dimmed(tr!("analysis-output-workbook-hint"));
+    for (column, kind) in form.input_candidates() {
+        let name = column_label(tree, column);
+        let label = match kind {
+            InputKind::Source => tr!("analysis-output-copy-source", column = name),
+            InputKind::Error => tr!("analysis-output-copy-error", column = name),
+            InputKind::Reference => tr!("analysis-output-copy-reference", column = name),
+        };
+        let mut on = form.copy_inputs.contains(&column);
+        if rows.checkbox(&mut on, label, None) {
+            if on {
+                form.copy_inputs.insert(column);
+            } else {
+                form.copy_inputs.remove(&column);
+            }
+        }
     }
 }
 

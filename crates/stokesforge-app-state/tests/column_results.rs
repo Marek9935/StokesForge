@@ -53,6 +53,7 @@ fn bench() -> Bench {
         .unwrap();
     project
         .add_calculation(CalculationDraft {
+            destination: None,
             operation: Operation::Correct {
                 op: CorrectOp::Subtract,
             },

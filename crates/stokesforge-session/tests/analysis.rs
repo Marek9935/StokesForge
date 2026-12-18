@@ -118,6 +118,7 @@ fn add_stored_fit(
     handle
         .execute(Command::AddCalculation {
             draft: CalculationDraft {
+                destination: None,
                 operation: op,
                 series,
                 aux: None,
@@ -831,6 +832,7 @@ fn editing_a_stale_manual_calculation_updates_it_without_making_it_stale_again()
         .execute(Command::UpdateCalculation {
             id,
             draft: CalculationDraft {
+                destination: None,
                 operation: calc.operation.clone(),
                 series: calc.series.clone(),
                 aux: None,
@@ -882,6 +884,7 @@ fn an_output_that_refuses_the_result_marks_the_calculation_as_failed() {
             .collect();
         let id = project
             .add_calculation(CalculationDraft {
+                destination: None,
                 operation: op,
                 series,
                 aux: None,
@@ -958,6 +961,7 @@ fn replacing_updates_the_dependents_and_undo_restores_their_values() {
     handle
         .execute(Command::ReplaceAnalysisData {
             draft: CalculationDraft {
+                destination: None,
                 operation,
                 series,
                 aux: None,
@@ -1012,6 +1016,7 @@ fn recalculation_keeps_the_low_r2_dialog_setting() {
         .execute(Command::UpdateCalculation {
             id,
             draft: CalculationDraft {
+                destination: None,
                 operation: op,
                 series,
                 aux: None,
@@ -1053,6 +1058,7 @@ fn the_session_refuses_a_non_finite_operation_without_changing_anything() {
         keep_baseline: false,
     };
     let draft = CalculationDraft {
+        destination: None,
         operation: nan,
         series: calc.series.clone(),
         aux: None,
@@ -1172,6 +1178,7 @@ fn loading_relays_the_dropped_correction_traces() {
     let trace = project
         .replace_analysis_data(
             CalculationDraft {
+                destination: None,
                 operation: Operation::Correct {
                     op: CorrectOp::Subtract,
                 },
@@ -1744,6 +1751,7 @@ fn update_with_current_data(handle: &SessionHandle, id: NodeId) {
         .execute(Command::UpdateCalculation {
             id,
             draft: CalculationDraft {
+                destination: None,
                 operation: calc.operation.clone(),
                 series: calc.series.clone(),
                 aux: None,
@@ -2100,6 +2108,7 @@ fn a_calculation_fed_by_a_kept_formula_that_computes_at_load_is_not_left_as_save
                 .collect();
             let id = project
                 .add_calculation(CalculationDraft {
+                    destination: None,
                     operation: fit.clone(),
                     series: vec![SeriesRef {
                         x: Some(x),
@@ -2207,6 +2216,7 @@ fn add_valueless_fit(handle: &SessionHandle, m: &Setup, auto: bool) -> NodeId {
     handle
         .execute(Command::AddCalculation {
             draft: CalculationDraft {
+                destination: None,
                 operation: fit_operation(),
                 series,
                 aux: None,

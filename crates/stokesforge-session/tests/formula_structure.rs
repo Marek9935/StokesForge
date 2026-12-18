@@ -1992,6 +1992,7 @@ fn draft_from(
 ) -> CalculationDraft {
     let result = compute(t, &operation, &series, None).expect("compute");
     CalculationDraft {
+        destination: None,
         operation,
         series,
         aux: None,
@@ -3212,6 +3213,7 @@ fn add_fit_chain(h: &SessionHandle, x: NodeId, y: NodeId) -> NodeId {
         .collect();
     h.execute(Command::AddCalculation {
         draft: stokesforge_core::CalculationDraft {
+            destination: None,
             operation: fit_op(),
             series,
             aux: None,

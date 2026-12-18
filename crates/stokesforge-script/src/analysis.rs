@@ -118,6 +118,7 @@ fn draft(
         })
         .collect();
     CalculationDraft {
+        destination: None,
         operation: op,
         series: series.to_vec(),
         aux,

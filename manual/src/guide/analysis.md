@@ -113,6 +113,7 @@ A value keeps at most 6 significant digits, and its uncertainty is rounded to th
 | Setting | Effect |
 |---|---|
 | **New column** / **Replace original data** | Corrections and smoothing only. See [Replacing the original data](#replacing-the-original-data). |
+| **After the source** / **New workbook** | Where the new columns go: right after the source Y (default), or into a new workbook. See [Where the results go](#where-the-results-go). Not offered with **Replace original data**, for a calculation that writes no column, nor when editing a calculation. |
 | **Add to graph** | Plots the new columns on the graph that shows the curve, in the same undo step. Only shown when a graph plots the curve. If several graphs plot it, a list lets you choose. |
 | **Recalculate automatically** | Recalculates the columns whenever the source data change. When off, the columns are marked out of date instead. |
 | **Warn when R² is low** | Opens a dialog after the calculation when the R² of a fit is below 0.6. |
@@ -123,7 +124,7 @@ When **Recalculate automatically** is off and a script deletes a row (`pyst.dele
 
 ### Where the results go
 
-Result columns are inserted in the same sheet, right after the Y column they come from. Their names follow a fixed pattern, with the long name of the source column when it has one.
+Result columns are inserted in the same sheet, right after the Y column they come from, unless you choose **New workbook** in the Output block (see below). Their names follow a fixed pattern, with the long name of the source column when it has one.
 
 | Method | Columns written |
 |---|---|
@@ -135,6 +136,12 @@ Result columns are inserted in the same sheet, right after the Y column they com
 | Peak decomposition | `<name> (fit)`; optionally residuals, `Peak N of <column>`, `Background of <column>` and `Sum of peaks of <column>` |
 | Reconvolution | `<name> (fit)`; optionally residuals |
 | Direct deconvolution | `<name> (deconvolved)` |
+
+#### Writing into a new workbook
+
+With **New workbook**, the result columns go into a new workbook of one sheet, created in the folder of the source workbook and named `<source workbook> – <method>` (made unique). The X column of the series is always written first. Under the choice, one checkbox per input column, unticked by default, adds a copy of it next to the result: **Copy** the source Y, **Copy (errors)** its ± column, and, for a reconvolution, a direct deconvolution or a reference correction, **Copy with its X** the instrument response or the reference, with its own X column, as measured. A calculation on several series writes one sheet, the series side by side, with a single X when they share the same X column.
+
+The result columns stay linked to the calculation exactly as after the source Y: **Recalculate**, **Edit Calculation…**, the Results and **Delete** work as before, and the columns stay read-only. The copies are read-only too: they read their source column, so they follow it when the data change. **Add to graph** plots the result against the X of the new workbook. The whole is one undo step. **Edit Calculation…** cannot change the destination; a column you tick later (the residuals, for example) is added after the existing ones in the new workbook.
 
 The columns carry the unit of the source column. They are read-only, because the analysis owns them. To type in one, first detach it (see [Editing, recalculating and undoing](#editing-recalculating-and-undoing)).
 

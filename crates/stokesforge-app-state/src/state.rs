@@ -91,6 +91,7 @@ use crate::user_colors::UserColors;
 use crate::user_themes::UserThemes;
 
 mod analysis;
+mod analysis_workbook;
 mod autosave;
 mod column_use;
 mod extensions;
@@ -13758,6 +13759,43 @@ impl AppState {
         };
         match self.add_columns_to_spec(&mut spec, panel, &columns, plot_type) {
             Ok(()) => {
+                self.execute(Command::SetPlotSpec { graph, spec });
+                true
+            }
+            Err(message) => {
+                self.fail(message);
+                false
+            }
+        }
+    }
+
+    /// [`Self::add_series_to_graph`] with an explicit X for some of the added
+    /// curves: the results of a calculation written into a new workbook (#631)
+    /// are plotted against the X copied next to them, whatever the sheet order.
+    pub(crate) fn add_series_to_graph_against(
+        &mut self,
+        graph: NodeId,
+        panel: usize,
+        columns: Vec<NodeId>,
+        x_of_column: &std::collections::BTreeMap<NodeId, NodeId>,
+    ) -> bool {
+        if x_of_column.is_empty() {
+            return self.add_series_to_graph(graph, panel, columns, None);
+        }
+        if columns.is_empty() {
+            return false;
+        }
+        let Some(mut spec) = current_plot_spec(&self.snapshot.tree, graph) else {
+            self.fail(tr!("error-graph-gone"));
+            return false;
+        };
+        match self.add_columns_to_spec(&mut spec, panel, &columns, None) {
+            Ok(()) => {
+                for series in spec.panels.iter_mut().flat_map(|p| p.series.iter_mut()) {
+                    if let Some(x) = x_of_column.get(&series.y) {
+                        series.x = Some(*x);
+                    }
+                }
                 self.execute(Command::SetPlotSpec { graph, spec });
                 true
             }

@@ -629,6 +629,7 @@ history-macro-script = Run Script
 history-macro-set-columns-type = Change Column Types
 history-macro-set-columns-role = Change Column Roles
 history-macro-analysis-to-graph = Analyze and Plot
+history-macro-analysis-to-workbook = Analyze into New Workbook
 history-macro-remove-formula = Remove Formula
 history-macro-delete-columns = Delete Columns
 history-macro-move-columns = Move Columns
@@ -3393,3 +3394,14 @@ results-copy-value = Copy the exact value
 analysis-input-series = Series: { $name }
 analysis-input-range = Range: { $from } to { $to }
 analysis-results-zone = Results
+
+# Analysis: destination of the new columns (#631)
+analysis-output-after-source = After the source
+analysis-output-new-workbook = New workbook
+analysis-output-workbook-hint = The result goes into a new workbook, next to its X column. The copies follow their source.
+analysis-output-copy-source = Copy { $column }
+analysis-output-copy-error = Copy { $column } (errors)
+analysis-output-copy-reference = Copy { $column } with its X
+disabled-analysis-new-workbook-edit = The destination of an existing calculation cannot change.
+disabled-analysis-new-workbook-replace = Replacing original data writes no new column.
+disabled-analysis-new-workbook-no-column = This calculation writes no column.

@@ -233,6 +233,7 @@ fn witness_project() -> (Project, ViewTables) {
     let ry = add_column(&mut project, calculation_sheet, "RY", &[2.0, 2.0, 2.0]);
     project
         .add_calculation(CalculationDraft {
+            destination: None,
             operation: Operation::Correct {
                 op: CorrectOp::Subtract,
             },
@@ -275,6 +276,7 @@ fn witness_project() -> (Project, ViewTables) {
     project
         .replace_analysis_data(
             CalculationDraft {
+                destination: None,
                 operation: Operation::Correct {
                     op: CorrectOp::Divide,
                 },

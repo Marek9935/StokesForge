@@ -906,6 +906,7 @@ fn a_stored_fit_with_an_out_of_range_number_reopens_refused() {
         let mut project = f.project;
         project
             .add_calculation(CalculationDraft {
+                destination: None,
                 operation: Operation::Fit {
                     spec: FitSpec {
                         model: Model::Custom {
