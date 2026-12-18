@@ -18,6 +18,21 @@ The first time you open a file, StokesForge asks "Open Extension": the file is a
 
 Opening the same file twice brings its window to the front.
 
+## Python environments
+
+Each extension runs in a Python that StokesForge sets up from the packages its file lists in its header. Choose **Extensions ▸ Python Environments…**, or **File ▸ Preferences** and the **Python** tab, to see them. The tab has one row per extension you have opened or put in the extensions folder:
+
+- the file name (the tooltip shows its full path);
+- the Python it uses: "StokesForge Python 3.12" for the Python that comes with StokesForge, a version such as "Python 3.13.18" for a Python set up for that file, or the path of a Python you chose;
+- its packages, and the space its environment takes ("—" when it shares the one that comes with StokesForge);
+- **Choose…**, which runs this extension in a Python you installed yourself instead (version 3.11 or later, with numpy; you look after its packages). If that Python cannot run extensions, the row says so. **Reset** appears once you chose one and goes back to the Python StokesForge sets up.
+
+A file that was moved or deleted shows "File missing".
+
+At the bottom, "Unused" counts the environments that no extension file uses any more, with the space they take. **Remove Unused** deletes them and cleans the download cache; it asks nothing, because anything an extension needs is set up again, with the network, the next time you open it. The Python that comes with StokesForge and the one of the script console are never removed, nor those of the extensions you have open. The buttons stay greyed while the work runs.
+
+StokesForge also cleans up by itself: when it starts, an extension file that has been missing for 30 days in a row loses the packages only it used. If the file comes back before that, nothing is removed.
+
 ## The panel
 
 The panel opens as a free window in the main window. It has:

@@ -739,6 +739,45 @@ extension-trust-message = “{ $name }” is a Python file that runs on this com
 extension-trust-installs = It installs: { $packages }
 extension-trust-open = Open
     .hint = Opens the file and runs it
+extension-menu-python = Python Environments…
+    .hint = Shows the Python each extension runs in and removes the ones nothing uses
+preferences-python = Python
+preferences-python-note = Each extension runs in a Python set up from the packages its file declares. Choose… runs one in a Python you installed yourself (3.11 or later, with numpy).
+python-env-empty = No extension has been opened yet
+python-env-looking = Looking…
+python-env-column-extension = Extension
+python-env-column-python = Python
+python-env-column-packages = Packages
+python-env-column-size = Space
+python-env-python-default = StokesForge Python { $version }
+python-env-python-built = Python { $version }
+python-env-python-pending = Python { $requires }, not set up yet
+python-env-packages-own = Managed by you
+python-env-size = { $size } MB
+python-env-missing = File missing
+python-env-checking = Checking…
+python-env-choose = Choose…
+    .hint = Runs this extension in a Python you installed
+python-env-reset = Reset
+    .hint = Runs this extension in the Python StokesForge sets up
+python-env-pick-title = Choose a Python
+python-env-unused =
+    { $count ->
+        [one] Unused: { $count } environment, { $size } MB
+       *[other] Unused: { $count } environments, { $size } MB
+    }
+python-env-remove-unused = Remove Unused
+    .hint = Deletes the environments no extension file uses. They are set up again when needed
+python-env-removing = Removing…
+python-env-sweeping = Cleaning up…
+python-env-removed =
+    { $count ->
+        [one] Removed { $count } environment, { $size } MB freed
+       *[other] Removed { $count } environments, { $size } MB freed
+    }
+error-python-env-remove = Some environments could not be removed. See the log
+disabled-python-env-busy = Wait for the current task to end
+disabled-python-env-nothing-unused = No environment is unused
 extension-overwrite-title = Result Edited
 extension-overwrite-message = The column “{ $column }” written by “{ $name }” was edited since. Overwrite it, or write the result in a new column?
 extension-overwrite-overwrite = Overwrite

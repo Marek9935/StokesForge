@@ -255,6 +255,47 @@ pub fn declared_dependencies(source: &str) -> Vec<String> {
     }
 }
 
+/// What an extension file asks of its environment (#641): the proxy name, the
+/// Python it needs and its packages, as the merged block says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Described {
+    /// The environment's id, `env-<16 hex digits>`: the stem of its proxy
+    /// script and the start of its folder name in uv's cache.
+    pub id: String,
+    /// `requires-python` of the merged block.
+    pub requires_python: String,
+    /// The dependencies of the merged block (numpy always included).
+    pub dependencies: Vec<String>,
+    /// Does the file carry a PEP 723 block at all?
+    pub has_block: bool,
+}
+
+/// The id of the environment of a merged `block`.
+fn block_id(block: &str) -> String {
+    format!("env-{:016x}", hash(block))
+}
+
+/// Describes the environment of the extension whose text is `source`. A block
+/// that cannot be read is an error (the text says why, in English).
+pub fn describe_source(source: &str) -> Result<Described, String> {
+    let has_block = matches!(block_text(source), Ok(Some(_)));
+    let block = merged_block(source).map_err(|err| err.to_string())?;
+    let table = block
+        .parse::<toml::Table>()
+        .map_err(|err| err.to_string())?;
+    let requires_python = table
+        .get("requires-python")
+        .and_then(toml::Value::as_str)
+        .unwrap_or(DEFAULT_REQUIRES_PYTHON)
+        .to_string();
+    Ok(Described {
+        id: block_id(&block),
+        requires_python,
+        dependencies: declared_dependencies(&block),
+        has_block,
+    })
+}
+
 /// A TOML basic string (JSON escapes are valid TOML ones).
 fn quoted(text: &str) -> String {
     serde_json::Value::from(text).to_string()
@@ -440,6 +481,46 @@ impl UvEnvironment {
     /// Where the embedded Python package and the proxy scripts are written.
     pub fn runtime_dir(&self) -> PathBuf {
         self.root.join("runtime")
+    }
+
+    /// The folder everything uv and StokesForge write for Python lives in.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// The ids ([`Described::id`]) of the **default** environment: the one the
+    /// console and the CLI use ([`Self::prepare_default`]) and the one of a
+    /// file with no block. Both are named: with a shipped base set the pinned
+    /// block and the unpinned one are different environments. Never removed.
+    pub fn default_ids(&self) -> Vec<String> {
+        let mut ids = Vec::new();
+        if let Ok(block) = self.default_block() {
+            ids.push(block_id(&block));
+        }
+        if let Ok(block) = merged_block("") {
+            let id = block_id(&block);
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        ids
+    }
+
+    /// `uv cache prune`: drops what uv's cache holds that nothing refers to
+    /// any more (#641). uv's output is appended to `log`.
+    pub fn prune_cache(&self, log: &Path) -> Result<(), String> {
+        std::fs::create_dir_all(self.runtime_dir())
+            .map_err(|err| format!("cannot create {}: {err}", self.runtime_dir().display()))?;
+        let (status, _) = self.run(
+            self.command().args(["cache", "prune"]),
+            log,
+            &Cancel::never(),
+        )?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!("uv could not prune its cache ({status})"))
+        }
     }
 
     /// The proxy script of a merged block.

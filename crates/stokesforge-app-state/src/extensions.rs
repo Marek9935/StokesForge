@@ -2215,6 +2215,14 @@ impl ExtensionsState {
         }
     }
 
+    /// The files of the open extensions (#641).
+    pub(crate) fn open_files(&self) -> Vec<PathBuf> {
+        self.instances
+            .iter()
+            .map(|inst| inst.file.clone())
+            .collect()
+    }
+
     pub(crate) fn file_of(&self, id: ExtensionId) -> Option<PathBuf> {
         self.index(id).map(|at| self.instances[at].file.clone())
     }

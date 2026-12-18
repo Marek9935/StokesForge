@@ -148,7 +148,7 @@ impl AppState {
 
     // -- the actions ---------------------------------------------------------
 
-    fn extension_wake(&self) -> Wake {
+    pub(super) fn extension_wake(&self) -> Wake {
         let waker = self.waker.clone();
         Arc::new(move || {
             if let Some(waker) = &waker {

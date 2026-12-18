@@ -184,6 +184,7 @@ impl UvStarter {
             .map_err(|err| format!("cannot create the runtime folder: {err}"))?;
         let child = python::install(&environment.runtime_dir())
             .map_err(|err| format!("cannot write the Python child: {err}"))?;
+        crate::inventory::note_start(&self.root, file, crate::inventory::now_secs());
         let interpreter = environment.prepare_cancellable(file, log, cancel)?;
         let launcher = Launcher::python_child(interpreter, &child, file).append_log();
         Ok((launcher, log.to_path_buf()))

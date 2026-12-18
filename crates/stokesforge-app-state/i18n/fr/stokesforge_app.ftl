@@ -738,6 +738,45 @@ extension-trust-message = « { $name } » est un fichier Python qui s'exécute
 extension-trust-installs = Elle installe : { $packages }
 extension-trust-open = Ouvrir
     .hint = Ouvre le fichier et l'exécute
+extension-menu-python = Environnements Python…
+    .hint = Affiche le Python de chaque extension et supprime ceux que rien n’utilise
+preferences-python = Python
+preferences-python-note = Chaque extension s’exécute dans un Python préparé d’après les paquets que son fichier déclare. Choisir… en exécute une dans un Python que vous avez installé (3.11 ou plus récent, avec numpy).
+python-env-empty = Aucune extension n’a encore été ouverte
+python-env-looking = Recherche…
+python-env-column-extension = Extension
+python-env-column-python = Python
+python-env-column-packages = Paquets
+python-env-column-size = Espace
+python-env-python-default = Python de StokesForge { $version }
+python-env-python-built = Python { $version }
+python-env-python-pending = Python { $requires }, pas encore préparé
+python-env-packages-own = Gérés par vous
+python-env-size = { $size } Mo
+python-env-missing = Fichier introuvable
+python-env-checking = Vérification…
+python-env-choose = Choisir…
+    .hint = Exécute cette extension dans un Python que vous avez installé
+python-env-reset = Réinitialiser
+    .hint = Exécute cette extension dans le Python que StokesForge prépare
+python-env-pick-title = Choisir un Python
+python-env-unused =
+    { $count ->
+        [one] Inutilisé : { $count } environnement, { $size } Mo
+       *[other] Inutilisés : { $count } environnements, { $size } Mo
+    }
+python-env-remove-unused = Supprimer les inutilisés
+    .hint = Supprime les environnements qu’aucun fichier d’extension n’utilise. Ils sont préparés à nouveau au besoin
+python-env-removing = Suppression…
+python-env-sweeping = Nettoyage…
+python-env-removed =
+    { $count ->
+        [one] { $count } environnement supprimé, { $size } Mo libérés
+       *[other] { $count } environnements supprimés, { $size } Mo libérés
+    }
+error-python-env-remove = Certains environnements n’ont pas pu être supprimés. Voir le journal
+disabled-python-env-busy = Attendez la fin de la tâche en cours
+disabled-python-env-nothing-unused = Aucun environnement n’est inutilisé
 extension-overwrite-title = Résultat modifié
 extension-overwrite-message = La colonne « { $column } » écrite par « { $name } » a été modifiée depuis. La remplacer, ou écrire le résultat dans une nouvelle colonne ?
 extension-overwrite-overwrite = Remplacer

@@ -107,6 +107,7 @@ mod import_tocheck;
 mod object_edit;
 mod office_document;
 pub mod office_module;
+pub mod python_environments;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub use object_edit::object_for_tests;
@@ -1654,6 +1655,11 @@ pub enum Action {
     /// Handled by the window layer, which owns the system the job runs on; the
     /// state does nothing.
     OfficeModule(office_module::OfficeJob),
+    /// Extensions ▸ Python Environments… (#641): opens Preferences on its
+    /// Python tab.
+    OpenPythonEnvironments,
+    /// A job of the Python tab (#641): look again, Remove Unused, Reset.
+    PythonEnvironments(python_environments::PythonJob),
     /// Opens an extension file (#617): asks the first-time question for a file
     /// never opened (`AppState::extension_trust_question`), brings the window
     /// of a file already open to the front, otherwise starts its process. With
@@ -3987,6 +3993,8 @@ pub struct AppState {
     object_edit: Option<object_edit::ObjectEdit>,
     /// The LibreOffice module section of Preferences (#577).
     office_module: office_module::OfficeModule,
+    /// The Python tab of Preferences (#641).
+    python_environments: python_environments::PythonEnvironments,
     /// The open extensions and their previews (#617).
     extensions: crate::extensions::ExtensionsState,
     /// The graph of the image just opened (#576).
@@ -4386,6 +4394,7 @@ impl AppState {
             documents: office_document::Documents::default(),
             object_edit: None,
             office_module: office_module::OfficeModule::default(),
+            python_environments: python_environments::PythonEnvironments::default(),
             extensions: crate::extensions::ExtensionsState::new(),
             opened_figure_graphs: Vec::new(),
             pm_selection: Vec::new(),
@@ -8208,6 +8217,9 @@ impl AppState {
             }
             Action::SetDefaultFolder { kind, folder } => self.set_default_folder(kind, &folder),
             Action::OpenFolder(_) | Action::OfficeModule(_) => {}
+            Action::OpenPythonEnvironments | Action::PythonEnvironments(_) => {
+                self.python_environments_action(action);
+            }
             Action::ExtensionOpen { .. }
             | Action::ExtensionTrust(_)
             | Action::ExtensionClose(_)
@@ -10233,12 +10245,16 @@ impl AppState {
             PickRequest::OpenExtensionFile => {
                 session_last = self.extensions.folder.clone().filter(|dir| dir.is_dir());
             }
+            // #641: a Python is not an imported file.
+            PickRequest::ChoosePythonInterpreter { .. } => session_last = None,
             _ => {}
         }
         let fallback = (kind == FolderKind::Import
             && !matches!(
                 request,
-                PickRequest::RunScriptFile | PickRequest::OpenExtensionFile
+                PickRequest::RunScriptFile
+                    | PickRequest::OpenExtensionFile
+                    | PickRequest::ChoosePythonInterpreter { .. }
             ))
         .then(|| {
             self.import_state
