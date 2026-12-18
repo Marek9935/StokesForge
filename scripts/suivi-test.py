@@ -5305,6 +5305,29 @@ class TestPage(unittest.TestCase):
             r = subprocess.run(["node", "--check", p], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
 
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_copy_snippets_are_cut_exactly(self):
+        # #643: inline code and fenced blocks become copyable, the copied text has no backticks or fences.
+        src = re.search(r"/\*COPY-START\*/(.*)/\*COPY-END\*/", self.page(), re.S).group(1)
+        text = "Lance `scripts/try.sh 9 --x` puis:\n```bash\ncd /tmp/a b\npython3 <x>.py\n```\nfin `a<b>&c`"
+        code = src + "\nprocess.stdout.write(JSON.stringify(richParts(%s)));" % json.dumps(text)
+        r = subprocess.run(["node", "-e", code], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout), [
+            {"text": "Lance "}, {"code": "scripts/try.sh 9 --x"}, {"text": " puis:\n"},
+            {"block": "cd /tmp/a b\npython3 <x>.py"}, {"text": "\nfin "}, {"code": "a<b>&c"}])
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_copy_falls_back_without_clipboard_api(self):
+        src = re.search(r"/\*COPY-START\*/(.*)/\*COPY-END\*/", self.page(), re.S).group(1)
+        code = ("const log=[];globalThis.navigator={};globalThis.window={isSecureContext:false};"
+                "globalThis.document={createElement:()=>({style:{},setAttribute(){},select(){},remove(){log.push('rm')}}),"
+                "body:{appendChild(t){log.push('val:'+t.value)}},execCommand:c=>{log.push(c);return true}};"
+                + src + "copyText('a\\nb').then(ok=>process.stdout.write(JSON.stringify([ok,log])));")
+        r = subprocess.run(["node", "-e", code], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout), [True, ["val:a\nb", "copy", "rm"]])
+
     def page(self):
         with open(os.path.join(HERE, "suivi-page.html"), encoding="utf-8") as f:
             return f.read()
@@ -5382,8 +5405,8 @@ class TestPage(unittest.TestCase):
         self.assertEqual(self.link_parts(u), [{"href": u}])
         for bad in ("javascript:x", "http://evil", "https://gitlab.com.evil.org/x", "https://evil.org/https:/gitlab.com", "plain"):
             self.assertEqual([p for p in self.link_parts(bad) if "href" in p], [], bad)
-        self.assertIn("appendLinked(el('li'),s)", self.page())
-        self.assertIn("appendLinked(el('code'),p)", self.page())
+        self.assertIn("appendRich(el('li'),s)", self.page())
+        self.assertIn("copyable(p,false,true)", self.page())
 
     def test_ci_line_sits_above_the_tabs_outside_the_banner(self):
         html = self.page()
