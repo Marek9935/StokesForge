@@ -293,6 +293,9 @@ pub struct DataPreview {
 pub struct TrustQuestion {
     /// The file.
     pub path: PathBuf,
+    /// "It installs: <packages>", the dependencies the file's PEP 723 block
+    /// declares, as written; `None` when it declares none (#641).
+    pub installs: Option<String>,
     /// Window title.
     pub title: String,
     /// The sentence.
@@ -392,6 +395,21 @@ impl ProcessStarter for DefaultStarter {
         let logs = stokesforge_import::config_dir::log_dir().ok_or_else(|| missing("logs"))?;
         let root = stokesforge_import::config_dir::python_dir().ok_or_else(|| missing("python"))?;
         UvStarter::discover(root, logs).start(file, wake)
+    }
+
+    fn start_with_interpreter(
+        &self,
+        file: &Path,
+        interpreter: &Path,
+        wake: Wake,
+    ) -> Result<Box<dyn ExtensionProcess>, LaunchError> {
+        let missing = |what: &str| LaunchError::Spawn {
+            program: PathBuf::from(what),
+            source: std::io::Error::from(std::io::ErrorKind::NotFound),
+        };
+        let logs = stokesforge_import::config_dir::log_dir().ok_or_else(|| missing("logs"))?;
+        let root = stokesforge_import::config_dir::python_dir().ok_or_else(|| missing("python"))?;
+        UvStarter::discover(root, logs).start_with_interpreter(file, interpreter, wake)
     }
 
     fn log_path(&self, file: &Path) -> Option<PathBuf> {
@@ -774,7 +792,7 @@ impl Instance {
     }
 
     fn running(&self) -> bool {
-        !matches!(self.process.status(), Status::Crashed(_) | Status::Stopped)
+        !self.process.status().is_over()
     }
 
     fn tool(&self) -> Option<String> {
@@ -942,7 +960,7 @@ impl ExtensionsState {
         self.instances.iter().any(|inst| {
             matches!(
                 inst.process.status(),
-                Status::Busy { .. } | Status::Starting
+                Status::Busy { .. } | Status::Preparing | Status::Starting
             ) || !matches!(inst.pipeline, Pipeline::Idle | Pipeline::Parked)
                 || inst.queued.is_some()
                 || !inst.commits.is_empty()
@@ -991,14 +1009,14 @@ impl ExtensionsState {
     pub(crate) fn open(
         &mut self,
         file: &Path,
+        interpreter: Option<&Path>,
         ctx: &Ctx<'_>,
         handle: &SessionHandle,
         wake: Wake,
         columns: &[NodeId],
     ) -> Result<ExtensionId, String> {
         let process = self
-            .starter
-            .start(file, Arc::clone(&wake))
+            .start_process(file, interpreter, Arc::clone(&wake))
             .map_err(|error| sentences::launch_message(&error))?;
         let name = file
             .file_stem()
@@ -1434,7 +1452,26 @@ impl ExtensionsState {
         self.bump_previews();
     }
 
-    pub(crate) fn restart(&mut self, id: ExtensionId, wake: Wake) -> Effects {
+    /// Starts the process of `file`: in the interpreter the user picked, if
+    /// any (#641), else in the default environment.
+    fn start_process(
+        &self,
+        file: &Path,
+        interpreter: Option<&Path>,
+        wake: Wake,
+    ) -> Result<Box<dyn ExtensionProcess>, LaunchError> {
+        match interpreter {
+            Some(python) => self.starter.start_with_interpreter(file, python, wake),
+            None => self.starter.start(file, wake),
+        }
+    }
+
+    pub(crate) fn restart(
+        &mut self,
+        id: ExtensionId,
+        interpreter: Option<&Path>,
+        wake: Wake,
+    ) -> Effects {
         let mut effects = Effects::default();
         let Some(at) = self.index(id) else {
             return effects;
@@ -1442,7 +1479,7 @@ impl ExtensionsState {
         if self.instances[at].running() {
             return effects;
         }
-        match self.starter.start(&self.instances[at].file, wake) {
+        match self.start_process(&self.instances[at].file, interpreter, wake) {
             Ok(process) => {
                 let mut previews = std::mem::take(&mut self.previews);
                 let instance = &mut self.instances[at];
@@ -1546,7 +1583,10 @@ impl ExtensionsState {
 
         // The hello: the panel it declared.
         if matches!(instance.panel, Panel::Pending)
-            && !matches!(instance.process.status(), Status::Starting)
+            && !matches!(
+                instance.process.status(),
+                Status::Preparing | Status::Starting
+            )
         {
             instance.panel = match instance.process.ui() {
                 None => Panel::Plain,
@@ -2175,6 +2215,14 @@ impl ExtensionsState {
         }
     }
 
+    /// The files of the open extensions (#641).
+    pub(crate) fn open_files(&self) -> Vec<PathBuf> {
+        self.instances
+            .iter()
+            .map(|inst| inst.file.clone())
+            .collect()
+    }
+
     pub(crate) fn file_of(&self, id: ExtensionId) -> Option<PathBuf> {
         self.index(id).map(|at| self.instances[at].file.clone())
     }
@@ -2212,7 +2260,13 @@ impl ExtensionsState {
             .and_then(|stem| stem.to_str())
             .unwrap_or("extension")
             .to_string();
+        let packages = std::fs::read_to_string(&path)
+            .map(|source| stokesforge_extensions::environment::declared_dependencies(&source))
+            .unwrap_or_default();
+        let installs = (!packages.is_empty())
+            .then(|| tr!("extension-trust-installs", packages = packages.join(", ")));
         Some(TrustQuestion {
+            installs,
             title: tr!("extension-trust-title"),
             message: tr!("extension-trust-message", name = name),
             open_label: tr!("extension-trust-open"),
@@ -2369,7 +2423,9 @@ fn status_view(instance: &Instance, can_run: &Result<(), String>) -> StatusView 
     }
     match instance.process.status() {
         Status::Crashed(_) => return error(tr!("extension-status-crashed")),
+        Status::SetupFailed(failure) => return error(sentences::setup_failure_message(&failure)),
         Status::Stopped => return plain(tr!("extension-status-stopped")),
+        Status::Preparing => return plain(tr!("extension-status-preparing")),
         Status::Starting => return plain(tr!("extension-status-starting")),
         Status::Ready | Status::Busy { .. } => {}
     }

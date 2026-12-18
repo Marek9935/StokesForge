@@ -203,7 +203,8 @@ Workbook › Sheet (including Reset Column Widths) / Columns (including Reset Wi
 Python files of the extensions folder (`AppState::extensions_menu`, listed each time
 the menu opens), a section line, **Open File…** (`PickRequest::OpenExtensionFile`) and
 **Open Extensions Folder** (greyed out with its reason without a configuration
-folder). An empty folder shows **No extensions**, greyed out, with the reason "Put
+folder), then, in a section of its own, **Python Environments…** (#641, opens
+Preferences on its Python tab). An empty folder shows **No extensions**, greyed out, with the reason "Put
 Python files in the extensions folder". Opening an entry hands the selection of the
 active worksheet over as the Data.
 

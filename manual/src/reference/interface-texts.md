@@ -37,6 +37,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Below | En dessous |
 | Bottom | Bas |
 | Bring to Front | Amener devant |
+| Choose a Python | Choisir un Python |
 | Choose Default Folder | Choisir le dossier par défaut |
 | Choose Files to Import | Choisir les fichiers à importer |
 | Chosen automatically | Choisi automatiquement |

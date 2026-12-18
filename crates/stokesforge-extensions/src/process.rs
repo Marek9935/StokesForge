@@ -13,8 +13,8 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::environment::{find_python_dist, find_uv, Cancel, UvEnvironment};
-use crate::host::{Event, Host, Job, PostError, Status, Wake};
+use crate::environment::{check_interpreter, find_python_dist, find_uv, Cancel, UvEnvironment};
+use crate::host::{Event, Host, Job, PostError, SetupFailure, Status, Wake};
 use crate::launch::{self, LaunchError, Launcher};
 use crate::python::{self, PythonChild};
 use crate::ui::{DescribeError, UiDescription};
@@ -66,6 +66,19 @@ pub trait ProcessStarter: Send + Sync {
     /// Starts the process of `file`; `wake` is called on every change the UI
     /// may want to show.
     fn start(&self, file: &Path, wake: Wake) -> Result<Box<dyn ExtensionProcess>, LaunchError>;
+
+    /// [`Self::start`] in the interpreter the user picked for `file` (#641),
+    /// an absolute path, instead of the starter's own Python. A starter with
+    /// no notion of interpreter ignores it.
+    fn start_with_interpreter(
+        &self,
+        file: &Path,
+        interpreter: &Path,
+        wake: Wake,
+    ) -> Result<Box<dyn ExtensionProcess>, LaunchError> {
+        let _ = interpreter;
+        self.start(file, wake)
+    }
 
     /// Where the process of `file` writes its log, if it has one.
     fn log_path(&self, file: &Path) -> Option<PathBuf>;
@@ -171,6 +184,7 @@ impl UvStarter {
             .map_err(|err| format!("cannot create the runtime folder: {err}"))?;
         let child = python::install(&environment.runtime_dir())
             .map_err(|err| format!("cannot write the Python child: {err}"))?;
+        crate::inventory::note_start(&environment, file, crate::inventory::now_secs());
         let interpreter = environment.prepare_cancellable(file, log, cancel)?;
         let launcher = Launcher::python_child(interpreter, &child, file).append_log();
         Ok((launcher, log.to_path_buf()))
@@ -185,9 +199,45 @@ impl ProcessStarter for UvStarter {
         let starter = self.clone();
         let file = file.to_path_buf();
         let host = Host::start_deferred(wake, move |cancel| {
-            starter.prepare(&file, &log, cancel).inspect_err(|reason| {
+            starter
+                .prepare(&file, &log, cancel)
+                .inspect_err(|reason| {
+                    launch::note_in_log(&log, &format!("[stokesforge] {reason}"));
+                })
+                .map_err(SetupFailure::Packages)
+        });
+        Ok(Box::new(host))
+    }
+
+    /// The interpreter the user picked (#641): no uv and no PEP 723 block (the
+    /// user manages the packages), only the check of
+    /// [`crate::environment::check_interpreter`] before the hello. Uses only
+    /// the folders of this starter, never `PATH`.
+    fn start_with_interpreter(
+        &self,
+        file: &Path,
+        interpreter: &Path,
+        wake: Wake,
+    ) -> Result<Box<dyn ExtensionProcess>, LaunchError> {
+        let log = launch::log_path(&self.logs, file);
+        launch::reset_log(&log)?;
+        let runtime = UvEnvironment::new(PathBuf::new(), &self.root).runtime_dir();
+        let file = file.to_path_buf();
+        let interpreter = interpreter.to_path_buf();
+        let host = Host::start_deferred(wake, move |cancel| {
+            let fail = |reason: String| {
                 launch::note_in_log(&log, &format!("[stokesforge] {reason}"));
-            })
+                SetupFailure::Interpreter(reason)
+            };
+            check_interpreter(&interpreter, &log, cancel).map_err(fail)?;
+            std::fs::create_dir_all(&runtime).map_err(|err| {
+                SetupFailure::Packages(format!("cannot create the runtime folder: {err}"))
+            })?;
+            let child = python::install(&runtime).map_err(|err| {
+                SetupFailure::Packages(format!("cannot write the Python child: {err}"))
+            })?;
+            let launcher = Launcher::python_child(&interpreter, &child, &file).append_log();
+            Ok((launcher, log.clone()))
         });
         Ok(Box::new(host))
     }
