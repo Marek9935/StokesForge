@@ -305,12 +305,27 @@ impl UvEnvironment {
         let source = std::fs::read_to_string(extension)
             .map_err(|err| format!("cannot read {}: {err}", extension.display()))?;
         let block = merged_block(&source).map_err(|err| err.to_string())?;
-        let proxy = self.proxy_path(&block);
+        self.prepare_block(&block, log)
+    }
+
+    /// The environment of the **default block** (numpy and scipy, no
+    /// `requires-python` beyond [`DEFAULT_REQUIRES_PYTHON`]): the very one an
+    /// extension with no PEP 723 block gets, because the proxy script is named
+    /// after the block. The script console, `stokesforge-cli run` and the
+    /// block-less extensions therefore share **one** environment (#639).
+    pub fn prepare_default(&self, log: &Path) -> Result<PathBuf, String> {
+        let block = merged_block("").map_err(|err| err.to_string())?;
+        self.prepare_block(&block, log)
+    }
+
+    /// Builds (or reuses) the environment of a merged block.
+    fn prepare_block(&self, block: &str, log: &Path) -> Result<PathBuf, String> {
+        let proxy = self.proxy_path(block);
         let folder = proxy.parent().map(Path::to_path_buf).unwrap_or_default();
         std::fs::create_dir_all(&folder)
             .map_err(|err| format!("cannot create {}: {err}", folder.display()))?;
-        if std::fs::read_to_string(&proxy).ok().as_deref() != Some(block.as_str()) {
-            std::fs::write(&proxy, &block)
+        if std::fs::read_to_string(&proxy).ok().as_deref() != Some(block) {
+            std::fs::write(&proxy, block)
                 .map_err(|err| format!("cannot write {}: {err}", proxy.display()))?;
         }
         let append = || {
@@ -386,6 +401,21 @@ mod tests {
         let merged = merged_block("import os\n").unwrap();
         assert_eq!(deps(&merged), ["numpy", "scipy"]);
         assert!(merged.contains("requires-python = \">=3.12\""));
+    }
+
+    /// The console and the CLI (#639) share the environment of an extension with no
+    /// block: both name the proxy script after the same merged block.
+    #[test]
+    fn the_default_block_is_the_one_of_a_file_without_a_block() {
+        assert_eq!(
+            merged_block("").unwrap(),
+            merged_block("import os\nprint(1)\n").unwrap()
+        );
+        let environment = UvEnvironment::new("/uv", "/root");
+        assert_eq!(
+            environment.proxy_path(&merged_block("").unwrap()),
+            environment.proxy_path(&merged_block("x = 1\n").unwrap())
+        );
     }
 
     #[test]
