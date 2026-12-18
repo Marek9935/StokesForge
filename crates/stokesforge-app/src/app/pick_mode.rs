@@ -18,7 +18,7 @@
 //!   window, never in a detached window's band;
 //! - **the grid** ([`grid_overlay`]): while picking, a click in a column letter,
 //!   header rows or cell selects the column instead of editing; a double click
-//!   on the letter picks it at once;
+//!   anywhere in the column picks it at once;
 //!
 //! Nothing is given back when the mode ends: the windows opened, closed, moved or
 //! maximized to browse stay as they are. Closing, moving and maximizing work as
@@ -179,9 +179,10 @@ type Extents<'a> = &'a [(NodeId, f32, f32)];
 
 /// The pick layer of a grid, docked or detached: one surface over the table
 /// that takes every click, so that nothing below selects, edits, resizes or
-/// drags. A click picks the column under the pointer, a double click on its
-/// letter picks it at once; a refused column says why on hover. The selected
-/// column is painted by the grid itself, like any selected column. `letter_height` is the height of the letter row.
+/// drags. A click selects the column under the pointer, a double click anywhere
+/// in it (letter, header rows or cells) picks it at once; a refused column says
+/// why on hover. The selected column is painted by the grid itself, like any
+/// selected column.
 pub(super) fn grid_overlay(
     ui: &mut egui::Ui,
     state: &AppState,
@@ -189,7 +190,6 @@ pub(super) fn grid_overlay(
     sheet: NodeId,
     grid_rect: egui::Rect,
     extents: Extents<'_>,
-    letter_height: f32,
 ) {
     let id = ui.id().with(("stokesforge_pick_overlay", sheet));
     let response = ui.interact(grid_rect, id, egui::Sense::click_and_drag());
@@ -201,7 +201,7 @@ pub(super) fn grid_overlay(
             .find(|(_, left, right)| pos.x >= *left && pos.x < *right)
             .map(|(column, ..)| *column)
     });
-    let (Some(column), Some(pos)) = (hovered, hover) else {
+    let Some(column) = hovered else {
         return;
     };
     match state.pick_verdict(column) {
@@ -209,9 +209,8 @@ pub(super) fn grid_overlay(
             response.on_hover_text_at_pointer(aux_refusal_text(refusal));
         }
         Ok(()) => {
-            let on_letter = pos.y < grid_rect.top() + letter_height;
             if response.clicked() {
-                if on_letter && (response.double_clicked() || clicked_again(ui, id, column)) {
+                if response.double_clicked() || clicked_again(ui, id, column) {
                     actions.push(Action::PickColumnNow(column));
                 } else {
                     actions.push(Action::SelectPickColumn(column));

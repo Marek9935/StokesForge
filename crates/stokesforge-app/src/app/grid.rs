@@ -2205,15 +2205,7 @@ pub(super) fn grid_contents(
         // The pick mode (#630): one surface over the table takes every click,
         // so that a column is picked and nothing is selected, edited, resized or
         // dragged. No keyboard either: typing would start an entry.
-        super::pick_mode::grid_overlay(
-            ui,
-            state,
-            actions,
-            sheet,
-            grid_rect,
-            &extents,
-            HEADER_SUBROW_HEIGHT,
-        );
+        super::pick_mode::grid_overlay(ui, state, actions, sheet, grid_rect, &extents);
     } else {
         // The free area after the last column exists only when the last column is
         // painted: otherwise the right spacer covers the viewport.
@@ -9265,9 +9257,12 @@ mod tests {
             bench.seen
         );
         bench.seen.clear();
-        bench.click_on("202");
+        // A cell of another column (a second click on the same one right away
+        // would be a double click, which picks).
+        let third = bench.columns[2];
+        bench.click_on("302");
         assert!(
-            bench.seen.contains(&Action::SelectPickColumn(second)),
+            bench.seen.contains(&Action::SelectPickColumn(third)),
             "cell: {:?}",
             bench.seen
         );
@@ -9286,9 +9281,11 @@ mod tests {
         );
     }
 
-    /// A double click on the letter picks at once; on a cell it only selects.
+    /// A double click on the letter picks at once, and so does one on a cell of
+    /// the column (trial 630-7: the whole column, not only its letter). Witness:
+    /// the double click limited to the letter row fails the cell assertion.
     #[test]
-    fn while_picking_a_double_click_on_the_letter_picks_at_once() {
+    fn while_picking_a_double_click_anywhere_in_the_column_picks_at_once() {
         let mut bench = picking_bench();
         let second = bench.columns[1];
         let letter = letter_of(&bench, "B");
@@ -9303,10 +9300,7 @@ mod tests {
         let cell = bench.center_of("202").unwrap();
         double_click_at(&mut bench, cell);
         assert!(
-            !bench
-                .seen
-                .iter()
-                .any(|a| matches!(a, Action::PickColumnNow(_))),
+            bench.seen.contains(&Action::PickColumnNow(second)),
             "{:?}",
             bench.seen
         );
