@@ -29,7 +29,7 @@ If you see the message "Python could not be prepared for scripts", the status ba
 
 The status bar shows "Running script…" and the output area shows a busy indicator. The window stays responsive while the script runs.
 
-The first run takes a little longer, because Python starts then. Later runs start at once.
+The first run takes a little longer, because Python is prepared and started then (a few seconds, or longer the very first time, when it is downloaded). Later runs start at once.
 
 When the script ends:
 
@@ -56,7 +56,7 @@ Pasting a script written elsewhere works the same way. The whole text is run as 
 
 ### Variables are kept between runs
 
-The console keeps its Python variables from one run to the next, as an interactive Python session does. A variable you set in one run is available in the next:
+The console keeps its Python variables from one run to the next, as an interactive Python session does. A variable you set in one run is available in the next (they are lost only if the Python process stops, for example after a crash, or when you close the program):
 
 ```python
 # First run
@@ -90,7 +90,7 @@ The output appears when the run ends, not line by line. The output area scrolls 
 
 Click **Stop** to interrupt a running script. The status bar shows "Interrupt requested", then "Script interrupted".
 
-The stop takes effect when the script next calls `pyst`, or at the next Python instruction. A single long numpy calculation on a very large array finishes before the stop is seen.
+The stop takes effect when the script next calls `pyst`, or at the next Python instruction. A single long numpy calculation on a very large array finishes before the stop is seen. Stop does not end the Python process: your variables are kept. A script that catches every exception in a loop with a bare `except:` and never calls `pyst` cannot be stopped this way.
 
 ## Errors
 
@@ -125,9 +125,11 @@ from pathlib import Path
 here = Path(__file__).parent
 ```
 
-On Linux, text files opened without an explicit encoding are read as UTF-8, and a script folder may contain accents.
+Text files opened without an explicit encoding are read as UTF-8, and a script folder may contain accents.
 
-There is no `pip`: only the modules of this Python, numpy, scipy and the files next to your script can be imported.
+There is no `pip`, and a script cannot add packages: only the modules of this Python, numpy, scipy and the files next to your script can be imported. A package list written at the top of a script file (a `# /// script` block) is ignored in the console; it works for extensions only.
+
+The Python of a script runs in its own process. If a script makes it crash, the changes of that run are undone, the status bar says that Python stopped, and the next run starts a new Python (your variables from before are gone).
 
 **Run only scripts you trust.** A script is a program that runs with your rights: it can change the project and write or delete files on your disk. Ctrl+Z undoes what it did in the project, not what it wrote elsewhere.
 

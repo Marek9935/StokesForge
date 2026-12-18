@@ -53,7 +53,7 @@ permission goes through a lawyer.
 ## Extensions as separate processes (#616)
 
 An extension of #616 is a Python file that StokesForge runs in a **process of its
-own** (a Python child run by a uv-managed Python, crate `stokesforge-extensions`, #638),
+own** (a Python child run by a uv-managed Python, crate `stokesforge-extensions`, #638; the console and the script files run the same way since #639),
 which talks to the application over a framed protocol on its standard streams:
 columns go in as numbers, values come out, and nothing names a project node.
 The boundary exists for robustness (a crash or an endless loop costs one
@@ -63,7 +63,7 @@ parties) is unchanged and is decided with a lawyer, not in code.
 
 ## Cargo metadata
 
-The workspace declares `GPL-3.0-or-later`; the twenty-two crates inherit
+The workspace declares `GPL-3.0-or-later`; the twenty-one crates inherit
 `license`. The text is `LICENSE`.
 
 The Apache-2.0 licenses of `vendor/winit` and MIT of
@@ -73,8 +73,7 @@ described in [`vendor/winit/STOKESFORGE.md`](../vendor/winit/STOKESFORGE.md).
 ## Third-party licenses and distribution
 
 The policy [`deny.toml`](../deny.toml) checks all platforms and Cargo
-features, including `python` and the test dependencies, without compiling the
-interpreter. The accepted licenses
+features, including the test dependencies, without compiling. The accepted licenses
 are explicit. MPL-2.0 (`option-ext` 0.2.0, and `colored` 2.2.0, pulled in only by the
 `egui_kittest` → `dify` interface tests and never shipped) and Ubuntu-font-1.0
 (`epaint_default_fonts` 0.36.2) are allowed only for these versions.
@@ -103,7 +102,6 @@ is automatic and blocking: it runs the check then generates the notices,
 kept as an artifact. It also exercises the refusal witnesses of
 `scripts/licenses-test.sh` (missing/stale notices, different Cargo lock,
 forbidden license).
-It does not replace the Python tests.
 
 [`scripts/licenses-rust.sh`](../scripts/licenses-rust.sh) produces the same
 report in CI and in the distributions. It adds the notices/copyrights
@@ -112,7 +110,7 @@ missing from the crates.io packages, kept in
 with their exact references and fingerprints. It refuses a different Cargo lock
 as long as these supplements have not been reread and updated.
 
-The three scripts `app-dist.sh`, `cli-dist.sh` and `pyhello-dist.sh` call
+The two scripts `app-dist.sh` and `cli-dist.sh` call
 [`scripts/licenses-dist.sh`](../scripts/licenses-dist.sh) after assembly.
 The tools must be installed before running them. The generation may
 consult the upstream sources to retrieve a text missing from the Cargo package.
@@ -127,22 +125,14 @@ Each distribution contains:
 - `licenses/winit/` and `licenses/smithay-clipboard/`, notices of the patches;
 - `licenses/liborigin/NOTICE`, the copyright lines of the ported Origin reader
   (see "Ported source code" below);
-- `licenses/python/`, PSF texts and history of CPython, notices of its
-  native libraries, provenance and text of the runtime actually shipped;
-- `licenses/numpy/`, all the texts shipped by the numpy wheel, including
-  those of its native components. The `.dist-info/licenses` also remain
-  in the runtime;
-- `licenses/scipy/LICENSE.txt`, the text of the scipy wheel, which includes the
-  licenses of its native components (OpenBLAS, libgfortran, libquadmath…).
 
-The native notices of Python come from the complete archive matching the
-lock, are versioned and their update is described in
-[`vendor/python/licenses-linux/README.md`](../vendor/python/licenses-linux/README.md)
-(Windows, #332: [`licenses-windows/`](../vendor/python/licenses-windows/README.md),
-notices derived from those of Linux until the complete Windows archive is
-cross-checked, which its README states).
-The packaging refuses a set of notices that no longer matches the lock, or
-a runtime without the texts of CPython, numpy and scipy. A delivery must also
+**No Python is shipped (#639).** The packages carry no CPython, numpy or scipy,
+hence no notice for them: the interpreter and the packages are downloaded by
+StokesForge's uv at first use (the default environment), under their own
+licenses. The notices of `uv` itself (Apache-2.0 / MIT) belong to the package
+that ships it (#641, not this change).
+
+A delivery must also
 provide the corresponding sources according to the applicable licenses; the
 notices file is not a source archive.
 
