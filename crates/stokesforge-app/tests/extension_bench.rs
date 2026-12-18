@@ -37,7 +37,7 @@ use stokesforge_extensions::ui::UiDescription;
 use stokesforge_plot::{PanelSpec, PlotSpec, SeriesSpec};
 use stokesforge_session::Session;
 
-#[cfg_attr(not(all(target_os = "linux", feature = "python")), allow(dead_code))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn percentile(sorted: &[u64], p: f64) -> u64 {
     let index = ((sorted.len() as f64 * p).ceil() as usize).clamp(1, sorted.len()) - 1;
     sorted[index]
@@ -212,11 +212,11 @@ fn the_latency_stats_make_one_sample_per_painted_request() {
 
 // -- the bench: manual ---------------------------------------------------------------
 
-#[cfg(all(target_os = "linux", feature = "python"))]
+#[cfg(target_os = "linux")]
 #[path = "support/compositor.rs"]
 mod compositor;
 
-#[cfg(all(target_os = "linux", feature = "python"))]
+#[cfg(target_os = "linux")]
 mod real {
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
@@ -246,8 +246,6 @@ mod real {
             "build",
             "-p",
             "stokesforge-app",
-            "--features",
-            "python",
             "--example",
             "extension_bench",
         ]);

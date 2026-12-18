@@ -1,7 +1,7 @@
 ; Windows installer of StokesForge (#332), built by scripts/app-dist-windows.sh
 ; with Inno Setup 6 (ISCC.exe):
 ;   ISCC /DAppVersion=1.0.0 /DSourceDir=<assembled folder> /DOutputDir=<output> stokesforge.iss
-; SourceDir is the staging folder already tested by `stokesforge-selftest`;
+; SourceDir is the staging folder already tested by scripts/app-dist-windows.sh;
 ; the installer adds nothing to what it contains. No code signing for now:
 ; Windows shows "unknown publisher" (SmartScreen) at launch.
 

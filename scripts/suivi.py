@@ -3064,8 +3064,8 @@ def open_qcms():
 HERE = os.path.dirname(os.path.abspath(__file__))
 CI_STATUS = os.path.join(HERE, "ci-status.sh")
 # Same list as JOBS of scripts/gitlab-status.py (a test compares them).
-CI_JOBS = ("fmt", "licenses", "clippy", "test", "robustness", "test-python", "manual", "linux-packages",
-           "test-windows", "test-python-windows", "dist-windows")
+CI_JOBS = ("fmt", "licenses", "clippy", "test", "robustness", "manual", "linux-packages",
+           "test-windows", "dist-windows")
 CI_NON_BLOCKING = ("robustness",)      # a failure is posted as skipped, not failed
 CI_PENDING_MAX = 3600                  # seconds a head may stay pending before it is `unknown`
 CI_VERDICTS = ("green", "red", "pending", "unknown")

@@ -248,10 +248,7 @@ fn ctrl_z_with_a_value_typed_in_a_detached_cell_undoes_the_command_not_the_text(
 }
 
 /// The console: Ctrl+Z with the cursor in the script undoes the command and
-/// leaves the script as typed (card S1). Witness: read after painting. Only
-/// with the `python` feature: without it the script field is disabled and
-/// cannot take the cursor.
-#[cfg(feature = "python")]
+/// leaves the script as typed (card S1). Witness: read after painting.
 #[test]
 fn ctrl_z_with_the_cursor_in_the_detached_console_undoes_the_command_not_the_text() {
     let mut bench = bench();

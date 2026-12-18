@@ -28,16 +28,8 @@ const SCRIPT_OUTPUT_HEIGHT: f32 = 140.0;
 
 /// Title bar of the script console, with the button that collapses or
 /// expands it (issue #79), and the one that detaches it (#100).
-pub(super) fn script_header(
-    ui: &mut egui::Ui,
-    state: &AppState,
-    collapsed: bool,
-) -> WindowHeaderActions {
-    let header = panel_header(ui, &tr!("script-title"), PanelPlacement::Bottom, collapsed);
-    if !collapsed && !state.script_available() {
-        ui.weak(tr!("script-unavailable"));
-    }
-    header
+pub(super) fn script_header(ui: &mut egui::Ui, collapsed: bool) -> WindowHeaderActions {
+    panel_header(ui, &tr!("script-title"), PanelPlacement::Bottom, collapsed)
 }
 
 pub(super) fn script_contents(
@@ -54,7 +46,6 @@ pub(super) fn script_contents(
         ConsoleView {
             output: state.script_output(),
             running: state.script_running(),
-            available: state.script_available(),
             last_file: state.last_script_file(),
         },
         actions,
@@ -69,7 +60,6 @@ pub(super) fn script_contents(
 struct ConsoleView<'a> {
     output: Option<&'a ScriptOutput>,
     running: bool,
-    available: bool,
     /// The last file run of the session (Run Again).
     last_file: Option<&'a std::path::Path>,
 }
@@ -84,7 +74,6 @@ fn script_fields_contents(
     let ConsoleView {
         output,
         running,
-        available,
         last_file,
     } = view;
     if running {
@@ -93,12 +82,8 @@ fn script_fields_contents(
         ctx.request_repaint();
     }
 
-    let unavailable_reason = if running {
-        tr!("disabled-script-running")
-    } else {
-        tr!("disabled-script-unavailable")
-    };
-    let available = available && !running;
+    let unavailable_reason = tr!("disabled-script-running");
+    let available = !running;
     ui.add_enabled(
         available,
         egui::TextEdit::multiline(source)
@@ -252,7 +237,7 @@ impl StokesForgeApp {
             panel.default_size(SCRIPT_PANEL_HEIGHT)
         };
         panel.show(ui, |ui| {
-            let header = script_header(ui, &self.state, collapsed);
+            let header = script_header(ui, collapsed);
             self.script_collapsed ^= header.toggle_collapse;
             if header.detach {
                 self.detach_script_console();
@@ -297,18 +282,16 @@ mod tests {
     }
 
     /// The title bar (#79): a click on its chevron reports it, a frame
-    /// without a click does not; it says when the interpreter is missing from this binary.
+    /// without a click does not.
     #[test]
-    fn the_title_bar_reports_the_chevron_click_and_the_missing_interpreter() {
-        let (_session, state) = state();
+    fn the_title_bar_reports_the_chevron_click() {
         for collapsed in [true, false] {
             let context = egui::Context::default();
             egui_extras::install_image_loaders(&context);
             let toggled = std::cell::Cell::new(false);
             let paint = |context: &egui::Context, events| {
                 let mut output = context.run_ui(input(events), |ui| {
-                    toggled
-                        .set(toggled.get() | script_header(ui, &state, collapsed).toggle_collapse);
+                    toggled.set(toggled.get() | script_header(ui, collapsed).toggle_collapse);
                 });
                 output.textures_delta.clear();
                 output
@@ -317,11 +300,6 @@ mod tests {
             let output = paint(&context, Vec::new());
             assert!(!toggled.get(), "no click, no toggle");
             assert!(painted(&output, &tr!("script-title")));
-            assert_eq!(
-                painted(&output, &tr!("script-unavailable")),
-                !collapsed && !state.script_available(),
-                "the missing interpreter is reported, and only it"
-            );
             let chevron = find_icon_centers(&output.shapes)[0];
             click_at(&context, chevron, egui::Modifiers::NONE, paint);
             assert!(
@@ -351,7 +329,6 @@ mod tests {
         paint(&context, Vec::new());
         let output = paint(&context, Vec::new());
         assert!(painted(&output, &tr!("script-not-run")));
-        let available = state.borrow().script_available();
 
         click_at(
             &context,
@@ -370,16 +347,7 @@ mod tests {
             egui::Modifiers::NONE,
             paint,
         );
-        let expected = if available {
-            vec![Action::RunScript]
-        } else {
-            Vec::new()
-        };
-        assert_eq!(
-            *actions.borrow(),
-            expected,
-            "interpreter present: {available}"
-        );
+        assert_eq!(*actions.borrow(), vec![Action::RunScript]);
     }
 
     /// Collapsed at startup, the console has only its title bar (#79);
@@ -435,7 +403,6 @@ mod tests {
         };
         paint(&context, Vec::new());
         let output = paint(&context, Vec::new());
-        let available = state.borrow().script_available();
 
         click_at(
             &context,
@@ -454,28 +421,20 @@ mod tests {
             egui::Modifiers::NONE,
             paint,
         );
-        let expected = if available {
+        assert_eq!(
+            *actions.borrow(),
             vec![Action::PickFile(PickRequest::RunScriptFile)]
-        } else {
-            Vec::new()
-        };
-        assert_eq!(*actions.borrow(), expected);
+        );
     }
 
     /// #552: a file run shows the console, collapsed or hidden, whatever the
-    /// order of the frame (the state says so). Python feature.
-    #[cfg(feature = "python")]
+    /// order of the frame (the state says so).
     #[test]
     fn a_file_run_shows_a_collapsed_or_hidden_console() {
-        use stokesforge_python::interpreter::{self, EmbeddedPython};
-        let (_session, mut state) = state();
-        let home = std::env::var_os(interpreter::HOME_ENV)
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| {
-                std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../vendor/python/extracted/python")
-            });
-        state.set_python(EmbeddedPython::with_home(home));
+        if !super::super::test_support::script_python() {
+            return;
+        }
+        let (_session, state) = state();
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("reveal.py");
         std::fs::write(&file, "pass\n").unwrap();

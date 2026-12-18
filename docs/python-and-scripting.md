@@ -5,63 +5,117 @@ GPL-3.0-or-later: no additional permission covers scripts (the 1.0.0 exception
 was withdrawn, #348). License and notices:
 [`license-and-extensions.md`](license-and-extensions.md).
 
-Two crates, behind the `python` feature (absent from `default`):
+**There is no Python in the application process (#639).** The console, File ▸
+Run Script File…, Run Again, the drop of a script and `stokesforge-cli run`
+all run in a **separate Python process** (the *script runner*), the same kind
+of process as an extension ([extensions](#extensions-a-python-file-in-its-own-process-616)).
+A crash, a native endless loop or a memory blow-up in a script costs that process,
+never the user's project. Two crates:
 
-- **`stokesforge-python`** — the **embedded** CPython interpreter. It does not
-  know the StokesForge model: it handles only scalars and slices of `f64`.
-- **`stokesforge-script`** — the script thread, the interruption, and the
-  `pyst` surface offered to scripts. It knows the model, and talks to the actor.
+- **`stokesforge-script`** — the host side (`host/`: the engine thread, the
+  dispatch of the operations a script asks, `ScriptError`), the Rust logic of
+  each `pyst` operation (`bridge.rs`, `graph.rs`, `analysis.rs`…: it knows the
+  model and talks to the actor), the messages ([`wire.rs`](#the-channel-to-the-runner))
+  and the Python half, `python/pyst/` (the `pyst` package and the runner,
+  embedded in the binary and written to disk at first use).
+- **`stokesforge-extensions`** — what both kinds of Python process share: the
+  framing, the launcher, and the uv-managed environment.
 
-Without the feature, both compile empty: `cargo build` and `cargo test` work
-without a vendored interpreter. The `test-python` CI job prepares its runtime
-and exercises this path automatically. With the feature, the build requires
-`PYO3_CONFIG_FILE`, produced by `scripts/python-config.sh`.
+Both crates compile and test in the default `cargo build --workspace`: there is
+no `python` feature, no vendored interpreter and no `PYO3_CONFIG_FILE` any more.
+Tests that need a Python use a prepared test interpreter (see "What to know
+before modifying").
 
 ## What these crates make true
 
-> A Python script reads a column **without copying**, writes another one **through
-> the bus**, and `Ctrl+Z` undoes what the script just wrote.
+> A Python script reads a column, writes another one **through the bus**, and
+> `Ctrl+Z` undoes what the script just wrote.
 
-This is the completion criterion of the foundation, and
-`stokesforge-script::run_selftest` replays all of it — from a packaged
-distribution for the `stokesforge-selftest` binary, under `cargo test` for
-`tests/selftest.rs`. Every failure, including the interpreter start-up, becomes
-a failed step: never a panic.
+One run is one `Script` undo group. The group is opened and committed **on the
+host**; the script process never holds a write lock. If the process dies in the
+middle of a run (a crash, `os._exit`, the operating system killing it), the host
+**aborts** the group, so no half-written result is left, and tells the user in
+one sentence ("Python stopped during the script, so its changes were undone").
+The next run starts a fresh process (the console's variables are lost).
 
-## The embedded interpreter
+## Which Python the scripts run in
 
-`PYTHONHOME` alone **isolates nothing**: it lets `PYTHONPATH`, the user
-`site-packages` and the system `.pth` files in. So initialization goes through
-`Py_InitializeFromConfig` with a `PyConfig` from `PyConfig_InitIsolatedConfig`,
-setting `isolated`, `use_environment`, `user_site_directory`,
-`install_signal_handlers` and above all `module_search_paths` **explicitly**. No
-environment variable, no deprecated setter.
+The scripts run in the **default environment** of StokesForge's own `uv`
+([the extension rules](#which-python-an-extension-runs-in-638-a-trial) apply
+word for word): a managed Python with numpy and scipy, never a system Python,
+never a program found through `PATH`. It is **the same environment** as an
+extension without a PEP 723 block (one hash, one folder), so preparing one
+serves the other.
 
-**UTF-8 mode, Linux only (#552).** The isolated config does not read the
-locale, so the file system encoding would be ASCII: a folder with accents could
-not be imported and `open()` without `encoding=` would fail on UTF-8 text.
-On Linux the start therefore runs `PyPreConfig_InitIsolatedConfig` with
-`utf8_mode = 1` and `Py_PreInitialize` **before** any `Py_DecodeLocale` or
-`PyConfig` string call (`utf8_mode` is a `PyPreConfig` field in 3.12, not a
-`PyConfig` one). Every isolation guarantee is kept (`sys.flags.isolated == 1`).
-Windows and other systems are unchanged. Contract: `tests/script_files.rs`
-(`a_folder_with_accents_is_importable`, `open_without_encoding_reads_utf8`,
-`the_interpreter_runs_in_utf8_mode_and_isolated`).
+- The preparation (`UvEnvironment::prepare_default`) runs in the detached thread
+  of the **first** run, never at start-up and never in `AppState::new`; it
+  takes a few seconds, or minutes the very first time (uv downloads Python and
+  the packages: **the first use needs the network**, until the offline base set
+  of #641 ships). The window shows its ordinary "running" status meanwhile.
+- Folders, all under the data folder (`stokesforge_import::config_dir::python_dir()`,
+  the one of the extensions): the interpreter and uv's cache, and the runner files
+  (`runtime/`, written like the extension child by a content-hashed atomic
+  install). The logs are in the logs folder: `script-environment.log` (the
+  preparation) and `script.log` (the output of the runner process that the run
+  does not capture: a C `printf`, a crash trace). `stokesforge-cli run` writes
+  its `script.log` in `logs/` of the Python folder.
+- **Override**: `STOKESFORGE_SCRIPT_PYTHON`, an absolute path to an interpreter,
+  replaces uv. It is for tests and development (a fixed, already prepared
+  Python, no network); the default path never reads `PATH`.
+- The runner is started as `<python> -I -B -X utf8 …/pyst/_runner.py`: isolated
+  (no `PYTHONPATH`, no user site), no bytecode written, UTF-8 mode on every
+  system (a folder with accents is importable, `open()` without `encoding=` reads
+  UTF-8: contract `tests/script_files.rs`). The host guarantees the death of
+  the process with the application (`launch.rs`: `PR_SET_PDEATHSIG` on Linux, a
+  job object on Windows).
+- The packages are the default ones; the console has **no way to install
+  more** (no `pip`, no PEP 723 block: **a block in a script file is ignored**).
+  Extensions are the place for per-tool dependencies.
 
-PyO3 offers **no** safe API for a custom initialization configuration —
-`Python::initialize()` calls `Py_InitializeEx(0)`, which reads the environment.
-Going through `pyo3::ffi` is therefore mandatory, and it is the only `unsafe` of
-the crate.
+## The channel to the runner
 
-Initialization is **explicit and lazy** (`auto-initialize` is not enabled).
-`Py_Finalize` is **never** called: it is a known source of crashes at exit, with
-no benefit for a process that is ending. Accepted consequence: Python `atexit`
-handlers do not run.
+`pyst` in the runner is a **pure-Python client** (`python/pyst/`, standard
+library plus numpy for the arrays): every function checks its arguments,
+sends one `call{id, op, args}` message and waits for the matching `reply`.
+The **Rust logic of each operation still runs on the host**
+(`host/dispatch.rs` decodes the JSON and calls `bridge.rs` and the others):
+nothing of a calculation is rewritten in Python. The surface, its names,
+signatures, exceptions and messages are the same as before (alpha API, same
+frozen list, `PYST_API_VERSION` unchanged by this change).
 
-`stokesforge-pyhello` exists to prove that this isolation holds once packaged
-(`scripts/pyhello-dist.sh`, clean environment).
+The framing is **protocol 1** of `stokesforge-extensions` (`frame.rs`): a capped
+length prefix, a JSON header with no non-finite number, then a block of
+little-endian `f64`, bit for bit. The messages (`stokesforge-script/src/wire.rs`):
 
-### `pyst.analysis`: batches and global fit (#201)
+```text
+child -> host                      host -> child
+hello{protocol}                    hello{protocol}
+started{generation}                run{generation, source, path?} + bytes
+call{id, op, args} + f64 block     reply{id, ok, result | kind, message, warnings} + f64 block
+done{generation, output, error…}   interrupt{generation}
+error{kind, message}               shutdown
+```
+
+- **Text in the block.** A script's source, a file's bytes, the captured output
+  and a traceback have no size limit, so they travel as bytes packed into the
+  `f64` block (length in the header), never in the 1 MiB header.
+- **Chunks.** A block larger than one frame (32M values, while a column may hold
+  100M rows) is sent as several frames with `more: true` and the same `id`;
+  `STOKESFORGE_SCRIPT_CHUNK_F64` lowers the chunk size so a test crosses a chunk
+  boundary without moving gigabytes (`tests/host_chunks.rs`).
+- **Generations.** The host numbers every `run`; `started`, `done` and `interrupt`
+  carry the number, and the runner acts on an `interrupt` only while that very
+  run is in progress: a Stop that arrives after the end of a run never hits the
+  next one.
+- **The runner is not an extension.** It has its own folder (`runtime/`) with
+  its own copy of the protocol module, so `import pyst` fails in an extension
+  and `import stokesforge_extension` fails in a script.
+
+Output, `exit()` rules, the console's persistent namespace and the file-run
+helper are all in the runner (below). Test: `tests/child_protocol.rs` (the
+runner against a fake host).
+
+## `pyst.analysis`: batches and global fit (#201)
 
 `y` can be a list of handles: one multi-series calculation, as in the analysis
 window (one Ctrl+Z, one Results row). `x` and `sigma` apply to all series (one
@@ -83,77 +137,77 @@ is refused by `fit` (`InvalidValueError`) and reported by `readiness` as
 distance from its starting position. Witness:
 `the_three_exponentials_and_the_center_window_have_their_name`.
 
-### scipy in the embedded prefix (#191)
+## numpy and scipy in scripts (#191)
 
-The embedded stack carries numpy **and scipy** (`SCIPY_VERSION` of
-`vendor/python/lock.env`, cp312 wheel: manylinux on Linux, `win_amd64` on
-Windows; installed by `scripts/python-vendor.sh` with
-`--no-deps --only-binary=:all:` like numpy).
-Both are tied to CPython and to each other (the scipy wheel requires
-`numpy>=2.0,<2.8`): changing one is replayed by `scripts/python-vendor.sh` then
-`scripts/python-test.sh`. scipy serves `pyst` **scripts** (for example
-`scipy.optimize.curve_fit` for a model that `pyst.analysis.fit` does not
-offer); the interface and the menus never depend on it, all menu processing is
-pure Rust (`stokesforge-analysis`). Weight: ≈ 140 MB installed
-(`scipy` 109 MB + `scipy.libs` 30 MB, OpenBLAS, libgfortran and libquadmath
-included), to be counted in the package. The notices go in `licenses/scipy/`
-(`scripts/licenses-dist.sh`). Witness: `stokesforge-script/tests/analysis.rs`,
-`scipy_fits_an_exponential_from_a_script` (`test-python` CI job).
-Windows: the same script (under Git Bash, #332) installs the `win_amd64` wheel,
-and the `test-python-windows` CI job runs the script tests with it.
+The default environment carries numpy **and scipy** (the pinned set of
+`stokesforge-extensions`, `environment.rs`). scipy serves `pyst` **scripts** (for
+example `scipy.optimize.curve_fit` for a model that `pyst.analysis.fit` does
+not offer); the interface and the menus never depend on it, all menu processing
+is pure Rust (`stokesforge-analysis`). Witness: `stokesforge-script/tests/analysis.rs`,
+`scipy_fits_an_exponential_from_a_script` (runs on the test interpreter).
 
-## Arrays: the asymmetry is a decision
+## Arrays: copies in both directions
 
-| Direction | Mechanism | Copy? |
+| Direction | Mechanism | Notes |
 |---|---|---|
-| Rust → Python (`column`) | numpy array **borrowing** the `Arc<Vec<f64>>`, `writeable = False` | **no** |
-| Rust → Python (`values`) | tuple of `float` / `str` / `None` cells | **yes** |
-| Python → Rust (write) | copy of the numpy array into a new `Vec<f64>` | **yes** |
+| Host → script (`column`) | one block of `f64`, read in the runner as a **read-only** numpy array (`frombuffer`) | a **bit-identical copy** (NaN, `-0.0`), never a view of the model: 10M points = 80 MB per read |
+| Host → script (`values`) | JSON cells: `float` / `str` / `None` | copy |
+| Script → host (write) | the array's bytes in the block, copied into a new `Vec<f64>` | copy |
 
-Writing copies **by choice**, for two independent reasons:
+Before this change `column` was a zero-copy numpy view of the model's buffer;
+that cannot cross a process boundary, and shared memory was left for later (a
+read costs one copy, a write already did). Consequences: an array read before a
+write never shows the write (read it again); `a[0] = 1` raises `ValueError`
+(the array is read-only); `None`, `""`, NaN and `-0.0` stay distinct through
+`set_values`, because the block carries bits and the header carries the kinds
+(NaN is never sent through JSON, where it would become `null`). Contract:
+`tests/script.rs`, `b7` of the robustness batteries.
 
-- the model must own its buffers — adopting memory allocated by the Python
-  allocator would make the lifetime of a column depend on that of a Python
-  object;
-- a copied `Vec<f64>` is pure Rust: it is dropped on **any thread**, whereas
-  dropping a Python object requires the GIL — which would forbid passing the
-  value to the thread that owns the model.
+## Two flags and one thread
 
-## Two threads, not one
+- the **engine thread** (host) owns the runner process and its channel, runs the
+  jobs one after the other and answers the script's `call` messages while a run
+  is in progress;
+- a tiny **interruption thread** exists so that `ScriptEngine::interrupt`
+  **never** blocks the caller (the interface): it sets a flag and sends one message.
 
-- the **script thread** starts CPython, becomes its main thread, and runs the
-  scripts one after the other;
-- a tiny **interruption thread** exists so that `ScriptEngine::interrupt` **never**
-  blocks. Raising an asynchronous exception in the script thread requires the
-  GIL; taking it from the thread that asks for the stop (the interface) could
-  make it wait there. The interface sets a flag and sends a message; this small
-  thread waits for the GIL in its place.
+**Two flags, not one**: `busy` is set by `run` **before** the work is sent (it
+serves the `ScriptError::Busy` refusal); `running` is set when the runner sends
+`started`, once it has **really entered** the script (for a file, after its
+set-up). The distinction guarantees that an interruption requested while
+`is_running()` is true can no longer be erased by the start-of-run reset.
 
-**Two flags, not one**, too: `busy` is set by `run` **before** the work is
-sent (it serves the `ScriptError::Busy` refusal); `running` is set by the
-script thread once it has **really entered** the script. The distinction
-guarantees that an interruption requested while `is_running()` is true can no
-longer be erased by the start-of-run reset.
+In the runner, the script always runs on the **main thread**; a **reader thread**
+owns the channel input, serves `interrupt` itself (the main thread may be inside
+the script) and ends the process with `os._exit` the moment the host goes away.
+`pyst` is refused in a thread the script creates (only the main thread talks on
+the channel).
 
-## Interruption, in two halves
+## Interruption (Stop), in two halves
 
-The interpreter starts **without signal handling**: no `KeyboardInterrupt` will
-be raised by itself.
+The runner starts **without signal handling**: no `KeyboardInterrupt` is raised
+by itself. Stop does **not** kill the process (the console's variables survive).
 
-1. an **atomic flag** checked by every call of the `pyst` surface — it catches a
-   script that loops while calling the API, at no extra cost;
-2. **`PyThreadState_SetAsyncExc`** from the interruption thread, which raises a
-   `KeyboardInterrupt` at the interpreter's next check point — it catches a
-   **pure** Python loop.
+1. the **host** answers the next `pyst` call of the run with `interrupted`: it
+   catches a script that loops while calling the API, at no extra cost;
+2. the **reader thread** of the runner calls `PyThreadState_SetAsyncExc` (through
+   `ctypes`) on the main thread, guarded by the **generation** of the run: it
+   raises a `KeyboardInterrupt` at the interpreter's next check point and
+   catches a **pure** Python loop. The request is held while the main thread
+   is writing a frame (an exception in the middle of a frame would leave half
+   a frame in the channel) and raised right after.
 
-*Rejected*: a `sys.settrace` hook, which would cost on every executed line,
-permanently, for a granularity that is not needed.
+*Rejected*: a `sys.settrace` hook (a cost on every executed line, for a
+granularity that is not needed), and killing the process (parity: variables and
+the open group are kept).
 
-**Limit stated honestly**: neither of them interrupts a long **native** call. A
-numpy operation on ten million points runs to completion; the exception is
-raised only on returning to the interpreter. A script that swallows exceptions
-(`except: pass` in a pure loop) resists the second half — the first catches it
-as soon as it touches `pyst`.
+**Limit stated honestly** (unchanged): neither half interrupts a long **native**
+call. A numpy operation on ten million points runs to completion; the exception
+is raised only on returning to the interpreter. A script that swallows
+exceptions (`except: pass` in a pure loop) resists the second half, as before;
+the first catches it as soon as it touches `pyst`. A Stop clicked while the
+Python is still being prepared stays pending, is applied as soon as the run
+starts, and is cleared at the start and at the end of every run.
 
 ## The `pyst` surface
 
@@ -172,7 +226,7 @@ describes its effects.
 | `info(handle)` | detached dictionary: name, kind, parent, row count and column metadata |
 | `values(handle)` | copied tuple of the stored cells, as `float`, `str` or `None` |
 | `resolve(path)` | opaque handle resolved by the model's path grammar |
-| `column(handle)` | numeric/datetime numpy array, without copy and read-only |
+| `column(handle)` | numeric/datetime numpy array, a read-only bit-identical copy |
 | `set_column(handle, values)` | numeric write of the same length through the commands, undoable |
 | `create_workbook(name=None, parent=None)` | empty workbook in the requested folder, root by default; handle |
 | `create_worksheet(workbook, name=None)` | empty sheet at the end of the workbook; handle |
@@ -421,9 +475,8 @@ pyst.plot(y, x, graph=g, line_style='dash', label='Second series')
 
 Contract: `tests/graphs.rs` compares the exact `PlotSpec` and the shared SVG,
 with a different witness and Typst; it also covers adding, rollback,
-persistence and invalidated references. Matplotlib is evaluated separately by
-the [spike #69](python-matplotlib-spike.md), without changing the native
-rendering.
+persistence and invalidated references. The native rendering
+is not involved (the Matplotlib spike was dropped with the embedded Python).
 
 `pyst.add_shape(g, "arrow", 0, 0, 5, 5, line_color="#aa3311")` places an object
 (`rectangle`, `ellipse`, `line` or `arrow`, tip at `(x2, y2)`) in data
@@ -452,7 +505,7 @@ test will read. The Y keys target the `axis` axis (`left` by default, `right`).
 |---|---|
 | `title`, `panel_title`, `x_title`, `y_title` | strings (Typst markup for the titles) |
 | `title_visible`, `stale_warning`, `decimal_comma` | booleans (graph) |
-| `text_font`, `text_scale` | the graph font (a family name, `""` = the embedded default) and the text scale (percent, 25 to 400, refused outside; `None` = 100 %) of Graph Properties › General (#545): the default of every text left on Auto (titles, tick numbers, legend, colour bar, new free texts). A text with its own font or size keeps it: the scale does not multiply a size set by hand. Added to `PYST_API_VERSION` 0.11 |
+| `text_font`, `text_scale` | the graph font (a family name, `""` = the bundled default) and the text scale (percent, 25 to 400, refused outside; `None` = 100 %) of Graph Properties › General (#545): the default of every text left on Auto (titles, tick numbers, legend, colour bar, new free texts). A text with its own font or size keeps it: the scale does not multiply a size set by hand. Added to `PYST_API_VERSION` 0.11 |
 | `title_color`, `background` | `#RRGGBB` or `#RRGGBBAA`; `""` = automatic (title) or white (background) |
 | `text_color`, `axes_color` | `#RRGGBB`; `""` = automatic. The graph-level colours (#550, General tab « Text color » and « Axes color »): they write only the graph's own fields, so a part (axis title, scale, free text, layer title, legend) with its own colour keeps it and the parts left on automatic follow. There is no read-back |
 | `x_scale`, `y_scale` | `linear` or `log` |
@@ -646,9 +699,9 @@ before and after reservation). Contract:
 
 ### Running a script file (#552)
 
-`ScriptEngine::run_file(path)` runs a Python file in the embedded interpreter
-like `python file.py`. The file is read **on the script thread**, never by the
-caller, and compiled from its **bytes** (byte order mark, CRLF, an encoding
+`ScriptEngine::run_file(path)` runs a Python file in the script runner
+like `python file.py`. The file is read **on the engine thread** of the host, never by the
+caller (its bytes travel in the `run` message), and compiled from its **bytes** (byte order mark, CRLF, an encoding
 declaration and `from __future__` are Python's own business) under its real,
 absolute name, so the traceback of the file and of every helper shows path and
 line. An unreadable file is `ScriptError::ReadFile { path, source }` (a host
@@ -662,8 +715,8 @@ While it runs:
   `sys.modules["__main__"].__dict__` is that namespace (dataclasses and pickle
   work);
 - the **folder of the chosen path** is first in `sys.path` (a symbolic link is
-  not resolved, no `\\?\` form is built); the three embedded search paths
-  stay as they are (invariant of the isolation). The working directory does
+  not resolved, no `\\?\` form is built); the interpreter's own search
+  paths stay as they are (isolated mode). The working directory does
   not change: relative paths keep meaning the process folder, and a script
   uses `Path(__file__).parent`;
 - `sys.dont_write_bytecode` is set: no `__pycache__` appears next to the
@@ -673,9 +726,9 @@ After the run, whatever its end (success, error, Stop), `sys.path` (same list
 object), `sys.argv`, `sys.modules["__main__"]` and `sys.dont_write_bytecode`
 are as before, and the modules imported from the script's folder are removed
 from `sys.modules` (those whose file or `__path__` is under the folder, **not**
-under the embedded prefix, and not native extensions with their packages). An
+under the interpreter's prefix (`sys.prefix` and its relatives), and not native extensions with their packages). An
 edited helper is therefore read again at the next run, and a new sibling is
-found. The set-up (`script_file.rs`, a small Python helper) happens **before**
+found. The set-up (`python/pyst/_files.py`, in the runner) happens **before**
 `running` becomes true and the restoration **after** it dropped and the pending
 asynchronous exception was cleared: otherwise Stop could fire inside
 `importlib` (see "Interruption, in two halves").
@@ -707,14 +760,17 @@ into the next run.
 
 Limits, stated in the manual:
 
-- `pyst` is refused in a thread the script creates (only the script thread
-  holds the context);
+- `pyst` is refused in a thread the script creates (only the main thread of the
+  runner talks on the channel);
 - the output comes at the end of the run only, never streamed;
 - `multiprocessing` does not work;
 - `input()` is unsupported (there is no terminal to read from);
-- there is no `pip` and no package outside the embedded prefix;
+- there is no `pip`: only the packages of the default environment (numpy, scipy);
+  a PEP 723 block in a script file is ignored;
+- the first run needs the network (until #641);
 - run only scripts you trust: a script is a program with the user's rights.
- Contract:
+
+Contract:
 `stokesforge-script/tests/script_files.rs`, `stokesforge-cli/tests/run.rs`.
 
 ### CLI without a window (#71)
@@ -724,19 +780,17 @@ stokesforge-cli run --out resultat.stf calcul.pyst
 stokesforge-cli run --project resultat.stf --out suite.stf suite.pyst
 ```
 
-The `python` feature is required; without it, `run` explains how to enable it.
-Without `--project`, the script receives an empty project; without `--out`,
+`run` starts the script runner like the application does: the interpreter named
+by `STOKESFORGE_SCRIPT_PYTHON` if set, else the default uv environment (prepared
+on first use, `uv` found like for extensions). Without `--project`, the script receives an empty project; without `--out`,
 there is no final save. The Python file is run by `ScriptEngine::run_file`
 (next section), so its folder is importable. stdout and stderr
 are preserved; an exception prints its full trace and returns a non-zero
 code. `--out` is written only after success. Scripts go through the
 same `ScriptEngine`, actor and commands as the console.
 
-`scripts/cli-dist.sh` builds the Linux package `dist/stokesforge-cli/`, with the
-base runtime (without Matplotlib), a relative rpath and no pip. It checks
-numpy, writes, graph, save/reload and undo from this package,
-without a display or `STOKESFORGE_PYTHON_HOME`, with `PYTHONHOME`/`PYTHONPATH`
-booby-trapped.
+`scripts/cli-dist.sh` builds the Linux package `dist/stokesforge-cli/`. It
+carries no Python: the runner's interpreter comes from uv at the first `run`.
 
 ### Navigation and metadata
 
@@ -788,13 +842,13 @@ cellules = pyst.values(pyst.resolve("[Book1]Sheet1!Etiquette"))
 # Exemple : ("échantillon A", None, "", "12.5")
 
 import numpy as np
-numerique = pyst.column(pyst.resolve("[Book1]Sheet1!A"))  # sans copie
+numerique = pyst.column(pyst.resolve("[Book1]Sheet1!A"))  # copie en lecture seule
 mixte = np.array(cellules, dtype=object)                # copie explicite
 ```
 
 `values` copies in time and memory proportional to the number of cells,
 including for a numeric column; its tuple is an immutable snapshot.
-`column` keeps its numeric contract without copy and refuses a mixed
+`column` keeps its numeric contract (a read-only copy, bit for bit) and refuses a mixed
 column with `InvalidValueError`. Reads change neither the revision nor
 the history. A target other than a column makes `values` fail with
 `InvalidValueError`; any deleted handle, or one from a reloaded project, is
@@ -821,8 +875,8 @@ the value of an imported column of a still-marked "Raw Data" sheet renames it
 `[x]Raw Data!A` stops resolving after the write and `[x]Sheet1!A` takes over; a
 script resolves the name again after a write. An unknown template or an
 unreadable file raises `InvalidValueError` before any mutation; an error
-during creation aborts the macro. Parsing and commands run with
-the GIL released, like the other calls to the model.
+during creation aborts the macro. Parsing and commands run on the
+host, like the other calls to the model.
 
 A handle (`Handle`) is **opaque**: no Python constructor, no exposed integer;
 resolution, navigation, creations and import produce them. It stays
@@ -888,9 +942,8 @@ Format (read by the test): one ```` ```pyst-api <genre> <nom> ```` block per
 list, one entry per line.
 
 - `module <nom>`: `function nom(signature)` (the signature is the one
-  `inspect.signature` returns, default values included; two defaults that PyO3
-  cannot write, `panel=(0, 0)` and `png_scale=4.0`, appear in plain form and the
-  test matches them to the `Ellipsis` that Python returns), `class nom`,
+  `inspect.signature` returns, default values included; the stubs are real
+  Python, so the defaults are the real ones), `class nom`,
   `exception nom` or `module nom` (submodule). Names that start with `_`
   are not public and are not listed.
 - `options <appel>`: the keys accepted by `**options` / `**metadata`. For
@@ -1372,13 +1425,15 @@ gaussian
 lorentzian
 ```
 
-## The GIL — the part the compiler holds
+## No Python in the application process — the part the build holds
 
-The three rules and their hidden path are in [`invariants.md`](invariants.md)
-(invariant 9). Their trace in the code: all of `bridge.rs` runs
-inside a `Python::detach`, GIL released, and **nothing there names a PyO3
-type** — this is what lets the `Ungil` marker check at compile time
-that no GIL-bound value crosses the wait on the actor.
+The rules and the guard are in [`invariants.md`](invariants.md) (invariant 9):
+the application and its crates link no CPython, no PyO3 and no numpy; an
+architecture test refuses them in the workspace resolution. Their trace in the
+code: `bridge.rs` and the other operation files name no Python type at all;
+`host/dispatch.rs` decodes the JSON of a `call` and calls them, and the answer
+goes back as a `reply`. The old compile-time `Ungil` check (no GIL-bound value
+across a wait on the actor) became moot: nothing there can hold a GIL.
 
 Path resolution is no longer rewritten in the bridge: `stokesforge-core` exposes
 `Tree::resolve`, the repository's only implementation of the `[Book1]Sheet1!ColA`
@@ -1389,30 +1444,31 @@ does not), for folders, workbooks and sheets alike.
 
 ## Output capture
 
-`sys.stdout` is **global to the interpreter**. The usual recipe — save,
-replace, restore — is correct only if a single actor uses it at a
-time; two script engines in the same process would steal each other's
-restore.
-
-So a single relay object is set **once** in `sys.stdout`/`sys.stderr`,
-and it does the routing: to the buffer of the **current thread** if there is one,
-otherwise to the real output of the process. The object is shared and stateless; the
-only state lives in a `thread_local!`. Intended consequence: a `print` run
-outside a script keeps going to the process output.
+Inside the runner, `sys.stdout` and `sys.stderr` are replaced **once** by relay
+objects. While the main thread runs a script they write to a per-run buffer
+(returned in `done`, so the output still arrives **at the end of the run**, not
+streamed); any other write (another thread, no run) goes to the real stream.
+At the file-descriptor level, the runner moves its channel to private
+non-inheritable descriptors **before importing anything else**, points fd 0 at
+the null device and fd 1 at fd 2: a C `printf` or `os.write(1, …)` lands in the
+process's error output (`script.log`, or the terminal for `stokesforge-cli run`)
+and can never corrupt a frame. `SystemExit` follows the rule above (`exit()` and
+`exit(0)` commit; any other code rolls back).
 
 ## Extensions: a Python file in its own process (#616)
 
-A `pyst` script runs **inside** the application, under the interruption of
-[`ScriptEngine`](#two-threads-not-one). An **extension** does not: it is a Python
+A `pyst` script runs in the **script runner**, a separate process under
+[`ScriptEngine`](#two-flags-and-one-thread). An **extension** is also a Python
 file that StokesForge runs in a separate process, so that a crash, an endless
 loop or a memory blow-up costs that process and never the user's project. The
 process is a **pure-Python child** (below) run by a Python that StokesForge's
 own `uv` installed (the one place that starts a process is
 `stokesforge-extensions::launch::start`). It is **not** `pyst`: `import pyst`
 fails there (`ModuleNotFoundError`), no session exists in the child, and a
-tool never sees a node of the project. The embedded interpreter is **not** used
-for extensions any more (#638); the console and the script files still use it
-(later: #639).
+tool never sees a node of the project. Since #639 the console and the script
+files run in the same kind of process (the script runner, above), prepared by the
+same uv, with `pyst` as a client; the two differ in what the child imports and
+in whether a session exists on the host side.
 
 Crates and files:
 
@@ -1512,9 +1568,10 @@ thread that lives as long as the process (the signal is tied to the spawning
 thread); Windows a job object with kill-on-close held by the process (written
 from the documentation, to prove on a real Windows). Tests:
 `stokesforge-extensions/tests/python_{child,lifetime,path}.rs`, which need
-`STOKESFORGE_EXTENSION_PYTHON` or `STOKESFORGE_PYTHON_HOME` (a prefix with numpy;
-set by `scripts/python-env.sh`, so `scripts/python-test.sh` runs them) and
-otherwise print `SKIPPED`.
+`STOKESFORGE_EXTENSION_PYTHON` (an interpreter with numpy; set by
+`scripts/python-env.sh`, which prepares the test interpreter with the vendored
+uv) and otherwise print `SKIPPED`; with `STOKESFORGE_REQUIRE_PYTHON=1` (CI and
+`scripts/test-all.sh`) a missing interpreter is a failure.
 
 The Rust `child` module (the same order of start in Rust, with `take_channel`
 and `hard_exit`) serves the fake child `stokesforge-fake-extension` of the
@@ -1586,7 +1643,7 @@ starts an extension; a file is opened after a first-time confirmation kept in
 `preferences.json` (`confirmed_extensions`, canonical paths).
 
 Inside a tool the columns are **read-only** `float64` numpy views of the
-host's buffers (`a[0] = 1` raises `ValueError`); a tool returns an array (one
+frame's buffers (`a[0] = 1` raises `ValueError`); a tool returns an array (one
 output named `result`), a dict of named arrays, or a `Result(outputs, notes)`.
 The extension's folder comes first on `sys.path` and nothing is written next
 to it (no `__pycache__`, like [#552](#running-a-script-file-552)).
@@ -1612,15 +1669,23 @@ and the T12 bench `scripts/extension-bench.sh` ([`tests.md`](tests.md)).
 - `stokesforge-script/tests/navigation.rs` checks the contract of batch #66: order,
   metadata, lengths, exact values, absence of mutation and identity of
   handles after rename, move, delete/undo and load.
-- Run the Python tests: `scripts/python-test.sh`, which sets the three
-  required environment variables and tests bridge, scripts, robustness,
-  application and CLI. The `script_panel` scenario (`stokesforge-app-state/tests/`) reads numpy, creates the results
-  and a graph, then undoes/redoes the whole from `AppState`. On the robustness side, `b7` (Rust ↔ Python
-  boundary in both directions) and `b9` (script under constraint) are
-  behind the same feature.
+- Run the Python tests: `scripts/python-test.sh`. The tests use a **pinned test
+  interpreter** prepared by the vendored uv (`scripts/python-env.sh` exports
+  `STOKESFORGE_SCRIPT_PYTHON` and `STOKESFORGE_EXTENSION_PYTHON`; exact pins
+  of numpy and scipy in a lock under `vendor/uv/`). Without an
+  interpreter a Python test prints `SKIPPED`; `STOKESFORGE_REQUIRE_PYTHON=1`
+  (CI, `scripts/test-all.sh`) makes that a failure. The `script_panel`
+  scenario (`stokesforge-app-state/tests/`) reads numpy, creates the results and a
+  graph, then undoes/redoes the whole from `AppState`. On the robustness side,
+  `b7` (Rust ↔ Python boundary in both directions) and `b9` (script under
+  constraint) use the same interpreter.
+- Never `uv run` to start the runner (it would keep Python a child of uv, out
+  of reach of the death-with-the-host guarantee): the host starts the interpreter
+  itself.
 
-**To read**: `stokesforge-script/src/lib.rs`, `src/engine.rs`, `src/surface.rs`,
-`src/bridge.rs`, `stokesforge-python/src/interpreter.rs`, `src/array.rs` (heads).
+**To read**: `stokesforge-script/src/lib.rs`, `src/host/engine.rs`,
+`src/host/dispatch.rs`, `src/bridge.rs`, `python/pyst/_client.py`,
+`python/pyst/_runner.py` (heads).
 
 ### Replacing a correction in its source (#212)
 

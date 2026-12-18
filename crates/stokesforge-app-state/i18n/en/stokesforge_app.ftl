@@ -879,15 +879,14 @@ error-export-emf-too-large = The vector picture of the graph is too large (more 
 
 # Scripts
 error-script-thread = Could not start the script engine: { $detail }
-error-script-install = Could not set up the pyst module: { $detail }
 error-script-read-file = Could not read the script file { $path }: { $cause }
 error-script-busy = A script is already running
 error-script-stopped = The script engine has stopped. Run the script again
-error-python-home = Python was not found in { $path }
-error-python-init = Could not start Python: { $detail }
-error-python-trace =
-    Python error:
-    { $trace }
+error-script-runner-files = Could not write the files the script runner needs: { $cause }
+error-script-log = The log file of the Python that runs scripts could not be created: { $cause }
+error-script-launch = Python could not be started for scripts: { $cause }
+error-script-startup = Python did not start properly for scripts: { $detail }
+error-script-process-ended = Python stopped during the script, so its changes were undone. Run the script again to start a new Python
 
 ## Graph properties and export (#43)
 ##
@@ -1498,7 +1497,6 @@ note-deleted = This note was deleted
 
 # Script console
 script-title = Python Script
-script-unavailable = — Not available in this build
 script-run = Run
 script-stop = Stop
 script-running = Running…
@@ -2169,9 +2167,8 @@ error-import-create-book = { $name }: the workbook could not be created
 error-import-create-sheet = { $name }: the sheet could not be created
 error-plot-no-y = No Y column selected. Select a Y column to plot
 error-add-no-y = No Y column selected. Select a Y column to add
-error-script-unavailable = Scripts are not available in this build of StokesForge
 error-script-running = A script is already running
-error-script-no-python = Python was not found. Set STOKESFORGE_PYTHON_HOME or reinstall StokesForge
+error-script-no-python = Python could not be prepared for scripts. Its log has the details: { $log }
 status-script-running = Running script…
 error-script-start = Could not start the script: { $cause }
 status-script-interrupted = Script interrupted
@@ -2313,7 +2310,6 @@ disabled-add-file-first = Add a file first
 disabled-no-readable-file = None of these files can be read
 disabled-import-no-active-book = Bring a workbook to the front first
 disabled-script-running = Wait for the script to finish
-disabled-script-unavailable = Python is not available in this build
 disabled-script-not-running = No script is running
 disabled-color-invalid = Enter a valid color first
 disabled-gradient-min-colors = A gradient needs at least two colors

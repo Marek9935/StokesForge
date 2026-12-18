@@ -142,8 +142,7 @@ whose `Display` (`#[error(...)]`) is in **raw English** — what
 the CLI, `pyst` and the logs read — and which nobody translates. The application
 turns them into sentences through `stokesforge-app-state/src/errors.rs`: one `error_message` function per
 family (`model` for `CoreError`, `commands`, `session`, `file` for
-`PersistenceError`, `import`, `formula`, `render`, `export`, and `script` with the
-`python` feature), which maps each variant to an `error-*` key of the `en`
+`PersistenceError`, `import`, `formula`, `render`, `export`, and `script`), which maps each variant to an `error-*` key of the `en`
 catalog with its fields as arguments. The `match` is exhaustive, without `_`: a
 new variant does not compile until it is mapped (or deliberately sent back
 to its `Display` by `errors::fallback`). The test of each

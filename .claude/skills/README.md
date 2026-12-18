@@ -10,7 +10,7 @@ Each folder holds a `SKILL.md`: its `description` is the trigger, its body the s
 | [`stokesforge-command`](stokesforge-command/SKILL.md) | add an undoable command | any mutation of the project |
 | [`stokesforge-rendering`](stokesforge-rendering/SKILL.md) | plots, axes, export, Typst | `stokesforge-render*`, a visual symptom |
 | [`stokesforge-import`](stokesforge-import/SKILL.md) | instrument files, recipes, preview | a badly read CSV/TXT/ASC |
-| [`stokesforge-python`](stokesforge-python/SKILL.md) | PyO3 bridge, `pyst`, console | a script, the `python` feature |
+| [`stokesforge-python`](stokesforge-python/SKILL.md) | script runner, `pyst`, console | a script, the console, a Python test |
 | [`stokesforge-ui-texts`](stokesforge-ui-texts/SKILL.md) | visible texts by the glossary | any label, tooltip or message |
 | [`stokesforge-verification`](stokesforge-verification/SKILL.md) | test placement, checks, commit | « vérifie », « commit », end of a task |
 | [`run-stokesforge`](run-stokesforge/SKILL.md) | launch, drive and capture the real app on an invisible screen | « lance l'app », « screenshot » |

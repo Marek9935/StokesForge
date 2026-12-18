@@ -10,13 +10,6 @@ workspace = true
 
 [features]
 default = []
-# The Python bridge (script thread + embedded interpreter) is optional:
-# without this feature, stokesforge-app compiles, tests and runs exactly as
-# before this task, without pulling in PyO3 or requiring a vendored
-# interpreter. The script console stays visible but disabled (see
-# `state::AppState::script_available`, in stokesforge-app-state, whose
-# `python` feature carries the script thread).
-python = ["stokesforge-app-state/python", "dep:stokesforge-python"]
 
 [dependencies]
 stokesforge-app-state = { path = "../stokesforge-app-state" }
@@ -38,11 +31,6 @@ stokesforge-render-svg = { path = "../stokesforge-render-svg" }
 # offer (SVG, PNG, PDF) to the system clipboard, which neither egui nor
 # `arboard` can do.
 stokesforge-clipboard = { path = "../stokesforge-clipboard" }
-# Optional path, enabled only by the `python` feature of THIS crate: it is
-# what enables the `python` feature of each (on which the very existence of
-# their public types depends, see the top doc of their `lib.rs`); the script
-# thread is pulled in by `stokesforge-app-state/python`.
-stokesforge-python = { path = "../stokesforge-python", optional = true, features = ["python"] }
 eframe = "0.36.2"
 # Same version as eframe. The winit/smithay-clipboard patches share the
 # Wayland receiver (#72); main.rs allows STOKESFORGE_X11=1 as a fallback.

@@ -1,17 +1,15 @@
 //! Acceptance criteria of the script console, driven **without a window**
 //! but **with** the interpreter.
 //!
-//! Symmetric to `tests/shell.rs`: that one proves the bench works without the
-//! Python bridge, this one proves that the bridge, once plugged in, keeps the
+//! Symmetric to `tests/shell.rs`: that one proves the bench without a script,
+//! this one proves that the out-of-process engine, once plugged in, keeps the
 //! promises of task 5.6 — output retrieved, grid refreshed without any extra
 //! action, `Action::Undo` undoing what a script wrote, script exception that
 //! breaks nothing — seen from `AppState`, exactly as the window would see
 //! them.
 //!
-//! Requires the vendored prefix and the Python environment described in
-//! `.codex/README.md`, then `cargo test -p stokesforge-app-state --features python
-//! --test script_panel`. `scripts/python-test.sh` also runs the application
-//! state tests, including this file and the numpy → columns → graph path.
+//! Needs an interpreter with numpy and scipy: see `script_support`
+//! (`STOKESFORGE_SCRIPT_PYTHON`, `STOKESFORGE_REQUIRE_PYTHON=1`).
 //!
 //! # `Action::RunScript` does not block
 //!
@@ -22,17 +20,13 @@
 //! `stokesforge_app::app` makes on every frame, never a blocking `sleep` that
 //! just hopes.
 //!
-//! # The lazy start of the interpreter is NOT proven here
+//! # The lazy start is NOT proven here
 //!
-//! `EmbeddedPython::is_initialized()` is a **process-global** state, and Cargo
-//! runs the tests of a single binary in parallel by default: this file
-//! contains several tests that all start a script, so the interpreter is
-//! initialized anyway from the first of them to run, in an unguaranteed order.
-//! The "false before, true after" proof (criterion 8) requires being the
-//! **only one** to touch Python in its process: it lives in its own file,
-//! `tests/script_bridge_lazy.rs`, which is its own test binary.
+//! That no process exists before the first run, and that one exists after it,
+//! is proven in `tests/script_bridge_lazy.rs`: it counts the children of its own
+//! process, so it must be alone in its binary.
 
-#![cfg(feature = "python")]
+mod script_support;
 
 use std::path::PathBuf;
 use std::thread;
@@ -40,19 +34,7 @@ use std::time::{Duration, Instant};
 
 use stokesforge_app_state::state::{Action, AppState, UnsavedChoice};
 use stokesforge_core::{Column, NodeId, Project};
-use stokesforge_python::interpreter::{self, EmbeddedPython};
 use stokesforge_session::Session;
-
-/// Resolves the embedded prefix: `STOKESFORGE_PYTHON_HOME` if set by the test
-/// script, otherwise `vendor/python/extracted/python` relative to the manifest.
-fn home() -> PathBuf {
-    match std::env::var_os(interpreter::HOME_ENV) {
-        Some(value) => PathBuf::from(value),
-        None => {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../vendor/python/extracted/python")
-        }
-    }
-}
 
 /// Maximum time a test waits for a script to finish before giving up: no test
 /// must wait indefinitely.
@@ -85,21 +67,22 @@ fn demo_project() -> Project {
 }
 
 /// Starts a session on the demo project and the associated application state,
-/// with an interpreter descriptor set (but **not started** — see the doc of
-/// `stokesforge_app_state::state`). Returns the session, to be kept alive, and
-/// the explicit sheet that the tests drive, like `tests/shell.rs`.
-fn start() -> (Session, AppState, NodeId) {
+/// with the test interpreter chosen (nothing is started before the first run:
+/// see the doc of `stokesforge_app_state::state`). Returns the session, to be
+/// kept alive, and the explicit sheet that the tests drive, like
+/// `tests/shell.rs`. `None`: no interpreter, the test is skipped.
+fn start() -> Option<(Session, AppState, NodeId)> {
+    script_support::python()?;
     let project = demo_project();
     let sheet = project.tree().resolve("[Book1]Sheet1").expect("demo sheet");
     let session = Session::spawn(project, None).expect("session thread");
-    let mut state = AppState::new_with_preferences(
+    let state = AppState::new_with_preferences(
         session.handle(),
         "script-test.stf".to_string(),
         stokesforge_app_state::preferences::Preferences::load_from(None),
     )
     .expect("initial application state");
-    state.set_python(EmbeddedPython::with_home(home()));
-    (session, state, sheet)
+    Some((session, state, sheet))
 }
 
 /// Identifier of the column `name` in `sheet`.
@@ -137,7 +120,9 @@ fn run_and_wait(state: &mut AppState, source: &str) {
 /// waker fires the result is already there.
 #[test]
 fn the_end_of_a_script_calls_the_waker_after_the_reply_is_sent() {
-    let (_session, mut state, _sheet) = start();
+    let Some((_session, mut state, _sheet)) = start() else {
+        return;
+    };
     let (woken_tx, woken) = std::sync::mpsc::channel();
     state.set_waker(std::sync::Arc::new(move || {
         let _ = woken_tx.send(());
@@ -158,7 +143,9 @@ fn the_end_of_a_script_calls_the_waker_after_the_reply_is_sent() {
 
 #[test]
 fn a_script_runs_and_its_output_comes_back() {
-    let (_session, mut state, _sheet) = start();
+    let Some((_session, mut state, _sheet)) = start() else {
+        return;
+    };
 
     run_and_wait(&mut state, "print(\"hello\")\n");
 
@@ -175,7 +162,9 @@ fn a_script_runs_and_its_output_comes_back() {
 
 #[test]
 fn the_grid_reflects_the_model_after_a_script_without_any_extra_action() {
-    let (_session, mut state, sheet) = start();
+    let Some((_session, mut state, sheet)) = start() else {
+        return;
+    };
     let time_column = column_id(&state, sheet, "Time");
     assert_eq!(state.cell_text(time_column, 0), "0");
     assert_eq!(state.cell_text(time_column, 4), "2");
@@ -197,7 +186,9 @@ fn the_grid_reflects_the_model_after_a_script_without_any_extra_action() {
 
 #[test]
 fn action_undo_reverts_what_a_script_wrote() {
-    let (_session, mut state, sheet) = start();
+    let Some((_session, mut state, sheet)) = start() else {
+        return;
+    };
     let time_column = column_id(&state, sheet, "Time");
     assert_eq!(state.cell_text(time_column, 1), "0.5");
 
@@ -226,7 +217,9 @@ fn action_undo_reverts_what_a_script_wrote() {
 
 #[test]
 fn a_script_exception_is_a_short_error_with_its_trace_in_the_console() {
-    let (_session, mut state, sheet) = start();
+    let Some((_session, mut state, sheet)) = start() else {
+        return;
+    };
     let before = state.snapshot().revision;
 
     run_and_wait(&mut state, "1 / 0\n");
@@ -271,7 +264,9 @@ fn a_script_exception_is_a_short_error_with_its_trace_in_the_console() {
 
 #[test]
 fn reading_calculation_results_and_graph_refresh_and_undo_together() {
-    let (_session, mut state, _sheet) = start();
+    let Some((_session, mut state, _sheet)) = start() else {
+        return;
+    };
     let before = state.snapshot().tree.clone();
     run_and_wait(
         &mut state,
@@ -324,7 +319,9 @@ pyst.plot(y, x, name='Graph1', title='$t^2$')
 /// not replay that gesture.
 #[test]
 fn save_is_refused_during_a_script() {
-    let (_session, mut state, _sheet) = start();
+    let Some((_session, mut state, _sheet)) = start() else {
+        return;
+    };
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("during.stf");
     state.set_path(file.display().to_string());
@@ -372,7 +369,9 @@ fn save_is_refused_during_a_script() {
 /// "modified" (`saved_revision` follows), and the application adopts the path.
 #[test]
 fn a_script_save_clears_the_modified_mark_and_adopts_the_path() {
-    let (_session, mut state, _sheet) = start();
+    let Some((_session, mut state, _sheet)) = start() else {
+        return;
+    };
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("by_script.stf");
     run_and_wait(
@@ -402,7 +401,9 @@ fn a_script_save_clears_the_modified_mark_and_adopts_the_path() {
 /// discarded data; `save_as` stays allowed.
 #[test]
 fn a_script_save_refuses_to_overwrite_a_source_that_lost_data() {
-    let (_session, mut state, _sheet) = start();
+    let Some((_session, mut state, _sheet)) = start() else {
+        return;
+    };
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("source.stf");
     std::fs::write(&source, b"original").unwrap();
@@ -460,6 +461,9 @@ fn save_poster(state: &mut AppState) {
 /// the script keeps control of its style.
 #[test]
 fn a_default_theme_does_not_touch_a_graph_made_by_a_script() {
+    if script_support::python().is_none() {
+        return;
+    }
     let dir = tempfile::tempdir().unwrap();
     let session = Session::spawn(demo_project(), None).expect("session thread");
     // Preferences with a file: the default theme is saved there.
@@ -471,7 +475,6 @@ fn a_default_theme_does_not_touch_a_graph_made_by_a_script() {
         )),
     )
     .expect("initial application state");
-    state.set_python(EmbeddedPython::with_home(home()));
     state.use_user_themes_file(dir.path().join("themes.json"));
     let plot = |name: &str| {
         format!("t = pyst.resolve('[Book1]Sheet1!Time')\npyst.plot(t, name='{name}')\n")
@@ -496,7 +499,9 @@ fn a_default_theme_does_not_touch_a_graph_made_by_a_script() {
 #[test]
 fn the_themes_of_the_application_are_injected_before_every_run() {
     let dir = tempfile::tempdir().unwrap();
-    let (_session, mut state, _sheet) = start();
+    let Some((_session, mut state, _sheet)) = start() else {
+        return;
+    };
     state.use_user_themes_file(dir.path().join("themes.json"));
     run_and_wait(
         &mut state,
@@ -549,7 +554,9 @@ fn the_themes_of_the_application_are_injected_before_every_run() {
 /// well as in English, whatever the interface language (#551).
 #[test]
 fn a_family_is_named_in_every_catalogue_language_in_the_application() {
-    let (_session, mut state, _sheet) = start();
+    let Some((_session, mut state, _sheet)) = start() else {
+        return;
+    };
     run_and_wait(
         &mut state,
         "t = pyst.resolve('[Book1]Sheet1!Time')\n\
@@ -630,7 +637,9 @@ fn script_with_sibling(dir: &std::path::Path) -> PathBuf {
 fn a_script_file_runs_with_its_sibling_module_in_one_undo_step() {
     let dir = tempfile::tempdir().unwrap();
     let main = script_with_sibling(dir.path());
-    let (_session, mut state, sheet) = start();
+    let Some((_session, mut state, sheet)) = start() else {
+        return;
+    };
     let time = column_id(&state, sheet, "Time");
     state.set_script_source("keep = 1\n".to_string());
 
@@ -658,7 +667,9 @@ fn a_script_file_runs_with_its_sibling_module_in_one_undo_step() {
 #[test]
 fn a_missing_script_file_is_a_red_message_and_no_revision() {
     let dir = tempfile::tempdir().unwrap();
-    let (_session, mut state, _sheet) = start();
+    let Some((_session, mut state, _sheet)) = start() else {
+        return;
+    };
     let before = state.snapshot().revision;
 
     run_file_and_wait(&mut state, run_file(&dir.path().join("gone.py")));
@@ -677,7 +688,9 @@ fn a_missing_script_file_is_a_red_message_and_no_revision() {
 fn a_script_file_is_refused_while_a_script_runs() {
     let dir = tempfile::tempdir().unwrap();
     let main = script_with_sibling(dir.path());
-    let (_session, mut state, _sheet) = start();
+    let Some((_session, mut state, _sheet)) = start() else {
+        return;
+    };
     start_spinning(&mut state, dir.path());
     assert!(state.script_running());
 
@@ -706,7 +719,9 @@ fn a_script_file_is_refused_while_a_script_runs() {
 #[test]
 fn run_again_runs_the_edited_file_and_does_nothing_before_a_first_run() {
     let dir = tempfile::tempdir().unwrap();
-    let (_session, mut state, _sheet) = start();
+    let Some((_session, mut state, _sheet)) = start() else {
+        return;
+    };
     state.dispatch(Action::RunScriptAgain);
     assert!(!state.script_running());
     assert!(state.script_output().is_none());
@@ -731,7 +746,9 @@ fn run_again_runs_the_edited_file_and_does_nothing_before_a_first_run() {
 fn opening_a_project_runs_and_remembers_no_script() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("p.py"), "print('boom')\n").unwrap();
-    let (_session, mut state, _sheet) = start();
+    let Some((_session, mut state, _sheet)) = start() else {
+        return;
+    };
     let project = dir.path().join("p.stf");
     state.dispatch(Action::SaveAs {
         path: project.display().to_string(),
@@ -753,7 +770,9 @@ fn the_script_picker_starts_in_the_folder_of_the_last_file_run() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("f.py");
     std::fs::write(&file, "pass\n").unwrap();
-    let (_session, mut state, _sheet) = start();
+    let Some((_session, mut state, _sheet)) = start() else {
+        return;
+    };
     run_file_and_wait(&mut state, run_file(&file));
     assert_eq!(
         state
@@ -776,7 +795,9 @@ fn drop_script(state: &mut AppState, paths: Vec<PathBuf>) {
 fn a_dropped_script_asks_then_cancel_runs_nothing_and_run_runs_once() {
     let dir = tempfile::tempdir().unwrap();
     let main = script_with_sibling(dir.path());
-    let (_session, mut state, sheet) = start();
+    let Some((_session, mut state, sheet)) = start() else {
+        return;
+    };
     let time = column_id(&state, sheet, "Time");
 
     drop_script(&mut state, vec![main.clone()]);
@@ -810,7 +831,9 @@ fn a_dropped_script_asks_then_cancel_runs_nothing_and_run_runs_once() {
 #[test]
 fn several_dropped_scripts_are_refused_with_one_message() {
     let dir = tempfile::tempdir().unwrap();
-    let (_session, mut state, _sheet) = start();
+    let Some((_session, mut state, _sheet)) = start() else {
+        return;
+    };
     drop_script(
         &mut state,
         vec![dir.path().join("a.py"), dir.path().join("b.pyst")],
@@ -830,7 +853,9 @@ fn several_dropped_scripts_are_refused_with_one_message() {
 fn a_dropped_script_asks_nothing_while_something_else_holds_the_window() {
     let dir = tempfile::tempdir().unwrap();
     let main = script_with_sibling(dir.path());
-    let (_session, mut state, _sheet) = start();
+    let Some((_session, mut state, _sheet)) = start() else {
+        return;
+    };
 
     state.open_import(None::<NodeId>);
     drop_script(&mut state, vec![main.clone()]);
@@ -875,7 +900,9 @@ fn wait_for_end(state: &mut AppState) {
 #[test]
 fn stop_ends_the_very_first_console_run_of_a_session() {
     let dir = tempfile::tempdir().unwrap();
-    let (_session, mut state, _sheet) = start();
+    let Some((_session, mut state, _sheet)) = start() else {
+        return;
+    };
     start_spinning(&mut state, dir.path());
 
     state.dispatch(Action::InterruptScript);
@@ -897,7 +924,9 @@ fn stop_ends_the_very_first_file_run_of_a_session() {
         ),
     )
     .unwrap();
-    let (_session, mut state, _sheet) = start();
+    let Some((_session, mut state, _sheet)) = start() else {
+        return;
+    };
     state.dispatch(run_file(&file));
     let deadline = Instant::now() + TIMEOUT;
     while !marker.exists() {
@@ -915,7 +944,9 @@ fn stop_ends_the_very_first_file_run_of_a_session() {
 /// run is not affected by it.
 #[test]
 fn a_stop_before_the_engine_is_ready_takes_effect_and_does_not_leak() {
-    let (_session, mut state, _sheet) = start();
+    let Some((_session, mut state, _sheet)) = start() else {
+        return;
+    };
     state.set_script_source("while True:\n    pass\n".to_string());
     state.dispatch(Action::RunScript);
     state.dispatch(Action::InterruptScript);
@@ -931,7 +962,9 @@ fn a_stop_before_the_engine_is_ready_takes_effect_and_does_not_leak() {
 /// A Stop with nothing running is not remembered for the next run.
 #[test]
 fn a_stop_with_nothing_running_does_not_leak_into_the_next_run() {
-    let (_session, mut state, _sheet) = start();
+    let Some((_session, mut state, _sheet)) = start() else {
+        return;
+    };
     state.dispatch(Action::InterruptScript);
     run_and_wait(&mut state, "print('ok')\n");
     let output = state.script_output().unwrap();
@@ -946,7 +979,9 @@ fn a_stop_with_nothing_running_does_not_leak_into_the_next_run() {
 #[test]
 fn a_script_writing_an_axis_range_is_reported_with_its_axis() {
     use stokesforge_plot::AxisSide;
-    let (_session, mut state, _sheet) = start();
+    let Some((_session, mut state, _sheet)) = start() else {
+        return;
+    };
     run_and_wait(
         &mut state,
         "y = pyst.resolve('[Book1]Sheet1!Time')\npyst.plot(y, y, name='G')",
@@ -981,4 +1016,58 @@ fn a_script_writing_an_axis_range_is_reported_with_its_axis() {
         vec![(graph, 0, AxisSide::Bottom)]
     );
     assert!(state.take_script_range_writes().is_empty(), "drained");
+}
+
+// --- The console keeps its namespace; a crash of Python is survivable (#639) -
+
+/// The console is one namespace for the whole session: a name set by one command
+/// is read by the next. Witness: a fresh namespace per run makes `print(x)` fail.
+#[test]
+fn the_console_state_persists_across_two_commands() {
+    let Some((_session, mut state, _sheet)) = start() else {
+        return;
+    };
+    run_and_wait(&mut state, "x = 1");
+    assert!(state.script_output().unwrap().error.is_none());
+    run_and_wait(&mut state, "print(x)");
+    let output = state.script_output().unwrap();
+    assert!(output.error.is_none(), "{output:?}");
+    assert_eq!(output.stdout.trim(), "1");
+}
+
+/// A script that ends the Python process (`os._exit`) in the middle of a write
+/// leaves the application usable: its change is undone, one sentence says so, and
+/// the next run starts a fresh Python. Witness: do not abort the group on the end
+/// of the process and the column keeps the half-done value.
+#[test]
+fn a_script_that_kills_python_leaves_the_application_usable() {
+    let Some((_session, mut state, sheet)) = start() else {
+        return;
+    };
+    let time_column = column_id(&state, sheet, "Time");
+    run_and_wait(
+        &mut state,
+        "import os\n\
+         a = pyst.resolve(\"[Book1]Sheet1!Time\")\n\
+         pyst.set_column(a, pyst.column(a) * 0.0 + 9.0)\n\
+         os._exit(1)\n",
+    );
+    let status = state.status().expect("a message");
+    assert!(status.is_error(), "{status:?}");
+    assert_eq!(
+        status.text,
+        stokesforge_app_state::tr!("error-script-process-ended")
+    );
+    assert_eq!(state.cell_text(time_column, 0), "0", "the write is undone");
+
+    run_and_wait(&mut state, "print('alive')");
+    let output = state.script_output().unwrap();
+    assert!(output.error.is_none(), "{output:?}");
+    assert!(output.stdout.contains("alive"), "{:?}", output.stdout);
+    run_and_wait(
+        &mut state,
+        "a = pyst.resolve(\"[Book1]Sheet1!Time\")\n\
+         pyst.set_column(a, pyst.column(a) * 0.0 + 5.0)\n",
+    );
+    assert_eq!(state.cell_text(time_column, 0), "5", "the next run writes");
 }

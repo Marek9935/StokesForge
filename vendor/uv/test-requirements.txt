@@ -1,0 +1,6 @@
+# The packages of the TEST interpreter (#639), exact pins: tests must see the
+# same numpy and scipy on every machine and in CI. Used only by
+# scripts/python-env.sh (uv venv + uv pip install). Changing a pin changes the
+# CI cache key (.github/workflows/ci.yml hashes this file).
+numpy==2.5.3
+scipy==1.18.1

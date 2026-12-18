@@ -2,21 +2,17 @@
 //! The same snapshots and handles serve a console and a session without an
 //! interface; no test depends on an active sheet or a window.
 
-#![cfg(feature = "python")]
-
-use std::path::PathBuf;
+mod common;
 
 use stokesforge_commands::Command;
 use stokesforge_core::{
     Column, ColumnFormula, ColumnMeta, ColumnRole, ColumnType, FormulaPart, MixedCell, NodeId,
     Project, ValueBlock,
 };
-use stokesforge_python::interpreter::{self, EmbeddedPython};
-use stokesforge_script::ScriptEngine;
 use stokesforge_session::{Session, SessionHandle};
 
 struct Bench {
-    engine: ScriptEngine,
+    engine: common::HostEngine,
     session: SessionHandle,
     _actor: Session,
     book: NodeId,
@@ -106,12 +102,7 @@ fn bench() -> Bench {
 
     let actor = Session::spawn(project, None).unwrap();
     let session = actor.handle();
-    let home = std::env::var_os(interpreter::HOME_ENV)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../vendor/python/extracted/python")
-        });
-    let engine = ScriptEngine::spawn(session.clone(), EmbeddedPython::with_home(home)).unwrap();
+    let engine = common::host_engine(session.clone());
     Bench {
         engine,
         session,
@@ -227,7 +218,7 @@ numbers = pyst.values(a)
 assert numbers[0] == 1 and math.copysign(1, numbers[1]) == -1 and math.isnan(numbers[2])
 view = pyst.column(a)
 assert isinstance(view, numpy.ndarray) and view.dtype == numpy.float64 and not view.flags.writeable
-assert numpy.shares_memory(view, pyst.column(a))
+assert view.tobytes() == pyst.column(a).tobytes() and not numpy.shares_memory(view, pyst.column(a))
 date = pyst.resolve('[Book1]Sheet1!Date')
 assert pyst.values(date) == (0., 1700000000.)
 assert list(pyst.column(date)) == [0., 1700000000.]

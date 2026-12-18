@@ -3,7 +3,7 @@
 /.target-copying/
 crates/*/target/
 
-# Assembled distributions (scripts/pyhello-dist.sh, see crates/stokesforge-python/README.md)
+# Assembled distributions
 /dist/
 
 # Python (legacy-python/ — kept as a reference, see docs/rustrewrite/roadmap.md)
@@ -45,11 +45,9 @@ htmlcov/
 # saves, not fixtures — the versioned test sets live in `test/`.
 *.stokesforge
 
-# Vendored Python interpreter (python-build-standalone, see cahier-des-charges-technique.md §8.6.1)
-/vendor/python/*.tar.gz
-/vendor/python/extracted/
 /vendor/uv/*
 !/vendor/uv/lock.env
+!/vendor/uv/test-requirements.txt
 
 # Phosphor icons: only `SVGs/` (source of the embedded icons, see docs/icons.md)
 # and `LICENSE` are versioned; the rest of the downloaded package is local.

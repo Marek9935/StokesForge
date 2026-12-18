@@ -2,7 +2,7 @@
 /target/
 crates/*/target/
 
-# Vendored Python interpreter (python-build-standalone), embedded for PyO3
+# Vendored uv and the test interpreter inputs (scripts/uv-vendor.sh)
 /vendor/
 
 # Orphan venv (created by legacy-python/, nothing regenerates or uses it any
