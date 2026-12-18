@@ -51,7 +51,7 @@ pub(crate) struct Answer {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Refusal {
     /// `unknown_path`, `broken_reference`, `invalid_value`, `concurrent_write`,
-    /// `unknown_theme`, `interrupted` or `runtime`.
+    /// `unknown_theme`, `type` (a wrong argument type: `TypeError`), `interrupted` or `runtime`.
     pub(crate) kind: &'static str,
     /// Raw English.
     pub(crate) message: String,
@@ -59,7 +59,7 @@ pub(crate) struct Refusal {
 
 impl Refusal {
     /// A failure that is the runner's or the host's bug, not the script's.
-    fn runtime(message: impl Into<String>) -> Self {
+    pub(crate) fn runtime(message: impl Into<String>) -> Self {
         Self {
             kind: "runtime",
             message: message.into(),
@@ -136,6 +136,9 @@ pub(crate) fn serve(
             let expected = args.get("expected_version").and_then(Value::as_u64);
             bridge::set_column(context, id, epoch, block, expected)?;
             Ok(Answer::default())
+        }
+        other if super::ops_surface::OPS.contains(&other) => {
+            super::ops_surface::serve(context, other, args, block)
         }
         other => Err(Refusal::runtime(format!(
             "the host has no operation named {other:?}"

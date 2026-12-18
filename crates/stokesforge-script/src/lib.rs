@@ -90,7 +90,6 @@ mod engine;
 mod error;
 #[cfg(feature = "python")]
 mod graph;
-#[cfg(feature = "python")]
 mod graph_size;
 #[cfg(feature = "python")]
 mod groups;
@@ -103,9 +102,7 @@ mod script_file;
 mod selftest;
 #[cfg(feature = "python")]
 mod set_graph;
-#[cfg(feature = "python")]
 mod settings;
-#[cfg(feature = "python")]
 mod sheet_edit;
 #[cfg(feature = "python")]
 mod surface;

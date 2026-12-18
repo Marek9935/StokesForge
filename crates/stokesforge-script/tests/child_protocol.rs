@@ -489,3 +489,17 @@ fn an_extension_cannot_import_pyst() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("No module named 'pyst'"));
 }
+
+/// A refusal of kind `type` is a `TypeError`, like the PyO3 extraction of a wrong
+/// argument type was (#639, parity). Witness: drop the mapping in `_client.py`.
+#[test]
+fn a_refusal_of_kind_type_is_a_type_error() {
+    let python = python_or_skip!();
+    let mut host = FakeHost::start(&python);
+    let done = host.run_with(
+        "import pyst\ntry:\n    pyst.root()\nexcept TypeError as e:\n    print('type error:', e)",
+        &mut |_, _, _| (refusal("type", "argument 'x': wrong"), Vec::new()),
+    );
+    assert!(done.text.error.is_none(), "{:?}", done.text.error);
+    assert_eq!(done.text.stdout, "type error: argument 'x': wrong\n");
+}

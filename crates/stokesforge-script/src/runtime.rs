@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 const PACKAGE: &str = "pyst";
 
 /// The embedded files: name inside the package, contents.
-const FILES: [(&str, &str); 5] = [
+const FILES: [(&str, &str); 7] = [
     ("__init__.py", include_str!("../python/pyst/__init__.py")),
     ("_client.py", include_str!("../python/pyst/_client.py")),
     ("_files.py", include_str!("../python/pyst/_files.py")),
@@ -30,6 +30,8 @@ const FILES: [(&str, &str); 5] = [
         include_str!("../../stokesforge-extensions/python/stokesforge_extension/_protocol.py"),
     ),
     ("_runner.py", include_str!("../python/pyst/_runner.py")),
+    ("_surface.py", include_str!("../python/pyst/_surface.py")),
+    ("_values.py", include_str!("../python/pyst/_values.py")),
 ];
 
 /// The runner script written on disk.

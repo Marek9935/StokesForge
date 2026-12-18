@@ -116,7 +116,7 @@ fn wait_until(limit: Duration, mut condition: impl FnMut() -> bool) -> bool {
     condition()
 }
 
-const READ_A: &str = "h = pyst.resolve('[Book1]Sheet1!A')\n";
+const READ_A: &str = "import numpy\nh = pyst.resolve('[Book1]Sheet1!A')\n";
 
 #[test]
 fn a_script_reads_and_writes_a_column_through_the_host() {
@@ -125,7 +125,9 @@ fn a_script_reads_and_writes_a_column_through_the_host() {
         let bench = bench(python);
         let read = bench.ok(&format!("{READ_A}print(pyst.column(h).tolist())"));
         assert_eq!(read.stdout, "[1.0, 2.0, 3.0]\n");
-        bench.ok(&format!("{READ_A}pyst.set_column(h, [4, 5, 6])"));
+        bench.ok(&format!(
+            "{READ_A}pyst.set_column(h, numpy.array([4, 5, 6], dtype=float))"
+        ));
         assert_eq!(bench.a_values(), vec![4.0, 5.0, 6.0]);
         // One script is one group: one undo takes all of it back.
         bench.session.undo().unwrap();
@@ -139,9 +141,9 @@ fn host_errors_become_the_exceptions_of_the_surface() {
     common::bounded("errors", LIMIT, move || {
         let bench = bench(python);
         let out = bench.ok(
-            "try:\n    pyst.resolve('[Nope]Sheet1!A')\nexcept pyst.UnknownPathError as e:\n    print('unknown path')\n\
+            "import numpy\ntry:\n    pyst.resolve('[Nope]Sheet1!A')\nexcept pyst.UnknownPathError as e:\n    print('unknown path')\n\
              h = pyst.resolve('[Book1]Sheet1!A')\n\
-             try:\n    pyst.set_column(h, [1, 2])\nexcept pyst.InvalidValueError as e:\n    print('invalid value')\n",
+             try:\n    pyst.set_column(h, numpy.array([1, 2], dtype=float))\nexcept pyst.InvalidValueError as e:\n    print('invalid value')\n",
         );
         assert_eq!(out.stdout, "unknown path\ninvalid value\n");
         assert_eq!(bench.a_values(), vec![1.0, 2.0, 3.0]);
@@ -156,13 +158,17 @@ fn exit_zero_commits_and_exit_two_rolls_back() {
         let bench = bench(python);
         let committed = bench
             .engine
-            .run(&format!("{READ_A}pyst.set_column(h, [7, 7, 7])\nexit(0)"))
+            .run(&format!(
+                "{READ_A}pyst.set_column(h, numpy.array([7, 7, 7], dtype=float))\nexit(0)"
+            ))
             .unwrap();
         assert!(committed.error.is_none(), "{:?}", committed.error);
         assert_eq!(bench.a_values(), vec![7.0, 7.0, 7.0]);
         let refused = bench
             .engine
-            .run(&format!("{READ_A}pyst.set_column(h, [9, 9, 9])\nexit(2)"))
+            .run(&format!(
+                "{READ_A}pyst.set_column(h, numpy.array([9, 9, 9], dtype=float))\nexit(2)"
+            ))
             .unwrap();
         assert!(refused.error.unwrap().contains("SystemExit"));
         assert_eq!(bench.a_values(), vec![7.0, 7.0, 7.0]);
@@ -178,7 +184,9 @@ fn an_exception_rolls_the_group_back() {
         let bench = bench(python);
         let outcome = bench
             .engine
-            .run(&format!("{READ_A}pyst.set_column(h, [9, 9, 9])\n1 / 0"))
+            .run(&format!(
+                "{READ_A}pyst.set_column(h, numpy.array([9, 9, 9], dtype=float))\n1 / 0"
+            ))
             .unwrap();
         assert!(outcome.error.unwrap().contains("ZeroDivisionError"));
         assert_eq!(bench.a_values(), vec![1.0, 2.0, 3.0]);
@@ -195,7 +203,7 @@ fn a_process_that_dies_mid_run_aborts_the_group_and_the_next_run_is_fresh() {
         let bench = bench(python);
         bench.ok("x = 1");
         let crashed = bench.engine.run(&format!(
-            "import os\n{READ_A}pyst.set_column(h, [9, 9, 9])\nos._exit(1)"
+            "import os\n{READ_A}pyst.set_column(h, numpy.array([9, 9, 9], dtype=float))\nos._exit(1)"
         ));
         assert!(
             matches!(crashed, Err(ScriptError::ProcessEnded(_))),
@@ -353,12 +361,19 @@ fn a_file_run_is_its_own_run_for_the_read_versions() {
         bench.edit_by_hand(99.0).unwrap();
         // File run 2 writes A without reading it: accepted.
         let write = bench.dir.path().join("write.py");
-        std::fs::write(&write, format!("{READ_A}pyst.set_column(h, [4, 5, 6])\n")).unwrap();
+        std::fs::write(
+            &write,
+            format!("{READ_A}pyst.set_column(h, numpy.array([4, 5, 6], dtype=float))\n"),
+        )
+        .unwrap();
         let outcome = bench.engine.run_file(&write).unwrap();
         assert!(outcome.error.is_none(), "{:?}", outcome.error);
         assert_eq!(bench.a_values(), vec![4.0, 5.0, 6.0]);
         // The console handle read before is still protected.
-        let console = bench.engine.run("pyst.set_column(h, [0, 0, 0])").unwrap();
+        let console = bench
+            .engine
+            .run("pyst.set_column(h, numpy.array([0, 0, 0], dtype=float))")
+            .unwrap();
         assert!(
             console
                 .error

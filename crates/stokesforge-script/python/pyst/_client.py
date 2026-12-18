@@ -176,6 +176,8 @@ def call(op, args=None, block=b""):
         return reply.get("result"), data
     kind = reply.get("kind")
     message = reply.get("message") or ""
+    if kind == "type":
+        raise TypeError(message)
     if kind == "interrupted":
         raise KeyboardInterrupt(message or STOP_MESSAGE)
     raise _ERRORS.get(kind, RuntimeError)(message)

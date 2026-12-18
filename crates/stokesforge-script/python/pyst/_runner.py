@@ -190,9 +190,13 @@ class Runner:
             os._exit(1)
         while True:
             header, block = link.inbox.get()
-            if header.get("type") == "run":
+            kind = header.get("type")
+            if kind == "run":
                 self.run(header, block)
-            else:
+            elif kind != "reply":
+                # A ``reply`` here is the late answer to a call a Stop cut
+                # short (the interruption landed between the write and the
+                # read): nobody waits for it.
                 os._exit(2)
 
     def run(self, header, block):
