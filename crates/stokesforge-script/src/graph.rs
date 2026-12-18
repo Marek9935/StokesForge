@@ -10,60 +10,67 @@
 //! Several `y` columns at once (#196) form a group, like the series added
 //! together from the interface (`push_series_batch`).
 
+#[cfg(feature = "python")]
 use pyo3::prelude::*;
+#[cfg(feature = "python")]
 use pyo3::types::PyDict;
 use stokesforge_commands::Command;
 use stokesforge_core::{compose, NodeId, NodeKind};
-use stokesforge_plot::{
-    AxisScale, AxisSpec, BinCount, LineStyle, PlotSpec, PlotType, SeriesAxis, SeriesSpec,
-    SymbolShape,
-};
+use stokesforge_plot::{AxisScale, AxisSpec, LineStyle, PlotSpec, SeriesSpec, SymbolShape};
+#[cfg(feature = "python")]
+use stokesforge_plot::{BinCount, PlotType, SeriesAxis};
 use stokesforge_session::Snapshot;
 
 use crate::bridge::{self, HostError};
-use crate::engine::{self, ScriptContext};
+use crate::context::ScriptContext;
+#[cfg(feature = "python")]
+use crate::engine;
+#[cfg(feature = "python")]
 use crate::surface::{to_py_error, Handle, InvalidValueError};
 
-type Target = (NodeId, u64);
+pub(crate) type Target = (NodeId, u64);
 
 /// Rust data only: it crosses Python::detach, never a Python object.
 /// The `color=` option: a string (`scalar`, valid for all the series of the
 /// batch) or a list with one color per series.
-struct ColorOption {
-    list: Vec<String>,
-    scalar: bool,
+pub(crate) struct ColorOption {
+    pub(crate) list: Vec<String>,
+    pub(crate) scalar: bool,
 }
 
-struct Request {
-    references: Vec<Target>,
+/// One `plot` call, decoded: by the PyO3 surface of the embedded engine or by
+/// the JSON decoder of the runner (`host/ops/graphs.rs`).
+pub(crate) struct Request {
+    pub(crate) references: Vec<Target>,
     /// One series per entry: y column, own (or shared) x column and name.
-    members: Vec<Member>,
-    group_name: Option<String>,
-    graph: Option<Target>,
-    parent: Option<Target>,
-    name: Option<String>,
-    series: SeriesSpec,
+    pub(crate) members: Vec<Member>,
+    pub(crate) group_name: Option<String>,
+    pub(crate) graph: Option<Target>,
+    pub(crate) parent: Option<Target>,
+    pub(crate) name: Option<String>,
+    pub(crate) series: SeriesSpec,
     /// `x_error=` / `y_error=` given (a handle, or `None` to go without):
     /// the pairing by role (#360) then does not apply to that error.
-    explicit_errors: [bool; 2],
+    pub(crate) explicit_errors: [bool; 2],
     /// One color per series (list) or one for all (string), #207.
-    color: Option<ColorOption>,
-    title: Option<String>,
-    x_title: Option<String>,
-    y_title: Option<String>,
-    x_scale: Option<AxisScale>,
-    y_scale: Option<AxisScale>,
-    x_bounds: (Option<f64>, Option<f64>),
-    y_bounds: (Option<f64>, Option<f64>),
+    pub(crate) color: Option<ColorOption>,
+    pub(crate) title: Option<String>,
+    pub(crate) x_title: Option<String>,
+    pub(crate) y_title: Option<String>,
+    pub(crate) x_scale: Option<AxisScale>,
+    pub(crate) y_scale: Option<AxisScale>,
+    pub(crate) x_bounds: (Option<f64>, Option<f64>),
+    pub(crate) y_bounds: (Option<f64>, Option<f64>),
 }
 
 /// The columns of one series of the batch; empty `label` = automatic name.
-struct Member {
-    y: NodeId,
-    x: Option<NodeId>,
-    label: String,
+pub(crate) struct Member {
+    pub(crate) y: NodeId,
+    pub(crate) x: Option<NodeId>,
+    pub(crate) label: String,
 }
 
+#[cfg(feature = "python")]
 pub(crate) fn invalid(message: impl Into<String>) -> PyErr {
     InvalidValueError::new_err(message.into())
 }
@@ -116,6 +123,7 @@ pub(crate) const PLOT_OPTIONS: &[&str] = &[
 /// without error bars, #360), histogram_bins.
 /// Explicit titles and label: Typst markup. No label: the column's automatic
 /// name, shown literally. One run = one undoable group.
+#[cfg(feature = "python")]
 #[pyfunction]
 #[pyo3(signature = (y, x=None, *, graph=None, name=None, parent=None, **options))]
 pub(crate) fn plot(
@@ -290,7 +298,17 @@ pub(crate) fn plot(
     Ok(Handle { id, epoch })
 }
 
+#[cfg(feature = "python")]
 pub(crate) fn parse_line_style(name: &str) -> PyResult<LineStyle> {
+    line_style_from(name).map_err(to_py_error)
+}
+
+#[cfg(feature = "python")]
+pub(crate) fn parse_symbol(name: &str) -> PyResult<SymbolShape> {
+    symbol_from(name).map_err(to_py_error)
+}
+
+pub(crate) fn line_style_from(name: &str) -> Result<LineStyle, HostError> {
     Ok(match name {
         "none" => LineStyle::None,
         "solid" => LineStyle::Solid,
@@ -298,14 +316,14 @@ pub(crate) fn parse_line_style(name: &str) -> PyResult<LineStyle> {
         "dot" => LineStyle::Dot,
         "dash_dot" => LineStyle::DashDot,
         _ => {
-            return Err(invalid(
-                "unknown line_style: use none, solid, dash, dot or dash_dot",
+            return Err(HostError::InvalidValue(
+                "unknown line_style: use none, solid, dash, dot or dash_dot".into(),
             ))
         }
     })
 }
 
-pub(crate) fn parse_symbol(name: &str) -> PyResult<SymbolShape> {
+pub(crate) fn symbol_from(name: &str) -> Result<SymbolShape, HostError> {
     Ok(match name {
         "none" => SymbolShape::None,
         "circle" => SymbolShape::Circle,
@@ -315,14 +333,15 @@ pub(crate) fn parse_symbol(name: &str) -> PyResult<SymbolShape> {
         "plus" => SymbolShape::Plus,
         "cross" => SymbolShape::Cross,
         _ => {
-            return Err(invalid(
-                "unknown symbol: use none, circle, square, triangle, diamond, plus or cross",
+            return Err(HostError::InvalidValue(
+                "unknown symbol: use none, circle, square, triangle, diamond, plus or cross".into(),
             ))
         }
     })
 }
 
 /// A column handle, or a list of handles.
+#[cfg(feature = "python")]
 fn column_handles(value: &Bound<'_, PyAny>, what: &str) -> PyResult<Vec<Target>> {
     if let Ok(handle) = value.extract::<PyRef<'_, Handle>>() {
         return Ok(vec![(handle.id, handle.epoch)]);
@@ -507,7 +526,7 @@ fn build_spec(
         // application's (#506); a title given to `plot()` (even empty) wins.
         let filled =
             stokesforge_core::resolve::with_default_axis_titles(&snapshot.tree, spec.clone());
-        if let (Some(from), Some(to)) = (filled.panels.get(0), spec.panels.get_mut(0)) {
+        if let (Some(from), Some(to)) = (filled.panels.first(), spec.panels.get_mut(0)) {
             if request.x_title.is_none() {
                 to.bottom.label.clone_from(&from.bottom.label);
             }
@@ -519,7 +538,7 @@ fn build_spec(
     Ok(spec)
 }
 
-fn plot_native(context: &ScriptContext, request: Request) -> Result<Target, HostError> {
+pub(crate) fn plot_native(context: &ScriptContext, request: Request) -> Result<Target, HostError> {
     let session = context.session();
     let snapshot = session.snapshot().map_err(HostError::from_session)?;
     let parent = request

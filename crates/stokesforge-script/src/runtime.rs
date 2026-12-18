@@ -21,11 +21,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 const PACKAGE: &str = "pyst";
 
 /// The embedded files: name inside the package, contents.
-const FILES: [(&str, &str); 8] = [
+const FILES: [(&str, &str); 9] = [
     ("__init__.py", include_str!("../python/pyst/__init__.py")),
     ("_client.py", include_str!("../python/pyst/_client.py")),
     ("analysis.py", include_str!("../python/pyst/analysis.py")),
     ("_files.py", include_str!("../python/pyst/_files.py")),
+    ("_graphs.py", include_str!("../python/pyst/_graphs.py")),
     (
         "_protocol.py",
         include_str!("../../stokesforge-extensions/python/stokesforge_extension/_protocol.py"),

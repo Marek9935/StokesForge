@@ -365,7 +365,7 @@ fn style_set() -> ThemeFamilies {
 
 /// The families a call asks for: `None` is the default theme's, an empty list
 /// is refused, an unknown name lists the keys.
-fn parse_families(
+pub(crate) fn parse_families(
     names: Option<&[String]>,
     library: Option<&ThemeLibrary>,
 ) -> Result<ThemeFamilies, HostError> {
@@ -395,7 +395,7 @@ fn parse_families(
     Ok(set)
 }
 
-fn apply_native(
+pub(crate) fn apply_native(
     context: &ScriptContext,
     graph: NodeId,
     epoch: u64,
@@ -437,14 +437,14 @@ fn apply_native(
 }
 
 /// One line of `pyst.themes()`, as plain data.
-struct ThemeInfo {
-    name: String,
-    key: String,
-    source: &'static str,
-    modified: bool,
+pub(crate) struct ThemeInfo {
+    pub(crate) name: String,
+    pub(crate) key: String,
+    pub(crate) source: &'static str,
+    pub(crate) modified: bool,
 }
 
-fn list_native(context: &ScriptContext) -> Result<Vec<ThemeInfo>, HostError> {
+pub(crate) fn list_native(context: &ScriptContext) -> Result<Vec<ThemeInfo>, HostError> {
     let snapshot = context
         .session()
         .snapshot()

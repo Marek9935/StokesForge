@@ -16,6 +16,8 @@
 //! - `ops/`: the decoders of the operations, by lot of #639 (`ops_surface`: the flat
 //!   `pyst` functions; `ops_values`: how floats, cells and handles cross the channel).
 //! - `analysis_ops` (`ops/analysis.rs`): the `pyst.analysis` operations.
+//! - `graph_ops` (`ops/graphs.rs`): the decoders of `plot`, `set_graph`, the series
+//!   groups, the color bar and the themes (#639, lot L3c).
 //! - `error`: [`ScriptError`].
 //! - the messages are [`crate::wire`]; the Python half is `python/pyst/`.
 
@@ -28,6 +30,8 @@ mod error;
 mod ops_surface;
 #[path = "ops/values.rs"]
 mod ops_values;
+#[path = "ops/graphs.rs"]
+mod graph_ops;
 
 pub use engine::{ScriptEngine, ScriptPython};
 pub use error::ScriptError;

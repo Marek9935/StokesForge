@@ -126,3 +126,10 @@ from ._surface import (
 __api_version__ = "0.12"
 
 from . import analysis  # noqa: E402,F401  (the submodule)
+
+# Graphs, series groups, color bar and themes (lot L3c).
+from ._graphs import (  # noqa: E402,F401
+    apply_gradient, apply_theme, color_bar, group_series, plot, remove_group,
+    rename_group, series, series_groups, set_graph, set_group_style,
+    set_series_group, themes, ungroup,
+)

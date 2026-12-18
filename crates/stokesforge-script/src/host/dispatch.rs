@@ -146,6 +146,9 @@ pub(crate) fn serve(
         }
         // `pyst.analysis` (lot L3b): `host/ops/analysis.rs`.
         other if analysis_ops::serves(other) => analysis_ops::serve(context, other, args),
+        other if super::graph_ops::OPS.contains(&other) => {
+            super::graph_ops::serve(context, other, args)
+        }
         other => Err(Refusal::runtime(format!(
             "the host has no operation named {other:?}"
         ))),
