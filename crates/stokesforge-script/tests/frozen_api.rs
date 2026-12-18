@@ -20,15 +20,13 @@
 //! A change of surface requires an explicit decision and an update of the
 //! list, in the same commit as the code; the failure message says so.
 //! It replaces the former `la_surface_expose_vingt_huit_appels_et_quatre_erreurs`.
-#![cfg(feature = "python")]
+mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use stokesforge_core::{Column, Project};
-use stokesforge_python::interpreter::{self, EmbeddedPython};
-use stokesforge_script::ScriptEngine;
 use stokesforge_session::Session;
 
 /// What the failure message reminds whoever touches the surface of.
@@ -131,7 +129,7 @@ fn require_no_gap(gaps: Vec<String>) {
 // --- The bench --------------------------------------------------------------------
 
 struct Bench {
-    engine: Arc<ScriptEngine>,
+    engine: Arc<common::HostEngine>,
     _actor: Session,
 }
 
@@ -155,13 +153,7 @@ fn bench() -> Bench {
         .add_script_settings(root, Some("Settings1"), "a = 1\n")
         .unwrap();
     let actor = Session::spawn(project, None).unwrap();
-    let prefix = std::env::var_os(interpreter::HOME_ENV)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../vendor/python/extracted/python")
-        });
-    let engine =
-        Arc::new(ScriptEngine::spawn(actor.handle(), EmbeddedPython::with_home(prefix)).unwrap());
+    let engine = Arc::new(common::host_engine(actor.handle()));
     Bench {
         engine,
         _actor: actor,
