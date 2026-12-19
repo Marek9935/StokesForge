@@ -1059,8 +1059,12 @@ fn output_block(
         rows.note(tr!("analysis-output-replace-hint"));
         return;
     }
+    // A section gap after each group of rows (where, which columns), so the
+    // options below do not read as part of the Columns list (trial 631-1).
     destination_block(rows, id, form, tree);
+    rows.ui().add_space(theme::SPACE_SECTION);
     columns_list(rows, form);
+    rows.ui().add_space(theme::SPACE_SECTION);
     if form.editing.is_none() && !graphs.is_empty() {
         graph_target(rows, id, form, graphs);
     }
