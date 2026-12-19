@@ -67,7 +67,7 @@ pub(super) fn save_theme_window(
         ctx,
         egui::Id::new("stokesforge_save_theme"),
         &title,
-        DialogNature::Draft(InteractiveSize::Class(SizeClass::Medium)),
+        DialogNature::Draft(InteractiveSize::Class(SizeClass::Large)),
         DialogFooter::gated(&verb, &hint, usable, &reason),
         |_| {},
         |ui| {

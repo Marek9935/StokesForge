@@ -107,6 +107,7 @@ impl AppState {
     /// Slides as shipped. The six other built-ins are not listed.
     pub fn theme_items(&self) -> Vec<ThemeItem> {
         let default = self.default_theme_key();
+        let default_theme = default.and_then(|key| self.theme_by_key(key));
         let item =
             |key: ThemeKey, group: ThemeGroup, name: String, theme: GraphTheme, edited| ThemeItem {
                 key,
@@ -120,13 +121,18 @@ impl AppState {
         for theme in self.snapshot.tree.project_themes() {
             if let Some(id) = theme.id {
                 let key = ThemeKey::File(id);
-                items.push(item(
+                let mut listed = item(
                     key,
                     ThemeGroup::File,
                     theme.name.clone(),
                     theme.clone(),
                     false,
-                ));
+                );
+                // The copy of the default theme in the file is the default too.
+                listed.is_default = default_theme.as_ref().is_some_and(|chosen| {
+                    same_theme_name(&chosen.name, &theme.name) && same_content(chosen, theme)
+                });
+                items.push(listed);
             }
         }
         for entry in self.user_themes.entries() {
@@ -507,6 +513,12 @@ impl AppState {
         let Some(mut spec) = self.spec_for_theme(graph) else {
             return;
         };
+        // The frames the command will write for a graph of an older file
+        // (`fix_from`) are part of what the theme keeps, so the graph that
+        // follows it afterwards matches it.
+        if let Some(current) = self.plot_spec(graph) {
+            crate::frame_sizes::fix_from(&self.snapshot.tree, &current, &mut spec);
+        }
         spec.force_automatic_ink();
         let captured = GraphTheme::capture_with_parts(name.clone(), &spec, parts);
         let named = self.themes_named(&name);
@@ -694,17 +706,23 @@ impl AppState {
         self.notice(tr!("status-theme-reset", name = name));
     }
 
-    /// Chooses the theme new graphs start with (`None`: no theme). Only a
-    /// software or a user theme can be it.
+    /// Chooses the theme new graphs start with (`None`: back to Light). A theme
+    /// of the file is copied into User first (the same name; a copy of the same
+    /// content is reused, and a software theme it equals is the default
+    /// itself): the default lives on this machine, not in a file.
     pub(super) fn set_default_theme_by_key(&mut self, key: Option<ThemeKey>) {
+        let key = match key {
+            Some(ThemeKey::File(id)) => match self.library_key_for_file_theme(id) {
+                Some(found) => Some(found),
+                None => return,
+            },
+            other => other,
+        };
         let reference = match key {
             None => None,
             Some(ThemeKey::Software(index)) => Some(ThemeRef::Builtin(index)),
             Some(ThemeKey::User(id)) => Some(ThemeRef::User(id)),
-            Some(ThemeKey::File(_)) => {
-                self.fail(tr!("error-theme-file-default"));
-                return;
-            }
+            Some(ThemeKey::File(_)) => return,
         };
         let name = key.and_then(|key| self.theme_by_key(key)).map(|t| t.name);
         match self.set_new_graph_theme(reference) {
@@ -713,6 +731,38 @@ impl AppState {
                 None => self.notice(tr!("status-theme-default-cleared")),
             },
             Err(err) => self.fail(crate::errors::io::error_message(&err)),
+        }
+    }
+
+    /// The library theme that stands for the file theme `id`: an equal one of
+    /// the same name (software or user), else a new User theme. `None` after
+    /// saying why (a different theme already bears the name, the library is
+    /// read-only).
+    fn library_key_for_file_theme(&mut self, id: NodeId) -> Option<ThemeKey> {
+        let held = self.theme_by_key(ThemeKey::File(id))?;
+        let same = |other: &GraphTheme| same_content(other, &held);
+        for key in self.themes_named(&held.name) {
+            match key {
+                ThemeKey::File(_) => {}
+                other => {
+                    if self.theme_by_key(other).is_some_and(|t| same(&t)) {
+                        return Some(other);
+                    }
+                    self.fail(crate::errors::theme::error_message(
+                        &UserThemeError::DuplicateName,
+                    ));
+                    return None;
+                }
+            }
+        }
+        let mut copy = held;
+        copy.id = None;
+        match self.user_themes.add_theme(copy) {
+            Ok(user) => Some(ThemeKey::User(user)),
+            Err(err) => {
+                self.fail(crate::errors::theme::error_message(&err));
+                None
+            }
         }
     }
 }
@@ -831,12 +881,23 @@ impl AppState {
         });
     }
 
+    /// Closes the Apply Theme window with what it opened over itself (the Save
+    /// and Rename windows and the delete question are its children): none is
+    /// left open without its parent.
+    pub(super) fn close_apply_theme(&mut self) {
+        self.theme_window = None;
+        self.save_theme_window = None;
+        self.rename_theme_window = None;
+        self.pending_theme_delete = None;
+    }
+
     /// Apply in the Apply Theme window: one undo step on every ticked graph,
     /// the window closed.
     pub(super) fn confirm_apply_theme(&mut self) {
-        let Some(window) = self.theme_window.take() else {
+        let Some(window) = self.theme_window.clone() else {
             return;
         };
+        self.close_apply_theme();
         self.apply_theme_to_graphs(window.selected, &window.ticked);
     }
 

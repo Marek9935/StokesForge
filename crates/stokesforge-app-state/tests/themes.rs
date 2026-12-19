@@ -491,12 +491,48 @@ fn the_default_theme_is_a_user_or_software_theme() {
         graphs: vec![g],
     });
     let id = file_themes(&state)[0].1;
+    // The copy of Dark in the file equals the software Dark: that is the default.
     state.dispatch(Action::SetDefaultThemeKey(Some(ThemeKey::File(id))));
-    assert_eq!(
-        state.default_theme_key(),
-        Some(LIGHT),
-        "a file theme cannot be it"
-    );
+    assert_eq!(state.default_theme_key(), Some(DARK));
+    // A theme of the file that only the file knows is copied into User, once.
+    state.dispatch(Action::SaveGraphAsTheme {
+        graph: g,
+        name: "Filed".into(),
+        parts: ThemeParts::only(ThemePart::Fonts),
+    });
+    let filed = file_themes(&state)
+        .into_iter()
+        .find(|(name, _)| name == "Filed")
+        .expect("in the file")
+        .1;
+    // Drop the User copy the save made, keeping the file's.
+    let user = state
+        .theme_items()
+        .into_iter()
+        .find(|i| i.name == "Filed" && i.group == ThemeGroup::User)
+        .expect("saved in User");
+    state.dispatch(Action::ConfirmDeleteTheme);
+    state.dispatch(Action::DeleteTheme { theme: user.key });
+    state.dispatch(Action::ConfirmDeleteTheme);
+    assert!(state
+        .theme_items()
+        .iter()
+        .all(|i| !(i.name == "Filed" && i.group == ThemeGroup::User)));
+    state.dispatch(Action::SetDefaultThemeKey(Some(ThemeKey::File(filed))));
+    let default = state.default_theme_key().expect("a default");
+    assert!(matches!(default, ThemeKey::User(_)), "{default:?}");
+    assert_eq!(state.theme_by_key(default).unwrap().name, "Filed");
+    // Again: the copy is reused, nothing is added.
+    let users = |state: &AppState| {
+        state
+            .theme_items()
+            .iter()
+            .filter(|i| i.group == ThemeGroup::User)
+            .count()
+    };
+    let count = users(&state);
+    state.dispatch(Action::SetDefaultThemeKey(Some(ThemeKey::File(filed))));
+    assert_eq!(users(&state), count);
     state.dispatch(Action::SaveGraphAsTheme {
         graph: g,
         name: "Mine".into(),
@@ -541,4 +577,81 @@ fn a_hand_colour_makes_the_curve_picked() {
     assert!(ObjectFormat::LineColor("#102030".into()).apply_series(&mut series));
     assert_eq!(series.line.color, "#102030");
     assert_eq!(series.color_source, CurveColorSource::Picked);
+}
+
+/// A graph of an older file has no stored frames; they are written when the
+/// graph is next written. A theme saved from it keeps those frames, so the graph
+/// that follows it has no phantom Size edit. Witness: the theme captured before
+/// the frames are fixed.
+#[test]
+fn a_graph_saved_as_a_theme_has_no_phantom_size_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut project = Project::new("Legacy").unwrap();
+    let root = project.root();
+    let graph = project
+        .add_graph(root, Some("Old"), PlotSpec::default())
+        .unwrap();
+    let session = Session::spawn(project, None).unwrap();
+    let mut state = AppState::new_with_preferences(
+        session.handle(),
+        dir.path().join("p.stf").display().to_string(),
+        stokesforge_app_state::preferences::Preferences::load_from(Some(
+            dir.path().join("preferences.json"),
+        )),
+    )
+    .unwrap();
+    state.use_user_themes_file(dir.path().join("themes.json"));
+    assert!(state.plot_spec(graph).unwrap().frame_widths.is_empty());
+    state.dispatch(Action::SaveGraphAsTheme {
+        graph,
+        name: "Kept".into(),
+        parts: ThemeParts::of(&[ThemePart::Colours, ThemePart::Size]),
+    });
+    assert!(!state.plot_spec(graph).unwrap().frame_widths.is_empty());
+    assert_eq!(state.graph_hand_edits(graph), ThemeParts::NONE);
+}
+
+/// Closing Apply Theme closes the windows it opened over itself; Apply too.
+/// Witness: the close leaving the Save window open (an orphan).
+#[test]
+fn closing_apply_theme_closes_its_children() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, mut state) = start(dir.path());
+    let g = graph(&mut state, "#aa0000");
+    for close in [Action::CloseApplyTheme, Action::ConfirmApplyTheme] {
+        state.dispatch(Action::OpenApplyTheme { graphs: vec![g] });
+        state.dispatch(Action::OpenSaveTheme {
+            graph: g,
+            theme: Some(LIGHT),
+        });
+        state.dispatch(Action::OpenRenameTheme {
+            theme: ThemeKey::User(1),
+        });
+        assert!(state.theme_window().is_some() && state.save_theme_window().is_some());
+        state.dispatch(close);
+        assert!(state.theme_window().is_none());
+        assert!(state.save_theme_window().is_none(), "no orphan Save window");
+        assert!(state.rename_theme_window().is_none());
+    }
+}
+
+/// The copy of the default theme in the file carries the star too, and its
+/// Set as Default is then already done.
+#[test]
+fn the_file_copy_of_the_default_theme_is_the_default_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, mut state) = start(dir.path());
+    let g = graph(&mut state, "#aa0000");
+    state.dispatch(Action::ApplyThemeToGraphs {
+        theme: DARK,
+        graphs: vec![g],
+    });
+    state.dispatch(Action::SetDefaultThemeKey(Some(DARK)));
+    let starred: Vec<ThemeGroup> = state
+        .theme_items()
+        .into_iter()
+        .filter(|item| item.is_default)
+        .map(|item| item.group)
+        .collect();
+    assert_eq!(starred, [ThemeGroup::File, ThemeGroup::Default]);
 }

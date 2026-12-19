@@ -3445,7 +3445,6 @@ status-theme-default-set = Theme “{ $name }” is now the theme of new graphs
 status-theme-default-cleared = New graphs no longer start with a theme
 error-theme-software = A software theme keeps its name
 error-theme-no-part = Tick at least one part to save
-error-theme-file-default = A theme of this file cannot start new graphs: save it as a user theme first
 themes-part-changes = { $part }: will change
 themes-part-same = { $part }: already the same
 themes-rename-disabled = A default theme keeps its name

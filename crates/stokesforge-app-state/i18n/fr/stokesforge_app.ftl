@@ -3444,7 +3444,6 @@ status-theme-default-set = Le thème « { $name } » est maintenant celui des 
 status-theme-default-cleared = Les nouveaux graphiques ne démarrent plus avec un thème
 error-theme-software = Un thème logiciel garde son nom
 error-theme-no-part = Cochez au moins une partie à enregistrer
-error-theme-file-default = Un thème de ce fichier ne peut pas démarrer les nouveaux graphiques : enregistrez-le d'abord comme thème utilisateur
 themes-part-changes = { $part } : va changer
 themes-part-same = { $part } : déjà identique
 themes-rename-disabled = Un thème par défaut garde son nom

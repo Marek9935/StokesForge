@@ -7960,7 +7960,7 @@ impl AppState {
             Action::CopyTheme { graph } => self.copy_theme(graph),
             Action::PasteTheme { graphs } => self.paste_theme(&graphs),
             Action::OpenApplyTheme { graphs } => self.open_apply_theme(&graphs),
-            Action::CloseApplyTheme => self.theme_window = None,
+            Action::CloseApplyTheme => self.close_apply_theme(),
             Action::ConfirmApplyTheme => self.confirm_apply_theme(),
             Action::OpenSaveTheme { graph, theme } => self.open_save_theme(graph, theme),
             Action::CloseSaveTheme => self.save_theme_window = None,

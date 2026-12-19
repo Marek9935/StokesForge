@@ -1091,15 +1091,21 @@ impl PlotSpec {
 /// sets can differ. Pure: the curve-colour sources are bookkeeping, not a
 /// value, so a part is not counted as edited because of them.
 pub fn differing_parts(spec: &PlotSpec, theme: &GraphTheme) -> ThemeParts {
+    // The automatic ink and the same ink written as a colour are one value (a
+    // saved theme holds forced colours, a graph may hold the automatic ones):
+    // both sides are compared with the ink written out.
+    let mut base = spec.clone();
+    base.force_automatic_ink();
     theme.parts.iter().fold(ThemeParts::NONE, |found, part| {
-        let mut probe = spec.clone();
+        let mut probe = base.clone();
         probe.copy_parts(theme, ThemeParts::only(part));
-        for (probe_panel, panel) in probe.panels.iter_mut().zip(spec.panels.iter()) {
+        probe.force_automatic_ink();
+        for (probe_panel, panel) in probe.panels.iter_mut().zip(base.panels.iter()) {
             for (probe_series, series) in probe_panel.series.iter_mut().zip(panel.series.iter()) {
                 probe_series.color_source = series.color_source;
             }
         }
-        if probe == *spec {
+        if probe == base {
             found
         } else {
             found.with(part)
@@ -2043,6 +2049,28 @@ mod tests {
         );
         assert_eq!(
             GraphTheme::from_colors("D", &THEMES[1]).parts,
+            ThemeParts::only(ThemePart::Colours)
+        );
+    }
+
+    /// A theme saved from a graph holds forced ink; the graph keeps automatic
+    /// ink. They are the same look: no hand edit. Witness: comparing the raw
+    /// fields counts a Colours edit.
+    #[test]
+    fn automatic_ink_and_the_same_forced_ink_are_not_an_edit() {
+        let mut spec = painted("#ffffff");
+        spec.title_color.clear();
+        spec.text_color.clear();
+        spec.axes_color.clear();
+        let mut forced = spec.clone();
+        forced.force_automatic_ink();
+        let theme =
+            GraphTheme::capture_with_parts("T", &forced, ThemeParts::only(ThemePart::Colours));
+        assert_eq!(differing_parts(&spec, &theme), ThemeParts::NONE);
+        // A real difference still counts.
+        spec.background = "#ffeedd".into();
+        assert_eq!(
+            differing_parts(&spec, &theme),
             ThemeParts::only(ThemePart::Colours)
         );
     }
