@@ -1577,35 +1577,55 @@ JSON
         [ -f "$w/$k/target/release/r" ] && [ -f "$w/$k/target/debug/incremental/i" ] || fail "prune touched $k"
     done
     grep -q 'kept feature34' "$sb/out" || fail "prune: the busy worktree is not reported: $(cat "$sb/out")"
-    # #648 trim: stale test binaries of a worktree's debug/deps, judged by a cargo JSON log.
-    tw="$sb/trimwt"; rm -rf "$tw"; mkdir -p "$tw/target/debug/deps" "$tw/target/debug/incremental" "$tw/target/release/deps"
-    td="$tw/target/debug/deps"
-    for n in foo-aaaaaaaaaaaaaaaa foo-bbbbbbbbbbbbbbbb; do printf '#!/bin/sh\n' > "$td/$n"; chmod +x "$td/$n"; done
-    : > "$td/foo-bbbbbbbbbbbbbbbb.d"; : > "$td/libx-cccccccccccccccc.rlib"; : > "$tw/target/debug/incremental/i"
-    printf '#!/bin/sh\n' > "$tw/target/release/deps/bar-dddddddddddddddd"; chmod +x "$tw/target/release/deps/bar-dddddddddddddddd"
-    printf '{"reason":"compiler-artifact","filenames":["%s"],"executable":"%s"}\nnot json\n' "$td/foo-aaaaaaaaaaaaaaaa" "$td/foo-aaaaaaaaaaaaaaaa" > "$sb/trim.json"
+    # #648 trim: stale test-binary units of debug/build/<pkg>/<hash>, judged by a cargo JSON log.
+    tw="$sb/trimwt"; rm -rf "$tw"; tb="$tw/target/debug/build"
+    unit() { mkdir -p "$1/fingerprint" "$1/out"; : > "$1/fingerprint/f"; }
+    mkexe() { printf '#!/bin/sh\n' > "$1"; chmod +x "$1"; }
+    H1=1111111111111111; H2=2222222222222222; H3=3333333333333333; H4=4444444444444444; H5=5555555555555555; H6=6666666666666666; H7=7777777777777777
+    unit "$tb/foo/$H1"; mkexe "$tb/foo/$H1/out/foo-$H1"                                  # listed test
+    unit "$tb/foo/$H2"; mkexe "$tb/foo/$H2/out/foo-$H2"; : > "$tb/foo/$H2/out/foo-$H2.d"  # stale test
+    unit "$tb/foo/$H3"; mkexe "$tb/foo/$H3/out/foo_bin"; ln "$tb/foo/$H3/out/foo_bin" "$tw/target/debug/foo-bin"   # bin, uplifted
+    unit "$tb/foo/$H4"; mkexe "$tb/foo/$H4/out/build_script_build"
+    unit "$tb/foo/$H5"; : > "$tb/foo/$H5/out/libfoo-$H5.rlib"; : > "$tb/foo/$H5/out/libfoo-$H5.rmeta"
+    unit "$tw/target/release/build/foo/$H6"; mkexe "$tw/target/release/build/foo/$H6/out/foo-$H6"
+    unit "$tb/baz/$H7"; mkexe "$tb/baz/$H7/out/baz-$H7"                                   # package not in the log
+    mkdir -p "$tw/target/debug/incremental"; : > "$tw/target/debug/incremental/i"
+    printf '{"reason":"compiler-artifact","filenames":["%s"],"executable":"%s"}\n{"reason":"compiler-artifact","filenames":["%s"],"executable":"%s"}\nnot json\n' \
+        "$tb/foo/$H1/out/foo-$H1" "$tb/foo/$H1/out/foo-$H1" "$tw/target/debug/foo-bin" "$tw/target/debug/foo-bin" > "$sb/trim.json"
     tt trim "$tw" "$sb/trim.json" > "$sb/out" 2>&1 || fail "trim: $(cat "$sb/out")"
-    [ ! -e "$td/foo-bbbbbbbbbbbbbbbb" ] && [ ! -e "$td/foo-bbbbbbbbbbbbbbbb.d" ] || fail "trim: the unlisted binary stayed"
-    [ -e "$td/libx-cccccccccccccccc.rlib" ] && [ -e "$tw/target/release/deps/bar-dddddddddddddddd" ] || fail "trim deleted a library or release/"
-    [ -e "$td/foo-aaaaaaaaaaaaaaaa" ] || fail "trim deleted a listed binary"
+    [ ! -e "$tb/foo/$H2" ] || fail "trim: the stale test unit stayed (whole unit)"
+    [ -e "$tb/foo/$H1/out/foo-$H1" ] || fail "trim deleted a listed test unit"
+    [ -e "$tb/foo/$H3/out/foo_bin" ] || fail "trim deleted a bin unit shared with the uplifted bin"
+    [ -e "$tb/foo/$H4/out/build_script_build" ] || fail "trim deleted a build-script unit"
+    [ -e "$tb/foo/$H5/out/libfoo-$H5.rlib" ] && [ -e "$tw/target/release/build/foo/$H6/out/foo-$H6" ] || fail "trim deleted a library unit or release/"
+    [ -e "$tb/baz/$H7/out/baz-$H7" ] || fail "trim touched a package absent from the log"
     [ -e "$tw/target/debug/incremental/i" ] || fail "trim without --incremental touched incremental"
     grep -q 'freed on the volume' "$sb/out" || fail "trim: no freed line: $(cat "$sb/out")"
     tt trim "$tw" "$sb/trim.json" --incremental > "$sb/out" 2>&1 || fail "trim --incremental: $(cat "$sb/out")"
     [ ! -e "$tw/target/debug/incremental" ] || fail "trim --incremental left incremental"
     # A held build lock: nothing deleted, one kept line.
-    printf '#!/bin/sh\n' > "$td/foo-eeeeeeeeeeeeeeee"; chmod +x "$td/foo-eeeeeeeeeeeeeeee"
+    HE=eeeeeeeeeeeeeeee; unit "$tb/foo/$HE"; mkexe "$tb/foo/$HE/out/foo-$HE"
     : > "$tw/target/debug/.cargo-build-lock"; rm -f "$sb/held6"
     flock -x "$tw/target/debug/.cargo-build-lock" bash -c "echo held > '$sb/held6'; cat '$sb/gate' > /dev/null" &
     bg=$!
     "$here/wait-for.sh" "$sb/held6" held 30 > /dev/null || fail "trim lock holder never started"
     tt trim "$tw" "$sb/trim.json" > "$sb/out" 2>&1 || fail "trim with a lock: $(cat "$sb/out")"
     echo go > "$sb/gate"; wait "$bg"
-    [ -e "$td/foo-eeeeeeeeeeeeeeee" ] || fail "trim deleted while a build runs"
+    [ -e "$tb/foo/$HE" ] || fail "trim deleted while a build runs"
     eq "$(grep -c 'kept trimwt: build running' "$sb/out")" 1 "trim: the busy worktree is reported once"
     # A log without any artifact: nothing deleted, non-zero exit.
     printf 'not json\n{"reason":"build-finished"}\n' > "$sb/empty.json"
     set +e; tt trim "$tw" "$sb/empty.json" > "$sb/out" 2>&1; rc=$?; set -e
-    [ "$rc" != 0 ] && [ -e "$td/foo-eeeeeeeeeeeeeeee" ] && [ -e "$td/foo-aaaaaaaaaaaaaaaa" ] || fail "trim with an empty log: rc=$rc"
+    [ "$rc" != 0 ] && [ -e "$tb/foo/$HE" ] && [ -e "$tb/foo/$H1" ] || fail "trim with an empty log: rc=$rc"
+    # Full sweep in the unit layout: the listed unit stays, an unlisted hash dir of the same package goes.
+    sw="$sb/sweepwt/target"; rm -rf "$sb/sweepwt"; mkdir -p "$sw/debug/deps"
+    unit "$sw/debug/build/foo/$H1"; : > "$sw/debug/build/foo/$H1/out/libfoo-$H1.rlib"
+    unit "$sw/debug/build/foo/$H2"; : > "$sw/debug/build/foo/$H2/out/libfoo-$H2.rlib"
+    unit "$sw/debug/build/gone/$H3"; : > "$sw/debug/build/gone/$H3/out/x"
+    printf '{"reason":"compiler-artifact","filenames":["%s"]}\n' "$sw/debug/build/foo/$H1/out/libfoo-$H1.rlib" > "$sb/sweep.json"
+    python3 -I "$here/template-sweep.py" "$sw" "$sb/sweep.json" > "$sb/out" 2>&1 || fail "sweep: $(cat "$sb/out")"
+    [ -e "$sw/debug/build/foo/$H1/out/libfoo-$H1.rlib" ] || fail "sweep deleted the listed unit"
+    [ ! -e "$sw/debug/build/foo/$H2" ] && [ ! -e "$sw/debug/build/gone" ] || fail "sweep kept an unlisted unit of a kept package"
     # 6: the weekly sweep removes the leftover of a paused worktree; a locked one is kept.
     mkdir -p "$w/feature31/.target-copying" "$w/feature32/.target-copying"; rm -f "$sb/held5"
     flock -x "$w/feature32/.target-copying" bash -c "echo held > '$sb/held5'; cat '$sb/gate' > /dev/null" &

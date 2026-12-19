@@ -45,10 +45,10 @@
 # a worktree without a record, or one whose cargo lock files are held. The list comes from
 # `chantier.sh --status --json` (SF_TEMPLATE_STATUS_JSON: a file with that JSON, in tests).
 #
-# trim (#648). Deletes, in <worktree>/target/debug/deps, the test binaries (executable, no extension, plus
-# their .d files) that <json-log> does not list; the log is the stdout of a no-op `cargo nextest run
+# trim (#648). Deletes, in <worktree>/target/debug/build/<pkg>/<hash>/, the whole units of the workspace
+# packages whose out/ holds a test binary that <json-log> does not list (nor an uplifted bin of debug/ shares); the log is the stdout of a no-op `cargo nextest run
 # --workspace --no-run --cargo-message-format json` (or `cargo test --workspace --no-run --message-format
-# json`). With --incremental, debug/incremental goes too. Never libraries, fingerprints, build/ or release/.
+# json`). With --incremental, debug/incremental goes too. Never units of libraries or build scripts, nor release/.
 # A worktree whose cargo build lock is held is kept (one line, exit 0). Reports the space freed from `df`
 # of the volume before and after, never `du` (XFS reflink: du overcounts). Via scripts/template-sweep.py --trim.
 #
