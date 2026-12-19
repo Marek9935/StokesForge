@@ -22214,8 +22214,8 @@ fn a_new_script_settings_holds_the_example_and_opens_its_window() {
         state.script_settings_text(settings).as_deref(),
         Some(stokesforge_app_state::state::SCRIPT_SETTINGS_EXAMPLE)
     );
-    // #571: the template is LF in the binary (`.gitattributes` pins it); this
-    // only bites on a Windows checkout with `core.autocrlf`.
+    // #571, #647: the template is LF in the binary, because `.gitattributes`
+    // makes every checkout LF.
     assert!(!stokesforge_app_state::state::SCRIPT_SETTINGS_EXAMPLE.contains('\r'));
     assert_eq!(state.take_settings_to_open(), vec![settings]);
     assert!(state.take_settings_to_open().is_empty(), "taken once");

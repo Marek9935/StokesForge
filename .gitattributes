@@ -1,14 +1,16 @@
-# The fingerprints of scripts/licenses-rust.sh cover bytes: never convert line
-# endings (core.autocrlf on Windows would make them fail).
-Cargo.lock text eol=lf
-vendor/crate-license-notices/checksums.sha256 text eol=lf
-vendor/crate-license-notices/NOTICE.txt -text
-vendor/crate-license-notices/provenance.json -text
+# LF in every checkout, whatever core.autocrlf says (#647).
+* text=auto eol=lf
 
-# The Script Settings template is stored as text: LF on every platform (#571).
-crates/stokesforge-app-state/src/script_settings_example.toml text eol=lf
+# Vendored notices and sources are fingerprinted by scripts/licenses-rust.sh: keep their bytes.
+vendor/** -text
+# Instrument fixtures, CRLF on purpose.
+test/import/** -text
+# NIST reference files, as published.
+crates/stokesforge-core/tests/data/nist-strd/** -text
+# Icon license text, as published.
+**/icons/LICENSE -text
 
-# Imported notices keep the whitespace and text endings of the originals.
+# Imported notices keep the whitespace of the originals.
 vendor/crate-license-notices/NOTICE.txt whitespace=-blank-at-eol,-blank-at-eof
 
 # The witness files of the .stf format are binary.
