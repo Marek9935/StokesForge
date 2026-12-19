@@ -1120,6 +1120,39 @@ impl Project {
         Ok((before, themes))
     }
 
+    /// Makes the project hold `theme` under its name and returns the id of that
+    /// copy (#635): a theme of the same name (case ignored) and the same content
+    /// is reused, one of the same name that differs is replaced and keeps its id,
+    /// else the theme is added with a fresh one. The caller records the change
+    /// (a command that also adds a graph).
+    pub fn ensure_project_theme(&mut self, theme: GraphTheme) -> CoreResult<NodeId> {
+        let mut themes = self.tree.project_themes().to_vec();
+        let position = themes
+            .iter()
+            .position(|held| stokesforge_plot::same_theme_name(&held.name, &theme.name));
+        match position {
+            Some(at) => {
+                let held = &themes[at];
+                let same = held.parts == theme.parts
+                    && held.colors_only == theme.colors_only
+                    && held.style == theme.style;
+                if let (true, Some(id)) = (same, held.id) {
+                    return Ok(id);
+                }
+                let id = held.id;
+                themes[at] = GraphTheme { id, ..theme };
+            }
+            None => themes.push(GraphTheme { id: None, ..theme }),
+        }
+        let name = themes[position.unwrap_or(themes.len() - 1)].name.clone();
+        let (_, after) = self.set_project_themes(themes)?;
+        after
+            .iter()
+            .find(|held| stokesforge_plot::same_theme_name(&held.name, &name))
+            .and_then(|held| held.id)
+            .ok_or_else(|| CoreError::Structure("the theme was not stored".into()))
+    }
+
     /// Gives an id to every theme of `themes` that has none (or none the
     /// allocator issued). Fails, with no theme changed and the allocator
     /// intact, on an id used twice.

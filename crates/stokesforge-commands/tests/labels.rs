@@ -91,10 +91,11 @@ fn rank(command: &Command) -> usize {
         Command::SetSheetRawMark { .. } => 36,
         Command::AddScriptSettings { .. } => 38,
         Command::SetScriptSettingsText { .. } => 39,
+        Command::AddGraphThemed { .. } => 40,
     }
 }
 
-const VARIANTS: usize = 40;
+const VARIANTS: usize = 41;
 
 fn named(name: &str) -> Option<String> {
     Some(name.to_string())
@@ -263,6 +264,18 @@ fn samples(w: &World) -> Vec<(Command, HistoryLabel)> {
                 parent: root,
                 name: None,
                 spec: PlotSpec::default(),
+            },
+            HistoryLabel::AddGraph,
+        ),
+        (
+            Command::AddGraphThemed {
+                parent: root,
+                name: None,
+                spec: PlotSpec::default(),
+                theme: Box::new(stokesforge_plot::GraphTheme::capture(
+                    "T",
+                    &PlotSpec::default(),
+                )),
             },
             HistoryLabel::AddGraph,
         ),

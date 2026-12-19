@@ -116,8 +116,6 @@ pub use object_edit::{
     object_wire, CallerEvent, LinkEnds, ObjectSendWork, ObjectUpdate, ObjectWire, UpdateFailure,
 };
 mod server;
-mod theme_gestures;
-mod theme_manager;
 mod themes;
 pub use import_advanced::{
     apply_advanced, AdvancedChange, AdvancedRow, AdvancedSetting, ADVANCED_SETTINGS,
@@ -1487,107 +1485,50 @@ pub enum Action {
     /// Apply in the Apply Theme window (#541): one undo step, the use of the
     /// theme counted, the window closed.
     ConfirmApplyTheme,
-    /// Opens the Save Theme As window on `graph` (#541).
+    /// Opens the Save <Graph> as Theme window on `graph` (#635), preset on the
+    /// theme `theme` (its name, its parts) when one is given.
     OpenSaveTheme {
         /// The graph whose style will be saved.
         graph: NodeId,
+        /// The selected theme the window starts from.
+        theme: Option<crate::themes::ThemeKey>,
     },
-    /// Closes the Save Theme As window without saving.
+    /// Closes the Save window without saving.
     CloseSaveTheme,
-    /// Opens the Rename Theme window on a user or project theme (#542).
+    /// Opens the Rename window on a file or user theme (#635).
     OpenRenameTheme {
-        /// The theme to rename (a built-in is refused).
-        theme: crate::user_themes::ThemeRef,
+        /// The theme to rename (a software theme is refused).
+        theme: crate::themes::ThemeKey,
     },
-    /// Closes the Rename Theme window without renaming.
+    /// Closes the Rename window without renaming.
     CloseRenameTheme,
-    /// Rename in the window (#542): a user theme keeps its id, a project theme
-    /// is one undo step; the use count follows. A refused name says why.
-    RenameTheme {
-        /// The theme to rename.
-        theme: crate::user_themes::ThemeRef,
-        /// The new name.
-        name: String,
-    },
-    /// Update From This Graph (#542): the style of `graph` (the open Graph
-    /// Properties draft included) replaces that of the theme. On a built-in
-    /// it is an edit, which Reset takes back.
-    UpdateTheme {
-        /// The theme to replace.
-        theme: crate::user_themes::ThemeRef,
-        /// The graph whose style is captured.
-        graph: NodeId,
-    },
-    /// Reset (#542): an edited built-in gets its original style back.
-    ResetTheme {
-        /// The built-in theme.
-        theme: crate::user_themes::ThemeRef,
-    },
-    /// Delete (#542): a project theme at once (undoable), a user theme after
-    /// its confirmation (the library has no history).
+    /// Delete in the Apply Theme window (#635): a file theme at once (one undo
+    /// step), a user theme after its confirmation (the library has no
+    /// history), the edit of a software theme is its Restore original.
     DeleteTheme {
         /// The theme to delete.
-        theme: crate::user_themes::ThemeRef,
+        theme: crate::themes::ThemeKey,
     },
     /// The user answers « Delete » to the confirmation of a user theme.
     ConfirmDeleteTheme,
     /// The user answers « Cancel » to the confirmation of a user theme.
     CancelDeleteTheme,
-    /// Chooses the default theme of new graphs (#542; `None`: no theme): the
-    /// « Use for new graphs » box and the Preferences row.
-    SetNewGraphTheme(Option<crate::user_themes::ThemeRef>),
-    /// Apply Theme… of the Theme tab (#542): opens the window **into the draft**
-    /// of Graph Properties on `graph`.
-    OpenApplyThemeIntoDraft {
-        /// The graph whose draft receives the theme.
+    /// Chooses a theme in the Apply Theme window: nothing is applied yet.
+    SelectTheme {
+        /// The theme.
+        theme: crate::themes::ThemeKey,
+    },
+    /// Ticks or unticks a graph in the Apply Theme window.
+    TickThemeGraph {
+        /// The graph.
         graph: NodeId,
+        /// Ticked or not.
+        on: bool,
     },
-    /// Save Theme As (#541): the style of `graph` under `name`, in the user's
-    /// library on this machine (`Mine`, not undoable) or in the project
-    /// (`Project`, one undo step). A refused name says why and nothing is
-    /// saved.
-    SaveThemeAs {
-        /// The graph whose style is captured.
-        graph: NodeId,
-        /// Name of the theme.
-        name: String,
-        /// Where it is saved.
-        target: crate::theme_window::ThemeTarget,
-    },
-    /// Saves the style of `graph` as a new theme of the project (#540): one
-    /// undo step ([`Command::SetProjectThemes`]). The data is stripped
-    /// ([`stokesforge_plot::GraphTheme::capture`]). A name already used in the
-    /// project (case ignored) or an empty one is refused with a message and
-    /// nothing changes.
-    AddProjectTheme {
-        /// The graph whose style is captured.
-        graph: NodeId,
-        /// Name of the theme.
-        name: String,
-    },
-    /// Renames the project theme `name` to `new_name` (#540), keeping its
-    /// place. Refused like [`Action::AddProjectTheme`]; renaming a theme to
-    /// the same name with another case is allowed.
-    RenameProjectTheme {
-        /// Current name (case ignored).
-        name: String,
-        /// New name.
-        new_name: String,
-    },
-    /// Deletes the project theme `name` (#540). Nothing happens when there is
-    /// none.
-    DeleteProjectTheme {
-        /// Name of the theme (case ignored).
-        name: String,
-    },
-    /// Replaces the style of the project theme `name` with the one captured
-    /// from `graph` (#540), keeping its name and its place. Nothing happens
-    /// when there is no such theme.
-    OverwriteProjectTheme {
-        /// Name of the theme (case ignored).
-        name: String,
-        /// The graph whose style is captured.
-        graph: NodeId,
+    /// Ticks exactly these graphs in the Apply Theme window.
+    TickThemeGraphs {
+        /// The graphs.
+        graphs: Vec<NodeId>,
     },
     /// Opens (or brings to the wanted tab) the properties window of the
     /// graph `graph` — right-click on a graph component, or the
@@ -4194,15 +4135,15 @@ pub struct AppState {
     /// The theme each graph equals, derived and cached (#635).
     theme_links: themes::ThemeLinkCache,
     /// The Apply Theme window (#541), while it is open.
-    apply_theme_window: Option<crate::theme_window::ApplyThemeWindow>,
+    theme_window: Option<crate::themes::ThemeWindow>,
     /// The Save Theme As window (#541), while it is open.
-    save_theme_window: Option<crate::theme_window::SaveThemeWindow>,
+    save_theme_window: Option<crate::themes::SaveThemeWindow>,
     /// The Rename Theme window (#542), while it is open.
-    rename_theme_window: Option<crate::theme_window::RenameThemeWindow>,
+    rename_theme_window: Option<crate::themes::RenameThemeWindow>,
     /// The user theme whose deletion waits for its confirmation (#542).
-    pending_theme_delete: Option<crate::user_themes::ThemeRef>,
+    pending_theme_delete: Option<crate::themes::ThemeKey>,
     /// The theme selected in the picker of the Theme tab (#542).
-    theme_selection: crate::theme_window::ThemeSource,
+    theme_selection: Option<crate::themes::ThemeKey>,
     /// Current grid selection of each displayed sheet — pure UI
     /// state, never in the history (see the head doc of
     /// [`crate::selection`]). Missing key = no selection in this
@@ -4530,13 +4471,11 @@ impl AppState {
             ),
             theme_clipboard: None,
             theme_links: themes::ThemeLinkCache::default(),
-            apply_theme_window: None,
+            theme_window: None,
             save_theme_window: None,
             rename_theme_window: None,
             pending_theme_delete: None,
-            theme_selection: crate::theme_window::ThemeSource::Theme(
-                crate::user_themes::ThemeRef::Builtin(0),
-            ),
+            theme_selection: None,
             selection: std::collections::HashMap::new(),
             header_editing: None,
             formula_refusal_memo: std::cell::RefCell::new(None),
@@ -4915,7 +4854,7 @@ impl AppState {
             || self.origin_import_open()
             || self.plot_settings.is_some()
             || self.analysis.is_some()
-            || self.apply_theme_window.is_some()
+            || self.theme_window.is_some()
             || self.save_theme_window.is_some()
             || self.export_graph_window.is_some()
             || self.rename_theme_window.is_some()
@@ -7162,10 +7101,9 @@ impl AppState {
             | Action::PasteTheme { graphs } => graphs.clone(),
             Action::ApplyThemeIntoDraft { graph, .. } => vec![*graph],
             Action::ConfirmApplyTheme => self
-                .apply_theme_window
+                .theme_window
                 .as_ref()
-                .filter(|window| !window.into_draft())
-                .map(|window| window.graphs().to_vec())
+                .map(|window| window.ticked.clone())
                 .unwrap_or_default(),
             _ => Vec::new(),
         }
@@ -8000,44 +7938,6 @@ impl AppState {
             Action::SetPlotSpec { graph, spec } => {
                 self.execute(Command::SetPlotSpec { graph, spec })
             }
-            Action::AddProjectTheme { graph, name } => {
-                if let Some(spec) = self.spec_for_theme(graph) {
-                    let mut themes = self.snapshot.tree.project_themes().to_vec();
-                    themes.push(stokesforge_plot::GraphTheme::capture(name, &spec));
-                    self.execute(Command::SetProjectThemes { themes });
-                }
-            }
-            Action::RenameProjectTheme { name, new_name } => {
-                let mut themes = self.snapshot.tree.project_themes().to_vec();
-                if let Some(theme) = themes
-                    .iter_mut()
-                    .find(|t| stokesforge_plot::same_theme_name(&t.name, &name))
-                {
-                    theme.name = new_name;
-                    self.execute(Command::SetProjectThemes { themes });
-                }
-            }
-            Action::DeleteProjectTheme { name } => {
-                let mut themes = self.snapshot.tree.project_themes().to_vec();
-                let before = themes.len();
-                themes.retain(|t| !stokesforge_plot::same_theme_name(&t.name, &name));
-                if themes.len() != before {
-                    self.execute(Command::SetProjectThemes { themes });
-                }
-            }
-            Action::OverwriteProjectTheme { name, graph } => {
-                let Some(spec) = self.spec_for_theme(graph) else {
-                    return;
-                };
-                let mut themes = self.snapshot.tree.project_themes().to_vec();
-                if let Some(theme) = themes
-                    .iter_mut()
-                    .find(|t| stokesforge_plot::same_theme_name(&t.name, &name))
-                {
-                    *theme = stokesforge_plot::GraphTheme::capture(theme.name.clone(), &spec);
-                    self.execute(Command::SetProjectThemes { themes });
-                }
-            }
             Action::ApplyTheme {
                 theme,
                 families,
@@ -8048,7 +7948,7 @@ impl AppState {
                 self.apply_theme_to_graphs(theme, &graphs);
             }
             Action::ApplyThemeIntoDraft { theme, graph } => {
-                self.apply_theme_into_draft_by_key(theme, graph);
+                self.select_and_apply_into_draft(theme, graph);
             }
             Action::SaveGraphAsTheme { graph, name, parts } => {
                 self.save_graph_as_theme(graph, &name, parts);
@@ -8060,9 +7960,9 @@ impl AppState {
             Action::CopyTheme { graph } => self.copy_theme(graph),
             Action::PasteTheme { graphs } => self.paste_theme(&graphs),
             Action::OpenApplyTheme { graphs } => self.open_apply_theme(&graphs),
-            Action::CloseApplyTheme => self.apply_theme_window = None,
+            Action::CloseApplyTheme => self.theme_window = None,
             Action::ConfirmApplyTheme => self.confirm_apply_theme(),
-            Action::OpenSaveTheme { graph } => self.open_save_theme(graph),
+            Action::OpenSaveTheme { graph, theme } => self.open_save_theme(graph, theme),
             Action::CloseSaveTheme => self.save_theme_window = None,
             Action::AskExportGraph { graph, spec } => {
                 self.export_graph_window =
@@ -8071,19 +7971,27 @@ impl AppState {
             Action::CloseExportGraph => self.export_graph_window = None,
             Action::OpenRenameTheme { theme } => self.open_rename_theme(theme),
             Action::CloseRenameTheme => self.rename_theme_window = None,
-            Action::RenameTheme { theme, name } => self.rename_theme(theme, name),
-            Action::UpdateTheme { theme, graph } => self.update_theme(theme, graph),
-            Action::ResetTheme { theme } => self.reset_theme(theme),
             Action::DeleteTheme { theme } => self.delete_theme(theme),
             Action::ConfirmDeleteTheme => self.confirm_delete_theme(),
             Action::CancelDeleteTheme => self.pending_theme_delete = None,
-            Action::SetNewGraphTheme(theme) => self.set_default_theme(theme),
-            Action::OpenApplyThemeIntoDraft { graph } => self.open_apply_theme_into_draft(graph),
-            Action::SaveThemeAs {
-                graph,
-                name,
-                target,
-            } => self.save_theme_as(graph, name, target),
+            Action::SelectTheme { theme } => {
+                if let Some(window) = self.theme_window.as_mut() {
+                    window.selected = theme;
+                }
+            }
+            Action::TickThemeGraph { graph, on } => {
+                if let Some(window) = self.theme_window.as_mut() {
+                    window.ticked.retain(|g| *g != graph);
+                    if on {
+                        window.ticked.push(graph);
+                    }
+                }
+            }
+            Action::TickThemeGraphs { graphs } => {
+                if let Some(window) = self.theme_window.as_mut() {
+                    window.ticked = graphs;
+                }
+            }
             Action::OpenPlotSettings { graph, tab, axis } => {
                 self.open_plot_settings(graph, tab, axis);
             }
@@ -9788,6 +9696,21 @@ impl AppState {
                 crate::frame_sizes::fix_new(&self.snapshot.tree, &mut spec);
                 self.freeze_auto_ranges(&mut spec);
                 Command::AddGraph { parent, name, spec }
+            }
+            Command::AddGraphThemed {
+                parent,
+                name,
+                mut spec,
+                theme,
+            } => {
+                crate::frame_sizes::fix_new(&self.snapshot.tree, &mut spec);
+                self.freeze_auto_ranges(&mut spec);
+                Command::AddGraphThemed {
+                    parent,
+                    name,
+                    spec,
+                    theme,
+                }
             }
             other => other,
         }

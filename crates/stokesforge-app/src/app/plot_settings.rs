@@ -693,9 +693,6 @@ fn plot_settings_contents(
     for action in gradient_actions {
         state.dispatch(action);
     }
-    if let Some(tab) = &theme_tab {
-        state.select_theme(tab.selected().clone());
-    }
     for action in theme_actions {
         state.dispatch(action);
     }
@@ -3236,6 +3233,31 @@ mod tests {
             .unwrap_or_else(|| panic!("{wanted:?} absent from row {row:?}: {texts:?}"))
     }
 
+    // -- The Theme tab (#635) -------------------------------------------------
+
+    /// A click on a tile shows the theme on the draft at once, with its copy
+    /// in the file; Cancel gives the graph and the copy back. Witness: the
+    /// click only selecting the tile leaves the draft as it was.
+    #[test]
+    fn a_click_on_a_theme_tile_shows_it_on_the_draft_and_cancel_gives_it_back() {
+        let mut harness = harness(|_| {});
+        harness.open(PlotSettingsTab::Theme, None);
+        let context = test_support::context();
+        let before = harness.model();
+        click_label(&context, &mut harness.state, &tr!("plot-theme-dark"));
+        assert_eq!(harness.draft().background, "#1e1e1e");
+        assert!(harness.draft().theme.is_some(), "the draft follows Dark");
+        assert!(harness
+            .state
+            .tree()
+            .project_themes()
+            .iter()
+            .any(|theme| theme.name == "Dark"));
+        harness.state.cancel_plot_settings();
+        assert_eq!(harness.model(), before);
+        assert!(harness.state.tree().project_themes().is_empty());
+    }
+
     // -- Each tab, in each language -----------------------------------------
 
     /// A label specific to each tab: painted on its page, absent from the
@@ -3252,7 +3274,7 @@ mod tests {
             (PlotSettingsTab::Axes, tr!("plot-axes-log-scale")),
             (PlotSettingsTab::Series, tr!("plot-series-line-width")),
             (PlotSettingsTab::Legend, tr!("plot-legend-show")),
-            (PlotSettingsTab::Theme, tr!("theme-mgr-use-for-new")),
+            (PlotSettingsTab::Theme, tr!("themes-manage")),
         ]
     }
 

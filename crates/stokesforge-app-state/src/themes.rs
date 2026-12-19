@@ -142,3 +142,69 @@ pub fn software_name(index: usize) -> String {
 pub fn same_content(a: &GraphTheme, b: &GraphTheme) -> bool {
     a.parts == b.parts && a.colors_only == b.colors_only && a.style == b.style
 }
+
+/// The Apply Theme window (#635): the theme chosen on the left and the graphs
+/// ticked on the right. The preview is the first ticked graph.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ThemeWindow {
+    /// The selected theme (a click chooses it; nothing is applied yet).
+    pub selected: ThemeKey,
+    /// The graphs the Apply button changes, in the order they were ticked.
+    pub ticked: Vec<NodeId>,
+}
+
+/// The Save <Graph> as Theme window (#635).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SaveThemeWindow {
+    /// The graph saved.
+    pub graph: NodeId,
+    /// The name typed.
+    pub name: String,
+    /// The parts ticked.
+    pub parts: ThemeParts,
+    /// The name the ticked parts were last preset for: when the name typed
+    /// changes to another theme's, the boxes follow that theme's parts.
+    pub preset_for: String,
+}
+
+/// The Rename window (#635).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenameThemeWindow {
+    /// The theme renamed.
+    pub theme: ThemeKey,
+    /// The name typed.
+    pub name: String,
+}
+
+/// What saving under an existing name replaces (the yellow summary of the Save
+/// window).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SaveSummary {
+    /// The name of the theme replaced.
+    pub name: String,
+    /// One line per ticked part: it will change, or it is already the same.
+    pub changes: Vec<String>,
+    /// The parts the theme sets that this save leaves alone.
+    pub untouched: ThemeParts,
+    /// The theme is a software one: the user's version goes to User, marked
+    /// edited.
+    pub software: bool,
+    /// A copy of it in the file is replaced too.
+    pub in_file: bool,
+}
+
+/// What a new Save window ticks for a theme not chosen: everything but the
+/// curves.
+pub fn default_save_parts() -> ThemeParts {
+    ThemeParts::LEGACY_FULL
+}
+
+/// The line of a part that will change.
+pub fn part_changes(part: ThemePart) -> String {
+    tr!("themes-part-changes", part = part_name(part))
+}
+
+/// The line of a part that is already what the graph holds.
+pub fn part_same(part: ThemePart) -> String {
+    tr!("themes-part-same", part = part_name(part))
+}

@@ -13,7 +13,7 @@
 use stokesforge_plot::GraphTheme;
 
 use super::AppState;
-use crate::user_themes::{ReadOnlyReason, ThemeEntry, ThemeRef, UserThemeError, UserThemes};
+use crate::user_themes::{ReadOnlyReason, ThemeRef, UserThemeError, UserThemes};
 
 impl AppState {
     /// The user's theme library (read access).
@@ -97,12 +97,6 @@ impl AppState {
         self.user_themes = UserThemes::load_from(Some(path));
     }
 
-    /// The tile order: built-ins and user themes of the machine plus the
-    /// themes of the open project, most used first (ties keep that order).
-    pub fn ranked_themes(&self, project: &[GraphTheme]) -> Vec<ThemeEntry> {
-        self.user_themes.ranked(project)
-    }
-
     /// Saves the style of `graph` as a new user theme; returns its id.
     pub fn add_user_theme(
         &mut self,
@@ -113,25 +107,10 @@ impl AppState {
         self.user_themes.add_from_graph(name, &spec)
     }
 
-    /// Renames a user theme.
-    pub fn rename_user_theme(&mut self, id: u64, name: &str) -> Result<(), UserThemeError> {
-        self.user_themes.rename(id, name)
-    }
-
     /// Deletes a user theme. A default theme that was this one falls back to
     /// none when read ([`AppState::new_graph_theme`]).
     pub fn delete_user_theme(&mut self, id: u64) -> Result<(), UserThemeError> {
         self.user_themes.delete(id)
-    }
-
-    /// Replaces the style of a user theme with that of `graph`.
-    pub fn overwrite_user_theme(
-        &mut self,
-        id: u64,
-        graph: stokesforge_core::NodeId,
-    ) -> Result<(), UserThemeError> {
-        let spec = self.spec_for_theme(graph).ok_or(UserThemeError::Unknown)?;
-        self.user_themes.overwrite_from_graph(id, &spec)
     }
 
     /// Edits the built-in Light (`0`) or Dark (`1`) from `graph`.
@@ -142,11 +121,6 @@ impl AppState {
     ) -> Result<(), UserThemeError> {
         let spec = self.spec_for_theme(graph).ok_or(UserThemeError::Unknown)?;
         self.user_themes.set_builtin_from_graph(index, &spec)
-    }
-
-    /// Gives a built-in its original colours back.
-    pub fn reset_builtin_theme(&mut self, index: usize) -> Result<(), UserThemeError> {
-        self.user_themes.reset_builtin(index)
     }
 
     /// Counts one application of a theme (a project theme included).

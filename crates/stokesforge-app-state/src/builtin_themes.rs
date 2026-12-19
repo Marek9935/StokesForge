@@ -7,22 +7,7 @@
 
 use crate::tr;
 
-use stokesforge_plot::{GraphTheme, THEMES};
-
-pub use stokesforge_plot::builtin_themes::{index_of, COUNT, KEYS, NAMES};
-
-/// The original of the built-in `index`, as the **current** Apply Theme window
-/// understands it. Light and Dark are complete themes in the catalogue
-/// ([`stokesforge_plot::builtin_themes::original`], #635) but this window
-/// still applies a theme by families, where a complete Light would also copy
-/// texts and axis settings: it keeps the colours-only form until the window
-/// built on theme parts replaces it.
-pub fn original(index: usize) -> Option<GraphTheme> {
-    match index {
-        0 | 1 => Some(GraphTheme::from_colors(NAMES[index], &THEMES[index])),
-        _ => stokesforge_plot::builtin_themes::original(index),
-    }
-}
+pub use stokesforge_plot::builtin_themes::{index_of, original, COUNT, KEYS, NAMES};
 
 /// The name shown for the built-in `index`, in the current language (catalog
 /// keys `plot-theme-<key>`). Empty past the catalogue.

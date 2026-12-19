@@ -31,9 +31,17 @@ fn start(dir: &Path) -> (Session, AppState) {
 fn graph(state: &mut AppState, background: &str) -> NodeId {
     state.dispatch(Action::AddGraph);
     let graph = state.graphs().last().expect("a graph").0;
+    // A new graph starts with Light and a copy of it in the file; these tests
+    // start from a graph with no theme and a file with none.
     let mut spec = state.plot_spec(graph).expect("spec");
     spec.background = background.into();
+    spec.theme = None;
     state.dispatch(Action::SetPlotSpec { graph, spec });
+    for (_, id) in file_themes(state) {
+        state.dispatch(Action::DeleteTheme {
+            theme: ThemeKey::File(id),
+        });
+    }
     graph
 }
 
@@ -204,12 +212,17 @@ fn a_new_graph_with_a_default_theme_is_one_step() {
     undo(&mut state);
     assert_eq!(state.graphs().len(), before, "one undo takes the graph");
     assert!(file_themes(&state).is_empty(), "and the copy");
-    // No default: a plain graph, no copy, no link.
+    // Without a chosen default the graph starts with Light.
     state.dispatch(Action::SetDefaultThemeKey(None));
+    assert_eq!(state.default_theme_key(), Some(LIGHT));
     state.dispatch(Action::AddGraph);
     let g = state.graphs().last().unwrap().0;
-    assert_eq!(state.plot_spec(g).unwrap().theme, None);
-    assert!(file_themes(&state).is_empty());
+    let light = file_themes(&state)
+        .into_iter()
+        .find(|(name, _)| name == "Light")
+        .expect("a copy of Light");
+    assert_eq!(state.plot_spec(g).unwrap().theme, Some(light.1));
+    assert_eq!(state.plot_spec(g).unwrap().background, "#ffffff");
 }
 
 /// Save under a new name: a User theme, the graph follows it through a file
@@ -305,6 +318,7 @@ fn a_saved_theme_holds_forced_colours() {
 fn replacing_a_software_theme_is_an_edit_and_restore_original_undoes_it() {
     let dir = tempfile::tempdir().unwrap();
     let (_session, mut state) = start(dir.path());
+    let h = graph(&mut state, "#00aa00");
     let g = graph(&mut state, "#aa0000");
     state.dispatch(Action::ApplyThemeToGraphs {
         theme: LIGHT,
@@ -312,7 +326,6 @@ fn replacing_a_software_theme_is_an_edit_and_restore_original_undoes_it() {
     });
     let id = file_themes(&state)[0].1;
     let original = state.theme_by_key(LIGHT).unwrap();
-    let h = graph(&mut state, "#00aa00");
     state.dispatch(Action::SaveGraphAsTheme {
         graph: h,
         name: "Light".into(),
@@ -479,7 +492,11 @@ fn the_default_theme_is_a_user_or_software_theme() {
     });
     let id = file_themes(&state)[0].1;
     state.dispatch(Action::SetDefaultThemeKey(Some(ThemeKey::File(id))));
-    assert_eq!(state.default_theme_key(), None);
+    assert_eq!(
+        state.default_theme_key(),
+        Some(LIGHT),
+        "a file theme cannot be it"
+    );
     state.dispatch(Action::SaveGraphAsTheme {
         graph: g,
         name: "Mine".into(),

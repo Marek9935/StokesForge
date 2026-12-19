@@ -1202,6 +1202,16 @@ impl History {
                 project.add_graph(parent, name.as_deref(), spec)?;
                 Ok(structural(before, project, label))
             }
+            Command::AddGraphThemed {
+                parent,
+                name,
+                mut spec,
+                theme,
+            } => {
+                spec.theme = Some(project.ensure_project_theme(*theme)?);
+                project.add_graph(parent, name.as_deref(), spec)?;
+                Ok(structural(before, project, label))
+            }
             Command::AddMatrix { parent, name } => {
                 project.add_matrix(parent, name.as_deref())?;
                 Ok(structural(before, project, label))
@@ -1596,6 +1606,7 @@ impl History {
             | Command::InsertCopy { .. }
             | Command::InsertCopies { .. }
             | Command::AddGraph { .. }
+            | Command::AddGraphThemed { .. }
             | Command::AddMatrix { .. }
             | Command::AddNote { .. }
             | Command::AddScriptSettings { .. }
@@ -2474,6 +2485,7 @@ fn prior_columns(tree: &Tree, command: &Command) -> PriorColumns {
         | Command::InsertCopy { .. }
         | Command::InsertCopies { .. }
         | Command::AddGraph { .. }
+        | Command::AddGraphThemed { .. }
         | Command::AddMatrix { .. }
         | Command::AddNote { .. }
         | Command::AddScriptSettings { .. }

@@ -35,7 +35,9 @@ use stokesforge_plot::{
 
 use super::AppState;
 use crate::themes::{
-    same_content, software_name, GraphThemeLink, ThemeGroup, ThemeItem, ThemeKey, VISIBLE_SOFTWARE,
+    default_save_parts, part_changes, part_same, same_content, software_name, GraphThemeLink,
+    RenameThemeWindow, SaveSummary, SaveThemeWindow, ThemeGroup, ThemeItem, ThemeKey, ThemeWindow,
+    VISIBLE_SOFTWARE,
 };
 use crate::tr;
 use crate::user_themes::{ThemeRef, UserThemeError};
@@ -86,16 +88,18 @@ impl AppState {
         }
     }
 
-    /// The theme new graphs start with, if one is chosen and still exists.
-    /// (Chosen in the preferences, `None` until the user sets one: the default
-    /// of a fresh installation stays « no theme » for now.)
+    /// The theme new graphs start with: the one the user chose (Set as
+    /// Default), Light while none is chosen or the chosen one is gone. Scripts
+    /// never use it.
     pub fn default_theme_key(&self) -> Option<ThemeKey> {
-        let (reference, _) = self.new_graph_theme()?;
-        match reference {
-            ThemeRef::Builtin(index) => Some(ThemeKey::Software(index)),
-            ThemeRef::User(id) => Some(ThemeKey::User(id)),
-            ThemeRef::Project(_) => None,
-        }
+        let chosen = self
+            .new_graph_theme()
+            .and_then(|(reference, _)| match reference {
+                ThemeRef::Builtin(index) => Some(ThemeKey::Software(index)),
+                ThemeRef::User(id) => Some(ThemeKey::User(id)),
+                ThemeRef::Project(_) => None,
+            });
+        chosen.or(Some(ThemeKey::Software(0)))
     }
 
     /// Every theme the interface lists, by group: the file's, then the user's
@@ -277,16 +281,16 @@ impl AppState {
     }
 
     fn file_copy_of(&self, key: ThemeKey, theme: &GraphTheme) -> FileCopy {
-        if let ThemeKey::File(id) = key {
-            return FileCopy::Same(id);
-        }
         let name = Self::file_name_of(key, theme);
         let found = self
             .snapshot
             .tree
             .project_themes()
             .iter()
-            .find(|held| same_theme_name(&held.name, &name));
+            .find(|held| match key {
+                ThemeKey::File(id) if id.raw() != 0 => held.id == Some(id),
+                _ => same_theme_name(&held.name, &name),
+            });
         match found {
             Some(held) if same_content(held, theme) => {
                 held.id.map_or(FileCopy::Missing, FileCopy::Same)
@@ -307,10 +311,11 @@ impl AppState {
         let mut copy = theme.clone();
         copy.name = name.clone();
         let mut themes = self.snapshot.tree.project_themes().to_vec();
-        match themes
-            .iter()
-            .position(|held| same_theme_name(&held.name, &name))
-        {
+        let position = themes.iter().position(|held| match key {
+            ThemeKey::File(id) if id.raw() != 0 => held.id == Some(id),
+            _ => same_theme_name(&held.name, &name),
+        });
+        match position {
             Some(position) => {
                 copy.id = themes[position].id;
                 themes[position] = copy;
@@ -461,26 +466,21 @@ impl AppState {
             });
             return;
         };
-        if let Err(err) = self.handle.begin_macro(MacroKind::ApplyTheme) {
-            self.fail(tr!(
-                "error-theme-undo-group",
-                cause = crate::errors::session::error_message(&err)
-            ));
-            return;
-        }
-        let Some(id) = self.ensure_theme_in_file(key, &theme) else {
-            let _ = self.handle.abort_macro();
-            self.refresh();
-            return;
-        };
-        let themed = self.themed_graph(&spec, &theme, id);
+        // One command: the graph, the copy of the theme in the file and the link
+        // are one history entry, and nothing waits for a running recalculation.
+        let mut copy = theme.clone();
+        copy.name = Self::file_name_of(key, &theme);
+        let mut themed =
+            crate::theme_apply::themed_spec_parts(&self.snapshot.tree, &spec, &theme, theme.parts);
+        // The preferences of a new graph win over the theme where they meet.
+        themed.decimal_comma = spec.decimal_comma;
         let spec = self.with_new_graph_defaults(themed, true);
-        self.execute(Command::AddGraph {
+        self.execute(Command::AddGraphThemed {
             parent,
             name: None,
             spec,
+            theme: Box::new(copy),
         });
-        self.end_grouped_macro();
     }
 
     // -- Save, rename, delete, restore, default ----------------------------------
@@ -522,8 +522,10 @@ impl AppState {
             }
         };
         // The library first (not undoable), remembering the theme the graph
-        // will follow.
+        // will follow. A library that cannot be written (read-only) does not
+        // stop the save: the theme goes to the file alone and the status says so.
         let mut result: Option<(ThemeKey, GraphTheme)> = None;
+        let mut library_refused = false;
         for key in &named {
             let Some(held) = self.theme_by_key(*key) else {
                 continue;
@@ -534,9 +536,18 @@ impl AppState {
                 ThemeKey::Software(index) => self.user_themes.set_software(*index, merged.clone()),
                 ThemeKey::File(_) => Ok(()),
             };
-            if let Err(err) = stored {
-                self.fail(crate::errors::theme::error_message(&err));
-                return;
+            match stored {
+                Ok(()) => {}
+                Err(UserThemeError::ReadOnly) => {
+                    library_refused = true;
+                    // The file copy of that name still takes the merge.
+                    result = result.or(Some((ThemeKey::File(NodeId::from_raw(0)), merged)));
+                    continue;
+                }
+                Err(err) => {
+                    self.fail(crate::errors::theme::error_message(&err));
+                    return;
+                }
             }
             if result.is_none() || !matches!(key, ThemeKey::File(_)) {
                 result = Some((*key, merged));
@@ -545,6 +556,10 @@ impl AppState {
         if named.is_empty() {
             match self.user_themes.add_theme(captured.clone()) {
                 Ok(id) => result = Some((ThemeKey::User(id), captured.clone())),
+                Err(UserThemeError::ReadOnly) => {
+                    library_refused = true;
+                    result = Some((ThemeKey::File(NodeId::from_raw(0)), captured.clone()));
+                }
                 Err(err) => {
                     self.fail(crate::errors::theme::error_message(&err));
                     return;
@@ -565,14 +580,9 @@ impl AppState {
         // The file copy of a theme from the library follows it; a file-only
         // theme was merged above.
         let id = match key {
-            ThemeKey::File(id) => {
-                let mut themes = self.snapshot.tree.project_themes().to_vec();
-                if let Some(held) = themes.iter_mut().find(|held| held.id == Some(id)) {
-                    *held = theme.clone();
-                }
-                self.execute(Command::SetProjectThemes { themes });
-                Some(id)
-            }
+            // A theme that lives in the file only (or whose library was
+            // refused): the copy of that name is replaced, or added.
+            ThemeKey::File(_) => self.ensure_theme_in_file(key, &theme),
             _ => self.ensure_theme_in_file(key, &theme),
         };
         if let Some(id) = id {
@@ -580,6 +590,10 @@ impl AppState {
         }
         self.end_grouped_macro();
         self.notice(tr!("status-theme-saved", name = name));
+        if library_refused {
+            self.warn(tr!("status-theme-library-read-only"));
+        }
+        self.save_theme_window = None;
     }
 
     /// Renames the theme `key`. A software theme keeps its name.
@@ -607,7 +621,10 @@ impl AppState {
             }
         };
         match result {
-            Ok(()) => self.notice(tr!("status-theme-renamed", name = name)),
+            Ok(()) => {
+                self.rename_theme_window = None;
+                self.notice(tr!("status-theme-renamed", name = name));
+            }
             Err(err) => self.fail(crate::errors::theme::error_message(&err)),
         }
     }
@@ -637,6 +654,14 @@ impl AppState {
         };
         match result {
             Ok(()) => {
+                if self.theme_selection == Some(key) {
+                    self.theme_selection = None;
+                }
+                if let Some(window) = self.theme_window.as_mut() {
+                    if window.selected == key {
+                        window.selected = ThemeKey::Software(0);
+                    }
+                }
                 if let Some(name) = name {
                     self.notice(tr!("status-theme-deleted", name = name));
                 }
@@ -690,5 +715,354 @@ impl AppState {
             },
             Err(err) => self.fail(crate::errors::io::error_message(&err)),
         }
+    }
+}
+
+// -- The windows and what they ask ---------------------------------------------------
+
+impl AppState {
+    /// The theme Copy Theme put aside, if any (the app's own clipboard).
+    pub fn theme_clipboard(&self) -> Option<&GraphTheme> {
+        self.theme_clipboard.as_ref()
+    }
+
+    /// The Apply Theme window, while it is open.
+    pub fn theme_window(&self) -> Option<&ThemeWindow> {
+        self.theme_window.as_ref()
+    }
+
+    /// The Save <Graph> as Theme window, while it is open.
+    pub fn save_theme_window(&self) -> Option<&SaveThemeWindow> {
+        self.save_theme_window.as_ref()
+    }
+
+    /// The Save window, to change the name and the parts being typed.
+    pub fn save_theme_window_mut(&mut self) -> Option<&mut SaveThemeWindow> {
+        self.save_theme_window.as_mut()
+    }
+
+    /// The Rename window, while it is open.
+    pub fn rename_theme_window(&self) -> Option<&RenameThemeWindow> {
+        self.rename_theme_window.as_ref()
+    }
+
+    /// The Rename window, to change the name being typed.
+    pub fn rename_theme_window_mut(&mut self) -> Option<&mut RenameThemeWindow> {
+        self.rename_theme_window.as_mut()
+    }
+
+    /// The user theme whose deletion waits for its confirmation.
+    pub fn pending_theme_delete(&self) -> Option<ThemeKey> {
+        self.pending_theme_delete
+    }
+
+    /// The theme selected on the Theme tab of Graph Properties.
+    pub fn theme_selection(&self) -> Option<ThemeKey> {
+        self.theme_selection
+    }
+
+    /// True if `node` is a graph of the project.
+    pub fn is_graph(&self, node: NodeId) -> bool {
+        self.snapshot
+            .tree
+            .node(node)
+            .is_some_and(|n| matches!(n.kind(), stokesforge_core::NodeKind::Graph { .. }))
+    }
+
+    /// `ids` reduced to the graphs, once each, in order: the target of a theme
+    /// gesture.
+    pub fn graphs_among(&self, ids: &[NodeId]) -> Vec<NodeId> {
+        let mut seen = std::collections::HashSet::new();
+        ids.iter()
+            .copied()
+            .filter(|id| self.is_graph(*id) && seen.insert(*id))
+            .collect()
+    }
+
+    /// The style of `graph` as the user sees it: the open Graph Properties
+    /// draft when it is on `graph`, the model otherwise.
+    pub(super) fn spec_for_theme(&self, graph: NodeId) -> Option<PlotSpec> {
+        self.plot_edit
+            .as_ref()
+            .filter(|edit| edit.graph == graph)
+            .map(|edit| edit.spec.clone())
+            .or_else(|| self.plot_spec(graph))
+    }
+
+    /// Copy Theme: the style of `graph` goes to the app's own clipboard.
+    pub(super) fn copy_theme(&mut self, graph: NodeId) {
+        let Some(spec) = self.plot_spec(graph) else {
+            return;
+        };
+        self.theme_clipboard = Some(GraphTheme::capture(tr!("theme-copied-name"), &spec));
+        self.notice(tr!("status-theme-copied"));
+    }
+
+    /// Paste Theme: Style and Size of the copied theme onto `graphs`, one undo
+    /// step, no window. Nothing happens without a copied theme.
+    pub(super) fn paste_theme(&mut self, graphs: &[NodeId]) {
+        let Some(theme) = self.theme_clipboard.clone() else {
+            return;
+        };
+        let graphs = self.graphs_among(graphs);
+        self.apply_theme(
+            &theme,
+            crate::theme_window::paste_families(),
+            &graphs,
+            false,
+        );
+    }
+
+    /// Opens the Apply Theme window on the graphs among `ids`: the theme of the
+    /// first graph is selected, else the default theme; every graph is ticked.
+    pub(super) fn open_apply_theme(&mut self, ids: &[NodeId]) {
+        let graphs = self.graphs_among(ids);
+        let Some(first) = graphs.first().copied() else {
+            return;
+        };
+        let items = self.theme_items();
+        let own = self.graph_theme(first).map(|link| link.key);
+        let selected = own
+            .filter(|key| items.iter().any(|item| item.key == *key))
+            .or_else(|| self.default_theme_key())
+            .unwrap_or(ThemeKey::Software(0));
+        self.theme_window = Some(ThemeWindow {
+            selected,
+            ticked: graphs,
+        });
+    }
+
+    /// Apply in the Apply Theme window: one undo step on every ticked graph,
+    /// the window closed.
+    pub(super) fn confirm_apply_theme(&mut self) {
+        let Some(window) = self.theme_window.take() else {
+            return;
+        };
+        self.apply_theme_to_graphs(window.selected, &window.ticked);
+    }
+
+    /// The first ticked graph before and after the theme `key` (the preview of
+    /// the Apply Theme window): the link counts as a change.
+    pub fn theme_preview(&self, graph: NodeId, key: ThemeKey) -> Option<(PlotSpec, PlotSpec)> {
+        let theme = self.theme_by_key(key)?;
+        let before = self.plot_spec(graph)?;
+        let mut after = crate::theme_apply::themed_spec_parts(
+            &self.snapshot.tree,
+            &before,
+            &theme,
+            theme.parts,
+        );
+        // The link is not a look: the preview compares what is drawn.
+        after.theme = before.theme;
+        Some((before, after))
+    }
+
+    /// The hand edits a graph would lose if the theme `key` were applied: the
+    /// parts the theme sets that the graph holds differently from the theme it
+    /// follows.
+    pub fn replaced_edits(&self, graph: NodeId, key: ThemeKey) -> ThemeParts {
+        let Some(theme) = self.theme_by_key(key) else {
+            return ThemeParts::NONE;
+        };
+        self.graph_hand_edits(graph).intersection(theme.parts)
+    }
+
+    /// How many graphs follow the theme `key` (a library theme counts the
+    /// graphs that follow the copy of that name in the file).
+    pub fn theme_graph_count(&self, key: ThemeKey) -> usize {
+        let Some(theme) = self.theme_by_key(key) else {
+            return 0;
+        };
+        let name = Self::file_name_of(key, &theme);
+        let file = match key {
+            ThemeKey::File(id) => Some(id),
+            _ => self
+                .snapshot
+                .tree
+                .project_themes()
+                .iter()
+                .find(|held| same_theme_name(&held.name, &name))
+                .and_then(|held| held.id),
+        };
+        self.graphs()
+            .into_iter()
+            .filter(|(graph, _)| {
+                self.graph_theme(*graph).is_some_and(|link| {
+                    link.key == key || file.is_some_and(|id| link.key == ThemeKey::File(id))
+                })
+            })
+            .count()
+    }
+
+    /// True when `key` is the theme the graph follows, or a library theme of
+    /// the same name as the file theme it follows (the green mark).
+    pub fn is_graph_theme(&self, graph: NodeId, key: ThemeKey) -> bool {
+        let Some(link) = self.graph_theme(graph) else {
+            return false;
+        };
+        if link.key == key {
+            return true;
+        }
+        let (Some(followed), Some(theme)) = (self.theme_by_key(link.key), self.theme_by_key(key))
+        else {
+            return false;
+        };
+        matches!(link.key, ThemeKey::File(_))
+            && !matches!(key, ThemeKey::File(_))
+            && same_theme_name(&followed.name, &Self::file_name_of(key, &theme))
+    }
+
+    /// The name of `graph` as the theme windows list it.
+    pub fn graph_name(&self, graph: NodeId) -> String {
+        self.snapshot
+            .tree
+            .node(graph)
+            .map(|node| node.name().to_owned())
+            .unwrap_or_default()
+    }
+
+    /// The choices of the « Default theme » row of the Preferences: the user's
+    /// themes and the software ones (a file theme cannot be the default).
+    pub fn default_theme_choices(&self) -> Vec<(ThemeKey, String)> {
+        self.theme_items()
+            .into_iter()
+            .filter(|item| item.group != ThemeGroup::File)
+            .map(|item| (item.key, item.name))
+            .collect()
+    }
+
+    /// Opens the Save <Graph> as Theme window, preset on `theme`.
+    pub(super) fn open_save_theme(&mut self, graph: NodeId, theme: Option<ThemeKey>) {
+        if !self.is_graph(graph) {
+            return;
+        }
+        let preset = theme.and_then(|key| self.theme_by_key(key).map(|t| (key, t)));
+        let (name, parts) = match preset {
+            Some((key, theme)) => (
+                match key {
+                    ThemeKey::Software(index) => software_name(index),
+                    _ => theme.name.clone(),
+                },
+                theme.parts,
+            ),
+            None => (String::new(), default_save_parts()),
+        };
+        self.save_theme_window = Some(SaveThemeWindow {
+            graph,
+            preset_for: name.clone(),
+            name,
+            parts,
+        });
+    }
+
+    /// The parts of the theme that bears `name`, if one does: what the boxes of
+    /// the Save window show when that name is typed.
+    pub fn theme_parts_named(&self, name: &str) -> Option<ThemeParts> {
+        let key = *self.themes_named(name).first()?;
+        self.theme_by_key(key).map(|theme| theme.parts)
+    }
+
+    /// What saving `window` under an existing name replaces, `None` for a new
+    /// name.
+    pub fn save_summary(&self, window: &SaveThemeWindow) -> Option<SaveSummary> {
+        let named = self.themes_named(&window.name);
+        let key = *named.first()?;
+        let held = self.theme_by_key(key)?;
+        let spec = self.spec_for_theme(window.graph)?;
+        let mut forced = spec;
+        forced.force_automatic_ink();
+        let captured = GraphTheme::capture_with_parts(held.name.clone(), &forced, window.parts);
+        let mut merged = held.style.clone();
+        merged.copy_theme_parts(&captured, window.parts);
+        let changes = window
+            .parts
+            .iter()
+            .map(|part| {
+                let mut probe = held.style.clone();
+                probe.copy_theme_parts(&captured, ThemeParts::only(part));
+                if probe == held.style {
+                    part_same(part)
+                } else {
+                    part_changes(part)
+                }
+            })
+            .collect();
+        Some(SaveSummary {
+            name: match key {
+                ThemeKey::Software(index) => software_name(index),
+                _ => held.name.clone(),
+            },
+            changes,
+            untouched: held.parts.minus(window.parts),
+            software: named.iter().any(|k| matches!(k, ThemeKey::Software(_))),
+            in_file: named.iter().any(|k| matches!(k, ThemeKey::File(_))),
+        })
+    }
+
+    /// Opens the Rename window on a file or user theme.
+    pub(super) fn open_rename_theme(&mut self, theme: ThemeKey) {
+        if matches!(theme, ThemeKey::Software(_)) {
+            return;
+        }
+        let Some(held) = self.theme_by_key(theme) else {
+            return;
+        };
+        self.rename_theme_window = Some(RenameThemeWindow {
+            theme,
+            name: held.name,
+        });
+    }
+
+    /// Delete: a file theme at once, a user theme after its confirmation, the
+    /// edit of a software theme is its Restore original.
+    pub(super) fn delete_theme(&mut self, theme: ThemeKey) {
+        match theme {
+            ThemeKey::User(_) => {
+                if self.theme_by_key(theme).is_some() {
+                    self.pending_theme_delete = Some(theme);
+                }
+            }
+            other => self.delete_theme_by_key(other),
+        }
+    }
+
+    /// The confirmation of a user theme's deletion.
+    pub(super) fn confirm_delete_theme(&mut self) {
+        if let Some(theme) = self.pending_theme_delete.take() {
+            self.delete_theme_by_key(theme);
+        }
+    }
+
+    /// Why Rename, Delete and Restore original are greyed for `key`, if they
+    /// are: `(rename, delete, restore)`.
+    pub fn theme_button_reasons(
+        &self,
+        key: ThemeKey,
+    ) -> (Option<String>, Option<String>, Option<String>) {
+        let software = matches!(key, ThemeKey::Software(_));
+        let edited = matches!(key, ThemeKey::Software(i) if self.user_themes.is_modified(i));
+        let library = matches!(key, ThemeKey::User(_)).then(|| {
+            self.user_themes_read_only()
+                .map(|_| tr!("theme-save-mine-read-only"))
+        });
+        let library = library.flatten();
+        let rename = if software {
+            Some(tr!("themes-rename-disabled"))
+        } else {
+            library.clone()
+        };
+        let delete = match key {
+            ThemeKey::Software(_) if !edited => Some(tr!("themes-delete-software")),
+            ThemeKey::Software(_) => None,
+            _ => library,
+        };
+        let restore = (!edited).then(|| tr!("themes-restore-unchanged"));
+        (rename, delete, restore)
+    }
+
+    /// Select a tile of the Theme tab and show it on the draft of `graph`.
+    pub(super) fn select_and_apply_into_draft(&mut self, key: ThemeKey, graph: NodeId) {
+        self.theme_selection = Some(key);
+        self.apply_theme_into_draft_by_key(key, graph);
     }
 }

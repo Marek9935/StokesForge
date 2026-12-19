@@ -210,6 +210,20 @@ pub fn bold_variations() -> egui::epaint::text::VariationCoords {
     egui::epaint::text::VariationCoords::new([("wght", BOLD_WEIGHT)])
 }
 
+/// Green of « the graph's own theme » (#635): the dot and the frame of its tile.
+pub fn own_theme_green() -> Color32 {
+    Color32::from_rgb(46, 160, 67)
+}
+
+/// The colour a `#RRGGBB[AA]` string says, grey when it is unreadable: a
+/// swatch of the theme lists.
+pub fn color_from_hex(hex: &str) -> Color32 {
+    match stokesforge_plot::parse_hex(hex) {
+        Some([r, g, b, _]) => Color32::from_rgb(r, g, b),
+        None => Color32::GRAY,
+    }
+}
+
 /// The [`ACCENT`] itself: text and stroke of the active tab, rule of the
 /// selected row of a list (#169).
 pub fn accent() -> Color32 {
