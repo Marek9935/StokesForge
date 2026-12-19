@@ -2570,6 +2570,7 @@ mod tests {
         let (_, y) = xy_columns(&mut project);
         project
             .add_calculation(CalculationDraft {
+                destination: None,
                 operation: Operation::Correct {
                     op: CorrectOp::Subtract,
                 },

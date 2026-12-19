@@ -176,6 +176,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Reset Width | Réinitialiser la largeur |
 | Reset Zoom | Réinitialiser le zoom |
 | Restore Original Data | Restaurer les données originales |
+| Result columns | Colonnes de résultat |
 | Result Edited | Résultat modifié |
 | Results | Résultats |
 | Right | Droite |

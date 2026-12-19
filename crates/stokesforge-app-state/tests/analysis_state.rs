@@ -1630,6 +1630,7 @@ fn dragging_a_handle_of_a_stored_fit_with_an_out_of_range_number_is_refused() {
             .unwrap();
         project
             .add_calculation(CalculationDraft {
+                destination: None,
                 operation: Operation::Fit {
                     spec: FitSpec {
                         model: model.clone(),

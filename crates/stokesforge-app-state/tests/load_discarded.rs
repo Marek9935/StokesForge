@@ -33,6 +33,7 @@ fn write_file(path: &Path, total: usize, damaged: usize) -> Vec<u64> {
             .unwrap();
         let id = project
             .add_calculation(CalculationDraft {
+                destination: None,
                 operation: Operation::Correct {
                     op: CorrectOp::Subtract,
                 },

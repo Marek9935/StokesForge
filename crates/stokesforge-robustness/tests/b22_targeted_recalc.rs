@@ -241,6 +241,10 @@ enum Step {
         y: usize,
         correction: bool,
         automatic: bool,
+        /// The outputs go into another sheet (the next one) instead of after
+        /// the source Y: the "New workbook" destination of the analysis
+        /// window (#631), whose outputs and copies live outside the source sheet.
+        elsewhere: bool,
     },
     /// Removes the `rank`-th calculation (by identifier), columns included or not.
     RemoveCalculation {
@@ -398,13 +402,14 @@ fn step() -> impl Strategy<Value = Step> {
         1 => f.clone().prop_map(|sheet| Step::PasteFolder { sheet }),
         1 => f.clone().prop_map(|sheet| Step::DeleteWorksheet { sheet }),
         3 => (f.clone(), 0usize..8).prop_map(|(sheet, column)| Step::ReplaceCorrection { sheet, column }),
-        4 => (f, 0usize..8, 0usize..8, any::<bool>(), any::<bool>()).prop_map(
-            |(sheet, x, y, correction, automatic)| Step::AddCalculation {
+        4 => (f, 0usize..8, 0usize..8, any::<bool>(), any::<bool>(), any::<bool>()).prop_map(
+            |(sheet, x, y, correction, automatic, elsewhere)| Step::AddCalculation {
                 sheet,
                 x,
                 y,
                 correction,
                 automatic,
+                elsewhere,
             }
         ),
         2 => (0usize..4, any::<bool>())
@@ -736,6 +741,7 @@ fn correction_command(tree: &Tree, columns: &[NodeId], rank: usize) -> Option<Co
     let result = compute(tree, &operation, &series, None).ok()?;
     Some(Command::ReplaceAnalysisData {
         draft: CalculationDraft {
+            destination: None,
             operation,
             series,
             aux: None,
@@ -976,7 +982,13 @@ fn command(step: &Step, tree: &Tree, rank: usize) -> Option<Command> {
             y,
             correction,
             automatic,
+            elsewhere,
         } => {
+            let destination = if elsewhere {
+                sheet_at(f + 1).filter(|other| Some(*other) != sheet_at(f))
+            } else {
+                None
+            };
             let cols = columns_of(tree, sheet_at(f));
             let (cx, cy) = (pick(&cols, x)?, pick(&cols, y)?);
             if cx == cy {
@@ -1013,6 +1025,7 @@ fn command(step: &Step, tree: &Tree, rank: usize) -> Option<Command> {
             let computation = compute(tree, &operation, &series, aux.as_ref()).ok()?;
             Some(Command::AddCalculation {
                 draft: CalculationDraft {
+                    destination,
                     operation,
                     series,
                     aux,
