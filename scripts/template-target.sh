@@ -6,6 +6,7 @@
 #   scripts/template-target.sh copy <worktree> copy the template target into a NEW worktree
 #   scripts/template-target.sh clear-stale <wt> remove the leftover of an interrupted copy (chantier.sh rerun)
 #   scripts/template-target.sh prune           empty the incremental/release of paused worktrees
+#   scripts/template-target.sh trim <worktree> <json-log> [--incremental]   delete the stale test binaries (#648)
 #   scripts/template-target.sh weekly          prune, then a refresh if the template is oversize
 #   scripts/template-target.sh status
 #
@@ -44,6 +45,13 @@
 # a worktree without a record, or one whose cargo lock files are held. The list comes from
 # `chantier.sh --status --json` (SF_TEMPLATE_STATUS_JSON: a file with that JSON, in tests).
 #
+# trim (#648). Deletes, in <worktree>/target/debug/deps, the test binaries (executable, no extension, plus
+# their .d files) that <json-log> does not list; the log is the stdout of a no-op `cargo nextest run
+# --workspace --no-run --cargo-message-format json` (or `cargo test --workspace --no-run --message-format
+# json`). With --incremental, debug/incremental goes too. Never libraries, fingerprints, build/ or release/.
+# A worktree whose cargo build lock is held is kept (one line, exit 0). Reports the space freed from `df`
+# of the volume before and after, never `du` (XFS reflink: du overcounts). Via scripts/template-sweep.py --trim.
+#
 # Seams: SF_TEMPLATE_DIR, SF_TEMPLATE_CARGO (the shim), SF_TEMPLATE_REF (default origin/main,
 # else main), SF_TEMPLATE_MAX_KB, SF_TEMPLATE_MIN_FREE_KB (default 50 GB), SF_TEMPLATE_WAIT_S (default 900), SF_DF_AVAIL_KB.
 set -euo pipefail
@@ -51,7 +59,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/workflow-lib.sh"
 
 T="$(sf_template_dir)"
-usage="usage: template-target.sh refresh | copy <worktree> | clear-stale <worktree> | prune | weekly | status"
+usage="usage: template-target.sh refresh | copy <worktree> | clear-stale <worktree> | prune | trim <worktree> <json-log> [--incremental] | weekly | status"
 say() { echo "template: $*"; }
 max_kb="${SF_TEMPLATE_MAX_KB:-83886080}"        # 80 GB
 min_free_kb="${SF_TEMPLATE_MIN_FREE_KB:-52428800}"   # 50 GB
@@ -226,6 +234,27 @@ cmd_copy() {
     exec 8<&-
 }
 
+# True when a cargo build holds a lock file of <worktree>/target.
+build_running() {
+    local lock held=1
+    for lock in "$1"/target/.cargo-lock "$1"/target/*/.cargo-lock "$1"/target/*/.cargo-build-lock "$1"/target/*/.cargo-artifact-lock; do
+        [ -e "$lock" ] || continue
+        if ! flock -n -x "$lock" true 2> /dev/null; then held=0; fi
+    done
+    return "$held"
+}
+
+cmd_trim() {
+    local wt="${1:-}" log="${2:-}" before after
+    shift 2 2> /dev/null || true
+    [ -d "$wt/target" ] && [ -f "$log" ] || { echo "$usage" >&2; return 2; }
+    if build_running "$wt"; then say "kept $(basename "$wt"): build running"; return 0; fi
+    before="$(df --output=avail -k "$wt/target" | tail -n 1 | tr -d ' ')"
+    python3 -I "$here/template-sweep.py" --trim "$@" "$wt/target" "$log" || return $?
+    after="$(df --output=avail -k "$wt/target" | tail -n 1 | tr -d ' ')"
+    say "trim $(basename "$wt"): $(( (after - before) / 1024 )) MB freed on the volume (df)"
+}
+
 cmd_prune() {
     local json days name wt p held lock status_json d
     while IFS= read -r d; do
@@ -251,12 +280,7 @@ for p in d.get("paused", []):
         [ -n "$name" ] || continue
         wt="$root/$name"
         [ -d "$wt/target" ] || continue
-        held=0
-        for lock in "$wt"/target/.cargo-lock "$wt"/target/*/.cargo-lock "$wt"/target/*/.cargo-build-lock "$wt"/target/*/.cargo-artifact-lock; do
-            [ -e "$lock" ] || continue
-            if ! flock -n -x "$lock" true 2> /dev/null; then held=1; fi
-        done
-        if [ "$held" = 1 ]; then say "kept $name: a cargo build is running there"; continue; fi
+        if build_running "$wt"; then say "kept $name: a cargo build is running there"; continue; fi
         for p in "$wt"/target/debug/incremental "$wt"/target/release; do
             [ -e "$p" ] || continue
             rm -rf "$p"
@@ -306,6 +330,7 @@ refresh) cmd_refresh ;;
 copy) shift; cmd_copy "${1:-}" ;;
 clear-stale) shift; [ -d "${1:-}" ] || { echo "$usage" >&2; exit 2; }; clear_stale_copy "$1" ;;
 prune) cmd_prune ;;
+trim) shift; cmd_trim "$@" ;;
 weekly) cmd_weekly ;;
 status) cmd_status ;;
 *) echo "$usage" >&2; exit 2 ;;

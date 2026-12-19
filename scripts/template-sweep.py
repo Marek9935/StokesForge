@@ -2,6 +2,7 @@
 """Sweep the template target (#523): delete every file the refresh builds did not list.
 
     template-sweep.py <target-dir> <cargo-json-log>...
+    template-sweep.py --trim [--incremental] <target-dir> <cargo-json-log>...
 
 Each log holds the stdout of one refresh command run with cargo's JSON messages (lines that are
 not JSON are skipped). Kept: the `filenames` and `executable` of every `compiler-artifact`, their
@@ -9,6 +10,11 @@ not JSON are skipped). Kept: the `filenames` and `executable` of every `compiler
 and the `build/<unit>` directories holding a kept file or a build script `out_dir`. Everything
 else in `deps/`, `.fingerprint/` and `build/` of each profile directory is deleted, and
 `incremental/` and `target/doc` go entirely: the template never keeps incremental state.
+
+--trim (#648) is the light mode for a worktree's own target: it deletes only the stale test binaries
+of `debug/deps` (executable files without an extension that the log does not list, plus their `.d`
+files) and, with --incremental, `debug/incremental`. Libraries, fingerprints, `build/` and `release/`
+are never touched. The log comes from a no-op `cargo ... --no-run` with JSON messages.
 
 Nothing is deleted when no log lists a single artifact (a failed refresh must not empty the
 target): exit 2. Prints one summary line. Stdlib only.
@@ -137,7 +143,43 @@ def sweep(target, files, dirs):
     return deleted, freed
 
 
+def trim(target, files, incremental):
+    """Delete the stale test binaries of debug/deps (and `.d` files); see the module doc."""
+    pdir = os.path.join(os.path.normpath(os.path.abspath(target)), "debug")
+    freed, deleted = 0, 0
+    deps = os.path.join(pdir, "deps")
+    if os.path.isdir(deps):
+        for n in sorted(os.listdir(deps)):
+            p = os.path.join(deps, n)
+            if os.path.splitext(n)[1] or os.path.islink(p) or not os.path.isfile(p):
+                continue
+            if not os.access(p, os.X_OK) or os.path.normpath(p) in files:
+                continue
+            freed += remove(p)
+            deleted += 1
+            freed += remove(p + ".d") if os.path.exists(p + ".d") else 0
+    inc = os.path.join(pdir, "incremental")
+    if incremental and os.path.lexists(inc):
+        freed += remove(inc)
+        deleted += 1
+    return deleted, freed
+
+
 def main(argv):
+    if len(argv) > 1 and argv[1] == "--trim":
+        rest = argv[2:]
+        incremental = "--incremental" in rest
+        rest = [a for a in rest if a != "--incremental"]
+        if len(rest) < 2:
+            print(__doc__.strip().splitlines()[0], file=sys.stderr)
+            return 2
+        files, _ = listed(rest[1:])
+        if not files:
+            print("template-sweep: no compiler-artifact in the logs; nothing deleted", file=sys.stderr)
+            return 2
+        deleted, freed = trim(rest[0], files, incremental)
+        print("template-sweep: trimmed %d entries (%d MB)" % (deleted, freed // 1024))
+        return 0
     if len(argv) < 3:
         print(__doc__.strip().splitlines()[0], file=sys.stderr)
         return 2

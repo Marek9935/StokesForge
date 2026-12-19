@@ -1577,6 +1577,35 @@ JSON
         [ -f "$w/$k/target/release/r" ] && [ -f "$w/$k/target/debug/incremental/i" ] || fail "prune touched $k"
     done
     grep -q 'kept feature34' "$sb/out" || fail "prune: the busy worktree is not reported: $(cat "$sb/out")"
+    # #648 trim: stale test binaries of a worktree's debug/deps, judged by a cargo JSON log.
+    tw="$sb/trimwt"; rm -rf "$tw"; mkdir -p "$tw/target/debug/deps" "$tw/target/debug/incremental" "$tw/target/release/deps"
+    td="$tw/target/debug/deps"
+    for n in foo-aaaaaaaaaaaaaaaa foo-bbbbbbbbbbbbbbbb; do printf '#!/bin/sh\n' > "$td/$n"; chmod +x "$td/$n"; done
+    : > "$td/foo-bbbbbbbbbbbbbbbb.d"; : > "$td/libx-cccccccccccccccc.rlib"; : > "$tw/target/debug/incremental/i"
+    printf '#!/bin/sh\n' > "$tw/target/release/deps/bar-dddddddddddddddd"; chmod +x "$tw/target/release/deps/bar-dddddddddddddddd"
+    printf '{"reason":"compiler-artifact","filenames":["%s"],"executable":"%s"}\nnot json\n' "$td/foo-aaaaaaaaaaaaaaaa" "$td/foo-aaaaaaaaaaaaaaaa" > "$sb/trim.json"
+    tt trim "$tw" "$sb/trim.json" > "$sb/out" 2>&1 || fail "trim: $(cat "$sb/out")"
+    [ ! -e "$td/foo-bbbbbbbbbbbbbbbb" ] && [ ! -e "$td/foo-bbbbbbbbbbbbbbbb.d" ] || fail "trim: the unlisted binary stayed"
+    [ -e "$td/libx-cccccccccccccccc.rlib" ] && [ -e "$tw/target/release/deps/bar-dddddddddddddddd" ] || fail "trim deleted a library or release/"
+    [ -e "$td/foo-aaaaaaaaaaaaaaaa" ] || fail "trim deleted a listed binary"
+    [ -e "$tw/target/debug/incremental/i" ] || fail "trim without --incremental touched incremental"
+    grep -q 'freed on the volume' "$sb/out" || fail "trim: no freed line: $(cat "$sb/out")"
+    tt trim "$tw" "$sb/trim.json" --incremental > "$sb/out" 2>&1 || fail "trim --incremental: $(cat "$sb/out")"
+    [ ! -e "$tw/target/debug/incremental" ] || fail "trim --incremental left incremental"
+    # A held build lock: nothing deleted, one kept line.
+    printf '#!/bin/sh\n' > "$td/foo-eeeeeeeeeeeeeeee"; chmod +x "$td/foo-eeeeeeeeeeeeeeee"
+    : > "$tw/target/debug/.cargo-build-lock"; rm -f "$sb/held6"
+    flock -x "$tw/target/debug/.cargo-build-lock" bash -c "echo held > '$sb/held6'; cat '$sb/gate' > /dev/null" &
+    bg=$!
+    "$here/wait-for.sh" "$sb/held6" held 30 > /dev/null || fail "trim lock holder never started"
+    tt trim "$tw" "$sb/trim.json" > "$sb/out" 2>&1 || fail "trim with a lock: $(cat "$sb/out")"
+    echo go > "$sb/gate"; wait "$bg"
+    [ -e "$td/foo-eeeeeeeeeeeeeeee" ] || fail "trim deleted while a build runs"
+    eq "$(grep -c 'kept trimwt: build running' "$sb/out")" 1 "trim: the busy worktree is reported once"
+    # A log without any artifact: nothing deleted, non-zero exit.
+    printf 'not json\n{"reason":"build-finished"}\n' > "$sb/empty.json"
+    set +e; tt trim "$tw" "$sb/empty.json" > "$sb/out" 2>&1; rc=$?; set -e
+    [ "$rc" != 0 ] && [ -e "$td/foo-eeeeeeeeeeeeeeee" ] && [ -e "$td/foo-aaaaaaaaaaaaaaaa" ] || fail "trim with an empty log: rc=$rc"
     # 6: the weekly sweep removes the leftover of a paused worktree; a locked one is kept.
     mkdir -p "$w/feature31/.target-copying" "$w/feature32/.target-copying"; rm -f "$sb/held5"
     flock -x "$w/feature32/.target-copying" bash -c "echo held > '$sb/held5'; cat '$sb/gate' > /dev/null" &
