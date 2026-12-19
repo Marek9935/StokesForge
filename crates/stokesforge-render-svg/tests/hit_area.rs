@@ -81,7 +81,8 @@ fn a_transparent_graph_gets_one_full_size_hit_rectangle_first() {
         "not the first child: {}",
         &after[..after.len().min(200)]
     );
-    assert!(after.contains(r##"fill="#000000" fill-opacity="0""##));
+    // 1/255, not 0: Office does not select by a fully transparent fill.
+    assert!(after.contains(r##"fill="#000000" fill-opacity="0.003921569""##));
 }
 
 /// Any alpha from 1 up, or an opaque or unreadable colour, is a background.

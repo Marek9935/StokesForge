@@ -85,17 +85,20 @@ PowerPoint only by a click on a drawn line. So the SVG and the EMF that go to
 Office carry, when the background alpha is 0 (`pipeline::figure_background_is_clear`;
 alpha 1 to 255, or an empty or unreadable background, is a background and gets
 nothing), a full-size invisible rectangle `id="stokesforge-hit-area"`, the first
-child of the root `<svg>` (`render_svg::add_hit_area`, fill `#000000`, `fill-opacity="0"`,
-no stroke). It is spliced **after** the pipeline, in `render-svg`'s `export.rs`,
+child of the root `<svg>` (`render_svg::add_hit_area`, fill `#000000` at
+`HIT_AREA_OPACITY` = 1/255, no stroke: measured on Windows, Word and PowerPoint select
+an SVG picture by a 1/255 fill and never by a fully transparent one; on white it is
+less than one level of 255 away, so nothing shows). It is spliced **after** the pipeline, in `render-svg`'s `export.rs`,
 not in `stokesforge-render`: the rectangle must not exist on screen, and the SVG
 backend of Plotters drops an alpha-0 shape anyway. It is **opt-in per call**
 (`ExportOptions::hit_area`, `export_bytes_*_with_options`): on for Copy Graph and the
 embedded object (`AppState`'s `OFFICE_EXPORT`: clipboard SVG and EMF, the OLE update),
-off for Export Graph to a file (`FILE_EXPORT`, one constant to turn on for SVG
-files) and `pyst`. The PNG and the PDF never carry it, even in the same call: they
+for Export Graph to an SVG file (`FILE_EXPORT`) and for `pyst.export_graph`
+(`export_to_file_with_options`), since an SVG file is inserted into Office too; the
+library default (`ExportOptions::default()`, `export_bytes`) stays off. The PNG and the PDF never carry it, even in the same call: they
 derive from the document without it (PNG corner alpha stays 0). The data embedded by
-`graph_payload::embed_svg` go in after it. Whether Office hit-tests an alpha-0 fill is
-tried by hand with `examples/hit_area_kit.rs` (a 1/255 variant is the fallback, kit only).
+`graph_payload::embed_svg` go in after it. `examples/hit_area_kit.rs` writes the
+variants tried in Office (none, alpha 0, 1/255; EMF none and null brush).
 
 ### Text and scale colors: automatic ink
 

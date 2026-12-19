@@ -94,10 +94,10 @@ fn the_embedded_object_picture_is_an_emf_with_the_null_brush() {
     assert!(found, "no null brush in the metafile");
 }
 
-/// Export Graph to a file stays as it was for now: turning it on is one
-/// constant in `state.rs`.
+/// Export Graph to an SVG file carries the rectangle too (form 646-1, E1):
+/// an SVG file is inserted into Office as well.
 #[test]
-fn export_graph_to_an_svg_file_has_no_hit_rectangle_for_now() {
+fn export_graph_to_an_svg_file_carries_the_hit_rectangle() {
     let (_session, mut state, _graph, spec) = started();
     let dir = tempfile::tempdir().expect("folder");
     let path = dir.path().join("transparent.svg");
@@ -110,7 +110,7 @@ fn export_graph_to_an_svg_file_has_no_hit_rectangle_for_now() {
     assert!(!status.is_error(), "{}", status.text);
     let bytes = std::fs::read(path).expect("file");
     assert!(String::from_utf8_lossy(&bytes).contains("<svg"));
-    assert!(!has_marker(&bytes));
+    assert!(has_marker(&bytes), "no hit rectangle in the SVG file");
 }
 
 /// The rectangle goes in before the graph's data are embedded: both are in

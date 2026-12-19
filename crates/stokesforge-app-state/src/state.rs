@@ -165,10 +165,11 @@ pub use stokesforge_importer::{OriginColumnKey, OriginWhere};
 pub(crate) const OFFICE_EXPORT: stokesforge_render_svg::ExportOptions =
     stokesforge_render_svg::ExportOptions { hit_area: true };
 
-/// The same for Export Graph to a file. Off for now: the one place to turn the
-/// rectangle on for SVG files (it never reaches a PNG or a PDF) (#646).
+/// The same for Export Graph to a file: an SVG file is inserted into Office
+/// too, so it carries the rectangle as well (it never reaches a PNG or a PDF)
+/// (#646).
 const FILE_EXPORT: stokesforge_render_svg::ExportOptions =
-    stokesforge_render_svg::ExportOptions { hit_area: false };
+    stokesforge_render_svg::ExportOptions { hit_area: true };
 
 /// How long a command waits for the formula recalculation it started to
 /// finish before handing control back to the interface (#239): a recalculation
