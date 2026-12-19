@@ -753,6 +753,8 @@ the full logs stay on GitHub (link in each status).
 
 **Windows line endings (#647).** Every checkout is LF through `* text=auto eol=lf` in `.gitattributes`; files stored with CRLF on purpose are listed there with `-text`. `stokesforge-arch-guard/tests/line_endings.rs` guards both. A test never needs to normalise the CRLF of a repository file. To prove a branch on Windows before merging, put `[ci windows]` in the message of the pushed head commit.
 
+**MSYS paths and native programs (#652).** `scripts/app-dist-windows.sh` exports `MSYS2_ARG_CONV_EXCL='*'`, so every script it starts hands `/d/a/...` paths unchanged to native Windows programs (Python, curl), which fail with "No such file or directory". Pass Python a path through `python_path` (`scripts/python3-fallback.sh`), curl a bare file name from inside the folder. A test path that must be absolute is built from a temporary folder, never written `/opt/...` (no drive: relative on Windows).
+
 **Pushing.** `git push origin main` (GitLab). Count about fifteen minutes
 for Linux CI to finish, then a few moments for the report. A more recent push
 on the same reference cancels the running series. Pull requests start

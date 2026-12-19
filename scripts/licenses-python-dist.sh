@@ -67,8 +67,8 @@ member="$(tar -tzf "$ARCHIVE" | grep -E '^python/(lib/python[0-9.]+/)?LICENSE\.t
     exit 1
 }
 tar -xzOf "$ARCHIVE" "$member" > "$WORK/LICENSE.txt"
-python3 -I -m zipfile -e "$NUMPY_WHEEL" "$WORK/numpy"
-python3 -I -m zipfile -e "$SCIPY_WHEEL" "$WORK/scipy"
+python3 -I -m zipfile -e "$(python_path "$NUMPY_WHEEL")" "$(python_path "$WORK/numpy")"
+python3 -I -m zipfile -e "$(python_path "$SCIPY_WHEEL")" "$(python_path "$WORK/scipy")"
 NUMPY_LICENSES="$(echo "$WORK"/numpy/numpy-*.dist-info/licenses)"
 SCIPY_LICENSE="$(echo "$WORK"/scipy/scipy-*.dist-info/LICENSE.txt)"
 for notice in "$WORK/LICENSE.txt" "$NUMPY_LICENSES/LICENSE.txt" "$SCIPY_LICENSE"; do
