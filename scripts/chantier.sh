@@ -55,7 +55,7 @@
 # FULL PAUSE (#563), the default: the work is saved on origin and the machine is freed. In this order, each step
 # rerunnable after a kill: (1) every check, one line per reason, nothing done when one fails: a dirty tree, an
 # untracked file, an ignored file outside the allow-list (target, .target-copying, __pycache__, vendor/python/
-# extracted, vendor/smithay-clipboard/Cargo.lock, dist, manual/book), a detached HEAD, a merge or rebase in
+# extracted, vendor/smithay-clipboard/Cargo.lock, dist, manual/book, vendor/uv downloads), a detached HEAD, a merge or rebase in
 # progress, another live owner, a running cargo or any process in the folder, a live deliver run, a call from
 # inside the folder, a branch diverged from (or behind) origin, sibling folders (feature<n>b, tmp/<n>-*), no
 # origin; (2) the branch is pushed to origin (explicit refspec, --no-follow-tags, never forced, no upstream) and
@@ -85,7 +85,8 @@
 # (`scripts/suivi.py test add`) unless --no-trial (#441, V2), then removes ONE merged, clean worktree
 # (feature<n>, feature426b, ...) and its merged local branch (never --force, never
 # -D), then prints ONE line saying whether the colour is free or still held; the
-# issue is marked done when its last worktree goes and nothing holds it.
+# issue is marked done when its last worktree goes and nothing holds it. Ignored files follow the
+# --pause allow-list (sf_ignored_ok, #653): any other ignored file is named and refuses.
 #
 # Integration line (#480): an issue carrying the GitLab label `ligne-<line>` (e.g. `ligne-PostV1.1`;
 # `declared_line`, the one function that reads it) gets its
@@ -329,7 +330,7 @@ release_wt() {
         echo "release: run it from the main checkout ($main), not from $top" >&2
         return 1
     fi
-    local line target lwt=""
+    local line target lwt="" pl
     issue="$(sf_issue_of "$wt")"
     line="$(sf_line_of "$issue")"
     target=HEAD
@@ -359,13 +360,15 @@ release_wt() {
         printf 'release: %s has modified or untracked files, nothing removed:\n%s\n' "$wt" "$dirty" >&2
         return 1
     fi
-    ignored="$(git -C "$wt" status --porcelain --ignored | grep '^!! ' | grep -vx '!! target/' | grep -vE '^!! (.*/)?__pycache__/$' || true)"
-    # The link to the main checkout's interpreter that `try.sh --python` makes (#616): removing it removes nothing else.
-    if [ -L "$wt/vendor/python/extracted" ]; then
-        ignored="$(printf '%s\n' "$ignored" | grep -vx '!! vendor/python/extracted' || true)"
-    fi
+    # The same allow-list as --pause (sf_ignored_ok): build output, caches, regenerable downloads such as vendor/uv (#653).
+    ignored=""
+    while IFS= read -r pl; do
+        case "$pl" in
+        '!! '*) sf_ignored_ok "${pl#!! }" || ignored="${ignored:+$ignored$'\n'}$pl" ;;
+        esac
+    done < <(git -C "$wt" status --porcelain --ignored=matching)
     if [ -n "$ignored" ]; then
-        printf 'release: %s has ignored files other than target/, nothing removed:\n%s\n' "$wt" "$ignored" >&2
+        printf 'release: %s has ignored files outside the allow-list (sf_ignored_ok, scripts/workflow-lib.sh), nothing removed:\n%s\n' "$wt" "$ignored" >&2
         return 1
     fi
     # V2 (#441): every delivered issue has at least one trial entry, unless --no-trial.
