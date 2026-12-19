@@ -785,3 +785,114 @@ fn theme_gestures_mark_the_project_modified_and_survive_save_and_reopen() {
     drop((state, session));
     assert_eq!(reopened(dir.path(), "C").1, Some("Cream".to_string()));
 }
+
+/// A graph whose look differs from its theme has that look listed in the file
+/// as « <Theme> 2 », preselected, so that Apply with nothing touched changes
+/// nothing; the same look on two graphs is one variant; applied to another
+/// graph it becomes a theme of the file; a graph with no theme gets « <Graph>
+/// look »; Revert makes it go away.
+#[test]
+fn a_hand_made_look_is_a_numbered_variant_that_becomes_a_theme_when_used() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, mut state) = start(dir.path());
+    let iso25 = graph(&mut state, "#ffffff");
+    let iso40 = graph(&mut state, "#ffffff");
+    let kin = graph(&mut state, "#abcdef");
+    state.dispatch(Action::ApplyThemeToGraphs {
+        theme: DARK,
+        graphs: vec![iso25, iso40],
+    });
+    for g in [iso25, iso40] {
+        let mut spec = state.plot_spec(g).unwrap();
+        spec.background = "#102a54".into();
+        state.dispatch(Action::SetPlotSpec { graph: g, spec });
+    }
+    let variants = |state: &AppState| {
+        state
+            .theme_items()
+            .into_iter()
+            .filter(|i| matches!(i.key, ThemeKey::Variant(_)))
+            .collect::<Vec<_>>()
+    };
+    state.sync_variants();
+    // One shared variant named Dark 2, in the file, for the two graphs.
+    let listed = variants(&state);
+    assert_eq!(listed.len(), 2, "Dark 2 and the look of the plain graph");
+    let dark2 = listed.iter().find(|i| i.name == "Dark 2").expect("Dark 2");
+    assert_eq!(dark2.group, ThemeGroup::File);
+    assert_eq!(state.theme_graph_count(dark2.key), 2);
+    assert_eq!(state.graph_variant(iso25), Some(dark2.key));
+    assert_eq!(state.graph_variant(iso40), Some(dark2.key));
+    assert!(state.is_graph_theme(iso25, dark2.key));
+    assert!(!state.is_graph_theme(iso25, state.graph_theme(iso25).unwrap().key));
+    // The plain graph (no theme) has « <Graph> look ».
+    let kin_name = state.graph_name(kin);
+    assert!(listed.iter().any(|i| i.name == format!("{kin_name} look")));
+    // Apply opens on the variant; applying it to its own graphs does nothing.
+    state.dispatch(Action::OpenApplyTheme {
+        graphs: vec![iso25],
+    });
+    assert_eq!(state.theme_window().unwrap().selected, dark2.key);
+    let revision = state.revision();
+    state.dispatch(Action::ConfirmApplyTheme);
+    assert_eq!(state.revision(), revision, "No change on Iso25");
+    assert_eq!(file_themes(&state).len(), 1, "nothing was written");
+    assert_eq!(state.plot_spec(iso25).unwrap().background, "#102a54");
+    // Applied to another graph: one step, a theme of the file, graphs relinked.
+    state.dispatch(Action::ApplyThemeToGraphs {
+        theme: dark2.key,
+        graphs: vec![kin],
+    });
+    let names: Vec<String> = file_themes(&state).into_iter().map(|(n, _)| n).collect();
+    assert!(names.contains(&"Dark 2".to_string()), "{names:?}");
+    let id = file_themes(&state)
+        .into_iter()
+        .find(|(n, _)| n == "Dark 2")
+        .unwrap()
+        .1;
+    for g in [iso25, iso40, kin] {
+        assert_eq!(state.plot_spec(g).unwrap().theme, Some(id));
+        assert_eq!(state.plot_spec(g).unwrap().background, "#102a54");
+    }
+    state.sync_variants();
+    assert!(
+        variants(&state).is_empty(),
+        "no graph differs from its theme now"
+    );
+    undo(&mut state);
+    state.sync_variants();
+    assert!(!file_themes(&state).iter().any(|(n, _)| n == "Dark 2"));
+    assert_eq!(state.plot_spec(kin).unwrap().theme, None);
+    // Revert to Dark: the variant goes away when no graph has the look.
+    state.dispatch(Action::ApplyThemeToGraphs {
+        theme: DARK,
+        graphs: vec![iso25, iso40],
+    });
+    state.sync_variants();
+    assert!(!variants(&state).iter().any(|i| i.name == "Dark 2"));
+}
+
+/// Renaming a variant makes it a theme of the file under the new name.
+#[test]
+fn renaming_a_variant_makes_it_a_theme_of_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, mut state) = start(dir.path());
+    let g = graph(&mut state, "#ffffff");
+    state.dispatch(Action::ApplyThemeToGraphs {
+        theme: DARK,
+        graphs: vec![g],
+    });
+    let mut spec = state.plot_spec(g).unwrap();
+    spec.background = "#102a54".into();
+    state.dispatch(Action::SetPlotSpec { graph: g, spec });
+    state.sync_variants();
+    let variant = state.graph_variant(g).expect("a variant");
+    state.dispatch(Action::RenameThemeKey {
+        theme: variant,
+        name: "Navy".into(),
+    });
+    assert!(file_themes(&state).iter().any(|(n, _)| n == "Navy"));
+    state.sync_variants();
+    assert_eq!(state.graph_variant(g), None);
+    assert_eq!(state.graph_theme(g).map(|l| l.explicit), Some(true));
+}

@@ -34,6 +34,11 @@ pub enum ThemeKey {
     User(u64),
     /// A software theme, by its index in the catalogue.
     Software(usize),
+    /// The current look of graphs that differs from the theme they follow
+    /// (or of graphs with no theme), listed under « In this file » as a
+    /// variant: derived, by a fingerprint of the look, never stored until a
+    /// gesture makes it a theme of the file.
+    Variant(u64),
 }
 
 /// The three groups of the theme lists.
@@ -127,6 +132,20 @@ pub fn replace_question(name: &str, parts: ThemeParts) -> String {
         name = name.to_string(),
         parts = parts_list(parts)
     )
+}
+
+/// The name of a variant of the theme `theme` (« Dark 2 »).
+pub fn variant_name(theme: &str, number: usize) -> String {
+    tr!(
+        "themes-variant-numbered",
+        theme = theme,
+        number = (number as i64)
+    )
+}
+
+/// The name of the variant of a graph that follows no theme (« Iso look »).
+pub fn variant_look_name(graph: &str) -> String {
+    tr!("themes-variant-look", graph = graph)
 }
 
 /// The name of the software theme `index` in the current language.

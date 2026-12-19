@@ -3526,3 +3526,6 @@ themes-untouched = Stays untouched: { $parts }
 themes-nothing-differs = Nothing differs from what the theme already holds
 themes-preview-unavailable = Preview not available
 themes-name-default = ★ { $name }
+themes-variant-numbered = { $theme } { $number }
+themes-variant-look = { $graph } look
+themes-delete-variant = This look belongs to its graphs: revert them to their theme to remove it

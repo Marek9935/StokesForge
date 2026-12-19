@@ -3527,3 +3527,6 @@ themes-untouched = Reste intact : { $parts }
 themes-nothing-differs = Rien ne diffère de ce que le thème contient déjà
 themes-preview-unavailable = Aperçu indisponible
 themes-name-default = ★ { $name }
+themes-variant-numbered = { $theme } { $number }
+themes-variant-look = Aspect de { $graph }
+themes-delete-variant = Cet aspect appartient à ses graphiques : revenez au thème pour le retirer

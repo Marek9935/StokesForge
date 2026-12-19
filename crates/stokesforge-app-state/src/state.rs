@@ -4134,6 +4134,9 @@ pub struct AppState {
     theme_clipboard: Option<stokesforge_plot::GraphTheme>,
     /// The theme each graph equals, derived and cached (#635).
     theme_links: themes::ThemeLinkCache,
+    /// The looks of graphs that differ from their theme, listed as variants (#635).
+    variants: Vec<themes::Variant>,
+    variant_stamp: Option<(u64, stokesforge_session::Revision)>,
     /// The Apply Theme window (#541), while it is open.
     theme_window: Option<crate::themes::ThemeWindow>,
     /// The Save Theme As window (#541), while it is open.
@@ -4471,6 +4474,8 @@ impl AppState {
             ),
             theme_clipboard: None,
             theme_links: themes::ThemeLinkCache::default(),
+            variants: Vec::new(),
+            variant_stamp: None,
             theme_window: None,
             save_theme_window: None,
             rename_theme_window: None,

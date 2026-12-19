@@ -35,9 +35,9 @@ use stokesforge_plot::{
 
 use super::AppState;
 use crate::themes::{
-    default_save_parts, part_changes, part_same, same_content, software_name, GraphThemeLink,
-    RenameThemeWindow, SaveSummary, SaveThemeWindow, ThemeGroup, ThemeItem, ThemeKey, ThemeWindow,
-    VISIBLE_SOFTWARE,
+    default_save_parts, part_changes, part_same, same_content, software_name, variant_look_name,
+    variant_name, GraphThemeLink, RenameThemeWindow, SaveSummary, SaveThemeWindow, ThemeGroup,
+    ThemeItem, ThemeKey, ThemeWindow, VISIBLE_SOFTWARE,
 };
 use crate::tr;
 use crate::user_themes::{ThemeRef, UserThemeError};
@@ -48,6 +48,20 @@ use crate::user_themes::{ThemeRef, UserThemeError};
 pub(super) struct ThemeLinkCache {
     stamp: Option<(u64, stokesforge_session::Revision, u64)>,
     links: HashMap<NodeId, Option<ThemeKey>>,
+}
+
+/// One variant (#635): the current look of some graphs, listed as a theme of
+/// the file until a gesture makes it one.
+#[derive(Debug, Clone)]
+pub(super) struct Variant {
+    /// Fingerprint of the look (what the key names).
+    pub(super) fingerprint: u64,
+    /// Its name, kept for as long as the variant exists.
+    pub(super) name: String,
+    /// The theme it is: the base theme's values with the graph's own on top.
+    pub(super) theme: GraphTheme,
+    /// The graphs that have this look.
+    pub(super) graphs: Vec<NodeId>,
 }
 
 /// What the file holds of a theme about to be applied.
@@ -85,7 +99,127 @@ impl AppState {
                 .cloned(),
             ThemeKey::User(id) => self.user_themes.get(&ThemeRef::User(id)),
             ThemeKey::Software(index) => self.user_themes.software(index),
+            ThemeKey::Variant(fingerprint) => self
+                .variants
+                .iter()
+                .find(|variant| variant.fingerprint == fingerprint)
+                .map(|variant| variant.theme.clone()),
         }
+    }
+
+    /// The variant `graph` has, if its look differs from the theme it follows
+    /// (or it follows none). Read from the table [`AppState::sync_variants`]
+    /// keeps.
+    pub fn graph_variant(&self, graph: NodeId) -> Option<ThemeKey> {
+        self.variants
+            .iter()
+            .find(|variant| variant.graphs.contains(&graph))
+            .map(|variant| ThemeKey::Variant(variant.fingerprint))
+    }
+
+    /// Recomputes the variants of the file when the project changed since the
+    /// last time (the names of those that remain are kept). Called after each
+    /// action while a theme window is open, and when one opens.
+    pub fn sync_variants(&mut self) {
+        let stamp = (self.snapshot.epoch, self.snapshot.revision);
+        if self.variant_stamp == Some(stamp) {
+            return;
+        }
+        self.variant_stamp = Some(stamp);
+        self.variants = self.compute_variants();
+    }
+
+    fn compute_variants(&self) -> Vec<Variant> {
+        use std::hash::{Hash, Hasher};
+        let mut found: Vec<Variant> = Vec::new();
+        let mut taken: Vec<String> = self
+            .snapshot
+            .tree
+            .project_themes()
+            .iter()
+            .map(|theme| theme.name.clone())
+            .collect();
+        for (graph, graph_name) in self.graphs() {
+            let Some(spec) = self.plot_spec(graph) else {
+                continue;
+            };
+            let link = self.graph_theme(graph).filter(|link| link.explicit);
+            let base = link.and_then(|link| match link.key {
+                ThemeKey::File(id) => self.theme_by_key(link.key).map(|theme| (id, theme)),
+                _ => None,
+            });
+            let (parts, base_style, base_name, base_id) = match &base {
+                Some((id, theme)) => {
+                    let edits = differing_parts(&spec, theme);
+                    if edits.is_empty() {
+                        continue;
+                    }
+                    (
+                        theme.parts.union(edits),
+                        Some(theme.style.clone()),
+                        Some(theme.name.clone()),
+                        id.raw(),
+                    )
+                }
+                None => {
+                    // A graph that equals a theme has no variant.
+                    if self.graph_theme(graph).is_some() {
+                        continue;
+                    }
+                    (ThemeParts::SOFTWARE, None, None, 0)
+                }
+            };
+            let mut forced = spec.clone();
+            if let Some(current) = self.plot_spec(graph) {
+                crate::frame_sizes::fix_from(&self.snapshot.tree, &current, &mut forced);
+            }
+            forced.force_automatic_ink();
+            let captured = GraphTheme::capture_with_parts(String::new(), &forced, parts);
+            let mut style = base_style.unwrap_or_else(|| captured.style.clone());
+            style.copy_theme_parts(&captured, parts);
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            (base_id, parts.bits(), format!("{style:?}")).hash(&mut hasher);
+            let fingerprint = hasher.finish();
+            if let Some(known) = found.iter_mut().find(|v| v.fingerprint == fingerprint) {
+                known.graphs.push(graph);
+                continue;
+            }
+            // The name: kept from the table while the look exists, else the
+            // next free « <Theme> N », or « <Graph> look ».
+            let name = self
+                .variants
+                .iter()
+                .find(|variant| variant.fingerprint == fingerprint)
+                .map(|variant| variant.name.clone())
+                .unwrap_or_else(|| {
+                    let mut number = 2;
+                    loop {
+                        let candidate = match &base_name {
+                            Some(theme) => variant_name(theme, number),
+                            None if number == 2 => variant_look_name(&graph_name),
+                            None => variant_name(&variant_look_name(&graph_name), number),
+                        };
+                        let used = |name: &String| same_theme_name(name, &candidate);
+                        if !taken.iter().any(used) && !self.variants.iter().any(|v| used(&v.name)) {
+                            break candidate;
+                        }
+                        number += 1;
+                    }
+                });
+            taken.push(name.clone());
+            found.push(Variant {
+                fingerprint,
+                name: name.clone(),
+                theme: GraphTheme {
+                    name,
+                    style,
+                    parts,
+                    id: None,
+                },
+                graphs: vec![graph],
+            });
+        }
+        found
     }
 
     /// The theme new graphs start with: the one the user chose (Set as
@@ -134,6 +268,15 @@ impl AppState {
                 });
                 items.push(listed);
             }
+        }
+        for variant in &self.variants {
+            items.push(item(
+                ThemeKey::Variant(variant.fingerprint),
+                ThemeGroup::File,
+                variant.name.clone(),
+                variant.theme.clone(),
+                false,
+            ));
         }
         for entry in self.user_themes.entries() {
             if let ThemeRef::User(id) = entry.reference {
@@ -244,6 +387,7 @@ impl AppState {
         self.theme_items()
             .into_iter()
             .filter(|item| !item.theme.parts.is_empty())
+            .filter(|item| !matches!(item.key, ThemeKey::Variant(_)))
             .find(|item| differing_parts(spec, &item.theme).is_empty())
             .map(|item| item.key)
     }
@@ -360,6 +504,20 @@ impl AppState {
     /// into the file once, then one `SetPlotSpec` per graph that changes (its
     /// values and its link). Nothing is written when nothing changes.
     pub(super) fn apply_theme_to_graphs(&mut self, key: ThemeKey, graphs: &[NodeId]) {
+        if let ThemeKey::Variant(fingerprint) = key {
+            // A variant is the current look of its own graphs: applying it to
+            // them changes nothing. Applied to another graph it becomes a
+            // theme of the file, in the same step.
+            let own = self.variant_graphs(fingerprint);
+            if graphs.iter().all(|graph| own.contains(graph)) {
+                return;
+            }
+            let targets = graphs.to_vec();
+            self.with_materialised(key, move |state, file| {
+                state.apply_theme_to_graphs(file, &targets);
+            });
+            return;
+        }
         let Some(theme) = self.theme_by_key(key) else {
             self.fail(crate::errors::theme::error_message(
                 &UserThemeError::Unknown,
@@ -404,11 +562,74 @@ impl AppState {
         self.after_theme_use(key, &theme);
     }
 
+    fn variant_graphs(&self, fingerprint: u64) -> Vec<NodeId> {
+        self.variants
+            .iter()
+            .find(|variant| variant.fingerprint == fingerprint)
+            .map(|variant| variant.graphs.clone())
+            .unwrap_or_default()
+    }
+
+    /// Runs `op` on the theme a gesture means: `key` itself, or, for a variant,
+    /// the theme of the file it becomes **in the same history step** (a copy of
+    /// its look in the file, its graphs now following it).
+    fn with_materialised(&mut self, key: ThemeKey, op: impl FnOnce(&mut Self, ThemeKey)) {
+        let ThemeKey::Variant(fingerprint) = key else {
+            return op(self, key);
+        };
+        let Some(variant) = self
+            .variants
+            .iter()
+            .find(|variant| variant.fingerprint == fingerprint)
+            .cloned()
+        else {
+            self.fail(crate::errors::theme::error_message(
+                &UserThemeError::Unknown,
+            ));
+            return;
+        };
+        if let Err(err) = self.handle.begin_macro(MacroKind::ApplyTheme) {
+            self.fail(tr!(
+                "error-theme-undo-group",
+                cause = crate::errors::session::error_message(&err)
+            ));
+            return;
+        }
+        let mut themes = self.snapshot.tree.project_themes().to_vec();
+        themes.push(variant.theme.clone());
+        self.execute(Command::SetProjectThemes { themes });
+        self.refresh();
+        let id = self
+            .snapshot
+            .tree
+            .project_themes()
+            .iter()
+            .find(|held| same_theme_name(&held.name, &variant.theme.name))
+            .and_then(|held| held.id);
+        let Some(id) = id else {
+            let _ = self.handle.abort_macro();
+            self.refresh();
+            return;
+        };
+        for graph in &variant.graphs {
+            if let Some(mut spec) = self.plot_spec(*graph) {
+                spec.theme = Some(id);
+                self.execute(Command::SetPlotSpec {
+                    graph: *graph,
+                    spec,
+                });
+            }
+        }
+        op(self, ThemeKey::File(id));
+        self.end_grouped_macro();
+    }
+
     fn after_theme_use(&mut self, key: ThemeKey, theme: &GraphTheme) {
         let reference = match key {
             ThemeKey::Software(index) => Some(ThemeRef::Builtin(index)),
             ThemeKey::User(id) => Some(ThemeRef::User(id)),
             ThemeKey::File(_) => Some(ThemeRef::project(&theme.name)),
+            ThemeKey::Variant(_) => None,
         };
         if let Some(reference) = reference {
             match self.record_theme_use(&reference) {
@@ -423,6 +644,16 @@ impl AppState {
     /// the file copy joins the window's macro and the spec is the draft's, so
     /// OK keeps both and Cancel takes both back (invariant 1).
     pub(super) fn apply_theme_into_draft_by_key(&mut self, key: ThemeKey, graph: NodeId) {
+        if let ThemeKey::Variant(fingerprint) = key {
+            if self.variant_graphs(fingerprint).contains(&graph) {
+                // The graph's own look: nothing to apply.
+                return;
+            }
+            self.with_materialised(key, move |state, file| {
+                state.apply_theme_into_draft_by_key(file, graph);
+            });
+            return;
+        }
         let (Some(theme), Some(current)) = (self.theme_by_key(key), self.spec_for_theme(graph))
         else {
             return;
@@ -510,6 +741,18 @@ impl AppState {
             self.fail(tr!("error-theme-no-part"));
             return;
         }
+        // Saving over a variant makes it a theme of the file first.
+        if let Some(variant) = self
+            .themes_named(&name)
+            .into_iter()
+            .find(|key| matches!(key, ThemeKey::Variant(_)))
+        {
+            let name = name.clone();
+            self.with_materialised(variant, move |state, _| {
+                state.save_graph_as_theme(graph, &name, parts);
+            });
+            return;
+        }
         let Some(mut spec) = self.spec_for_theme(graph) else {
             return;
         };
@@ -545,7 +788,7 @@ impl AppState {
             let stored = match key {
                 ThemeKey::User(id) => self.user_themes.replace_theme(*id, merged.clone()),
                 ThemeKey::Software(index) => self.user_themes.set_software(*index, merged.clone()),
-                ThemeKey::File(_) => Ok(()),
+                ThemeKey::File(_) | ThemeKey::Variant(_) => Ok(()),
             };
             match stored {
                 Ok(()) => {}
@@ -610,7 +853,14 @@ impl AppState {
     /// Renames the theme `key`. A software theme keeps its name.
     pub(super) fn rename_theme_by_key(&mut self, key: ThemeKey, name: &str) {
         let name = name.trim().to_string();
+        if matches!(key, ThemeKey::Variant(_)) {
+            self.with_materialised(key, move |state, file| {
+                state.rename_theme_by_key(file, &name);
+            });
+            return;
+        }
         let result = match key {
+            ThemeKey::Variant(_) => Err(UserThemeError::Unknown),
             ThemeKey::Software(_) => Err(UserThemeError::Software),
             ThemeKey::User(id) => self.user_themes.rename(id, &name),
             ThemeKey::File(id) => {
@@ -646,6 +896,10 @@ impl AppState {
     pub(super) fn delete_theme_by_key(&mut self, key: ThemeKey) {
         let name = self.theme_by_key(key).map(|theme| theme.name);
         let result = match key {
+            ThemeKey::Variant(_) => {
+                self.fail(tr!("themes-delete-variant"));
+                return;
+            }
             ThemeKey::Software(index) if self.user_themes.is_modified(index) => {
                 return self.restore_original_theme(index);
             }
@@ -711,6 +965,12 @@ impl AppState {
     /// content is reused, and a software theme it equals is the default
     /// itself): the default lives on this machine, not in a file.
     pub(super) fn set_default_theme_by_key(&mut self, key: Option<ThemeKey>) {
+        if let Some(variant @ ThemeKey::Variant(_)) = key {
+            self.with_materialised(variant, |state, file| {
+                state.set_default_theme_by_key(Some(file));
+            });
+            return;
+        }
         let key = match key {
             Some(ThemeKey::File(id)) => match self.library_key_for_file_theme(id) {
                 Some(found) => Some(found),
@@ -722,7 +982,7 @@ impl AppState {
             None => None,
             Some(ThemeKey::Software(index)) => Some(ThemeRef::Builtin(index)),
             Some(ThemeKey::User(id)) => Some(ThemeRef::User(id)),
-            Some(ThemeKey::File(_)) => return,
+            Some(ThemeKey::File(_) | ThemeKey::Variant(_)) => return,
         };
         let name = key.and_then(|key| self.theme_by_key(key)).map(|t| t.name);
         match self.set_new_graph_theme(reference) {
@@ -869,8 +1129,11 @@ impl AppState {
         let Some(first) = graphs.first().copied() else {
             return;
         };
+        self.sync_variants();
         let items = self.theme_items();
-        let own = self.graph_theme(first).map(|link| link.key);
+        let own = self
+            .graph_variant(first)
+            .or_else(|| self.graph_theme(first).map(|link| link.key));
         let selected = own
             .filter(|key| items.iter().any(|item| item.key == *key))
             .or_else(|| self.default_theme_key())
@@ -930,6 +1193,9 @@ impl AppState {
     /// How many graphs follow the theme `key` (a library theme counts the
     /// graphs that follow the copy of that name in the file).
     pub fn theme_graph_count(&self, key: ThemeKey) -> usize {
+        if let ThemeKey::Variant(fingerprint) = key {
+            return self.variant_graphs(fingerprint).len();
+        }
         let Some(theme) = self.theme_by_key(key) else {
             return 0;
         };
@@ -957,6 +1223,10 @@ impl AppState {
     /// True when `key` is the theme the graph follows, or a library theme of
     /// the same name as the file theme it follows (the green mark).
     pub fn is_graph_theme(&self, graph: NodeId, key: ThemeKey) -> bool {
+        // A graph with a look of its own: that look is its theme.
+        if let Some(variant) = self.graph_variant(graph) {
+            return key == variant;
+        }
         let Some(link) = self.graph_theme(graph) else {
             return false;
         };
@@ -1112,6 +1382,7 @@ impl AppState {
             library.clone()
         };
         let delete = match key {
+            ThemeKey::Variant(_) => Some(tr!("themes-delete-variant")),
             ThemeKey::Software(_) if !edited => Some(tr!("themes-delete-software")),
             ThemeKey::Software(_) => None,
             _ => library,

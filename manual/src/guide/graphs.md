@@ -412,6 +412,10 @@ Clicking a tile only selects it. Click **Apply to 2 graphs** (the number is the 
 
 Under the preview, the buttons act on the selected theme: **Set as Default** (new graphs start with it), **Save Graph as Theme…**, **Rename…**, **Delete** and **Restore original**. A button that cannot act is greyed out, and a bubble on it says why. A theme of **In this file** is deleted at once (**Ctrl+Z** takes it back) and the graphs that followed it read « No theme ». A theme of **User** is not part of the project, so StokesForge asks first. A default theme keeps its name and cannot be deleted; once you edited it, **Restore original** gives the shipped one back.
 
+### A look you made by hand
+
+A graph whose look differs from the theme it follows (you changed its background, say) has that look listed under **In this file**, named after the theme and a number (**Dark 2**), or **<Graph> look** for a graph that follows no theme. Graphs with exactly the same look share one entry. **Apply Theme…** and the **Theme** tab open with it selected (green dot and frame), so pressing **Apply** or **OK** without touching anything changes nothing. The entry is only a listing: it becomes a real theme of the file, in one step you can undo with **Ctrl+Z**, when you apply it to another graph, rename it, save over it or set it as default. It disappears when no graph has that look any more, for example after **Revert to** the theme.
+
 ### Keep a theme
 
 Choose **Save Graph as Theme…** in the window above, in the **Theme** tab, or **Graph ▸ Save Theme As…**. Type a name, tick the parts to keep (**Curves** is not ticked to start with), then **Save**.

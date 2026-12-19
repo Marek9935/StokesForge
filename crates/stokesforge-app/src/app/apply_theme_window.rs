@@ -214,6 +214,7 @@ fn theme_block(
             ThemeKey::File(_) => tr!("themes-delete-file"),
             ThemeKey::User(_) => tr!("themes-delete-user"),
             ThemeKey::Software(_) => tr!("themes-delete-software"),
+            ThemeKey::Variant(_) => tr!("themes-delete-variant"),
         };
         let red = ui.visuals().error_fg_color;
         if ui
