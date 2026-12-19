@@ -368,7 +368,7 @@ Book*; a dimensionless quantity (absorbance) carries no unit. Axis title:
 | Reconvolution | Reconvolution | Fit a model convolved with the instrument response | — | D |
 | Deconvolution | Déconvolution | Recover the signal before the instrument response | — | D |
 | Residuals | Résidus | Difference between the data and the fit | Erreurs | I |
-| Columns (list) | Colonnes | Heading of the list of the Output block of the analysis window (#631, `analysis-columns-title`): one row per kind of column the method writes (Fit, Residuals, Peaks, Exponentials, Background, Sum of peaks, Baseline, Cumulative integral, Normalized integral), the main curve ticked and greyed | Outputs, Sorties | D |
+| Result columns (list) | Colonnes de résultat | Row label of the list of the Output block of the analysis window (#631, `analysis-columns-title`): one row per kind of column the method writes (Fit, Residuals, Peaks, Exponentials, Background, Sum of peaks, Baseline, Cumulative integral, Normalized integral), the main curve ticked and greyed | Outputs, Sorties | D |
 | Fitted | Ajusté | Value of the fitted model | Fitté | D |
 | Std. error | Erreur type | Uncertainty of a fitted parameter | Écart-type, Sigma | I |
 | Prominence | Proéminence | Height of a peak above its surroundings | Saillance | D |

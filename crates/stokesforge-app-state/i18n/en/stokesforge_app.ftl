@@ -3466,7 +3466,7 @@ disabled-analysis-new-workbook-replace = Replacing original data writes no new c
 disabled-analysis-new-workbook-no-column = This calculation writes no column.
 
 # Analysis: the Columns list of the Output block (#631)
-analysis-columns-title = Columns
+analysis-columns-title = Result columns
 analysis-columns-main-tip = This column is always written
 analysis-column-fit = Fit
 analysis-column-corrected = Corrected curve

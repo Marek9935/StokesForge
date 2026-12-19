@@ -3465,7 +3465,7 @@ disabled-analysis-new-workbook-replace = Remplacer les données originales n'éc
 disabled-analysis-new-workbook-no-column = Ce calcul n'écrit aucune colonne.
 
 # Analysis: the Columns list of the Output block (#631)
-analysis-columns-title = Colonnes
+analysis-columns-title = Colonnes de résultat
 analysis-columns-main-tip = Cette colonne est toujours écrite
 analysis-column-fit = Ajustement
 analysis-column-corrected = Courbe corrigée
