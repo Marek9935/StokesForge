@@ -1060,7 +1060,7 @@ fn output_block(
         return;
     }
     destination_block(rows, id, form, tree);
-    columns_list(rows, id, form);
+    columns_list(rows, form);
     if form.editing.is_none() && !graphs.is_empty() {
         graph_target(rows, id, form, graphs);
     }
@@ -1081,62 +1081,47 @@ fn output_block(
     }
 }
 
-/// The **Columns** list (#631): one row per family of output column the method
-/// can write, a checkbox each, as an aligned striped table (the look of the
-/// parameters table). The main curve is ticked and greyed: it is always written.
-fn columns_list(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm) {
+/// The **Columns** row (#631): one checkbox per family of output column the
+/// method can write, one under the other in the fields column, labelled
+/// "Columns" like any form row. The main curve is ticked and greyed: it is
+/// always written.
+fn columns_list(rows: &mut Form<'_>, form: &mut AnalysisForm) {
     let items = form.output_rows();
     let mut changed = Vec::new();
-    egui::Grid::new(id.with("columns"))
-        .num_columns(2)
-        .striped(true)
-        .show(rows.ui(), |ui| {
-            ui.label("");
-            ui.label(crate::theme::table_header(tr!("analysis-columns-title")));
-            ui.end_row();
+    rows.row(tr!("analysis-columns-title"), |ui| {
+        ui.vertical(|ui| {
             for item in &items {
                 let mut on = item.checked;
-                let mut toggled = false;
                 if item.locked {
-                    // The main curve: always written, ticked and greyed.
-                    ui.add_enabled(false, egui::Checkbox::new(&mut on, ""))
+                    ui.add_enabled(false, egui::Checkbox::new(&mut on, &item.label))
                         .on_disabled_hover_text(tr!("analysis-columns-main-tip"));
-                    ui.add_enabled(false, egui::Label::new(&item.label))
-                        .on_disabled_hover_text(tr!("analysis-columns-main-tip"));
-                } else {
-                    let tip = match item.id {
-                        OutputRowId::Peaks => Some(tr!("analysis-column-peaks", "hint")),
-                        OutputRowId::Exponentials => {
-                            Some(tr!("analysis-column-exponentials", "hint"))
-                        }
-                        _ => None,
-                    };
-                    let hover = |response: egui::Response| match &tip {
-                        Some(tip) => response.on_hover_text(tip),
-                        None => response,
-                    };
-                    toggled = hover(ui.checkbox(&mut on, "")).changed();
-                    let label = ui.add(egui::Label::new(&item.label).sense(egui::Sense::click()));
-                    if hover(label).clicked() {
-                        on = !on;
-                        toggled = true;
-                    }
+                    continue;
                 }
-                if toggled {
+                let tip = match item.id {
+                    OutputRowId::Peaks => Some(tr!("analysis-column-peaks", "hint")),
+                    OutputRowId::Exponentials => Some(tr!("analysis-column-exponentials", "hint")),
+                    _ => None,
+                };
+                let response = ui.checkbox(&mut on, &item.label);
+                let response = match tip {
+                    Some(tip) => response.on_hover_text(tip),
+                    None => response,
+                };
+                if response.changed() {
                     changed.push((item.id, on));
                 }
-                ui.end_row();
             }
         });
+    });
     for (row, on) in changed {
         form.set_output_row(row, on);
     }
 }
 
-/// Where the new columns go (#631): after the source Y, or into a new
-/// workbook, with one box per input column to copy next to the result (the X
-/// is always copied). An existing calculation keeps its destination, which is
-/// shown greyed.
+/// Where the new columns go (#631), in a "Write to" row: next to the source
+/// column, or into a new workbook, then a "Copy" row with one box per input
+/// column to copy next to the result (the X is always copied). An existing
+/// calculation keeps its destination, which is shown greyed.
 fn destination_block(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: &Tree) {
     let disabled = form.new_workbook_disabled();
     if let Some(calc) = form.editing.and_then(|e| tree.calculation(e)) {
@@ -1145,7 +1130,7 @@ fn destination_block(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm,
         form.new_workbook = false;
     }
     let after_disabled = form.editing.and(disabled.clone());
-    rows.field(|ui| {
+    rows.row(tr!("analysis-output-destination"), |ui| {
         choice(
             ui,
             id.with("destination"),
@@ -1160,21 +1145,33 @@ fn destination_block(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm,
     if !form.wants_new_workbook() {
         return;
     }
-    rows.note_dimmed(tr!("analysis-output-workbook-hint"));
-    for (column, kind) in form.input_candidates() {
-        let name = column_label(tree, column);
-        let label = match kind {
-            InputKind::Source => tr!("analysis-output-copy-source", column = name),
-            InputKind::Error => tr!("analysis-output-copy-error", column = name),
-            InputKind::Reference => tr!("analysis-output-copy-reference", column = name),
-        };
-        let mut on = form.copy_inputs.contains(&column);
-        if rows.checkbox(&mut on, label, None) {
-            if on {
-                form.copy_inputs.insert(column);
-            } else {
-                form.copy_inputs.remove(&column);
+    rows.note(tr!("analysis-output-workbook-hint"));
+    let candidates = form.input_candidates();
+    if candidates.is_empty() {
+        return;
+    }
+    let mut toggled = Vec::new();
+    rows.row(tr!("analysis-output-copy"), |ui| {
+        ui.vertical(|ui| {
+            for (column, kind) in candidates {
+                let name = column_label(tree, column);
+                let label = match kind {
+                    InputKind::Source => tr!("analysis-output-copy-source", column = name),
+                    InputKind::Error => tr!("analysis-output-copy-error", column = name),
+                    InputKind::Reference => tr!("analysis-output-copy-reference", column = name),
+                };
+                let mut on = form.copy_inputs.contains(&column);
+                if ui.checkbox(&mut on, label).changed() {
+                    toggled.push((column, on));
+                }
             }
+        });
+    });
+    for (column, on) in toggled {
+        if on {
+            form.copy_inputs.insert(column);
+        } else {
+            form.copy_inputs.remove(&column);
         }
     }
 }

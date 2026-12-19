@@ -3452,12 +3452,14 @@ analysis-input-range = Plage : de { $from } à { $to }
 analysis-results-zone = Résultats
 
 # Analyse : destination des nouvelles colonnes (#631)
-analysis-output-after-source = Après la source
+analysis-output-destination = Écrire
+analysis-output-copy = Copier
+analysis-output-after-source = À côté de la colonne source
 analysis-output-new-workbook = Nouveau classeur
 analysis-output-workbook-hint = Le résultat va dans un nouveau classeur, à côté de sa colonne X. Les copies suivent leur source.
-analysis-output-copy-source = Copier { $column }
-analysis-output-copy-error = Copier { $column } (erreurs)
-analysis-output-copy-reference = Copier { $column } avec son X
+analysis-output-copy-source = { $column }
+analysis-output-copy-error = { $column } (erreurs)
+analysis-output-copy-reference = { $column } avec son X
 disabled-analysis-new-workbook-edit = La destination d'un calcul existant ne peut pas changer.
 disabled-analysis-new-workbook-replace = Remplacer les données originales n'écrit aucune nouvelle colonne.
 disabled-analysis-new-workbook-no-column = Ce calcul n'écrit aucune colonne.

@@ -3453,12 +3453,14 @@ analysis-input-range = Range: { $from } to { $to }
 analysis-results-zone = Results
 
 # Analysis: destination of the new columns (#631)
-analysis-output-after-source = After the source
+analysis-output-destination = Write to
+analysis-output-copy = Copy
+analysis-output-after-source = Next to the source column
 analysis-output-new-workbook = New workbook
 analysis-output-workbook-hint = The result goes into a new workbook, next to its X column. The copies follow their source.
-analysis-output-copy-source = Copy { $column }
-analysis-output-copy-error = Copy { $column } (errors)
-analysis-output-copy-reference = Copy { $column } with its X
+analysis-output-copy-source = { $column }
+analysis-output-copy-error = { $column } (errors)
+analysis-output-copy-reference = { $column } with its X
 disabled-analysis-new-workbook-edit = The destination of an existing calculation cannot change.
 disabled-analysis-new-workbook-replace = Replacing original data writes no new column.
 disabled-analysis-new-workbook-no-column = This calculation writes no column.

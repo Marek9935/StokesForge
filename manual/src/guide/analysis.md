@@ -113,7 +113,8 @@ A value keeps at most 6 significant digits, and its uncertainty is rounded to th
 | Setting | Effect |
 |---|---|
 | **New column** / **Replace original data** | Corrections and smoothing only. See [Replacing the original data](#replacing-the-original-data). |
-| **After the source** / **New workbook** | Where the new columns go: right after the source Y (default), or into a new workbook. See [Where the results go](#where-the-results-go). Not offered with **Replace original data**, for a calculation that writes no column, nor when editing a calculation. |
+| **Write to**: **Next to the source column** / **New workbook** | Where the new columns go: right after the source Y (default), or into a new workbook. See [Where the results go](#where-the-results-go). Not offered with **Replace original data**, for a calculation that writes no column, nor when editing a calculation. |
+| **Copy** | With **New workbook** only: one checkbox per input column (the source Y, its error column, the instrument response with its X) to copy next to the result. The copies follow their source. |
 | **Columns** | Which columns the method writes, one checkbox per kind of column. See [Choosing the columns](#choosing-the-columns). Not shown with **Replace original data**. |
 | **Add to graph** | Plots the new columns on the graph that shows the curve, in the same undo step. Only shown when a graph plots the curve. If several graphs plot it, a list lets you choose. |
 | **Recalculate automatically** | Recalculates the columns whenever the source data change. When off, the columns are marked out of date instead. |
@@ -140,7 +141,7 @@ Result columns are inserted in the same sheet, right after the Y column they com
 
 #### Choosing the columns
 
-The **Columns** list of the Output block has one row per kind of column the method can write, each with a checkbox: **Fit**, **Residuals**, **Peaks** (one column per peak), **Exponentials** (one column per exponential), **Background**, **Sum of peaks**, **Baseline**, **Cumulative integral** and **Normalized integral**. It is the same list for both destinations, after the source or in a new workbook, and it is the only place where these choices are made. The main curve of a method (the fit, the corrected curve, the smoothed curve, the deconvolved curve) is always written: its row is ticked and greyed. Editing a calculation shows the columns it writes; unticking a row removes its columns, ticking one adds them after the existing ones. A recalculation never adds a column.
+The **Columns** list of the Output block has one row per kind of column the method can write, each with a checkbox: **Fit**, **Residuals**, **Peaks** (one column per peak), **Exponentials** (one column per exponential), **Background**, **Sum of peaks**, **Baseline**, **Cumulative integral** and **Normalized integral**. It is the same list for both destinations, next to the source column or in a new workbook, and it is the only place where these choices are made. The main curve of a method (the fit, the corrected curve, the smoothed curve, the deconvolved curve) is always written: its row is ticked and greyed. Editing a calculation shows the columns it writes; unticking a row removes its columns, ticking one adds them after the existing ones. A recalculation never adds a column.
 
 #### Writing into a new workbook
 
