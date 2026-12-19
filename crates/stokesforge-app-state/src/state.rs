@@ -158,9 +158,6 @@ pub use origin_import::{
 };
 pub use stokesforge_importer::{OriginColumnKey, OriginWhere};
 
-/// How long a command waits for the formula recalculation it started to
-/// finish before handing control back to the interface (#239): a recalculation
-/// shorter than that stays invisible and synchronous.
 /// What a graph sent to Word or PowerPoint (Copy Graph, the embedded object)
 /// asks of the export: the invisible hit rectangle behind a graph without a
 /// background colour, so that the picture is selected by a click anywhere
@@ -173,6 +170,9 @@ pub(crate) const OFFICE_EXPORT: stokesforge_render_svg::ExportOptions =
 const FILE_EXPORT: stokesforge_render_svg::ExportOptions =
     stokesforge_render_svg::ExportOptions { hit_area: false };
 
+/// How long a command waits for the formula recalculation it started to
+/// finish before handing control back to the interface (#239): a recalculation
+/// shorter than that stays invisible and synchronous.
 const RECALC_WAIT: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// Why the type of a column cannot change (#431).
