@@ -1664,7 +1664,10 @@ fn the_first_open_question_lists_what_the_file_installs() {
 #[test]
 fn a_picked_interpreter_is_remembered_per_file_and_used_by_the_next_start() {
     let mut fx = fixture();
-    let python = Path::new("/opt/py/bin/python3");
+    // Absolute on every platform: `/opt/...` has no drive, so Windows calls it
+    // relative (#652).
+    let python = fx.dir.path().join("py").join("bin").join("python3");
+    let python = python.as_path();
     // Absolute path only.
     let refused = fx
         .state

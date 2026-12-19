@@ -53,7 +53,7 @@ fi
 WORK="$(mktemp -d "$VENDOR_DIR/.extract.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 if [[ "$EXT" == "zip" ]]; then
-    python3 -I -m zipfile -e "$ARCHIVE" "$WORK"
+    python3 -I -m zipfile -e "$(python_path "$ARCHIVE")" "$(python_path "$WORK")"
     SRC="$WORK/$BIN"
 else
     tar -xzf "$ARCHIVE" -C "$WORK"
