@@ -31,7 +31,8 @@ use stokesforge_persistence::{
     load_with_report, save_with_geometries, ViewTables, WindowGeometry, WindowMode, WindowView,
 };
 use stokesforge_plot::{
-    ColorUsage, GraphTheme, PanelSpec, PlotSpec, PlotType, SavedColors, SeriesSpec, THEMES,
+    ColorUsage, CurveColorSource, GraphTheme, PanelSpec, PlotSpec, PlotType, SavedColors,
+    SeriesSpec, ThemePart, ThemeParts, THEMES,
 };
 
 fn witnesses_dir() -> PathBuf {
@@ -399,13 +400,29 @@ fn witness_project() -> (Project, ViewTables) {
     // of colours only, in an order that is not the alphabetical one.
     project
         .set_project_themes(vec![
-            GraphTheme::capture(
+            GraphTheme::capture_with_parts(
                 "Zeta thesis",
                 &common::as_read_back(non_trivial_spec(x, y1, y2)),
+                ThemeParts::of(&[ThemePart::Colours, ThemePart::Curves, ThemePart::Size]),
             ),
             GraphTheme::from_colors("Dark copy", &THEMES[1]),
         ])
         .expect("project themes");
+
+    // The graph Fig1 follows the first of them (#635): the link is the id the
+    // project allocated to the theme.
+    let zeta = project.tree().project_themes()[0].id.expect("theme id");
+    let fig1 = project
+        .tree()
+        .child_by_name(root, "Fig1")
+        .expect("read")
+        .expect("Fig1");
+    let mut followed = match project.tree().node(fig1).expect("node").kind() {
+        stokesforge_core::NodeKind::Graph { spec, .. } => spec.clone(),
+        other => panic!("expected a graph, got {other:?}"),
+    };
+    followed.theme = Some(zeta);
+    project.set_plot_spec(fig1, followed).expect("link set");
 
     // Script Settings (#548): a raw TOML text kept as written, CRLF and
     // Unicode included.
@@ -507,6 +524,87 @@ fn a_file_written_before_the_project_themes_reads_back_without_any() {
         .map(|theme| theme.name.as_str())
         .collect();
     assert_eq!(names, ["Zeta thesis", "Dark copy"]);
+}
+
+/// The V1 witness as it was before the theme parts (#635): its themes carry no
+/// parts and no id, its graphs no theme link and its series no colour source.
+/// It reads back clean with the legacy rules: a captured theme sets everything
+/// but the curves, a colours-only one sets Colours, every theme gets an id
+/// (distinct), no graph follows a theme, and a curve is Automatic exactly when
+/// its colour is the palette colour of its rank.
+#[test]
+fn a_file_written_before_the_theme_parts_reads_back_with_the_legacy_rules() {
+    let path = witnesses_dir()
+        .join("v1-before-theme-parts")
+        .join("project.stf");
+    let (read_back, _, report) = load_with_report(&path).expect("the old witness reads back");
+    assert!(report.is_clean(), "{report:?}");
+    let themes = read_back.tree().project_themes();
+    assert_eq!(themes[0].name, "Zeta thesis");
+    assert_eq!(themes[0].parts, ThemeParts::LEGACY_FULL);
+    assert_eq!(themes[1].parts, ThemeParts::only(ThemePart::Colours));
+    let ids: Vec<_> = themes.iter().map(|theme| theme.id).collect();
+    assert!(
+        ids.iter().all(Option::is_some) && ids[0] != ids[1],
+        "{ids:?}"
+    );
+    // The allocator resumes beyond them (invariant 7).
+    let highest = ids.iter().flatten().map(|id| id.raw()).max().expect("ids");
+    assert!(read_back.next_id_hint() > highest);
+    let mut series_seen = 0;
+    for (_, node) in read_back.tree().iter() {
+        if let stokesforge_core::NodeKind::Graph { spec, .. } = node.kind() {
+            assert_eq!(spec.theme, None);
+            for panel in spec.panels.iter() {
+                for (rank, series) in panel.series.iter().enumerate() {
+                    series_seen += 1;
+                    let automatic = series
+                        .line
+                        .color
+                        .eq_ignore_ascii_case(stokesforge_plot::palette_color(rank));
+                    let expected = if automatic {
+                        CurveColorSource::Automatic
+                    } else {
+                        CurveColorSource::Picked
+                    };
+                    assert_eq!(series.color_source, expected, "rank {rank}");
+                }
+            }
+        }
+    }
+    assert!(series_seen > 0);
+}
+
+/// The current witness carries the new fields: parts, ids, the link of the
+/// graph Fig1 to the first theme, and a colour source of each kind.
+#[test]
+fn the_current_witness_carries_the_theme_parts_the_link_and_the_colour_sources() {
+    let (current, _, _) = load_with_report(&v1_file()).expect("current witness");
+    let themes = current.tree().project_themes();
+    assert_eq!(
+        themes[0].parts,
+        ThemeParts::of(&[ThemePart::Colours, ThemePart::Curves, ThemePart::Size])
+    );
+    assert_eq!(themes[1].parts, ThemeParts::only(ThemePart::Colours));
+    let root = current.root();
+    let fig1 = current
+        .tree()
+        .child_by_name(root, "Fig1")
+        .expect("read")
+        .expect("Fig1");
+    let spec = match current.tree().node(fig1).expect("node").kind() {
+        stokesforge_core::NodeKind::Graph { spec, .. } => spec.clone(),
+        other => panic!("expected a graph, got {other:?}"),
+    };
+    assert_eq!(spec.theme, themes[0].id);
+    assert!(spec.theme.is_some());
+    let sources: Vec<CurveColorSource> = spec
+        .panels
+        .iter()
+        .flat_map(|panel| panel.series.iter().map(|series| series.color_source))
+        .collect();
+    assert!(sources.contains(&CurveColorSource::Picked));
+    assert!(sources.contains(&CurveColorSource::FromTheme));
 }
 
 /// The V1 witness as it was before the column source was removed (#633): its

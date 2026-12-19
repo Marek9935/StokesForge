@@ -164,6 +164,14 @@ impl Project {
                     })
                     .map(|id| id.raw()),
             )
+            // The ids of the project themes (#635): never reissued, so a graph
+            // link left dangling can never name another theme (invariant 7).
+            .chain(
+                tree.project_themes()
+                    .iter()
+                    .filter_map(|theme| theme.id)
+                    .map(|id| id.raw()),
+            )
             .max()
             .unwrap_or(0);
         // A7 — the column version counter is not yet persisted
@@ -179,12 +187,43 @@ impl Project {
             .map(Column::version)
             .max()
             .unwrap_or(0);
-        Self {
+        let mut project = Self {
             ids: IdAllocator::resume(next_id_hint, highest),
             tree,
             identity: Arc::new(()),
             column_version_counter: highest_version + 1,
+        };
+        project.give_loaded_themes_ids();
+        project
+    }
+
+    /// The themes of a file written before themes had ids (#635), or one that
+    /// repeats an id, get a fresh id each (invariant 10: the file opens). The
+    /// first theme to carry an id keeps it.
+    fn give_loaded_themes_ids(&mut self) {
+        let themes = self.tree.project_themes();
+        let missing = |i: usize| {
+            themes[i].id.is_none_or(|id| id.raw() == 0)
+                || themes[..i].iter().any(|other| other.id == themes[i].id)
+        };
+        if !(0..themes.len()).any(missing) {
+            return;
         }
+        let mut fixed = themes.to_vec();
+        for i in 0..fixed.len() {
+            let repeated = fixed[i].id.is_none_or(|id| id.raw() == 0)
+                || fixed[..i].iter().any(|o| o.id == fixed[i].id);
+            if repeated {
+                // Only an exhausted allocator (an id at the top of `u64`) can
+                // hand out an id another theme holds: that theme stays without.
+                fixed[i].id = self
+                    .ids
+                    .next()
+                    .ok()
+                    .filter(|id| !fixed.iter().any(|theme| theme.id == Some(*id)));
+            }
+        }
+        *Arc::make_mut(&mut self.tree).project_themes_mut() = fixed;
     }
 
     /// `pub(crate)` access to the tree, for the crate modules that write
@@ -1047,15 +1086,59 @@ impl Project {
     }
 
     /// Replaces the graph themes saved in the project, and returns the
-    /// previous ones (#540). Refused, nothing written, when a name is empty
+    /// previous list with the list as stored, **ids included**, so a history
+    /// entry can replay it (#540, #635).
+    ///
+    /// Every theme without an id gets a fresh one from the allocator
+    /// (invariant 7): the id is what a graph's [`stokesforge_plot::PlotSpec::theme`]
+    /// names, and it is never reused. A theme that comes with an id keeps it
+    /// only if the allocator issued it (a replay of a list this project
+    /// stored, an undo); an id it never issued (another project's, a
+    /// hostile value) is replaced by a fresh one.
+    ///
+    /// Refused, nothing written and no id consumed, when a name is empty
     /// ([`CoreError::InvalidName`]), longer than
     /// [`stokesforge_plot::MAX_THEME_NAME_CHARS`], or taken twice with the case
-    /// ignored ([`CoreError::DuplicateName`]), or when the list is longer than
+    /// ignored ([`CoreError::DuplicateName`]), when an id is taken twice
+    /// ([`CoreError::Structure`]), or when the list is longer than
     /// [`stokesforge_plot::MAX_THEMES`] ([`CoreError::Structure`]).
-    pub fn set_project_themes(&mut self, themes: Vec<GraphTheme>) -> CoreResult<Vec<GraphTheme>> {
+    pub fn set_project_themes(
+        &mut self,
+        mut themes: Vec<GraphTheme>,
+    ) -> CoreResult<(Vec<GraphTheme>, Vec<GraphTheme>)> {
         check_theme_list(&themes)?;
+        self.give_theme_ids(&mut themes)?;
         let tree = Arc::make_mut(&mut self.tree);
-        Ok(std::mem::replace(tree.project_themes_mut(), themes))
+        let before = std::mem::replace(tree.project_themes_mut(), themes.clone());
+        Ok((before, themes))
+    }
+
+    /// Gives an id to every theme of `themes` that has none (or none the
+    /// allocator issued). Fails, with no theme changed and the allocator
+    /// intact, on an id used twice.
+    fn give_theme_ids(&mut self, themes: &mut [GraphTheme]) -> CoreResult<()> {
+        let issued = self.ids.peek();
+        let usable = |id: Option<NodeId>| id.filter(|id| id.raw() != 0 && id.raw() < issued);
+        let mut seen: Vec<NodeId> = Vec::new();
+        for theme in themes.iter() {
+            if let Some(id) = usable(theme.id) {
+                if seen.contains(&id) {
+                    return Err(CoreError::Structure(format!(
+                        "theme id {} used twice",
+                        id.raw()
+                    )));
+                }
+                seen.push(id);
+            }
+        }
+        let mut fresh = self.ids.clone();
+        for theme in themes.iter_mut() {
+            if usable(theme.id).is_none() {
+                theme.id = Some(fresh.next()?);
+            }
+        }
+        self.ids = fresh;
+        Ok(())
     }
 
     /// Puts `folder` in manual order (`true`: the Project Manager shows its

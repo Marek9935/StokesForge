@@ -1103,6 +1103,106 @@ fn b3_hostile_project_themes() {
     assert_eq!(names.len(), stokesforge_plot::MAX_THEMES);
 }
 
+/// #635: the parts, the id and the link of a theme are data anyone can forge.
+/// Unknown or oversized parts bits are masked, a repeated or zero id is given
+/// a fresh one, a graph link to a theme the file does not hold opens as no
+/// theme, and the file opens. Witness: the bits read unmasked, or the repeated
+/// id kept, shows in the asserts.
+#[test]
+fn b3_hostile_theme_parts_ids_and_links() {
+    use stokesforge_persistence::load_with_report;
+
+    #[derive(Serialize)]
+    struct ThemeRec {
+        name: String,
+        colors_only: bool,
+        parts: u64,
+        id: u64,
+        style: PlotSpecRecord,
+    }
+    #[derive(Serialize)]
+    struct FileBodyThemes {
+        root: u64,
+        next_id_hint: u64,
+        nodes: Vec<NodeRecord>,
+        project_themes: Vec<rmpv::Value>,
+    }
+    let record = |name: &str, parts: u64, id: u64| {
+        let rec = ThemeRec {
+            name: name.into(),
+            colors_only: false,
+            parts,
+            id,
+            style: PlotSpecRecord {
+                panels: vec![PanelSpecRecord::default()],
+                ..Default::default()
+            },
+        };
+        rmp_serde::from_slice::<rmpv::Value>(&rmp_serde::to_vec_named(&rec).unwrap()).unwrap()
+    };
+    let body = FileBodyThemes {
+        root: 1,
+        next_id_hint: 2,
+        nodes: vec![folder(1, "R", None, vec![])],
+        project_themes: vec![
+            record("Huge bits", u64::MAX, 7),
+            record("Same id", 2, 7),
+            record("Zero id", 0x100, 0),
+            record("Big id", 63, u64::MAX - 100),
+        ],
+    };
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("hostile-themes.stf");
+    let mut f = std::fs::File::create(&path).unwrap();
+    f.write_all(b"STKF").unwrap();
+    f.write_all(&1u32.to_le_bytes()).unwrap();
+    f.write_all(&rmp_serde::to_vec_named(&body).unwrap())
+        .unwrap();
+    drop(f);
+    let (project, _, _) = load_with_report(&path).expect("hostile parts do not fail the file");
+    let themes = project.tree().project_themes();
+    assert_eq!(themes.len(), 4);
+    assert_eq!(themes[0].parts, stokesforge_plot::ThemeParts::ALL);
+    assert_eq!(
+        themes[1].parts,
+        stokesforge_plot::ThemeParts::only(stokesforge_plot::ThemePart::Fonts)
+    );
+    assert_eq!(themes[2].parts, stokesforge_plot::ThemeParts::NONE);
+    let ids: Vec<u64> = themes.iter().map(|t| t.id.expect("an id").raw()).collect();
+    assert_eq!(ids[0], 7, "the first carrier keeps its id");
+    assert!(ids[1] != 7 && ids[2] != 0);
+    for (i, id) in ids.iter().enumerate() {
+        assert_eq!(ids.iter().filter(|other| *other == id).count(), 1, "{i}");
+    }
+}
+
+/// #635: a graph whose link names a theme the project does not hold opens, and
+/// the link reads as no theme (nothing carries the id).
+#[test]
+fn b3_a_dangling_theme_link_opens_as_no_theme() {
+    let mut project = stokesforge_core::Project::new("P").unwrap();
+    let root = project.root();
+    let mut spec = stokesforge_plot::PlotSpec::empty("G");
+    spec.theme = Some(stokesforge_core::NodeId::from_raw(987_654));
+    let graph = project.add_graph(root, Some("G"), spec).unwrap();
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("dangling.stf");
+    stokesforge_persistence::save(&project, &path).unwrap();
+    let loaded = stokesforge_persistence::load(&path).expect("a dangling link does not fail");
+    let link = match loaded.tree().node(graph).unwrap().kind() {
+        stokesforge_core::NodeKind::Graph { spec, .. } => spec.theme,
+        other => panic!("expected a graph, got {other:?}"),
+    };
+    let held = |id| {
+        loaded
+            .tree()
+            .project_themes()
+            .iter()
+            .any(|theme| theme.id == Some(id))
+    };
+    assert!(link.is_some_and(|id| !held(id)), "no theme carries the id");
+}
+
 fn wrong_style() -> std::collections::BTreeMap<&'static str, rmpv::Value> {
     [
         ("name", rmpv::Value::from("Wrong style")),

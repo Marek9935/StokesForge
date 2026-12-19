@@ -3253,7 +3253,12 @@ fn set_project_themes_round_trip_one_step_per_change() {
             )
             .expect("themes set");
         assert_eq!(history.undo_label(), Some(&HistoryLabel::SetProjectThemes));
-        assert_eq!(f.project.tree().project_themes(), themes.as_slice());
+        let stored = f.project.tree().project_themes();
+        assert_eq!(stored.len(), themes.len());
+        for (stored, wanted) in stored.iter().zip(themes) {
+            assert_eq!((&stored.name, &stored.style), (&wanted.name, &wanted.style));
+            assert!(stored.id.is_some(), "the project gave the theme an id");
+        }
         states.push(snapshot(&f.project));
     }
     for expected in states.iter().rev().skip(1) {
@@ -3265,6 +3270,75 @@ fn set_project_themes_round_trip_one_step_per_change() {
         assert_eq!(history.redo(&mut f.project), Ok(true));
         assert_eq!(**f.project.tree(), **expected);
     }
+}
+
+/// #635: the ids the project allocates to the themes are part of the history
+/// entry: undo takes them back, redo puts the **same** ids again (a graph link
+/// that names one stays valid), and an id is never reissued. Witness: the entry
+/// storing the list as given (without ids) makes redo mint new ids.
+#[test]
+fn set_project_themes_redo_replays_the_allocated_ids() {
+    let mut f = fixture();
+    let mut history = History::new();
+    history
+        .execute(
+            &mut f.project,
+            Command::SetProjectThemes {
+                themes: vec![theme("A", "#111111"), theme("B", "#222222")],
+            },
+        )
+        .expect("themes set");
+    let first: Vec<_> = f.project.tree().project_themes().to_vec();
+    let ids: Vec<_> = first.iter().map(|t| t.id.expect("id")).collect();
+    assert_ne!(ids[0], ids[1]);
+    let first_state = snapshot(&f.project);
+
+    // Rename the first one (its id stays), then undo both, then redo both.
+    let mut renamed = first.clone();
+    renamed[0].name = "A2".into();
+    history
+        .execute(
+            &mut f.project,
+            Command::SetProjectThemes { themes: renamed },
+        )
+        .expect("renamed");
+    let renamed_ids: Vec<_> = f
+        .project
+        .tree()
+        .project_themes()
+        .iter()
+        .map(|t| t.id)
+        .collect();
+    assert_eq!(renamed_ids, [Some(ids[0]), Some(ids[1])]);
+
+    assert_eq!(history.undo(&mut f.project), Ok(true));
+    assert_eq!(**f.project.tree(), *first_state);
+    assert_eq!(history.undo(&mut f.project), Ok(true));
+    assert!(f.project.tree().project_themes().is_empty());
+
+    // Another theme stored in between would take the next id: redo must still
+    // give the first list its own.
+    assert_eq!(history.redo(&mut f.project), Ok(true));
+    let replayed: Vec<_> = f
+        .project
+        .tree()
+        .project_themes()
+        .iter()
+        .map(|t| t.id)
+        .collect();
+    assert_eq!(replayed, [Some(ids[0]), Some(ids[1])]);
+    assert_eq!(**f.project.tree(), *first_state);
+    assert_eq!(history.redo(&mut f.project), Ok(true));
+    assert_eq!(f.project.tree().project_themes()[0].name, "A2");
+
+    // A new theme after all that gets an id none of the replayed ones has.
+    let mut more = f.project.tree().project_themes().to_vec();
+    more.push(theme("C", "#333333"));
+    history
+        .execute(&mut f.project, Command::SetProjectThemes { themes: more })
+        .expect("third");
+    let third = f.project.tree().project_themes()[2].id.expect("id");
+    assert!(!ids.contains(&third));
 }
 
 /// #540: a name taken twice (case and outer spaces ignored), an empty name, a

@@ -214,6 +214,8 @@ pub enum DataDelta {
     },
     /// Replacing the graph themes saved in the project (#540) — a list of
     /// specs without data, `before`/`after` directly like the saved colors.
+    /// Both lists carry the theme ids the project allocated (#635), so a redo
+    /// replays the same ids.
     ProjectThemes {
         /// Themes before.
         before: Vec<GraphTheme>,
@@ -1563,12 +1565,11 @@ impl History {
                 })
             }
             Command::SetProjectThemes { themes } => {
-                let before = project.set_project_themes(themes.clone())?;
+                // The `after` list is the one the project stored, ids
+                // included: a redo replays it and mints no new id (#635).
+                let (before, after) = project.set_project_themes(themes)?;
                 Ok(Entry::Data {
-                    delta: Box::new(DataDelta::ProjectThemes {
-                        before,
-                        after: themes,
-                    }),
+                    delta: Box::new(DataDelta::ProjectThemes { before, after }),
                     label,
                 })
             }

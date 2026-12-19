@@ -1,5 +1,6 @@
 //! Graph themes as records (#540): a theme is stored exactly like a graph
-//! spec (`PlotSpecRecord`), with its name and its colours-only flag.
+//! spec (`PlotSpecRecord`), with its name, its colours-only flag, the parts it
+//! sets and its id (#635).
 //!
 //! Two uses share this codec: the `.stf` (`FileBody::project_themes`) and the
 //! user's themes on this machine (#539), which store the bytes of
@@ -10,7 +11,8 @@
 //! [`MAX_THEMES`]; a name is cut at [`MAX_THEME_NAME_CHARS`].
 
 use serde::{Deserialize, Serialize};
-use stokesforge_plot::{GraphTheme, MAX_THEME_NAME_CHARS};
+use stokesforge_core::NodeId;
+use stokesforge_plot::{GraphTheme, ThemePart, ThemeParts, MAX_THEME_NAME_CHARS};
 
 use crate::convert::{self, ConvertError};
 use crate::schema::PlotSpecRecord;
@@ -26,6 +28,17 @@ pub(crate) struct ThemeRecord {
     pub(crate) name: String,
     #[serde(default)]
     pub(crate) colors_only: bool,
+    /// What the theme sets (#635): the sum of the `ThemePart::bit` of its
+    /// parts. Absent from earlier files: `{Colours}` for a colours-only theme,
+    /// else Colours, Fonts, Axes, Legend and Size. A bit this reader does not
+    /// know is dropped. Always written by this version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) parts: Option<u64>,
+    /// The id the graphs' `theme` link names (#635), inside a project. Absent
+    /// for a theme outside a project and for an earlier file (the project
+    /// gives it one on opening).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) id: Option<u64>,
     pub(crate) style: PlotSpecRecord,
 }
 
@@ -40,6 +53,8 @@ pub(crate) fn theme_to_record(theme: &GraphTheme) -> ThemeRecord {
     ThemeRecord {
         name: theme.name.clone(),
         colors_only: theme.colors_only,
+        parts: Some(u64::from(theme.parts.bits())),
+        id: theme.id.map(NodeId::raw),
         style: convert::plot_spec_to_record(&theme.style),
     }
 }
@@ -52,10 +67,17 @@ pub(crate) fn record_to_theme(record: ThemeRecord) -> Result<GraphTheme, Convert
         .take(MAX_THEME_NAME_CHARS)
         .collect();
     let style = convert::record_to_plot_spec(record.style)?;
+    let parts = match record.parts {
+        Some(bits) => ThemeParts::from_bits(u8::try_from(bits & 0xff).unwrap_or(0)),
+        None if record.colors_only => ThemeParts::only(ThemePart::Colours),
+        None => ThemeParts::LEGACY_FULL,
+    };
     Ok(GraphTheme {
         name,
         style,
         colors_only: record.colors_only,
+        parts,
+        id: record.id.map(NodeId::from_raw),
     })
 }
 
@@ -231,5 +253,57 @@ mod tests {
             decode_themes(&encode_themes(&list).unwrap()).unwrap().len(),
             MAX_THEMES
         );
+    }
+
+    fn record_bytes(theme: &GraphTheme, edit: impl FnOnce(&mut ThemeRecord)) -> Vec<u8> {
+        let mut record = theme_to_record(theme);
+        edit(&mut record);
+        to_bytes(&record).unwrap()
+    }
+
+    #[test]
+    fn parts_and_id_round_trip() {
+        let mut theme = sample("Parts");
+        theme.parts = ThemeParts::of(&[ThemePart::Fonts, ThemePart::Curves]);
+        theme.id = Some(NodeId::from_raw(42));
+        let back = decode_theme(&encode_theme(&theme).unwrap()).unwrap();
+        assert_eq!(back, theme);
+        // A theme outside a project has no id and writes none.
+        let plain = sample("Plain");
+        assert_eq!(theme_to_record(&plain).id, None);
+        assert_eq!(
+            decode_theme(&encode_theme(&plain).unwrap()).unwrap().id,
+            None
+        );
+    }
+
+    /// #635 reading rules for a record written before the parts: a
+    /// colours-only theme sets Colours, a captured one everything but the
+    /// curves. Witness: defaulting both to every part.
+    #[test]
+    fn a_record_without_parts_reads_by_its_kind() {
+        let captured = sample("Captured");
+        let back = decode_theme(&record_bytes(&captured, |r| r.parts = None)).unwrap();
+        assert_eq!(back.parts, ThemeParts::LEGACY_FULL);
+        assert!(!back.parts.contains(ThemePart::Curves));
+        let colours = GraphTheme::from_colors("Dark", &THEMES[1]);
+        let back = decode_theme(&record_bytes(&colours, |r| r.parts = None)).unwrap();
+        assert_eq!(back.parts, ThemeParts::only(ThemePart::Colours));
+    }
+
+    /// Hostile bits (a part from the future, a number out of range) are
+    /// masked, never a failure.
+    #[test]
+    fn hostile_parts_bits_are_masked() {
+        let theme = sample("Bits");
+        for (stored, expected) in [
+            (0xffff_u64, ThemeParts::ALL),
+            (u64::MAX, ThemeParts::ALL),
+            (0x80, ThemeParts::NONE),
+            (0x100 | 2, ThemeParts::only(ThemePart::Fonts)),
+        ] {
+            let back = decode_theme(&record_bytes(&theme, |r| r.parts = Some(stored))).unwrap();
+            assert_eq!(back.parts, expected, "{stored:#x}");
+        }
     }
 }
