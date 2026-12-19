@@ -24,9 +24,9 @@ use crate::number_field::{number_field, NumberResponse};
 use crate::theme;
 use crate::theme::FieldWidth;
 use stokesforge_app_state::analysis::{
-    aux_by_path, aux_candidates, aux_field_text, aux_for, aux_refusal_text, kind_title,
-    series_label, AnalysisForm, BaselineShape, Category, DirectAlgorithm, Preset, SmoothAlgorithm,
-    SmoothUnit,
+    aux_by_path, aux_candidates, aux_field_text, aux_for, aux_refusal_text, column_label,
+    kind_title, series_label, AnalysisForm, BaselineShape, Category, DirectAlgorithm, InputKind,
+    OutputRowId, Preset, SmoothAlgorithm, SmoothUnit,
 };
 use stokesforge_app_state::quantities;
 use stokesforge_app_state::tr;
@@ -624,12 +624,6 @@ fn integrate_form(
             ],
         )
     });
-    rows.checkbox(
-        &mut i.cumulative,
-        tr!("analysis-integrate-cumulative"),
-        None,
-    );
-    rows.checkbox(&mut i.normalize, tr!("analysis-integrate-normalize"), None);
 }
 
 /// The name of a model in the dropdown.
@@ -774,7 +768,6 @@ fn fit_form(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: &T
             Some(tr!("analysis-fit-weighted", "hint")),
         );
     }
-    rows.checkbox(&mut f.residuals, tr!("analysis-fit-residuals"), None);
 }
 
 /// The table of the parameters of a fit: starting value, fixed, bounds and,
@@ -905,7 +898,6 @@ fn peaks_form(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: 
     rows.row(tr!("analysis-field-range"), |ui| {
         optional_range(ui, id.with("peaks-range"), &mut p.range, extent);
     });
-    rows.checkbox(&mut p.residuals, tr!("analysis-fit-residuals"), None);
 }
 
 fn reconv_form(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: &Tree) {
@@ -935,7 +927,6 @@ fn reconv_form(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree:
     rows.row(tr!("analysis-field-range"), |ui| {
         optional_range(ui, id.with("reconv-window"), &mut r.spec.window, extent);
     });
-    rows.checkbox(&mut r.residuals, tr!("analysis-fit-residuals"), None);
 }
 
 fn direct_form(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm) {
@@ -1068,29 +1059,12 @@ fn output_block(
         rows.note(tr!("analysis-output-replace-hint"));
         return;
     }
-    // The columns this family can write besides the main one.
-    match form.kind {
-        OperationKind::Baseline => {
-            rows.checkbox(
-                &mut form.setup.baseline.baseline_column,
-                tr!("analysis-output-baseline-column"),
-                None,
-            );
-        }
-        OperationKind::Peaks => {
-            rows.checkbox(
-                &mut form.setup.peaks.peak_columns,
-                tr!("analysis-output-peak-columns"),
-                None,
-            );
-            rows.checkbox(
-                &mut form.setup.peaks.sum_column,
-                tr!("analysis-output-sum-column"),
-                None,
-            );
-        }
-        _ => {}
-    }
+    // A section gap after each group of rows (where, which columns), so the
+    // options below do not read as part of the Columns list (trial 631-1).
+    destination_block(rows, id, form, tree);
+    rows.ui().add_space(theme::SPACE_SECTION);
+    columns_list(rows, form);
+    rows.ui().add_space(theme::SPACE_SECTION);
     if form.editing.is_none() && !graphs.is_empty() {
         graph_target(rows, id, form, graphs);
     }
@@ -1108,6 +1082,101 @@ fn output_block(
     );
     if !form.auto_recalc && form.series.len() > stokesforge_analysis::ops::HEAVY_BATCH {
         rows.note_dimmed(tr!("analysis-output-heavy"));
+    }
+}
+
+/// The **Columns** row (#631): one checkbox per family of output column the
+/// method can write, one under the other in the fields column, labelled
+/// "Columns" like any form row. The main curve is ticked and greyed: it is
+/// always written.
+fn columns_list(rows: &mut Form<'_>, form: &mut AnalysisForm) {
+    let items = form.output_rows();
+    let mut changed = Vec::new();
+    rows.row(tr!("analysis-columns-title"), |ui| {
+        ui.vertical(|ui| {
+            for item in &items {
+                let mut on = item.checked;
+                if item.locked {
+                    ui.add_enabled(false, egui::Checkbox::new(&mut on, &item.label))
+                        .on_disabled_hover_text(tr!("analysis-columns-main-tip"));
+                    continue;
+                }
+                let tip = match item.id {
+                    OutputRowId::Peaks => Some(tr!("analysis-column-peaks", "hint")),
+                    OutputRowId::Exponentials => Some(tr!("analysis-column-exponentials", "hint")),
+                    _ => None,
+                };
+                let response = ui.checkbox(&mut on, &item.label);
+                let response = match tip {
+                    Some(tip) => response.on_hover_text(tip),
+                    None => response,
+                };
+                if response.changed() {
+                    changed.push((item.id, on));
+                }
+            }
+        });
+    });
+    for (row, on) in changed {
+        form.set_output_row(row, on);
+    }
+}
+
+/// Where the new columns go (#631), in a "Write to" row: next to the source
+/// column, or into a new workbook, then a "Copy" row with one box per input
+/// column to copy next to the result (the X is always copied). An existing
+/// calculation keeps its destination, which is shown greyed.
+fn destination_block(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: &Tree) {
+    let disabled = form.new_workbook_disabled();
+    if let Some(calc) = form.editing.and_then(|e| tree.calculation(e)) {
+        form.new_workbook = tree.calculation_destination(calc).is_some();
+    } else if disabled.is_some() {
+        form.new_workbook = false;
+    }
+    let after_disabled = form.editing.and(disabled.clone());
+    rows.row(tr!("analysis-output-destination"), |ui| {
+        choice(
+            ui,
+            id.with("destination"),
+            &mut form.new_workbook,
+            &[
+                ChoiceOption::new(false, tr!("analysis-output-after-source"))
+                    .disabled(after_disabled),
+                ChoiceOption::new(true, tr!("analysis-output-new-workbook")).disabled(disabled),
+            ],
+        )
+    });
+    if !form.wants_new_workbook() {
+        return;
+    }
+    rows.note(tr!("analysis-output-workbook-hint"));
+    let candidates = form.input_candidates();
+    if candidates.is_empty() {
+        return;
+    }
+    let mut toggled = Vec::new();
+    rows.row(tr!("analysis-output-copy"), |ui| {
+        ui.vertical(|ui| {
+            for (column, kind) in candidates {
+                let name = column_label(tree, column);
+                let label = match kind {
+                    InputKind::Source => tr!("analysis-output-copy-source", column = name),
+                    InputKind::Error => tr!("analysis-output-copy-error", column = name),
+                    InputKind::Reference => tr!("analysis-output-copy-reference", column = name),
+                };
+                let mut on = form.copy_inputs.contains(&column);
+                if ui.checkbox(&mut on, label).changed() {
+                    toggled.push((column, on));
+                }
+            }
+        });
+    });
+    for (column, on) in toggled {
+        if on {
+            form.copy_inputs.insert(column);
+        } else {
+            form.copy_inputs.remove(&column);
+        }
     }
 }
 

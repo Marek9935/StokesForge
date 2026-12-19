@@ -625,7 +625,7 @@ fn exponent(kind: OperationKind, key: &str) -> Exp {
             _ => None,
         },
         OperationKind::Reconvolution => match key {
-            "param.bkg" | "param.A1" | "fit" | "residuals" => Some(Y),
+            "param.bkg" | "param.A1" | "fit" | "residuals" | "component" | "background" => Some(Y),
             "param.tau1" | "param.shift" | "stat.tau_amplitude" | "stat.tau_intensity" => Some(X),
             "stat.r_squared" | "stat.dof" | "stat.points" => Some(NONE),
             "stat.reduced_chi2" => Some(Exp { x: 0, y: 2, r: 0 }),

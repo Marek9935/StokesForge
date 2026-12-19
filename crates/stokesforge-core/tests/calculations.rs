@@ -69,6 +69,7 @@ fn out(series: usize, key: &str, data: Vec<f64>, long: &str) -> OutputDraft {
 
 fn draft(f: &Fixture, outputs: Vec<OutputDraft>) -> CalculationDraft {
     CalculationDraft {
+        destination: None,
         operation: Operation::Correct {
             op: CorrectOp::Divide,
         },
@@ -871,6 +872,7 @@ fn replacement_with_y_longer_than_x_keeps_the_cells_beyond_x() {
         .map(|c| (c, p.tree().get(c).unwrap().as_column().unwrap().version()))
         .collect();
     let mut draft = CalculationDraft {
+        destination: None,
         operation: Operation::Correct {
             op: CorrectOp::Divide,
         },
@@ -917,6 +919,7 @@ fn a_smoothing_replaces_the_ys_with_its_smoothed_output() {
         })
         .collect();
     let smooth = |key: &str| CalculationDraft {
+        destination: None,
         operation: Operation::Smooth {
             spec: SmoothSpec {
                 method: SmoothMethod::AdjacentAverage,

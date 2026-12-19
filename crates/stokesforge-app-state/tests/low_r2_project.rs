@@ -105,6 +105,7 @@ impl World {
             .collect();
         self.project
             .add_calculation(CalculationDraft {
+                destination: None,
                 operation,
                 series,
                 aux: None,

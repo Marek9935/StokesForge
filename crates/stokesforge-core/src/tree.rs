@@ -290,6 +290,23 @@ impl Tree {
         })
     }
 
+    /// The sheet a calculation writes its output columns into when it is not
+    /// the sheet of its sources (the "New workbook" destination, #631): the
+    /// sheet of its last live output, if no series reads that sheet. `None`
+    /// for a calculation that writes after its source Y (the usual case).
+    pub fn calculation_destination(&self, calc: &crate::calc::Calculation) -> Option<NodeId> {
+        let sheet = calc
+            .live_outputs(self)
+            .filter_map(|o| o.column)
+            .last()
+            .and_then(|c| self.parent(c).ok().flatten())?;
+        let read = calc
+            .series
+            .iter()
+            .any(|s| self.parent(s.y).ok().flatten() == Some(sheet));
+        (!read).then_some(sheet)
+    }
+
     /// The same tree, with these calculations — for persistence, which rebuilds
     /// the tree then puts back what the file carried.
     pub fn with_calculations(mut self, calculations: BTreeMap<NodeId, Arc<Calculation>>) -> Self {

@@ -31,10 +31,11 @@ fn rank(name: &OutputName) -> usize {
         OutputName::Deconvolved { .. } => 10,
         OutputName::Source { .. } => 11,
         OutputName::Smoothed { .. } => 12,
+        OutputName::Component { .. } => 13,
     }
 }
 
-const VARIANTS: usize = 13;
+const VARIANTS: usize = 14;
 
 fn all_names() -> Vec<OutputName> {
     let text = |s: &str| s.to_string();
@@ -58,6 +59,12 @@ fn all_names() -> Vec<OutputName> {
         names.push(OutputName::Residuals { name: text(name) });
         for index in [1, 2, 12] {
             names.push(OutputName::Peak {
+                index,
+                column: text(column),
+            });
+        }
+        for index in [1, 3] {
+            names.push(OutputName::Component {
                 index,
                 column: text(column),
             });
