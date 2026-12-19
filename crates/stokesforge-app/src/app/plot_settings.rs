@@ -2426,7 +2426,19 @@ pub(super) fn series_style_editor(
     colors: bool,
     symbols: bool,
 ) -> bool {
-    form(ui, "plot_series_style", |form| {
+    // A hand change of the line or marker style is a choice, like a colour
+    // (#635): no theme gives that look back.
+    let look = |series: &stokesforge_plot::SeriesSpec| {
+        (
+            series.line.style,
+            series.line.width,
+            series.symbol.shape,
+            series.symbol.size,
+            series.symbol.every,
+        )
+    };
+    let before = look(series);
+    let committed = form(ui, "plot_series_style", |form| {
         let mut commit = false;
         form.section(tr!("plot-series-line-section"));
         if colors {
@@ -2559,7 +2571,11 @@ pub(super) fn series_style_editor(
             commit |= out.inner;
         }
         commit
-    })
+    });
+    if committed && look(series) != before {
+        series.color_source = stokesforge_plot::CurveColorSource::Picked;
+    }
+    committed
 }
 
 /// The Bins row of a Histogram series (#359).

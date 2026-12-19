@@ -577,6 +577,10 @@ fn a_hand_colour_makes_the_curve_picked() {
     assert!(ObjectFormat::LineColor("#102030".into()).apply_series(&mut series));
     assert_eq!(series.line.color, "#102030");
     assert_eq!(series.color_source, CurveColorSource::Picked);
+    // So is a line width set by hand (the style of a curve is a choice too).
+    let mut other = stokesforge_plot::SeriesSpec::new(NodeId::from_raw(6));
+    assert!(ObjectFormat::LineWidth(3.0).apply_series(&mut other));
+    assert_eq!(other.color_source, CurveColorSource::Picked);
 }
 
 /// A graph of an older file has no stored frames; they are written when the

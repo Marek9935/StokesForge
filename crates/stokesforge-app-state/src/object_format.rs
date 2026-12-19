@@ -35,7 +35,8 @@ impl ObjectFormat {
                 series.color_source = stokesforge_plot::CurveColorSource::Picked;
             }
             Self::LineWidth(width) if width.is_finite() && *width > 0.0 => {
-                series.line.width = *width
+                series.line.width = *width;
+                series.color_source = stokesforge_plot::CurveColorSource::Picked;
             }
             _ => {}
         }

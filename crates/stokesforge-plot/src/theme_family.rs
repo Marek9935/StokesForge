@@ -936,7 +936,9 @@ impl PlotSpec {
     /// previous theme's (FromTheme) the automatic colour of their rank in the
     /// palette of the graph's background ([`crate::automatic_palette`]:
     /// [`crate::DEFAULT_PALETTE`] on light, [`crate::DARK_PALETTE`] on dark)
-    /// and marks them Automatic. A marker colour follows when it was the line
+    /// and marks them Automatic. A FromTheme curve gets its whole automatic
+    /// look back (solid line, default width, default marker); an Automatic one
+    /// keeps its style and a marker colour follows when it was the line
     /// colour. [`CurveColorSource::Picked`] curves are not touched.
     pub fn recolour_automatic_curves(&mut self) {
         let palette = crate::automatic_palette(&self.background);
@@ -946,6 +948,17 @@ impl PlotSpec {
                     continue;
                 }
                 let new = palette[rank % palette.len()];
+                // What a previous theme gave the curve is not the user's: its
+                // whole look goes back to the software's (solid line, default
+                // width and marker), not only its colour.
+                if series.color_source == CurveColorSource::FromTheme {
+                    series.line = crate::LineSpec::default();
+                    series.symbol = crate::SymbolSpec::default();
+                    series.line.color = new.to_string();
+                    series.symbol.color = new.to_string();
+                    series.color_source = CurveColorSource::Automatic;
+                    continue;
+                }
                 if series.symbol.color.eq_ignore_ascii_case(&series.line.color) {
                     series.symbol.color = new.to_string();
                 }
@@ -2073,5 +2086,59 @@ mod tests {
             differing_parts(&spec, &theme),
             ThemeParts::only(ThemePart::Colours)
         );
+    }
+
+    /// What an earlier theme gave a curve is not the user's: a theme without
+    /// Curves gives back its WHOLE automatic look (solid line, default width and
+    /// marker, palette colour), while a curve picked by hand keeps everything.
+    /// Witness: only the colour recomputed (the dashes stay), or Picked reset.
+    #[test]
+    fn a_theme_without_curves_gives_back_the_whole_automatic_look_of_its_curves() {
+        let mut source = graph(&[&["#000000", "#000000", "#000000"]]);
+        for (j, s) in source
+            .panels
+            .get_mut(0)
+            .unwrap()
+            .series
+            .iter_mut()
+            .enumerate()
+        {
+            s.line.style = [LineStyle::Solid, LineStyle::Dash, LineStyle::Dot][j];
+            s.line.width = 1.0;
+            s.symbol.shape = SymbolShape::None;
+        }
+        let article = GraphTheme::capture_with_parts(
+            "Article",
+            &source,
+            ThemeParts::of(&[ThemePart::Colours, ThemePart::Curves]),
+        );
+        let mut target = graph(&[&["#aaaaaa", "#bbbbbb", "#cccccc"]]);
+        target.apply_theme_parts(&article, article.parts);
+        {
+            let series = &target.panels.get_mut(0).unwrap().series;
+            assert!(series
+                .iter()
+                .all(|s| s.color_source == CurveColorSource::FromTheme));
+        }
+        // The user picks the dash of the third curve by hand.
+        target.panels.get_mut(0).unwrap().series[2].color_source = CurveColorSource::Picked;
+        let vt = crate::builtin_themes::original(0).expect("Light");
+        target.apply_theme_parts(&vt, vt.parts);
+        let series = &panel(&target, 0).series;
+        let default_line = crate::LineSpec::default();
+        let default_symbol = crate::SymbolSpec::default();
+        for (j, s) in series.iter().take(2).enumerate() {
+            assert_eq!(s.line.style, LineStyle::Solid, "curve {j}");
+            assert_eq!(s.line.width, default_line.width, "curve {j}");
+            assert_eq!(s.symbol.shape, default_symbol.shape, "curve {j}");
+            assert_eq!(s.line.color, crate::DEFAULT_PALETTE[j]);
+            assert_eq!(s.color_source, CurveColorSource::Automatic);
+        }
+        assert_eq!(
+            series[2].line.style,
+            LineStyle::Dot,
+            "a picked curve keeps its style"
+        );
+        assert_eq!(series[2].line.color, "#000000");
     }
 }
