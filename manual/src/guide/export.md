@@ -30,7 +30,7 @@ The export shows what you see:
 
 The export does not depend on the size of the window. The page is the size of the graph itself (see [Graph size](graphs.md#graph-size)): 480 × 360 points (about 17 × 12.7 cm) for a new graph. A graph exports identically whether its window is small, large or detached. To change the proportions of the text against the curves, change the font sizes and line widths in the graph settings.
 
-If the graph has no background color (the "no color" choice), the file has a transparent background.
+If the graph has no background color (the "no color" choice), the file has a transparent background. A graph without a background color that you paste or embed in Word or PowerPoint can be selected by a click anywhere inside it, not only on a line.
 
 ### SVG
 

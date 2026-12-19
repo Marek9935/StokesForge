@@ -80,6 +80,23 @@ this white lives in the application, never in this crate, or it would be exporte
 To choose the automatic ink, a (semi-)transparent background is judged
 composited on white (`color::over_white`).
 
+**Hit rectangle (#646).** A figure with nothing under it is selected in Word or
+PowerPoint only by a click on a drawn line. So the SVG and the EMF that go to
+Office carry, when the background alpha is 0 (`pipeline::figure_background_is_clear`;
+alpha 1 to 255, or an empty or unreadable background, is a background and gets
+nothing), a full-size invisible rectangle `id="stokesforge-hit-area"`, the first
+child of the root `<svg>` (`render_svg::add_hit_area`, fill `#000000`, `fill-opacity="0"`,
+no stroke). It is spliced **after** the pipeline, in `render-svg`'s `export.rs`,
+not in `stokesforge-render`: the rectangle must not exist on screen, and the SVG
+backend of Plotters drops an alpha-0 shape anyway. It is **opt-in per call**
+(`ExportOptions::hit_area`, `export_bytes_*_with_options`): on for Copy Graph and the
+embedded object (`AppState`'s `OFFICE_EXPORT`: clipboard SVG and EMF, the OLE update),
+off for Export Graph to a file (`FILE_EXPORT`, one constant to turn on for SVG
+files) and `pyst`. The PNG and the PDF never carry it, even in the same call: they
+derive from the document without it (PNG corner alpha stays 0). The data embedded by
+`graph_payload::embed_svg` go in after it. Whether Office hit-tests an alpha-0 fill is
+tried by hand with `examples/hit_area_kit.rs` (a 1/255 variant is the fallback, kit only).
+
 ### Text and scale colors: automatic ink
 
 The graph title (`PlotSpec::title_color`), the title of each axis
@@ -925,7 +942,11 @@ a colour change and deleted when replaced (never inside a saved state, since
 with white (so two translucent lines drawn over each other no longer darken, the
 major and minor grid lines show it), a fully transparent fill draws nothing, a
 gradient is its mean colour, a pattern a mid grey, masks and filters are ignored,
-an image is blended with white. A figure over 32 MiB of EMF is an error
+an image is blended with white. The one transparent fill that is written is the
+hit rectangle of a graph without a background (#646, see Transparency): the path
+marked `stokesforge-hit-area` is filled over the whole frame with the stock
+`NULL_BRUSH` and `NULL_PEN` (never a white blend, nothing visible), and the
+selected brush and pen are forgotten so the next fill selects its own. A figure over 32 MiB of EMF is an error
 (`EmfError::TooLarge`). Compared with the PNG under Wine
 (`stokesforge-ole/examples/emf_play.rs`, figures of `examples/emf_figures.rs`):
 mean difference 0.4 to 3.7 of 255; GDI draws without anti-aliasing.

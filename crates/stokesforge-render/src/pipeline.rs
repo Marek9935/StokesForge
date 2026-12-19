@@ -382,6 +382,13 @@ fn figure_background(spec: &PlotSpec) -> (u8, u8, u8, u8) {
     rgba_or(&spec.background, opaque(PAPER))
 }
 
+/// Whether the graph has no background colour at all (alpha 0). An empty or
+/// unreadable background is the opaque paper, not clear; one with any alpha
+/// from 1 up is not clear either (#646: the export's hit rectangle).
+pub fn figure_background_is_clear(spec: &PlotSpec) -> bool {
+    figure_background(spec).3 == 0
+}
+
 /// Automatic ink of the figure: that of any text and any scale whose color is
 /// left empty, and of the handles of a selected series (#98) — white on a
 /// dark background, dark otherwise. A (semi-)transparent background is judged

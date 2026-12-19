@@ -161,6 +161,18 @@ pub use stokesforge_importer::{OriginColumnKey, OriginWhere};
 /// How long a command waits for the formula recalculation it started to
 /// finish before handing control back to the interface (#239): a recalculation
 /// shorter than that stays invisible and synchronous.
+/// What a graph sent to Word or PowerPoint (Copy Graph, the embedded object)
+/// asks of the export: the invisible hit rectangle behind a graph without a
+/// background colour, so that the picture is selected by a click anywhere
+/// (#646).
+pub(crate) const OFFICE_EXPORT: stokesforge_render_svg::ExportOptions =
+    stokesforge_render_svg::ExportOptions { hit_area: true };
+
+/// The same for Export Graph to a file. Off for now: the one place to turn the
+/// rectangle on for SVG files (it never reaches a PNG or a PDF) (#646).
+const FILE_EXPORT: stokesforge_render_svg::ExportOptions =
+    stokesforge_render_svg::ExportOptions { hit_area: false };
+
 const RECALC_WAIT: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// Why the type of a column cannot change (#431).
@@ -10457,13 +10469,14 @@ impl AppState {
         let plot = stokesforge_core::resolve::resolve_spec(&self.snapshot.tree, spec);
         let measurer = stokesforge_render_svg::SvgTextMeasurer::default();
         let choice = stokesforge_render_svg::FontChoice::default();
-        let bytes = match stokesforge_render_svg::export_bytes_with_texts(
+        let bytes = match stokesforge_render_svg::export_bytes_with_options(
             &plot,
             stokesforge_render_svg::figure_size(spec, &measurer, &choice),
             &measurer,
             &choice,
             format,
             &texts,
+            FILE_EXPORT,
         ) {
             Ok(bytes) => bytes,
             Err(err) => {
@@ -10586,8 +10599,14 @@ impl AppState {
         let formats: Vec<ExportFormat> = wanted.iter().map(|(_, format)| *format).collect();
         let choice = stokesforge_render_svg::FontChoice::default();
         let size = stokesforge_render_svg::figure_size(spec, &measurer, &choice);
-        let results = match stokesforge_render_svg::export_bytes_many_with_texts(
-            &plot, size, &measurer, &choice, &formats, &texts,
+        let results = match stokesforge_render_svg::export_bytes_many_with_options(
+            &plot,
+            size,
+            &measurer,
+            &choice,
+            &formats,
+            &texts,
+            OFFICE_EXPORT,
         ) {
             Ok(results) => results,
             Err(err) => {
@@ -10728,13 +10747,14 @@ impl AppState {
         let measurer = stokesforge_render_svg::SvgTextMeasurer::default();
         let choice = stokesforge_render_svg::FontChoice::default();
         let size = stokesforge_render_svg::figure_size(spec, &measurer, &choice);
-        let picture = match stokesforge_render_svg::export_bytes_many_with_texts(
+        let picture = match stokesforge_render_svg::export_bytes_many_with_options(
             &plot,
             size,
             &measurer,
             &choice,
             &[ExportFormat::Emf],
             &texts,
+            OFFICE_EXPORT,
         ) {
             Ok(mut done) => done
                 .pop()
