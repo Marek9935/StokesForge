@@ -44,6 +44,7 @@ fn world() -> World {
 
 fn draft(w: &World, data: Vec<f64>) -> CalculationDraft {
     CalculationDraft {
+        destination: None,
         operation: Operation::Correct {
             op: CorrectOp::Divide,
         },
@@ -702,6 +703,7 @@ fn reference_world() -> (World, NodeId, NodeId) {
 
 fn corrected_by(w: &World, rx: NodeId, ry: NodeId) -> CalculationDraft {
     CalculationDraft {
+        destination: None,
         aux: Some(AuxRef { x: Some(rx), y: ry }),
         ..draft(w, vec![5.0, 10.0, 15.0])
     }
@@ -909,6 +911,7 @@ fn changing_a_calculation_reference_freezes_the_new_one_and_releases_the_old_one
     // Reopening the calculation without touching the reference keeps the copy:
     // the form passes the AuxRef of the calculation again, already a copy.
     let reopen = CalculationDraft {
+        destination: None,
         aux: Some(second.clone()),
         ..draft(&w, vec![5.0, 10.0, 15.0])
     };
@@ -1005,6 +1008,7 @@ fn restoring_gives_back_the_originals_overwrites_inputs_and_can_be_undone() {
 /// Second correction of the same column Y, with its new results.
 fn replace_again(w: &mut World, rx: NodeId, ry: NodeId, results: Vec<f64>) {
     let d = CalculationDraft {
+        destination: None,
         aux: Some(AuxRef { x: Some(rx), y: ry }),
         ..draft(w, results)
     };
@@ -1203,4 +1207,77 @@ fn a_misfit_marks_only_a_manual_calculation_and_keeps_a_failure() {
             "{name}"
         );
     }
+}
+
+/// A second workbook with an empty sheet, to receive the outputs (#631).
+fn destination_sheet(w: &mut World) -> NodeId {
+    let book = w
+        .project
+        .add_workbook(w.project.root(), Some("Results"))
+        .unwrap();
+    w.project.tree().children(book).unwrap()[0]
+}
+
+fn extra_output(w: &World, key: &str) -> OutputDraft {
+    let mut out = draft(w, vec![4.0, 5.0, 6.0]).outputs.remove(0);
+    out.key = key.into();
+    out
+}
+
+/// #631: with a destination, the outputs are children of that sheet and the
+/// source sheet keeps its columns. Witness: `insert_output_column` ignores
+/// the destination.
+#[test]
+fn an_output_goes_into_the_destination_sheet() {
+    let mut w = world();
+    let target = destination_sheet(&mut w);
+    let mut d = draft(&w, vec![1.0, 2.0, 3.0]);
+    d.destination = Some(target);
+    w.history
+        .execute(&mut w.project, Command::AddCalculation { draft: d })
+        .unwrap();
+    let tree = w.project.tree();
+    let out = tree.calculation(calc_id(&w)).unwrap().outputs[0]
+        .column
+        .unwrap();
+    assert_eq!(tree.parent(out).unwrap(), Some(target));
+    assert_eq!(tree.children(w.sheet).unwrap().len(), 2, "source untouched");
+    assert_eq!(tree.children(target).unwrap(), &[out]);
+}
+
+/// #631: an output added by Edit lands after the existing ones in the
+/// destination sheet, not after the source Y. Witness: anchor back on
+/// `series.y` in `update_calculation_inner`.
+#[test]
+fn an_output_added_by_edit_follows_the_destination() {
+    let mut w = world();
+    let target = destination_sheet(&mut w);
+    let mut d = draft(&w, vec![1.0, 2.0, 3.0]);
+    d.destination = Some(target);
+    w.history
+        .execute(&mut w.project, Command::AddCalculation { draft: d })
+        .unwrap();
+    let id = calc_id(&w);
+    let mut update = draft(&w, vec![1.0, 2.0, 3.0]);
+    // First in the draft: nothing before it to anchor on but the source Y.
+    update.outputs.insert(0, extra_output(&w, "residuals"));
+    w.history
+        .execute(
+            &mut w.project,
+            Command::UpdateCalculation { id, draft: update },
+        )
+        .unwrap();
+    let tree = w.project.tree();
+    let calc = tree.calculation(id).unwrap();
+    let columns: Vec<NodeId> = calc.outputs.iter().filter_map(|o| o.column).collect();
+    assert_eq!(columns.len(), 2);
+    let mut in_destination = tree.children(target).unwrap().to_vec();
+    in_destination.sort();
+    let mut expected = columns.clone();
+    expected.sort();
+    assert_eq!(
+        in_destination, expected,
+        "both outputs are in the destination"
+    );
+    assert_eq!(tree.children(w.sheet).unwrap().len(), 2, "source untouched");
 }

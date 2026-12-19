@@ -860,7 +860,13 @@ pub(super) fn preview(
     }
     let helper = egui::Stroke::new(1.5, theme::preview_helper_color(dark));
     let result = egui::Stroke::new(1.8, theme::preview_result_color(dark));
+    // The background of a reconvolution is drawn when its box is ticked (#631).
+    let reconv_hidden = form.kind == stokesforge_analysis::ops::OperationKind::Reconvolution
+        && !form.setup.reconv.background_column;
     for k in ["baseline", "background"] {
+        if k == "background" && reconv_hidden {
+            continue;
+        }
         if let Some(c) = column(k, None) {
             curve(&plot, c, helper);
         }
@@ -871,11 +877,13 @@ pub(super) fn preview(
         }
     }
     if let Some(Ok(computed)) = Some(&cache.result) {
-        for c in computed
-            .columns
-            .iter()
-            .filter(|c| c.series == rank && c.key == "peak")
-        {
+        for c in computed.columns.iter().filter(|c| {
+            c.series == rank
+                && (c.key == "peak"
+                    || (c.key == "component"
+                        && form.kind == stokesforge_analysis::ops::OperationKind::Reconvolution
+                        && form.setup.reconv.component_columns))
+        }) {
             let index = c.index.unwrap_or(1);
             curve(
                 &plot,

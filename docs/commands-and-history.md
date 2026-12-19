@@ -401,6 +401,18 @@ without opening one. Labels: `HistoryLabel::AddCalculation(kind)`,
 `UpdateCalculation(kind)`, `RemoveCalculation { kind, with_columns }` (the
 operation family is data, `OperationKind`).
 
+- **New workbook destination (#631).** `CalculationDraft::destination` names a
+  sheet: the output columns are **appended at its end** instead of being
+  inserted after the source Y. The application makes that sheet in the group
+  `MacroKind::AnalysisToWorkbook` (state `state/analysis_workbook.rs`):
+  `AddWorkbook` in the folder of the source workbook, then one `AddColumn` +
+  `SetColumnMeta` per copied column (the X, and the inputs ticked: formula
+  columns that read their source, `[Book]Sheet!Col`, so they follow it), then
+  `AddCalculation`. A failure at any step aborts the group: no workbook is left
+  behind. The group nests in `AnalysisToGraph` and `AnalyzeRows`. An
+  `UpdateCalculation` keeps writing where the calculation already writes
+  (`Tree::calculation_destination`): a new output added by Edit lands after the
+  existing outputs. No `.stf` change: an output is a column identifier.
 - `RemoveCalculation { with_columns: false }` "detaches": the columns stay,
   ordinary and editable again.
 - A column produced by a calculation is **read-only** for the commands on cells,

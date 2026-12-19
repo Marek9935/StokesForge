@@ -193,6 +193,7 @@ fn write_file_with_a_damaged_calculation(path: &std::path::Path) {
         .unwrap();
     project
         .add_calculation(CalculationDraft {
+            destination: None,
             operation: Operation::Correct {
                 op: CorrectOp::Subtract,
             },

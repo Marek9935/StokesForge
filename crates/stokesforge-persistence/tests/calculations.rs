@@ -31,6 +31,7 @@ fn project_with_operation(operation: Operation) -> Project {
         .unwrap();
     project
         .add_calculation(CalculationDraft {
+            destination: None,
             operation,
             series: vec![SeriesRef {
                 x: Some(x),
@@ -234,6 +235,7 @@ fn the_two_constant_baselines_go_through_the_stf_file() {
         };
         project
             .add_calculation(CalculationDraft {
+                destination: None,
                 operation: operation.clone(),
                 series: old.series.clone(),
                 aux: None,
@@ -290,6 +292,7 @@ fn final_corrections_survive_the_file_without_a_calculation_link() {
         project
             .replace_analysis_data(
                 CalculationDraft {
+                    destination: None,
                     operation: calc.operation.clone(),
                     series: calc.series.clone(),
                     aux: None,
@@ -369,6 +372,7 @@ fn frozen_copies_and_originals_survive_the_file() {
     project
         .replace_analysis_data(
             CalculationDraft {
+                destination: None,
                 operation: Operation::Correct {
                     op: CorrectOp::Divide,
                 },
@@ -484,6 +488,7 @@ fn project_with_three_calculations() -> (Project, Vec<(u64, &'static str)>) {
             .unwrap();
         let id = project
             .add_calculation(CalculationDraft {
+                destination: None,
                 operation: Operation::Correct { op },
                 series: vec![SeriesRef {
                     x: None,
@@ -596,6 +601,7 @@ fn a_nan_edited_by_hand_in_the_file_discards_and_reports_the_calculation() {
         .unwrap();
     let id = project
         .add_calculation(CalculationDraft {
+            destination: None,
             operation: Operation::Baseline {
                 method: BaselineMethod::Constant {
                     point: (1234.5, 6.25),
@@ -665,6 +671,7 @@ fn an_unreadable_correction_trace_is_counted_by_the_report() {
     let trace = project
         .replace_analysis_data(
             CalculationDraft {
+                destination: None,
                 operation: Operation::Correct {
                     op: CorrectOp::Subtract,
                 },
@@ -790,4 +797,52 @@ fn keep_results_is_written_true_and_ignored_on_read() {
         .unwrap()
         .results
         .is_empty());
+}
+
+/// #631: a calculation whose output lives in another workbook keeps its link
+/// through the file: nothing is discarded, the column stays the output of the
+/// calculation (read-only), in the other workbook. Witness: a reader that drops
+/// the outputs outside the sheet of the sources would discard the calculation.
+#[test]
+fn an_output_in_another_workbook_survives_the_file() {
+    let mut project = project_with_calculation();
+    let id = *project.tree().calculations().keys().next().unwrap();
+    let source = project.tree().calculation(id).unwrap().series[0].clone();
+    let other = project
+        .add_workbook(project.root(), Some("Results"))
+        .unwrap();
+    let sheet = project.tree().children(other).unwrap()[0];
+    let mut draft = stokesforge_core::CalculationDraft {
+        destination: Some(sheet),
+        operation: Operation::Correct {
+            op: CorrectOp::Subtract,
+        },
+        series: vec![source],
+        aux: None,
+        outputs: vec![OutputDraft {
+            series: 0,
+            key: "corrected".into(),
+            index: None,
+            meta: ColumnMeta::default(),
+            data: vec![1.0, 2.0, 3.0],
+        }],
+        results: vec![SeriesResult::default()],
+        auto_recalc: true,
+        low_r2_dialog: true,
+    };
+    // The first calculation already owns the Y: remove it, keep one.
+    project.remove_calculation(id, true).unwrap();
+    draft.destination = Some(sheet);
+    let id = project.add_calculation(draft).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("p.stf");
+    save(&project, &path).unwrap();
+    let (back, _, report) = stokesforge_persistence::load_with_report(&path).unwrap();
+    assert!(report.discarded_calculations.is_empty());
+    assert_eq!(back.tree(), project.tree());
+    let out = back.tree().calculation(id).unwrap().outputs[0]
+        .column
+        .unwrap();
+    assert_eq!(back.tree().parent(out).unwrap(), Some(sheet));
+    assert_eq!(back.tree().calculation_of_column(out), Some((id, 0)));
 }
