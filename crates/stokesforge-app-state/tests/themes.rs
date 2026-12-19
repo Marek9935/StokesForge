@@ -655,3 +655,129 @@ fn the_file_copy_of_the_default_theme_is_the_default_too() {
         .collect();
     assert_eq!(starred, [ThemeGroup::File, ThemeGroup::Default]);
 }
+
+/// What a theme gesture writes is a change of the project: the title shows it
+/// unsaved, Save writes it, and the reopened file holds the graph's values, its
+/// link and the copy of the theme. The three routes: Apply Theme, the Theme tab
+/// of Graph Properties (OK), Save as Theme.
+#[test]
+fn theme_gestures_mark_the_project_modified_and_survive_save_and_reopen() {
+    use stokesforge_core::NodeKind;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("p.stf");
+    let mut project = Project::new("Persist").unwrap();
+    let root = project.root();
+    for name in ["A", "B", "C"] {
+        project
+            .add_graph(root, Some(name), PlotSpec::default())
+            .unwrap();
+    }
+    stokesforge_persistence::save(&project, &path).unwrap();
+
+    let open = |dir: &Path| {
+        let project = stokesforge_persistence::load(&dir.join("p.stf")).unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let mut state = AppState::new_with_preferences(
+            session.handle(),
+            dir.join("p.stf").display().to_string(),
+            stokesforge_app_state::preferences::Preferences::load_from(Some(
+                dir.join("preferences.json"),
+            )),
+        )
+        .unwrap();
+        state.use_user_themes_file(dir.join("themes.json"));
+        // Opened: nothing to save (the application marks a loaded file saved).
+        state.dispatch(Action::Save);
+        (session, state)
+    };
+    let reopened = |dir: &Path, name: &str| {
+        let project = stokesforge_persistence::load(&dir.join("p.stf")).unwrap();
+        let tree = project.tree().clone();
+        let id = tree.child_by_name(tree.root(), name).unwrap().unwrap();
+        let spec = match tree.node(id).unwrap().kind() {
+            NodeKind::Graph { spec, .. } => spec.clone(),
+            _ => panic!("a graph"),
+        };
+        let theme = spec
+            .theme
+            .and_then(|id| tree.project_themes().iter().find(|t| t.id == Some(id)))
+            .map(|t| t.name.clone());
+        (spec.background, theme)
+    };
+    let find = |state: &AppState, name: &str| {
+        state
+            .graphs()
+            .into_iter()
+            .find(|(_, n)| n == name)
+            .unwrap()
+            .0
+    };
+
+    // 1. Apply Theme.
+    let (session, mut state) = open(dir.path());
+    assert!(
+        !state.window_title().contains('•'),
+        "{}",
+        state.window_title()
+    );
+    let a = find(&state, "A");
+    state.dispatch(Action::ApplyThemeToGraphs {
+        theme: DARK,
+        graphs: vec![a],
+    });
+    assert!(
+        state.window_title().contains('•'),
+        "{}",
+        state.window_title()
+    );
+    state.dispatch(Action::Save);
+    assert!(!state.window_title().contains('•'));
+    drop((state, session));
+    assert_eq!(
+        reopened(dir.path(), "A"),
+        ("#1e1e1e".to_string(), Some("Dark".to_string()))
+    );
+
+    // 2. The Theme tab: click, OK, Save.
+    let (session, mut state) = open(dir.path());
+    let b = find(&state, "B");
+    state.dispatch(Action::OpenPlotSettings {
+        graph: b,
+        tab: PlotSettingsTab::Theme,
+        axis: None,
+    });
+    state.begin_plot_edit(b);
+    state.dispatch(Action::ApplyThemeIntoDraft {
+        theme: DARK,
+        graph: b,
+    });
+    state.close_plot_settings();
+    assert!(
+        state.window_title().contains('•'),
+        "{}",
+        state.window_title()
+    );
+    state.dispatch(Action::Save);
+    drop((state, session));
+    assert_eq!(
+        reopened(dir.path(), "B"),
+        ("#1e1e1e".to_string(), Some("Dark".to_string()))
+    );
+
+    // 3. Save as Theme.
+    let (session, mut state) = open(dir.path());
+    let c = find(&state, "C");
+    state.dispatch(Action::SaveGraphAsTheme {
+        graph: c,
+        name: "Cream".into(),
+        parts: ThemeParts::only(ThemePart::Colours),
+    });
+    assert!(
+        state.window_title().contains('•'),
+        "{}",
+        state.window_title()
+    );
+    state.dispatch(Action::Save);
+    drop((state, session));
+    assert_eq!(reopened(dir.path(), "C").1, Some("Cream".to_string()));
+}
