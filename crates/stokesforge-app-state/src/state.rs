@@ -6676,7 +6676,11 @@ impl AppState {
             return;
         };
         if let Some(edit) = self.plot_edit.as_mut().filter(|edit| edit.graph == graph) {
-            if edit.spec == edit.base && edit.base != model {
+            // Not while the snapshot is behind the commands applied (#655): the
+            // model it holds is the old one and would overwrite what the draft
+            // just handed over.
+            let snapshot_is_current = self.applied_revision <= self.snapshot.revision;
+            if snapshot_is_current && edit.spec == edit.base && edit.base != model {
                 edit.spec = model.clone();
                 edit.base = model;
             }
@@ -6872,7 +6876,10 @@ impl AppState {
                 spec: edit.spec.clone(),
             });
         }
-        if let Some(current) = self.plot_edit.as_mut() {
+        // A refused command leaves the draft as it is, ahead of its base: the
+        // next frame must not hand the old model back over what was typed (#655).
+        let refused = self.last_error_gesture == Some(self.gesture_id);
+        if let Some(current) = self.plot_edit.as_mut().filter(|_| !refused) {
             current.base = edit.spec;
         }
     }

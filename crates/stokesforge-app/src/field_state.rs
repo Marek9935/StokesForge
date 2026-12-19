@@ -400,20 +400,27 @@ pub fn edit_text_hinted<T>(
     hint: &str,
     parse: impl Fn(&str) -> Verdict<T>,
 ) -> Edited<T> {
-    edit_text_with_arrow(ui, id_salt, width, current, hint, 0.0, parse)
+    edit_text_with_arrow(ui, id_salt, width, (current, current), hint, 0.0, parse)
 }
 
 /// [`edit_text_hinted`] with `arrow_room` free points to the right of the text, for
 /// the arrow of a list field painted in the frame (#234).
+///
+/// `texts` is `(current, opened)`: the text shown outside input, and the text
+/// the open field starts from and is compared with (#655). They differ for a
+/// number shown rounded when closed and whole when open: the draft made on
+/// the frame the focus arrives must hold the whole text, or leaving without
+/// typing would write the rounded one back.
 pub fn edit_text_with_arrow<T>(
     ui: &mut egui::Ui,
     id_salt: impl std::hash::Hash + std::fmt::Debug,
     width: f32,
-    current: &str,
+    texts: (&str, &str),
     hint: &str,
     arrow_room: f32,
     parse: impl Fn(&str) -> Verdict<T>,
 ) -> Edited<T> {
+    let (shown, opened) = texts;
     let id = field_id(ui, id_salt);
     let ctx = ui.ctx().clone();
     let now = ui.input(|input| input.time);
@@ -441,7 +448,7 @@ pub fn edit_text_with_arrow<T>(
     // announce the focus loss on two frames in a row, and the second must
     // neither revalidate nor erase the state the first one set.
     let editing = draft.is_some();
-    let mut buffer = draft.map_or_else(|| current.to_owned(), |draft| draft.0);
+    let mut buffer = draft.map_or_else(|| shown.to_owned(), |draft| draft.0);
     let response = ui.add(
         egui::TextEdit::singleline(&mut buffer)
             .id(id)
@@ -464,7 +471,7 @@ pub fn edit_text_with_arrow<T>(
     // with the input (it looks at the focus, which the field has just lost).
     let enter = left && ui.input_mut(|i| i.consume_shortcut(&crate::app::shortcuts::KEY_ENTER));
     let mut pick_blocked = false;
-    let mut step = decide(&buffer, current, enter, escape, left || escape, &parse);
+    let mut step = decide(&buffer, opened, enter, escape, left || escape, &parse);
     // A target pick is waiting (#498): an unreadable draft left by that click
     // blocks the switch and stays open, as on Enter.
     if let Step::Reject {
@@ -492,7 +499,14 @@ pub fn edit_text_with_arrow<T>(
     match step {
         Step::Keep => {
             if focused || response.changed() {
-                ctx.data_mut(|data| data.insert_temp(id, Draft(buffer.clone())));
+                // The draft opened by the focus alone starts from the open
+                // text, not from the closed one (#655).
+                let seed = if !editing && !response.changed() && buffer == shown {
+                    opened
+                } else {
+                    &buffer
+                };
+                ctx.data_mut(|data| data.insert_temp(id, Draft(seed.to_owned())));
             }
         }
         Step::Revert => {
@@ -528,7 +542,7 @@ pub fn edit_text_with_arrow<T>(
 
     // What shows this frame: an unreadable draft while the field
     // is open (the rule is learned while typing), otherwise the remembered state.
-    let live = (focused && buffer != current)
+    let live = (focused && buffer != opened)
         .then(|| match parse(&buffer) {
             Verdict::Refused(message) => Some(FieldIssue::refused(message)),
             _ => None,

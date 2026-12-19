@@ -251,6 +251,12 @@ fn number_field_core<T: Number>(
         None if focused => format_exact(current),
         None => format_grid(current),
     };
+    // What an open field starts from and is compared with (#655): the whole
+    // value, also on the frame the focus arrives.
+    let opened = match auto_hint {
+        Some(_) => String::new(),
+        None => format_exact(current),
+    };
     let arrow_room = if has_presets {
         list_frame::ARROW_ROOM
     } else {
@@ -282,7 +288,7 @@ fn number_field_core<T: Number>(
         ui,
         id_salt,
         width,
-        &shown,
+        (&shown, &opened),
         auto_hint.unwrap_or(""),
         arrow_room,
         |text| read(quantity, text),
@@ -301,7 +307,8 @@ fn number_field_core<T: Number>(
         None => {}
     }
     if response.gained_focus() {
-        select_all(&ctx, id, shown.chars().count());
+        // The text the draft opens with, which the next frame shows (#655).
+        select_all(&ctx, id, opened.chars().count());
     }
 
     // — Wheel (#233, #235): hovering is enough, without focus; one notch = the
@@ -1401,6 +1408,46 @@ mod tests {
             1
         );
         assert_eq!(bench.value, 20.0);
+    }
+
+    /// A click at `pos` (move, press, release), then a settled frame.
+    fn click_at(bench: &mut Bench, pos: egui::Pos2) {
+        for pressed in [None, Some(true), Some(false)] {
+            let events = match pressed {
+                None => vec![egui::Event::PointerMoved(pos)],
+                Some(pressed) => vec![egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            };
+            bench.image(events, false);
+        }
+        bench.image(Vec::new(), false);
+    }
+
+    /// #655 (#222): entering a field and leaving it without typing keeps the
+    /// exact value, not the six digits shown outside editing, whether it is
+    /// left by a click elsewhere or by Tab; and the field shows the whole value
+    /// while it is open. Witness: `shown` = `format_grid` even when focused
+    /// (the draft takes the rounded text and Tab writes it back).
+    #[test]
+    fn leaving_a_field_without_typing_keeps_the_exact_value() {
+        for tab in [false, true] {
+            let mut bench = Bench::new(9.80000001, quantities::FREE);
+            bench.image(Vec::new(), false);
+            click_at(&mut bench, egui::pos2(20.0, 12.0));
+            assert!(bench.painted("9.80000001"), "tab={tab}: whole value shown");
+            if tab {
+                bench.image(vec![key_event(egui::Key::Tab)], false);
+            } else {
+                click_at(&mut bench, egui::pos2(380.0, 280.0));
+            }
+            bench.image(Vec::new(), false);
+            bench.image(Vec::new(), false);
+            assert_eq!(bench.value, 9.80000001, "tab={tab}");
+        }
     }
 
     #[test]
