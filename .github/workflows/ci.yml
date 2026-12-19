@@ -19,8 +19,8 @@ name: CI
 
 on:
   push:
-    # Linux on all these branches (PostV1.1 and extensions: the integration lines, #480, #615); Windows only outside
-    # `feature/**` (see the `if` of `test-windows` and `dist-windows`).
+    # Linux on all these branches (PostV1.1 and extensions: the integration lines, #480, #615); Windows outside
+    # `feature/**`, and on a `feature/**` push whose head commit message contains `[ci windows]` (#647; see the `if` of `test-windows` and `dist-windows`).
     branches: [main, PostV1.1, extensions, 'feature/**', 'v[0-9]*', 'release/**']
     tags: ['v*']
   pull_request:
@@ -409,11 +409,12 @@ jobs:
   # #412: the crates of the formula engine (parser, evaluation, recalculation,
   # `.stf` round trip) on Windows: float formatting, paths and stack depth
   # differ there. In the `JOBS` of scripts/gitlab-status.py (#452): it is
-  # skipped on `feature/**` pushes, where the reporter posts it as skipped.
+  # skipped on `feature/**` pushes, where the reporter posts it as skipped,
+  # unless the head commit message contains `[ci windows]` (#647).
   # #639: it also runs the tests that need the out-of-process Python (script
   # engine, extension host, robustness b7/b9, application state, CLI).
   test-windows:
-    if: github.event_name == 'push' && !startsWith(github.ref, 'refs/heads/feature/')
+    if: github.event_name == 'push' && (!startsWith(github.ref, 'refs/heads/feature/') || contains(github.event.head_commit.message, '[ci windows]'))
     runs-on: windows-latest
     defaults:
       run:
@@ -445,15 +446,19 @@ jobs:
             echo "STOKESFORGE_PYTHON_DIST=$STOKESFORGE_PYTHON_DIST"
             echo "STOKESFORGE_REQUIRE_PYTHON=1"
           } >> "$GITHUB_ENV"
+      # #647: every step runs and every test binary runs, whatever failed
+      # before (`--no-fail-fast`, `!cancelled()`): one red must not hide the
+      # others, the Windows-only ones least of all.
       - run: |
           set +e
-          cargo test -p stokesforge-core -p stokesforge-analysis -p stokesforge-session -p stokesforge-persistence -p stokesforge-commands -p stokesforge-extensions -p stokesforge-ole -p stokesforge-arch-guard > windows-formula.log 2>&1
+          cargo test --no-fail-fast -p stokesforge-core -p stokesforge-analysis -p stokesforge-session -p stokesforge-persistence -p stokesforge-commands -p stokesforge-extensions -p stokesforge-ole -p stokesforge-arch-guard > windows-formula.log 2>&1
           code=$?
           if [ "$code" -ne 0 ]; then
             echo "::error title=test-windows::$( (grep -m6 -E '^error|panicked|FAILED' windows-formula.log; echo ...; tail -n 12 windows-formula.log) | tr '\n' '|' | cut -c1-1500)"
           fi
           exit "$code"
-      - run: |
+      - if: ${{ !cancelled() }}
+        run: |
           set +e
           bash scripts/python-test.sh > windows-python.log 2>&1
           code=$?
@@ -462,10 +467,11 @@ jobs:
           fi
           exit "$code"
       # #612: the retries of the LibreOffice module exist on Windows only.
-      - run: python -X utf8 scripts/libreoffice-module-test.py
+      - if: ${{ !cancelled() }}
+        run: python -X utf8 scripts/libreoffice-module-test.py
 
   dist-windows:
-    if: github.event_name == 'push' && !startsWith(github.ref, 'refs/heads/feature/')
+    if: github.event_name == 'push' && (!startsWith(github.ref, 'refs/heads/feature/') || contains(github.event.head_commit.message, '[ci windows]'))
     runs-on: windows-latest
     # #388: an official build carries the logo; this is the only line to change
     # to build the installer without it on every push.
@@ -490,12 +496,18 @@ jobs:
             ~/.cargo/bin/cargo-deny.exe
             ~/.cargo/bin/cargo-about.exe
           key: outils-licences-windows-${{ hashFiles('scripts/licenses-tools.env') }}
+      # Without that cache (a `feature/**` push with `[ci windows]`, #647), the
+      # `~/.cargo/bin` that rust-cache restores may already hold the tools, which
+      # a plain `cargo install` refuses: keep a binary of the right version,
+      # replace any other.
       - name: License tools
         if: steps.outils.outputs.cache-hit != 'true'
         run: |
           source scripts/licenses-tools.env
-          cargo install cargo-deny --locked --version "$CARGO_DENY_VERSION"
-          cargo install cargo-about --locked --features cli --version "$CARGO_ABOUT_VERSION"
+          cargo deny --version 2>/dev/null | grep -qF " $CARGO_DENY_VERSION" ||
+            cargo install --force cargo-deny --locked --version "$CARGO_DENY_VERSION"
+          cargo about --version 2>/dev/null | grep -qF " $CARGO_ABOUT_VERSION" ||
+            cargo install --force cargo-about --locked --features cli --version "$CARGO_ABOUT_VERSION"
       # Inno Setup 6: already on the image, otherwise installed by Chocolatey.
       - name: Inno Setup
         run: |
