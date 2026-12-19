@@ -1603,6 +1603,18 @@ JSON
     grep -q 'freed on the volume' "$sb/out" || fail "trim: no freed line: $(cat "$sb/out")"
     tt trim "$tw" "$sb/trim.json" --incremental > "$sb/out" 2>&1 || fail "trim --incremental: $(cat "$sb/out")"
     [ ! -e "$tw/target/debug/incremental" ] || fail "trim --incremental left incremental"
+    # Bins (no -<hash>): the two newest units of a name stay, the older ones go; hashed tests are not grouped.
+    HA=aaaaaaaaaaaaaaaa; HB=bbbbbbbbbbbbbbbb; HC=cccccccccccccccc
+    for pk in qux quy quz; do unit "$tb/$pk/$HA"; : > "$tb/$pk/$HA/out/lib$pk-$HA.rlib"; done
+    for h in $H1 $H2; do unit "$tb/qux/$h"; mkexe "$tb/qux/$h/out/qux_bin"; done
+    for h in $H1 $H2 $H3; do unit "$tb/quy/$h"; mkexe "$tb/quy/$h/out/quy_bin"; done
+    touch -d '2026-01-01' "$tb/quy/$H1/out/quy_bin"; touch -d '2026-02-01' "$tb/quy/$H2/out/quy_bin"; touch -d '2026-03-01' "$tb/quy/$H3/out/quy_bin"
+    for h in $H1 $H2; do unit "$tb/quz/$h"; mkexe "$tb/quz/$h/out/quz-$h"; done
+    printf '{"reason":"compiler-artifact","filenames":["%s","%s","%s"]}\n' "$tb/qux/$HA/out/libqux-$HA.rlib" "$tb/quy/$HA/out/libquy-$HA.rlib" "$tb/quz/$HA/out/libquz-$HA.rlib" > "$sb/trim2.json"
+    tt trim "$tw" "$sb/trim2.json" > "$sb/out" 2>&1 || fail "trim bins: $(cat "$sb/out")"
+    [ -e "$tb/qux/$H1" ] && [ -e "$tb/qux/$H2" ] || fail "trim: two unlinked bin units of a name must both stay"
+    [ ! -e "$tb/quy/$H1" ] && [ -e "$tb/quy/$H2" ] && [ -e "$tb/quy/$H3" ] || fail "trim: of three bin units only the oldest goes"
+    [ ! -e "$tb/quz/$H1" ] && [ ! -e "$tb/quz/$H2" ] || fail "trim: hashed test units must not be grouped"
     # A held build lock: nothing deleted, one kept line.
     HE=eeeeeeeeeeeeeeee; unit "$tb/foo/$HE"; mkexe "$tb/foo/$HE/out/foo-$HE"
     : > "$tw/target/debug/.cargo-build-lock"; rm -f "$sb/held6"

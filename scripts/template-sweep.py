@@ -15,7 +15,8 @@ else in `deps/`, `.fingerprint/` and `build/` of each profile directory is delet
 dir (`debug/build/<pkg>/<16-hex hash>/{fingerprint,out}`): for each package that holds a listed path, a
 unit directory is deleted whole when its `out/` holds an executable extensionless regular file that is not
 a `build_script_*`, no file of `out/` is listed, and none shares an inode with a listed file or with a regular
-file directly in `debug/` (uplifted bins). Units with only libraries or build scripts, `release/`, and other
+file directly in `debug/` (uplifted bins). The two newest units (by executable mtime) of each bin, a test binary without `-<hash>`, stay.
+Units with only libraries or build scripts, `release/`, and other
 packages are never touched. `--incremental` also empties `debug/incremental`. The full sweep applies the same
 inode protection and, in this layout, keeps units (`build/<pkg>/<hash>`), not whole packages.
 
@@ -226,13 +227,23 @@ def trim(target, files, incremental):
         pk = os.path.join(bdir, pkg)
         if not os.path.isdir(pk):
             continue
+        cands, groups = [], {}
         for h in sorted(os.listdir(pk)):
             unit = os.path.join(pk, h)
             if not UNIT_HASH.match(h) or not os.path.isdir(unit) or os.path.islink(unit):
                 continue
-            if not any(is_test_binary(p) for p in unit_files(unit)):
+            exes = [p for p in unit_files(unit) if is_test_binary(p)]
+            if not exes:
                 continue
-            if unit_used(unit, files, prot):
+            cands.append(unit)
+            for p in exes:       # bins and examples (no -<hash> in the name): grouped by name
+                if not HASH.search(os.path.basename(p)):
+                    groups.setdefault(os.path.basename(p), []).append((os.lstat(p).st_mtime, unit))
+        newest = set()           # the two newest units of each bin: the test-profile and the dev one stay live
+        for g in groups.values():
+            newest.update(u for _, u in sorted(g, reverse=True)[:2])
+        for unit in cands:
+            if unit in newest or unit_used(unit, files, prot):
                 continue
             freed += remove(unit)
             deleted += 1
