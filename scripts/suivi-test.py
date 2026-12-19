@@ -116,8 +116,7 @@ class Base(unittest.TestCase):
         r["issue"] = n
         d = os.path.join(self.state, "issues")
         os.makedirs(d, exist_ok=True)
-        with open(os.path.join(d, "%d.json" % n), "w") as f:
-            json.dump(r, f)
+        suivi.write_json(os.path.join(d, "%d.json" % n), r)
 
     def rec(self, n):
         with open(os.path.join(self.state, "issues", "%d.json" % n)) as f:
@@ -1303,7 +1302,9 @@ class TestBuildMode(ServerBase):
 
 
 class WaitBase(Base):
-    """`suivi.py wait` (#454): background processes polling every 0.05 s, `--timeout` as the guard."""
+    """`suivi.py wait` (#454): background processes polling every 0.05 s, `--timeout` as the guard.
+    Files a live wait reads are written with `suivi.write_json` (temporary file + rename), as the page and
+    the CLI do: a plain `open("w")` lets a tick read a half-written entry as missing (#654)."""
 
     def setUp(self):
         super().setUp()
@@ -1329,8 +1330,7 @@ class WaitBase(Base):
         t.update(extra)
         for k in [k for k, v in t.items() if v is None]:
             del t[k]
-        with open(os.path.join(self.state, "tests", tid + ".json"), "w") as f:
-            json.dump(t, f)
+        suivi.write_json(os.path.join(self.state, "tests", tid + ".json"), t)
 
     def spawn(self, n, *extra, sid="S1", env=None, cwd=None):
         e = dict(self.env)
@@ -1540,13 +1540,11 @@ class TestWaitEvents(WaitBase):
         d = os.path.join(self.state, "qcm", "1-1")
         os.makedirs(os.path.join(d, "answers"))
         meta = {"issue": 1, "title": "F", "cards": 1, "finished": False}
-        with open(os.path.join(d, "meta.json"), "w") as f:
-            json.dump(meta, f)
+        suivi.write_json(os.path.join(d, "meta.json"), meta)
         p = self.spawn(1, env={"SF_SUIVI_WAIT_SETTLE": "60"})
         self.armed()
         meta["finished"] = True
-        with open(os.path.join(d, "meta.json"), "w") as f:
-            json.dump(meta, f)
+        suivi.write_json(os.path.join(d, "meta.json"), meta)
         self.assertIn("form 1-1 finished", self.finish(p, 5)[1])
 
     def test_misclick_unticked_before_the_delay_wakes_nothing(self):
@@ -1587,19 +1585,15 @@ class TestWaitEvents(WaitBase):
         d = os.path.join(self.state, "qcm", "1-1")
         os.makedirs(os.path.join(d, "answers"))
         meta = {"issue": 1, "title": "F", "cards": 2, "finished": False}
-        with open(os.path.join(d, "meta.json"), "w") as f:
-            json.dump(meta, f)
-        with open(os.path.join(d, "answers", "1.json"), "w") as f:
-            json.dump({"code": "1", "choix": "a"}, f)
+        suivi.write_json(os.path.join(d, "meta.json"), meta)
+        suivi.write_json(os.path.join(d, "answers", "1.json"), {"code": "1", "choix": "a"})
         self.assertTrue(self.run_wait(1, timeout="1")[1].startswith("timeout"))
         meta["finished"] = True
-        with open(os.path.join(d, "meta.json"), "w") as f:
-            json.dump(meta, f)
+        suivi.write_json(os.path.join(d, "meta.json"), meta)
         out = self.run_wait(1)[1]
         self.assertIn("form 1-1 finished, 1/2 answered, read with: suivi.py qcm answers 1-1", out)
         self.assertTrue(self.run_wait(1, timeout="1")[1].startswith("timeout"))
-        with open(os.path.join(d, "answers", "1.json"), "w") as f:
-            json.dump({"code": "1", "choix": "b"}, f)
+        suivi.write_json(os.path.join(d, "answers", "1.json"), {"code": "1", "choix": "b"})
         self.assertIn("form 1-1 finished", self.run_wait(1)[1])
 
     def test_nothing_open_returns_at_once(self):
@@ -1647,11 +1641,11 @@ class TestWaitWithdrawn(WaitBase):
         d = os.path.join(self.state, "removed-qcm", qid)
         os.makedirs(os.path.join(d, "answers"))
         for k in range(answers):
-            with open(os.path.join(d, "answers", "R%d.json" % (k + 1)), "w") as f:
-                json.dump({"code": "R%d" % (k + 1), "statut": "tranche", "question": "Q"}, f)
-        with open(os.path.join(d, "meta.json"), "w") as f:
-            json.dump({"issue": int(qid.split("-")[0]), "title": "F", "cards": 2, "finished": False, "withdrawn_by": by,
-                       "withdrawn_ts": time.time() if ts is None else ts}, f)
+            suivi.write_json(os.path.join(d, "answers", "R%d.json" % (k + 1)),
+                             {"code": "R%d" % (k + 1), "statut": "tranche", "question": "Q"})
+        suivi.write_json(os.path.join(d, "meta.json"),
+                         {"issue": int(qid.split("-")[0]), "title": "F", "cards": 2, "finished": False, "withdrawn_by": by,
+                          "withdrawn_ts": time.time() if ts is None else ts})
 
     def test_page_withdrawal_wakes_the_wait_once_naming_the_form(self):
         self.owned(1)
@@ -1807,8 +1801,7 @@ class TestWaitExits(WaitBase):
         self.assertTrue(self.status()["colours"][0]["listening"])
         reg = jload(self.reg_path())
         reg["pid_start"] += 1
-        with open(self.reg_path(), "w") as f:
-            json.dump(reg, f)
+        suivi.write_json(self.reg_path(), reg)
         self.assertFalse(self.status()["colours"][0]["listening"])
 
     def test_hint_when_nobody_listens(self):
@@ -2181,8 +2174,7 @@ class TestMergeRequest(WaitBase):
             items, _, _ = suivi.scan_group([n], n)
             key = suivi.merge_key(items)
         os.makedirs(os.path.join(self.state, "merge"), exist_ok=True)
-        with open(os.path.join(self.state, "merge", "%d.json" % n), "w") as f:
-            json.dump({"at": at, "key": key}, f)
+        suivi.write_json(os.path.join(self.state, "merge", "%d.json" % n), {"at": at, "key": key})
 
     def all_ok(self):
         self.owned(1)
