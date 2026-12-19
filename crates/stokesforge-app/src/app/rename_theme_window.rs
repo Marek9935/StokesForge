@@ -1,10 +1,9 @@
-//! The **Rename Theme** window (#542): the new name of a user or project theme.
+//! The **Rename Theme** window (#635): the new name of a file or user theme.
 //!
-//! Type: **creation on a draft** (`DialogNature::Draft`, Small), twin of Save
-//! Theme As: `[Cancel] [Rename]`, the button carries its verb and is greyed
-//! with its reason while the name is empty. A refused name (taken, library
-//! read-only) is said in the footer and the window stays open. The state is
-//! `AppState::rename_theme_window`.
+//! Type: **creation on a draft** (`DialogNature::Draft`, Small): `[Cancel]
+//! [Rename]`, the button carries its verb and is greyed with its reason while
+//! the name is empty. A refused name (taken, library read-only) is said in the
+//! status line and the window stays open.
 
 use eframe::egui;
 use stokesforge_app_state::state::{Action, AppState};
@@ -56,10 +55,12 @@ pub(super) fn rename_theme_window(
     }
     match outcome {
         DialogOutcome::Open => {}
-        DialogOutcome::Accept => actions.push(Action::RenameTheme {
-            theme: window.theme.clone(),
-            name: window.name.clone(),
-        }),
+        DialogOutcome::Accept => {
+            actions.push(Action::RenameThemeKey {
+                theme: window.theme,
+                name: window.name.clone(),
+            });
+        }
         DialogOutcome::Cancel => actions.push(Action::CloseRenameTheme),
     }
 }

@@ -23,8 +23,7 @@
 
 use stokesforge_core::{NodeId, Tree};
 use stokesforge_plot::{
-    builtin_themes, default_theme_families, same_theme_name, GraphTheme, ThemeFamilies,
-    ThemeFamily, STYLE_PARTS,
+    builtin_themes, same_theme_name, GraphTheme, ThemeFamilies, ThemeFamily, STYLE_PARTS,
 };
 use stokesforge_render_svg::FigureTexts;
 use stokesforge_session::Snapshot;
@@ -357,14 +356,14 @@ fn style_set() -> ThemeFamilies {
         .fold(ThemeFamilies::none(), |set, part| set.with(*part))
 }
 
-/// The families a call asks for: `None` is the default theme's, an empty list
-/// is refused, an unknown name lists the keys.
+/// The families a call asks for: `None` when it names none (the theme's own
+/// parts apply, #635), an empty list is refused, an unknown name lists the keys.
 pub(crate) fn parse_families(
     names: Option<&[String]>,
     library: Option<&ThemeLibrary>,
-) -> Result<ThemeFamilies, HostError> {
+) -> Result<Option<ThemeFamilies>, HostError> {
     let Some(names) = names else {
-        return Ok(default_theme_families());
+        return Ok(None);
     };
     if names.is_empty() {
         return Err(HostError::InvalidValue(
@@ -386,7 +385,7 @@ pub(crate) fn parse_families(
         })?;
         set = named.iter().fold(set, |set, family| set.with(family));
     }
-    Ok(set)
+    Ok(Some(set))
 }
 
 pub(crate) fn apply_native(
@@ -394,7 +393,7 @@ pub(crate) fn apply_native(
     graph: NodeId,
     epoch: u64,
     query: &str,
-    families: ThemeFamilies,
+    families: Option<ThemeFamilies>,
     add_missing: bool,
 ) -> Result<Option<String>, HostError> {
     let library = context.theme_library();
@@ -402,14 +401,26 @@ pub(crate) fn apply_native(
         let before = bridge::graph_spec(snapshot, graph, epoch)?;
         let catalogue = Catalogue::build(library.as_deref(), &snapshot.tree);
         let (entry, warning) = catalogue.find(query)?;
-        let next = stokesforge_render_svg::themed_spec(
-            &snapshot.tree,
-            &before,
-            &entry.theme,
-            families,
-            add_missing,
-            &FigureTexts::default(),
-        );
+        // Without `families=` the theme applies the parts it sets, like the
+        // Apply Theme window (#635); named families are copied as asked.
+        let next = match families {
+            Some(families) => stokesforge_render_svg::themed_spec(
+                &snapshot.tree,
+                &before,
+                &entry.theme,
+                families,
+                add_missing,
+                &FigureTexts::default(),
+            ),
+            None => stokesforge_render_svg::themed_spec_parts(
+                &snapshot.tree,
+                &before,
+                &entry.theme,
+                entry.theme.parts,
+                add_missing,
+                &FigureTexts::default(),
+            ),
+        };
         let changed = next != before;
         Ok::<_, HostError>((next, changed, warning))
     };

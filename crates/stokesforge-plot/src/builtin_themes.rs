@@ -7,22 +7,25 @@
 //!
 //! | index | key | look |
 //! |---|---|---|
-//! | 0 | `light` | colours only |
-//! | 1 | `dark` | colours only |
+//! | 0 | `light` | software theme: Colours, Fonts, Axes, Legend |
+//! | 1 | `dark` | software theme: Colours, Fonts, Axes, Legend |
 //! | 2 | `publication` | one layer, plot area 8.5 cm wide, closed frame, ticks inside, black and greys, 8-9 pt texts |
 //! | 3 | `publication-wide` | the same, 17 cm wide |
-//! | 4 | `presentation` | large texts, thick lines |
+//! | 4 | `presentation` | large texts, thick lines (the interface calls it Slides; software theme: Colours, Fonts, Axes, Legend) |
 //! | 5 | `fit-residuals` | two stacked layers, heights 3:1, X numbers and title under the bottom layer only |
 //! | 6 | `kinetics` | a group of curves on the Viridis gradient, colour bar on the right |
 //! | 7 | `side-by-side` | two equal layers in one row |
 //! | 8 | `color-map` | gradient curves on Plasma with a colour bar, no legend |
 //!
-//! **No built-in has a grid** (decision of form 544-1). Light and Dark stay
-//! colour-only ([`GraphTheme::from_colors`]); the seven others are **full
-//! style** themes: each is a [`PlotSpec`] built with the ordinary constructors
-//! on a placeholder column, then passed through [`GraphTheme::capture`], so a
-//! built-in holds exactly what a theme captured from a graph holds, and never a
-//! data reference.
+//! **No built-in has a grid** (decision of form 544-1). Every built-in is a
+//! **complete** theme (#635): a [`PlotSpec`] built with the ordinary
+//! constructors on a placeholder column, then passed through
+//! [`GraphTheme::capture_with_parts`], so a built-in holds exactly what a theme
+//! captured from a graph holds, and never a data reference. The **software
+//! themes** (Light, Dark, Slides, the presentation theme) set
+//! [`ThemeParts::SOFTWARE`] (Colours, Fonts, Axes, Legend: never Curves, so the
+//! curves keep their own and the automatic ones follow the background's
+//! palette, never Size); the six others set every part.
 //!
 //! The key is the stable identity (file keys `builtin:<key>`, override keys);
 //! the name stored in the theme is the English one, never shown: the interface
@@ -35,8 +38,8 @@
 
 use crate::{
     AxisSide, ColorBarOrientation, ColorBarPosition, ColorBarSpec, GraphTheme, LengthUnit,
-    LineStyle, PanelSpec, Panels, PlotSpec, SeriesSpec, SymbolShape, TickDirection,
-    GRADIENT_PRESETS, THEMES,
+    LineStyle, PanelSpec, Panels, PlotSpec, SeriesSpec, SymbolShape, Theme, ThemeParts,
+    TickDirection, GRADIENT_PRESETS, THEMES,
 };
 
 /// Number of built-in themes.
@@ -80,7 +83,7 @@ pub fn index_of(key: &str) -> Option<usize> {
 pub fn original(index: usize) -> Option<GraphTheme> {
     let name = *NAMES.get(index)?;
     Some(match index {
-        0 | 1 => GraphTheme::from_colors(name, &THEMES[index]),
+        0 | 1 => software_colours(name, &THEMES[index]),
         2 => publication(name, 8.5),
         3 => publication(name, 17.0),
         4 => presentation(name),
@@ -140,8 +143,22 @@ fn spec_of(panels: Vec<PanelSpec>) -> PlotSpec {
     spec
 }
 
+/// A theme setting every part.
 fn theme(name: &str, spec: &PlotSpec) -> GraphTheme {
-    GraphTheme::capture(name, spec)
+    GraphTheme::capture_with_parts(name, spec, ThemeParts::ALL)
+}
+
+/// Light and Dark: the software's own values on one layer: the predefined
+/// colours (automatic ink), the current base, no legend frame. Sets
+/// [`ThemeParts::SOFTWARE`].
+fn software_colours(name: &str, colours: &Theme) -> GraphTheme {
+    let mut spec = PlotSpec::empty("").with_panels(PanelSpec::at(0, 0));
+    spec.base = Some(crate::GraphBase::current());
+    spec.apply_theme(colours);
+    for panel in spec.panels.iter_mut() {
+        panel.legend.frame = false;
+    }
+    GraphTheme::capture_with_parts(name, &spec, ThemeParts::SOFTWARE)
 }
 
 /// A line with no marker.
@@ -215,7 +232,7 @@ fn presentation(name: &str) -> GraphTheme {
     spec.text_scale = Some(1.5);
     spec.frame_widths = vec![560.0];
     spec.frame_heights = vec![380.0];
-    theme(name, &spec)
+    GraphTheme::capture_with_parts(name, &spec, ThemeParts::SOFTWARE)
 }
 
 /// Two stacked layers in one column: the data and its fit (3/4 of the height),
@@ -312,10 +329,36 @@ mod tests {
         assert!(original(COUNT).is_none());
     }
 
+    /// #635: every built-in is a complete theme. The software themes (Light,
+    /// Dark, the presentation theme shown as Slides) set Colours, Fonts, Axes
+    /// and Legend and never Curves; the others set every part.
     #[test]
-    fn only_light_and_dark_are_colour_only() {
+    fn every_built_in_is_complete_and_the_software_ones_set_no_curves() {
         for index in 0..COUNT {
-            assert_eq!(original(index).expect("theme").colors_only, index < 2);
+            let theme = original(index).expect("theme");
+            assert_eq!(theme.id, None);
+            let software = index < 2 || index == 4;
+            let expected = if software {
+                ThemeParts::SOFTWARE
+            } else {
+                ThemeParts::ALL
+            };
+            assert_eq!(theme.parts, expected, "theme {index}");
+        }
+        assert!(!ThemeParts::SOFTWARE.contains(crate::ThemePart::Curves));
+        assert!(!ThemeParts::SOFTWARE.contains(crate::ThemePart::Size));
+    }
+
+    /// Light and Dark are complete themes: the base and one layer, and their
+    /// colours are the predefined ones.
+    #[test]
+    fn light_and_dark_are_complete_at_the_predefined_colours() {
+        for (index, colours) in THEMES.iter().enumerate() {
+            let theme = original(index).expect("theme");
+            assert_eq!(theme.style.background, colours.background);
+            assert_eq!(theme.style.panels.len(), 1);
+            assert!(theme.style.base.is_some());
+            assert!(!theme.style.panels[0].legend.frame);
         }
     }
 
@@ -338,12 +381,12 @@ mod tests {
 
     #[test]
     fn a_built_in_holds_no_data_and_no_free_placement() {
-        for (index, name) in NAMES.iter().enumerate().skip(2) {
+        for (index, name) in NAMES.iter().enumerate() {
             let theme = original(index).expect("theme");
             assert_eq!(theme.style.layer_placement, LayerPlacement::Grid);
             assert_eq!(
                 theme,
-                GraphTheme::capture(*name, &theme.style),
+                GraphTheme::capture_with_parts(*name, &theme.style, theme.parts),
                 "{name} is its own capture"
             );
         }

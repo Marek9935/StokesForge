@@ -93,25 +93,33 @@ fn expected(
     b: &Bench,
     before: &PlotSpec,
     theme: &GraphTheme,
-    families: ThemeFamilies,
+    families: impl Into<Option<ThemeFamilies>>,
     add: bool,
 ) -> PlotSpec {
     let snap = b.session.snapshot().unwrap();
-    let mut spec = stokesforge_render_svg::themed_spec(
-        &snap.tree,
-        before,
-        theme,
-        families,
-        add,
-        &stokesforge_render_svg::FigureTexts::default(),
-    );
+    let texts = stokesforge_render_svg::FigureTexts::default();
+    // No families: the theme's own parts (#635), like the Apply Theme window.
+    let mut spec = match families.into() {
+        Some(families) => {
+            stokesforge_render_svg::themed_spec(&snap.tree, before, theme, families, add, &texts)
+        }
+        None => stokesforge_render_svg::themed_spec_parts(
+            &snap.tree,
+            before,
+            theme,
+            theme.parts,
+            add,
+            &texts,
+        ),
+    };
     // A graph edited by a script has its base kept in step (#634).
     stokesforge_render_svg::freeze_base(&mut spec);
     spec
 }
 
-fn default_families() -> ThemeFamilies {
-    stokesforge_plot::default_theme_families()
+/// What a call without `families=` applies: the theme's parts.
+fn default_families() -> Option<ThemeFamilies> {
+    None
 }
 
 /// A library like the application's: every built-in under its key, English
@@ -159,7 +167,7 @@ fn named(name: &str, width: f64) -> GraphTheme {
         series.line.width = width;
         series
     });
-    GraphTheme::capture(name, &spec)
+    GraphTheme::capture_with_parts(name, &spec, stokesforge_plot::ThemeParts::ALL)
 }
 
 fn plot_graph(b: &Bench) -> PlotSpec {
@@ -184,6 +192,47 @@ fn a_built_in_is_applied_by_its_key() {
     );
     assert_eq!(graph_spec(&b), want);
     assert_ne!(want, before, "the theme changed something");
+}
+
+/// #635 (P1): without `families=` a theme applies the parts it sets. Dark sets
+/// no Curves: the automatic curve follows the dark palette, the curve the
+/// script coloured stays. Witness: the fixed default families recolour nothing
+/// (the background alone changes).
+#[test]
+fn without_families_a_theme_applies_its_parts_and_leaves_picked_curves() {
+    let python = python_or_skip!();
+    let b = bench(&python);
+    run(
+        &b,
+        &format!(
+            "{HANDLES}g = pyst.plot([y, y], x, name='Graph1')\npyst.set_graph(g, title='Mine')"
+        ),
+    );
+    // The second curve was coloured by hand.
+    let mut spec = graph_spec(&b);
+    {
+        let series = &mut spec.panels.get_mut(0).unwrap().series;
+        series[1].line.color = "#123456".into();
+        series[1].symbol.color = "#123456".into();
+        series[1].color_source = stokesforge_plot::CurveColorSource::Picked;
+    }
+    let snap = b.session.snapshot().unwrap();
+    let graph = snap.tree.resolve("[Graph1]").unwrap();
+    b.session
+        .execute(stokesforge_commands::Command::SetPlotSpec { graph, spec })
+        .unwrap();
+    run(&b, "pyst.apply_theme(g, 'dark')");
+    let after = graph_spec(&b);
+    assert_eq!(after.background, "#1e1e1e");
+    assert_eq!(after.title, "Mine", "a theme never sets texts");
+    let series = &after.panels[0].series;
+    assert_eq!(series[0].line.color, stokesforge_plot::DARK_PALETTE[0]);
+    assert_eq!(series[1].line.color, "#123456");
+    // Named families are copied as asked, nothing more: no recolouring.
+    undo(&b);
+    run(&b, "pyst.apply_theme(g, 'dark', families=['background'])");
+    let series = &graph_spec(&b).panels[0].series;
+    assert_eq!(series[0].line.color, stokesforge_plot::DEFAULT_PALETTE[0]);
 }
 
 #[test]

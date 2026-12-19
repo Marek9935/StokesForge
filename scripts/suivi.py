@@ -1602,9 +1602,26 @@ def tidy_argv(n, main, script, setenv):
             + ["--setenv=%s=%s" % (k, v) for k, v in sorted(setenv.items())] + ["--", script, "--tidy-trial", str(n)])
 
 
+_ANSWER_LOCK = threading.Lock()
+
+
+def write_answer(tid, t):
+    """Write an answered entry and say whether no entry of its issue is left todo, as one step (#651): two answers
+    arriving together each see the entries as they stood right after their own write, so only the answer that
+    closed the trial starts the tidy. A check made later (after a slow first `git`) saw the other answer too."""
+    n = tid.split("-")[0]
+    with _ANSWER_LOCK:
+        write_json(test_path(tid), t)
+        try:
+            return n.isdigit() and not any(e.get("status", "todo") == "todo" for e in load_tests(int(n)))
+        except Exception:
+            return False
+
+
 def tidy_trial_after_answer(tid):
-    """The last entry of a paused issue was answered and its pause-trial folder exists: start `chantier.sh --tidy-trial`
-    detached (the request thread never waits; the script re-checks everything and refuses when unsure)."""
+    """The answer to `tid` left no entry todo (`write_answer`): when its issue is paused and its pause-trial folder
+    exists, start `chantier.sh --tidy-trial` detached (the request thread never waits; the script re-checks
+    everything and refuses when unsure)."""
     mode = os.environ.get("SF_SUIVI_TIDY_LAUNCH", "")
     n = tid.split("-")[0]
     try:
@@ -1613,7 +1630,7 @@ def tidy_trial_after_answer(tid):
         n = int(n)
         recs = load_all()
         main = main_dir()
-        if not main or not is_paused(recs, n) or any(t.get("status", "todo") == "todo" for t in load_tests(n)):
+        if not main or not is_paused(recs, n):
             return
         if not os.path.isdir(os.path.join(os.path.dirname(suivi_dir()), "feature%d" % n)):
             return
@@ -4462,11 +4479,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if "status" in body:
             t.pop("settled", None)      # a new answer reopens: a retour sent again is a new retour (#496)
         t["reviewed"] = datetime.datetime.now().isoformat(timespec="seconds")
-        write_json(test_path(tid), t)
+        none_todo = write_answer(tid, t)
         if "images" in body:
             prune_images(test_images_dir(tid), t.get("images", []))
         self.send(200, json.dumps({"ok": True}), "application/json")
-        if "status" in body:
+        if "status" in body and none_todo:
             tidy_trial_after_answer(tid)
 
     def other(self):

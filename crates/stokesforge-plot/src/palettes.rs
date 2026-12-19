@@ -31,6 +31,38 @@ pub struct NamedPalette {
     pub colors: &'static [&'static str],
 }
 
+/// Automatic curve colours on a dark background (#635): the default palette in
+/// brighter variants that read on a dark graph (`#1e1e1e`). The automatic
+/// palette of a graph is [`crate::DEFAULT_PALETTE`] on a light background and
+/// this one on a dark one ([`automatic_palette`]).
+pub const DARK_PALETTE: [&str; 10] = [
+    "#8fb8ee", "#ffa94d", "#7bd36f", "#ff7b7a", "#7fdcd5", "#ffe066", "#d3a0d8", "#ffb3bd",
+    "#c9a07f", "#d0cac6",
+];
+
+/// True when a graph `background` (`#RRGGBB[AA]`) is dark: perceived
+/// luminance under 0.4 and not transparent. Empty, transparent and unreadable
+/// backgrounds are light (the white the renderer shows them on).
+pub fn is_dark_background(background: &str) -> bool {
+    match crate::parse_hex(background) {
+        Some([r, g, b, a]) if a > 0 => {
+            (0.299 * f64::from(r) + 0.587 * f64::from(g) + 0.114 * f64::from(b)) / 255.0 < 0.4
+        }
+        _ => false,
+    }
+}
+
+/// The automatic curve palette that goes with a graph `background`
+/// ([`DEFAULT_PALETTE`](crate::DEFAULT_PALETTE) on light, [`DARK_PALETTE`] on
+/// dark).
+pub fn automatic_palette(background: &str) -> &'static [&'static str; 10] {
+    if is_dark_background(background) {
+        &DARK_PALETTE
+    } else {
+        &crate::DEFAULT_PALETTE
+    }
+}
+
 /// The curve palettes offered, the StokesForge default palette
 /// first.
 pub const CURVE_PALETTES: [NamedPalette; 9] = [
@@ -106,6 +138,17 @@ pub const CURVE_PALETTES: [NamedPalette; 9] = [
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_automatic_palette_follows_the_background() {
+        assert_eq!(automatic_palette("#1e1e1e"), &DARK_PALETTE);
+        assert_eq!(automatic_palette("#ffffff"), &crate::DEFAULT_PALETTE);
+        // Transparent, empty and unreadable read as light.
+        for light in [crate::TRANSPARENT, "", "nonsense", "#00000000"] {
+            assert_eq!(automatic_palette(light), &crate::DEFAULT_PALETTE, "{light}");
+        }
+        assert_eq!(DARK_PALETTE.len(), crate::DEFAULT_PALETTE.len());
+    }
 
     #[test]
     fn every_palette_is_non_empty_and_well_formed() {

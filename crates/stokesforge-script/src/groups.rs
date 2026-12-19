@@ -278,6 +278,14 @@ pub(crate) fn set_group_style_native(
         }
         for index in members {
             let series = &mut panel.series[index];
+            // A style given by a script is a choice: no theme gives it back.
+            if style.line_style.is_some()
+                || style.line_width.is_some()
+                || style.symbol.is_some()
+                || style.symbol_size.is_some()
+            {
+                series.color_source = stokesforge_plot::CurveColorSource::Picked;
+            }
             if let Some(style) = style.line_style {
                 series.line.style = style;
             }

@@ -47,7 +47,10 @@ pub(super) fn theme_delete_window(
     let Some(theme) = state.pending_theme_delete() else {
         return;
     };
-    let name = state.theme_display_name(theme);
+    let name = state
+        .theme_by_key(theme)
+        .map(|theme| theme.name)
+        .unwrap_or_default();
     match modal_confirm(
         ctx,
         egui::Id::new("stokesforge_delete_theme"),

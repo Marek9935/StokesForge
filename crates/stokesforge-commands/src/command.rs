@@ -249,6 +249,22 @@ pub enum Command {
         /// Description of the graph.
         spec: PlotSpec,
     },
+    /// Adds a graph that follows a theme of the project (#635), as **one** entry:
+    /// `theme` is first put into the project's themes (a theme of the same name
+    /// and content is reused, one of the same name that differs is replaced and
+    /// keeps its id, else it is added), then the graph is added with
+    /// `spec.theme` set to the id of that copy. Undo takes the graph and the
+    /// copy back together; redo gives the same ids.
+    AddGraphThemed {
+        /// Host folder.
+        parent: NodeId,
+        /// Requested name, or automatic name.
+        name: Option<String>,
+        /// Description of the graph (its `theme` link is overwritten).
+        spec: PlotSpec,
+        /// The theme the graph follows, as the file must hold it.
+        theme: Box<GraphTheme>,
+    },
     /// Adds a matrix. `name: None` → first free "MBookN".
     AddMatrix {
         /// Host folder.
@@ -481,7 +497,7 @@ impl Command {
             Command::InsertCopy { .. } | Command::InsertCopies { .. } => {
                 HistoryLabel::Macro(crate::MacroKind::PasteObjects)
             }
-            Command::AddGraph { .. } => HistoryLabel::AddGraph,
+            Command::AddGraph { .. } | Command::AddGraphThemed { .. } => HistoryLabel::AddGraph,
             Command::AddMatrix { .. } => HistoryLabel::AddMatrix,
             Command::AddNote { .. } => HistoryLabel::AddNote,
             Command::AddScriptSettings { .. } => HistoryLabel::AddScriptSettings,
@@ -571,6 +587,7 @@ impl Command {
                 | Command::InsertCopy { .. }
                 | Command::InsertCopies { .. }
                 | Command::AddGraph { .. }
+                | Command::AddGraphThemed { .. }
                 | Command::AddMatrix { .. }
                 | Command::AddNote { .. }
                 | Command::AddScriptSettings { .. }

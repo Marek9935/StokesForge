@@ -146,7 +146,7 @@ This page defines the terms you meet in StokesForge, in alphabetical order. Each
 
 **Template** (import). The settings of an import, saved under a name with the conditions a file must meet to be read with them. A template can choose itself for a file. See [Templates](../guide/import.md#templates).
 
-**Theme**. A set of global colors of a graph, **Light** or **Dark**. See [The tabs](../guide/graphs.md#the-tabs).
+**Theme**. A list of chosen parts of a graph's look (**Colours**, **Fonts**, **Axes**, **Legend**, **Curves**, **Size**) kept under a name; **Light**, **Dark** and **Slides** come with StokesForge. See [Graph themes](../guide/graphs.md#graph-themes).
 
 **To check** (import). What the Import window is not sure of, listed as sentences. **Mark as Checked** accepts a point, **Check Now** goes through them. See [Points to check](../guide/import.md#points-to-check).
 

@@ -49,20 +49,31 @@
 //! differ the size family leaves the sizes alone; the application switches the
 //! target first (`stokesforge_app_state::theme_apply`).
 //!
+//! # Parts (#635)
+//!
+//! What the interface calls a theme is a list of [`ThemePart`]s: Colours,
+//! Fonts, Axes, Legend, Curves, Size. A part maps to families
+//! ([`ThemePart::families`]) except **Colours**, which is a gate:
+//! [`PlotSpec::apply_theme_parts`] copies every non-curve colour with Colours
+//! and none without it, whatever the families. `every_field_has_a_family`
+//! names, for each field, the part that owns it. Curve colours are never part
+//! of Colours: the series carries a [`CurveColorSource`] and applying a theme
+//! without Curves releases the colours the previous theme gave and recolours
+//! the automatic ones for the new background ([`PlotSpec::recolour_automatic_curves`]).
+//!
 //! # Light and Dark
 //!
-//! The built-in Light and Dark themes are **colour-only** (background, text
-//! colour, axes colour, as before themes had families). A theme built by
-//! [`GraphTheme::from_colors`] is flagged so, and its application writes only
-//! those three colours, gated by the families they belong to (Background,
-//! Title fonts, Axes), whatever else its style holds.
+//! The built-in Light and Dark themes are **complete** themes (see
+//! `builtin_themes`). A colours-only record of an older file (three colours)
+//! reads as a theme that sets Colours alone: the style holds those colours, and
+//! applying it copies them like any other colour.
 
 use std::collections::BTreeMap;
 
 use crate::{
-    AxisScale, AxisSide, AxisSpec, ColorBarSpec, FreeFrame, LayerPlacement, LegendSpec, LineStyle,
-    PanelSpec, PlotSpec, SeriesSpec, SymbolShape, Theme, FALLBACK_FRAME, MAX_FRAME_SIZE,
-    MIN_FRAME_SIZE,
+    AxisScale, AxisSide, AxisSpec, ColorBarSpec, CurveColorSource, FreeFrame, LayerPlacement,
+    LegendSpec, LineStyle, PanelSpec, PlotSpec, SeriesSpec, SymbolShape, Theme, FALLBACK_FRAME,
+    MAX_FRAME_SIZE, MIN_FRAME_SIZE,
 };
 
 /// Space, in points, left between a free frame and the one offset after it
@@ -240,6 +251,224 @@ pub fn default_theme_families() -> ThemeFamilies {
         .without(ThemeFamily::AxisRanges)
 }
 
+/// One thing a theme sets (#635). A theme is a list of chosen parts, not a
+/// photo of a graph: applying it replaces what its parts contain and leaves
+/// the rest alone.
+///
+/// **Colours** owns every colour of the graph that is not a curve colour
+/// (background, layer backgrounds, texts, titles, scales, legend text, frame
+/// and background, the stored ink); **Fonts**, **Axes** and **Legend** carry
+/// no colour. This is decided in one place, the colour gate of
+/// [`PlotSpec::apply_theme_parts`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ThemePart {
+    /// Every non-curve colour.
+    Colours,
+    /// Fonts and sizes of the texts.
+    Fonts,
+    /// Scales, ticks, grid, colour bar look.
+    Axes,
+    /// Legend look.
+    Legend,
+    /// Line and marker styles and colours of the curves.
+    Curves,
+    /// Frame sizes, placement and page.
+    Size,
+}
+
+impl ThemePart {
+    /// Every part, in the order the interface lists them.
+    pub const ALL: [ThemePart; 6] = [
+        ThemePart::Colours,
+        ThemePart::Fonts,
+        ThemePart::Axes,
+        ThemePart::Legend,
+        ThemePart::Curves,
+        ThemePart::Size,
+    ];
+
+    /// A stable identifier (catalogue keys, tests). Never changes.
+    pub const fn key(self) -> &'static str {
+        match self {
+            ThemePart::Colours => "colours",
+            ThemePart::Fonts => "fonts",
+            ThemePart::Axes => "axes",
+            ThemePart::Legend => "legend",
+            ThemePart::Curves => "curves",
+            ThemePart::Size => "size",
+        }
+    }
+
+    /// The part named by `key` ([`ThemePart::key`]), if any.
+    pub fn from_key(key: &str) -> Option<ThemePart> {
+        ThemePart::ALL.into_iter().find(|part| part.key() == key)
+    }
+
+    /// The label of the part in the English window (the `en` catalogue), which
+    /// scripts accept everywhere. A test of the application compares it with
+    /// the catalogue.
+    pub const fn english_name(self) -> &'static str {
+        match self {
+            ThemePart::Colours => "Colours",
+            ThemePart::Fonts => "Fonts",
+            ThemePart::Axes => "Axes",
+            ThemePart::Legend => "Legend",
+            ThemePart::Curves => "Curves",
+            ThemePart::Size => "Size",
+        }
+    }
+
+    /// The bit of the part in the file. **Frozen**: the stored number of a
+    /// theme (`ThemeRecord::parts`) is the sum of these bits.
+    pub const fn bit(self) -> u8 {
+        match self {
+            ThemePart::Colours => 1,
+            ThemePart::Fonts => 2,
+            ThemePart::Axes => 4,
+            ThemePart::Legend => 8,
+            ThemePart::Curves => 16,
+            ThemePart::Size => 32,
+        }
+    }
+
+    /// The families this part copies. Colours copies none: it is the colour
+    /// gate. Texts and axis ranges belong to no part (a theme never sets them).
+    pub const fn families(self) -> &'static [ThemeFamily] {
+        match self {
+            ThemePart::Colours => &[],
+            ThemePart::Fonts => &[ThemeFamily::TitleFonts],
+            ThemePart::Axes => &[ThemeFamily::Axes, ThemeFamily::ColorBar],
+            ThemePart::Legend => &[ThemeFamily::Legend],
+            ThemePart::Curves => &[ThemeFamily::Curves],
+            ThemePart::Size => &[ThemeFamily::SizeAndPage],
+        }
+    }
+}
+
+/// A set of [`ThemePart`]. The default is **empty**.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct ThemeParts(u8);
+
+impl ThemeParts {
+    /// No part.
+    pub const NONE: ThemeParts = ThemeParts(0);
+
+    /// What a theme without stored parts reads as when it was a full
+    /// photograph (an older file): everything but the curves.
+    pub const LEGACY_FULL: ThemeParts = ThemeParts(
+        ThemePart::Colours.bit()
+            | ThemePart::Fonts.bit()
+            | ThemePart::Axes.bit()
+            | ThemePart::Legend.bit()
+            | ThemePart::Size.bit(),
+    );
+
+    /// What the software themes (Light, Dark, Slides) set.
+    pub const SOFTWARE: ThemeParts = ThemeParts(
+        ThemePart::Colours.bit()
+            | ThemePart::Fonts.bit()
+            | ThemePart::Axes.bit()
+            | ThemePart::Legend.bit(),
+    );
+
+    /// Every part.
+    pub const ALL: ThemeParts = ThemeParts(
+        ThemePart::Colours.bit()
+            | ThemePart::Fonts.bit()
+            | ThemePart::Axes.bit()
+            | ThemePart::Legend.bit()
+            | ThemePart::Curves.bit()
+            | ThemePart::Size.bit(),
+    );
+
+    /// The set of `parts`.
+    pub fn of(parts: &[ThemePart]) -> Self {
+        parts.iter().fold(Self::NONE, |set, part| set.with(*part))
+    }
+
+    /// Exactly one part.
+    pub const fn only(part: ThemePart) -> Self {
+        Self(part.bit())
+    }
+
+    /// The stored number (sum of [`ThemePart::bit`]).
+    pub const fn bits(self) -> u8 {
+        self.0
+    }
+
+    /// The set a stored number reads as: the bits of unknown parts (a newer
+    /// version) are dropped (invariant 10).
+    pub const fn from_bits(bits: u8) -> Self {
+        Self(bits & Self::ALL.0)
+    }
+
+    /// True if `part` is in the set.
+    pub const fn contains(self, part: ThemePart) -> bool {
+        self.0 & part.bit() != 0
+    }
+
+    /// True if the set is empty.
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    /// The set plus `part`.
+    #[must_use]
+    pub const fn with(self, part: ThemePart) -> Self {
+        Self(self.0 | part.bit())
+    }
+
+    /// The set minus `part`.
+    #[must_use]
+    pub const fn without(self, part: ThemePart) -> Self {
+        Self(self.0 & !part.bit())
+    }
+
+    /// The set with `part` on or off.
+    #[must_use]
+    pub const fn set(self, part: ThemePart, on: bool) -> Self {
+        if on {
+            self.with(part)
+        } else {
+            self.without(part)
+        }
+    }
+
+    /// The parts of both sets.
+    #[must_use]
+    pub const fn union(self, other: ThemeParts) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    /// The parts of both sets at once.
+    #[must_use]
+    pub const fn intersection(self, other: ThemeParts) -> Self {
+        Self(self.0 & other.0)
+    }
+
+    /// The parts of `self` that are not in `other`.
+    #[must_use]
+    pub const fn minus(self, other: ThemeParts) -> Self {
+        Self(self.0 & !other.0)
+    }
+
+    /// The parts, in [`ThemePart::ALL`] order.
+    pub fn iter(self) -> impl Iterator<Item = ThemePart> {
+        ThemePart::ALL
+            .into_iter()
+            .filter(move |part| self.contains(*part))
+    }
+
+    /// The families these parts copy.
+    pub fn families(self) -> ThemeFamilies {
+        self.iter().fold(ThemeFamilies::none(), |set, part| {
+            part.families()
+                .iter()
+                .fold(set, |set, family| set.with(*family))
+        })
+    }
+}
+
 /// Most themes one store (a project, the user's machine) keeps. A file that
 /// carries more is cut at this count when read (invariant 10).
 pub const MAX_THEMES: usize = 200;
@@ -286,10 +515,15 @@ pub struct GraphTheme {
     /// The style. Built by [`GraphTheme::capture`] (data stripped) or by
     /// [`GraphTheme::from_colors`].
     pub style: PlotSpec,
-    /// True for a theme that defines three colours only (the built-in Light
-    /// and Dark): its application writes background, text colour and axes
-    /// colour and nothing else.
-    pub colors_only: bool,
+    /// What the theme sets (#635): applying it replaces what these parts
+    /// contain. A theme read from an older file without parts reads as
+    /// [`ThemeParts::LEGACY_FULL`] (a colours-only record: just Colours).
+    pub parts: ThemeParts,
+    /// The identity of the theme inside a project (#635): what the graphs'
+    /// [`PlotSpec::theme`] link names. Allocated by the project when the theme
+    /// is stored (invariant 7); `None` for a theme outside a project (the
+    /// user's, the software's, one being built).
+    pub id: Option<stokesforge_id::NodeId>,
 }
 
 /// The placeholder column of a captured series: a spec cannot hold a series
@@ -306,31 +540,50 @@ impl GraphTheme {
     /// columns, the colour bar segments, the group names, the stale warning.
     /// Kept: the layout of the layers (row, column, overlay) and the curves
     /// (type, group, line, symbol), which are the shape of the theme.
+    ///
+    /// The theme sets [`ThemeParts::LEGACY_FULL`]; use
+    /// [`GraphTheme::capture_with_parts`] for another choice. The graph's link
+    /// to a theme is cleared: a theme follows no theme.
     pub fn capture(name: impl Into<String>, spec: &PlotSpec) -> Self {
+        Self::capture_with_parts(name, spec, ThemeParts::LEGACY_FULL)
+    }
+
+    /// [`GraphTheme::capture`] setting exactly `parts`.
+    pub fn capture_with_parts(name: impl Into<String>, spec: &PlotSpec, parts: ThemeParts) -> Self {
         let mut style = spec.clone();
         style.stale_warning = false;
         style.title_anchor = None;
+        style.theme = None;
         for panel in style.panels.iter_mut() {
             strip_panel(panel);
         }
         Self {
             name: name.into(),
             style,
-            colors_only: false,
+            parts,
+            id: None,
         }
     }
 
-    /// A colour-only theme (the built-in Light and Dark): `colors` written on
-    /// an empty graph. Applying it changes only background, text colour and
-    /// axes colour (see the module documentation).
+    /// A theme that sets Colours alone: `colors` written on an empty graph, so
+    /// applying it gives the graph that background, text colour and axes colour
+    /// and puts every colour of its own back to automatic.
     pub fn from_colors(name: impl Into<String>, colors: &Theme) -> Self {
         let mut style = PlotSpec::empty("");
         style.apply_theme(colors);
         Self {
             name: name.into(),
             style,
-            colors_only: true,
+            parts: ThemeParts::only(ThemePart::Colours),
+            id: None,
         }
+    }
+
+    /// The same theme with `parts` as what it sets.
+    #[must_use]
+    pub fn with_parts(mut self, parts: ThemeParts) -> Self {
+        self.parts = parts;
+        self
     }
 }
 
@@ -397,14 +650,45 @@ fn resized_sizes(stored: &[f64], count: usize, fallback: f64) -> Vec<f64> {
     resized(&usable, count)
 }
 
-fn apply_axis(target: &mut AxisSpec, theme: &AxisSpec, families: ThemeFamilies) {
+/// What happens to the **colours** of the style when a theme is copied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ColourRule {
+    /// Each colour travels with the family it belongs to (the families
+    /// application of #538).
+    WithFamily,
+    /// Every non-curve colour is copied, whatever the families (the Colours
+    /// part).
+    Copy,
+    /// No non-curve colour is copied, whatever the families (a theme without
+    /// the Colours part).
+    Keep,
+}
+
+impl ColourRule {
+    /// True when a colour of `family` is copied.
+    fn copies(self, families: ThemeFamilies, family: ThemeFamily) -> bool {
+        match self {
+            ColourRule::WithFamily => families.contains(family),
+            ColourRule::Copy => true,
+            ColourRule::Keep => false,
+        }
+    }
+}
+
+fn apply_axis(target: &mut AxisSpec, theme: &AxisSpec, families: ThemeFamilies, rule: ColourRule) {
     if families.contains(ThemeFamily::Texts) {
         target.label = theme.label.clone();
     }
     if families.contains(ThemeFamily::TitleFonts) {
         target.title_font = theme.title_font.clone();
-        target.title_color = theme.title_color.clone();
         target.title_visible = theme.title_visible;
+    }
+    if rule.copies(families, ThemeFamily::TitleFonts) {
+        target.title_color = theme.title_color.clone();
+    }
+    if rule.copies(families, ThemeFamily::Axes) {
+        target.tick_color = theme.tick_color.clone();
+        target.tick_mark_color = theme.tick_mark_color.clone();
     }
     if families.contains(ThemeFamily::Axes) {
         target.scale = theme.scale;
@@ -419,8 +703,6 @@ fn apply_axis(target: &mut AxisSpec, theme: &AxisSpec, families: ThemeFamilies) 
         target.tick_length = theme.tick_length;
         target.minor_tick_length = theme.minor_tick_length;
         target.tick_width = theme.tick_width;
-        target.tick_color = theme.tick_color.clone();
-        target.tick_mark_color = theme.tick_mark_color.clone();
         target.tick_label_size = theme.tick_label_size;
         target.grid = theme.grid;
     }
@@ -460,15 +742,17 @@ fn apply_gradients(target: &mut BTreeMap<u32, Vec<String>>, theme: &BTreeMap<u32
     }
 }
 
-fn apply_legend(to: &mut LegendSpec, from: &LegendSpec) {
+fn apply_legend(to: &mut LegendSpec, from: &LegendSpec, colours: bool) {
     to.visible = from.visible;
     to.position = from.position;
     to.font = from.font.clone();
-    to.color = from.color.clone();
     to.frame = from.frame;
-    to.frame_color = from.frame_color.clone();
     to.frame_width = from.frame_width;
-    to.background = from.background.clone();
+    if colours {
+        to.color = from.color.clone();
+        to.frame_color = from.frame_color.clone();
+        to.background = from.background.clone();
+    }
     to.columns = from.columns;
     to.row_gap = from.row_gap;
     to.column_gap = from.column_gap;
@@ -486,8 +770,13 @@ fn apply_color_bar(to: &mut ColorBarSpec, from: &ColorBarSpec) {
     to.visible = from.visible;
 }
 
-fn apply_panel(target: &mut PanelSpec, theme: &PanelSpec, families: ThemeFamilies) {
-    if families.contains(ThemeFamily::Background) {
+fn apply_panel(
+    target: &mut PanelSpec,
+    theme: &PanelSpec,
+    families: ThemeFamilies,
+    rule: ColourRule,
+) {
+    if rule.copies(families, ThemeFamily::Background) {
         target.layer_background = theme.layer_background.clone();
     }
     if families.contains(ThemeFamily::Texts) {
@@ -500,14 +789,27 @@ fn apply_panel(target: &mut PanelSpec, theme: &PanelSpec, families: ThemeFamilie
     }
     if families.contains(ThemeFamily::TitleFonts) {
         target.title_font = theme.title_font.clone();
-        target.title_color = theme.title_color.clone();
         target.title_visible = theme.title_visible;
     }
-    for side in SIDES {
-        apply_axis(target.axis_mut(side), theme.axis(side), families);
+    if rule.copies(families, ThemeFamily::TitleFonts) {
+        target.title_color = theme.title_color.clone();
     }
+    for side in SIDES {
+        apply_axis(target.axis_mut(side), theme.axis(side), families, rule);
+    }
+    // The legend text colour is a colour of the Legend family; under the
+    // Colours part it travels with the colours even when the legend look is
+    // not copied.
     if families.contains(ThemeFamily::Legend) {
-        apply_legend(&mut target.legend, &theme.legend);
+        apply_legend(
+            &mut target.legend,
+            &theme.legend,
+            rule.copies(families, ThemeFamily::Legend),
+        );
+    } else if rule == ColourRule::Copy {
+        target.legend.color = theme.legend.color.clone();
+        target.legend.frame_color = theme.legend.frame_color.clone();
+        target.legend.background = theme.legend.background.clone();
     }
     if families.contains(ThemeFamily::Curves) {
         if !theme.series.is_empty() {
@@ -528,6 +830,9 @@ fn apply_panel(target: &mut PanelSpec, theme: &PanelSpec, families: ThemeFamilie
                 if !hides_symbol {
                     series.symbol = source.symbol.clone();
                 }
+                // The colours now come from the theme (#635): a later theme
+                // without Curves releases them.
+                series.color_source = CurveColorSource::FromTheme;
             }
         }
         apply_gradients(&mut target.group_gradients, &theme.group_gradients);
@@ -548,30 +853,147 @@ impl PlotSpec {
     /// brought into bounds when read, a theme without layers or curves copies
     /// nothing.
     pub fn apply_theme_families(&mut self, theme: &GraphTheme, families: ThemeFamilies) {
-        if theme.colors_only {
-            self.apply_theme_colors(&theme.style, families);
-            return;
+        self.apply_selected(&theme.style, families, ColourRule::WithFamily);
+    }
+
+    /// Applies the `parts` of `theme` to this graph (#635): the families the
+    /// parts hold, through the same copy as [`PlotSpec::apply_theme_families`],
+    /// with **one colour gate**: every non-curve colour (backgrounds, texts,
+    /// titles, scales, legend text, frame and background, the stored ink) is
+    /// copied with the Colours part and with it alone, so Fonts, Axes and
+    /// Legend never move a colour. Texts and axis ranges are never copied.
+    /// The caller passes `theme.parts` to apply the theme as a whole.
+    ///
+    /// Curve colours follow [`CurveColorSource`]:
+    ///
+    /// - a theme **with** Curves copies the line and marker styles and marks
+    ///   the curves it styled [`CurveColorSource::FromTheme`];
+    /// - a theme **without** Curves leaves the curves alone, but
+    ///   [`CurveColorSource::Automatic`] and [`CurveColorSource::FromTheme`]
+    ///   curves take the automatic palette of the graph's (new) background and
+    ///   become Automatic; [`CurveColorSource::Picked`] ones stay
+    ///   ([`PlotSpec::recolour_automatic_curves`]).
+    ///
+    /// Never panics whatever the theme holds (invariant 10).
+    pub fn apply_theme_parts(&mut self, theme: &GraphTheme, parts: ThemeParts) {
+        self.copy_parts(theme, parts);
+        if !parts.contains(ThemePart::Curves) {
+            self.recolour_automatic_curves();
         }
-        let style = &theme.style;
-        if families.contains(ThemeFamily::Background) {
+    }
+
+    /// The copy of [`PlotSpec::apply_theme_parts`] without the release of the
+    /// curve colours: what merging the parts of a graph into the style of a
+    /// theme needs (a theme's own curves are never recoloured).
+    pub fn copy_theme_parts(&mut self, theme: &GraphTheme, parts: ThemeParts) {
+        self.copy_parts(theme, parts);
+    }
+
+    /// Writes the automatic ink as explicit colours (#635): the empty text,
+    /// title, axes, legend and axis colours become black on a light
+    /// background and white on a dark one. What a **saved** theme holds, so it
+    /// does not change with the background of the graph it is applied to;
+    /// automatic ink stays for hand editing.
+    pub fn force_automatic_ink(&mut self) {
+        let ink = if crate::is_dark_background(&self.background) {
+            "#ffffff"
+        } else {
+            "#000000"
+        };
+        let fill = |color: &mut String| {
+            if color.is_empty() {
+                *color = ink.to_string();
+            }
+        };
+        fill(&mut self.title_color);
+        fill(&mut self.text_color);
+        fill(&mut self.axes_color);
+        for panel in self.panels.iter_mut() {
+            fill(&mut panel.title_color);
+            fill(&mut panel.legend.color);
+            fill(&mut panel.legend.frame_color);
+            for side in SIDES {
+                let axis = panel.axis_mut(side);
+                fill(&mut axis.title_color);
+                fill(&mut axis.tick_color);
+                fill(&mut axis.tick_mark_color);
+            }
+        }
+    }
+
+    /// The copy of [`PlotSpec::apply_theme_parts`], without the release of the
+    /// curve colours.
+    fn copy_parts(&mut self, theme: &GraphTheme, parts: ThemeParts) {
+        let rule = if parts.contains(ThemePart::Colours) {
+            ColourRule::Copy
+        } else {
+            ColourRule::Keep
+        };
+        self.apply_selected(&theme.style, parts.families(), rule);
+    }
+
+    /// Gives the curves whose colour is the software's (Automatic) or the
+    /// previous theme's (FromTheme) the automatic colour of their rank in the
+    /// palette of the graph's background ([`crate::automatic_palette`]:
+    /// [`crate::DEFAULT_PALETTE`] on light, [`crate::DARK_PALETTE`] on dark)
+    /// and marks them Automatic. A FromTheme curve gets its whole automatic
+    /// look back (solid line, default width, default marker); an Automatic one
+    /// keeps its style and a marker colour follows when it was the line
+    /// colour. [`CurveColorSource::Picked`] curves are not touched.
+    pub fn recolour_automatic_curves(&mut self) {
+        let palette = crate::automatic_palette(&self.background);
+        for panel in self.panels.iter_mut() {
+            for (rank, series) in panel.series.iter_mut().enumerate() {
+                if series.color_source == CurveColorSource::Picked {
+                    continue;
+                }
+                let new = palette[rank % palette.len()];
+                // What a previous theme gave the curve is not the user's: its
+                // whole look goes back to the software's (solid line, default
+                // width and marker), not only its colour.
+                if series.color_source == CurveColorSource::FromTheme {
+                    series.line = crate::LineSpec::default();
+                    series.symbol = crate::SymbolSpec::default();
+                    series.line.color = new.to_string();
+                    series.symbol.color = new.to_string();
+                    series.color_source = CurveColorSource::Automatic;
+                    continue;
+                }
+                if series.symbol.color.eq_ignore_ascii_case(&series.line.color) {
+                    series.symbol.color = new.to_string();
+                }
+                series.line.color = new.to_string();
+                series.color_source = CurveColorSource::Automatic;
+            }
+        }
+    }
+
+    /// The copy behind both applications: the `families` of `style`, the
+    /// non-curve colours decided by `rule`.
+    fn apply_selected(&mut self, style: &PlotSpec, families: ThemeFamilies, rule: ColourRule) {
+        if rule.copies(families, ThemeFamily::Background) {
             self.background = style.background.clone();
         }
         if let Some(theme_base) = style.base.as_ref() {
-            self.replace_base(theme_base, families);
+            self.replace_base(theme_base, families, rule);
         }
         if families.contains(ThemeFamily::Texts) {
             self.title = style.title.clone();
         }
         if families.contains(ThemeFamily::TitleFonts) {
             self.title_font = style.title_font.clone();
-            self.title_color = style.title_color.clone();
-            self.text_color = style.text_color.clone();
             self.title_visible = style.title_visible;
             self.text_font = style.text_font.clone();
             self.text_scale = style.text_scale;
         }
-        if families.contains(ThemeFamily::Axes) {
+        if rule.copies(families, ThemeFamily::TitleFonts) {
+            self.title_color = style.title_color.clone();
+            self.text_color = style.text_color.clone();
+        }
+        if rule.copies(families, ThemeFamily::Axes) {
             self.axes_color = style.axes_color.clone();
+        }
+        if families.contains(ThemeFamily::Axes) {
             self.decimal_comma = style.decimal_comma;
         }
         if families.contains(ThemeFamily::SizeAndPage) {
@@ -580,7 +1002,7 @@ impl PlotSpec {
         let count = style.panels.len();
         for (i, panel) in self.panels.iter_mut().enumerate() {
             if let Some(source) = mapped(i, count) {
-                apply_panel(panel, &style.panels[source], families);
+                apply_panel(panel, &style.panels[source], families, rule);
             }
         }
     }
@@ -592,7 +1014,7 @@ impl PlotSpec {
     /// Values set by hand live in the spec, not here, so they are kept. The
     /// stored ink is rewritten for the new background by the command that
     /// carries the application.
-    fn replace_base(&mut self, from: &crate::GraphBase, families: ThemeFamilies) {
+    fn replace_base(&mut self, from: &crate::GraphBase, families: ThemeFamilies, rule: ColourRule) {
         let base = self.base.get_or_insert_with(crate::GraphBase::current);
         if families.contains(ThemeFamily::TitleFonts) {
             base.title_size = from.title_size;
@@ -619,28 +1041,9 @@ impl PlotSpec {
         // A theme with no ink of its own (Light and Dark) leaves the stored one:
         // the command that carries the application rewrites it if the
         // background changed.
-        if families.contains(ThemeFamily::Background) && !from.ink.is_empty() {
+        if rule.copies(families, ThemeFamily::Background) && !from.ink.is_empty() {
             base.ink = from.ink.clone();
             base.ink_background = from.ink_background.clone();
-        }
-    }
-
-    /// The colour-only application of Light and Dark: the three colours of
-    /// `theme` (read as the « Theme » tab reads them), each behind the family
-    /// it belongs to.
-    fn apply_theme_colors(&mut self, theme: &PlotSpec, families: ThemeFamilies) {
-        // Light and Dark carry the software's current base (#634).
-        self.replace_base(&crate::GraphBase::current(), families);
-        if families.contains(ThemeFamily::Background) {
-            self.background = theme.background.clone();
-        }
-        if families.contains(ThemeFamily::TitleFonts) {
-            self.set_text_color(theme.theme_text_color());
-            self.clear_local_text_colors();
-        }
-        if families.contains(ThemeFamily::Axes) {
-            self.set_axes_color(theme.theme_axes_color());
-            self.clear_local_axes_colors();
         }
     }
 
@@ -696,6 +1099,33 @@ impl PlotSpec {
     }
 }
 
+/// The parts of `theme` that applying it would change on `spec` (#635): what
+/// the graph holds by hand against what the theme sets. Only parts the theme
+/// sets can differ. Pure: the curve-colour sources are bookkeeping, not a
+/// value, so a part is not counted as edited because of them.
+pub fn differing_parts(spec: &PlotSpec, theme: &GraphTheme) -> ThemeParts {
+    // The automatic ink and the same ink written as a colour are one value (a
+    // saved theme holds forced colours, a graph may hold the automatic ones):
+    // both sides are compared with the ink written out.
+    let mut base = spec.clone();
+    base.force_automatic_ink();
+    theme.parts.iter().fold(ThemeParts::NONE, |found, part| {
+        let mut probe = base.clone();
+        probe.copy_parts(theme, ThemeParts::only(part));
+        probe.force_automatic_ink();
+        for (probe_panel, panel) in probe.panels.iter_mut().zip(base.panels.iter()) {
+            for (probe_series, series) in probe_panel.series.iter_mut().zip(panel.series.iter()) {
+                probe_series.color_source = series.color_source;
+            }
+        }
+        if probe == base {
+            found
+        } else {
+            found.with(part)
+        }
+    })
+}
+
 /// Compile-time guard of the family table (#538): every field of the spec
 /// types is named here, with the family that copies it or `never`. The
 /// destructurings have **no `..`**, so a field added to one of these types
@@ -714,11 +1144,11 @@ fn every_field_has_a_family(
     base: &crate::GraphBase,
 ) {
     let crate::GraphBase {
-        title_size: _,           // TitleFonts
-        panel_title_size: _,     // TitleFonts
-        axis_title_size: _,      // TitleFonts
-        label_size: _,           // TitleFonts
-        family: _,               // TitleFonts
+        title_size: _,           // Fonts (TitleFonts)
+        panel_title_size: _,     // Fonts (TitleFonts)
+        axis_title_size: _,      // Fonts (TitleFonts)
+        label_size: _,           // Fonts (TitleFonts)
+        family: _,               // Fonts (TitleFonts)
         tick_length: _,          // Axes
         minor_tick_share: _,     // Axes
         tick_length_share: _,    // Axes
@@ -727,40 +1157,41 @@ fn every_field_has_a_family(
         legend_row_gap: _,       // Legend
         legend_column_gap: _,    // Legend
         legend_swatch_length: _, // Legend
-        color_bar_thickness: _,  // ColorBar
-        ink: _,                  // Background
-        ink_background: _,       // Background
+        color_bar_thickness: _,  // Axes (ColorBar)
+        ink: _,                  // Colours (Background)
+        ink_background: _,       // Colours (Background)
     } = base;
     let PlotSpec {
-        title: _,           // Texts
-        title_visible: _,   // TitleFonts
+        title: _,           // never part (Texts)
+        title_visible: _,   // Fonts (TitleFonts)
         panels: _,          // per layer, below
-        background: _,      // Background
-        title_color: _,     // TitleFonts
-        text_color: _,      // TitleFonts (#550: graph-level text colour)
-        axes_color: _,      // Axes (#550: graph-level axes colour)
+        background: _,      // Colours (Background)
+        title_color: _,     // Colours (TitleFonts)
+        text_color: _,      // Colours (TitleFonts) (#550: graph-level text colour)
+        axes_color: _,      // Colours (Axes) (#550: graph-level axes colour)
         title_anchor: _,    // never: dragged position
-        title_font: _,      // TitleFonts
+        title_font: _,      // Fonts (TitleFonts)
         stale_warning: _,   // never: state of the data
         decimal_comma: _,   // Axes
-        frame_widths: _,    // SizeAndPage (grid)
-        frame_heights: _,   // SizeAndPage (grid)
-        fixed_figure: _,    // SizeAndPage (grid)
-        figure_left: _,     // SizeAndPage (grid)
-        figure_top: _,      // SizeAndPage (grid)
-        layer_placement: _, // SizeAndPage (the application switches it)
-        free_page: _,       // SizeAndPage (free)
-        grid_slack: _,      // SizeAndPage (grid)
-        text_font: _,       // TitleFonts (#545)
-        text_scale: _,      // TitleFonts (#545)
+        frame_widths: _,    // Size (SizeAndPage) (grid)
+        frame_heights: _,   // Size (SizeAndPage) (grid)
+        fixed_figure: _,    // Size (SizeAndPage) (grid)
+        figure_left: _,     // Size (SizeAndPage) (grid)
+        figure_top: _,      // Size (SizeAndPage) (grid)
+        layer_placement: _, // Size (SizeAndPage) (the application switches it)
+        free_page: _,       // Size (SizeAndPage) (free)
+        grid_slack: _,      // Size (SizeAndPage) (grid)
+        text_font: _,       // Fonts (TitleFonts) (#545)
+        text_scale: _,      // Fonts (TitleFonts) (#545)
         base: _,            // per group, see `replace_base` and `GraphBase` below (#634)
+        theme: _,           // never: the link to the theme the graph follows (#635)
     } = plot;
     let PanelSpec {
-        title: _,         // Texts
-        title_visible: _, // TitleFonts
+        title: _,         // never part (Texts)
+        title_visible: _, // Fonts (TitleFonts)
         title_anchor: _,  // never: dragged position
-        title_font: _,    // TitleFonts
-        title_color: _,   // TitleFonts
+        title_font: _,    // Fonts (TitleFonts)
+        title_color: _,   // Colours (TitleFonts)
         series: _,        // Curves (line, symbol); the rest is data
         bottom: _,        // the four axes, below
         left: _,
@@ -775,24 +1206,24 @@ fn every_field_has_a_family(
         group_names: _,      // never: data names
         group_gradients: _,  // Curves
         color_bar: _,        // below
-        free_frame: _,       // SizeAndPage (free)
-        layer_background: _, // Background
+        free_frame: _,       // Size (SizeAndPage) (free)
+        layer_background: _, // Colours (Background)
     } = panel;
     let AxisSpec {
-        label: _,             // Texts
-        title_visible: _,     // TitleFonts
+        label: _,             // never part (Texts)
+        title_visible: _,     // Fonts (TitleFonts)
         unit: _,              // never: legacy, empty after a load
         scale: _,             // Axes
-        auto_range: _,        // AxisRanges
-        range_min: _,         // AxisRanges
-        range_max: _,         // AxisRanges
+        auto_range: _,        // never part (AxisRanges)
+        range_min: _,         // never part (AxisRanges)
+        range_max: _,         // never part (AxisRanges)
         grid: _,              // Axes
         visible: _,           // Axes
-        inverted: _,          // AxisRanges
-        title_color: _,       // TitleFonts
+        inverted: _,          // never part (AxisRanges)
+        title_color: _,       // Colours (TitleFonts)
         title_anchor: _,      // never: dragged position
-        title_font: _,        // TitleFonts
-        tick_color: _,        // Axes
+        title_font: _,        // Fonts (TitleFonts)
+        tick_color: _,        // Colours (Axes)
         mirror: _,            // Axes
         tick_labels: _,       // Axes
         ticks: _,             // Axes
@@ -803,7 +1234,7 @@ fn every_field_has_a_family(
         tick_length: _,       // Axes
         minor_tick_length: _, // Axes
         tick_width: _,        // Axes
-        tick_mark_color: _,   // Axes
+        tick_mark_color: _,   // Colours (Axes)
         tick_label_size: _,   // Axes (#545: a tick property, like its colour)
     } = axis;
     let SeriesSpec {
@@ -823,6 +1254,7 @@ fn every_field_has_a_family(
         histogram_bins: _, // never: tied to the data
         row: _,            // never: data
         group: _,          // never: data (gradients are Curves)
+        color_source: _,   // Curves (why the colours are what they are, #635)
     } = series;
     let LegendSpec {
         visible: _,       // Legend
@@ -830,20 +1262,20 @@ fn every_field_has_a_family(
         anchor: _,        // never: dragged position
         anchor_auto: _,   // never: dragged position
         font: _,          // Legend
-        color: _,         // Legend
-        text: _,          // Texts (from, template); row_column is data
+        color: _,         // Colours (Legend)
+        text: _,          // never part (Texts) (from, template); row_column is data
         frame: _,         // Legend
-        frame_color: _,   // Legend
+        frame_color: _,   // Colours (Legend)
         frame_width: _,   // Legend
-        background: _,    // Legend
+        background: _,    // Colours (Legend)
         columns: _,       // Legend
         row_gap: _,       // Legend
         column_gap: _,    // Legend
         swatch_length: _, // Legend
     } = legend;
     let crate::LegendText {
-        from: _,       // Texts
-        template: _,   // Texts
+        from: _,       // never part (Texts)
+        template: _,   // never part (Texts)
         row_column: _, // never: data
     } = &legend.text;
     let ColorBarSpec {
@@ -851,16 +1283,16 @@ fn every_field_has_a_family(
         chain: _,       // never: tied to the segments
         value: _,       // never: where the data is read
         row_column: _,  // never: data
-        scale: _,       // ColorBar
-        orientation: _, // ColorBar
-        position: _,    // ColorBar
+        scale: _,       // Axes (ColorBar)
+        orientation: _, // Axes (ColorBar)
+        position: _,    // Axes (ColorBar)
         anchor: _,      // never: dragged position
-        ticks: _,       // ColorBar
-        title: _,       // Texts
-        font: _,        // ColorBar
-        length: _,      // ColorBar
-        thickness: _,   // ColorBar
-        visible: _,     // ColorBar
+        ticks: _,       // Axes (ColorBar)
+        title: _,       // never part (Texts)
+        font: _,        // Axes (ColorBar)
+        length: _,      // Axes (ColorBar)
+        thickness: _,   // Axes (ColorBar)
+        visible: _,     // Axes (ColorBar)
     } = bar;
 }
 
@@ -1189,8 +1621,8 @@ mod tests {
             title_size: 99.0,
             ..crate::GraphBase::current()
         });
-        let light = GraphTheme::from_colors("Light", &THEMES[0]);
-        dark.apply_theme_families(&light, ThemeFamilies::all());
+        let light = crate::builtin_themes::original(0).expect("light");
+        dark.apply_theme_parts(&light, light.parts);
         assert_eq!(dark.base.as_ref().expect("base").title_size, 24.0);
     }
 
@@ -1335,40 +1767,37 @@ mod tests {
         assert_eq!(target, before);
     }
 
+    /// A theme that sets Colours alone (the form older files kept Light and
+    /// Dark in) gives the graph its background and global colours and puts every
+    /// colour of its own back to automatic, and touches nothing else. Witness:
+    /// a family copied with the Colours part.
     #[test]
-    fn light_and_dark_change_only_the_three_colours() {
+    fn a_colours_only_theme_changes_only_the_colours() {
         let mut target = styled();
         target.panels.get_mut(0).unwrap().left.grid = true;
         target.panels.get_mut(0).unwrap().legend.columns = 2;
         target.title_color = "#ff0000".into();
         let before = target.clone();
         let dark = GraphTheme::from_colors("Dark", &THEMES[1]);
-        target.apply_theme_families(&dark, ThemeFamilies::all());
-        // The same result as today's whole-theme path.
-        let mut expected = before.clone();
-        expected.apply_theme(&THEMES[1]);
-        // Except the base, which a theme replaces with the current one (#634).
-        expected.base = Some(crate::GraphBase::current());
-        assert_eq!(target, expected);
-        // And nothing but colours moved.
+        target.apply_theme_parts(&dark, dark.parts);
+        assert_eq!(target.background, "#1e1e1e");
+        assert_eq!(target.title_color, "", "automatic again");
+        assert!(panel(&target, 0).left.grid && panel(&target, 0).legend.columns == 2);
+        // Nothing but colours moved.
         let mut restored = target.clone();
-        restored.base = before.base.clone();
         restored.background = before.background.clone();
         restored.title_color = before.title_color.clone();
-        for side in SIDES {
-            let (to, from) = (
-                restored.panels.get_mut(0).unwrap().axis_mut(side),
-                panel(&before, 0).axis(side),
-            );
-            to.title_color = from.title_color.clone();
-            to.tick_color = from.tick_color.clone();
+        assert_eq!(colours_of(&restored), colours_of(&before));
+        // The automatic curve colours follow the dark background; the rest of
+        // the layer is as it was.
+        for (to, from) in restored.panels.iter_mut().zip(before.panels.iter()) {
+            to.series.clone_from(&from.series);
         }
-        assert_eq!(restored, before);
-        // Unticking a family leaves that colour.
-        let mut only_background = before.clone();
-        only_background.apply_theme_families(&dark, ThemeFamilies::only(ThemeFamily::Background));
-        assert_eq!(only_background.background, "#1e1e1e");
-        assert_eq!(only_background.title_color, "#ff0000");
+        assert_eq!(restored.panels, before.panels);
+        // Without the Colours part nothing is copied.
+        let mut other = before.clone();
+        other.apply_theme_parts(&dark, ThemeParts::only(ThemePart::Fonts));
+        assert_eq!(other.background, before.background);
     }
 
     #[test]
@@ -1400,5 +1829,316 @@ mod tests {
         let mut target = graph(&[&["#a"], &["#b"]]);
         target.apply_theme_families(&empty, ThemeFamilies::all());
         assert_eq!(target.panels.len(), 2);
+    }
+    // ---- #635: parts, the colour gate, curve colour sources ----
+
+    /// Every non-curve colour of a graph, in a fixed order.
+    fn colours_of(spec: &PlotSpec) -> Vec<String> {
+        let mut out = vec![
+            spec.background.clone(),
+            spec.title_color.clone(),
+            spec.text_color.clone(),
+            spec.axes_color.clone(),
+        ];
+        if let Some(base) = &spec.base {
+            out.push(base.ink.clone());
+            out.push(base.ink_background.clone());
+        }
+        for panel in spec.panels.iter() {
+            out.push(panel.layer_background.clone());
+            out.push(panel.title_color.clone());
+            out.push(panel.legend.color.clone());
+            out.push(panel.legend.frame_color.clone());
+            out.push(panel.legend.background.clone());
+            for side in SIDES {
+                let axis = panel.axis(side);
+                out.push(axis.title_color.clone());
+                out.push(axis.tick_color.clone());
+                out.push(axis.tick_mark_color.clone());
+            }
+        }
+        out
+    }
+
+    /// A graph with a colour written in every non-curve colour field.
+    fn painted(color: &str) -> PlotSpec {
+        let mut spec = graph(&[&["#4c78a8", "#f58518"]]);
+        spec.background = color.into();
+        spec.title_color = color.into();
+        spec.text_color = color.into();
+        spec.axes_color = color.into();
+        let mut base = crate::GraphBase::current();
+        base.ink = color.into();
+        base.ink_background = color.into();
+        spec.base = Some(base);
+        let p = spec.panels.get_mut(0).unwrap();
+        p.layer_background = color.into();
+        p.title_color = color.into();
+        p.legend.color = color.into();
+        p.legend.frame_color = color.into();
+        p.legend.background = color.into();
+        for side in SIDES {
+            let axis = p.axis_mut(side);
+            axis.title_color = color.into();
+            axis.tick_color = color.into();
+            axis.tick_mark_color = color.into();
+        }
+        spec
+    }
+
+    /// A theme that differs from `painted` everywhere: another colour in every
+    /// field, other fonts, axes, legend and sizes.
+    fn other_theme(parts: ThemeParts) -> GraphTheme {
+        let mut style = painted("#abcdef");
+        style.text_scale = Some(1.5);
+        style.frame_widths = vec![123.0];
+        let p = style.panels.get_mut(0).unwrap();
+        p.bottom.grid = true;
+        p.legend.columns = 3;
+        GraphTheme::capture_with_parts("Other", &style, parts)
+    }
+
+    #[test]
+    fn the_parts_set_keeps_the_stored_bits_and_drops_unknown_ones() {
+        assert_eq!(ThemePart::Colours.bit(), 1);
+        assert_eq!(ThemePart::Size.bit(), 32);
+        assert_eq!(ThemeParts::ALL.bits(), 63);
+        assert_eq!(ThemeParts::from_bits(0xff), ThemeParts::ALL);
+        assert_eq!(ThemeParts::from_bits(0x80), ThemeParts::NONE);
+        for part in ThemePart::ALL {
+            assert_eq!(ThemePart::from_key(part.key()), Some(part));
+            assert_eq!(ThemeParts::from_bits(part.bit()), ThemeParts::only(part));
+        }
+        let set = ThemeParts::of(&[ThemePart::Fonts, ThemePart::Curves]);
+        assert!(set.contains(ThemePart::Fonts) && !set.contains(ThemePart::Colours));
+        assert_eq!(set.iter().count(), 2);
+        assert_eq!(
+            set.without(ThemePart::Fonts),
+            ThemeParts::only(ThemePart::Curves)
+        );
+        // Colours copies no family: it is the gate.
+        assert!(ThemeParts::only(ThemePart::Colours).families().is_empty());
+        assert!(ThemeParts::ALL.families().contains(ThemeFamily::ColorBar));
+        assert!(!ThemeParts::ALL.families().contains(ThemeFamily::Texts));
+        assert!(!ThemeParts::ALL.families().contains(ThemeFamily::AxisRanges));
+    }
+
+    /// Dark sets no Curves: the Automatic curves take the dark palette, the
+    /// ones the previous theme gave them go back to automatic, and the ones
+    /// picked by hand stay. Witness: recolouring the Picked curve too.
+    #[test]
+    fn a_theme_without_curves_recolours_automatic_curves_and_keeps_picked_ones() {
+        let mut target = graph(&[&["#4c78a8", "#aaaaaa", "#123456"]]);
+        {
+            let series = &mut target.panels.get_mut(0).unwrap().series;
+            series[0].color_source = CurveColorSource::Automatic;
+            series[1].color_source = CurveColorSource::FromTheme;
+            series[2].color_source = CurveColorSource::Picked;
+        }
+        let dark = crate::builtin_themes::original(1).expect("dark");
+        target.apply_theme_parts(&dark, dark.parts);
+        let series = &panel(&target, 0).series;
+        assert_eq!(series[0].line.color, crate::DARK_PALETTE[0]);
+        assert_eq!(series[0].symbol.color, crate::DARK_PALETTE[0]);
+        assert_eq!(series[1].line.color, crate::DARK_PALETTE[1]);
+        assert_eq!(series[2].line.color, "#123456");
+        assert_eq!(series[0].color_source, CurveColorSource::Automatic);
+        assert_eq!(series[1].color_source, CurveColorSource::Automatic);
+        assert_eq!(series[2].color_source, CurveColorSource::Picked);
+        // Back on Light: the automatic palette follows the background again.
+        let light = crate::builtin_themes::original(0).expect("light");
+        target.apply_theme_parts(&light, light.parts);
+        let series = &panel(&target, 0).series;
+        assert_eq!(series[0].line.color, crate::DEFAULT_PALETTE[0]);
+        assert_eq!(series[1].line.color, crate::DEFAULT_PALETTE[1]);
+        assert_eq!(series[2].line.color, "#123456");
+    }
+
+    /// A theme with Curves styles the curves and marks them as the theme's.
+    #[test]
+    fn a_theme_with_curves_marks_the_curves_it_styled_from_theme() {
+        let theme = GraphTheme::capture_with_parts(
+            "Curvy",
+            &graph(&[&["#111111", "#222222"]]),
+            ThemeParts::only(ThemePart::Curves),
+        );
+        let mut target = graph(&[&["#4c78a8", "#123456", "#654321"]]);
+        target.panels.get_mut(0).unwrap().series[1].color_source = CurveColorSource::Picked;
+        target.apply_theme_parts(&theme, theme.parts);
+        let series = &panel(&target, 0).series;
+        // The theme's colours cycle over the curves and replace the picked one.
+        assert_eq!(line_colors(&target, 0), ["#111111", "#222222", "#111111"]);
+        assert!(series
+            .iter()
+            .all(|s| s.color_source == CurveColorSource::FromTheme));
+    }
+
+    /// Fonts, Axes and Legend carry no colour: applying one of them moves no
+    /// non-curve colour. Witness: the gate dropped (colours copied with their
+    /// family again).
+    #[test]
+    fn fonts_axes_and_legend_alone_change_no_colour() {
+        for part in [ThemePart::Fonts, ThemePart::Axes, ThemePart::Legend] {
+            let theme = other_theme(ThemeParts::ALL);
+            let mut target = painted("#112233");
+            let before = target.clone();
+            target.apply_theme_parts(&theme, ThemeParts::only(part));
+            assert_eq!(colours_of(&target), colours_of(&before), "{part:?}");
+            assert_ne!(target, before, "{part:?} copied nothing at all");
+        }
+        // And what each part does carry is copied.
+        let theme = other_theme(ThemeParts::ALL);
+        let mut target = painted("#112233");
+        target.apply_theme_parts(&theme, ThemeParts::only(ThemePart::Fonts));
+        assert_eq!(target.text_scale, Some(1.5));
+        target.apply_theme_parts(&theme, ThemeParts::only(ThemePart::Legend));
+        assert_eq!(panel(&target, 0).legend.columns, 3);
+        target.apply_theme_parts(&theme, ThemeParts::only(ThemePart::Axes));
+        assert!(panel(&target, 0).bottom.grid);
+        target.apply_theme_parts(&theme, ThemeParts::only(ThemePart::Size));
+        assert_eq!(target.frame_widths, vec![123.0]);
+    }
+
+    /// Colours owns every non-curve colour, the legend frame among them, and
+    /// nothing else. Witness: the legend colours left out of the gate.
+    #[test]
+    fn colours_alone_copy_every_non_curve_colour_and_nothing_else() {
+        let theme = other_theme(ThemeParts::ALL);
+        let mut target = painted("#112233");
+        let before = target.clone();
+        target.apply_theme_parts(&theme, ThemeParts::only(ThemePart::Colours));
+        assert_eq!(colours_of(&target), colours_of(&theme.style));
+        assert_eq!(panel(&target, 0).legend.frame_color, "#abcdef");
+        assert_eq!(panel(&target, 0).legend.columns, 1);
+        // Everything but the colours is as it was: with the colours put
+        // back, the graph is the one it was.
+        let mut restored = target.clone();
+        restored.background = before.background.clone();
+        restored.title_color = before.title_color.clone();
+        restored.text_color = before.text_color.clone();
+        restored.axes_color = before.axes_color.clone();
+        restored.base = before.base.clone();
+        restored.panels = before.panels.clone();
+        assert_eq!(restored, before);
+        let p = target.panels.first().expect("layer");
+        assert_eq!(p.legend.columns, 1);
+        assert!(!p.bottom.grid);
+    }
+
+    /// The hand edits count (#635): only parts the theme sets can differ, and
+    /// a part that matches does not count. Witness: the theme's parts ignored.
+    #[test]
+    fn differing_parts_reports_only_parts_the_theme_sets_and_the_graph_does_not_match() {
+        let theme = other_theme(ThemeParts::of(&[ThemePart::Colours, ThemePart::Fonts]));
+        // The graph differs in colours, legend and axes; the theme sets only
+        // Colours and Fonts.
+        let mut spec = painted("#112233");
+        spec.panels.get_mut(0).unwrap().legend.columns = 5;
+        spec.panels.get_mut(0).unwrap().bottom.grid = true;
+        spec.text_scale = Some(1.5);
+        let found = differing_parts(&spec, &theme);
+        assert_eq!(found, ThemeParts::only(ThemePart::Colours));
+        // Once the colours are the theme's, nothing differs.
+        spec.apply_theme_parts(&theme, ThemeParts::only(ThemePart::Colours));
+        assert_eq!(differing_parts(&spec, &theme), ThemeParts::NONE);
+        // The curve-colour bookkeeping is not an edit.
+        let mut curved = painted("#abcdef");
+        curved.text_scale = Some(1.5);
+        curved.panels.get_mut(0).unwrap().series[0].color_source = CurveColorSource::FromTheme;
+        assert!(differing_parts(&curved, &theme).is_empty());
+    }
+
+    #[test]
+    fn capture_clears_the_link_and_keeps_the_chosen_parts() {
+        let mut spec = painted("#112233");
+        spec.theme = Some(stokesforge_id::NodeId::from_raw(9));
+        let theme = GraphTheme::capture_with_parts("T", &spec, ThemeParts::only(ThemePart::Axes));
+        assert_eq!(theme.style.theme, None);
+        assert_eq!(theme.parts, ThemeParts::only(ThemePart::Axes));
+        assert_eq!(theme.id, None);
+        assert_eq!(
+            GraphTheme::capture("T", &spec).parts,
+            ThemeParts::LEGACY_FULL
+        );
+        assert_eq!(
+            GraphTheme::from_colors("D", &THEMES[1]).parts,
+            ThemeParts::only(ThemePart::Colours)
+        );
+    }
+
+    /// A theme saved from a graph holds forced ink; the graph keeps automatic
+    /// ink. They are the same look: no hand edit. Witness: comparing the raw
+    /// fields counts a Colours edit.
+    #[test]
+    fn automatic_ink_and_the_same_forced_ink_are_not_an_edit() {
+        let mut spec = painted("#ffffff");
+        spec.title_color.clear();
+        spec.text_color.clear();
+        spec.axes_color.clear();
+        let mut forced = spec.clone();
+        forced.force_automatic_ink();
+        let theme =
+            GraphTheme::capture_with_parts("T", &forced, ThemeParts::only(ThemePart::Colours));
+        assert_eq!(differing_parts(&spec, &theme), ThemeParts::NONE);
+        // A real difference still counts.
+        spec.background = "#ffeedd".into();
+        assert_eq!(
+            differing_parts(&spec, &theme),
+            ThemeParts::only(ThemePart::Colours)
+        );
+    }
+
+    /// What an earlier theme gave a curve is not the user's: a theme without
+    /// Curves gives back its WHOLE automatic look (solid line, default width and
+    /// marker, palette colour), while a curve picked by hand keeps everything.
+    /// Witness: only the colour recomputed (the dashes stay), or Picked reset.
+    #[test]
+    fn a_theme_without_curves_gives_back_the_whole_automatic_look_of_its_curves() {
+        let mut source = graph(&[&["#000000", "#000000", "#000000"]]);
+        for (j, s) in source
+            .panels
+            .get_mut(0)
+            .unwrap()
+            .series
+            .iter_mut()
+            .enumerate()
+        {
+            s.line.style = [LineStyle::Solid, LineStyle::Dash, LineStyle::Dot][j];
+            s.line.width = 1.0;
+            s.symbol.shape = SymbolShape::None;
+        }
+        let article = GraphTheme::capture_with_parts(
+            "Article",
+            &source,
+            ThemeParts::of(&[ThemePart::Colours, ThemePart::Curves]),
+        );
+        let mut target = graph(&[&["#aaaaaa", "#bbbbbb", "#cccccc"]]);
+        target.apply_theme_parts(&article, article.parts);
+        {
+            let series = &target.panels.get_mut(0).unwrap().series;
+            assert!(series
+                .iter()
+                .all(|s| s.color_source == CurveColorSource::FromTheme));
+        }
+        // The user picks the dash of the third curve by hand.
+        target.panels.get_mut(0).unwrap().series[2].color_source = CurveColorSource::Picked;
+        let vt = crate::builtin_themes::original(0).expect("Light");
+        target.apply_theme_parts(&vt, vt.parts);
+        let series = &panel(&target, 0).series;
+        let default_line = crate::LineSpec::default();
+        let default_symbol = crate::SymbolSpec::default();
+        for (j, s) in series.iter().take(2).enumerate() {
+            assert_eq!(s.line.style, LineStyle::Solid, "curve {j}");
+            assert_eq!(s.line.width, default_line.width, "curve {j}");
+            assert_eq!(s.symbol.shape, default_symbol.shape, "curve {j}");
+            assert_eq!(s.line.color, crate::DEFAULT_PALETTE[j]);
+            assert_eq!(s.color_source, CurveColorSource::Automatic);
+        }
+        assert_eq!(
+            series[2].line.style,
+            LineStyle::Dot,
+            "a picked curve keeps its style"
+        );
+        assert_eq!(series[2].line.color, "#000000");
     }
 }

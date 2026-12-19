@@ -998,7 +998,8 @@ keeps its look. Tests: `convert.rs` and `tests/witness_files.rs`.
 `FileBody::project_themes` (`Vec<ThemeRecord>`, `#[serde(default)]`, placed before
 `window_geometries` and `save_counter`): the graph themes of the project
 (`Tree::project_themes`, `stokesforge_plot::GraphTheme`), in order. A theme is
-`{ name, colors_only, style }` where `style` is a `PlotSpecRecord`, exactly the
+`{ name, parts, id, style }` (older files also carry `colors_only`, still read and no longer written; `parts` and `id`: see "Theme parts and
+the graph's theme link", #635) where `style` is a `PlotSpecRecord`, exactly the
 record of a graph spec (`themes.rs`, the same module offers `encode_theme`,
 `decode_theme`, `encode_themes`, `decode_themes` for the themes of the user's
 machine). **`FORMAT_VERSION` did not move.** A file without the field reads with
@@ -1013,6 +1014,52 @@ name repeats an earlier one (case ignored) is dropped, a name is cut at
 `tests/witnesses/v1-before-themes/project.stf` is the previous bytes, frozen,
 read back with no theme (`witness_files.rs`); `b3_hostile_project_themes`,
 `b13_project_themes_are_bounded`.
+
+## Theme parts and the graph's theme link: additive fields (#635)
+
+A theme is a list of chosen **parts**, not a photograph of a graph (Colours,
+Fonts, Axes, Legend, Curves, Size: `stokesforge_plot::ThemePart`). All fields are
+additive and `#[serde(default)]`: **`FORMAT_VERSION` did not move.**
+
+| Record | Field | Meaning |
+|---|---|---|
+| `ThemeRecord` | `parts` | the sum of `ThemePart::bit` (Colours 1, Fonts 2, Axes 4, Legend 8, Curves 16, Size 32; **frozen**). Always written. |
+| `ThemeRecord` | `id` | the id the project allocated (`Project::set_project_themes`, invariant 7); written when the theme has one. |
+| `PlotSpecRecord` | `theme` | the id of the project theme the graph follows; written only when set. A theme record's own style never carries one (`GraphTheme::capture` clears it). |
+| `SeriesSpecRecord` | `color_source` | `CurveColorSource::code`: 0 Automatic, 1 FromTheme, 2 Picked. Always written, because the colour alone cannot say (a dark-palette curve is Automatic). |
+
+Why the source is stored: the concrete colour is always in the line and the
+markers (#634), and the source says whether a theme may recolour it. Applying a
+theme **with** Curves marks the curves it styled FromTheme; one **without**
+Curves releases FromTheme curves and recolours Automatic ones with the automatic
+palette of the (new) background (`DEFAULT_PALETTE` on light, `DARK_PALETTE` on
+dark), and leaves Picked ones.
+
+**Reading rules for older files** (invariant 12):
+
+- a theme record without `parts` sets `{Colours}` if it carries `colors_only` (the form older versions gave Light and Dark; the flag is read and no longer written, such a theme sets Colours alone), else Colours,
+  Fonts, Axes, Legend and Size (everything but the curves: an older theme is
+  never read as setting curves);
+- a theme record without `id` (and a repeated or zero id) gets a fresh id when
+  the project is built from the file (`Project::from_tree`); the first theme to
+  carry an id keeps it, and the allocator resumes beyond every theme id;
+- a series record without `color_source` reads Automatic when its line colour is
+  the default palette colour of its rank in the layer (`palette_color(rank)`),
+  else Picked; a number this reader does not know reads Picked;
+- a graph without `theme` follows no theme.
+
+Read degrades (invariant 10): `parts` bits of a part this reader does not know
+(a later version) are dropped, a number out of range is masked, never a failure;
+a link to an id no theme carries reads as no theme and the file opens (the id
+stays in the spec, a theme stored later never takes it: ids are never reissued).
+A reader of this format that saves the file again after version 1.2 drops the
+four fields without a message. Witnesses: `tests/witnesses/v1/project.stf`
+regenerated (two themes with parts, the graph `Fig1` following the first, a
+Picked and a FromTheme curve); `tests/witnesses/v1-before-theme-parts/project.stf`
+is the previous bytes, frozen, read back with the legacy rules
+(`witness_files.rs`); `b3_hostile_theme_parts_ids_and_links`,
+`b3_a_dangling_theme_link_opens_as_no_theme`,
+`b13_project_theme_ids_are_unique_and_never_reissued`.
 
 ## Extension notes: additive field (#616)
 

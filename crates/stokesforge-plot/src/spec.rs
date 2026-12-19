@@ -297,6 +297,12 @@ pub struct PlotSpec {
     /// = no base yet, today's constants are used. Read through
     /// [`PlotSpec::graph_text`], which sanitizes it.
     pub base: Option<GraphBase>,
+    /// The project theme this graph follows (#635): the id of an entry of
+    /// `Tree::project_themes`. A link, not a copy: the graph's own values stay
+    /// in the spec. `None` = no theme. An id the project no longer holds reads
+    /// as « No theme » (invariant 10). Never part of a theme
+    /// ([`crate::GraphTheme::capture`] clears it).
+    pub theme: Option<stokesforge_id::NodeId>,
 }
 
 /// The empty space between the outer cells of a regular grid and the edge of
@@ -643,6 +649,7 @@ impl Default for PlotSpec {
             text_font: String::new(),
             text_scale: None,
             base: None,
+            theme: None,
         }
     }
 }

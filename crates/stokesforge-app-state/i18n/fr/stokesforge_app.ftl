@@ -3255,10 +3255,6 @@ theme-copied-name = Thème copié
 status-theme-copied = Thème copié. Utilisez Coller le thème ou Appliquer un thème sur un autre graphique
 status-theme-saved = Thème « { $name } » enregistré
 theme-apply-title = Appliquer un thème
-theme-apply-verb = Appliquer
-    .hint = Applique les parties cochées du thème aux graphiques
-theme-apply-nothing-checked = Cochez au moins une case sous Quoi appliquer
-theme-what-to-apply = Quoi appliquer
 theme-what-style = Style
     .hint = L'aspect du graphique : fond, polices des titres, axes, légende, courbes et barre de couleurs. Ouvrez la liste pour choisir des parties
 theme-what-size = Taille
@@ -3279,39 +3275,16 @@ theme-part-curves = Courbes
     .hint = Style des lignes et des symboles des courbes et dégradés de couleurs des groupes
 theme-part-color-bar = Barre de couleurs
     .hint = L'aspect de la barre de couleurs, pas son contenu ni son titre
-theme-add-missing = Ajouter les calques manquants
-    .hint = Quand un graphique a moins de calques que le thème, ajoute des calques vides pour que la disposition du thème convienne
-theme-row-project = Projet
-theme-row-mine = Mes thèmes
-theme-more = Autres thèmes
-    .hint = Les autres thèmes, les plus utilisés d'abord
-theme-tile-copied = Le thème copié d'un graphique
-theme-tile-edited = Modifié : diffère du thème d'origine
 theme-preview-before = Avant
 theme-preview-after = Après
-theme-preview-failed = Aperçu indisponible
-theme-preview-first = Aperçu du premier des { $count } graphiques
-theme-save-title = Enregistrer le thème sous
 theme-save-name = Nom
 theme-save-name-hint = Nom du thème
-theme-save-where = Enregistrer dans
-theme-save-mine = Mes thèmes
-theme-save-project = Projet
-theme-save-where-hint = Mes thèmes garde le thème pour tous les projets de cet ordinateur. Projet le garde dans le fichier de ce projet et peut être annulé
 theme-save-mine-read-only = Votre fichier de thèmes a été écrit par un StokesForge plus récent et ne peut pas être modifié
-theme-save-verb = Enregistrer
-    .hint = Enregistre le style du graphique sous ce nom
 theme-save-name-needed = Saisissez un nom pour le thème
 theme-mgr-rename = Renommer…
     .hint = Donne un autre nom au thème choisi
-theme-mgr-update = Mettre à jour depuis ce graphique
-    .hint = Remplace le style du thème choisi par celui de ce graphique, tel qu'il est maintenant dans cette fenêtre
-theme-mgr-reset = Réinitialiser
-    .hint = Rend son style d'origine au thème intégré choisi
 theme-mgr-delete = Supprimer
     .hint = Supprime le thème choisi
-theme-mgr-use-for-new = Utiliser pour les nouveaux graphiques
-    .hint = Les nouveaux graphiques démarrent avec toutes les parties de ce thème sauf les textes et les plages d'axes. Les graphiques créés par des scripts ne sont pas touchés
 theme-rename-title = Renommer le thème
 theme-rename-verb = Renommer
     .hint = Donne ce nom au thème
@@ -3319,17 +3292,9 @@ theme-delete-title = Supprimer le thème
 theme-delete-body = Supprimer le thème « { $name } » ? Cette action est irréversible
 theme-delete-verb = Supprimer
     .hint = Supprime définitivement le thème
-disabled-theme-copied = Le thème copié est une copie temporaire : enregistrez-le d'abord comme thème
-disabled-theme-rename-builtin = Un thème intégré garde son nom
-disabled-theme-delete-builtin = Un thème intégré ne peut pas être supprimé. Réinitialiser lui rend son style d'origine
-disabled-theme-reset-unchanged = Ce thème intégré n'a pas été modifié
-disabled-theme-reset-own = Seul un thème intégré a un style d'origine auquel revenir
-disabled-theme-new-project = Un thème de projet appartient à ce projet. Enregistrez-le dans Mes thèmes pour l'utiliser pour les nouveaux graphiques
 status-theme-renamed = Thème renommé en « { $name } »
-status-theme-updated = Thème « { $name } » mis à jour
 status-theme-reset = Thème « { $name } » revenu à son style d'origine
 status-theme-deleted = Thème « { $name } » supprimé
-theme-default-none = Aucun
 error-theme-read-only = Le fichier de thèmes a été écrit par un StokesForge plus récent et ne peut pas être modifié
 error-theme-empty-name = Le thème a besoin d'un nom
 error-theme-duplicate-name = Un thème de ce nom existe déjà
@@ -3481,3 +3446,114 @@ analysis-column-background = Fond
 analysis-column-peaks-sum = Somme des pics
 analysis-column-exponentials = Exponentielles
     .hint = Une colonne par exponentielle, convoluée avec la réponse instrumentale
+
+# Thèmes de graphique faits de parties (#635)
+themes-part-colours = Couleurs
+    .hint = Toutes les couleurs du graphique sauf les courbes : fonds, textes, échelles, légende
+themes-part-fonts = Polices
+    .hint = Police, taille et visibilité des textes
+themes-part-axes = Axes
+    .hint = Échelles, graduations, grille et aspect de la barre de couleurs
+themes-part-legend = Légende
+    .hint = L'aspect de la légende, pas sa position ni son texte
+themes-part-curves = Courbes
+    .hint = Styles de trait et de marqueur et couleurs des courbes
+themes-part-size = Taille
+    .hint = Taille du graphique sur la page et sa disposition
+themes-parts-none = rien
+themes-group-file = Dans ce fichier
+themes-group-user = Utilisateur
+themes-group-default = Par défaut
+theme-software-slides = Diapositives
+themes-replace-question = Remplacer « { $name } » ? Seules ces parties changent : { $parts }
+status-theme-applied = Thème « { $name } » appliqué
+status-theme-default-set = Le thème « { $name } » est maintenant celui des nouveaux graphiques
+status-theme-default-cleared = Les nouveaux graphiques ne démarrent plus avec un thème
+error-theme-software = Un thème logiciel garde son nom
+error-theme-no-part = Cochez au moins une partie à enregistrer
+themes-part-changes = { $part } : va changer
+themes-part-same = { $part } : déjà identique
+themes-rename-disabled = Un thème par défaut garde son nom
+themes-delete-software = Un thème par défaut ne peut pas être supprimé
+themes-restore-unchanged = Ce thème par défaut n'a pas été modifié
+status-theme-library-read-only = Le fichier des thèmes utilisateur est en lecture seule : le thème est gardé dans ce fichier seulement
+
+# La fenêtre Appliquer un thème, l'onglet Thème et la fenêtre d'enregistrement (#635)
+themes-apply-verb = { $count ->
+    [0] Appliquer à 0 graphique
+    [one] Appliquer à 1 graphique
+   *[other] Appliquer à { $count } graphiques
+}
+    .hint = Une seule étape d'annulation. Les retouches à la main dans les parties du thème sont remplacées
+    .disabled = Cochez les graphiques à modifier
+themes-graphs = Graphiques
+themes-tick-none = Aucun
+themes-tick-none-hint = Décocher tous les graphiques
+themes-tick-using = Cocher les graphiques qui utilisent { $name }
+    .hint = Cocher tous les graphiques qui suivent { $name }
+themes-no-theme = Aucun thème
+themes-graph-line = { $graph } · { $theme }
+themes-edits = { $count ->
+    [one] 1 retouche
+   *[other] { $count } retouches
+}
+themes-edits-replaced = { $count ->
+    [one] 1 retouche remplacée : { $parts }
+   *[other] { $count } retouches remplacées : { $parts }
+}
+themes-preview-on = Aperçu sur { $graph }
+themes-preview-no-change = Aucun changement sur { $graph }
+themes-preview-tick = Cochez un graphique pour voir le thème dessus
+themes-sets = Définit : { $parts }
+themes-leaves = Ne touche pas : { $parts }
+themes-set-default = Définir par défaut
+    .hint = Les nouveaux graphiques démarrent avec ce thème
+    .disabled = Déjà le thème par défaut des nouveaux graphiques
+themes-save-graph-as = Enregistrer { $graph } comme thème…
+    .hint = Garder des parties de ce graphique dans ce thème, ou dans un nouveau
+    .disabled = Cochez d'abord un graphique
+themes-save-graph-generic = Enregistrer le graphique comme thème…
+themes-delete-file = Les graphiques gardent leur aspect et passent à Aucun thème
+themes-delete-user = Demande d'abord : il est retiré pour tous vos fichiers
+themes-restore = Rétablir l'original
+    .hint = Retirer votre version : le thème par défaut est utilisé de nouveau
+themes-tile-graphs = { $count ->
+    [0] 0 graphique
+    [one] 1 graphique
+   *[other] { $count } graphiques
+}
+themes-tile-edited = modifié · { $count }
+themes-default-star = ★ Par défaut pour les nouveaux graphiques
+themes-group-empty = Aucun
+themes-tab-theme = Thème : { $name }
+themes-tab-edits = · { $count ->
+    [one] 1 retouche à la main
+   *[other] { $count } retouches à la main
+} : { $parts }
+themes-tab-revert = Revenir à { $name }
+    .hint = Remettre les valeurs du thème là où vous les avez changées
+themes-tab-none = Aucun thème
+themes-tab-none-hint = Ce graphique ne suit aucun thème. Cliquez sur l'un d'eux ci-dessous
+themes-manage = Gérer les thèmes…
+    .hint = Ouvrir Appliquer un thème : renommer, supprimer, appliquer à plusieurs graphiques
+themes-save-title = Enregistrer { $graph } comme thème
+themes-save-field = Thème
+themes-save-field-hint = Nom existant ou nouveau
+themes-save-existing = Noms existants
+themes-save-parts = Parties
+themes-save-verb = Enregistrer
+    .hint = Garder les parties cochées de ce graphique dans le thème
+themes-replace-verb = Remplacer
+    .hint = Garder les parties cochées de ce graphique dans le thème
+themes-save-reason-name = Donnez un nom au thème
+themes-save-reason-parts = Cochez au moins une partie
+themes-save-new = Nouveau thème dans Utilisateur avec : { $parts }
+themes-save-software-note = Les thèmes par défaut ne changent jamais : votre version va dans Utilisateur, marquée modifiée. Rétablir l'original rend le thème par défaut
+themes-save-file-note = La copie de ce fichier est remplacée aussi
+themes-untouched = Reste intact : { $parts }
+themes-nothing-differs = Rien ne diffère de ce que le thème contient déjà
+themes-preview-unavailable = Aperçu indisponible
+themes-name-default = ★ { $name }
+themes-variant-numbered = { $theme } { $number }
+themes-variant-look = Aspect de { $graph }
+themes-delete-variant = Cet aspect appartient à ses graphiques : revenez au thème pour le retirer

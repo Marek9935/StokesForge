@@ -11,10 +11,10 @@ use stokesforge_core::{
 };
 use stokesforge_plot::{
     AnnotationSpec, AxisScale, AxisSpec, ColorBarOrientation, ColorBarPosition, ColorBarScale,
-    ColorBarSegment, ColorBarSpec, ColorBarTicks, ColorBarValue, FreeFrame, FreePage, GridSlack,
-    LayerPlacement, LegendPosition, LegendSpec, LegendText, LegendTextFrom, LineSpec, LineStyle,
-    PanelSpec, PlotSpec, PlotType, SeriesAxis, SeriesSpec, ShapeKind, ShapeSpec, SymbolShape,
-    SymbolSpec, TickDirection,
+    ColorBarSegment, ColorBarSpec, ColorBarTicks, ColorBarValue, CurveColorSource, FreeFrame,
+    FreePage, GridSlack, LayerPlacement, LegendPosition, LegendSpec, LegendText, LegendTextFrom,
+    LineSpec, LineStyle, PanelSpec, PlotSpec, PlotType, SeriesAxis, SeriesSpec, ShapeKind,
+    ShapeSpec, SymbolShape, SymbolSpec, TickDirection,
 };
 
 use crate::schema::{
@@ -552,13 +552,22 @@ fn series_spec_to_record(series: &SeriesSpec) -> SeriesSpecRecord {
         histogram_bins: series.histogram_bins.get(),
         row: series.row.map(|row| row as u64),
         group: series.group,
+        color_source: Some(series.color_source.code()),
     }
 }
 
 /// Record → `SeriesSpec`. `histogram_bins` must be non-zero
 /// ([`ConvertError::ZeroHistogramBins`]) and not exceed
 /// [`MAX_HISTOGRAM_BINS`] ([`ConvertError::HistogramBinsTooLarge`], B4).
-fn record_to_series_spec(record: SeriesSpecRecord) -> Result<SeriesSpec, ConvertError> {
+///
+/// `rank` is the place of the series in its layer: a record without a colour
+/// source (written before #635) reads Automatic when its line colour is the
+/// default palette colour of that rank, else Picked; a number this reader does
+/// not know reads Picked (the safe side: no theme recolours it).
+fn record_to_series_spec(
+    rank: usize,
+    record: SeriesSpecRecord,
+) -> Result<SeriesSpec, ConvertError> {
     // Zero and "too large" are two distinct errors even though
     // `BinCount::new` returns `None` for both: it is what the
     // file lacks (nothing vs. an absurd value), and both deserve a different
@@ -574,6 +583,17 @@ fn record_to_series_spec(record: SeriesSpecRecord) -> Result<SeriesSpec, Convert
     #[allow(clippy::expect_used)]
     let histogram_bins = stokesforge_plot::BinCount::new(record.histogram_bins)
         .expect("bounds already checked above");
+    let color_source = match record.color_source {
+        Some(code) => CurveColorSource::from_code(code).unwrap_or(CurveColorSource::Picked),
+        None if record
+            .line
+            .color
+            .eq_ignore_ascii_case(stokesforge_plot::palette_color(rank)) =>
+        {
+            CurveColorSource::Automatic
+        }
+        None => CurveColorSource::Picked,
+    };
     Ok(SeriesSpec {
         y: NodeId::from_raw(record.y),
         x: record.x.map(NodeId::from_raw),
@@ -591,6 +611,7 @@ fn record_to_series_spec(record: SeriesSpecRecord) -> Result<SeriesSpec, Convert
         histogram_bins,
         row: record.row.and_then(|row| usize::try_from(row).ok()),
         group: record.group,
+        color_source,
     })
 }
 
@@ -801,7 +822,8 @@ fn record_to_panel_spec(record: PanelSpecRecord) -> Result<PanelSpec, ConvertErr
     let series = record
         .series
         .into_iter()
-        .map(record_to_series_spec)
+        .enumerate()
+        .map(|(rank, series)| record_to_series_spec(rank, series))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(PanelSpec {
         title: record.title,
@@ -961,6 +983,7 @@ pub(crate) fn plot_spec_to_record(spec: &PlotSpec) -> PlotSpecRecord {
             ink: base.ink.clone(),
             ink_background: base.ink_background.clone(),
         }),
+        theme: spec.theme.map(NodeId::raw),
     }
 }
 
@@ -1031,6 +1054,7 @@ pub(crate) fn record_to_plot_spec(record: PlotSpecRecord) -> Result<PlotSpec, Co
             }
             .sanitized()
         }),
+        theme: record.theme.map(NodeId::from_raw),
     })
 }
 
@@ -1975,5 +1999,82 @@ mod extension_notes_tests {
             mixed["text"],
             stokesforge_core::NoteValue::Text("t".to_string())
         );
+    }
+}
+
+#[cfg(test)]
+mod curve_color_source_tests {
+    use super::*;
+    use stokesforge_plot::{palette_color, PanelSpec};
+
+    fn spec_of(colours: &[&str]) -> PlotSpec {
+        let mut panel = PanelSpec::at(0, 0);
+        panel.series = colours
+            .iter()
+            .enumerate()
+            .map(|(i, colour)| {
+                let mut series = SeriesSpec::new(NodeId::from_raw(10 + i as u64));
+                series.line.color = (*colour).to_string();
+                series
+            })
+            .collect();
+        PlotSpec::empty("t").with_panels(panel)
+    }
+
+    fn sources(spec: &PlotSpec) -> Vec<CurveColorSource> {
+        spec.panels
+            .iter()
+            .flat_map(|panel| panel.series.iter().map(|series| series.color_source))
+            .collect()
+    }
+
+    /// #635: a record written before the colour source reads Automatic when
+    /// its line colour is the default palette colour of its rank in the layer,
+    /// else Picked. Witness: the rank ignored (everything Automatic).
+    #[test]
+    fn a_record_without_a_colour_source_reads_from_its_colour_and_rank() {
+        let spec = spec_of(&[palette_color(0), palette_color(0), "#123456"]);
+        let mut record = plot_spec_to_record(&spec);
+        for series in &mut record.panels[0].series {
+            series.color_source = None;
+        }
+        let read = record_to_plot_spec(record).expect("reads");
+        assert_eq!(
+            sources(&read),
+            [
+                CurveColorSource::Automatic,
+                CurveColorSource::Picked,
+                CurveColorSource::Picked
+            ]
+        );
+    }
+
+    /// A written source is read as written, even when the colour says
+    /// otherwise (a dark-palette curve is Automatic); a number from a newer
+    /// version reads Picked, the side no theme recolours.
+    #[test]
+    fn a_written_colour_source_is_kept_and_an_unknown_one_reads_picked() {
+        let mut spec = spec_of(&["#8fb8ee", "#8fb8ee", "#8fb8ee"]);
+        let wanted = [
+            CurveColorSource::Automatic,
+            CurveColorSource::FromTheme,
+            CurveColorSource::Picked,
+        ];
+        for (series, source) in spec
+            .panels
+            .get_mut(0)
+            .expect("layer")
+            .series
+            .iter_mut()
+            .zip(wanted)
+        {
+            series.color_source = source;
+        }
+        let record = plot_spec_to_record(&spec);
+        assert_eq!(record_to_plot_spec(record.clone()).expect("reads"), spec);
+        let mut hostile = record;
+        hostile.panels[0].series[0].color_source = Some(200);
+        let read = record_to_plot_spec(hostile).expect("reads");
+        assert_eq!(sources(&read)[0], CurveColorSource::Picked);
     }
 }

@@ -490,14 +490,43 @@ pub fn themed_spec(
 ) -> PlotSpec {
     use stokesforge_plot::{LayerPlacement, ThemeFamily};
     let mut next = current.clone();
-    if !theme.colors_only {
-        if families.contains(ThemeFamily::SizeAndPage)
-            && theme.style.layer_placement != next.layer_placement
-        {
+    if families.contains(ThemeFamily::SizeAndPage)
+        && theme.style.layer_placement != next.layer_placement
+    {
+        let free = theme.style.layer_placement == LayerPlacement::Free;
+        let measurer = SvgTextMeasurer::default();
+        let choice = FontChoice::default();
+        // Refused: the placements stay different and the copy skips the sizes.
+        set_layer_placement(&mut next, free, &measurer, &choice, &|spec| {
+            bind_spec(tree, spec, texts)
+        });
+    }
+    if add_missing {
+        add_missing_layers(&mut next, &theme.style);
+    }
+    next.apply_theme_families(theme, families);
+    next
+}
+
+/// [`themed_spec`] for the **parts** of a theme (#635): the placement switch
+/// and the missing layers are decided the same way, then
+/// [`PlotSpec::apply_theme_parts`] copies the parts (colour gate, curve colour
+/// sources). `add_missing` only matters with the Size part.
+pub fn themed_spec_parts(
+    tree: &stokesforge_core::Tree,
+    current: &PlotSpec,
+    theme: &stokesforge_plot::GraphTheme,
+    parts: stokesforge_plot::ThemeParts,
+    add_missing: bool,
+    texts: &FigureTexts,
+) -> PlotSpec {
+    use stokesforge_plot::{LayerPlacement, ThemePart};
+    let mut next = current.clone();
+    if parts.contains(ThemePart::Size) {
+        if theme.style.layer_placement != next.layer_placement {
             let free = theme.style.layer_placement == LayerPlacement::Free;
             let measurer = SvgTextMeasurer::default();
             let choice = FontChoice::default();
-            // Refused: the placements stay different and the copy skips the sizes.
             set_layer_placement(&mut next, free, &measurer, &choice, &|spec| {
                 bind_spec(tree, spec, texts)
             });
@@ -506,7 +535,7 @@ pub fn themed_spec(
             add_missing_layers(&mut next, &theme.style);
         }
     }
-    next.apply_theme_families(theme, families);
+    next.apply_theme_parts(theme, parts);
     next
 }
 

@@ -44,3 +44,21 @@ pub fn themed_spec(
         &crate::figure_texts::figure_texts(),
     )
 }
+
+/// [`themed_spec`] for the parts of a theme (#635): the spec `current` once
+/// `parts` of `theme` are applied.
+pub fn themed_spec_parts(
+    tree: &Tree,
+    current: &PlotSpec,
+    theme: &GraphTheme,
+    parts: stokesforge_plot::ThemeParts,
+) -> PlotSpec {
+    stokesforge_render_svg::themed_spec_parts(
+        tree,
+        current,
+        theme,
+        parts,
+        false,
+        &crate::figure_texts::figure_texts(),
+    )
+}

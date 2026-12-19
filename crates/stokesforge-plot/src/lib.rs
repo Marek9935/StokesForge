@@ -116,12 +116,16 @@ pub use legend::{
     LegendTextFrom, VARIABLES,
 };
 pub use length_unit::LengthUnit;
-pub use palettes::{NamedPalette, PaletteNature, CURVE_PALETTES};
+pub use palettes::{
+    automatic_palette, is_dark_background, NamedPalette, PaletteNature, CURVE_PALETTES,
+    DARK_PALETTE,
+};
 pub use panel::{FreeFrame, FreePage, OverlaySpec, PanelSpec, SeriesSlot};
 pub use raw::RawVariant;
 pub use saved::{ColorUsage, SavedColors, SavedGradient, MAX_SAVED_COLORS};
 pub use series::{
-    BinCount, PlotType, SeriesAxis, SeriesSpec, DEFAULT_HISTOGRAM_BINS, MAX_HISTOGRAM_BINS,
+    BinCount, CurveColorSource, PlotType, SeriesAxis, SeriesSpec, DEFAULT_HISTOGRAM_BINS,
+    MAX_HISTOGRAM_BINS,
 };
 pub use shape::{ShapeKind, ShapeRef, ShapeSpec};
 pub use spec::{
@@ -136,6 +140,7 @@ pub use text_anchor::{TextAnchor, TextTarget};
 pub use text_font::{GraphText, TextFont};
 pub use theme::{Theme, THEMES};
 pub use theme_family::{
-    bounded_themes, default_theme_families, same_theme_name, GraphTheme, ThemeFamilies,
-    ThemeFamily, MAX_THEMES, MAX_THEME_NAME_CHARS, STYLE_PARTS, SURPLUS_GAP,
+    bounded_themes, default_theme_families, differing_parts, same_theme_name, GraphTheme,
+    ThemeFamilies, ThemeFamily, ThemePart, ThemeParts, MAX_THEMES, MAX_THEME_NAME_CHARS,
+    STYLE_PARTS, SURPLUS_GAP,
 };

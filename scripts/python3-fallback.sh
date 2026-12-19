@@ -12,3 +12,11 @@ if ! command -v python3 > /dev/null 2>&1 && command -v python > /dev/null 2>&1 \
     python3() { python "$@"; }
     export -f python3
 fi
+
+# `python_path <path>`: the path as the Python above understands it. Under Git Bash the
+# interpreter is a native Windows program: an MSYS path (/d/a/...) reaches it unchanged
+# when the argument conversion is off (app-dist-windows.sh exports MSYS2_ARG_CONV_EXCL='*')
+# and it fails with FileNotFoundError (#652). Elsewhere: the path as given.
+python_path() {
+    if command -v cygpath > /dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi
+}

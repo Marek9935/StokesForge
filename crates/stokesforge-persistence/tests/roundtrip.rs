@@ -1377,3 +1377,63 @@ fn project_themes_survive_save_and_load() {
     assert_eq!(loaded.tree().project_themes()[0].name, "Zed");
     assert!(*loaded.tree() == *project.tree());
 }
+
+/// #635: the parts and the id of a project theme, the link of a graph to it and
+/// the colour source of its curves survive `save`/`load`; the allocator
+/// resumes beyond the theme ids.
+#[test]
+fn theme_parts_ids_links_and_colour_sources_survive_save_and_load() {
+    use stokesforge_plot::{CurveColorSource, GraphTheme, PlotSpec, ThemePart, ThemeParts, THEMES};
+    let mut project = fixture_project();
+    let root = project.root();
+    let mut styled = PlotSpec::empty("T");
+    styled.background = "#123456".into();
+    let (_, stored) = project
+        .set_project_themes(vec![
+            GraphTheme::capture_with_parts(
+                "Mine",
+                &styled,
+                ThemeParts::of(&[ThemePart::Fonts, ThemePart::Legend]),
+            ),
+            GraphTheme::from_colors("Dark", &THEMES[1]),
+        ])
+        .expect("themes");
+    let mine = stored[0].id.expect("id");
+    assert_eq!(stored.len(), 2);
+    let mut spec = PlotSpec::empty("G");
+    spec.theme = Some(mine);
+    let panel = stokesforge_plot::PanelSpec::at(0, 0);
+    let mut spec = spec.with_panels(panel);
+    let mut series = stokesforge_plot::SeriesSpec::new(stokesforge_core::NodeId::from_raw(1));
+    series.color_source = CurveColorSource::FromTheme;
+    spec.panels.get_mut(0).expect("layer").series.push(series);
+    let graph = project.add_graph(root, Some("G"), spec).expect("graph");
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let path = dir.path().join("parts.stf");
+    save(&project, &path).expect("save succeeded");
+    let mut loaded = load(&path).expect("load succeeded");
+    assert!(*loaded.tree() == *project.tree());
+    let themes = loaded.tree().project_themes();
+    assert_eq!(themes[0].id, Some(mine));
+    assert_eq!(
+        themes[0].parts,
+        ThemeParts::of(&[ThemePart::Fonts, ThemePart::Legend])
+    );
+    match loaded.tree().node(graph).expect("node").kind() {
+        stokesforge_core::NodeKind::Graph { spec, .. } => {
+            assert_eq!(spec.theme, Some(mine));
+            assert_eq!(
+                spec.panels.as_slice()[0].series[0].color_source,
+                CurveColorSource::FromTheme
+            );
+        }
+        other => panic!("expected a graph, got {other:?}"),
+    }
+    // Storing another theme after the load never reuses an id (invariant 7).
+    let mut more = loaded.tree().project_themes().to_vec();
+    more.push(GraphTheme::capture("Third", &styled));
+    let (_, after) = loaded.set_project_themes(more).expect("third");
+    let ids: Vec<_> = after.iter().map(|t| t.id.expect("id")).collect();
+    assert_eq!(ids.len(), 3);
+    assert!(ids[2].raw() > ids[0].raw().max(ids[1].raw()));
+}

@@ -3256,10 +3256,6 @@ theme-copied-name = Copied Theme
 status-theme-copied = Theme copied. Use Paste Theme or Apply Theme on another graph
 status-theme-saved = Theme “{ $name }” saved
 theme-apply-title = Apply Theme
-theme-apply-verb = Apply
-    .hint = Applies the ticked parts of the theme to the graphs
-theme-apply-nothing-checked = Tick at least one box under What to apply
-theme-what-to-apply = What to apply
 theme-what-style = Style
     .hint = The look of the graph: background, title fonts, axes, legend, curves and color bar. Open the list to choose parts
 theme-what-size = Size
@@ -3280,39 +3276,16 @@ theme-part-curves = Curves
     .hint = Line and symbol style of the curves and the color gradients of groups
 theme-part-color-bar = Color bar
     .hint = The look of the color bar, not its content nor its title
-theme-add-missing = Add missing layers
-    .hint = When a graph has fewer layers than the theme, adds empty layers so that the theme's layout fits
-theme-row-project = Project
-theme-row-mine = Mine
-theme-more = More themes
-    .hint = The other themes, most used first
-theme-tile-copied = The theme copied from a graph
-theme-tile-edited = Edited: differs from the original theme
 theme-preview-before = Before
 theme-preview-after = After
-theme-preview-failed = Preview unavailable
-theme-preview-first = Preview of the first of { $count } graphs
-theme-save-title = Save Theme As
 theme-save-name = Name
 theme-save-name-hint = Name of the theme
-theme-save-where = Save in
-theme-save-mine = Mine
-theme-save-project = Project
-theme-save-where-hint = Mine keeps the theme for every project on this computer. Project keeps it in this project's file and can be undone
 theme-save-mine-read-only = Your themes file was written by a newer StokesForge and cannot be changed
-theme-save-verb = Save
-    .hint = Saves the style of the graph under this name
 theme-save-name-needed = Type a name for the theme
 theme-mgr-rename = Rename…
     .hint = Gives the selected theme another name
-theme-mgr-update = Update From This Graph
-    .hint = Replaces the style of the selected theme with the style of this graph, as it is now in this window
-theme-mgr-reset = Reset
-    .hint = Gives the selected built-in theme its original style back
 theme-mgr-delete = Delete
     .hint = Deletes the selected theme
-theme-mgr-use-for-new = Use for new graphs
-    .hint = New graphs start with every part of this theme except Texts and Axis ranges. Graphs made by scripts are not affected
 theme-rename-title = Rename Theme
 theme-rename-verb = Rename
     .hint = Gives the theme this name
@@ -3320,17 +3293,9 @@ theme-delete-title = Delete Theme
 theme-delete-body = Delete the theme “{ $name }”? This cannot be undone
 theme-delete-verb = Delete
     .hint = Deletes the theme for good
-disabled-theme-copied = The Copied Theme is a temporary copy: save it as a theme first
-disabled-theme-rename-builtin = A built-in theme keeps its name
-disabled-theme-delete-builtin = A built-in theme cannot be deleted. Reset gives back its original style
-disabled-theme-reset-unchanged = This built-in theme has not been edited
-disabled-theme-reset-own = Only a built-in theme has an original style to go back to
-disabled-theme-new-project = A project theme belongs to this project. Save it under Mine to use it for new graphs
 status-theme-renamed = Theme renamed to “{ $name }”
-status-theme-updated = Theme “{ $name }” updated
 status-theme-reset = Theme “{ $name }” back to its original style
 status-theme-deleted = Theme “{ $name }” deleted
-theme-default-none = None
 error-theme-read-only = The themes file was written by a newer StokesForge and cannot be changed
 error-theme-empty-name = The theme needs a name
 error-theme-duplicate-name = A theme with this name already exists
@@ -3482,3 +3447,112 @@ analysis-column-background = Background
 analysis-column-peaks-sum = Sum of peaks
 analysis-column-exponentials = Exponentials
     .hint = One column per exponential, convolved with the instrument response
+
+# Graph themes made of parts (#635)
+themes-part-colours = Colours
+    .hint = Every colour of the graph except the curves: backgrounds, texts, scales, legend
+themes-part-fonts = Fonts
+    .hint = Font, size and visibility of the texts
+themes-part-axes = Axes
+    .hint = Scales, ticks, grid and the look of the colour bar
+themes-part-legend = Legend
+    .hint = The look of the legend, not its position or its text
+themes-part-curves = Curves
+    .hint = Line and marker styles and colours of the curves
+themes-part-size = Size
+    .hint = Size of the graph on the page and its layout
+themes-parts-none = nothing
+themes-group-file = In this file
+themes-group-user = User
+themes-group-default = Default
+theme-software-slides = Slides
+themes-replace-question = Replace “{ $name }”? Only these parts change: { $parts }
+status-theme-applied = Theme “{ $name }” applied
+status-theme-default-set = Theme “{ $name }” is now the theme of new graphs
+status-theme-default-cleared = New graphs no longer start with a theme
+error-theme-software = A software theme keeps its name
+error-theme-no-part = Tick at least one part to save
+themes-part-changes = { $part }: will change
+themes-part-same = { $part }: already the same
+themes-rename-disabled = A default theme keeps its name
+themes-delete-software = A default theme cannot be deleted
+themes-restore-unchanged = This default theme has not been edited
+status-theme-library-read-only = The user themes file is read-only: the theme is kept in this file only
+
+# The Apply Theme window, the Theme tab and the Save window (#635)
+themes-apply-verb = { $count ->
+    [one] Apply to 1 graph
+   *[other] Apply to { $count } graphs
+}
+    .hint = One undo step. Hand edits in the parts the theme sets are replaced
+    .disabled = Tick the graphs to change
+themes-graphs = Graphs
+themes-tick-none = None
+themes-tick-none-hint = Untick every graph
+themes-tick-using = Tick graphs using { $name }
+    .hint = Tick every graph that follows { $name }
+themes-no-theme = No theme
+themes-graph-line = { $graph } · { $theme }
+themes-edits = { $count ->
+    [one] 1 edit
+   *[other] { $count } edits
+}
+themes-edits-replaced = { $count ->
+    [one] 1 edit replaced: { $parts }
+   *[other] { $count } edits replaced: { $parts }
+}
+themes-preview-on = Preview on { $graph }
+themes-preview-no-change = No change on { $graph }
+themes-preview-tick = Tick a graph to see the theme on it
+themes-sets = Sets: { $parts }
+themes-leaves = Leaves alone: { $parts }
+themes-set-default = Set as Default
+    .hint = New graphs start with this theme
+    .disabled = Already the default for new graphs
+themes-save-graph-as = Save { $graph } as Theme…
+    .hint = Keep parts of this graph in this theme, or in a new one
+    .disabled = Tick a graph first
+themes-save-graph-generic = Save Graph as Theme…
+themes-delete-file = The graphs keep their look and become No theme
+themes-delete-user = Asks first: it is removed for all your files
+themes-restore = Restore original
+    .hint = Remove your version: the default theme is used again
+themes-tile-graphs = { $count ->
+    [one] 1 graph
+   *[other] { $count } graphs
+}
+themes-tile-edited = edited · { $count }
+themes-default-star = ★ Default for new graphs
+themes-group-empty = None
+themes-tab-theme = Theme: { $name }
+themes-tab-edits = · { $count ->
+    [one] 1 hand edit
+   *[other] { $count } hand edits
+}: { $parts }
+themes-tab-revert = Revert to { $name }
+    .hint = Put the theme's own values back where you changed them
+themes-tab-none = No theme
+themes-tab-none-hint = This graph follows no theme. Click one below
+themes-manage = Manage themes…
+    .hint = Open Apply Theme: rename, delete, apply to several graphs
+themes-save-title = Save { $graph } as Theme
+themes-save-field = Theme
+themes-save-field-hint = Existing or new name
+themes-save-existing = Existing names
+themes-save-parts = Parts
+themes-save-verb = Save
+    .hint = Keep the ticked parts of this graph in the theme
+themes-replace-verb = Replace
+    .hint = Keep the ticked parts of this graph in the theme
+themes-save-reason-name = Give the theme a name
+themes-save-reason-parts = Tick at least one part
+themes-save-new = New theme in User with: { $parts }
+themes-save-software-note = Default themes never change: your version goes to User, marked edited. Restore original brings the default back
+themes-save-file-note = The copy in this file is replaced too
+themes-untouched = Stays untouched: { $parts }
+themes-nothing-differs = Nothing differs from what the theme already holds
+themes-preview-unavailable = Preview not available
+themes-name-default = ★ { $name }
+themes-variant-numbered = { $theme } { $number }
+themes-variant-look = { $graph } look
+themes-delete-variant = This look belongs to its graphs: revert them to their theme to remove it
