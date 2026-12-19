@@ -919,6 +919,57 @@ fn b13_project_themes_are_bounded() {
     assert_eq!(back[0].name.chars().count(), MAX_THEME_NAME_CHARS);
 }
 
+/// #635: the ids of the project themes are unique however a list arrives: a
+/// command that repeats an id is refused with no history entry and no id
+/// consumed, an id the project never issued (huge, zero) is replaced, and a
+/// stored id is never given to another theme. Witness: the duplicate check
+/// dropped lets two themes share the id a graph link names.
+#[test]
+fn b13_project_theme_ids_are_unique_and_never_reissued() {
+    use stokesforge_commands::{Command, History};
+    use stokesforge_core::NodeId;
+    use stokesforge_plot::GraphTheme;
+    let theme = |name: &str| GraphTheme::capture(name, &PlotSpec::empty("t"));
+
+    let mut project = Project::new("P").unwrap();
+    let mut history = History::new();
+    history
+        .execute(
+            &mut project,
+            Command::SetProjectThemes {
+                themes: vec![theme("A")],
+            },
+        )
+        .expect("stored");
+    let a = project.tree().project_themes()[0].id.expect("id");
+    let stored = project.tree().project_themes().to_vec();
+
+    // The same id twice: refused, nothing written.
+    let mut twice = vec![stored[0].clone(), theme("B")];
+    twice[1].id = Some(a);
+    assert!(history
+        .execute(&mut project, Command::SetProjectThemes { themes: twice })
+        .is_err());
+    assert_eq!(project.tree().project_themes(), stored.as_slice());
+
+    // Hostile ids on new themes are replaced.
+    let mut hostile = vec![stored[0].clone(), theme("Max"), theme("Zero")];
+    hostile[1].id = Some(NodeId::from_raw(u64::MAX));
+    hostile[2].id = Some(NodeId::from_raw(0));
+    history
+        .execute(&mut project, Command::SetProjectThemes { themes: hostile })
+        .expect("stored");
+    let ids: Vec<_> = project
+        .tree()
+        .project_themes()
+        .iter()
+        .map(|t| t.id.expect("id").raw())
+        .collect();
+    assert_eq!(ids.len(), 3);
+    assert!(ids.iter().all(|id| *id != 0 && *id != u64::MAX));
+    assert!(ids[0] != ids[1] && ids[1] != ids[2] && ids[0] != ids[2]);
+}
+
 // -- the base of a graph (#634) ----------------------------------------------
 
 /// A graph whose stored base holds hostile numbers (NaN, 1e30, negative)

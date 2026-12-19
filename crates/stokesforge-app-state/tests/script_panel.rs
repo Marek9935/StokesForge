@@ -541,7 +541,9 @@ fn the_themes_of_the_application_are_injected_before_every_run() {
     state.edit_builtin_theme(0, graph).unwrap();
     run_and_wait(
         &mut state,
-        "pyst.apply_theme(g, 'light')\n\
+        // The file may already hold a copy of Light (a new graph starts with it,
+        // #635) and a project theme wins a bare name: say the built-in.
+        "pyst.apply_theme(g, 'builtin:light')\n\
          print([x['modified'] for x in pyst.themes() if x['key'] == 'builtin:light'])\n",
     );
     let output = state.script_output().unwrap();

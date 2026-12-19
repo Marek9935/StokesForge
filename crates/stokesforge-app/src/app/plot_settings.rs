@@ -693,9 +693,6 @@ fn plot_settings_contents(
     for action in gradient_actions {
         state.dispatch(action);
     }
-    if let Some(tab) = &theme_tab {
-        state.select_theme(tab.selected().clone());
-    }
     for action in theme_actions {
         state.dispatch(action);
     }
@@ -2429,7 +2426,19 @@ pub(super) fn series_style_editor(
     colors: bool,
     symbols: bool,
 ) -> bool {
-    form(ui, "plot_series_style", |form| {
+    // A hand change of the line or marker style is a choice, like a colour
+    // (#635): no theme gives that look back.
+    let look = |series: &stokesforge_plot::SeriesSpec| {
+        (
+            series.line.style,
+            series.line.width,
+            series.symbol.shape,
+            series.symbol.size,
+            series.symbol.every,
+        )
+    };
+    let before = look(series);
+    let committed = form(ui, "plot_series_style", |form| {
         let mut commit = false;
         form.section(tr!("plot-series-line-section"));
         if colors {
@@ -2444,6 +2453,10 @@ pub(super) fn series_style_editor(
                         None,
                         env,
                     );
+                    if changed {
+                        // A colour chosen by hand: no theme recolours it (#635).
+                        series.color_source = stokesforge_plot::CurveColorSource::Picked;
+                    }
                     // A "?" beside the swatch: the swatch's own tooltip (its
                     // hex) would hide a bubble on the whole row (#510 D4).
                     if let Some(hint) = &color_hint {
@@ -2552,10 +2565,17 @@ pub(super) fn series_style_editor(
             } else if let Some(hint) = &color_hint {
                 out.response.on_hover_text(hint);
             }
+            if out.inner {
+                series.color_source = stokesforge_plot::CurveColorSource::Picked;
+            }
             commit |= out.inner;
         }
         commit
-    })
+    });
+    if committed && look(series) != before {
+        series.color_source = stokesforge_plot::CurveColorSource::Picked;
+    }
+    committed
 }
 
 /// The Bins row of a Histogram series (#359).
@@ -3229,6 +3249,31 @@ mod tests {
             .unwrap_or_else(|| panic!("{wanted:?} absent from row {row:?}: {texts:?}"))
     }
 
+    // -- The Theme tab (#635) -------------------------------------------------
+
+    /// A click on a tile shows the theme on the draft at once, with its copy
+    /// in the file; Cancel gives the graph and the copy back. Witness: the
+    /// click only selecting the tile leaves the draft as it was.
+    #[test]
+    fn a_click_on_a_theme_tile_shows_it_on_the_draft_and_cancel_gives_it_back() {
+        let mut harness = harness(|_| {});
+        harness.open(PlotSettingsTab::Theme, None);
+        let context = test_support::context();
+        let before = harness.model();
+        click_label(&context, &mut harness.state, &tr!("plot-theme-dark"));
+        assert_eq!(harness.draft().background, "#1e1e1e");
+        assert!(harness.draft().theme.is_some(), "the draft follows Dark");
+        assert!(harness
+            .state
+            .tree()
+            .project_themes()
+            .iter()
+            .any(|theme| theme.name == "Dark"));
+        harness.state.cancel_plot_settings();
+        assert_eq!(harness.model(), before);
+        assert!(harness.state.tree().project_themes().is_empty());
+    }
+
     // -- Each tab, in each language -----------------------------------------
 
     /// A label specific to each tab: painted on its page, absent from the
@@ -3245,7 +3290,7 @@ mod tests {
             (PlotSettingsTab::Axes, tr!("plot-axes-log-scale")),
             (PlotSettingsTab::Series, tr!("plot-series-line-width")),
             (PlotSettingsTab::Legend, tr!("plot-legend-show")),
-            (PlotSettingsTab::Theme, tr!("theme-mgr-use-for-new")),
+            (PlotSettingsTab::Theme, tr!("themes-manage")),
         ]
     }
 

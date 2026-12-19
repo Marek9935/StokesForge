@@ -215,12 +215,16 @@ pub fn non_trivial_spec(
         row: Some(4),
         // Curve group (#177).
         group: Some(3),
+        // #635: a colour chosen by hand.
+        color_source: stokesforge_plot::CurveColorSource::Picked,
         ..SeriesSpec::new_xy(x, y1)
     };
     let histogram = SeriesSpec {
         name: String::new(),
         plot_type: PlotType::Histogram,
         histogram_bins: stokesforge_plot::BinCount::new(17).expect("17 is within the bounds"),
+        // #635: a colour the theme the graph follows gave.
+        color_source: stokesforge_plot::CurveColorSource::FromTheme,
         ..SeriesSpec::new(y2)
     };
 

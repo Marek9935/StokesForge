@@ -123,13 +123,13 @@ While the window is open, your changes show on the graph at once. Click **OK** t
 | **Plot Area** | **Layer title**, **Layer title size**, vertical and horizontal **Gridlines** |
 | **Axes** | One axis at a time: title, **Axis title size**, scale, range, **Tick label size**, ticks, color |
 | **Legend** | **Show legend**, **Position**, **Text from**, the **Text**, **Frame** and **Layout** settings, and the folded **Color bar** section at the bottom |
-| **Theme** | The themes as tiles, and what to do with the selected one: **Save Theme As…**, **Rename…**, **Update From This Graph**, **Reset**, **Delete**, **Use for new graphs** and **Apply Theme…** |
+| **Theme** | The theme the graph follows, the themes as tiles (a click shows the theme on the graph), **Save Graph as Theme…** and **Manage themes…** |
 
 A new graph has no background color: the figure is transparent when exported, and white on screen. Choose a dark background and the automatic text turns white.
 
 **Text color** and **Axes color** set a color for the whole graph, but only for the parts still on automatic color: the graph title, the axis titles and the free texts for **Text color**, the axis line, ticks, numbers and gridlines for **Axes color**. A part whose color you set yourself in another tab keeps it, and changing the global color later recolors again every part left on automatic. **Text color** reaches every text of the graph: the graph title, the layer titles, the axis titles, the free texts, the legend text and the labels of the color bar; it does not change a frame, an outline or a curve.
 
-Under each row, a grey note such as « 1 part has its own color » tells you when some parts keep a color of their own. The **Reset Parts to Graph Settings** button, under **Font** and **Text scale (%)**, is described below. It is one step of **Undo** once you press **OK**. In the color choice of a title, an axis, the legend or a free text, **Auto (graph color)** means that this part follows the graph. Choosing the **Light** or **Dark** theme still puts every part back to automatic.
+Under each row, a grey note such as « 1 part has its own color » tells you when some parts keep a color of their own. The **Reset Parts to Graph Settings** button, under **Font** and **Text scale (%)**, is described below. It is one step of **Undo** once you press **OK**. In the color choice of a title, an axis, the legend or a free text, **Auto (graph color)** means that this part follows the graph. Applying **Light**, **Dark** or **Slides** puts every part back to automatic, since they set **Colours**.
 
 **Font** and **Text scale (%)** do the same for fonts and sizes. **Font** sets the font of every text that is on **Auto** (the same field as on the **Text format** toolbar: type part of a name to find a font, or open the list with its arrow; **Graph font** is the default one), tick numbers and the numbers of a color bar included. **Text scale (%)** multiplies the size of those texts, from 25 to 400; **Auto** is 100 %, the usual size. The titles, the tick numbers, the legend, the color bar and the free texts you add follow them, and the room around the axes grows with the text while the plot area keeps its size. A text whose font or size you set yourself keeps it: the scale does not change a size you typed. The size shown as **Auto (N)** on the **Text format** toolbar is the size actually drawn.
 
@@ -368,9 +368,30 @@ A value outside the range of a segment takes the color of the nearer end. Double
 
 ## Graph themes
 
-A **theme** is the look of a graph kept under a name: its background, fonts, axes, legend, curves, color bar, sizes and layout, never its data. You copy a theme from one graph to others, or keep it to use again.
+A **theme** is a list of chosen parts of a graph's look, kept under a name. It never holds data. There are six parts, and a theme sets only the ones it lists:
 
-StokesForge comes with nine themes: **Light** and **Dark**, then **Publication**, **Publication Wide**, **Presentation**, **Fit + Residuals**, **Kinetics**, **Side by Side** and **Color Map**. Your own themes sit with them, and the themes of the open project are in their own row, **Project**. Your themes are in the row **Mine**.
+| Part | What it holds |
+|---|---|
+| **Colours** | Every colour of the graph except the curves: backgrounds, texts, scales, legend text, frame and background |
+| **Fonts** | Font, size and visibility of the texts |
+| **Axes** | Scales, ticks, grid and the look of the color bar |
+| **Legend** | The look of the legend, not its position or its text |
+| **Curves** | Line and marker styles and colours of the curves |
+| **Size** | Size of the graph on the page and its layout |
+
+Applying a theme replaces what its parts contain and leaves the rest alone. **Light**, **Dark** and **Slides** set **Colours**, **Fonts**, **Axes** and **Legend**, never the curves. A graph keeps its curves when you change theme: the colours the software chose follow the background (a brighter palette on a dark graph), and a colour you picked by hand stays.
+
+A graph made with **Add Graph**, **Plot** or a drop starts with the **Default** theme, **Light** at first. Graphs made by a script take no theme.
+
+### Where themes live
+
+The themes are in three groups, in this order:
+
+- **In this file**: the project's own copies. A graph follows a theme of the file, and the file carries the whole theme of every theme used in it, so the graph looks the same on another computer.
+- **User**: your themes, kept for every project on this computer, and the software themes you edited (marked *edited*).
+- **Default**: **Light**, **Dark** and **Slides** as StokesForge ships them.
+
+Applying a theme from **User** or **Default** first copies it into the file, once.
 
 ### Copy a theme to another graph
 
@@ -379,40 +400,39 @@ StokesForge comes with nine themes: **Light** and **Dark**, then **Publication**
 
 You can also select several graphs in the Project Manager and right-click one of them: **Paste Theme** and **Apply Theme…** then act on all the selected graphs. Folders are skipped, and the graphs inside a folder are not included. **Copy Theme** works on one graph at a time, so it is greyed out when several are selected. **Ctrl+C** still copies the graph itself as an image.
 
-### Choose what to apply
+### Apply a theme to graphs
 
-Choose **Apply Theme…** (right-click a graph, or **Graph ▸ Apply Theme…**). The window shows the themes as small tiles, each one a sample graph drawn with the theme's own layout and style. Rest the pointer on a tile to see it larger. Click a tile to choose it.
+Choose **Apply Theme…** (right-click a graph, or **Graph ▸ Apply Theme…**). The window has three columns:
 
-Under **What to apply**, tick what the theme gives to the graphs:
+- On the left, the themes as tiles, in the three groups (click a group title to fold it). A tile shows a sample graph drawn with the theme and its name; under it, how many graphs follow it. The tile you click is selected (grey frame); a green dot and frame mark the theme the first ticked graph follows. A ★ marks the theme new graphs start with. Rest the pointer on a tile to see it larger.
+- In the middle, the first ticked graph before (**Before**) and after (**After**) the theme, and under them what the selected theme sets (**Sets**) and leaves alone (**Leaves alone**). When nothing would change the preview says « No change on » the graph's name.
+- On the right, **Graphs**: every graph of the file with a tick box, the theme it follows and how many hand edits it has. **None** unticks all, **Tick graphs using** the selected theme ticks the graphs that follow it. A ticked graph whose hand edits would be replaced says so in orange.
 
-| Box | What it copies |
-|---|---|
-| **Style** | Background, title fonts, axes, legend, curves and color bar. Open the arrow to choose among these parts. A box with a dash means only some parts are ticked. |
-| **Size** | The sizes of the plot areas and the layout of the layers |
-| **Texts** | The titles, axis titles, legend text and color bar title |
-| **Axis ranges** | The axis limits. Off to start with, because the limits depend on the data |
+Clicking a tile only selects it. Click **Apply to 2 graphs** (the number is the number of ticked graphs) to apply the theme in one step; **Ctrl+Z** takes back the graphs and the copy in the file together. The button is greyed out while no graph is ticked.
 
-**Add missing layers** is off to start with. Tick it when a graph has fewer layers than the theme: empty layers are added so that the theme's layout fits.
+Under the preview, the buttons act on the selected theme: **Set as Default** (new graphs start with it), **Save Graph as Theme…**, **Rename…**, **Delete** and **Restore original**. A button that cannot act is greyed out, and a bubble on it says why. A theme of **In this file** is deleted at once (**Ctrl+Z** takes it back) and the graphs that followed it read « No theme ». A theme of **User** is not part of the project, so StokesForge asks first. A default theme keeps its name and cannot be deleted; once you edited it, **Restore original** gives the shipped one back.
 
-The right side previews the first selected graph with the theme applied. Rest the pointer on a tile or on a box to see what it would do before you click. Rest the pointer on the preview itself to see the graph as it is now (**Before**). Click **Apply** to apply the theme to all the selected graphs in one step. **Apply** is greyed out while no box is ticked.
+### A look you made by hand
+
+A graph whose look differs from the theme it follows (you changed its background, say) has that look listed under **In this file**, named after the theme and a number (**Dark 2**), or **<Graph> look** for a graph that follows no theme. Graphs with exactly the same look share one entry. **Apply Theme…** and the **Theme** tab open with it selected (green dot and frame), so pressing **Apply** or **OK** without touching anything changes nothing. The entry is only a listing: it becomes a real theme of the file, in one step you can undo with **Ctrl+Z**, when you apply it to another graph, rename it, save over it or set it as default. It disappears when no graph has that look any more, for example after **Revert to** the theme.
 
 ### Keep a theme
 
-Choose **Graph ▸ Save Theme As…**, type a name, and choose where to keep it: **Mine** (for every project on this computer, the default) or **Project** (in this project's file, so it travels with the project; **Ctrl+Z** takes it back). A name that is already used is refused.
+Choose **Save Graph as Theme…** in the window above, in the **Theme** tab, or **Graph ▸ Save Theme As…**. Type a name, tick the parts to keep (**Curves** is not ticked to start with), then **Save**.
 
-### Manage your themes
+- A **new name** makes a theme in **User**, and the graph follows it. Saved themes hold their colours as real colours, so they look the same on any background.
+- An **existing name** says « Replace » with a summary: only the ticked parts change, the others stay as the theme had them. Replacing **Light**, **Dark** or **Slides** keeps your version in **User**, marked *edited*, and the copies in the file follow; **Restore original** brings the shipped one back.
+- If the file of your themes is read-only (written by a newer StokesForge), the theme is kept in this file only and the status bar says so.
 
-The **Theme** tab of Graph Properties is the place to look after themes. The tiles are the same as in the **Apply Theme** window: click one to select it. Under them are the things you can do with the selected theme. A button that cannot act is greyed out, and a bubble on it says why.
+### The Theme tab of Graph Properties
 
-- **Save Theme As…** keeps this graph as it is now in the window, under a new name, in **Mine** or in **Project**. The new theme is selected.
-- **Rename…** gives a user theme or a project theme another name. A built-in theme keeps its name. A renamed theme keeps its place in the order of the tiles.
-- **Update From This Graph** replaces the style of the selected theme with the style of this graph. Done on a built-in theme, it edits it: its tile carries a small dot, and **Reset** gives its original style back. **Reset** is greyed out for a theme that was not edited.
-- **Delete** deletes a user theme or a project theme. A built-in theme cannot be deleted. A theme of **Mine** is not part of the project, so **Ctrl+Z** cannot bring it back and StokesForge asks you first. A project theme is deleted at once, and **Ctrl+Z** takes it back.
-- **Use for new graphs** makes the selected theme the one every new graph starts with: all of it except the texts and the axis ranges, which the new graph keeps. Graphs that already exist and graphs made by scripts do not change. A project theme cannot be the default, since it belongs to one project. The box is the same setting as **Default theme** in **File ▸ Preferences… ▸ Display ▸ New**.
-- **Apply Theme…** opens the **Apply Theme** window on this graph. The theme goes into the window you are in, not into the graph: **OK** keeps it with your other changes as one step, **Cancel** or **Esc** in Graph Properties takes it back. **Esc** in the **Apply Theme** window closes only that window.
+The **Theme** tab shows **Theme:** and the name of the theme the graph follows, or « No theme ». If you changed something the theme sets, it counts the hand edits and lists their parts, and **Revert to** the theme's name puts the theme's values back.
 
-Changes to a theme of **Mine** are kept at once, whatever you do with **OK** or **Cancel**. Changes to a project theme made from this tab are part of the Graph Properties step: **Cancel** takes them back.
+Click a tile: the theme appears on the graph at once, in the window you are in. **OK** keeps it with your other changes as one step; **Cancel** or **Esc** gives the graph back, and takes back the copy made in the file. Under the tiles, **Sets** and **Leaves alone** describe the selected theme, then **Save Graph as Theme…** and **Manage themes…**, which opens **Apply Theme…**.
 
+The default theme is also a row in **File ▸ Preferences… ▸ Display ▸ New**, the same setting as **Set as Default**. Graphs that already exist do not change.
+
+An older graph that follows no theme but is exactly equal to one reads as following it; otherwise it reads « No theme ».
 
 ## Titles and formulas
 

@@ -170,6 +170,11 @@ fn propagate_style(panel: &mut PanelSpec, group: u32, before: &SeriesSpec, index
     let edited = panel.series[index].clone();
     for member in panel.group_members(group) {
         let other = &mut panel.series[member];
+        let look = |s: &SeriesSpec| (s.line.style, s.line.width, s.symbol.shape, s.symbol.size);
+        let styled = look(&edited) != look(before);
+        if styled {
+            other.color_source = stokesforge_plot::CurveColorSource::Picked;
+        }
         if edited.line.style != before.line.style {
             other.line.style = edited.line.style;
         }
@@ -1115,6 +1120,28 @@ mod tests {
         assert_eq!(
             panel.series[0].symbol.size,
             SeriesSpec::new(NodeId::from_raw(1)).symbol.size
+        );
+    }
+
+    /// A style changed on the group page is a choice of the user for every
+    /// member (#635): none is given back by a theme. Witness: the sources left
+    /// as they were.
+    #[test]
+    fn a_style_changed_on_the_group_page_marks_the_members_picked() {
+        let mut panel = sample_panel();
+        let before = panel.series[1].clone();
+        panel.series[1].line.style = LineStyle::Dash;
+        propagate_style(&mut panel, 1, &before, 1);
+        for member in [1, 2, 3] {
+            assert_eq!(
+                panel.series[member].color_source,
+                stokesforge_plot::CurveColorSource::Picked
+            );
+        }
+        assert_eq!(
+            panel.series[0].color_source,
+            stokesforge_plot::CurveColorSource::Automatic,
+            "outside the group"
         );
     }
 

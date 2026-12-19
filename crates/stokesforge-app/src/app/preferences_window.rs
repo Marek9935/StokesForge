@@ -385,8 +385,8 @@ fn new_tab(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Action>) {
     let comma_before = comma;
     let legend_text = state.new_graph_legend_text();
     let theme_choices = state.default_theme_choices();
-    let default_theme = state.new_graph_theme().map(|(reference, _)| reference);
-    let mut picked_theme = default_theme.clone();
+    let default_theme = state.default_theme_key();
+    let mut picked_theme = default_theme;
     let mut picked_from = legend_text.from.clone();
     let mut template_commit: Option<String> = None;
     form(ui, "preferences_display_new", |rows| {
@@ -411,7 +411,7 @@ fn new_tab(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Action>) {
         rows.row(tr!("preferences-new-graph-theme"), |ui| {
             let options = theme_choices
                 .iter()
-                .map(|(reference, name)| ChoiceOption::new(reference.clone(), name.as_str()))
+                .map(|(key, name)| ChoiceOption::new(Some(*key), name.as_str()))
                 .collect::<Vec<_>>();
             choice(
                 ui,
@@ -449,7 +449,7 @@ fn new_tab(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Action>) {
         actions.push(Action::SetNewGraphDecimalComma(comma));
     }
     if picked_theme != default_theme {
-        actions.push(Action::SetNewGraphTheme(picked_theme));
+        actions.push(Action::SetDefaultThemeKey(picked_theme));
     }
     // One action for the pick and the template, so a pick that blurs the
     // template field cannot undo the commit of that field.
@@ -2097,22 +2097,14 @@ mod tests {
         harness
             .state_mut()
             .state
-            .dispatch(Action::SetNewGraphTheme(Some(
-                stokesforge_app_state::user_themes::ThemeRef::Builtin(1),
+            .dispatch(Action::SetDefaultThemeKey(Some(
+                stokesforge_app_state::themes::ThemeKey::Software(1),
             )));
         go_to_display(&mut harness, &tr!("preferences-display-new"));
         harness.get_by_label(&tr!("preferences-new-graph-theme"));
-        let list = harness
-            .query_all_by_role(egui::accesskit::Role::ComboBox)
-            .next()
-            .expect("the theme list");
-        assert_eq!(
-            list.value().as_deref(),
-            Some(tr!("plot-theme-dark").as_str())
-        );
-        list.click();
-        harness.run();
-        harness.get_by_label(&tr!("plot-theme-kinetics")).click();
+        // Three themes: the choice is painted as radios.
+        harness.get_by_label(&tr!("plot-theme-dark"));
+        harness.get_by_label(&tr!("theme-software-slides")).click();
         harness.run();
         assert_eq!(
             harness
@@ -2120,14 +2112,12 @@ mod tests {
                 .state
                 .new_graph_theme()
                 .map(|(reference, _)| reference),
-            Some(stokesforge_app_state::user_themes::ThemeRef::Builtin(6)),
+            Some(stokesforge_app_state::user_themes::ThemeRef::Builtin(4)),
             "the same setting as Use for new graphs"
         );
         assert!(harness.state().seen.iter().any(|action| matches!(
             action,
-            Action::SetNewGraphTheme(Some(stokesforge_app_state::user_themes::ThemeRef::Builtin(
-                6
-            )))
+            Action::SetDefaultThemeKey(Some(stokesforge_app_state::themes::ThemeKey::Software(4)))
         )));
     }
 

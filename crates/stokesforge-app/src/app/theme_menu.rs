@@ -92,7 +92,10 @@ pub(super) fn theme_menu_entries(
         )
     {
         if let Some(graph) = graphs.first() {
-            actions.push(Action::OpenSaveTheme { graph: *graph });
+            actions.push(Action::OpenSaveTheme {
+                graph: *graph,
+                theme: None,
+            });
         }
     }
 }

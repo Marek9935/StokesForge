@@ -214,6 +214,8 @@ pub enum DataDelta {
     },
     /// Replacing the graph themes saved in the project (#540) — a list of
     /// specs without data, `before`/`after` directly like the saved colors.
+    /// Both lists carry the theme ids the project allocated (#635), so a redo
+    /// replays the same ids.
     ProjectThemes {
         /// Themes before.
         before: Vec<GraphTheme>,
@@ -1200,6 +1202,16 @@ impl History {
                 project.add_graph(parent, name.as_deref(), spec)?;
                 Ok(structural(before, project, label))
             }
+            Command::AddGraphThemed {
+                parent,
+                name,
+                mut spec,
+                theme,
+            } => {
+                spec.theme = Some(project.ensure_project_theme(*theme)?);
+                project.add_graph(parent, name.as_deref(), spec)?;
+                Ok(structural(before, project, label))
+            }
             Command::AddMatrix { parent, name } => {
                 project.add_matrix(parent, name.as_deref())?;
                 Ok(structural(before, project, label))
@@ -1563,12 +1575,11 @@ impl History {
                 })
             }
             Command::SetProjectThemes { themes } => {
-                let before = project.set_project_themes(themes.clone())?;
+                // The `after` list is the one the project stored, ids
+                // included: a redo replays it and mints no new id (#635).
+                let (before, after) = project.set_project_themes(themes)?;
                 Ok(Entry::Data {
-                    delta: Box::new(DataDelta::ProjectThemes {
-                        before,
-                        after: themes,
-                    }),
+                    delta: Box::new(DataDelta::ProjectThemes { before, after }),
                     label,
                 })
             }
@@ -1595,6 +1606,7 @@ impl History {
             | Command::InsertCopy { .. }
             | Command::InsertCopies { .. }
             | Command::AddGraph { .. }
+            | Command::AddGraphThemed { .. }
             | Command::AddMatrix { .. }
             | Command::AddNote { .. }
             | Command::AddScriptSettings { .. }
@@ -2473,6 +2485,7 @@ fn prior_columns(tree: &Tree, command: &Command) -> PriorColumns {
         | Command::InsertCopy { .. }
         | Command::InsertCopies { .. }
         | Command::AddGraph { .. }
+        | Command::AddGraphThemed { .. }
         | Command::AddMatrix { .. }
         | Command::AddNote { .. }
         | Command::AddScriptSettings { .. }

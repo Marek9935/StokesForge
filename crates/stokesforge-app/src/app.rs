@@ -1705,6 +1705,11 @@ impl StokesForgeApp {
         // painted **before** it: Escape goes to the first modal painted, and it
         // must close only the one on top (the Apply Theme window, the name
         // windows, the confirmation), never Graph Properties under it.
+        // The looks of graphs that differ from their theme, listed as variants
+        // while a theme window or the Theme tab can show them (#635).
+        if self.state.theme_window().is_some() || self.state.plot_settings().is_some() {
+            self.state.sync_variants();
+        }
         apply_theme_window::apply_theme_window(
             ctx,
             &mut self.state,

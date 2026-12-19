@@ -9,7 +9,6 @@ use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_core::{NodeId, Project};
 use stokesforge_plot::{
     FreeFrame, GraphTheme, LayerPlacement, PanelSpec, PlotSpec, ThemeFamilies, ThemeFamily, THEMES,
-    TRANSPARENT,
 };
 use stokesforge_session::Session;
 
@@ -152,7 +151,8 @@ fn a_theme_that_changes_nothing_adds_no_history_step() {
     assert_eq!(spec_of(&state, graphs[0]), original);
     state.dispatch(Action::Undo);
     assert!(!last_step_is_a_theme(&state));
-    assert_eq!(spec_of(&state, graphs[0]).background, TRANSPARENT);
+    // The graph is back to what the default theme (Light) gave it (#635).
+    assert_eq!(spec_of(&state, graphs[0]).background, "#ffffff");
 }
 
 #[test]

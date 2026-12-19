@@ -607,6 +607,15 @@ applied only by this call.
   changes nothing writes nothing. The copy itself is
   `stokesforge_render_svg::themed_spec`, the function the application uses.
   Neither the recent-theme order nor the use counters of the application move.
+- **Parts (#635).** Without `families=`, the call applies the **parts the theme
+  sets** (Colours, Fonts, Axes, Legend, Curves, Size: `themed_spec_parts`), like
+  the Apply Theme window: Light, Dark and Slides never touch the curves except
+  that the automatic curve colours follow the background and the colours a
+  previous theme gave return to automatic. With `families=`, exactly the named
+  families are copied, as before (the list of names is unchanged). The script
+  creates no link to a theme and copies nothing into the file. The signature
+  does not change, so `__api_version__` does not move (a behaviour of an
+  existing default, not a line of the list).
 - **Names.** A built-in by its key (`publication-wide`) or its name in any
   catalogue language, whatever the interface language (`Publication Wide`,
   `Publication large`); a user or project theme by its name. Case and extra

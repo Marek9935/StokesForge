@@ -8,7 +8,8 @@ One file holds the whole project:
 
 - **The folders and everything in them:** workbooks, sheets, graphs and notes, with their names and their order.
 - **The data:** every column with its values, type, long name, units, comments and formula. Missing values stay missing, and numbers come back exactly as they were saved.
-- **The graphs:** their layers, series, axes, legends, titles, texts, shapes, colors and themes.
+- **The graphs:** their layers, series, axes, legends, titles, texts, shapes, colors and the theme each one follows.
+- **The themes of the file:** the copy of every theme used in it (its parts and its look), so a graph looks the same on another computer. An older version of StokesForge that saves the file again forgets which theme a graph follows and which parts a theme sets; the graphs keep their look.
 - **The analyses:** the calculations you ran, with their settings and their results. The result columns are ordinary columns of the workbook, so opening a file does not recalculate them. Only columns with a formula are computed again.
 - **Final corrections:** the record of a baseline or correction that replaced data, and the original data it replaced, so that **Restore Original Data** still works after you reopen the project.
 - **Where the data came from:** for imported columns, the file metadata, with the original header lines, and your free note of each column. The project does not remember the path of the source file.

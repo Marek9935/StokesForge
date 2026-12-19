@@ -191,7 +191,6 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Save as Template | Enregistrer comme modèle |
 | Save As… | Enregistrer sous… |
 | Save Project | Enregistrer le projet |
-| Save Theme As | Enregistrer le thème sous |
 | Save Theme As… | Enregistrer le thème sous… |
 | Script Settings… | Réglages de script… |
 | Select All | Tout sélectionner |

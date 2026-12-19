@@ -9735,17 +9735,22 @@ fn gradients_are_saved_in_the_project_or_with_the_user_and_deleted() {
     assert!(state.saved_colors(SaveTarget::User).gradients.is_empty());
 }
 
-/// A graph created from the workbook has no background: "no color"
-/// (transparent) is the default background.
+/// A graph created from the workbook starts with the default theme, Light
+/// (#635): a white background, the copy of Light in the file and the link.
 #[test]
-fn a_new_graph_has_no_background_color() {
+fn a_new_graph_starts_with_the_default_theme_light() {
     let dir = tempfile::tempdir().expect("temporary directory");
     let (_session, mut state) = start_demo(dir.path());
     let graph = plotted_graph(&mut state);
-    assert_eq!(
-        state.plot_spec(graph).expect("spec").background,
-        stokesforge_plot::TRANSPARENT
-    );
+    let spec = state.plot_spec(graph).expect("spec");
+    assert_eq!(spec.background, "#ffffff");
+    let light = state
+        .tree()
+        .project_themes()
+        .iter()
+        .find(|theme| theme.name == "Light")
+        .expect("the file holds Light");
+    assert_eq!(spec.theme, light.id);
 }
 
 // -- File drag and drop (issue #8) --

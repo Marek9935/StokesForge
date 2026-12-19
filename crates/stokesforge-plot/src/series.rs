@@ -146,6 +146,44 @@ pub const DEFAULT_HISTOGRAM_BINS: BinCount = match NonZeroU32::new(40) {
     None => BinCount(NonZeroU32::MIN),
 };
 
+/// Where the colour of a curve comes from (#635, #634): the concrete colour is
+/// always stored in the line and the markers, and this says **why** it is that
+/// colour, so applying a theme knows which curves it may recolour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum CurveColorSource {
+    /// The software's automatic colour of the curve (its rank in the palette
+    /// that goes with the graph background): follows the background.
+    #[default]
+    Automatic,
+    /// Given by the curves of the theme the graph follows: released (back to
+    /// automatic) when a theme without Curves is applied.
+    FromTheme,
+    /// Chosen by hand: no theme touches it, except one that sets Curves.
+    Picked,
+}
+
+impl CurveColorSource {
+    /// Stable number written in the file (never changes).
+    pub const fn code(self) -> u8 {
+        match self {
+            CurveColorSource::Automatic => 0,
+            CurveColorSource::FromTheme => 1,
+            CurveColorSource::Picked => 2,
+        }
+    }
+
+    /// The source written as `code`; `None` for a number this reader does
+    /// not know.
+    pub const fn from_code(code: u8) -> Option<CurveColorSource> {
+        match code {
+            0 => Some(CurveColorSource::Automatic),
+            1 => Some(CurveColorSource::FromTheme),
+            2 => Some(CurveColorSource::Picked),
+            _ => None,
+        }
+    }
+}
+
 /// A series: **column identities**, a plot type, a style.
 ///
 /// [`SeriesSpec::y`] is required and so not optional; `x` set to
@@ -202,6 +240,10 @@ pub struct SeriesSpec {
     /// curve. The number only has meaning within its panel; see
     /// [`crate::PanelSpec::push_series_batch`].
     pub group: Option<u32>,
+    /// Why the line and marker colours are what they are (#635): see
+    /// [`CurveColorSource`]. A gesture that writes a colour by hand sets
+    /// [`CurveColorSource::Picked`].
+    pub color_source: CurveColorSource,
 }
 
 impl SeriesSpec {
@@ -227,6 +269,7 @@ impl SeriesSpec {
             histogram_bins: DEFAULT_HISTOGRAM_BINS,
             row: None,
             group: None,
+            color_source: CurveColorSource::Automatic,
         }
     }
 

@@ -953,6 +953,12 @@ pub(crate) struct PlotSpecRecord {
     /// what it was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) base: Option<GraphBaseRecord>,
+    /// The project theme the graph follows (#635), the id of an entry of
+    /// `FileBody::project_themes`. Absent = no theme. An id no theme carries
+    /// reads as no theme. Written only when set, so a file without it stays
+    /// byte for byte what it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) theme: Option<u64>,
 }
 
 /// [`stokesforge_plot::GraphBase`], flat. Written as held; hostile values are
@@ -1096,6 +1102,7 @@ impl Default for PlotSpecRecord {
             text_font: String::new(),
             text_scale: None,
             base: None,
+            theme: None,
         }
     }
 }
@@ -1487,6 +1494,13 @@ pub(crate) struct SeriesSpecRecord {
     /// `SeriesSpec::group` (#177). Absent from earlier files.
     #[serde(default)]
     pub(crate) group: Option<u32>,
+    /// `SeriesSpec::color_source` (#635), the number of
+    /// `CurveColorSource::code`: 0 Automatic, 1 FromTheme, 2 Picked. Absent
+    /// from earlier files: the reader decides from the colour (Automatic if it
+    /// is the palette colour of the curve's rank, else Picked). Always written
+    /// by this version, so the reading rule never meets a dark-palette curve.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) color_source: Option<u8>,
 }
 
 /// [`stokesforge_plot::PlotType`], flat.

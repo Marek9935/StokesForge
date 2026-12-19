@@ -837,6 +837,8 @@ impl PanelSpec {
             changed |= series.line.color != color || series.symbol.color != color;
             series.line.color.clone_from(&color);
             series.symbol.color = color;
+            // A gradient is a choice of the user: no theme recolours it (#635).
+            series.color_source = crate::CurveColorSource::Picked;
         }
         changed
     }
@@ -1086,6 +1088,15 @@ mod group_tests {
             .iter()
             .all(|s| s.symbol.color == s.line.color));
         assert!(!panel.apply_group_gradient(1, &stops), "already applied");
+        // A gradient is a choice of the user (#635): no theme recolours it.
+        // Witness: the source left at Automatic.
+        assert!(panel.series[1..]
+            .iter()
+            .all(|s| s.color_source == crate::CurveColorSource::Picked));
+        assert_eq!(
+            panel.series[0].color_source,
+            crate::CurveColorSource::Automatic
+        );
     }
 
     #[test]
