@@ -490,21 +490,19 @@ pub fn themed_spec(
 ) -> PlotSpec {
     use stokesforge_plot::{LayerPlacement, ThemeFamily};
     let mut next = current.clone();
-    if !theme.colors_only {
-        if families.contains(ThemeFamily::SizeAndPage)
-            && theme.style.layer_placement != next.layer_placement
-        {
-            let free = theme.style.layer_placement == LayerPlacement::Free;
-            let measurer = SvgTextMeasurer::default();
-            let choice = FontChoice::default();
-            // Refused: the placements stay different and the copy skips the sizes.
-            set_layer_placement(&mut next, free, &measurer, &choice, &|spec| {
-                bind_spec(tree, spec, texts)
-            });
-        }
-        if add_missing {
-            add_missing_layers(&mut next, &theme.style);
-        }
+    if families.contains(ThemeFamily::SizeAndPage)
+        && theme.style.layer_placement != next.layer_placement
+    {
+        let free = theme.style.layer_placement == LayerPlacement::Free;
+        let measurer = SvgTextMeasurer::default();
+        let choice = FontChoice::default();
+        // Refused: the placements stay different and the copy skips the sizes.
+        set_layer_placement(&mut next, free, &measurer, &choice, &|spec| {
+            bind_spec(tree, spec, texts)
+        });
+    }
+    if add_missing {
+        add_missing_layers(&mut next, &theme.style);
     }
     next.apply_theme_families(theme, families);
     next
@@ -524,7 +522,7 @@ pub fn themed_spec_parts(
 ) -> PlotSpec {
     use stokesforge_plot::{LayerPlacement, ThemePart};
     let mut next = current.clone();
-    if !theme.colors_only && parts.contains(ThemePart::Size) {
+    if parts.contains(ThemePart::Size) {
         if theme.style.layer_placement != next.layer_placement {
             let free = theme.style.layer_placement == LayerPlacement::Free;
             let measurer = SvgTextMeasurer::default();

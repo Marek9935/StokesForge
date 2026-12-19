@@ -312,7 +312,6 @@ mod tests {
         GraphTheme {
             name: "test".into(),
             style: PlotSpec::empty("").with_panels(panels),
-            colors_only: false,
             parts: stokesforge_plot::ThemeParts::LEGACY_FULL,
             id: None,
         }

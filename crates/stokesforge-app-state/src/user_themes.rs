@@ -882,7 +882,6 @@ mod tests {
         let mut library = UserThemes::load_from(Some(path.clone()));
         for index in 2..builtin_themes::COUNT {
             let original = library.builtin(index).expect("built-in");
-            assert!(!original.colors_only);
             library
                 .set_builtin_from_graph(index, &styled("#abcdef"))
                 .expect("edit");

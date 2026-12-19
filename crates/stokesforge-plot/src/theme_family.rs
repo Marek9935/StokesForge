@@ -64,9 +64,9 @@
 //! # Light and Dark
 //!
 //! The built-in Light and Dark themes are **complete** themes (see
-//! `builtin_themes`). A theme built by [`GraphTheme::from_colors`] (the
-//! colours-only form of older files) is still flagged `colors_only` and reads
-//! its three colours under the Colours part.
+//! `builtin_themes`). A colours-only record of an older file (three colours)
+//! reads as a theme that sets Colours alone: the style holds those colours, and
+//! applying it copies them like any other colour.
 
 use std::collections::BTreeMap;
 
@@ -515,13 +515,9 @@ pub struct GraphTheme {
     /// The style. Built by [`GraphTheme::capture`] (data stripped) or by
     /// [`GraphTheme::from_colors`].
     pub style: PlotSpec,
-    /// True for a theme that defines three colours only (the built-in Light
-    /// and Dark): its application writes background, text colour and axes
-    /// colour and nothing else.
-    pub colors_only: bool,
     /// What the theme sets (#635): applying it replaces what these parts
     /// contain. A theme read from an older file without parts reads as
-    /// [`ThemeParts::LEGACY_FULL`] (`colors_only`: just Colours).
+    /// [`ThemeParts::LEGACY_FULL`] (a colours-only record: just Colours).
     pub parts: ThemeParts,
     /// The identity of the theme inside a project (#635): what the graphs'
     /// [`PlotSpec::theme`] link names. Allocated by the project when the theme
@@ -564,22 +560,20 @@ impl GraphTheme {
         Self {
             name: name.into(),
             style,
-            colors_only: false,
             parts,
             id: None,
         }
     }
 
-    /// A colour-only theme (the built-in Light and Dark): `colors` written on
-    /// an empty graph. Applying it changes only background, text colour and
-    /// axes colour (see the module documentation).
+    /// A theme that sets Colours alone: `colors` written on an empty graph, so
+    /// applying it gives the graph that background, text colour and axes colour
+    /// and puts every colour of its own back to automatic.
     pub fn from_colors(name: impl Into<String>, colors: &Theme) -> Self {
         let mut style = PlotSpec::empty("");
         style.apply_theme(colors);
         Self {
             name: name.into(),
             style,
-            colors_only: true,
             parts: ThemeParts::only(ThemePart::Colours),
             id: None,
         }
@@ -859,10 +853,6 @@ impl PlotSpec {
     /// brought into bounds when read, a theme without layers or curves copies
     /// nothing.
     pub fn apply_theme_families(&mut self, theme: &GraphTheme, families: ThemeFamilies) {
-        if theme.colors_only {
-            self.apply_theme_colors(&theme.style, families);
-            return;
-        }
         self.apply_selected(&theme.style, families, ColourRule::WithFamily);
     }
 
@@ -934,20 +924,6 @@ impl PlotSpec {
     /// The copy of [`PlotSpec::apply_theme_parts`], without the release of the
     /// curve colours.
     fn copy_parts(&mut self, theme: &GraphTheme, parts: ThemeParts) {
-        if theme.colors_only {
-            // A colours-only theme (older files, the user's own) holds three
-            // colours: its Colours part is those three, nothing else exists.
-            let families = if parts.contains(ThemePart::Colours) {
-                ThemeFamilies::none()
-                    .with(ThemeFamily::Background)
-                    .with(ThemeFamily::TitleFonts)
-                    .with(ThemeFamily::Axes)
-            } else {
-                ThemeFamilies::none()
-            };
-            self.apply_theme_colors(&theme.style, families);
-            return;
-        }
         let rule = if parts.contains(ThemePart::Colours) {
             ColourRule::Copy
         } else {
@@ -1055,29 +1031,6 @@ impl PlotSpec {
         if rule.copies(families, ThemeFamily::Background) && !from.ink.is_empty() {
             base.ink = from.ink.clone();
             base.ink_background = from.ink_background.clone();
-        }
-    }
-
-    /// The colour-only application of Light and Dark: the three colours of
-    /// `theme` (read as the « Theme » tab reads them), each behind the family
-    /// it belongs to.
-    fn apply_theme_colors(&mut self, theme: &PlotSpec, families: ThemeFamilies) {
-        // Light and Dark carry the software's current base (#634).
-        self.replace_base(
-            &crate::GraphBase::current(),
-            families,
-            ColourRule::WithFamily,
-        );
-        if families.contains(ThemeFamily::Background) {
-            self.background = theme.background.clone();
-        }
-        if families.contains(ThemeFamily::TitleFonts) {
-            self.set_text_color(theme.theme_text_color());
-            self.clear_local_text_colors();
-        }
-        if families.contains(ThemeFamily::Axes) {
-            self.set_axes_color(theme.theme_axes_color());
-            self.clear_local_axes_colors();
         }
     }
 
@@ -1649,8 +1602,8 @@ mod tests {
             title_size: 99.0,
             ..crate::GraphBase::current()
         });
-        let light = GraphTheme::from_colors("Light", &THEMES[0]);
-        dark.apply_theme_families(&light, ThemeFamilies::all());
+        let light = crate::builtin_themes::original(0).expect("light");
+        dark.apply_theme_parts(&light, light.parts);
         assert_eq!(dark.base.as_ref().expect("base").title_size, 24.0);
     }
 
@@ -1795,40 +1748,37 @@ mod tests {
         assert_eq!(target, before);
     }
 
+    /// A theme that sets Colours alone (the form older files kept Light and
+    /// Dark in) gives the graph its background and global colours and puts every
+    /// colour of its own back to automatic, and touches nothing else. Witness:
+    /// a family copied with the Colours part.
     #[test]
-    fn light_and_dark_change_only_the_three_colours() {
+    fn a_colours_only_theme_changes_only_the_colours() {
         let mut target = styled();
         target.panels.get_mut(0).unwrap().left.grid = true;
         target.panels.get_mut(0).unwrap().legend.columns = 2;
         target.title_color = "#ff0000".into();
         let before = target.clone();
         let dark = GraphTheme::from_colors("Dark", &THEMES[1]);
-        target.apply_theme_families(&dark, ThemeFamilies::all());
-        // The same result as today's whole-theme path.
-        let mut expected = before.clone();
-        expected.apply_theme(&THEMES[1]);
-        // Except the base, which a theme replaces with the current one (#634).
-        expected.base = Some(crate::GraphBase::current());
-        assert_eq!(target, expected);
-        // And nothing but colours moved.
+        target.apply_theme_parts(&dark, dark.parts);
+        assert_eq!(target.background, "#1e1e1e");
+        assert_eq!(target.title_color, "", "automatic again");
+        assert!(panel(&target, 0).left.grid && panel(&target, 0).legend.columns == 2);
+        // Nothing but colours moved.
         let mut restored = target.clone();
-        restored.base = before.base.clone();
         restored.background = before.background.clone();
         restored.title_color = before.title_color.clone();
-        for side in SIDES {
-            let (to, from) = (
-                restored.panels.get_mut(0).unwrap().axis_mut(side),
-                panel(&before, 0).axis(side),
-            );
-            to.title_color = from.title_color.clone();
-            to.tick_color = from.tick_color.clone();
+        assert_eq!(colours_of(&restored), colours_of(&before));
+        // The automatic curve colours follow the dark background; the rest of
+        // the layer is as it was.
+        for (to, from) in restored.panels.iter_mut().zip(before.panels.iter()) {
+            to.series.clone_from(&from.series);
         }
-        assert_eq!(restored, before);
-        // Unticking a family leaves that colour.
-        let mut only_background = before.clone();
-        only_background.apply_theme_families(&dark, ThemeFamilies::only(ThemeFamily::Background));
-        assert_eq!(only_background.background, "#1e1e1e");
-        assert_eq!(only_background.title_color, "#ff0000");
+        assert_eq!(restored.panels, before.panels);
+        // Without the Colours part nothing is copied.
+        let mut other = before.clone();
+        other.apply_theme_parts(&dark, ThemeParts::only(ThemePart::Fonts));
+        assert_eq!(other.background, before.background);
     }
 
     #[test]
@@ -2095,17 +2045,5 @@ mod tests {
             GraphTheme::from_colors("D", &THEMES[1]).parts,
             ThemeParts::only(ThemePart::Colours)
         );
-    }
-
-    /// A colours-only theme keeps its three-colour meaning under the parts
-    /// application: Colours copies the three, any other part nothing.
-    #[test]
-    fn a_colours_only_theme_applies_its_three_colours_with_the_colours_part_only() {
-        let dark = GraphTheme::from_colors("Dark", &THEMES[1]);
-        let mut target = painted("#112233");
-        target.apply_theme_parts(&dark, ThemeParts::only(ThemePart::Fonts));
-        assert_eq!(target.background, "#112233");
-        target.apply_theme_parts(&dark, dark.parts);
-        assert_eq!(target.background, "#1e1e1e");
     }
 }

@@ -336,7 +336,6 @@ mod tests {
     fn every_built_in_is_complete_and_the_software_ones_set_no_curves() {
         for index in 0..COUNT {
             let theme = original(index).expect("theme");
-            assert!(!theme.colors_only, "{index}");
             assert_eq!(theme.id, None);
             let software = index < 2 || index == 4;
             let expected = if software {

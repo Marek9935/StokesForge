@@ -140,7 +140,7 @@ pub fn software_name(index: usize) -> String {
 /// True when two themes hold the same thing: the same parts and the same
 /// style (the id and the name are about where it is kept, not what it is).
 pub fn same_content(a: &GraphTheme, b: &GraphTheme) -> bool {
-    a.parts == b.parts && a.colors_only == b.colors_only && a.style == b.style
+    a.parts == b.parts && a.style == b.style
 }
 
 /// The Apply Theme window (#635): the theme chosen on the left and the graphs

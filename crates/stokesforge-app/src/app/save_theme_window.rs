@@ -96,7 +96,9 @@ pub(super) fn save_theme_window(
                     if ui.checkbox(&mut on, part_name(part)).changed() {
                         window.parts = window.parts.set(part, on);
                     }
-                    ui.label(theme::secondary_text(part_hint(part)));
+                    let hint = part_hint(part);
+                    ui.add(egui::Label::new(theme::secondary_text(hint.as_str())).truncate())
+                        .on_hover_text(hint);
                 });
             }
             ui.add_space(theme::SPACE_SECTION);

@@ -516,7 +516,6 @@ impl AppState {
             GraphTheme {
                 name: held.name.clone(),
                 style,
-                colors_only: false,
                 parts: held.parts.union(parts),
                 id: held.id,
             }

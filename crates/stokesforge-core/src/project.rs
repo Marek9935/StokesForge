@@ -1133,9 +1133,7 @@ impl Project {
         match position {
             Some(at) => {
                 let held = &themes[at];
-                let same = held.parts == theme.parts
-                    && held.colors_only == theme.colors_only
-                    && held.style == theme.style;
+                let same = held.parts == theme.parts && held.style == theme.style;
                 if let (true, Some(id)) = (same, held.id) {
                     return Ok(id);
                 }

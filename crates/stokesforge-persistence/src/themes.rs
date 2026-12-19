@@ -26,7 +26,9 @@ pub const MAX_THEME_BYTES: usize = 16 * 1024 * 1024;
 pub(crate) struct ThemeRecord {
     #[serde(default)]
     pub(crate) name: String,
-    #[serde(default)]
+    /// Read only (#635): an older file marks a colours-only theme here; this
+    /// version writes no flag, such a theme is one that sets Colours alone.
+    #[serde(default, skip_serializing)]
     pub(crate) colors_only: bool,
     /// What the theme sets (#635): the sum of the `ThemePart::bit` of its
     /// parts. Absent from earlier files: `{Colours}` for a colours-only theme,
@@ -52,7 +54,7 @@ fn corrupt(detail: String) -> PersistenceError {
 pub(crate) fn theme_to_record(theme: &GraphTheme) -> ThemeRecord {
     ThemeRecord {
         name: theme.name.clone(),
-        colors_only: theme.colors_only,
+        colors_only: false,
         parts: Some(u64::from(theme.parts.bits())),
         id: theme.id.map(NodeId::raw),
         style: convert::plot_spec_to_record(&theme.style),
@@ -75,7 +77,6 @@ pub(crate) fn record_to_theme(record: ThemeRecord) -> Result<GraphTheme, Convert
     Ok(GraphTheme {
         name,
         style,
-        colors_only: record.colors_only,
         parts,
         id: record.id.map(NodeId::from_raw),
     })
@@ -258,7 +259,18 @@ mod tests {
     fn record_bytes(theme: &GraphTheme, edit: impl FnOnce(&mut ThemeRecord)) -> Vec<u8> {
         let mut record = theme_to_record(theme);
         edit(&mut record);
-        to_bytes(&record).unwrap()
+        let mut bytes = to_bytes(&record).unwrap();
+        // A record of an older file carried the colours-only flag, which this
+        // version only reads: put it back by hand.
+        if record.colors_only {
+            let mut value: rmpv::Value = rmp_serde::from_slice(&bytes).unwrap();
+            if let rmpv::Value::Map(entries) = &mut value {
+                entries.push(("colors_only".into(), true.into()));
+            }
+            bytes.clear();
+            rmpv::encode::write_value(&mut bytes, &value).unwrap();
+        }
+        bytes
     }
 
     #[test]
@@ -287,7 +299,11 @@ mod tests {
         assert_eq!(back.parts, ThemeParts::LEGACY_FULL);
         assert!(!back.parts.contains(ThemePart::Curves));
         let colours = GraphTheme::from_colors("Dark", &THEMES[1]);
-        let back = decode_theme(&record_bytes(&colours, |r| r.parts = None)).unwrap();
+        let back = decode_theme(&record_bytes(&colours, |r| {
+            r.parts = None;
+            r.colors_only = true;
+        }))
+        .unwrap();
         assert_eq!(back.parts, ThemeParts::only(ThemePart::Colours));
     }
 

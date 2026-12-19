@@ -803,17 +803,29 @@ in `stokesforge-app-state::theme_apply`: switching grid and free placement
 through `frame_sizes::set_placement_in_draft` when the Size and page family is
 applied, and the « Add missing layers » option (off by default: only the
 existing layers are styled; on: empty layers are added beside or below, like
-the theme's own layout). Light and Dark stay **colour-only** themes
-(`GraphTheme::from_colors`, `colors_only`): applying one writes background, text
-colour and axes colour, each behind its family, and nothing else. Applying to
-N graphs is `Action::ApplyTheme`, one `MacroKind::ApplyTheme` step
-(`docs/commands-and-history.md`).
+the theme's own layout). **Themes are lists of parts (#635)**: Colours, Fonts,
+Axes, Legend, Curves, Size (`ThemePart`, `GraphTheme::parts`). The families
+engine above is what each part copies (`ThemePart::families`), except Colours,
+which is one gate, `PlotSpec::apply_theme_parts`: every non-curve colour with
+Colours, none without. Light, Dark and Slides (the catalogue's Presentation)
+are complete themes setting Colours, Fonts, Axes and Legend; a theme without
+Curves keeps the curves, the automatic ones follow the background's palette
+(`DARK_PALETTE`) and the ones a theme gave return to automatic
+(`CurveColorSource`: Automatic, FromTheme, Picked; every gesture that writes a
+colour by hand sets Picked). A graph follows a theme of the file by id
+(`PlotSpec::theme`); the file carries a copy of every theme used. The windows and
+gestures are `stokesforge-app-state::state::themes` (`Action::ApplyThemeToGraphs`,
+`ApplyThemeIntoDraft`, `SaveGraphAsTheme`…), one `MacroKind::ApplyTheme` step for
+N graphs, `Command::AddGraphThemed` for a new graph (Light by default). The
+theme an older graph equals is derived, never stored
+(`AppState::refresh_theme_links`). `from_colors` and a record flagged
+`colors_only` read as a theme that sets Colours alone.
 
 **Built-in themes (#544, S7 of #514; the picker tiles are #541)**.
 `stokesforge_app_state::builtin_themes` is the catalogue, in this fixed order
 (the index is `ThemeRef::Builtin`, the key is the stable identity in
 `user_themes.json`, the displayed name is the catalog key `plot-theme-<key>`):
-Light (`light`) and Dark (`dark`), colour-only as before; then seven full-style
+Light (`light`) and Dark (`dark`), complete software themes (#635); then seven
 themes, each built with the ordinary constructors and passed through
 `GraphTheme::capture` (so it holds no data): **Publication** (`publication`: one
 layer, plot area 8.5 cm wide, closed frame, ticks inside, black and greys,
@@ -848,8 +860,8 @@ and replaces the data layer by layer: 1, 2 or at least 3 ungrouped series give
 most 3 curves keep their gradient, name and colour bar segment (the segments of
 dropped groups go, and the bar with them when none is left); a layer without
 series gets one curve; axis ranges are automatic; annotations and shapes are
-dropped. A colour-only theme (Light, Dark) is a fresh new graph in its colours
-with three Gaussians. The drawing is cached per theme and scaled whole by
+dropped. A theme with no layer of its own (Light, Dark) is a fresh new graph
+in its colours with three Gaussians. The drawing is cached per theme and scaled whole by
 `stokesforge_render_egui::drawings` (`docs/rendering.md`).
 
 **Theme gestures and the Apply Theme window (#541, S4 of #514; tiles #543)**.

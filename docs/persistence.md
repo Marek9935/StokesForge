@@ -998,7 +998,7 @@ keeps its look. Tests: `convert.rs` and `tests/witness_files.rs`.
 `FileBody::project_themes` (`Vec<ThemeRecord>`, `#[serde(default)]`, placed before
 `window_geometries` and `save_counter`): the graph themes of the project
 (`Tree::project_themes`, `stokesforge_plot::GraphTheme`), in order. A theme is
-`{ name, colors_only, parts, id, style }` (`parts` and `id`: see "Theme parts and
+`{ name, parts, id, style }` (older files also carry `colors_only`, still read and no longer written; `parts` and `id`: see "Theme parts and
 the graph's theme link", #635) where `style` is a `PlotSpecRecord`, exactly the
 record of a graph spec (`themes.rs`, the same module offers `encode_theme`,
 `decode_theme`, `encode_themes`, `decode_themes` for the themes of the user's
@@ -1037,7 +1037,7 @@ dark), and leaves Picked ones.
 
 **Reading rules for older files** (invariant 12):
 
-- a theme record without `parts` sets `{Colours}` if `colors_only`, else Colours,
+- a theme record without `parts` sets `{Colours}` if it carries `colors_only` (the form older versions gave Light and Dark; the flag is read and no longer written, such a theme sets Colours alone), else Colours,
   Fonts, Axes, Legend and Size (everything but the curves: an older theme is
   never read as setting curves);
 - a theme record without `id` (and a repeated or zero id) gets a fresh id when
