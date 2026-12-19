@@ -144,6 +144,9 @@ pub enum UserThemeError {
     Full,
     /// No such theme.
     Unknown,
+    /// A software theme keeps its name, and a file theme cannot be the
+    /// default of new graphs (#635).
+    Software,
     /// The change holds for this session but could not be written.
     Io(std::io::Error),
 }
@@ -156,6 +159,7 @@ impl std::fmt::Display for UserThemeError {
             Self::DuplicateName => write!(f, "a theme with this name exists"),
             Self::Full => write!(f, "too many themes"),
             Self::Unknown => write!(f, "no such theme"),
+            Self::Software => write!(f, "a software theme keeps its name"),
             Self::Io(err) => write!(f, "{err}"),
         }
     }
@@ -185,6 +189,9 @@ pub struct UserThemes {
     next_id: u64,
     read_only: Option<ReadOnlyReason>,
     path: Option<PathBuf>,
+    /// Moves at every change of the library (#635): what the cached links of
+    /// the graphs to the themes depend on, with the project's tree.
+    generation: u64,
 }
 
 impl UserThemes {
@@ -371,7 +378,71 @@ impl UserThemes {
         self.uses.get(&reference.key()).copied().unwrap_or(0)
     }
 
+    /// Moves each time the library changes (a theme added, edited, renamed,
+    /// deleted, a software theme edited or restored): a cache built from the
+    /// library is valid while it holds.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// The complete software theme `index` (#635): its edit if it has one,
+    /// else the original of the catalogue. Unlike [`UserThemes::builtin`], never
+    /// the colours-only form the current window still uses.
+    pub fn software(&self, index: usize) -> Option<GraphTheme> {
+        self.overrides
+            .get(index)?
+            .clone()
+            .or_else(|| stokesforge_plot::builtin_themes::original(index))
+    }
+
     // -- Writing -------------------------------------------------------------
+
+    /// Adds `theme` (parts included) under its name, as a new user theme, and
+    /// returns its id. The name is checked like every user theme's.
+    pub fn add_theme(&mut self, mut theme: GraphTheme) -> Result<u64, UserThemeError> {
+        self.writable()?;
+        theme.name = self.checked_name(&theme.name, None)?;
+        theme.id = None;
+        if self.themes.len() >= MAX_THEMES {
+            return Err(UserThemeError::Full);
+        }
+        let id = self.next_id;
+        self.next_id += 1;
+        self.themes.push((id, theme));
+        self.write().map(|()| id)
+    }
+
+    /// Replaces the user theme `id` with `theme`, keeping its name, id and
+    /// count.
+    pub fn replace_theme(&mut self, id: u64, mut theme: GraphTheme) -> Result<(), UserThemeError> {
+        self.writable()?;
+        let entry = self
+            .themes
+            .iter_mut()
+            .find(|(other, _)| *other == id)
+            .ok_or(UserThemeError::Unknown)?;
+        theme.name = entry.1.name.clone();
+        theme.id = None;
+        entry.1 = theme;
+        self.write()
+    }
+
+    /// Stores `theme` as the edit of the software theme `index`; the name stays
+    /// the catalogue's.
+    pub fn set_software(
+        &mut self,
+        index: usize,
+        mut theme: GraphTheme,
+    ) -> Result<(), UserThemeError> {
+        self.writable()?;
+        let name = builtin_themes::NAMES
+            .get(index)
+            .ok_or(UserThemeError::Unknown)?;
+        theme.name = (*name).to_string();
+        theme.id = None;
+        self.overrides[index] = Some(theme);
+        self.write()
+    }
 
     fn writable(&self) -> Result<(), UserThemeError> {
         match self.read_only {
@@ -519,7 +590,8 @@ impl UserThemes {
         }
     }
 
-    fn write(&self) -> Result<(), UserThemeError> {
+    fn write(&mut self) -> Result<(), UserThemeError> {
+        self.generation += 1;
         let Some(path) = &self.path else {
             return Ok(());
         };

@@ -2570,6 +2570,7 @@ pub mod theme {
             UserThemeError::DuplicateName => tr!("error-theme-duplicate-name"),
             UserThemeError::Full => tr!("error-theme-full"),
             UserThemeError::Unknown => tr!("error-theme-unknown"),
+            UserThemeError::Software => tr!("error-theme-software"),
             UserThemeError::Io(err) => tr!(
                 "error-theme-not-saved",
                 cause = crate::errors::io::error_message(err)
@@ -2590,6 +2591,7 @@ pub mod theme {
                 UserThemeError::DuplicateName,
                 UserThemeError::Full,
                 UserThemeError::Unknown,
+                UserThemeError::Software,
                 UserThemeError::Io(std::io::Error::from(std::io::ErrorKind::PermissionDenied)),
             ];
             for error in errors {

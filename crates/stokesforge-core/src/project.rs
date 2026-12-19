@@ -549,6 +549,13 @@ impl Project {
                         }
                     };
                     let mut spec = spec.clone();
+                    // A theme link names an id of the project the graph comes
+                    // from (#635): in another project it would name another
+                    // theme, or none. The caller that knows the themes of the
+                    // source (a document) links the copy again.
+                    if copy.is_external() {
+                        spec.theme = None;
+                    }
                     for series in spec.panels.iter_mut().flat_map(|p| &mut p.series) {
                         for reference in [&mut series.x, &mut series.x_error, &mut series.y_error]
                             .into_iter()

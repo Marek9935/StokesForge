@@ -108,6 +108,9 @@ Before proposing a synonym or a new term, reread § 4 Decisions: a term already 
 | Project / Mine (theme rows) | Projet / Mes thèmes | The two row groups of the theme picker (#541): the themes saved in the open project, then the built-ins and the user's own themes. « Mine » is also the first target of Save Theme As… | Global, User, Local | #541 |
 | More themes | Autres thèmes | Last cell of a full row group of the picker (#541): a drop-down of the other themes, most used first | Others, More… | #541 |
 | Before / After (preview) | Avant / Après | Caption of the preview of the Apply Theme window (#541): After is the first target with the theme applied, Before (pointer on the preview) is the graph as it is | Old / New, Original | #541 |
+| Theme parts: Colours / Fonts / Axes / Legend / Curves / Size | Couleurs / Polices / Axes / Légende / Courbes / Taille | The six things a theme can set (#635, keys `themes-part-*`, each with a `.hint`). **Colours** owns every colour that is not a curve colour; Fonts, Axes and Legend carry none. A theme is a list of chosen parts, ticked when it is saved | Families, Style box, Background (as a part) | #635 |
+| In this file / User / Default (theme groups) | Dans ce fichier / Utilisateur / Par défaut | The three groups of the theme lists (#635, keys `themes-group-*`): the project's own copies, the user's themes and the edited software themes (marked *edited*), then Light, Dark and Slides as shipped | Project, Mine, More themes | #635 |
+| Slides (theme) | Diapositives | The software theme the catalogue calls Presentation, under its interface name (#635, key `theme-software-slides`); in a file it is named Slides | Presentation (in the interface) | #635 |
 | Shortcut | Raccourci | Keys that run a command | Raccourci clavier | G |
 
 ### 2.3 Workbook and grid

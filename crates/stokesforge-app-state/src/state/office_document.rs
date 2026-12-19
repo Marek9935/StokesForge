@@ -581,7 +581,25 @@ impl AppState {
             let names = row_names(&mut taken, &originals);
             let mut items = Vec::new();
             let mut marks = Vec::new();
+            let mut relinks = Vec::new();
             for (copy, name) in copies.into_iter().zip(names) {
+                // The graphs that follow a theme of the document (#635): the
+                // copy drops the link (ids of another project), it is made
+                // again below by the theme's name.
+                for (rank, node) in copy.nodes().iter().enumerate() {
+                    let NodeKind::Graph { spec, .. } = node.kind() else {
+                        continue;
+                    };
+                    let followed = spec.theme.and_then(|id| {
+                        source
+                            .project_themes()
+                            .iter()
+                            .find(|theme| theme.id == Some(id))
+                    });
+                    if let Some(theme) = followed {
+                        relinks.push((name.clone(), rank, theme.name.clone()));
+                    }
+                }
                 if let Some(rank) = row
                     .graph
                     .and_then(|graph| copy.nodes().iter().position(|node| node.id() == graph))
@@ -594,7 +612,11 @@ impl AppState {
                     name,
                 });
             }
-            plans.push(RowPlan { items, marks });
+            plans.push(RowPlan {
+                items,
+                marks,
+                relinks,
+            });
         }
         let themes = merged_themes(
             self.tree().project_themes(),
@@ -609,6 +631,8 @@ impl AppState {
             .map_err(session)?;
         let marks: Vec<(String, usize)> =
             plans.iter().flat_map(|plan| plan.marks.clone()).collect();
+        let relinks: Vec<(String, usize, String)> =
+            plans.iter().flat_map(|plan| plan.relinks.clone()).collect();
         let mut commands: Vec<Command> = plans
             .into_iter()
             .map(|plan| Command::InsertCopies { items: plan.items })
@@ -621,6 +645,14 @@ impl AppState {
         }
         for command in commands {
             if let Err(error) = self.handle.execute(command) {
+                let _ = self.handle.abort_macro();
+                self.refresh();
+                return Err(session(error));
+            }
+        }
+        if !relinks.is_empty() {
+            self.refresh();
+            if let Err(error) = self.relink_document_graphs(&relinks) {
                 let _ = self.handle.abort_macro();
                 self.refresh();
                 return Err(session(error));
@@ -656,6 +688,52 @@ impl AppState {
             }
         }
         Ok(graphs)
+    }
+
+    /// Makes the graphs of a document follow again the project theme of the
+    /// same name as the one they followed in the document (#635). `relinks`
+    /// is, per graph, the name of the new root, the rank of the graph in its
+    /// copy and the name of its theme. A theme the project does not hold is
+    /// skipped (the graph reads « No theme »).
+    fn relink_document_graphs(
+        &mut self,
+        relinks: &[(String, usize, String)],
+    ) -> Result<(), stokesforge_session::SessionError> {
+        let root = self.tree().root();
+        let mut commands = Vec::new();
+        {
+            let tree = self.tree();
+            for (name, rank, theme_name) in relinks {
+                let Some(theme) = tree
+                    .project_themes()
+                    .iter()
+                    .find(|theme| stokesforge_plot::same_theme_name(&theme.name, theme_name))
+                    .and_then(|theme| theme.id)
+                else {
+                    continue;
+                };
+                let graph = tree
+                    .children(root)
+                    .ok()
+                    .and_then(|ids| {
+                        ids.iter()
+                            .find(|id| tree.node(**id).is_some_and(|n| n.name() == name))
+                            .copied()
+                    })
+                    .and_then(|new_root| tree.walk(new_root).ok())
+                    .and_then(|walk| walk.get(*rank).copied());
+                let Some(graph) = graph else { continue };
+                if let Some(NodeKind::Graph { spec, .. }) = tree.node(graph).map(|n| n.kind()) {
+                    let mut spec = spec.clone();
+                    spec.theme = Some(theme);
+                    commands.push(Command::SetPlotSpec { graph, spec });
+                }
+            }
+        }
+        for command in commands {
+            self.handle.execute(command)?;
+        }
+        Ok(())
     }
 
     /// Takes the documents out of a drop: a `.docx`, `.pptx`, `.odt` or
@@ -723,6 +801,8 @@ struct Chosen {
 struct RowPlan {
     items: Vec<CopyInsertion>,
     marks: Vec<(String, usize)>,
+    /// Graph (new root name, rank in the copy) and the name of the theme it followed.
+    relinks: Vec<(String, usize, String)>,
 }
 
 /// The names the roots `originals` of a row get among `taken` (the siblings
@@ -753,7 +833,12 @@ fn merged_themes<'a>(
 ) -> Vec<stokesforge_plot::GraphTheme> {
     let mut all = own.to_vec();
     for themes in rows {
-        all.extend_from_slice(themes);
+        // The ids are those of the document's project: the project gives the
+        // added themes their own (#635).
+        all.extend(themes.iter().cloned().map(|mut theme| {
+            theme.id = None;
+            theme
+        }));
     }
     stokesforge_plot::bounded_themes(all)
 }

@@ -30,7 +30,10 @@ impl ObjectFormat {
     pub fn apply_series(&self, series: &mut SeriesSpec) -> bool {
         let before = series.clone();
         match self {
-            Self::LineColor(color) => series.line.color = color.clone(),
+            Self::LineColor(color) => {
+                series.line.color = color.clone();
+                series.color_source = stokesforge_plot::CurveColorSource::Picked;
+            }
             Self::LineWidth(width) if width.is_finite() && *width > 0.0 => {
                 series.line.width = *width
             }

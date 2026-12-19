@@ -2444,6 +2444,10 @@ pub(super) fn series_style_editor(
                         None,
                         env,
                     );
+                    if changed {
+                        // A colour chosen by hand: no theme recolours it (#635).
+                        series.color_source = stokesforge_plot::CurveColorSource::Picked;
+                    }
                     // A "?" beside the swatch: the swatch's own tooltip (its
                     // hex) would hide a bubble on the whole row (#510 D4).
                     if let Some(hint) = &color_hint {
@@ -2551,6 +2555,9 @@ pub(super) fn series_style_editor(
                 out.response.on_disabled_hover_text(reason);
             } else if let Some(hint) = &color_hint {
                 out.response.on_hover_text(hint);
+            }
+            if out.inner {
+                series.color_source = stokesforge_plot::CurveColorSource::Picked;
             }
             commit |= out.inner;
         }

@@ -1,0 +1,144 @@
+//! Graph themes made of parts, as the application sees them (#635): the
+//! identity of a theme, the three groups the interface lists, the texts of the
+//! parts. The gestures that need the session are in `state/themes.rs`.
+//!
+//! A theme is a list of chosen **parts** (`stokesforge_plot::ThemePart`), not a
+//! photograph of a graph. It lives in up to three places, and the groups say
+//! which:
+//!
+//! - **In this file**: the project's own copy (`Tree::project_themes`). A graph
+//!   follows a theme *of the file* by its id; the file carries the whole theme
+//!   of every theme used in it, so it reads the same on another computer.
+//! - **User**: the themes of this machine ([`crate::user_themes`]), and the
+//!   software themes the user edited (marked *edited*; Restore original gives
+//!   the software's back).
+//! - **Default**: the software themes as shipped: Light, Dark and Slides. The
+//!   six other built-ins stay in the catalogue for scripts and are not listed
+//!   nor recognised (T1 of #635).
+
+use stokesforge_core::NodeId;
+use stokesforge_plot::{GraphTheme, ThemePart, ThemeParts};
+
+use crate::tr;
+
+/// The software themes listed in the interface, by catalogue index: Light,
+/// Dark and Slides (the catalogue's Presentation).
+pub const VISIBLE_SOFTWARE: [usize; 3] = [0, 1, 4];
+
+/// A theme designated independently of where it is kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ThemeKey {
+    /// A theme of the project file, by its id.
+    File(NodeId),
+    /// A theme of the user's library, by its id.
+    User(u64),
+    /// A software theme, by its index in the catalogue.
+    Software(usize),
+}
+
+/// The three groups of the theme lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ThemeGroup {
+    /// The project's own themes.
+    File,
+    /// The user's themes and the edited software themes.
+    User,
+    /// Light, Dark and Slides as shipped.
+    Default,
+}
+
+impl ThemeGroup {
+    /// The three groups, in the order the interface lists them.
+    pub const ALL: [ThemeGroup; 3] = [ThemeGroup::File, ThemeGroup::User, ThemeGroup::Default];
+
+    /// The name of the group.
+    pub fn name(self) -> String {
+        match self {
+            ThemeGroup::File => tr!("themes-group-file"),
+            ThemeGroup::User => tr!("themes-group-user"),
+            ThemeGroup::Default => tr!("themes-group-default"),
+        }
+    }
+}
+
+/// One theme as a list shows it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ThemeItem {
+    /// How to designate it.
+    pub key: ThemeKey,
+    /// The group it is listed in.
+    pub group: ThemeGroup,
+    /// The name shown (a software theme in the current language).
+    pub name: String,
+    /// The theme.
+    pub theme: GraphTheme,
+    /// True for a software theme the user edited (listed under User).
+    pub edited: bool,
+    /// True when it is the theme new graphs start with.
+    pub is_default: bool,
+}
+
+/// How a graph relates to the themes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GraphThemeLink {
+    /// The theme the graph follows or matches.
+    pub key: ThemeKey,
+    /// True when the graph carries the link (it was given the theme); false
+    /// when it only **equals** a theme (an older graph: derived, never stored).
+    pub explicit: bool,
+}
+
+/// The name of a part.
+pub fn part_name(part: ThemePart) -> String {
+    match part {
+        ThemePart::Colours => tr!("themes-part-colours"),
+        ThemePart::Fonts => tr!("themes-part-fonts"),
+        ThemePart::Axes => tr!("themes-part-axes"),
+        ThemePart::Legend => tr!("themes-part-legend"),
+        ThemePart::Curves => tr!("themes-part-curves"),
+        ThemePart::Size => tr!("themes-part-size"),
+    }
+}
+
+/// One line saying what a part holds.
+pub fn part_hint(part: ThemePart) -> String {
+    match part {
+        ThemePart::Colours => tr!("themes-part-colours", "hint"),
+        ThemePart::Fonts => tr!("themes-part-fonts", "hint"),
+        ThemePart::Axes => tr!("themes-part-axes", "hint"),
+        ThemePart::Legend => tr!("themes-part-legend", "hint"),
+        ThemePart::Curves => tr!("themes-part-curves", "hint"),
+        ThemePart::Size => tr!("themes-part-size", "hint"),
+    }
+}
+
+/// « Colours, Fonts », or « nothing ».
+pub fn parts_list(parts: ThemeParts) -> String {
+    if parts.is_empty() {
+        return tr!("themes-parts-none");
+    }
+    parts.iter().map(part_name).collect::<Vec<_>>().join(", ")
+}
+
+/// The question of a save under an existing name: only the ticked parts change.
+pub fn replace_question(name: &str, parts: ThemeParts) -> String {
+    tr!(
+        "themes-replace-question",
+        name = name.to_string(),
+        parts = parts_list(parts)
+    )
+}
+
+/// The name of the software theme `index` in the current language.
+pub fn software_name(index: usize) -> String {
+    match index {
+        4 => tr!("theme-software-slides"),
+        _ => crate::builtin_themes::display_name(index),
+    }
+}
+
+/// True when two themes hold the same thing: the same parts and the same
+/// style (the id and the name are about where it is kept, not what it is).
+pub fn same_content(a: &GraphTheme, b: &GraphTheme) -> bool {
+    a.parts == b.parts && a.colors_only == b.colors_only && a.style == b.style
+}

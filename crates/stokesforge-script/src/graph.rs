@@ -253,6 +253,7 @@ fn build_spec(
                 Some(color) => {
                     series.line.color.clone_from(color);
                     series.symbol.color.clone_from(color);
+                    series.color_source = stokesforge_plot::CurveColorSource::Picked;
                 }
                 None => {
                     series.line.color = palette.line.color;

@@ -714,6 +714,89 @@ fn the_themes_and_colors_of_the_rows_join_the_project_in_the_same_step() {
     assert_eq!(state.tree().project_themes()[0], first_background);
 }
 
+/// The payload of a graph that follows the theme "Mine" of its own project.
+fn object_following_theme(name: &str) -> Vec<u8> {
+    let mut project = Project::new("Source").unwrap();
+    let root = project.root();
+    let (_, stored) = project
+        .set_project_themes(vec![stokesforge_plot::GraphTheme::from_colors(
+            "Mine",
+            &stokesforge_plot::THEMES[1],
+        )])
+        .unwrap();
+    let mut spec = PlotSpec::empty(name);
+    spec.theme = stored[0].id;
+    let graph = project.add_graph(root, Some(name), spec).unwrap();
+    let payload =
+        stokesforge_persistence::graph_payload::build_project(project.tree(), graph, 64 << 20)
+            .unwrap();
+    ole_object::write(&payload).unwrap()
+}
+
+/// #635: a graph of a document that followed a theme of its project follows
+/// the project theme of the same name once added: the ids of the document's
+/// project mean nothing here, the link is made again by name, in the same undo
+/// step. Witness: without the relink the added graphs follow nothing.
+#[test]
+fn an_added_graph_follows_the_project_theme_of_the_name_it_followed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, mut state) = start();
+    // The project already follows a theme of its own, so the ids differ.
+    state.dispatch(Action::AddGraph);
+    let g = state.graphs().last().unwrap().0;
+    let mut spec = state.plot_spec(g).unwrap();
+    spec.background = "#abcdef".into();
+    state.dispatch(Action::SetPlotSpec { graph: g, spec });
+    state.dispatch(Action::ApplyThemeToGraphs {
+        theme: stokesforge_app_state::themes::ThemeKey::Software(0),
+        graphs: vec![g],
+    });
+    let document = write(
+        dir.path(),
+        "follow.docx",
+        zip_of(&[
+            (
+                "word/embeddings/oleObject1.bin",
+                object_following_theme("One"),
+            ),
+            (
+                "word/embeddings/oleObject2.bin",
+                object_following_theme("Two"),
+            ),
+        ]),
+    );
+    open(&mut state, &document);
+    state.dispatch(Action::SelectAllDocumentGraphs(true));
+    state.dispatch(Action::OpenDocumentGraphs);
+    let mine = state
+        .tree()
+        .project_themes()
+        .iter()
+        .find(|theme| theme.name == "Mine")
+        .and_then(|theme| theme.id)
+        .expect("the theme of the document joined the project");
+    for name in ["One", "Two"] {
+        let graph = state
+            .graphs()
+            .into_iter()
+            .map(|(id, _)| id)
+            .find(|id| {
+                state
+                    .tree()
+                    .node(*id)
+                    .is_some_and(|node| node.name() == name)
+            })
+            .expect("the graph");
+        assert_eq!(state.plot_spec(graph).unwrap().theme, Some(mine), "{name}");
+    }
+    state.dispatch(Action::Undo);
+    assert!(state
+        .tree()
+        .project_themes()
+        .iter()
+        .all(|t| t.name != "Mine"));
+}
+
 /// A document of damaged graphs only: one row is an alert naming it, several
 /// give a list whose Open cannot be pressed.
 #[test]

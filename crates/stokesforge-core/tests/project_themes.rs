@@ -108,3 +108,32 @@ fn loaded_themes_without_a_usable_id_get_one() {
         .expect("stored");
     assert!(ids(&after)[1].raw() > 40);
 }
+
+/// A graph pasted from another project drops its theme link (the id would name
+/// another theme there); pasted inside the same project it keeps it. Witness:
+/// the link kept on an external copy.
+#[test]
+fn a_graph_pasted_into_another_project_drops_its_theme_link() {
+    use stokesforge_core::NodeCopy;
+    let mut source = Project::new("S").unwrap();
+    let root = source.root();
+    let (_, stored) = source.set_project_themes(vec![theme("A")]).expect("stored");
+    let mut spec = PlotSpec::empty("g");
+    spec.theme = stored[0].id;
+    let graph = source.add_graph(root, Some("G"), spec).unwrap();
+    let copy = NodeCopy::capture(source.tree(), graph).unwrap();
+
+    let same = source.insert_copy(root, &copy, "G2").unwrap();
+    let linked = |project: &Project, id| match project.tree().node(id).unwrap().kind() {
+        stokesforge_core::NodeKind::Graph { spec, .. } => spec.theme,
+        other => panic!("expected a graph, got {other:?}"),
+    };
+    assert_eq!(linked(&source, same), stored[0].id, "same project: kept");
+
+    let mut other = Project::new("T").unwrap();
+    let other_root = other.root();
+    let pasted = other
+        .insert_copy(other_root, &copy.into_external(), "G")
+        .unwrap();
+    assert_eq!(linked(&other, pasted), None, "another project: dropped");
+}

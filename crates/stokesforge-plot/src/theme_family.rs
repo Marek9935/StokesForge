@@ -892,6 +892,45 @@ impl PlotSpec {
         }
     }
 
+    /// The copy of [`PlotSpec::apply_theme_parts`] without the release of the
+    /// curve colours: what merging the parts of a graph into the style of a
+    /// theme needs (a theme's own curves are never recoloured).
+    pub fn copy_theme_parts(&mut self, theme: &GraphTheme, parts: ThemeParts) {
+        self.copy_parts(theme, parts);
+    }
+
+    /// Writes the automatic ink as explicit colours (#635): the empty text,
+    /// title, axes, legend and axis colours become black on a light
+    /// background and white on a dark one. What a **saved** theme holds, so it
+    /// does not change with the background of the graph it is applied to;
+    /// automatic ink stays for hand editing.
+    pub fn force_automatic_ink(&mut self) {
+        let ink = if crate::is_dark_background(&self.background) {
+            "#ffffff"
+        } else {
+            "#000000"
+        };
+        let fill = |color: &mut String| {
+            if color.is_empty() {
+                *color = ink.to_string();
+            }
+        };
+        fill(&mut self.title_color);
+        fill(&mut self.text_color);
+        fill(&mut self.axes_color);
+        for panel in self.panels.iter_mut() {
+            fill(&mut panel.title_color);
+            fill(&mut panel.legend.color);
+            fill(&mut panel.legend.frame_color);
+            for side in SIDES {
+                let axis = panel.axis_mut(side);
+                fill(&mut axis.title_color);
+                fill(&mut axis.tick_color);
+                fill(&mut axis.tick_mark_color);
+            }
+        }
+    }
+
     /// The copy of [`PlotSpec::apply_theme_parts`], without the release of the
     /// curve colours.
     fn copy_parts(&mut self, theme: &GraphTheme, parts: ThemeParts) {

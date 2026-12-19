@@ -1,0 +1,527 @@
+//! Graph themes made of parts, seen from the state (#635): applying to several
+//! graphs in one history step, the file copy, the link, the draft of Graph
+//! Properties, save under an existing name, Restore original, the default
+//! theme of new graphs, the theme an older graph equals, the hand edits.
+
+use std::path::Path;
+
+use stokesforge_app_state::state::{Action, AppState, PlotSettingsTab};
+use stokesforge_app_state::themes::{ThemeGroup, ThemeKey};
+use stokesforge_core::{NodeId, Project};
+use stokesforge_plot::{CurveColorSource, PlotSpec, ThemePart, ThemeParts};
+use stokesforge_session::Session;
+
+fn start(dir: &Path) -> (Session, AppState) {
+    let mut project = Project::new("Themes").expect("project");
+    let root = project.root();
+    project.add_workbook(root, Some("Book1")).expect("workbook");
+    let session = Session::spawn(project, None).expect("session");
+    let mut state = AppState::new_with_preferences(
+        session.handle(),
+        dir.join("projet.stf").display().to_string(),
+        stokesforge_app_state::preferences::Preferences::load_from(Some(
+            dir.join("preferences.json"),
+        )),
+    )
+    .expect("state");
+    state.use_user_themes_file(dir.join("themes.json"));
+    (session, state)
+}
+
+fn graph(state: &mut AppState, background: &str) -> NodeId {
+    state.dispatch(Action::AddGraph);
+    let graph = state.graphs().last().expect("a graph").0;
+    let mut spec = state.plot_spec(graph).expect("spec");
+    spec.background = background.into();
+    state.dispatch(Action::SetPlotSpec { graph, spec });
+    graph
+}
+
+const LIGHT: ThemeKey = ThemeKey::Software(0);
+const DARK: ThemeKey = ThemeKey::Software(1);
+
+fn file_themes(state: &AppState) -> Vec<(String, NodeId)> {
+    state
+        .tree()
+        .project_themes()
+        .iter()
+        .map(|theme| (theme.name.clone(), theme.id.expect("an id")))
+        .collect()
+}
+
+fn undo(state: &mut AppState) {
+    state.dispatch(Action::Undo);
+}
+
+/// Three graphs, one theme: one undo step, the theme copied into the file
+/// once, each graph carries the link. Witness: one macro per graph (three
+/// undos needed), or the copy repeated.
+#[test]
+fn apply_to_three_graphs_is_one_undo_step_and_one_file_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, mut state) = start(dir.path());
+    let graphs: Vec<NodeId> = (0..3).map(|_| graph(&mut state, "#aa0000")).collect();
+    state.dispatch(Action::ApplyThemeToGraphs {
+        theme: DARK,
+        graphs: graphs.clone(),
+    });
+    let themes = file_themes(&state);
+    assert_eq!(themes.len(), 1, "the theme is copied once");
+    assert_eq!(themes[0].0, "Dark");
+    for g in &graphs {
+        let spec = state.plot_spec(*g).unwrap();
+        assert_eq!(spec.background, "#1e1e1e");
+        assert_eq!(spec.theme, Some(themes[0].1));
+        let link = state.graph_theme(*g).expect("a theme");
+        assert!(link.explicit && link.key == ThemeKey::File(themes[0].1));
+    }
+    undo(&mut state);
+    assert!(
+        file_themes(&state).is_empty(),
+        "one undo takes the copy back"
+    );
+    for g in &graphs {
+        let spec = state.plot_spec(*g).unwrap();
+        assert_eq!(spec.background, "#aa0000");
+        assert_eq!(spec.theme, None);
+    }
+    state.dispatch(Action::Redo);
+    assert_eq!(file_themes(&state), themes, "redo gives the same ids");
+}
+
+/// Applying again changes nothing and writes no history entry; a second theme
+/// copies a second time.
+#[test]
+fn applying_the_same_theme_again_writes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, mut state) = start(dir.path());
+    let g = graph(&mut state, "#aa0000");
+    state.dispatch(Action::ApplyThemeToGraphs {
+        theme: DARK,
+        graphs: vec![g],
+    });
+    let revision = state.revision();
+    state.dispatch(Action::ApplyThemeToGraphs {
+        theme: DARK,
+        graphs: vec![g],
+    });
+    assert_eq!(state.revision(), revision);
+    state.dispatch(Action::ApplyThemeToGraphs {
+        theme: LIGHT,
+        graphs: vec![g],
+    });
+    assert_eq!(file_themes(&state).len(), 2);
+}
+
+/// A theme without Curves keeps hand-picked curves and recolours the
+/// automatic ones for the new background.
+#[test]
+fn a_theme_without_curves_recolours_automatic_curves_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, mut state) = start(dir.path());
+    let g = graph(&mut state, "#ffffff");
+    let mut spec = state.plot_spec(g).unwrap();
+    let panel = spec.panels.get_mut(0).unwrap();
+    for (i, (color, source)) in [
+        (
+            stokesforge_plot::palette_color(0),
+            CurveColorSource::Automatic,
+        ),
+        ("#123456", CurveColorSource::Picked),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut series = stokesforge_plot::SeriesSpec::new(NodeId::from_raw(1000 + i as u64));
+        series.line.color = color.to_string();
+        series.symbol.color = color.to_string();
+        series.color_source = source;
+        panel.series.push(series);
+    }
+    state.dispatch(Action::SetPlotSpec { graph: g, spec });
+    state.dispatch(Action::ApplyThemeToGraphs {
+        theme: DARK,
+        graphs: vec![g],
+    });
+    let series = state.plot_spec(g).unwrap().panels.as_slice()[0]
+        .series
+        .clone();
+    assert_eq!(series[0].line.color, stokesforge_plot::DARK_PALETTE[0]);
+    assert_eq!(series[1].line.color, "#123456");
+}
+
+/// Graph Properties: the theme applied into the draft brings its file copy
+/// into the window's macro; Cancel gives back the graph AND the file. OK
+/// keeps both. Witness: the copy made outside the macro stays after Cancel.
+#[test]
+fn the_draft_apply_joins_the_window_macro_and_cancel_takes_the_copy_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, mut state) = start(dir.path());
+    let g = graph(&mut state, "#aa0000");
+    for keep in [false, true] {
+        state.dispatch(Action::OpenPlotSettings {
+            graph: g,
+            tab: PlotSettingsTab::Theme,
+            axis: None,
+        });
+        state.begin_plot_edit(g);
+        state.dispatch(Action::ApplyThemeIntoDraft {
+            theme: DARK,
+            graph: g,
+        });
+        assert_eq!(state.plot_edit().unwrap().spec.background, "#1e1e1e");
+        assert_eq!(file_themes(&state).len(), 1, "the copy is made");
+        if keep {
+            state.close_plot_settings();
+            assert_eq!(state.plot_spec(g).unwrap().background, "#1e1e1e");
+            assert_eq!(file_themes(&state).len(), 1);
+            assert!(state.plot_spec(g).unwrap().theme.is_some());
+        } else {
+            state.cancel_plot_settings();
+            assert_eq!(state.plot_spec(g).unwrap().background, "#aa0000");
+            assert!(file_themes(&state).is_empty(), "Cancel takes the copy back");
+            assert_eq!(state.plot_spec(g).unwrap().theme, None);
+        }
+    }
+}
+
+/// A new graph with a default theme: the graph, the file copy and the link are
+/// one history step. Witness: two commands outside one macro need two undos.
+#[test]
+fn a_new_graph_with_a_default_theme_is_one_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, mut state) = start(dir.path());
+    state.dispatch(Action::SetDefaultThemeKey(Some(DARK)));
+    assert_eq!(state.default_theme_key(), Some(DARK));
+    let before = state.graphs().len();
+    state.dispatch(Action::AddGraph);
+    assert_eq!(state.graphs().len(), before + 1);
+    let g = state.graphs().last().unwrap().0;
+    let spec = state.plot_spec(g).unwrap();
+    assert_eq!(spec.background, "#1e1e1e");
+    assert_eq!(file_themes(&state).len(), 1);
+    assert_eq!(spec.theme, Some(file_themes(&state)[0].1));
+    undo(&mut state);
+    assert_eq!(state.graphs().len(), before, "one undo takes the graph");
+    assert!(file_themes(&state).is_empty(), "and the copy");
+    // No default: a plain graph, no copy, no link.
+    state.dispatch(Action::SetDefaultThemeKey(None));
+    state.dispatch(Action::AddGraph);
+    let g = state.graphs().last().unwrap().0;
+    assert_eq!(state.plot_spec(g).unwrap().theme, None);
+    assert!(file_themes(&state).is_empty());
+}
+
+/// Save under a new name: a User theme, the graph follows it through a file
+/// copy. Save under an existing name: only the ticked parts change. Witness:
+/// every part replaced.
+#[test]
+fn save_as_a_new_theme_then_replace_only_the_ticked_parts() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, mut state) = start(dir.path());
+    let g = graph(&mut state, "#336699");
+    state.dispatch(Action::SaveGraphAsTheme {
+        graph: g,
+        name: "Mine".into(),
+        parts: ThemeParts::of(&[ThemePart::Colours, ThemePart::Legend]),
+    });
+    let items = state.theme_items();
+    let mine = items
+        .iter()
+        .find(|i| i.name == "Mine" && i.group == ThemeGroup::User)
+        .expect("a theme");
+    assert_eq!(
+        mine.theme.parts,
+        ThemeParts::of(&[ThemePart::Colours, ThemePart::Legend])
+    );
+    assert_eq!(mine.theme.style.background, "#336699");
+    assert_eq!(
+        file_themes(&state).len(),
+        1,
+        "the graph follows a file copy"
+    );
+    assert_eq!(
+        state.graph_theme(g).map(|l| l.key),
+        Some(ThemeKey::File(file_themes(&state)[0].1))
+    );
+    // Change the graph: another background and a legend look.
+    let mut spec = state.plot_spec(g).unwrap();
+    spec.background = "#995533".into();
+    spec.panels.get_mut(0).unwrap().legend.columns = 4;
+    state.dispatch(Action::SetPlotSpec { graph: g, spec });
+    // Save only the Legend part under the same name.
+    state.dispatch(Action::SaveGraphAsTheme {
+        graph: g,
+        name: "mine".into(),
+        parts: ThemeParts::only(ThemePart::Legend),
+    });
+    let items = state.theme_items();
+    let mine = items
+        .iter()
+        .find(|i| i.name == "Mine" && i.group == ThemeGroup::User)
+        .expect("a theme");
+    assert_eq!(mine.theme.style.background, "#336699", "Colours untouched");
+    assert_eq!(mine.theme.style.panels.as_slice()[0].legend.columns, 4);
+    assert_eq!(
+        mine.theme.parts,
+        ThemeParts::of(&[ThemePart::Colours, ThemePart::Legend])
+    );
+    assert_eq!(
+        items
+            .iter()
+            .filter(|i| i.name.eq_ignore_ascii_case("mine"))
+            .count(),
+        2
+    );
+    // The file copy follows, id kept.
+    assert_eq!(file_themes(&state).len(), 1);
+    assert_eq!(state.tree().project_themes()[0].style.background, "#336699");
+}
+
+/// The ink the graph leaves automatic is written as colours in a saved theme.
+#[test]
+fn a_saved_theme_holds_forced_colours() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, mut state) = start(dir.path());
+    let g = graph(&mut state, "#1e1e1e");
+    state.dispatch(Action::SaveGraphAsTheme {
+        graph: g,
+        name: "Night".into(),
+        parts: ThemeParts::only(ThemePart::Colours),
+    });
+    let theme = state
+        .theme_items()
+        .into_iter()
+        .find(|item| item.name == "Night")
+        .expect("saved");
+    assert_eq!(theme.theme.style.axes_color, "#ffffff");
+    assert_eq!(theme.theme.style.text_color, "#ffffff");
+}
+
+/// Saving over a software theme stores an edit under User (marked edited), the
+/// file copy follows; Restore original brings the shipped one back, the
+/// graph keeps its link and follows the original again.
+#[test]
+fn replacing_a_software_theme_is_an_edit_and_restore_original_undoes_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, mut state) = start(dir.path());
+    let g = graph(&mut state, "#aa0000");
+    state.dispatch(Action::ApplyThemeToGraphs {
+        theme: LIGHT,
+        graphs: vec![g],
+    });
+    let id = file_themes(&state)[0].1;
+    let original = state.theme_by_key(LIGHT).unwrap();
+    let h = graph(&mut state, "#00aa00");
+    state.dispatch(Action::SaveGraphAsTheme {
+        graph: h,
+        name: "Light".into(),
+        parts: ThemeParts::only(ThemePart::Colours),
+    });
+    let light = state
+        .theme_items()
+        .into_iter()
+        .find(|item| item.key == LIGHT)
+        .unwrap();
+    assert!(light.edited && light.group == ThemeGroup::User);
+    assert_eq!(light.theme.style.background, "#00aa00");
+    let followed = state
+        .tree()
+        .project_themes()
+        .iter()
+        .find(|t| t.id == Some(id))
+        .unwrap()
+        .clone();
+    assert_eq!(
+        followed.style.background, "#00aa00",
+        "the file copy follows"
+    );
+    state.dispatch(Action::RestoreSoftwareTheme { index: 0 });
+    let light = state
+        .theme_items()
+        .into_iter()
+        .find(|item| item.key == LIGHT)
+        .unwrap();
+    assert!(!light.edited && light.group == ThemeGroup::Default);
+    assert_eq!(light.theme, original);
+    assert_eq!(
+        state.plot_spec(g).unwrap().theme,
+        Some(id),
+        "the link stays"
+    );
+    let back = state
+        .tree()
+        .project_themes()
+        .iter()
+        .find(|t| t.id == Some(id))
+        .unwrap()
+        .clone();
+    assert_eq!(
+        back.style, original.style,
+        "the file copy is the original again"
+    );
+}
+
+/// An older graph equals a theme: derived, never stored. The hidden built-ins
+/// are not candidates. Hand edits are the parts that differ from the theme.
+#[test]
+fn an_unlinked_graph_reads_the_theme_it_equals_and_hand_edits_are_counted() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, mut state) = start(dir.path());
+    let g = graph(&mut state, "#aa0000");
+    assert!(state.graph_theme(g).is_none());
+    // Make the graph exactly Dark by applying it, then drop the link.
+    state.dispatch(Action::ApplyThemeToGraphs {
+        theme: DARK,
+        graphs: vec![g],
+    });
+    let mut spec = state.plot_spec(g).unwrap();
+    spec.theme = None;
+    state.dispatch(Action::SetPlotSpec { graph: g, spec });
+    state.refresh_theme_links();
+    let link = state.graph_theme(g).expect("equals Dark");
+    assert!(!link.explicit);
+    assert_eq!(
+        link.key,
+        ThemeKey::File(file_themes(&state)[0].1),
+        "the file's copy first"
+    );
+    assert_eq!(state.plot_spec(g).unwrap().theme, None, "never stored");
+    // Relink and edit by hand.
+    state.dispatch(Action::ApplyThemeToGraphs {
+        theme: DARK,
+        graphs: vec![g],
+    });
+    assert!(state.graph_hand_edits(g).is_empty());
+    let mut spec = state.plot_spec(g).unwrap();
+    spec.background = "#445566".into();
+    spec.panels.get_mut(0).unwrap().legend.columns = 7;
+    state.dispatch(Action::SetPlotSpec { graph: g, spec });
+    assert_eq!(
+        state.graph_hand_edits(g),
+        ThemeParts::only(ThemePart::Colours).with(ThemePart::Legend)
+    );
+    // A graph that equals a hidden built-in reads « No theme ».
+    let h = graph(&mut state, "#aa0000");
+    let hidden = state
+        .theme_by_key(ThemeKey::Software(2))
+        .expect("Publication");
+    let mut spec = state.plot_spec(h).unwrap();
+    spec.apply_theme_parts(&hidden, hidden.parts);
+    state.dispatch(Action::SetPlotSpec { graph: h, spec });
+    assert!(state.graph_theme(h).is_none());
+}
+
+/// The cache follows the project and the library: undo changes the answer.
+#[test]
+fn the_inferred_link_follows_the_tree_and_the_library() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, mut state) = start(dir.path());
+    let g = graph(&mut state, "#aa0000");
+    state.refresh_theme_links();
+    assert!(state.graph_theme(g).is_none());
+    let mut spec: PlotSpec = state.plot_spec(g).unwrap();
+    spec.apply_theme_parts(&state.theme_by_key(LIGHT).unwrap(), ThemeParts::SOFTWARE);
+    state.dispatch(Action::SetPlotSpec { graph: g, spec });
+    state.refresh_theme_links();
+    assert_eq!(state.graph_theme(g).map(|l| l.key), Some(LIGHT));
+    undo(&mut state);
+    state.refresh_theme_links();
+    assert!(state.graph_theme(g).is_none());
+}
+
+/// Rename keeps the id (links stay); delete leaves « No theme » on the
+/// graphs; a software theme keeps its name and cannot be deleted.
+#[test]
+fn rename_and_delete_a_file_theme_and_refuse_on_a_software_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, mut state) = start(dir.path());
+    let g = graph(&mut state, "#aa0000");
+    state.dispatch(Action::ApplyThemeToGraphs {
+        theme: DARK,
+        graphs: vec![g],
+    });
+    let id = file_themes(&state)[0].1;
+    state.dispatch(Action::RenameThemeKey {
+        theme: ThemeKey::File(id),
+        name: "Night".into(),
+    });
+    assert_eq!(file_themes(&state), vec![("Night".to_string(), id)]);
+    assert_eq!(
+        state.graph_theme(g).map(|l| l.key),
+        Some(ThemeKey::File(id))
+    );
+    state.dispatch(Action::RenameThemeKey {
+        theme: DARK,
+        name: "X".into(),
+    });
+    assert!(state.theme_items().iter().all(|i| i.name != "X"));
+    state.dispatch(Action::DeleteThemeKey { theme: DARK });
+    assert!(state.theme_by_key(DARK).is_some());
+    state.dispatch(Action::DeleteThemeKey {
+        theme: ThemeKey::File(id),
+    });
+    assert!(file_themes(&state).is_empty());
+    // The dangling link names nothing; the graph still equals Dark, which is
+    // derived, not linked.
+    assert!(state.graph_theme(g).is_none_or(|link| !link.explicit));
+}
+
+/// A user theme can be the default, a file theme cannot.
+#[test]
+fn the_default_theme_is_a_user_or_software_theme() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, mut state) = start(dir.path());
+    let g = graph(&mut state, "#aa0000");
+    state.dispatch(Action::ApplyThemeToGraphs {
+        theme: DARK,
+        graphs: vec![g],
+    });
+    let id = file_themes(&state)[0].1;
+    state.dispatch(Action::SetDefaultThemeKey(Some(ThemeKey::File(id))));
+    assert_eq!(state.default_theme_key(), None);
+    state.dispatch(Action::SaveGraphAsTheme {
+        graph: g,
+        name: "Mine".into(),
+        parts: ThemeParts::only(ThemePart::Colours),
+    });
+    let mine = state
+        .theme_items()
+        .into_iter()
+        .find(|i| i.name == "Mine" && i.group == ThemeGroup::User)
+        .unwrap();
+    state.dispatch(Action::SetDefaultThemeKey(Some(mine.key)));
+    assert_eq!(state.default_theme_key(), Some(mine.key));
+    assert!(state
+        .theme_items()
+        .iter()
+        .any(|i| i.is_default && i.key == mine.key));
+}
+
+/// The three groups, in order, with Light, Dark and Slides under Default and
+/// the six hidden built-ins nowhere.
+#[test]
+fn the_groups_list_light_dark_and_slides_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, state) = start(dir.path());
+    let items = state.theme_items();
+    let default: Vec<&str> = items
+        .iter()
+        .filter(|i| i.group == ThemeGroup::Default)
+        .map(|i| i.name.as_str())
+        .collect();
+    assert_eq!(default, ["Light", "Dark", "Slides"]);
+    assert_eq!(items.len(), 3);
+}
+
+/// A colour written by hand (the format toolbar, the colour of an object) is a
+/// picked colour: no theme recolours it. Witness: the source left Automatic.
+#[test]
+fn a_hand_colour_makes_the_curve_picked() {
+    use stokesforge_app_state::object_format::ObjectFormat;
+    let mut series = stokesforge_plot::SeriesSpec::new(NodeId::from_raw(5));
+    assert_eq!(series.color_source, CurveColorSource::Automatic);
+    assert!(ObjectFormat::LineColor("#102030".into()).apply_series(&mut series));
+    assert_eq!(series.line.color, "#102030");
+    assert_eq!(series.color_source, CurveColorSource::Picked);
+}

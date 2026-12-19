@@ -10,12 +10,10 @@
 //! itself ([`AppState::with_new_graph_defaults`]): one command, one history
 //! step. Graphs made by scripts never go through it.
 
-use stokesforge_plot::{GraphTheme, PlotSpec};
+use stokesforge_plot::GraphTheme;
 
 use super::AppState;
 use crate::user_themes::{ReadOnlyReason, ThemeEntry, ThemeRef, UserThemeError, UserThemes};
-
-pub use stokesforge_plot::default_theme_families;
 
 impl AppState {
     /// The user's theme library (read access).
@@ -56,7 +54,9 @@ impl AppState {
                         format!("builtin:{key}"),
                         (*english).to_owned(),
                         names,
-                        entry.theme,
+                        // The complete software theme (#635): a script applies
+                        // its parts, as the interface does.
+                        self.user_themes.software(index).unwrap_or(entry.theme),
                         entry.modified,
                     ))
                 }
@@ -166,20 +166,5 @@ impl AppState {
     /// theme is refused: only a built-in or a user theme can be the default.
     pub fn set_new_graph_theme(&mut self, theme: Option<ThemeRef>) -> std::io::Result<()> {
         self.object_manager_preferences.save_new_graph_theme(theme)
-    }
-
-    /// `spec` of a new graph with the default theme applied (every family but
-    /// the texts and the ranges); `spec` itself if there is none.
-    pub(super) fn with_default_theme(&self, spec: PlotSpec) -> PlotSpec {
-        let Some((_, theme)) = self.new_graph_theme() else {
-            return spec;
-        };
-        crate::theme_apply::themed_spec(
-            &self.snapshot.tree,
-            &spec,
-            &theme,
-            default_theme_families(),
-            false,
-        )
     }
 }

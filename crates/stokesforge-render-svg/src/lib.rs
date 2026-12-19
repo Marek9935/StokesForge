@@ -510,6 +510,37 @@ pub fn themed_spec(
     next
 }
 
+/// [`themed_spec`] for the **parts** of a theme (#635): the placement switch
+/// and the missing layers are decided the same way, then
+/// [`PlotSpec::apply_theme_parts`] copies the parts (colour gate, curve colour
+/// sources). `add_missing` only matters with the Size part.
+pub fn themed_spec_parts(
+    tree: &stokesforge_core::Tree,
+    current: &PlotSpec,
+    theme: &stokesforge_plot::GraphTheme,
+    parts: stokesforge_plot::ThemeParts,
+    add_missing: bool,
+    texts: &FigureTexts,
+) -> PlotSpec {
+    use stokesforge_plot::{LayerPlacement, ThemePart};
+    let mut next = current.clone();
+    if !theme.colors_only && parts.contains(ThemePart::Size) {
+        if theme.style.layer_placement != next.layer_placement {
+            let free = theme.style.layer_placement == LayerPlacement::Free;
+            let measurer = SvgTextMeasurer::default();
+            let choice = FontChoice::default();
+            set_layer_placement(&mut next, free, &measurer, &choice, &|spec| {
+                bind_spec(tree, spec, texts)
+            });
+        }
+        if add_missing {
+            add_missing_layers(&mut next, &theme.style);
+        }
+    }
+    next.apply_theme_parts(theme, parts);
+    next
+}
+
 /// Adds empty layers to `spec` until it has as many as `theme`.
 ///
 /// Each new layer opens a cell beside the previous layer, **below** it when the

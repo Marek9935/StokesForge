@@ -107,6 +107,8 @@ fn exact_spec_stable_export_and_style_witness() {
     series.symbol.shape = SymbolShape::Square;
     series.symbol.size = 9.;
     series.name = "Signal".into();
+    // A colour given by the script is a colour chosen (#635).
+    series.color_source = stokesforge_plot::CurveColorSource::Picked;
     panel.series.push(series);
     panel.bottom.label = "Temps (s)".into();
     panel.bottom.scale = AxisScale::Log;

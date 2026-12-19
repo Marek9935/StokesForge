@@ -118,6 +118,7 @@ pub use object_edit::{
 mod server;
 mod theme_gestures;
 mod theme_manager;
+mod themes;
 pub use import_advanced::{
     apply_advanced, AdvancedChange, AdvancedRow, AdvancedSetting, ADVANCED_SETTINGS,
 };
@@ -1413,6 +1414,56 @@ pub enum Action {
         /// the theme's count; off, only its existing layers are styled.
         add_missing_layers: bool,
     },
+    /// Applies the theme `theme` to `graphs` (#635): its parts, as **one**
+    /// `ApplyTheme` history step that copies the theme into the file once and
+    /// writes each graph with its link. Nothing is written when nothing
+    /// changes.
+    ApplyThemeToGraphs {
+        /// The theme.
+        theme: crate::themes::ThemeKey,
+        /// Target graphs (what is not a graph is skipped).
+        graphs: Vec<NodeId>,
+    },
+    /// Applies the theme `theme` into the draft of Graph Properties on
+    /// `graph` (#635): the file copy joins the window's macro, so Cancel takes
+    /// it back.
+    ApplyThemeIntoDraft {
+        /// The theme.
+        theme: crate::themes::ThemeKey,
+        /// The graph being edited.
+        graph: NodeId,
+    },
+    /// Save `graph` as the theme `name` with the ticked `parts` (#635). A new
+    /// name makes a User theme; an existing one replaces only the ticked parts.
+    SaveGraphAsTheme {
+        /// The graph.
+        graph: NodeId,
+        /// Name of the theme.
+        name: String,
+        /// The parts to save.
+        parts: stokesforge_plot::ThemeParts,
+    },
+    /// Renames a theme of the file or of the user (a software theme keeps its
+    /// name) (#635).
+    RenameThemeKey {
+        /// The theme.
+        theme: crate::themes::ThemeKey,
+        /// The new name.
+        name: String,
+    },
+    /// Deletes a theme of the file or of the user, or restores an edited
+    /// software theme (#635).
+    DeleteThemeKey {
+        /// The theme.
+        theme: crate::themes::ThemeKey,
+    },
+    /// Restore original of an edited software theme (#635).
+    RestoreSoftwareTheme {
+        /// Catalogue index of the software theme.
+        index: usize,
+    },
+    /// Chooses the theme new graphs start with, `None` for no theme (#635).
+    SetDefaultThemeKey(Option<crate::themes::ThemeKey>),
     /// Copy Theme (#541): the style of `graph` goes to the app's own theme
     /// clipboard (Ctrl+C still copies the graph itself).
     CopyTheme {
@@ -4140,6 +4191,8 @@ pub struct AppState {
     /// The theme Copy Theme put aside (#541): the app's own clipboard, never the
     /// system one. Session memory, outside the history.
     theme_clipboard: Option<stokesforge_plot::GraphTheme>,
+    /// The theme each graph equals, derived and cached (#635).
+    theme_links: themes::ThemeLinkCache,
     /// The Apply Theme window (#541), while it is open.
     apply_theme_window: Option<crate::theme_window::ApplyThemeWindow>,
     /// The Save Theme As window (#541), while it is open.
@@ -4476,6 +4529,7 @@ impl AppState {
                 preferences_folder.map(|folder| folder.join(crate::user_themes::FILE_NAME)),
             ),
             theme_clipboard: None,
+            theme_links: themes::ThemeLinkCache::default(),
             apply_theme_window: None,
             save_theme_window: None,
             rename_theme_window: None,
@@ -7103,7 +7157,10 @@ impl AppState {
             Action::SetTextFont { graph, .. }
             | Action::SetAnnotation { graph, .. }
             | Action::SetPlotSpec { graph, .. } => vec![*graph],
-            Action::ApplyTheme { graphs, .. } | Action::PasteTheme { graphs } => graphs.clone(),
+            Action::ApplyTheme { graphs, .. }
+            | Action::ApplyThemeToGraphs { graphs, .. }
+            | Action::PasteTheme { graphs } => graphs.clone(),
+            Action::ApplyThemeIntoDraft { graph, .. } => vec![*graph],
             Action::ConfirmApplyTheme => self
                 .apply_theme_window
                 .as_ref()
@@ -7253,14 +7310,16 @@ impl AppState {
                 }
             }
             Action::ConfirmDiscardedSave(accept) => self.confirm_discarded_save(accept),
-            Action::AddGraph => self.execute(Command::AddGraph {
-                parent: self.creation_folder(),
-                name: None,
-                spec: self.with_new_graph_defaults(PlotSpec {
-                    decimal_comma: self.new_graph_decimal_comma(),
-                    ..PlotSpec::empty("")
-                }),
-            }),
+            Action::AddGraph => {
+                let parent = self.creation_folder();
+                self.add_graph_with_defaults(
+                    parent,
+                    PlotSpec {
+                        decimal_comma: self.new_graph_decimal_comma(),
+                        ..PlotSpec::empty("")
+                    },
+                );
+            }
             Action::SetFrameSize {
                 graph,
                 axis,
@@ -7985,6 +8044,19 @@ impl AppState {
                 graphs,
                 add_missing_layers,
             } => self.apply_theme(&theme, families, &graphs, add_missing_layers),
+            Action::ApplyThemeToGraphs { theme, graphs } => {
+                self.apply_theme_to_graphs(theme, &graphs);
+            }
+            Action::ApplyThemeIntoDraft { theme, graph } => {
+                self.apply_theme_into_draft_by_key(theme, graph);
+            }
+            Action::SaveGraphAsTheme { graph, name, parts } => {
+                self.save_graph_as_theme(graph, &name, parts);
+            }
+            Action::RenameThemeKey { theme, name } => self.rename_theme_by_key(theme, &name),
+            Action::DeleteThemeKey { theme } => self.delete_theme_by_key(theme),
+            Action::RestoreSoftwareTheme { index } => self.restore_original_theme(index),
+            Action::SetDefaultThemeKey(theme) => self.set_default_theme_by_key(theme),
             Action::CopyTheme { graph } => self.copy_theme(graph),
             Action::PasteTheme { graphs } => self.paste_theme(&graphs),
             Action::OpenApplyTheme { graphs } => self.open_apply_theme(&graphs),
@@ -10205,15 +10277,12 @@ impl AppState {
     /// file keeps its own), and the axis titles read from the columns (#506,
     /// [`stokesforge_core::resolve::with_default_axis_titles`]). All of it
     /// rides in the creation command itself: one history step.
-    fn with_new_graph_defaults(&self, spec: PlotSpec) -> PlotSpec {
-        // The default theme first (#539: every family but the texts and the
-        // ranges), then what the Preferences say about the legend text, which
-        // wins over it. A full theme brings its own legend look, frame included; Light and Dark
-        // (colours only) leave the no-frame default alone.
-        let themed = self
-            .new_graph_theme()
-            .is_some_and(|(_, theme)| !theme.colors_only);
-        let mut spec = self.with_default_theme(spec);
+    fn with_new_graph_defaults(&self, spec: PlotSpec, themed: bool) -> PlotSpec {
+        // The default theme (its parts, #635) was applied by the caller
+        // (`add_graph_with_defaults`); what the Preferences say about the
+        // legend text wins over it. A theme brings its own legend look, frame
+        // included; without one the no-frame default stands.
+        let mut spec = spec;
         let text = self.new_graph_legend_text();
         for panel in spec.panels.iter_mut() {
             panel.legend.text.from = text.from.clone();
@@ -13730,16 +13799,12 @@ impl AppState {
         // The new-graph default of the Preferences rides in the spec of the
         // creation itself: one command, one history step.
         // A fresh layer shows no mirror, so there is nothing to switch off.
-        let spec = self.with_new_graph_defaults(PlotSpec {
+        let spec = PlotSpec {
             panels: Panels::new(panels),
             decimal_comma: self.new_graph_decimal_comma(),
             ..PlotSpec::default()
-        });
-        self.execute(Command::AddGraph {
-            parent,
-            name: None,
-            spec,
-        });
+        };
+        self.add_graph_with_defaults(parent, spec);
     }
 
     /// Adds series built from `columns` to the layer `panel` of the current
@@ -14458,16 +14523,12 @@ impl AppState {
         };
         let mut panel = PanelSpec::default();
         panel.push_series_batch(row_series(anchor, &rows, 0, &plot_type, row_series_name));
-        let spec = self.with_new_graph_defaults(PlotSpec {
+        let spec = PlotSpec {
             panels: Panels::new(vec![panel]),
             decimal_comma: self.new_graph_decimal_comma(),
             ..PlotSpec::default()
-        });
-        self.execute(Command::AddGraph {
-            parent,
-            name: None,
-            spec,
-        });
+        };
+        self.add_graph_with_defaults(parent, spec);
     }
 
     /// [`Action::ConfirmRowDrop`]: replays the pending drop with the chosen
