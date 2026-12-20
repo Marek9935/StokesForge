@@ -102,6 +102,36 @@ pub struct ResultTable {
 }
 
 impl ResultTable {
+    /// Says which column each weight of a linear combination belongs to (#644):
+    /// the row "w2" becomes "w2 — <column of reference 2>". `names[i]` is the
+    /// label of reference `i + 1` (see [`crate::analysis::reference_names`]); a
+    /// row that is not a weight is left as it is.
+    #[must_use]
+    pub fn naming_references(mut self, names: &[String]) -> Self {
+        for row in &mut self.rows {
+            let Some(Cell {
+                kind: CellKind::Text(text),
+                ..
+            }) = row.first_mut()
+            else {
+                continue;
+            };
+            let named = text
+                .strip_prefix('w')
+                .and_then(|n| n.parse::<usize>().ok())
+                .filter(|n| *n >= 1)
+                .and_then(|n| names.get(n - 1));
+            if let Some(name) = named {
+                *text = tr!(
+                    "analysis-reference-weight",
+                    weight = text.as_str(),
+                    reference = name.as_str()
+                );
+            }
+        }
+        self
+    }
+
     pub fn is_empty(&self) -> bool {
         self.rows.is_empty()
     }
@@ -361,6 +391,7 @@ pub fn input_lines(form: &AnalysisForm, tree: &Tree) -> Vec<String> {
         tree,
         &form.series,
         form.aux.as_ref(),
+        &form.reference_refs(),
         form.operation().as_ref(),
     )
 }
@@ -371,6 +402,7 @@ pub fn operation_input_lines(
     tree: &Tree,
     series: &[SeriesRef],
     aux: Option<&stokesforge_core::AuxRef>,
+    references: &[stokesforge_core::AuxRef],
     operation: Option<&stokesforge_analysis::ops::Operation>,
 ) -> Vec<String> {
     use stokesforge_analysis::ops::Operation;
@@ -388,6 +420,14 @@ pub fn operation_input_lines(
             reference = reference.as_str()
         ));
     }
+    for (index, reference) in references.iter().enumerate() {
+        let label = crate::analysis::reference_label(tree, reference, series);
+        lines.push(tr!(
+            "analysis-reference-line-numbered",
+            index = i64::try_from(index + 1).unwrap_or(i64::MAX),
+            reference = label.as_str()
+        ));
+    }
     let range = |(from, to): (f64, f64)| {
         let (from, to) = (format_results(from), format_results(to));
         tr!(
@@ -397,7 +437,11 @@ pub fn operation_input_lines(
         )
     };
     match operation {
-        Some(Operation::Fit { range: Some(r), .. } | Operation::Peaks { range: Some(r), .. }) => {
+        Some(
+            Operation::Fit { range: Some(r), .. }
+            | Operation::Peaks { range: Some(r), .. }
+            | Operation::Combination { range: Some(r), .. },
+        ) => {
             lines.push(range(*r));
         }
         Some(Operation::Reconvolution { spec, .. }) => {

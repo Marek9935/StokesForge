@@ -3565,3 +3565,24 @@ themes-name-default = ★ { $name }
 themes-variant-numbered = { $theme } { $number }
 themes-variant-look = Aspect de { $graph }
 themes-delete-variant = Cet aspect appartient à ses graphiques : revenez au thème pour le retirer
+
+# Fenêtre de l'ajustement par combinaison linéaire (#644)
+action-analysis-combination = Ajustement par combinaison linéaire…
+    .hint = Ajuste la courbe par une somme pondérée de courbes de référence mesurées
+analysis-recent-combination = Ajustement par combinaison linéaire
+analysis-issue-needs-references = Remplissez chaque référence, ou retirez les lignes vides
+analysis-column-references = Références pondérées
+    .hint = Une colonne par référence, multipliée par son poids
+analysis-combination-reference-row = Référence { $index }
+analysis-combination-add = + Ajouter une référence
+    .hint = Ajoute une colonne de référence ; Ctrl+clic sur des colonnes dans Choisir dans un classeur en ajoute plusieurs d'un coup
+analysis-combination-remove-disabled = Une combinaison linéaire demande au moins une référence
+analysis-combination-non-negative = Poids positifs ou nuls
+    .hint = Garde chaque poids à 0 ou plus ; un poids maintenu à 0 n'a pas d'erreur
+disabled-analysis-reference-limit = Une combinaison linéaire prend au plus { $max } références
+analysis-pick-refused-reference-used = Cette colonne est déjà une référence de ce calcul
+analysis-pick-refused-reference-limit = Une combinaison linéaire prend au plus { $max } références
+analysis-pick-prompt-references = Référence { $index } : cliquez une colonne, ou Ctrl+clic pour en ajouter plusieurs
+analysis-pick-escape-done = Échap pour terminer
+analysis-reference-line-numbered = Référence { $index } : { $reference }
+analysis-reference-weight = { $weight } — { $reference }

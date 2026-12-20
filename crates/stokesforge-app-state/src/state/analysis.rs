@@ -803,10 +803,16 @@ impl AppState {
                         tree,
                         &calc.series,
                         calc.aux.as_ref(),
+                        &calc.references,
                         Some(&calc.operation),
                     ),
                     table: has_values.then(|| {
                         crate::result_table::series_table(tree, &calc.series, &calc.results)
+                            .naming_references(&crate::analysis::reference_names(
+                                tree,
+                                &calc.references,
+                                &calc.series,
+                            ))
                     }),
                 })
             })

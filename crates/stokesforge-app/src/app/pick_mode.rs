@@ -168,7 +168,7 @@ pub(super) fn show_hint(ctx: &egui::Context, state: &AppState, actions: &mut Vec
                         if use_button.clicked() {
                             actions.push(Action::ConfirmPick);
                         }
-                        ui.label(theme::dimmed_text(tr!("analysis-pick-escape")));
+                        ui.label(theme::dimmed_text(state.pick_escape_text()));
                     });
                 });
         });
@@ -204,13 +204,23 @@ pub(super) fn grid_overlay(
     let Some(column) = hovered else {
         return;
     };
-    match state.pick_verdict(column) {
+    // Ctrl+click adds a reference while the mode picks references (#644): the
+    // tooltip says what that gesture would do.
+    let adds = state.picking_references() && ui.input(|input| input.modifiers.command);
+    let verdict = if adds {
+        state.pick_add_verdict(column)
+    } else {
+        state.pick_verdict(column)
+    };
+    match verdict {
         Err(refusal) => {
             response.on_hover_text_at_pointer(aux_refusal_text(refusal));
         }
         Ok(()) => {
             if response.clicked() {
-                if response.double_clicked() || clicked_again(ui, id, column) {
+                if adds {
+                    actions.push(Action::PickColumnAdd(column));
+                } else if response.double_clicked() || clicked_again(ui, id, column) {
                     actions.push(Action::PickColumnNow(column));
                 } else {
                     actions.push(Action::SelectPickColumn(column));

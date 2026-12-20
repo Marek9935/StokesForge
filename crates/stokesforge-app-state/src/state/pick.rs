@@ -2,9 +2,10 @@
 //! the project and clicks a column of any workbook, and the window comes back
 //! with the column filled.
 //!
-//! The mode is generic on purpose: [`PickMode`] carries a [`PickPurpose`], and
-//! only "an auxiliary column of the analysis" exists today. A later purpose
-//! (pick a workbook, a sheet) adds a variant and a verdict, nothing else.
+//! The mode is generic on purpose: [`PickMode`] carries a [`PickPurpose`]: "an
+//! auxiliary column of the analysis" or "the reference of a row of a linear
+//! combination" (#644). A later purpose (pick a workbook, a sheet) adds a
+//! variant and a verdict, nothing else.
 //!
 //! While the mode is on, navigation works (the sheet tabs, and in the shell the
 //! Project Manager, the window tabs, scrolling, moving and resizing windows) and
@@ -19,6 +20,7 @@ use stokesforge_core::NodeId;
 use super::{Action, AppState};
 use crate::analysis::{aux_for, aux_pick_verdict, reference_label, AuxRefusal};
 use crate::tr;
+use stokesforge_analysis::ops::MAX_REFERENCES;
 
 /// What the picked node is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +28,9 @@ pub enum PickPurpose {
     /// The reference column of a correction or the instrument response of a
     /// deconvolution: the auxiliary column of the analysis form.
     AuxColumn,
+    /// A reference of a linear combination (#644): the column goes into this
+    /// row of the form. Ctrl+click adds rows instead and keeps picking.
+    Reference { row: usize },
 }
 
 /// The mode, while it is on.
@@ -56,6 +61,8 @@ pub fn pick_allows(action: &Action) -> bool {
     matches!(
         action,
         Action::StartAuxPick
+            | Action::StartReferencePick(_)
+            | Action::PickColumnAdd(_)
             | Action::SelectPickColumn(_)
             | Action::ConfirmPick
             | Action::PickColumnNow(_)
@@ -109,12 +116,75 @@ impl AppState {
             PickPurpose::AuxColumn => {
                 aux_pick_verdict(&self.snapshot.tree, &form.series, form.editing, node).map(|_| ())
             }
+            PickPurpose::Reference { row } => {
+                aux_pick_verdict(&self.snapshot.tree, &form.series, form.editing, node)?;
+                if form.reference_in_use(node, Some(row)) {
+                    return Err(AuxRefusal::ReferenceUsed);
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// May `node` be added as a new reference by a Ctrl+click? As
+    /// [`Self::pick_verdict`], and a row must be left: the target row when it is
+    /// still empty, otherwise room under the cap.
+    pub fn pick_add_verdict(&self, node: NodeId) -> Result<(), AuxRefusal> {
+        let (Some(pick), Some(form)) = (&self.pick, &self.analysis) else {
+            return Err(AuxRefusal::NotAColumn);
+        };
+        let PickPurpose::Reference { row } = pick.purpose else {
+            return self.pick_verdict(node);
+        };
+        // A column already in the target row is refused like in any other row:
+        // the target is not "except" here, this click adds, it does not replace.
+        aux_pick_verdict(&self.snapshot.tree, &form.series, form.editing, node)?;
+        if form.reference_in_use(node, None) {
+            return Err(AuxRefusal::ReferenceUsed);
+        }
+        let target_empty = form.references.get(row).is_some_and(Option::is_none);
+        if !target_empty && form.references.len() >= MAX_REFERENCES {
+            return Err(AuxRefusal::ReferenceLimit);
+        }
+        Ok(())
+    }
+
+    /// Is the mode picking the references of a linear combination?
+    #[must_use]
+    pub fn picking_references(&self) -> bool {
+        self.pick
+            .as_ref()
+            .is_some_and(|pick| matches!(pick.purpose, PickPurpose::Reference { .. }))
+    }
+
+    /// The row the pick fills, while the mode picks a reference.
+    #[must_use]
+    pub fn pick_reference_row(&self) -> Option<usize> {
+        match self.pick.as_ref()?.purpose {
+            PickPurpose::Reference { row } => Some(row),
+            PickPurpose::AuxColumn => None,
+        }
+    }
+
+    /// The sentence of the hint under the prompt: how the mode ends.
+    #[must_use]
+    pub fn pick_escape_text(&self) -> String {
+        if self.picking_references() {
+            tr!("analysis-pick-escape-done")
+        } else {
+            tr!("analysis-pick-escape")
         }
     }
 
     /// The sentence of the hint: what is picked and where.
     #[must_use]
     pub fn pick_prompt(&self) -> String {
+        if let Some(row) = self.pick_reference_row() {
+            return tr!(
+                "analysis-pick-prompt-references",
+                index = i64::try_from(row + 1).unwrap_or(i64::MAX)
+            );
+        }
         match self.analysis.as_ref().map(|form| form.kind) {
             Some(stokesforge_analysis::ops::OperationKind::Correct) => {
                 tr!("analysis-pick-prompt-reference")
@@ -148,6 +218,54 @@ impl AppState {
         });
     }
 
+    /// "Pick in Workbook" on a row of a linear combination: the mode starts,
+    /// filling that row.
+    pub(super) fn start_reference_pick(&mut self, row: usize) {
+        let Some(form) = self.analysis.as_ref() else {
+            return;
+        };
+        if self.pick.is_some() || !form.needs_references() || row >= form.references.len() {
+            return;
+        }
+        self.pick = Some(PickMode {
+            purpose: PickPurpose::Reference { row },
+            selected: None,
+        });
+    }
+
+    /// A Ctrl+click on a column while picking references: one more reference,
+    /// and the mode goes on. The target row takes the first column while it is
+    /// empty; every other one adds a row, which becomes the target. Without
+    /// reference rows to fill (the pick of an auxiliary column) it is a plain
+    /// click.
+    pub(super) fn pick_column_add(&mut self, node: NodeId) {
+        let Some(PickPurpose::Reference { row }) = self.pick.as_ref().map(|pick| pick.purpose)
+        else {
+            self.select_pick_column(node);
+            return;
+        };
+        if self.pick_add_verdict(node).is_err() {
+            return;
+        }
+        let aux = aux_for(&self.snapshot.tree, node);
+        let Some(form) = self.analysis.as_mut() else {
+            return;
+        };
+        let target = if form.references.get(row).is_some_and(Option::is_none) {
+            row
+        } else {
+            match form.add_reference_row() {
+                Some(added) => added,
+                None => return,
+            }
+        };
+        form.references[target] = Some(aux);
+        if let Some(pick) = self.pick.as_mut() {
+            pick.purpose = PickPurpose::Reference { row: target };
+            pick.selected = None;
+        }
+    }
+
     /// A click on a column: it becomes the selection if it is acceptable.
     pub(super) fn select_pick_column(&mut self, node: NodeId) {
         if self.pick_verdict(node).is_err() {
@@ -175,8 +293,16 @@ impl AppState {
 
     fn use_picked(&mut self, node: NodeId) {
         let tree = self.snapshot.tree.clone();
+        let purpose = self.pick.as_ref().map(|pick| pick.purpose);
         if let Some(form) = self.analysis.as_mut() {
-            form.aux = Some(aux_for(&tree, node));
+            match purpose {
+                Some(PickPurpose::Reference { row }) => {
+                    if let Some(slot) = form.references.get_mut(row) {
+                        *slot = Some(aux_for(&tree, node));
+                    }
+                }
+                _ => form.aux = Some(aux_for(&tree, node)),
+            }
         }
         self.end_pick();
     }

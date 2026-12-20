@@ -948,6 +948,12 @@ pub enum Action {
     /// "Pick in Workbook" (#630): the analysis window steps aside and the
     /// person clicks the auxiliary column in any workbook.
     StartAuxPick,
+    /// "Pick in Workbook" on a row of a linear combination (#644): the same
+    /// mode, filling that row.
+    StartReferencePick(usize),
+    /// A Ctrl+click on a column while picking the references of a linear
+    /// combination (#644): one more reference, the mode goes on.
+    PickColumnAdd(NodeId),
     /// A click on a column while picking: it is the selection, if acceptable.
     SelectPickColumn(NodeId),
     /// "Use This Column": the selection fills the field, the pick ends.
@@ -7596,6 +7602,8 @@ impl AppState {
                 y,
             } => self.move_calculation_handle(calculation, slot, x, y),
             Action::StartAuxPick => self.start_aux_pick(),
+            Action::StartReferencePick(row) => self.start_reference_pick(row),
+            Action::PickColumnAdd(node) => self.pick_column_add(node),
             Action::SelectPickColumn(node) => self.select_pick_column(node),
             Action::ConfirmPick => self.confirm_pick(),
             Action::PickColumnNow(node) => self.pick_column_now(node),

@@ -23,7 +23,7 @@ use super::form::{toggle_texts, ChoiceOption};
 use super::result_table::{result_table, table_title_row};
 use crate::theme;
 use stokesforge_app_state::analysis::{
-    issue_message, kind_title, AnalysisForm, Category, PreviewTool,
+    issue_message, kind_title, reference_names, AnalysisForm, Category, PreviewTool,
 };
 use stokesforge_app_state::result_table::{input_lines, shows_values, values_table, SeriesValues};
 use stokesforge_app_state::state::{Action, AppState, CalculationDelete};
@@ -141,7 +141,8 @@ fn values_panel(
                 ui.label(theme::dimmed_text(tr!("analysis-calculating")));
                 return;
             }
-            let table = values_table(tree, &form.series, &values);
+            let table = values_table(tree, &form.series, &values)
+                .naming_references(&reference_names(tree, &form.reference_refs(), &form.series));
             table_title_row(
                 ui,
                 id.with("zone"),
@@ -322,8 +323,8 @@ pub(super) fn analysis_window(
             });
         },
     );
-    if super::analysis_forms::take_pick_request(ctx) {
-        actions.push(Action::StartAuxPick);
+    if let Some(start) = super::analysis_forms::take_pick_request(ctx) {
+        actions.push(start);
         return;
     }
     match outcome {
@@ -828,6 +829,64 @@ mod tests {
         frame(&ctx, &mut state);
         let (output, _) = frame(&ctx, &mut state);
         assert!(!painted(&output, &label));
+        session.shutdown().unwrap();
+    }
+
+    /// The Linear Combination Fit window (#644): one reference row to start
+    /// with, "+ Add Reference" adds an empty row, the button of a row asks for
+    /// the pick of that row, and at the cap the add button does nothing.
+    #[test]
+    fn the_combination_window_adds_rows_and_asks_the_pick_of_a_row() {
+        let ctx = context();
+        let (session, mut state, sheet, ids) = bench();
+        state.dispatch(Action::OpenAnalysis {
+            preset: Preset::Combination,
+            sheet,
+            columns: vec![ids[0], ids[1]],
+        });
+        frame(&ctx, &mut state);
+        let (output, _) = frame(&ctx, &mut state);
+        assert!(painted(&output, &tr!("analysis-combination-add")));
+        assert!(painted(&output, &tr!("analysis-combination-non-negative")));
+        assert!(painted(
+            &output,
+            &tr!("analysis-combination-reference-row", index = 1)
+        ));
+        assert!(!painted(
+            &output,
+            &tr!("analysis-combination-reference-row", index = 2)
+        ));
+        // The pick button of the only row asks for the pick of that row.
+        let pick = text_exact(&texts(&output.shapes), &tr!("analysis-pick-button")).center;
+        let mut actions = Vec::new();
+        click(&ctx, pick, egui::PointerButton::Primary, |ui| {
+            analysis_window(ui.ctx(), &mut state, &mut actions);
+        });
+        assert!(
+            actions.contains(&Action::StartReferencePick(0)),
+            "{actions:?}"
+        );
+        frame(&ctx, &mut state);
+        let (output, _) = frame(&ctx, &mut state);
+        let add = text_exact(&texts(&output.shapes), &tr!("analysis-combination-add")).center;
+        click(&ctx, add, egui::PointerButton::Primary, |ui| {
+            analysis_window(ui.ctx(), &mut state, &mut actions);
+        });
+        assert_eq!(state.analysis_form().unwrap().references.len(), 2);
+        // At the cap the add button is greyed: a click adds nothing.
+        while state
+            .analysis_form_mut()
+            .unwrap()
+            .add_reference_row()
+            .is_some()
+        {}
+        frame(&ctx, &mut state);
+        let (output, _) = frame(&ctx, &mut state);
+        let add = text_exact(&texts(&output.shapes), &tr!("analysis-combination-add")).center;
+        click(&ctx, add, egui::PointerButton::Primary, |ui| {
+            analysis_window(ui.ctx(), &mut state, &mut actions);
+        });
+        assert_eq!(state.analysis_form().unwrap().references.len(), 8);
         session.shutdown().unwrap();
     }
 

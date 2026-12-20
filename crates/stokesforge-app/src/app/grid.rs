@@ -9281,6 +9281,53 @@ mod tests {
         );
     }
 
+    /// Picking the references of a linear combination (#644): a plain click
+    /// still selects, a Ctrl+click adds the column as a reference at once, and
+    /// the analysed column is refused for both. Witness: the Ctrl+click read as
+    /// a plain click pushes `SelectPickColumn`.
+    #[test]
+    fn while_picking_references_a_ctrl_click_adds_the_column() {
+        let mut bench = Bench::new();
+        bench.state.dispatch(Action::OpenAnalysis {
+            preset: stokesforge_app_state::analysis::Preset::Combination,
+            sheet: bench.sheet,
+            columns: vec![bench.columns[0]],
+        });
+        bench.state.dispatch(Action::StartReferencePick(0));
+        assert!(bench.state.picking_references());
+        bench.image(Vec::new());
+        bench.image(Vec::new());
+        let (first, second, third) = (bench.columns[0], bench.columns[1], bench.columns[2]);
+        let letter = letter_of(&bench, "B");
+        bench.click_with(&letter, egui::Modifiers::COMMAND);
+        assert!(
+            bench.seen.contains(&Action::PickColumnAdd(second)),
+            "{:?}",
+            bench.seen
+        );
+        assert!(bench.state.picking(), "the mode goes on");
+        bench.seen.clear();
+        bench.click_on("302");
+        assert!(
+            bench.seen.contains(&Action::SelectPickColumn(third)),
+            "a plain click selects: {:?}",
+            bench.seen
+        );
+        bench.seen.clear();
+        // The analysed column is refused, with or without Ctrl.
+        let analysed = letter_of(&bench, "A");
+        bench.click_with(&analysed, egui::Modifiers::COMMAND);
+        bench.click_on(&analysed);
+        assert!(
+            bench
+                .seen
+                .iter()
+                .all(|a| !matches!(a, Action::PickColumnAdd(c) | Action::SelectPickColumn(c) if *c == first)),
+            "{:?}",
+            bench.seen
+        );
+    }
+
     /// A double click on the letter picks at once, and so does one on a cell of
     /// the column (trial 630-7: the whole column, not only its letter). Witness:
     /// the double click limited to the letter row fails the cell assertion.

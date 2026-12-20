@@ -116,6 +116,7 @@ impl RecentAnalysis {
             Preset::Peaks => tr!("analysis-recent-peaks"),
             Preset::Reconvolution => tr!("analysis-recent-reconvolution"),
             Preset::DirectDeconvolution => tr!("analysis-recent-direct"),
+            Preset::Combination => tr!("analysis-recent-combination"),
             Preset::SmoothAdjacent => tr!("analysis-recent-smooth-adjacent"),
             Preset::SmoothSavitzkyGolay => tr!("analysis-recent-smooth-savitzky-golay"),
             Preset::SmoothMedian => tr!("analysis-recent-smooth-median"),

@@ -2708,7 +2708,7 @@ row-plot-needs-x-prime = Set x' values to plot a row
 
 # Lissage (#324)
 analysis-kind-smooth = Smoothing
-# Linear combination fit (#644), name provisional until the window exists
+# Linear combination fit (#644)
 analysis-kind-combination = Linear Combination Fit
 low-r2-count-combination =
     { $count ->
@@ -3564,3 +3564,24 @@ themes-name-default = ★ { $name }
 themes-variant-numbered = { $theme } { $number }
 themes-variant-look = { $graph } look
 themes-delete-variant = This look belongs to its graphs: revert them to their theme to remove it
+
+# Linear combination fit window (#644)
+action-analysis-combination = Linear Combination Fit…
+    .hint = Fits the curve as a weighted sum of reference curves you measured
+analysis-recent-combination = Linear Combination Fit
+analysis-issue-needs-references = Fill every reference, or remove the empty ones
+analysis-column-references = Weighted references
+    .hint = One column per reference, multiplied by its weight
+analysis-combination-reference-row = Reference { $index }
+analysis-combination-add = + Add Reference
+    .hint = Adds a reference column; Ctrl+click columns in Pick in Workbook to add several at once
+analysis-combination-remove-disabled = A linear combination needs at least one reference
+analysis-combination-non-negative = Non-negative weights
+    .hint = Keeps every weight at 0 or above; a weight held at 0 shows no error
+disabled-analysis-reference-limit = A linear combination takes at most { $max } references
+analysis-pick-refused-reference-used = This column is already a reference of this calculation
+analysis-pick-refused-reference-limit = A linear combination takes at most { $max } references
+analysis-pick-prompt-references = Reference { $index }: click a column, or Ctrl+click to add several
+analysis-pick-escape-done = Press Esc when done
+analysis-reference-line-numbered = Reference { $index }: { $reference }
+analysis-reference-weight = { $weight } — { $reference }

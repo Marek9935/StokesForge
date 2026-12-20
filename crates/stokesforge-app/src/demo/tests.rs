@@ -243,7 +243,7 @@ fn deviations(dataset: &Dataset) -> Vec<String> {
         &dataset.operation,
         &dataset.series(&columns),
         columns.reference.as_ref(),
-        &[],
+        &columns.references,
     ) {
         Ok(computed) => computed,
         Err(error) => return vec![format!("{}: {error}", dataset.name)],

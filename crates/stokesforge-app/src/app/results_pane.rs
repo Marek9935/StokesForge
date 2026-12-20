@@ -20,7 +20,7 @@ use super::list_row::list_row;
 use super::result_table::{result_table, table_title_row};
 use crate::icons::{icon_button, Icon, IconRole};
 use crate::theme;
-use stokesforge_app_state::analysis::{kind_title, reference_label, series_label};
+use stokesforge_app_state::analysis::{kind_title, reference_label, reference_names, series_label};
 use stokesforge_app_state::result_table::{brief_series_table, series_table};
 use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_app_state::tr;
@@ -301,7 +301,12 @@ fn detail(
         series_table(state.tree(), &calc.series, &calc.results)
     } else {
         brief_series_table(state.tree(), &calc.series, &calc.results)
-    };
+    }
+    .naming_references(&reference_names(
+        state.tree(),
+        &calc.references,
+        &calc.series,
+    ));
     if super::hover_help::help_beside(ui, tr!("results-details", "hint"), |ui| {
         ui.checkbox(&mut details, tr!("results-details")).changed()
     }) {
