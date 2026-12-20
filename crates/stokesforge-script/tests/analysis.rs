@@ -760,3 +760,187 @@ fn a_scripted_reconvolution_still_writes_only_the_fit_and_the_residuals() {
     let keys: Vec<String> = outputs(&bench).into_iter().map(|s| s.0).collect();
     assert_eq!(keys, ["fit", "residuals"]);
 }
+
+/// A sheet with `X`, two reference bands `S1` and `S2` (the second on its own
+/// X column `X2`, the same grid), an exact mix `Mix = 2*S1 + 3*S2` and
+/// `Neg = 2*S1 - 1*S2` (a negative weight), for the linear combination (#644).
+fn combination_bench() -> Option<Bench> {
+    common::python()?;
+    let mut project = Project::new("Analysis").unwrap();
+    project.add_workbook(project.root(), Some("Book1")).unwrap();
+    let sheet = project.resolve_path("[Book1]Sheet1").unwrap();
+    let xs: Vec<f64> = (0..60).map(f64::from).collect();
+    let band = |center: f64, width: f64| -> Vec<f64> {
+        xs.iter()
+            .map(|v| (-0.5 * ((v - center) / width).powi(2)).exp())
+            .collect()
+    };
+    let s1 = band(15.0, 5.0);
+    let s2 = band(38.0, 7.0);
+    let mix: Vec<f64> = (0..xs.len()).map(|i| 2.0 * s1[i] + 3.0 * s2[i]).collect();
+    let neg: Vec<f64> = (0..xs.len()).map(|i| 2.0 * s1[i] - s2[i]).collect();
+    let mut add = |name: &str, values: &[f64]| {
+        project
+            .add_column(sheet, None, Some(name), Column::from_f64(values))
+            .unwrap()
+    };
+    let x = add("X", &xs);
+    add("Mix", &mix);
+    add("Neg", &neg);
+    add("S1", &s1);
+    add("S2", &s2);
+    let x2 = add("X2", &xs);
+    for id in [x, x2] {
+        project
+            .set_column_meta(
+                id,
+                ColumnMeta {
+                    role: ColumnRole::X,
+                    ..ColumnMeta::default()
+                },
+            )
+            .unwrap();
+    }
+    let actor = Session::spawn(project, None).unwrap();
+    let session = actor.handle();
+    Some(Bench {
+        engine: Arc::new(common::host_engine(session.clone())),
+        session,
+        _actor: actor,
+        sheet,
+    })
+}
+
+/// Like `run`, without the `Y`/`Ref` setup of the other benches.
+fn run_raw(bench: &Bench, source: &str) -> ScriptOutcome {
+    let outcome = bench.engine.run(source).unwrap();
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+    outcome
+}
+
+const COMBINATION_SETUP: &str = "
+x = pyst.resolve('[Book1]Sheet1!X')
+mix = pyst.resolve('[Book1]Sheet1!Mix')
+neg = pyst.resolve('[Book1]Sheet1!Neg')
+s1 = pyst.resolve('[Book1]Sheet1!S1')
+s2 = pyst.resolve('[Book1]Sheet1!S2')
+x2 = pyst.resolve('[Book1]Sheet1!X2')
+";
+
+/// #644: two references recover the weights of an exact mix, with errors and
+/// R², and the fit (plus the residuals and one column per weighted reference
+/// when asked) is written, linked to the calculation and undone in one go.
+/// Witness: dropping the references from the computed inputs (empty list).
+#[test]
+fn a_combination_recovers_the_weights_and_writes_linked_columns() {
+    let Some(bench) = combination_bench() else {
+        return;
+    };
+    let before = columns(&bench);
+    let outcome = run_raw(
+        &bench,
+        &format!(
+            "{COMBINATION_SETUP}
+r = pyst.analysis.combination(mix, [s1, s2], x, reference_x=[x, x2], residuals=True, reference_columns=True)
+assert abs(r['values']['param.w1'] - 2.0) < 1e-6, r['values']
+assert abs(r['values']['param.w2'] - 3.0) < 1e-6, r['values']
+assert 'param.w1' in r['errors'] and 'param.w2' in r['errors'], r['errors']
+assert r['values']['stat.r_squared'] > 0.999999, r['values']
+assert set(r['columns']) == {{'fit', 'residuals', 'reference.1', 'reference.2'}}, r['columns']
+print('ok')
+"
+        ),
+    );
+    assert!(outcome.stdout.contains("ok"), "{}", outcome.stdout);
+    assert_eq!(columns(&bench), before + 4);
+    let snapshot = bench.session.snapshot().unwrap();
+    let calc = snapshot.tree.calculations().values().next().unwrap();
+    assert_eq!(calc.operation.kind(), OperationKind::Combination);
+    assert_eq!(calc.references.len(), 2);
+    assert!(calc.references.iter().all(|r| r.x.is_some()));
+    assert!(calc.auto_recalc);
+    bench.session.undo().unwrap();
+    assert_eq!(columns(&bench), before);
+}
+
+/// #644: by default only the fit is written (the weighted references and the
+/// residuals are opt-in), as in the window.
+#[test]
+fn a_combination_writes_only_the_fit_by_default() {
+    let Some(bench) = combination_bench() else {
+        return;
+    };
+    run_raw(
+        &bench,
+        &format!("{COMBINATION_SETUP}\npyst.analysis.combination(mix, s1, x, reference_x=x)"),
+    );
+    let keys: Vec<String> = outputs(&bench).into_iter().map(|o| o.0).collect();
+    assert_eq!(keys, ["fit"]);
+}
+
+/// #644: `non_negative` clamps a negative weight to 0 and gives it no error;
+/// without it the weight is free (and negative). Witness: ignoring the flag.
+#[test]
+fn non_negative_holds_a_negative_weight_at_zero_without_an_error() {
+    let Some(bench) = combination_bench() else {
+        return;
+    };
+    run_raw(
+        &bench,
+        &format!(
+            "{COMBINATION_SETUP}
+free = pyst.analysis.combination(neg, [s1, s2], x, reference_x=x)
+assert abs(free['values']['param.w2'] + 1.0) < 1e-6, free['values']
+held = pyst.analysis.combination(neg, [s1, s2], x, reference_x=x, non_negative=True)
+assert held['values']['param.w2'] == 0.0, held['values']
+assert 'param.w2' not in held['errors'], held['errors']
+assert 'param.w1' in held['errors'], held['errors']
+"
+        ),
+    );
+}
+
+/// #644: no reference, more than 8, a reference picked twice or an analysed
+/// column among them raise `InvalidValueError`, like the other methods, and
+/// write nothing (the count is refused in the call and again by the core
+/// validation: one layer alone is not a witness).
+#[test]
+fn a_combination_refuses_a_bad_list_of_references_and_writes_nothing() {
+    let Some(bench) = combination_bench() else {
+        return;
+    };
+    let before = columns(&bench);
+    for bad in [
+        "pyst.analysis.combination(mix, [], x)",
+        "pyst.analysis.combination(mix, [s1] * 9, x)",
+        "pyst.analysis.combination(mix, [s1, s1], x)",
+        "pyst.analysis.combination(mix, [mix, s1], x)",
+        "pyst.analysis.combination(mix, [s1, s2], x, reference_x=[x2])",
+    ] {
+        run_raw(
+            &bench,
+            &format!(
+                "{COMBINATION_SETUP}
+try:
+    {bad}
+except pyst.InvalidValueError:
+    pass
+else:
+    raise AssertionError('call accepted')
+"
+            ),
+        );
+    }
+    assert_eq!(columns(&bench), before);
+    assert!(bench
+        .session
+        .snapshot()
+        .unwrap()
+        .tree
+        .calculations()
+        .is_empty());
+    run_raw(
+        &bench,
+        "import pyst\nassert pyst.analysis.readiness('combination')['ready'] is True",
+    );
+}

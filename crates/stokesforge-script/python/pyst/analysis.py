@@ -13,6 +13,8 @@
                         fit_range=None, residuals=False, peak_columns=True, sum_column=True)
     pyst.analysis.reconvolve(y, response, x=None, response_x=None, *, components=1, shift=0.0, ...)
     pyst.analysis.deconvolve(y, response, x=None, response_x=None, *, method='richardson-lucy', ...)
+    pyst.analysis.combination(y, references, x=None, reference_x=None, *, non_negative=False,
+                              fit_range=None, residuals=False, reference_columns=False, sigma=None)
 
     pyst.analysis.readiness(kind, **options)   # what is missing before a calculation, without writing anything
 
@@ -112,6 +114,47 @@ def baseline(
             "keep_baseline": keep_baseline,
             "auto_recalc": auto_recalc,
             "replace_original": replace_original,
+        },
+    )
+
+
+def combination(
+    y,
+    references,
+    x=None,
+    reference_x=None,
+    *,
+    non_negative=False,
+    fit_range=None,
+    residuals=False,
+    reference_columns=False,
+    sigma=None,
+    keep_results=False,
+    auto_recalc=True,
+):
+    """Linear Combination Fit: ``y`` fitted as ``w1*S1 + ... + wN*SN``, the weights
+    being fitted, ``references`` the 1 to 8 distinct reference columns (a handle or
+    a list of handles), no background term. ``reference_x`` is one X handle per
+    reference (``None`` entries mean the row numbers, as elsewhere) or a single one for all; a reference is
+    interpolated on the X of ``y`` and the points outside it are left out and
+    counted. ``non_negative`` holds every weight at 0 or above (a weight held at 0
+    has no error). ``fit_range`` limits the fit, ``residuals`` writes the residuals,
+    ``reference_columns`` one column per weighted reference (``reference.N``), and
+    ``sigma`` weights. The values are ``param.w1`` ... ``param.wN`` (``errors``
+    holds their uncertainties) and the statistics."""
+    return _run(
+        "combination",
+        {
+            "y": y,
+            "references": references,
+            "x": x,
+            "reference_x": reference_x,
+            "non_negative": non_negative,
+            "fit_range": fit_range,
+            "residuals": residuals,
+            "reference_columns": reference_columns,
+            "sigma": sigma,
+            "auto_recalc": auto_recalc,
         },
     )
 
@@ -296,7 +339,7 @@ def readiness(kind, **options):
     ``kind``: ``"baseline"``, ``"integrate"``, ``"fit"`` (with the same options as the
     function of the same name: ``method``, ``points``, ``zones``, ``ranges``,
     ``model``..., a ``nan`` point or zone meaning "not set yet"), or ``"correct"``,
-    ``"smooth"``, ``"peaks"``, ``"reconvolve"``, ``"deconvolve"`` (no options, always
+    ``"smooth"``, ``"peaks"``, ``"reconvolve"``, ``"deconvolve"``, ``"combination"`` (no options, always
     ready). Returns a dict ``ready`` (bool), ``reason`` (``None``, ``"needs_points"``,
     ``"needs_zone"``, ``"bad_expression"``, ``"no_parameter"`` or ``"invalid"``) and
     ``message`` (English, ``None`` if ready); ``needs_points`` adds ``needed`` and

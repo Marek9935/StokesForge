@@ -12,7 +12,8 @@
 //!
 //! `analysis.baseline`, `analysis.correct`, `analysis.smooth`,
 //! `analysis.integrate`, `analysis.fit`, `analysis.peaks`,
-//! `analysis.reconvolve`, `analysis.deconvolve` and `analysis.readiness`
+//! `analysis.reconvolve`, `analysis.deconvolve`, `analysis.combination` and
+//! `analysis.readiness`
 //! ([`OPS`]). The arguments are a JSON object with the names of the Python
 //! parameters; the stub (`python/pyst/analysis.py`) encodes every value:
 //!
@@ -65,15 +66,15 @@ use stokesforge_analysis::deconv::{DirectMethod, ReconvSpec};
 use stokesforge_analysis::fit::{FitSpec, ParamSetting};
 use stokesforge_analysis::integrate::{IntegrateSpec, Under};
 use stokesforge_analysis::model::Model;
-use stokesforge_analysis::ops::{AutoDetect, Operation, Readiness, Warning};
+use stokesforge_analysis::ops::{AutoDetect, Operation, Readiness, Warning, MAX_REFERENCES};
 use stokesforge_analysis::peaks::{PeakBackground, PeakSeed, PeakShape, PeaksSpec};
 use stokesforge_analysis::smooth::{SmoothMethod, SmoothSpec, SmoothWindow};
 use stokesforge_analysis::AnalysisError;
 use stokesforge_commands::Command;
 use stokesforge_core::{
-    compute, family_english, output_unit, wants_output, AuxRef, Calculation, CalculationDraft,
-    ColumnMeta, Computed, NodeId, OutputChoice, OutputDraft, OutputName, SeriesRef, SeriesResult,
-    Tree,
+    compute, family_english, output_unit, validate_references, wants_output, AuxRef, Calculation,
+    CalculationDraft, ColumnMeta, Computed, NodeId, OutputChoice, OutputDraft, OutputName,
+    SeriesRef, SeriesResult, Tree,
 };
 
 use super::dispatch::{Answer, Refusal};
@@ -90,6 +91,7 @@ pub(crate) const OPS: &[&str] = &[
     "analysis.peaks",
     "analysis.reconvolve",
     "analysis.deconvolve",
+    "analysis.combination",
     "analysis.readiness",
 ];
 
@@ -141,6 +143,7 @@ fn draft(
     series: &[SeriesRef],
     op: Operation,
     aux: Option<AuxRef>,
+    references: Vec<AuxRef>,
     computed: Computed,
     auto_recalc: bool,
     peaks: OutputChoice,
@@ -170,7 +173,7 @@ fn draft(
         operation: op,
         series: series.to_vec(),
         aux,
-        references: Vec::new(),
+        references,
         outputs,
         results: computed.results,
         auto_recalc,
@@ -196,6 +199,8 @@ pub(crate) struct Inputs {
     pub(crate) x: Vec<Option<Raw>>,
     pub(crate) sigma: Vec<Option<Raw>>,
     pub(crate) aux: Option<(Raw, Option<Raw>)>,
+    /// The reference columns of a linear combination, each with its own X.
+    pub(crate) references: Vec<(Raw, Option<Raw>)>,
 }
 
 /// One or several handles, and whether it was a list.
@@ -209,6 +214,7 @@ impl Inputs {
         x: Option<HandleList>,
         sigma: Option<HandleList>,
         aux: Option<(Raw, Option<Raw>)>,
+        references: Vec<(Raw, Option<Raw>)>,
     ) -> Result<Self, HostError> {
         let (y, batch) = y;
         let spread = |name: &str, arg: Option<HandleList>| -> Result<Vec<Option<Raw>>, HostError> {
@@ -232,6 +238,7 @@ impl Inputs {
             x,
             sigma,
             aux,
+            references,
         })
     }
 
@@ -243,6 +250,11 @@ impl Inputs {
             .chain(self.sigma.iter().flatten().copied())
             .chain(
                 self.aux
+                    .iter()
+                    .flat_map(|(y, x)| std::iter::once(*y).chain(*x)),
+            )
+            .chain(
+                self.references
                     .iter()
                     .flat_map(|(y, x)| std::iter::once(*y).chain(*x)),
             )
@@ -288,7 +300,7 @@ pub(crate) type Recorded = (Arc<Calculation>, Vec<SeriesResult>, u64);
 /// (`"peak.2"` for the second peak).
 pub(crate) fn output_key(key: &str, index: Option<usize>) -> String {
     match index {
-        Some(i) if key == "peak" => format!("peak.{i}"),
+        Some(i) if key == "peak" || key == "reference" => format!("{key}.{i}"),
         _ => key.to_string(),
     }
 }
@@ -327,12 +339,22 @@ pub(crate) fn run_operation(
             x: x.map(|h| h.0),
             y: y.0,
         });
-        let computed = compute(&snapshot.tree, &op, &series, aux.as_ref(), &[])
+        let references: Vec<AuxRef> = inputs
+            .references
+            .iter()
+            .map(|(y, x)| AuxRef {
+                x: x.map(|h| h.0),
+                y: y.0,
+            })
+            .collect();
+        validate_references(&op, &series, aux.as_ref(), &references)
             .map_err(|e| HostError::InvalidValue(e.to_string()))?;
-        Ok::<_, HostError>((series, aux, computed))
+        let computed = compute(&snapshot.tree, &op, &series, aux.as_ref(), &references)
+            .map_err(|e| HostError::InvalidValue(e.to_string()))?;
+        Ok::<_, HostError>((series, aux, references, computed))
     };
     let snapshot = session.snapshot().map_err(HostError::from_session)?;
-    let (mut series, mut aux, mut computed) = prepare(&snapshot)?;
+    let (mut series, mut aux, mut references, mut computed) = prepare(&snapshot)?;
     let mut tree = snapshot.tree.clone();
     // The earlier calculations: ours is the one added to them, even if
     // another client creates one at the same moment.
@@ -340,7 +362,7 @@ pub(crate) fn run_operation(
     if context.begin_write()? {
         // The group has just opened: read again to validate the epoch.
         let snapshot = session.snapshot().map_err(HostError::from_session)?;
-        (series, aux, computed) = prepare(&snapshot)?;
+        (series, aux, references, computed) = prepare(&snapshot)?;
         tree = snapshot.tree.clone();
         known = snapshot.tree.calculations().keys().copied().collect();
     }
@@ -350,6 +372,7 @@ pub(crate) fn run_operation(
         &series,
         op.clone(),
         aux,
+        references,
         computed,
         auto_recalc,
         peaks,
@@ -749,6 +772,20 @@ pub(crate) fn deconvolve_operation(
     Ok(Operation::DirectDeconvolution { method, shift })
 }
 
+/// The "linear combination" operation (#644). The references are not part of
+/// it: the call carries them (1 to [`MAX_REFERENCES`], checked by the caller).
+pub(crate) fn combination_operation(
+    non_negative: bool,
+    fit_range: Option<(f64, f64)>,
+    residuals: bool,
+) -> Result<Operation, HostError> {
+    Ok(Operation::Combination {
+        non_negative,
+        range: finite_range("fit_range", fit_range)?,
+        residuals,
+    })
+}
+
 /// What `readiness` says of an operation.
 pub(crate) struct ReadinessReport {
     /// `needs_points`: `(needed, have)`.
@@ -791,7 +828,7 @@ pub(crate) fn readiness_report(operation: &Operation) -> ReadinessReport {
 pub(crate) fn unknown_kind(kind: &str) -> HostError {
     invalid(format!(
         "unknown analysis \"{kind}\": use \"baseline\", \"correct\", \"smooth\", \
-         \"integrate\", \"fit\", \"peaks\", \"reconvolve\" or \"deconvolve\""
+         \"integrate\", \"fit\", \"peaks\", \"reconvolve\", \"deconvolve\" or \"combination\""
     ))
 }
 
@@ -981,6 +1018,63 @@ fn y_handles(args: &mut Args<'_>) -> Result<HandleList, HostError> {
         .ok_or_else(|| invalid("y must be a handle or a list of handles"))
 }
 
+/// The `references` of a linear combination: a list of 1 to
+/// [`MAX_REFERENCES`] handles (a single handle is a list of one).
+fn reference_handles(args: &mut Args<'_>) -> Result<Vec<(Raw, Option<Raw>)>, HostError> {
+    let (list, _) = args
+        .handles("references")?
+        .ok_or_else(|| invalid("references must be a handle or a list of handles"))?;
+    if list.len() > MAX_REFERENCES {
+        return Err(invalid(format!(
+            "references holds {} handles: a linear combination takes 1 to {MAX_REFERENCES}",
+            list.len()
+        )));
+    }
+    Ok(list.into_iter().map(|y| (y, None)).collect())
+}
+
+/// Adds the `reference_x` handles (one per reference, `None` for the row
+/// numbers 1, 2, 3... as for the other calls, or a single handle for all).
+fn reference_handles_x(
+    args: &mut Args<'_>,
+    references: Vec<(Raw, Option<Raw>)>,
+) -> Result<Vec<(Raw, Option<Raw>)>, HostError> {
+    let Some(value) = args.map.get("reference_x") else {
+        args.seen.push("reference_x".to_string());
+        return Ok(references);
+    };
+    args.seen.push("reference_x".to_string());
+    let xs: Vec<Option<Raw>> = match value {
+        Value::Null => return Ok(references),
+        Value::Array(items) => items
+            .iter()
+            .map(|item| match item {
+                Value::Null => Ok(None),
+                other => raw_handle(other)
+                    .map(Some)
+                    .ok_or_else(|| invalid("reference_x must hold only handles or None")),
+            })
+            .collect::<Result<_, _>>()?,
+        other => {
+            let one = raw_handle(other)
+                .ok_or_else(|| invalid("reference_x must be a handle or a list of handles"))?;
+            vec![Some(one); references.len()]
+        }
+    };
+    if xs.len() != references.len() {
+        return Err(invalid(format!(
+            "reference_x has {} entries but references has {}: give one per reference",
+            xs.len(),
+            references.len()
+        )));
+    }
+    Ok(references
+        .into_iter()
+        .zip(xs)
+        .map(|((y, _), x)| (y, x))
+        .collect())
+}
+
 /// The inputs of a call: `y`, `x`, optionally `sigma` and a reference.
 fn inputs(
     args: &mut Args<'_>,
@@ -999,7 +1093,7 @@ fn inputs(
     };
     let x = args.handles("x")?;
     let sigma = if sigma { args.handles("sigma")? } else { None };
-    Inputs::assemble(y, x, sigma, aux)
+    Inputs::assemble(y, x, sigma, aux, Vec::new())
 }
 
 // -- the answers -----------------------------------------------------------------
@@ -1239,6 +1333,25 @@ pub(crate) fn serve(context: &ScriptContext, op: &str, args: &Value) -> Result<A
                 OutputChoice::default(),
             )
         }
+        "analysis.combination" => {
+            let operation = combination_operation(
+                args.flag("non_negative", false)?,
+                args.opt("fit_range", pair)?,
+                args.flag("residuals", false)?,
+            )?;
+            let y = y_handles(args)?;
+            let references = reference_handles(args)?;
+            let x = args.handles("x")?;
+            let sigma = args.handles("sigma")?;
+            let mut inputs = Inputs::assemble(y, x, sigma, None, references)?;
+            inputs.references = reference_handles_x(args, inputs.references)?;
+            let auto_recalc = args.flag("auto_recalc", true)?;
+            let choice = OutputChoice {
+                reference_columns: args.flag("reference_columns", false)?,
+                ..OutputChoice::default()
+            };
+            record(context, operation, &inputs, auto_recalc, false, choice)
+        }
         "analysis.readiness" => Ok(answer(readiness(args)?)),
         other => Err(Refusal::runtime(format!(
             "the host has no operation named {other:?}"
@@ -1324,7 +1437,7 @@ fn readiness(args: &mut Args<'_>) -> Result<Value, HostError> {
                 .map_err(|_| option_type("residuals"))?,
             true,
         )?,
-        "correct" | "smooth" | "peaks" | "reconvolve" | "deconvolve" => {
+        "correct" | "smooth" | "peaks" | "reconvolve" | "deconvolve" | "combination" => {
             options.expect_empty()?;
             return Ok(json!({ "ready": true, "reason": null, "message": null }));
         }
