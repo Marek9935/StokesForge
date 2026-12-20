@@ -1580,8 +1580,21 @@ interpreter the user picked.
    `cache/environments-v2`, so sizes and deletions need no uv. **Remove
    Unused** deletes the environments that are neither a default one (console,
    CLI, file without a block) nor used by a known file that exists (an open
-   extension's file is known), then runs `uv cache prune` in the same isolated
-   environment. It asks nothing: the environments are derived data, set up
+   extension's file is known), then empties the **download buckets** of uv's
+   cache (`inventory::prune_download_cache`, #650): `wheels-*`, `sdists-*`,
+   `built-wheels-*`, `builds-*`, `git-*`, `python-*`, then the unpacked
+   `archive-*` one by one, last. It is **not** `uv cache prune`, which also
+   deletes every cached environment (`environments-*`): the default one, the
+   console's, the open extensions'. On Windows a running `python.exe` holds some
+   of their files, so the prune stopped halfway and left a hollow default
+   environment (the packages "could not be installed" until the next start).
+   The environments, `interpreter-*`, `simple-*` and uv's own files are never
+   touched; the files of an environment are hard links to `archive-*`, so
+   dropping an archive does not break it. The clean-up takes uv's own lock
+   (`cache/.lock`) without waiting (a uv that is building makes it skip), goes
+   on after an error and only notes in the log what it left (a file a running
+   Python holds open); the list of buckets is that of the pinned uv, to check
+   at every uv update. It asks nothing: the environments are derived data, set up
    again when an extension needs them, and the line above the button says what
    goes. **The 30-day rule:** `environments.json` in the Python data folder
    records, per environment id, the extension files that used it and when each

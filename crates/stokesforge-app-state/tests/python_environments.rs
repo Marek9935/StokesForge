@@ -175,6 +175,10 @@ fn remove_unused_deletes_only_the_unused_environments_then_prunes() {
     build(&fx.root, &default, 1 << 19);
     build(&fx.root, &id_of(SIX), 1 << 19);
     build(&fx.root, &id_of(OTHER), (2 << 20) - 100_000);
+    for bucket in ["wheels-v8", "interpreter-v6"] {
+        std::fs::create_dir_all(fx.root.join("cache").join(bucket)).unwrap();
+        std::fs::write(fx.root.join("cache").join(bucket).join("data"), "x").unwrap();
+    }
     let tab = fx.look();
     assert_eq!(tab.unused.as_deref(), Some("Unused: 1 environment, 2 MB"));
     assert_eq!(tab.remove_disabled, None);
@@ -190,7 +194,11 @@ fn remove_unused_deletes_only_the_unused_environments_then_prunes() {
     let mut expected = vec![default, id_of(SIX)];
     expected.sort();
     assert_eq!(left, expected);
-    assert!(fx.calls().contains("cache prune"), "{}", fx.calls());
+    // No `uv cache prune` (#650): it deletes every cached environment, the
+    // default one and the console's included. The download buckets go instead.
+    assert!(!fx.calls().contains("prune"), "{}", fx.calls());
+    assert!(!fx.root.join("cache/wheels-v8").exists());
+    assert!(fx.root.join("cache/interpreter-v6").exists());
     let tab = fx.state.python_tab();
     assert_eq!(
         tab.status.as_deref(),
@@ -293,7 +301,7 @@ fn the_startup_sweep_forgets_the_environment_of_a_file_absent_for_thirty_days() 
     fx.state.start_python_sweep();
     fx.settle();
     assert_eq!(inventory::installed_ids(&fx.root), vec![recent]);
-    assert!(fx.calls().contains("cache prune"));
+    assert!(!fx.calls().contains("prune"), "{}", fx.calls());
     fx.finish();
 }
 
@@ -318,4 +326,24 @@ fn the_sweep_keeps_the_environment_of_a_file_that_is_there() {
 fn the_texts_exist_in_both_languages() {
     let _language = i18n::test_language(Language::English);
     assert_eq!(tr!("preferences-python"), "Python");
+}
+
+/// Witness (#650): the start-up sweep answered with its own inventory, taken
+/// before any extension was known, and the tab showed it (empty) as final until
+/// the first look ended. After a sweep the tab still says it is looking.
+#[test]
+fn the_tab_is_looking_after_the_sweep_until_its_own_look_ends() {
+    let mut fx = fixture();
+    fx.state.start_python_sweep();
+    fx.settle();
+    fx.extension("six.py", SIX);
+    fx.state
+        .dispatch(Action::PythonEnvironments(PythonJob::Look));
+    assert!(fx.state.python_tab().looking, "no stale inventory shown");
+    fx.settle();
+    fx.settle();
+    let tab = fx.state.python_tab();
+    assert!(!tab.looking);
+    assert_eq!(tab.rows.len(), 1);
+    fx.finish();
 }
