@@ -732,9 +732,15 @@ fn record_calculation(
     )
     .with_context(|| format!("calculation of {}", dataset.name))?;
     let kind = dataset.operation.kind();
+    let is_combination = matches!(dataset.operation, Operation::Combination { .. });
     let outputs = computed
         .columns
         .iter()
+        // A combination writes the fitted curve only, as the dialog does by
+        // default; the weighted references are an opt-in column.
+        .filter(|c| {
+            !(matches!(dataset.operation, Operation::Combination { .. }) && c.key == "reference")
+        })
         .map(|c| OutputDraft {
             series: c.series,
             key: c.key.clone(),
@@ -751,7 +757,13 @@ fn record_calculation(
         .collect();
     project
         .add_calculation(CalculationDraft {
-            destination: None,
+            // The fit of a combination goes after the references, so the
+            // inputs keep their place (B, then the reference pairs, then G).
+            destination: if is_combination {
+                project.tree().parent(columns.y).ok().flatten()
+            } else {
+                None
+            },
             operation: dataset.operation.clone(),
             series,
             aux: columns.reference.clone(),

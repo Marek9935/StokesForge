@@ -107,8 +107,9 @@ fn values_panel(
     tree: &stokesforge_core::Tree,
     actions: &mut Vec<Action>,
 ) {
-    // RAW-SCROLL(#347): results zone of fixed height (VALUES_HEIGHT)
-    egui::ScrollArea::vertical()
+    // RAW-SCROLL(#347): results zone of fixed height (VALUES_HEIGHT); both ways,
+    // a long reference label would push the ± column out of the pane (#644)
+    egui::ScrollArea::both()
         .id_salt("stokesforge_analysis_values")
         .max_height(values_height())
         .auto_shrink([false, true])
