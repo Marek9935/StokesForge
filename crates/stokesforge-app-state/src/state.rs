@@ -158,6 +158,13 @@ pub use origin_import::{
 };
 pub use stokesforge_importer::{OriginColumnKey, OriginWhere};
 
+/// What a graph sent to Word or PowerPoint (Copy Graph, the embedded object)
+/// asks of the export: the invisible hit rectangle behind a graph without a
+/// background colour, so that the picture is selected by a click anywhere
+/// (#646). Only the EMF of the embedded object takes it; an SVG never does.
+pub(crate) const OFFICE_EXPORT: stokesforge_render_svg::ExportOptions =
+    stokesforge_render_svg::ExportOptions { hit_area: true };
+
 /// How long a command waits for the formula recalculation it started to
 /// finish before handing control back to the interface (#239): a recalculation
 /// shorter than that stays invisible and synchronous.
@@ -10593,8 +10600,14 @@ impl AppState {
         let formats: Vec<ExportFormat> = wanted.iter().map(|(_, format)| *format).collect();
         let choice = stokesforge_render_svg::FontChoice::default();
         let size = stokesforge_render_svg::figure_size(spec, &measurer, &choice);
-        let results = match stokesforge_render_svg::export_bytes_many_with_texts(
-            &plot, size, &measurer, &choice, &formats, &texts,
+        let results = match stokesforge_render_svg::export_bytes_many_with_options(
+            &plot,
+            size,
+            &measurer,
+            &choice,
+            &formats,
+            &texts,
+            OFFICE_EXPORT,
         ) {
             Ok(results) => results,
             Err(err) => {
@@ -10735,13 +10748,14 @@ impl AppState {
         let measurer = stokesforge_render_svg::SvgTextMeasurer::default();
         let choice = stokesforge_render_svg::FontChoice::default();
         let size = stokesforge_render_svg::figure_size(spec, &measurer, &choice);
-        let picture = match stokesforge_render_svg::export_bytes_many_with_texts(
+        let picture = match stokesforge_render_svg::export_bytes_many_with_options(
             &plot,
             size,
             &measurer,
             &choice,
             &[ExportFormat::Emf],
             &texts,
+            OFFICE_EXPORT,
         ) {
             Ok(mut done) => done
                 .pop()
