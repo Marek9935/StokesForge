@@ -719,6 +719,11 @@ layer of the cell that occupies this side wins (`CellPlan::mirror_top` /
 `mirror_right`). `AxisSpec::tick_labels` false keeps the line and the tick marks without
 the numbers (empty formatter); the tick area of a mirror without labels
 is only `BARE_LABEL_AREA`. Test: `stokesforge-render-svg/tests/mirrors.rs`.
+The Light and Dark themes (#649) are a closed frame whose mirrors have no
+tick marks either (`ticks` and `minor_ticks` false): plain lines. A series
+attached to the right axis makes that axis real: `PanelSpec::set_series_axis`
+and a theme's Axes part give it `tick_labels` and `ticks` back
+(`give_right_axis_its_numbers`).
 
 **Tick marks and tick direction (#344).** `AxisSpec::ticks` (plotted tick marks) and
 `AxisSpec::tick_direction` (`TickDirection`: `Out` default, `In`, `Both`)

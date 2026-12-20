@@ -37,7 +37,7 @@ use super::AppState;
 use crate::themes::{
     default_save_parts, part_changes, part_same, same_content, software_name, variant_look_name,
     variant_name, GraphThemeLink, RenameThemeWindow, SaveSummary, SaveThemeWindow, ThemeGroup,
-    ThemeItem, ThemeKey, ThemeWindow, VISIBLE_SOFTWARE,
+    ThemeItem, ThemeKey, ThemeWindow,
 };
 use crate::tr;
 use crate::user_themes::{ThemeRef, UserThemeError};
@@ -72,15 +72,11 @@ enum FileCopy {
     Missing,
 }
 
-/// The name a software theme takes in a file: the catalogue's, except Slides
-/// (the catalogue calls it Presentation).
+/// The name a software theme takes in a file: the catalogue's English one.
 fn software_file_name(index: usize) -> String {
-    match index {
-        4 => "Slides".to_string(),
-        _ => crate::builtin_themes::NAMES
-            .get(index)
-            .map_or_else(String::new, |name| (*name).to_string()),
-    }
+    crate::builtin_themes::NAMES
+        .get(index)
+        .map_or_else(String::new, |name| (*name).to_string())
 }
 
 impl AppState {
@@ -237,8 +233,8 @@ impl AppState {
     }
 
     /// Every theme the interface lists, by group: the file's, then the user's
-    /// (library order, edited software themes after), then Light, Dark and
-    /// Slides as shipped. The six other built-ins are not listed.
+    /// (library order, edited software themes after), then the software themes
+    /// as shipped, in catalogue order (Light, Dark, Article, Slides, Slides Dark).
     pub fn theme_items(&self) -> Vec<ThemeItem> {
         let default = self.default_theme_key();
         let default_theme = default.and_then(|key| self.theme_by_key(key));
@@ -289,7 +285,7 @@ impl AppState {
                 ));
             }
         }
-        for index in VISIBLE_SOFTWARE {
+        for index in 0..crate::builtin_themes::COUNT {
             let Some(theme) = self.user_themes.software(index) else {
                 continue;
             };

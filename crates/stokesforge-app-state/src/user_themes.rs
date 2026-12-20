@@ -44,7 +44,7 @@
 //! The catalogue is [`crate::builtin_themes`]: Light and Dark (colour-only,
 //! form 514-4 V4) then seven full-style themes (#544). Editing one stores an
 //! **override** ([`UserThemes::set_builtin_from_graph`]), keyed in the file by the
-//! built-in's stable key (`light`, `dark`, `publication`, ...);
+//! built-in's stable key (`light`, `dark`, `article`, ...);
 //! [`UserThemes::reset_builtin`] removes it, and the theme then equals the
 //! original again. A file written before #544 holds only the `light` and
 //! `dark` keys and reads unchanged. [`ThemeEntry::modified`] tells the
@@ -82,7 +82,7 @@ pub const PINNED_BUILTINS: usize = 2;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ThemeRef {
     /// A built-in, by its index in the catalogue
-    /// ([`crate::builtin_themes::KEYS`]: Light `0`, Dark `1`, then the others).
+    /// ([`crate::builtin_themes::KEYS`]: Light `0`, Dark `1`, then Article, Slides, Slides Dark).
     Builtin(usize),
     /// A theme of the user's library, by stable id.
     User(u64),
@@ -786,15 +786,12 @@ mod tests {
         library.record_use(&ThemeRef::project("mine")).expect("use");
         library.record_use(&ThemeRef::project("mine")).expect("use");
         library
-            .record_use(&ThemeRef::Builtin(5))
+            .record_use(&ThemeRef::Builtin(4))
             .expect("use a new built-in");
         let ranked = order(&library);
+        assert_eq!(ranked[..5], ["Light", "Dark", "Mine", "Slides Dark", "B"]);
         assert_eq!(
-            ranked[..5],
-            ["Light", "Dark", "Mine", "Fit + Residuals", "B"]
-        );
-        assert_eq!(
-            ranked[5], "Publication",
+            ranked[5], "Article",
             "a tie keeps built-ins before user themes"
         );
         library.delete(b).expect("delete");
@@ -843,7 +840,7 @@ mod tests {
     fn theme_keys_round_trip() {
         for reference in [
             ThemeRef::Builtin(1),
-            ThemeRef::Builtin(5),
+            ThemeRef::Builtin(4),
             ThemeRef::User(12),
             ThemeRef::project("Fig A"),
         ] {
@@ -923,6 +920,41 @@ mod tests {
         assert_eq!(reread.builtin(1).expect("dark").style.background, "#222222");
         assert_eq!(reread.uses_of(&ThemeRef::Builtin(1)), 1);
         assert!((2..builtin_themes::COUNT).all(|index| !reread.is_modified(index)));
+    }
+
+    /// #649: a `themes.json` written when Publication & co existed still
+    /// loads; the removed keys are dropped silently and the other overrides
+    /// and use counts stay. Witness: a loader that fails on an unknown key (or
+    /// keeps its count) fails.
+    #[test]
+    fn a_file_naming_the_removed_built_ins_loads_and_keeps_the_rest() {
+        let (_dir, path) = temp();
+        let mut library = UserThemes::load_from(Some(path.clone()));
+        library
+            .set_builtin_from_graph(1, &styled("#222222"))
+            .expect("edit dark");
+        library.record_use(&ThemeRef::Builtin(1)).expect("use");
+        let text = std::fs::read_to_string(&path).expect("file");
+        let mut json: serde_json::Value = serde_json::from_str(&text).expect("json");
+        let dark = json["overrides"]["dark"].clone();
+        for key in ["publication", "publication-wide", "kinetics", "color-map"] {
+            json["overrides"][key] = dark.clone();
+            json["uses"][format!("builtin:{key}")] = 7.into();
+        }
+        json["uses"]["builtin:fit-residuals"] = 3.into();
+        std::fs::write(&path, json.to_string()).expect("write");
+        let reread = UserThemes::load_from(Some(path));
+        assert!(reread.is_modified(1));
+        assert_eq!(reread.builtin(1).expect("dark").style.background, "#222222");
+        assert_eq!(reread.uses_of(&ThemeRef::Builtin(1)), 1);
+        assert!((0..builtin_themes::COUNT)
+            .filter(|index| *index != 1)
+            .all(|index| !reread.is_modified(index)));
+        assert!(ThemeRef::from_key("builtin:publication").is_none());
+        assert!(!reread
+            .ranked(&[])
+            .iter()
+            .any(|entry| entry.theme.name.contains("Publication")));
     }
 
     #[test]

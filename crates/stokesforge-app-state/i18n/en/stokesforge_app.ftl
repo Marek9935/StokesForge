@@ -1312,13 +1312,9 @@ curve-color-by-bar = The color comes from the color bar of this layer. Take the 
 
 plot-theme-light = Light
 plot-theme-dark = Dark
-plot-theme-publication = Publication
-plot-theme-publication-wide = Publication Wide
-plot-theme-presentation = Presentation
-plot-theme-fit-residuals = Fit + Residuals
-plot-theme-kinetics = Kinetics
-plot-theme-side-by-side = Side by Side
-plot-theme-color-map = Color Map
+plot-theme-article = Article
+plot-theme-presentation = Slides
+plot-theme-presentation-dark = Slides Dark
 
 # Memo of the Typst syntax, under every title field
 
@@ -3438,7 +3434,6 @@ themes-parts-none = nothing
 themes-group-file = In this file
 themes-group-user = User
 themes-group-default = Default
-theme-software-slides = Slides
 themes-replace-question = Replace “{ $name }”? Only these parts change: { $parts }
 status-theme-applied = Theme “{ $name }” applied
 status-theme-default-set = Theme “{ $name }” is now the theme of new graphs

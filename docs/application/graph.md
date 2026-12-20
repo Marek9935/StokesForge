@@ -807,8 +807,8 @@ the theme's own layout). **Themes are lists of parts (#635)**: Colours, Fonts,
 Axes, Legend, Curves, Size (`ThemePart`, `GraphTheme::parts`). The families
 engine above is what each part copies (`ThemePart::families`), except Colours,
 which is one gate, `PlotSpec::apply_theme_parts`: every non-curve colour with
-Colours, none without. Light, Dark and Slides (the catalogue's Presentation)
-are complete themes setting Colours, Fonts, Axes and Legend; a theme without
+Colours, none without. The software themes (Light, Dark, Slides, Slides Dark)
+are complete themes setting Colours, Fonts, Axes and Legend (Slides add Size); a theme without
 Curves keeps the curves, the automatic ones follow the background's palette
 (`DARK_PALETTE`) and the ones a theme gave return to automatic
 (`CurveColorSource`: Automatic, FromTheme, Picked; every gesture that writes a
@@ -825,20 +825,30 @@ theme an older graph equals is derived, never stored
 `stokesforge_app_state::builtin_themes` is the catalogue, in this fixed order
 (the index is `ThemeRef::Builtin`, the key is the stable identity in
 `user_themes.json`, the displayed name is the catalog key `plot-theme-<key>`):
-Light (`light`) and Dark (`dark`), complete software themes (#635); then seven
-themes, each built with the ordinary constructors and passed through
-`GraphTheme::capture` (so it holds no data): **Publication** (`publication`: one
-layer, plot area 8.5 cm wide, closed frame, ticks inside, black and greys,
-text scale 60 %, every text on Auto), **Publication Wide** (`publication-wide`: 17 cm), **Presentation**
-(`presentation`: text scale 150 %, texts on Auto, 3 pt lines), **Fit + Residuals** (`fit-residuals`:
-two stacked layers, plot area heights 3:1, X numbers and title only under the
-bottom layer, data as red points and the fit as a line, residuals as points),
-**Kinetics** (`kinetics`: a group on the Viridis gradient, colour bar on the
-right), **Side by Side** (`side-by-side`: two equal layers in one row) and
-**Color Map** (`color-map`: a group on the Plasma gradient, colour bar, no
-legend). **No built-in has a grid.** What a theme cannot express: the dashed
-zero line of the residuals (a line at `y = 0` is a data object; a theme holds
-none), so the bottom layer carries the points only. Every built-in is editable
+Light (`light`), Dark (`dark`), Article (`article`), Slides
+(`presentation`) and Slides Dark (`presentation-dark`), each built with the
+ordinary constructors and passed through `GraphTheme::capture` (so it holds no
+data). **Light and Dark have a closed frame (#649)**: the top and right axes
+are mirrors drawn as plain continuous lines, with no tick marks (major or
+minor), no numbers and no title (`PanelSpec::set_frame_closed`, then the
+mirrors' ticks off; `set_frame_closed` itself still copies the ticks, the hand
+gesture keeps that), and so is every new graph. They set Colours, Fonts, Axes
+and Legend. **Article** is Light closed in black and white and sets every part:
+plot area 8.5 x 6.4 cm (a journal column), text scale 60 %, nine curves (the
+style cycles solid, dash, dot and the colour among black, dark grey `#555555`
+and light grey `#999999` shifts by one each block of three, so nine curves are
+distinct before the list repeats: apply cycles `theme.series[j % len]`).
+**Slides** stays open, sets the software parts and Size (plot area 20 x 11.2
+cm, 16:9; text scale 150 %, 3 pt lines); **Slides Dark** is its dark twin
+(`builtin_themes::SLIDES_PARTS`). A closed slide: close a Slides graph by hand
+and save it as a User theme. The six older built-ins of #514 (Publication,
+Publication Wide, Fit + Residuals, Kinetics, Side by Side, Color Map) were
+removed by #649: a script naming one gets the unknown-theme error, a
+`themes.json` that mentions one drops it silently, and a `.stf` keeps its own
+copy. A curve attached to the right axis of a closed frame keeps that axis's
+numbers: `PanelSpec::set_series_axis` and a theme's Axes part give the right
+axis its numbers and ticks back (`give_right_axis_its_numbers`). **No built-in
+has a grid.** Every built-in is editable
 (an override, `UserThemes::set_builtin_from_graph`) and comes back with Reset.
 Names of user and project themes are never translated; a user theme cannot take
 the English name of a built-in. Order in the picker (`UserThemes::ranked`):
@@ -860,8 +870,8 @@ and replaces the data layer by layer: 1, 2 or at least 3 ungrouped series give
 most 3 curves keep their gradient, name and colour bar segment (the segments of
 dropped groups go, and the bar with them when none is left); a layer without
 series gets one curve; axis ranges are automatic; annotations and shapes are
-dropped. A theme with no layer of its own (Light, Dark) is a fresh new graph
-in its colours with three Gaussians. The drawing is cached per theme and scaled whole by
+dropped. A theme with no curve of its own (Light, Dark, Slides, Slides Dark) is a fresh
+new graph in its colours with three Gaussians. The drawing is cached per theme and scaled whole by
 `stokesforge_render_egui::drawings` (`docs/rendering.md`).
 
 **Theme gestures and the Apply Theme window (#541, S4 of #514; tiles #543)**.

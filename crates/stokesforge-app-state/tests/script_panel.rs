@@ -523,7 +523,7 @@ fn the_themes_of_the_application_are_injected_before_every_run() {
     // A French name works whatever the language of the interface.
     run_and_wait(
         &mut state,
-        "pyst.apply_theme(g, 'Publication large')\npyst.apply_theme(g, 'Clair')\n",
+        "pyst.apply_theme(g, 'Diapositives sombres')\npyst.apply_theme(g, 'Clair')\n",
     );
     let output = state.script_output().unwrap();
     assert!(output.error.is_none(), "{:?}", output.error);
@@ -564,8 +564,8 @@ fn a_family_is_named_in_every_catalogue_language_in_the_application() {
         "t = pyst.resolve('[Book1]Sheet1!Time')\n\
          a = pyst.plot(t, name='ByName')\nb = pyst.plot(t, name='ByKey')\n\
          c = pyst.plot(t, name='Untouched')\n\
-         pyst.apply_theme(a, 'publication', families=['Courbes', 'Taille'])\n\
-         pyst.apply_theme(b, 'publication', families=['curves', 'size-and-page'])\n",
+         pyst.apply_theme(a, 'article', families=['Courbes', 'Taille'])\n\
+         pyst.apply_theme(b, 'article', families=['curves', 'size-and-page'])\n",
     );
     let output = state.script_output().unwrap();
     assert!(output.error.is_none(), "{:?}", output.error);

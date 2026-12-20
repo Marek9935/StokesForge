@@ -12,18 +12,14 @@
 //! - **User**: the themes of this machine ([`crate::user_themes`]), and the
 //!   software themes the user edited (marked *edited*; Restore original gives
 //!   the software's back).
-//! - **Default**: the software themes as shipped: Light, Dark and Slides. The
-//!   six other built-ins stay in the catalogue for scripts and are not listed
-//!   nor recognised (T1 of #635).
+//! - **Default**: the software themes as shipped, the whole catalogue in its
+//!   order: Light, Dark, Article, Slides, Slides Dark (#649; the six older
+//!   built-ins of #514 were removed).
 
 use stokesforge_core::NodeId;
 use stokesforge_plot::{GraphTheme, ThemePart, ThemeParts};
 
 use crate::tr;
-
-/// The software themes listed in the interface, by catalogue index: Light,
-/// Dark and Slides (the catalogue's Presentation).
-pub const VISIBLE_SOFTWARE: [usize; 3] = [0, 1, 4];
 
 /// A theme designated independently of where it is kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -48,7 +44,7 @@ pub enum ThemeGroup {
     File,
     /// The user's themes and the edited software themes.
     User,
-    /// Light, Dark and Slides as shipped.
+    /// Light, Dark, Article, Slides and Slides Dark as shipped.
     Default,
 }
 
@@ -150,10 +146,7 @@ pub fn variant_look_name(graph: &str) -> String {
 
 /// The name of the software theme `index` in the current language.
 pub fn software_name(index: usize) -> String {
-    match index {
-        4 => tr!("theme-software-slides"),
-        _ => crate::builtin_themes::display_name(index),
-    }
+    crate::builtin_themes::display_name(index)
 }
 
 /// True when two themes hold the same thing: the same parts and the same

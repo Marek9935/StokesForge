@@ -1311,13 +1311,9 @@ curve-color-by-bar = La couleur vient de la barre de couleurs de cette couche. R
 
 plot-theme-light = Clair
 plot-theme-dark = Sombre
-plot-theme-publication = Publication
-plot-theme-publication-wide = Publication large
-plot-theme-presentation = Présentation
-plot-theme-fit-residuals = Ajustement + résidus
-plot-theme-kinetics = Cinétique
-plot-theme-side-by-side = Côte à côte
-plot-theme-color-map = Carte de couleurs
+plot-theme-article = Article
+plot-theme-presentation = Diapositives
+plot-theme-presentation-dark = Diapositives sombres
 
 # Mémo de la syntaxe Typst, sous chaque champ de titre
 
@@ -3437,7 +3433,6 @@ themes-parts-none = rien
 themes-group-file = Dans ce fichier
 themes-group-user = Utilisateur
 themes-group-default = Par défaut
-theme-software-slides = Diapositives
 themes-replace-question = Remplacer « { $name } » ? Seules ces parties changent : { $parts }
 status-theme-applied = Thème « { $name } » appliqué
 status-theme-default-set = Le thème « { $name } » est maintenant celui des nouveaux graphiques

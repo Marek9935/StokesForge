@@ -1,6 +1,6 @@
 //! The built-in graph themes (#544, S7 of #514) as the application sees them.
 //!
-//! The catalogue itself (keys, English names, the nine constructors) lives in
+//! The catalogue itself (keys, English names, the constructors) lives in
 //! [`stokesforge_plot::builtin_themes`], shared with scripts (#546), and is
 //! re-exported here at the historical path. What stays here is the name shown
 //! to the user, which needs the catalogs: [`display_name`].
@@ -21,13 +21,9 @@ pub fn display_name_in(loader: &i18n_embed::fluent::FluentLanguageLoader, index:
     match index {
         0 => tr!(in loader; "plot-theme-light"),
         1 => tr!(in loader; "plot-theme-dark"),
-        2 => tr!(in loader; "plot-theme-publication"),
-        3 => tr!(in loader; "plot-theme-publication-wide"),
-        4 => tr!(in loader; "plot-theme-presentation"),
-        5 => tr!(in loader; "plot-theme-fit-residuals"),
-        6 => tr!(in loader; "plot-theme-kinetics"),
-        7 => tr!(in loader; "plot-theme-side-by-side"),
-        8 => tr!(in loader; "plot-theme-color-map"),
+        2 => tr!(in loader; "plot-theme-article"),
+        3 => tr!(in loader; "plot-theme-presentation"),
+        4 => tr!(in loader; "plot-theme-presentation-dark"),
         _ => String::new(),
     }
 }

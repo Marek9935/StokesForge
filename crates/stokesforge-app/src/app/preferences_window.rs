@@ -2102,9 +2102,11 @@ mod tests {
             )));
         go_to_display(&mut harness, &tr!("preferences-display-new"));
         harness.get_by_label(&tr!("preferences-new-graph-theme"));
-        // Three themes: the choice is painted as radios.
+        // Five themes: the choice is painted as radios.
         harness.get_by_label(&tr!("plot-theme-dark"));
-        harness.get_by_label(&tr!("theme-software-slides")).click();
+        harness
+            .get_by_label(&tr!("plot-theme-presentation"))
+            .click();
         harness.run();
         assert_eq!(
             harness
@@ -2112,12 +2114,12 @@ mod tests {
                 .state
                 .new_graph_theme()
                 .map(|(reference, _)| reference),
-            Some(stokesforge_app_state::user_themes::ThemeRef::Builtin(4)),
+            Some(stokesforge_app_state::user_themes::ThemeRef::Builtin(3)),
             "the same setting as Use for new graphs"
         );
         assert!(harness.state().seen.iter().any(|action| matches!(
             action,
-            Action::SetDefaultThemeKey(Some(stokesforge_app_state::themes::ThemeKey::Software(4)))
+            Action::SetDefaultThemeKey(Some(stokesforge_app_state::themes::ThemeKey::Software(3)))
         )));
     }
 

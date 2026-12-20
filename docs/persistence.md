@@ -1115,9 +1115,12 @@ The graph themes kept on this machine (offered in every project) are not in a
 - `id`: stable, never reused, survives renaming. Names are unique ignoring case
   and spaces (`same_theme_name`), and may not be the English name of a built-in.
 - `overrides`: an edited built-in, by its stable key: `light`, `dark` (#539) and,
-  since #544, `publication`, `publication-wide`, `presentation`,
-  `fit-residuals`, `kinetics`, `side-by-side`, `color-map`
-  (`stokesforge_app_state::builtin_themes::KEYS`; never the translated name).
+  since #544, `presentation`, and since #649 `article` and
+  `presentation-dark` (`stokesforge_app_state::builtin_themes::KEYS`; never
+  the translated name). The keys of the six built-ins removed by #649
+  (`publication`, `publication-wide`, `fit-residuals`, `kinetics`,
+  `side-by-side`, `color-map`) are dropped silently when read, in `overrides`
+  and in `uses`; the other entries are kept.
   Reset removes the key. Without an override the built-in is its original
   (`GraphTheme::from_colors` for Light and Dark, a full-style theme for the
   others). A file with only the `light` and `dark` keys reads unchanged: the

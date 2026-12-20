@@ -487,25 +487,20 @@ mod tests {
         }
     }
 
+    /// Article shows three of its nine curves, in its styles (#649).
     #[test]
-    fn the_gradient_built_ins_show_their_group_and_their_colour_bar() {
-        use crate::builtin_themes;
-        for index in [6, 8] {
-            let out = specimen(&builtin_themes::original(index).expect("built-in"));
-            let panel = &out.panels[0];
-            assert_eq!(panel.group_ids().len(), 1);
-            assert_eq!(panel.series.len(), MAX_PER_GROUP);
-            let bar = panel.color_bar.as_ref().expect("the bar");
-            assert_eq!(bar.segments.len(), 1);
-            assert!(panel.group_gradient(panel.group_ids()[0]).is_some());
+    fn article_shows_its_first_curves_in_its_own_styles() {
+        let article = crate::builtin_themes::original(2).expect("built-in");
+        let out = specimen(&article);
+        assert_eq!(out.panels.len(), 1);
+        assert_eq!(out.panels[0].series.len(), 3);
+        for (shown, own) in out.panels[0]
+            .series
+            .iter()
+            .zip(&article.style.panels[0].series)
+        {
+            assert_eq!(shown.line.color, own.line.color);
+            assert_eq!(shown.line.style, own.line.style);
         }
-    }
-
-    #[test]
-    fn fit_residuals_shows_two_layers_with_the_theme_series_styles() {
-        let out = specimen(&crate::builtin_themes::original(5).expect("built-in"));
-        assert_eq!(out.panels.len(), 2);
-        assert_eq!(out.panels[0].series.len(), 2);
-        assert_eq!(out.panels[1].series.len(), 1);
     }
 }

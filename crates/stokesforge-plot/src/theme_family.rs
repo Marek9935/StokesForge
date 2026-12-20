@@ -797,6 +797,10 @@ fn apply_panel(
     for side in SIDES {
         apply_axis(target.axis_mut(side), theme.axis(side), families, rule);
     }
+    if families.contains(ThemeFamily::Axes) {
+        // A closed theme's mirror must not strip a real right axis (#649).
+        target.give_right_axis_its_numbers();
+    }
     // The legend text colour is a colour of the Legend family; under the
     // Colours part it travels with the colours even when the legend look is
     // not copied.
@@ -1952,6 +1956,18 @@ mod tests {
         assert_eq!(series[0].line.color, crate::DEFAULT_PALETTE[0]);
         assert_eq!(series[1].line.color, crate::DEFAULT_PALETTE[1]);
         assert_eq!(series[2].line.color, "#123456");
+    }
+
+    /// #649: a closed theme's Axes part does not strip the numbers of a right
+    /// axis that carries a curve. Witness: remove the call in `apply_panel`.
+    #[test]
+    fn a_closed_theme_leaves_a_right_axis_curve_its_numbers() {
+        let light = crate::builtin_themes::original(0).expect("light");
+        let mut target = graph(&[&["#4c78a8", "#123456"]]);
+        target.panels.get_mut(0).unwrap().series[1].axis = crate::SeriesAxis::Right;
+        target.apply_theme_parts(&light, light.parts);
+        let right = &panel(&target, 0).right;
+        assert!(right.tick_labels && right.ticks);
     }
 
     /// A theme with Curves styles the curves and marks them as the theme's.

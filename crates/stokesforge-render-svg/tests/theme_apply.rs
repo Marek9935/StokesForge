@@ -7,16 +7,15 @@ use stokesforge_plot::builtin_themes;
 use stokesforge_plot::{PlotSpec, ThemeFamilies};
 use stokesforge_render_svg::{themed_spec, FigureTexts};
 
-fn publication() -> stokesforge_plot::GraphTheme {
-    builtin_themes::original(builtin_themes::index_of("publication").expect("key"))
-        .expect("built-in")
+fn article() -> stokesforge_plot::GraphTheme {
+    builtin_themes::original(builtin_themes::index_of("article").expect("key")).expect("built-in")
 }
 
 #[test]
-fn publication_on_a_fresh_graph_is_the_pure_copy_of_every_family() {
+fn article_on_a_fresh_graph_is_the_pure_copy_of_every_family() {
     let project = Project::new("T").expect("project");
     let current = PlotSpec::empty("Graph1");
-    let theme = publication();
+    let theme = article();
     let got = themed_spec(
         project.tree(),
         &current,
@@ -36,8 +35,14 @@ fn publication_on_a_fresh_graph_is_the_pure_copy_of_every_family() {
 fn missing_layers_are_added_only_on_request() {
     let project = Project::new("T").expect("project");
     let current = PlotSpec::empty("Graph1");
-    let theme = builtin_themes::original(builtin_themes::index_of("fit-residuals").expect("key"))
-        .expect("built-in");
+    // No built-in has two layers (#649): a theme of two stacked layers.
+    let mut style = PlotSpec::empty("Stacked");
+    style.panels.push(stokesforge_plot::PanelSpec::at(1, 0));
+    let theme = stokesforge_plot::GraphTheme::capture_with_parts(
+        "Stacked",
+        &style,
+        stokesforge_plot::ThemeParts::ALL,
+    );
     let run = |add| {
         themed_spec(
             project.tree(),

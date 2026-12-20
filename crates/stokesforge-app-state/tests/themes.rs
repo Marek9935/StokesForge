@@ -223,6 +223,11 @@ fn a_new_graph_with_a_default_theme_is_one_step() {
         .expect("a copy of Light");
     assert_eq!(state.plot_spec(g).unwrap().theme, Some(light.1));
     assert_eq!(state.plot_spec(g).unwrap().background, "#ffffff");
+    // #649: Light is closed, so a new graph is a closed frame with plain
+    // mirrors. Witness: an open Light.
+    let panel = state.plot_spec(g).unwrap().panels.as_slice()[0].clone();
+    assert!(panel.frame_closed());
+    assert!(!panel.top.tick_labels && !panel.top.ticks);
 }
 
 /// Save under a new name: a User theme, the graph follows it through a file
@@ -414,15 +419,6 @@ fn an_unlinked_graph_reads_the_theme_it_equals_and_hand_edits_are_counted() {
         state.graph_hand_edits(g),
         ThemeParts::only(ThemePart::Colours).with(ThemePart::Legend)
     );
-    // A graph that equals a hidden built-in reads « No theme ».
-    let h = graph(&mut state, "#aa0000");
-    let hidden = state
-        .theme_by_key(ThemeKey::Software(2))
-        .expect("Publication");
-    let mut spec = state.plot_spec(h).unwrap();
-    spec.apply_theme_parts(&hidden, hidden.parts);
-    state.dispatch(Action::SetPlotSpec { graph: h, spec });
-    assert!(state.graph_theme(h).is_none());
 }
 
 /// The cache follows the project and the library: undo changes the answer.
@@ -551,10 +547,11 @@ fn the_default_theme_is_a_user_or_software_theme() {
         .any(|i| i.is_default && i.key == mine.key));
 }
 
-/// The three groups, in order, with Light, Dark and Slides under Default and
-/// the six hidden built-ins nowhere.
+/// The three groups, in order. The Default group is the whole catalogue (#649):
+/// Light, Dark, Article, Slides, Slides Dark, in this order; the six built-ins
+/// of #514 are nowhere. Witness: the old three-index list of visible themes.
 #[test]
-fn the_groups_list_light_dark_and_slides_only() {
+fn the_default_group_lists_the_five_software_themes_in_order() {
     let dir = tempfile::tempdir().unwrap();
     let (_session, state) = start(dir.path());
     let items = state.theme_items();
@@ -563,8 +560,11 @@ fn the_groups_list_light_dark_and_slides_only() {
         .filter(|i| i.group == ThemeGroup::Default)
         .map(|i| i.name.as_str())
         .collect();
-    assert_eq!(default, ["Light", "Dark", "Slides"]);
-    assert_eq!(items.len(), 3);
+    assert_eq!(
+        default,
+        ["Light", "Dark", "Article", "Slides", "Slides Dark"]
+    );
+    assert_eq!(items.len(), 5);
 }
 
 /// A colour written by hand (the format toolbar, the colour of an object) is a
