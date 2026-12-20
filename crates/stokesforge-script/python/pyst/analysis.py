@@ -362,12 +362,20 @@ def reconvolve(
     shift=0.0,
     fit_shift=True,
     window=None,
+    background="before_rise",
+    rise=None,
     residuals=False,
     keep_results=False,
     auto_recalc=False,
 ):
     """Reconvolution: ``components`` exponentials (1 to 4) convolved with the
-    instrument response ``response``."""
+    instrument response ``response``.
+
+    ``background``: ``"before_rise"`` (default) fixes the background at the mean
+    of the signal before the rise of the response (over the whole curve; ``rise``
+    types that limit in X, ``None`` finds it from the response); ``"none"`` fixes
+    it at 0; ``"fitted"`` fits it. With no signal point before the rise, the
+    background is 0 and the result carries a warning."""
     return _run(
         "reconvolve",
         {
@@ -379,6 +387,8 @@ def reconvolve(
             "shift": shift,
             "fit_shift": fit_shift,
             "window": window,
+            "background": background,
+            "rise": rise,
             "residuals": residuals,
             "auto_recalc": auto_recalc,
         },

@@ -2282,7 +2282,7 @@ fn recalculate_fills_the_values_of_an_up_to_date_calculation_without_values() {
 /// input like any other: editing it recalculates the reconvolution that reads it.
 #[test]
 fn editing_a_response_in_another_workbook_recalculates_the_reconvolution() {
-    use stokesforge_analysis::deconv::ReconvSpec;
+    use stokesforge_analysis::deconv::{ReconvBackground, ReconvSpec};
     use stokesforge_core::AuxRef;
     let step = 0.05;
     let xs: Vec<f64> = (0..400).map(|i| f64::from(i) * step).collect();
@@ -2330,6 +2330,8 @@ fn editing_a_response_in_another_workbook_recalculates_the_reconvolution() {
             shift_initial: 0.0,
             fit_shift: false,
             window: None,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         },
         residuals: false,
     };

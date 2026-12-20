@@ -2,7 +2,7 @@
 //! (fit, global fit, peaks, reconvolution), its absence on a sound fit,
 //! linear or noisy, and on direct deconvolution.
 
-use stokesforge_analysis::deconv::{DirectMethod, ReconvSpec};
+use stokesforge_analysis::deconv::{DirectMethod, ReconvBackground, ReconvSpec};
 use stokesforge_analysis::fit::{FitSpec, ParamSetting};
 use stokesforge_analysis::model::Model;
 use stokesforge_analysis::ops::{run, AuxInput, Operation, Outcome, SeriesInput, Warning};
@@ -225,6 +225,8 @@ fn reconvolution_zero_amplitude() -> Operation {
             shift_initial: 0.0,
             fit_shift: false,
             window: None,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         },
         residuals: false,
     }
@@ -240,6 +242,8 @@ fn a_sound_reconvolution_does_not_warn() {
             shift_initial: 0.0,
             fit_shift: false,
             window: None,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         },
         residuals: false,
     };
@@ -294,6 +298,8 @@ fn reconvolution_second_zero_amplitude() -> Operation {
             shift_initial: 0.0,
             fit_shift: false,
             window: None,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         },
         residuals: false,
     }

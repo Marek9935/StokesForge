@@ -291,6 +291,8 @@ In the **Scale** section:
 
 - Tick **Log scale** for a base-10 logarithmic axis. Without it the axis is linear. Zero and negative values are not drawn on a log axis.
 - Type two values in **From** and **to** to fix the range. The order is free: if the first value is larger than the second, the axis is reversed. This is useful for spectra plotted in wavenumbers.
+- On a log axis, **From** and **to** refuse 0 and negative numbers: the field turns red, shows "On a log axis, enter a number above 0", and the previous range stays on the graph.
+- Ticking **Log scale** while the range is fixed and one of its values is 0 or negative gives the range back to **Auto**, so that the fields show the bounds computed from the data. A fixed range of positive values is kept.
 - Click **Auto** to compute the range from the data once and write it in **From** and **to**, with the margins of Preferences (**Display** > **Graphs**). The range does not follow the data afterwards, and the axis keeps its direction.
 
 A new graph does the same when it is created: its ranges are written once, so they never move by themselves.

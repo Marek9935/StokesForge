@@ -876,8 +876,14 @@ impl AppState {
         if with_emf {
             formats.push(ExportFormat::Emf);
         }
-        let results = stokesforge_render_svg::export_bytes_many_with_texts(
-            &plot, size, &measurer, &choice, &formats, &texts,
+        let results = stokesforge_render_svg::export_bytes_many_with_options(
+            &plot,
+            size,
+            &measurer,
+            &choice,
+            &formats,
+            &texts,
+            super::OFFICE_EXPORT,
         )
         .map_err(|error| errors::export::error_message(&error))?;
         let mut results = results.into_iter();

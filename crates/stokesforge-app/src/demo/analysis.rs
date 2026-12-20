@@ -20,7 +20,7 @@ use std::f64::consts::{LN_2, PI};
 use anyhow::Context as _;
 use stokesforge_analysis::baseline::{BaselineMethod, BaselineOp};
 use stokesforge_analysis::correct::CorrectOp;
-use stokesforge_analysis::deconv::{DirectMethod, ReconvSpec};
+use stokesforge_analysis::deconv::{DirectMethod, ReconvBackground, ReconvSpec};
 use stokesforge_analysis::fit::FitSpec;
 use stokesforge_analysis::integrate::{IntegrateSpec, Under};
 use stokesforge_analysis::model::Model;
@@ -532,6 +532,8 @@ fn decay(name: &'static str, seed: u64, components: &[(f64, f64)]) -> Dataset {
                 shift_initial: 0.0,
                 fit_shift: false,
                 window: None,
+                background: ReconvBackground::Fitted,
+                rise_limit: None,
             },
             residuals: true,
         },

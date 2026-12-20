@@ -202,6 +202,10 @@ fn warning_to_record(w: &Warning) -> WarningRecord {
             kind: "reduced_chi2_too_large".into(),
             count: 0,
         },
+        Warning::NoPointBeforeRise => WarningRecord {
+            kind: "no_point_before_rise".into(),
+            count: 0,
+        },
     }
 }
 
@@ -218,6 +222,7 @@ fn record_to_warning(r: &WarningRecord) -> Option<Warning> {
         "shifted_x" => Some(Warning::ShiftedX),
         "signal_rescaled" => Some(Warning::SignalRescaled),
         "reduced_chi2_too_large" => Some(Warning::ReducedChi2TooLarge),
+        "no_point_before_rise" => Some(Warning::NoPointBeforeRise),
         _ => None,
     }
 }
@@ -1070,6 +1075,7 @@ mod tests {
             Warning::ShiftedX => 8,
             Warning::SignalRescaled => 9,
             Warning::ReducedChi2TooLarge => 10,
+            Warning::NoPointBeforeRise => 11,
         }
     }
 
@@ -1082,6 +1088,7 @@ mod tests {
             Warning::ShiftedX,
             Warning::SignalRescaled,
             Warning::ReducedChi2TooLarge,
+            Warning::NoPointBeforeRise,
         ];
         for n in [0, 1, 2, 3, 17, u32::MAX as usize, usize::MAX] {
             all.push(Warning::NegativeClipped(n));
@@ -1096,7 +1103,7 @@ mod tests {
     fn every_warning_round_trips_through_the_records() {
         let all = all_warnings();
         let ranks: std::collections::BTreeSet<usize> = all.iter().map(rank).collect();
-        assert_eq!(ranks.len(), 11, "all the variants are exercised");
+        assert_eq!(ranks.len(), 12, "all the variants are exercised");
         for w in &all {
             assert_eq!(record_to_warning(&warning_to_record(w)).as_ref(), Some(w));
         }
@@ -1117,6 +1124,7 @@ mod tests {
             (Warning::ShiftedX, "shifted_x", 0),
             (Warning::SignalRescaled, "signal_rescaled", 0),
             (Warning::ReducedChi2TooLarge, "reduced_chi2_too_large", 0),
+            (Warning::NoPointBeforeRise, "no_point_before_rise", 0),
         ];
         for (w, kind, count) in expected {
             let r = warning_to_record(&w);

@@ -248,7 +248,7 @@ fn peaks_on_a_huge_y_find_the_unit_centers_widths_and_errors() {
 
 #[test]
 fn a_reconvolution_on_a_huge_y_finds_the_unit_decay_time() {
-    use stokesforge_analysis::deconv::ReconvSpec;
+    use stokesforge_analysis::deconv::{ReconvBackground, ReconvSpec};
     use stokesforge_analysis::ops::AuxInput;
     let n = 200;
     let x: Vec<f64> = (0..n).map(|i| i as f64 * 0.05).collect();
@@ -274,6 +274,8 @@ fn a_reconvolution_on_a_huge_y_finds_the_unit_decay_time() {
             shift_initial: 0.0,
             fit_shift: false,
             window: None,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         },
         residuals: false,
     };

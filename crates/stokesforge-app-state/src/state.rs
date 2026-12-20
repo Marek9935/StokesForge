@@ -158,6 +158,13 @@ pub use origin_import::{
 };
 pub use stokesforge_importer::{OriginColumnKey, OriginWhere};
 
+/// What a graph sent to Word or PowerPoint (Copy Graph, the embedded object)
+/// asks of the export: the invisible hit rectangle behind a graph without a
+/// background colour, so that the picture is selected by a click anywhere
+/// (#646). Only the EMF of the embedded object takes it; an SVG never does.
+pub(crate) const OFFICE_EXPORT: stokesforge_render_svg::ExportOptions =
+    stokesforge_render_svg::ExportOptions { hit_area: true };
+
 /// How long a command waits for the formula recalculation it started to
 /// finish before handing control back to the interface (#239): a recalculation
 /// shorter than that stays invisible and synchronous.
@@ -6694,7 +6701,11 @@ impl AppState {
             return;
         };
         if let Some(edit) = self.plot_edit.as_mut().filter(|edit| edit.graph == graph) {
-            if edit.spec == edit.base && edit.base != model {
+            // Not while the snapshot is behind the commands applied (#655): the
+            // model it holds is the old one and would overwrite what the draft
+            // just handed over.
+            let snapshot_is_current = self.applied_revision <= self.snapshot.revision;
+            if snapshot_is_current && edit.spec == edit.base && edit.base != model {
                 edit.spec = model.clone();
                 edit.base = model;
             }
@@ -6890,7 +6901,10 @@ impl AppState {
                 spec: edit.spec.clone(),
             });
         }
-        if let Some(current) = self.plot_edit.as_mut() {
+        // A refused command leaves the draft as it is, ahead of its base: the
+        // next frame must not hand the old model back over what was typed (#655).
+        let refused = self.last_error_gesture == Some(self.gesture_id);
+        if let Some(current) = self.plot_edit.as_mut().filter(|_| !refused) {
             current.base = edit.spec;
         }
     }
@@ -10607,8 +10621,14 @@ impl AppState {
         let formats: Vec<ExportFormat> = wanted.iter().map(|(_, format)| *format).collect();
         let choice = stokesforge_render_svg::FontChoice::default();
         let size = stokesforge_render_svg::figure_size(spec, &measurer, &choice);
-        let results = match stokesforge_render_svg::export_bytes_many_with_texts(
-            &plot, size, &measurer, &choice, &formats, &texts,
+        let results = match stokesforge_render_svg::export_bytes_many_with_options(
+            &plot,
+            size,
+            &measurer,
+            &choice,
+            &formats,
+            &texts,
+            OFFICE_EXPORT,
         ) {
             Ok(results) => results,
             Err(err) => {
@@ -10749,13 +10769,14 @@ impl AppState {
         let measurer = stokesforge_render_svg::SvgTextMeasurer::default();
         let choice = stokesforge_render_svg::FontChoice::default();
         let size = stokesforge_render_svg::figure_size(spec, &measurer, &choice);
-        let picture = match stokesforge_render_svg::export_bytes_many_with_texts(
+        let picture = match stokesforge_render_svg::export_bytes_many_with_options(
             &plot,
             size,
             &measurer,
             &choice,
             &[ExportFormat::Emf],
             &texts,
+            OFFICE_EXPORT,
         ) {
             Ok(mut done) => done
                 .pop()

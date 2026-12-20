@@ -96,6 +96,64 @@ impl ExportFormat {
     }
 }
 
+/// `id` of the transparent rectangle [`add_hit_area`] writes. The metafile
+/// writer recognises it and draws it with stock null objects.
+pub const HIT_AREA_ID: &str = "stokesforge-hit-area";
+
+/// What a caller may ask of an export beyond the format (#646).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ExportOptions {
+    /// Writes the invisible hit rectangle behind the figure of an EMF when the
+    /// graph has no background colour (see [`add_hit_area`]). Never reaches an
+    /// SVG, a PNG or a PDF. Off by default; the application asks for it on
+    /// what goes to Word or PowerPoint.
+    pub hit_area: bool,
+}
+
+/// Whether `format` may carry the hit rectangle: the EMF only, where the null
+/// brush makes it a hit target that draws nothing. An SVG never carries it:
+/// Office selects an SVG picture only by a fill of at least 1/255 opacity
+/// (measured, trial 646-1), a slight change the user declined; see
+/// `docs/rendering.md` § Transparency.
+fn takes_hit_area(format: ExportFormat) -> bool {
+    matches!(format, ExportFormat::Emf)
+}
+
+/// Splices a full-size rectangle, as the first child of the root `<svg>`,
+/// filled with black at `opacity` (0 = invisible): Word and PowerPoint then
+/// select a picture by a click anywhere inside it, not only on a drawn line
+/// (#646). `size` is the figure's size, the one the document was drawn with.
+/// A document without a root `<svg>` is returned unchanged.
+pub fn add_hit_area(document: &str, size: (u32, u32), opacity: f32) -> String {
+    let Some(start) = document.find("<svg") else {
+        return document.to_string();
+    };
+    let Some(open_end) = document[start..].find('>').map(|i| start + i + 1) else {
+        return document.to_string();
+    };
+    let rect = format!(
+        r##"<rect id="{HIT_AREA_ID}" x="0" y="0" width="{}" height="{}" fill="#000000" fill-opacity="{}" stroke="none"/>"##,
+        size.0, size.1, opacity
+    );
+    let mut result = String::with_capacity(document.len() + rect.len());
+    result.push_str(&document[..open_end]);
+    result.push_str(&rect);
+    result.push_str(&document[open_end..]);
+    result
+}
+
+/// The document of an EMF export: with the hit rectangle when it is
+/// asked for and the graph has no background colour.
+fn hit_document(
+    plot: &ResolvedPlot<'_>,
+    document: &str,
+    size: (u32, u32),
+    options: ExportOptions,
+) -> Option<String> {
+    (options.hit_area && stokesforge_render::pipeline::figure_background_is_clear(plot.spec))
+        .then(|| add_hit_area(document, size, 0.0))
+}
+
 /// The composed SVG document (Typst included) converted to `format`.
 fn convert(document: &str, format: ExportFormat) -> Result<Vec<u8>, ExportError> {
     Ok(match format {
@@ -133,6 +191,27 @@ pub fn export_bytes_with_texts(
     format: ExportFormat,
     texts: &FigureTexts,
 ) -> Result<Vec<u8>, ExportError> {
+    export_bytes_with_options(
+        plot,
+        size,
+        measurer,
+        choice,
+        format,
+        texts,
+        ExportOptions::default(),
+    )
+}
+
+/// [`export_bytes_with_texts`] with the [`ExportOptions`].
+pub fn export_bytes_with_options(
+    plot: &ResolvedPlot<'_>,
+    size: (u32, u32),
+    measurer: &TextMeasurer,
+    choice: &FontChoice,
+    format: ExportFormat,
+    texts: &FigureTexts,
+    options: ExportOptions,
+) -> Result<Vec<u8>, ExportError> {
     let document = render_to_string_with_typst_and_texts(
         plot,
         size,
@@ -141,7 +220,10 @@ pub fn export_bytes_with_texts(
         format.text_mode(),
         texts,
     )?;
-    convert(&document, format)
+    let hit = takes_hit_area(format)
+        .then(|| hit_document(plot, &document, size, options))
+        .flatten();
+    convert(hit.as_deref().unwrap_or(&document), format)
 }
 
 /// Several formats of the **same** figure (the clipboard, #149), in the
@@ -175,6 +257,29 @@ pub fn export_bytes_many_with_texts(
     formats: &[ExportFormat],
     texts: &FigureTexts,
 ) -> Result<Vec<Result<Vec<u8>, ExportError>>, ExportError> {
+    export_bytes_many_with_options(
+        plot,
+        size,
+        measurer,
+        choice,
+        formats,
+        texts,
+        ExportOptions::default(),
+    )
+}
+
+/// [`export_bytes_many_with_texts`] with the [`ExportOptions`]. The hit
+/// rectangle goes only into the SVG and EMF of the call: a PNG or a PDF of the
+/// same call is derived from the document without it.
+pub fn export_bytes_many_with_options(
+    plot: &ResolvedPlot<'_>,
+    size: (u32, u32),
+    measurer: &TextMeasurer,
+    choice: &FontChoice,
+    formats: &[ExportFormat],
+    texts: &FigureTexts,
+    options: ExportOptions,
+) -> Result<Vec<Result<Vec<u8>, ExportError>>, ExportError> {
     let mut documents: Vec<(SvgTextMode, String)> = Vec::new();
     for format in formats {
         let mode = format.text_mode();
@@ -185,17 +290,26 @@ pub fn export_bytes_many_with_texts(
             ));
         }
     }
+    // The same document with the hit rectangle, per text mode, made on demand.
+    let mut hit_documents: Vec<(SvgTextMode, Option<String>)> = Vec::new();
     Ok(formats
         .iter()
         .map(|format| {
             let mode = format.text_mode();
-            documents
+            let Some((_, document)) = documents.iter().find(|(known, _)| *known == mode) else {
+                return Ok(Vec::new());
+            };
+            if !takes_hit_area(*format) {
+                return convert(document, *format);
+            }
+            if !hit_documents.iter().any(|(known, _)| *known == mode) {
+                hit_documents.push((mode, hit_document(plot, document, size, options)));
+            }
+            let hit = hit_documents
                 .iter()
                 .find(|(known, _)| *known == mode)
-                .map_or_else(
-                    || Ok(Vec::new()),
-                    |(_, document)| convert(document, *format),
-                )
+                .and_then(|(_, hit)| hit.as_deref());
+            convert(hit.unwrap_or(document), *format)
         })
         .collect())
 }

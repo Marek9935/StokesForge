@@ -253,6 +253,9 @@ pub enum Warning {
     /// The unweighted reduced χ² (it grows with the square of Y) overflowed
     /// once scaled back: the statistic is left empty (#588).
     ReducedChi2TooLarge,
+    /// Reconvolution with the background read before the rise: no point of the
+    /// signal lies before the rise, the background was set to 0 (#645).
+    NoPointBeforeRise,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -456,6 +459,9 @@ fn deconv_warnings(w: deconv::DeconvWarnings) -> Vec<Warning> {
     if w.negative_clipped > 0 {
         out.push(Warning::NegativeClipped(w.negative_clipped));
     }
+    if w.no_point_before_rise {
+        out.push(Warning::NoPointBeforeRise);
+    }
     out
 }
 
@@ -592,8 +598,19 @@ impl Operation {
                 *range = None;
             }
             Operation::Reconvolution { spec, .. } => {
-                spec.params = vec![ParamSetting::default(); spec.params.len()];
+                // New default (#645: background fixed at 0), same length.
+                let len = spec.params.len();
+                spec.params = if spec.background == deconv::ReconvBackground::Fitted {
+                    vec![ParamSetting::default(); len]
+                } else {
+                    // The row of `bkg` is greyed out then: its start at 0 is harmless.
+                    let mut p = ReconvSpec::default_params(spec.components);
+                    p.resize(len, ParamSetting::default());
+                    p
+                };
                 spec.window = None;
+                // The hand limit is a position; the mode is a method setting.
+                spec.rise_limit = None;
             }
             Operation::Combination { range, .. } => *range = None,
             Operation::Baseline { .. }
@@ -677,6 +694,11 @@ impl Operation {
             }
             Operation::Reconvolution { spec, .. } if !spec.shift_initial.is_finite() => {
                 bad("shift_initial")
+            }
+            Operation::Reconvolution { spec, .. }
+                if spec.rise_limit.is_some_and(|l| !l.is_finite()) =>
+            {
+                bad("rise_limit")
             }
             Operation::Reconvolution { spec, .. } if spec.window.is_some_and(|w| !is_posed(w)) => {
                 bad("window")
@@ -783,6 +805,14 @@ pub fn run(
                 let r = deconv::reconvolve(&a.series, &irf, spec)?;
                 for (i, name) in r.names.iter().enumerate() {
                     o.value(format!("param.{name}"), None, r.values[i], r.errors[i]);
+                }
+                if spec.background == deconv::ReconvBackground::BeforeRise {
+                    o.value(
+                        "count.background_points",
+                        None,
+                        r.background_points as f64,
+                        None,
+                    );
                 }
                 o.value("stat.tau_amplitude", None, r.tau_amplitude_weighted, None);
                 o.value("stat.tau_intensity", None, r.tau_intensity_weighted, None);

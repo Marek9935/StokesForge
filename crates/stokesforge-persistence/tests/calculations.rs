@@ -75,6 +75,7 @@ fn project_with_operation(operation: Operation) -> Project {
                     Warning::DivisionByZero(2),
                     Warning::SignalRescaled,
                     Warning::ReducedChi2TooLarge,
+                    Warning::NoPointBeforeRise,
                 ],
             }],
             auto_recalc: false,
@@ -907,4 +908,37 @@ fn a_linear_combination_survives_a_round_trip() {
     let calc = back.tree().calculations().values().next().unwrap();
     assert_eq!(calc.references.len(), 2);
     assert_eq!(calc.references[1], AuxRef { x: None, y: r2 });
+}
+
+/// #645, invariant 12: the reader neither fills in nor rewrites the settings of
+/// a stored Reconvolution; an all-default list and an empty one come back as saved.
+#[test]
+fn a_stored_reconvolution_keeps_its_parameter_list_as_saved() {
+    use stokesforge_analysis::deconv::{ReconvBackground, ReconvSpec};
+    use stokesforge_analysis::fit::ParamSetting;
+    for params in [
+        vec![ParamSetting::default(); 4],
+        Vec::new(),
+        ReconvSpec::default_params(1),
+    ] {
+        let operation = Operation::Reconvolution {
+            spec: ReconvSpec {
+                components: 1,
+                params,
+                shift_initial: 0.0,
+                fit_shift: true,
+                window: None,
+                background: ReconvBackground::Fitted,
+                rise_limit: None,
+            },
+            residuals: false,
+        };
+        let project = project_with_operation(operation.clone());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("p.stf");
+        save(&project, &path).unwrap();
+        let back = load(&path).unwrap();
+        let kept = back.tree().calculations().values().next().unwrap();
+        assert_eq!(kept.operation, operation);
+    }
 }

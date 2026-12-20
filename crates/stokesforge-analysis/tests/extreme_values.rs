@@ -29,7 +29,7 @@
 
 use stokesforge_analysis::baseline::{BaselineMethod, BaselineOp, Interpolation};
 use stokesforge_analysis::correct::CorrectOp;
-use stokesforge_analysis::deconv::{DirectMethod, ReconvSpec};
+use stokesforge_analysis::deconv::{DirectMethod, ReconvBackground, ReconvSpec};
 use stokesforge_analysis::fit::FitSpec;
 use stokesforge_analysis::integrate::{IntegrateSpec, Under};
 use stokesforge_analysis::model::Model;
@@ -488,6 +488,8 @@ fn scene(subject: Subject, e: Exps) -> Scene {
         shift_initial: px(0.0),
         fit_shift: false,
         window: None,
+        background: ReconvBackground::Fitted,
+        rise_limit: None,
     };
     let op = match subject {
         Subject::BaselineSegments => {
@@ -627,7 +629,7 @@ fn exponent(kind: OperationKind, key: &str) -> Exp {
         OperationKind::Reconvolution => match key {
             "param.bkg" | "param.A1" | "fit" | "residuals" | "component" | "background" => Some(Y),
             "param.tau1" | "param.shift" | "stat.tau_amplitude" | "stat.tau_intensity" => Some(X),
-            "stat.r_squared" | "stat.dof" | "stat.points" => Some(NONE),
+            "stat.r_squared" | "stat.dof" | "stat.points" | "count.background_points" => Some(NONE),
             "stat.reduced_chi2" => Some(Exp { x: 0, y: 2, r: 0 }),
             _ => None,
         },
@@ -970,7 +972,7 @@ fn every_defect_cell_is_registered_with_its_issue() {
 // base curve whose largest `|y|` is in `[1, 2)`, so that the scaled curve is
 // bit-for-bit the base curve.
 mod rescale_contracts {
-    use stokesforge_analysis::deconv::{ReconvSpec, RESCALE_ABOVE_EXPONENT};
+    use stokesforge_analysis::deconv::{ReconvBackground, ReconvSpec, RESCALE_ABOVE_EXPONENT};
     use stokesforge_analysis::fit::{FitSpec, ParamSetting};
     use stokesforge_analysis::model::Model;
     use stokesforge_analysis::ops::{run, AuxInput, Operation, Outcome, SeriesInput, Warning};
@@ -1276,6 +1278,8 @@ mod rescale_contracts {
                 shift_initial: 0.0,
                 fit_shift: false,
                 window: None,
+                background: ReconvBackground::Fitted,
+                rise_limit: None,
             },
             residuals: false,
         };

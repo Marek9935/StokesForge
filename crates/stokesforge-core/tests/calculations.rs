@@ -190,7 +190,7 @@ fn a_non_finite_operation_is_refused_on_add_and_on_update() {
 /// the error, operation)`.
 fn non_finite_operations() -> Vec<(&'static str, Operation)> {
     use stokesforge_analysis::baseline::{BaselineMethod, BaselineOp};
-    use stokesforge_analysis::deconv::{DirectMethod, ReconvSpec};
+    use stokesforge_analysis::deconv::{DirectMethod, ReconvBackground, ReconvSpec};
     use stokesforge_analysis::fit::FitSpec;
     use stokesforge_analysis::integrate::{IntegrateSpec, Under};
     use stokesforge_analysis::model::Model;
@@ -287,6 +287,8 @@ fn non_finite_operations() -> Vec<(&'static str, Operation)> {
                     shift_initial: 0.0,
                     fit_shift: false,
                     window: Some((nan, 1.0)),
+                    background: ReconvBackground::Fitted,
+                    rise_limit: None,
                 },
                 residuals: false,
             },

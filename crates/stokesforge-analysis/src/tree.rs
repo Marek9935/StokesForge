@@ -13,7 +13,7 @@
 
 use crate::baseline::{BaselineMethod, BaselineOp, Interpolation};
 use crate::correct::CorrectOp;
-use crate::deconv::{DirectMethod, ReconvSpec};
+use crate::deconv::{DirectMethod, ReconvBackground, ReconvSpec};
 use crate::error::AnalysisError;
 use crate::fit::{FitSpec, ParamSetting};
 use crate::integrate::{IntegrateSpec, Under};
@@ -261,6 +261,15 @@ impl Operation {
                 .num("shift_initial", spec.shift_initial)
                 .bool("fit_shift", spec.fit_shift)
                 .put("window", range_tree(spec.window))
+                .text(
+                    "background",
+                    match spec.background {
+                        ReconvBackground::None => "none",
+                        ReconvBackground::BeforeRise => "before_rise",
+                        ReconvBackground::Fitted => "fitted",
+                    },
+                )
+                .opt("rise_limit", spec.rise_limit)
                 .bool("residuals", *residuals)
                 .done(),
             Operation::Combination {
@@ -558,6 +567,19 @@ impl Operation {
                     shift_initial: r.num("shift_initial")?,
                     fit_shift: r.bool("fit_shift", false)?,
                     window: r.opt_pair("window")?,
+                    // A file written before the choice (#645) has no key: it was
+                    // fitted, and stays so (invariant 12).
+                    background: match r.get("background") {
+                        None | Some(Tree::Null) => ReconvBackground::Fitted,
+                        Some(Tree::Text(t)) => match t.as_str() {
+                            "none" => ReconvBackground::None,
+                            "before_rise" => ReconvBackground::BeforeRise,
+                            "fitted" => ReconvBackground::Fitted,
+                            _ => return Err(bad("background")),
+                        },
+                        _ => return Err(bad("background")),
+                    },
+                    rise_limit: r.opt_num("rise_limit")?,
                 },
                 residuals: r.bool("residuals", false)?,
             },
@@ -715,6 +737,8 @@ mod tests {
                     shift_initial: -0.3,
                     fit_shift: true,
                     window: Some((1.0, 9.0)),
+                    background: ReconvBackground::Fitted,
+                    rise_limit: None,
                 },
                 residuals: true,
             },
@@ -821,6 +845,60 @@ mod tests {
                 }
             );
         }
+    }
+
+    fn reconvolution(background: ReconvBackground, rise_limit: Option<f64>) -> Operation {
+        Operation::Reconvolution {
+            spec: ReconvSpec {
+                components: 1,
+                params: vec![ParamSetting::default(); 4],
+                shift_initial: 0.0,
+                fit_shift: false,
+                window: None,
+                background,
+                rise_limit,
+            },
+            residuals: false,
+        }
+    }
+
+    #[test]
+    fn the_reconvolution_background_choice_round_trips() {
+        for op in [
+            reconvolution(ReconvBackground::None, None),
+            reconvolution(ReconvBackground::BeforeRise, Some(1.25)),
+            reconvolution(ReconvBackground::BeforeRise, None),
+            reconvolution(ReconvBackground::Fitted, None),
+        ] {
+            let tree = op.to_tree();
+            assert_eq!(Operation::from_tree(&tree).unwrap(), op, "{tree:?}");
+        }
+    }
+
+    /// #645, invariant 12: a calculation saved before the choice has no key and
+    /// stays fitted; an unknown value is refused, never read as another mode.
+    #[test]
+    fn a_reconvolution_without_the_key_reads_fitted_and_an_unknown_value_is_refused() {
+        let Tree::Map(entries) = reconvolution(ReconvBackground::None, Some(2.0)).to_tree() else {
+            panic!("a map");
+        };
+        let old: Vec<_> = entries
+            .iter()
+            .filter(|(k, _)| k != "background" && k != "rise_limit")
+            .cloned()
+            .collect();
+        assert_eq!(
+            Operation::from_tree(&Tree::Map(old)).unwrap(),
+            reconvolution(ReconvBackground::Fitted, None)
+        );
+        let odd: Vec<_> = entries
+            .into_iter()
+            .map(|(k, v)| match k.as_str() {
+                "background" => (k, Tree::Text("sometimes".into())),
+                _ => (k, v),
+            })
+            .collect();
+        assert!(Operation::from_tree(&Tree::Map(odd)).is_err());
     }
 
     #[test]

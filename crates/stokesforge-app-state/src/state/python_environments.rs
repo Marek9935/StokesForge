@@ -599,9 +599,11 @@ fn run(kind: RunKind, input: &Input, choose: Option<(PathBuf, PathBuf)>) -> Repl
                     &format!("[stokesforge] {reason}"),
                 );
             }
+            // No inventory: it would be the one of the start-up, shown by the
+            // tab as the final answer (empty) until its own look ends (#650).
             Reply {
                 done: Done::Swept,
-                inventory: Some(scan(input)),
+                inventory: None,
             }
         }
     }

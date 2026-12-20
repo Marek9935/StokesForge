@@ -4,7 +4,7 @@
 
 use stokesforge_analysis::baseline::{BaselineMethod, BaselineOp, Interpolation};
 use stokesforge_analysis::correct::CorrectOp;
-use stokesforge_analysis::deconv::{DirectMethod, ReconvSpec};
+use stokesforge_analysis::deconv::{DirectMethod, ReconvBackground, ReconvSpec};
 use stokesforge_analysis::fit::{FitSpec, ParamSetting};
 use stokesforge_analysis::integrate::{IntegrateSpec, Under};
 use stokesforge_analysis::model::Model;
@@ -109,6 +109,8 @@ fn an_empty_or_tiny_series_never_panics() {
                     shift_initial: 0.0,
                     fit_shift: true,
                     window: None,
+                    background: ReconvBackground::Fitted,
+                    rise_limit: None,
                 },
                 residuals: false,
             },

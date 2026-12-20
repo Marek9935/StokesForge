@@ -705,3 +705,135 @@ fn the_emf_comes_with_the_other_formats_of_the_same_figure() {
     let emf = results.into_iter().nth(1).unwrap().unwrap();
     check_structure(&walk(emf));
 }
+
+const STOCK_NULL_BRUSH: u32 = 0x8000_0005;
+const STOCK_NULL_PEN: u32 = 0x8000_0008;
+
+/// The hit rectangle of #646 (marked by its id) is the frame filled with the
+/// stock null brush: a hit target, nothing drawn, never a white blend.
+#[test]
+fn the_hit_rectangle_is_filled_with_the_stock_null_brush() {
+    let body = format!(
+        r##"<rect id="{}" x="0" y="0" width="100" height="100" fill="#000000" fill-opacity="0" stroke="none"/>
+        {}"##,
+        stokesforge_render_svg::HIT_AREA_ID,
+        rect(10.0, 10.0, 20.0, 20.0, r##"fill="#ff0000""##),
+    );
+    let emf = emf_of(&svg(100.0, 100.0, &body));
+    check_structure(&emf);
+    let nulls = |stock: u32| {
+        emf.of(EMR_SELECTOBJECT)
+            .iter()
+            .filter(|r| r.word(0) == stock)
+            .count()
+    };
+    assert_eq!(nulls(STOCK_NULL_BRUSH), 1);
+    assert_eq!(nulls(STOCK_NULL_PEN), 1);
+    assert_eq!(
+        emf.of(EMR_FILLPATH).len(),
+        2,
+        "the frame, then the red square"
+    );
+    // The frame is the first path: from corner to corner.
+    let expected = (100.0 * 2540.0 / 72.0f64).round() as i32;
+    let points = emf.points();
+    assert!(points.contains(&(0, 0)) && points.contains(&(expected, expected)));
+    // The only brush made is the red one: no white blend of the hit area.
+    let brushes: Vec<u32> = emf
+        .of(EMR_CREATEBRUSHINDIRECT)
+        .iter()
+        .map(|r| r.word(2))
+        .collect();
+    assert_eq!(brushes, vec![0x0000_00FF]);
+    // The red fill selects its brush after the null one.
+    let selected: Vec<u32> = emf.of(EMR_SELECTOBJECT).iter().map(|r| r.word(0)).collect();
+    let null_at = selected
+        .iter()
+        .position(|h| *h == STOCK_NULL_BRUSH)
+        .unwrap();
+    let red_at = selected
+        .iter()
+        .position(|h| *h & 0x8000_0000 == 0)
+        .expect("the red brush is selected");
+    assert!(red_at > null_at, "{selected:x?}");
+}
+
+/// A brush selected before the hit area is selected again by the next fill of
+/// the same colour: the null brush replaced it in the device context.
+#[test]
+fn a_fill_after_the_hit_rectangle_selects_its_brush_again() {
+    let red = rect(10.0, 10.0, 20.0, 20.0, r##"fill="#ff0000""##);
+    let body = format!(
+        r##"{red}<rect id="{}" x="0" y="0" width="100" height="100" fill="#000000" fill-opacity="0"/>{red}"##,
+        stokesforge_render_svg::HIT_AREA_ID,
+    );
+    let emf = emf_of(&svg(100.0, 100.0, &body));
+    check_structure(&emf);
+    assert_eq!(emf.of(EMR_CREATEBRUSHINDIRECT).len(), 1, "one red brush");
+    let selected: Vec<u32> = emf.of(EMR_SELECTOBJECT).iter().map(|r| r.word(0)).collect();
+    let red = selected[0];
+    assert_eq!(
+        selected[..4].to_vec(),
+        vec![red, STOCK_NULL_BRUSH, STOCK_NULL_PEN, red],
+        "{selected:x?}"
+    );
+}
+
+/// An unmarked transparent fill still draws nothing, and an opaque figure has
+/// the same fills as before.
+#[test]
+fn only_the_marked_rectangle_gets_the_null_brush() {
+    let body = format!(
+        "{}{}",
+        rect(
+            0.0,
+            0.0,
+            100.0,
+            100.0,
+            r##"fill="#000000" fill-opacity="0""##
+        ),
+        rect(10.0, 10.0, 20.0, 20.0, r##"fill="#ff0000""##)
+    );
+    let emf = emf_of(&svg(100.0, 100.0, &body));
+    assert_eq!(emf.of(EMR_FILLPATH).len(), 1);
+    assert!(emf
+        .of(EMR_SELECTOBJECT)
+        .iter()
+        .all(|r| r.word(0) != STOCK_NULL_BRUSH && r.word(0) != STOCK_NULL_PEN));
+}
+
+/// Through the export: a transparent graph with the option has one null-brush
+/// frame more than without it; an opaque graph has the same fills either way.
+#[test]
+fn the_export_option_adds_one_frame_fill_to_a_transparent_graph_only() {
+    use stokesforge_render_svg::{export_bytes_with_options, ExportOptions};
+    let sample = sample::minimal().unwrap();
+    let fills = |background: &str, hit_area: bool| {
+        let mut spec = sample.spec.clone();
+        spec.background = background.to_owned();
+        let plot = resolve_spec(sample.project.tree(), &spec);
+        let bytes = export_bytes_with_options(
+            &plot,
+            (480, 320),
+            &TextMeasurer::default(),
+            &FontChoice::default(),
+            ExportFormat::Emf,
+            &stokesforge_render::FigureTexts::default(),
+            ExportOptions { hit_area },
+        )
+        .unwrap();
+        let emf = walk(bytes);
+        check_structure(&emf);
+        let null = emf
+            .of(EMR_SELECTOBJECT)
+            .iter()
+            .filter(|r| r.word(0) == STOCK_NULL_BRUSH)
+            .count();
+        (emf.of(EMR_FILLPATH).len(), null)
+    };
+    let (plain, none) = fills("#ffffff00", false);
+    assert_eq!(none, 0);
+    assert_eq!(fills("#ffffff00", true), (plain + 1, 1));
+    let (opaque, _) = fills("#ffffff", false);
+    assert_eq!(fills("#ffffff", true), (opaque, 0));
+}

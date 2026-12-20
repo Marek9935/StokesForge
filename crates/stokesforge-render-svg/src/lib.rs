@@ -65,8 +65,10 @@ use stokesforge_render::text::TextMeasurer;
 
 pub use backend::MeasuredSvgBackend;
 pub use export::{
-    export_bytes, export_bytes_many, export_bytes_many_with_texts, export_bytes_with_texts,
-    export_to_file, export_to_file_with_texts, ExportError, ExportFormat,
+    add_hit_area, export_bytes, export_bytes_many, export_bytes_many_with_options,
+    export_bytes_many_with_texts, export_bytes_with_options, export_bytes_with_texts,
+    export_to_file, export_to_file_with_texts, ExportError, ExportFormat, ExportOptions,
+    HIT_AREA_ID,
 };
 pub use typst_export::SvgTextMode;
 // The export's font choice, so that a caller without egui (the application

@@ -30,7 +30,7 @@ use std::collections::BTreeSet;
 
 use stokesforge_analysis::baseline::{BaselineMethod, BaselineOp, Interpolation};
 use stokesforge_analysis::correct::CorrectOp;
-use stokesforge_analysis::deconv::{DirectMethod, ReconvSpec};
+use stokesforge_analysis::deconv::{DirectMethod, ReconvBackground, ReconvSpec};
 use stokesforge_analysis::fit::{FitSpec, ParamSetting};
 use stokesforge_analysis::integrate::{IntegrateSpec, Under};
 use stokesforge_analysis::model::Model;
@@ -436,24 +436,44 @@ pub struct ReconvSetup {
 
 impl Default for ReconvSetup {
     fn default() -> Self {
-        let mut setup = Self {
+        Self {
             spec: ReconvSpec {
                 components: 1,
-                params: Vec::new(),
+                params: ReconvSpec::default_params(1),
                 shift_initial: 0.0,
                 fit_shift: true,
                 window: None,
+                // A new calculation (#645); a saved one keeps its own choice.
+                background: ReconvBackground::NEW_DEFAULT,
+                rise_limit: None,
             },
             residuals: false,
             component_columns: false,
             background_column: false,
-        };
-        setup.resize_params();
-        setup
+        }
     }
 }
 
 impl ReconvSetup {
+    /// Changes the background choice (#645). Leaving the untouched default for
+    /// *Fitted* frees `bkg` with an automatic start (what the window did before
+    /// the choice existed); any other row of `bkg` the user edited is kept, and
+    /// is kept too when leaving *Fitted*.
+    pub fn set_background(&mut self, background: ReconvBackground) {
+        if background == ReconvBackground::Fitted
+            && self.spec.background != ReconvBackground::Fitted
+            && self.spec.params.first() == ReconvSpec::default_params(1).first()
+        {
+            self.spec.params[0] = ParamSetting::default();
+        }
+        self.spec.background = background;
+    }
+
+    /// Is the `bkg` row of the parameter table read-only? Only *Fitted* reads it.
+    pub fn background_row_locked(&self) -> bool {
+        self.spec.background != ReconvBackground::Fitted
+    }
+
     /// Number of parameters: background, one amplitude and one lifetime per
     /// component, then the shift.
     pub fn param_count(&self) -> usize {
@@ -1301,22 +1321,28 @@ impl AnalysisForm {
                 rows.push(residuals(s.peaks.residuals));
                 rows
             }
-            OperationKind::Reconvolution => vec![
-                main("fit", tr!("analysis-column-fit")),
-                row(
-                    OutputRowId::Exponentials,
-                    "component",
-                    tr!("analysis-column-exponentials"),
-                    s.reconv.component_columns,
-                ),
-                row(
-                    OutputRowId::Background,
-                    "background",
-                    tr!("analysis-column-background"),
-                    s.reconv.background_column,
-                ),
-                residuals(s.reconv.residuals),
-            ],
+            OperationKind::Reconvolution => {
+                let mut rows = vec![
+                    main("fit", tr!("analysis-column-fit")),
+                    row(
+                        OutputRowId::Exponentials,
+                        "component",
+                        tr!("analysis-column-exponentials"),
+                        s.reconv.component_columns,
+                    ),
+                ];
+                // No background, no Background column (#645).
+                if s.reconv.spec.background != ReconvBackground::None {
+                    rows.push(row(
+                        OutputRowId::Background,
+                        "background",
+                        tr!("analysis-column-background"),
+                        s.reconv.background_column,
+                    ));
+                }
+                rows.push(residuals(s.reconv.residuals));
+                rows
+            }
             OperationKind::Smooth => vec![main("smoothed", tr!("analysis-column-smoothed"))],
             OperationKind::Combination => vec![
                 main("fit", tr!("analysis-column-fit")),
@@ -2648,6 +2674,7 @@ pub fn value_label(key: &str, index: Option<usize>) -> String {
         "area.total" => tr!("analysis-value-area-total"),
         "count.out_of_reference" => tr!("analysis-value-out-of-reference"),
         "count.window" => tr!("analysis-value-window"),
+        "count.background_points" => tr!("analysis-value-background-points"),
         "stat.points" => tr!("analysis-value-points"),
         "stat.r_squared" => tr!("analysis-value-r-squared"),
         "stat.reduced_chi2" => tr!("analysis-value-reduced-chi2"),

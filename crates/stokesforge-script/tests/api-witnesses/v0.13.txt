@@ -1,5 +1,4 @@
 enum analysis_kind	baseline
-enum analysis_kind	combination
 enum analysis_kind	correct
 enum analysis_kind	deconvolve
 enum analysis_kind	fit
@@ -172,14 +171,13 @@ module pyst	function ungroup(graph, group, *, panel=(0, 0))
 module pyst	function values(handle)
 module pyst	module analysis
 module pyst.analysis	function baseline(y, x=None, *, method='anchors', points=None, zones=None, degree=1, interpolation='segments', op='subtract', keep_baseline=False, keep_results=False, auto_recalc=True, replace_original=False)
-module pyst.analysis	function combination(y, references, x=None, reference_x=None, *, non_negative=False, fit_range=None, residuals=False, reference_columns=False, sigma=None, keep_results=False, auto_recalc=True)
 module pyst.analysis	function correct(y, reference, x=None, reference_x=None, *, op='divide', keep_results=False, auto_recalc=True, replace_original=False)
 module pyst.analysis	function deconvolve(y, response, x=None, response_x=None, *, method='richardson-lucy', iterations=50, noise=None, shift=0.0, keep_results=False, auto_recalc=False)
 module pyst.analysis	function fit(y, x=None, *, model='linear', degree=3, initial=None, bounds=None, fixed=None, shared=None, fit_range=None, residuals=False, sigma=None, keep_results=False, auto_recalc=True)
 module pyst.analysis	function integrate(y, x=None, *, ranges=None, under='zero', cumulative=False, normalize=False, keep_results=False, auto_recalc=True)
 module pyst.analysis	function peaks(y, x=None, *, shape='gaussian', background='constant', centers=None, link_widths=False, center_window=None, prominence=0.05, max_peaks=6, fit_range=None, residuals=False, peak_columns=True, sum_column=True, keep_results=False, auto_recalc=True)
 module pyst.analysis	function readiness(kind, **options)
-module pyst.analysis	function reconvolve(y, response, x=None, response_x=None, *, components=1, shift=0.0, fit_shift=True, window=None, residuals=False, keep_results=False, auto_recalc=False)
+module pyst.analysis	function reconvolve(y, response, x=None, response_x=None, *, components=1, shift=0.0, fit_shift=True, window=None, background='before_rise', rise=None, residuals=False, keep_results=False, auto_recalc=False)
 module pyst.analysis	function smooth(y, x=None, *, method='adjacent', window=5.0, window_unit='points', order=2, keep_results=False, auto_recalc=True, replace_original=False)
 options plot	axis
 options plot	color

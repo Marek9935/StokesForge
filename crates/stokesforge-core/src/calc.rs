@@ -1623,6 +1623,8 @@ mod output_name_tests {
                 shift_initial: 0.0,
                 fit_shift: true,
                 window: None,
+                background: stokesforge_analysis::deconv::ReconvBackground::Fitted,
+                rise_limit: None,
             },
             residuals: false,
         };
