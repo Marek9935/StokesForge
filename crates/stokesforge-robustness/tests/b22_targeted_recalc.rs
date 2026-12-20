@@ -240,6 +240,8 @@ enum Step {
         x: usize,
         y: usize,
         correction: bool,
+        /// A linear combination of two other columns (#644) instead.
+        combination: bool,
         automatic: bool,
         /// The outputs go into another sheet (the next one) instead of after
         /// the source Y: the "New workbook" destination of the analysis
@@ -402,12 +404,13 @@ fn step() -> impl Strategy<Value = Step> {
         1 => f.clone().prop_map(|sheet| Step::PasteFolder { sheet }),
         1 => f.clone().prop_map(|sheet| Step::DeleteWorksheet { sheet }),
         3 => (f.clone(), 0usize..8).prop_map(|(sheet, column)| Step::ReplaceCorrection { sheet, column }),
-        4 => (f, 0usize..8, 0usize..8, any::<bool>(), any::<bool>(), any::<bool>()).prop_map(
-            |(sheet, x, y, correction, automatic, elsewhere)| Step::AddCalculation {
+        4 => (f, 0usize..8, 0usize..8, any::<bool>(), any::<bool>(), any::<bool>(), any::<bool>()).prop_map(
+            |(sheet, x, y, correction, combination, automatic, elsewhere)| Step::AddCalculation {
                 sheet,
                 x,
                 y,
                 correction,
+                combination,
                 automatic,
                 elsewhere,
             }
@@ -738,13 +741,14 @@ fn correction_command(tree: &Tree, columns: &[NodeId], rank: usize) -> Option<Co
         y,
         sigma: None,
     }];
-    let result = compute(tree, &operation, &series, None).ok()?;
+    let result = compute(tree, &operation, &series, None, &[]).ok()?;
     Some(Command::ReplaceAnalysisData {
         draft: CalculationDraft {
             destination: None,
             operation,
             series,
             aux: None,
+            references: Vec::new(),
             outputs: result
                 .columns
                 .into_iter()
@@ -981,6 +985,7 @@ fn command(step: &Step, tree: &Tree, rank: usize) -> Option<Command> {
             x,
             y,
             correction,
+            combination,
             automatic,
             elsewhere,
         } => {
@@ -994,7 +999,22 @@ fn command(step: &Step, tree: &Tree, rank: usize) -> Option<Command> {
             if cx == cy {
                 return None;
             }
-            let (operation, aux) = if correction {
+            let mut references = Vec::new();
+            let (operation, aux) = if combination {
+                let two = [pick(&cols, x + 1)?, pick(&cols, y + 2)?];
+                if two.contains(&cx) || two.contains(&cy) || two[0] == two[1] {
+                    return None;
+                }
+                references = two.iter().map(|&y| AuxRef { x: None, y }).collect();
+                (
+                    Operation::Combination {
+                        non_negative: x % 2 == 0,
+                        range: None,
+                        residuals: false,
+                    },
+                    None,
+                )
+            } else if correction {
                 (
                     Operation::Correct {
                         op: CorrectOp::Divide,
@@ -1022,13 +1042,14 @@ fn command(step: &Step, tree: &Tree, rank: usize) -> Option<Command> {
                 y: cy,
                 sigma: None,
             }];
-            let computation = compute(tree, &operation, &series, aux.as_ref()).ok()?;
+            let computation = compute(tree, &operation, &series, aux.as_ref(), &references).ok()?;
             Some(Command::AddCalculation {
                 draft: CalculationDraft {
                     destination,
                     operation,
                     series,
                     aux,
+                    references,
                     outputs: computation
                         .columns
                         .iter()

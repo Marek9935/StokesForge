@@ -339,6 +339,7 @@ mod tests {
             },
             series: Vec::new(),
             aux: None,
+            references: Vec::new(),
             outputs: Vec::new(),
             results: series
                 .into_iter()

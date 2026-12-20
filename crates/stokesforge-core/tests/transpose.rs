@@ -610,6 +610,7 @@ fn an_analysis_reading_the_followed_sheet_may_not_land_in_the_source() {
             sigma: None,
         }],
         aux: None,
+        references: Vec::new(),
         outputs: vec![OutputDraft {
             series: 0,
             key: "corrected".to_string(),

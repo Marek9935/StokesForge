@@ -162,7 +162,7 @@ impl Category {
             OperationKind::Baseline | OperationKind::Correct | OperationKind::Smooth => {
                 Category::DataManipulation
             }
-            OperationKind::Fit => Category::Fitting,
+            OperationKind::Fit | OperationKind::Combination => Category::Fitting,
             OperationKind::Peaks
             | OperationKind::Reconvolution
             | OperationKind::DirectDeconvolution => Category::PeaksAndDeconvolution,
@@ -975,6 +975,12 @@ impl AnalysisForm {
             OperationKind::Smooth => Operation::Smooth {
                 spec: s.smooth.spec(),
             },
+            // No form yet (#644): the family is not offered by any window.
+            OperationKind::Combination => Operation::Combination {
+                non_negative: false,
+                range: None,
+                residuals: false,
+            },
             OperationKind::DirectDeconvolution => {
                 let d = &s.direct;
                 Operation::DirectDeconvolution {
@@ -1093,6 +1099,7 @@ impl AnalysisForm {
             sum_column: s.peaks.sum_column,
             components: s.reconv.component_columns,
             reconv_background: s.reconv.background_column,
+            reference_columns: false,
         }
     }
 
@@ -1203,6 +1210,7 @@ impl AnalysisForm {
                 residuals(s.reconv.residuals),
             ],
             OperationKind::Smooth => vec![main("smoothed", tr!("analysis-column-smoothed"))],
+            OperationKind::Combination => vec![main("fit", tr!("analysis-column-fit"))],
             OperationKind::DirectDeconvolution => {
                 vec![main("deconvolved", tr!("analysis-column-deconvolved"))]
             }
@@ -1347,6 +1355,7 @@ impl AnalysisForm {
             operation,
             series,
             aux: self.aux.clone(),
+            references: Vec::new(),
             outputs,
             results: computed.results,
             auto_recalc: self.auto_recalc,
@@ -1362,7 +1371,7 @@ fn run(
     series: &[SeriesRef],
     aux: Option<&AuxRef>,
 ) -> Result<Computed, Issue> {
-    compute(tree, op, series, aux).map_err(|e| match e {
+    compute(tree, op, series, aux, &[]).map_err(|e| match e {
         ComputeError::MissingInput(_) => Issue::MissingColumn,
         ComputeError::Analysis(e) => Issue::Failed(e),
     })
@@ -1485,6 +1494,7 @@ pub fn kind_title(kind: OperationKind) -> String {
         OperationKind::Reconvolution => tr!("analysis-kind-reconvolution"),
         OperationKind::DirectDeconvolution => tr!("analysis-kind-direct-deconvolution"),
         OperationKind::Smooth => tr!("analysis-kind-smooth"),
+        OperationKind::Combination => tr!("analysis-kind-combination"),
     }
 }
 
@@ -1554,6 +1564,8 @@ pub fn preset_of(op: &Operation) -> Preset {
             SmoothMethod::SavitzkyGolay { .. } => Preset::SmoothSavitzkyGolay,
             SmoothMethod::Median => Preset::SmoothMedian,
         },
+        // No preset of its own yet (#644): the family has no window.
+        Operation::Combination { .. } => Preset::Fit(Model::Linear),
     }
 }
 
@@ -1598,6 +1610,8 @@ impl Setup {
                 }
             }
             Operation::Correct { op } => self.correct = *op,
+            // No form yet (#644).
+            Operation::Combination { .. } => {}
             Operation::Smooth { spec } => {
                 let s = &mut self.smooth;
                 match spec.method {

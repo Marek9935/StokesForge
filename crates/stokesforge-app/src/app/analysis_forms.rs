@@ -487,6 +487,8 @@ fn family_block(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree
         OperationKind::Reconvolution => reconv_form(rows, id, form, tree),
         OperationKind::DirectDeconvolution => direct_form(rows, id, form),
         OperationKind::Smooth => smooth_form(rows, id, form),
+        // No form yet (#644): no window offers the family.
+        OperationKind::Combination => {}
     }
 }
 

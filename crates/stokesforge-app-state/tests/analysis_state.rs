@@ -1645,6 +1645,7 @@ fn dragging_a_handle_of_a_stored_fit_with_an_out_of_range_number_is_refused() {
                     sigma: None,
                 }],
                 aux: None,
+                references: Vec::new(),
                 outputs: vec![],
                 results: vec![],
                 auto_recalc: false,

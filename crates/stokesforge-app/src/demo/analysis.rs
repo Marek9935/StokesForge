@@ -673,6 +673,7 @@ fn record_calculation(
         &dataset.operation,
         &series,
         columns.reference.as_ref(),
+        &[],
     )
     .with_context(|| format!("calculation of {}", dataset.name))?;
     let kind = dataset.operation.kind();
@@ -699,6 +700,7 @@ fn record_calculation(
             operation: dataset.operation.clone(),
             series,
             aux: columns.reference.clone(),
+            references: Vec::new(),
             outputs,
             results: computed.results,
             auto_recalc: dataset.operation.auto_recalc_by_default(1),

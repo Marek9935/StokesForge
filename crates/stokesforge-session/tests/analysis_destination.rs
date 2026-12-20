@@ -114,7 +114,7 @@ fn the_output_and_the_copies_in_the_new_workbook_follow_the_source() {
         y,
         sigma: None,
     }];
-    let computed = compute(&handle.snapshot().unwrap().tree, &op, &series, None).unwrap();
+    let computed = compute(&handle.snapshot().unwrap().tree, &op, &series, None, &[]).unwrap();
     handle
         .execute(Command::AddCalculation {
             draft: CalculationDraft {
@@ -122,6 +122,7 @@ fn the_output_and_the_copies_in_the_new_workbook_follow_the_source() {
                 operation: op,
                 series,
                 aux: None,
+                references: Vec::new(),
                 outputs: computed
                     .columns
                     .iter()

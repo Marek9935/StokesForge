@@ -2580,6 +2580,7 @@ mod tests {
                     sigma: None,
                 }],
                 aux: None,
+                references: Vec::new(),
                 outputs: vec![OutputDraft {
                     series: 0,
                     key: "corrected".into(),

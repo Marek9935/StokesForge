@@ -558,7 +558,7 @@ fn integral_equals_the_integration_tool() {
         y: b,
         sigma: None,
     }];
-    let computed = compute(&snapshot.tree, &operation, &series, None).expect("tool");
+    let computed = compute(&snapshot.tree, &operation, &series, None, &[]).expect("tool");
     let tool = computed.results[0]
         .values
         .iter()

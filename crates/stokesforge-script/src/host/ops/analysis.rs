@@ -170,6 +170,7 @@ fn draft(
         operation: op,
         series: series.to_vec(),
         aux,
+        references: Vec::new(),
         outputs,
         results: computed.results,
         auto_recalc,
@@ -326,7 +327,7 @@ pub(crate) fn run_operation(
             x: x.map(|h| h.0),
             y: y.0,
         });
-        let computed = compute(&snapshot.tree, &op, &series, aux.as_ref())
+        let computed = compute(&snapshot.tree, &op, &series, aux.as_ref(), &[])
             .map_err(|e| HostError::InvalidValue(e.to_string()))?;
         Ok::<_, HostError>((series, aux, computed))
     };
@@ -387,6 +388,7 @@ pub(crate) fn run_operation(
                 y: y.0,
                 x: x.map(|h| h.0),
             }),
+            references: Vec::new(),
             outputs: series
                 .iter()
                 .enumerate()

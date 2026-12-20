@@ -76,6 +76,7 @@ fn source() -> (Project, [NodeId; 2]) {
                 sigma: None,
             }],
             aux: None,
+            references: Vec::new(),
             outputs: vec![OutputDraft {
                 series: 0,
                 key: "fit".into(),
@@ -230,6 +231,7 @@ fn a_copied_figure_carries_every_book_its_books_depend_on() {
                 sigma: None,
             }],
             aux: None,
+            references: Vec::new(),
             outputs: vec![OutputDraft {
                 series: 0,
                 key: "fit".into(),

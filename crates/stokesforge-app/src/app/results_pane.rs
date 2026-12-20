@@ -608,6 +608,7 @@ mod tests {
                     sigma: None,
                 }],
                 aux: None,
+                references: Vec::new(),
                 outputs: vec![],
                 results: vec![],
                 auto_recalc: false,

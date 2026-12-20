@@ -39,6 +39,7 @@ fn project_with_operation(operation: Operation) -> Project {
                 sigma: None,
             }],
             aux: None,
+            references: Vec::new(),
             outputs: vec![OutputDraft {
                 series: 0,
                 key: "corrected".into(),
@@ -239,6 +240,7 @@ fn the_two_constant_baselines_go_through_the_stf_file() {
                 operation: operation.clone(),
                 series: old.series.clone(),
                 aux: None,
+                references: Vec::new(),
                 outputs: Vec::new(),
                 results: Vec::new(),
                 auto_recalc: true,
@@ -296,6 +298,7 @@ fn final_corrections_survive_the_file_without_a_calculation_link() {
                     operation: calc.operation.clone(),
                     series: calc.series.clone(),
                     aux: None,
+                    references: Vec::new(),
                     outputs: vec![OutputDraft {
                         series: 0,
                         key: "corrected".into(),
@@ -382,6 +385,7 @@ fn frozen_copies_and_originals_survive_the_file() {
                     sigma: None,
                 }],
                 aux: Some(AuxRef { x: Some(rx), y: ry }),
+                references: Vec::new(),
                 outputs: vec![OutputDraft {
                     series: 0,
                     key: "corrected".into(),
@@ -496,6 +500,7 @@ fn project_with_three_calculations() -> (Project, Vec<(u64, &'static str)>) {
                     sigma: None,
                 }],
                 aux: None,
+                references: Vec::new(),
                 outputs: vec![OutputDraft {
                     series: 0,
                     key: "corrected".into(),
@@ -615,6 +620,7 @@ fn a_nan_edited_by_hand_in_the_file_discards_and_reports_the_calculation() {
                 sigma: None,
             }],
             aux: None,
+            references: Vec::new(),
             outputs: vec![OutputDraft {
                 series: 0,
                 key: "corrected".into(),
@@ -681,6 +687,7 @@ fn an_unreadable_correction_trace_is_counted_by_the_report() {
                     sigma: None,
                 }],
                 aux: None,
+                references: Vec::new(),
                 outputs: vec![OutputDraft {
                     series: 0,
                     key: "corrected".into(),
@@ -819,6 +826,7 @@ fn an_output_in_another_workbook_survives_the_file() {
         },
         series: vec![source],
         aux: None,
+        references: Vec::new(),
         outputs: vec![OutputDraft {
             series: 0,
             key: "corrected".into(),
@@ -845,4 +853,58 @@ fn an_output_in_another_workbook_survives_the_file() {
         .unwrap();
     assert_eq!(back.tree().parent(out).unwrap(), Some(sheet));
     assert_eq!(back.tree().calculation_of_column(out), Some((id, 0)));
+}
+
+/// A linear combination (#644): its references, range and options go through
+/// the file, and the calculation reads back equal.
+#[test]
+fn a_linear_combination_survives_a_round_trip() {
+    use stokesforge_core::AuxRef;
+    let mut project = Project::new("P").unwrap();
+    let book = project.add_workbook(project.root(), Some("Book")).unwrap();
+    let sheet = project.tree().children(book).unwrap()[0];
+    let mut add = |name: &str, values: &[f64]| {
+        project
+            .add_column(sheet, None, Some(name), Column::from_f64(values))
+            .unwrap()
+    };
+    let x = add("X", &[1.0, 2.0, 3.0, 4.0]);
+    let y = add("Y", &[2.0, 4.0, 6.0, 8.0]);
+    let r1 = add("R1", &[1.0, 2.0, 3.0, 4.0]);
+    let r2 = add("R2", &[1.0, 1.0, 1.0, 2.0]);
+    project
+        .add_calculation(CalculationDraft {
+            destination: None,
+            operation: Operation::Combination {
+                non_negative: true,
+                range: Some((1.5, 3.5)),
+                residuals: true,
+            },
+            series: vec![SeriesRef {
+                x: Some(x),
+                y,
+                sigma: None,
+            }],
+            aux: None,
+            references: vec![AuxRef { x: Some(x), y: r1 }, AuxRef { x: None, y: r2 }],
+            outputs: vec![OutputDraft {
+                series: 0,
+                key: "fit".into(),
+                index: None,
+                meta: ColumnMeta::default(),
+                data: vec![f64::NAN, 4.0, 6.0, f64::NAN],
+            }],
+            results: vec![SeriesResult::default()],
+            auto_recalc: true,
+            low_r2_dialog: true,
+        })
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("p.stf");
+    save(&project, &path).unwrap();
+    let back = load(&path).unwrap();
+    assert_eq!(back.tree(), project.tree());
+    let calc = back.tree().calculations().values().next().unwrap();
+    assert_eq!(calc.references.len(), 2);
+    assert_eq!(calc.references[1], AuxRef { x: None, y: r2 });
 }

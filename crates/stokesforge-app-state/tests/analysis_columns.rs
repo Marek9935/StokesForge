@@ -130,6 +130,8 @@ fn form_of(kind: OperationKind) -> AnalysisForm {
         OperationKind::Reconvolution => Preset::Reconvolution,
         OperationKind::DirectDeconvolution => Preset::DirectDeconvolution,
         OperationKind::Smooth => Preset::SmoothAdjacent,
+        // No form yet (#644): never asked for here.
+        OperationKind::Combination => unreachable!("the linear combination has no form"),
     };
     AnalysisForm::new(&preset, series)
 }

@@ -349,6 +349,7 @@ pub(crate) fn corrections_to_records(tree: &ModelTree) -> Vec<CorrectionTraceRec
                     operation: trace.operation.clone(),
                     series: trace.series.clone(),
                     aux: trace.aux.clone(),
+                    references: Vec::new(),
                     outputs: Vec::new(),
                     results: trace.results.clone(),
                     auto_recalc: false,
@@ -804,6 +805,86 @@ mod tests {
             vec![1001, 51, 53, 54, 55, 56],
             "in the order of the records"
         );
+    }
+
+    fn combination_operation() -> Value {
+        tree_to_value(
+            &Operation::Combination {
+                non_negative: false,
+                range: None,
+                residuals: false,
+            }
+            .to_tree(),
+        )
+    }
+
+    #[test]
+    fn a_reference_out_of_bounds_discards_the_combination() {
+        let with_references = |id: u64, refs: Vec<AuxRefRecord>| {
+            let mut r = record(combination_operation(), 7);
+            r.id = id;
+            r.references = refs;
+            r
+        };
+        let sound = vec![
+            AuxRefRecord { x: None, y: 8 },
+            AuxRefRecord { x: Some(9), y: 10 },
+        ];
+        let y_out = vec![
+            AuxRefRecord { x: None, y: 8 },
+            AuxRefRecord { x: None, y: 1001 },
+        ];
+        let x_out = vec![AuxRefRecord {
+            x: Some(1001),
+            y: 8,
+        }];
+        let (kept, discarded) = records_to_calculations(
+            vec![
+                with_references(60, sound),
+                with_references(61, y_out),
+                with_references(62, x_out),
+            ],
+            1000,
+        );
+        assert_eq!(kept.keys().map(|k| k.raw()).collect::<Vec<_>>(), vec![60]);
+        assert_eq!(
+            discarded.iter().map(|d| d.id).collect::<Vec<_>>(),
+            vec![61, 62]
+        );
+        assert_eq!(kept[&NodeId::from_raw(60)].references.len(), 2);
+    }
+
+    #[test]
+    fn a_combination_without_references_or_a_fit_with_some_is_discarded() {
+        let mut none = record(combination_operation(), 7);
+        none.id = 70;
+        let mut on_correct = record(good_operation(), 7);
+        on_correct.id = 71;
+        on_correct.references = vec![AuxRefRecord { x: None, y: 8 }];
+        let (kept, discarded) = records_to_calculations(vec![none, on_correct], 1000);
+        assert!(kept.is_empty());
+        assert_eq!(
+            discarded.iter().map(|d| d.id).collect::<Vec<_>>(),
+            vec![70, 71]
+        );
+    }
+
+    /// Additive field: an empty list is not written (the bytes of every other
+    /// calculation do not move), and a record without it reads an empty list.
+    #[test]
+    fn the_references_field_is_written_only_when_there_are_some() {
+        let plain = record(good_operation(), 7);
+        let bytes = rmp_serde::to_vec_named(&plain).unwrap();
+        let needle = b"references";
+        assert!(!bytes.windows(needle.len()).any(|w| w == needle));
+        let back: CalculationRecord = rmp_serde::from_slice(&bytes).unwrap();
+        assert!(back.references.is_empty());
+        let mut with = plain;
+        with.references = vec![AuxRefRecord { x: None, y: 8 }];
+        let bytes = rmp_serde::to_vec_named(&with).unwrap();
+        assert!(bytes.windows(needle.len()).any(|w| w == needle));
+        let back: CalculationRecord = rmp_serde::from_slice(&bytes).unwrap();
+        assert_eq!(back.references, with.references);
     }
 
     #[test]

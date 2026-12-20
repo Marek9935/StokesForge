@@ -178,6 +178,7 @@ impl RecentAnalysis {
                 "sum_column": self.outputs.sum_column,
                 "components": self.outputs.components,
                 "reconv_background": self.outputs.reconv_background,
+                "reference_columns": self.outputs.reference_columns,
             },
         })
     }
@@ -211,6 +212,7 @@ impl RecentAnalysis {
                     sum_column: flag("sum_column", d.sum_column),
                     components: flag("components", d.components),
                     reconv_background: flag("reconv_background", d.reconv_background),
+                    reference_columns: flag("reference_columns", d.reference_columns),
                 }
             },
         })

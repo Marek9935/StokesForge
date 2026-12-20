@@ -1184,6 +1184,7 @@ fn loading_a_file_with_an_unreadable_calculation_warns() {
                 sigma: None,
             }],
             aux: None,
+            references: Vec::new(),
             outputs: vec![OutputDraft {
                 series: 0,
                 key: "corrected".into(),
@@ -14894,6 +14895,7 @@ fn write_file_with_a_discarded_calculation(path: &Path) {
                 sigma: None,
             }],
             aux: None,
+            references: Vec::new(),
             outputs: vec![OutputDraft {
                 series: 0,
                 key: "corrected".into(),

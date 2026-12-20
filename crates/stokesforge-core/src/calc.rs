@@ -1684,6 +1684,7 @@ mod inputs_digest_tests {
                 sigma: None,
             }],
             aux: None,
+            references: Vec::new(),
             outputs: Vec::new(),
             results: Vec::new(),
             auto_recalc: false,
