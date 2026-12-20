@@ -846,3 +846,34 @@ fn an_output_in_another_workbook_survives_the_file() {
     assert_eq!(back.tree().parent(out).unwrap(), Some(sheet));
     assert_eq!(back.tree().calculation_of_column(out), Some((id, 0)));
 }
+
+/// #645, invariant 12: the reader neither fills in nor rewrites the settings of
+/// a stored Reconvolution; an all-default list and an empty one come back as saved.
+#[test]
+fn a_stored_reconvolution_keeps_its_parameter_list_as_saved() {
+    use stokesforge_analysis::deconv::ReconvSpec;
+    use stokesforge_analysis::fit::ParamSetting;
+    for params in [
+        vec![ParamSetting::default(); 4],
+        Vec::new(),
+        ReconvSpec::default_params(1),
+    ] {
+        let operation = Operation::Reconvolution {
+            spec: ReconvSpec {
+                components: 1,
+                params,
+                shift_initial: 0.0,
+                fit_shift: true,
+                window: None,
+            },
+            residuals: false,
+        };
+        let project = project_with_operation(operation.clone());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("p.stf");
+        save(&project, &path).unwrap();
+        let back = load(&path).unwrap();
+        let kept = back.tree().calculations().values().next().unwrap();
+        assert_eq!(kept.operation, operation);
+    }
+}

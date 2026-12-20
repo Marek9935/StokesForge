@@ -429,10 +429,10 @@ pub struct ReconvSetup {
 
 impl Default for ReconvSetup {
     fn default() -> Self {
-        let mut setup = Self {
+        Self {
             spec: ReconvSpec {
                 components: 1,
-                params: Vec::new(),
+                params: ReconvSpec::default_params(1),
                 shift_initial: 0.0,
                 fit_shift: true,
                 window: None,
@@ -440,9 +440,7 @@ impl Default for ReconvSetup {
             residuals: false,
             component_columns: false,
             background_column: false,
-        };
-        setup.resize_params();
-        setup
+        }
     }
 }
 

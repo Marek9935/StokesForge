@@ -487,6 +487,24 @@ pub struct ReconvSpec {
     pub window: Option<(f64, f64)>,
 }
 
+impl ReconvSpec {
+    /// Default settings of a new Reconvolution with `components` exponentials, in
+    /// the order `bkg, A1, tau1, …, shift` (length `2 * components + 2`). The
+    /// background starts fixed at 0: a lifetime decay normally has none (#645);
+    /// it stays freeable in the parameter table. Only a *new* calculation uses
+    /// this: a saved one with a shorter or all-default list keeps a free
+    /// background (invariant 12).
+    pub fn default_params(components: usize) -> Vec<ParamSetting> {
+        let mut params = vec![ParamSetting::default(); 2 * components + 2];
+        params[0] = ParamSetting {
+            initial: Some(0.0),
+            fixed: true,
+            ..ParamSetting::default()
+        };
+        params
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reconvolution {
     pub names: Vec<String>,
@@ -1885,6 +1903,75 @@ mod tests {
         let a = reconvolve(&signal, &shape, &spec).unwrap();
         let b = reconvolve(&signal, &huge, &spec).unwrap();
         assert_eq!(a, b);
+    }
+
+    fn decay_spec(params: Vec<ParamSetting>) -> ReconvSpec {
+        ReconvSpec {
+            components: 1,
+            params,
+            shift_initial: 0.0,
+            fit_shift: false,
+            window: None,
+        }
+    }
+
+    fn bkg_of(r: &Reconvolution) -> f64 {
+        r.values[r.names.iter().position(|n| n == "bkg").unwrap()]
+    }
+
+    #[test]
+    fn default_params_fix_the_background_at_zero_and_leave_the_rest_free() {
+        let params = ReconvSpec::default_params(2);
+        assert_eq!(params.len(), 6);
+        assert!(params[0].fixed);
+        assert_eq!(params[0].initial, Some(0.0));
+        assert!(params[1..].iter().all(|p| *p == ParamSetting::default()));
+    }
+
+    /// #645, invariant 12: an old calculation (all-default list, or an empty one
+    /// as in the demo) keeps its free background, bit for bit.
+    #[test]
+    fn an_old_list_keeps_a_free_background() {
+        let step = 0.05;
+        let irf = irf_series(800, step, 2.0, 0.15);
+        let signal = synth(&irf, step, &[(100.0, 1.5)], 3.0);
+        let all_default = vec![ParamSetting::default(); 4];
+        let a = reconvolve(&signal, &irf, &decay_spec(all_default)).unwrap();
+        let b = reconvolve(&signal, &irf, &decay_spec(vec![])).unwrap();
+        assert!((bkg_of(&a) - 3.0).abs() < 1e-3, "bkg {}", bkg_of(&a));
+        assert!((bkg_of(&b) - 3.0).abs() < 1e-3);
+        for (x, y) in a.values.iter().zip(&b.values) {
+            assert_eq!(x.to_bits(), y.to_bits());
+        }
+        // Freed in the table with no start: the same bits as the default list.
+        let mut freed = vec![ParamSetting::default(); 4];
+        freed[0] = ParamSetting {
+            fixed: false,
+            initial: None,
+            ..ParamSetting::default()
+        };
+        let c = reconvolve(&signal, &irf, &decay_spec(freed)).unwrap();
+        for (x, y) in a.values.iter().zip(&c.values) {
+            assert_eq!(x.to_bits(), y.to_bits());
+        }
+        // Freed with a start of 0: still recovers the background.
+        let mut from_zero = ReconvSpec::default_params(1);
+        from_zero[0].fixed = false;
+        let d = reconvolve(&signal, &irf, &decay_spec(from_zero)).unwrap();
+        assert!((bkg_of(&d) - 3.0).abs() < 1e-3, "bkg {}", bkg_of(&d));
+    }
+
+    #[test]
+    fn a_background_fixed_at_zero_is_exact_and_costs_no_degree_of_freedom() {
+        let step = 0.05;
+        let irf = irf_series(800, step, 2.0, 0.15);
+        let signal = synth(&irf, step, &[(100.0, 1.5)], 0.0);
+        let fixed = reconvolve(&signal, &irf, &decay_spec(ReconvSpec::default_params(1))).unwrap();
+        let free = reconvolve(&signal, &irf, &decay_spec(vec![])).unwrap();
+        let pos = fixed.names.iter().position(|n| n == "bkg").unwrap();
+        assert_eq!(fixed.values[pos].to_bits(), 0.0f64.to_bits());
+        assert_eq!(fixed.errors[pos], None);
+        assert_eq!(fixed.dof, free.dof + 1);
     }
 }
 

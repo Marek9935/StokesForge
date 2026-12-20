@@ -815,7 +815,7 @@ fn forget_positions_clears_the_ranges_and_the_per_parameter_settings() {
         Operation::Reconvolution {
             spec: ReconvSpec {
                 components: 2,
-                params: vec![ParamSetting::default(); 6],
+                params: ReconvSpec::default_params(2),
                 shift_initial: 0.25,
                 fit_shift: true,
                 window: None,

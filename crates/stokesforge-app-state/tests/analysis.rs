@@ -1091,3 +1091,30 @@ fn the_drop_down_lists_the_series_workbook_only_and_without_unfit_columns() {
         "the only Y column of the book is the series, the other workbook is not listed"
     );
 }
+
+/// #645: a new Reconvolution starts with the background fixed at 0, keeps it
+/// across component changes, and keeps it free once the user freed it.
+#[test]
+fn a_new_reconvolution_fixes_the_background_at_zero() {
+    let f = fixture();
+    let mut form = AnalysisForm::new(&Preset::Reconvolution, series(&f));
+    let fixed_at_zero = |form: &AnalysisForm| {
+        let p = &form.setup.reconv.spec.params[0];
+        p.fixed && p.initial == Some(0.0)
+    };
+    assert!(fixed_at_zero(&form));
+    for components in [3, 1] {
+        form.setup.reconv.spec.components = components;
+        form.setup.reconv.resize_params();
+        assert!(fixed_at_zero(&form), "{components} components");
+    }
+    form.setup.reconv.spec.params[0].fixed = false;
+    for components in [2, 1] {
+        form.setup.reconv.spec.components = components;
+        form.setup.reconv.resize_params();
+        assert!(
+            !form.setup.reconv.spec.params[0].fixed,
+            "{components} components"
+        );
+    }
+}

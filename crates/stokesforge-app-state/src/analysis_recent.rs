@@ -335,6 +335,20 @@ mod tests {
         assert_eq!(old.outputs, OutputChoice::default());
     }
 
+    /// #645: an entry saved before the default changed (every parameter default)
+    /// reopens with the background fixed at 0.
+    #[test]
+    fn an_old_reconvolution_entry_reopens_with_the_background_fixed_at_zero() {
+        let mut old = form(&Preset::Reconvolution);
+        old.setup.reconv.spec.params = vec![ParamSetting::default(); 4];
+        let kept = RecentAnalysis::from_form(&old).unwrap();
+        let mut reopened = form(&Preset::Reconvolution);
+        kept.apply(&mut reopened);
+        let bkg = &reopened.setup.reconv.spec.params[0];
+        assert!(bkg.fixed);
+        assert_eq!(bkg.initial, Some(0.0));
+    }
+
     #[test]
     fn the_label_names_the_method_and_its_setting() {
         let _language = english();

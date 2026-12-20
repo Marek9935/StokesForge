@@ -570,7 +570,10 @@ impl Operation {
                 *range = None;
             }
             Operation::Reconvolution { spec, .. } => {
-                spec.params = vec![ParamSetting::default(); spec.params.len()];
+                // New default (#645: background fixed at 0), same length.
+                let len = spec.params.len();
+                spec.params = ReconvSpec::default_params(spec.components);
+                spec.params.resize(len, ParamSetting::default());
                 spec.window = None;
             }
             Operation::Baseline { .. }
