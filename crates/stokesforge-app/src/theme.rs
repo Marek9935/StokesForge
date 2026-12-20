@@ -413,6 +413,12 @@ pub fn preview_zone_fill() -> Color32 {
     Color32::from_rgba_unmultiplied(230, 150, 20, 48)
 }
 
+/// Translucent blue of the zone read for the background of a reconvolution
+/// (before the rise), distinct from the orange fit window (#645).
+pub fn preview_background_zone_fill() -> Color32 {
+    Color32::from_rgba_unmultiplied(40, 120, 200, 48)
+}
+
 /// Color of peak `index` (starting at 1) in the analysis preview, #181.
 pub fn preview_peak_color(index: usize) -> Color32 {
     const LIGHT: [(u8, u8, u8); 6] = [
