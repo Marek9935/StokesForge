@@ -9285,11 +9285,12 @@ mod tests {
     }
 
     /// Picking the references of a linear combination (#644): a plain click
-    /// still selects, a Ctrl+click adds the column as a reference at once, and
-    /// the analysed column is refused for both. Witness: the Ctrl+click read as
-    /// a plain click pushes `SelectPickColumn`.
+    /// selects, a Ctrl+click toggles the column into the selection and goes on,
+    /// adding nothing to the form before the confirm; the analysed column is
+    /// refused for both. Witness: the Ctrl+click read as a plain click pushes
+    /// `SelectPickColumn` and leaves one column painted.
     #[test]
-    fn while_picking_references_a_ctrl_click_adds_the_column() {
+    fn while_picking_references_a_ctrl_click_toggles_the_column_into_the_selection() {
         let mut bench = Bench::new();
         bench.state.dispatch(Action::OpenAnalysis {
             preset: stokesforge_app_state::analysis::Preset::Combination,
@@ -9300,32 +9301,56 @@ mod tests {
         assert!(bench.state.picking_references());
         bench.image(Vec::new());
         bench.image(Vec::new());
-        let (first, second, third) = (bench.columns[0], bench.columns[1], bench.columns[2]);
+        let (analysed, b_col, c_col) = (bench.columns[0], bench.columns[1], bench.columns[2]);
+        let pick_fill = theme::pick_mode_color().linear_multiply(0.35);
+        let pick_letter = theme::pick_mode_color().gamma_multiply(0.42);
+        let count_of = |bench: &Bench, color: egui::Color32| {
+            bench
+                .last_frame
+                .as_ref()
+                .unwrap()
+                .shapes
+                .iter()
+                .filter(|painted| {
+                    matches!(&painted.shape, egui::Shape::Rect(rect) if rect.fill == color)
+                })
+                .count()
+        };
         let letter = letter_of(&bench, "B");
         bench.click_with(&letter, egui::Modifiers::COMMAND);
         assert!(
-            bench.seen.contains(&Action::PickColumnAdd(second)),
+            bench.seen.contains(&Action::TogglePickColumn(b_col)),
             "{:?}",
             bench.seen
         );
-        assert!(bench.state.picking(), "the mode goes on");
-        bench.seen.clear();
-        bench.click_on("302");
+        apply_seen(&mut bench);
+        let one_column = count_of(&bench, pick_fill);
+        assert!(one_column > 0);
+        let letter = letter_of(&bench, "C");
+        bench.click_with(&letter, egui::Modifiers::COMMAND);
         assert!(
-            bench.seen.contains(&Action::SelectPickColumn(third)),
-            "a plain click selects: {:?}",
+            bench.seen.contains(&Action::TogglePickColumn(c_col)),
+            "{:?}",
             bench.seen
         );
+        apply_seen(&mut bench);
+        assert_eq!(picked_columns(&bench), vec![b_col, c_col]);
+        assert_eq!(count_of(&bench, pick_fill), 2 * one_column, "both painted");
+        assert_eq!(count_of(&bench, pick_letter), 2);
+        assert!(bench.state.picking(), "the mode goes on");
+        let form = bench.state.analysis_form().unwrap();
+        assert_eq!(form.references.len(), 1);
+        assert!(form.references[0].is_none(), "nothing added before confirm");
         bench.seen.clear();
         // The analysed column is refused, with or without Ctrl.
-        let analysed = letter_of(&bench, "A");
-        bench.click_with(&analysed, egui::Modifiers::COMMAND);
-        bench.click_on(&analysed);
+        let analysed_letter = letter_of(&bench, "A");
+        bench.click_with(&analysed_letter, egui::Modifiers::COMMAND);
+        bench.click_on(&analysed_letter);
         assert!(
-            bench
-                .seen
-                .iter()
-                .all(|a| !matches!(a, Action::PickColumnAdd(c) | Action::SelectPickColumn(c) if *c == first)),
+            bench.seen.iter().all(|a| !matches!(
+                a,
+                Action::TogglePickColumn(c) | Action::SelectPickColumn(c) if *c == analysed
+            )),
             "{:?}",
             bench.seen
         );
@@ -9363,7 +9388,8 @@ mod tests {
     /// another column, selects the range between them, painted in the pick
     /// colour like the single column; the analysed column outside is not.
     /// Witness: a Shift+click read as a plain click pushes `SelectPickColumn`
-    /// and keeps one column.
+    /// and keeps one column; the anchor is the state's (`ExtendPickRange`
+    /// carries the clicked column only).
     #[test]
     fn while_picking_references_a_shift_click_on_a_letter_selects_the_range() {
         let mut bench = picking_references_bench();
@@ -9390,10 +9416,7 @@ mod tests {
         let letter = letter_of(&bench, "C");
         bench.click_with(&letter, egui::Modifiers::SHIFT);
         assert!(
-            bench.seen.contains(&Action::SelectPickRange {
-                from: second,
-                to: third
-            }),
+            bench.seen.contains(&Action::ExtendPickRange(third)),
             "{:?}",
             bench.seen
         );

@@ -951,14 +951,18 @@ pub enum Action {
     /// "Pick in Workbook" on a row of a linear combination (#644): the same
     /// mode, filling that row.
     StartReferencePick(usize),
-    /// A Ctrl+click on a column while picking the references of a linear
-    /// combination (#644): one more reference, the mode goes on.
-    PickColumnAdd(NodeId),
-    /// A click on a column while picking: it is the selection, if acceptable.
+    /// A plain click on a column while picking: it is the selection alone, if
+    /// acceptable, and the anchor.
     SelectPickColumn(NodeId),
-    /// A Shift+click or a drag across the column letters while picking the
-    /// references of a linear combination (#644): the columns from `from` to
-    /// `to` are the selection, confirmed by "Use These Columns".
+    /// A Ctrl+click while picking the references of a linear combination
+    /// (#644): the column joins or leaves the selection, in any workbook.
+    TogglePickColumn(NodeId),
+    /// A Shift+click while picking the references of a linear combination
+    /// (#644): the range from the anchor, resolved in the state, to this column.
+    ExtendPickRange(NodeId),
+    /// A drag across the column letters while picking the references of a
+    /// linear combination (#644): the columns from `from` (where the press
+    /// began) to `to` are the selection, confirmed by "Use These Columns".
     SelectPickRange {
         from: NodeId,
         to: NodeId,
@@ -7610,8 +7614,9 @@ impl AppState {
             } => self.move_calculation_handle(calculation, slot, x, y),
             Action::StartAuxPick => self.start_aux_pick(),
             Action::StartReferencePick(row) => self.start_reference_pick(row),
-            Action::PickColumnAdd(node) => self.pick_column_add(node),
             Action::SelectPickColumn(node) => self.select_pick_column(node),
+            Action::TogglePickColumn(node) => self.toggle_pick_column(node),
+            Action::ExtendPickRange(node) => self.extend_pick_range(node),
             Action::SelectPickRange { from, to } => self.select_pick_range(from, to),
             Action::ConfirmPick => self.confirm_pick(),
             Action::PickColumnNow(node) => self.pick_column_now(node),

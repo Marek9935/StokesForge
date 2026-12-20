@@ -1006,10 +1006,7 @@ mod tests {
         state.dispatch(Action::SelectPickColumn(ids[1]));
         let one = painted_texts(&mut state);
         assert!(one.contains(&tr!("analysis-pick-use")), "{one:?}");
-        state.dispatch(Action::SelectPickRange {
-            from: ids[1],
-            to: ids[2],
-        });
+        state.dispatch(Action::TogglePickColumn(ids[2]));
         assert!(state.pick_selects_many());
         let many = painted_texts(&mut state);
         assert!(many.contains(&tr!("analysis-pick-use-many")), "{many:?}");

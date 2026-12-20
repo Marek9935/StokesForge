@@ -20,7 +20,6 @@ use stokesforge_core::NodeId;
 use super::{Action, AppState};
 use crate::analysis::{aux_for, aux_pick_verdict, reference_label, AuxRefusal};
 use crate::tr;
-use stokesforge_analysis::ops::MAX_REFERENCES;
 
 /// What the picked node is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,8 +27,8 @@ pub enum PickPurpose {
     /// The reference column of a correction or the instrument response of a
     /// deconvolution: the auxiliary column of the analysis form.
     AuxColumn,
-    /// A reference of a linear combination (#644): the column goes into this
-    /// row of the form. Ctrl+click adds rows instead and keeps picking.
+    /// A reference of a linear combination (#644): the first selected column
+    /// goes into this row of the form, the others append rows.
     Reference { row: usize },
 }
 
@@ -37,10 +36,11 @@ pub enum PickPurpose {
 #[derive(Debug, Clone)]
 pub struct PickMode {
     purpose: PickPurpose,
-    /// The selected columns, in column order: one after a click, several after a
-    /// Shift+click or a drag across the letters while picking references.
+    /// The selected columns, in selection order: one after a plain click; while
+    /// picking references, several after Ctrl+clicks (click order, in any
+    /// workbook), a Shift+click or a drag across the letters (column order).
     columns: Vec<NodeId>,
-    /// The column last selected by a plain click: where a Shift+click starts.
+    /// The column last clicked (plain or Ctrl): where a Shift+click starts.
     anchor: Option<NodeId>,
 }
 
@@ -57,13 +57,13 @@ impl PickMode {
         self.columns.last().copied()
     }
 
-    /// Every selected column, in column order.
+    /// Every selected column, in selection order.
     #[must_use]
     pub fn columns(&self) -> &[NodeId] {
         &self.columns
     }
 
-    /// The column last selected by a plain click.
+    /// The column last clicked, plain or with Ctrl.
     #[must_use]
     pub fn anchor(&self) -> Option<NodeId> {
         self.anchor
@@ -78,8 +78,9 @@ pub fn pick_allows(action: &Action) -> bool {
         action,
         Action::StartAuxPick
             | Action::StartReferencePick(_)
-            | Action::PickColumnAdd(_)
             | Action::SelectPickColumn(_)
+            | Action::TogglePickColumn(_)
+            | Action::ExtendPickRange(_)
             | Action::SelectPickRange { .. }
             | Action::ConfirmPick
             | Action::PickColumnNow(_)
@@ -143,29 +144,6 @@ impl AppState {
         }
     }
 
-    /// May `node` be added as a new reference by a Ctrl+click? As
-    /// [`Self::pick_verdict`], and a row must be left: the target row when it is
-    /// still empty, otherwise room under the cap.
-    pub fn pick_add_verdict(&self, node: NodeId) -> Result<(), AuxRefusal> {
-        let (Some(pick), Some(form)) = (&self.pick, &self.analysis) else {
-            return Err(AuxRefusal::NotAColumn);
-        };
-        let PickPurpose::Reference { row } = pick.purpose else {
-            return self.pick_verdict(node);
-        };
-        // A column already in the target row is refused like in any other row:
-        // the target is not "except" here, this click adds, it does not replace.
-        aux_pick_verdict(&self.snapshot.tree, &form.series, form.editing, node)?;
-        if form.reference_in_use(node, None) {
-            return Err(AuxRefusal::ReferenceUsed);
-        }
-        let target_empty = form.references.get(row).is_some_and(Option::is_none);
-        if !target_empty && form.references.len() >= MAX_REFERENCES {
-            return Err(AuxRefusal::ReferenceLimit);
-        }
-        Ok(())
-    }
-
     /// Is the mode picking the references of a linear combination?
     #[must_use]
     pub fn picking_references(&self) -> bool {
@@ -193,8 +171,8 @@ impl AppState {
         }
     }
 
-    /// The column a Shift+click starts from: the one last selected by a plain
-    /// click.
+    /// The column a Shift+click starts from: the one last clicked, with or
+    /// without Ctrl.
     #[must_use]
     pub fn pick_anchor(&self) -> Option<NodeId> {
         self.pick.as_ref()?.anchor
@@ -274,41 +252,9 @@ impl AppState {
         });
     }
 
-    /// A Ctrl+click on a column while picking references: one more reference,
-    /// and the mode goes on. The target row takes the first column while it is
-    /// empty; every other one adds a row, which becomes the target. Without
-    /// reference rows to fill (the pick of an auxiliary column) it is a plain
-    /// click.
-    pub(super) fn pick_column_add(&mut self, node: NodeId) {
-        let Some(PickPurpose::Reference { row }) = self.pick.as_ref().map(|pick| pick.purpose)
-        else {
-            self.select_pick_column(node);
-            return;
-        };
-        if self.pick_add_verdict(node).is_err() {
-            return;
-        }
-        let aux = aux_for(&self.snapshot.tree, node);
-        let Some(form) = self.analysis.as_mut() else {
-            return;
-        };
-        let target = if form.references.get(row).is_some_and(Option::is_none) {
-            row
-        } else {
-            match form.add_reference_row() {
-                Some(added) => added,
-                None => return,
-            }
-        };
-        form.references[target] = Some(aux);
-        if let Some(pick) = self.pick.as_mut() {
-            pick.purpose = PickPurpose::Reference { row: target };
-            pick.columns.clear();
-            pick.anchor = None;
-        }
-    }
-
-    /// A click on a column: it becomes the selection if it is acceptable.
+    /// A plain click on a column: it becomes the selection alone, whatever
+    /// workbook the previous selection was in, and the anchor. A refused column
+    /// changes nothing.
     pub(super) fn select_pick_column(&mut self, node: NodeId) {
         if self.pick_verdict(node).is_err() {
             return;
@@ -319,11 +265,47 @@ impl AppState {
         }
     }
 
-    /// A Shift+click or a drag across the letters (#644): the columns from
-    /// `from` to `to` of the sheet of `to`, in column order, become the
-    /// selection when the mode picks references; the acceptable ones only, the
-    /// others are left out silently. The anchor stays. For any other purpose it
-    /// is a plain click on `to`.
+    /// A Ctrl+click while picking references (#644): the column joins the
+    /// selection, or leaves it when it is in, in any workbook; it is the anchor
+    /// either way. A refused column never joins. For any other purpose it is a
+    /// plain click.
+    pub(super) fn toggle_pick_column(&mut self, node: NodeId) {
+        if !self.picking_references() {
+            self.select_pick_column(node);
+            return;
+        }
+        let selected = self.pick_selects(node);
+        if !selected && self.pick_verdict(node).is_err() {
+            return;
+        }
+        if let Some(pick) = self.pick.as_mut() {
+            if selected {
+                pick.columns.retain(|column| *column != node);
+            } else {
+                pick.columns.push(node);
+            }
+            pick.anchor = Some(node);
+        }
+    }
+
+    /// A Shift+click: the range from the anchor to `node` becomes the selection
+    /// when both are in the same sheet; otherwise (no anchor, or the anchor in
+    /// another sheet) it is a plain click on `node`. The anchor is read here,
+    /// from the state, never from what the window saw when it was clicked: two
+    /// clicks in one frame must not lose it.
+    pub(super) fn extend_pick_range(&mut self, node: NodeId) {
+        match self.pick_anchor() {
+            Some(anchor) => self.select_pick_range(anchor, node),
+            None => self.select_pick_column(node),
+        }
+    }
+
+    /// A drag across the letters, or a Shift+click once its anchor is known
+    /// (#644): the columns from `from` to `to` of the sheet of `to`, in column
+    /// order, become the selection when the mode picks references; the
+    /// acceptable ones only, the others are left out silently. The anchor stays.
+    /// For any other purpose, or when `from` is in another sheet, it is a plain
+    /// click on `to`.
     pub(super) fn select_pick_range(&mut self, from: NodeId, to: NodeId) {
         if !self.picking_references() {
             self.select_pick_column(to);
@@ -372,24 +354,26 @@ impl AppState {
         }
     }
 
-    /// Several references at once: the first usable column fills the target row,
-    /// the next ones are appended as new rows, like Ctrl+click. A refused column
-    /// is skipped. Past [`MAX_REFERENCES`] rows the rest is not added and the
-    /// refusal is counted (the windows flash): the mode then goes on, empty, so
-    /// that the flash and the reason are seen.
+    /// Several references at once, in selection order: the first usable column
+    /// fills the target row, the next ones are appended as new rows. A refused
+    /// column is skipped. Past [`MAX_REFERENCES`] rows the rest is not added and
+    /// the refusal is counted (the windows flash): the mode then goes on, empty,
+    /// so that the flash and the reason are seen. The target row is the last one
+    /// filled.
     fn use_range(&mut self, columns: &[NodeId]) {
         let Some(PickPurpose::Reference { row }) = self.pick.as_ref().map(|pick| pick.purpose)
         else {
             return;
         };
+        let mut target = row;
         let mut filled = false;
         let mut capped = false;
         for node in columns {
+            let aux = aux_for(&self.snapshot.tree, *node);
             if !filled {
                 if self.pick_verdict(*node).is_err() {
                     continue;
                 }
-                let aux = aux_for(&self.snapshot.tree, *node);
                 if let Some(slot) = self
                     .analysis
                     .as_mut()
@@ -400,18 +384,29 @@ impl AppState {
                 }
                 continue;
             }
-            match self.pick_add_verdict(*node) {
-                Ok(()) => self.pick_column_add(*node),
-                Err(AuxRefusal::ReferenceLimit) => {
+            let Some(form) = self.analysis.as_mut() else {
+                break;
+            };
+            if aux_pick_verdict(&self.snapshot.tree, &form.series, form.editing, *node).is_err()
+                || form.reference_in_use(*node, None)
+            {
+                continue;
+            }
+            match form.add_reference_row() {
+                Some(added) => {
+                    form.references[added] = Some(aux);
+                    target = added;
+                }
+                None => {
                     capped = true;
                     break;
                 }
-                Err(_) => {}
             }
         }
         if capped {
             self.pick_refusals += 1;
             if let Some(pick) = self.pick.as_mut() {
+                pick.purpose = PickPurpose::Reference { row: target };
                 pick.columns.clear();
                 pick.anchor = None;
             }

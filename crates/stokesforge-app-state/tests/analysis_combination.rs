@@ -21,6 +21,8 @@ struct Bench {
     y: NodeId,
     /// Nine references, `R1` to `R9` (one more than the cap).
     refs: Vec<NodeId>,
+    /// Two Y columns of a second workbook, `S1` and `S2`.
+    other: Vec<NodeId>,
 }
 
 const POINTS: usize = 40;
@@ -79,6 +81,16 @@ fn bench_with_x(dir: &std::path::Path, x_refs: &[usize]) -> Bench {
                 .unwrap()
         })
         .collect();
+    let book2 = project.add_workbook(project.root(), Some("Other")).unwrap();
+    let sheet2 = project.tree().children(book2).unwrap()[0];
+    let other: Vec<NodeId> = ["S1", "S2"]
+        .iter()
+        .map(|name| {
+            project
+                .add_column(sheet2, None, Some(name), Column::from_f64(&shapes[2]))
+                .unwrap()
+        })
+        .collect();
     role(&mut project, x, ColumnRole::X);
     for i in x_refs {
         role(&mut project, refs[*i], ColumnRole::X);
@@ -98,6 +110,7 @@ fn bench_with_x(dir: &std::path::Path, x_refs: &[usize]) -> Bench {
         x,
         y,
         refs,
+        other,
     }
 }
 
@@ -261,27 +274,197 @@ fn a_plain_pick_fills_the_target_row_and_ends() {
     assert_eq!(ref_ys(&b), vec![Some(b.refs[0]), Some(b.refs[2])]);
 }
 
+fn selected(b: &Bench) -> Vec<NodeId> {
+    b.state.pick_mode().unwrap().columns().to_vec()
+}
+
+fn start_pick(b: &mut Bench) {
+    open(b);
+    b.state.dispatch(Action::StartReferencePick(0));
+    assert!(b.state.picking_references());
+}
+
+/// Ctrl+click toggles columns of two workbooks into one selection; nothing
+/// is added to the form before the confirm, which adds them in click order.
+/// Witness: Ctrl treated as a plain click keeps only the last column.
 #[test]
-fn ctrl_click_adds_one_row_per_column_and_keeps_picking() {
+fn ctrl_click_selects_columns_across_workbooks_and_confirm_adds_them_in_click_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut b = bench(dir.path());
+    start_pick(&mut b);
+    // A column of the second workbook first, then two of the first, out of order.
+    b.state.dispatch(Action::TogglePickColumn(b.refs[3]));
+    b.state.dispatch(Action::TogglePickColumn(b.other[0]));
+    b.state.dispatch(Action::TogglePickColumn(b.refs[1]));
+    assert_eq!(selected(&b), vec![b.refs[3], b.other[0], b.refs[1]]);
+    assert!(b.state.pick_selects_many());
+    assert_eq!(
+        ref_ys(&b),
+        vec![None],
+        "nothing is added before the confirm"
+    );
+    assert!(b.state.picking());
+    b.state.dispatch(Action::ConfirmPick);
+    assert!(!b.state.picking());
+    assert_eq!(
+        ref_ys(&b),
+        vec![Some(b.refs[3]), Some(b.other[0]), Some(b.refs[1])]
+    );
+}
+
+/// A plain click replaces the selection, whatever workbook it was in. Witness:
+/// a plain click that adds to the selection keeps both.
+#[test]
+fn a_plain_click_in_another_workbook_leaves_only_the_new_column() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut b = bench(dir.path());
+    start_pick(&mut b);
+    b.state.dispatch(Action::TogglePickColumn(b.refs[0]));
+    b.state.dispatch(Action::TogglePickColumn(b.refs[1]));
+    b.state.dispatch(Action::SelectPickColumn(b.other[1]));
+    assert_eq!(selected(&b), vec![b.other[1]]);
+    assert_eq!(b.state.pick_anchor(), Some(b.other[1]));
+    assert!(!b.state.pick_selects(b.refs[0]));
+}
+
+/// Shift+click with the anchor in another workbook acts as a plain click.
+/// Witness: a range computed across workbooks keeps the old selection.
+#[test]
+fn shift_click_with_the_anchor_in_another_workbook_selects_only_the_new_column() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut b = bench(dir.path());
+    start_pick(&mut b);
+    b.state.dispatch(Action::SelectPickColumn(b.refs[0]));
+    b.state.dispatch(Action::TogglePickColumn(b.refs[1]));
+    b.state.dispatch(Action::SelectPickColumn(b.refs[0]));
+    b.state.dispatch(Action::ExtendPickRange(b.other[1]));
+    assert_eq!(selected(&b), vec![b.other[1]]);
+    assert_eq!(b.state.pick_anchor(), Some(b.other[1]));
+    // Without any anchor it is a plain click too.
+    b.state.dispatch(Action::CancelPick);
+    b.state.dispatch(Action::StartReferencePick(0));
+    assert_eq!(b.state.pick_anchor(), None);
+    b.state.dispatch(Action::ExtendPickRange(b.refs[2]));
+    assert_eq!(selected(&b), vec![b.refs[2]]);
+}
+
+/// Ctrl+click on a selected column removes it, and a Ctrl+click is the anchor
+/// of the next Shift+click. Witness: a toggle that only adds keeps the column.
+#[test]
+fn ctrl_click_on_a_selected_column_removes_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut b = bench(dir.path());
+    start_pick(&mut b);
+    b.state.dispatch(Action::TogglePickColumn(b.refs[0]));
+    b.state.dispatch(Action::TogglePickColumn(b.refs[1]));
+    b.state.dispatch(Action::TogglePickColumn(b.refs[0]));
+    assert_eq!(selected(&b), vec![b.refs[1]]);
+    assert_eq!(b.state.pick_anchor(), Some(b.refs[0]));
+    b.state.dispatch(Action::TogglePickColumn(b.refs[4]));
+    b.state.dispatch(Action::ExtendPickRange(b.refs[6]));
+    assert_eq!(selected(&b), vec![b.refs[4], b.refs[5], b.refs[6]]);
+}
+
+/// The plain click and the Shift+click dispatched back to back, with no frame
+/// between (as two clicks in one slow frame): the anchor is the state's, so the
+/// full range comes out. Witness: an anchor read by the window before the first
+/// action is applied is the old one (here none: the range from the column
+/// itself keeps one column).
+#[test]
+fn a_plain_click_then_a_shift_click_back_to_back_select_the_range() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut b = bench(dir.path());
+    start_pick(&mut b);
+    let stale_anchor = b.state.pick_anchor();
+    assert_eq!(
+        stale_anchor, None,
+        "what a window would read before the click"
+    );
+    for action in [
+        Action::SelectPickColumn(b.refs[1]),
+        Action::ExtendPickRange(b.refs[4]),
+    ] {
+        b.state.dispatch(action);
+    }
+    assert_eq!(
+        selected(&b),
+        vec![b.refs[1], b.refs[2], b.refs[3], b.refs[4]]
+    );
+}
+
+/// Refused columns never enter the selection by any gesture: the X column, the
+/// analysed series, a column already a reference. Witness: no verdict on
+/// Ctrl+click selects them.
+#[test]
+fn refused_columns_never_enter_the_selection() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut b = bench_with_x(dir.path(), &[2]);
+    open(&mut b);
+    fill(&mut b, 1);
+    b.state.analysis_form_mut().unwrap().add_reference_row();
+    b.state.dispatch(Action::StartReferencePick(1));
+    for refused in [b.x, b.y, b.refs[0], b.refs[2]] {
+        b.state.dispatch(Action::TogglePickColumn(refused));
+        b.state.dispatch(Action::SelectPickColumn(refused));
+        b.state.dispatch(Action::ExtendPickRange(refused));
+        assert!(selected(&b).is_empty(), "{refused:?} entered");
+    }
+    assert_eq!(
+        b.state.pick_verdict(b.refs[0]),
+        Err(AuxRefusal::ReferenceUsed)
+    );
+    assert_eq!(b.state.pick_verdict(b.y), Err(AuxRefusal::AnalysedSeries));
+    // A refused click keeps the selection already made.
+    b.state.dispatch(Action::TogglePickColumn(b.refs[1]));
+    b.state.dispatch(Action::TogglePickColumn(b.y));
+    assert_eq!(selected(&b), vec![b.refs[1]]);
+}
+
+/// For an auxiliary column Ctrl and Shift are a plain click: one column.
+/// Witness: Ctrl toggling for any purpose selects two columns.
+#[test]
+fn for_an_auxiliary_column_ctrl_and_shift_select_one_column() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut b = bench(dir.path());
+    b.state.dispatch(Action::OpenAnalysis {
+        preset: Preset::Correct,
+        sheet: b.sheet,
+        columns: vec![b.y],
+    });
+    b.state.dispatch(Action::StartAuxPick);
+    b.state.dispatch(Action::TogglePickColumn(b.refs[0]));
+    b.state.dispatch(Action::TogglePickColumn(b.refs[1]));
+    assert_eq!(selected(&b), vec![b.refs[1]]);
+    b.state.dispatch(Action::ExtendPickRange(b.refs[4]));
+    assert_eq!(selected(&b), vec![b.refs[4]]);
+    b.state.dispatch(Action::ConfirmPick);
+    assert_eq!(form(&b).aux.as_ref().map(|aux| aux.y), Some(b.refs[4]));
+}
+
+/// More selected columns than rows left: the extra ones are not added and the
+/// refusal is counted. Witness: no cap check grows a ninth row.
+#[test]
+fn ctrl_selected_columns_past_the_cap_are_not_added_and_count_a_refusal() {
     let dir = tempfile::tempdir().unwrap();
     let mut b = bench(dir.path());
     open(&mut b);
-    b.state.dispatch(Action::StartReferencePick(0));
-    // The empty target row takes the first column, the next ones add rows.
-    b.state.dispatch(Action::PickColumnAdd(b.refs[0]));
-    assert!(b.state.picking(), "the mode goes on");
-    assert_eq!(ref_ys(&b), vec![Some(b.refs[0])]);
-    b.state.dispatch(Action::PickColumnAdd(b.refs[1]));
-    b.state.dispatch(Action::PickColumnAdd(b.refs[2]));
-    assert!(b.state.picking());
+    fill(&mut b, 6);
+    b.state.analysis_form_mut().unwrap().add_reference_row();
+    b.state.dispatch(Action::StartReferencePick(6));
+    for column in [b.refs[6], b.refs[7], b.refs[8], b.other[0]] {
+        b.state.dispatch(Action::TogglePickColumn(column));
+    }
+    let refused = b.state.pick_refusal_count();
+    b.state.dispatch(Action::ConfirmPick);
+    assert_eq!(form(&b).references.len(), MAX_REFERENCES);
     assert_eq!(
-        ref_ys(&b),
-        vec![Some(b.refs[0]), Some(b.refs[1]), Some(b.refs[2])]
+        ref_ys(&b)[6..],
+        [Some(b.refs[6]), Some(b.refs[7])],
+        "the first two fit"
     );
-    // Esc ends it and gives nothing back.
-    b.state.dispatch(Action::CancelPick);
-    assert!(!b.state.picking());
-    assert_eq!(form(&b).references.len(), 3);
+    assert_eq!(b.state.pick_refusal_count(), refused + 1);
+    assert!(b.state.picking(), "the mode goes on to show the refusal");
+    assert!(selected(&b).is_empty());
 }
 
 /// The sheet is A (X), B (the analysed series), then R1..R9 in C..K.
@@ -408,15 +591,12 @@ fn a_used_column_and_the_analysed_series_are_refused() {
     b.state.dispatch(Action::PickColumnNow(b.refs[0]));
     assert!(b.state.picking(), "refused: nothing happens");
     assert_eq!(ref_ys(&b)[2], None);
-    b.state.dispatch(Action::PickColumnAdd(b.refs[1]));
-    assert_eq!(form(&b).references.len(), 3, "refused by Ctrl+click too");
+    b.state.dispatch(Action::TogglePickColumn(b.refs[0]));
+    assert!(selected(&b).is_empty(), "refused by Ctrl+click too");
     // The analysed series.
     assert_eq!(b.state.pick_verdict(b.y), Err(AuxRefusal::AnalysedSeries));
-    assert_eq!(
-        b.state.pick_add_verdict(b.y),
-        Err(AuxRefusal::AnalysedSeries)
-    );
-    b.state.dispatch(Action::PickColumnAdd(b.y));
+    b.state.dispatch(Action::TogglePickColumn(b.y));
+    assert!(selected(&b).is_empty());
     assert_eq!(ref_ys(&b)[2], None);
     // The row's own column is not "used": picking it again is allowed.
     b.state.dispatch(Action::CancelPick);
@@ -432,12 +612,13 @@ fn the_ninth_reference_is_refused_with_its_reason() {
     fill(&mut b, MAX_REFERENCES);
     b.state
         .dispatch(Action::StartReferencePick(MAX_REFERENCES - 1));
-    assert_eq!(
-        b.state.pick_add_verdict(b.refs[8]),
-        Err(AuxRefusal::ReferenceLimit)
-    );
-    b.state.dispatch(Action::PickColumnAdd(b.refs[8]));
+    // The second selected column has no row left: refused, counted.
+    b.state.dispatch(Action::TogglePickColumn(b.refs[8]));
+    b.state.dispatch(Action::TogglePickColumn(b.other[0]));
+    let refused = b.state.pick_refusal_count();
+    b.state.dispatch(Action::ConfirmPick);
     assert_eq!(form(&b).references.len(), MAX_REFERENCES);
+    assert_eq!(b.state.pick_refusal_count(), refused + 1);
     // A plain pick still replaces the target row.
     assert_eq!(b.state.pick_verdict(b.refs[8]), Ok(()));
     b.state.dispatch(Action::PickColumnNow(b.refs[8]));
@@ -587,7 +768,10 @@ fn the_new_workbook_copies_the_references_with_the_result() {
         .unwrap()
         .iter()
         .copied()
-        .find(|n| tree.node(*n).is_some_and(|n| n.name() != "Book"))
+        .find(|n| {
+            tree.node(*n)
+                .is_some_and(|n| !matches!(n.name(), "Book" | "Other"))
+        })
         .expect("a new workbook");
     let sheet = tree.children(book).unwrap()[0];
     let columns = tree.children(sheet).unwrap();

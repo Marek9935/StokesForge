@@ -226,26 +226,22 @@ pub(super) fn grid_overlay(
         return;
     }
     ui.data_mut(|data| data.remove::<(NodeId, NodeId)>(id.with("drag_last")));
-    // Ctrl+click adds a reference while the mode picks references (#644): the
-    // tooltip says what that gesture would do.
-    let adds = state.picking_references() && ui.input(|input| input.modifiers.command);
-    let verdict = if adds {
-        state.pick_add_verdict(column)
-    } else {
-        state.pick_verdict(column)
-    };
-    match verdict {
+    // Ctrl and Shift only mean something while picking references (#644); for
+    // the other purpose they are a plain click.
+    let references = state.picking_references();
+    let modifiers = ui.input(|input| input.modifiers);
+    match state.pick_verdict(column) {
         Err(refusal) => {
             response.on_hover_text_at_pointer(aux_refusal_text(refusal));
         }
         Ok(()) => {
             if response.clicked() {
-                if adds {
-                    actions.push(Action::PickColumnAdd(column));
-                } else if ui.input(|input| input.modifiers.shift) {
-                    // Shift+click: from the anchor to this column (#644).
-                    let from = state.pick_anchor().unwrap_or(column);
-                    actions.push(Action::SelectPickRange { from, to: column });
+                // The anchor of a Shift+click is resolved by the state, never
+                // read here: two clicks in one frame would lose it.
+                if references && modifiers.command {
+                    actions.push(Action::TogglePickColumn(column));
+                } else if references && modifiers.shift {
+                    actions.push(Action::ExtendPickRange(column));
                 } else if response.double_clicked() || clicked_again(ui, id, column) {
                     actions.push(Action::PickColumnNow(column));
                 } else {
