@@ -6,7 +6,9 @@
 #   scripts/template-target.sh copy <worktree> copy the template target into a NEW worktree
 #   scripts/template-target.sh clear-stale <wt> remove the leftover of an interrupted copy (chantier.sh rerun)
 #   scripts/template-target.sh prune           empty the incremental/release of paused worktrees
-#   scripts/template-target.sh weekly          prune, then a refresh if the template is oversize
+#   scripts/template-target.sh trim <worktree> <json-log> [--incremental]   delete the stale test binaries (#648)
+#   scripts/template-target.sh tmp-clean [<n>] remove merged temporary worktrees tmp/<n>-* (#648)
+#   scripts/template-target.sh weekly          prune, tmp-clean, then a refresh if the template is oversize
 #   scripts/template-target.sh status
 #
 # Layout (../_stokesforge/.template, SF_TEMPLATE_DIR): src/ is `git archive origin/main`, NOT a git
@@ -26,12 +28,14 @@
 # writes `pending` and exits 0; the running one does one more pass. Refuses without the installed shim.
 #
 # copy. Only for a worktree that has no target/ (chantier.sh calls it right after creating one).
-# `cp -a` of debug and release, NEVER hard links (cargo rewrites fingerprints and outputs in place).
+# `cp -a` (a reflink on XFS) of debug and release, NEVER hard links (cargo rewrites fingerprints and outputs in place).
 # While a WARM refresh holds the lock, copy waits for it (flock -w on the lock, SF_TEMPLATE_WAIT_S,
 # default 900 s; never a loop; it never calls cargo, so it holds nothing of the queue) and then
 # copies the fresh template; after the timeout it skips (cold first build). During a COLD rebuild
 # it does not wait: skipped at once. Skipped, with one line saying why, also when there is no
-# template, or less than 50 GB would remain free (SF_DF_AVAIL_KB fixes the free space in tests).
+# template, or less than SF_DISK_FLOOR_KB (40 GB, workflow-lib.sh) is free (SF_DF_AVAIL_KB fixes it in tests). #648: the
+# copy is a reflink on the dev volume (XFS), free at copy time: it is made whenever the floor allows, however
+# big the template; the first build of the worktree then rewrites the workspace crates (~50 GB of real disk).
 #
 # interrupted copy (#528). The copy goes to <wt>/.target-copying (ignored by git), holding flock -x on that
 # folder, and is renamed to target/ at the end; INT/TERM/HUP remove the half-done folder at once. After a
@@ -44,17 +48,29 @@
 # a worktree without a record, or one whose cargo lock files are held. The list comes from
 # `chantier.sh --status --json` (SF_TEMPLATE_STATUS_JSON: a file with that JSON, in tests).
 #
+# trim (#648). Deletes, in <worktree>/target/debug/build/<pkg>/<hash>/, the whole units of the workspace
+# packages whose out/ holds a test binary that <json-log> does not list (nor an uplifted bin of debug/ shares); the log is the stdout of a no-op `cargo nextest run
+# --workspace --no-run --cargo-message-format json` (or `cargo test --workspace --no-run --message-format
+# json`). With --incremental, debug/incremental goes too. Never units of libraries or build scripts, nor release/.
+# A worktree whose cargo build lock is held is kept (one line, exit 0). Reports the space freed from `df`
+# of the volume before and after, never `du` (XFS reflink: du overcounts). Via scripts/template-sweep.py --trim.
+#
+# tmp-clean (#648). A git worktree whose branch is `tmp/<n>-*` and whose head is an ancestor of the head of the
+# local branch `feature/<n>-*` is removed (`git worktree remove`, no --force: a dirty one is kept, one line)
+# and its branch deleted (`git branch -d`; if git calls it unmerged into HEAD, `-D`, the ancestry having been
+# checked against the feature branch). Anything else is never touched. With <n> only that package; weekly does
+# all of them; test-all.sh does its own after a full green run.
+#
 # Seams: SF_TEMPLATE_DIR, SF_TEMPLATE_CARGO (the shim), SF_TEMPLATE_REF (default origin/main,
-# else main), SF_TEMPLATE_MAX_KB, SF_TEMPLATE_MIN_FREE_KB (default 50 GB), SF_TEMPLATE_WAIT_S (default 900), SF_DF_AVAIL_KB.
+# else main), SF_TEMPLATE_MAX_KB, SF_TEMPLATE_WAIT_S (default 900), SF_DF_AVAIL_KB, SF_DISK_FLOOR_KB (workflow-lib.sh).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/workflow-lib.sh"
 
 T="$(sf_template_dir)"
-usage="usage: template-target.sh refresh | copy <worktree> | clear-stale <worktree> | prune | weekly | status"
+usage="usage: template-target.sh refresh | copy <worktree> | clear-stale <worktree> | prune | trim <worktree> <json-log> [--incremental] | tmp-clean [<n>] | weekly | status"
 say() { echo "template: $*"; }
 max_kb="${SF_TEMPLATE_MAX_KB:-83886080}"        # 80 GB
-min_free_kb="${SF_TEMPLATE_MIN_FREE_KB:-52428800}"   # 50 GB
 
 # The four refresh commands (cargo arguments), as the agents run them plus the JSON message format.
 # No doc tests: cargo refuses `test --doc --no-run` (#526); rustdoc compiles them when they run,
@@ -175,7 +191,7 @@ stale_dirs() {
 }
 
 cmd_copy() {
-    local wt="${1:-}" tsize avail remain wait_s waited=""
+    local wt="${1:-}" tsize avail wait_s waited=""
     SECONDS=0
     [ -n "$wt" ] && [ -d "$wt" ] || { echo "$usage" >&2; return 2; }
     clear_stale_copy "$wt"      # outside $T/lock: removing 19 GB must never block a refresh
@@ -203,10 +219,9 @@ cmd_copy() {
         fi
     fi
     tsize="$(size_kb "$T/target")"
-    avail="${SF_DF_AVAIL_KB:-$(df --output=avail -k "$wt" | tail -n 1 | tr -d ' ')}"
-    remain=$((avail - tsize))
-    if [ "$remain" -lt "$min_free_kb" ]; then
-        say "skipped: only $((remain / 1024 / 1024)) GB would stay free (minimum $((min_free_kb / 1024 / 1024)) GB), the first build in $wt is cold"
+    avail="$(sf_avail_kb "$wt")"
+    if [ "$avail" -lt "$SF_DISK_FLOOR_KB" ]; then
+        say "skipped: only $((avail / 1024 / 1024)) GB free, below the floor of $((SF_DISK_FLOOR_KB / 1024 / 1024)) GB, the first build in $wt is cold"
         return 0
     fi
     mkdir "$wt/.target-copying"
@@ -224,6 +239,27 @@ cmd_copy() {
         say "the copy into $wt failed; the first build there is cold"
     fi
     exec 8<&-
+}
+
+# True when a cargo build holds a lock file of <worktree>/target.
+build_running() {
+    local lock held=1
+    for lock in "$1"/target/.cargo-lock "$1"/target/*/.cargo-lock "$1"/target/*/.cargo-build-lock "$1"/target/*/.cargo-artifact-lock; do
+        [ -e "$lock" ] || continue
+        if ! flock -n -x "$lock" true 2> /dev/null; then held=0; fi
+    done
+    return "$held"
+}
+
+cmd_trim() {
+    local wt="${1:-}" log="${2:-}" before after
+    shift 2 2> /dev/null || true
+    [ -d "$wt/target" ] && [ -f "$log" ] || { echo "$usage" >&2; return 2; }
+    if build_running "$wt"; then say "kept $(basename "$wt"): build running"; return 0; fi
+    before="$(df --output=avail -k "$wt/target" | tail -n 1 | tr -d ' ')"
+    python3 -I "$here/template-sweep.py" --trim "$@" "$wt/target" "$log" || return $?
+    after="$(df --output=avail -k "$wt/target" | tail -n 1 | tr -d ' ')"
+    say "trim $(basename "$wt"): $(( (after - before) / 1024 )) MB freed on the volume (df)"
 }
 
 cmd_prune() {
@@ -251,12 +287,7 @@ for p in d.get("paused", []):
         [ -n "$name" ] || continue
         wt="$root/$name"
         [ -d "$wt/target" ] || continue
-        held=0
-        for lock in "$wt"/target/.cargo-lock "$wt"/target/*/.cargo-lock "$wt"/target/*/.cargo-build-lock "$wt"/target/*/.cargo-artifact-lock; do
-            [ -e "$lock" ] || continue
-            if ! flock -n -x "$lock" true 2> /dev/null; then held=1; fi
-        done
-        if [ "$held" = 1 ]; then say "kept $name: a cargo build is running there"; continue; fi
+        if build_running "$wt"; then say "kept $name: a cargo build is running there"; continue; fi
         for p in "$wt"/target/debug/incremental "$wt"/target/release; do
             [ -e "$p" ] || continue
             rm -rf "$p"
@@ -277,8 +308,36 @@ sweep_deleting() {
     done
 }
 
+# Merged temporary worktrees (#648): see the header.
+cmd_tmp_clean() {
+    local only="${1:-}" main path head branch n feat
+    main="$(sf_main_dir)"
+    [ -z "$only" ] || [[ "$only" =~ ^[0-9]+$ ]] || { echo "$usage" >&2; return 2; }
+    while IFS=$'\t' read -r path head branch; do
+        [ -n "$path" ] || continue
+        [[ "$branch" =~ ^refs/heads/tmp/([0-9]+)- ]] || continue
+        n="${BASH_REMATCH[1]}"
+        [ -z "$only" ] || [ "$only" = "$n" ] || continue
+        feat="$(git -C "$main" for-each-ref --format='%(refname)' "refs/heads/feature/$n-*" | head -n 1)"
+        [ -n "$feat" ] || continue
+        git -C "$main" merge-base --is-ancestor "$head" "$feat" 2> /dev/null || continue
+        if ! git -C "$main" worktree remove "$path" 2> /dev/null; then
+            say "kept $path: its worktree is dirty or locked (tmp/$n is merged into ${feat#refs/heads/})"
+            continue
+        fi
+        git -C "$main" branch -d "${branch#refs/heads/}" > /dev/null 2>&1 \
+            || git -C "$main" branch -D "${branch#refs/heads/}" > /dev/null 2>&1 || true
+        say "removed the merged temporary worktree $(basename "$path") and branch ${branch#refs/heads/}"
+    done < <(git -C "$main" worktree list --porcelain | awk -v OFS='\t' '
+        /^worktree /{ if (p != "") print p, h, b; p = substr($0, 10); h = ""; b = "" }
+        /^HEAD /{ h = $2 }
+        /^branch /{ b = $2 }
+        END { if (p != "") print p, h, b }')
+}
+
 cmd_weekly() {
     cmd_prune || true
+    cmd_tmp_clean || true
     sweep_deleting
     if [ -d "$T/target" ] && [ "$(size_kb "$T/target")" -gt "$max_kb" ]; then
         say "template above the threshold: refresh"
@@ -306,6 +365,8 @@ refresh) cmd_refresh ;;
 copy) shift; cmd_copy "${1:-}" ;;
 clear-stale) shift; [ -d "${1:-}" ] || { echo "$usage" >&2; exit 2; }; clear_stale_copy "$1" ;;
 prune) cmd_prune ;;
+trim) shift; cmd_trim "$@" ;;
+tmp-clean) shift; cmd_tmp_clean "${1:-}" ;;
 weekly) cmd_weekly ;;
 status) cmd_status ;;
 *) echo "$usage" >&2; exit 2 ;;

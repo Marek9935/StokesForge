@@ -62,6 +62,7 @@ class Base(unittest.TestCase):
         self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init")
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "SF_"))}
         self.env["SF_TODAY"] = "2026-11-03"
+        self.env["SF_DF_AVAIL_KB"] = "999999999"     # #648: plenty of disk unless a test lowers it (no banner, no `disk:` line)
         self.env["SF_SUIVI_CI"] = "off"     # the CI watcher would call glab and the network (#452)
         self.env["SF_SUIVI_STATE_TTL"] = "0"     # #642: tests change files behind the server and read at once
         # The build modes (#476) never touch the real queue or the real systemd: own state, a fake systemctl.
@@ -6252,6 +6253,59 @@ class TestStatusOverlap(Base):
         shutil.rmtree(os.path.join(self.root, "feature2"))
         self.assertEqual(self.overlap_lines(), [])
         self.assertEqual(self.status()["overlaps"], [])
+
+
+class TestStatusDisk(Base):
+    """`status` and the tracking page say when the dev volume runs low (#648)."""
+    GB = 1024 * 1024
+
+    def at(self, gb):
+        return {"SF_DF_AVAIL_KB": str(int(gb * self.GB))}
+
+    def status(self, gb, *args):
+        r = self.run_cli("status", *args, env=self.at(gb))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def disk(self, gb):
+        r = self.run_cli("status", "--json", env=self.at(gb))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)["disk"]
+
+    def banner(self, disk):
+        src = re.search(r"/\*DISKLINE-START\*/(.*)/\*DISKLINE-END\*/", slurp(os.path.join(HERE, "suivi-page.html")), re.S).group(1)
+        r = subprocess.run(["node", "-e", src + "\nprocess.stdout.write(JSON.stringify(diskBanner(%s)));" % json.dumps(disk)],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def test_the_json_key_carries_the_level(self):
+        self.assertEqual(self.disk(120), {"avail_kb": 120 * self.GB, "warn_kb": 80 * self.GB, "floor_kb": 40 * self.GB, "level": "ok"})
+        self.assertEqual(self.disk(62)["level"], "warn")
+        self.assertEqual(self.disk(39)["level"], "floor")
+
+    def test_the_text_line_only_appears_below_the_warning(self):
+        self.assertNotIn("disk:", self.status(120))
+        self.assertIn("disk: 62 GB free (warning under 80 GB, floor 40 GB)", self.status(62).splitlines())
+        self.assertIn("disk: 30 GB free", self.status(30))
+
+    def test_the_state_of_the_page_carries_the_key(self):
+        with mock.patch.dict(os.environ, {"SF_SUIVI_DIR": self.state, **self.at(62)}):
+            self.assertEqual(suivi.build_state()["disk"]["level"], "warn")
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_the_banner_is_absent_above_the_warning(self):
+        self.assertIsNone(self.banner(self.disk(120)))
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_the_banner_below_the_warning_and_below_the_floor(self):
+        b = self.banner(self.disk(62))
+        self.assertEqual(b["level"], "warn")
+        self.assertIn("⚠ Disque : 62 Go libres. Alerte sous 80 Go ; sous 40 Go, les compilations sont bloquées.", b["text"])     # lang: fr
+        self.assertNotIn("libérer", b["text"])     # lang: fr
+        f = self.banner(self.disk(30))
+        self.assertEqual(f["level"], "floor")
+        self.assertIn("Compilations bloquées sous 40 Go : il faut libérer", f["text"])     # lang: fr
 
 
 class TestServerSpeed(Base):
