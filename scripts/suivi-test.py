@@ -6309,11 +6309,11 @@ class TestStatusDisk(Base):
     def test_the_banner_below_the_warning_and_below_the_floor(self):
         b = self.banner(self.disk(62))
         self.assertEqual(b["level"], "warn")
-        self.assertIn("⚠ Disque : 62 Go libres (alerte sous 80 Go, compilations bloquées sous 40 Go)", b["text"])     # lang: fr
-        self.assertNotIn("libère", b["text"])     # lang: fr
+        self.assertIn("⚠ Disque : 62 Go libres. Alerte sous 80 Go ; sous 40 Go, les compilations sont bloquées.", b["text"])     # lang: fr
+        self.assertNotIn("libérer", b["text"])     # lang: fr
         f = self.banner(self.disk(30))
         self.assertEqual(f["level"], "floor")
-        self.assertIn("compilations bloquées, libère", f["text"])     # lang: fr
+        self.assertIn("Compilations bloquées sous 40 Go : il faut libérer", f["text"])     # lang: fr
 
 
 class TestServerSpeed(Base):

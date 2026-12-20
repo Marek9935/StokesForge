@@ -917,7 +917,9 @@ function renderTests(){
 function diskBanner(d){
   if(!d||typeof d!=='object'||(d.level!=='warn'&&d.level!=='floor'))return null;
   const gb=kb=>Math.floor(kb/1024/1024);
-  return {level:d.level,text:'⚠ Disque : '+gb(d.avail_kb)+' Go libres (alerte sous '+gb(d.warn_kb)+' Go, compilations bloquées sous '+gb(d.floor_kb)+' Go)'+(d.level==='floor'?' : compilations bloquées, libère de la place (scripts/chantier.sh --release <n>)':'')};
+  return {level:d.level,text:d.level==='floor'
+    ?'⛔ Disque : '+gb(d.avail_kb)+' Go libres. Compilations bloquées sous '+gb(d.floor_kb)+' Go : il faut libérer les chantiers livrés.'
+    :'⚠ Disque : '+gb(d.avail_kb)+' Go libres. Alerte sous '+gb(d.warn_kb)+' Go ; sous '+gb(d.floor_kb)+' Go, les compilations sont bloquées.'};
 }
 /*DISKLINE-END*/
 function renderDisk(){
