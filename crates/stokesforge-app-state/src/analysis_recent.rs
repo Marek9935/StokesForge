@@ -288,6 +288,7 @@ mod tests {
     use crate::analysis::{BaselineShape, Preset};
     use crate::i18n::{self, Language};
     use stokesforge_analysis::baseline::{BaselineOp, Interpolation};
+    use stokesforge_analysis::deconv::ReconvBackground;
     use stokesforge_analysis::fit::{FitSpec, ParamSetting};
     use stokesforge_analysis::integrate::{IntegrateSpec, Under};
     use stokesforge_core::SeriesRef;
@@ -333,6 +334,37 @@ mod tests {
         old.as_object_mut().unwrap().remove("outputs");
         let old = RecentAnalysis::from_json(&old).unwrap();
         assert_eq!(old.outputs, OutputChoice::default());
+    }
+
+    /// #645: an entry saved before the default changed (every parameter default)
+    /// reopens with the background fixed at 0.
+    #[test]
+    fn an_old_reconvolution_entry_reopens_with_the_background_fixed_at_zero() {
+        let mut old = form(&Preset::Reconvolution);
+        old.setup.reconv.spec.params = vec![ParamSetting::default(); 4];
+        let kept = RecentAnalysis::from_form(&old).unwrap();
+        let mut reopened = form(&Preset::Reconvolution);
+        kept.apply(&mut reopened);
+        let bkg = &reopened.setup.reconv.spec.params[0];
+        assert!(bkg.fixed);
+        assert_eq!(bkg.initial, Some(0.0));
+    }
+
+    /// #645: the recent analyses keep the background choice, not the position
+    /// typed by hand. Witness: the limit kept, or the choice reset.
+    #[test]
+    fn a_recent_reconvolution_keeps_its_background_choice_and_forgets_the_rise_limit() {
+        let mut f = form(&Preset::Reconvolution);
+        f.setup.reconv.set_background(ReconvBackground::None);
+        f.setup.reconv.spec.rise_limit = Some(0.8);
+        let kept = RecentAnalysis::from_form(&f).unwrap();
+        let mut reopened = form(&Preset::Reconvolution);
+        kept.apply(&mut reopened);
+        assert_eq!(
+            reopened.setup.reconv.spec.background,
+            ReconvBackground::None
+        );
+        assert_eq!(reopened.setup.reconv.spec.rise_limit, None);
     }
 
     #[test]
