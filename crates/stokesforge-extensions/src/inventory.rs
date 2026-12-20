@@ -308,13 +308,15 @@ pub struct Removal {
     pub removed: Vec<String>,
     /// Bytes they took.
     pub freed: u64,
-    /// Why an environment could not be deleted, or why uv's cache could not be
-    /// pruned (raw English, for the application to phrase).
+    /// Why an environment could not be deleted (raw English, for the
+    /// application to phrase). What the download cache clean-up leaves behind
+    /// is only noted in the log, never a failure.
     pub failure: Option<String>,
 }
 
 /// Deletes the environments `ids`, forgets them in the record and, if any was
-/// deleted, prunes uv's cache with `log` for its output.
+/// deleted, empties the download buckets of uv's cache ([`prune_download_cache`]),
+/// noting in `log` what it could not remove.
 pub fn remove_and_prune(env: &UvEnvironment, ids: &[String], log: &Path) -> Removal {
     let root = env.root();
     let mut removal = Removal::default();
@@ -339,11 +341,120 @@ pub fn remove_and_prune(env: &UvEnvironment, ids: &[String], log: &Path) -> Remo
         }
     });
     if !removal.removed.is_empty() {
-        if let Err(reason) = env.prune_cache(log) {
-            removal.failure.get_or_insert(reason);
-        }
+        prune_download_cache(root, log);
     }
     removal
+}
+
+/// The buckets of uv's cache that hold downloads and builds, by name prefix
+/// (uv versions the suffix: `wheels-v8`, `sdists-v11`...). Pointers first, the
+/// unpacked archives they point to last: an archive half deleted because a file
+/// is open (Windows) is then an orphan nothing refers to, never a wheel that
+/// looks cached and is broken. Taken from uv 0.13.17 (`UV_VERSION` of
+/// `vendor/uv/lock.env`); **check again at every uv update**.
+const DOWNLOAD_BUCKETS: [&str; 6] = [
+    "wheels-",
+    "sdists-",
+    "built-wheels-",
+    "builds-",
+    "git-",
+    "python-",
+];
+const ARCHIVE_BUCKET: &str = "archive-";
+
+/// Frees the download cache of uv in `<root>/cache` and nothing else (#650).
+///
+/// This replaces `uv cache prune`, which also deletes **every cached
+/// environment** (`environments-*`): the default one, the console's and those of
+/// the open extensions, which on Windows a running `python.exe` holds open, so
+/// the prune stopped halfway and left a hollow default environment. The built
+/// environments (`environments-*`), the interpreter probes (`interpreter-*`),
+/// the package indexes (`simple-*`, `flat-index-*`) and uv's own files are never
+/// touched. The files of an environment are hard links to `archive-*`, so
+/// removing an archive does not break an environment.
+///
+/// Best effort: it takes uv's own lock on the cache without waiting (a uv busy
+/// building an environment makes it skip), carries on after an error, and notes
+/// in `log` what it skipped or could not remove.
+pub fn prune_download_cache(root: &Path, log: &Path) {
+    let cache = root.join("cache");
+    if !cache.is_dir() {
+        return;
+    }
+    let mut notes = Vec::new();
+    match std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(cache.join(".lock"))
+    {
+        Ok(lock) => match lock.try_lock() {
+            Ok(()) => {
+                remove_buckets(&cache, &mut notes);
+                let _ = lock.unlock();
+            }
+            Err(_) => notes.push("the cache is in use by uv: download cache not cleaned".into()),
+        },
+        Err(error) => notes.push(format!("cannot lock the cache: {error}")),
+    }
+    if notes.is_empty() {
+        return;
+    }
+    use std::io::Write;
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log)
+    {
+        for note in notes {
+            let _ = writeln!(file, "[stokesforge] {note}");
+        }
+    }
+}
+
+fn remove_buckets(cache: &Path, notes: &mut Vec<String>) {
+    let Ok(entries) = std::fs::read_dir(cache) else {
+        return;
+    };
+    let names: Vec<String> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .collect();
+    let with_prefix = |prefix: &'static str| {
+        names
+            .iter()
+            .filter(move |name| name.starts_with(prefix))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    for prefix in DOWNLOAD_BUCKETS {
+        for name in with_prefix(prefix) {
+            remove_entry(&cache.join(&name), notes);
+        }
+    }
+    for name in with_prefix(ARCHIVE_BUCKET) {
+        // One archive at a time: a locked one stays, the others go.
+        let bucket = cache.join(&name);
+        let Ok(archives) = std::fs::read_dir(&bucket) else {
+            continue;
+        };
+        for archive in archives.filter_map(Result::ok) {
+            remove_entry(&archive.path(), notes);
+        }
+    }
+}
+
+fn remove_entry(path: &Path, notes: &mut Vec<String>) {
+    let result = if path.is_dir() {
+        std::fs::remove_dir_all(path)
+    } else {
+        std::fs::remove_file(path)
+    };
+    if let Err(error) = result {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            notes.push(format!("cannot remove {}: {error}", path.display()));
+        }
+    }
 }
 
 /// The startup sweep (#641): `present` are the known extension files that
@@ -557,17 +668,41 @@ mod tests {
         (uv, calls)
     }
 
-    /// Witness: a removal that skips `prune_cache` leaves `calls` without the
-    /// `cache prune` line; one that deletes more than `ids` removes the kept
-    /// environment's folder.
-    #[cfg(unix)]
+    /// The download buckets of uv's cache and the files uv keeps, next to the
+    /// built environments of `fake_root`.
+    fn fake_cache(root: &Path) {
+        let cache = root.join("cache");
+        for bucket in [
+            "wheels-v8/pypi/numpy",
+            "sdists-v11/pypi/x",
+            "archive-v0/aaaa",
+            "archive-v0/bbbb",
+            "interpreter-v6",
+            "simple-v28/pypi",
+        ] {
+            std::fs::create_dir_all(cache.join(bucket)).unwrap();
+            std::fs::write(cache.join(bucket).join("data"), "x").unwrap();
+        }
+        std::fs::write(
+            cache.join("CACHEDIR.TAG"),
+            "Signature: 8a477f597d28d172789f06886806bc55",
+        )
+        .unwrap();
+    }
+
+    /// Witness (#650): `uv cache prune` deleted every environment of the cache,
+    /// the default one included, and on Windows stopped halfway on a Python in
+    /// use. The clean-up must leave the kept environment whole, empty the
+    /// download buckets and keep what uv keeps. Without uv at all: it runs none.
+    /// Putting `environments-` in the list of removed buckets, or going back to
+    /// `uv cache prune`, fails it.
     #[test]
-    fn removing_deletes_the_given_environments_only_then_prunes_the_cache() {
+    fn removing_deletes_the_given_environments_only_and_empties_the_download_buckets() {
         let ids = [id(1), id(2), id(3)];
         let root = fake_root(&ids);
+        fake_cache(root.path());
         let tools = tempfile::tempdir().unwrap();
-        let (uv, calls) = fake_uv(tools.path());
-        let env = UvEnvironment::new(uv, root.path());
+        let env = UvEnvironment::new("/no-uv", root.path());
         let mut record = UsageRecord::default();
         record.note_use(&ids[0], Path::new("/ext/a.py"), 1);
         record.note_use(&ids[1], Path::new("/ext/b.py"), 1);
@@ -579,24 +714,109 @@ mod tests {
         assert_eq!(removal.failure, None);
         assert!(removal.freed >= 2000);
         assert_eq!(installed_ids(root.path()), vec![ids[1].clone()]);
-        assert_eq!(environment_dirs(root.path(), &ids[1]).len(), 1);
-        let called = std::fs::read_to_string(calls).unwrap();
-        assert!(called.contains("cache prune"), "{called}");
+        let kept = environment_dirs(root.path(), &ids[1]);
+        assert_eq!(kept.len(), 1);
+        assert!(
+            kept[0].join("lib").join("big.bin").is_file(),
+            "the kept environment is whole"
+        );
+        let cache = root.path().join("cache");
+        for gone in [
+            "wheels-v8/pypi",
+            "sdists-v11/pypi",
+            "archive-v0/aaaa",
+            "archive-v0/bbbb",
+        ] {
+            assert!(!cache.join(gone).exists(), "{gone} should be removed");
+        }
+        for kept in ["interpreter-v6", "simple-v28", "CACHEDIR.TAG"] {
+            assert!(cache.join(kept).exists(), "{kept} must stay");
+        }
+        assert!(!log.exists(), "nothing to note");
         let record = UsageRecord::load(root.path());
         assert!(record.paths_of(&ids[0]).is_empty());
         assert_eq!(record.paths_of(&ids[1]).len(), 1);
     }
 
-    #[cfg(unix)]
     #[test]
-    fn nothing_removed_means_no_prune() {
+    fn nothing_removed_means_the_cache_is_left_alone() {
         let root = fake_root(&[id(1)]);
+        fake_cache(root.path());
         let tools = tempfile::tempdir().unwrap();
-        let (uv, calls) = fake_uv(tools.path());
-        let env = UvEnvironment::new(uv, root.path());
+        let env = UvEnvironment::new("/no-uv", root.path());
         let removal = remove_and_prune(&env, &[], &tools.path().join("log"));
         assert!(removal.removed.is_empty());
-        assert!(!calls.exists());
+        assert!(root
+            .path()
+            .join("cache/wheels-v8/pypi/numpy/data")
+            .is_file());
+        assert!(root.path().join("cache/archive-v0/aaaa/data").is_file());
+    }
+
+    /// uv holds the lock of its cache while it builds: nothing is cleaned then,
+    /// the environments are still removed and the skip is noted in the log.
+    /// Without the lock, the buckets would be deleted under a running uv.
+    #[test]
+    fn a_cache_in_use_by_uv_is_not_cleaned() {
+        let ids = [id(1), id(2)];
+        let root = fake_root(&ids);
+        fake_cache(root.path());
+        let tools = tempfile::tempdir().unwrap();
+        let env = UvEnvironment::new("/no-uv", root.path());
+        let held = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(root.path().join("cache/.lock"))
+            .unwrap();
+        held.lock().unwrap();
+
+        let log = tools.path().join("log");
+        let removal = remove_and_prune(&env, &[ids[0].clone()], &log);
+        assert_eq!(removal.removed, vec![ids[0].clone()]);
+        assert_eq!(removal.failure, None);
+        assert!(root
+            .path()
+            .join("cache/wheels-v8/pypi/numpy/data")
+            .is_file());
+        assert!(root.path().join("cache/archive-v0/aaaa/data").is_file());
+        assert!(std::fs::read_to_string(&log)
+            .unwrap()
+            .contains("in use by uv"));
+        drop(held);
+    }
+
+    /// On Windows a file of an archive that a running Python has open cannot be
+    /// deleted: the other archives and the pointers still go, the leftover is
+    /// noted in the log, the environment stays whole and nothing fails.
+    #[cfg(windows)]
+    #[test]
+    fn a_locked_archive_file_stays_and_is_noted() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let ids = [id(1), id(2)];
+        let root = fake_root(&ids);
+        fake_cache(root.path());
+        let tools = tempfile::tempdir().unwrap();
+        let env = UvEnvironment::new("/no-uv", root.path());
+        let open = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(root.path().join("cache/archive-v0/aaaa/data"))
+            .unwrap();
+
+        let log = tools.path().join("log");
+        let removal = remove_and_prune(&env, &[ids[0].clone()], &log);
+        assert_eq!(removal.failure, None);
+        let cache = root.path().join("cache");
+        assert!(!cache.join("wheels-v8/pypi").exists());
+        assert!(!cache.join("archive-v0/bbbb").exists());
+        assert!(cache.join("archive-v0/aaaa/data").is_file());
+        assert!(std::fs::read_to_string(&log)
+            .unwrap()
+            .contains("cannot remove"));
+        let kept = environment_dirs(root.path(), &ids[1]);
+        assert!(kept[0].join("lib").join("big.bin").is_file());
+        drop(open);
     }
 
     /// The sweep: an absent file at 30 days loses its environment, at 29 it

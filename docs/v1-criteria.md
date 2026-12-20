@@ -10,7 +10,7 @@ observe it; the content of the version is in [`CHANGELOG.md`](../CHANGELOG.md).
 |---|---|
 | A `.stf` file written by V1 can be read back and migrated up to V3; a file of a newer **format** (higher format number) is refused with a clear message | [`persistence.md`](persistence.md) § Version rule: every V1 file can be read back up to V3, [`invariants.md`](invariants.md) no. 12, witness file `crates/stokesforge-persistence/tests/witnesses/v1/` |
 | The `pyst` surface is listed, versioned (`pyst.__api_version__`, alpha `0.x`: no promise that a V1 script keeps working until API `1.0`) and guarded | [`python-and-scripting.md`](python-and-scripting.md) § Frozen API V1 (#331) and § API version (#356), test `crates/stokesforge-script/tests/frozen_api.rs`, `scripts/versions-aligned.sh` |
-| The application and its embedded Python install and start on Linux x86_64 and Windows x86_64 | `scripts/app-dist.sh`, `scripts/app-dist-windows.sh` ([`architecture.md`](architecture.md), § Where the binaries are) |
+| The application and its embedded Python install and start on Linux x86_64 and Windows x86_64 | `scripts/app-dist.sh`, `scripts/app-dist-windows.sh` ([`architecture.md`](architecture.md), § Where the binaries are); the uv-managed Python on a real Windows 11 desktop (offline base set, extensions, console, Preferences ▸ Python, children killed with the host) was tried by hand, #650 ([`python-and-scripting.md`](python-and-scripting.md)) |
 
 The rest of the code has **no** compatibility promise from one major
 version to the next (see "Branches and versions" below).

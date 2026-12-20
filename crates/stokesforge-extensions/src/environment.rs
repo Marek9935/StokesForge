@@ -519,23 +519,6 @@ impl UvEnvironment {
         Ok(described)
     }
 
-    /// `uv cache prune`: drops what uv's cache holds that nothing refers to
-    /// any more (#641). uv's output is appended to `log`.
-    pub fn prune_cache(&self, log: &Path) -> Result<(), String> {
-        std::fs::create_dir_all(self.runtime_dir())
-            .map_err(|err| format!("cannot create {}: {err}", self.runtime_dir().display()))?;
-        let (status, _) = self.run(
-            self.command().args(["cache", "prune"]),
-            log,
-            &Cancel::never(),
-        )?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err(format!("uv could not prune its cache ({status})"))
-        }
-    }
-
     /// The proxy script of a merged block.
     fn proxy_path(&self, block: &str) -> PathBuf {
         self.runtime_dir()
