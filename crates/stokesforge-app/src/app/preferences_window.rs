@@ -2102,8 +2102,14 @@ mod tests {
             )));
         go_to_display(&mut harness, &tr!("preferences-display-new"));
         harness.get_by_label(&tr!("preferences-new-graph-theme"));
-        // Five themes: the choice is painted as radios.
-        harness.get_by_label(&tr!("plot-theme-dark"));
+        // Five themes: the choice is a dropdown list; open it, every theme is listed.
+        harness
+            .query_all_by_role(egui::accesskit::Role::ComboBox)
+            .next()
+            .expect("the default theme list")
+            .click();
+        harness.run();
+        harness.get_by_label(&tr!("plot-theme-article"));
         harness
             .get_by_label(&tr!("plot-theme-presentation"))
             .click();

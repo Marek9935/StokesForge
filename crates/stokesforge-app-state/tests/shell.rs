@@ -7834,6 +7834,9 @@ fn dropping_rows_on_a_graph_with_x_asks_which_axis() {
     let mut base = spec.panels[0].clone();
     assert!(base.left.range_max > before.panels[0].left.range_max);
     base.left = before.panels[0].left.clone();
+    // The new layer owns the top axis: the closed frame's top mirror gives way.
+    assert!(!base.top.mirror);
+    base.top = before.panels[0].top.clone();
     assert_eq!(base, before.panels[0], "the rest of the original layer");
     assert!(spec.panels[1]
         .overlay
@@ -7846,9 +7849,11 @@ fn dropping_rows_on_a_graph_with_x_asks_which_axis() {
         2,
         "layer kept"
     );
+    // The layer keeps the top axis it took from the closed frame (#649).
+    let mut first = state.plot_spec(graph).unwrap().panels[0].clone();
+    first.top = before.panels[0].top.clone();
     assert_eq!(
-        state.plot_spec(graph).unwrap().panels[0],
-        before.panels[0],
+        first, before.panels[0],
         "the first step gives the ranges back"
     );
     state.dispatch(Action::Undo);
@@ -16643,7 +16648,9 @@ fn a_new_graph_is_480_by_360_and_a_cell_beside_it_has_the_same_frame() {
     let wider = graph_spec(&state, graph);
     assert_eq!(wider.frame_widths, [spec.frame_widths[0]; 2]);
     let layout = layout_of(&wider);
-    assert_eq!(layout.size, (960, 360));
+    // A new graph is a closed frame (#649): the right mirror band is paid
+    // once, by the last column, so the page is two frames and one band.
+    assert_eq!(layout.size, (948, 360));
     assert_eq!(
         layout.frame_rect(0, 1).map(|r| (r.2, r.3)),
         Some((frame.2, frame.3)),
@@ -16656,7 +16663,7 @@ fn a_new_graph_is_480_by_360_and_a_cell_beside_it_has_the_same_frame() {
         side: CellSide::Below,
         columns: Vec::new(),
     });
-    assert_eq!(layout_of(&graph_spec(&state, graph)).size, (960, 720));
+    assert_eq!(layout_of(&graph_spec(&state, graph)).size, (948, 708));
 }
 
 /// #503: `AddCell` with side Left is one undo step; the reference shifts right,
@@ -16798,7 +16805,9 @@ fn adding_a_cell_to_a_legacy_graph_keeps_the_frame_of_the_existing_cell() {
     assert_eq!(spec.frame_heights, before.frame_heights);
     let after = layout_of(&spec);
     assert_eq!(after.size.1, 360, "same height, the title band is inside");
-    assert_eq!(after.size.0, 480 * 2, "one more cell wide");
+    // The legacy graph is a closed frame (#649): one more frame, the right
+    // mirror band stays one.
+    assert_eq!(after.size.0, 480 + 468, "one more cell wide");
 }
 
 /// #394: a frame size set through `Action::SetFrameSize` is one undo step,
@@ -18087,6 +18096,13 @@ fn a_new_row_eats_the_bottom_space_and_the_page_grows_by_the_rest() {
     let run = |bottom: f64| {
         let dir = tempfile::tempdir().expect("temporary directory");
         let (_session, mut state, graph, _c) = cell_bench(dir.path());
+        // The page arithmetic below counts whole rows with their bands: on an
+        // open frame (a new graph is closed since #649).
+        let mut open = graph_spec(&state, graph);
+        for panel in open.panels.iter_mut() {
+            panel.set_frame_closed(false);
+        }
+        state.dispatch(Action::SetPlotSpec { graph, spec: open });
         let widths = graph_spec(&state, graph).frame_widths.clone();
         state.dispatch(Action::SetGridFrames {
             graph,
