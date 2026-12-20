@@ -349,9 +349,20 @@ The **Result columns** list of the Output block chooses what is written: **Peaks
 2. In **Instrument response**, choose the column that holds the measured response, from the list of the workbook by typing its path (`[Book2]Sheet1!B`) when it sits in another workbook or folder, or with **Pick in Workbook** (see [Picking a column in a workbook](#picking-a-column-in-a-workbook)). A column that cannot be used is refused with the reason.
 3. Set the number of **Exponentials** (1 to 4).
 4. Set the **Response shift** and check **Fit the shift** if it should be fitted.
-5. Adjust the starting values in the table, then press **Create**.
+5. Choose the **Background** (see below).
+6. Adjust the starting values in the table, then press **Create**.
 
 The signal and the response must share the origin of the X axis. The response is normalised to a sum of 1 and resampled on the signal grid. The model is the sum `Σ Aᵢ e^(−t/τᵢ)` convolved with the response shifted by `shift`, plus the constant background `bkg`. The parameters are `bkg`, `A1`, `tau1`, `A2`, `tau2`, … and `shift`. You can fix them, bound them, or leave them to the automatic start, as in a fit.
+
+The **Background** choice says where `bkg` comes from. A lifetime decay normally has none, or only the dark counts of the detector, which are measured rather than fitted.
+
+| Background | `bkg` |
+|---|---|
+| **None** | fixed at 0 |
+| **Before the rise** (default) | fixed at the mean of the signal before the rise of the response, over the whole curve |
+| **Fitted** | fitted, or set by its row of the table |
+
+With **Before the rise**, the rise is the point where the response reaches 1% of its height, moved by the **Response shift**. Type an X value in **Rise at** to set it by hand; leave it empty for the automatic one. The zone read is shaded in blue on the preview, and the results give the **Points read for the background**. If no point of the signal lies before the rise, the background is 0 and a warning says so. The **bkg** row of the table can be edited only with **Fitted**; leaving **Fitted** keeps what you typed there. With **None**, the **Background** column is not offered.
 
 By default the output is the fit. In the **Result columns** list of the Output block, **Exponentials** also writes one column per exponential, `Aᵢ e^(−t/τᵢ)` convolved with the shifted response and named `Exponential N of <column>`, and **Background** writes the constant `bkg`. The background plus the exponentials add up to the fit. Both are unticked by default, and the preview draws them when they are ticked.
 

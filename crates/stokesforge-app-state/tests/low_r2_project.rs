@@ -6,7 +6,7 @@
 //! count; the recalculation cases live in `analysis_state.rs`.
 
 use stokesforge_analysis::correct::CorrectOp;
-use stokesforge_analysis::deconv::ReconvSpec;
+use stokesforge_analysis::deconv::{ReconvBackground, ReconvSpec};
 use stokesforge_analysis::fit::FitSpec;
 use stokesforge_analysis::model::Model;
 use stokesforge_analysis::ops::{Operation, OperationKind};
@@ -46,6 +46,8 @@ fn reconvolution() -> Operation {
             shift_initial: 0.0,
             fit_shift: false,
             window: None,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         },
         residuals: false,
     }

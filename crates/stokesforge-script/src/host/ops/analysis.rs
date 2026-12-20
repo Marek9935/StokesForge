@@ -61,7 +61,7 @@ use std::sync::Arc;
 use serde_json::{json, Map, Value};
 use stokesforge_analysis::baseline::{BaselineMethod, BaselineOp, Interpolation};
 use stokesforge_analysis::correct::CorrectOp;
-use stokesforge_analysis::deconv::{DirectMethod, ReconvSpec};
+use stokesforge_analysis::deconv::{DirectMethod, ReconvBackground, ReconvSpec};
 use stokesforge_analysis::fit::{FitSpec, ParamSetting};
 use stokesforge_analysis::integrate::{IntegrateSpec, Under};
 use stokesforge_analysis::model::Model;
@@ -269,6 +269,9 @@ pub(crate) fn warning_text(warning: &Warning) -> String {
         Warning::DivisionByZero(n) => format!("{n} division(s) by zero were left empty"),
         Warning::SignalRescaled => {
             "very large Y values: calculated at another scale, the result is exact".to_string()
+        }
+        Warning::NoPointBeforeRise => {
+            "no signal point before the rise of the response: the background is 0".to_string()
         }
         Warning::ReducedChi2TooLarge => {
             "the reduced chi-squared is too large to be stored: left empty".to_string()
@@ -713,17 +716,30 @@ pub(crate) fn reconvolve_operation(
     shift: f64,
     fit_shift: bool,
     window: Option<(f64, f64)>,
+    background: &str,
+    rise: Option<f64>,
     residuals: bool,
 ) -> Result<Operation, HostError> {
     if !(1..=4).contains(&components) {
         return Err(invalid("components must be between 1 and 4"));
     }
+    let background = choice(
+        "background",
+        background,
+        &[
+            ("none", ReconvBackground::None),
+            ("before_rise", ReconvBackground::BeforeRise),
+            ("fitted", ReconvBackground::Fitted),
+        ],
+    )?;
     let spec = ReconvSpec {
         components,
         params: vec![ParamSetting::default(); 2 + 2 * components],
         shift_initial: shift,
         fit_shift,
         window: finite_range("window", window)?,
+        background,
+        rise_limit: rise,
     };
     Ok(Operation::Reconvolution { spec, residuals })
 }
@@ -1206,6 +1222,8 @@ pub(crate) fn serve(context: &ScriptContext, op: &str, args: &Value) -> Result<A
                 args.float("shift", 0.0)?,
                 args.flag("fit_shift", true)?,
                 args.opt("window", pair)?,
+                &args.text("background", "before_rise")?,
+                args.opt("rise", number)?,
                 args.flag("residuals", false)?,
             )?;
             let inputs = inputs(args, false, Some(("response", "response_x")))?;

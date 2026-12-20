@@ -302,6 +302,12 @@ frozen at creation (recalculation rewrites only the data). `peaks` has, like the
 window, `peak_columns=True` (one column per peak `peak.N` and the background
 `background`) and `sum_column=True` (the sum `peaks_sum`); the other helper
 columns follow `keep_baseline`, `cumulative`, `normalize`, `residuals`.
+`reconvolve` has, like the window, `background="before_rise"` (default: the
+background is fixed at the mean of the signal before the rise of the response,
+over the whole curve; `rise=` types that limit in X, `None` finds it from the
+response), `"none"` (fixed at 0) or `"fitted"` (fitted, as before 0.13); with no
+signal point before the rise the background is 0 and `warnings` says so
+(#645).
 **Limits**: one series per call (no batch, no global fit).
 Contract: `stokesforge-script/tests/analysis.rs`. The dependency of `script` on
 `stokesforge-analysis` is declared in its allowlist (`no_ui_dependency.rs`).
@@ -929,7 +935,7 @@ difference with the module actually built, saying which one.
 ### API version (#356)
 
 `pyst.__api_version__` is a string `"MAJOR.MINOR"`, the constant
-`PYST_API_VERSION` of `stokesforge-script/src/host/ops/surface.rs` (currently `"0.12"`).
+`PYST_API_VERSION` of `stokesforge-script/src/host/ops/surface.rs` (currently `"0.13"`).
 It is independent of the software version.
 
 - **Alpha, `0.x`**: any change of the list (addition or break) raises the minor
@@ -1039,7 +1045,7 @@ function fit(y, x=None, *, model='linear', degree=3, initial=None, bounds=None, 
 function integrate(y, x=None, *, ranges=None, under='zero', cumulative=False, normalize=False, keep_results=False, auto_recalc=True)
 function peaks(y, x=None, *, shape='gaussian', background='constant', centers=None, link_widths=False, center_window=None, prominence=0.05, max_peaks=6, fit_range=None, residuals=False, peak_columns=True, sum_column=True, keep_results=False, auto_recalc=True)
 function readiness(kind, **options)
-function reconvolve(y, response, x=None, response_x=None, *, components=1, shift=0.0, fit_shift=True, window=None, residuals=False, keep_results=False, auto_recalc=False)
+function reconvolve(y, response, x=None, response_x=None, *, components=1, shift=0.0, fit_shift=True, window=None, background='before_rise', rise=None, residuals=False, keep_results=False, auto_recalc=False)
 function smooth(y, x=None, *, method='adjacent', window=5.0, window_unit='points', order=2, keep_results=False, auto_recalc=True, replace_original=False)
 ```
 
