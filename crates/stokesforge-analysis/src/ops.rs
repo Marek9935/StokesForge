@@ -466,6 +466,8 @@ pub const MAX_ITERATIONS: usize = 5000;
 pub const MAX_PEAKS: usize = 100;
 /// Maximum number of components of a reconvolution (the minimum is 1).
 pub const MAX_COMPONENTS: usize = 4;
+/// Maximum number of reference spectra of a weighted-sum fit (#644).
+pub const MAX_REFERENCES: usize = 8;
 
 /// What an operation lacks to be launched, **without consulting the
 /// data**: a piece of data, never a sentence (the interface turns it into a sentence

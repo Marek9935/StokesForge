@@ -1432,3 +1432,65 @@ mod integral_step_overflow {
         assert!(integrate(&s, &spec(Under::Zero)).unwrap().total.is_nan());
     }
 }
+
+// Weighted sum of reference spectra on a huge or a tiny Y (#644): the fit
+// runs on Y and the reference columns divided by exact powers of two, so
+// scaling Y by `2^k` scales the weights, the offset and their errors by
+// exactly `2^k`. (Not a cell of the table above: the operation is not yet an
+// `Operation`.)
+mod combination_extremes {
+    use stokesforge_analysis::combination::{combine, CombinationSpec};
+    use stokesforge_analysis::ops::{AuxInput, SeriesInput};
+
+    fn run(k: i32) -> stokesforge_analysis::combination::Combination {
+        let xs: Vec<f64> = (0..20).map(f64::from).collect();
+        let s1 = |x: f64| 1.0 + x;
+        let s2 = |x: f64| (x - 9.0) * (x - 9.0) / 10.0;
+        let y: Vec<f64> = xs
+            .iter()
+            .map(|&x| {
+                let v = 0.3 * s1(x) + 0.7 * s2(x) + 0.05 * (((x * 7.0) % 5.0) - 2.0) + 1.0;
+                libm::scalbn(v, k)
+            })
+            .collect();
+        let refs: Vec<AuxInput> = [s1, s2]
+            .iter()
+            .map(|f| AuxInput {
+                x: xs.clone(),
+                y: xs.iter().map(|&x| f(x)).collect(),
+            })
+            .collect();
+        let data = SeriesInput {
+            x: xs,
+            y,
+            sigma: None,
+        };
+        let spec = CombinationSpec {
+            offset: true,
+            range: None,
+        };
+        combine(&data, &refs, &spec).unwrap()
+    }
+
+    #[test]
+    fn weights_scale_exactly_with_y() {
+        let base = run(0);
+        for k in [996, -996] {
+            let r = run(k);
+            let pairs = base
+                .weights
+                .iter()
+                .zip(&r.weights)
+                .chain(base.offset.iter().zip(r.offset.iter()));
+            for (b, g) in pairs {
+                assert_eq!(g.value, libm::scalbn(b.value, k), "k = {k}");
+                assert_eq!(
+                    g.error.unwrap(),
+                    libm::scalbn(b.error.unwrap(), k),
+                    "k = {k}"
+                );
+            }
+            assert!((r.r_squared - base.r_squared).abs() < 1e-15);
+        }
+    }
+}
