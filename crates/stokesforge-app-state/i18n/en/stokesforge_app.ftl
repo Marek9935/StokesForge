@@ -2335,6 +2335,7 @@ status-import-dropped = { $count ->
 field-clamped-min = Set to the minimum, { $limit }
 field-clamped-max = Set to the maximum, { $limit }
 field-refused-number = Enter a number
+field-refused-log-bound = On a log axis, enter a number above 0
 field-refused-integer = Enter a whole number
 field-refused-use-auto = Type Auto to follow the data
 field-refused-name-empty = The name cannot be empty
