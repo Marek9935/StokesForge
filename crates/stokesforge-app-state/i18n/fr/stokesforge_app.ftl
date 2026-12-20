@@ -1799,6 +1799,7 @@ analysis-output-peak = Pic { $index } de { $column }
 analysis-output-background = Fond de { $column }
 analysis-output-peaks-sum = Somme des pics de { $column }
 analysis-output-component = Exponentielle { $index } de { $column }
+analysis-output-reference = Référence { $index } de { $column }
 analysis-output-deconvolved = { $name } (déconvolué)
 
 ## Analysis — errors of a calculation (#181)
@@ -2706,6 +2707,13 @@ row-plot-needs-x-prime = Donner des valeurs x' pour tracer une ligne
 
 # Lissage (#324)
 analysis-kind-smooth = Lissage
+# Ajustement par combinaison linéaire (#644)
+analysis-kind-combination = Ajustement par combinaison linéaire
+low-r2-count-combination =
+    { $count ->
+        [one] { $count } ajustement par combinaison linéaire
+       *[other] { $count } ajustements par combinaison linéaire
+    }
 analysis-output-smoothed = { $name } (lissé)
 analysis-recent-smooth-adjacent = Moyenne adjacente
 analysis-recent-smooth-savitzky-golay = Savitzky-Golay

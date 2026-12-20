@@ -11,6 +11,7 @@
 //! [`OutColumn::key`]): the application turns them into translated labels.
 
 use crate::baseline::{self, Baseline, BaselineMethod, BaselineOp};
+use crate::combination::{self, CombinationSpec};
 use crate::correct::{self, CorrectOp};
 use crate::deconv::{self, DirectMethod, ReconvSpec};
 use crate::error::AnalysisError;
@@ -89,6 +90,15 @@ pub enum Operation {
     Smooth {
         spec: SmoothSpec,
     },
+    /// Fit as a weighted sum of 1 to [`MAX_REFERENCES`] reference columns
+    /// (#644), no offset term. The references are not part of the operation:
+    /// the calculation carries them and `run` receives them.
+    Combination {
+        /// Every weight held ≥ 0.
+        non_negative: bool,
+        range: Option<(f64, f64)>,
+        residuals: bool,
+    },
 }
 
 /// The family of an operation, without its settings: the history label, the
@@ -104,10 +114,11 @@ pub enum OperationKind {
     Reconvolution,
     DirectDeconvolution,
     Smooth,
+    Combination,
 }
 
 impl OperationKind {
-    pub const ALL: [OperationKind; 8] = [
+    pub const ALL: [OperationKind; 9] = [
         OperationKind::Baseline,
         OperationKind::Correct,
         OperationKind::Integrate,
@@ -116,6 +127,7 @@ impl OperationKind {
         OperationKind::Reconvolution,
         OperationKind::DirectDeconvolution,
         OperationKind::Smooth,
+        OperationKind::Combination,
     ];
 
     /// Stable key (that of `Tree` and of the scripts).
@@ -129,6 +141,7 @@ impl OperationKind {
             OperationKind::Reconvolution => "reconvolution",
             OperationKind::DirectDeconvolution => "direct_deconvolution",
             OperationKind::Smooth => "smooth",
+            OperationKind::Combination => "combination",
         }
     }
 
@@ -152,6 +165,7 @@ impl Operation {
             Operation::Reconvolution { .. } => OperationKind::Reconvolution,
             Operation::DirectDeconvolution { .. } => OperationKind::DirectDeconvolution,
             Operation::Smooth { .. } => OperationKind::Smooth,
+            Operation::Combination { .. } => OperationKind::Combination,
         }
     }
 
@@ -163,6 +177,11 @@ impl Operation {
             self.kind(),
             OperationKind::Reconvolution | OperationKind::DirectDeconvolution
         ) && series_count <= HEAVY_BATCH
+    }
+
+    /// This operation reads reference columns (1 to [`MAX_REFERENCES`]).
+    pub fn needs_references(&self) -> bool {
+        matches!(self, Operation::Combination { .. })
     }
 
     /// This operation reads an auxiliary column.
@@ -549,7 +568,8 @@ impl Operation {
             | Operation::Peaks { .. }
             | Operation::Reconvolution { .. }
             | Operation::DirectDeconvolution { .. }
-            | Operation::Smooth { .. } => Readiness::Ready,
+            | Operation::Smooth { .. }
+            | Operation::Combination { .. } => Readiness::Ready,
         }
     }
 
@@ -575,6 +595,7 @@ impl Operation {
                 spec.params = vec![ParamSetting::default(); spec.params.len()];
                 spec.window = None;
             }
+            Operation::Combination { range, .. } => *range = None,
             Operation::Baseline { .. }
             | Operation::Correct { .. }
             | Operation::DirectDeconvolution { .. }
@@ -597,7 +618,11 @@ impl Operation {
                 method: BaselineMethod::Zones { degree, .. },
                 ..
             } if *degree > MAX_DEGREE => bad("degree"),
-            Operation::Fit { range, .. } if range.is_some_and(|r| !is_posed(r)) => bad("range"),
+            Operation::Fit { range, .. } | Operation::Combination { range, .. }
+                if range.is_some_and(|r| !is_posed(r)) =>
+            {
+                bad("range")
+            }
             Operation::Fit { spec, .. } => match spec.model {
                 Model::Polynomial { degree } if !(1..=MAX_DEGREE).contains(&degree) => {
                     bad("degree")
@@ -683,6 +708,7 @@ pub fn run(
     op: &Operation,
     inputs: &[SeriesInput],
     aux: Option<&AuxInput>,
+    references: &[AuxInput],
 ) -> Result<Vec<Outcome>, AnalysisError> {
     op.validate()?;
     if inputs.is_empty() {
@@ -797,6 +823,19 @@ pub fn run(
                     o.warnings.push(Warning::SignalStepNotUniform);
                 }
             }
+            Operation::Combination {
+                non_negative,
+                range,
+                residuals,
+            } => run_combination(
+                &mut o,
+                a,
+                input,
+                references,
+                *non_negative,
+                *range,
+                *residuals,
+            )?,
             Operation::DirectDeconvolution { method, shift } => {
                 let irf = aux_series(aux).map_err(|_| AnalysisError::EmptyResponse)?;
                 let r = deconv::deconvolve(&a.series, &irf, *shift, *method)?;
@@ -812,6 +851,58 @@ pub fn run(
         out.push(o);
     }
     Ok(out)
+}
+
+/// Fit as a weighted sum of references (#644). A row whose σ is empty, zero
+/// or negative is left out and counted, as in a fit (#205).
+fn run_combination(
+    o: &mut Outcome,
+    a: &Aligned,
+    input: &SeriesInput,
+    references: &[AuxInput],
+    non_negative: bool,
+    range: Option<(f64, f64)>,
+    residuals: bool,
+) -> Result<(), AnalysisError> {
+    let mut data = input.clone();
+    data.x = a.x_all.clone();
+    if let Some(sigma) = &mut data.sigma {
+        sigma.resize(a.len, f64::NAN);
+        for s in sigma.iter_mut() {
+            if !(s.is_finite() && *s > 0.0) {
+                *s = f64::NAN;
+            }
+        }
+    }
+    let spec = CombinationSpec {
+        non_negative,
+        range,
+    };
+    let r = combination::combine(&data, references, &spec)?;
+    for (i, w) in r.weights.iter().enumerate() {
+        o.value(format!("param.w{}", i + 1), None, w.value, w.error);
+    }
+    let reduced = if r.dof > 0 {
+        r.chi2 / r.dof as f64
+    } else {
+        f64::NAN
+    };
+    o.stats(r.points, r.r_squared, reduced, r.dof);
+    o.value(
+        "count.out_of_reference",
+        None,
+        r.out_of_reference as f64,
+        None,
+    );
+    o.warnings.extend(r.warnings);
+    for (i, c) in r.components.into_iter().enumerate() {
+        o.column("reference", Some(i + 1), c);
+    }
+    if residuals {
+        o.column("residuals", None, r.residuals);
+    }
+    o.column("fit", None, r.fitted);
+    Ok(())
 }
 
 fn run_baseline(

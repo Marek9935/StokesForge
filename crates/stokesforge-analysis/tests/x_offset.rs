@@ -133,7 +133,7 @@ fn beyond_that_the_result_is_finite_and_never_silently_wrong() {
             range: None,
             residuals: false,
         };
-        let res = run(&op, &[SeriesInput { x, y, sigma: None }], None);
+        let res = run(&op, &[SeriesInput { x, y, sigma: None }], None, &[]);
         let o = match res {
             Ok(mut v) => v.remove(0),
             Err(e) => {

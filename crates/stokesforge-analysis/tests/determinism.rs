@@ -136,7 +136,7 @@ const EXPECTED_STEPS: [(&str, Option<usize>, u64, Option<u64>); 20] = [
 
 #[test]
 fn the_peak_decomposition_of_the_steps_gives_the_same_bits_everywhere() {
-    let outputs = run(&peak_decomposition(), &[steps()], None).unwrap();
+    let outputs = run(&peak_decomposition(), &[steps()], None, &[]).unwrap();
     let obtained: Vec<(&str, Option<usize>, u64, Option<u64>)> = outputs[0]
         .values
         .iter()
@@ -157,7 +157,7 @@ fn the_peak_decomposition_of_the_steps_gives_the_same_bits_everywhere() {
 /// steps, which converge.
 #[test]
 fn the_sawtooth_converges_on_no_platform() {
-    let error = run(&peak_decomposition(), &[sawtooth()], None).unwrap_err();
+    let error = run(&peak_decomposition(), &[sawtooth()], None, &[]).unwrap_err();
     assert!(
         matches!(error, AnalysisError::NotConverged { iterations: 400 }),
         "{error:?}"

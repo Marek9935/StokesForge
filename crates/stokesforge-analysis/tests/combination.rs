@@ -48,7 +48,7 @@ fn two_references_on_the_same_grid_give_exact_weights() {
     assert!((r.weights[1].value - 0.7).abs() < 1e-12);
     assert!((r.r_squared - 1.0).abs() < 1e-12);
     assert_eq!((r.points, r.dof, r.out_of_reference), (20, 18, 0));
-    assert!(r.offset.is_none() && r.warnings.is_empty());
+    assert!(r.warnings.is_empty());
     for i in 0..20 {
         assert!((r.fitted[i] - mix(xs[i])).abs() < 1e-10);
         assert!((r.components[0][i] - 0.3 * s1(xs[i])).abs() < 1e-10);
@@ -168,22 +168,6 @@ fn collinear_references_are_a_singular_system() {
 }
 
 #[test]
-fn offset_is_fitted_when_requested() {
-    let xs = grid(20);
-    let refs = [reference(&xs, s2)];
-    let spec = CombinationSpec {
-        offset: true,
-        range: None,
-    };
-    let r = combine(&data(&xs, |x| 2.0 * s2(x) + 5.0), &refs, &spec).unwrap();
-    assert!((r.weights[0].value - 2.0).abs() < 1e-12);
-    assert!((r.offset.unwrap().value - 5.0).abs() < 1e-12);
-    assert_eq!(r.dof, 18);
-    // The components do not include the offset; the fit does.
-    assert!((r.fitted[3] - r.components[0][3] - 5.0).abs() < 1e-10);
-}
-
-#[test]
 fn the_range_restricts_the_fit() {
     let xs = grid(20);
     let refs = [reference(&xs, s1), reference(&xs, s2)];
@@ -196,7 +180,7 @@ fn the_range_restricts_the_fit() {
         }
     });
     let spec = CombinationSpec {
-        offset: false,
+        non_negative: false,
         range: Some((14.0, 4.0)),
     };
     let r = combine(&d, &refs, &spec).unwrap();
@@ -204,7 +188,7 @@ fn the_range_restricts_the_fit() {
     assert!((r.weights[0].value - 0.3).abs() < 1e-12);
     assert!(r.fitted[0].is_nan() && r.fitted[19].is_nan());
     let empty = CombinationSpec {
-        offset: false,
+        non_negative: false,
         range: Some((100.0, 200.0)),
     };
     assert_eq!(
@@ -235,6 +219,78 @@ fn validation_of_the_reference_count_and_the_point_count() {
             needed: 3
         }
     );
+}
+
+/// Y rises with S1 and falls with S2: the free fit gives S2 a negative weight.
+fn tilted(x: f64) -> f64 {
+    s1(x) - 0.05 * s2(x) + 0.02 * (((x * 7.0) % 5.0) - 2.0)
+}
+
+fn nn() -> CombinationSpec {
+    CombinationSpec {
+        non_negative: true,
+        range: None,
+    }
+}
+
+#[test]
+fn non_negative_holds_a_negative_weight_at_zero_and_refits_the_others() {
+    let xs = grid(20);
+    let refs = [reference(&xs, s1), reference(&xs, s2)];
+    let free = combine(&data(&xs, tilted), &refs, &plain()).unwrap();
+    assert!(free.weights[1].value < 0.0, "{:?}", free.weights);
+    let r = combine(&data(&xs, tilted), &refs, &nn()).unwrap();
+    assert_eq!(r.weights[1].value, 0.0);
+    assert_eq!(r.weights[1].error, None);
+    assert!(r.weights[0].error.is_some());
+    assert_eq!(r.dof, 19);
+    // The other weight is the one-reference fit of S1 alone.
+    let alone = combine(&data(&xs, tilted), &refs[..1], &plain()).unwrap();
+    assert_eq!(
+        r.weights[0].value.to_bits(),
+        alone.weights[0].value.to_bits()
+    );
+    assert!(r.components[1].iter().all(|v| *v == 0.0));
+}
+
+#[test]
+fn an_inactive_constraint_gives_the_unconstrained_result_to_the_bit() {
+    let xs = grid(20);
+    let refs = [reference(&xs, s1), reference(&xs, s2)];
+    let free = combine(&data(&xs, noisy), &refs, &plain()).unwrap();
+    let r = combine(&data(&xs, noisy), &refs, &nn()).unwrap();
+    assert_eq!(r.dof, free.dof);
+    for j in 0..2 {
+        assert_eq!(
+            r.weights[j].value.to_bits(),
+            free.weights[j].value.to_bits()
+        );
+        assert_eq!(
+            r.weights[j].error.unwrap().to_bits(),
+            free.weights[j].error.unwrap().to_bits()
+        );
+    }
+    assert_eq!(r.r_squared.to_bits(), free.r_squared.to_bits());
+}
+
+#[test]
+fn non_negative_is_deterministic() {
+    let xs = grid(20);
+    let refs = [
+        reference(&xs, s1),
+        reference(&xs, s2),
+        reference(&xs, |x| (x * 0.7).cos() + 2.0),
+    ];
+    let a = combine(&data(&xs, tilted), &refs, &nn()).unwrap();
+    let b = combine(&data(&xs, tilted), &refs, &nn()).unwrap();
+    for j in 0..3 {
+        assert_eq!(a.weights[j].value.to_bits(), b.weights[j].value.to_bits());
+        assert!(a.weights[j].value >= 0.0);
+    }
+    assert_eq!(a.fitted.len(), b.fitted.len());
+    for (u, v) in a.fitted.iter().zip(&b.fitted) {
+        assert_eq!(u.to_bits(), v.to_bits());
+    }
 }
 
 #[allow(dead_code)]

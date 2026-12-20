@@ -567,7 +567,7 @@ fn scene(subject: Subject, e: Exps) -> Scene {
 }
 
 fn run_scene(s: &Scene) -> Result<Outcome, AnalysisError> {
-    run(&s.op, std::slice::from_ref(&s.input), s.aux.as_ref()).map(|mut v| v.remove(0))
+    run(&s.op, std::slice::from_ref(&s.input), s.aux.as_ref(), &[]).map(|mut v| v.remove(0))
 }
 
 // ── The scaling exponents of the outputs ──────────────────────────────
@@ -641,6 +641,13 @@ fn exponent(kind: OperationKind, key: &str) -> Exp {
             "count.window" => Some(NONE),
             _ => None,
         },
+        OperationKind::Combination => match key {
+            "fit" | "residuals" | "reference" => Some(Y),
+            k if k.starts_with("param.w") => Some(Exp { x: 0, y: 1, r: -1 }),
+            "stat.r_squared" | "stat.dof" | "stat.points" | "count.out_of_reference" => Some(NONE),
+            "stat.reduced_chi2" => Some(Exp { x: 0, y: 2, r: 0 }),
+            _ => None,
+        },
     };
     known.unwrap_or_else(|| panic!("{kind:?}: output key '{key}' has no declared exponent"))
 }
@@ -672,6 +679,7 @@ fn tolerance(subject: Subject) -> f64 {
         | OperationKind::Correct
         | OperationKind::Integrate
         | OperationKind::Smooth
+        | OperationKind::Combination
         | OperationKind::DirectDeconvolution => 1e-9,
         OperationKind::Fit | OperationKind::Peaks | OperationKind::Reconvolution => 1e-6,
     }
@@ -914,7 +922,13 @@ defect_tests! {}
 
 #[test]
 fn every_operation_kind_has_a_subject() {
-    for kind in OperationKind::ALL {
+    // The linear combination (#644) has its own module below
+    // (`combination_extremes`): its scene needs several references, which a
+    // `Scene` does not carry yet.
+    for kind in OperationKind::ALL
+        .into_iter()
+        .filter(|k| *k != OperationKind::Combination)
+    {
         assert!(
             SUBJECTS.iter().any(|s| s.kind() == kind),
             "{kind:?} has no subject"
@@ -1032,7 +1046,7 @@ mod rescale_contracts {
     }
 
     fn fit_one(op: &Operation, inp: &SeriesInput) -> Result<Outcome, AnalysisError> {
-        run(op, std::slice::from_ref(inp), None).map(|mut v| v.remove(0))
+        run(op, std::slice::from_ref(inp), None, &[]).map(|mut v| v.remove(0))
     }
 
     fn setting(
@@ -1265,10 +1279,10 @@ mod rescale_contracts {
             },
             residuals: false,
         };
-        let a = run(&op, std::slice::from_ref(&base), Some(&aux))
+        let a = run(&op, std::slice::from_ref(&base), Some(&aux), &[])
             .unwrap()
             .remove(0);
-        let b = run(&op, &[scaled(&base, 600)], Some(&aux))
+        let b = run(&op, &[scaled(&base, 600)], Some(&aux), &[])
             .unwrap()
             .remove(0);
         for key in ["param.bkg", "param.A1"] {
@@ -1373,7 +1387,7 @@ mod rescale_contracts {
             },
         ];
         let op = fit_op(Model::Gaussian, params);
-        let out = run(&op, &[scaled(&a, 600), scaled(&b, 590)], None).unwrap();
+        let out = run(&op, &[scaled(&a, 600), scaled(&b, 590)], None, &[]).unwrap();
         assert!(out[0].warnings.contains(&Warning::SignalRescaled));
         let (a1, a2) = (val(&out[0], "param.A"), val(&out[1], "param.A"));
         assert!(close(a1 / a2, 2048.0, 0.1), "{a1} {a2}");
@@ -1435,9 +1449,9 @@ mod integral_step_overflow {
 
 // Weighted sum of reference spectra on a huge or a tiny Y (#644): the fit
 // runs on Y and the reference columns divided by exact powers of two, so
-// scaling Y by `2^k` scales the weights, the offset and their errors by
-// exactly `2^k`. (Not a cell of the table above: the operation is not yet an
-// `Operation`.)
+// scaling Y by `2^k` scales the weights and their errors by
+// exactly `2^k`. (Not a cell of the table above: a `Scene` carries one reference at most;
+// `every_operation_kind_has_a_subject` exempts it.)
 mod combination_extremes {
     use stokesforge_analysis::combination::{combine, CombinationSpec};
     use stokesforge_analysis::ops::{AuxInput, SeriesInput};
@@ -1449,7 +1463,7 @@ mod combination_extremes {
         let y: Vec<f64> = xs
             .iter()
             .map(|&x| {
-                let v = 0.3 * s1(x) + 0.7 * s2(x) + 0.05 * (((x * 7.0) % 5.0) - 2.0) + 1.0;
+                let v = 0.3 * s1(x) + 0.7 * s2(x) + 0.05 * (((x * 7.0) % 5.0) - 2.0);
                 libm::scalbn(v, k)
             })
             .collect();
@@ -1466,7 +1480,7 @@ mod combination_extremes {
             sigma: None,
         };
         let spec = CombinationSpec {
-            offset: true,
+            non_negative: false,
             range: None,
         };
         combine(&data, &refs, &spec).unwrap()
@@ -1477,11 +1491,7 @@ mod combination_extremes {
         let base = run(0);
         for k in [996, -996] {
             let r = run(k);
-            let pairs = base
-                .weights
-                .iter()
-                .zip(&r.weights)
-                .chain(base.offset.iter().zip(r.offset.iter()));
+            let pairs = base.weights.iter().zip(&r.weights);
             for (b, g) in pairs {
                 assert_eq!(g.value, libm::scalbn(b.value, k), "k = {k}");
                 assert_eq!(

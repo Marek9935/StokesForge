@@ -34,6 +34,10 @@ pub(crate) struct CalculationRecord {
     pub(crate) series: Vec<SeriesRefRecord>,
     #[serde(default)]
     pub(crate) aux: Option<AuxRefRecord>,
+    /// The reference columns of a linear combination (#644). Absent from
+    /// every other calculation and from an older file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) references: Vec<AuxRefRecord>,
     #[serde(default)]
     pub(crate) outputs: Vec<OutputRefRecord>,
     #[serde(default)]
@@ -258,6 +262,14 @@ fn map_to_records(
                 x: a.x.map(NodeId::raw),
                 y: a.y.raw(),
             }),
+            references: calc
+                .references
+                .iter()
+                .map(|a| AuxRefRecord {
+                    x: a.x.map(NodeId::raw),
+                    y: a.y.raw(),
+                })
+                .collect(),
             outputs: calc
                 .outputs
                 .iter()
@@ -404,6 +416,7 @@ pub(crate) fn records_to_corrections(
         operation: r.operation.clone(),
         series: r.series.clone(),
         aux: r.aux.clone(),
+        references: Vec::new(),
         outputs: Vec::new(),
         results: r.results.clone(),
         keep_results: true,
@@ -497,6 +510,11 @@ pub(crate) fn records_to_calculations_with_digests(
                     .flat_map(|s| std::iter::once(s.y).chain(s.x).chain(s.sigma)),
             )
             .chain(r.aux.iter().flat_map(|a| std::iter::once(a.y).chain(a.x)))
+            .chain(
+                r.references
+                    .iter()
+                    .flat_map(|a| std::iter::once(a.y).chain(a.x)),
+            )
             .chain(r.outputs.iter().filter_map(|o| o.column));
         if !all_ids.all(|i| i <= max_id) {
             discarded.push(discarded_calculation(&r));
@@ -530,6 +548,14 @@ pub(crate) fn records_to_calculations_with_digests(
                 x: a.x.map(node),
                 y: node(a.y),
             }),
+            references: r
+                .references
+                .iter()
+                .map(|a| AuxRef {
+                    x: a.x.map(node),
+                    y: node(a.y),
+                })
+                .collect(),
             outputs: r
                 .outputs
                 .iter()
@@ -683,6 +709,7 @@ mod tests {
                 sigma: None,
             }],
             aux: None,
+            references: vec![],
             outputs: vec![],
             results: vec![],
             keep_results: false,

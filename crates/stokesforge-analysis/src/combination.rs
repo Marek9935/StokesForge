@@ -1,5 +1,7 @@
 //! Fit of a curve as a weighted sum of experimental reference spectra (#644):
-//! `Y ≈ w1·S1 + … + wN·SN (+ c)`, by exact linear least squares.
+//! `Y ≈ w1·S1 + … + wN·SN`, by exact linear least squares (no offset term:
+//! the baseline is corrected first), optionally with every weight held ≥ 0
+//! (Lawson–Hanson active-set NNLS).
 //!
 //! Each reference lives on its own X grid. It is brought onto the data X by
 //! linear interpolation, like the reference of a correction
@@ -24,14 +26,16 @@ use crate::series::{interpolate, Series};
 /// Settings of the weighted-sum fit.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct CombinationSpec {
-    /// Also fit a constant offset `c`.
-    pub offset: bool,
+    /// Constrain every weight to be ≥ 0 (a weight that would be negative is
+    /// held at exactly 0 and has no error).
+    pub non_negative: bool,
     /// Only the rows whose X is in `[a, b]` (either order) are fitted.
     pub range: Option<(f64, f64)>,
 }
 
 /// A fitted coefficient; `error` is `None` when it cannot be computed (no
-/// degree of freedom, or a non-finite variance).
+/// degree of freedom, a non-finite variance, or a weight held at 0 by the
+/// non-negativity constraint).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Coefficient {
     pub value: f64,
@@ -45,15 +49,14 @@ pub struct Coefficient {
 pub struct Combination {
     /// One weight per reference, in the order given.
     pub weights: Vec<Coefficient>,
-    pub offset: Option<Coefficient>,
     pub r_squared: f64,
     /// Rows used by the fit.
     pub points: usize,
-    /// Degrees of freedom (`points` minus the parameters).
+    /// Degrees of freedom (`points` minus the free parameters).
     pub dof: usize,
     /// Weighted χ² (`Σ ((y − fit)/σ)²`, σ = 1 without a σ column).
     pub chi2: f64,
-    /// The fitted curve (sum of the components and the offset).
+    /// The fitted curve (sum of the components).
     pub fitted: Vec<f64>,
     /// `w_i·S_i` on the data X, one vector per reference.
     pub components: Vec<Vec<f64>>,
@@ -118,18 +121,153 @@ fn down(v: &[f64], e: i32) -> Vec<f64> {
 /// A coefficient of the scaled problem brought back by `2^e`.
 fn coefficient(
     value: f64,
-    variance: f64,
+    variance: Option<f64>,
     scale: f64,
     e: i32,
 ) -> Result<Coefficient, AnalysisError> {
-    let v = variance * scale;
-    let error = (v.is_finite() && v >= 0.0).then(|| v.sqrt());
+    let error = variance.and_then(|var| {
+        let v = var * scale;
+        (v.is_finite() && v >= 0.0).then(|| v.sqrt())
+    });
     Ok(Coefficient {
         value: back(value, e)?,
         // An error that leaves the range of `f64` is not worth a refusal.
         error: error
             .map(|s| libm::scalbn(s, e))
             .filter(|s: &f64| s.is_finite()),
+    })
+}
+
+/// Weights of the scaled problem: value, variance of the free ones, and how
+/// many are free.
+struct Solved {
+    coefficients: Vec<f64>,
+    /// `(AᵀA)⁻¹` diagonal of the free weights; `None` for a weight held at 0.
+    variance: Vec<Option<f64>>,
+    free: usize,
+}
+
+fn solve_free(a: &Matrix, y: &[f64]) -> Option<Solved> {
+    let ls = least_squares(a, y)?;
+    let n = a.cols();
+    Some(Solved {
+        variance: (0..n)
+            .map(|j| Some(ls.unscaled_covariance.get(j, j)))
+            .collect(),
+        coefficients: ls.coefficients,
+        free: n,
+    })
+}
+
+/// The columns `cols` of `a`, in that order.
+fn columns_of(a: &Matrix, cols: &[usize]) -> Matrix {
+    let mut sub = Matrix::zeros(a.rows(), cols.len());
+    for r in 0..a.rows() {
+        for (k, &c) in cols.iter().enumerate() {
+            sub.set(r, k, a.get(r, c));
+        }
+    }
+    sub
+}
+
+/// Lawson–Hanson active-set NNLS: `min ‖A·c − y‖²` with `c ≥ 0`. Ties are
+/// broken by the lowest index and the loops are bounded, so the result is
+/// deterministic. The final weights come from one least-squares solve on the
+/// passive set, in index order: when the constraint is inactive that is the
+/// very same solve as the unconstrained one.
+fn solve_non_negative(a: &Matrix, y: &[f64]) -> Option<Solved> {
+    let n = a.cols();
+    let ynorm = y.iter().map(|v| v * v).sum::<f64>().sqrt();
+    let cmax = (0..n)
+        .map(|j| {
+            (0..a.rows())
+                .map(|r| a.get(r, j).powi(2))
+                .sum::<f64>()
+                .sqrt()
+        })
+        .fold(0.0_f64, f64::max);
+    let tol = 1e-12 * cmax * ynorm;
+    let mut passive = vec![false; n];
+    let mut x = vec![0.0; n];
+    for _ in 0..3 * n + 3 {
+        let fitted = a.mul_vec(&x);
+        let residual: Vec<f64> = y.iter().zip(&fitted).map(|(t, f)| t - f).collect();
+        let w = a.transpose_mul(&residual);
+        let mut best: Option<usize> = None;
+        for j in (0..n).filter(|&j| !passive[j]) {
+            if w[j] > tol && best.is_none_or(|b| w[j] > w[b]) {
+                best = Some(j);
+            }
+        }
+        let Some(j) = best else { break };
+        passive[j] = true;
+        for _ in 0..3 * n + 3 {
+            let cols: Vec<usize> = (0..n).filter(|&c| passive[c]).collect();
+            if cols.is_empty() {
+                x.fill(0.0);
+                break;
+            }
+            let s = least_squares(&columns_of(a, &cols), y)?.coefficients;
+            if s.iter().all(|&v| v > 0.0) {
+                x.fill(0.0);
+                for (&c, &v) in cols.iter().zip(&s) {
+                    x[c] = v;
+                }
+                break;
+            }
+            let mut alpha = f64::INFINITY;
+            for (&c, &v) in cols.iter().zip(&s) {
+                if v <= 0.0 {
+                    alpha = alpha.min(x[c] / (x[c] - v));
+                }
+            }
+            for (&c, &v) in cols.iter().zip(&s) {
+                x[c] += alpha * (v - x[c]);
+            }
+            // The blocking weights leave the passive set (at least one does).
+            let mut dropped = false;
+            for (&c, &v) in cols.iter().zip(&s) {
+                if v <= 0.0
+                    && x[c]
+                        <= 1e-12
+                            * x.iter()
+                                .cloned()
+                                .fold(0.0_f64, f64::max)
+                                .max(f64::MIN_POSITIVE)
+                {
+                    passive[c] = false;
+                    x[c] = 0.0;
+                    dropped = true;
+                }
+            }
+            if !dropped {
+                // Rounding kept every blocking weight above the threshold:
+                // drop the smallest of them.
+                let c = cols
+                    .iter()
+                    .zip(&s)
+                    .filter(|(_, v)| **v <= 0.0)
+                    .map(|(&c, _)| c)
+                    .min_by(|&p, &q| x[p].total_cmp(&x[q]))?;
+                passive[c] = false;
+                x[c] = 0.0;
+            }
+        }
+    }
+    let cols: Vec<usize> = (0..n).filter(|&c| passive[c] && x[c] > 0.0).collect();
+    let mut coefficients = vec![0.0; n];
+    let mut variance = vec![None; n];
+    if !cols.is_empty() {
+        let ls = least_squares(&columns_of(a, &cols), y)?;
+        for (k, &c) in cols.iter().enumerate() {
+            coefficients[c] = ls.coefficients[k].max(0.0);
+            variance[c] = Some(ls.unscaled_covariance.get(k, k));
+        }
+    }
+    Some(Solved {
+        coefficients,
+        variance,
+        free: cols.len(),
     })
 }
 
@@ -214,12 +352,11 @@ pub fn combine(
     if in_range == 0 {
         return Err(AnalysisError::EmptyRange);
     }
-    let k = n + usize::from(spec.offset);
     let m = used.len();
-    if m < k {
+    if m < n {
         return Err(AnalysisError::NotEnoughPoints {
             found: m,
-            needed: k,
+            needed: n,
         });
     }
 
@@ -233,28 +370,24 @@ pub fn combine(
         .iter()
         .map(|&i| data.sigma.as_ref().map_or(1.0, |s| 1.0 / s[i]))
         .collect();
-    let mut a = Matrix::zeros(m, k);
+    let mut a = Matrix::zeros(m, n);
     let mut y_w = vec![0.0; m];
     for r in 0..m {
         for (j, c) in cols_s.iter().enumerate() {
             a.set(r, j, c[r] * row_weight[r]);
         }
-        if spec.offset {
-            a.set(r, n, row_weight[r]);
-        }
         y_w[r] = ys_s[r] * row_weight[r];
     }
-    let ls = least_squares(&a, &y_w).ok_or(AnalysisError::SingularSystem)?;
-    let c = &ls.coefficients;
+    let solved = if spec.non_negative {
+        solve_non_negative(&a, &y_w)
+    } else {
+        solve_free(&a, &y_w)
+    }
+    .ok_or(AnalysisError::SingularSystem)?;
+    let c = &solved.coefficients;
 
     // Fit in the scaled units.
-    let model_s = |r: usize| -> f64 {
-        let mut v: f64 = (0..n).map(|j| c[j] * cols_s[j][r]).sum();
-        if spec.offset {
-            v += c[n];
-        }
-        v
-    };
+    let model_s = |r: usize| -> f64 { (0..n).map(|j| c[j] * cols_s[j][r]).sum() };
     let mean = ys_s.iter().sum::<f64>() / m as f64;
     let ss_tot: f64 = ys_s.iter().map(|v| (v - mean).powi(2)).sum();
     let mut ss_res = 0.0;
@@ -264,22 +397,16 @@ pub fn combine(
         ss_res += d * d;
         chi2_s += (d * row_weight[r]).powi(2);
     }
-    let dof = m - k;
+    let dof = m - solved.free;
     let scale = if dof > 0 {
         chi2_s / dof as f64
     } else {
         f64::NAN
     };
 
-    let var = |j: usize| ls.unscaled_covariance.get(j, j);
     let weights = (0..n)
-        .map(|j| coefficient(c[j], var(j), scale, ey - es[j]))
+        .map(|j| coefficient(c[j], solved.variance[j], scale, ey - es[j]))
         .collect::<Result<Vec<_>, _>>()?;
-    let offset = if spec.offset {
-        Some(coefficient(c[n], var(n), scale, ey)?)
-    } else {
-        None
-    };
 
     let mut fitted = vec![f64::NAN; rows];
     let mut residuals = vec![f64::NAN; rows];
@@ -298,7 +425,6 @@ pub fn combine(
     }
     Ok(Combination {
         weights,
-        offset,
         r_squared: if ss_tot > 0.0 {
             1.0 - ss_res / ss_tot
         } else {

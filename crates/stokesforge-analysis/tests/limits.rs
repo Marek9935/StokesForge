@@ -512,7 +512,7 @@ fn run_of_anchors_ignores_the_non_finite_and_counts_the_placed_anchors() {
         })
     };
     let good = anchors(vec![(4.0, 4.0), (0.0, 0.0), (2.0, 2.0)]);
-    let out = run(&good, std::slice::from_ref(&input), None).unwrap();
+    let out = run(&good, std::slice::from_ref(&input), None, &[]).unwrap();
     let points = out[0]
         .values
         .iter()
@@ -532,7 +532,7 @@ fn run_of_anchors_ignores_the_non_finite_and_counts_the_placed_anchors() {
     // A NaN: ignored by `run`, as by `readiness` (#298); counted as nothing.
     let bad = anchors(vec![(0.0, 0.0), (2.0, 2.0), (f64::NAN, 1.0)]);
     assert_eq!(bad.readiness(), Readiness::Ready);
-    let out = run(&bad, std::slice::from_ref(&input), None).unwrap();
+    let out = run(&bad, std::slice::from_ref(&input), None, &[]).unwrap();
     let used = out[0]
         .values
         .iter()
@@ -571,7 +571,7 @@ fn validate_refuses_a_fit_without_a_free_parameter() {
         sigma: None,
     };
     assert_eq!(
-        run(&fit(custom("2 + 3"), Vec::new()), &[input], None).err(),
+        run(&fit(custom("2 + 3"), Vec::new()), &[input], None, &[]).err(),
         Some(AnalysisError::NoFreeParameter)
     );
 }
@@ -978,7 +978,8 @@ fn run_refuses_a_non_finite_zone_bound_and_computes_otherwise() {
                 run(
                     &zones(vec![(0.0, 1.0), z]),
                     std::slice::from_ref(&input),
-                    None
+                    None,
+                    &[]
                 )
                 .unwrap_err(),
                 AnalysisError::InvalidParameter {
@@ -995,7 +996,7 @@ fn run_refuses_a_non_finite_zone_bound_and_computes_otherwise() {
         } else {
             vec![z]
         };
-        let out = run(&zones(zs), std::slice::from_ref(&input), None).unwrap();
+        let out = run(&zones(zs), std::slice::from_ref(&input), None, &[]).unwrap();
         let corrected = out[0]
             .columns
             .iter()
@@ -1055,7 +1056,7 @@ fn seed_width_validate_decompose_and_run_give_the_same_variant() {
             "decompose {fwhm:e}"
         );
         assert_eq!(
-            run(&op, std::slice::from_ref(&input), None).unwrap_err(),
+            run(&op, std::slice::from_ref(&input), None, &[]).unwrap_err(),
             AnalysisError::InvalidParameter {
                 name: "seeds".into()
             },
@@ -1068,7 +1069,7 @@ fn seed_width_validate_decompose_and_run_give_the_same_variant() {
         let op = seeded_peaks(Some(fwhm));
         assert_eq!(op.validate(), invalid("seeds"));
         assert_eq!(
-            run(&op, std::slice::from_ref(&input), None).unwrap_err(),
+            run(&op, std::slice::from_ref(&input), None, &[]).unwrap_err(),
             AnalysisError::InvalidParameter {
                 name: "seeds".into()
             }
@@ -1078,7 +1079,7 @@ fn seed_width_validate_decompose_and_run_give_the_same_variant() {
     for fwhm in [None, Some(2.0), Some(f64::MIN_POSITIVE)] {
         assert_eq!(seeded_peaks(fwhm).validate(), Ok(()));
     }
-    let ok = run(&seeded_peaks(None), std::slice::from_ref(&input), None).unwrap();
+    let ok = run(&seeded_peaks(None), std::slice::from_ref(&input), None, &[]).unwrap();
     assert_eq!(ok.len(), 1);
 }
 
@@ -1089,6 +1090,6 @@ fn a_tiny_seed_height_is_accepted_by_run_with_the_not_converged_warning() {
     if let Operation::Peaks { spec, .. } = &mut op {
         spec.seeds[0].height = Some(1e-9);
     }
-    let out = run(&op, &[gaussian_peak()], None).unwrap();
+    let out = run(&op, &[gaussian_peak()], None, &[]).unwrap();
     assert!(out[0].warnings.contains(&Warning::NotConverged));
 }

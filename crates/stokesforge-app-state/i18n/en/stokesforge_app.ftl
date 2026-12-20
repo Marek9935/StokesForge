@@ -1800,6 +1800,7 @@ analysis-output-peak = Peak { $index } of { $column }
 analysis-output-background = Background of { $column }
 analysis-output-peaks-sum = Sum of peaks of { $column }
 analysis-output-component = Exponential { $index } of { $column }
+analysis-output-reference = Reference { $index } of { $column }
 analysis-output-deconvolved = { $name } (deconvolved)
 
 ## Analysis — errors of a calculation (#181)
@@ -2707,6 +2708,13 @@ row-plot-needs-x-prime = Set x' values to plot a row
 
 # Lissage (#324)
 analysis-kind-smooth = Smoothing
+# Linear combination fit (#644), name provisional until the window exists
+analysis-kind-combination = Linear Combination Fit
+low-r2-count-combination =
+    { $count ->
+        [one] { $count } linear combination fit
+       *[other] { $count } linear combination fits
+    }
 analysis-output-smoothed = { $name } (smoothed)
 analysis-recent-smooth-adjacent = Adjacent Averaging
 analysis-recent-smooth-savitzky-golay = Savitzky-Golay

@@ -28,7 +28,7 @@ fn peak_signal(noise: f64) -> SeriesInput {
 }
 
 fn run_one(op: &Operation, input: SeriesInput, aux: Option<&AuxInput>) -> Outcome {
-    run(op, &[input], aux).unwrap().remove(0)
+    run(op, &[input], aux, &[]).unwrap().remove(0)
 }
 
 fn fit(model: Model, initial: &[(usize, f64)], n: usize) -> Operation {
@@ -151,7 +151,7 @@ fn an_overparameterized_model_that_fits_well_is_undetermined_without_not_converg
 #[test]
 fn independent_curves_each_warn_on_their_own() {
     let batch = [affine_residue(0.01), affine_residue(0.9)];
-    let out = run(&affine_with_dead_slot(false), &batch, None).unwrap();
+    let out = run(&affine_with_dead_slot(false), &batch, None, &[]).unwrap();
     assert_eq!(out[0].warnings, vec![Warning::Undetermined(1)]);
     assert_eq!(
         out[1].warnings,
@@ -165,13 +165,13 @@ fn a_global_fit_with_only_one_curve_on_a_plateau_warns() {
         [affine_residue(0.01), affine_residue(0.9)],
         [affine_residue(0.9), affine_residue(0.01)],
     ] {
-        let out = run(&affine_with_dead_slot(true), &batch, None).unwrap();
+        let out = run(&affine_with_dead_slot(true), &batch, None, &[]).unwrap();
         for (k, o) in out.iter().enumerate() {
             assert!(o.warnings.contains(&Warning::NotConverged), "curve {k}");
         }
     }
     let batch = [affine_residue(0.01), affine_residue(0.02)];
-    let out = run(&affine_with_dead_slot(true), &batch, None).unwrap();
+    let out = run(&affine_with_dead_slot(true), &batch, None, &[]).unwrap();
     for o in &out {
         assert!(!o.warnings.contains(&Warning::NotConverged));
     }
@@ -379,7 +379,7 @@ fn a_solver_stuck_on_a_sharp_point_warns_not_converged() {
 /// not evaluable" error, not a "converged" nor a singular system.
 #[test]
 fn a_model_without_a_slope_at_the_start_is_a_model_not_evaluable_error() {
-    let err = run(&custom("sqrt(a)", 0.0), &[constant(1.0)], None).unwrap_err();
+    let err = run(&custom("sqrt(a)", 0.0), &[constant(1.0)], None, &[]).unwrap_err();
     assert_eq!(
         err,
         stokesforge_analysis::error::AnalysisError::ModelNotEvaluable

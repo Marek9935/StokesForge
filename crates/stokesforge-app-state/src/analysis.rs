@@ -1433,6 +1433,11 @@ pub fn output_name_text_in(loader: &FluentLanguageLoader, name: &OutputName) -> 
             index = i64::try_from(*index).unwrap_or(i64::MAX),
             column = column.as_str()
         ),
+        OutputName::Reference { index, column } => tr!(
+            "analysis-output-reference",
+            index = i64::try_from(*index).unwrap_or(i64::MAX),
+            column = column.as_str()
+        ),
         OutputName::Deconvolved { name } => {
             tr!("analysis-output-deconvolved", name = name.as_str())
         }

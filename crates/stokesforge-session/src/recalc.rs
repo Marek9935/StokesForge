@@ -995,6 +995,7 @@ struct CalcDefinition {
     /// columns in different roles.
     series: Vec<SeriesRef>,
     aux: Option<AuxRef>,
+    references: Vec<AuxRef>,
     auto_recalc: bool,
     outputs: Vec<(NodeId, Option<u64>)>,
 }
@@ -1014,6 +1015,7 @@ fn calc_fingerprint(project: &Project, calc: &Calculation) -> Result<CalcFingerp
             operation: calc.operation.clone(),
             series: calc.series.clone(),
             aux: calc.aux.clone(),
+            references: calc.references.clone(),
             auto_recalc: calc.auto_recalc,
             outputs: calc
                 .outputs
@@ -1372,6 +1374,7 @@ impl Recalculator {
                     &calc.operation,
                     &calc.series,
                     calc.aux.as_ref(),
+                    &calc.references,
                 ) {
                     Ok(computed) => {
                         let changed = match project.refresh_calculation_from(id, computed) {
