@@ -311,3 +311,25 @@ fn a_recalculation_never_creates_a_component_column() {
     assert_eq!(columns(&s), before);
     assert_eq!(keys(&s), [("fit".to_string(), None)]);
 }
+
+/// #645: with no background there is no Background column to offer. Witness:
+/// the row shown whatever the choice.
+#[test]
+fn the_background_row_of_a_reconvolution_is_hidden_without_a_background() {
+    use stokesforge_analysis::deconv::ReconvBackground;
+    let _language = i18n::test_language(Language::English);
+    let mut form = form_of(OperationKind::Reconvolution);
+    let has_row = |form: &AnalysisForm| {
+        form.output_rows()
+            .iter()
+            .any(|r| r.id == OutputRowId::Background)
+    };
+    for (mode, shown) in [
+        (ReconvBackground::BeforeRise, true),
+        (ReconvBackground::Fitted, true),
+        (ReconvBackground::None, false),
+    ] {
+        form.setup.reconv.set_background(mode);
+        assert_eq!(has_row(&form), shown, "{mode:?}");
+    }
+}

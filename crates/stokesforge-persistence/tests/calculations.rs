@@ -74,6 +74,7 @@ fn project_with_operation(operation: Operation) -> Project {
                     Warning::DivisionByZero(2),
                     Warning::SignalRescaled,
                     Warning::ReducedChi2TooLarge,
+                    Warning::NoPointBeforeRise,
                 ],
             }],
             auto_recalc: false,
@@ -851,7 +852,7 @@ fn an_output_in_another_workbook_survives_the_file() {
 /// a stored Reconvolution; an all-default list and an empty one come back as saved.
 #[test]
 fn a_stored_reconvolution_keeps_its_parameter_list_as_saved() {
-    use stokesforge_analysis::deconv::ReconvSpec;
+    use stokesforge_analysis::deconv::{ReconvBackground, ReconvSpec};
     use stokesforge_analysis::fit::ParamSetting;
     for params in [
         vec![ParamSetting::default(); 4],
@@ -865,6 +866,8 @@ fn a_stored_reconvolution_keeps_its_parameter_list_as_saved() {
                 shift_initial: 0.0,
                 fit_shift: true,
                 window: None,
+                background: ReconvBackground::Fitted,
+                rise_limit: None,
             },
             residuals: false,
         };

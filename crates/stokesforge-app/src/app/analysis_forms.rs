@@ -9,6 +9,7 @@
 use eframe::egui;
 use stokesforge_analysis::baseline::{BaselineOp, Interpolation};
 use stokesforge_analysis::correct::CorrectOp;
+use stokesforge_analysis::deconv::ReconvBackground;
 use stokesforge_analysis::fit::ParamSetting;
 use stokesforge_analysis::integrate::Under;
 use stokesforge_analysis::model::Model;
@@ -757,6 +758,7 @@ fn fit_form(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: &T
         &f.param_names(),
         &mut f.params,
         multi,
+        None,
     );
     rows.row(tr!("analysis-field-range"), |ui| {
         optional_range(ui, id.with("fit-range"), &mut f.range, extent);
@@ -778,6 +780,9 @@ fn params_table(
     names: &[String],
     params: &mut [ParamSetting],
     shareable: bool,
+    // A row the table shows but does not let the user edit, with the reason
+    // (#645): its index and the tooltip.
+    locked: Option<(usize, String)>,
 ) {
     if names.is_empty() {
         return;
@@ -796,16 +801,22 @@ fn params_table(
             }
             ui.end_row();
             for (i, (name, p)) in names.iter().zip(params.iter_mut()).enumerate() {
-                ui.label(name);
-                optional_number(ui, id.with(("initial", i)), &mut p.initial);
-                ui.checkbox(&mut p.fixed, "");
-                optional_number(ui, id.with(("min", i)), &mut p.min);
-                optional_number(ui, id.with(("max", i)), &mut p.max);
-                if shareable {
-                    help_beside(ui, tr!("analysis-param-shared", "hint"), |ui| {
-                        ui.checkbox(&mut p.shared, "")
-                    });
-                }
+                let reason = locked.as_ref().filter(|(row, _)| *row == i).map(|l| &l.1);
+                ui.add_enabled_ui(reason.is_none(), |ui| {
+                    let label = ui.add(egui::Label::new(name).sense(egui::Sense::hover()));
+                    if let Some(reason) = reason {
+                        label.on_disabled_hover_text(reason);
+                    }
+                    optional_number(ui, id.with(("initial", i)), &mut p.initial);
+                    ui.checkbox(&mut p.fixed, "");
+                    optional_number(ui, id.with(("min", i)), &mut p.min);
+                    optional_number(ui, id.with(("max", i)), &mut p.max);
+                    if shareable {
+                        help_beside(ui, tr!("analysis-param-shared", "hint"), |ui| {
+                            ui.checkbox(&mut p.shared, "")
+                        });
+                    }
+                });
                 ui.end_row();
             }
         });
@@ -916,13 +927,43 @@ fn reconv_form(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree:
         ui.checkbox(&mut r.spec.fit_shift, tr!("analysis-reconv-fit-shift"));
     });
     r.resize_params();
+    rows.row(tr!("analysis-reconv-background"), |ui| {
+        let mut mode = r.spec.background;
+        choice(
+            ui,
+            id.with("reconv-background"),
+            &mut mode,
+            &[
+                ChoiceOption::new(ReconvBackground::None, tr!("analysis-reconv-bg-none")),
+                ChoiceOption::new(
+                    ReconvBackground::BeforeRise,
+                    tr!("analysis-reconv-bg-before-rise"),
+                ),
+                ChoiceOption::new(ReconvBackground::Fitted, tr!("analysis-reconv-bg-fitted")),
+            ],
+        );
+        if mode != r.spec.background {
+            r.set_background(mode);
+        }
+    });
+    if r.spec.background == ReconvBackground::BeforeRise {
+        rows.row(tr!("analysis-reconv-rise-limit"), |ui| {
+            help_beside(ui, tr!("analysis-reconv-rise-limit", "hint"), |ui| {
+                optional_number(ui, id.with("reconv-rise-limit"), &mut r.spec.rise_limit)
+            });
+        });
+    }
     let names = r.param_names();
+    let locked = r
+        .background_row_locked()
+        .then(|| (0, tr!("analysis-reconv-bkg-locked")));
     params_table(
         rows.ui(),
         id.with("reconv-params"),
         &names,
         &mut r.spec.params,
         false,
+        locked,
     );
     rows.row(tr!("analysis-field-range"), |ui| {
         optional_range(ui, id.with("reconv-window"), &mut r.spec.window, extent);

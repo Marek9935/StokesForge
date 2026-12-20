@@ -2,7 +2,7 @@
 //! interface, `pyst` and the file read from a single source.
 
 use stokesforge_analysis::baseline::{BaselineMethod, BaselineOp, Interpolation};
-use stokesforge_analysis::deconv::{DirectMethod, ReconvSpec};
+use stokesforge_analysis::deconv::{DirectMethod, ReconvBackground, ReconvSpec};
 use stokesforge_analysis::expr::{ExprError, ExprErrorKind};
 use stokesforge_analysis::fit::{FitSpec, ParamSetting};
 use stokesforge_analysis::integrate::{IntegrateSpec, Under};
@@ -67,6 +67,8 @@ fn reconvolution(components: usize) -> Operation {
             shift_initial: 0.0,
             fit_shift: false,
             window: None,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         },
         residuals: false,
     }
@@ -184,6 +186,8 @@ fn validate_refuses_a_non_finite_initial_shift() {
             shift_initial,
             fit_shift: true,
             window: None,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         },
         residuals: false,
     };
@@ -295,6 +299,8 @@ fn validate_refuses_a_non_finite_shift_or_window() {
             shift_initial: 0.0,
             fit_shift: true,
             window,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         },
         residuals: false,
     };
@@ -355,6 +361,8 @@ fn numeric_fields() -> Vec<Field> {
             shift_initial,
             fit_shift: true,
             window,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         },
         residuals: false,
     };
@@ -806,6 +814,8 @@ fn forget_positions_clears_the_ranges_and_the_per_parameter_settings() {
             shift_initial: 0.25,
             fit_shift: true,
             window: Some((1.0, 2.0)),
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         },
         residuals: false,
     };
@@ -815,10 +825,12 @@ fn forget_positions_clears_the_ranges_and_the_per_parameter_settings() {
         Operation::Reconvolution {
             spec: ReconvSpec {
                 components: 2,
-                params: ReconvSpec::default_params(2),
+                params: vec![ParamSetting::default(); 6],
                 shift_initial: 0.25,
                 fit_shift: true,
                 window: None,
+                background: ReconvBackground::Fitted,
+                rise_limit: None,
             },
             residuals: false,
         }
@@ -1091,4 +1103,39 @@ fn a_tiny_seed_height_is_accepted_by_run_with_the_not_converged_warning() {
     }
     let out = run(&op, &[gaussian_peak()], None).unwrap();
     assert!(out[0].warnings.contains(&Warning::NotConverged));
+}
+
+/// #645: "forget the positions" clears the hand limit of the rise (a position)
+/// and keeps the background choice; with the background not fitted, the row of
+/// `bkg` goes back to its fixed 0, with *Fitted* it is free.
+#[test]
+fn forget_positions_keeps_the_background_choice_and_clears_the_rise_limit() {
+    let reconv = |background, params| Operation::Reconvolution {
+        spec: ReconvSpec {
+            components: 1,
+            params,
+            shift_initial: 0.0,
+            fit_shift: true,
+            window: Some((1.0, 2.0)),
+            background,
+            rise_limit: Some(0.7),
+        },
+        residuals: false,
+    };
+    let mut before_rise = reconv(ReconvBackground::BeforeRise, vec![set(); 4]);
+    before_rise.forget_positions();
+    let Operation::Reconvolution { spec, .. } = &before_rise else {
+        panic!("reconvolution");
+    };
+    assert_eq!(spec.background, ReconvBackground::BeforeRise);
+    assert_eq!(spec.rise_limit, None);
+    assert_eq!(spec.window, None);
+    assert_eq!(spec.params, ReconvSpec::default_params(1));
+    let mut fitted = reconv(ReconvBackground::Fitted, vec![set(); 4]);
+    fitted.forget_positions();
+    let Operation::Reconvolution { spec, .. } = &fitted else {
+        panic!("reconvolution");
+    };
+    assert_eq!(spec.background, ReconvBackground::Fitted);
+    assert_eq!(spec.params, vec![ParamSetting::default(); 4]);
 }

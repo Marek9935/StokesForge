@@ -44,6 +44,9 @@ pub struct DeconvWarnings {
     /// Reconvolution: the unweighted reduced χ² overflowed once scaled
     /// back (it grows with the square of Y): left empty (`NaN`) (#588).
     pub reduced_chi2_too_large: bool,
+    /// Reconvolution with the background read before the rise: no signal point
+    /// lies before the rise, the background is 0 (#645).
+    pub no_point_before_rise: bool,
 }
 
 /// Y whose largest finite magnitude is above `2^RESCALE_ABOVE_EXPONENT` or
@@ -315,6 +318,41 @@ fn irf_truncated(irf: &Series, grid: &Grid, shift: f64) -> bool {
     outside || irf.y[0] > limit || irf.y[irf.len() - 1] > limit
 }
 
+/// X where the response starts to rise (#645): the X of its first point above
+/// [`IRF_TRUNCATION_FRACTION`] of its height (peak minus minimum), plus `shift`
+/// (the starting shift, even when it is fitted). A typed `limit` replaces it.
+/// `None`: no usable response (empty, or flat).
+pub fn rise_x(irf: &Series, shift: f64, limit: Option<f64>) -> Option<f64> {
+    if let Some(l) = limit {
+        return Some(l);
+    }
+    let irf = irf.sorted();
+    let min = irf.y.iter().copied().fold(f64::INFINITY, f64::min);
+    let peak = irf.y.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    if !(peak > min) || !(peak - min).is_finite() {
+        return None;
+    }
+    let level = IRF_TRUNCATION_FRACTION * (peak - min);
+    irf.x
+        .iter()
+        .zip(&irf.y)
+        .find(|(_, y)| **y - min > level)
+        .map(|(&x, _)| x + shift)
+}
+
+/// Mean of the signal before the rise and the number of points read, over the
+/// whole curve (#645). `None` when no point lies strictly before the rise.
+pub fn background_before_rise(signal: &Series, rise: Option<f64>) -> Option<(f64, usize)> {
+    let rise = rise?;
+    let (sum, n) = signal
+        .x
+        .iter()
+        .zip(&signal.y)
+        .filter(|(x, y)| **x < rise && y.is_finite())
+        .fold((0.0, 0usize), |(s, n), (_, &y)| (s + y, n + 1));
+    (n > 0).then(|| (sum / n as f64, n))
+}
+
 fn irf_step_mismatch(irf: &Series, grid: &Grid) -> bool {
     if irf.len() < 2 {
         return false;
@@ -485,6 +523,30 @@ pub struct ReconvSpec {
     /// X range on which the fit is done (the model is computed on the whole
     /// curve, because the convolution reads the history).
     pub window: Option<(f64, f64)>,
+    /// How the background `bkg` is obtained (#645).
+    pub background: ReconvBackground,
+    /// Hand limit of the rise, in X (`None`: found from the response). Read
+    /// only by [`ReconvBackground::BeforeRise`].
+    pub rise_limit: Option<f64>,
+}
+
+/// How the constant background of a reconvolution is obtained (#645). The file
+/// reader falls back on `Fitted` (what a calculation saved before the choice
+/// did); a new calculation starts at [`ReconvBackground::NEW_DEFAULT`]. There is
+/// deliberately no `Default`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReconvBackground {
+    /// No background: `bkg` is fixed at 0.
+    None,
+    /// `bkg` is fixed at the mean of the signal before the rise of the response.
+    BeforeRise,
+    /// `bkg` is fitted (or set by its row of the parameter table).
+    Fitted,
+}
+
+impl ReconvBackground {
+    /// The choice of a new calculation (window, script).
+    pub const NEW_DEFAULT: Self = Self::BeforeRise;
 }
 
 impl ReconvSpec {
@@ -520,6 +582,8 @@ pub struct Reconvolution {
     /// The signal sorted by increasing X on which `fitted` is aligned.
     pub x: Vec<f64>,
     pub points: usize,
+    /// Points read to fix the background before the rise (#645); 0 otherwise.
+    pub background_points: usize,
     pub r_squared: f64,
     pub reduced_chi2: f64,
     pub dof: usize,
@@ -561,6 +625,10 @@ pub fn reconvolve(
     let mut sig = signal.sorted();
     let mut irf = irf.sorted();
     let mut warnings = DeconvWarnings::default();
+    // The rise of the response, in the user's X (#645), before any rescaling.
+    let rise = (spec.background == ReconvBackground::BeforeRise)
+        .then(|| rise_x(&irf, spec.shift_initial, spec.rise_limit))
+        .flatten();
     // Exact power-of-two scaling of X before anything reads it, ONE exponent
     // for the signal and the IRF (they share the time axis): the grid, the
     // kernel, the window and the starting values read the scaled X, and every
@@ -586,6 +654,21 @@ pub fn reconvolve(
         warnings.signal_rescaled = e > 0;
         sig.y = scaled_down(&sig.y, e);
     }
+    // The background before the rise: the mean of the scaled Y of the points
+    // before the rise (read in the raw X), over the whole curve (#645).
+    let (fixed_level, background_points) = match spec.background {
+        ReconvBackground::Fitted => (None, 0),
+        ReconvBackground::None => (Some(0.0), 0),
+        ReconvBackground::BeforeRise => {
+            match background_before_rise(&Series::new(raw_x.clone(), sig.y.clone()), rise) {
+                Some((level, points)) => (Some(level), points),
+                None => {
+                    warnings.no_point_before_rise = true;
+                    (Some(0.0), 0)
+                }
+            }
+        }
+    };
     // Powers `(x, y)` of each setting: `bkg` and the `A_i` are in Y, the
     // `tau_i` and the shift in X.
     let units = |j: usize| -> (i32, i32) {
@@ -652,6 +735,11 @@ pub fn reconvolve(
             s.max = scale_setting(j, s.max);
             let is_tau = name.starts_with("tau");
             let is_shift = name == "shift";
+            if let (0, Some(level)) = (j, fixed_level) {
+                // The mode wins over the row of the table (#645).
+                s.initial = Some(level);
+                s.fixed = true;
+            }
             Slot {
                 name: name.clone(),
                 initial: s.initial.unwrap_or(init[j]),
@@ -768,6 +856,7 @@ pub fn reconvolve(
         background,
         x: raw_x,
         points: sol.terms[0].points,
+        background_points,
         r_squared: sol.terms[0].r_squared,
         reduced_chi2,
         dof: sol.dof,
@@ -847,6 +936,8 @@ mod tests {
             shift_initial: 0.0,
             fit_shift: false,
             window: None,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         };
         let r = reconvolve(&signal, &irf, &spec).unwrap();
         let get = |name: &str| r.values[r.names.iter().position(|n| n == name).unwrap()];
@@ -875,6 +966,8 @@ mod tests {
             shift_initial: 0.0,
             fit_shift,
             window: None,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         };
         let fixed = reconvolve(&signal, &irf, &mk(false)).unwrap();
         let free = reconvolve(&signal, &irf, &mk(true)).unwrap();
@@ -897,6 +990,8 @@ mod tests {
             shift_initial: 0.0,
             fit_shift: false,
             window: Some((4.0, 25.0)),
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         };
         let r = reconvolve(&signal, &irf, &spec).unwrap();
         assert!((r.values[2] - 2.5).abs() < 1e-3, "tau {}", r.values[2]);
@@ -912,6 +1007,8 @@ mod tests {
             shift_initial: 0.0,
             fit_shift: false,
             window: None,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         }
     }
 
@@ -967,6 +1064,8 @@ mod tests {
             shift_initial: 0.0,
             fit_shift: false,
             window: None,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         };
         let r = reconvolve(&signal, &irf, &spec).unwrap();
         assert!(r.warnings.irf_step_mismatch);
@@ -1082,6 +1181,8 @@ mod tests {
             shift_initial: 0.0,
             fit_shift: false,
             window: None,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         };
         assert!(matches!(
             reconvolve(&s, &irf, &spec),
@@ -1115,6 +1216,8 @@ mod tests {
             shift_initial: 0.0,
             fit_shift: false,
             window: None,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         };
         let r = reconvolve(&signal, &irf, &spec);
         assert!(
@@ -1308,6 +1411,8 @@ mod tests {
             shift_initial: 0.0,
             fit_shift: false,
             window: None,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         };
         for x in [
             vec![0.0, 1.0, 2.0, 3.0, 1e300],
@@ -1470,6 +1575,8 @@ mod tests {
             shift_initial: 0.0,
             fit_shift: false,
             window: None,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         };
         let r = reconvolve(&signal, &irf, &spec).unwrap();
         assert!(r.warnings.non_uniform_signal);
@@ -1688,6 +1795,8 @@ mod tests {
             shift_initial: 0.0,
             fit_shift: false,
             window: None,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         };
         let r = reconvolve(&signal, &irf, &spec).unwrap();
         assert!(r.tau_amplitude_weighted.is_nan(), "{r:?}");
@@ -1899,6 +2008,8 @@ mod tests {
             shift_initial: 0.0,
             fit_shift: false,
             window: None,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         };
         let a = reconvolve(&signal, &shape, &spec).unwrap();
         let b = reconvolve(&signal, &huge, &spec).unwrap();
@@ -1912,11 +2023,139 @@ mod tests {
             shift_initial: 0.0,
             fit_shift: false,
             window: None,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         }
     }
 
     fn bkg_of(r: &Reconvolution) -> f64 {
         r.values[r.names.iter().position(|n| n == "bkg").unwrap()]
+    }
+
+    fn mode_spec(mode: ReconvBackground, rise_limit: Option<f64>) -> ReconvSpec {
+        ReconvSpec {
+            background: mode,
+            rise_limit,
+            ..decay_spec(vec![ParamSetting::default(); 4])
+        }
+    }
+
+    /// Signal with channels before time zero: the response starts to rise at
+    /// 1.55, so the 31 first points hold only the background.
+    fn dark_counts() -> (Series, Series) {
+        let step = 0.05;
+        let irf = irf_series(800, step, 2.0, 0.15);
+        let signal = synth(&irf, step, &[(100.0, 1.5)], 3.0);
+        (signal, irf)
+    }
+
+    #[test]
+    fn none_wins_over_a_free_row_of_the_table() {
+        let (signal, irf) = dark_counts();
+        let r = reconvolve(&signal, &irf, &mode_spec(ReconvBackground::None, None)).unwrap();
+        let pos = r.names.iter().position(|n| n == "bkg").unwrap();
+        assert_eq!(r.values[pos].to_bits(), 0.0f64.to_bits());
+        assert_eq!(r.errors[pos], None);
+        assert_eq!(r.background_points, 0);
+    }
+
+    #[test]
+    fn before_the_rise_fixes_the_background_at_the_mean_of_those_channels() {
+        let (signal, irf) = dark_counts();
+        let r = reconvolve(
+            &signal,
+            &irf,
+            &mode_spec(ReconvBackground::BeforeRise, None),
+        )
+        .unwrap();
+        let rise = rise_x(&irf, 0.0, None).unwrap();
+        let before: Vec<f64> = signal
+            .x
+            .iter()
+            .zip(&signal.y)
+            .filter(|(x, _)| **x < rise)
+            .map(|(_, y)| *y)
+            .collect();
+        assert_eq!(before.len(), 31);
+        let mean = before.iter().sum::<f64>() / 31.0;
+        let pos = r.names.iter().position(|n| n == "bkg").unwrap();
+        assert_eq!(r.values[pos].to_bits(), mean.to_bits());
+        assert_eq!(r.errors[pos], None);
+        assert_eq!(r.background_points, 31);
+        assert!(!r.warnings.no_point_before_rise);
+        // The row of the table does not matter in this mode.
+        let mut freed = mode_spec(ReconvBackground::BeforeRise, None);
+        freed.params[0].initial = Some(42.0);
+        let again = reconvolve(&signal, &irf, &freed).unwrap();
+        assert_eq!(again.values[pos].to_bits(), mean.to_bits());
+    }
+
+    #[test]
+    fn the_rise_adds_the_shift_and_does_not_subtract_the_floor_of_the_response() {
+        let (_, irf) = dark_counts();
+        let base = rise_x(&irf, 0.0, None).unwrap();
+        assert_eq!(
+            rise_x(&irf, 0.5, None).unwrap().to_bits(),
+            (base + 0.5).to_bits()
+        );
+        // A floor under the whole response moves neither the peak above it nor
+        // the point where 1 % of the height is reached.
+        let floor = Series::new(irf.x.clone(), irf.y.iter().map(|y| y + 5.0).collect());
+        assert_eq!(rise_x(&floor, 0.0, None).unwrap().to_bits(), base.to_bits());
+        // A typed limit replaces it, shift included.
+        assert_eq!(rise_x(&irf, 0.5, Some(1.0)), Some(1.0));
+        assert_eq!(
+            rise_x(&Series::new(vec![0.0, 1.0], vec![2.0, 2.0]), 0.0, None),
+            None
+        );
+    }
+
+    #[test]
+    fn the_shift_moves_the_zone_read_even_when_it_is_fitted() {
+        let (signal, irf) = dark_counts();
+        let mut spec = mode_spec(ReconvBackground::BeforeRise, None);
+        spec.shift_initial = 0.5;
+        spec.fit_shift = true;
+        let r = reconvolve(&signal, &irf, &spec).unwrap();
+        let rise = rise_x(&irf, 0.5, None).unwrap();
+        let n = signal.x.iter().filter(|x| **x < rise).count();
+        assert!(n > 31);
+        assert_eq!(r.background_points, n);
+    }
+
+    #[test]
+    fn a_typed_limit_overrides_the_automatic_rise() {
+        let (signal, irf) = dark_counts();
+        let r = reconvolve(
+            &signal,
+            &irf,
+            &mode_spec(ReconvBackground::BeforeRise, Some(0.975)),
+        )
+        .unwrap();
+        assert_eq!(r.background_points, 20);
+    }
+
+    #[test]
+    fn no_point_before_the_rise_gives_a_zero_background_and_a_warning() {
+        let (signal, irf) = dark_counts();
+        let r = reconvolve(
+            &signal,
+            &irf,
+            &mode_spec(ReconvBackground::BeforeRise, Some(-1.0)),
+        )
+        .unwrap();
+        let pos = r.names.iter().position(|n| n == "bkg").unwrap();
+        assert_eq!(r.values[pos].to_bits(), 0.0f64.to_bits());
+        assert_eq!(r.background_points, 0);
+        assert!(r.warnings.no_point_before_rise);
+        // The other modes never raise it.
+        let none = reconvolve(
+            &signal,
+            &irf,
+            &mode_spec(ReconvBackground::None, Some(-1.0)),
+        )
+        .unwrap();
+        assert!(!none.warnings.no_point_before_rise);
     }
 
     #[test]
@@ -2012,6 +2251,8 @@ mod x_scaling {
             shift_initial: 0.0,
             fit_shift: false,
             window: Some((p2(3.0, k), p2(19.0, k))),
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         }
     }
 

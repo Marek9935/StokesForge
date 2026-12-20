@@ -4,6 +4,8 @@
 //! edit).
 
 use stokesforge_analysis::baseline::{BaselineMethod, BaselineOp};
+use stokesforge_analysis::deconv::{ReconvBackground, ReconvSpec};
+use stokesforge_analysis::fit::ParamSetting;
 use stokesforge_analysis::model::Model;
 use stokesforge_analysis::ops::{Operation, OperationKind, HEAVY_BATCH};
 use stokesforge_app_state::analysis::{
@@ -1117,4 +1119,58 @@ fn a_new_reconvolution_fixes_the_background_at_zero() {
             "{components} components"
         );
     }
+}
+
+/// #645: a new Reconvolution reads the signal before the rise; the window and
+/// the choice stay as the user left them. Witness: the default changed.
+#[test]
+fn a_new_reconvolution_starts_with_the_background_before_the_rise() {
+    let f = fixture();
+    let form = AnalysisForm::new(&Preset::Reconvolution, series(&f));
+    assert_eq!(
+        form.setup.reconv.spec.background,
+        ReconvBackground::BeforeRise
+    );
+    assert_eq!(form.setup.reconv.spec.rise_limit, None);
+    assert!(form.setup.reconv.background_row_locked());
+}
+
+/// Fitted from the untouched default frees `bkg` with an automatic start; what
+/// the user typed in the row survives the trip out of and back into Fitted.
+/// Witness: `set_background` that does not free the row; one that resets it.
+#[test]
+fn switching_to_fitted_frees_the_untouched_background_and_keeps_an_edited_row() {
+    let f = fixture();
+    let mut form = AnalysisForm::new(&Preset::Reconvolution, series(&f));
+    let r = &mut form.setup.reconv;
+    r.set_background(ReconvBackground::Fitted);
+    assert_eq!(r.spec.params[0], ParamSetting::default());
+    assert!(!r.background_row_locked());
+    r.spec.params[0].initial = Some(7.0);
+    r.set_background(ReconvBackground::None);
+    r.set_background(ReconvBackground::Fitted);
+    assert_eq!(r.spec.params[0].initial, Some(7.0));
+    assert!(!r.spec.params[0].fixed);
+}
+
+/// Editing loads the mode and the hand limit of the calculation.
+#[test]
+fn editing_a_reconvolution_loads_its_background_choice_and_limit() {
+    let f = fixture();
+    let mut form = AnalysisForm::new(&Preset::Reconvolution, series(&f));
+    let op = Operation::Reconvolution {
+        spec: ReconvSpec {
+            components: 1,
+            params: vec![ParamSetting::default(); 4],
+            shift_initial: 0.0,
+            fit_shift: true,
+            window: None,
+            background: ReconvBackground::None,
+            rise_limit: Some(1.5),
+        },
+        residuals: false,
+    };
+    form.setup.load(&op);
+    assert_eq!(form.setup.reconv.spec.background, ReconvBackground::None);
+    assert_eq!(form.setup.reconv.spec.rise_limit, Some(1.5));
 }
