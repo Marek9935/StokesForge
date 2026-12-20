@@ -1470,9 +1470,12 @@ low test -p stokesforge-app --release --lib --no-run --message-format json" "tem
     mkdir -p "$sb/wt2/target"; echo mine > "$sb/wt2/target/planted"
     tt copy "$sb/wt2" > "$sb/out" 2>&1 || fail "copy onto an existing target: $(cat "$sb/out")"
     eq "$(ls -A "$sb/wt2/target")" planted "copy onto an existing target changed it"
-    # Free space: less than 50 GB would remain.
+    # Free space: below the floor (40 GB).
     mkdir -p "$sb/wt3"; SF_DF_AVAIL_KB=1000 tt copy "$sb/wt3" > "$sb/out" 2>&1 || fail "copy low space: $(cat "$sb/out")"
-    [ ! -e "$sb/wt3/target" ] && grep -q 'would stay free' "$sb/out" || fail "copy low space: $(cat "$sb/out")"
+    [ ! -e "$sb/wt3/target" ] && grep -q 'below the floor of 40 GB' "$sb/out" || fail "copy low space: $(cat "$sb/out")"
+    # #648: above the floor the copy is made whatever the size of the template (it is a reflink).
+    mkdir -p "$sb/wt3b"; SF_DF_AVAIL_KB=$((41 * 1024 * 1024)) tt copy "$sb/wt3b" > "$sb/out" 2>&1 || fail "copy above the floor: $(cat "$sb/out")"
+    [ -d "$sb/wt3b/target" ] || fail "copy above the floor: $(cat "$sb/out")"
     # A refresh runs (lock held exclusive, state marker). holder <state> <hold_s>: hold the lock, then release
     # when the gate is fed (hold_s empty) or after hold_s seconds (timeout on the gate read, no sleep).
     holder() {
@@ -1661,18 +1664,6 @@ JSON
     grep -q "copy running: .*feature32" "$sb/out2" || fail "status: running copy not shown: $(cat "$sb/out2")"
     rm -rf "$w/feature32/.target-copying"
     unset bg
-)
-
-# No inconsistency left (duplicate colour, record without worktree, worktree without record).
-suivi check > "$tmp/check.out" || fail "suivi check: $(cat "$tmp/check.out")"
-[ -f "$S/.suivi/control.json" ] || fail "check writes control.json"
-
-# Driver: two checkouts get two run folders.
-for r in r1 r2; do
-    mkdir -p "$tmp/$r/.claude/skills/run-stokesforge"
-    cp "$here/../.claude/skills/run-stokesforge/driver.py" "$tmp/$r/.claude/skills/run-stokesforge/"
-done
-w1="$(env -u SF_RUN_DIR -u SF_DISPLAY python3 "$tmp/r1/.claude/skills/run-stokesforge/driver.py" where)"
     # tmp-clean (#648): a clean tmp/<n>-* worktree merged into feature/<n>-* goes whole (worktree + branch);
     # a dirty one, an unmerged one, one without a feature branch and a feature worktree stay.
     tw0="$sb/_stokesforge"; cd "$sb/StokesForge"
@@ -1689,6 +1680,18 @@ w1="$(env -u SF_RUN_DIR -u SF_DISPLAY python3 "$tmp/r1/.claude/skills/run-stokes
     SF_TEMPLATE_STATUS_JSON="$sb/status.json" tt weekly > "$sb/out" 2>&1 || fail "weekly tmp-clean: $(cat "$sb/out")"
     [ ! -e "$tw0/tmp-8-d" ] && ! git rev-parse -q --verify refs/heads/tmp/8-d > /dev/null || fail "weekly kept a merged tmp worktree: $(cat "$sb/out")"
     [ -d "$tw0/tmp-6-b" ] && [ -d "$tw0/tmp-7-c" ] && [ -d "$tw0/feature9" ] || fail "weekly removed an unmerged tmp worktree, one without a feature branch, or a feature worktree"
+)
+
+# No inconsistency left (duplicate colour, record without worktree, worktree without record).
+suivi check > "$tmp/check.out" || fail "suivi check: $(cat "$tmp/check.out")"
+[ -f "$S/.suivi/control.json" ] || fail "check writes control.json"
+
+# Driver: two checkouts get two run folders.
+for r in r1 r2; do
+    mkdir -p "$tmp/$r/.claude/skills/run-stokesforge"
+    cp "$here/../.claude/skills/run-stokesforge/driver.py" "$tmp/$r/.claude/skills/run-stokesforge/"
+done
+w1="$(env -u SF_RUN_DIR -u SF_DISPLAY python3 "$tmp/r1/.claude/skills/run-stokesforge/driver.py" where)"
 w2="$(env -u SF_RUN_DIR -u SF_DISPLAY python3 "$tmp/r2/.claude/skills/run-stokesforge/driver.py" where)"
 [ "$w1" != "$w2" ] || fail "driver run folders are equal: $w1"
 
@@ -1734,18 +1737,6 @@ set +e; ta some_filter; rc=$?; set -e
 [ "$rc" -ne 0 ] || fail "test-all: an argument must be refused"
 eq "$(grep -c . "$tmp/fake.log")" 0 "test-all: a refused argument runs no cargo"
 
-# The stamp (#515): written for HEAD after a green run on a clean tree, in the common dir.
-tstamp="$tas/.git/sf-tested/$(git -C "$tas" rev-parse HEAD)"
-rm -rf "$tas/.git/sf-tested"
-ta || fail "test-all: clean tree, exit code"
-[ -e "$tstamp" ] || fail "test-all: no stamp after a green run on a clean tree"
-rm -rf "$tas/.git/sf-tested"
-set +e; FAKE_RED=nextest ta; set -e
-[ ! -e "$tstamp" ] || fail "test-all: a red run left a stamp"
-set +e; FAKE_RED=doc ta; set -e
-[ ! -e "$tstamp" ] || fail "test-all: red doc tests left a stamp"
-set +e; FAKE_RED=fmt ta; rc=$?; set -e
-[ "$rc" -ne 0 ] && [ ! -e "$tstamp" ] || fail "test-all: a fmt failure must fail and leave no stamp"
 # #648: after a FULL stamp, a no-op listing in class small, then `template-target.sh trim <worktree> <log>`, then tmp-clean
 # of the package of the branch; never after a short, red or unstamped run; SF_NO_TRIM=1 skips; a failing trim keeps exit 0.
 : > "$tmp/trim.log"; rm -rf "$tas/.git/sf-tested"; git -C "$tas" checkout -q -b feature/48-x
@@ -1766,6 +1757,18 @@ SF_NO_TRIM= TRIM_FAIL=1 ta || fail "test-all: a failing trim changed the exit co
 [ -e "$tas/.git/sf-tested/$(git -C "$tas" rev-parse HEAD)" ] || fail "test-all: a failing trim lost the stamp"
 git -C "$tas" checkout -q main; git -C "$tas" branch -q -D feature/48-x
 
+# The stamp (#515): written for HEAD after a green run on a clean tree, in the common dir.
+tstamp="$tas/.git/sf-tested/$(git -C "$tas" rev-parse HEAD)"
+rm -rf "$tas/.git/sf-tested"
+ta || fail "test-all: clean tree, exit code"
+[ -e "$tstamp" ] || fail "test-all: no stamp after a green run on a clean tree"
+rm -rf "$tas/.git/sf-tested"
+set +e; FAKE_RED=nextest ta; set -e
+[ ! -e "$tstamp" ] || fail "test-all: a red run left a stamp"
+set +e; FAKE_RED=doc ta; set -e
+[ ! -e "$tstamp" ] || fail "test-all: red doc tests left a stamp"
+set +e; FAKE_RED=fmt ta; rc=$?; set -e
+[ "$rc" -ne 0 ] && [ ! -e "$tstamp" ] || fail "test-all: a fmt failure must fail and leave no stamp"
 set +e; FAKE_RED=french ta; rc=$?; set -e
 [ "$rc" -ne 0 ] && [ ! -e "$tstamp" ] || fail "test-all: a French-guard failure must fail and leave no stamp"
 # #589: license supplements that no longer match their files fail before any test.

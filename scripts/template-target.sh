@@ -28,12 +28,14 @@
 # writes `pending` and exits 0; the running one does one more pass. Refuses without the installed shim.
 #
 # copy. Only for a worktree that has no target/ (chantier.sh calls it right after creating one).
-# `cp -a` of debug and release, NEVER hard links (cargo rewrites fingerprints and outputs in place).
+# `cp -a` (a reflink on XFS) of debug and release, NEVER hard links (cargo rewrites fingerprints and outputs in place).
 # While a WARM refresh holds the lock, copy waits for it (flock -w on the lock, SF_TEMPLATE_WAIT_S,
 # default 900 s; never a loop; it never calls cargo, so it holds nothing of the queue) and then
 # copies the fresh template; after the timeout it skips (cold first build). During a COLD rebuild
 # it does not wait: skipped at once. Skipped, with one line saying why, also when there is no
-# template, or less than 50 GB would remain free (SF_DF_AVAIL_KB fixes the free space in tests).
+# template, or less than SF_DISK_FLOOR_KB (40 GB, workflow-lib.sh) is free (SF_DF_AVAIL_KB fixes it in tests). #648: the
+# copy is a reflink on the dev volume (XFS), free at copy time: it is made whenever the floor allows, however
+# big the template; the first build of the worktree then rewrites the workspace crates (~50 GB of real disk).
 #
 # interrupted copy (#528). The copy goes to <wt>/.target-copying (ignored by git), holding flock -x on that
 # folder, and is renamed to target/ at the end; INT/TERM/HUP remove the half-done folder at once. After a
@@ -53,14 +55,14 @@
 # A worktree whose cargo build lock is held is kept (one line, exit 0). Reports the space freed from `df`
 # of the volume before and after, never `du` (XFS reflink: du overcounts). Via scripts/template-sweep.py --trim.
 #
-# Seams: SF_TEMPLATE_DIR, SF_TEMPLATE_CARGO (the shim), SF_TEMPLATE_REF (default origin/main,
-# else main), SF_TEMPLATE_MAX_KB, SF_TEMPLATE_MIN_FREE_KB (default 50 GB), SF_TEMPLATE_WAIT_S (default 900), SF_DF_AVAIL_KB.
 # tmp-clean (#648). A git worktree whose branch is `tmp/<n>-*` and whose head is an ancestor of the head of the
 # local branch `feature/<n>-*` is removed (`git worktree remove`, no --force: a dirty one is kept, one line)
 # and its branch deleted (`git branch -d`; if git calls it unmerged into HEAD, `-D`, the ancestry having been
 # checked against the feature branch). Anything else is never touched. With <n> only that package; weekly does
 # all of them; test-all.sh does its own after a full green run.
 #
+# Seams: SF_TEMPLATE_DIR, SF_TEMPLATE_CARGO (the shim), SF_TEMPLATE_REF (default origin/main,
+# else main), SF_TEMPLATE_MAX_KB, SF_TEMPLATE_WAIT_S (default 900), SF_DF_AVAIL_KB, SF_DISK_FLOOR_KB (workflow-lib.sh).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/workflow-lib.sh"
@@ -69,7 +71,6 @@ T="$(sf_template_dir)"
 usage="usage: template-target.sh refresh | copy <worktree> | clear-stale <worktree> | prune | trim <worktree> <json-log> [--incremental] | tmp-clean [<n>] | weekly | status"
 say() { echo "template: $*"; }
 max_kb="${SF_TEMPLATE_MAX_KB:-83886080}"        # 80 GB
-min_free_kb="${SF_TEMPLATE_MIN_FREE_KB:-52428800}"   # 50 GB
 
 # The four refresh commands (cargo arguments), as the agents run them plus the JSON message format.
 # No doc tests: cargo refuses `test --doc --no-run` (#526); rustdoc compiles them when they run,
@@ -190,7 +191,7 @@ stale_dirs() {
 }
 
 cmd_copy() {
-    local wt="${1:-}" tsize avail remain wait_s waited=""
+    local wt="${1:-}" tsize avail wait_s waited=""
     SECONDS=0
     [ -n "$wt" ] && [ -d "$wt" ] || { echo "$usage" >&2; return 2; }
     clear_stale_copy "$wt"      # outside $T/lock: removing 19 GB must never block a refresh
@@ -218,10 +219,9 @@ cmd_copy() {
         fi
     fi
     tsize="$(size_kb "$T/target")"
-    avail="${SF_DF_AVAIL_KB:-$(df --output=avail -k "$wt" | tail -n 1 | tr -d ' ')}"
-    remain=$((avail - tsize))
-    if [ "$remain" -lt "$min_free_kb" ]; then
-        say "skipped: only $((remain / 1024 / 1024)) GB would stay free (minimum $((min_free_kb / 1024 / 1024)) GB), the first build in $wt is cold"
+    avail="$(sf_avail_kb "$wt")"
+    if [ "$avail" -lt "$SF_DISK_FLOOR_KB" ]; then
+        say "skipped: only $((avail / 1024 / 1024)) GB free, below the floor of $((SF_DISK_FLOOR_KB / 1024 / 1024)) GB, the first build in $wt is cold"
         return 0
     fi
     mkdir "$wt/.target-copying"
