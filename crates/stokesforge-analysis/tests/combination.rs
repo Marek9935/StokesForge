@@ -279,7 +279,7 @@ fn non_negative_is_deterministic() {
     let refs = [
         reference(&xs, s1),
         reference(&xs, s2),
-        reference(&xs, |x| (x * 0.7).cos() + 2.0),
+        reference(&xs, |x| libm::cos(x * 0.7) + 2.0),
     ];
     let a = combine(&data(&xs, tilted), &refs, &nn()).unwrap();
     let b = combine(&data(&xs, tilted), &refs, &nn()).unwrap();

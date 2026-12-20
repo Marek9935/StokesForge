@@ -240,8 +240,6 @@ enum Step {
         x: usize,
         y: usize,
         correction: bool,
-        /// A linear combination of two other columns (#644) instead.
-        combination: bool,
         automatic: bool,
         /// The outputs go into another sheet (the next one) instead of after
         /// the source Y: the "New workbook" destination of the analysis
@@ -404,13 +402,12 @@ fn step() -> impl Strategy<Value = Step> {
         1 => f.clone().prop_map(|sheet| Step::PasteFolder { sheet }),
         1 => f.clone().prop_map(|sheet| Step::DeleteWorksheet { sheet }),
         3 => (f.clone(), 0usize..8).prop_map(|(sheet, column)| Step::ReplaceCorrection { sheet, column }),
-        4 => (f, 0usize..8, 0usize..8, any::<bool>(), any::<bool>(), any::<bool>(), any::<bool>()).prop_map(
-            |(sheet, x, y, correction, combination, automatic, elsewhere)| Step::AddCalculation {
+        4 => (f, 0usize..8, 0usize..8, any::<bool>(), any::<bool>(), any::<bool>()).prop_map(
+            |(sheet, x, y, correction, automatic, elsewhere)| Step::AddCalculation {
                 sheet,
                 x,
                 y,
                 correction,
-                combination,
                 automatic,
                 elsewhere,
             }
@@ -985,7 +982,6 @@ fn command(step: &Step, tree: &Tree, rank: usize) -> Option<Command> {
             x,
             y,
             correction,
-            combination,
             automatic,
             elsewhere,
         } => {
@@ -1000,9 +996,17 @@ fn command(step: &Step, tree: &Tree, rank: usize) -> Option<Command> {
                 return None;
             }
             let mut references = Vec::new();
+            // One correction in three is a linear combination (#644) of two
+            // other columns instead: same rate of calculations as before.
+            let combination = correction && y % 3 == 0;
             let (operation, aux) = if combination {
-                let two = [pick(&cols, x + 1)?, pick(&cols, y + 2)?];
-                if two.contains(&cx) || two.contains(&cy) || two[0] == two[1] {
+                let others: Vec<NodeId> = cols
+                    .iter()
+                    .copied()
+                    .filter(|c| *c != cx && *c != cy)
+                    .collect();
+                let two = [pick(&others, x)?, pick(&others, y + 1)?];
+                if two[0] == two[1] {
                     return None;
                 }
                 references = two.iter().map(|&y| AuxRef { x: None, y }).collect();

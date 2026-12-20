@@ -166,6 +166,7 @@ fn a_weighted_reference_is_named_by_its_rank_in_both_languages() {
     );
     assert_eq!(
         output_name_text_in(&build_loader(Language::French), &name),
+        // lang: fr
         "Référence 2 de B"
     );
 }
