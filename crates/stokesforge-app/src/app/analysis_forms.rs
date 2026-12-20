@@ -807,7 +807,11 @@ fn params_table(
                     if let Some(reason) = reason {
                         label.on_disabled_hover_text(reason);
                     }
-                    optional_number(ui, id.with(("initial", i)), &mut p.initial);
+                    let (_, start) =
+                        optional_number_response(ui, id.with(("initial", i)), &mut p.initial);
+                    if let Some(reason) = reason {
+                        start.on_disabled_hover_text(reason);
+                    }
                     ui.checkbox(&mut p.fixed, "");
                     optional_number(ui, id.with(("min", i)), &mut p.min);
                     optional_number(ui, id.with(("max", i)), &mut p.max);
@@ -944,6 +948,9 @@ fn reconv_form(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree:
         );
         if mode != r.spec.background {
             r.set_background(mode);
+            // The rows below (Rise at, Result columns) change with the choice:
+            // lay them out again now, not at the next input.
+            ui.ctx().request_repaint();
         }
     });
     if r.spec.background == ReconvBackground::BeforeRise {
