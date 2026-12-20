@@ -702,15 +702,8 @@ assert repr(r['columns']['smoothed']) == repr(y)
     assert_eq!(bench.session.snapshot().unwrap().tree, before.tree);
 }
 
-/// #631: the window can write one column per exponential and the background of
-/// a reconvolution, but `pyst` has no option for them yet: the keys stay the
-/// fit (and the residuals when asked). Witness: the `wants_output` fallback
-/// (`_ => true`) answering for the new keys.
-#[test]
-fn a_scripted_reconvolution_still_writes_only_the_fit_and_the_residuals() {
-    if common::python().is_none() {
-        return;
-    }
+fn reconvolution_bench() -> Option<Bench> {
+    common::python()?;
     let mut project = Project::new("Analysis").unwrap();
     project.add_workbook(project.root(), Some("Book1")).unwrap();
     let sheet = project.resolve_path("[Book1]Sheet1").unwrap();
@@ -753,10 +746,55 @@ fn a_scripted_reconvolution_still_writes_only_the_fit_and_the_residuals() {
         _actor: actor,
         sheet,
     };
+    Some(bench)
+}
+
+/// #631: the window can write one column per exponential and the background of
+/// a reconvolution, but `pyst` has no option for them yet: the keys stay the
+/// fit (and the residuals when asked). Witness: the `wants_output` fallback
+/// (`_ => true`) answering for the new keys.
+#[test]
+fn a_scripted_reconvolution_still_writes_only_the_fit_and_the_residuals() {
+    let Some(bench) = reconvolution_bench() else {
+        return;
+    };
     run(
         &bench,
         "pyst.analysis.reconvolve(y, ref, x, components=2, fit_shift=False, residuals=True)",
     );
     let keys: Vec<String> = outputs(&bench).into_iter().map(|s| s.0).collect();
     assert_eq!(keys, ["fit", "residuals"]);
+}
+
+/// #645: `pyst` reads the signal before the rise by default and says so when
+/// there is none. Witness: the default left at "fitted"; the warning dropped.
+#[test]
+fn a_scripted_reconvolution_reads_the_background_before_the_rise_by_default() {
+    let Some(bench) = reconvolution_bench() else {
+        return;
+    };
+    run(
+        &bench,
+        "
+r = pyst.analysis.reconvolve(y, ref, x, response_x=x, fit_shift=False)
+assert r['values']['count.background_points'] == 14.0, r['values']
+assert abs(r['values']['param.bkg']) < 0.1
+assert 'param.bkg' not in r['errors'], r['errors']
+r = pyst.analysis.reconvolve(y, ref, x, response_x=x, fit_shift=False, background='fitted')
+assert 'count.background_points' not in r['values']
+r = pyst.analysis.reconvolve(y, ref, x, response_x=x, fit_shift=False, background='none')
+assert 'param.bkg' in r['values'], r['values']
+assert r['values']['param.bkg'] == 0.0
+r = pyst.analysis.reconvolve(y, ref, x, response_x=x, fit_shift=False, rise=-1.0)
+assert r['values']['param.bkg'] == 0.0
+assert r['values']['count.background_points'] == 0.0
+assert any('before the rise' in w for w in r['warnings']), r['warnings']
+try:
+    pyst.analysis.reconvolve(y, ref, x, response_x=x, background='sometimes')
+except pyst.InvalidValueError:
+    pass
+else:
+    raise AssertionError('call accepted')
+",
+    );
 }

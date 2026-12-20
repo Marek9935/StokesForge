@@ -3,7 +3,7 @@
 
 use stokesforge_analysis::baseline::{BaselineMethod, BaselineOp, Interpolation};
 use stokesforge_analysis::correct::CorrectOp;
-use stokesforge_analysis::deconv::{DirectMethod, ReconvSpec};
+use stokesforge_analysis::deconv::{DirectMethod, ReconvBackground, ReconvSpec};
 use stokesforge_analysis::fit::{FitSpec, ParamSetting};
 use stokesforge_analysis::integrate::{IntegrateSpec, Under};
 use stokesforge_analysis::model::Model;
@@ -394,6 +394,8 @@ fn reconvolution_and_direct_deconvolution_end_to_end() {
             shift_initial: 0.0,
             fit_shift: false,
             window: None,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         },
         residuals: true,
     };
@@ -447,6 +449,8 @@ fn families_and_automatic_recalculation_by_default() {
             shift_initial: 0.0,
             fit_shift: false,
             window: None,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         },
         residuals: false,
     };
@@ -777,6 +781,8 @@ fn two_exponential_outcome(keep_a_gap: bool) -> Outcome {
             shift_initial: 0.0,
             fit_shift: false,
             window: None,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         },
         residuals: false,
     };
@@ -835,4 +841,72 @@ fn a_reconvolution_writes_its_components_then_the_background_before_the_fit() {
         );
     }
     assert_eq!(background[0], val(&o, "param.bkg").value);
+}
+
+/// #645: the background points are a value of the result for *Before the
+/// rise* only, and the warning travels with the series.
+#[test]
+fn a_reconvolution_before_the_rise_reports_the_points_read_and_the_missing_ones() {
+    let x: Vec<f64> = (0..400).map(|i| i as f64 * 0.05).collect();
+    let irf_y: Vec<f64> = x
+        .iter()
+        .map(|t| libm::exp(-(t - 2.0).powi(2) / (2.0 * 0.15 * 0.15)))
+        .collect();
+    let y: Vec<f64> = x
+        .iter()
+        .map(|t| {
+            3.0 + if *t > 2.0 {
+                100.0 * libm::exp(-(t - 2.0) / 1.5)
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    let input = SeriesInput {
+        x: x.clone(),
+        y,
+        sigma: None,
+    };
+    let aux = AuxInput {
+        x: x.clone(),
+        y: irf_y,
+    };
+    let op = |background, rise_limit| Operation::Reconvolution {
+        spec: ReconvSpec {
+            components: 1,
+            params: vec![ParamSetting::default(); 4],
+            shift_initial: 0.0,
+            fit_shift: false,
+            window: None,
+            background,
+            rise_limit,
+        },
+        residuals: false,
+    };
+    let out = run(
+        &op(ReconvBackground::BeforeRise, None),
+        std::slice::from_ref(&input),
+        Some(&aux),
+    )
+    .unwrap();
+    assert_eq!(val(&out[0], "count.background_points").value, 31.0);
+    assert!(!out[0].warnings.contains(&Warning::NoPointBeforeRise));
+    let out = run(
+        &op(ReconvBackground::BeforeRise, Some(-1.0)),
+        std::slice::from_ref(&input),
+        Some(&aux),
+    )
+    .unwrap();
+    assert_eq!(val(&out[0], "count.background_points").value, 0.0);
+    assert!(out[0].warnings.contains(&Warning::NoPointBeforeRise));
+    let out = run(
+        &op(ReconvBackground::Fitted, None),
+        std::slice::from_ref(&input),
+        Some(&aux),
+    )
+    .unwrap();
+    assert!(out[0]
+        .values
+        .iter()
+        .all(|v| v.key != "count.background_points"));
 }

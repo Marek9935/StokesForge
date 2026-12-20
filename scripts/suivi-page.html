@@ -99,6 +99,7 @@ textarea{font:inherit;width:100%;min-height:80px;padding:10px;border-radius:8px;
 .box.isok{opacity:.75}
 .box.isback{border-color:var(--bad)}
 .banner{border:2px solid var(--warn);background:var(--warn-soft);color:var(--fg);border-radius:12px;padding:12px 16px;font-weight:700}
+.banner[data-level=floor]{border-color:var(--bad);background:var(--bad-soft)}
 #lines{display:flex;flex-direction:column;gap:8px}
 .ciline{border:2px solid var(--line);border-radius:12px;padding:10px 16px;font-weight:700}
 .ciline.green{border-color:var(--ok);background:var(--ok-soft)}
@@ -170,6 +171,7 @@ a.btnlink{display:inline-block;text-decoration:none;border-radius:10px;padding:8
     <p id="bnow" class="note"></p>
     <p id="bwarn" class="warn" hidden></p>
   </section>
+  <div class="banner" id="diskbanner" role="status" hidden></div>
   <div class="tabs" role="tablist" aria-label="Pages">
     <button class="tab" role="tab" id="tab-attente" aria-controls="p-attente" type="button">En attente <span class="count" id="n-pending">–</span></button>
     <button class="tab" role="tab" id="tab-suivi" aria-controls="p-suivi" type="button">Suivi</button>
@@ -910,12 +912,27 @@ function renderTests(){
   const bn=$('banner');
   if(todoAll.length>=5){bn.hidden=false;bn.textContent=todoAll.length+' choses attendent ton essai. Tester maintenant aide les prochaines décisions.';}else bn.hidden=true;
 }
+/*DISKLINE-START*/
+/* #648: the disk banner. d = S.disk ({avail_kb, warn_kb, floor_kb, level}); null when there is nothing to say. */
+function diskBanner(d){
+  if(!d||typeof d!=='object'||(d.level!=='warn'&&d.level!=='floor'))return null;
+  const gb=kb=>Math.floor(kb/1024/1024);
+  return {level:d.level,text:d.level==='floor'
+    ?'⛔ Disque : '+gb(d.avail_kb)+' Go libres. Compilations bloquées sous '+gb(d.floor_kb)+' Go : il faut libérer les chantiers livrés.'
+    :'⚠ Disque : '+gb(d.avail_kb)+' Go libres. Alerte sous '+gb(d.warn_kb)+' Go ; sous '+gb(d.floor_kb)+' Go, les compilations sont bloquées.'};
+}
+/*DISKLINE-END*/
+function renderDisk(){
+  const b=diskBanner(S&&S.disk),el=$('diskbanner');
+  if(!b){el.hidden=true;el.textContent='';return;}
+  el.hidden=false;el.textContent=b.text;el.dataset.level=b.level;
+}
 function render(){
   if(!S)return;
   const n=S.pending;const pc=$('n-pending');pc.textContent=n;pc.className='count'+(n?' hot':'');
   const taken=S.colours.filter(c=>!c.free).length;
   $('sub').textContent=(n?n+' chose'+(n>1?'s':'')+' à faire':'Rien ne t’attend')+' · '+taken+' couleur'+(taken>1?'s':'')+' prise'+(taken>1?'s':'')+' sur 6';
-  renderCi();renderLines();renderBuild();renderTests();renderSuivi();
+  renderDisk();renderCi();renderLines();renderBuild();renderTests();renderSuivi();
 }
 
 /* ---- tabs ---- */

@@ -302,6 +302,12 @@ frozen at creation (recalculation rewrites only the data). `peaks` has, like the
 window, `peak_columns=True` (one column per peak `peak.N` and the background
 `background`) and `sum_column=True` (the sum `peaks_sum`); the other helper
 columns follow `keep_baseline`, `cumulative`, `normalize`, `residuals`.
+`reconvolve` has, like the window, `background="before_rise"` (default: the
+background is fixed at the mean of the signal before the rise of the response,
+over the whole curve; `rise=` types that limit in X, `None` finds it from the
+response), `"none"` (fixed at 0) or `"fitted"` (fitted, as before 0.13); with no
+signal point before the rise the background is 0 and `warnings` says so
+(#645).
 **Limits**: one series per call (no batch, no global fit).
 Contract: `stokesforge-script/tests/analysis.rs`. The dependency of `script` on
 `stokesforge-analysis` is declared in its allowlist (`no_ui_dependency.rs`).
@@ -929,7 +935,7 @@ difference with the module actually built, saying which one.
 ### API version (#356)
 
 `pyst.__api_version__` is a string `"MAJOR.MINOR"`, the constant
-`PYST_API_VERSION` of `stokesforge-script/src/host/ops/surface.rs` (currently `"0.12"`).
+`PYST_API_VERSION` of `stokesforge-script/src/host/ops/surface.rs` (currently `"0.13"`).
 It is independent of the software version.
 
 - **Alpha, `0.x`**: any change of the list (addition or break) raises the minor
@@ -1039,7 +1045,7 @@ function fit(y, x=None, *, model='linear', degree=3, initial=None, bounds=None, 
 function integrate(y, x=None, *, ranges=None, under='zero', cumulative=False, normalize=False, keep_results=False, auto_recalc=True)
 function peaks(y, x=None, *, shape='gaussian', background='constant', centers=None, link_widths=False, center_window=None, prominence=0.05, max_peaks=6, fit_range=None, residuals=False, peak_columns=True, sum_column=True, keep_results=False, auto_recalc=True)
 function readiness(kind, **options)
-function reconvolve(y, response, x=None, response_x=None, *, components=1, shift=0.0, fit_shift=True, window=None, residuals=False, keep_results=False, auto_recalc=False)
+function reconvolve(y, response, x=None, response_x=None, *, components=1, shift=0.0, fit_shift=True, window=None, background='before_rise', rise=None, residuals=False, keep_results=False, auto_recalc=False)
 function smooth(y, x=None, *, method='adjacent', window=5.0, window_unit='points', order=2, keep_results=False, auto_recalc=True, replace_original=False)
 ```
 
@@ -1580,8 +1586,21 @@ interpreter the user picked.
    `cache/environments-v2`, so sizes and deletions need no uv. **Remove
    Unused** deletes the environments that are neither a default one (console,
    CLI, file without a block) nor used by a known file that exists (an open
-   extension's file is known), then runs `uv cache prune` in the same isolated
-   environment. It asks nothing: the environments are derived data, set up
+   extension's file is known), then empties the **download buckets** of uv's
+   cache (`inventory::prune_download_cache`, #650): `wheels-*`, `sdists-*`,
+   `built-wheels-*`, `builds-*`, `git-*`, `python-*`, then the unpacked
+   `archive-*` one by one, last. It is **not** `uv cache prune`, which also
+   deletes every cached environment (`environments-*`): the default one, the
+   console's, the open extensions'. On Windows a running `python.exe` holds some
+   of their files, so the prune stopped halfway and left a hollow default
+   environment (the packages "could not be installed" until the next start).
+   The environments, `interpreter-*`, `simple-*` and uv's own files are never
+   touched; the files of an environment are hard links to `archive-*`, so
+   dropping an archive does not break it. The clean-up takes uv's own lock
+   (`cache/.lock`) without waiting (a uv that is building makes it skip), goes
+   on after an error and only notes in the log what it left (a file a running
+   Python holds open); the list of buckets is that of the pinned uv, to check
+   at every uv update. It asks nothing: the environments are derived data, set up
    again when an extension needs them, and the line above the button says what
    goes. **The 30-day rule:** `environments.json` in the Python data folder
    records, per environment id, the extension files that used it and when each
@@ -1637,9 +1656,25 @@ interpreter the user picked.
 
 Not done: a clean-up of the prepared environments under the data folder, a
 per-extension interpreter (asked again before doing it), the sentences and
-statuses of the first build in the panel (form 641-1), and any proof on Windows
-of the job object, the binary-mode channel and the `file://` mirror with a
-Windows path (written from the documentation, never run).
+statuses of the first build in the panel (form 641-1).
+
+**Proven on a real Windows 11 desktop (#650, package 1.2.0 built from `main`,
+installer test of `app-dist-windows.sh` green):** the job object (taskkill /F
+of StokesForge, or of the CLI, with an extension or a script running: the
+`python.exe` children are gone within 3 s, no `uv.exe` left), the binary-mode
+channel (an extension and the console run, results written, one Ctrl+Z each),
+the `file://` mirror with a Windows path (a default environment built in 11 s
+with every proxy variable pointed at a closed port, Python 3.12.16, numpy
+2.5.3, scipy 1.18.1), the package from an extension's block (lmfit: « It
+installs: scipy, lmfit », environment built in about 13 s, reopened at once),
+the script console (Run File…, File ▸ Run Script File…, Stop: « Script
+interrupted », one Ctrl+Z undoes a run) and Preferences ▸ Python (list,
+Choose… with the refusal of a 32-bit Python without numpy, Reset, Remove
+Unused). The trial found two defects, fixed by #650: Remove Unused ran
+`uv cache prune`, which deleted the default environment (see the Python tab
+above), and the tab was empty the first time it was opened. Not seen: the
+**Starting…** status (too brief to catch), and the « Preparing Python… » status
+was seen on rebuilds, not on the very first build of a session.
 
 **The pure-Python child (#638, lot L1).** The extension process is becoming a
 Python process of its own, with no Rust twin: the package
@@ -1668,8 +1703,8 @@ with `os._exit` when the host goes away, but it cannot run while a tool holds th
 interpreter lock in C code, so the **host** guarantees the death of the child:
 Linux `PR_SET_PDEATHSIG(SIGKILL)` plus a `getppid` check, set from a spawner
 thread that lives as long as the process (the signal is tied to the spawning
-thread); Windows a job object with kill-on-close held by the process (written
-from the documentation, to prove on a real Windows). Tests:
+thread); Windows a job object with kill-on-close held by the process (proven on
+a real Windows desktop, #650). Tests:
 `stokesforge-extensions/tests/python_{child,lifetime,path}.rs`, which need
 `STOKESFORGE_EXTENSION_PYTHON` (an interpreter with numpy; set by
 `scripts/python-env.sh`, which prepares the test interpreter with the vendored

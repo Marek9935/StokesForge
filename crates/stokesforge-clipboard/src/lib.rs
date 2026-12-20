@@ -361,11 +361,14 @@ mod tests {
         assert_eq!(windows_format_name(mime::TEXT_HTML), "HTML Format");
         assert_eq!(macos_uti(mime::TEXT_PLAIN), Some("public.utf8-plain-text"));
         assert_eq!(macos_uti(mime::TEXT_HTML), Some("public.html"));
-        assert_eq!(
-            x11_target_names(mime::TEXT_PLAIN),
-            [mime::TEXT_PLAIN, "UTF8_STRING"]
-        );
-        assert_eq!(x11_target_names(mime::TEXT_HTML), [mime::TEXT_HTML]);
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            assert_eq!(
+                x11_target_names(mime::TEXT_PLAIN),
+                [mime::TEXT_PLAIN, "UTF8_STRING"]
+            );
+            assert_eq!(x11_target_names(mime::TEXT_HTML), [mime::TEXT_HTML]);
+        }
         assert_eq!(utf16_nul("a€"), [0x61, 0, 0xAC, 0x20, 0, 0]);
     }
 
