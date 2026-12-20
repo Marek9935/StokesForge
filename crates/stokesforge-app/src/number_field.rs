@@ -601,6 +601,9 @@ fn read(quantity: &Quantity, text: &str) -> Verdict<Entry> {
     if quantity.integer && parsed.fract() != 0.0 {
         return refused(quantity);
     }
+    if quantity.positive && parsed <= 0.0 {
+        return Verdict::Refused(tr!("field-refused-log-bound"));
+    }
     if parsed < quantity.min {
         return Verdict::Clamped {
             value: Entry::Value(quantity.min),
@@ -646,6 +649,28 @@ mod tests {
 
     /// #394: the size of a graph, in any unit, gets the field wide enough for
     /// six significant digits (705.556 mm, 2000 pt), never the short one.
+    /// #655: on a log axis a bound at or under 0 is refused, with its own
+    /// message; elsewhere the same text is a plain value.
+    #[test]
+    fn a_log_axis_bound_refuses_zero_and_negatives() {
+        for text in ["0", "-5", "-0.1"] {
+            match read(&quantities::AXIS_BOUND_LOG, text) {
+                Verdict::Refused(message) => {
+                    assert_eq!(message, tr!("field-refused-log-bound"), "{text}")
+                }
+                _ => panic!("{text} must be refused on a log axis"),
+            }
+        }
+        assert!(matches!(
+            read(&quantities::AXIS_BOUND_LOG, "0.1"),
+            Verdict::Valid(Entry::Value(_))
+        ));
+        assert!(matches!(
+            read(&quantities::AXIS_BOUND, "-5"),
+            Verdict::Valid(Entry::Value(_))
+        ));
+    }
+
     #[test]
     fn a_graph_size_field_is_wide_in_every_unit() {
         use stokesforge_app_state::length_unit::LengthUnit;

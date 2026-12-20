@@ -57,6 +57,10 @@ pub struct Quantity {
     /// The field keeps the standard short width whatever the bounds (two of
     /// them side by side in a row, #407).
     pub short: bool,
+    /// Only a number above 0 is accepted (a log axis bound, #655). Unlike
+    /// `min`, which clamps, a value at or under 0 is refused: the field turns
+    /// red and the previous value stays.
+    pub positive: bool,
 }
 
 impl Quantity {
@@ -73,6 +77,7 @@ impl Quantity {
             auto: AutoKind::None,
             wide: false,
             short: false,
+            positive: false,
         }
     }
 
@@ -89,6 +94,7 @@ impl Quantity {
             auto: AutoKind::None,
             wide: false,
             short: false,
+            positive: false,
         }
     }
 
@@ -130,6 +136,14 @@ impl Quantity {
     pub const fn short(self) -> Self {
         Self {
             short: true,
+            ..self
+        }
+    }
+
+    /// The same quantity, refusing 0 and the negatives (#655).
+    pub const fn positive(self) -> Self {
+        Self {
+            positive: true,
             ..self
         }
     }
@@ -205,6 +219,10 @@ pub const LEGEND_SWATCH_LENGTH: Quantity = Quantity::real(2.0, 26.0, 1)
 /// An axis bound: free. The word `auto` (or the "Auto" button of the From / To
 /// row) gives both bounds back to the data; an emptied field is rejected (#344).
 pub const AXIS_BOUND: Quantity = FREE.with_auto(AutoKind::Group);
+
+/// An axis bound on a log axis (#655): as [`AXIS_BOUND`], but 0 and the
+/// negatives are refused (a log axis cannot show them).
+pub const AXIS_BOUND_LOG: Quantity = AXIS_BOUND.positive();
 
 /// A typed end of a colour bar segment (#499): a free number, Auto (the
 /// smallest / largest value of the members) when empty.

@@ -2197,6 +2197,16 @@ fn axis_editor(
             } else {
                 stokesforge_plot::AxisScale::Linear
             };
+            // A frozen range with a bound at or under 0 cannot be drawn on a
+            // log axis: it goes back to Auto, in the same undo step (#655).
+            if log_scale
+                && !axis.auto_range
+                && (axis.range_min.is_some_and(|bound| bound <= 0.0)
+                    || axis.range_max.is_some_and(|bound| bound <= 0.0))
+            {
+                axis.auto_range = true;
+                *axis = axis.orient();
+            }
             commit = true;
         }
         // From and To: always editable (#344). Under Auto, they show the computed
@@ -2218,6 +2228,11 @@ fn axis_editor(
         } else {
             (axis.range_min.unwrap_or(0.0), axis.range_max.unwrap_or(0.0))
         };
+        let bound_quantity = if axis.scale == stokesforge_plot::AxisScale::Log {
+            &quantities::AXIS_BOUND_LOG
+        } else {
+            &quantities::AXIS_BOUND
+        };
         let mut changed = false;
         let mut auto_asked = false;
         // "From … to …" on a single row; the order is free, unlike the
@@ -2230,9 +2245,9 @@ fn axis_editor(
                 // English fits with a fraction of a point to spare or short:
                 // a one point tolerance keeps Auto on the row there.
                 ui.set_max_width(ui.available_width() + 1.0);
-                let first = number_field(ui, "axis_min", &mut min, &quantities::AXIS_BOUND);
+                let first = number_field(ui, "axis_min", &mut min, bound_quantity);
                 ui.label(tr!("analysis-field-to"));
-                let second = number_field(ui, "axis_max", &mut max, &quantities::AXIS_BOUND);
+                let second = number_field(ui, "axis_max", &mut max, bound_quantity);
                 changed |= first.changed || second.changed;
                 auto_asked |= first.auto || second.auto;
                 if ui
@@ -4859,6 +4874,103 @@ mod tests {
             harness.state.close_plot_settings();
             harness.state.dispatch(Action::Undo);
             assert_eq!(harness.model(), original, "a single history entry");
+        }
+    }
+
+    /// #655: on a log axis a bound at or under 0 is refused (nothing is
+    /// committed, the field keeps the typed text); on a linear axis it is kept.
+    #[test]
+    fn a_log_axis_refuses_a_bound_under_zero_and_a_linear_one_keeps_it() {
+        let context = test_support::context();
+        for (log, typed) in [(true, "-5"), (true, "0"), (false, "-5")] {
+            let mut harness = harness(|spec| {
+                let axis = &mut first_panel(spec).bottom;
+                if log {
+                    axis.scale = stokesforge_plot::AxisScale::Log;
+                }
+                axis.auto_range = false;
+                axis.range_min = Some(5.0);
+                axis.range_max = Some(20.0);
+            });
+            harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+            publish_bottom_bounds(&context, &harness, (5.0, 20.0));
+            type_and_leave(&context, &mut harness, "5", typed, Leave::Tab, false);
+            let case = format!("log={log} typed={typed}");
+            let axis = harness.model().panels[0].bottom.clone();
+            if log {
+                assert_eq!(axis.range_min, Some(5.0), "{case}: model unchanged");
+                assert_eq!(
+                    harness.draft().panels[0].bottom.range_min,
+                    Some(5.0),
+                    "{case}: draft unchanged"
+                );
+                // Enter keeps the refused text in the field, as any refusal.
+                harness.state.close_plot_settings();
+                let context = test_support::context();
+                harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+                publish_bottom_bounds(&context, &harness, (5.0, 20.0));
+                type_into(&context, &mut harness, "5", typed);
+                assert_eq!(
+                    harness.model().panels[0].bottom.range_min,
+                    Some(5.0),
+                    "{case}: Enter commits nothing"
+                );
+                let painted = paint_window(&context, &mut harness.state, Vec::new());
+                assert!(is_painted(&painted, typed), "{case}: the typed text stays");
+            } else {
+                assert_eq!(axis.range_min, Some(-5.0), "{case}: committed");
+            }
+            harness.state.close_plot_settings();
+        }
+    }
+
+    /// #655: ticking Log on a frozen range with a bound at or under 0 puts it
+    /// back to Auto, in the one change; a range above 0 is kept.
+    #[test]
+    fn ticking_log_puts_a_range_with_a_bound_under_zero_back_to_auto() {
+        let context = test_support::context();
+        for (low, high, back_to_auto) in [
+            (-10.0, 100.0, true),
+            (0.0, 100.0, true),
+            (1.0, 100.0, false),
+        ] {
+            let mut harness = harness(|spec| {
+                let axis = &mut first_panel(spec).bottom;
+                axis.auto_range = false;
+                axis.range_min = Some(low);
+                axis.range_max = Some(high);
+            });
+            harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+            // The data bounds the Auto range shows once Log is ticked.
+            publish_bottom_bounds(&context, &harness, (1.0, 100.0));
+            click_label(&context, &mut harness.state, &tr!("plot-axes-log-scale"));
+            let axis = harness.draft().panels[0].bottom.clone();
+            let case = format!("{low}..{high}");
+            assert_eq!(axis.scale, stokesforge_plot::AxisScale::Log, "{case}");
+            // Back to Auto, the range is the computed one, frozen as the Auto
+            // button does (#529): above 0. Kept, it is the typed one.
+            if back_to_auto {
+                assert!(
+                    axis.range_min.is_some_and(|bound| bound > 0.0),
+                    "{case}: computed bounds, got {:?}",
+                    axis.range_min
+                );
+            } else {
+                assert_eq!(
+                    (axis.range_min, axis.range_max),
+                    (Some(low), Some(high)),
+                    "{case}: kept"
+                );
+            }
+            harness.state.close_plot_settings();
+            harness.state.dispatch(Action::Undo);
+            let undone = harness.model().panels[0].bottom.clone();
+            assert_eq!(
+                undone.scale,
+                stokesforge_plot::AxisScale::Linear,
+                "{case}: one entry"
+            );
+            assert_eq!(undone.range_min, Some(low), "{case}: one entry");
         }
     }
 
