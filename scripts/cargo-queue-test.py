@@ -414,6 +414,12 @@ class TestQueue(Base):
         j = str(cq.MODES["background"]["jobs"])
         self.assertEqual(self.jobs_env("c"), ["3", j, j])
 
+    def test_a_merge_build_has_no_jobs_limit(self):
+        # #648: a merge frees its worktree once done, so it gets every core even in a mode with jobs.
+        self.assertEqual(self.start("test", tag="m", extra={"SF_CARGO_QUEUE_MERGE": "1",
+                                                           "SF_DF_AVAIL_KB": str(500 * 1024 * 1024)}).wait(10), 0)
+        self.assertEqual(self.jobs_env("m"), [None, None, None])
+
     def test_jobs_env_also_without_a_scope(self):
         self.assertEqual(self.start("test", tag="n", extra={"FAKE_SYSTEMCTL_RC": "1"}).wait(10), 0)
         self.assertEqual(self.jobs_env("n")[0], str(cq.MODES["background"]["jobs"]))

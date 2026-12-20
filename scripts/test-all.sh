@@ -14,8 +14,8 @@
 # TRIM (#648). Right after a FULL stamp (never a short, doc-only or red run) it lists the tests with a
 # no-op `cargo nextest run --workspace --no-run --cargo-message-format json` (class small) and runs
 # `scripts/template-target.sh trim <this worktree> <log>`, which deletes the test binaries that listing
-# no longer names. SF_NO_TRIM=1 skips; SF_TRIM_INCREMENTAL=1 also drops debug/incremental (off by
-# default, undecided), and it then removes the merged temporary worktrees of its package
+# no longer names, and empties debug/incremental (1 to 6 GB; the next rebuild of the app takes about
+# 20 s more, once). SF_NO_TRIM=1 skips. It then removes the merged temporary worktrees of its package
 # (`template-target.sh tmp-clean <n>`). A failure prints one line and never changes the exit code.
 #
 # SHORT RUN (#619). When every file changed since a commit that passed the FULL run (a stamp
@@ -130,10 +130,8 @@ else
             else
                 list_cmd=(cargo test --workspace --no-run --message-format json)
             fi
-            trim_args=()
-            [ "${SF_TRIM_INCREMENTAL:-}" != 1 ] || trim_args=(--incremental)
             if SF_CARGO_QUEUE_CLASS=small "${list_cmd[@]}" > "$trim_log" 2> /dev/null; then
-                scripts/template-target.sh trim "$PWD" "$trim_log" "${trim_args[@]}" || echo "test-all: trim failed (ignored)" >&2
+                scripts/template-target.sh trim "$PWD" "$trim_log" --incremental || echo "test-all: trim failed (ignored)" >&2
             else
                 echo "test-all: trim skipped: the no-op test listing failed" >&2
             fi

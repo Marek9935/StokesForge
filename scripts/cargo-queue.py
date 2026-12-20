@@ -16,7 +16,7 @@ when it starts and keeps it; a live mode change only moves weight, memory, quota
 Disk guard (#648): below SF_DISK_FLOOR_KB of free space (40 GB) a queued heavy build is refused before it waits and
 again when its turn comes; between the floor and SF_DISK_WARN_KB (80 GB) it runs with one warning line.
 SF_CARGO_QUEUE=off skips it with the queue. A merge build (SF_CARGO_QUEUE_MERGE=1, deliver.sh) has rank 0 and the lower
-SF_DISK_MERGE_FLOOR_KB (20 GB). Seams: SF_DF_AVAIL_KB, SF_DF_AVAIL_FILE. Defaults mirrored from scripts/workflow-lib.sh.
+SF_DISK_MERGE_FLOOR_KB (20 GB) and no -j limit (all cores, still in the slice). Seams: SF_DF_AVAIL_KB, SF_DF_AVAIL_FILE. Defaults mirrored from scripts/workflow-lib.sh.
 
 Power profile (#477): a mode with a `profile` (FullIA: "performance") switches the GNOME power profile
 on entering the mode, on mains only, and puts back the profile found on entry when the mode is left, unless
@@ -1036,6 +1036,8 @@ def run_in_scope(real, args, mode, use_scope, cls=None):
     env = dict(os.environ)
     env[MARKER] = "1"
     jobs = CLASSES.get(cls, {}).get("jobs") or MODES[mode].get("jobs")
+    if is_merge():      # #648: a merge frees its worktree once done; it gets every core (still in the slice)
+        jobs = None
     if jobs:       # the caller's own value wins; a -j on the command line wins over the variable
         for k in ("CARGO_BUILD_JOBS", "NEXTEST_TEST_THREADS", "RUST_TEST_THREADS"):
             env.setdefault(k, str(jobs))
