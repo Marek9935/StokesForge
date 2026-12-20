@@ -1034,6 +1034,7 @@ fn a_reconvolution_before_the_rise_reports_the_points_read_and_the_missing_ones(
         &op(ReconvBackground::BeforeRise, None),
         std::slice::from_ref(&input),
         Some(&aux),
+        &[],
     )
     .unwrap();
     assert_eq!(val(&out[0], "count.background_points").value, 31.0);
@@ -1042,6 +1043,7 @@ fn a_reconvolution_before_the_rise_reports_the_points_read_and_the_missing_ones(
         &op(ReconvBackground::BeforeRise, Some(-1.0)),
         std::slice::from_ref(&input),
         Some(&aux),
+        &[],
     )
     .unwrap();
     assert_eq!(val(&out[0], "count.background_points").value, 0.0);
@@ -1050,6 +1052,7 @@ fn a_reconvolution_before_the_rise_reports_the_points_read_and_the_missing_ones(
         &op(ReconvBackground::Fitted, None),
         std::slice::from_ref(&input),
         Some(&aux),
+        &[],
     )
     .unwrap();
     assert!(out[0]
