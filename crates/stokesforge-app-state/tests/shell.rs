@@ -16625,18 +16625,22 @@ fn put_legacy_spec(
     state.refresh();
 }
 
-/// #394: a new graph is created with explicit frames, chosen so that its
-/// figure is exactly 480 x 360 pt, and a cell added beside it has the same
-/// frame: the figure grows by one cell, 4/3 each.
+/// #394: a new graph is created with explicit frames, and a cell added
+/// beside it has the same frame: the figure grows by one cell. Since the
+/// trial of #649 the default theme (Light) sets the size: the plot area of a
+/// journal column, 8.5 x 6.4 cm.
 #[test]
-fn a_new_graph_is_480_by_360_and_a_cell_beside_it_has_the_same_frame() {
+fn a_new_graph_has_the_default_theme_frame_and_a_cell_beside_it_has_the_same() {
     use stokesforge_core::compose::CellSide;
     let dir = tempfile::tempdir().expect("temporary directory");
     let (_session, mut state, graph, _c) = cell_bench(dir.path());
     let spec = graph_spec(&state, graph);
     assert_eq!(spec.frame_widths.len(), 1, "explicit from the start");
     assert_eq!(spec.frame_heights.len(), 1);
-    assert_eq!(layout_of(&spec).size, (480, 360));
+    let cm = |value: f64| stokesforge_plot::LengthUnit::Cm.to_points(value).round();
+    assert_eq!(spec.frame_widths, [cm(8.5)]);
+    assert_eq!(spec.frame_heights, [cm(6.4)]);
+    let (w, h) = layout_of(&spec).size;
     let frame = layout_of(&spec).frame_rect(0, 0).expect("frame");
 
     state.dispatch(Action::AddCell {
@@ -16648,7 +16652,7 @@ fn a_new_graph_is_480_by_360_and_a_cell_beside_it_has_the_same_frame() {
     let wider = graph_spec(&state, graph);
     assert_eq!(wider.frame_widths, [spec.frame_widths[0]; 2]);
     let layout = layout_of(&wider);
-    assert_eq!(layout.size, (960, 360));
+    assert_eq!(layout.size, (2 * w, h));
     assert_eq!(
         layout.frame_rect(0, 1).map(|r| (r.2, r.3)),
         Some((frame.2, frame.3)),
@@ -16661,7 +16665,7 @@ fn a_new_graph_is_480_by_360_and_a_cell_beside_it_has_the_same_frame() {
         side: CellSide::Below,
         columns: Vec::new(),
     });
-    assert_eq!(layout_of(&graph_spec(&state, graph)).size, (960, 720));
+    assert_eq!(layout_of(&graph_spec(&state, graph)).size, (2 * w, 2 * h));
 }
 
 /// #503: `AddCell` with side Left is one undo step; the reference shifts right,
@@ -17260,14 +17264,15 @@ fn deleting_the_last_cell_of_a_column_shrinks_the_figure_by_its_outer_width() {
         size: 300.0,
     });
     let two = graph_spec(&state, graph);
+    let (w, h) = layout_of(&one).size;
     // The new column: its frame (300) and the bands of the reference.
-    assert_eq!(layout_of(&two).size, (480 + 300 + 24 + 64, 360));
+    assert_eq!(layout_of(&two).size, (w + 300 + 24 + 64, h));
     state.dispatch(Action::RemovePlotObject {
         graph,
         target: T::Panel(1),
     });
     assert_eq!(graph_spec(&state, graph).frame_widths, one.frame_widths);
-    assert_eq!(layout_of(&graph_spec(&state, graph)).size, (480, 360));
+    assert_eq!(layout_of(&graph_spec(&state, graph)).size, (w, h));
     state.dispatch(Action::Undo);
     assert_eq!(graph_spec(&state, graph), two);
 }

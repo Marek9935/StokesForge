@@ -880,9 +880,62 @@ impl PlotSpec {
     ///
     /// Never panics whatever the theme holds (invariant 10).
     pub fn apply_theme_parts(&mut self, theme: &GraphTheme, parts: ThemeParts) {
+        let before = self.legend_footprint();
         self.copy_parts(theme, parts);
         if !parts.contains(ThemePart::Curves) {
             self.recolour_automatic_curves();
+        }
+        if self.legend_footprint() != before {
+            self.release_automatic_legend_places();
+        }
+    }
+
+    /// What decides where an automatic legend lands and how big it is: the
+    /// frame sizes, the text scale and font, the base, and each legend's own
+    /// font and layout. Compared before and after a theme, so applying the
+    /// same theme twice keeps the place (the second Apply writes nothing).
+    fn legend_footprint(&self) -> String {
+        let legends: Vec<String> = self
+            .panels
+            .iter()
+            .map(|panel| {
+                let legend = &panel.legend;
+                format!(
+                    "{:?}{:?}{}{:?}{:?}{:?}{:?}",
+                    legend.position,
+                    legend.font,
+                    legend.columns,
+                    legend.row_gap,
+                    legend.column_gap,
+                    legend.swatch_length,
+                    legend.frame
+                )
+            })
+            .collect();
+        // The ink of the base is a colour: it moves no text.
+        let base = self.base.clone().map(|mut base| {
+            base.ink = String::new();
+            base.ink_background = String::new();
+            base
+        });
+        format!(
+            "{:?}{:?}{:?}{}{:?}{:?}",
+            self.frame_widths, self.frame_heights, self.text_scale, self.text_font, base, legends
+        )
+    }
+
+    /// Forgets the legend places the software wrote (#634, `anchor_auto`),
+    /// never one the user dragged (trial of #649): such a place is the centre
+    /// the legend had at the old size and text size, frozen in data, so a
+    /// theme that shrinks the frame or grows the texts pushed the legend past
+    /// the edge. Released, the legend goes back to its corner and is placed
+    /// again at the next draw.
+    fn release_automatic_legend_places(&mut self) {
+        for panel in self.panels.iter_mut() {
+            if panel.legend.anchor_auto {
+                panel.legend.anchor = None;
+                panel.legend.anchor_auto = false;
+            }
         }
     }
 
@@ -1968,6 +2021,50 @@ mod tests {
         target.apply_theme_parts(&light, light.parts);
         let right = &panel(&target, 0).right;
         assert!(right.tick_labels && right.ticks);
+    }
+
+    /// Trial of #649: a theme that changes the size or the texts releases a
+    /// legend place the software wrote, so the legend goes back to its corner
+    /// at the new size; a place the user dragged stays, and a theme that
+    /// changes neither (colours only) keeps it. Witness: remove the call to
+    /// `release_automatic_legend_places`.
+    #[test]
+    fn a_theme_releases_an_automatic_legend_place_and_keeps_a_dragged_one() {
+        let article = crate::builtin_themes::original(2).expect("article");
+        let anchored = |auto: bool| {
+            let mut spec = graph(&[&["#4c78a8"]]);
+            let legend = &mut spec.panels.get_mut(0).unwrap().legend;
+            legend.anchor = Some(crate::TextAnchor::new(9.0, 3.0));
+            legend.anchor_auto = auto;
+            spec
+        };
+        let mut automatic = anchored(true);
+        automatic.apply_theme_parts(&article, article.parts);
+        let legend = &panel(&automatic, 0).legend;
+        assert_eq!(legend.anchor, None);
+        assert!(!legend.anchor_auto);
+        let mut dragged = anchored(false);
+        dragged.apply_theme_parts(&article, article.parts);
+        assert_eq!(
+            panel(&dragged, 0).legend.anchor,
+            Some(crate::TextAnchor::new(9.0, 3.0))
+        );
+        // Already at Article's size and texts, Dark's colours move nothing.
+        let mut colours_only = anchored(true);
+        colours_only.apply_theme_parts(&article, article.parts);
+        colours_only.panels.get_mut(0).unwrap().legend.anchor =
+            Some(crate::TextAnchor::new(9.0, 3.0));
+        colours_only.panels.get_mut(0).unwrap().legend.anchor_auto = true;
+        let dark = crate::builtin_themes::original(1).expect("dark");
+        colours_only.apply_theme_parts(&dark, ThemeParts::NONE.with(ThemePart::Colours));
+        assert!(panel(&colours_only, 0).legend.anchor_auto);
+        // The same theme twice: the second keeps the place.
+        let mut twice = colours_only.clone();
+        twice.apply_theme_parts(&article, article.parts);
+        twice.panels.get_mut(0).unwrap().legend.anchor = Some(crate::TextAnchor::new(9.0, 3.0));
+        twice.panels.get_mut(0).unwrap().legend.anchor_auto = true;
+        twice.apply_theme_parts(&article, article.parts);
+        assert!(panel(&twice, 0).legend.anchor_auto);
     }
 
     /// A theme with Curves styles the curves and marks them as the theme's.

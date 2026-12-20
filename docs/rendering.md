@@ -1297,7 +1297,11 @@ the graph title grows or shrinks the *image*, never the frame.
   `plot`) call it, so the edit moves the bands and never the plot areas; nothing
   is written at load, nothing is added to the history. A new graph is created
   legacy and fixed at once: its figure is exactly 480 × 360 pt, explicit
-  (frame 392 × 284 pt without a title).
+  (frame 392 × 284 pt without a title); the default theme then gives it its
+  own size (`docs/application/graph.md`). A theme that changes the frame size
+  or the texts releases a legend place the software froze (`anchor_auto`,
+  #634): the legend goes back to its corner and is frozen again at the next
+  draw; a dragged legend stays (`PlotSpec::apply_theme_parts`, trial of #649).
 
 ### Free placement of the cells (#398)
 

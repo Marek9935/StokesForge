@@ -112,8 +112,17 @@ fn expected(
             &texts,
         ),
     };
-    // A graph edited by a script has its base kept in step (#634).
+    // A graph edited by a script has its base kept in step (#634), and what
+    // is still automatic is frozen as drawn (#529): the ranges, and the legend
+    // place a theme released (trial of #649). The script's own door.
     stokesforge_render_svg::freeze_base(&mut spec);
+    let _ = stokesforge_render_svg::freeze_auto_ranges(
+        &snap.tree,
+        &mut spec,
+        stokesforge_render_svg::AutoMargins::default(),
+        &stokesforge_render_svg::SvgTextMeasurer::default(),
+        &stokesforge_render_svg::FontChoice::default(),
+    );
     spec
 }
 

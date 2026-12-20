@@ -9,7 +9,7 @@
 //!
 //! | index | key | look |
 //! |---|---|---|
-//! | 0 | `light` | closed frame (top and right are plain lines: no ticks, no numbers, no title); software theme: Colours, Fonts, Axes, Legend |
+//! | 0 | `light` | closed frame (top and right are plain lines: no ticks, no numbers, no title), plot area 8.5 x 6.4 cm; software theme plus Size |
 //! | 1 | `dark` | the same on the dark background |
 //! | 2 | `article` | Light closed in black and white, plot area 8.5 x 6.4 cm, texts at 60 %, nine curves (solid, dash, dot, colour shifted each block of three); sets every part |
 //! | 3 | `presentation` | the interface calls it Slides: open frame, large texts, thick lines, plot area 20 x 11.2 cm (16:9); software theme plus Size |
@@ -25,10 +25,11 @@
 //! constructors on a placeholder column, then passed through
 //! [`GraphTheme::capture_with_parts`], so a built-in holds exactly what a theme
 //! captured from a graph holds, and never a data reference. Light, Dark,
-//! Slides and Slides Dark set [`ThemeParts::SOFTWARE`] (Colours, Fonts, Axes,
-//! Legend: never Curves, so the curves keep their own and the automatic ones
-//! follow the background's palette); Slides and Slides Dark add Size
-//! ([`SLIDES_PARTS`]); Article sets every part.
+//! Slides and Slides Dark set [`SIZED_PARTS`]: [`ThemeParts::SOFTWARE`]
+//! (Colours, Fonts, Axes, Legend: never Curves, so the curves keep their own
+//! and the automatic ones follow the background's palette) plus Size (trial
+//! of #649: the default look has a set size, the one of Article); Article sets
+//! every part.
 //!
 //! The key is the stable identity (file keys `builtin:<key>`, override keys);
 //! the name stored in the theme is the English one, which is also the name a
@@ -58,8 +59,9 @@ pub const KEYS: [&str; COUNT] = [
 /// keeps for it, and what a user theme may not be called.
 pub const NAMES: [&str; COUNT] = ["Light", "Dark", "Article", "Slides", "Slides Dark"];
 
-/// What Slides and Slides Dark set: the software parts and the size.
-pub const SLIDES_PARTS: ThemeParts = ThemeParts::SOFTWARE.with(ThemePart::Size);
+/// What Light, Dark, Slides and Slides Dark set: the software parts and the
+/// size (never Curves).
+pub const SIZED_PARTS: ThemeParts = ThemeParts::SOFTWARE.with(ThemePart::Size);
 
 /// The index of the built-in with the stable `key`.
 pub fn index_of(key: &str) -> Option<usize> {
@@ -83,8 +85,11 @@ fn column() -> stokesforge_id::NodeId {
     stokesforge_id::NodeId::from_raw(1)
 }
 
+/// A length in centimetres, as **whole points**: the figure is laid out in
+/// whole pixels, and a fractional frame (8.5 cm is 240.94 pt) leaves a pixel
+/// of slack that Fit Layout to Page then tries to fill (trial of #649).
 fn cm(value: f64) -> f64 {
-    LengthUnit::Cm.to_points(value)
+    LengthUnit::Cm.to_points(value).round()
 }
 
 /// The ink of every text and scale of `panel`, and the grid off on the four
@@ -125,10 +130,11 @@ fn closed(panel: &mut PanelSpec) {
 }
 
 /// Light and Dark: the software's own values on one layer: the predefined
-/// colours (automatic ink), the current base, a closed frame, no legend frame.
-/// Sets [`ThemeParts::SOFTWARE`].
+/// colours (automatic ink), the current base, a closed frame, no legend frame,
+/// the plot area of a journal column (8.5 x 6.4 cm, like Article). Sets
+/// [`SIZED_PARTS`].
 fn software_colours(name: &str, colours: &Theme) -> GraphTheme {
-    GraphTheme::capture_with_parts(name, &closed_spec(colours), ThemeParts::SOFTWARE)
+    GraphTheme::capture_with_parts(name, &closed_spec(colours), SIZED_PARTS)
 }
 
 /// The graph Light and Dark are captured from, and Article starts from.
@@ -140,6 +146,8 @@ fn closed_spec(colours: &Theme) -> PlotSpec {
         panel.legend.frame = false;
         closed(panel);
     }
+    spec.frame_widths = vec![cm(8.5)];
+    spec.frame_heights = vec![cm(6.4)];
     spec
 }
 
@@ -195,7 +203,7 @@ fn article(name: &str) -> GraphTheme {
 
 /// Slides and Slides Dark (#649): an open frame, large texts (text scale
 /// 150 %), thick lines, a plot area 20 x 11.2 cm (16:9), in the colours of
-/// `colours`. Sets [`SLIDES_PARTS`].
+/// `colours`. Sets [`SIZED_PARTS`].
 fn slides(name: &str, colours: &Theme) -> GraphTheme {
     let mut panel = PanelSpec::at(0, 0);
     ink(&mut panel, colours.text);
@@ -216,7 +224,7 @@ fn slides(name: &str, colours: &Theme) -> GraphTheme {
     spec.text_scale = Some(1.5);
     spec.frame_widths = vec![cm(20.0)];
     spec.frame_heights = vec![cm(11.2)];
-    GraphTheme::capture_with_parts(name, &spec, SLIDES_PARTS)
+    GraphTheme::capture_with_parts(name, &spec, SIZED_PARTS)
 }
 
 #[cfg(test)]
@@ -257,18 +265,18 @@ mod tests {
         }
     }
 
-    /// #649: Light, Dark, Slides and Slides Dark set the software parts
-    /// (Slides add Size, never Curves); Article sets every part.
+    /// #649: Light, Dark, Slides and Slides Dark set the software parts plus
+    /// Size, never Curves; Article sets every part.
     #[test]
     fn the_parts_each_built_in_sets() {
         let parts = |index| original(index).expect("theme").parts;
-        assert_eq!(parts(LIGHT), ThemeParts::SOFTWARE);
-        assert_eq!(parts(DARK), ThemeParts::SOFTWARE);
+        assert_eq!(parts(LIGHT), SIZED_PARTS);
+        assert_eq!(parts(DARK), SIZED_PARTS);
         assert_eq!(parts(ARTICLE), ThemeParts::ALL);
         for index in [SLIDES, SLIDES_DARK] {
             assert!(parts(index).contains(ThemePart::Size), "{index}");
             assert!(!parts(index).contains(ThemePart::Curves), "{index}");
-            assert_eq!(parts(index), SLIDES_PARTS);
+            assert_eq!(parts(index), SIZED_PARTS);
         }
         assert!(!ThemeParts::SOFTWARE.contains(ThemePart::Curves));
         assert!(!ThemeParts::SOFTWARE.contains(ThemePart::Size));
@@ -284,6 +292,8 @@ mod tests {
             assert_eq!(theme.style.background, colours.background);
             assert_eq!(theme.style.panels.len(), 1);
             assert!(theme.style.base.is_some());
+            assert_eq!(theme.style.frame_widths, vec![cm(8.5)], "{index}");
+            assert_eq!(theme.style.frame_heights, vec![cm(6.4)], "{index}");
             let panel = &theme.style.panels[0];
             assert!(!panel.legend.frame);
             assert!(panel.frame_closed(), "{index}");
@@ -349,8 +359,8 @@ mod tests {
             assert!(!theme.parts.contains(ThemePart::Curves));
             let widths = theme.style.sanitized_frame_widths().expect("stored");
             let heights = theme.style.sanitized_frame_heights().expect("stored");
-            assert!((widths[0] - 20.0 / 2.54 * 72.0).abs() < 1e-9, "{index}");
-            assert!((heights[0] - 11.2 / 2.54 * 72.0).abs() < 1e-9, "{index}");
+            assert!((widths[0] - cm(20.0)).abs() < 1e-9, "{index}");
+            assert!((heights[0] - cm(11.2)).abs() < 1e-9, "{index}");
             assert_eq!(theme.style.text_scale, Some(1.5));
             let panel = &theme.style.panels[0];
             assert_eq!(panel.title_font.size, None);
@@ -367,7 +377,7 @@ mod tests {
         let slides = original(SLIDES).expect("slides");
         let dark = original(SLIDES_DARK).expect("slides dark");
         assert_ne!(slides.style.background, dark.style.background);
-        let not_colours = SLIDES_PARTS.without(ThemePart::Colours);
+        let not_colours = SIZED_PARTS.without(ThemePart::Colours);
         let mut onto_dark = dark.style.clone();
         onto_dark.copy_theme_parts(&slides, not_colours);
         assert_eq!(onto_dark, dark.style, "Slides onto Slides Dark");
@@ -389,8 +399,8 @@ mod tests {
         assert_eq!(theme.style.text_scale, Some(0.6));
         let widths = theme.style.sanitized_frame_widths().expect("stored");
         let heights = theme.style.sanitized_frame_heights().expect("stored");
-        assert!((widths[0] - 8.5 / 2.54 * 72.0).abs() < 1e-9);
-        assert!((heights[0] - 6.4 / 2.54 * 72.0).abs() < 1e-9);
+        assert!((widths[0] - cm(8.5)).abs() < 1e-9);
+        assert!((heights[0] - cm(6.4)).abs() < 1e-9);
         assert_eq!(panel.title_color, "#000000");
         assert_eq!(panel.axis(AxisSide::Bottom).tick_color, "#000000");
         let curves: Vec<(&str, LineStyle)> = panel

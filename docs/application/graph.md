@@ -1295,7 +1295,10 @@ image, never the frame; see `docs/rendering.md`, "Figure size, frames and bands"
   fix them before they edit the grid.
 - A new graph is created legacy and fixed at once (`frame_sizes::fix_new`), so
   its figure is exactly 480 × 360 pt, explicit; a title added later grows the
-  figure by its band (`pyst.plot` included). Beside / Below layers have the frame
+  figure by its band (`pyst.plot` included). The default theme then sets its
+  size (Light, Dark, Article: plot area 241 × 181 pt, 8.5 × 6.4 cm rounded to
+  whole points; Slides: 567 × 317 pt; trial of #649), so a graph made in the
+  application starts at its theme's size and a script's graph at 480 × 360. Beside / Below layers have the frame
   of their reference layer. `pyst` sets the plot areas with `plot_width` / `plot_height` and the whole image with `figure_width` / `figure_height`.
 
 **Indices that follow a removal** (and its undo): `ViewState::remap_panels`
