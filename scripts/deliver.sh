@@ -64,6 +64,11 @@
 # is not on main yet (a branch must not drag the line into main); a branch based on a line
 # already landed is fine.
 #
+# DISK (#648). Its builds (the manual screenshots) carry SF_CARGO_QUEUE_MERGE=1: top priority in the cargo
+# queue and the lower merge floor (SF_DISK_MERGE_FLOOR_KB, 20 GB; scripts/workflow-lib.sh), since a merge
+# then frees its worktree. A merge still to be made is refused, one line, before anything is touched, when
+# the free space of the volume is below that floor (seam SF_DF_AVAIL_KB).
+#
 # TEMPLATE TARGET (#523). After a successful push to main (not a line), if a template exists
 # (../_stokesforge/.template) `scripts/template-target.sh refresh` starts detached (setsid, log in
 # .template/refresh.log): a warm rebuild of main (class big; low only when cold) plus a sweep. Never waited for.
@@ -73,6 +78,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/workflow-lib.sh"
+export SF_CARGO_QUEUE_MERGE=1
 
 die() { echo "deliver: $*" >&2; exit 1; }
 
@@ -156,6 +162,9 @@ stamp_full() { [ -e "$common/sf-tested/$(git rev-parse "$branch")" ]; }
 stamp_refuse() { die "$branch (commit $(git rev-parse --short "$branch")) has no test stamp: run scripts/test-all.sh in ${wt:-its worktree}, then rerun"; }
 if [ -n "$branch" ] && ! git merge-base --is-ancestor "$branch" "$line"; then
     stamp_ok || stamp_refuse
+    avail="$(sf_avail_kb "$main")"
+    [ "$avail" -ge "$SF_DISK_MERGE_FLOOR_KB" ] \
+        || die "only $((avail / 1024 / 1024)) GB free, below the merge floor of $((SF_DISK_MERGE_FLOOR_KB / 1024 / 1024)) GB: free space first (scripts/chantier.sh --release <n>, scripts/template-target.sh prune); nothing merged"
     if [ -n "$(git diff --name-only "$(git merge-base "$line" "$branch")" "$branch" -- "${SHOT_PATHS[@]}")" ]; then
         [ -n "$wt" ] || die "$branch changes the interface and has no worktree to regenerate the manual screenshots in"
         echo "deliver: regenerating the manual screenshots" >&2

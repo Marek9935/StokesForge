@@ -11,6 +11,13 @@
 # clean (untracked files included) when the run started and HEAD did not move during it;
 # otherwise a notice is printed and nothing is written. Stamps older than 30 days are pruned.
 #
+# TRIM (#648). Right after a FULL stamp (never a short, doc-only or red run) it lists the tests with a
+# no-op `cargo nextest run --workspace --no-run --cargo-message-format json` (class small) and runs
+# `scripts/template-target.sh trim <this worktree> <log>`, which deletes the test binaries that listing
+# no longer names, and empties debug/incremental (1 to 6 GB; the next rebuild of the app takes about
+# 20 s more, once). SF_NO_TRIM=1 skips. It then removes the merged temporary worktrees of its package
+# (`template-target.sh tmp-clean <n>`). A failure prints one line and never changes the exit code.
+#
 # SHORT RUN (#619). When every file changed since a commit that passed the FULL run (a stamp
 # `<sha>`, any ancestor of HEAD) is documentation, only the checks that read documentation run:
 # fmt, French guard, license supplements, stokesforge-arch-guard, the guards of stokesforge-app
@@ -113,4 +120,27 @@ else
         echo "test-all: stamp written for $start_head"
     fi
     find "$stamps" -type f -mtime +30 -delete
+    # #648: after a FULL green run, free the stale test binaries of this worktree's target. Never on a
+    # short or red run, never fatal (a failure prints one line, the exit code stays that of the tests).
+    if [ "$short" != 1 ] && [ -z "${SF_NO_TRIM:-}" ]; then
+        trim_log="$(mktemp "${TMPDIR:-/tmp}/sf-trim.XXXXXX")" || trim_log=""
+        if [ -n "$trim_log" ]; then
+            if cargo nextest --version > /dev/null 2>&1; then
+                list_cmd=(cargo nextest run --workspace --no-run --cargo-message-format json)
+            else
+                list_cmd=(cargo test --workspace --no-run --message-format json)
+            fi
+            if SF_CARGO_QUEUE_CLASS=small "${list_cmd[@]}" > "$trim_log" 2> /dev/null; then
+                scripts/template-target.sh trim "$PWD" "$trim_log" --incremental || echo "test-all: trim failed (ignored)" >&2
+            else
+                echo "test-all: trim skipped: the no-op test listing failed" >&2
+            fi
+            rm -f "$trim_log"
+        fi
+    fi
+    # Its temporary worktrees (tmp/<n>-*) already merged into this package's branch go too.
+    pkg="$(git symbolic-ref --short -q HEAD 2> /dev/null | sed -n 's#^feature/\([0-9][0-9]*\)-.*#\1#p')"
+    if [ -n "$pkg" ] && [ -z "${SF_NO_TRIM:-}" ]; then
+        scripts/template-target.sh tmp-clean "$pkg" || echo "test-all: tmp-clean failed (ignored)" >&2
+    fi
 fi

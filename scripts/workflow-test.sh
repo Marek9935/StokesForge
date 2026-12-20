@@ -382,7 +382,7 @@ git branch -q -D feature/40-x feature/41-x feature/42-x feature/43-x feature/30d
 # the final `suivi check` because the sandbox records would be flagged there.
 (
     sb="$tmp/dsb"
-    export SF_SUIVI_DIR="$sb/_stokesforge/.suivi" SF_DELIVER_DELAYS="0 0 0 0"
+    export SF_SUIVI_DIR="$sb/_stokesforge/.suivi" SF_DELIVER_DELAYS="0 0 0 0" SF_DF_AVAIL_KB=999999999     # #648: room unless a case lowers it
     export SF_TEMPLATE_REFRESH="echo refresh >> '$tmp/refresh.log'"     # #523: the detached refresh, replaced by a log line
     sbsuivi() { python3 -I "$here/suivi.py" "$@"; }
     dsb() {   # a fresh sandbox: main + remote, feature/7-x with one commit, one entry to try
@@ -441,6 +441,15 @@ git branch -q -D feature/40-x feature/41-x feature/42-x feature/43-x feature/30d
     DMSG="$sb/msg2" deliver || fail "follow-up delivery: $(cat "$sb/out")"
     eq "$(entry_field 7-1 commit)" "$m" "follow-up kept the old commit"
     eq "$(remote_head)" "$(main_head)" "follow-up pushed"
+
+    # #648: below the merge floor (20 GB) the merge is refused before main is touched; above it (but under the
+    # 40 GB floor of ordinary builds) it goes through.
+    dsb
+    base="$(main_head)"
+    if SF_DF_AVAIL_KB=$((10 * 1024 * 1024)) deliver; then fail "deliver below the merge floor: accepted: $(cat "$sb/out")"; fi
+    grep -q 'merge floor' "$sb/out" || fail "deliver below the merge floor: message: $(cat "$sb/out")"
+    untouched "disk floor" "$base"
+    SF_DF_AVAIL_KB=$((30 * 1024 * 1024)) deliver || fail "deliver between the merge floor and the floor: $(cat "$sb/out")"
 
     # #563: a pushed branch (the save of a paused package) is deleted from origin after the merge; other
     # branches (a sibling, another issue) stay; no tag goes with it even with push.followTags.
@@ -1475,9 +1484,12 @@ low test -p stokesforge-app --release --lib --no-run --message-format json" "tem
     mkdir -p "$sb/wt2/target"; echo mine > "$sb/wt2/target/planted"
     tt copy "$sb/wt2" > "$sb/out" 2>&1 || fail "copy onto an existing target: $(cat "$sb/out")"
     eq "$(ls -A "$sb/wt2/target")" planted "copy onto an existing target changed it"
-    # Free space: less than 50 GB would remain.
+    # Free space: below the floor (40 GB).
     mkdir -p "$sb/wt3"; SF_DF_AVAIL_KB=1000 tt copy "$sb/wt3" > "$sb/out" 2>&1 || fail "copy low space: $(cat "$sb/out")"
-    [ ! -e "$sb/wt3/target" ] && grep -q 'would stay free' "$sb/out" || fail "copy low space: $(cat "$sb/out")"
+    [ ! -e "$sb/wt3/target" ] && grep -q 'below the floor of 40 GB' "$sb/out" || fail "copy low space: $(cat "$sb/out")"
+    # #648: above the floor the copy is made whatever the size of the template (it is a reflink).
+    mkdir -p "$sb/wt3b"; SF_DF_AVAIL_KB=$((41 * 1024 * 1024)) tt copy "$sb/wt3b" > "$sb/out" 2>&1 || fail "copy above the floor: $(cat "$sb/out")"
+    [ -d "$sb/wt3b/target" ] || fail "copy above the floor: $(cat "$sb/out")"
     # A refresh runs (lock held exclusive, state marker). holder <state> <hold_s>: hold the lock, then release
     # when the gate is fed (hold_s empty) or after hold_s seconds (timeout on the gate read, no sleep).
     holder() {
@@ -1591,6 +1603,67 @@ JSON
         [ -f "$w/$k/target/release/r" ] && [ -f "$w/$k/target/debug/incremental/i" ] || fail "prune touched $k"
     done
     grep -q 'kept feature34' "$sb/out" || fail "prune: the busy worktree is not reported: $(cat "$sb/out")"
+    # #648 trim: stale test-binary units of debug/build/<pkg>/<hash>, judged by a cargo JSON log.
+    tw="$sb/trimwt"; rm -rf "$tw"; tb="$tw/target/debug/build"
+    unit() { mkdir -p "$1/fingerprint" "$1/out"; : > "$1/fingerprint/f"; }
+    mkexe() { printf '#!/bin/sh\n' > "$1"; chmod +x "$1"; }
+    H1=1111111111111111; H2=2222222222222222; H3=3333333333333333; H4=4444444444444444; H5=5555555555555555; H6=6666666666666666; H7=7777777777777777
+    unit "$tb/foo/$H1"; mkexe "$tb/foo/$H1/out/foo-$H1"                                  # listed test
+    unit "$tb/foo/$H2"; mkexe "$tb/foo/$H2/out/foo-$H2"; : > "$tb/foo/$H2/out/foo-$H2.d"  # stale test
+    unit "$tb/foo/$H3"; mkexe "$tb/foo/$H3/out/foo_bin"; ln "$tb/foo/$H3/out/foo_bin" "$tw/target/debug/foo-bin"   # bin, uplifted
+    unit "$tb/foo/$H4"; mkexe "$tb/foo/$H4/out/build_script_build"
+    unit "$tb/foo/$H5"; : > "$tb/foo/$H5/out/libfoo-$H5.rlib"; : > "$tb/foo/$H5/out/libfoo-$H5.rmeta"
+    unit "$tw/target/release/build/foo/$H6"; mkexe "$tw/target/release/build/foo/$H6/out/foo-$H6"
+    unit "$tb/baz/$H7"; mkexe "$tb/baz/$H7/out/baz-$H7"                                   # package not in the log
+    mkdir -p "$tw/target/debug/incremental"; : > "$tw/target/debug/incremental/i"
+    printf '{"reason":"compiler-artifact","filenames":["%s"],"executable":"%s"}\n{"reason":"compiler-artifact","filenames":["%s"],"executable":"%s"}\nnot json\n' \
+        "$tb/foo/$H1/out/foo-$H1" "$tb/foo/$H1/out/foo-$H1" "$tw/target/debug/foo-bin" "$tw/target/debug/foo-bin" > "$sb/trim.json"
+    tt trim "$tw" "$sb/trim.json" > "$sb/out" 2>&1 || fail "trim: $(cat "$sb/out")"
+    [ ! -e "$tb/foo/$H2" ] || fail "trim: the stale test unit stayed (whole unit)"
+    [ -e "$tb/foo/$H1/out/foo-$H1" ] || fail "trim deleted a listed test unit"
+    [ -e "$tb/foo/$H3/out/foo_bin" ] || fail "trim deleted a bin unit shared with the uplifted bin"
+    [ -e "$tb/foo/$H4/out/build_script_build" ] || fail "trim deleted a build-script unit"
+    [ -e "$tb/foo/$H5/out/libfoo-$H5.rlib" ] && [ -e "$tw/target/release/build/foo/$H6/out/foo-$H6" ] || fail "trim deleted a library unit or release/"
+    [ -e "$tb/baz/$H7/out/baz-$H7" ] || fail "trim touched a package absent from the log"
+    [ -e "$tw/target/debug/incremental/i" ] || fail "trim without --incremental touched incremental"
+    grep -q 'freed on the volume' "$sb/out" || fail "trim: no freed line: $(cat "$sb/out")"
+    tt trim "$tw" "$sb/trim.json" --incremental > "$sb/out" 2>&1 || fail "trim --incremental: $(cat "$sb/out")"
+    [ ! -e "$tw/target/debug/incremental" ] || fail "trim --incremental left incremental"
+    # Bins (no -<hash>): the two newest units of a name stay, the older ones go; hashed tests are not grouped.
+    HA=aaaaaaaaaaaaaaaa; HB=bbbbbbbbbbbbbbbb; HC=cccccccccccccccc
+    for pk in qux quy quz; do unit "$tb/$pk/$HA"; : > "$tb/$pk/$HA/out/lib$pk-$HA.rlib"; done
+    for h in $H1 $H2; do unit "$tb/qux/$h"; mkexe "$tb/qux/$h/out/qux_bin"; done
+    for h in $H1 $H2 $H3; do unit "$tb/quy/$h"; mkexe "$tb/quy/$h/out/quy_bin"; done
+    touch -d '2026-01-01' "$tb/quy/$H1/out/quy_bin"; touch -d '2026-02-01' "$tb/quy/$H2/out/quy_bin"; touch -d '2026-03-01' "$tb/quy/$H3/out/quy_bin"
+    for h in $H1 $H2; do unit "$tb/quz/$h"; mkexe "$tb/quz/$h/out/quz-$h"; done
+    printf '{"reason":"compiler-artifact","filenames":["%s","%s","%s"]}\n' "$tb/qux/$HA/out/libqux-$HA.rlib" "$tb/quy/$HA/out/libquy-$HA.rlib" "$tb/quz/$HA/out/libquz-$HA.rlib" > "$sb/trim2.json"
+    tt trim "$tw" "$sb/trim2.json" > "$sb/out" 2>&1 || fail "trim bins: $(cat "$sb/out")"
+    [ -e "$tb/qux/$H1" ] && [ -e "$tb/qux/$H2" ] || fail "trim: two unlinked bin units of a name must both stay"
+    [ ! -e "$tb/quy/$H1" ] && [ -e "$tb/quy/$H2" ] && [ -e "$tb/quy/$H3" ] || fail "trim: of three bin units only the oldest goes"
+    [ ! -e "$tb/quz/$H1" ] && [ ! -e "$tb/quz/$H2" ] || fail "trim: hashed test units must not be grouped"
+    # A held build lock: nothing deleted, one kept line.
+    HE=eeeeeeeeeeeeeeee; unit "$tb/foo/$HE"; mkexe "$tb/foo/$HE/out/foo-$HE"
+    : > "$tw/target/debug/.cargo-build-lock"; rm -f "$sb/held6"
+    flock -x "$tw/target/debug/.cargo-build-lock" bash -c "echo held > '$sb/held6'; cat '$sb/gate' > /dev/null" &
+    bg=$!
+    "$here/wait-for.sh" "$sb/held6" held 30 > /dev/null || fail "trim lock holder never started"
+    tt trim "$tw" "$sb/trim.json" > "$sb/out" 2>&1 || fail "trim with a lock: $(cat "$sb/out")"
+    echo go > "$sb/gate"; wait "$bg"
+    [ -e "$tb/foo/$HE" ] || fail "trim deleted while a build runs"
+    eq "$(grep -c 'kept trimwt: build running' "$sb/out")" 1 "trim: the busy worktree is reported once"
+    # A log without any artifact: nothing deleted, non-zero exit.
+    printf 'not json\n{"reason":"build-finished"}\n' > "$sb/empty.json"
+    set +e; tt trim "$tw" "$sb/empty.json" > "$sb/out" 2>&1; rc=$?; set -e
+    [ "$rc" != 0 ] && [ -e "$tb/foo/$HE" ] && [ -e "$tb/foo/$H1" ] || fail "trim with an empty log: rc=$rc"
+    # Full sweep in the unit layout: the listed unit stays, an unlisted hash dir of the same package goes.
+    sw="$sb/sweepwt/target"; rm -rf "$sb/sweepwt"; mkdir -p "$sw/debug/deps"
+    unit "$sw/debug/build/foo/$H1"; : > "$sw/debug/build/foo/$H1/out/libfoo-$H1.rlib"
+    unit "$sw/debug/build/foo/$H2"; : > "$sw/debug/build/foo/$H2/out/libfoo-$H2.rlib"
+    unit "$sw/debug/build/gone/$H3"; : > "$sw/debug/build/gone/$H3/out/x"
+    printf '{"reason":"compiler-artifact","filenames":["%s"]}\n' "$sw/debug/build/foo/$H1/out/libfoo-$H1.rlib" > "$sb/sweep.json"
+    python3 -I "$here/template-sweep.py" "$sw" "$sb/sweep.json" > "$sb/out" 2>&1 || fail "sweep: $(cat "$sb/out")"
+    [ -e "$sw/debug/build/foo/$H1/out/libfoo-$H1.rlib" ] || fail "sweep deleted the listed unit"
+    [ ! -e "$sw/debug/build/foo/$H2" ] && [ ! -e "$sw/debug/build/gone" ] || fail "sweep kept an unlisted unit of a kept package"
     # 6: the weekly sweep removes the leftover of a paused worktree; a locked one is kept.
     mkdir -p "$w/feature31/.target-copying" "$w/feature32/.target-copying"; rm -f "$sb/held5"
     flock -x "$w/feature32/.target-copying" bash -c "echo held > '$sb/held5'; cat '$sb/gate' > /dev/null" &
@@ -1605,6 +1678,22 @@ JSON
     grep -q "copy running: .*feature32" "$sb/out2" || fail "status: running copy not shown: $(cat "$sb/out2")"
     rm -rf "$w/feature32/.target-copying"
     unset bg
+    # tmp-clean (#648): a clean tmp/<n>-* worktree merged into feature/<n>-* goes whole (worktree + branch);
+    # a dirty one, an unmerged one, one without a feature branch and a feature worktree stay.
+    tw0="$sb/_stokesforge"; cd "$sb/StokesForge"
+    for b in 5-a 5-dirty 6-b 7-c 8-d; do git worktree add -q -b "tmp/$b" "$tw0/tmp-$b" main; done
+    git worktree add -q -b feature/9-z "$tw0/feature9" main
+    echo b > "$tw0/tmp-6-b/b"; git -C "$tw0/tmp-6-b" add b; git -C "$tw0/tmp-6-b" commit -q -m b     # tmp/6 is ahead of its feature
+    echo d > "$tw0/tmp-5-dirty/dirt"                                                                    # untracked: dirty
+    for n in 5 6 8; do git branch "feature/$n-x" main; done
+    git checkout -q feature/5-x; echo f5 > f5; git add f5; git commit -q -m f5; git checkout -q main
+    tt tmp-clean 5 > "$sb/out" 2>&1 || fail "tmp-clean 5: $(cat "$sb/out")"
+    [ ! -e "$tw0/tmp-5-a" ] && ! git rev-parse -q --verify refs/heads/tmp/5-a > /dev/null || fail "tmp-clean kept a merged clean tmp worktree: $(cat "$sb/out")"
+    [ -d "$tw0/tmp-5-dirty" ] && grep -q 'kept .*tmp-5-dirty' "$sb/out" || fail "tmp-clean removed a dirty worktree: $(cat "$sb/out")"
+    [ -d "$tw0/tmp-6-b" ] && [ -d "$tw0/tmp-7-c" ] && [ -d "$tw0/tmp-8-d" ] && [ -d "$tw0/feature9" ] || fail "tmp-clean touched another package or a feature worktree"
+    SF_TEMPLATE_STATUS_JSON="$sb/status.json" tt weekly > "$sb/out" 2>&1 || fail "weekly tmp-clean: $(cat "$sb/out")"
+    [ ! -e "$tw0/tmp-8-d" ] && ! git rev-parse -q --verify refs/heads/tmp/8-d > /dev/null || fail "weekly kept a merged tmp worktree: $(cat "$sb/out")"
+    [ -d "$tw0/tmp-6-b" ] && [ -d "$tw0/tmp-7-c" ] && [ -d "$tw0/feature9" ] || fail "weekly removed an unmerged tmp worktree, one without a feature branch, or a feature worktree"
 )
 
 # No inconsistency left (duplicate colour, record without worktree, worktree without record).
@@ -1628,7 +1717,7 @@ cat > "$fc/cargo" <<'EOF'
 echo "$*" >> "$FAKE_LOG"
 case "$1 $2" in
     "nextest --version") [ "${FAKE_NEXTEST:-1}" = 1 ] || exit 1 ;;
-    "nextest run") [ "${FAKE_RED:-}" != nextest ] || exit 1 ;;
+    "nextest run") [[ " $* " == *" --no-run "* ]] && echo "${SF_CARGO_QUEUE_CLASS:-none}" >> "$FAKE_LOG.class"; [ "${FAKE_RED:-}" != nextest ] || exit 1 ;;
     "fmt --all") [ "${FAKE_RED:-}" != fmt ] || exit 1 ;;
     "test --workspace") [ "${FAKE_RED:-}" != doc ] || { [[ " $* " == *" --doc "* ]] && exit 1; } ;;
 esac
@@ -1643,7 +1732,10 @@ printf 'import os, sys\nsys.exit(1 if os.environ.get("FAKE_RED") == "french" els
 printf '#!/usr/bin/env bash\nexport STOKESFORGE_REQUIRE_PYTHON=1\n' > "$tas/scripts/python-env.sh"
 git init -q -b main "$tas"; git -C "$tas" config user.name t; git -C "$tas" config user.email t@t
 git -C "$tas" add scripts; git -C "$tas" commit -q -m init
-ta() { : > "$tmp/fake.log"; PATH="$fc:$PATH" FAKE_LOG="$tmp/fake.log" "$tas/scripts/test-all.sh" "$@" > /dev/null 2>&1; }
+# #648: a stub template-target.sh logs its calls; the cases below run with SF_NO_TRIM=1 unless they test the trim.
+printf '#!/usr/bin/env bash\necho "$*" >> "$TRIM_LOG"\n[ -z "${TRIM_FAIL:-}" ] || exit 1\n' > "$tas/scripts/template-target.sh"; chmod +x "$tas/scripts/template-target.sh"
+git -C "$tas" add scripts; git -C "$tas" commit -q -m stub
+ta() { : > "$tmp/fake.log"; rm -f "$tmp/fake.log.class"; PATH="$fc:$PATH" FAKE_LOG="$tmp/fake.log" TRIM_LOG="$tmp/trim.log" SF_NO_TRIM="${SF_NO_TRIM-1}" "$tas/scripts/test-all.sh" "$@" > /dev/null 2>&1; }
 ta || fail "test-all: nextest present, exit code"
 eq "$(grep -v -- '--version' "$tmp/fake.log")" "fmt --all -- --check
 nextest run --workspace --no-fail-fast
@@ -1658,6 +1750,24 @@ set +e; FAKE_RED=doc ta; rc=$?; set -e
 set +e; ta some_filter; rc=$?; set -e
 [ "$rc" -ne 0 ] || fail "test-all: an argument must be refused"
 eq "$(grep -c . "$tmp/fake.log")" 0 "test-all: a refused argument runs no cargo"
+
+# #648: after a FULL stamp, a no-op listing in class small, then `template-target.sh trim <worktree> <log>`, then tmp-clean
+# of the package of the branch; never after a short, red or unstamped run; SF_NO_TRIM=1 skips; a failing trim keeps exit 0.
+: > "$tmp/trim.log"; rm -rf "$tas/.git/sf-tested"; git -C "$tas" checkout -q -b feature/48-x
+SF_NO_TRIM= ta || fail "test-all: trim run, exit code"
+grep -q 'nextest run --workspace --no-run --cargo-message-format json' "$tmp/fake.log" || fail "test-all: no no-op listing: $(cat "$tmp/fake.log")"
+eq "$(cat "$tmp/fake.log.class")" small "test-all: the listing runs in the class small"
+eq "$(sed 's#^trim [^ ]*/#trim #; s# [^ ]* --incremental$# --incremental#' "$tmp/trim.log" | head -1)" "trim tasb --incremental" "test-all: trim call (debug/incremental emptied too)"
+eq "$(sed -n 2p "$tmp/trim.log")" "tmp-clean 48" "test-all: tmp-clean of the package"
+: > "$tmp/trim.log"; rm -rf "$tas/.git/sf-tested"
+SF_NO_TRIM=1 ta || fail "test-all: SF_NO_TRIM"
+eq "$(grep -c . "$tmp/trim.log")" 0 "test-all: SF_NO_TRIM still trimmed"
+set +e; SF_NO_TRIM= FAKE_RED=nextest ta; set -e
+eq "$(grep -c . "$tmp/trim.log")" 0 "test-all: a red run trimmed"
+: > "$tmp/trim.log"; rm -rf "$tas/.git/sf-tested"
+SF_NO_TRIM= TRIM_FAIL=1 ta || fail "test-all: a failing trim changed the exit code"
+[ -e "$tas/.git/sf-tested/$(git -C "$tas" rev-parse HEAD)" ] || fail "test-all: a failing trim lost the stamp"
+git -C "$tas" checkout -q main; git -C "$tas" branch -q -D feature/48-x
 
 # The stamp (#515): written for HEAD after a green run on a clean tree, in the common dir.
 tstamp="$tas/.git/sf-tested/$(git -C "$tas" rev-parse HEAD)"
