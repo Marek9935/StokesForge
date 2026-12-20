@@ -169,30 +169,25 @@ fn the_window_starts_with_one_empty_row_and_waits_for_the_references() {
     assert!(b.state.tree().calculations().is_empty());
     assert_eq!(
         b.state.dialog_error(),
-        Some("Fill every reference, or remove the empty ones")
+        Some("Choose at least one reference")
     );
 }
 
+/// An empty row among filled ones does not block: Create leaves it out (trial
+/// 644-2). Witness: `issues` back to "any empty row" refuses the Create.
 #[test]
-fn one_empty_row_among_filled_ones_is_still_missing_a_reference() {
+fn an_empty_row_among_filled_ones_is_left_out_at_create() {
     let dir = tempfile::tempdir().unwrap();
     let mut b = bench(dir.path());
     open(&mut b);
     fill(&mut b, 2);
-    assert!(!form(&b).issues().contains(&Issue::NeedsReferences));
     b.state.analysis_form_mut().unwrap().add_reference_row();
-    assert!(form(&b).issues().contains(&Issue::NeedsReferences));
-    // The preview refuses too: nothing is computed with a hole.
-    assert!(form(&b).preview(b.state.tree()).is_err());
-    // An empty row removed: ready again.
-    let last = form(&b).references.len() - 1;
-    assert!(b
-        .state
-        .analysis_form_mut()
-        .unwrap()
-        .remove_reference_row(last));
+    assert_eq!(form(&b).references.len(), 3);
     assert!(!form(&b).issues().contains(&Issue::NeedsReferences));
     assert!(form(&b).preview(b.state.tree()).is_ok());
+    b.state.dispatch(Action::ApplyAnalysis);
+    let calc = b.state.tree().calculation(only_calculation(&b)).unwrap();
+    assert_eq!(calc.references.len(), 2, "the empty row is left out");
 }
 
 #[test]

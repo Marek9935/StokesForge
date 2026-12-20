@@ -632,7 +632,8 @@ pub enum Issue {
     NeedsReference,
     /// A deconvolution awaits an instrument response.
     NeedsResponse,
-    /// A linear combination awaits its references: none, or an empty row (#644).
+    /// A linear combination awaits its references: no row filled (#644). An empty
+    /// row among filled ones is left out at Create (trial 644-2).
     NeedsReferences,
     /// Not enough points placed.
     NeedsPoints { needed: usize, have: usize },
@@ -881,7 +882,8 @@ impl AnalysisForm {
     }
 
     /// The references the calculation reads, in row order; empty for a family
-    /// without references. An empty row is left out (it is an [`Issue`]).
+    /// without references. An empty row is left out: it is dropped at Create
+    /// rather than blocking it (#644, trial 644-2).
     pub fn reference_refs(&self) -> Vec<AuxRef> {
         if self.needs_references() {
             self.references.iter().flatten().cloned().collect()
@@ -952,7 +954,7 @@ impl AnalysisForm {
                 Issue::NeedsResponse
             });
         }
-        if self.needs_references() && self.references.iter().any(Option::is_none) {
+        if self.needs_references() && self.references.iter().all(Option::is_none) {
             issues.push(Issue::NeedsReferences);
         }
         issues.extend(self.setup_issues());

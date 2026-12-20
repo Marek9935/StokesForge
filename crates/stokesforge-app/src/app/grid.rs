@@ -774,7 +774,7 @@ fn column_letter_widget(
         ui.painter().rect_filled(
             rect,
             0.0,
-            gutter_fill_in(state, is_column_selected, touched),
+            column_gutter_fill(state, column, is_column_selected, touched),
         );
         header_row_separator(ui, rect);
         // The whole row width selects the column — not only the letter —, dragging or
@@ -1483,27 +1483,30 @@ fn gutter_fill(selected: bool, touched: bool) -> egui::Color32 {
     }
 }
 
-/// [`gutter_fill`] in the pick mode's colour while a column is picked (#630):
-/// the picked column is painted like a selected one, the same three levels,
-/// in [`crate::theme::pick_mode_color`] instead of the accent.
-fn gutter_fill_in(state: &AppState, selected: bool, touched: bool) -> egui::Color32 {
-    if !state.picking() {
-        return gutter_fill(selected, touched);
-    }
-    let pick = crate::theme::pick_mode_color();
-    if selected {
-        pick.gamma_multiply(0.42)
-    } else if touched {
-        pick.gamma_multiply(0.24)
+/// [`gutter_fill`] of a column letter: the column the pick mode selected (#630)
+/// is painted like a selected one, in [`crate::theme::pick_mode_color`] instead
+/// of the accent. Only that column: a selection made before the pick keeps its
+/// own colours (#644, trial 644-1), so do the row and header-row gutters, which
+/// call [`gutter_fill`] directly.
+fn column_gutter_fill(
+    state: &AppState,
+    column: NodeId,
+    selected: bool,
+    touched: bool,
+) -> egui::Color32 {
+    if state.pick_selects(column) {
+        crate::theme::pick_mode_color().gamma_multiply(0.42)
     } else {
-        crate::theme::header_letter_row_fill()
+        gutter_fill(selected, touched)
     }
 }
 
-/// The fill of a selected cell or header field: the selection colour, or the
-/// pick mode's colour while a column is picked (#630), painted the same way.
-fn selection_fill(ui: &egui::Ui, state: &AppState) -> egui::Color32 {
-    let base = if state.picking() {
+/// The fill of a selected cell or header field of `column`: the selection
+/// colour, or the pick mode's colour for the column the pick selected (#630),
+/// painted the same way. A selection made before the pick keeps the selection
+/// colour (#644, trial 644-1).
+fn selection_fill(ui: &egui::Ui, state: &AppState, column: NodeId) -> egui::Color32 {
+    let base = if state.pick_selects(column) {
         crate::theme::pick_mode_color()
     } else {
         ui.visuals().selection.bg_fill
@@ -1649,7 +1652,7 @@ fn header_field_widget(
         let selected = column_selected || state.is_header_field_selected(sheet, column, field);
         if selected {
             ui.painter()
-                .rect_filled(rect, 0.0, selection_fill(ui, state));
+                .rect_filled(rect, 0.0, selection_fill(ui, state, column));
         }
         // The tint goes under the text.
         let issue = (field == HeaderField::Formula)
@@ -1753,7 +1756,7 @@ fn row_number_header_widget(
             let selected = state.is_all_selected(sheet);
             let rect = ui.available_rect_before_wrap();
             ui.painter()
-                .rect_filled(rect, 0.0, gutter_fill_in(state, selected, false));
+                .rect_filled(rect, 0.0, gutter_fill(selected, false));
             header_row_separator(ui, rect);
             let id = ui.id().with("stokesforge_select_all");
             let response = super::cursors::clickable(
@@ -1925,7 +1928,7 @@ fn header_row_label_widget(
         let selected = state.is_header_row_selected(sheet, field);
         let rect = ui.available_rect_before_wrap();
         ui.painter()
-            .rect_filled(rect, 0.0, gutter_fill_in(state, selected, false));
+            .rect_filled(rect, 0.0, gutter_fill(selected, false));
         header_row_separator(ui, rect);
         let id = ui.id().with(("stokesforge_header_row_label", field as u8));
         let response = ui.interact(rect, id, egui::Sense::click_and_drag());
@@ -3683,7 +3686,7 @@ fn row_number_widget(
     let touched = state.row_touched_by_selection(sheet, row);
     let rect = ui.available_rect_before_wrap();
     ui.painter()
-        .rect_filled(rect, 0.0, gutter_fill_in(state, selected, touched));
+        .rect_filled(rect, 0.0, gutter_fill(selected, touched));
     let id = ui.id().with(("stokesforge_row_number", row));
     let response = super::cursors::clickable(ui.interact(rect, id, egui::Sense::click_and_drag()));
     ui.put(
@@ -3931,7 +3934,7 @@ fn display_cell_widget(
     let response = ui.interact(rect, ui.id().with("cell"), egui::Sense::click_and_drag());
     if selected {
         ui.painter()
-            .rect_filled(rect, 0.0, selection_fill(ui, state));
+            .rect_filled(rect, 0.0, selection_fill(ui, state, column));
     }
     // `.truncate()` rather than the default line wrapping of a `Label`: a value
     // too wide for its column is cut on the right (with a slight fade), never sent
@@ -9503,6 +9506,63 @@ mod tests {
             fills(&bench).len(),
             fills(&normal).len(),
             "no shape of its own"
+        );
+    }
+
+    /// A selection made before the pick (the analysed column, selected to open
+    /// the analysis) keeps the accent while picking: only the column the pick
+    /// selects takes the pick colour (#644, trial 644-1). Witness: `selection_fill`
+    /// or `column_gutter_fill` switching on `picking()` instead of `pick_selects`
+    /// paints the earlier selection in the pick colour.
+    #[test]
+    fn while_picking_an_earlier_selection_keeps_the_accent() {
+        let mut bench = Bench::new();
+        bench.click_on(&letter_of(&bench, "A"));
+        bench.image(Vec::new());
+        let accent = bench
+            .context
+            .global_style()
+            .visuals
+            .selection
+            .bg_fill
+            .linear_multiply(0.35);
+        let count_of = |bench: &Bench, color: egui::Color32| {
+            bench
+                .last_frame
+                .as_ref()
+                .unwrap()
+                .shapes
+                .iter()
+                .filter(|painted| matches!(&painted.shape, egui::Shape::Rect(rect) if rect.fill == color))
+                .count()
+        };
+        let selected_cells = count_of(&bench, accent);
+        assert!(selected_cells > 0, "column A is selected");
+        bench.state.dispatch(Action::OpenAnalysis {
+            preset: stokesforge_app_state::analysis::Preset::Correct,
+            sheet: bench.sheet,
+            columns: vec![bench.columns[0]],
+        });
+        bench.state.dispatch(Action::StartAuxPick);
+        assert!(bench.state.picking());
+        bench.image(Vec::new());
+        bench.image(Vec::new());
+        let pick_fill = theme::pick_mode_color().linear_multiply(0.35);
+        let pick_letter = theme::pick_mode_color().gamma_multiply(0.42);
+        assert_eq!(count_of(&bench, pick_fill), 0, "nothing picked yet");
+        assert_eq!(
+            count_of(&bench, pick_letter),
+            0,
+            "no letter in the pick colour"
+        );
+        assert_eq!(
+            count_of(&bench, accent),
+            selected_cells,
+            "A keeps the accent"
+        );
+        assert_eq!(
+            count_of(&bench, theme::header_letter_row_selected_fill()),
+            1
         );
     }
 

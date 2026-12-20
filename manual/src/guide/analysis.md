@@ -375,7 +375,7 @@ Set the **Response shift** if the response and the signal are offset. The output
 **Linear Combination Fit** fits a measured curve as a weighted sum of reference curves you measured separately, `w1·S1 + w2·S2 + …`, and finds the weights. It is used, for example, to say how much of each pure component a mixture spectrum holds.
 
 1. Choose **Analysis ▸ Peaks and Deconvolution ▸ Linear Combination Fit…**.
-2. Fill the **Reference 1** row with the column of the first reference: choose it in the list of the workbook, type its path (`[Book2]Sheet1!B`), or use **Pick in Workbook** (see [Picking a column in a workbook](#picking-a-column-in-a-workbook)). Press **+ Add Reference** for another row, which takes the focus; the <img class="icon" src="../images/icons/trash.danger.svg" alt=""> button removes a row. A fit takes 1 to 8 references (one reference fits a single scale factor); **+ Add Reference** is greyed out beyond 8.
+2. Fill the **Reference 1** row with the column of the first reference: choose it in the list of the workbook, type its path (`[Book2]Sheet1!B`), or use **Pick in Workbook** (see [Picking a column in a workbook](#picking-a-column-in-a-workbook)). Press **+ Add Reference** for another row, which takes the focus; the <img class="icon" src="../images/icons/trash.danger.svg" alt=""> button removes a row. A fit takes 1 to 8 references (one reference fits a single scale factor); **+ Add Reference** is greyed out beyond 8. A row left empty is ignored when you press **Create**.
 3. Check **Non-negative weights** to keep every weight at 0 or above.
 4. Optionally set a **Range** to fit only an X range, and **Weight by the error column** when the series has one.
 5. Press **Create**.
