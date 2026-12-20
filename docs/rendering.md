@@ -718,7 +718,15 @@ left, **without a title**, through Plotters' secondary axes. An overlaid
 layer of the cell that occupies this side wins (`CellPlan::mirror_top` /
 `mirror_right`). `AxisSpec::tick_labels` false keeps the line and the tick marks without
 the numbers (empty formatter); the tick area of a mirror without labels
-is only `BARE_LABEL_AREA`. Test: `stokesforge-render-svg/tests/mirrors.rs`.
+is only `BARE_LABEL_AREA`, and only when the mirror draws marks outside the
+frame (`ticks` or `minor_ticks`, direction not `In`; `CellPlan::top_marks` /
+`right_marks`). A mirror with no marks or inward marks reserves no band, so a
+closed frame has the plot area of an open one (test
+`figure_layout.rs::a_mirror_reserves_its_band_only_for_tick_marks_outside_the_frame`). Plotters draws a
+secondary axis line only inside a label area that exists, so the drawn mirror
+with no band takes a one-unit area paid back by the margin (`top_hair` /
+`right_hair` in `draw_panel`'s builder): the plot area does not move and the
+line stays (`mirrors.rs::a_bare_stroke_keeps_the_line_without_tick_marks_or_numbers`). Test: `stokesforge-render-svg/tests/mirrors.rs`.
 The Light and Dark themes (#649) are a closed frame whose mirrors have no
 tick marks either (`ticks` and `minor_ticks` false): plain lines. A series
 attached to the right axis makes that axis real: `PanelSpec::set_series_axis`

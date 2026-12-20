@@ -101,6 +101,9 @@ pub const X_LABEL_AREA: u32 = 52;
 /// Width reserved for the ticks and the title of a vertical axis.
 pub const Y_LABEL_AREA: u32 = 64;
 /// Tick area of a mirror axis without labels (#176): the tick marks alone.
+/// Reserved only when the mirror draws marks outside the frame (ticks or
+/// minor ticks, direction not `In`); a mirror with no marks, or only inward
+/// ones (the closed frame of the Light and Dark themes, #649), needs no band.
 pub const BARE_LABEL_AREA: u32 = 12;
 /// Depth of the tick marks and tick labels of the bottom axis inside its
 /// area; the rest is the title zone. A colour bar under a frame whose axis
@@ -2824,6 +2827,10 @@ struct CellPlan {
     right_mirror: bool,
     top_labels: bool,
     right_labels: bool,
+    /// A mirror of the cell draws tick marks outside the frame: only then
+    /// does a mirror without labels reserve `BARE_LABEL_AREA`.
+    top_marks: bool,
+    right_marks: bool,
     /// A series is attached to the right axis: it is a real axis.
     right_data: bool,
     /// Bands a colour bar of the cell asks under / right of the frame, past
@@ -3008,11 +3015,13 @@ impl CellPlan {
                     self.top_mirror = true;
                     self.top = true;
                     self.top_labels |= spec.top.tick_labels;
+                    self.top_marks |= marks_outside(&spec.top);
                 }
                 if spec.mirrors_right() {
                     self.right_mirror = true;
                     self.right = true;
                     self.right_labels |= spec.right.tick_labels;
+                    self.right_marks |= marks_outside(&spec.right);
                 }
                 self.bottom |= spec.bottom.visible;
                 self.left |= spec.left.visible;
@@ -3026,6 +3035,11 @@ impl CellPlan {
             }
         }
     }
+}
+
+/// The mirror axis draws tick marks outside the frame.
+fn marks_outside(axis: &AxisSpec) -> bool {
+    (axis.ticks || axis.minor_ticks) && axis.tick_direction != TickDirection::In
 }
 
 impl CellPlan {
@@ -3086,8 +3100,10 @@ impl CellPlan {
             self.top_unit().saturating_mul(self.top_levels.max(1))
         } else if self.top_labels {
             self.top_unit()
-        } else {
+        } else if self.top_marks {
             BARE_LABEL_AREA
+        } else {
+            0
         }
     }
 
@@ -3098,8 +3114,10 @@ impl CellPlan {
             self.right_unit().saturating_mul(self.right_slots())
         } else if self.right_data || self.right_labels {
             self.right_unit()
-        } else {
+        } else if self.right_marks {
             BARE_LABEL_AREA
+        } else {
+            0
         }
     }
 }
@@ -3316,13 +3334,20 @@ fn draw_panel<DB: DrawingBackend>(
     let y_label_area = area_of(plan.left, plan.left_area(), width);
     let right_label_area = area_of(plan.right, plan.right_wanted(), width);
 
+    // Plotters draws the line of a secondary axis only in a label area that
+    // exists: a mirror with no band (no marks outside, #649) takes a one-unit
+    // area paid back by the margin, so the plot area does not move.
+    let hairline = |mirrored: bool, area: u32| u32::from(mirrored && area == 0);
+    let top_hair = hairline(plan.mirror_top() && plan.top, top_label_area);
+    let right_hair = hairline(plan.mirror_right() && plan.right, right_label_area);
     let mut builder = ChartBuilder::on(&area);
     builder
         .margin(MARGIN)
+        .margin_top(MARGIN - top_hair)
         .x_label_area_size(x_label_area)
-        .top_x_label_area_size(top_label_area)
+        .top_x_label_area_size(top_label_area + top_hair)
         .y_label_area_size(y_label_area)
-        .right_y_label_area_size(right_label_area);
+        .right_y_label_area_size(right_label_area + right_hair);
     // The band of the colour bars of the cell (#499) comes after the axis
     // areas, inside the margin; a bar under an axis without a title climbs
     // into the title zone. In a legacy layout (no stored frames) the band
@@ -3333,7 +3358,7 @@ fn draw_panel<DB: DrawingBackend>(
     );
     builder
         .margin_bottom(MARGIN + plan.bar_bottom - tuck.0)
-        .margin_right(MARGIN + plan.bar_right - tuck.1);
+        .margin_right(MARGIN + plan.bar_right - tuck.1 - right_hair);
     // The length of the axes in pixels (#397), before any range matters: the
     // plot area only depends on the margins and the fixed label bands. The
     // tick count of each axis is chosen once, here, and given to everything
