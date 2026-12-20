@@ -13,6 +13,7 @@ import io
 import json
 import os
 import pty
+import re
 import shutil
 import signal
 import stat
@@ -125,7 +126,7 @@ class Base(unittest.TestCase):
         self.bus_ok = False
         self.addCleanup(self.check_canary)
         self.env = {"PATH": "%s:%s:/usr/bin:/bin" % (self.shimdir, self.fakedir), "HOME": t,
-                    "SF_CARGO_QUEUE_DIR": self.qdir, "SF_CARGO_QUEUE_POLL": "0.05",
+                    "SF_CARGO_QUEUE_DIR": self.qdir, "SF_CARGO_QUEUE_POLL": "0.05", "SF_DF_AVAIL_KB": "999999999",
                     "FAKE_LOG": self.log, "FAKE_SDLOG": self.sdlog, "FAKE_CTLLOG": self.ctllog,
                     "FAKE_BUSLOG": self.buslog, "FAKE_BUSSTATE": self.busstate,
                     "SF_CARGO_QUEUE_SLICE": "sfq-test.slice", "SF_CARGO_QUEUE_POWER_DIR": os.path.join(t, "nopower")}
@@ -817,6 +818,113 @@ class TestPriority(Base):
         self.open_gate("ga")
         self.assertTrue(self.until(lambda: "started after" in self.output(b)), self.output(b))
         self.assertIn("(lane normal)", self.output(b))
+
+
+class TestDiskFloor(Base):
+    """The disk guard (#648): floor, warning, merge floor, merge priority, recheck at the turn."""
+    GB = 1024 * 1024
+
+    def setUp(self):
+        super().setUp()
+        os.makedirs(self.qdir)
+        with open(os.path.join(self.qdir, "mode.json"), "w") as f:
+            json.dump({"selected": "background", "effective": "background"}, f)
+        for k in ("SF_DISK_WARN_KB", "SF_DISK_FLOOR_KB", "SF_DISK_MERGE_FLOOR_KB", "SF_CARGO_QUEUE_MERGE"):
+            self.env.pop(k, None)
+
+    def run_with(self, free_gb, tag="d", extra=None, args=("test",)):
+        env = dict(extra or {}, SF_DF_AVAIL_KB=str(int(free_gb * self.GB)))
+        p = self.start(*args, tag=tag, extra=env)
+        rc = p.wait(10)
+        return rc, self.output(p)
+
+    def test_the_three_defaults_agree_with_the_shell_and_suivi(self):
+        want = {"SF_DISK_WARN_KB": cq.DISK_WARN_KB, "SF_DISK_FLOOR_KB": cq.DISK_FLOOR_KB,
+                "SF_DISK_MERGE_FLOOR_KB": cq.DISK_MERGE_FLOOR_KB}
+        with open(os.path.join(HERE, "workflow-lib.sh")) as f:
+            lib = f.read()
+        with open(os.path.join(HERE, "suivi.py")) as f:
+            sv = f.read()
+        for name, kb in want.items():
+            self.assertRegex(lib, r'%s="\$\{%s:-%d\}"' % (name, name, kb), name + " in workflow-lib.sh")
+            if name != "SF_DISK_MERGE_FLOOR_KB":      # suivi.py has no merge floor
+                m = re.search(r"^%s = (\d+) \* 1024 \* 1024$" % name[3:], sv, re.M)
+                self.assertTrue(m and int(m.group(1)) * self.GB == kb, name + " in suivi.py")
+        self.assertEqual(list(want.values()), [80 * self.GB, 40 * self.GB, 20 * self.GB])
+
+    def test_below_the_floor_is_refused_and_cargo_is_not_run(self):
+        rc, out = self.run_with(30)
+        self.assertNotEqual(rc, 0)
+        self.assertEqual(self.seen("start"), [], "the real cargo ran below the floor")
+        self.assertIn("refused", out)
+        self.assertIn("30.0 GB free", out)
+        self.assertIn("floor of 40.0 GB", out)
+        self.assertIn("chantier.sh --release", out)
+        self.assertIn("template-target.sh prune", out)
+        self.assertEqual(self.tickets(), [])
+
+    def test_between_floor_and_warn_runs_with_one_warning(self):
+        rc, out = self.run_with(60)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(len(self.seen("start", "d")), 1)
+        self.assertEqual(out.count("warning: only 60.0 GB free"), 1, out)
+
+    def test_above_warn_is_silent(self):
+        rc, out = self.run_with(120)
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("warning", out)
+
+    def test_queue_off_passes_below_the_floor(self):
+        rc, out = self.run_with(1, extra={"SF_CARGO_QUEUE": "off"})
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(len(self.seen("start", "d")), 1)
+
+    def test_light_commands_are_never_refused(self):
+        rc, out = self.run_with(1, args=("fmt",))
+        self.assertEqual(rc, 0, out)
+
+    def test_merge_build_passes_between_merge_floor_and_floor(self):
+        rc, out = self.run_with(30, extra={"SF_CARGO_QUEUE_MERGE": "1"})
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(len(self.seen("start", "d")), 1)
+
+    def test_merge_build_below_the_merge_floor_is_refused(self):
+        rc, out = self.run_with(10, extra={"SF_CARGO_QUEUE_MERGE": "1"})
+        self.assertNotEqual(rc, 0)
+        self.assertEqual(self.seen("start"), [])
+        self.assertIn("merge floor of 20.0 GB", out)
+
+    def test_a_merge_waiter_overtakes_a_big_waiter(self):
+        a = self.start("test", tag="a", gate="ga")
+        self.assertTrue(self.until(lambda: self.seen("start", "a")))
+        self.start("test", tag="b", gate="gb")
+        self.idle(0.3)
+        self.start("test", tag="c", gate="gc", extra={"SF_CARGO_QUEUE_MERGE": "1"})
+        self.idle(0.3)
+        self.open_gate("ga")
+        self.assertEqual(a.wait(10), 0)
+        self.assertTrue(self.until(lambda: self.seen("start", "c")), "the merge build did not start first")
+        self.idle(0.3)
+        self.assertFalse(self.seen("start", "b"))
+        self.open_gate("gc")
+        self.open_gate("gb")
+
+    def test_the_floor_is_checked_again_when_the_turn_comes(self):
+        free = os.path.join(self.tmp, "free")
+        with open(free, "w") as f:
+            f.write(str(100 * self.GB))
+        a = self.start("test", tag="a", gate="ga")
+        self.assertTrue(self.until(lambda: self.seen("start", "a")))
+        b = self.start("test", tag="b", gate="gb", extra={"SF_DF_AVAIL_FILE": free})
+        self.idle(0.4)
+        with open(free, "w") as f:
+            f.write(str(10 * self.GB))
+        self.open_gate("ga")
+        self.assertEqual(a.wait(10), 0)
+        self.assertNotEqual(b.wait(10), 0)
+        self.assertFalse(self.seen("start", "b"), "the build ran although the disk filled while it waited")
+        self.assertIn("refused", self.output(b))
+        self.assertEqual(self.tickets(), [])
 
 
 class TestModes(Base):

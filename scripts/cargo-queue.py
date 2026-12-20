@@ -13,6 +13,11 @@ One stdlib-only file, two roles.
 The numbers of the modes live only in MODES below. A queued build gets its job count from the mode
 when it starts and keeps it; a live mode change only moves weight, memory, quota and affinity.
 
+Disk guard (#648): below SF_DISK_FLOOR_KB of free space (40 GB) a queued heavy build is refused before it waits and
+again when its turn comes; between the floor and SF_DISK_WARN_KB (80 GB) it runs with one warning line.
+SF_CARGO_QUEUE=off skips it with the queue. A merge build (SF_CARGO_QUEUE_MERGE=1, deliver.sh) has rank 0 and the lower
+SF_DISK_MERGE_FLOOR_KB (20 GB). Seams: SF_DF_AVAIL_KB, SF_DF_AVAIL_FILE. Defaults mirrored from scripts/workflow-lib.sh.
+
 Power profile (#477): a mode with a `profile` (FullIA: "performance") switches the GNOME power profile
 on entering the mode, on mains only, and puts back the profile found on entry when the mode is left, unless
 the user changed it in between. What was found lives in `profile.json` (see "power profile" below).
@@ -69,6 +74,14 @@ WAIT_LOG_MAX = 1024 * 1024
 DEFAULT_MODE = "dev"
 SLICE = "sfbuild.slice"     # no dash: a dash would nest the slice under another one
 MARKER = "SF_CARGO_QUEUE_HELD"
+
+# Disk guard (#648). MIRROR of scripts/workflow-lib.sh (SF_DISK_*_KB; the shell file is the one place that
+# documents them, suivi.py mirrors them too, and scripts/cargo-queue-test.py checks the three defaults agree).
+# Free space below the floor refuses every queued heavy build; between floor and warn: one warning line.
+# A merge build (SF_CARGO_QUEUE_MERGE=1, set by scripts/deliver.sh) has the lower merge floor and rank 0.
+DISK_WARN_KB = 80 * 1024 * 1024
+DISK_FLOOR_KB = 40 * 1024 * 1024
+DISK_MERGE_FLOOR_KB = 20 * 1024 * 1024
 
 HEAVY = {"build", "b", "check", "c", "clippy", "test", "t", "bench", "nextest", "run", "r", "doc", "d",
          "rustc", "rustdoc", "fix", "install", "miri"}
@@ -610,6 +623,59 @@ def find_root(cwd):
         d = up
 
 
+def env_kb(name, default):
+    try:
+        return int(os.environ.get(name, default))
+    except ValueError:
+        return default
+
+
+def avail_kb(root):
+    """Free kB of the volume holding `root` (seams SF_DF_AVAIL_KB, and SF_DF_AVAIL_FILE: a file holding the
+    number, so a test can change it while a build waits); None when unreadable."""
+    if os.environ.get("SF_DF_AVAIL_FILE"):
+        try:
+            with open(os.environ["SF_DF_AVAIL_FILE"]) as f:
+                return int(f.read().strip())
+        except (OSError, ValueError):
+            return None
+    if os.environ.get("SF_DF_AVAIL_KB"):
+        return env_kb("SF_DF_AVAIL_KB", 0)
+    d = root
+    while d and not os.path.exists(d):
+        up = os.path.dirname(d)
+        if up == d:
+            break
+        d = up
+    try:
+        st = os.statvfs(d)
+        return st.f_bavail * st.f_frsize // 1024
+    except OSError:
+        return None
+
+
+def is_merge():
+    return os.environ.get("SF_CARGO_QUEUE_MERGE") == "1"
+
+
+def disk_verdict(root):
+    """(refusal text or None, warning text or None) for a heavy build whose target lives under `root`."""
+    avail = avail_kb(root)
+    if avail is None:
+        return None, None
+    warn = env_kb("SF_DISK_WARN_KB", DISK_WARN_KB)
+    merge = is_merge()
+    floor = env_kb("SF_DISK_MERGE_FLOOR_KB", DISK_MERGE_FLOOR_KB) if merge else env_kb("SF_DISK_FLOOR_KB", DISK_FLOOR_KB)
+    gb = lambda kb: "%.1f GB" % (kb / 1024 / 1024)
+    if avail < floor:
+        return ("cargo-queue: refused: %s free on the volume of %s, below the %sfloor of %s. Free space first: release delivered "
+                "packages (scripts/chantier.sh --release <n>), then scripts/template-target.sh prune. (SF_CARGO_QUEUE=off skips the queue.)"
+                % (gb(avail), root, "merge " if merge else "", gb(floor))), None
+    if avail < warn:
+        return None, "cargo-queue: warning: only %s free on the volume of %s (warning under %s, floor %s)" % (gb(avail), root, gb(warn), gb(floor))
+    return None, None
+
+
 def mem_available_kb():
     """MemAvailable in kB (seam SF_CARGO_QUEUE_MEMINFO), None when unreadable."""
     try:
@@ -659,7 +725,7 @@ class Ticket:
         self.t0 = time.time()
         self.ahead_at_entry = 0
         self.logged = False
-        rank = 0 if human_prio() == 0 and cls != "low" else CLASSES[cls]["rank"]
+        rank = 0 if is_merge() or (human_prio() == 0 and cls != "low") else CLASSES[cls]["rank"]
         with QueueLock():
             self.name = "w-%d-%020d-%d.json" % (rank, time.time_ns(), os.getpid())
             self.path = os.path.join(queue_dir(), self.name)
@@ -1013,9 +1079,22 @@ def shim(argv):
     idx, sub = parse_args(args)
     for s in FORWARDED:
         signal.signal(s, on_signal)
+    refusal, warning = disk_verdict(find_root(os.getcwd()))
+    if refusal:
+        print(refusal, file=sys.stderr, flush=True)
+        return 1
+    if warning:
+        print(warning, file=sys.stderr, flush=True)
     ticket = Ticket("cargo " + " ".join(args), classify(args))
     Run.ticket = ticket
     wait_turn(ticket)
+    refusal, _ = disk_verdict(ticket.root)      # the disk may have filled while this build waited
+    if refusal:
+        print(refusal, file=sys.stderr, flush=True)
+        ticket.log_wait("refused")
+        ticket.release()
+        Run.ticket = None
+        return 1
     mode = effective_mode()
     use_scope = apply_slice(mode)
     if not use_scope:
