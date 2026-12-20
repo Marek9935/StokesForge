@@ -599,6 +599,71 @@ pub struct Reconvolution {
     pub warnings: DeconvWarnings,
 }
 
+/// Sum of the squared residuals of `terms` at `values` (unweighted, as the
+/// reconvolution term is).
+fn chi2_at(terms: &[Term<'_>], values: &[f64]) -> f64 {
+    terms
+        .iter()
+        .map(|t| {
+            let mut out = vec![0.0; t.x.len()];
+            (t.eval)(values, &mut out);
+            t.y.iter()
+                .zip(&out)
+                .map(|(y, f)| (y - f) * (y - f))
+                .sum::<f64>()
+        })
+        .sum()
+}
+
+/// A stall of the solver that is in fact a minimum on a corner of the shift
+/// (#645). The shifted response is read by linear interpolation, so the model
+/// has a kink in `shift` at each node of the grid, and the best shift often
+/// lies exactly there: no step lowers χ², yet the one-sided slope stays steep
+/// and the solver reports a stall (C1, #313), a false "did not converge". It
+/// is a minimum when χ² rises on both sides of the shift and the other
+/// parameters, refitted with the shift held, lower χ² by less than a hundredth
+/// of the reduced χ² (they already sit within a tenth of their uncertainty of
+/// their best values). The values are left untouched: only the flag changes.
+fn is_shift_corner_minimum(
+    slots: &[Slot],
+    terms: &[Term<'_>],
+    sol: &crate::solver::Solution,
+    shift: usize,
+    step: f64,
+) -> bool {
+    if slots[shift].fixed {
+        return false;
+    }
+    let h = step * 1e-4;
+    let side = |d: f64| {
+        let mut v = sol.values.clone();
+        v[shift] += d;
+        chi2_at(terms, &v)
+    };
+    if !(side(h) >= sol.chi2 && side(-h) >= sol.chi2) {
+        return false;
+    }
+    if !slots
+        .iter()
+        .enumerate()
+        .any(|(j, s)| j != shift && !s.fixed)
+    {
+        return true;
+    }
+    let held: Vec<Slot> = slots
+        .iter()
+        .zip(&sol.values)
+        .enumerate()
+        .map(|(j, (s, &v))| Slot {
+            initial: v,
+            fixed: s.fixed || j == shift,
+            ..s.clone()
+        })
+        .collect();
+    solve_problem(&held, terms, Options::default())
+        .is_ok_and(|r| !r.stalled && !r.plateau && sol.chi2 - r.chi2 <= 1e-2 * sol.reduced_chi2)
+}
+
 /// `num / den`, `NaN` if the denominator is zero (never ±∞, C5, #313): amplitudes
 /// with a zero sum do not define a mean lifetime.
 fn ratio_or_nan(num: f64, den: f64) -> f64 {
@@ -802,7 +867,9 @@ pub fn reconvolve(
             Err(_) => out.iter_mut().for_each(|o| *o = f64::NAN),
         }),
     };
-    let sol = solve_problem(&slots, &[term], Options::default())?;
+    let terms = [term];
+    let sol = solve_problem(&slots, &terms, Options::default())?;
+    let stalled = sol.stalled && !is_shift_corner_minimum(&slots, &terms, &sol, 1 + 2 * nc, step);
     let fitted = grid.read_back(&sig.x, &model(&sol.values)?);
     let components: Vec<Vec<f64>> = curves(&sol.values)?
         .iter()
@@ -861,7 +928,7 @@ pub fn reconvolve(
         reduced_chi2,
         dof: sol.dof,
         undetermined: sol.undetermined.iter().filter(|u| **u).count(),
-        plateau: sol.plateau || sol.stalled,
+        plateau: sol.plateau || stalled,
         tau_amplitude_weighted: tau_amplitude,
         tau_intensity_weighted: tau_intensity,
         warnings,
@@ -2307,5 +2374,46 @@ mod x_scaling {
             let shift = *r.values.last().unwrap();
             assert!(close(shift, p2(0.3, k), 2e-2), "k={k}: shift {shift:e}");
         }
+    }
+
+    /// #645: a minimum on a kink of the shift is not a stall; a kink with a
+    /// descending side still is. Model `1 + |a| + k·a + b·x`: the best offset is
+    /// −0.3, out of reach for k = 0.5 (`|a| + k·a ≥ 0`, corner minimum at a = 0,
+    /// b = 1.9), within reach for k = 1.5 (descent for a < 0).
+    #[test]
+    fn a_corner_minimum_of_the_shift_is_not_a_stall() {
+        let x: Vec<f64> = (0..5).map(f64::from).collect();
+        // Noise orthogonal to 1 and to x, then the offset −0.3.
+        let noise = [0.1, -0.2, 0.0, 0.2, -0.1];
+        let y: Vec<f64> = x
+            .iter()
+            .zip(noise)
+            .map(|(x, e)| 1.0 + 2.0 * x + e - 0.3)
+            .collect();
+        let kinked = |k: f64| Term {
+            x: &x,
+            y: &y,
+            sigma: None,
+            eval: Box::new(move |p: &[f64], out: &mut [f64]| {
+                for (o, xi) in out.iter_mut().zip(0..) {
+                    *o = 1.0 + p[0].abs() + k * p[0] + p[1] * f64::from(xi);
+                }
+            }),
+        };
+        let slots = vec![Slot::new("shift", 0.0), Slot::new("b", 1.9)];
+        let terms = [kinked(0.5)];
+        let sol = solve_problem(&slots, &terms, Options::default()).unwrap();
+        assert!(
+            sol.stalled,
+            "the solver reports the corner as a stall: {sol:?}"
+        );
+        assert!(is_shift_corner_minimum(&slots, &terms, &sol, 0, 1.0));
+        // A held shift: never a corner minimum of a free shift.
+        let mut held = slots.clone();
+        held[0].fixed = true;
+        assert!(!is_shift_corner_minimum(&held, &terms, &sol, 0, 1.0));
+        // Slope 1.5 on the right, 0.5 descending on the left: not a minimum.
+        let descending = [kinked(1.5)];
+        assert!(!is_shift_corner_minimum(&slots, &descending, &sol, 0, 1.0));
     }
 }
