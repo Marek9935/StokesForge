@@ -215,10 +215,10 @@ fn the_dialog_message_for_one_type_two_types_and_all_types() {
                 .rev()
                 .map(|k| (k, rank(k) + 1)),
         );
-        assert_eq!(all_kinds.len(), 8);
+        assert_eq!(all_kinds.len(), 9);
         let summary = summary_text(&all_kinds);
         let lines: Vec<&str> = summary.lines().collect();
-        assert_eq!(lines.len(), 10, "head + 8 types + pointer: {summary}");
+        assert_eq!(lines.len(), 11, "head + 9 types + pointer: {summary}");
         assert_eq!(lines[0], "R² < 0.6 for:");
         for kind in OperationKind::ALL {
             assert_eq!(
@@ -227,7 +227,7 @@ fn the_dialog_message_for_one_type_two_types_and_all_types() {
                 "{kind:?}"
             );
         }
-        assert_eq!(total(&all_kinds), 36);
+        assert_eq!(total(&all_kinds), 45);
     });
 }
 

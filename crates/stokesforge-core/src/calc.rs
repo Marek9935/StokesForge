@@ -1547,6 +1547,7 @@ mod output_name_tests {
             "peak",
             "background",
             "peaks_sum",
+            "reference",
             "deconvolved",
             "smoothed",
         ] {
@@ -1569,7 +1570,8 @@ mod output_name_tests {
                 "Peak Decomposition",
                 "Reconvolution",
                 "Direct Deconvolution",
-                "Smoothing"
+                "Smoothing",
+                "Linear Combination Fit"
             ]
         );
     }
