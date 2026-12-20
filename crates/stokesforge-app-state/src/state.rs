@@ -956,6 +956,13 @@ pub enum Action {
     PickColumnAdd(NodeId),
     /// A click on a column while picking: it is the selection, if acceptable.
     SelectPickColumn(NodeId),
+    /// A Shift+click or a drag across the column letters while picking the
+    /// references of a linear combination (#644): the columns from `from` to
+    /// `to` are the selection, confirmed by "Use These Columns".
+    SelectPickRange {
+        from: NodeId,
+        to: NodeId,
+    },
     /// "Use This Column": the selection fills the field, the pick ends.
     ConfirmPick,
     /// A double click on a column letter while picking: that column, at once.
@@ -7605,6 +7612,7 @@ impl AppState {
             Action::StartReferencePick(row) => self.start_reference_pick(row),
             Action::PickColumnAdd(node) => self.pick_column_add(node),
             Action::SelectPickColumn(node) => self.select_pick_column(node),
+            Action::SelectPickRange { from, to } => self.select_pick_range(from, to),
             Action::ConfirmPick => self.confirm_pick(),
             Action::PickColumnNow(node) => self.pick_column_now(node),
             Action::CancelPick => self.cancel_pick(),

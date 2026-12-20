@@ -38,7 +38,9 @@ Source: `app/pick_mode.rs`, `app/grid.rs` (`grid_overlay`). Started by **Pick in
 | Hover | a refused column | says why in a tooltip, the click does nothing; no highlight on hover |
 | Double-click | column letter, header rows or cell | picks that column at once |
 | Ctrl+click | column letter, header rows or cell, while picking the references of a **Linear Combination Fit** (#644) | adds that column as a new reference (the target row takes the first one while it is empty) and the pick goes on; a column already used, the analysed series, or a ninth reference is refused with its reason on hover; Esc ends it |
-| Click | **Use This Column** (hint, main window) | confirms the selected column |
+| Shift+click | column letter, header rows or cell, while picking the references of a **Linear Combination Fit** (#644) | selects the range from the anchor (the column last selected by a plain click in this pick) to the clicked column, painted like a single selected column; an X column, text or empty column, the analysed series and a column already used are left out of the range; for the other pick purpose it selects the clicked column only |
+| Drag | across the column letters (or any column of the grid), same purpose | selects the range dragged over, from the column where the press began; same exclusions |
+| Click | **Use This Column** / **Use These Columns** (hint, main window; the label changes when more than one column is selected) | confirms the selection; a range fills the target row with its first column and appends one row per other column, in column order; past 8 references the rest is not added and the frames flash; no double-click commits a range |
 | Esc | any window | ends the pick; the analysis window returns unchanged |
 | Double-click, window tabs, sheet tabs, scrolling, moving, resizing, maximizing, closing (cross) | Project Manager entry, windows, grids | work as usual; nothing is put back at the end |
 | Typing, Ctrl+Z, drops, menus that modify, delete | anywhere | refused: the frames flash, no message |

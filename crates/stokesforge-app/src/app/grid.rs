@@ -9331,6 +9331,144 @@ mod tests {
         );
     }
 
+    /// A bench picking the references of a linear combination of the first
+    /// column: the second and third columns are acceptable, in that order.
+    fn picking_references_bench() -> Bench {
+        let mut bench = Bench::new();
+        bench.state.dispatch(Action::OpenAnalysis {
+            preset: stokesforge_app_state::analysis::Preset::Combination,
+            sheet: bench.sheet,
+            columns: vec![bench.columns[0]],
+        });
+        bench.state.dispatch(Action::StartReferencePick(0));
+        assert!(bench.state.picking_references());
+        bench.image(Vec::new());
+        bench.image(Vec::new());
+        bench
+    }
+
+    /// Hands the actions the bench saw to the state, as the application does.
+    fn apply_seen(bench: &mut Bench) {
+        for action in std::mem::take(&mut bench.seen) {
+            bench.state.dispatch(action);
+        }
+        bench.image(Vec::new());
+    }
+
+    fn picked_columns(bench: &Bench) -> Vec<NodeId> {
+        bench.state.pick_mode().unwrap().columns().to_vec()
+    }
+
+    /// Case 1 (#644 trial 644-2). Shift+click on a letter, after a plain click on
+    /// another column, selects the range between them, painted in the pick
+    /// colour like the single column; the analysed column outside is not.
+    /// Witness: a Shift+click read as a plain click pushes `SelectPickColumn`
+    /// and keeps one column.
+    #[test]
+    fn while_picking_references_a_shift_click_on_a_letter_selects_the_range() {
+        let mut bench = picking_references_bench();
+        let (second, third) = (bench.columns[1], bench.columns[2]);
+        let letter = letter_of(&bench, "B");
+        bench.click_on(&letter);
+        apply_seen(&mut bench);
+        let pick_fill = theme::pick_mode_color().linear_multiply(0.35);
+        let pick_letter = theme::pick_mode_color().gamma_multiply(0.42);
+        let count_of = |bench: &Bench, color: egui::Color32| {
+            bench
+                .last_frame
+                .as_ref()
+                .unwrap()
+                .shapes
+                .iter()
+                .filter(|painted| {
+                    matches!(&painted.shape, egui::Shape::Rect(rect) if rect.fill == color)
+                })
+                .count()
+        };
+        let one_column = count_of(&bench, pick_fill);
+        assert!(one_column > 0);
+        let letter = letter_of(&bench, "C");
+        bench.click_with(&letter, egui::Modifiers::SHIFT);
+        assert!(
+            bench.seen.contains(&Action::SelectPickRange {
+                from: second,
+                to: third
+            }),
+            "{:?}",
+            bench.seen
+        );
+        apply_seen(&mut bench);
+        assert_eq!(picked_columns(&bench), vec![second, third]);
+        assert_eq!(count_of(&bench, pick_fill), 2 * one_column);
+        assert_eq!(count_of(&bench, pick_letter), 2, "two letters, not three");
+    }
+
+    /// Case 2. A drag across the letters selects the range dragged over, from
+    /// the column where the press began. Witness: a drag left to the overlay's
+    /// plain click handling pushes no `SelectPickRange`.
+    #[test]
+    fn while_picking_references_a_drag_across_the_letters_selects_the_range() {
+        let mut bench = picking_references_bench();
+        let (second, third) = (bench.columns[1], bench.columns[2]);
+        let from = bench.center_of(&letter_of(&bench, "B")).unwrap();
+        let to = bench.center_of(&letter_of(&bench, "C")).unwrap();
+        bench.image(vec![egui::Event::PointerMoved(from)]);
+        bench.image(vec![egui::Event::PointerButton {
+            pos: from,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        for step in 1..=6 {
+            let t = step as f32 / 6.0;
+            bench.image(vec![egui::Event::PointerMoved(from + (to - from) * t)]);
+        }
+        bench.image(vec![egui::Event::PointerButton {
+            pos: to,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        assert!(
+            bench.seen.contains(&Action::SelectPickRange {
+                from: second,
+                to: third
+            }),
+            "{:?}",
+            bench.seen
+        );
+        apply_seen(&mut bench);
+        assert_eq!(picked_columns(&bench), vec![second, third]);
+    }
+
+    /// Case 3. A double click with a range selected keeps its single-column
+    /// meaning: that column at once, never the range. Witness: a double click
+    /// confirming the selection fills two rows.
+    #[test]
+    fn while_picking_references_a_double_click_with_a_range_picks_one_column() {
+        let mut bench = picking_references_bench();
+        let (second, third) = (bench.columns[1], bench.columns[2]);
+        bench.state.dispatch(Action::SelectPickColumn(second));
+        bench.state.dispatch(Action::SelectPickRange {
+            from: second,
+            to: third,
+        });
+        bench.image(Vec::new());
+        assert_eq!(picked_columns(&bench).len(), 2);
+        let at = bench.center_of(&letter_of(&bench, "B")).unwrap();
+        double_click_at(&mut bench, at);
+        assert!(
+            bench.seen.contains(&Action::PickColumnNow(second)),
+            "{:?}",
+            bench.seen
+        );
+        apply_seen(&mut bench);
+        assert!(!bench.state.picking());
+        let form = bench.state.analysis_form().unwrap();
+        assert_eq!(form.references.len(), 1, "one row, not the range");
+        assert_eq!(form.references[0].as_ref().map(|r| r.y), Some(second));
+    }
+
     /// A double click on the letter picks at once, and so does one on a cell of
     /// the column (trial 630-7: the whole column, not only its letter). Witness:
     /// the double click limited to the letter row fails the cell assertion.

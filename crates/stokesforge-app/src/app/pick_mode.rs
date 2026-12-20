@@ -162,7 +162,11 @@ pub(super) fn show_hint(ctx: &egui::Context, state: &AppState, actions: &mut Vec
                         let use_button = ui
                             .add_enabled(
                                 selected.is_some(),
-                                egui::Button::new(tr!("analysis-pick-use")),
+                                egui::Button::new(if state.pick_selects_many() {
+                                    tr!("analysis-pick-use-many")
+                                } else {
+                                    tr!("analysis-pick-use")
+                                }),
                             )
                             .on_disabled_hover_text(tr!("analysis-pick-use", "disabled"));
                         if use_button.clicked() {
@@ -195,15 +199,33 @@ pub(super) fn grid_overlay(
     let response = ui.interact(grid_rect, id, egui::Sense::click_and_drag());
     let hover = response.hover_pos().filter(|pos| grid_rect.contains(*pos));
     let spans = spans_of(extents, ui.spacing().item_spacing.x);
-    let hovered = hover.and_then(|pos| {
-        spans
-            .iter()
-            .find(|(_, left, right)| pos.x >= *left && pos.x < *right)
-            .map(|(column, ..)| *column)
-    });
+    let hovered = hover.and_then(|pos| column_at(&spans, pos.x));
     let Some(column) = hovered else {
         return;
     };
+    // A drag across the columns selects the range dragged over (#644): from the
+    // column where the press began to the one under the pointer, whatever the
+    // verdict of the columns in between (the state leaves the refused ones out).
+    if response.drag_started_by(egui::PointerButton::Primary) {
+        let start = ui
+            .input(|input| input.pointer.press_origin())
+            .and_then(|pos| column_at(&spans, pos.x))
+            .unwrap_or(column);
+        ui.data_mut(|data| data.insert_temp(id.with("drag_from"), start));
+        actions.push(Action::SelectPickColumn(start));
+    }
+    if response.dragged_by(egui::PointerButton::Primary) {
+        let from = ui.data(|data| data.get_temp::<NodeId>(id.with("drag_from")));
+        if let Some(from) = from {
+            let last = ui.data(|data| data.get_temp::<(NodeId, NodeId)>(id.with("drag_last")));
+            if last != Some((from, column)) {
+                ui.data_mut(|data| data.insert_temp(id.with("drag_last"), (from, column)));
+                actions.push(Action::SelectPickRange { from, to: column });
+            }
+        }
+        return;
+    }
+    ui.data_mut(|data| data.remove::<(NodeId, NodeId)>(id.with("drag_last")));
     // Ctrl+click adds a reference while the mode picks references (#644): the
     // tooltip says what that gesture would do.
     let adds = state.picking_references() && ui.input(|input| input.modifiers.command);
@@ -220,6 +242,10 @@ pub(super) fn grid_overlay(
             if response.clicked() {
                 if adds {
                     actions.push(Action::PickColumnAdd(column));
+                } else if ui.input(|input| input.modifiers.shift) {
+                    // Shift+click: from the anchor to this column (#644).
+                    let from = state.pick_anchor().unwrap_or(column);
+                    actions.push(Action::SelectPickRange { from, to: column });
                 } else if response.double_clicked() || clicked_again(ui, id, column) {
                     actions.push(Action::PickColumnNow(column));
                 } else {
@@ -228,6 +254,14 @@ pub(super) fn grid_overlay(
             }
         }
     }
+}
+
+/// The column whose span holds `x`.
+fn column_at(spans: &[(NodeId, f32, f32)], x: f32) -> Option<NodeId> {
+    spans
+        .iter()
+        .find(|(_, left, right)| x >= *left && x < *right)
+        .map(|(column, ..)| *column)
 }
 
 /// Is this click the second one, in time, on `column` of the pick layer `id`?

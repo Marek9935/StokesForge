@@ -194,6 +194,7 @@ The analysis keeps its own copy of the reference values, shown as `copy of <name
 - Click a column, its letter, a header row or a cell: the whole column is highlighted in violet, like a selected column, and its name appears in the hint. Press **Use This Column** to confirm. A **double-click** anywhere in the column picks it at once.
 - A column that cannot be used does nothing when clicked. Hover over it to read the reason.
 - For the references of a **Linear Combination Fit**, <kbd>Ctrl</kbd>+click (<kbd>Cmd</kbd>+click on macOS) adds the column as a new reference at once and the pick goes on, so you can take several columns in a row.
+- For the references of a **Linear Combination Fit**, you can also take a range of columns: <kbd>Shift</kbd>+click from a column you clicked to another one, or drag across the column letters. The columns of the range are highlighted and the hint says how many; press **Use These Columns** to confirm. The first column fills the row you started from and the others are added as new rows, in column order; a column that cannot be used is left out.
 - Press **Esc** (in any window) to cancel. The analysis window comes back unchanged; the references already added by <kbd>Ctrl</kbd>+click stay.
 - While you pick, nothing can be edited: typing, undo, drops, menus that change the project and deleting are refused, and the frame flashes. You can close windows with their cross, as usual. The **Detach** and **Reattach** buttons of the windows are greyed out until the pick ends.
 

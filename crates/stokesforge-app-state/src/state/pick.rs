@@ -37,7 +37,11 @@ pub enum PickPurpose {
 #[derive(Debug, Clone)]
 pub struct PickMode {
     purpose: PickPurpose,
-    selected: Option<NodeId>,
+    /// The selected columns, in column order: one after a click, several after a
+    /// Shift+click or a drag across the letters while picking references.
+    columns: Vec<NodeId>,
+    /// The column last selected by a plain click: where a Shift+click starts.
+    anchor: Option<NodeId>,
 }
 
 impl PickMode {
@@ -50,7 +54,19 @@ impl PickMode {
     /// The node selected so far (not yet confirmed).
     #[must_use]
     pub fn selected(&self) -> Option<NodeId> {
-        self.selected
+        self.columns.last().copied()
+    }
+
+    /// Every selected column, in column order.
+    #[must_use]
+    pub fn columns(&self) -> &[NodeId] {
+        &self.columns
+    }
+
+    /// The column last selected by a plain click.
+    #[must_use]
+    pub fn anchor(&self) -> Option<NodeId> {
+        self.anchor
     }
 }
 
@@ -64,6 +80,7 @@ pub fn pick_allows(action: &Action) -> bool {
             | Action::StartReferencePick(_)
             | Action::PickColumnAdd(_)
             | Action::SelectPickColumn(_)
+            | Action::SelectPickRange { .. }
             | Action::ConfirmPick
             | Action::PickColumnNow(_)
             | Action::CancelPick
@@ -103,7 +120,7 @@ impl AppState {
     pub fn pick_selects(&self, column: NodeId) -> bool {
         self.pick
             .as_ref()
-            .is_some_and(|pick| pick.selected == Some(column))
+            .is_some_and(|pick| pick.columns.contains(&column))
     }
 
     /// May `node` be picked? `Ok` or the reason it is refused (its tooltip).
@@ -176,6 +193,21 @@ impl AppState {
         }
     }
 
+    /// The column a Shift+click starts from: the one last selected by a plain
+    /// click.
+    #[must_use]
+    pub fn pick_anchor(&self) -> Option<NodeId> {
+        self.pick.as_ref()?.anchor
+    }
+
+    /// Is more than one column selected? The hint then says "Use These Columns".
+    #[must_use]
+    pub fn pick_selects_many(&self) -> bool {
+        self.pick
+            .as_ref()
+            .is_some_and(|pick| pick.columns.len() > 1)
+    }
+
     /// The sentence of the hint: what is picked and where.
     #[must_use]
     pub fn pick_prompt(&self) -> String {
@@ -196,7 +228,14 @@ impl AppState {
     /// The label of the selected node, as the field will show it.
     #[must_use]
     pub fn pick_selected_text(&self) -> Option<String> {
-        let selected = self.pick.as_ref()?.selected?;
+        let pick = self.pick.as_ref()?;
+        let selected = pick.selected()?;
+        if pick.columns.len() > 1 {
+            return Some(tr!(
+                "analysis-pick-selected-count",
+                count = i64::try_from(pick.columns.len()).unwrap_or(i64::MAX)
+            ));
+        }
         let form = self.analysis.as_ref()?;
         let tree = &self.snapshot.tree;
         Some(reference_label(
@@ -214,7 +253,8 @@ impl AppState {
         }
         self.pick = Some(PickMode {
             purpose: PickPurpose::AuxColumn,
-            selected: None,
+            columns: Vec::new(),
+            anchor: None,
         });
     }
 
@@ -229,7 +269,8 @@ impl AppState {
         }
         self.pick = Some(PickMode {
             purpose: PickPurpose::Reference { row },
-            selected: None,
+            columns: Vec::new(),
+            anchor: None,
         });
     }
 
@@ -262,7 +303,8 @@ impl AppState {
         form.references[target] = Some(aux);
         if let Some(pick) = self.pick.as_mut() {
             pick.purpose = PickPurpose::Reference { row: target };
-            pick.selected = None;
+            pick.columns.clear();
+            pick.anchor = None;
         }
     }
 
@@ -272,16 +314,110 @@ impl AppState {
             return;
         }
         if let Some(pick) = self.pick.as_mut() {
-            pick.selected = Some(node);
+            pick.columns = vec![node];
+            pick.anchor = Some(node);
         }
     }
 
-    /// "Use This Column": the selection goes into the form, the mode ends.
-    pub(super) fn confirm_pick(&mut self) {
-        let Some(node) = self.pick.as_ref().and_then(|pick| pick.selected) else {
+    /// A Shift+click or a drag across the letters (#644): the columns from
+    /// `from` to `to` of the sheet of `to`, in column order, become the
+    /// selection when the mode picks references; the acceptable ones only, the
+    /// others are left out silently. The anchor stays. For any other purpose it
+    /// is a plain click on `to`.
+    pub(super) fn select_pick_range(&mut self, from: NodeId, to: NodeId) {
+        if !self.picking_references() {
+            self.select_pick_column(to);
+            return;
+        }
+        let tree = &self.snapshot.tree;
+        let Some(sheet) = tree.parent(to).ok().flatten() else {
             return;
         };
-        self.use_picked(node);
+        let all = self.sheet_column_ids(sheet);
+        let (Some(a), Some(b)) = (
+            all.iter().position(|c| *c == from),
+            all.iter().position(|c| *c == to),
+        ) else {
+            // The start is in another sheet: only the clicked column.
+            self.select_pick_column(to);
+            return;
+        };
+        let range: Vec<NodeId> = all[a.min(b)..=a.max(b)]
+            .iter()
+            .copied()
+            .filter(|column| self.pick_verdict(*column).is_ok())
+            .collect();
+        if let Some(pick) = self.pick.as_mut() {
+            pick.columns = range;
+        }
+    }
+
+    /// "Use This Column" / "Use These Columns": the selection goes into the
+    /// form, the mode ends. A range of references goes in one row per usable
+    /// column, in column order (see [`Self::use_range`]).
+    pub(super) fn confirm_pick(&mut self) {
+        let Some(pick) = self.pick.as_ref() else {
+            return;
+        };
+        match (pick.columns.as_slice(), pick.purpose) {
+            ([], _) => {}
+            ([node], _) | ([.., node], PickPurpose::AuxColumn) => {
+                let node = *node;
+                self.use_picked(node);
+            }
+            (columns, PickPurpose::Reference { .. }) => {
+                let columns = columns.to_vec();
+                self.use_range(&columns);
+            }
+        }
+    }
+
+    /// Several references at once: the first usable column fills the target row,
+    /// the next ones are appended as new rows, like Ctrl+click. A refused column
+    /// is skipped. Past [`MAX_REFERENCES`] rows the rest is not added and the
+    /// refusal is counted (the windows flash): the mode then goes on, empty, so
+    /// that the flash and the reason are seen.
+    fn use_range(&mut self, columns: &[NodeId]) {
+        let Some(PickPurpose::Reference { row }) = self.pick.as_ref().map(|pick| pick.purpose)
+        else {
+            return;
+        };
+        let mut filled = false;
+        let mut capped = false;
+        for node in columns {
+            if !filled {
+                if self.pick_verdict(*node).is_err() {
+                    continue;
+                }
+                let aux = aux_for(&self.snapshot.tree, *node);
+                if let Some(slot) = self
+                    .analysis
+                    .as_mut()
+                    .and_then(|form| form.references.get_mut(row))
+                {
+                    *slot = Some(aux);
+                    filled = true;
+                }
+                continue;
+            }
+            match self.pick_add_verdict(*node) {
+                Ok(()) => self.pick_column_add(*node),
+                Err(AuxRefusal::ReferenceLimit) => {
+                    capped = true;
+                    break;
+                }
+                Err(_) => {}
+            }
+        }
+        if capped {
+            self.pick_refusals += 1;
+            if let Some(pick) = self.pick.as_mut() {
+                pick.columns.clear();
+                pick.anchor = None;
+            }
+        } else {
+            self.end_pick();
+        }
     }
 
     /// A double click on a column letter: that column, at once.

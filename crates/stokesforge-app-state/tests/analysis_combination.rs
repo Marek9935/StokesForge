@@ -38,6 +38,11 @@ fn role(project: &mut Project, column: NodeId, role: ColumnRole) {
 }
 
 fn bench(dir: &std::path::Path) -> Bench {
+    bench_with_x(dir, &[])
+}
+
+/// As [`bench`], with the references of these indices given the X role.
+fn bench_with_x(dir: &std::path::Path, x_refs: &[usize]) -> Bench {
     let language = i18n::test_language(Language::English);
     let mut project = Project::new("P").unwrap();
     let book = project.add_workbook(project.root(), Some("Book")).unwrap();
@@ -75,6 +80,9 @@ fn bench(dir: &std::path::Path) -> Bench {
         })
         .collect();
     role(&mut project, x, ColumnRole::X);
+    for i in x_refs {
+        role(&mut project, refs[*i], ColumnRole::X);
+    }
     let session = Session::spawn(project, None).unwrap();
     let state = AppState::new_with_preferences(
         session.handle(),
@@ -274,6 +282,114 @@ fn ctrl_click_adds_one_row_per_column_and_keeps_picking() {
     b.state.dispatch(Action::CancelPick);
     assert!(!b.state.picking());
     assert_eq!(form(&b).references.len(), 3);
+}
+
+/// The sheet is A (X), B (the analysed series), then R1..R9 in C..K.
+macro_rules! range {
+    ($b:expr, $from:expr, $to:expr) => {{
+        let (from, to) = ($from, $to);
+        $b.state.dispatch(Action::SelectPickRange { from, to });
+    }};
+}
+
+/// Case 1 (#644 trial): a Shift range D..H over X columns C, E, G, then the
+/// confirm: references D, F, H, in column order, the first in the target row.
+/// Witness: the confirm using only the last selected column fills one row.
+#[test]
+fn a_shift_range_adds_the_usable_columns_in_order_and_skips_the_x_columns() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut b = bench_with_x(dir.path(), &[0, 2, 4]);
+    open(&mut b);
+    b.state.dispatch(Action::StartReferencePick(0));
+    b.state.dispatch(Action::SelectPickColumn(b.refs[1]));
+    assert_eq!(b.state.pick_anchor(), Some(b.refs[1]));
+    range!(b, b.refs[1], b.refs[5]);
+    let picked = b.state.pick_mode().unwrap().columns().to_vec();
+    assert_eq!(picked, vec![b.refs[1], b.refs[3], b.refs[5]]);
+    assert!(b.state.pick_selects_many());
+    assert!(
+        !b.state.pick_selects(b.refs[2]),
+        "an X column is not painted"
+    );
+    assert_eq!(b.state.pick_anchor(), Some(b.refs[1]), "the anchor stays");
+    b.state.dispatch(Action::ConfirmPick);
+    assert!(!b.state.picking());
+    assert_eq!(
+        ref_ys(&b),
+        vec![Some(b.refs[1]), Some(b.refs[3]), Some(b.refs[5])]
+    );
+    // A range dragged the other way round comes out in column order too.
+    b.state.dispatch(Action::StartReferencePick(2));
+    range!(b, b.refs[8], b.refs[6]);
+    let picked = b.state.pick_mode().unwrap().columns().to_vec();
+    assert_eq!(picked, vec![b.refs[6], b.refs[7], b.refs[8]]);
+}
+
+/// Case 2. A range over the analysed series and an already used column leaves
+/// both out, silently. Witness: no verdict on the range paints and adds them.
+#[test]
+fn a_range_skips_the_analysed_series_and_the_used_columns() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut b = bench(dir.path());
+    open(&mut b);
+    fill(&mut b, 1);
+    b.state.analysis_form_mut().unwrap().add_reference_row();
+    b.state.dispatch(Action::StartReferencePick(1));
+    // B (the analysed series) .. R3, with R1 already reference 1.
+    range!(b, b.y, b.refs[2]);
+    let picked = b.state.pick_mode().unwrap().columns().to_vec();
+    assert_eq!(picked, vec![b.refs[1], b.refs[2]]);
+    b.state.dispatch(Action::ConfirmPick);
+    assert_eq!(
+        ref_ys(&b),
+        vec![Some(b.refs[0]), Some(b.refs[1]), Some(b.refs[2])]
+    );
+}
+
+/// Case 3. Past the cap the extra columns are not added and the refusal is
+/// counted; the mode goes on. Witness: without the cap check a ninth row grows.
+#[test]
+fn a_range_past_the_cap_adds_up_to_eight_rows_and_counts_a_refusal() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut b = bench(dir.path());
+    open(&mut b);
+    fill(&mut b, 5);
+    b.state.analysis_form_mut().unwrap().add_reference_row();
+    b.state.dispatch(Action::StartReferencePick(5));
+    // R6..R9: four columns, three rows left.
+    range!(b, b.refs[5], b.refs[8]);
+    let refused = b.state.pick_refusal_count();
+    b.state.dispatch(Action::ConfirmPick);
+    assert_eq!(form(&b).references.len(), MAX_REFERENCES);
+    assert_eq!(
+        ref_ys(&b)[5..],
+        [Some(b.refs[5]), Some(b.refs[6]), Some(b.refs[7])]
+    );
+    assert_eq!(b.state.pick_refusal_count(), refused + 1);
+    assert!(b.state.picking(), "the mode goes on to show the refusal");
+}
+
+/// Case 4. For the auxiliary column a range stays a single column: the last.
+/// Witness: a range kept for any purpose selects three columns.
+#[test]
+fn a_range_for_an_auxiliary_column_is_the_last_column_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut b = bench(dir.path());
+    b.state.dispatch(Action::OpenAnalysis {
+        preset: Preset::Correct,
+        sheet: b.sheet,
+        columns: vec![b.y],
+    });
+    b.state.dispatch(Action::StartAuxPick);
+    assert!(b.state.picking());
+    range!(b, b.refs[0], b.refs[3]);
+    assert_eq!(
+        b.state.pick_mode().unwrap().columns().to_vec(),
+        vec![b.refs[3]]
+    );
+    assert!(!b.state.pick_selects_many());
+    b.state.dispatch(Action::ConfirmPick);
+    assert_eq!(form(&b).aux.as_ref().map(|aux| aux.y), Some(b.refs[3]));
 }
 
 #[test]

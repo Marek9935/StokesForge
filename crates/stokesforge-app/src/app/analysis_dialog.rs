@@ -956,6 +956,71 @@ mod tests {
         session.shutdown().unwrap();
     }
 
+    /// The hint of a pick of references says "Use This Column" for one selected
+    /// column and "Use These Columns" with the count for a range (#644 trial
+    /// 644-2). Witness: the label not switched on the number of columns keeps
+    /// the singular.
+    #[test]
+    fn the_hint_says_use_these_columns_for_a_range() {
+        let ctx = context();
+        // Three Y columns besides the analysed one.
+        let mut project = Project::new("Analysis").unwrap();
+        let book = project.add_workbook(project.root(), Some("Book")).unwrap();
+        let sheet = project.tree().children(book).unwrap()[0];
+        let data: Vec<f64> = (0..21).map(f64::from).collect();
+        let ids: Vec<NodeId> = ["A", "B", "C", "D"]
+            .iter()
+            .map(|name| {
+                project
+                    .add_column(sheet, None, Some(name), Column::from_f64(&data))
+                    .unwrap()
+            })
+            .collect();
+        let session = Session::spawn(project, None).unwrap();
+        let mut state = AppState::new(session.handle(), "test.stf".into()).unwrap();
+        state.dispatch(Action::OpenAnalysis {
+            preset: Preset::Combination,
+            sheet,
+            columns: vec![ids[0]],
+        });
+        state.dispatch(Action::StartReferencePick(0));
+        assert!(state.picking_references());
+        let painted_texts = |state: &mut AppState| -> Vec<String> {
+            let mut actions = Vec::new();
+            let mut output = None;
+            for _ in 0..2 {
+                output = Some(frame_of(
+                    &ctx,
+                    egui::vec2(1400.0, 900.0),
+                    Vec::new(),
+                    |ui| {
+                        crate::app::pick_mode::show_hint(ui.ctx(), state, &mut actions);
+                    },
+                ));
+            }
+            texts(&output.unwrap().shapes)
+                .into_iter()
+                .map(|text| text.text)
+                .collect()
+        };
+        state.dispatch(Action::SelectPickColumn(ids[1]));
+        let one = painted_texts(&mut state);
+        assert!(one.contains(&tr!("analysis-pick-use")), "{one:?}");
+        state.dispatch(Action::SelectPickRange {
+            from: ids[1],
+            to: ids[2],
+        });
+        assert!(state.pick_selects_many());
+        let many = painted_texts(&mut state);
+        assert!(many.contains(&tr!("analysis-pick-use-many")), "{many:?}");
+        assert!(!many.contains(&tr!("analysis-pick-use")), "{many:?}");
+        assert!(
+            many.iter().any(|text| text.contains("2 columns")),
+            "{many:?}"
+        );
+        session.shutdown().unwrap();
+    }
+
     /// #384: the preview stays inside the window for every analysis, and the
     /// settings of Peak Decomposition (the widest form) fit their column:
     /// "Recalculate automatically" is painted on one line, the last tick is complete.
