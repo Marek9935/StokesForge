@@ -557,6 +557,8 @@ mod tests {
                 keep_baseline: false,
             },
             replace_original: false,
+            new_workbook: false,
+            outputs: stokesforge_core::OutputChoice::default(),
         };
         preferences.save_analysis_recent(&[recent]).unwrap();
         publish_last_presets(&ctx, &state(&preferences));

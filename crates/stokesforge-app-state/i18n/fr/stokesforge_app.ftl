@@ -631,6 +631,7 @@ history-macro-script = Exécuter le script
 history-macro-set-columns-type = Changer le type des colonnes
 history-macro-set-columns-role = Changer le rôle des colonnes
 history-macro-analysis-to-graph = Analyser et tracer
+history-macro-analysis-to-workbook = Analyser dans un nouveau classeur
 history-macro-remove-formula = Retirer la formule
 history-macro-delete-columns = Supprimer des colonnes
 history-macro-move-columns = Déplacer des colonnes
@@ -1797,6 +1798,7 @@ analysis-output-residuals = { $name } (résid.)
 analysis-output-peak = Pic { $index } de { $column }
 analysis-output-background = Fond de { $column }
 analysis-output-peaks-sum = Somme des pics de { $column }
+analysis-output-component = Exponentielle { $index } de { $column }
 analysis-output-deconvolved = { $name } (déconvolué)
 
 ## Analysis — errors of a calculation (#181)
@@ -2033,8 +2035,6 @@ analysis-correct-subtract = Soustraire
 analysis-integrate-hint = Sans plage, toute la courbe est intégrée. Glissez sur l'aperçu pour ajouter des plages
 analysis-integrate-zero = Aire jusqu'à zéro
 analysis-integrate-line = Aire au-dessus de la droite entre les bornes
-analysis-integrate-cumulative = Écrire l'intégrale cumulée
-analysis-integrate-normalize = Écrire l'intégrale normalisée
 analysis-model-linear = Linéaire
 analysis-model-polynomial = Polynôme
 analysis-model-exponential = Exponentielle
@@ -2052,7 +2052,6 @@ analysis-fit-degree = Degré
 analysis-fit-custom-hint = Écrivez y en fonction de x ; tout autre nom devient un paramètre
 analysis-fit-weighted = Pondérer par la colonne d'erreur
     .hint = Utilise la colonne d'erreur de chaque série comme écart-type de ses points
-analysis-fit-residuals = Écrire les résidus
 analysis-param-initial = Départ
 analysis-param-fixed = Fixé
 analysis-param-min = Min
@@ -2082,9 +2081,6 @@ analysis-direct-richardson-lucy = Richardson-Lucy
 analysis-direct-wiener = Wiener
 analysis-direct-iterations = Itérations
 analysis-direct-noise = Rapport de bruit
-analysis-output-baseline-column = Écrire la ligne de base
-analysis-output-peak-columns = Écrire une colonne par pic
-analysis-output-sum-column = Écrire la somme des pics
 analysis-output-to-graph = Ajouter au graphique
     .hint = Trace les nouvelles colonnes sur le graphique qui montre cette courbe, dans la même étape d'annulation
 analysis-output-auto = Recalculer automatiquement
@@ -3420,6 +3416,37 @@ results-copy-value = Copier la valeur exacte
 analysis-input-series = Série : { $name }
 analysis-input-range = Plage : de { $from } à { $to }
 analysis-results-zone = Résultats
+
+# Analyse : destination des nouvelles colonnes (#631)
+analysis-output-destination = Écrire
+analysis-output-copy = Copier
+analysis-output-after-source = À côté de la colonne source
+analysis-output-new-workbook = Nouveau classeur
+analysis-output-workbook-hint = Le résultat va dans un nouveau classeur, à côté de sa colonne X. Les copies suivent leur source.
+analysis-output-copy-source = { $column }
+analysis-output-copy-error = { $column } (erreurs)
+analysis-output-copy-reference = { $column } avec son X
+disabled-analysis-new-workbook-edit = La destination d'un calcul existant ne peut pas changer.
+disabled-analysis-new-workbook-replace = Remplacer les données originales n'écrit aucune nouvelle colonne.
+disabled-analysis-new-workbook-no-column = Ce calcul n'écrit aucune colonne.
+
+# Analysis: the Columns list of the Output block (#631)
+analysis-columns-title = Colonnes de résultat
+analysis-columns-main-tip = Cette colonne est toujours écrite
+analysis-column-fit = Ajustement
+analysis-column-corrected = Courbe corrigée
+analysis-column-smoothed = Courbe lissée
+analysis-column-deconvolved = Courbe déconvoluée
+analysis-column-baseline = Ligne de base
+analysis-column-cumulative = Intégrale cumulée
+analysis-column-normalized = Intégrale normalisée
+analysis-column-residuals = Résidus
+analysis-column-peaks = Pics
+    .hint = Une colonne par pic
+analysis-column-background = Fond
+analysis-column-peaks-sum = Somme des pics
+analysis-column-exponentials = Exponentielles
+    .hint = Une colonne par exponentielle, convoluée avec la réponse instrumentale
 
 # Thèmes de graphique faits de parties (#635)
 themes-part-colours = Couleurs

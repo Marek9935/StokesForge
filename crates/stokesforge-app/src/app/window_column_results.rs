@@ -225,6 +225,7 @@ mod tests {
             .unwrap();
         let id = project
             .add_calculation(CalculationDraft {
+                destination: None,
                 operation: Operation::Integrate {
                     spec: IntegrateSpec {
                         ranges: vec![],

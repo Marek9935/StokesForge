@@ -232,6 +232,7 @@ pub fn history_text_in(loader: &FluentLanguageLoader, label: &HistoryLabel) -> S
             MacroKind::AnalyzeRows => tr!("history-macro-analyze-rows"),
             MacroKind::ApplyTheme => tr!("history-macro-apply-theme"),
             MacroKind::AddDocumentGraphs => tr!("history-macro-add-document-graphs"),
+            MacroKind::AnalysisToWorkbook => tr!("history-macro-analysis-to-workbook"),
         },
     }
 }

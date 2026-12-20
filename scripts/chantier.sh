@@ -55,17 +55,18 @@
 # FULL PAUSE (#563), the default: the work is saved on origin and the machine is freed. In this order, each step
 # rerunnable after a kill: (1) every check, one line per reason, nothing done when one fails: a dirty tree, an
 # untracked file, an ignored file outside the allow-list (target, .target-copying, __pycache__, vendor/python/
-# extracted, vendor/smithay-clipboard/Cargo.lock, dist, manual/book), a detached HEAD, a merge or rebase in
-# progress, another live owner, a running cargo or any process in the folder, a live deliver run, a call from
-# inside the folder, a branch diverged from (or behind) origin, sibling folders (feature<n>b, tmp/<n>-*), no
-# origin; (2) the branch is pushed to origin (explicit refspec, --no-follow-tags, never forced, no upstream) and
-# must read back at the local head; (3) one comment on the issue (branch, head, commits ahead of the base, the
-# open entries and forms, entries citing feature<n>/ paths, "resume with lance #<n>", plus --note); glab failing
-# prints it and keeps it in <suivi dir>/pause-comments/<n>.md; (4) `suivi.py pause --full`: owner dropped, colour
-# freed even with an entry or a form open (they stay in « En attente »), `paused` recorded, a stored merge message
-# dropped; (5) the worktree is removed last (target/ renamed aside, `git worktree remove` without --force, then
-# the renamed folder deleted). The local branch stays. A package pauses every sub-issue folder the same way
-# (all checked first), then its record; one sub alone leaves the package its colour.
+# extracted, vendor/smithay-clipboard/Cargo.lock, dist, manual/book, vendor/uv downloads), a detached HEAD, a
+# merge or rebase in progress, another live owner, a running cargo or any process in the folder, a live deliver
+# run, a call from inside the folder, a branch diverged from (or behind) origin, sibling folders (feature<n>b,
+# tmp/<n>-*), no origin; (2) the branch is pushed to origin (explicit refspec, --no-follow-tags, never forced,
+# no upstream) and must read back at the local head; (3) one comment on the issue (branch, head, commits ahead
+# of the base, the open entries and forms, entries citing feature<n>/ paths, "resume with lance #<n>", plus
+# --note); glab failing prints it and keeps it in <suivi dir>/pause-comments/<n>.md; (4) `suivi.py pause
+# --full`: owner dropped, colour freed even with an entry or a form open (they stay in « En attente »), `paused`
+# recorded, a stored merge message dropped; (5) the worktree is removed last (target/ renamed aside, `git
+# worktree remove` without --force, then the renamed folder deleted). The local branch stays. A package pauses
+# every sub-issue folder the same way (all checked first), then its record; one sub alone leaves the package its
+# colour.
 #   scripts/chantier.sh --pause <n> --keep
 # the older pause: drops the owner of any issue or package; its colour is freed unless a QCM or a trial holds it;
 # worktrees are kept (a package: refused while one of its worktrees exists). A later claim takes the previous colour
@@ -85,7 +86,8 @@
 # (`scripts/suivi.py test add`) unless --no-trial (#441, V2), then removes ONE merged, clean worktree
 # (feature<n>, feature426b, ...) and its merged local branch (never --force, never
 # -D), then prints ONE line saying whether the colour is free or still held; the
-# issue is marked done when its last worktree goes and nothing holds it.
+# issue is marked done when its last worktree goes and nothing holds it. Ignored files follow the
+# --pause allow-list (sf_ignored_ok, #653): any other ignored file is named and refuses.
 #
 # Integration line (#480): an issue carrying the GitLab label `ligne-<line>` (e.g. `ligne-PostV1.1`;
 # `declared_line`, the one function that reads it) gets its
@@ -329,7 +331,7 @@ release_wt() {
         echo "release: run it from the main checkout ($main), not from $top" >&2
         return 1
     fi
-    local line target lwt=""
+    local line target lwt="" pl
     issue="$(sf_issue_of "$wt")"
     line="$(sf_line_of "$issue")"
     target=HEAD
@@ -359,13 +361,15 @@ release_wt() {
         printf 'release: %s has modified or untracked files, nothing removed:\n%s\n' "$wt" "$dirty" >&2
         return 1
     fi
-    ignored="$(git -C "$wt" status --porcelain --ignored | grep '^!! ' | grep -vx '!! target/' | grep -vE '^!! (.*/)?__pycache__/$' || true)"
-    # The link to the main checkout's interpreter that `try.sh --python` makes (#616): removing it removes nothing else.
-    if [ -L "$wt/vendor/python/extracted" ]; then
-        ignored="$(printf '%s\n' "$ignored" | grep -vx '!! vendor/python/extracted' || true)"
-    fi
+    # The same allow-list as --pause (sf_ignored_ok): build output, caches, regenerable downloads such as vendor/uv (#653).
+    ignored=""
+    while IFS= read -r pl; do
+        case "$pl" in
+        '!! '*) sf_ignored_ok "${pl#!! }" || ignored="${ignored:+$ignored$'\n'}$pl" ;;
+        esac
+    done < <(git -C "$wt" status --porcelain --ignored=matching)
     if [ -n "$ignored" ]; then
-        printf 'release: %s has ignored files other than target/, nothing removed:\n%s\n' "$wt" "$ignored" >&2
+        printf 'release: %s has ignored files outside the allow-list (sf_ignored_ok, scripts/workflow-lib.sh), nothing removed:\n%s\n' "$wt" "$ignored" >&2
         return 1
     fi
     # V2 (#441): every delivered issue has at least one trial entry, unless --no-trial.

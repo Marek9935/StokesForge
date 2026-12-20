@@ -494,6 +494,11 @@ pub struct Reconvolution {
     pub errors: Vec<Option<f64>>,
     /// Fitted curve (model ⊛ IRF), one point per point of the sorted signal.
     pub fitted: Vec<f64>,
+    /// One curve per exponential, `Aᵢ e^(−t/τᵢ)` convolved with the shifted
+    /// IRF, aligned with `fitted` (#631). `background` plus their sum is `fitted`.
+    pub components: Vec<Vec<f64>>,
+    /// The constant background, aligned with `fitted` (#631).
+    pub background: Vec<f64>,
     /// The signal sorted by increasing X on which `fitted` is aligned.
     pub x: Vec<f64>,
     pub points: usize,
@@ -650,16 +655,29 @@ pub fn reconvolve(
 
     let step = grid.step;
     let gn = grid.n;
-    let model = |v: &[f64]| -> Result<Vec<f64>, AnalysisError> {
+    // The curve of each exponential on the grid (`Aᵢ e^(−t/τᵢ)` ⊛ IRF); the
+    // model is the background plus their sum, in this order (#631).
+    let curves = |v: &[f64]| -> Result<Vec<Vec<f64>>, AnalysisError> {
         let h = kernel(&irf, &grid, gn, v[1 + 2 * nc])?;
+        Ok((0..nc)
+            .map(|i| {
+                let (a, tau) = (v[1 + 2 * i], v[2 + 2 * i]);
+                let decay = libm::exp(-step / tau);
+                let mut c = 0.0;
+                h.iter()
+                    .map(|hk| {
+                        c = decay * c + hk;
+                        a * c
+                    })
+                    .collect()
+            })
+            .collect())
+    };
+    let model = |v: &[f64]| -> Result<Vec<f64>, AnalysisError> {
         let mut out = vec![v[0]; gn];
-        for i in 0..nc {
-            let (a, tau) = (v[1 + 2 * i], v[2 + 2 * i]);
-            let decay = libm::exp(-step / tau);
-            let mut c = 0.0;
-            for (k, o) in out.iter_mut().enumerate() {
-                c = decay * c + h[k];
-                *o += a * c;
+        for curve in curves(v)? {
+            for (o, c) in out.iter_mut().zip(&curve) {
+                *o += c;
             }
         }
         Ok(out)
@@ -680,6 +698,11 @@ pub fn reconvolve(
     };
     let sol = solve_problem(&slots, &[term], Options::default())?;
     let fitted = grid.read_back(&sig.x, &model(&sol.values)?);
+    let components: Vec<Vec<f64>> = curves(&sol.values)?
+        .iter()
+        .map(|c| grid.read_back(&sig.x, c))
+        .collect();
+    let background = grid.read_back(&sig.x, &vec![sol.values[0]; gn]);
 
     warnings.irf_truncated = irf_truncated(&irf, &grid, sol.values[1 + 2 * nc]);
     let (mut sa, mut sat, mut sat2) = (0.0, 0.0, 0.0);
@@ -696,6 +719,7 @@ pub fn reconvolve(
     // whole calculation, an unweighted reduced χ² (degree 2 in Y) is left
     // empty.
     let (mut values, mut errors, mut fitted) = (sol.values, sol.errors, fitted);
+    let (mut components, mut background) = (components, background);
     let mut reduced_chi2 = sol.reduced_chi2;
     if rescale.is_some() || rescale_x.is_some() {
         for j in 0..values.len() {
@@ -705,7 +729,12 @@ pub fn reconvolve(
         }
         tau_amplitude = rescale_back(tau_amplitude, 1, ex, 0, 0)?;
         tau_intensity = rescale_back(tau_intensity, 1, ex, 0, 0)?;
-        for f in &mut fitted {
+        for f in components
+            .iter_mut()
+            .flatten()
+            .chain(&mut background)
+            .chain(&mut fitted)
+        {
             *f = back(*f, ey)?;
         }
     }
@@ -717,6 +746,8 @@ pub fn reconvolve(
         values,
         errors,
         fitted,
+        components,
+        background,
         x: raw_x,
         points: sol.terms[0].points,
         r_squared: sol.terms[0].r_squared,
@@ -854,6 +885,57 @@ mod tests {
         // Window [4, 25] at step 0.05: 421 points fitted out of 600.
         assert!((420..=422).contains(&r.points), "{} points", r.points);
         assert_eq!(r.fitted.len(), signal.len());
+    }
+
+    fn two_components() -> ReconvSpec {
+        ReconvSpec {
+            components: 2,
+            params: vec![],
+            shift_initial: 0.0,
+            fit_shift: false,
+            window: None,
+        }
+    }
+
+    /// Background plus the exponentials is the fit, bit for bit on a uniform
+    /// grid (the model is built in this very order, #631).
+    #[test]
+    fn the_background_and_the_components_add_up_to_the_fit_bit_for_bit() {
+        let step = 0.05;
+        let irf = irf_series(800, step, 2.0, 0.15);
+        let signal = synth(&irf, step, &[(100.0, 1.2), (50.0, 4.0)], 3.0);
+        let r = reconvolve(&signal, &irf, &two_components()).unwrap();
+        assert_eq!(r.components.len(), 2);
+        for k in 0..r.fitted.len() {
+            let sum = r.background[k] + r.components[0][k] + r.components[1][k];
+            assert_eq!(sum.to_bits(), r.fitted[k].to_bits(), "row {k}");
+        }
+        assert!(r.background.iter().all(|b| *b == r.background[0]));
+    }
+
+    /// On a non-uniform X the curves are read back separately: the sum is the
+    /// fit to rounding only.
+    #[test]
+    fn the_components_add_up_to_the_fit_on_a_non_uniform_x() {
+        let step = 0.05;
+        let irf = irf_series(800, step, 2.0, 0.15);
+        let uniform = synth(&irf, step, &[(100.0, 1.2), (50.0, 4.0)], 3.0);
+        let x: Vec<f64> = uniform
+            .x
+            .iter()
+            .enumerate()
+            .map(|(i, v)| v + if i % 2 == 0 { 0.004 } else { -0.003 })
+            .collect();
+        let signal = Series::new(x, uniform.y.clone());
+        let r = reconvolve(&signal, &irf, &two_components()).unwrap();
+        for k in 0..r.fitted.len() {
+            let sum = r.background[k] + r.components[0][k] + r.components[1][k];
+            assert!(
+                (sum - r.fitted[k]).abs() <= 1e-12 * (1.0 + r.fitted[k].abs()),
+                "row {k}: {sum} vs {}",
+                r.fitted[k]
+            );
+        }
     }
 
     #[test]

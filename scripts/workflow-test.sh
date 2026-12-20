@@ -303,7 +303,7 @@ export SF_ISSUES_JSON="$tmp/none.json"
 
 # --release: merged and clean, nothing else removed first; one fixed French line.
 exclude="$(git rev-parse --absolute-git-dir)/info/exclude"
-printf 'junk.log\ntarget/\n__pycache__/\nvendor/python/extracted\n' >> "$exclude"
+printf 'junk.log\ntarget/\n__pycache__/\nvendor/python/extracted\nvendor/uv/*\n!vendor/uv/lock.env\n' >> "$exclude"
 kept() { [ -d "$S/feature$1" ] && git rev-parse --verify -q "feature/$1-x" > /dev/null; }
 wtadd 40; git -C "$S/feature40" -c user.name=t -c user.email=t@t commit -q --allow-empty -m unmerged
 wtadd 41; touch "$S/feature41/new.txt"
@@ -361,6 +361,20 @@ mkdir -p "$tmp/interp" "$S/feature45/vendor/python"; : > "$tmp/interp/keep"
 ln -s "$tmp/interp" "$S/feature45/vendor/python/extracted"
 "$here/chantier.sh" --no-trial --release 45 | grep -q '^Couleur .* libérée\.$' || fail "release with the interpreter link"
 [ ! -e "$S/feature45" ] && [ -e "$tmp/interp/keep" ] || fail "the interpreter link blocked the release or its target was removed"
+# The regenerable downloads of vendor/uv (#653) do not block; any other ignored file there does, and is named.
+mkdir -p vendor/uv; : > vendor/uv/lock.env
+git add vendor/uv/lock.env; git -c user.name=t -c user.email=t@t commit -q -m "vendor/uv"
+SF_ISSUE_TITLE="Uv" "$here/chantier.sh" 46 > /dev/null
+mkdir -p "$S/feature46/vendor/uv/python-dist" "$S/feature46/vendor/uv/.extract.AbC123"
+: > "$S/feature46/vendor/uv/uv"; : > "$S/feature46/vendor/uv/uv-0.0.0-x86_64-unknown-linux-gnu.tar.gz"
+: > "$S/feature46/vendor/uv/python-dist/python-version"; : > "$S/feature46/vendor/uv/.extract.AbC123/x"
+"$here/chantier.sh" --no-trial --release 46 | grep -q '^Couleur .* libérée\.$' || fail "release with the vendor/uv downloads"   # lang: fr
+[ ! -e "$S/feature46" ] || fail "the vendor/uv downloads blocked the release"
+SF_ISSUE_TITLE="Uv notes" "$here/chantier.sh" 47 > /dev/null
+: > "$S/feature47/vendor/uv/uv"; : > "$S/feature47/vendor/uv/notes.txt"
+if "$here/chantier.sh" --no-trial --release 47 > /dev/null 2> "$tmp/errn"; then fail "release with vendor/uv/notes.txt accepted"; fi
+grep -q 'notes.txt' "$tmp/errn" && [ -d "$S/feature47" ] || fail "vendor/uv/notes.txt: $(cat "$tmp/errn")"
+rm "$S/feature47/vendor/uv/notes.txt"; "$here/chantier.sh" --no-trial --release 47 > /dev/null || fail "release 47 after removing notes.txt"
 for k in 40 41 42 43; do git worktree remove --force "$S/feature$k"; done
 git branch -q -D feature/40-x feature/41-x feature/42-x feature/43-x feature/30d-x feature/44-target 2> /dev/null || true
 
@@ -785,7 +799,7 @@ GL
     pchant() { ( cd "$sb/StokesForge" && SF_ISSUE_TITLE="Retitled thing" "$here/chantier.sh" "$@" ); }
     psetup() {   # dsb, issue 7 claimed (record, colour), an open form, the ignore patterns of the allow-list; glab log empty
         dsb; : > "$PAUSE_GLAB_LOG"; rm -f "$PAUSE_GLAB_FAIL"
-        printf 'target/\n.target-copying/\n__pycache__/\nvendor/python/extracted/\nvendor/smithay-clipboard/Cargo.lock\ndist/\nmanual/book/\nprivate_file\n*.stokesforge\n.venv\n*.h5\nsandbox\ntest/private_file\n' > "$sb/StokesForge/.git/info/exclude"
+        printf 'target/\n.target-copying/\n__pycache__/\nvendor/python/extracted/\nvendor/uv/uv\nvendor/uv/uv-*\nvendor/uv/python-dist/\nvendor/smithay-clipboard/Cargo.lock\ndist/\nmanual/book/\nprivate_file\n*.stokesforge\n.venv\n*.h5\nsandbox\ntest/private_file\n' > "$sb/StokesForge/.git/info/exclude"
         pchant 7 > /dev/null 2>&1 || fail "psetup: claim of 7"
         mkdir -p "$SF_SUIVI_DIR/qcm/f7"; printf '{"issue":7,"title":"form","finished":false}' > "$SF_SUIVI_DIR/qcm/f7/meta.json"
     }
@@ -813,8 +827,8 @@ GL
     psetup
     git -C "$wt" tag -a v9 -m "local tag" HEAD
     sum_before="$(tests_sum)"; head_before="$(git -C "$wt" rev-parse HEAD)"
-    mkdir -p "$wt/target/debug" "$wt/__pycache__" "$wt/vendor/python/extracted" "$wt/dist" "$wt/manual/book" "$wt/vendor/smithay-clipboard"
-    for f in target/debug/x __pycache__/a.pyc vendor/python/extracted/e dist/d manual/book/b vendor/smithay-clipboard/Cargo.lock; do : > "$wt/$f"; done
+    mkdir -p "$wt/target/debug" "$wt/__pycache__" "$wt/vendor/python/extracted" "$wt/dist" "$wt/manual/book" "$wt/vendor/smithay-clipboard" "$wt/vendor/uv/python-dist"
+    for f in target/debug/x __pycache__/a.pyc vendor/python/extracted/e dist/d manual/book/b vendor/smithay-clipboard/Cargo.lock vendor/uv/uv vendor/uv/uv-0.0.0-x86_64-unknown-linux-gnu.tar.gz vendor/uv/python-dist/python-version; do : > "$wt/$f"; done
     pchant --pause 7 --note "lot 1 done, lot 2 left" > "$sb/out" 2>&1 || fail "clean pause: $(cat "$sb/out")"
     eq "$(remote_branch)" "$head_before" "pause: origin shows the local head"
     eq "$(git -C "$sb/remote.git" tag | wc -l)" 0 "pause: a tag reached the remote"

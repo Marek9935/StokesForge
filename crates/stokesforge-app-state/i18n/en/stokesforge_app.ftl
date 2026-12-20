@@ -631,6 +631,7 @@ history-macro-script = Run Script
 history-macro-set-columns-type = Change Column Types
 history-macro-set-columns-role = Change Column Roles
 history-macro-analysis-to-graph = Analyze and Plot
+history-macro-analysis-to-workbook = Analyze into New Workbook
 history-macro-remove-formula = Remove Formula
 history-macro-delete-columns = Delete Columns
 history-macro-move-columns = Move Columns
@@ -1798,6 +1799,7 @@ analysis-output-residuals = { $name } (resid.)
 analysis-output-peak = Peak { $index } of { $column }
 analysis-output-background = Background of { $column }
 analysis-output-peaks-sum = Sum of peaks of { $column }
+analysis-output-component = Exponential { $index } of { $column }
 analysis-output-deconvolved = { $name } (deconvolved)
 
 ## Analysis — errors of a calculation (#181)
@@ -2034,8 +2036,6 @@ analysis-correct-subtract = Subtract
 analysis-integrate-hint = Without a range, the whole curve is integrated. Drag across the preview to add ranges
 analysis-integrate-zero = Area down to zero
 analysis-integrate-line = Area above the line between the bounds
-analysis-integrate-cumulative = Write the cumulative integral
-analysis-integrate-normalize = Write the normalized integral
 analysis-model-linear = Linear
 analysis-model-polynomial = Polynomial
 analysis-model-exponential = Exponential
@@ -2053,7 +2053,6 @@ analysis-fit-degree = Degree
 analysis-fit-custom-hint = Write y as a function of x; every other name becomes a parameter
 analysis-fit-weighted = Weight by the error column
     .hint = Uses the error column of each series as the standard deviation of its points
-analysis-fit-residuals = Write the residuals
 analysis-param-initial = Start
 analysis-param-fixed = Fixed
 analysis-param-min = Min
@@ -2083,9 +2082,6 @@ analysis-direct-richardson-lucy = Richardson-Lucy
 analysis-direct-wiener = Wiener
 analysis-direct-iterations = Iterations
 analysis-direct-noise = Noise ratio
-analysis-output-baseline-column = Write the baseline
-analysis-output-peak-columns = Write one column per peak
-analysis-output-sum-column = Write the sum of the peaks
 analysis-output-to-graph = Add to graph
     .hint = Plots the new columns on the graph that shows this curve, in the same undo step
 analysis-output-auto = Recalculate automatically
@@ -3421,6 +3417,37 @@ results-copy-value = Copy the exact value
 analysis-input-series = Series: { $name }
 analysis-input-range = Range: { $from } to { $to }
 analysis-results-zone = Results
+
+# Analysis: destination of the new columns (#631)
+analysis-output-destination = Write to
+analysis-output-copy = Copy
+analysis-output-after-source = Next to the source column
+analysis-output-new-workbook = New workbook
+analysis-output-workbook-hint = The result goes into a new workbook, next to its X column. The copies follow their source.
+analysis-output-copy-source = { $column }
+analysis-output-copy-error = { $column } (errors)
+analysis-output-copy-reference = { $column } with its X
+disabled-analysis-new-workbook-edit = The destination of an existing calculation cannot change.
+disabled-analysis-new-workbook-replace = Replacing original data writes no new column.
+disabled-analysis-new-workbook-no-column = This calculation writes no column.
+
+# Analysis: the Columns list of the Output block (#631)
+analysis-columns-title = Result columns
+analysis-columns-main-tip = This column is always written
+analysis-column-fit = Fit
+analysis-column-corrected = Corrected curve
+analysis-column-smoothed = Smoothed curve
+analysis-column-deconvolved = Deconvolved curve
+analysis-column-baseline = Baseline
+analysis-column-cumulative = Cumulative integral
+analysis-column-normalized = Normalized integral
+analysis-column-residuals = Residuals
+analysis-column-peaks = Peaks
+    .hint = One column per peak
+analysis-column-background = Background
+analysis-column-peaks-sum = Sum of peaks
+analysis-column-exponentials = Exponentials
+    .hint = One column per exponential, convolved with the instrument response
 
 # Graph themes made of parts (#635)
 themes-part-colours = Colours
