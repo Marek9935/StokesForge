@@ -18,9 +18,11 @@ space and an accent, `.stf` keys checked, full uninstall. The package carries
 program-side Python (#639); it carries `uv.exe` and `python-dist/` (#641) and its
 checks refuse an executable that imports the dynamic Visual C++ runtime (the
 build links the CRT statically, see the header of the script) and run the
-packaged `uv.exe` in the emptied environment. What these trials do not prove:
-the Python offline path on Windows (the `file://` mirror with a Windows path, the
-job object that kills uv), startup on a machine without the Visual C++ runtime
+packaged `uv.exe` in the emptied environment. The Python parts that need a real
+desktop (offline base set with the `file://` mirror, job object, console,
+extensions, Preferences ▸ Python) were tried by hand on Windows 11 (#650, see
+`python-and-scripting.md`). What these trials do not prove:
+startup on a machine without the Visual C++ runtime
 (the development machine has one in System32; the static CRT and the grep of the
 import table stand in for it) and, without a parent
 terminal, the display of the messages of `console_windows::attach_parent`.

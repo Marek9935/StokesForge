@@ -1650,9 +1650,25 @@ interpreter the user picked.
 
 Not done: a clean-up of the prepared environments under the data folder, a
 per-extension interpreter (asked again before doing it), the sentences and
-statuses of the first build in the panel (form 641-1), and any proof on Windows
-of the job object, the binary-mode channel and the `file://` mirror with a
-Windows path (written from the documentation, never run).
+statuses of the first build in the panel (form 641-1).
+
+**Proven on a real Windows 11 desktop (#650, package 1.2.0 built from `main`,
+installer test of `app-dist-windows.sh` green):** the job object (taskkill /F
+of StokesForge, or of the CLI, with an extension or a script running: the
+`python.exe` children are gone within 3 s, no `uv.exe` left), the binary-mode
+channel (an extension and the console run, results written, one Ctrl+Z each),
+the `file://` mirror with a Windows path (a default environment built in 11 s
+with every proxy variable pointed at a closed port, Python 3.12.16, numpy
+2.5.3, scipy 1.18.1), the package from an extension's block (lmfit: « It
+installs: scipy, lmfit », environment built in about 13 s, reopened at once),
+the script console (Run File…, File ▸ Run Script File…, Stop: « Script
+interrupted », one Ctrl+Z undoes a run) and Preferences ▸ Python (list,
+Choose… with the refusal of a 32-bit Python without numpy, Reset, Remove
+Unused). The trial found two defects, fixed by #650: Remove Unused ran
+`uv cache prune`, which deleted the default environment (see the Python tab
+above), and the tab was empty the first time it was opened. Not seen: the
+**Starting…** status (too brief to catch), and the « Preparing Python… » status
+was seen on rebuilds, not on the very first build of a session.
 
 **The pure-Python child (#638, lot L1).** The extension process is becoming a
 Python process of its own, with no Rust twin: the package
@@ -1681,8 +1697,8 @@ with `os._exit` when the host goes away, but it cannot run while a tool holds th
 interpreter lock in C code, so the **host** guarantees the death of the child:
 Linux `PR_SET_PDEATHSIG(SIGKILL)` plus a `getppid` check, set from a spawner
 thread that lives as long as the process (the signal is tied to the spawning
-thread); Windows a job object with kill-on-close held by the process (written
-from the documentation, to prove on a real Windows). Tests:
+thread); Windows a job object with kill-on-close held by the process (proven on
+a real Windows desktop, #650). Tests:
 `stokesforge-extensions/tests/python_{child,lifetime,path}.rs`, which need
 `STOKESFORGE_EXTENSION_PYTHON` (an interpreter with numpy; set by
 `scripts/python-env.sh`, which prepares the test interpreter with the vendored
