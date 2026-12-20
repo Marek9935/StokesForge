@@ -15,7 +15,8 @@
 # no-op `cargo nextest run --workspace --no-run --cargo-message-format json` (class small) and runs
 # `scripts/template-target.sh trim <this worktree> <log>`, which deletes the test binaries that listing
 # no longer names. SF_NO_TRIM=1 skips; SF_TRIM_INCREMENTAL=1 also drops debug/incremental (off by
-# default, undecided). A failure prints one line and never changes the exit code.
+# default, undecided), and it then removes the merged temporary worktrees of its package
+# (`template-target.sh tmp-clean <n>`). A failure prints one line and never changes the exit code.
 #
 # SHORT RUN (#619). When every file changed since a commit that passed the FULL run (a stamp
 # `<sha>`, any ancestor of HEAD) is documentation, only the checks that read documentation run:
@@ -138,5 +139,10 @@ else
             fi
             rm -f "$trim_log"
         fi
+    fi
+    # Its temporary worktrees (tmp/<n>-*) already merged into this package's branch go too.
+    pkg="$(git symbolic-ref --short -q HEAD 2> /dev/null | sed -n 's#^feature/\([0-9][0-9]*\)-.*#\1#p')"
+    if [ -n "$pkg" ] && [ -z "${SF_NO_TRIM:-}" ]; then
+        scripts/template-target.sh tmp-clean "$pkg" || echo "test-all: tmp-clean failed (ignored)" >&2
     fi
 fi

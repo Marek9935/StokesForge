@@ -1664,6 +1664,22 @@ for r in r1 r2; do
     cp "$here/../.claude/skills/run-stokesforge/driver.py" "$tmp/$r/.claude/skills/run-stokesforge/"
 done
 w1="$(env -u SF_RUN_DIR -u SF_DISPLAY python3 "$tmp/r1/.claude/skills/run-stokesforge/driver.py" where)"
+    # tmp-clean (#648): a clean tmp/<n>-* worktree merged into feature/<n>-* goes whole (worktree + branch);
+    # a dirty one, an unmerged one, one without a feature branch and a feature worktree stay.
+    tw0="$sb/_stokesforge"; cd "$sb/StokesForge"
+    for b in 5-a 5-dirty 6-b 7-c 8-d; do git worktree add -q -b "tmp/$b" "$tw0/tmp-$b" main; done
+    git worktree add -q -b feature/9-z "$tw0/feature9" main
+    echo b > "$tw0/tmp-6-b/b"; git -C "$tw0/tmp-6-b" add b; git -C "$tw0/tmp-6-b" commit -q -m b     # tmp/6 is ahead of its feature
+    echo d > "$tw0/tmp-5-dirty/dirt"                                                                    # untracked: dirty
+    for n in 5 6 8; do git branch "feature/$n-x" main; done
+    git checkout -q feature/5-x; echo f5 > f5; git add f5; git commit -q -m f5; git checkout -q main
+    tt tmp-clean 5 > "$sb/out" 2>&1 || fail "tmp-clean 5: $(cat "$sb/out")"
+    [ ! -e "$tw0/tmp-5-a" ] && ! git rev-parse -q --verify refs/heads/tmp/5-a > /dev/null || fail "tmp-clean kept a merged clean tmp worktree: $(cat "$sb/out")"
+    [ -d "$tw0/tmp-5-dirty" ] && grep -q 'kept .*tmp-5-dirty' "$sb/out" || fail "tmp-clean removed a dirty worktree: $(cat "$sb/out")"
+    [ -d "$tw0/tmp-6-b" ] && [ -d "$tw0/tmp-7-c" ] && [ -d "$tw0/tmp-8-d" ] && [ -d "$tw0/feature9" ] || fail "tmp-clean touched another package or a feature worktree"
+    SF_TEMPLATE_STATUS_JSON="$sb/status.json" tt weekly > "$sb/out" 2>&1 || fail "weekly tmp-clean: $(cat "$sb/out")"
+    [ ! -e "$tw0/tmp-8-d" ] && ! git rev-parse -q --verify refs/heads/tmp/8-d > /dev/null || fail "weekly kept a merged tmp worktree: $(cat "$sb/out")"
+    [ -d "$tw0/tmp-6-b" ] && [ -d "$tw0/tmp-7-c" ] && [ -d "$tw0/feature9" ] || fail "weekly removed an unmerged tmp worktree, one without a feature branch, or a feature worktree"
 w2="$(env -u SF_RUN_DIR -u SF_DISPLAY python3 "$tmp/r2/.claude/skills/run-stokesforge/driver.py" where)"
 [ "$w1" != "$w2" ] || fail "driver run folders are equal: $w1"
 
@@ -1675,7 +1691,7 @@ cat > "$fc/cargo" <<'EOF'
 echo "$*" >> "$FAKE_LOG"
 case "$1 $2" in
     "nextest --version") [ "${FAKE_NEXTEST:-1}" = 1 ] || exit 1 ;;
-    "nextest run") [ "${FAKE_RED:-}" != nextest ] || exit 1 ;;
+    "nextest run") [[ " $* " == *" --no-run "* ]] && echo "${SF_CARGO_QUEUE_CLASS:-none}" >> "$FAKE_LOG.class"; [ "${FAKE_RED:-}" != nextest ] || exit 1 ;;
     "fmt --all") [ "${FAKE_RED:-}" != fmt ] || exit 1 ;;
     "test --workspace") [ "${FAKE_RED:-}" != doc ] || { [[ " $* " == *" --doc "* ]] && exit 1; } ;;
 esac
@@ -1690,7 +1706,10 @@ printf 'import os, sys\nsys.exit(1 if os.environ.get("FAKE_RED") == "french" els
 printf '#!/usr/bin/env bash\nexport STOKESFORGE_REQUIRE_PYTHON=1\n' > "$tas/scripts/python-env.sh"
 git init -q -b main "$tas"; git -C "$tas" config user.name t; git -C "$tas" config user.email t@t
 git -C "$tas" add scripts; git -C "$tas" commit -q -m init
-ta() { : > "$tmp/fake.log"; PATH="$fc:$PATH" FAKE_LOG="$tmp/fake.log" "$tas/scripts/test-all.sh" "$@" > /dev/null 2>&1; }
+# #648: a stub template-target.sh logs its calls; the cases below run with SF_NO_TRIM=1 unless they test the trim.
+printf '#!/usr/bin/env bash\necho "$*" >> "$TRIM_LOG"\n[ -z "${TRIM_FAIL:-}" ] || exit 1\n' > "$tas/scripts/template-target.sh"; chmod +x "$tas/scripts/template-target.sh"
+git -C "$tas" add scripts; git -C "$tas" commit -q -m stub
+ta() { : > "$tmp/fake.log"; rm -f "$tmp/fake.log.class"; PATH="$fc:$PATH" FAKE_LOG="$tmp/fake.log" TRIM_LOG="$tmp/trim.log" SF_NO_TRIM="${SF_NO_TRIM-1}" "$tas/scripts/test-all.sh" "$@" > /dev/null 2>&1; }
 ta || fail "test-all: nextest present, exit code"
 eq "$(grep -v -- '--version' "$tmp/fake.log")" "fmt --all -- --check
 nextest run --workspace --no-fail-fast
@@ -1718,6 +1737,26 @@ set +e; FAKE_RED=doc ta; set -e
 [ ! -e "$tstamp" ] || fail "test-all: red doc tests left a stamp"
 set +e; FAKE_RED=fmt ta; rc=$?; set -e
 [ "$rc" -ne 0 ] && [ ! -e "$tstamp" ] || fail "test-all: a fmt failure must fail and leave no stamp"
+# #648: after a FULL stamp, a no-op listing in class small, then `template-target.sh trim <worktree> <log>`, then tmp-clean
+# of the package of the branch; never after a short, red or unstamped run; SF_NO_TRIM=1 skips; a failing trim keeps exit 0.
+: > "$tmp/trim.log"; rm -rf "$tas/.git/sf-tested"; git -C "$tas" checkout -q -b feature/48-x
+SF_NO_TRIM= ta || fail "test-all: trim run, exit code"
+grep -q 'nextest run --workspace --no-run --cargo-message-format json' "$tmp/fake.log" || fail "test-all: no no-op listing: $(cat "$tmp/fake.log")"
+eq "$(cat "$tmp/fake.log.class")" small "test-all: the listing runs in the class small"
+eq "$(sed 's#^trim [^ ]*/#trim #; s# [^ ]*$##' "$tmp/trim.log" | head -1)" "trim tasb" "test-all: trim call"
+eq "$(sed -n 2p "$tmp/trim.log")" "tmp-clean 48" "test-all: tmp-clean of the package"
+: > "$tmp/trim.log"; rm -rf "$tas/.git/sf-tested"
+SF_NO_TRIM=1 ta || fail "test-all: SF_NO_TRIM"
+eq "$(grep -c . "$tmp/trim.log")" 0 "test-all: SF_NO_TRIM still trimmed"
+set +e; SF_NO_TRIM= FAKE_RED=nextest ta; set -e
+eq "$(grep -c . "$tmp/trim.log")" 0 "test-all: a red run trimmed"
+SF_NO_TRIM= SF_TRIM_INCREMENTAL=1 ta || fail "test-all: trim incremental"
+grep -q '^trim .* --incremental$' "$tmp/trim.log" || fail "test-all: SF_TRIM_INCREMENTAL=1 passes no --incremental: $(cat "$tmp/trim.log")"
+: > "$tmp/trim.log"; rm -rf "$tas/.git/sf-tested"
+SF_NO_TRIM= TRIM_FAIL=1 ta || fail "test-all: a failing trim changed the exit code"
+[ -e "$tas/.git/sf-tested/$(git -C "$tas" rev-parse HEAD)" ] || fail "test-all: a failing trim lost the stamp"
+git -C "$tas" checkout -q main; git -C "$tas" branch -q -D feature/48-x
+
 set +e; FAKE_RED=french ta; rc=$?; set -e
 [ "$rc" -ne 0 ] && [ ! -e "$tstamp" ] || fail "test-all: a French-guard failure must fail and leave no stamp"
 # #589: license supplements that no longer match their files fail before any test.

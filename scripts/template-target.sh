@@ -7,7 +7,8 @@
 #   scripts/template-target.sh clear-stale <wt> remove the leftover of an interrupted copy (chantier.sh rerun)
 #   scripts/template-target.sh prune           empty the incremental/release of paused worktrees
 #   scripts/template-target.sh trim <worktree> <json-log> [--incremental]   delete the stale test binaries (#648)
-#   scripts/template-target.sh weekly          prune, then a refresh if the template is oversize
+#   scripts/template-target.sh tmp-clean [<n>] remove merged temporary worktrees tmp/<n>-* (#648)
+#   scripts/template-target.sh weekly          prune, tmp-clean, then a refresh if the template is oversize
 #   scripts/template-target.sh status
 #
 # Layout (../_stokesforge/.template, SF_TEMPLATE_DIR): src/ is `git archive origin/main`, NOT a git
@@ -54,12 +55,18 @@
 #
 # Seams: SF_TEMPLATE_DIR, SF_TEMPLATE_CARGO (the shim), SF_TEMPLATE_REF (default origin/main,
 # else main), SF_TEMPLATE_MAX_KB, SF_TEMPLATE_MIN_FREE_KB (default 50 GB), SF_TEMPLATE_WAIT_S (default 900), SF_DF_AVAIL_KB.
+# tmp-clean (#648). A git worktree whose branch is `tmp/<n>-*` and whose head is an ancestor of the head of the
+# local branch `feature/<n>-*` is removed (`git worktree remove`, no --force: a dirty one is kept, one line)
+# and its branch deleted (`git branch -d`; if git calls it unmerged into HEAD, `-D`, the ancestry having been
+# checked against the feature branch). Anything else is never touched. With <n> only that package; weekly does
+# all of them; test-all.sh does its own after a full green run.
+#
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/workflow-lib.sh"
 
 T="$(sf_template_dir)"
-usage="usage: template-target.sh refresh | copy <worktree> | clear-stale <worktree> | prune | trim <worktree> <json-log> [--incremental] | weekly | status"
+usage="usage: template-target.sh refresh | copy <worktree> | clear-stale <worktree> | prune | trim <worktree> <json-log> [--incremental] | tmp-clean [<n>] | weekly | status"
 say() { echo "template: $*"; }
 max_kb="${SF_TEMPLATE_MAX_KB:-83886080}"        # 80 GB
 min_free_kb="${SF_TEMPLATE_MIN_FREE_KB:-52428800}"   # 50 GB
@@ -301,8 +308,36 @@ sweep_deleting() {
     done
 }
 
+# Merged temporary worktrees (#648): see the header.
+cmd_tmp_clean() {
+    local only="${1:-}" main path head branch n feat
+    main="$(sf_main_dir)"
+    [ -z "$only" ] || [[ "$only" =~ ^[0-9]+$ ]] || { echo "$usage" >&2; return 2; }
+    while IFS=$'\t' read -r path head branch; do
+        [ -n "$path" ] || continue
+        [[ "$branch" =~ ^refs/heads/tmp/([0-9]+)- ]] || continue
+        n="${BASH_REMATCH[1]}"
+        [ -z "$only" ] || [ "$only" = "$n" ] || continue
+        feat="$(git -C "$main" for-each-ref --format='%(refname)' "refs/heads/feature/$n-*" | head -n 1)"
+        [ -n "$feat" ] || continue
+        git -C "$main" merge-base --is-ancestor "$head" "$feat" 2> /dev/null || continue
+        if ! git -C "$main" worktree remove "$path" 2> /dev/null; then
+            say "kept $path: its worktree is dirty or locked (tmp/$n is merged into ${feat#refs/heads/})"
+            continue
+        fi
+        git -C "$main" branch -d "${branch#refs/heads/}" > /dev/null 2>&1 \
+            || git -C "$main" branch -D "${branch#refs/heads/}" > /dev/null 2>&1 || true
+        say "removed the merged temporary worktree $(basename "$path") and branch ${branch#refs/heads/}"
+    done < <(git -C "$main" worktree list --porcelain | awk -v OFS='\t' '
+        /^worktree /{ if (p != "") print p, h, b; p = substr($0, 10); h = ""; b = "" }
+        /^HEAD /{ h = $2 }
+        /^branch /{ b = $2 }
+        END { if (p != "") print p, h, b }')
+}
+
 cmd_weekly() {
     cmd_prune || true
+    cmd_tmp_clean || true
     sweep_deleting
     if [ -d "$T/target" ] && [ "$(size_kb "$T/target")" -gt "$max_kb" ]; then
         say "template above the threshold: refresh"
@@ -331,6 +366,7 @@ copy) shift; cmd_copy "${1:-}" ;;
 clear-stale) shift; [ -d "${1:-}" ] || { echo "$usage" >&2; exit 2; }; clear_stale_copy "$1" ;;
 prune) cmd_prune ;;
 trim) shift; cmd_trim "$@" ;;
+tmp-clean) shift; cmd_tmp_clean "${1:-}" ;;
 weekly) cmd_weekly ;;
 status) cmd_status ;;
 *) echo "$usage" >&2; exit 2 ;;
