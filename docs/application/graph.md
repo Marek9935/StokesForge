@@ -838,9 +838,10 @@ plot area 8.5 x 6.4 cm (a journal column), text scale 60 %, nine curves (the
 style cycles solid, dash, dot and the colour among black, dark grey `#555555`
 and light grey `#999999` shifts by one each block of three, so nine curves are
 distinct before the list repeats: apply cycles `theme.series[j % len]`).
-**Slides** stays open, sets the software parts and Size (plot area 20 x 11.2
-cm, 16:9; text scale 150 %, 3 pt lines); **Slides Dark** is its dark twin
-(`builtin_themes::SLIDES_PARTS`). A closed slide: close a Slides graph by hand
+**Slides** stays open, sets the software parts and Size (plot area 24 x 16
+cm, 3:2; text scale 150 %, thick tick marks; its 3 pt curves are not applied,
+Curves is not set); **Slides Dark** is its dark twin
+(`builtin_themes::SIZED_PARTS`, shared with Light and Dark). A closed slide: close a Slides graph by hand
 and save it as a User theme. The six older built-ins of #514 (Publication,
 Publication Wide, Fit + Residuals, Kinetics, Side by Side, Color Map) were
 removed by #649: a script naming one gets the unknown-theme error, a
@@ -1297,7 +1298,7 @@ image, never the frame; see `docs/rendering.md`, "Figure size, frames and bands"
   its figure is exactly 480 × 360 pt, explicit; a title added later grows the
   figure by its band (`pyst.plot` included). The default theme then sets its
   size (Light, Dark, Article: plot area 241 × 181 pt, 8.5 × 6.4 cm rounded to
-  whole points; Slides: 567 × 317 pt; trial of #649), so a graph made in the
+  whole points; Slides: 680 × 454 pt; trial of #649), so a graph made in the
   application starts at its theme's size and a script's graph at 480 × 360. Beside / Below layers have the frame
   of their reference layer. `pyst` sets the plot areas with `plot_width` / `plot_height` and the whole image with `figure_width` / `figure_height`.
 

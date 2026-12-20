@@ -12,7 +12,7 @@
 //! | 0 | `light` | closed frame (top and right are plain lines: no ticks, no numbers, no title), plot area 8.5 x 6.4 cm; software theme plus Size |
 //! | 1 | `dark` | the same on the dark background |
 //! | 2 | `article` | Light closed in black and white, plot area 8.5 x 6.4 cm, texts at 60 %, nine curves (solid, dash, dot, colour shifted each block of three); sets every part |
-//! | 3 | `presentation` | the interface calls it Slides: open frame, large texts, thick lines, plot area 20 x 11.2 cm (16:9); software theme plus Size |
+//! | 3 | `presentation` | the interface calls it Slides: open frame, large texts, thick tick marks, plot area 24 x 16 cm (3:2); software theme plus Size |
 //! | 4 | `presentation-dark` | Slides Dark: the dark twin of Slides |
 //!
 //! The six built-ins of #514 (Publication, Publication Wide, Fit + Residuals,
@@ -202,8 +202,9 @@ fn article(name: &str) -> GraphTheme {
 }
 
 /// Slides and Slides Dark (#649): an open frame, large texts (text scale
-/// 150 %), thick lines, a plot area 20 x 11.2 cm (16:9), in the colours of
-/// `colours`. Sets [`SIZED_PARTS`].
+/// 150 %), thick tick marks, a plot area 24 x 16 cm (3:2, trial of #649), in
+/// the colours of `colours`. Sets [`SIZED_PARTS`]: the curves of the theme
+/// (3 pt) are kept in the style but never applied, since Curves is not set.
 fn slides(name: &str, colours: &Theme) -> GraphTheme {
     let mut panel = PanelSpec::at(0, 0);
     ink(&mut panel, colours.text);
@@ -222,8 +223,8 @@ fn slides(name: &str, colours: &Theme) -> GraphTheme {
         .collect();
     let mut spec = spec_of(panel, colours);
     spec.text_scale = Some(1.5);
-    spec.frame_widths = vec![cm(20.0)];
-    spec.frame_heights = vec![cm(11.2)];
+    spec.frame_widths = vec![cm(24.0)];
+    spec.frame_heights = vec![cm(16.0)];
     GraphTheme::capture_with_parts(name, &spec, SIZED_PARTS)
 }
 
@@ -348,10 +349,10 @@ mod tests {
         }
     }
 
-    /// Slides stay open and are 20 x 11.2 cm; the dark twin has the same.
+    /// Slides stay open and are 24 x 16 cm (3:2); the dark twin has the same.
     /// Witness: Size dropped from the parts, or `set_frame_closed` on Slides.
     #[test]
-    fn slides_are_open_16_9_and_set_the_size() {
+    fn slides_are_open_3_2_and_set_the_size() {
         for index in [SLIDES, SLIDES_DARK] {
             let theme = original(index).expect("theme");
             assert!(!theme.style.panels[0].frame_closed(), "{index}");
@@ -359,8 +360,8 @@ mod tests {
             assert!(!theme.parts.contains(ThemePart::Curves));
             let widths = theme.style.sanitized_frame_widths().expect("stored");
             let heights = theme.style.sanitized_frame_heights().expect("stored");
-            assert!((widths[0] - cm(20.0)).abs() < 1e-9, "{index}");
-            assert!((heights[0] - cm(11.2)).abs() < 1e-9, "{index}");
+            assert!((widths[0] - cm(24.0)).abs() < 1e-9, "{index}");
+            assert!((heights[0] - cm(16.0)).abs() < 1e-9, "{index}");
             assert_eq!(theme.style.text_scale, Some(1.5));
             let panel = &theme.style.panels[0];
             assert_eq!(panel.title_font.size, None);
