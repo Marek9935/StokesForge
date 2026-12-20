@@ -368,7 +368,7 @@ git branch -q -D feature/40-x feature/41-x feature/42-x feature/43-x feature/30d
 # the final `suivi check` because the sandbox records would be flagged there.
 (
     sb="$tmp/dsb"
-    export SF_SUIVI_DIR="$sb/_stokesforge/.suivi" SF_DELIVER_DELAYS="0 0 0 0"
+    export SF_SUIVI_DIR="$sb/_stokesforge/.suivi" SF_DELIVER_DELAYS="0 0 0 0" SF_DF_AVAIL_KB=999999999     # #648: room unless a case lowers it
     export SF_TEMPLATE_REFRESH="echo refresh >> '$tmp/refresh.log'"     # #523: the detached refresh, replaced by a log line
     sbsuivi() { python3 -I "$here/suivi.py" "$@"; }
     dsb() {   # a fresh sandbox: main + remote, feature/7-x with one commit, one entry to try
@@ -427,6 +427,15 @@ git branch -q -D feature/40-x feature/41-x feature/42-x feature/43-x feature/30d
     DMSG="$sb/msg2" deliver || fail "follow-up delivery: $(cat "$sb/out")"
     eq "$(entry_field 7-1 commit)" "$m" "follow-up kept the old commit"
     eq "$(remote_head)" "$(main_head)" "follow-up pushed"
+
+    # #648: below the merge floor (20 GB) the merge is refused before main is touched; above it (but under the
+    # 40 GB floor of ordinary builds) it goes through.
+    dsb
+    base="$(main_head)"
+    if SF_DF_AVAIL_KB=$((10 * 1024 * 1024)) deliver; then fail "deliver below the merge floor: accepted: $(cat "$sb/out")"; fi
+    grep -q 'merge floor' "$sb/out" || fail "deliver below the merge floor: message: $(cat "$sb/out")"
+    untouched "disk floor" "$base"
+    SF_DF_AVAIL_KB=$((30 * 1024 * 1024)) deliver || fail "deliver between the merge floor and the floor: $(cat "$sb/out")"
 
     # #563: a pushed branch (the save of a paused package) is deleted from origin after the merge; other
     # branches (a sibling, another issue) stay; no tag goes with it even with push.followTags.
