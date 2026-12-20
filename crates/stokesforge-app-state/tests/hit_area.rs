@@ -45,8 +45,10 @@ fn has_marker(bytes: &[u8]) -> bool {
     String::from_utf8_lossy(bytes).contains(HIT_AREA_ID)
 }
 
+/// The SVG of Copy Graph carries no rectangle: only the embedded object's EMF
+/// does (an SVG would need a visible 1/255 fill, declined by the user).
 #[test]
-fn copy_graph_of_a_transparent_graph_carries_the_hit_rectangle_in_its_svg() {
+fn copy_graph_of_a_transparent_graph_has_no_hit_rectangle_in_its_svg() {
     let (_session, mut state, _graph, spec) = started();
     state.dispatch(Action::CopyGraphFigure {
         spec: Box::new(spec),
@@ -56,7 +58,7 @@ fn copy_graph_of_a_transparent_graph_carries_the_hit_rectangle_in_its_svg() {
         .iter()
         .find(|f| matches!(f.format, ExportFormat::Svg { .. }))
         .expect("an SVG");
-    assert!(has_marker(&svg.bytes), "no hit rectangle in the SVG");
+    assert!(!has_marker(&svg.bytes), "a hit rectangle in the SVG");
 }
 
 #[test]
@@ -94,10 +96,9 @@ fn the_embedded_object_picture_is_an_emf_with_the_null_brush() {
     assert!(found, "no null brush in the metafile");
 }
 
-/// Export Graph to an SVG file carries the rectangle too (form 646-1, E1):
-/// an SVG file is inserted into Office as well.
+/// Export Graph to an SVG file is unchanged: no rectangle.
 #[test]
-fn export_graph_to_an_svg_file_carries_the_hit_rectangle() {
+fn export_graph_to_an_svg_file_has_no_hit_rectangle() {
     let (_session, mut state, _graph, spec) = started();
     let dir = tempfile::tempdir().expect("folder");
     let path = dir.path().join("transparent.svg");
@@ -110,23 +111,5 @@ fn export_graph_to_an_svg_file_carries_the_hit_rectangle() {
     assert!(!status.is_error(), "{}", status.text);
     let bytes = std::fs::read(path).expect("file");
     assert!(String::from_utf8_lossy(&bytes).contains("<svg"));
-    assert!(has_marker(&bytes), "no hit rectangle in the SVG file");
-}
-
-/// The rectangle goes in before the graph's data are embedded: both are in
-/// the SVG of a copy with data.
-#[test]
-fn the_data_of_a_copy_still_embed_next_to_the_hit_rectangle() {
-    let (_session, mut state, graph, spec) = started();
-    state.set_copy_object_only(false);
-    state.dispatch(Action::CopyGraphWithData {
-        graph,
-        spec: Box::new(spec),
-    });
-    let figures = state.take_figure_clipboard().expect("ready");
-    let svg = &figures[0].bytes;
-    assert!(has_marker(svg));
-    assert!(stokesforge_persistence::graph_payload::extract(svg)
-        .unwrap()
-        .is_some());
+    assert!(!has_marker(&bytes), "a hit rectangle in the SVG file");
 }

@@ -103,22 +103,20 @@ pub const HIT_AREA_ID: &str = "stokesforge-hit-area";
 /// What a caller may ask of an export beyond the format (#646).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ExportOptions {
-    /// Writes the invisible hit rectangle behind the figure of an SVG or an EMF
-    /// when the graph has no background colour (see [`add_hit_area`]). Never
-    /// reaches a PNG or a PDF. Off by default; the application and `pyst` ask
-    /// for it on every SVG and EMF they write (form 646-1).
+    /// Writes the invisible hit rectangle behind the figure of an EMF when the
+    /// graph has no background colour (see [`add_hit_area`]). Never reaches an
+    /// SVG, a PNG or a PDF. Off by default; the application asks for it on
+    /// what goes to Word or PowerPoint.
     pub hit_area: bool,
 }
 
-/// Opacity of the hit rectangle's black fill: 1/255, the least a colour can
-/// hold. Measured on Windows (trial 646-1): Word and PowerPoint select an SVG
-/// picture by its 1/255 rectangle, never by a fully transparent one. On white
-/// it differs from white by less than one level of 255.
-pub const HIT_AREA_OPACITY: f32 = 1.0 / 255.0;
-
-/// Whether `format` may carry the hit rectangle.
+/// Whether `format` may carry the hit rectangle: the EMF only, where the null
+/// brush makes it a hit target that draws nothing. An SVG never carries it:
+/// Office selects an SVG picture only by a fill of at least 1/255 opacity
+/// (measured, trial 646-1), a slight change the user declined; see
+/// `docs/rendering.md` § Transparency.
 fn takes_hit_area(format: ExportFormat) -> bool {
-    matches!(format, ExportFormat::Svg { .. } | ExportFormat::Emf)
+    matches!(format, ExportFormat::Emf)
 }
 
 /// Splices a full-size rectangle, as the first child of the root `<svg>`,
@@ -144,7 +142,7 @@ pub fn add_hit_area(document: &str, size: (u32, u32), opacity: f32) -> String {
     result
 }
 
-/// The document of an SVG or EMF export: with the hit rectangle when it is
+/// The document of an EMF export: with the hit rectangle when it is
 /// asked for and the graph has no background colour.
 fn hit_document(
     plot: &ResolvedPlot<'_>,
@@ -153,7 +151,7 @@ fn hit_document(
     options: ExportOptions,
 ) -> Option<String> {
     (options.hit_area && stokesforge_render::pipeline::figure_background_is_clear(plot.spec))
-        .then(|| add_hit_area(document, size, HIT_AREA_OPACITY))
+        .then(|| add_hit_area(document, size, 0.0))
 }
 
 /// The composed SVG document (Typst included) converted to `format`.
@@ -346,33 +344,8 @@ pub fn export_to_file_with_texts(
     format: ExportFormat,
     texts: &FigureTexts,
 ) -> Result<(), ExportError> {
-    export_to_file_with_options(
-        path,
-        plot,
-        size,
-        measurer,
-        choice,
-        format,
-        texts,
-        ExportOptions::default(),
-    )
-}
-
-/// [`export_to_file_with_texts`] with the [`ExportOptions`] of the caller
-/// (`pyst.export_graph` asks for the hit rectangle, #646).
-#[allow(clippy::too_many_arguments)]
-pub fn export_to_file_with_options(
-    path: impl AsRef<Path>,
-    plot: &ResolvedPlot<'_>,
-    size: (u32, u32),
-    measurer: &TextMeasurer,
-    choice: &FontChoice,
-    format: ExportFormat,
-    texts: &FigureTexts,
-    options: ExportOptions,
-) -> Result<(), ExportError> {
     let path = path.as_ref();
-    let bytes = export_bytes_with_options(plot, size, measurer, choice, format, texts, options)?;
+    let bytes = export_bytes_with_texts(plot, size, measurer, choice, format, texts)?;
     std::fs::write(path, bytes).map_err(|source| ExportError::Write {
         path: path.display().to_string(),
         source,

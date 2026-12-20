@@ -81,24 +81,32 @@ To choose the automatic ink, a (semi-)transparent background is judged
 composited on white (`color::over_white`).
 
 **Hit rectangle (#646).** A figure with nothing under it is selected in Word or
-PowerPoint only by a click on a drawn line. So the SVG and the EMF that go to
-Office carry, when the background alpha is 0 (`pipeline::figure_background_is_clear`;
-alpha 1 to 255, or an empty or unreadable background, is a background and gets
-nothing), a full-size invisible rectangle `id="stokesforge-hit-area"`, the first
-child of the root `<svg>` (`render_svg::add_hit_area`, fill `#000000` at
-`HIT_AREA_OPACITY` = 1/255, no stroke: measured on Windows, Word and PowerPoint select
-an SVG picture by a 1/255 fill and never by a fully transparent one; on white it is
-less than one level of 255 away, so nothing shows). It is spliced **after** the pipeline, in `render-svg`'s `export.rs`,
-not in `stokesforge-render`: the rectangle must not exist on screen, and the SVG
-backend of Plotters drops an alpha-0 shape anyway. It is **opt-in per call**
-(`ExportOptions::hit_area`, `export_bytes_*_with_options`): on for Copy Graph and the
-embedded object (`AppState`'s `OFFICE_EXPORT`: clipboard SVG and EMF, the OLE update),
-for Export Graph to an SVG file (`FILE_EXPORT`) and for `pyst.export_graph`
-(`export_to_file_with_options`), since an SVG file is inserted into Office too; the
-library default (`ExportOptions::default()`, `export_bytes`) stays off. The PNG and the PDF never carry it, even in the same call: they
-derive from the document without it (PNG corner alpha stays 0). The data embedded by
-`graph_payload::embed_svg` go in after it. `examples/hit_area_kit.rs` writes the
-variants tried in Office (none, alpha 0, 1/255; EMF none and null brush).
+PowerPoint only by a click on a drawn line. The **EMF of the embedded object**
+(Copy Graph with Data, the OLE update) therefore carries, when the background alpha
+is 0 (`pipeline::figure_background_is_clear`; alpha 1 to 255, or an empty or
+unreadable background, is a background and gets nothing), a full-size rectangle
+filled with the stock null brush and pen: GDI draws nothing, and Office counts it
+for the click. It is spliced into the SVG document the EMF is derived from, **after**
+the pipeline, in `render-svg`'s `export.rs` (`render_svg::add_hit_area`, first child of
+the root `<svg>`, `id="stokesforge-hit-area"`, fill-opacity 0), not in
+`stokesforge-render`: it must not exist on screen, and the SVG backend of Plotters
+drops an alpha-0 shape anyway; `emf.rs` recognises the id. It is **opt-in per call**
+(`ExportOptions::hit_area`, `export_bytes_*_with_options`; on in `AppState`'s
+`OFFICE_EXPORT`, off by default) and only the EMF takes it (`takes_hit_area`).
+
+**SVG, PNG and PDF carry nothing**, on purpose. Measured on Windows 11 with Office
+LTSC 2024 (trial 646-1, then the branch build): Word and PowerPoint select an SVG
+picture (pasted from Copy Graph, or inserted from a file) by an empty area **only**
+if something is painted there. A rectangle at `fill-opacity="0"` is ignored; the
+same rectangle at **1/255** (`fill="#000000" fill-opacity="0.003921569"`, the least
+an 8-bit alpha holds) makes the whole picture selectable and is the only solution
+found for SVG. It was declined: it is still a change to the figure (a full-page
+object in Inkscape or Illustrator, a fill that a PowerPoint "Graphics Fill" could
+reveal), so a transparent graph pasted as SVG is still selected by a drawn line. To
+offer it one day, let `takes_hit_area` accept `ExportFormat::Svg` and splice at
+1/255. A PNG keeps alpha 0 and a PDF is unchanged. `examples/hit_area_kit.rs`
+writes the variants tried in Office (SVG none, alpha 0, 1/255; EMF none and null
+brush; the PNG).
 
 ### Text and scale colors: automatic ink
 

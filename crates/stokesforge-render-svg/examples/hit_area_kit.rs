@@ -7,8 +7,9 @@
 //!
 //! The folder gets `svg-none.svg`, `svg-alpha0.svg`, `svg-alpha1.svg`,
 //! `emf-none.emf`, `emf-nullbrush.emf`, `figure.png` and a `README.txt`.
-//! `svg-alpha1.svg` (alpha 1/255) is what the product writes; `svg-alpha0.svg`
-//! shows that Office does not select by a fully transparent fill (trial 646-1).
+//! The product writes `emf-nullbrush.emf` only; `svg-alpha1.svg` (alpha 1/255) is
+//! the one SVG Office selects anywhere, declined as a visible change, and
+//! `svg-alpha0.svg` shows that Office ignores a fully transparent fill (trial 646-1).
 
 use stokesforge_core::resolve::resolve_spec;
 use stokesforge_render::{sample, FigureTexts, FontChoice, TextMeasurer};
@@ -23,7 +24,7 @@ Insert each file in Word and PowerPoint, then click inside the figure, away from
 
 svg-none.svg        today's SVG: nothing behind the figure.
 svg-alpha0.svg      full-size rectangle, fill-opacity 0 (Office does not select by it).
-svg-alpha1.svg      same rectangle at 1/255 opacity (what the product writes for SVG).
+svg-alpha1.svg      same rectangle at 1/255 opacity (selectable; not written by the product).
 emf-none.emf        today's EMF: nothing behind the figure.
 emf-nullbrush.emf   frame filled with the stock null brush and pen (what the product writes for EMF).
 figure.png          the PNG of the same figure: fully transparent, unchanged.

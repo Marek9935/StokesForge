@@ -234,9 +234,7 @@ fn export_graph_writes_svg_pdf_and_png_like_the_application() {
     // with plot areas chosen for a 480 x 360 pt figure, title band included.
     let size = stokesforge_render_svg::figure_size(&spec, &measurer, &choice);
     assert_eq!(size, (480, 360));
-    // Like Export Graph, the SVG of a graph without a background carries the
-    // invisible hit rectangle (#646).
-    let expected = stokesforge_render_svg::export_bytes_with_options(
+    let expected = stokesforge_render_svg::export_bytes(
         &plot,
         size,
         &measurer,
@@ -244,13 +242,9 @@ fn export_graph_writes_svg_pdf_and_png_like_the_application() {
         stokesforge_render_svg::ExportFormat::Svg {
             text: stokesforge_render_svg::SvgTextMode::Text,
         },
-        &stokesforge_render_svg::FigureTexts::default(),
-        stokesforge_render_svg::ExportOptions { hit_area: true },
     )
     .unwrap();
-    let written = std::fs::read(&svg).unwrap();
-    assert!(String::from_utf8_lossy(&written).contains(stokesforge_render_svg::HIT_AREA_ID));
-    assert_eq!(written, expected);
+    assert_eq!(std::fs::read(&svg).unwrap(), expected);
     assert!(std::fs::read(&pdf).unwrap().starts_with(b"%PDF"));
     let big = std::fs::read(&png).unwrap();
     let small = std::fs::read(&png1).unwrap();

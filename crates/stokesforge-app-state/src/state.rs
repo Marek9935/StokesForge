@@ -161,14 +161,8 @@ pub use stokesforge_importer::{OriginColumnKey, OriginWhere};
 /// What a graph sent to Word or PowerPoint (Copy Graph, the embedded object)
 /// asks of the export: the invisible hit rectangle behind a graph without a
 /// background colour, so that the picture is selected by a click anywhere
-/// (#646).
+/// (#646). Only the EMF of the embedded object takes it; an SVG never does.
 pub(crate) const OFFICE_EXPORT: stokesforge_render_svg::ExportOptions =
-    stokesforge_render_svg::ExportOptions { hit_area: true };
-
-/// The same for Export Graph to a file: an SVG file is inserted into Office
-/// too, so it carries the rectangle as well (it never reaches a PNG or a PDF)
-/// (#646).
-const FILE_EXPORT: stokesforge_render_svg::ExportOptions =
     stokesforge_render_svg::ExportOptions { hit_area: true };
 
 /// How long a command waits for the formula recalculation it started to
@@ -10477,14 +10471,13 @@ impl AppState {
         let plot = stokesforge_core::resolve::resolve_spec(&self.snapshot.tree, spec);
         let measurer = stokesforge_render_svg::SvgTextMeasurer::default();
         let choice = stokesforge_render_svg::FontChoice::default();
-        let bytes = match stokesforge_render_svg::export_bytes_with_options(
+        let bytes = match stokesforge_render_svg::export_bytes_with_texts(
             &plot,
             stokesforge_render_svg::figure_size(spec, &measurer, &choice),
             &measurer,
             &choice,
             format,
             &texts,
-            FILE_EXPORT,
         ) {
             Ok(bytes) => bytes,
             Err(err) => {

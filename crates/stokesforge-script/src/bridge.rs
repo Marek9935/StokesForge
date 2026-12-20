@@ -457,17 +457,13 @@ pub(crate) fn export_graph(
     let plot = stokesforge_core::resolve::resolve_spec(&snapshot.tree, &spec);
     let measurer = stokesforge_render_svg::SvgTextMeasurer::default();
     let choice = stokesforge_render_svg::FontChoice::default();
-    // #646: like Export Graph, an SVG of a graph without a background carries
-    // the invisible hit rectangle that Office selects by.
-    stokesforge_render_svg::export_to_file_with_options(
+    stokesforge_render_svg::export_to_file(
         path,
         &plot,
         stokesforge_render_svg::figure_size(&spec, &measurer, &choice),
         &measurer,
         &choice,
         format,
-        &stokesforge_render_svg::FigureTexts::default(),
-        stokesforge_render_svg::ExportOptions { hit_area: true },
     )
     .map_err(|error| HostError::InvalidValue(error.to_string()))
 }

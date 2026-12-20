@@ -1,6 +1,6 @@
 //! The invisible hit rectangle behind a graph without a background colour
 //! (#646): Word and PowerPoint select a picture by a click anywhere inside it.
-//! SVG and EMF carry it when the caller asks; PNG and PDF never do.
+//! Only the EMF carries it, when the caller asks; SVG, PNG and PDF never do.
 
 use stokesforge_core::resolve::resolve_spec;
 use stokesforge_core::Project;
@@ -67,10 +67,12 @@ fn marked(document: &str) -> usize {
     document.matches(HIT_AREA_ID).count()
 }
 
-/// Exactly one marked rectangle, right after the root tag, covering the figure.
+/// The splice: exactly one marked rectangle, right after the root tag,
+/// covering the figure, fully transparent (the EMF draws it with the null
+/// brush, by its id).
 #[test]
-fn a_transparent_graph_gets_one_full_size_hit_rectangle_first() {
-    let document = svg_of(CLEAR, ON);
+fn the_hit_rectangle_is_the_first_child_and_covers_the_figure() {
+    let document = add_hit_area(&svg_of(CLEAR, ExportOptions::default()), SIZE, 0.0);
     assert_eq!(marked(&document), 1);
     let root_end = document.find('>').expect("root tag") + 1;
     let after = &document[root_end..];
@@ -81,41 +83,44 @@ fn a_transparent_graph_gets_one_full_size_hit_rectangle_first() {
         "not the first child: {}",
         &after[..after.len().min(200)]
     );
-    // 1/255, not 0: Office does not select by a fully transparent fill.
-    assert!(after.contains(r##"fill="#000000" fill-opacity="0.003921569""##));
+    assert!(after.contains(r##"fill="#000000" fill-opacity="0""##));
 }
 
-/// Any alpha from 1 up, or an opaque or unreadable colour, is a background.
+/// An SVG never carries the rectangle, even asked for: Office selects an SVG
+/// picture only by a fill of at least 1/255 opacity, a slight change the user
+/// declined (docs/rendering.md, Transparency).
 #[test]
-fn a_background_colour_gets_no_hit_rectangle() {
-    for background in ["#ffffff", "#ffffff80", "#00000001", "not a colour", ""] {
-        assert_eq!(marked(&svg_of(background, ON)), 0, "{background}");
-    }
-}
-
-/// A caller that does not ask (Export Graph to a file, `pyst`) gets today's file.
-#[test]
-fn without_the_option_nothing_is_added() {
+fn an_svg_never_carries_the_hit_rectangle() {
+    assert_eq!(marked(&svg_of(CLEAR, ON)), 0);
     assert_eq!(marked(&svg_of(CLEAR, ExportOptions::default())), 0);
 }
 
-/// The PNG of the call that has the rectangle in its SVG stays fully
-/// transparent, and the SVG of the same call carries it once.
+/// In a call that asks for the rectangle, the SVG, the PNG and the PDF are
+/// untouched: the PNG stays fully transparent, alone or beside the EMF.
 #[test]
-fn a_png_of_the_same_call_stays_transparent() {
+fn only_the_emf_of_a_call_takes_the_rectangle() {
     let results = export_many(
         CLEAR,
-        &[SVG, ExportFormat::Png { scale: 1.0 }, ExportFormat::Pdf],
+        &[
+            SVG,
+            ExportFormat::Png { scale: 1.0 },
+            ExportFormat::Pdf,
+            ExportFormat::Emf,
+        ],
         ON,
     );
-    assert_eq!(marked(&String::from_utf8(results[0].clone()).unwrap()), 1);
+    assert_eq!(marked(&String::from_utf8(results[0].clone()).unwrap()), 0);
     let png = resvg::tiny_skia::Pixmap::decode_png(&results[1]).expect("png");
     for (x, y) in [(1, 1), (png.width() - 2, png.height() - 2)] {
         assert_eq!(png.pixel(x, y).expect("pixel").alpha(), 0, "({x}, {y})");
     }
-    // Even alone and with the rectangle on, a PNG is untouched.
     let alone = export_many(CLEAR, &[ExportFormat::Png { scale: 1.0 }], ON);
     assert_eq!(alone[0], results[1]);
+    let without = export_many(CLEAR, &[ExportFormat::Emf], ExportOptions::default());
+    assert_ne!(
+        without[0], results[3],
+        "the EMF of the call has the rectangle"
+    );
 }
 
 /// The `add_hit_area` of the kit, with a given opacity.
