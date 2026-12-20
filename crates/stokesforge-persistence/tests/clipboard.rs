@@ -281,6 +281,7 @@ fn a_folder_with_a_calculation_survives_the_transport() {
         .unwrap();
     source
         .add_calculation(CalculationDraft {
+            destination: None,
             operation: Operation::Correct {
                 op: CorrectOp::Divide,
             },

@@ -701,3 +701,62 @@ assert repr(r['columns']['smoothed']) == repr(y)
     bench.session.undo().unwrap();
     assert_eq!(bench.session.snapshot().unwrap().tree, before.tree);
 }
+
+/// #631: the window can write one column per exponential and the background of
+/// a reconvolution, but `pyst` has no option for them yet: the keys stay the
+/// fit (and the residuals when asked). Witness: the `wants_output` fallback
+/// (`_ => true`) answering for the new keys.
+#[test]
+fn a_scripted_reconvolution_still_writes_only_the_fit_and_the_residuals() {
+    if common::python().is_none() {
+        return;
+    }
+    let mut project = Project::new("Analysis").unwrap();
+    project.add_workbook(project.root(), Some("Book1")).unwrap();
+    let sheet = project.resolve_path("[Book1]Sheet1").unwrap();
+    let xs: Vec<f64> = (0..300).map(|i| f64::from(i) * 0.05).collect();
+    let irf: Vec<f64> = xs
+        .iter()
+        .map(|t| (-(t - 1.0_f64).powi(2) / (2.0 * 0.1 * 0.1)).exp())
+        .collect();
+    let total: f64 = irf.iter().sum();
+    let decay: Vec<f64> = (0..xs.len())
+        .map(|k| {
+            (0..=k)
+                .map(|j| irf[j] / total * 50.0 * (-xs[k - j] / 1.5).exp())
+                .sum::<f64>()
+        })
+        .collect();
+    let x = project
+        .add_column(sheet, None, Some("X"), Column::from_f64(&xs))
+        .unwrap();
+    project
+        .add_column(sheet, None, Some("Y"), Column::from_f64(&decay))
+        .unwrap();
+    project
+        .add_column(sheet, None, Some("Ref"), Column::from_f64(&irf))
+        .unwrap();
+    project
+        .set_column_meta(
+            x,
+            ColumnMeta {
+                role: ColumnRole::X,
+                ..ColumnMeta::default()
+            },
+        )
+        .unwrap();
+    let actor = Session::spawn(project, None).unwrap();
+    let session = actor.handle();
+    let bench = Bench {
+        engine: Arc::new(common::host_engine(session.clone())),
+        session,
+        _actor: actor,
+        sheet,
+    };
+    run(
+        &bench,
+        "pyst.analysis.reconvolve(y, ref, x, components=2, fit_shift=False, residuals=True)",
+    );
+    let keys: Vec<String> = outputs(&bench).into_iter().map(|s| s.0).collect();
+    assert_eq!(keys, ["fit", "residuals"]);
+}

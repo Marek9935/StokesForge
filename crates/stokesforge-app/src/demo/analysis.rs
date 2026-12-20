@@ -695,6 +695,7 @@ fn record_calculation(
         .collect();
     project
         .add_calculation(CalculationDraft {
+            destination: None,
             operation: dataset.operation.clone(),
             series,
             aux: columns.reference.clone(),

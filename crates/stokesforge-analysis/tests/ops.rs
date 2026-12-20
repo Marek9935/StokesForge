@@ -744,3 +744,95 @@ fn a_spline_baseline_on_colliding_scaled_anchors_is_refused() {
         );
     }
 }
+
+/// A two-exponential reconvolution on a fixed synthetic decay (#631).
+fn two_exponential_outcome(keep_a_gap: bool) -> Outcome {
+    let step = 0.05;
+    let n = 400;
+    let x: Vec<f64> = (0..n).map(|i| i as f64 * step).collect();
+    let irf_y: Vec<f64> = x
+        .iter()
+        .map(|t| libm::exp(-(t - 1.0_f64).powi(2) / (2.0 * 0.1 * 0.1)))
+        .collect();
+    let sum: f64 = irf_y.iter().sum();
+    let h: Vec<f64> = irf_y.iter().map(|v| v / sum).collect();
+    let u: Vec<f64> = x
+        .iter()
+        .map(|t| 40.0 * libm::exp(-t / 0.8) + 25.0 * libm::exp(-t / 3.0) + 2.0)
+        .collect();
+    let mut y: Vec<f64> = (0..n)
+        .map(|k| (0..=k).map(|j| h[j] * u[k - j]).sum::<f64>())
+        .collect();
+    if keep_a_gap {
+        y[10] = f64::NAN;
+    }
+    let aux = AuxInput {
+        x: x.clone(),
+        y: irf_y,
+    };
+    let op = Operation::Reconvolution {
+        spec: ReconvSpec {
+            components: 2,
+            params: vec![],
+            shift_initial: 0.0,
+            fit_shift: false,
+            window: None,
+        },
+        residuals: false,
+    };
+    run(&op, &[SeriesInput { x, y, sigma: None }], Some(&aux))
+        .unwrap()
+        .remove(0)
+}
+
+#[test]
+fn the_fit_column_of_a_reconvolution_is_unchanged_by_the_component_columns() {
+    // Bits taken before the model was split into one curve per exponential
+    // (#631): the fit is the same sum, in the same order.
+    let o = two_exponential_outcome(false);
+    let fit = &col(&o, "fit").data;
+    let bits: Vec<u64> = [0, 37, 100, 399]
+        .iter()
+        .map(|&i| fit[i].to_bits())
+        .collect();
+    assert_eq!(bits, FROZEN_FIT_BITS, "{bits:?}");
+}
+
+const FROZEN_FIT_BITS: [u64; 4] = [
+    4609213151364718267,
+    4630129697232808131,
+    4621127113287480660,
+    4609987008481412066,
+];
+
+#[test]
+fn a_reconvolution_writes_its_components_then_the_background_before_the_fit() {
+    let o = two_exponential_outcome(true);
+    let keys: Vec<(&str, Option<usize>)> = o.columns.iter().map(|c| (c.key, c.index)).collect();
+    assert_eq!(
+        keys,
+        [
+            ("component", Some(1)),
+            ("component", Some(2)),
+            ("background", None),
+            ("fit", None)
+        ]
+    );
+    let fit = &col(&o, "fit").data;
+    assert!(fit[10].is_finite(), "a dropped row is still evaluated");
+    let background = &col(&o, "background").data;
+    let components: Vec<&Vec<f64>> = o
+        .columns
+        .iter()
+        .filter(|c| c.key == "component")
+        .map(|c| &c.data)
+        .collect();
+    for k in 0..fit.len() {
+        let sum = background[k] + components[0][k] + components[1][k];
+        assert!(
+            (sum - fit[k]).abs() <= 1e-12 * (1.0 + fit[k].abs()),
+            "row {k}"
+        );
+    }
+    assert_eq!(background[0], val(&o, "param.bkg").value);
+}

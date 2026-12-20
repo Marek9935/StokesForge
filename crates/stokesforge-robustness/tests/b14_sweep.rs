@@ -156,6 +156,7 @@ fn correction_command(tree: &Tree, columns: &[NodeId], rank: usize) -> Option<Co
     let result = compute(tree, &operation, &series, None).ok()?;
     Some(Command::ReplaceAnalysisData {
         draft: CalculationDraft {
+            destination: None,
             operation,
             series,
             aux: None,

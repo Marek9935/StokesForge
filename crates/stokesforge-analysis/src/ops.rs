@@ -180,10 +180,11 @@ impl Operation {
 #[derive(Debug, Clone, PartialEq)]
 pub struct OutColumn {
     /// Stable key: `corrected`, `baseline`, `fit`, `residuals`, `cumulative`,
-    /// `normalized`, `peak` (+ `index`), `peaks_sum`, `background`,
-    /// `deconvolved`.
+    /// `normalized`, `peak` (+ `index`), `peaks_sum`, `background` (peaks and
+    /// reconvolution), `component` (+ `index`, one exponential of a
+    /// reconvolution, #631), `deconvolved`, `smoothed`.
     pub key: &'static str,
-    /// Rank of the peak for `peak` (from 1).
+    /// Rank of the peak for `peak`, of the exponential for `component` (from 1).
     pub index: Option<usize>,
     pub data: Vec<f64>,
 }
@@ -765,6 +766,14 @@ pub fn run(
                 // at the rows whose Y is empty.
                 let by_x = |x: f64| interpolate(&r.x, &r.fitted, x).unwrap_or(f64::NAN);
                 let fitted = a.eval_all(by_x);
+                // One column per exponential, then the background (#631): in the
+                // order of the peaks, the model is background + their sum.
+                for (i, c) in r.components.iter().enumerate() {
+                    let at = |x: f64| interpolate(&r.x, c, x).unwrap_or(f64::NAN);
+                    o.column("component", Some(i + 1), a.eval_all(at));
+                }
+                let bkg_at = |x: f64| interpolate(&r.x, &r.background, x).unwrap_or(f64::NAN);
+                o.column("background", None, a.eval_all(bkg_at));
                 if *residuals {
                     let y = a.y_rows(input);
                     o.column(

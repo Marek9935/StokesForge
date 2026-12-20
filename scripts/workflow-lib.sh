@@ -185,13 +185,14 @@ sf_merge_base_in() {
 # A full pause (chantier.sh --pause) removes the worktree; scripts/try.sh may recreate one for a trial; both
 # first ask the same question: is this folder safe to delete? One line per reason on stdout, nothing when safe.
 
-# Ignored paths a worktree may carry at removal (build output, caches, copies made by the scripts); anything
-# else is refused by name (it may be a private file).
+# Ignored paths a worktree may carry at removal (build output, caches, copies made by the scripts, downloads the
+# scripts re-fetch: vendor/uv, #653); anything else is refused by name (it may be a private file).
 sf_ignored_ok() {
     case "$1" in
     target | target/* | .target-copying | .target-copying/* | dist | dist/* | manual/book | manual/book/*) return 0 ;;
     __pycache__ | __pycache__/* | */__pycache__ | */__pycache__/* ) return 0 ;;
     vendor/python/extracted | vendor/python/extracted/* | vendor/smithay-clipboard/Cargo.lock) return 0 ;;
+    vendor/uv/uv | vendor/uv/uv.exe | vendor/uv/uv-* | vendor/uv/python-dist | vendor/uv/python-dist/* | vendor/uv/.extract.* | vendor/uv/.extract.*/*) return 0 ;;
     esac
     return 1
 }
