@@ -96,8 +96,13 @@ fn axis_scale_named(name: &str) -> Result<AxisScale, HostError> {
         "log" | "log10" => Ok(AxisScale::Log),
         "ln" => Ok(AxisScale::Ln),
         "log2" => Ok(AxisScale::Log2),
+        "reciprocal" => Ok(AxisScale::Reciprocal),
+        "offset_reciprocal" => Ok(AxisScale::OffsetReciprocal),
+        "probability" => Ok(AxisScale::Probability),
+        "probit" => Ok(AxisScale::Probit),
+        "logit" => Ok(AxisScale::Logit),
         _ => Err(invalid(
-            "unknown axis scale: use linear, log (or log10), ln or log2",
+            "unknown axis scale: use linear, log (or log10), ln, log2, reciprocal, offset_reciprocal, probability, probit or logit",
         )),
     }
 }
@@ -341,6 +346,8 @@ fn plot_request(args: &Value, name: Option<String>) -> Result<Request, HostError
         y_title: None,
         x_scale: None,
         y_scale: None,
+        x_scale_offset: None,
+        y_scale_offset: None,
         x_bounds: (None, None),
         y_bounds: (None, None),
     };
@@ -404,6 +411,16 @@ fn plot_request(args: &Value, name: Option<String>) -> Result<Request, HostError
                     request.x_scale = Some(scale);
                 } else {
                     request.y_scale = Some(scale);
+                }
+            }
+            "x_scale_offset" | "y_scale_offset" => {
+                let offset = float(value)
+                    .filter(|v| v.is_finite())
+                    .ok_or_else(|| invalid(format!("{key} must be a finite number")))?;
+                if key == "x_scale_offset" {
+                    request.x_scale_offset = Some(offset);
+                } else {
+                    request.y_scale_offset = Some(offset);
                 }
             }
             "x_from" | "x_to" | "y_from" | "y_to" => {
@@ -632,6 +649,16 @@ fn changes_of(options: &[(&str, &Value)], unit: LengthUnit) -> Result<Changes, H
             "y_title" => changes.y.title = Some(string()?.to_owned()),
             "x_scale" => changes.x.scale = Some(scale()?),
             "y_scale" => changes.y.scale = Some(scale()?),
+            "x_scale_offset" | "y_scale_offset" => {
+                let offset = float(value)
+                    .filter(|v| v.is_finite())
+                    .ok_or_else(|| invalid(format!("{key} must be a finite number")))?;
+                if key == "x_scale_offset" {
+                    changes.x.offset = Some(offset);
+                } else {
+                    changes.y.offset = Some(offset);
+                }
+            }
             "x_from" => changes.x.bounds.0 = Some(finite()?),
             "x_to" => changes.x.bounds.1 = Some(finite()?),
             "y_from" => changes.y.bounds.0 = Some(finite()?),

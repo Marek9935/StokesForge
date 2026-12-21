@@ -12,7 +12,9 @@
 
 use stokesforge_commands::Command;
 use stokesforge_core::{compose, NodeId, NodeKind};
-use stokesforge_plot::{AxisScale, AxisSpec, LineStyle, PlotSpec, SeriesSpec, SymbolShape};
+use stokesforge_plot::{
+    AxisScale, AxisSpec, LineStyle, PlotSpec, ScaleDomain, SeriesSpec, SymbolShape,
+};
 use stokesforge_session::Snapshot;
 
 use crate::bridge::{self, HostError};
@@ -48,6 +50,9 @@ pub(crate) struct Request {
     pub(crate) y_title: Option<String>,
     pub(crate) x_scale: Option<AxisScale>,
     pub(crate) y_scale: Option<AxisScale>,
+    /// `x_scale_offset` / `y_scale_offset`: the offset of an Offset Reciprocal axis.
+    pub(crate) x_scale_offset: Option<f64>,
+    pub(crate) y_scale_offset: Option<f64>,
     pub(crate) x_bounds: (Option<f64>, Option<f64>),
     pub(crate) y_bounds: (Option<f64>, Option<f64>),
 }
@@ -77,6 +82,8 @@ pub(crate) const PLOT_OPTIONS: &[&str] = &[
     "y_title",
     "x_scale",
     "y_scale",
+    "x_scale_offset",
+    "y_scale_offset",
     "x_from",
     "x_to",
     "y_from",
@@ -142,6 +149,7 @@ pub(crate) fn update_axis(
     axis: &mut AxisSpec,
     title: &Option<String>,
     scale: Option<AxisScale>,
+    offset: Option<f64>,
     range: Option<(f64, f64)>,
 ) -> Result<(), HostError> {
     if let Some(title) = title {
@@ -149,6 +157,9 @@ pub(crate) fn update_axis(
     }
     if let Some(scale) = scale {
         axis.scale = scale;
+    }
+    if let Some(offset) = offset {
+        axis.scale_offset = offset;
     }
     if let Some((min, max)) = range {
         axis.auto_range = false;
@@ -159,10 +170,23 @@ pub(crate) fn update_axis(
         && axis
             .range_min
             .zip(axis.range_max)
-            .is_some_and(|bounds| !axis.scale.accepts_range(bounds))
+            .is_some_and(|bounds| !axis.transform().accepts_range(bounds))
     {
         return Err(HostError::InvalidValue(
-            "logarithmic axis bounds must be positive".into(),
+            match axis.scale.domain() {
+                ScaleDomain::Positive => "logarithmic axis bounds must be positive",
+                ScaleDomain::NonZero => {
+                    "reciprocal axis bounds must be on one side of 0, and not 0"
+                }
+                ScaleDomain::ShiftedNonZero => {
+                    "offset reciprocal axis bounds must be on one side of -offset"
+                }
+                ScaleDomain::Fraction => {
+                    "probability, probit and logit axis bounds must be between 0 and 1"
+                }
+                ScaleDomain::All => "axis bounds are not valid on this scale",
+            }
+            .into(),
         ));
     }
     // The direction is read from the order of the bounds (#344): `x_inverted=True` on
@@ -266,6 +290,7 @@ fn build_spec(
         &mut panel.bottom,
         &request.x_title,
         request.x_scale,
+        request.x_scale_offset,
         axis_range("x", request.x_bounds)?,
     )?;
     let axis = request.series.axis;
@@ -273,6 +298,7 @@ fn build_spec(
         panel.axis_mut(axis.side()),
         &request.y_title,
         request.y_scale,
+        request.y_scale_offset,
         axis_range("y", request.y_bounds)?,
     )?;
     let first = panel.series.len();

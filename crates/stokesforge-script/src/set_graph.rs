@@ -42,6 +42,8 @@ pub(crate) const SET_GRAPH_OPTIONS: &[&str] = &[
     "y_title",
     "x_scale",
     "y_scale",
+    "x_scale_offset",
+    "y_scale_offset",
     "x_from",
     "x_to",
     "y_from",
@@ -112,6 +114,8 @@ pub(crate) fn short_number(value: f64) -> String {
 pub(crate) struct AxisChange {
     pub(crate) title: Option<String>,
     pub(crate) scale: Option<AxisScale>,
+    /// The offset of an Offset Reciprocal axis (`x_scale_offset`).
+    pub(crate) offset: Option<f64>,
     pub(crate) bounds: (Option<f64>, Option<f64>),
     pub(crate) auto_range: Option<bool>,
     pub(crate) inverted: Option<bool>,
@@ -141,7 +145,7 @@ impl AxisChange {
         }
         // Title, scale and bounds: the same gesture as `plot`, with its refusal
         // of a non-positive bound on a logarithmic scale.
-        update_axis(axis, &self.title, self.scale, range)
+        update_axis(axis, &self.title, self.scale, self.offset, range)
     }
 }
 
