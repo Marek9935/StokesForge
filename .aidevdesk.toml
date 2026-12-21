@@ -97,7 +97,7 @@ commands = [
 max_gb        = 80
 prune_days    = 3
 min_free_gb   = 40
-wait_seconds  = 900
+wait_seconds  = 540     # template-target.sh waited 900 s; below the 10-minute Bash cap of an agent
 
 # Manual screenshots before a merge, trying an item (also a paused one) with scripts/try.sh --dir <folder>.
 [modules.stokesforge]
