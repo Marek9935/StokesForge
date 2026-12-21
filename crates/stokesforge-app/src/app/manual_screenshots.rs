@@ -651,7 +651,9 @@ const SHOTS: &[Shot] = &[
                 },
             );
             grow_dialog(h, 255.0);
-            click(h, "Log scale");
+            // The Scale list (#656): open it, pick Log10.
+            click(h, "Linear");
+            click(h, "Log10");
         },
         crop: Crop::Rect(dialog_rect),
     },

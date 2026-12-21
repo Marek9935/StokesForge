@@ -57,10 +57,10 @@ pub struct Quantity {
     /// The field keeps the standard short width whatever the bounds (two of
     /// them side by side in a row, #407).
     pub short: bool,
-    /// Only a number above 0 is accepted (a log axis bound, #655). Unlike
-    /// `min`, which clamps, a value at or under 0 is refused: the field turns
-    /// red and the previous value stays.
-    pub positive: bool,
+    /// The numbers the field accepts (a bound of an axis, #655, #656): outside
+    /// the domain a value is refused. Unlike `min`, which clamps, the field
+    /// turns red and the previous value stays.
+    pub domain: stokesforge_plot::ScaleDomain,
 }
 
 impl Quantity {
@@ -77,7 +77,7 @@ impl Quantity {
             auto: AutoKind::None,
             wide: false,
             short: false,
-            positive: false,
+            domain: stokesforge_plot::ScaleDomain::All,
         }
     }
 
@@ -94,7 +94,7 @@ impl Quantity {
             auto: AutoKind::None,
             wide: false,
             short: false,
-            positive: false,
+            domain: stokesforge_plot::ScaleDomain::All,
         }
     }
 
@@ -140,12 +140,9 @@ impl Quantity {
         }
     }
 
-    /// The same quantity, refusing 0 and the negatives (#655).
-    pub const fn positive(self) -> Self {
-        Self {
-            positive: true,
-            ..self
-        }
+    /// The same quantity, refusing what is outside `domain` (#655, #656).
+    pub const fn in_domain(self, domain: stokesforge_plot::ScaleDomain) -> Self {
+        Self { domain, ..self }
     }
 
     /// The same quantity with its offered values.
@@ -222,7 +219,17 @@ pub const AXIS_BOUND: Quantity = FREE.with_auto(AutoKind::Group);
 
 /// An axis bound on a log axis (#655): as [`AXIS_BOUND`], but 0 and the
 /// negatives are refused (a log axis cannot show them).
-pub const AXIS_BOUND_LOG: Quantity = AXIS_BOUND.positive();
+pub const AXIS_BOUND_POSITIVE: Quantity =
+    AXIS_BOUND.in_domain(stokesforge_plot::ScaleDomain::Positive);
+
+/// The bound field of an axis of this scale (#656): the domain of the scale
+/// decides which numbers the field refuses.
+pub const fn axis_bound(scale: stokesforge_plot::AxisScale) -> &'static Quantity {
+    match scale.domain() {
+        stokesforge_plot::ScaleDomain::All => &AXIS_BOUND,
+        stokesforge_plot::ScaleDomain::Positive => &AXIS_BOUND_POSITIVE,
+    }
+}
 
 /// A typed end of a colour bar segment (#499): a free number, Auto (the
 /// smallest / largest value of the members) when empty.

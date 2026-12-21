@@ -1949,9 +1949,9 @@ fn mirror_axis_editor(form: &mut Form<'_>, axis: &mut AxisSpec, env: &mut Picker
     commit
 }
 
-/// The minor tick settings (#344): the checkbox, then their count between
-/// two major ticks (Auto by default; no effect on a logarithmic
-/// scale, grayed out). `enabled` false (mirror off) grays out everything, with
+/// The minor tick settings (#344): the checkbox, then the rows of the scale
+/// ([`scale_parameter_rows`]: on Linear, their count between two major ticks,
+/// Auto by default; none on a logarithmic scale). `enabled` false (mirror off) grays out everything, with
 /// `reason`.
 fn minor_ticks_rows(
     form: &mut Form<'_>,
@@ -1967,22 +1967,41 @@ fn minor_ticks_rows(
         .on_disabled_hover_text(&reason)
         .changed()
     });
-    let counted = enabled && axis.minor_ticks && axis.scale == stokesforge_plot::AxisScale::Linear;
-    commit |= form.row(tr!("plot-axes-minor-tick-count"), |ui| {
-        let shown = ui.add_enabled_ui(counted, |ui| {
-            auto_number_field(
-                ui,
-                "axis_minor_tick_count",
-                &mut axis.minor_tick_count,
-                &quantities::MINOR_TICK_COUNT,
-                &tr!("plot-axes-minor-tick-count", "auto"),
-            )
-            .changed
-        });
-        shown.response.on_disabled_hover_text(reason);
-        shown.inner
-    });
+    commit |= scale_parameter_rows(form, axis, enabled && axis.minor_ticks, reason);
     commit
+}
+
+/// The rows that belong to the scale of the axis alone (#656). A parameter of
+/// one scale is **shown** only while that scale is selected, never greyed out
+/// (S-G4): each scale draws its own rows in its own arm, so a scale added later
+/// (an offset field, say) plugs in without touching the others. `enabled` and
+/// `reason` carry the state of the Ticks block the rows sit in.
+fn scale_parameter_rows(
+    form: &mut Form<'_>,
+    axis: &mut AxisSpec,
+    enabled: bool,
+    reason: String,
+) -> bool {
+    use stokesforge_plot::AxisScale;
+    match axis.scale {
+        // Linear: the number of minor ticks between two major ones. The
+        // logarithmic scales place theirs by themselves, so they have no row.
+        AxisScale::Linear => form.row(tr!("plot-axes-minor-tick-count"), |ui| {
+            let shown = ui.add_enabled_ui(enabled, |ui| {
+                auto_number_field(
+                    ui,
+                    "axis_minor_tick_count",
+                    &mut axis.minor_tick_count,
+                    &quantities::MINOR_TICK_COUNT,
+                    &tr!("plot-axes-minor-tick-count", "auto"),
+                )
+                .changed
+            });
+            shown.response.on_disabled_hover_text(reason);
+            shown.inner
+        }),
+        AxisScale::Log | AxisScale::Ln | AxisScale::Log2 => false,
+    }
 }
 
 /// "Label every" (#344): grayed out when the labels are hidden.
@@ -2129,6 +2148,51 @@ fn tick_direction_row(
     })
 }
 
+/// The options of the Scale list (S-C1, #656), in the order of
+/// [`stokesforge_plot::AxisScale::ALL`].
+fn scale_options() -> Vec<ChoiceOption<stokesforge_plot::AxisScale>> {
+    use stokesforge_plot::AxisScale;
+    AxisScale::ALL
+        .into_iter()
+        .map(|scale| {
+            let (label, hint) = match scale {
+                AxisScale::Linear => (tr!("plot-axes-scale-linear"), None),
+                AxisScale::Log => (
+                    tr!("plot-axes-scale-log10"),
+                    Some(tr!("plot-axes-scale-log10", "hint")),
+                ),
+                AxisScale::Ln => (
+                    tr!("plot-axes-scale-ln"),
+                    Some(tr!("plot-axes-scale-ln", "hint")),
+                ),
+                AxisScale::Log2 => (
+                    tr!("plot-axes-scale-log2"),
+                    Some(tr!("plot-axes-scale-log2", "hint")),
+                ),
+            };
+            let option = ChoiceOption::new(scale, label);
+            match hint {
+                Some(hint) => option.hint(hint),
+                None => option,
+            }
+        })
+        .collect()
+}
+
+/// Puts `scale` on the axis. A frozen range with a bound outside the domain of
+/// the new scale cannot be drawn: the axis goes back to Auto, in the same undo
+/// step as the scale (#655, generalised by #656 through the domain predicate).
+fn set_scale(axis: &mut AxisSpec, scale: stokesforge_plot::AxisScale) {
+    axis.scale = scale;
+    if !axis.auto_range
+        && (axis.range_min.is_some_and(|bound| !scale.accepts(bound))
+            || axis.range_max.is_some_and(|bound| !scale.accepts(bound)))
+    {
+        axis.auto_range = true;
+        *axis = axis.orient();
+    }
+}
+
 /// Edits an [`AxisSpec`], in four groups: the axis title (one free text and
 /// its colour, #506), its scale (logarithmic, From/To bounds: the axis direction is read
 /// from their order), its display (axis, numbers, grid, color) and its
@@ -2186,27 +2250,12 @@ fn axis_editor(
     }
     let scale_rows = form.enabled(scale_enabled, |form| {
         let mut commit = false;
-        let mut log_scale = axis.scale == stokesforge_plot::AxisScale::Log;
-        if form.checkbox(
-            &mut log_scale,
-            tr!("plot-axes-log-scale"),
-            Some(tr!("plot-axes-log-scale", "hint")),
-        ) {
-            axis.scale = if log_scale {
-                stokesforge_plot::AxisScale::Log
-            } else {
-                stokesforge_plot::AxisScale::Linear
-            };
-            // A frozen range with a bound at or under 0 cannot be drawn on a
-            // log axis: it goes back to Auto, in the same undo step (#655).
-            if log_scale
-                && !axis.auto_range
-                && (axis.range_min.is_some_and(|bound| bound <= 0.0)
-                    || axis.range_max.is_some_and(|bound| bound <= 0.0))
-            {
-                axis.auto_range = true;
-                *axis = axis.orient();
-            }
+        let options = scale_options();
+        let mut scale = axis.scale;
+        if form.row(tr!("plot-axes-scale"), |ui| {
+            choice(ui, "plot_axis_scale", &mut scale, &options)
+        }) {
+            set_scale(axis, scale);
             commit = true;
         }
         // From and To: always editable (#344). Under Auto, they show the computed
@@ -2228,11 +2277,7 @@ fn axis_editor(
         } else {
             (axis.range_min.unwrap_or(0.0), axis.range_max.unwrap_or(0.0))
         };
-        let bound_quantity = if axis.scale == stokesforge_plot::AxisScale::Log {
-            &quantities::AXIS_BOUND_LOG
-        } else {
-            &quantities::AXIS_BOUND
-        };
+        let bound_quantity = quantities::axis_bound(axis.scale);
         let mut changed = false;
         let mut auto_asked = false;
         // "From … to …" on a single row; the order is free, unlike the
@@ -3302,7 +3347,7 @@ mod tests {
                 PlotSettingsTab::PlotArea,
                 tr!("plot-area-gridlines-vertical"),
             ),
-            (PlotSettingsTab::Axes, tr!("plot-axes-log-scale")),
+            (PlotSettingsTab::Axes, tr!("plot-axes-scale-section")),
             (PlotSettingsTab::Series, tr!("plot-series-line-width")),
             (PlotSettingsTab::Legend, tr!("plot-legend-show")),
             (PlotSettingsTab::Theme, tr!("themes-manage")),
@@ -4882,12 +4927,17 @@ mod tests {
     #[test]
     fn a_log_axis_refuses_a_bound_under_zero_and_a_linear_one_keeps_it() {
         let context = test_support::context();
-        for (log, typed) in [(true, "-5"), (true, "0"), (false, "-5")] {
+        for (scale, typed) in [
+            (stokesforge_plot::AxisScale::Log, "-5"),
+            (stokesforge_plot::AxisScale::Log, "0"),
+            (stokesforge_plot::AxisScale::Ln, "0"),
+            (stokesforge_plot::AxisScale::Log2, "-5"),
+            (stokesforge_plot::AxisScale::Linear, "-5"),
+        ] {
+            let log = scale != stokesforge_plot::AxisScale::Linear;
             let mut harness = harness(|spec| {
                 let axis = &mut first_panel(spec).bottom;
-                if log {
-                    axis.scale = stokesforge_plot::AxisScale::Log;
-                }
+                axis.scale = scale;
                 axis.auto_range = false;
                 axis.range_min = Some(5.0);
                 axis.range_max = Some(20.0);
@@ -4895,7 +4945,7 @@ mod tests {
             harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
             publish_bottom_bounds(&context, &harness, (5.0, 20.0));
             type_and_leave(&context, &mut harness, "5", typed, Leave::Tab, false);
-            let case = format!("log={log} typed={typed}");
+            let case = format!("{scale:?} typed={typed}");
             let axis = harness.model().panels[0].bottom.clone();
             if log {
                 assert_eq!(axis.range_min, Some(5.0), "{case}: model unchanged");
@@ -4924,53 +4974,103 @@ mod tests {
         }
     }
 
-    /// #655: ticking Log on a frozen range with a bound at or under 0 puts it
-    /// back to Auto, in the one change; a range above 0 is kept.
+    /// Opens the Scale list of the Axes page and picks the option `label`.
+    fn pick_scale(context: &egui::Context, harness: &mut Harness, current: &str, label: &str) {
+        click_label(context, &mut harness.state, current);
+        click_label(context, &mut harness.state, label);
+    }
+
+    /// #656: the Scale row is a list of four options (S-C1), in this order.
     #[test]
-    fn ticking_log_puts_a_range_with_a_bound_under_zero_back_to_auto() {
+    fn the_scale_list_offers_linear_log10_ln_and_log2() {
         let context = test_support::context();
-        for (low, high, back_to_auto) in [
-            (-10.0, 100.0, true),
-            (0.0, 100.0, true),
-            (1.0, 100.0, false),
+        let mut harness = harness(|_| {});
+        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        click_label(&context, &mut harness.state, &tr!("plot-axes-scale-linear"));
+        let painted = paint_window(&context, &mut harness.state, Vec::new());
+        for label in [
+            tr!("plot-axes-scale-log10"),
+            tr!("plot-axes-scale-ln"),
+            tr!("plot-axes-scale-log2"),
         ] {
-            let mut harness = harness(|spec| {
-                let axis = &mut first_panel(spec).bottom;
-                axis.auto_range = false;
-                axis.range_min = Some(low);
-                axis.range_max = Some(high);
-            });
-            harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
-            // The data bounds the Auto range shows once Log is ticked.
-            publish_bottom_bounds(&context, &harness, (1.0, 100.0));
-            click_label(&context, &mut harness.state, &tr!("plot-axes-log-scale"));
-            let axis = harness.draft().panels[0].bottom.clone();
-            let case = format!("{low}..{high}");
-            assert_eq!(axis.scale, stokesforge_plot::AxisScale::Log, "{case}");
-            // Back to Auto, the range is the computed one, frozen as the Auto
-            // button does (#529): above 0. Kept, it is the typed one.
-            if back_to_auto {
-                assert!(
-                    axis.range_min.is_some_and(|bound| bound > 0.0),
-                    "{case}: computed bounds, got {:?}",
-                    axis.range_min
+            assert!(is_painted(&painted, &label), "{label} is offered");
+        }
+        let options = super::scale_options();
+        assert_eq!(options.len(), 4);
+        assert_eq!(
+            super::super::form::choice_layout(
+                &options.iter().map(|o| o.label.as_str()).collect::<Vec<_>>()
+            ),
+            super::super::form::ChoiceLayout::List
+        );
+        harness.state.close_plot_settings();
+    }
+
+    /// #655, #656: picking a logarithmic scale on a frozen range with a bound
+    /// outside its domain (at or under 0) puts it back to Auto, in the one
+    /// change; a range above 0 is kept. The same for Log10, Ln and Log2.
+    /// Witness: `set_scale` testing the domain of `Log` alone.
+    #[test]
+    fn picking_a_log_scale_puts_a_range_with_a_bound_under_zero_back_to_auto() {
+        let context = test_support::context();
+        for scale in [
+            stokesforge_plot::AxisScale::Log,
+            stokesforge_plot::AxisScale::Ln,
+            stokesforge_plot::AxisScale::Log2,
+        ] {
+            let label = match scale {
+                stokesforge_plot::AxisScale::Log => tr!("plot-axes-scale-log10"),
+                stokesforge_plot::AxisScale::Ln => tr!("plot-axes-scale-ln"),
+                _ => tr!("plot-axes-scale-log2"),
+            };
+            for (low, high, back_to_auto) in [
+                (-10.0, 100.0, true),
+                (0.0, 100.0, true),
+                (1.0, 100.0, false),
+            ] {
+                let mut harness = harness(|spec| {
+                    let axis = &mut first_panel(spec).bottom;
+                    axis.auto_range = false;
+                    axis.range_min = Some(low);
+                    axis.range_max = Some(high);
+                });
+                harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+                // The data bounds the Auto range shows once the scale is picked.
+                publish_bottom_bounds(&context, &harness, (1.0, 100.0));
+                pick_scale(
+                    &context,
+                    &mut harness,
+                    &tr!("plot-axes-scale-linear"),
+                    &label,
                 );
-            } else {
+                let axis = harness.draft().panels[0].bottom.clone();
+                let case = format!("{scale:?} {low}..{high}");
+                assert_eq!(axis.scale, scale, "{case}");
+                // Back to Auto, the range is the computed one, frozen as the Auto
+                // button does (#529): above 0. Kept, it is the typed one.
+                if back_to_auto {
+                    assert!(
+                        axis.range_min.is_some_and(|bound| bound > 0.0),
+                        "{case}: computed bounds, got {:?}",
+                        axis.range_min
+                    );
+                } else {
+                    assert_eq!(
+                        (axis.range_min, axis.range_max),
+                        (Some(low), Some(high)),
+                        "{case}: kept"
+                    );
+                }
+                harness.state.close_plot_settings();
+                harness.state.dispatch(Action::Undo);
+                let undone = harness.model().panels[0].bottom.clone();
                 assert_eq!(
-                    (axis.range_min, axis.range_max),
-                    (Some(low), Some(high)),
-                    "{case}: kept"
+                    undone.scale,
+                    stokesforge_plot::AxisScale::Linear,
+                    "{case}: one entry"
                 );
+                assert_eq!(undone.range_min, Some(low), "{case}: one entry");
             }
-            harness.state.close_plot_settings();
-            harness.state.dispatch(Action::Undo);
-            let undone = harness.model().panels[0].bottom.clone();
-            assert_eq!(
-                undone.scale,
-                stokesforge_plot::AxisScale::Linear,
-                "{case}: one entry"
-            );
-            assert_eq!(undone.range_min, Some(low), "{case}: one entry");
         }
     }
 

@@ -601,8 +601,8 @@ fn read(quantity: &Quantity, text: &str) -> Verdict<Entry> {
     if quantity.integer && parsed.fract() != 0.0 {
         return refused(quantity);
     }
-    if quantity.positive && parsed <= 0.0 {
-        return Verdict::Refused(tr!("field-refused-log-bound"));
+    if !quantity.domain.accepts(parsed) {
+        return Verdict::Refused(domain_message(quantity.domain));
     }
     if parsed < quantity.min {
         return Verdict::Clamped {
@@ -619,6 +619,15 @@ fn read(quantity: &Quantity, text: &str) -> Verdict<Entry> {
         };
     }
     Verdict::Valid(Entry::Value(parsed))
+}
+
+/// The sentence that says what a domain accepts (#656): one key per domain.
+fn domain_message(domain: stokesforge_plot::ScaleDomain) -> String {
+    match domain {
+        stokesforge_plot::ScaleDomain::Positive => tr!("field-refused-domain-positive"),
+        // `All` refuses nothing a number can be; kept for a later domain.
+        stokesforge_plot::ScaleDomain::All => tr!("field-refused-number"),
+    }
 }
 
 fn refused(quantity: &Quantity) -> Verdict<Entry> {
@@ -654,15 +663,15 @@ mod tests {
     #[test]
     fn a_log_axis_bound_refuses_zero_and_negatives() {
         for text in ["0", "-5", "-0.1"] {
-            match read(&quantities::AXIS_BOUND_LOG, text) {
+            match read(&quantities::AXIS_BOUND_POSITIVE, text) {
                 Verdict::Refused(message) => {
-                    assert_eq!(message, tr!("field-refused-log-bound"), "{text}")
+                    assert_eq!(message, tr!("field-refused-domain-positive"), "{text}")
                 }
                 _ => panic!("{text} must be refused on a log axis"),
             }
         }
         assert!(matches!(
-            read(&quantities::AXIS_BOUND_LOG, "0.1"),
+            read(&quantities::AXIS_BOUND_POSITIVE, "0.1"),
             Verdict::Valid(Entry::Value(_))
         ));
         assert!(matches!(

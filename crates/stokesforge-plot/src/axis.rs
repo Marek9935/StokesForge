@@ -59,7 +59,7 @@ impl AxisScale {
     ];
 
     /// The values this scale can place.
-    pub fn domain(self) -> ScaleDomain {
+    pub const fn domain(self) -> ScaleDomain {
         match self {
             AxisScale::Linear => ScaleDomain::All,
             AxisScale::Log | AxisScale::Ln | AxisScale::Log2 => ScaleDomain::Positive,

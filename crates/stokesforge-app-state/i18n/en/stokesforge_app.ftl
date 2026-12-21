@@ -1078,9 +1078,14 @@ plot-axes-title =
     Axis title
     .hint = Free text, drawn as typed. Variables read the column: #ln long name, #sn short name, #u units. A new graph starts with Long name / Units.
 plot-axes-scale-section = Scale
-plot-axes-log-scale =
-    Log scale
-    .hint = Base-10 logarithm
+plot-axes-scale = Type
+plot-axes-scale-linear = Linear
+plot-axes-scale-log10 = Log10
+    .hint = Base-10 logarithm: ticks at powers of 10
+plot-axes-scale-ln = Ln
+    .hint = Natural logarithm: ticks at powers of e. Points sit where Log10 puts them
+plot-axes-scale-log2 = Log2
+    .hint = Base-2 logarithm: ticks at powers of 2. Points sit where Log10 puts them
 plot-axes-from = From
 plot-axes-from-auto = Auto
     .hint = Computes the range from the data now, with the margins of Preferences > Display > Graphs, and writes it in From and to. It no longer follows the data. The axis keeps its direction
@@ -1097,7 +1102,7 @@ plot-axes-show-ticks = Show ticks
 plot-axes-show-minor-ticks = Show minor ticks
 plot-axes-minor-tick-count = Minor ticks per interval
     .auto = Auto
-    .hint = Number of small ticks between two main ticks. Leave empty for Auto. Ignored on a log scale, which always shows 2 to 9
+    .hint = Number of small ticks between two main ticks. Leave empty for Auto.
 plot-axes-ticks-section = Ticks
 
 plot-axes-tick-length = Major tick length (px)
@@ -2334,7 +2339,7 @@ status-import-dropped = { $count ->
 field-clamped-min = Set to the minimum, { $limit }
 field-clamped-max = Set to the maximum, { $limit }
 field-refused-number = Enter a number
-field-refused-log-bound = On a log axis, enter a number above 0
+field-refused-domain-positive = On a log axis, enter a number above 0
 field-refused-integer = Enter a whole number
 field-refused-use-auto = Type Auto to follow the data
 field-refused-name-empty = The name cannot be empty

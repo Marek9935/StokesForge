@@ -1077,9 +1077,14 @@ plot-axes-title =
     Titre de l'axe
     .hint = Texte libre, dessiné tel quel. Les variables lisent la colonne : #ln nom long, #sn nom court, #u unités. Un nouveau graphe commence par « Nom long / Unités ».
 plot-axes-scale-section = Échelle
-plot-axes-log-scale =
-    Échelle log
-    .hint = Logarithme en base 10
+plot-axes-scale = Type
+plot-axes-scale-linear = Linéaire
+plot-axes-scale-log10 = Log10
+    .hint = Logarithme en base 10 : graduations aux puissances de 10
+plot-axes-scale-ln = Ln
+    .hint = Logarithme népérien : graduations aux puissances de e. Les points sont placés comme en Log10
+plot-axes-scale-log2 = Log2
+    .hint = Logarithme en base 2 : graduations aux puissances de 2. Les points sont placés comme en Log10
 plot-axes-from = De
 plot-axes-from-auto = Auto
     .hint = Calcule maintenant la plage à partir des données, avec les marges de Préférences > Affichage > Graphiques, et l'écrit dans De et à. Elle ne suit plus les données. L'axe garde son sens
@@ -1096,7 +1101,7 @@ plot-axes-show-ticks = Afficher les graduations
 plot-axes-show-minor-ticks = Afficher les sous-graduations
 plot-axes-minor-tick-count = Sous-graduations
     .auto = Auto
-    .hint = Nombre de petits tirets entre deux graduations principales. Vide = Auto. Sans effet en échelle logarithmique, qui montre toujours 2 à 9
+    .hint = Nombre de petits tirets entre deux graduations principales. Vide = Auto.
 plot-axes-ticks-section = Graduations
 
 plot-axes-tick-length = Grands tirets (px)
@@ -2333,7 +2338,7 @@ status-import-dropped = { $count ->
 field-clamped-min = Ramené au minimum, { $limit }
 field-clamped-max = Ramené au maximum, { $limit }
 field-refused-number = Saisissez un nombre
-field-refused-log-bound = Sur un axe log, saisissez un nombre supérieur à 0
+field-refused-domain-positive = Sur un axe log, saisissez un nombre supérieur à 0
 field-refused-integer = Saisissez un nombre entier
 field-refused-use-auto = Tapez Auto pour suivre les données
 field-refused-name-empty = Le nom ne peut pas être vide
