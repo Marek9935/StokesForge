@@ -35,9 +35,10 @@ aidevdesk item set <item> --state code --what "rewriting the parser"
 - `aidevdesk status [<item>]`: the live state of every item. Read it in the same turn, just before any sentence
   telling the user what waits on them or what state an item is in (relay, summary, recap, closing message); never
   list open trial entries or forms from memory or an earlier read: the user may have answered since.
-- Overlaps (`status` lists items touching the same files) are information, never a reason to wait: an item whose
-  trial entries are OK merges at once, whatever the other items do; the one merging later brings its target into
-  its branch first (one more build is fine). A finished item holds a colour and its build folder: free them.
+- Overlaps (`status` lists items touching the same files) are information, never a reason to wait: once your trial
+  entries are OK, run `merge prepare` at once. If it answers "queued: waiting for #N's merge", end your turn; when
+  woken with "your turn", bring the target into your branch, `aidevdesk test`, then `merge prepare` again, once.
+  A finished item holds a colour and its build folder: free them.
 
 ## Waiting for the user
 
