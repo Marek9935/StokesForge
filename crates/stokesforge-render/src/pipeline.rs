@@ -141,6 +141,26 @@ pub struct AxesWithData {
     pub y2: bool,
 }
 
+/// The points the axis scales of a panel hide because they are outside the
+/// scale's domain (#684): a finite value a logarithm, a reciprocal or a
+/// probability scale cannot place. Never a `NaN` or an empty cell. A point
+/// refused by both its axes counts once in [`Self::total`] and once in each
+/// axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct HiddenPoints {
+    /// Points hidden, each counted once.
+    pub total: usize,
+    /// Of them, those the bottom axis refuses.
+    pub bottom: usize,
+    /// Those the left axis refuses.
+    pub left: usize,
+    /// Those the top axis refuses (the X axis of a superimposed layer).
+    pub top: usize,
+    /// Those the right axis refuses (a series attached to it, or the Y axis of
+    /// a superimposed layer).
+    pub right: usize,
+}
+
 /// What a panel ended up drawing — enough to write a test without rereading
 /// pixels.
 #[derive(Debug, Clone, PartialEq)]
@@ -211,6 +231,9 @@ pub struct DrawnPanel {
     pub legend_entries: usize,
     /// Number of points removed by LTTB decimation.
     pub decimated_points: usize,
+    /// Points the axis scales hide because they are out of their domain
+    /// (#684), per axis.
+    pub hidden_points: HiddenPoints,
     /// Tick areas actually allocated around the plot area — enough to find,
     /// without rereading pixels, which axis (or which axis title) is under a
     /// click ([`crate::hit`]).
@@ -354,6 +377,9 @@ pub struct DrawnPlot {
     pub unknown_series: usize,
     /// Total number of points removed by decimation.
     pub decimated_points: usize,
+    /// Total number of points the axis scales hide (#684), all panels
+    /// together.
+    pub hidden_points: usize,
     /// Height, in backend pixels, of the graph title band at the top of the
     /// figure (0 without a title).
     pub title_height: u32,
@@ -568,6 +594,7 @@ pub fn draw_on_with_texts<DB: DrawingBackend>(
         broken_series: 0,
         unknown_series: 0,
         decimated_points: 0,
+        hidden_points: 0,
         title_height,
         title: None,
     };
@@ -797,6 +824,7 @@ pub fn draw_on_with_texts<DB: DrawingBackend>(
         drawn.broken_series += panel_drawn.broken_series;
         drawn.unknown_series += panel_drawn.unknown_series;
         drawn.decimated_points += panel_drawn.decimated_points;
+        drawn.hidden_points += panel_drawn.hidden_points.total;
         drawn.panels.push(panel_drawn);
     }
 
@@ -3235,6 +3263,33 @@ fn draw_panel<DB: DrawingBackend>(
         Some(SeriesAxis::Right),
         y2_scale,
     );
+    // Points on the far side of a reciprocal pole are clipped by the framing
+    // above: they are hidden like the out-of-domain ones (#684).
+    let x_side = framed_side(
+        &prepared,
+        series::x_extent_on,
+        None,
+        x_scale,
+        x_own && explicit_range(&spec.bottom, x_scale).is_none(),
+    );
+    let y_sides = [SeriesAxis::Left, SeriesAxis::Right].map(|axis| {
+        let (axis_spec, axis_scale) = if axis == SeriesAxis::Left {
+            (&spec.left, y_scale)
+        } else {
+            (&spec.right, y2_scale)
+        };
+        framed_side(
+            &prepared,
+            series::y_extent_on,
+            Some(axis),
+            axis_scale,
+            (axis == SeriesAxis::Right || y_own) && explicit_range(axis_spec, axis_scale).is_none(),
+        )
+    });
+    for series in &mut prepared {
+        let y_side = y_sides[usize::from(series.axis == SeriesAxis::Right)];
+        series::count_far_side(series, x_side, y_side);
+    }
     let x_range = match base {
         Some(base) if !x_own => base.x_range,
         _ => axis_range(
@@ -4082,6 +4137,7 @@ fn draw_panel<DB: DrawingBackend>(
         unknown_series: 0,
         legend_entries: 0,
         decimated_points: 0,
+        hidden_points: HiddenPoints::default(),
         axis_areas: AxisAreas {
             bottom: AxisArea {
                 size: x_area,
@@ -4252,6 +4308,22 @@ fn draw_panel<DB: DrawingBackend>(
         if series.unknown_type {
             drawn.unknown_series += 1;
             continue;
+        }
+        // Counted before the empty-geometry test: a series whose every point
+        // is hidden has an empty geometry.
+        let horizontal = overlay.is_some_and(|o| o.x_top);
+        let vertical_right =
+            series.spec.axis == SeriesAxis::Right || overlay.is_some_and(|o| o.y_right);
+        drawn.hidden_points.total += series.hidden;
+        if horizontal {
+            drawn.hidden_points.top += series.hidden_x;
+        } else {
+            drawn.hidden_points.bottom += series.hidden_x;
+        }
+        if vertical_right {
+            drawn.hidden_points.right += series.hidden_y;
+        } else {
+            drawn.hidden_points.left += series.hidden_y;
         }
         if series.geometry.is_empty() {
             continue;
@@ -4890,6 +4962,25 @@ fn extent_of(
         scale::Side::Both => Some(all),
         side => extent_on(prepared, &extent, axis, side),
     }
+}
+
+/// The side of its pole a reciprocal axis frames from the data of `prepared`
+/// ([`extent_of`]'s choice), `Both` when the scale has no pole or there is no
+/// data. `framed` is false when the axis does not frame from the data (a typed
+/// range, an axis linked to the covered layer): nothing is then counted as
+/// hidden on the far side, a point outside a typed range is not hidden by a pole.
+fn framed_side(
+    prepared: &[Prepared<'_>],
+    extent: impl Fn(&Geometry, scale::Side) -> Option<(f64, f64)>,
+    axis: Option<SeriesAxis>,
+    scale: AxisTransform,
+    framed: bool,
+) -> scale::Side {
+    if !framed {
+        return scale::Side::Both;
+    }
+    extent_on(prepared, &extent, axis, scale::Side::Both)
+        .map_or(scale::Side::Both, |all| scale::Side::of(scale, all.0))
 }
 
 /// [`extent_of`] on one side of the pole.

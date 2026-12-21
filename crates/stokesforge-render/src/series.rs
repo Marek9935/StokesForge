@@ -134,6 +134,16 @@ pub struct Prepared<'s> {
     /// Number of points removed by decimation, filled in afterwards by the
     /// pipeline.
     pub decimated: usize,
+    /// Number of points the axis scales hide because a coordinate is outside
+    /// their domain (#684): a finite value the scale does not accept. A point
+    /// hidden by both axes counts once. Never counts a `NaN`, an empty cell or
+    /// a broken or unknown series.
+    pub hidden: usize,
+    /// Of [`Self::hidden`], the points the abscissa scale refuses (a point
+    /// refused by both axes is in both counts).
+    pub hidden_x: usize,
+    /// Of [`Self::hidden`], the points the ordinate scale refuses.
+    pub hidden_y: usize,
     /// A column of the series comes from a stale computation and the graph
     /// warns about it (#198): grayed line and « ! » marker.
     pub stale: bool,
@@ -249,6 +259,9 @@ pub fn prepare<'s>(
         broken: resolved.broken(),
         unknown_type: matches!(spec.plot_type, PlotType::Unknown(_)),
         decimated: 0,
+        hidden: 0,
+        hidden_x: 0,
+        hidden_y: 0,
         stale: resolved.stale,
         value_color: None,
     };
@@ -256,7 +269,7 @@ pub fn prepare<'s>(
         return prepared;
     }
 
-    prepared.geometry = match spec.plot_type {
+    let (geometry, hidden) = match spec.plot_type {
         PlotType::Histogram => histogram_geometry(resolved, x_scale, y_scale),
         PlotType::Bar => bars_geometry(resolved, x_scale, y_scale),
         // The four others draw a sequence of points; what tells them apart —
@@ -264,7 +277,74 @@ pub fn prepare<'s>(
         // the geometry is the same.
         _ => curve_geometry(resolved, x_scale, y_scale),
     };
+    prepared.geometry = geometry;
+    prepared.hidden = hidden.total;
+    prepared.hidden_x = hidden.x;
+    prepared.hidden_y = hidden.y;
     prepared
+}
+
+/// What a geometry pass counted as hidden by the scales (#684).
+#[derive(Default)]
+struct Hidden {
+    total: usize,
+    x: usize,
+    y: usize,
+}
+
+impl Hidden {
+    /// Records a point (or bar, or value) the pass dropped, given whether the
+    /// abscissa and the ordinate scale refuse it. Counted once in the total.
+    /// To count another reason for a drop (the far side of a pole, say),
+    /// extend the `refused_*` the callers compute.
+    fn record(&mut self, refused_x: bool, refused_y: bool) {
+        if refused_x || refused_y {
+            self.total += 1;
+        }
+        self.x += usize::from(refused_x);
+        self.y += usize::from(refused_y);
+    }
+}
+
+/// Counts, on a prepared series, the points on the far side of the pole of a
+/// reciprocal axis (the side Auto framing does not show, #684): they are kept
+/// by the geometry and clipped by the framing, so they are hidden all the same.
+/// `x_side` and `y_side` are the sides the two axes frame (`Side::Both` counts
+/// nothing). A histogram is left out: its bins are not the values.
+pub fn count_far_side(prepared: &mut Prepared<'_>, x_side: Side, y_side: Side) {
+    if prepared.broken
+        || prepared.unknown_type
+        || prepared.spec.plot_type == PlotType::Histogram
+        || (x_side == Side::Both && y_side == Side::Both)
+    {
+        return;
+    }
+    let mut hidden = Hidden::default();
+    match &prepared.geometry {
+        Geometry::Nothing => {}
+        Geometry::Curve { points, .. } => {
+            for &(x, y) in points {
+                hidden.record(!x_side.holds(x), !y_side.holds(y));
+            }
+        }
+        Geometry::Bars { bars, .. } => {
+            for &(left, right, top) in bars {
+                hidden.record(
+                    !(x_side.holds(left) && x_side.holds(right)),
+                    !y_side.holds(top),
+                );
+            }
+        }
+    }
+    prepared.hidden += hidden.total;
+    prepared.hidden_x += hidden.x;
+    prepared.hidden_y += hidden.y;
+}
+
+/// A finite value the scale does not accept: what the scales hide. A `NaN`,
+/// an infinity or an empty cell is not "out of the domain", it is no value.
+fn refused(scale: AxisTransform, value: f64) -> bool {
+    value.is_finite() && !scale.accepts(value)
 }
 
 /// Points and whiskers, in a single pass.
@@ -277,9 +357,10 @@ fn curve_geometry(
     resolved: &ResolvedSeries<'_>,
     x_scale: AxisTransform,
     y_scale: AxisTransform,
-) -> Geometry {
+) -> (Geometry, Hidden) {
+    let mut hidden = Hidden::default();
     let Some(ys) = resolved.y.as_ref().map(|y| y.as_slice()) else {
-        return Geometry::Nothing;
+        return (Geometry::Nothing, hidden);
     };
     let xs = resolved.x.as_ref().map(|x| x.as_slice());
     // Whiskers on every plot type that draws points (#360): what makes the
@@ -302,6 +383,11 @@ fn curve_geometry(
             None => index as f64,
         };
         let (Some(x), Some(y)) = (forward(x_scale, raw_x), forward(y_scale, raw_y)) else {
+            // Counted only when both values exist: a point with a missing
+            // coordinate is not hidden by the scale, it was never there.
+            if raw_x.is_finite() && raw_y.is_finite() {
+                hidden.record(refused(x_scale, raw_x), refused(y_scale, raw_y));
+            }
             continue;
         };
         points.push((x, y));
@@ -319,11 +405,14 @@ fn curve_geometry(
         }
     }
 
-    Geometry::Curve {
-        points,
-        rows,
-        whiskers,
-    }
+    (
+        Geometry::Curve {
+            points,
+            rows,
+            whiskers,
+        },
+        hidden,
+    )
 }
 
 /// The image of `value` for a whisker end around `center`: none when `value` has
@@ -373,9 +462,10 @@ fn bars_geometry(
     resolved: &ResolvedSeries<'_>,
     x_scale: AxisTransform,
     y_scale: AxisTransform,
-) -> Geometry {
+) -> (Geometry, Hidden) {
+    let mut hidden = Hidden::default();
     let Some(ys) = resolved.y.as_ref().map(|y| y.as_slice()) else {
-        return Geometry::Nothing;
+        return (Geometry::Nothing, hidden);
     };
     let xs = resolved.x.as_ref().map(|x| x.as_slice());
     let implicit: Vec<f64>;
@@ -402,6 +492,16 @@ fn bars_geometry(
             forward(x_scale, raw_x + half),
             forward(y_scale, raw_y),
         ) else {
+            if raw_x.is_finite() && raw_y.is_finite() {
+                // The bar spans `raw_x ± half`: an edge outside the domain
+                // hides it as much as the abscissa itself.
+                hidden.record(
+                    refused(x_scale, raw_x - half)
+                        || refused(x_scale, raw_x + half)
+                        || refused(x_scale, raw_x),
+                    refused(y_scale, raw_y),
+                );
+            }
             continue;
         };
         bars.push((left.min(right), left.max(right), top));
@@ -419,7 +519,7 @@ fn bars_geometry(
             }
         }
     }
-    Geometry::Bars { bars, whiskers }
+    (Geometry::Bars { bars, whiskers }, hidden)
 }
 
 /// Bins and counts, computed by the core.
@@ -433,14 +533,22 @@ fn histogram_geometry(
     resolved: &ResolvedSeries<'_>,
     x_scale: AxisTransform,
     y_scale: AxisTransform,
-) -> Geometry {
+) -> (Geometry, Hidden) {
+    let mut hidden = Hidden::default();
     let Some(values) = resolved.y.as_ref().map(|y| y.as_slice()) else {
-        return Geometry::Nothing;
+        return (Geometry::Nothing, hidden);
     };
+    // A histogram's values lie along X: the ones the abscissa scale refuses
+    // are the hidden ones (not the bins, and not the counts on Y).
+    for &value in values {
+        if refused(x_scale, value) {
+            hidden.record(true, false);
+        }
+    }
     let bins = NonZeroU32::new(resolved.spec.histogram_bins.get()).unwrap_or(NonZeroU32::MIN);
     let (edges, counts) = histogram(values, bins);
     if counts.is_empty() || edges.len() < 2 {
-        return Geometry::Nothing;
+        return (Geometry::Nothing, hidden);
     }
 
     let mut bars = Vec::with_capacity(counts.len());
@@ -457,10 +565,13 @@ fn histogram_geometry(
         };
         bars.push((left.min(right), left.max(right), top));
     }
-    Geometry::Bars {
-        bars,
-        whiskers: Vec::new(),
-    }
+    (
+        Geometry::Bars {
+            bars,
+            whiskers: Vec::new(),
+        },
+        hidden,
+    )
 }
 
 /// Extent of a geometry on the abscissa axis, whiskers included (#529): with

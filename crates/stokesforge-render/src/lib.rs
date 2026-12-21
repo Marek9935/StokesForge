@@ -149,7 +149,7 @@ pub use interact::{
 };
 pub use pipeline::{
     draw, draw_on, draw_on_with_texts, draw_with_texts, AxisArea, AxisAreas, BesideSide,
-    DrawnAnnotation, DrawnLegendRow, DrawnPanel, DrawnPlot, DrawnText,
+    DrawnAnnotation, DrawnLegendRow, DrawnPanel, DrawnPlot, DrawnText, HiddenPoints,
 };
 pub use series::{Geometry, Prepared};
 pub use shapes::DrawnShape;
