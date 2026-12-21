@@ -407,7 +407,9 @@ every key point is whole): powers of 10, of e, of 2. Over **fewer than three
 whole powers** (`scale::ticks_as_data`, #680: 1 to 10, or 2 to 7, or e to e²)
 the axis writes round **data values** instead, through the uneven-ticks path
 below (2, 3, 4, 5, 6, 7; 2, 5, 10, 20, 50; 1, 2, 5, 10; Plotters' nice values on
-a very narrow range), never a power and never a raw `f64`: the one predicate
+a very narrow range), never a power and never a raw `f64`; each label carries
+its own decimals, at most the axis's (0.02, 0.1, 1, 10, not 1.00 or 10.0, #685),
+and `e` notation outside [1e-4, 1e6): the one predicate
 depends on the scale and the range only, so the count loop of `tick_count`
 cannot flip it; such an axis behaves like the uneven scales (every candidate a tick, colliding labels dropped by `TickFormat::with_collisions`). An Auto axis of one decade is in that case too; two decades or
 more keep their ticks. Labels over three powers or more: `Log` as before; `Ln` `e⁻¹`, `e⁰`, `e¹`… (one function,

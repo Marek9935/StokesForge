@@ -1089,8 +1089,11 @@ impl TickFormat {
         }
         let text = match self.transform.scale {
             AxisScale::Linear => format_linear_tick(t, self.decimals),
+            // Each label with its own decimals, never more than the axis's: the
+            // ticks span decades, so "0.1, 1, 10", not "0.10, 1.00, 10.00" (#685).
             AxisScale::Log | AxisScale::Ln | AxisScale::Log2 if self.data => {
-                format_data_tick(inverse(self.transform, t), self.decimals)
+                let value = inverse(self.transform, t);
+                format_data_tick(value, decimals_for(&[value]).min(self.decimals))
             }
             AxisScale::Log => format_decade(t),
             AxisScale::Ln => format_ln_power(t),
@@ -1637,6 +1640,39 @@ mod tests {
         );
         let labels: Vec<&str> = ticks.iter().map(|(_, text)| text.as_str()).collect();
         assert_eq!(labels, ["2", "3", "4", "5", "6", "7"]);
+    }
+
+    /// #685: a log axis under two decades (0.02 to 1.5, 0.5 to 50) writes round
+    /// values, each without useless zeros, never a half decade (0.0316227766…).
+    #[test]
+    fn a_log_axis_under_two_decades_writes_short_round_values() {
+        for (low, high, wanted) in [
+            (0.02, 1.5, &["0.02", "0.05", "0.1", "0.2", "0.5", "1"][..]),
+            (0.5, 50.0, &["0.5", "1", "2", "5", "10", "20", "50"][..]),
+        ] {
+            let labels: Vec<String> = axis_ticks(
+                AxisScale::Log,
+                (low, high),
+                false,
+                600.0,
+                AxisDirection::Vertical,
+                &tall,
+            )
+            .into_iter()
+            .map(|(_, text)| text)
+            .filter(|text| !text.is_empty())
+            .collect();
+            for label in wanted {
+                assert!(
+                    labels.iter().any(|l| l == label),
+                    "{low}..{high}: {labels:?}"
+                );
+            }
+            assert!(
+                labels.iter().all(|l| l.len() <= 4),
+                "{low}..{high}: {labels:?}"
+            );
+        }
     }
 
     #[test]
