@@ -7,6 +7,9 @@
 #
 # Usage: scripts/manual-build.sh [vX.Y.Z (or vX.Y.Z-rcN)]
 set -euo pipefail
+# A heavy script: one job of AIDevDesk's build queue when it is installed.
+# shellcheck source=buildq.sh
+. "$(dirname "${BASH_SOURCE[0]}")/buildq.sh"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TAG="${1:-}"

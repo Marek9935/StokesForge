@@ -17,6 +17,9 @@
 # The console shot runs its example script for real, out of process (#639): the
 # interpreter is the test one of scripts/python-env.sh (vendored uv, cached).
 set -euo pipefail
+# A heavy script: one job of AIDevDesk's build queue when it is installed.
+# shellcheck source=buildq.sh
+. "$(dirname "${BASH_SOURCE[0]}")/buildq.sh"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"

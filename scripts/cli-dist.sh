@@ -7,6 +7,9 @@
 # emptied environment, with the network cut (a closed proxy port), and no
 # interpreter given, so they prove the default case works offline.
 set -euo pipefail
+# A heavy script: one job of AIDevDesk's build queue when it is installed.
+# shellcheck source=buildq.sh
+. "$(dirname "${BASH_SOURCE[0]}")/buildq.sh"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST="$REPO_ROOT/dist/stokesforge-cli"
 cd "$REPO_ROOT"

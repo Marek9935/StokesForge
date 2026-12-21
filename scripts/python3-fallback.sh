@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Git Bash on Windows has no `python3`, only `python` (#627): the delivery scripts call
-# `python3`, and some of them (deliver.sh) silence its errors, so a missing interpreter
-# skipped their checks without a word. Sourced, not run: test-all.sh and workflow-lib.sh
-# (hence chantier.sh, try.sh, deliver.sh, line.sh, main-lock.sh, template-target.sh).
+# Git Bash on Windows has no `python3`, only `python` (#627): the scripts call `python3`,
+# and one that silenced its errors skipped its checks without a word on a missing
+# interpreter. Sourced, not run, by test-all.sh.
 #
 # When `python3` is missing and `python` is a Python 3, `python3` becomes a function that
 # runs `python`, exported so the scripts these ones start inherit it. Elsewhere: no change.

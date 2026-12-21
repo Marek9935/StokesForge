@@ -12,6 +12,9 @@
 # and the base set of the default environment (`python-dist/`: the Python archive
 # and the numpy and scipy wheels), so the default case works offline (#641).
 set -euo pipefail
+# A heavy script: one job of AIDevDesk's build queue when it is installed.
+# shellcheck source=buildq.sh
+. "$(dirname "${BASH_SOURCE[0]}")/buildq.sh"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST="$REPO_ROOT/dist/stokesforge-app"

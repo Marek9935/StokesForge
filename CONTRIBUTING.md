@@ -14,8 +14,10 @@ translated crate by crate (#372–#376).
 
 A contribution goes through a merge request to `main`: one review, green CI
 required. No force-push and no rebase on a shared branch; the branch is
-named `feature/<n>-<topic>`, stays short and receives `main` before the merge
+named after its issue (`item/<n>-<topic>`), stays short and receives `main` before the merge
 (details: [`docs/v1-criteria.md`](docs/v1-criteria.md), "Branches and versions").
+Before opening it, run `scripts/test-all.sh` (format, French guard, the whole test suite);
+`scripts/try.sh` builds your checkout and opens it on the demo project.
 
 ## License of contributions
 

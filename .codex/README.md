@@ -64,6 +64,12 @@ checks the pointers of all project skills.
 | Launch, drive and capture the real application on Linux | [`run-stokesforge`](../.agents/skills/run-stokesforge/SKILL.md) |
 | Explain what the software can do and how it is split | [`stokesforge-explain`](../.agents/skills/stokesforge-explain/SKILL.md) |
 | Write or change a visible text | [`stokesforge-ui-texts`](../.agents/skills/stokesforge-ui-texts/SKILL.md) |
+| Claim, follow and finish an item (AIDevDesk) | [`aidevdesk-work`](../.agents/skills/aidevdesk-work/SKILL.md) |
+| Ask the user decisions | [`aidevdesk-forms`](../.agents/skills/aidevdesk-forms/SKILL.md) |
+| Hand a change to the user, merge | [`aidevdesk-trials`](../.agents/skills/aidevdesk-trials/SKILL.md) |
+| Builds, test suites, heavy scripts | [`aidevdesk-builds`](../.agents/skills/aidevdesk-builds/SKILL.md) |
+| Sub-issues of an item | [`gitlab-issues`](../.agents/skills/gitlab-issues/SKILL.md) |
+| A change only a release proves | [`release-wait`](../.agents/skills/release-wait/SKILL.md) |
 
 The skills chain as needed: `stokesforge-feature` or
 `stokesforge-bug-report` → `stokesforge-bug-fix` if a fix in the code is explicitly requested →
@@ -281,8 +287,9 @@ In the report, separate the tests run, the failures met
 and the checks not done. Do not announce a Python
 or visual validation from the default Rust tests alone.
 
-After a merge and push on `main`, delivery includes removing the temporary
+The workflow (items, decision forms, trial entries, merge button, build queue) is AIDevDesk's: see
+`AGENTS.md` and the `aidevdesk-*` skills above. After a merge, delivery includes removing the item's
 worktree and its merged local branch, following
 [the cleanup in the verification skill](../.agents/skills/stokesforge-verification/SKILL.md#clean-up-after-a-merge-on-main).
-An issue on the integration line `PostV1.1` (#480) is delivered into that line, not `main`: the same cleanup, `scripts/chantier.sh --release <n>` tests the merge against the line,
-and its commits say `Refs #<n>` (see `CLAUDE.md`, Conventions).
+An item on an integration line (`aidevdesk git start <n> --base <line>`) merges into that line, not `main`;
+its commits say `Refs #<n>` (see `CLAUDE.md`, Conventions).

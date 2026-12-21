@@ -2,15 +2,14 @@
 # Results of the Linux CI (GitHub) read from GitLab, for one commit.
 #
 #   scripts/ci-status.sh [commit]     # HEAD by default
-#   scripts/ci-status.sh --head [ref] # the head of `main` (or of the branch `ref`, an integration line, #480)
-#                                     # on GitLab, jobs only (#452)
+#   scripts/ci-status.sh --head [ref] # the head of `main` (or of the branch `ref`) on GitLab, jobs only (#452)
 #
 # Prints one status per job `github-actions/<job>` (with the failing step and
 # the first cause on failure), then the commit comments posted by the reporter
 # (≈50 log lines per failure). See docs/tests.md, "Using CI day to day".
 # `--head` asks GitLab (not the local clone, not `git ls-remote`: no ssh agent is
 # needed) for the newest commit of `main`, prints `HEAD <sha>` first, and skips the
-# commit comments. The tracking page's CI watcher (scripts/suivi.py) reads it.
+# commit comments.
 # Requires `glab` signed in to gitlab.com.
 set -euo pipefail
 
