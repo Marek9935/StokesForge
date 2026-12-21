@@ -39,7 +39,7 @@ A line that does not read exactly like this is plain help. A number typed outsid
 
 ## The Text tab
 
-The Text tab is the raw text, in an editor. It applies when you leave the editor, as one history entry. <kbd>Esc</kbd> abandons what you typed.
+The Text tab is the raw text, in an editor. It applies when you leave the editor, as one history entry. <kbd>Esc</kbd> abandons what you typed. When the text is long, you can grab the scroll bar while typing without losing what you typed.
 
 If the text is not valid TOML, it is kept and saved anyway. The editor shows the line and the reason in red under the text, and the Form tab is frozen: it shows the last readable form greyed out, under a red banner that names the line. Fix the text and the form comes back.
 
