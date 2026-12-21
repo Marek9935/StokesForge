@@ -534,6 +534,7 @@ test will read. The Y keys target the `axis` axis (`left` by default, `right`).
 | `x_scale_offset`, `y_scale_offset` | finite number, the offset of `offset_reciprocal` (273.15 by default; no effect on another scale, but kept). Refused if the written bounds then lie on both sides of `-offset` |
 | `x_from`/`x_to`, `y_from`/`y_to` | both together, finite and different, positive on a log axis; `from > to` draws the axis reversed (and marks the axis as inverted, #344); switch the framing to manual |
 | `x_auto_range`, `y_auto_range` | `True` computes the automatic range **once**, with the default margins (a script has no preferences), and writes it as From/To (#529): the axis does not follow the data afterwards (contradictory with bounds given in the same call). Like every graph written by a script (`plot`, `set_graph`, series groups), a new axis range is frozen at the write; a surface of keys unchanged, so `__api_version__` does not move |
+| `x_reference_lines`, `y_reference_lines` | list of finite numbers (#665): the data values of the axis's reference lines, **replacing** the list (`[]` clears it). Y follows `axis` (left or right, like the grid keys); a mirror axis has none. A value the axis scale cannot place (0 on a log axis) is kept and not drawn. A non-list or a non-number is refused with `InvalidValue`; nothing is changed. Added to `PYST_API_VERSION` 0.16 |
 | `x_inverted`, `y_inverted`, `x_grid`, `y_grid`, `x_visible`, `y_visible` | booleans; `x_inverted=True` on increasing bounds swaps them (the direction is read from their order, `AxisSpec::orient`, #344); the surface itself does not change |
 | `legend_visible`, `legend_position` | boolean; `top_left`, `top_right`, `bottom_left`, `bottom_right` (legend of the `panel` panel) |
 | `legend_text_from`, `legend_template` | the header row the legend entries read (`long_name`, `comments`, `x_prime`, `units`, `short_name`, `long_name_units`, `long_name_comments`, `custom`); the Typst template of `custom`, which reads the string variables `long-name`/`ln`, `short-name`/`sn`, `units`/`u`, `comments`/`c`, `x-prime`/`xp` (#499) |
@@ -953,7 +954,7 @@ difference with the module actually built, saying which one.
 ### API version (#356)
 
 `pyst.__api_version__` is a string `"MAJOR.MINOR"`, the constant
-`PYST_API_VERSION` of `stokesforge-script/src/host/ops/surface.rs` (currently `"0.15"`).
+`PYST_API_VERSION` of `stokesforge-script/src/host/ops/surface.rs` (currently `"0.16"`).
 It is independent of the software version.
 
 - **Alpha, `0.x`**: any change of the list (addition or break) raises the minor
@@ -1125,6 +1126,8 @@ x_inverted
 y_inverted
 x_grid
 y_grid
+x_reference_lines
+y_reference_lines
 x_visible
 y_visible
 legend_visible

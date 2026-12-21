@@ -1439,3 +1439,21 @@ regenerated with an Offset Reciprocal axis, a Probability axis and a non-default
 offset; the file as it was with Ln and Log2 only is frozen in
 `tests/witnesses/v1-before-more-axis-scales/`. Battery `b19` covers the known
 kinds, a kind that disagrees with `scale`, and a NaN or infinite offset.
+
+### Reference lines (#665)
+
+`AxisSpecRecord::reference_lines` (`Vec<ReferenceLineRecord>`, a record struct
+with one `value: f64`, so a style can be added as additive fields)
+carries the reference lines of an axis:
+`#[serde(default, skip_serializing_if = "Vec::is_empty")]`, so an axis without
+any writes no new key and its bytes do not move, and a file without the key
+reads as empty lists. A non-finite value is not written. The same record serves
+the graph payload of a document (#576) and the themes; a theme never carries
+or applies a reference line (capture clears them, `apply` does not copy them).
+No `FORMAT_VERSION` or `PAYLOAD_VERSION` change. An older version ignores the
+key and drops the lines when it saves the file again (announced in
+`CHANGELOG.md`). The witness `tests/witnesses/v1/project.stf` was regenerated
+with one line on one axis; the file as it was is frozen in
+`tests/witnesses/v1-before-reference-lines/`: it reads back with empty lists,
+and the current project without its line writes exactly its bytes. Battery
+`b19` covers the key absent, present, and a NaN value.

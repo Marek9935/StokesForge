@@ -319,6 +319,12 @@ The number of tick labels follows the length of the axis: a short axis, for exam
 
 **Axis color** sets the line, the ticks and the tick labels. Gridlines use the same color, faded.
 
+### Reference lines
+
+To see a level clearly without turning on the gridlines, such as the zero of a signal, use the **Reference lines** section of the **Axes** tab. Each active axis (Bottom, Left, and Right when a curve is on it) has its own list. Click **Add Line** to add a line at 0, then type the value you want in its field; **Remove** takes a line out. The line is a straight line across the plot area, in the color of the axis, faded, drawn under the curves. **Ctrl+Z** undoes each change.
+
+A line is drawn only when its value lies inside the visible range of the axis. A value the scale cannot show, such as 0 on a logarithmic axis, stays in the list, grayed, with the reason in its bubble, and is drawn again if you pick a scale that holds it. On an **Offset Reciprocal** axis, 0 is the data value 0, so a line at 0 °C is drawn. A reference line never changes the range of the axis, and a theme never sets one.
+
 ### Mirror axes
 
 To repeat a scale on the opposite side of the plot, choose **Graph ▸ Top Mirror Axis** or **Graph ▸ Right Mirror Axis**. A mirror axis repeats the scale of the opposite axis and has no title. You can also tick **Show mirror axis** in the **Axes** tab. A mirror axis and an overlay axis cannot share a side: while a mirror is shown, the same side is grayed out for an overlay layer, and the other way round. Adding an overlay axis on a side that shows a mirror turns the mirror off; **Undo** brings both back.

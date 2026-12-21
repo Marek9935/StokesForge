@@ -742,7 +742,12 @@ fn b19_reference_lines_are_absent_or_read_back() {
     match graph.kind() {
         NodeKind::Graph { spec, .. } => {
             let panel = &spec.panels[0];
-            let values: Vec<f64> = panel.bottom.reference_lines.iter().map(|l| l.value).collect();
+            let values: Vec<f64> = panel
+                .bottom
+                .reference_lines
+                .iter()
+                .map(|l| l.value)
+                .collect();
             assert_eq!(values.len(), 3);
             assert_eq!(&values[..2], &[0.0, -2.5]);
             assert!(panel.left.reference_lines.is_empty());
