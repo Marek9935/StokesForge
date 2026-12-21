@@ -647,7 +647,8 @@ fn the_agreement_holds_on_the_uneven_scales() {
             (0.001, 0.999),
             &["0.01", "0.5", "0.99"],
         ),
-        (AxisScale::Probit, (0.001, 0.999), &["0.01", "0.5", "0.99"]),
+        // Labelled in probits (5 + the normal quantile) on even ticks.
+        (AxisScale::Probit, (0.001, 0.999), &["3", "5", "7"]),
         (AxisScale::Logit, (0.001, 0.999), &["0.01", "0.5", "0.99"]),
     ];
     for (scale, (from, to), wanted) in cases {

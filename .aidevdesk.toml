@@ -1,8 +1,15 @@
 # AIDevDesk project configuration (committed; no machine paths). Reference: docs/tracking.md, docs/modules.md and
 # docs/build-queue.md in the AIDevDesk repository; the modules below other than gitlab-* come from the
 # aidevdesk-modules repository (`aidevdesk module install <folder>`).
-# Tickets stay GitLab issues (`glab`): no "tickets" feature. An item's id is its GitLab issue number.
-features = ["tracking", "forms", "trials", "merge", "buildq"]
+# Tickets are GitLab issues: the Board reads and writes them through the gitlab-tickets module (agents keep using
+# `glab`). An item's id is its GitLab issue number.
+features = ["tracking", "forms", "trials", "tickets", "merge", "buildq"]
+
+[project]
+icon = "assets/logo/00-final/stokesforge-logo-sombre-64.png"   # browser tab icon, with AIDevDesk's badge
+
+[tickets]
+backend = "gitlab-tickets"
 
 [commands]
 start        = "aidevdesk git start"                          # branch item/<n>-<slug>, worktree, claim
@@ -32,6 +39,7 @@ max_form_cards  = 8
 colours         = 6
 merge_title     = true    # first line of a merge message: "Merge #<n>: <text>"
 require_tested  = true    # only a head `aidevdesk test` passed on merges
+require_close   = true    # a merge into main closes its issues ("Closes #N"), or `merge prepare --partial` says why not
 
 # Pipeline status on the project page. Integration lines (an issue labelled `ligne-<line>` before) are target
 # branches: `aidevdesk git start <n> --base <line>`; add a line here while it exists (none today).
@@ -101,3 +109,6 @@ min_free_gb   = 40
 # Manual screenshots before a merge, trying an item (also a paused one) with scripts/try.sh --dir <folder>.
 [modules.stokesforge]
 after_create = ["aidevdesk cargo-template copy {dir}"]
+
+[modules.gitlab-tickets]
+project = "askrzypczak/stokesforge"

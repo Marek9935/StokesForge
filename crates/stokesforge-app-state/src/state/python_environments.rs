@@ -687,6 +687,21 @@ fn scan(input: &Input) -> Inventory {
             },
             |version| minor(&version),
         );
+    let unused = inventory::unused_ids(&installed, &keep_set(&env, &entries));
+    // The environments with a Space figure: the ones the rows show.
+    let shown: Vec<String> = entries
+        .iter()
+        .filter(|entry| entry.known.interpreter.is_none())
+        .filter_map(|entry| {
+            entry
+                .described
+                .as_ref()
+                .map(|d| d.id.clone())
+                .or_else(|| entry.recorded.clone())
+        })
+        .filter(|id| !defaults.contains(id))
+        .collect();
+    let space = inventory::space_report(root, &shown, &unused);
     let rows = entries
         .iter()
         .map(|entry| {
@@ -738,17 +753,13 @@ fn scan(input: &Input) -> Inventory {
                 packages: entry.described.as_ref().map_or(Packages::Unknown, |d| {
                     Packages::List(d.dependencies.clone())
                 }),
-                bytes: Some(inventory::environment_bytes(root, &id)),
+                bytes: Some(space.per_environment.get(&id).copied().unwrap_or(0)),
                 own: false,
             }
         })
         .collect();
-    let unused = inventory::unused_ids(&installed, &keep_set(&env, &entries));
     Inventory {
-        unused_bytes: unused
-            .iter()
-            .map(|id| inventory::environment_bytes(root, id))
-            .sum(),
+        unused_bytes: space.unused,
         unused_count: unused.len(),
         rows,
     }
