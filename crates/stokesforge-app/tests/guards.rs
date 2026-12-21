@@ -2435,6 +2435,137 @@ fn the_scroll_area_guard_sees_a_bare_area() {
 }
 
 // ---------------------------------------------------------------------------
+// A multi-line edit in a scroll area keeps its edit on the bar (#675, S-T7)
+// ---------------------------------------------------------------------------
+
+/// The marker of a multi-line field that needs no bar protection:
+/// `// SCROLL-BAR-EDIT(#675): <why>`.
+const BAR_EDIT_MARKER: &str = "SCROLL-BAR-EDIT(#675):";
+
+/// The end of the block opened by the first `{` at or after `from`, by brace
+/// matching on the mask (comments and strings are blanked there).
+fn block_end(mask: &[char], from: usize) -> usize {
+    let mut depth = 0usize;
+    for (i, c) in mask.iter().enumerate().skip(from) {
+        match c {
+            '{' => depth += 1,
+            '}' if depth > 0 => {
+                depth -= 1;
+                if depth == 0 {
+                    return i;
+                }
+            }
+            _ => {}
+        }
+    }
+    mask.len()
+}
+
+/// The production `TextEdit::multiline(` whose enclosing `fn` also holds a
+/// scroll area and a `lost_focus(`, and that neither calls
+/// `keeps_edit_on_scroll_bar_press(` nor carries a justified marker,
+/// `path:line: reason`. The enclosing `fn` is the nearest `fn ` before the
+/// call whose body spans it.
+fn multiline_edits_without_bar_protection(sources: &[SourceFile]) -> Vec<String> {
+    let mut found = Vec::new();
+    for file in sources {
+        let source = file.production();
+        let text: String = source.mask.iter().collect();
+        for (at, _) in text.match_indices("TextEdit::multiline(") {
+            let i = text[..at].chars().count();
+            let Some(start) = text[..at].rfind("fn ") else {
+                continue;
+            };
+            let end = block_end(&source.mask, text[..start].chars().count());
+            let body: String = source.mask
+                [text[..start].chars().count()..end.min(source.mask.len())]
+                .iter()
+                .collect();
+            let scrolls = body.contains("page_scroll_area(") || body.contains("ScrollArea::");
+            if !scrolls
+                || !body.contains("lost_focus(")
+                || body.contains("keeps_edit_on_scroll_bar_press(")
+            {
+                continue;
+            }
+            let line = line_of(&source.original, i);
+            let place = format!("src/{}:{line}", file.path);
+            match marker_justification(&source.original, line, BAR_EDIT_MARKER) {
+                None => found.push(format!("{place}: no helper call, no marker")),
+                Some(text) if text.chars().count() < MINIMUM_JUSTIFICATION => {
+                    found.push(format!("{place}: empty or too short justification"));
+                }
+                Some(_) => {}
+            }
+        }
+    }
+    found
+}
+
+/// S-T7 (#675): an editable multi-line field in a scroll area keeps its edit on
+/// a press of the scroll bar, through `keeps_edit_on_scroll_bar_press`.
+#[test]
+fn multiline_edit_in_a_scroll_area_keeps_its_edit_on_the_bar() {
+    let sources = sources::sources();
+    let offenders = multiline_edits_without_bar_protection(&sources);
+    assert!(
+        offenders.is_empty(),
+        "multi-line edit in a scroll area without `keeps_edit_on_scroll_bar_press` — call it \
+         or write `// {BAR_EDIT_MARKER} <justification>` right before \
+         (docs/interface-standard.md S-T7): {offenders:?}"
+    );
+}
+
+/// The witness: a missing helper without marker is seen, an empty marker too;
+/// the helper, a justified marker, no scroll area, no `lost_focus` and test
+/// code pass.
+#[test]
+fn the_scroll_bar_edit_guard_sees_a_missing_helper() {
+    let body = |extra: &str, edit: &str| {
+        format!(
+            "fn f() {{\n{edit}let s = theme::page_scroll_area().show(ui, |ui| {{ \
+             ui.add(egui::TextEdit::multiline(&mut b)); }});\n{extra}\n}}"
+        )
+    };
+    let seen = |code: String| multiline_edits_without_bar_protection(&[file("app/w.rs", &code)]);
+    assert_eq!(
+        seen(body("if r.lost_focus() {}", "")).len(),
+        1,
+        "missing helper"
+    );
+    assert_eq!(
+        seen(body(
+            "if r.lost_focus() {}",
+            "// SCROLL-BAR-EDIT(#675): ok\n"
+        ))
+        .len(),
+        1,
+        "short justification"
+    );
+    assert_eq!(
+        seen(body("if r.lost_focus() {}", "// SCROLL-BAR-EDIT(#675):\n")).len(),
+        1,
+        "empty marker"
+    );
+    assert!(seen(body(
+        "if r.lost_focus() { keeps_edit_on_scroll_bar_press(a); }",
+        ""
+    ))
+    .is_empty());
+    assert!(seen(body(
+        "if r.lost_focus() {}",
+        "// SCROLL-BAR-EDIT(#675): read-only metadata, the bar is not its own\n"
+    ))
+    .is_empty());
+    assert!(seen(body("", "")).is_empty(), "no lost_focus");
+    let no_scroll = "fn f() { ui.add(egui::TextEdit::multiline(&mut b)); r.lost_focus(); }";
+    assert!(seen(no_scroll.to_string()).is_empty(), "no scroll area");
+    let in_test = "fn f() {}\n#[cfg(test)]\nmod tests { fn g() { page_scroll_area(); \
+                   TextEdit::multiline(&mut b); r.lost_focus(); } }";
+    assert!(seen(in_test.to_string()).is_empty(), "test code");
+}
+
+// ---------------------------------------------------------------------------
 // The window catalog and the code agree (#300, S-F11)
 // ---------------------------------------------------------------------------
 
