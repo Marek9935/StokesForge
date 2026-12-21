@@ -289,7 +289,8 @@ You can also double-click an axis title on the figure to edit it in place.
 
 In the **Scale** section:
 
-- Pick the scale of the axis in the **Type** list: **Linear**, **Log10**, **Ln** or **Log2**. The three logarithmic scales place a point in the same spot; only the ticks differ: powers of 10 on **Log10**, of e on **Ln** (written e⁻¹, e⁰, e¹, e²…), of 2 on **Log2** (written 1, 2, 4, 8…, and 2²¹ for the very large ones). Zero and negative values are not drawn on a logarithmic axis. **Minor ticks per interval** appears only on a linear axis.
+- Pick the scale of the axis in the **Type** list: **Linear**, **Log10**, **Ln**, **Log2**, **Reciprocal**, **Offset Reciprocal**, **Probability**, **Probit** or **Logit**. The three logarithmic scales place a point in the same spot; only the ticks differ: powers of 10 on **Log10**, of e on **Ln** (written e⁻¹, e⁰, e¹, e²…), of 2 on **Log2** (written 1, 2, 4, 8…, and 2²¹ for the very large ones). Zero and negative values are not drawn on a logarithmic axis. **Minor ticks per interval** appears only on a linear axis.
+- **Reciprocal** plots -1/x and shows one side of 0 at a time: **Auto** keeps the positive side, and a range across 0 is refused (the field turns red and says so). **Offset Reciprocal** plots -1/(x + **Offset**); the **Offset** row appears under the list only on this scale, 273.15 by default (°C to K). **Probability**, **Probit** and **Logit** take data as fractions strictly between 0 and 1 (0.001, 0.01, 0.1, 0.5, 0.9, 0.99, 0.999…); values outside are not drawn, and zoom and pan stop before 0 and 1. The ticks of these scales are not evenly spaced. Picking one of them while the range is fixed and cannot be shown gives the range back to **Auto**.
 - Type two values in **From** and **to** to fix the range. The order is free: if the first value is larger than the second, the axis is reversed. This is useful for spectra plotted in wavenumbers.
 - On a logarithmic axis, **From** and **to** refuse 0 and negative numbers: the field turns red, shows "On a log axis, enter a number above 0", and the previous range stays on the graph.
 - Picking a logarithmic scale while the range is fixed and one of its values is 0 or negative gives the range back to **Auto**, so that the fields show the bounds computed from the data. A fixed range of positive values is kept.
@@ -646,7 +647,7 @@ A dialog such as **Graph Properties** always opens in the main window, even when
 | Add a curve to a graph | Drag the edge of the selected columns onto it, or right-click ▸ **Send to** |
 | Change a curve color | Double-click the curve, then use the color in the **Line** section |
 | Write cm⁻¹ in a title | Type `$"cm"^(-1)$` |
-| Use a log axis | Double-click the axis, then pick **Log10**, **Ln** or **Log2** in the **Type** list |
+| Use a log axis | Double-click the axis, then pick **Log10**, **Ln** or **Log2** in the **Type** list; for the others, **Reciprocal**, **Offset Reciprocal**, **Probability**, **Probit** or **Logit** |
 | Reverse an axis | Double-click the axis, then type the larger value in **From** and the smaller in **to** |
 | Zoom in | <kbd>Ctrl</kbd>+wheel, or the **Zoom** tool and a rectangle |
 | Reset the zoom | Double-click an empty part of the plot |

@@ -410,6 +410,31 @@ keeps 2 to 9; `Ln` and `Log2` have none until the major step exceeds one unit,
 then the interleaved powers. A later scale adds a variant, a `forward`/`inverse`
 pair, a domain and a label function, nothing else.
 
+**Reciprocal, Offset Reciprocal, Probability, Probit, Logit (#656).** Still a
+transform of the values: `forward` is -1/x, -1/(x + offset) (increasing, so
+"From" stays left or bottom and `explicit_range` reads `low < high` the same
+way), the normal quantile (Wichura AS241, `normal_quantile`) for Probability and
+Probit, ln(x / (1 - x)) for Logit. The scale and its offset travel as an
+`AxisTransform` (`AxisSpec::transform()`), never as a bare `AxisScale`. The
+domain is `ScaleDomain` (non-zero, shifted non-zero, open interval (0, 1)).
+**Uneven ticks.** These ticks are not evenly spaced in the transformed space,
+so **one** function, `scale::key_points`, gives the major ticks (nice data
+values mapped to the transformed space, thinned to the tick count: 1-2-5 per
+decade for Reciprocal, Plotters' nice data values for Offset Reciprocal, the
+fraction table 0.001, 0.01, 0.05, 0.1, 0.2… 0.99, 0.999 for the fraction
+scales; `minor_key_points` gives the rest). Tick marks, labels, grid, the label
+reserves, `tick_count` and the analysis preview all read it. Labels and grid
+come from Plotters through `scale::TickedRange`, the single coordinate of every
+axis: it delegates to `RangedCoordf64` (no pixel moves for Linear and the logs)
+and imposes these key points for the uneven scales, so the screen and the SVG
+agree (invariant 5). #657 (a top axis in 1/λ) reuses it. Labels: fractions for
+Probability, Probit and Logit (the Probit choice is the one function
+`probit_label`; probit units 3 to 7 would be a one-line change), data values for
+the reciprocal scales. Framing: a reciprocal axis keeps one side of the pole
+(`scale::Side`: positive when there is data on it) and a margin never carries an
+edge across it; a fraction axis never frames 0 or 1 (`scale::confine` caps the
+transformed bounds). Zoom and pan stop at the pole and at 0 and 1.
+
 ### Clipping: in pixels, not in data
 
 A logarithmic axis is linear only in the transformed space; a straight line

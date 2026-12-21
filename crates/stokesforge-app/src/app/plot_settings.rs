@@ -5179,6 +5179,17 @@ mod tests {
                     Some(2.0),
                     "{case}: draft unchanged"
                 );
+                // Enter keeps the refused text in the field, as any refusal.
+                harness.state.close_plot_settings();
+                let context = test_support::context();
+                harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+                publish_bottom_bounds(&context, &harness, (2.0, 5.0));
+                type_into(&context, &mut harness, "2", typed);
+                assert_eq!(
+                    harness.model().panels[0].bottom.range_min,
+                    Some(2.0),
+                    "{case}: Enter commits nothing"
+                );
                 let painted = paint_window(&context, &mut harness.state, Vec::new());
                 assert!(is_painted(&painted, typed), "{case}: the typed text stays");
             }
@@ -5249,9 +5260,11 @@ mod tests {
             let case = format!("{scale:?} {low}..{high}");
             assert_eq!(axis.scale, scale, "{case}");
             if back_to_auto {
+                // Back to Auto, then frozen with the computed range as the Auto
+                // button does (#529): never the typed one.
                 assert!(
-                    axis.range_min != Some(low) || axis.range_max != Some(high),
-                    "{case}: back to the computed range"
+                    axis.auto_range || (axis.range_min, axis.range_max) != (Some(low), Some(high)),
+                    "{case}: back to Auto"
                 );
             } else {
                 assert_eq!(

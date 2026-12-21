@@ -100,6 +100,9 @@ struct AxisSpecRecord {
     /// The real scale, written by a version that knows more than two (#656).
     #[serde(skip_serializing_if = "Option::is_none")]
     scale_kind: Option<String>,
+    /// The offset of an Offset Reciprocal axis (#656).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scale_offset: Option<f64>,
     auto_range: bool,
     range_min: Option<f64>,
     range_max: Option<f64>,
@@ -559,7 +562,7 @@ fn b19_an_unknown_axis_scale_kind_reads_as_its_scale() {
     let spec = PlotSpecRecord {
         panels: vec![PanelSpecRecord {
             // Unknown kind, `scale` Log: reads Log.
-            bottom: axis(AxisScaleRecord::Log, Some("Probit")),
+            bottom: axis(AxisScaleRecord::Log, Some("FromALaterVersion")),
             // Unknown kind, `scale` Linear: reads Linear.
             left: axis(AxisScaleRecord::Linear, Some("Offset reciprocal")),
             // Known kind that disagrees with `scale`: the kind wins.
@@ -606,6 +609,75 @@ fn b19_an_unknown_axis_scale_kind_reads_as_its_scale() {
             assert_eq!(panel.left.scale, AxisScale::Linear);
             assert_eq!(panel.right.scale, AxisScale::Log2);
             assert_eq!(panel.top.scale, AxisScale::Log);
+        }
+        other => panic!("expected a graph, got {other:?}"),
+    }
+}
+
+#[test]
+// #656: the five scales of the second lot are known kinds; a kind that
+// disagrees with `scale` wins, and a damaged offset (NaN, infinite) reads as the
+// default one: the file opens and the graph is drawable.
+fn b19_the_new_scale_kinds_read_and_a_damaged_offset_is_the_default() {
+    use stokesforge_plot::{AxisScale, DEFAULT_SCALE_OFFSET};
+    let axis = |scale, kind: &str, offset: Option<f64>| AxisSpecRecord {
+        scale,
+        scale_kind: Some(kind.to_string()),
+        scale_offset: offset,
+        ..AxisSpecRecord::default()
+    };
+    let spec = PlotSpecRecord {
+        panels: vec![PanelSpecRecord {
+            bottom: axis(AxisScaleRecord::Linear, "OffsetReciprocal", Some(f64::NAN)),
+            left: axis(AxisScaleRecord::Log, "Probability", None),
+            right: axis(AxisScaleRecord::Linear, "Logit", Some(f64::INFINITY)),
+            top: axis(AxisScaleRecord::Linear, "OffsetReciprocal", Some(310.15)),
+            ..PanelSpecRecord::default()
+        }],
+        ..PlotSpecRecord::default()
+    };
+    let body = FileBody {
+        root: 1,
+        next_id_hint: 3,
+        nodes: vec![
+            NodeRecord {
+                id: 1,
+                name: "R".to_string(),
+                parent: None,
+                kind: KindWithNewPlot::Folder { children: vec![2] },
+            },
+            NodeRecord {
+                id: 2,
+                name: "Fig1".to_string(),
+                parent: Some(1),
+                kind: KindWithNewPlot::Graph {
+                    label: String::new(),
+                    comment: String::new(),
+                    spec,
+                },
+            },
+        ],
+    };
+    let dir = TempDir::new().expect("directory");
+    let path = write_file(&dir, "new_scales.stf", 1, &body);
+    let project = load(&path).expect("the file opens");
+    let graph = project
+        .tree()
+        .node(stokesforge_core::NodeId::from_raw(2))
+        .expect("graph present");
+    match graph.kind() {
+        NodeKind::Graph { spec, .. } => {
+            let panel = &spec.panels[0];
+            assert_eq!(panel.bottom.scale, AxisScale::OffsetReciprocal);
+            assert_eq!(panel.bottom.scale_offset, DEFAULT_SCALE_OFFSET);
+            assert_eq!(panel.left.scale, AxisScale::Probability);
+            assert_eq!(panel.right.scale, AxisScale::Logit);
+            assert_eq!(panel.right.scale_offset, DEFAULT_SCALE_OFFSET);
+            assert_eq!(panel.top.scale_offset, 310.15);
+            let plot = stokesforge_core::resolve::resolve_spec(project.tree(), spec);
+            let measurer = stokesforge_render::TextMeasurer::default();
+            stokesforge_render_svg::render_to_string(&plot, (480, 360), &measurer)
+                .expect("drawable");
         }
         other => panic!("expected a graph, got {other:?}"),
     }

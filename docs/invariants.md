@@ -267,7 +267,9 @@ four similar forms:
 | a series references a deleted column | `ResolvedSeries` still exists, `broken()` true, plotted in grey and annotated in the legend |
 | an unknown enumeration variant in a `.stf` | captured as is in a `RawVariant`; the loss is bounded to this node (or this series), not to the file — **including under a sheet or a workbook**, which `accepts_child` accepts for this precise reason |
 | a title, an axis title or a legend entry that does not compile in Typst | the raw text, `$…$` included, is displayed as is by `epaint` (the only case where a rich text is not composed by Typst); the graph does not disappear |
-| a value outside the domain of an axis scale (`AxisScale::accepts`): `Log`, `Ln`, `Log2` zero and negatives; `Linear` only the non-finite | not drawn, as a `NaN`; the framing ignores it; a frozen bound outside the domain goes back to Auto |
+| a value outside the domain of an axis scale (`AxisTransform::accepts`, `ScaleDomain`): `Log`, `Ln`, `Log2` zero and negatives; `Reciprocal` 0; `OffsetReciprocal` -offset; `Probability`, `Probit`, `Logit` 0, 1 and everything outside (0, 1); `Linear` only the non-finite | not drawn, as a `NaN`; the framing ignores it; a frozen bound outside the domain goes back to Auto |
+| data on the far side of the pole of a reciprocal axis (`AxisScale::is_one_sided`) | Auto frames the positive side (the negative one if it has the only data); the other side is clipped, not drawn through infinity; a typed range across the pole is refused; zoom and pan stop at the pole (`scale::confine`) |
+| a non-finite `AxisSpec::scale_offset` (a damaged file) | read as 273.15 (`AxisTransform::new`) |
 | an axis scale kind this version does not know (`.stf` `scale_kind`) | the axis takes the `scale` field (the nearest known scale), the graph stays intact |
 | a missing value | `f64::NAN` (numeric, date-time), `None` (text, distinct from `Some("")`) or `MixedCell::Empty` (mixed, distinct from `Number(NaN)` and `Text("")`) |
 | a text cell in a plotted column | a mixed column plots only its numeric cells, the others being `NaN` — never a refusal to plot the column |

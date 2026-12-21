@@ -818,6 +818,60 @@ fn b13_a_hostile_graph_text_setting_is_clamped_and_the_figure_stays_bounded() {
     }
 }
 
+/// #656: the new scales and a hostile offset or range (NaN, infinite, the pole
+/// itself, huge, across the pole, outside (0, 1)) draw without panic, with an
+/// image of bounded size (invariant 10).
+#[test]
+fn b13_hostile_scales_offsets_and_ranges_draw_without_panic() {
+    use stokesforge_plot::{AxisScale, PanelSpec, Panels, PlotSpec};
+    let measurer = stokesforge_render::TextMeasurer::default();
+    let hostile = [
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        0.0,
+        1.0,
+        -273.15,
+        273.15,
+        1e300,
+        -1e300,
+        1e-300,
+    ];
+    for scale in [
+        AxisScale::Reciprocal,
+        AxisScale::OffsetReciprocal,
+        AxisScale::Probability,
+        AxisScale::Probit,
+        AxisScale::Logit,
+    ] {
+        for &offset in &hostile {
+            for &(min, max) in &[
+                (hostile[3], hostile[4]),
+                (-1.0, 5.0),
+                (1e-300, 1e300),
+                (0.2, 0.8),
+            ] {
+                let mut panel = PanelSpec::at(0, 0);
+                for axis in [&mut panel.bottom, &mut panel.left] {
+                    axis.scale = scale;
+                    axis.scale_offset = offset;
+                    axis.auto_range = false;
+                    axis.range_min = Some(min);
+                    axis.range_max = Some(max);
+                    axis.grid = true;
+                }
+                let spec = PlotSpec::empty("T").with_panels(Panels::new(vec![panel]));
+                let plot = stokesforge_core::resolve::resolve_spec(
+                    &stokesforge_core::Project::new("P").expect("project").tree(),
+                    &spec,
+                );
+                stokesforge_render_svg::render_to_string(&plot, (480, 360), &measurer)
+                    .unwrap_or_else(|e| panic!("{scale:?} {offset} {min}..{max}: {e:?}"));
+            }
+        }
+    }
+}
+
 /// #538: a theme is data a user can store and share, so a hostile one (NaN and
 /// infinite sizes, free frames out of range, layers without curves) must apply
 /// to a grid graph and a free graph without panicking, and leave sizes the

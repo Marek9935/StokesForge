@@ -14,6 +14,11 @@ enum axis_scale	ln
 enum axis_scale	log
 enum axis_scale	log10
 enum axis_scale	log2
+enum axis_scale	logit
+enum axis_scale	offset_reciprocal
+enum axis_scale	probability
+enum axis_scale	probit
+enum axis_scale	reciprocal
 enum baseline_method	anchors
 enum baseline_method	constant
 enum baseline_method	line
@@ -201,11 +206,13 @@ options plot	title
 options plot	x_error
 options plot	x_from
 options plot	x_scale
+options plot	x_scale_offset
 options plot	x_title
 options plot	x_to
 options plot	y_error
 options plot	y_from
 options plot	y_scale
+options plot	y_scale_offset
 options plot	y_title
 options plot	y_to
 options set_column_meta	comment
@@ -253,6 +260,7 @@ options set_graph	x_from
 options set_graph	x_grid
 options set_graph	x_inverted
 options set_graph	x_scale
+options set_graph	x_scale_offset
 options set_graph	x_title
 options set_graph	x_to
 options set_graph	x_visible
@@ -261,6 +269,7 @@ options set_graph	y_from
 options set_graph	y_grid
 options set_graph	y_inverted
 options set_graph	y_scale
+options set_graph	y_scale_offset
 options set_graph	y_title
 options set_graph	y_to
 options set_graph	y_visible

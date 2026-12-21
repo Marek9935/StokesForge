@@ -642,7 +642,11 @@ fn the_agreement_holds_on_the_uneven_scales() {
             (-50.0, 100.0),
             &["0", "50", "100"],
         ),
-        (AxisScale::Probability, (0.001, 0.999), &["0.01", "0.5", "0.99"]),
+        (
+            AxisScale::Probability,
+            (0.001, 0.999),
+            &["0.01", "0.5", "0.99"],
+        ),
         (AxisScale::Probit, (0.001, 0.999), &["0.01", "0.5", "0.99"]),
         (AxisScale::Logit, (0.001, 0.999), &["0.01", "0.5", "0.99"]),
     ];

@@ -284,6 +284,11 @@ fn set_graph_accepts_the_ln_log2_and_log10_scales() {
         ("log10", AxisScale::Log),
         ("log", AxisScale::Log),
         ("linear", AxisScale::Linear),
+        ("reciprocal", AxisScale::Reciprocal),
+        ("offset_reciprocal", AxisScale::OffsetReciprocal),
+        ("probability", AxisScale::Probability),
+        ("probit", AxisScale::Probit),
+        ("logit", AxisScale::Logit),
     ] {
         run(
             &b,
@@ -298,6 +303,36 @@ fn set_graph_accepts_the_ln_log2_and_log10_scales() {
         "pyst.set_graph(pyst.resolve('[G]'), x_scale='ln', x_from=0.5, x_to=50)",
     );
     assert_eq!(graph_spec(&b).panels[0].bottom.scale, AxisScale::Ln);
+}
+
+/// #656: the offset of an Offset Reciprocal axis is accepted, in `set_graph`
+/// and in `plot`, and ranges on one side of the pole or inside (0, 1) pass.
+#[test]
+fn set_graph_accepts_the_offset_and_ranges_inside_the_domain() {
+    let python = python_or_skip!();
+    let b = bench(&python);
+    run(&b, GRAPH);
+    run(
+        &b,
+        "pyst.set_graph(pyst.resolve('[G]'), x_scale='offset_reciprocal', \
+         x_scale_offset=300.5, x_from=-100, x_to=50)",
+    );
+    let axis = graph_spec(&b).panels[0].bottom.clone();
+    assert_eq!(axis.scale, AxisScale::OffsetReciprocal);
+    assert_eq!(axis.scale_offset, 300.5);
+    assert_eq!((axis.range_min, axis.range_max), (Some(-100.0), Some(50.0)));
+    run(
+        &b,
+        "pyst.set_graph(pyst.resolve('[G]'), y_scale='probability', y_from=0.01, y_to=0.99)",
+    );
+    let axis = graph_spec(&b).panels[0].left.clone();
+    assert_eq!(axis.scale, AxisScale::Probability);
+    assert_eq!((axis.range_min, axis.range_max), (Some(0.01), Some(0.99)));
+    run(
+        &b,
+        "pyst.set_graph(pyst.resolve('[G]'), x_scale='reciprocal', x_from=1, x_to=10)",
+    );
+    assert_eq!(graph_spec(&b).panels[0].bottom.scale, AxisScale::Reciprocal);
 }
 
 #[test]
@@ -361,6 +396,16 @@ fn set_graph_refuses_without_writing_anything() {
         "pyst.set_graph(g, x_scale='ln', x_from=-1, x_to=5)",
         "pyst.set_graph(g, x_scale='log2', x_from=0, x_to=5)",
         "pyst.set_graph(g, x_scale='LN')",
+        "pyst.set_graph(g, x_scale='reciprocal', x_from=-1, x_to=5)",
+        "pyst.set_graph(g, x_scale='reciprocal', x_from=0, x_to=5)",
+        "pyst.set_graph(g, x_scale='offset_reciprocal', x_from=-300, x_to=5)",
+        "pyst.set_graph(g, x_scale='probability', x_from=0, x_to=0.5)",
+        "pyst.set_graph(g, x_scale='logit', x_from=0.1, x_to=1)",
+        "pyst.set_graph(g, x_scale='probit', x_from=-1, x_to=0.5)",
+        "pyst.set_graph(g, x_scale_offset=float('nan'))",
+        "pyst.set_graph(g, x_scale_offset=float('inf'))",
+        "pyst.set_graph(g, x_scale_offset='hot')",
+        "pyst.set_graph(g, x_scale='offset_reciprocal', x_scale_offset=300, x_from=-310, x_to=5)",
         "pyst.set_graph(g, x_from=1, x_to=5, x_auto_range=True)",
         "pyst.set_graph(g, legend_visible='yes')",
         "pyst.set_graph(g, legend_position='middle')",
