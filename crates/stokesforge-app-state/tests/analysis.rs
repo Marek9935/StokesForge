@@ -1178,18 +1178,18 @@ fn editing_a_reconvolution_loads_its_background_choice_and_limit() {
     assert_eq!(form.setup.reconv.spec.rise_limit, Some(1.5));
 }
 
-/// #658: a new calculation leaves the response floor unticked, both methods;
+/// #658: a new calculation ticks the response floor, both methods;
 /// editing a saved one loads its box and its typed limit; the operation built
-/// from the form carries them. Witness: a default ticked; `load` or the
+/// from the form carries them. Witness: a default unticked; `load` or the
 /// builder resetting them.
 #[test]
-fn the_response_floor_starts_unticked_and_a_loaded_calculation_keeps_its_setting() {
+fn the_response_floor_starts_ticked_and_a_loaded_calculation_keeps_its_setting() {
     let f = fixture();
     let mut reconv = AnalysisForm::new(&Preset::Reconvolution, series(&f));
-    assert!(!reconv.setup.reconv.spec.subtract_response_floor);
+    assert!(reconv.setup.reconv.spec.subtract_response_floor);
     assert_eq!(reconv.setup.reconv.spec.response_rise_limit, None);
     let mut direct = AnalysisForm::new(&Preset::DirectDeconvolution, series(&f));
-    assert!(!direct.setup.direct.subtract_response_floor);
+    assert!(direct.setup.direct.subtract_response_floor);
     assert_eq!(direct.setup.direct.response_rise_limit, None);
     for subtract in [false, true] {
         let mut spec = reconv.setup.reconv.spec.clone();

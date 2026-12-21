@@ -446,7 +446,8 @@ impl Default for ReconvSetup {
                 // A new calculation (#645); a saved one keeps its own choice.
                 background: ReconvBackground::NEW_DEFAULT,
                 rise_limit: None,
-                subtract_response_floor: false,
+                // Ticked for a new calculation (#658); a saved one keeps its own.
+                subtract_response_floor: true,
                 response_rise_limit: None,
             },
             residuals: false,
@@ -524,7 +525,7 @@ pub struct DirectSetup {
     /// Wiener noise-to-signal ratio; `None`: estimated.
     pub noise: Option<f64>,
     pub shift: f64,
-    /// Subtract the constant floor of the response first (#658): off for a
+    /// Subtract the constant floor of the response first (#658): on for a
     /// new calculation.
     pub subtract_response_floor: bool,
     /// Hand limit of the response's rise, in its X (`None`: automatic).
@@ -538,7 +539,7 @@ impl Default for DirectSetup {
             iterations: 50,
             noise: None,
             shift: 0.0,
-            subtract_response_floor: false,
+            subtract_response_floor: true,
             response_rise_limit: None,
         }
     }

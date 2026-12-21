@@ -278,8 +278,18 @@ impl Grid {
     }
 }
 
-/// The normalized IRF (sum 1) at the times `start + j·step − shift`.
-fn kernel(irf: &Series, grid: &Grid, n: usize, shift: f64) -> Result<Vec<f64>, AnalysisError> {
+/// The normalized IRF (sum 1) at the times `start + j·step − shift`. `clip`
+/// brings what goes below 0 to 0 before the sum; it is off only after the
+/// response floor was subtracted, for the methods that accept a negative
+/// kernel (Reconvolution, Wiener), so a noisy floor does not leave a positive
+/// bias (#658).
+fn kernel(
+    irf: &Series,
+    grid: &Grid,
+    n: usize,
+    shift: f64,
+    clip: bool,
+) -> Result<Vec<f64>, AnalysisError> {
     // A huge IRF would overflow the sum below: the kernel is normalized to
     // sum 1, so an exact power-of-two scaling changes nothing (#575).
     let scaled: Option<Vec<f64>> = rescale_exponent(&irf.y)
@@ -289,7 +299,12 @@ fn kernel(irf: &Series, grid: &Grid, n: usize, shift: f64) -> Result<Vec<f64>, A
     let mut h: Vec<f64> = (0..n)
         .map(|j| {
             let t = grid.start + j as f64 * grid.step - shift;
-            interpolate(&irf.x, irf_y, t).unwrap_or(0.0).max(0.0)
+            let v = interpolate(&irf.x, irf_y, t).unwrap_or(0.0);
+            if clip {
+                v.max(0.0)
+            } else {
+                v
+            }
         })
         .collect();
     let sum: f64 = h.iter().sum();
@@ -322,10 +337,16 @@ fn irf_truncated(irf: &Series, grid: &Grid, shift: f64) -> bool {
     outside || irf.y[0] > limit || irf.y[irf.len() - 1] > limit
 }
 
-/// X where the response starts to rise (#645): the X of its first point above
-/// [`IRF_TRUNCATION_FRACTION`] of its height (peak minus minimum), plus `shift`
-/// (the starting shift, even when it is fitted). A typed `limit` replaces it.
-/// `None`: no usable response (empty, or flat).
+/// X where the response starts to rise (#645, #658), read from the peak back
+/// to the left so that a noisy floor does not fool it. The response is sorted;
+/// the baseline is the median of the points strictly before the (first) peak,
+/// the height is peak minus baseline, and the threshold is the baseline plus
+/// [`IRF_TRUNCATION_FRACTION`] of the height. Walking back from the peak, the
+/// rise is the point after the last one at or below the threshold, plus
+/// `shift` (the starting shift, even when it is fitted). When no such point
+/// exists, or the peak is the first point, the rise is the first X (nothing
+/// lies before it). A typed `limit` replaces it. `None`: no usable response
+/// (empty, or flat).
 pub fn rise_x(irf: &Series, shift: f64, limit: Option<f64>) -> Option<f64> {
     if let Some(l) = limit {
         return Some(l);
@@ -336,12 +357,35 @@ pub fn rise_x(irf: &Series, shift: f64, limit: Option<f64>) -> Option<f64> {
     if !(peak > min) || !(peak - min).is_finite() {
         return None;
     }
-    let level = IRF_TRUNCATION_FRACTION * (peak - min);
-    irf.x
+    let ip = irf.y.iter().position(|y| *y == peak)?;
+    if ip == 0 {
+        return Some(irf.x[0] + shift);
+    }
+    let mut before: Vec<f64> = irf.y[..ip]
         .iter()
-        .zip(&irf.y)
-        .find(|(_, y)| **y - min > level)
-        .map(|(&x, _)| x + shift)
+        .copied()
+        .filter(|y| y.is_finite())
+        .collect();
+    if before.is_empty() {
+        return Some(irf.x[0] + shift);
+    }
+    before.sort_by(f64::total_cmp);
+    let m = before.len();
+    let baseline = if m % 2 == 1 {
+        before[m / 2]
+    } else {
+        before[m / 2 - 1] / 2.0 + before[m / 2] / 2.0
+    };
+    let height = peak - baseline;
+    if !(height > 0.0) || !height.is_finite() {
+        return None;
+    }
+    let threshold = baseline + IRF_TRUNCATION_FRACTION * height;
+    let rise = (0..ip)
+        .rev()
+        .find(|&j| irf.y[j] <= threshold)
+        .map_or(irf.x[0], |j| irf.x[j + 1]);
+    Some(rise + shift)
 }
 
 /// Mean of the signal before the rise and the number of points read, over the
@@ -478,7 +522,9 @@ pub fn deconvolve_with_floor(
     warnings.irf_step_mismatch = irf_step_mismatch(&irf, &grid);
     warnings.irf_truncated = irf_truncated(&irf, &grid, shift);
     let n = grid.n;
-    let h = kernel(&irf, &grid, n, shift)?;
+    // Richardson-Lucy needs a non-negative kernel: it always clips.
+    let clip = response_floor_points == 0 || matches!(method, DirectMethod::RichardsonLucy { .. });
+    let h = kernel(&irf, &grid, n, shift, clip)?;
     // Exact power-of-two scaling, before `sample` (its interpolation can
     // overflow too); `noise_ratio` is a ratio of powers, never scaled.
     let rescale = rescale_exponent(&sig.y);
@@ -928,7 +974,7 @@ pub fn reconvolve(
     // The curve of each exponential on the grid (`Aᵢ e^(−t/τᵢ)` ⊛ IRF); the
     // model is the background plus their sum, in this order (#631).
     let curves = |v: &[f64]| -> Result<Vec<Vec<f64>>, AnalysisError> {
-        let h = kernel(&irf, &grid, gn, v[1 + 2 * nc])?;
+        let h = kernel(&irf, &grid, gn, v[1 + 2 * nc], floor_points == 0)?;
         Ok((0..nc)
             .map(|i| {
                 let (a, tau) = (v[1 + 2 * i], v[2 + 2 * i]);
@@ -2460,13 +2506,13 @@ mod tests {
         assert!((level - 0.05).abs() < 1e-15);
         assert_eq!(points, 21);
         let g = grid_of_irf(&clean);
-        let a = kernel(&corrected, &g, g.n, 0.0).unwrap();
-        let b = kernel(&clean, &g, g.n, 0.0).unwrap();
+        let a = kernel(&corrected, &g, g.n, 0.0, false).unwrap();
+        let b = kernel(&clean, &g, g.n, 0.0, true).unwrap();
         for (a, b) in a.iter().zip(&b) {
             assert!((a - b).abs() < 1e-12, "{a} vs {b}");
         }
         // Normalizing first would not give it back.
-        let raw = kernel(&floored, &g, g.n, 0.0).unwrap();
+        let raw = kernel(&floored, &g, g.n, 0.0, true).unwrap();
         assert!(raw.iter().zip(&b).any(|(a, b)| (a - b).abs() > 1e-4));
     }
 
@@ -2547,24 +2593,116 @@ mod tests {
         assert_eq!(d0, d1);
     }
 
+    /// Deterministic pseudo-random standard normal numbers (Box-Muller on an LCG).
+    fn normals(n: usize, seed: u64) -> Vec<f64> {
+        let mut state = seed;
+        let mut uniform = move || {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((state >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+        };
+        (0..n)
+            .map(|_| {
+                let (u, v) = (uniform(), uniform());
+                libm::sqrt(-2.0 * libm::log(u)) * libm::cos(2.0 * std::f64::consts::PI * v)
+            })
+            .collect()
+    }
+
+    /// Gaussian response (peak 1000, centred at 2.0, σ 0.15) on a floor of 20
+    /// counts, with Poisson-like noise: σ = sqrt(counts). Its true foot (1 % of
+    /// the height above the floor) lies near t = 1.545.
+    fn counted_gaussian(noise: f64) -> Series {
+        let step = 0.05;
+        let clean = irf_series(800, step, 2.0, 0.15);
+        let z = normals(800, 7);
+        let y = clean
+            .y
+            .iter()
+            .zip(&z)
+            .map(|(g, z)| {
+                let counts = 1000.0 * g + 20.0;
+                counts + noise * libm::sqrt(counts) * z
+            })
+            .collect();
+        Series::new(clean.x.clone(), y)
+    }
+
     #[test]
-    fn a_noisy_floor_still_gives_a_non_negative_kernel_of_sum_one() {
-        let clean = triangle_irf();
-        let noisy = Series::new(
-            clean.x.clone(),
-            clean
-                .y
-                .iter()
-                .enumerate()
-                .map(|(i, y)| y + 0.05 + if i % 2 == 0 { 0.004 } else { -0.004 })
-                .collect(),
-        );
+    fn a_noisy_floor_does_not_fool_the_rise() {
+        let irf = counted_gaussian(1.0);
+        let rise = rise_x(&irf, 0.0, None).unwrap();
+        assert!((rise - 1.545).abs() < 0.2, "{rise}");
+        let (level, points) = response_floor(&irf, None).unwrap();
+        assert!(points > 25, "{points}");
+        assert!((level - 20.0).abs() < 3.0, "{level}");
+    }
+
+    #[test]
+    fn a_noise_spike_in_the_floor_does_not_move_the_rise() {
+        let quiet = irf_series(800, 0.05, 2.0, 0.15);
+        let lift = |spike: bool| {
+            let mut y: Vec<f64> = quiet.y.iter().map(|g| 1000.0 * g + 20.0).collect();
+            if spike {
+                // 15 % of the height above the floor, well before the rise.
+                y[5] += 0.15 * 980.0;
+            }
+            Series::new(quiet.x.clone(), y)
+        };
+        let with = rise_x(&lift(true), 0.0, None).unwrap();
+        let without = rise_x(&lift(false), 0.0, None).unwrap();
+        assert_eq!(with.to_bits(), without.to_bits());
+        assert!((with - 1.545).abs() < 0.1, "{with}");
+        assert_eq!(response_floor(&lift(true), None).unwrap().1, 31);
+    }
+
+    #[test]
+    fn a_peak_at_the_first_point_leaves_nothing_before_the_rise() {
+        let x = grid(100, 0.1);
+        let y: Vec<f64> = x.iter().map(|t| 5.0 + libm::exp(-t / 0.3)).collect();
+        let irf = Series::new(x.clone(), y);
+        assert_eq!(rise_x(&irf, 0.25, None), Some(0.25));
+        assert_eq!(response_floor(&irf, None), None);
+    }
+
+    #[test]
+    fn negatives_are_kept_after_the_floor_except_for_richardson_lucy() {
+        let step = 0.05;
+        let clean = irf_series(800, step, 2.0, 0.15);
+        let noisy = counted_gaussian(1.0);
+        let signal = synth(&clean, step, &[(100.0, 1.5)], 0.0);
         let (corrected, ..) = subtract_response_floor(&noisy, None).unwrap();
         assert!(corrected.y.iter().any(|v| *v < 0.0));
         let g = grid_of_irf(&clean);
-        let h = kernel(&corrected, &g, g.n, 0.0).unwrap();
-        assert!(h.iter().all(|v| *v >= 0.0));
-        assert!((h.iter().sum::<f64>() - 1.0).abs() < 1e-12);
+        let kept = kernel(&corrected, &g, g.n, 0.0, false).unwrap();
+        let clipped = kernel(&corrected, &g, g.n, 0.0, true).unwrap();
+        assert!(kept.iter().any(|v| *v < 0.0));
+        assert!((kept.iter().sum::<f64>() - 1.0).abs() < 1e-12);
+        assert!(clipped.iter().all(|v| *v >= 0.0));
+        // Clipping the noise of the floor leaves a positive mass before the
+        // rise; kept, the noise cancels out there.
+        let before: usize = 30;
+        let mass = |h: &[f64]| h[..before].iter().sum::<f64>();
+        assert!(mass(&kept).abs() < 0.2 * mass(&clipped));
+        // The fit takes the unclipped kernel when the floor was subtracted.
+        let ticked = tau_of(&reconvolve(&signal, &noisy, &floor_spec(true)).unwrap());
+        assert!((ticked - 1.5).abs() < 0.05, "{ticked}");
+        // Same corrected response, unticked: its negatives are clipped first.
+        let clipped_fit = tau_of(&reconvolve(&signal, &corrected, &floor_spec(false)).unwrap());
+        assert!(
+            (ticked - clipped_fit).abs() > 0.01,
+            "{ticked} {clipped_fit}"
+        );
+        // Richardson-Lucy never sees a negative kernel: its values stay >= 0.
+        let floor = ResponseFloor {
+            subtract: true,
+            rise_limit: None,
+        };
+        let m = DirectMethod::RichardsonLucy { iterations: 20 };
+        let d = deconvolve_with_floor(&signal, &noisy, 0.0, m, floor).unwrap();
+        assert!(d.response_floor_points > 0);
+        assert!(d.values.iter().all(|v| v.is_finite() && *v >= 0.0));
     }
 
     #[test]
@@ -2585,13 +2723,13 @@ mod tests {
         let (corrected, level, _) = subtract_response_floor(&sunk, None).unwrap();
         assert!((level + 0.05).abs() < 1e-15);
         let g = grid_of_irf(&clean);
-        let a = kernel(&corrected, &g, g.n, 0.0).unwrap();
-        let b = kernel(&clean, &g, g.n, 0.0).unwrap();
+        let a = kernel(&corrected, &g, g.n, 0.0, false).unwrap();
+        let b = kernel(&clean, &g, g.n, 0.0, true).unwrap();
         for (a, b) in a.iter().zip(&b) {
             assert!((a - b).abs() < 1e-12);
         }
         // Left alone, the clip at 0 would have cut the whole floor.
-        let raw = kernel(&sunk, &g, g.n, 0.0).unwrap();
+        let raw = kernel(&sunk, &g, g.n, 0.0, true).unwrap();
         assert!(raw.iter().zip(&b).any(|(a, b)| (a - b).abs() > 1e-4));
     }
 

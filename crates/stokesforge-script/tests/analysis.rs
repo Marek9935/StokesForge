@@ -983,12 +983,12 @@ else:
     );
 }
 
-/// #658: the response floor is off by default in `pyst`, the argument is
+/// #658: the response floor is on by default in `pyst`, the argument is
 /// honoured for both methods, the results report it, and a response with no
 /// point before its rise warns. Witness: the host ignoring the argument; the
-/// default ticked; the warning dropped.
+/// default unticked; the warning dropped.
 #[test]
-fn a_scripted_response_floor_is_off_by_default_and_honoured_when_asked() {
+fn a_scripted_response_floor_is_on_by_default_and_honoured_when_off() {
     let Some(bench) = reconvolution_bench() else {
         return;
     };
@@ -997,17 +997,17 @@ fn a_scripted_response_floor_is_off_by_default_and_honoured_when_asked() {
         "
 floored = pyst.create_column(pyst.resolve('[Book1]Sheet1'))
 pyst.set_values(floored, [v + 0.05 for v in pyst.values(ref)])
-r = pyst.analysis.reconvolve(y, floored, x, response_x=x, fit_shift=False)
+r = pyst.analysis.reconvolve(y, floored, x, response_x=x, fit_shift=False, subtract_response_floor=False)
 assert 'stat.response_floor' not in r['values'], r['values']
-r = pyst.analysis.reconvolve(y, floored, x, response_x=x, fit_shift=False, subtract_response_floor=True)
+r = pyst.analysis.reconvolve(y, floored, x, response_x=x, fit_shift=False)
 assert abs(r['values']['stat.response_floor'] - 0.05) < 1e-3, r['values']
 assert r['values']['count.response_floor_points'] > 10, r['values']
 assert abs(r['values']['param.tau1'] - 1.5) < 0.05, r['values']
 r = pyst.analysis.reconvolve(y, floored, x, response_x=x, fit_shift=False, subtract_response_floor=True, response_rise=0.5)
 assert r['values']['count.response_floor_points'] == 10.0, r['values']
-d = pyst.analysis.deconvolve(y, floored, x, response_x=x, subtract_response_floor=True)
-assert abs(d['values']['stat.response_floor'] - 0.05) < 1e-3, d['values']
 d = pyst.analysis.deconvolve(y, floored, x, response_x=x)
+assert abs(d['values']['stat.response_floor'] - 0.05) < 1e-3, d['values']
+d = pyst.analysis.deconvolve(y, floored, x, response_x=x, subtract_response_floor=False)
 assert 'stat.response_floor' not in d['values'], d['values']
 # A response that starts at its peak: nothing before its rise.
 peak = pyst.create_column(pyst.resolve('[Book1]Sheet1'))

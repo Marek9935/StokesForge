@@ -197,7 +197,7 @@ def deconvolve(
     iterations=50,
     noise=None,
     shift=0.0,
-    subtract_response_floor=False,
+    subtract_response_floor=True,
     response_rise=None,
     keep_results=False,
     auto_recalc=False,
@@ -206,8 +206,8 @@ def deconvolve(
     ``"wiener"`` (``noise``, estimated if absent).
 
     ``subtract_response_floor=True`` subtracts the constant floor of the response
-    (the mean of its points before its own rise, found where it reaches 1 % of its
-    height, or at ``response_rise`` typed in the response's X) before it is
+    (the mean of its points before its own rise, found by reading back from its peak to where
+    it leaves its floor by 1 % of its height, or at ``response_rise`` typed in the response's X) before it is
     normalized; the values ``stat.response_floor`` and ``count.response_floor_points``
     report it. With no response point before its rise, nothing is subtracted and
     the result carries a warning."""
@@ -375,7 +375,7 @@ def reconvolve(
     window=None,
     background="before_rise",
     rise=None,
-    subtract_response_floor=False,
+    subtract_response_floor=True,
     response_rise=None,
     residuals=False,
     keep_results=False,
@@ -391,8 +391,8 @@ def reconvolve(
     background is 0 and the result carries a warning.
 
     ``subtract_response_floor=True`` subtracts the constant floor of the response
-    (the mean of its points before its own rise, found where it reaches 1 % of its
-    height, or at ``response_rise`` typed in the response's X) before it is
+    (the mean of its points before its own rise, found by reading back from its peak to where
+    it leaves its floor by 1 % of its height, or at ``response_rise`` typed in the response's X) before it is
     normalized; ``stat.response_floor`` and ``count.response_floor_points`` report
     it. With no response point before its rise, nothing is subtracted and the
     result carries a warning."""

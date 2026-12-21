@@ -1335,7 +1335,7 @@ pub(crate) fn serve(context: &ScriptContext, op: &str, args: &Value) -> Result<A
                 args.opt("window", pair)?,
                 &args.text("background", "before_rise")?,
                 args.opt("rise", number)?,
-                args.flag("subtract_response_floor", false)?,
+                args.flag("subtract_response_floor", true)?,
                 args.opt("response_rise", number)?,
                 args.flag("residuals", false)?,
             )?;
@@ -1356,7 +1356,7 @@ pub(crate) fn serve(context: &ScriptContext, op: &str, args: &Value) -> Result<A
                 args.or("iterations", 50, whole::<usize>)?,
                 args.opt("noise", number)?,
                 args.float("shift", 0.0)?,
-                args.flag("subtract_response_floor", false)?,
+                args.flag("subtract_response_floor", true)?,
                 args.opt("response_rise", number)?,
             )?;
             let inputs = inputs(args, false, Some(("response", "response_x")))?;

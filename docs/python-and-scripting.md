@@ -321,9 +321,9 @@ background is fixed at the mean of the signal before the rise of the response,
 over the whole curve; `rise=` types that limit in X, `None` finds it from the
 response), `"none"` (fixed at 0) or `"fitted"` (fitted, as before 0.13); with no
 signal point before the rise the background is 0 and `warnings` says so
-(#645). `reconvolve` and `deconvolve` also take `subtract_response_floor=False`
+(#645). `reconvolve` and `deconvolve` also take `subtract_response_floor=True`
 (API 0.15, #658): `True` subtracts the constant floor of the response (the mean of
-its points before its own rise, where it reaches 1 % of its height, or at
+its points before its own rise, found by reading back from its peak to where it leaves its floor by 1 % of its height, or at
 `response_rise=` typed in the response's X) before it is normalized; the values
 `stat.response_floor` and `count.response_floor_points` report it. With no
 response point before its rise nothing is subtracted and `warnings` says so.
@@ -1062,12 +1062,12 @@ integer): `dir(pyst.Handle)` without the `_` names is empty. `UnknownThemeError`
 function baseline(y, x=None, *, method='anchors', points=None, zones=None, degree=1, interpolation='segments', op='subtract', keep_baseline=False, keep_results=False, auto_recalc=True, replace_original=False)
 function combination(y, references, x=None, reference_x=None, *, non_negative=False, fit_range=None, residuals=False, reference_columns=False, sigma=None, keep_results=False, auto_recalc=True)
 function correct(y, reference, x=None, reference_x=None, *, op='divide', keep_results=False, auto_recalc=True, replace_original=False)
-function deconvolve(y, response, x=None, response_x=None, *, method='richardson-lucy', iterations=50, noise=None, shift=0.0, subtract_response_floor=False, response_rise=None, keep_results=False, auto_recalc=False)
+function deconvolve(y, response, x=None, response_x=None, *, method='richardson-lucy', iterations=50, noise=None, shift=0.0, subtract_response_floor=True, response_rise=None, keep_results=False, auto_recalc=False)
 function fit(y, x=None, *, model='linear', degree=3, initial=None, bounds=None, fixed=None, shared=None, fit_range=None, residuals=False, sigma=None, keep_results=False, auto_recalc=True)
 function integrate(y, x=None, *, ranges=None, under='zero', cumulative=False, normalize=False, keep_results=False, auto_recalc=True)
 function peaks(y, x=None, *, shape='gaussian', background='constant', centers=None, link_widths=False, center_window=None, prominence=0.05, max_peaks=6, fit_range=None, residuals=False, peak_columns=True, sum_column=True, keep_results=False, auto_recalc=True)
 function readiness(kind, **options)
-function reconvolve(y, response, x=None, response_x=None, *, components=1, shift=0.0, fit_shift=True, window=None, background='before_rise', rise=None, subtract_response_floor=False, response_rise=None, residuals=False, keep_results=False, auto_recalc=False)
+function reconvolve(y, response, x=None, response_x=None, *, components=1, shift=0.0, fit_shift=True, window=None, background='before_rise', rise=None, subtract_response_floor=True, response_rise=None, residuals=False, keep_results=False, auto_recalc=False)
 function smooth(y, x=None, *, method='adjacent', window=5.0, window_unit='points', order=2, keep_results=False, auto_recalc=True, replace_original=False)
 ```
 
