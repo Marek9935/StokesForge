@@ -474,6 +474,11 @@ const INPUTS: &[Input] = &[
         refusal: true,
     },
     Input {
+        name: "axis_scale",
+        body: "pyst.plot(b, a, x_scale=v, y_scale=v)\n    pyst.set_graph(g, x_scale=v, y_scale=v)",
+        refusal: true,
+    },
+    Input {
         name: "axis",
         body: "pyst.plot(b, a, axis=v)",
         refusal: true,

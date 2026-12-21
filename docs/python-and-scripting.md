@@ -469,7 +469,7 @@ serves to identify its window, not to title the figure (#103).
 | `line_style`, `line_width` | `none`, `solid`, `dash`, `dot`, `dash_dot`; finite positive width |
 | `symbol`, `symbol_size` | `none`, `circle`, `square`, `triangle`, `diamond`, `plus`, `cross`; finite positive size |
 | `label`, `title`, `x_title`, `y_title` | strings with explicit Typst markup |
-| `x_scale`, `y_scale` | `linear` or `log` |
+| `x_scale`, `y_scale` | `linear`, `log` (or `log10`, the same base-10 scale), `ln` or `log2` (#656: `ln` and `log2` place the points like `log`; only the ticks, at powers of e and of 2, differ). Enumeration `axis_scale`; `scale` (`linear`, `log`) is that of `color_bar` |
 | `x_from`/`x_to`, `y_from`/`y_to` | both bounds together, finite and different, positive on a log axis; `from > to` draws the axis reversed; automatic range otherwise on a new graph |
 | `axis` | `left` or `right` for the series and its Y options; makes the right axis visible |
 | `x_error`, `y_error` | handles of the error columns; without them, each `y` takes the first X Error / Y Error column to its right, before the next Y (`compose::errors_for`, #360); `None` goes without |
@@ -529,7 +529,7 @@ test will read. The Y keys target the `axis` axis (`left` by default, `right`).
 | `text_font`, `text_scale` | the graph font (a family name, `""` = the bundled default) and the text scale (percent, 25 to 400, refused outside; `None` = 100 %) of Graph Properties › General (#545): the default of every text left on Auto (titles, tick numbers, legend, colour bar, new free texts). A text with its own font or size keeps it: the scale does not multiply a size set by hand. Added to `PYST_API_VERSION` 0.11 |
 | `title_color`, `background` | `#RRGGBB` or `#RRGGBBAA`; `""` = automatic (title) or white (background) |
 | `text_color`, `axes_color` | `#RRGGBB`; `""` = automatic. The graph-level colours (#550, General tab « Text color » and « Axes color »): they write only the graph's own fields, so a part (axis title, scale, free text, layer title, legend) with its own colour keeps it and the parts left on automatic follow. There is no read-back |
-| `x_scale`, `y_scale` | `linear` or `log` |
+| `x_scale`, `y_scale` | `linear`, `log` (or `log10`, the same base-10 scale), `ln` or `log2` (#656: `ln` and `log2` place the points like `log`; only the ticks, at powers of e and of 2, differ). Enumeration `axis_scale`; `scale` (`linear`, `log`) is that of `color_bar` |
 | `x_from`/`x_to`, `y_from`/`y_to` | both together, finite and different, positive on a log axis; `from > to` draws the axis reversed (and marks the axis as inverted, #344); switch the framing to manual |
 | `x_auto_range`, `y_auto_range` | `True` computes the automatic range **once**, with the default margins (a script has no preferences), and writes it as From/To (#529): the axis does not follow the data afterwards (contradictory with bounds given in the same call). Like every graph written by a script (`plot`, `set_graph`, series groups), a new axis range is frozen at the write; a surface of keys unchanged, so `__api_version__` does not move |
 | `x_inverted`, `y_inverted`, `x_grid`, `y_grid`, `x_visible`, `y_visible` | booleans; `x_inverted=True` on increasing bounds swaps them (the direction is read from their order, `AxisSpec::orient`, #344); the surface itself does not change |
@@ -951,7 +951,7 @@ difference with the module actually built, saying which one.
 ### API version (#356)
 
 `pyst.__api_version__` is a string `"MAJOR.MINOR"`, the constant
-`PYST_API_VERSION` of `stokesforge-script/src/host/ops/surface.rs` (currently `"0.14"`).
+`PYST_API_VERSION` of `stokesforge-script/src/host/ops/surface.rs` (currently `"0.15"`).
 It is independent of the software version.
 
 - **Alpha, `0.x`**: any change of the list (addition or break) raises the minor
@@ -1337,6 +1337,14 @@ cross
 ```pyst-api enum scale
 linear
 log
+```
+
+```pyst-api enum axis_scale
+linear
+log
+log10
+ln
+log2
 ```
 
 ```pyst-api enum length_unit

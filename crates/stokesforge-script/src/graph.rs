@@ -155,12 +155,11 @@ pub(crate) fn update_axis(
         axis.range_min = Some(min);
         axis.range_max = Some(max);
     }
-    if axis.scale == AxisScale::Log
-        && axis.has_explicit_range()
+    if axis.has_explicit_range()
         && axis
             .range_min
             .zip(axis.range_max)
-            .is_some_and(|(a, b)| a.min(b) <= 0.0)
+            .is_some_and(|bounds| !axis.scale.accepts_range(bounds))
     {
         return Err(HostError::InvalidValue(
             "logarithmic axis bounds must be positive".into(),

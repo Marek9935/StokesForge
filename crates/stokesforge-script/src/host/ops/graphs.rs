@@ -88,6 +88,20 @@ fn invalid(message: impl Into<String>) -> HostError {
     HostError::InvalidValue(message.into())
 }
 
+/// The one parser of an axis scale name (`plot` and `set_graph`, #656):
+/// `log` and `log10` are the same base-10 scale.
+fn axis_scale_named(name: &str) -> Result<AxisScale, HostError> {
+    match name {
+        "linear" => Ok(AxisScale::Linear),
+        "log" | "log10" => Ok(AxisScale::Log),
+        "ln" => Ok(AxisScale::Ln),
+        "log2" => Ok(AxisScale::Log2),
+        _ => Err(invalid(
+            "unknown axis scale: use linear, log (or log10), ln or log2",
+        )),
+    }
+}
+
 fn answer(value: Value) -> Result<Answer, Refusal> {
     Ok(Answer {
         result: Some(value),
@@ -385,11 +399,7 @@ fn plot_request(args: &Value, name: Option<String>) -> Result<Request, HostError
             "x_title" => request.x_title = Some(string()?.to_owned()),
             "y_title" => request.y_title = Some(string()?.to_owned()),
             "x_scale" | "y_scale" => {
-                let scale = match string()? {
-                    "linear" => AxisScale::Linear,
-                    "log" => AxisScale::Log,
-                    _ => return Err(invalid("unknown axis scale: use linear or log")),
-                };
+                let scale = axis_scale_named(string()?)?;
                 if key == "x_scale" {
                     request.x_scale = Some(scale);
                 } else {
@@ -525,11 +535,7 @@ fn changes_of(options: &[(&str, &Value)], unit: LengthUnit) -> Result<Changes, H
             }
             Ok(text.to_owned())
         };
-        let scale = || match string()? {
-            "linear" => Ok(AxisScale::Linear),
-            "log" => Ok(AxisScale::Log),
-            _ => Err(invalid("unknown axis scale: use linear or log")),
-        };
+        let scale = || axis_scale_named(string()?);
         let finite = || {
             float(value)
                 .filter(|v| v.is_finite())

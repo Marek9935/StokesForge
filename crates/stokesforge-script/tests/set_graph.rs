@@ -270,6 +270,36 @@ fn set_graph_leaves_absent_keys_alone_and_targets_the_right_axis() {
     assert_eq!(after.panels[0].left, before.panels[0].left);
 }
 
+/// #656: `ln`, `log2` and `log10` (the same scale as `log`) are accepted, in
+/// `set_graph`; a range outside the domain of the scale is refused.
+/// Witness: the domain check of `update_axis` left on `Log` alone.
+#[test]
+fn set_graph_accepts_the_ln_log2_and_log10_scales() {
+    let python = python_or_skip!();
+    let b = bench(&python);
+    run(&b, GRAPH);
+    for (name, expected) in [
+        ("ln", AxisScale::Ln),
+        ("log2", AxisScale::Log2),
+        ("log10", AxisScale::Log),
+        ("log", AxisScale::Log),
+        ("linear", AxisScale::Linear),
+    ] {
+        run(
+            &b,
+            &format!("pyst.set_graph(pyst.resolve('[G]'), x_scale='{name}', y_scale='{name}')"),
+        );
+        let spec = graph_spec(&b);
+        assert_eq!(spec.panels[0].bottom.scale, expected, "{name}");
+        assert_eq!(spec.panels[0].left.scale, expected, "{name}");
+    }
+    run(
+        &b,
+        "pyst.set_graph(pyst.resolve('[G]'), x_scale='ln', x_from=0.5, x_to=50)",
+    );
+    assert_eq!(graph_spec(&b).panels[0].bottom.scale, AxisScale::Ln);
+}
+
 #[test]
 fn set_graph_is_a_single_undoable_write() {
     let python = python_or_skip!();
@@ -328,6 +358,9 @@ fn set_graph_refuses_without_writing_anything() {
         "pyst.set_graph(g, x_from=2, x_to=2)",
         "pyst.set_graph(g, x_from=float('nan'), x_to=3)",
         "pyst.set_graph(g, x_scale='log', x_from=-1, x_to=5)",
+        "pyst.set_graph(g, x_scale='ln', x_from=-1, x_to=5)",
+        "pyst.set_graph(g, x_scale='log2', x_from=0, x_to=5)",
+        "pyst.set_graph(g, x_scale='LN')",
         "pyst.set_graph(g, x_from=1, x_to=5, x_auto_range=True)",
         "pyst.set_graph(g, legend_visible='yes')",
         "pyst.set_graph(g, legend_position='middle')",
