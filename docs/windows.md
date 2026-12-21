@@ -176,6 +176,17 @@ second opening on the same entry brings the window to the front without
 duplicating it. Opening a project (startup, File > Open, Recover Projects) restores
 its saved windows (#513). Each new window is offset in a cascade.
 
+**Note scrolling (#674).** The note heading and its separator stay fixed; the
+text sits in a vertical `theme::page_scroll_area()` that fills the rest of the
+window and follows its resizing. Long lines wrap at the window width, so there is
+no horizontal bar, and a short note shows no bar. A click in the blank area under
+the text puts the caret at the end; the wheel scrolls without starting an edit; the
+offset is not kept at reopen. A press or drag on the scroll bar while typing
+keeps the edit open (`keeps_edit_on_scroll_bar_press`, `app/contents.rs`: egui
+drops the focus on any click that does not hover the field, so the helper gives
+it back; nothing is committed). Escape still abandons and a click elsewhere still
+commits.
+
 **Extension panels (#617).** The panel of an open extension is not a `Tab` (every
 tab is a node window saved in the `.stf`; an extension is a tool, never saved):
 `StokesForgeApp::extension_windows` is a list of its own, painted by
@@ -200,7 +211,7 @@ graph applies a release in its own pass and wakes the root. The slider is
 `slider_field.rs`, the only `egui::Slider` of the application, always beside its
 `number_field` (exception to S-N12).
 
-**Script Settings (#548).** The twin of the note, for the TOML a script reads
+**Script Settings (#548).** The twin of the note (except that a click on its scroll bar commits the edit, while the note's keeps it open; #675 gives it the same helper), for the TOML a script reads
 (`app/settings_contents.rs`, opened with a double-click or Enter in the Project
 Manager, or created by File ▸ New ▸ Script Settings and File ▸ Import ▸ Script
 Settings…, which open it). Two tabs on top (`tab_strip`, `TabStripSide::Top`):

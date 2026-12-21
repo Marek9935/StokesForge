@@ -179,6 +179,8 @@ Workbooks, graphs and notes open as windows inside the workspace. Each window ha
 - The icons at the right maximize the window (<img class="icon" src="../images/icons/corners-out.neutral.svg" alt=""> **Maximize the window**), detach it (<img class="icon" src="../images/icons/arrow-square-out.neutral.svg" alt=""> **Detach into a separate window**), or close it (<img class="icon" src="../images/icons/x.neutral.svg" alt=""> **Close the window**).
 - A new window opens slightly offset from the previous one.
 
+In a note, the text scrolls up and down with the mouse wheel or the scroll bar, and long lines wrap at the window width. You can grab the scroll bar while typing without losing what you typed.
+
 Closing a window does not delete anything. The workbook, graph or note stays in the project, and you reopen it from the Project Manager.
 
 The position and size of your windows are saved in the project file.
