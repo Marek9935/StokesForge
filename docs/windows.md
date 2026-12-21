@@ -185,7 +185,8 @@ view back into it (egui scrolls to the caret on every change); the
 offset is not kept at reopen. A press or drag on the scroll bar while typing
 keeps the edit open (`keeps_edit_on_scroll_bar_press`, `app/contents.rs`: egui
 drops the focus on any click that does not hover the field, so the helper gives
-it back; nothing is committed). Escape still abandons and a click elsewhere still
+it back; nothing is committed). Script Settings' Text tab is the second user of this
+behaviour (#675). Escape still abandons and a click elsewhere still
 commits.
 
 **Extension panels (#617).** The panel of an open extension is not a `Tab` (every
@@ -212,7 +213,7 @@ graph applies a release in its own pass and wakes the root. The slider is
 `slider_field.rs`, the only `egui::Slider` of the application, always beside its
 `number_field` (exception to S-N12).
 
-**Script Settings (#548).** The twin of the note (except that a click on its scroll bar commits the edit, while the note's keeps it open; #675 gives it the same helper), for the TOML a script reads
+**Script Settings (#548).** The twin of the note (a press on its scroll bar while typing keeps the edit open, through the same helper; #675), for the TOML a script reads
 (`app/settings_contents.rs`, opened with a double-click or Enter in the Project
 Manager, or created by File ▸ New ▸ Script Settings and File ▸ Import ▸ Script
 Settings…, which open it). Two tabs on top (`tab_strip`, `TabStripSide::Top`):

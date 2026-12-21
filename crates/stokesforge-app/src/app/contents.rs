@@ -155,7 +155,7 @@ pub(super) fn note_contents(
 /// scroll area before it was shown. The bar is the strip between the content
 /// viewport and the right edge of `outer`, and exists only when the content
 /// overflows. A key (Escape, Tab) never counts: the pointer must be down or
-/// just released. Shared by the note and, through #675, Script Settings.
+/// just released. Shared by the note and Script Settings.
 pub(super) fn keeps_edit_on_scroll_bar_press<R>(
     ui: &egui::Ui,
     scrolled: &egui::scroll_area::ScrollAreaOutput<R>,
