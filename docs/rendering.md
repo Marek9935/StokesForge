@@ -396,6 +396,20 @@ knows how to put down.
 On a log scale, zero and negatives have no image: they are removed from the
 plot, as `NaN`s already are.
 
+**Three logarithmic scales (#656).** `AxisScale` is `Linear`, `Log` (log10),
+`Ln` and `Log2`. `forward` is `log10`, `ln` or `log2`, `inverse` the matching
+power, and the domain (`x > 0`) is the single predicate `AxisScale::accepts` /
+`ScaleDomain` of `stokesforge-plot`, shared by the settings dialog, `pyst` and
+the themes. The transformed axis is the same line for the three, in another
+unit, so a point lands on the same pixel; the major ticks are evenly spaced
+integers in the transformed space (Plotters' path is unchanged): powers of 10,
+of e, of 2. Labels: `Log` as before; `Ln` `e⁻¹`, `e⁰`, `e¹`… (one function,
+`format_ln_power`); `Log2` decimal (1, 2, 4, 8…) from 2⁻⁶ to 2²⁰, `2ⁿ` with
+Unicode superscripts beyond. Ticks never go through Typst. Minor ticks: `Log`
+keeps 2 to 9; `Ln` and `Log2` have none until the major step exceeds one unit,
+then the interleaved powers. A later scale adds a variant, a `forward`/`inverse`
+pair, a domain and a label function, nothing else.
+
 ### Clipping: in pixels, not in data
 
 A logarithmic axis is linear only in the transformed space; a straight line
@@ -607,7 +621,7 @@ result is cached and a frame without change costs one
 
 ### Automatic framing (#529)
 
-An axis without an explicit range takes the extent of the data plus margins, in percent of that extent (`framing::AutoMargins`, `framing::auto_frame`; `pipeline::padded` and `interact::fit_range` both call it, so the graph and the analysis preview agree, #269). The margins are per edge of the frame: defaults left 0, right 0, bottom 1, top 5. The horizontal axis takes left and right, the vertical axes (left and Y2) bottom and top. On an inverted axis (Inverted, or From > To) bottom and top stay the edges of the frame, so `bottom` applies to the high bound. A bound that lands on the zero baseline of positive bars takes no margin (the bars sit on the frame); a constant series or a single point widens by 5 % of its value (1 at zero); a logarithmic axis snaps to whole decades and ignores the margins; no data gives `0..1`; a margin that would overflow leaves the bound where it is (invariant 10). X error bars and bar edges are part of the horizontal extent, Y error bars of the vertical one. An overlaid layer's own axis (its Y2 or its own top X) takes this same rule on its own data and is never aligned on the covered layer's ticks (#529 form 529-5 replaced the #174 alignment). The margins reach the pipeline in `FigureTexts::margins` (`FigureTexts::with_margins`), never in the `PlotSpec`; `GraphView::set_figure_texts` drops the screen cache when they change, and an export must be given the same ones as the screen.
+An axis without an explicit range takes the extent of the data plus margins, in percent of that extent (`framing::AutoMargins`, `framing::auto_frame`; `pipeline::padded` and `interact::fit_range` both call it, so the graph and the analysis preview agree, #269). The margins are per edge of the frame: defaults left 0, right 0, bottom 1, top 5. The horizontal axis takes left and right, the vertical axes (left and Y2) bottom and top. On an inverted axis (Inverted, or From > To) bottom and top stay the edges of the frame, so `bottom` applies to the high bound. A bound that lands on the zero baseline of positive bars takes no margin (the bars sit on the frame); a constant series or a single point widens by 5 % of its value (1 at zero); a logarithmic axis (any base) snaps to whole units of its transformed space (decades, powers of e or of 2) and ignores the margins; no data gives `0..1`; a margin that would overflow leaves the bound where it is (invariant 10). X error bars and bar edges are part of the horizontal extent, Y error bars of the vertical one. An overlaid layer's own axis (its Y2 or its own top X) takes this same rule on its own data and is never aligned on the covered layer's ticks (#529 form 529-5 replaced the #174 alignment). The margins reach the pipeline in `FigureTexts::margins` (`FigureTexts::with_margins`), never in the `PlotSpec`; `GraphView::set_figure_texts` drops the screen cache when they change, and an export must be given the same ones as the screen.
 
 **Edge numbers (#529, A5).** The first and the last number of a horizontal axis are never cut by the figure edge. `pipeline::edge_reserves` reads the **written** range of each cell's bottom axis (the top one for an overlay with its own X), takes the ticks the draw places (same `tick_count` with the stored frame width as length, so there is no circularity; same `TickFormat` and "Label every"), measures the numbers like the draw does and returns, per column, how far the first and the last overhang the frame edge. `ExplicitGrid::build` takes the larger of that and the usual gutter, so the figure grows its outer margin just enough, only when a tick sits at the edge and its label is wider than `MARGIN`; screen, exports and `figure_layout` share it (invariant 5). An axis still on Auto (no data yet, a file opened by the CLI) asks for nothing and keeps the old margin; a legacy graph (no stored frames) and the free placement are not reserved either.
 
@@ -781,15 +795,16 @@ an old file that lacks the field reads back false; independent of `ticks`:
 they can be plotted alone) plots tick marks of half the length of the
 major ones (`draw_minor_ticks`, rounded up), in the same direction, even
 when the major tick marks stay with Plotters (`custom_ticks` false). Their number between two
-major ones is `AxisSpec::minor_tick_count` (`None` = automatic; no effect on a
-logarithmic scale). `AxisSpec::label_every` writes only one number in n, the
+major ones is `AxisSpec::minor_tick_count` (`None` = automatic; the field is
+shown on a linear axis only, #656). `AxisSpec::label_every` writes only one number in n, the
 first always (`TickFormat::with_label_every`, formatter per axis: the top has
 its own). Positions
 by `scale::minor_key_points`, in values then projected like the major
 ticks: linear, the major step cut in 5 (in 4 for mantissa 2:
 0.2 → 0.05), extended to the bounds; logarithmic, the multiples 2 to 9 of
 each decade, or the interleaved decades when the step exceeds a decade;
-none under a decade of step. Never on a major tick; none
+none under a decade of step; `Ln` and `Log2`: no minor tick under one unit
+of step, then the interleaved powers. Never on a major tick; none
 on the axes of an overlaid layer. Plotters' light grid is not
 aligned with them. Tests: `scale.rs`, `mirrors.rs`, `agreement.rs`.
 

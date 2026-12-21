@@ -1403,3 +1403,24 @@ from the bytes alone (`src/office_document.rs`, pure bytes, no I/O).
 ## Accepted limits (2026-10-20, after #302-#305)
 
 Do not re-raise: import recipes stored with `"data_end":"Auto"` keep cutting (no migration); a Stop after a no-effect command ends in `Done` with no status message (no `RecalcEnd::Interrupted`).
+
+## Axis scales Ln and Log2: additive field, older readers degrade (#656)
+
+`AxisScaleRecord` stays `{Linear, Log}`: it has no `#[serde(other)]`, so a new
+variant in it would make an older reader lose the whole graph node
+(`RawVariant`). Instead `AxisSpecRecord` gains `scale_kind`
+(`AxisScaleKindRecord`: `Ln`, `Log2`, and `#[serde(other)] Other`),
+`#[serde(default, skip_serializing_if = "Option::is_none")]`, with no
+`FORMAT_VERSION` change. The writer **always puts in `scale` the nearest value
+every reader knows**: `Log` for `Ln` and `Log2`, `Linear` for any scale added
+later; it writes `scale_kind` only when `scale` cannot say it (never for Linear
+and Log: those files stay byte-identical). A reader that knows the kind uses it;
+one that does not (`Other`, or a name this version lacks) uses `scale`.
+**Rule for any future scale** (Reciprocal, Probability…): add its name to
+`AxisScaleKindRecord` and write the nearest of `Linear` / `Log` in `scale`
+(`Log` for a logarithmic scale, `Linear` otherwise).
+An older version therefore opens an Ln or Log2 graph as a log10 axis, and a
+later scale as a linear one; **saved again there, the real scale is lost**
+(announced in `CHANGELOG.md`). The same record serves the graph payload of a
+document (#576) and the themes, so both follow. Witnesses:
+`tests/witnesses/v1-before-axis-scales`, the schema tests and battery `b19`.
