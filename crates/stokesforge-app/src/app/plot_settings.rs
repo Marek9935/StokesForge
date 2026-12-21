@@ -21,6 +21,7 @@ use crate::field_state::{self, FieldIssue};
 use crate::icons::{icon_button, Icon, IconRole, ICON_SIZE};
 use crate::number_field::{
     auto_number_field, auto_number_field_effective, format_value, number_field,
+    number_field_checked,
 };
 use crate::theme::{table_header, FieldWidth};
 use stokesforge_app_state::cell_sides::{self, PLACES};
@@ -2000,8 +2001,85 @@ fn scale_parameter_rows(
             shown.response.on_disabled_hover_text(reason);
             shown.inner
         }),
-        AxisScale::Log | AxisScale::Ln | AxisScale::Log2 => false,
+        // The offset has its own row under the Type list ([`scale_offset_row`]),
+        // not here among the ticks.
+        AxisScale::Log
+        | AxisScale::Ln
+        | AxisScale::Log2
+        | AxisScale::Reciprocal
+        | AxisScale::OffsetReciprocal
+        | AxisScale::Probability
+        | AxisScale::Probit
+        | AxisScale::Logit => false,
     }
+}
+
+/// The sentence that refuses a bound or an offset: a range across the pole of
+/// a reciprocal scale. `pole` is the value the axis cannot place (0, or minus
+/// the offset).
+fn pole_message(scale: stokesforge_plot::AxisScale, pole: f64) -> String {
+    if scale == stokesforge_plot::AxisScale::OffsetReciprocal {
+        tr!(
+            "field-refused-range-offset-pole",
+            pole = format_value(pole, 6)
+        )
+    } else {
+        tr!("field-refused-range-pole")
+    }
+}
+
+/// The bound `value` typed in one field of From / To, against the other
+/// (`partner`): refused when the pair crosses the pole of a reciprocal scale
+/// (#656), or when the value is the pole itself on an Offset Reciprocal axis.
+/// `None` = accepted.
+fn bound_check(
+    transform: stokesforge_plot::AxisTransform,
+    value: f64,
+    partner: f64,
+) -> Option<String> {
+    let scale = transform.scale;
+    if scale == stokesforge_plot::AxisScale::OffsetReciprocal && !transform.accepts(value) {
+        return Some(tr!(
+            "field-refused-offset-pole",
+            pole = format_value(-transform.offset, 6)
+        ));
+    }
+    let pole = -transform.offset * f64::from(u8::from(scale.uses_offset()));
+    (scale.is_one_sided()
+        && transform.accepts(partner)
+        && !transform.accepts_range((value, partner)))
+    .then(|| pole_message(scale, pole))
+}
+
+/// The Offset row of an Offset Reciprocal axis, under the Type list: shown
+/// only while that scale is selected (#656). A value that would put a frozen
+/// range across the new pole is refused.
+fn scale_offset_row(form: &mut Form<'_>, axis: &mut AxisSpec) -> bool {
+    if axis.scale != stokesforge_plot::AxisScale::OffsetReciprocal {
+        return false;
+    }
+    let frozen = (!axis.auto_range)
+        .then(|| axis.range_min.zip(axis.range_max))
+        .flatten();
+    let scale = axis.scale;
+    form.row(tr!("plot-axes-scale-offset"), |ui| {
+        let response = number_field_checked(
+            ui,
+            "axis_scale_offset",
+            &mut axis.scale_offset,
+            &quantities::SCALE_OFFSET,
+            &|offset| {
+                let transform = stokesforge_plot::AxisTransform::new(scale, offset);
+                frozen
+                    .filter(|bounds| !transform.accepts_range(*bounds))
+                    .map(|_| pole_message(scale, -offset))
+            },
+        );
+        response
+            .response
+            .on_hover_text(tr!("plot-axes-scale-offset", "hint"));
+        response.changed
+    })
 }
 
 /// "Label every" (#344): grayed out when the labels are hidden.
@@ -2169,6 +2247,26 @@ fn scale_options() -> Vec<ChoiceOption<stokesforge_plot::AxisScale>> {
                     tr!("plot-axes-scale-log2"),
                     Some(tr!("plot-axes-scale-log2", "hint")),
                 ),
+                AxisScale::Reciprocal => (
+                    tr!("plot-axes-scale-reciprocal"),
+                    Some(tr!("plot-axes-scale-reciprocal", "hint")),
+                ),
+                AxisScale::OffsetReciprocal => (
+                    tr!("plot-axes-scale-offset-reciprocal"),
+                    Some(tr!("plot-axes-scale-offset-reciprocal", "hint")),
+                ),
+                AxisScale::Probability => (
+                    tr!("plot-axes-scale-probability"),
+                    Some(tr!("plot-axes-scale-probability", "hint")),
+                ),
+                AxisScale::Probit => (
+                    tr!("plot-axes-scale-probit"),
+                    Some(tr!("plot-axes-scale-probit", "hint")),
+                ),
+                AxisScale::Logit => (
+                    tr!("plot-axes-scale-logit"),
+                    Some(tr!("plot-axes-scale-logit", "hint")),
+                ),
             };
             let option = ChoiceOption::new(scale, label);
             match hint {
@@ -2184,10 +2282,21 @@ fn scale_options() -> Vec<ChoiceOption<stokesforge_plot::AxisScale>> {
 /// step as the scale (#655, generalised by #656 through the domain predicate).
 fn set_scale(axis: &mut AxisSpec, scale: stokesforge_plot::AxisScale) {
     axis.scale = scale;
-    if !axis.auto_range
-        && (axis.range_min.is_some_and(|bound| !scale.accepts(bound))
-            || axis.range_max.is_some_and(|bound| !scale.accepts(bound)))
-    {
+    let transform = axis.transform();
+    // A bound outside the domain, or a range across the pole of a reciprocal
+    // scale, cannot be drawn.
+    let impossible = !axis.auto_range
+        && (axis
+            .range_min
+            .is_some_and(|bound| !transform.accepts(bound))
+            || axis
+                .range_max
+                .is_some_and(|bound| !transform.accepts(bound))
+            || axis
+                .range_min
+                .zip(axis.range_max)
+                .is_some_and(|bounds| !transform.accepts_range(bounds)));
+    if impossible {
         axis.auto_range = true;
         *axis = axis.orient();
     }
@@ -2258,6 +2367,7 @@ fn axis_editor(
             set_scale(axis, scale);
             commit = true;
         }
+        commit |= scale_offset_row(form, axis);
         // From and To: always editable (#344). Under Auto, they show the computed
         // bounds, in display order; typing in one freezes both bounds
         // (the other is taken from the computation) and the direction follows the order: From > To = inverted
@@ -2278,6 +2388,8 @@ fn axis_editor(
             (axis.range_min.unwrap_or(0.0), axis.range_max.unwrap_or(0.0))
         };
         let bound_quantity = quantities::axis_bound(axis.scale);
+        let transform = axis.transform();
+        let (partner_min, partner_max) = (min, max);
         let mut changed = false;
         let mut auto_asked = false;
         // "From … to …" on a single row; the order is free, unlike the
@@ -2290,9 +2402,17 @@ fn axis_editor(
                 // English fits with a fraction of a point to spare or short:
                 // a one point tolerance keeps Auto on the row there.
                 ui.set_max_width(ui.available_width() + 1.0);
-                let first = number_field(ui, "axis_min", &mut min, bound_quantity);
+                // A bound that would put the range across the pole of a
+                // reciprocal scale is refused on the field just left (#656).
+                let first =
+                    number_field_checked(ui, "axis_min", &mut min, bound_quantity, &|value| {
+                        bound_check(transform, value, partner_max)
+                    });
                 ui.label(tr!("analysis-field-to"));
-                let second = number_field(ui, "axis_max", &mut max, bound_quantity);
+                let second =
+                    number_field_checked(ui, "axis_max", &mut max, bound_quantity, &|value| {
+                        bound_check(transform, value, partner_min)
+                    });
                 changed |= first.changed || second.changed;
                 auto_asked |= first.auto || second.auto;
                 if ui

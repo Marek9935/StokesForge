@@ -222,14 +222,33 @@ pub const AXIS_BOUND: Quantity = FREE.with_auto(AutoKind::Group);
 pub const AXIS_BOUND_POSITIVE: Quantity =
     AXIS_BOUND.in_domain(stokesforge_plot::ScaleDomain::Positive);
 
+/// An axis bound on a reciprocal axis (#656): 0 is refused (the pole).
+pub const AXIS_BOUND_NONZERO: Quantity =
+    AXIS_BOUND.in_domain(stokesforge_plot::ScaleDomain::NonZero);
+
+/// An axis bound on a probability, probit or logit axis (#656): a fraction
+/// strictly between 0 and 1.
+pub const AXIS_BOUND_FRACTION: Quantity =
+    AXIS_BOUND.in_domain(stokesforge_plot::ScaleDomain::Fraction);
+
 /// The bound field of an axis of this scale (#656): the domain of the scale
-/// decides which numbers the field refuses.
+/// decides which numbers the field refuses. The pole of an Offset Reciprocal
+/// axis depends on its offset, so the field checks it itself (`axis_editor`):
+/// here it refuses nothing.
 pub const fn axis_bound(scale: stokesforge_plot::AxisScale) -> &'static Quantity {
     match scale.domain() {
-        stokesforge_plot::ScaleDomain::All => &AXIS_BOUND,
+        stokesforge_plot::ScaleDomain::All | stokesforge_plot::ScaleDomain::ShiftedNonZero => {
+            &AXIS_BOUND
+        }
         stokesforge_plot::ScaleDomain::Positive => &AXIS_BOUND_POSITIVE,
+        stokesforge_plot::ScaleDomain::NonZero => &AXIS_BOUND_NONZERO,
+        stokesforge_plot::ScaleDomain::Fraction => &AXIS_BOUND_FRACTION,
     }
 }
+
+/// The value of a bound field of an Offset Reciprocal axis (#656): the offset
+/// has no domain of its own, only a finite number.
+pub const SCALE_OFFSET: Quantity = FREE;
 
 /// A typed end of a colour bar segment (#499): a free number, Auto (the
 /// smallest / largest value of the members) when empty.

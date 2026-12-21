@@ -132,7 +132,21 @@ pub fn number_field<T: Number>(
     value: &mut T,
     quantity: &Quantity,
 ) -> NumberResponse {
-    number_field_core(ui, id_salt, value, quantity, None, None)
+    number_field_core(ui, id_salt, value, quantity, None, None, None)
+}
+
+/// [`number_field`] with one more refusal that depends on something outside
+/// the quantity (#656): `check` receives a readable entry and returns the
+/// sentence that refuses it, or `None`. A range that crosses the pole of a
+/// reciprocal axis is refused on the field just left, with that sentence.
+pub fn number_field_checked<T: Number>(
+    ui: &mut egui::Ui,
+    id_salt: impl std::hash::Hash + std::fmt::Debug + Copy,
+    value: &mut T,
+    quantity: &Quantity,
+    check: &dyn Fn(f64) -> Option<String>,
+) -> NumberResponse {
+    number_field_core(ui, id_salt, value, quantity, None, None, Some(check))
 }
 
 /// A field whose value can be automatic (#221): `None` shows `hint` in gray
@@ -162,8 +176,15 @@ pub fn auto_number_field_effective<T: Number>(
 ) -> NumberResponse {
     let mut scratch = value.map_or(0.0, |v| v.to_f64());
     let shown_auto = value.is_none().then_some(hint);
-    let mut response =
-        number_field_core(ui, id_salt, &mut scratch, quantity, shown_auto, effective);
+    let mut response = number_field_core(
+        ui,
+        id_salt,
+        &mut scratch,
+        quantity,
+        shown_auto,
+        effective,
+        None,
+    );
     if response.auto {
         *value = None;
         response.changed = true;
@@ -180,6 +201,7 @@ fn number_field_core<T: Number>(
     quantity: &Quantity,
     auto_hint: Option<&str>,
     auto_effective: Option<f64>,
+    check: Option<&dyn Fn(f64) -> Option<String>>,
 ) -> NumberResponse {
     let ctx = ui.ctx().clone();
     let id = field_state::field_id(ui, id_salt);
@@ -291,7 +313,15 @@ fn number_field_core<T: Number>(
         (&shown, &opened),
         auto_hint.unwrap_or(""),
         arrow_room,
-        |text| read(quantity, text),
+        |text| {
+            let verdict = read(quantity, text);
+            match (&verdict, check) {
+                (Verdict::Valid(Entry::Value(entered)), Some(check)) => {
+                    check(*entered).map_or(verdict, Verdict::Refused)
+                }
+                _ => verdict,
+            }
+        },
     );
     let response = edited.response;
     if close_list {
@@ -601,7 +631,7 @@ fn read(quantity: &Quantity, text: &str) -> Verdict<Entry> {
     if quantity.integer && parsed.fract() != 0.0 {
         return refused(quantity);
     }
-    if !quantity.domain.accepts(parsed) {
+    if !quantity.domain.accepts_value(parsed) {
         return Verdict::Refused(domain_message(quantity.domain));
     }
     if parsed < quantity.min {
@@ -625,8 +655,13 @@ fn read(quantity: &Quantity, text: &str) -> Verdict<Entry> {
 fn domain_message(domain: stokesforge_plot::ScaleDomain) -> String {
     match domain {
         stokesforge_plot::ScaleDomain::Positive => tr!("field-refused-domain-positive"),
-        // `All` refuses nothing a number can be; kept for a later domain.
-        stokesforge_plot::ScaleDomain::All => tr!("field-refused-number"),
+        stokesforge_plot::ScaleDomain::NonZero => tr!("field-refused-domain-nonzero"),
+        stokesforge_plot::ScaleDomain::Fraction => tr!("field-refused-domain-fraction"),
+        // `All` refuses nothing a number can be, and the shifted pole is
+        // checked by the field itself (it knows the offset).
+        stokesforge_plot::ScaleDomain::All | stokesforge_plot::ScaleDomain::ShiftedNonZero => {
+            tr!("field-refused-number")
+        }
     }
 }
 
