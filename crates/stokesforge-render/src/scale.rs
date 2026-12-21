@@ -962,6 +962,15 @@ impl TickFormat {
                     .collect::<Vec<_>>(),
             ),
             AxisScale::Log | AxisScale::Ln | AxisScale::Log2 if !data => 0,
+            // Data values: the decimals of the ticks themselves ("2, 3", "2.2,
+            // 2.4"), written like a linear axis (e notation out of range).
+            AxisScale::Log | AxisScale::Ln | AxisScale::Log2 => {
+                let ticks = uneven_ticks(transform, range, labels);
+                points = ticks.majors;
+                order = ticks.order;
+                let values: Vec<f64> = points.iter().map(|&t| inverse(transform, t)).collect();
+                decimals_for(&values)
+            }
             _ => {
                 let ticks = uneven_ticks(transform, range, labels);
                 points = ticks.majors;
@@ -1065,7 +1074,7 @@ impl TickFormat {
         let text = match self.transform.scale {
             AxisScale::Linear => format_linear_tick(t, self.decimals),
             AxisScale::Log | AxisScale::Ln | AxisScale::Log2 if self.data => {
-                format_data_value(inverse(self.transform, t), self.decimals)
+                format_data_tick(inverse(self.transform, t), self.decimals)
             }
             AxisScale::Log => format_decade(t),
             AxisScale::Ln => format_ln_power(t),
@@ -1293,16 +1302,22 @@ fn superscript(value: i32) -> String {
     text
 }
 
-/// A data value written with about ten significant digits, no useless zero:
+/// A data value written like a linear tick, with its own decimals (at most 9):
 /// what a logarithmic label becomes when its exponent is not a whole number
 /// and nobody told it the axis's decimals (#680), never a raw `f64`.
 fn format_significant(value: f64) -> String {
-    let magnitude = if value.is_finite() && value != 0.0 {
-        value.abs().log10().floor() as i64
+    format_data_tick(value, decimals_for(&[value]).min(9))
+}
+
+/// A data value of a logarithmic axis written like a linear tick: `decimals`
+/// inside [1e-4, 1e6), `e` notation outside, where the decimals of the axis
+/// (at most 10) would round a tiny value to zero.
+fn format_data_tick(value: f64, decimals: usize) -> String {
+    if value != 0.0 && !(1e-4..1e6).contains(&value.abs()) {
+        format_linear_tick(value, 20)
     } else {
-        0
-    };
-    format_data_value(value, (9 - magnitude).clamp(0, 12) as usize)
+        format_linear_tick(value, decimals)
+    }
 }
 
 /// A number without useless zeros, and without surprise scientific notation.
@@ -1606,6 +1621,27 @@ mod tests {
         );
         let labels: Vec<&str> = ticks.iter().map(|(_, text)| text.as_str()).collect();
         assert_eq!(labels, ["2", "3", "4", "5", "6", "7"]);
+    }
+
+    #[test]
+    fn sub_decade_log_labels_use_e_notation_out_of_the_linear_range() {
+        let small = labels_of(AxisScale::Log, (lg(2e-13), lg(7e-13)), 11);
+        assert!(small.iter().all(|l| l != "0" && !l.is_empty()), "{small:?}");
+        assert!(small.iter().any(|l| l == "2e-13"), "{small:?}");
+        let large = labels_of(AxisScale::Log, (lg(2e8), lg(7e8)), 11);
+        assert!(large.iter().any(|l| l == "2e8"), "{large:?}");
+        assert!(large.iter().all(|l| l.contains('e')), "{large:?}");
+    }
+
+    #[test]
+    fn the_decimal_comma_applies_to_sub_decade_log_labels() {
+        let range = (lg(2.1), lg(2.9));
+        let format = TickFormat::new(AxisScale::Log, range, 6).with_decimal_comma(true);
+        let labels: Vec<String> = key_points(AxisScale::Log, range, 6)
+            .into_iter()
+            .map(|t| format.format(t))
+            .collect();
+        assert!(labels.iter().any(|l| l == "2,2"), "{labels:?}");
     }
 
     #[test]
