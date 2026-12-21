@@ -235,6 +235,7 @@ pub fn non_trivial_spec(
             label: "Temps".to_string(),
             unit: "s".to_string(),
             scale: AxisScale::Log,
+            scale_offset: 310.15,
             auto_range: false,
             range_min: Some(-1.0),
             range_max: Some(10.0),
@@ -275,6 +276,17 @@ pub fn non_trivial_spec(
         // additive `scale_kind` key.
         left: AxisSpec {
             scale: AxisScale::Ln,
+            ..AxisSpec::default()
+        },
+        // #656: the scales that carry a parameter or a different domain: the
+        // offset of an Offset Reciprocal axis, and a probability axis.
+        right: AxisSpec {
+            scale: AxisScale::OffsetReciprocal,
+            scale_offset: 273.15,
+            ..AxisSpec::default()
+        },
+        top: AxisSpec {
+            scale: AxisScale::Probability,
             ..AxisSpec::default()
         },
         title_visible: true,

@@ -79,13 +79,14 @@ impl AutoMargins {
 /// constant extent widens by 5 % of its value (1 at zero) on each side;
 /// a margin that would overflow leaves the bound where it is.
 pub fn auto_frame(
-    scale: stokesforge_plot::AxisScale,
+    scale: impl Into<stokesforge_plot::AxisTransform>,
     role: AxisRole,
     margins: AutoMargins,
     inverted: bool,
     data: Option<(f64, f64)>,
     baseline: Option<f64>,
 ) -> (f64, f64) {
+    let scale = scale.into().scale;
     let Some((mut min, mut max)) = data else {
         return (0.0, 1.0);
     };
@@ -98,7 +99,7 @@ pub fn auto_frame(
     }
     if min == max {
         let pad = if min == 0.0 { 1.0 } else { min.abs() * 0.05 };
-        return (min - pad, max + pad);
+        return in_domain(scale, (min, max), (min - pad, max + pad));
     }
     let (low, high) = margins.along(role, inverted);
     let low = if baseline == Some(min) { 0.0 } else { low };
@@ -109,10 +110,33 @@ pub fn auto_frame(
     }
     let framed = (min - span * low / 100.0, max + span * high / 100.0);
     if framed.0.is_finite() && framed.1.is_finite() {
-        framed
+        in_domain(scale, (min, max), framed)
     } else {
         (min, max)
     }
+}
+
+/// A framing that stays where its scale can place it (#656), given the extent
+/// of the data it frames. On a reciprocal axis a margin must not carry the
+/// edge across the pole (`t = 0`): the edge then takes half the distance of the
+/// data to the pole (the axis reaches twice the extreme value). A fraction
+/// axis never frames 0 or 1: its transformed bounds are capped
+/// ([`crate::scale::confine`]), so the framed fractions stay strictly inside.
+fn in_domain(
+    scale: stokesforge_plot::AxisScale,
+    data: (f64, f64),
+    framed: (f64, f64),
+) -> (f64, f64) {
+    let mut framed = framed;
+    if scale.is_one_sided() {
+        if data.1 < 0.0 && framed.1 >= 0.0 {
+            framed.1 = data.1 / 2.0;
+        }
+        if data.0 > 0.0 && framed.0 <= 0.0 {
+            framed.0 = data.0 / 2.0;
+        }
+    }
+    crate::scale::confine(scale, data, framed, false)
 }
 
 #[cfg(test)]

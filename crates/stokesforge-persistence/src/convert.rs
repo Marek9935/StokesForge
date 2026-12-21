@@ -169,8 +169,13 @@ impl From<RoleRecord> for ColumnRole {
 impl From<AxisScale> for AxisScaleRecord {
     fn from(value: AxisScale) -> Self {
         match value {
-            AxisScale::Linear => AxisScaleRecord::Linear,
             AxisScale::Log | AxisScale::Ln | AxisScale::Log2 => AxisScaleRecord::Log,
+            AxisScale::Linear
+            | AxisScale::Reciprocal
+            | AxisScale::OffsetReciprocal
+            | AxisScale::Probability
+            | AxisScale::Probit
+            | AxisScale::Logit => AxisScaleRecord::Linear,
         }
     }
 }
@@ -183,7 +188,26 @@ fn scale_kind_record(value: AxisScale) -> Option<AxisScaleKindRecord> {
         AxisScale::Linear | AxisScale::Log => None,
         AxisScale::Ln => Some(AxisScaleKindRecord::Ln),
         AxisScale::Log2 => Some(AxisScaleKindRecord::Log2),
+        AxisScale::Reciprocal => Some(AxisScaleKindRecord::Reciprocal),
+        AxisScale::OffsetReciprocal => Some(AxisScaleKindRecord::OffsetReciprocal),
+        AxisScale::Probability => Some(AxisScaleKindRecord::Probability),
+        AxisScale::Probit => Some(AxisScaleKindRecord::Probit),
+        AxisScale::Logit => Some(AxisScaleKindRecord::Logit),
     }
+}
+
+/// The offset an axis writes: only a value that is not the default one, so no
+/// file of an ordinary axis carries the key (#656). Written whatever the scale,
+/// so an offset typed, then left by switching scale, comes back with the file.
+fn scale_offset_record(axis: &AxisSpec) -> Option<f64> {
+    (axis.scale_offset != stokesforge_plot::DEFAULT_SCALE_OFFSET).then_some(axis.scale_offset)
+}
+
+/// The offset of a file: absent or not finite reads as the default one.
+fn scale_offset_from_record(offset: Option<f64>) -> f64 {
+    offset
+        .filter(|value| value.is_finite())
+        .unwrap_or(stokesforge_plot::DEFAULT_SCALE_OFFSET)
 }
 
 /// The scale of a file: the kind when this version knows it, `scale`
@@ -192,6 +216,11 @@ fn scale_from_records(scale: AxisScaleRecord, kind: Option<AxisScaleKindRecord>)
     match kind {
         Some(AxisScaleKindRecord::Ln) => AxisScale::Ln,
         Some(AxisScaleKindRecord::Log2) => AxisScale::Log2,
+        Some(AxisScaleKindRecord::Reciprocal) => AxisScale::Reciprocal,
+        Some(AxisScaleKindRecord::OffsetReciprocal) => AxisScale::OffsetReciprocal,
+        Some(AxisScaleKindRecord::Probability) => AxisScale::Probability,
+        Some(AxisScaleKindRecord::Probit) => AxisScale::Probit,
+        Some(AxisScaleKindRecord::Logit) => AxisScale::Logit,
         Some(AxisScaleKindRecord::Other) | None => match scale {
             AxisScaleRecord::Linear => AxisScale::Linear,
             AxisScaleRecord::Log => AxisScale::Log,
@@ -412,6 +441,7 @@ impl From<&AxisSpec> for AxisSpecRecord {
             unit: value.unit.clone(),
             scale: value.scale.into(),
             scale_kind: scale_kind_record(value.scale),
+            scale_offset: scale_offset_record(value),
             auto_range: value.auto_range,
             range_min: value.range_min,
             range_max: value.range_max,
@@ -464,6 +494,7 @@ impl From<AxisSpecRecord> for AxisSpec {
             label: folded_axis_title(value.label, value.unit),
             unit: String::new(),
             scale: scale_from_records(value.scale, value.scale_kind),
+            scale_offset: scale_offset_from_record(value.scale_offset),
             auto_range: value.auto_range,
             range_min: value.range_min,
             range_max: value.range_max,

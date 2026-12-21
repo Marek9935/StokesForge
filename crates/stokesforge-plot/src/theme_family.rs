@@ -719,6 +719,7 @@ fn apply_axis(target: &mut AxisSpec, theme: &AxisSpec, families: ThemeFamilies, 
     }
     if families.contains(ThemeFamily::Axes) {
         target.scale = theme.scale;
+        target.scale_offset = theme.scale_offset;
         target.visible = theme.visible;
         target.mirror = theme.mirror;
         target.tick_labels = theme.tick_labels;
@@ -753,8 +754,13 @@ fn automatic_if_impossible_on_log(axis: &mut AxisSpec) {
     if axis.scale.domain() == ScaleDomain::All || axis.auto_range {
         return;
     }
-    let impossible = |bound: Option<f64>| bound.is_some_and(|v| !axis.scale.accepts(v));
-    if impossible(axis.range_min) || impossible(axis.range_max) {
+    let transform = axis.transform();
+    let impossible = |bound: Option<f64>| bound.is_some_and(|v| !transform.accepts(v));
+    let across = match (axis.range_min, axis.range_max) {
+        (Some(min), Some(max)) => !transform.accepts_range((min, max)),
+        _ => false,
+    };
+    if across || impossible(axis.range_min) || impossible(axis.range_max) {
         axis.auto_range = true;
         axis.range_min = None;
         axis.range_max = None;
@@ -1299,6 +1305,7 @@ fn every_field_has_a_family(
         title_visible: _,     // Fonts (TitleFonts)
         unit: _,              // never: legacy, empty after a load
         scale: _,             // Axes
+        scale_offset: _,      // Axes (with the scale)
         auto_range: _,        // never part (AxisRanges)
         range_min: _,         // never part (AxisRanges)
         range_max: _,         // never part (AxisRanges)

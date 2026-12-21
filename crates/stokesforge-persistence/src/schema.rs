@@ -1350,6 +1350,12 @@ pub(crate) struct AxisSpecRecord {
     /// [`AxisScaleKindRecord::Other`], which also means "use `scale`".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) scale_kind: Option<AxisScaleKindRecord>,
+    /// The offset of an Offset Reciprocal axis (#656). Additive, written only
+    /// when it is not the default 273.15 (an ordinary axis carries no new
+    /// key); absent reads as the default offset, and a non-finite value as
+    /// well.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) scale_offset: Option<f64>,
     pub(crate) auto_range: bool,
     pub(crate) range_min: Option<f64>,
     pub(crate) range_max: Option<f64>,
@@ -1426,6 +1432,7 @@ impl Default for AxisSpecRecord {
             unit: String::new(),
             scale: AxisScaleRecord::Linear,
             scale_kind: None,
+            scale_offset: None,
             auto_range: true,
             range_min: None,
             range_max: None,
@@ -1482,6 +1489,11 @@ pub(crate) enum AxisScaleRecord {
 pub(crate) enum AxisScaleKindRecord {
     Ln,
     Log2,
+    Reciprocal,
+    OffsetReciprocal,
+    Probability,
+    Probit,
+    Logit,
     #[serde(other)]
     Other,
 }
@@ -2033,6 +2045,59 @@ mod tests {
         }
         let bytes = rmp_serde::to_vec_named(&axis_with(stokesforge_plot::AxisScale::Ln)).unwrap();
         assert!(String::from_utf8_lossy(&bytes).contains("scale_kind"));
+    }
+
+    fn axis_scaled(scale: stokesforge_plot::AxisScale, offset: f64) -> AxisSpecRecord {
+        let spec = stokesforge_plot::AxisSpec {
+            scale,
+            scale_offset: offset,
+            ..stokesforge_plot::AxisSpec::default()
+        };
+        AxisSpecRecord::from(&spec)
+    }
+
+    /// #656: every scale added in the second lot reads as `Linear` in the
+    /// version that has no `scale_kind`, and comes back by its kind here.
+    #[test]
+    fn the_new_scales_read_as_linear_in_an_older_version() {
+        use stokesforge_plot::AxisScale;
+        for scale in [
+            AxisScale::Reciprocal,
+            AxisScale::OffsetReciprocal,
+            AxisScale::Probability,
+            AxisScale::Probit,
+            AxisScale::Logit,
+        ] {
+            let bytes = rmp_serde::to_vec_named(&axis_scaled(scale, 273.15)).expect("encoding");
+            let old: OldReaderAxis = rmp_serde::from_slice(&bytes).expect("old reader");
+            assert!(matches!(old.scale, OldScale::Linear), "{scale:?}: {old:?}");
+            let back: AxisSpecRecord = rmp_serde::from_slice(&bytes).expect("decoding");
+            assert_eq!(stokesforge_plot::AxisSpec::from(back).scale, scale);
+        }
+    }
+
+    /// #656: the offset of an Offset Reciprocal axis comes back; the default
+    /// one writes no key; a damaged one reads as the default.
+    #[test]
+    fn an_offset_round_trips_and_a_damaged_one_reads_as_the_default() {
+        use stokesforge_plot::{AxisScale, DEFAULT_SCALE_OFFSET};
+        let bytes =
+            rmp_serde::to_vec_named(&axis_scaled(AxisScale::OffsetReciprocal, 310.15)).unwrap();
+        assert!(String::from_utf8_lossy(&bytes).contains("scale_offset"));
+        let back: AxisSpecRecord = rmp_serde::from_slice(&bytes).unwrap();
+        assert_eq!(stokesforge_plot::AxisSpec::from(back).scale_offset, 310.15);
+        let plain =
+            rmp_serde::to_vec_named(&axis_scaled(AxisScale::OffsetReciprocal, 273.15)).unwrap();
+        assert!(!String::from_utf8_lossy(&plain).contains("scale_offset"));
+        for damaged in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let mut record = axis_scaled(AxisScale::OffsetReciprocal, 5.0);
+            record.scale_offset = Some(damaged);
+            let bytes = rmp_serde::to_vec_named(&record).unwrap();
+            let back: AxisSpecRecord = rmp_serde::from_slice(&bytes).unwrap();
+            let spec = stokesforge_plot::AxisSpec::from(back);
+            assert_eq!(spec.scale, AxisScale::OffsetReciprocal);
+            assert_eq!(spec.scale_offset, DEFAULT_SCALE_OFFSET, "{damaged}");
+        }
     }
 
     /// A file written before the addition of the text colors (graph

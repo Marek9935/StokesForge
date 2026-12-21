@@ -32,11 +32,13 @@
 
 use crate::framing::{auto_frame, AutoMargins, AxisRole};
 use crate::pipeline::DrawnPanel;
-use crate::scale::{forward, inverse};
+use crate::scale::{confine, forward, inverse, Side};
 use crate::series;
 use stokesforge_core::resolve::resolve_panel;
 use stokesforge_core::Tree;
-use stokesforge_plot::{AxisScale, AxisSpec, PlotSpec, SeriesAxis};
+#[cfg(test)]
+use stokesforge_plot::AxisScale;
+use stokesforge_plot::{AxisSpec, AxisTransform, PlotSpec, SeriesAxis};
 
 /// The pixel ↔ data mapping of an already drawn panel.
 ///
@@ -78,8 +80,8 @@ pub struct PanelTransform {
     size: (f64, f64),
     x_range: (f64, f64),
     y_range: (f64, f64),
-    x_scale: AxisScale,
-    y_scale: AxisScale,
+    x_scale: AxisTransform,
+    y_scale: AxisTransform,
 }
 
 impl PanelTransform {
@@ -119,9 +121,10 @@ impl PanelTransform {
         size: (f64, f64),
         x_range: (f64, f64),
         y_range: (f64, f64),
-        x_scale: AxisScale,
-        y_scale: AxisScale,
+        x_scale: impl Into<AxisTransform>,
+        y_scale: impl Into<AxisTransform>,
     ) -> Option<Self> {
+        let (x_scale, y_scale) = (x_scale.into(), y_scale.into());
         let valid = origin.0.is_finite()
             && origin.1.is_finite()
             && size.0.is_finite()
@@ -245,7 +248,7 @@ impl PanelTransform {
 
 /// The fraction (0 = `range.0`, 1 = `range.1`) of value `v` on the axis,
 /// in the transformed space.
-fn axis_to_frac(scale: AxisScale, (r0, r1): (f64, f64), v: f64) -> Option<f64> {
+fn axis_to_frac(scale: AxisTransform, (r0, r1): (f64, f64), v: f64) -> Option<f64> {
     let t0 = forward(scale, r0)?;
     let t1 = forward(scale, r1)?;
     let t = forward(scale, v)?;
@@ -256,7 +259,7 @@ fn axis_to_frac(scale: AxisScale, (r0, r1): (f64, f64), v: f64) -> Option<f64> {
 }
 
 /// The datum at fraction `frac` (0 = `range.0`, 1 = `range.1`) of the axis.
-fn axis_from_frac(scale: AxisScale, (r0, r1): (f64, f64), frac: f64) -> Option<f64> {
+fn axis_from_frac(scale: AxisTransform, (r0, r1): (f64, f64), frac: f64) -> Option<f64> {
     let t0 = forward(scale, r0)?;
     let t1 = forward(scale, r1)?;
     Some(inverse(scale, t0 + frac * (t1 - t0)))
@@ -266,7 +269,7 @@ fn axis_from_frac(scale: AxisScale, (r0, r1): (f64, f64), frac: f64) -> Option<f
 /// transformed space — the derivation that guarantees `anchor` keeps the
 /// same fraction before and after (hence the same pixel) is at the top of the module.
 fn zoom_range(
-    scale: AxisScale,
+    scale: AxisTransform,
     (r0, r1): (f64, f64),
     anchor: f64,
     factor: f64,
@@ -276,6 +279,8 @@ fn zoom_range(
     let ta = forward(scale, anchor)?;
     let n0 = ta + (t0 - ta) * factor;
     let n1 = ta + (t1 - ta) * factor;
+    // Zoom stops at the edge of the domain (the pole, 0 and 1): #656.
+    let (n0, n1) = confine(scale, (t0, t1), (n0, n1), false);
     Some((inverse(scale, n0), inverse(scale, n1)))
 }
 
@@ -283,11 +288,12 @@ fn zoom_range(
 /// transformed space. `frac > 0` moves the framing toward the top of
 /// the axis (hence, in pixels, makes the content appear to move down);
 /// [`PanelTransform::pan`] chooses the sign of `frac` for each axis.
-fn pan_range(scale: AxisScale, (r0, r1): (f64, f64), frac: f64) -> Option<(f64, f64)> {
+fn pan_range(scale: AxisTransform, (r0, r1): (f64, f64), frac: f64) -> Option<(f64, f64)> {
     let t0 = forward(scale, r0)?;
     let t1 = forward(scale, r1)?;
     let shift = frac * (t1 - t0);
-    Some((inverse(scale, t0 - shift), inverse(scale, t1 - shift)))
+    let (n0, n1) = confine(scale, (t0, t1), (t0 - shift, t1 - shift), true);
+    Some((inverse(scale, n0), inverse(scale, n1)))
 }
 
 /// The point of an already projected curve closest to the cursor, in pixels.
@@ -325,7 +331,7 @@ pub fn nearest_on_curve(
 /// preview (#261).
 pub fn fit_range(
     values: &[f64],
-    scale: AxisScale,
+    scale: impl Into<AxisTransform>,
     role: AxisRole,
     margins: AutoMargins,
 ) -> (f64, f64) {
@@ -334,13 +340,21 @@ pub fn fit_range(
 
 fn fit_range_inverted(
     values: &[f64],
-    scale: AxisScale,
+    scale: impl Into<AxisTransform>,
     role: AxisRole,
     margins: AutoMargins,
     inverted: bool,
 ) -> (f64, f64) {
+    let scale = scale.into();
+    let images: Vec<f64> = values
+        .iter()
+        .filter_map(|&value| forward(scale, value))
+        .collect();
+    // A reciprocal axis frames one side of its pole (the positive one when
+    // there is data on it).
+    let side = Side::of(scale, images.iter().copied().fold(f64::INFINITY, f64::min));
     let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
-    for t in values.iter().filter_map(|&value| forward(scale, value)) {
+    for t in images.into_iter().filter(|&t| side.holds(t)) {
         low = low.min(t);
         high = high.max(t);
     }
@@ -371,7 +385,13 @@ pub fn axis_frame(
         }
     }
     let mut range = explicit.unwrap_or_else(|| {
-        fit_range_inverted(values, axis.scale, role, margins, axis.inverted || reversed)
+        fit_range_inverted(
+            values,
+            axis.transform(),
+            role,
+            margins,
+            axis.inverted || reversed,
+        )
     });
     if axis.inverted || reversed {
         range = (range.1, range.0);
@@ -505,8 +525,8 @@ pub fn nearest_point(
         }
         let prepared = series::prepare(
             resolved_series,
-            spec_panel.bottom.scale,
-            spec_panel.left.scale,
+            spec_panel.bottom.transform(),
+            spec_panel.left.transform(),
         );
         if prepared.broken || prepared.unknown_type {
             continue;
@@ -521,8 +541,8 @@ pub fn nearest_point(
             .iter()
             .map(|&(x, y)| {
                 (
-                    inverse(spec_panel.bottom.scale, x),
-                    inverse(spec_panel.left.scale, y),
+                    inverse(spec_panel.bottom.transform(), x),
+                    inverse(spec_panel.left.transform(), y),
                 )
             })
             .collect();
@@ -566,8 +586,8 @@ mod tests {
             size: (100.0, 100.0),
             x_range: (0.0, 100.0),
             y_range: (0.0, 100.0),
-            x_scale: AxisScale::Linear,
-            y_scale: AxisScale::Linear,
+            x_scale: AxisScale::Linear.into(),
+            y_scale: AxisScale::Linear.into(),
         }
     }
 
@@ -637,8 +657,8 @@ mod tests {
             size: (100.0, 100.0),
             x_range: (1.0, 1_000.0),
             y_range: (0.0, 100.0),
-            x_scale: AxisScale::Log,
-            y_scale: AxisScale::Linear,
+            x_scale: AxisScale::Log.into(),
+            y_scale: AxisScale::Linear.into(),
         };
         // The middle of the panel, in x, is the geometric mean of 1..1000,
         // about 31.6 — not 500.5 as in linear.
@@ -764,8 +784,8 @@ mod tests {
             size: (300.0, 400.0),
             x_range: (1.0, 1000.0),
             y_range: (10.0, 10_000.0),
-            x_scale: AxisScale::Log,
-            y_scale: AxisScale::Log,
+            x_scale: AxisScale::Log.into(),
+            y_scale: AxisScale::Log.into(),
         };
         for (index, (&x, &y)) in columns[0].iter().zip(&columns[1]).enumerate() {
             let cursor = transform.data_to_pixel(x, y).unwrap();
