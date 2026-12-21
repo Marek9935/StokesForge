@@ -7,7 +7,9 @@
 # stamps the tested commit (`<git common dir>/aidevdesk/tested/<sha>`); this script writes no stamp.
 #
 # It first runs `cargo fmt --all -- --check` and scripts/french-guard.py (the CI job `fmt`), then checks
-# that the license supplements still match Cargo.lock (the CI job `licenses`, #589).
+# that the license supplements still match Cargo.lock (the CI job `licenses`, #589). On a full run on a
+# Linux host it then runs scripts/windows-check.sh (#659): clippy for the Windows target, so code that only
+# builds or lints cleanly on Unix fails here rather than in the CI job `test-windows` after the merge.
 #
 # SHORT RUN (#619). When every file changed since a commit AIDevDesk stamped as tested (any ancestor
 # of HEAD) is documentation, only the checks that read documentation run: fmt, French guard, license
@@ -82,6 +84,11 @@ if [ -z "${SF_FULL:-}" ] && [ -n "$start_head" ] && [ -d "$stamps_dir" ]; then
         base="$st"
         break
     done
+fi
+
+# #659: the Windows check, on a full run from Linux (on Windows the tests themselves build natively).
+if [ "$short" = 0 ] && [ "$(uname -s)" = Linux ]; then
+    scripts/windows-check.sh
 fi
 
 if [ "$short" = 1 ]; then

@@ -857,11 +857,24 @@ RAM, and a build of the workspace weighs more than 10 GB there.
 
 **Reproducing a Windows compile error at home.** The Windows jobs do not run on
 `feature/**`, so code that only compiles on Unix reaches `main` before anything
-sees it. It happened once, so no local check was added; decided on 2026-12-11
-to add one to `scripts/test-all.sh` only if it recurs (**add a line here each time**):
+sees it. Decided on 2026-12-11 to add a local check only if it recurred; it did
+(**add a line here each time**):
 
 - #613 (2026-12-10): a test helper of #577 used `std::os::unix` without
   `#[cfg(unix)]`; `test-windows` went red after the merge.
+- #659 (2026-12-21): `unused_mut` in `spawn_tied` and Unix-only imports in
+  `python_path.rs`, seen by clippy on the Windows VM; CI ran clippy on Linux only.
+
+Since #659 (decision form 659-2) `scripts/test-all.sh` runs
+`scripts/windows-check.sh` on every full run on Linux: clippy of the whole
+workspace for `x86_64-pc-windows-gnu`, `-D warnings`, with the stubs below, so
+the merge waits for it like any test. It fails with the `rustup target add`
+command when the target is missing. Measured on 2026-12-21: 1 min 45 the first
+time in a worktree, then seconds; 1.5 GB in `target/x86_64-pc-windows-gnu`. It
+does not see the `cfg(windows)` branch of a build script (`stokesforge-app/build.rs`
+runs for the host): the real runner still does. A red `test-windows` after the
+merge stays possible for what only runs there; an AIDevDesk module that opens an
+issue after three red runs in a row is requested in askrzypczak/aidevdesk#7.
 
 The errors show on Linux with a type check for the Windows target. It does not
 link, so a stub that writes empty files can stand for the missing C compiler
