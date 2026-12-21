@@ -575,6 +575,59 @@ fn witness_the_bare_svgbackend_also_moves_the_realistic_graph() {
     assert_ne!(frame_of(&with), frame_of(&without));
 }
 
+/// #656 (invariant 5): the Ln and Log2 axes, with their own ticks (powers of
+/// e and of 2), are the same on screen and in the SVG; the panel keeps the
+/// positions of Log10 and only the labels change.
+#[test]
+fn the_agreement_holds_on_ln_and_log2_axes() {
+    let fixture = realistic();
+    let (_, log10) = render_egui(fixture.project.tree(), &fixture.spec, LARGE);
+    let log10_panel = log10
+        .panels
+        .iter()
+        .find(|panel| panel.y_scale == AxisScale::Log)
+        .expect("the logarithmic panel")
+        .y_range;
+    for (scale, power) in [(AxisScale::Ln, "e"), (AxisScale::Log2, "2")] {
+        let mut spec = fixture.spec.clone();
+        let index = (0..spec.panels.len())
+            .find(|&i| {
+                spec.panels
+                    .get(i)
+                    .is_some_and(|p| p.left.scale == AxisScale::Log)
+            })
+            .expect("the logarithmic panel");
+        spec.panels.get_mut(index).unwrap().left.scale = scale;
+        let (primitives, drawn) = agree(
+            fixture.project.tree(),
+            &spec,
+            LARGE,
+            &format!("realistic graph with {scale:?}"),
+        );
+        let panel = drawn
+            .panels
+            .iter()
+            .find(|panel| panel.y_scale == scale)
+            .expect("the panel keeps its scale");
+        assert!(panel.y_range.0 > 0.0, "{:?}", panel.y_range);
+        assert_ne!(
+            panel.y_range, log10_panel,
+            "{scale:?} snaps to its own unit"
+        );
+        // The ticks are the powers of the base, in both backends (`agree`
+        // compared the texts): `e⁰`, `e¹`… or 1, 2, 4, 8…
+        let has_power = primitives.iter().any(|p| match p {
+            Primitive::Text(text) if power == "e" => text.starts_with('e') && text.len() > 1,
+            Primitive::Text(text) => matches!(text.as_str(), "2" | "4" | "8" | "16"),
+            _ => false,
+        });
+        assert!(
+            has_power,
+            "{scale:?}: tick labels are the powers of {power}"
+        );
+    }
+}
+
 /// A feature of R5, and what is needed to unplug it: the name serves the
 /// failure message, the function modifies the realistic graph.
 type Variant = (&'static str, fn(&mut PlotSpec));
