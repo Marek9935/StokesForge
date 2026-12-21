@@ -54,6 +54,7 @@ fn draft(w: &World, data: Vec<f64>) -> CalculationDraft {
             sigma: None,
         }],
         aux: None,
+        references: Vec::new(),
         outputs: vec![OutputDraft {
             series: 0,
             key: "corrected".into(),

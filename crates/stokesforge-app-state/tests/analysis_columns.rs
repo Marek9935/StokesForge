@@ -130,6 +130,7 @@ fn form_of(kind: OperationKind) -> AnalysisForm {
         OperationKind::Reconvolution => Preset::Reconvolution,
         OperationKind::DirectDeconvolution => Preset::DirectDeconvolution,
         OperationKind::Smooth => Preset::SmoothAdjacent,
+        OperationKind::Combination => Preset::Combination,
     };
     AnalysisForm::new(&preset, series)
 }
@@ -151,6 +152,14 @@ fn the_list_has_one_row_per_family_and_locks_the_main_curve() {
     assert_eq!(
         rows(OperationKind::Fit),
         [(Main, true, true), (Residuals, false, false)]
+    );
+    assert_eq!(
+        rows(OperationKind::Combination),
+        [
+            (Main, true, true),
+            (References, false, false),
+            (Residuals, false, false)
+        ]
     );
     assert_eq!(
         rows(OperationKind::Reconvolution),

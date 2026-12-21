@@ -893,6 +893,9 @@ pub(super) fn preview(
         for c in computed.columns.iter().filter(|c| {
             c.series == rank
                 && (c.key == "peak"
+                    || (c.key == "reference"
+                        && form.kind == stokesforge_analysis::ops::OperationKind::Combination
+                        && form.setup.combination.reference_columns)
                     || (c.key == "component"
                         && form.kind == stokesforge_analysis::ops::OperationKind::Reconvolution
                         && form.setup.reconv.component_columns))
@@ -1167,6 +1170,7 @@ fn zones_of(form: &AnalysisForm) -> Vec<(f64, f64)> {
         }
         K::Integrate => s.integrate.ranges.clone(),
         K::Fit => s.fit.range.into_iter().collect(),
+        K::Combination => s.combination.range.into_iter().collect(),
         K::Peaks => s.peaks.range.into_iter().collect(),
         K::Reconvolution => s.reconv.spec.window.into_iter().collect(),
         _ => Vec::new(),

@@ -203,6 +203,7 @@ fn write_file_with_a_damaged_calculation(path: &std::path::Path) {
                 sigma: None,
             }],
             aux: None,
+            references: Vec::new(),
             outputs: vec![OutputDraft {
                 series: 0,
                 key: "corrected".into(),

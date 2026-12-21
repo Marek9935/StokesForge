@@ -1799,6 +1799,7 @@ analysis-output-peak = Pic { $index } de { $column }
 analysis-output-background = Fond de { $column }
 analysis-output-peaks-sum = Somme des pics de { $column }
 analysis-output-component = Exponentielle { $index } de { $column }
+analysis-output-reference = Référence { $index } de { $column }
 analysis-output-deconvolved = { $name } (déconvolué)
 
 ## Analysis — errors of a calculation (#181)
@@ -2715,6 +2716,13 @@ row-plot-needs-x-prime = Donner des valeurs x' pour tracer une ligne
 
 # Lissage (#324)
 analysis-kind-smooth = Lissage
+# Ajustement par combinaison linéaire (#644)
+analysis-kind-combination = Ajustement par combinaison linéaire
+low-r2-count-combination =
+    { $count ->
+        [one] { $count } ajustement par combinaison linéaire
+       *[other] { $count } ajustements par combinaison linéaire
+    }
 analysis-output-smoothed = { $name } (lissé)
 analysis-recent-smooth-adjacent = Moyenne adjacente
 analysis-recent-smooth-savitzky-golay = Savitzky-Golay
@@ -3567,3 +3575,26 @@ themes-name-default = ★ { $name }
 themes-variant-numbered = { $theme } { $number }
 themes-variant-look = Aspect de { $graph }
 themes-delete-variant = Cet aspect appartient à ses graphiques : revenez au thème pour le retirer
+
+# Fenêtre de l'ajustement par combinaison linéaire (#644)
+action-analysis-combination = Ajustement par combinaison linéaire…
+    .hint = Ajuste la courbe par une somme pondérée de courbes de référence mesurées
+analysis-recent-combination = Ajustement par combinaison linéaire
+analysis-issue-needs-references = Choisissez au moins une référence
+analysis-column-references = Références pondérées
+    .hint = Une colonne par référence, multipliée par son poids
+analysis-combination-reference-row = Référence { $index }
+analysis-combination-add = + Ajouter une référence
+    .hint = Ajoute une colonne de référence ; Ctrl+clic sur des colonnes dans Choisir dans un classeur en sélectionne plusieurs, à utiliser d'un coup
+analysis-combination-remove-disabled = Une combinaison linéaire demande au moins une référence
+analysis-combination-non-negative = Poids positifs ou nuls
+    .hint = Garde chaque poids à 0 ou plus ; un poids maintenu à 0 n'a pas d'erreur
+disabled-analysis-reference-limit = Une combinaison linéaire prend au plus { $max } références
+analysis-pick-refused-reference-used = Cette colonne est déjà une référence de ce calcul
+analysis-pick-refused-reference-limit = Une combinaison linéaire prend au plus { $max } références
+analysis-pick-prompt-references = Référence { $index } : cliquez une colonne, Maj+clic ou glissez pour une plage, Ctrl+clic pour en sélectionner plusieurs
+analysis-pick-escape-done = Échap pour terminer
+analysis-pick-use-many = Utiliser ces colonnes
+analysis-pick-selected-count = { $count } colonnes
+analysis-reference-line-numbered = Référence { $index } : { $reference }
+analysis-reference-weight = { $weight } — { $reference }

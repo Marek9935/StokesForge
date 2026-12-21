@@ -231,7 +231,7 @@ fn peaks_on_a_huge_y_find_the_unit_centers_widths_and_errors() {
         range: None,
         residuals: false,
     };
-    let go = |a: f64| run(&op, &[two_peaks(a)], None).unwrap().remove(0);
+    let go = |a: f64| run(&op, &[two_peaks(a)], None, &[]).unwrap().remove(0);
     let (one, big) = (go(1.0), go(1e30));
     for i in [1, 2] {
         for key in ["peak.center", "peak.fwhm"] {
@@ -285,7 +285,7 @@ fn a_reconvolution_on_a_huge_y_finds_the_unit_decay_time() {
             y: y.iter().map(|v| v * a).collect(),
             sigma: None,
         };
-        run(&op, &[input], Some(&aux)).unwrap().remove(0)
+        run(&op, &[input], Some(&aux), &[]).unwrap().remove(0)
     };
     let (one, big) = (go(1.0), go(1e30));
     let (v1, e1) = out_value(&one, "param.tau1", None);

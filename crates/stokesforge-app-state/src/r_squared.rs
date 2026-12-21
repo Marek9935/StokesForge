@@ -166,6 +166,7 @@ pub fn group_line(group: &LowRSquaredGroup) -> String {
             tr!("low-r2-count-direct-deconvolution", count = count)
         }
         OperationKind::Smooth => tr!("low-r2-count-smooth", count = count),
+        OperationKind::Combination => tr!("low-r2-count-combination", count = count),
     }
 }
 
@@ -338,6 +339,7 @@ mod tests {
             },
             series: Vec::new(),
             aux: None,
+            references: Vec::new(),
             outputs: Vec::new(),
             results: series
                 .into_iter()

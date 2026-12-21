@@ -445,6 +445,7 @@ fn calc_draft(w: &World) -> CalculationDraft {
             sigma: None,
         }],
         aux: None,
+        references: Vec::new(),
         outputs: vec![],
         results: vec![],
         auto_recalc: true,

@@ -19,6 +19,7 @@
 
 pub mod baseline;
 pub mod column_values;
+pub mod combination;
 pub mod correct;
 pub mod deconv;
 pub mod error;

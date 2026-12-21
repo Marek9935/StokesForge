@@ -278,7 +278,21 @@ anything, what is missing before a calculation (`Operation::readiness`): a dict
 `ready`, `reason` (`needs_points`, `needs_zone`, `bad_expression`,
 `no_parameter`, `invalid`) and an English `message`; `kind` is `baseline`,
 `integrate` or `fit` with the options of the function of the same name (a `nan`
-= not set yet), the other calculations always being ready.
+= not set yet), the other calculations (`combination` included) always being ready.
+
+`combination(y, references, x=None, reference_x=None, *, non_negative=False,
+fit_range=None, residuals=False, reference_columns=False, sigma=None, ...)`
+(#644, API 0.14) is the Linear Combination Fit: `y` fitted as `w1*S1 + ... + wN*SN`
+on 1 to 8 distinct reference columns (a handle or a list; `reference_x` one X
+handle per reference, `None` allowed, or a single one), no background term. A
+reference is interpolated on the X of `y`; the points outside it are left out
+and counted (`count.out_of_reference`). `non_negative=True` holds every weight at
+0 or above; a weight held at 0 has no entry in `errors`. The values are
+`param.w1` ... `param.wN` (with their errors) and the fit statistics; the columns
+`fit`, plus `residuals` and `reference.1` ... `reference.N` (the weighted references)
+on request. 0 or more than 8 references, an analysed column among the references
+or a reference picked twice raise `InvalidValueError`. Same calculation link as
+the other analyses (the references are read live and recalculated with it).
 
 Submodule of the Analysis menu calculations: `baseline`, `correct`, `smooth`,
 `integrate`, `fit`, `peaks`, `reconvolve`, `deconvolve`. `smooth(y, x=None, *,
@@ -935,7 +949,7 @@ difference with the module actually built, saying which one.
 ### API version (#356)
 
 `pyst.__api_version__` is a string `"MAJOR.MINOR"`, the constant
-`PYST_API_VERSION` of `stokesforge-script/src/host/ops/surface.rs` (currently `"0.13"`).
+`PYST_API_VERSION` of `stokesforge-script/src/host/ops/surface.rs` (currently `"0.14"`).
 It is independent of the software version.
 
 - **Alpha, `0.x`**: any change of the list (addition or break) raises the minor
@@ -1039,6 +1053,7 @@ integer): `dir(pyst.Handle)` without the `_` names is empty. `UnknownThemeError`
 
 ```pyst-api module pyst.analysis
 function baseline(y, x=None, *, method='anchors', points=None, zones=None, degree=1, interpolation='segments', op='subtract', keep_baseline=False, keep_results=False, auto_recalc=True, replace_original=False)
+function combination(y, references, x=None, reference_x=None, *, non_negative=False, fit_range=None, residuals=False, reference_columns=False, sigma=None, keep_results=False, auto_recalc=True)
 function correct(y, reference, x=None, reference_x=None, *, op='divide', keep_results=False, auto_recalc=True, replace_original=False)
 function deconvolve(y, response, x=None, response_x=None, *, method='richardson-lucy', iterations=50, noise=None, shift=0.0, keep_results=False, auto_recalc=False)
 function fit(y, x=None, *, model='linear', degree=3, initial=None, bounds=None, fixed=None, shared=None, fit_range=None, residuals=False, sigma=None, keep_results=False, auto_recalc=True)
@@ -1397,6 +1412,7 @@ fit
 peaks
 reconvolve
 deconvolve
+combination
 ```
 
 ```pyst-api enum readiness_reason

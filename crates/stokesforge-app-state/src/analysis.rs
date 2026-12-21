@@ -34,7 +34,9 @@ use stokesforge_analysis::deconv::{DirectMethod, ReconvBackground, ReconvSpec};
 use stokesforge_analysis::fit::{FitSpec, ParamSetting};
 use stokesforge_analysis::integrate::{IntegrateSpec, Under};
 use stokesforge_analysis::model::Model;
-use stokesforge_analysis::ops::{AutoDetect, Operation, OperationKind, Readiness, HEAVY_BATCH};
+use stokesforge_analysis::ops::{
+    AutoDetect, Operation, OperationKind, Readiness, HEAVY_BATCH, MAX_REFERENCES,
+};
 use stokesforge_analysis::peaks::{PeakBackground, PeakSeed, PeakShape, PeaksSpec};
 use stokesforge_analysis::series::Series;
 use stokesforge_analysis::smooth::{self, SmoothMethod, SmoothSpec, SmoothWindow};
@@ -77,6 +79,8 @@ pub enum Preset {
     Peaks,
     /// Reconvolution by an instrument response.
     Reconvolution,
+    /// Fit as a weighted sum of reference columns (#644).
+    Combination,
     /// Direct deconvolution.
     DirectDeconvolution,
     /// Smoothing by adjacent averaging (#324).
@@ -100,6 +104,7 @@ impl Preset {
             Preset::Fit(_) => OperationKind::Fit,
             Preset::Peaks => OperationKind::Peaks,
             Preset::Reconvolution => OperationKind::Reconvolution,
+            Preset::Combination => OperationKind::Combination,
             Preset::DirectDeconvolution => OperationKind::DirectDeconvolution,
             Preset::SmoothAdjacent | Preset::SmoothSavitzkyGolay | Preset::SmoothMedian => {
                 OperationKind::Smooth
@@ -141,7 +146,7 @@ pub enum Category {
     DataManipulation,
     /// Fit by a model.
     Fitting,
-    /// Peak decomposition, reconvolution, direct deconvolution.
+    /// Peak decomposition, reconvolution, direct deconvolution, linear combination.
     PeaksAndDeconvolution,
     /// Integral.
     Integrate,
@@ -165,6 +170,7 @@ impl Category {
             OperationKind::Fit => Category::Fitting,
             OperationKind::Peaks
             | OperationKind::Reconvolution
+            | OperationKind::Combination
             | OperationKind::DirectDeconvolution => Category::PeaksAndDeconvolution,
             OperationKind::Integrate => Category::Integrate,
         }
@@ -183,6 +189,7 @@ impl Category {
                 OperationKind::Peaks,
                 OperationKind::Reconvolution,
                 OperationKind::DirectDeconvolution,
+                OperationKind::Combination,
             ],
             Category::Integrate => &[OperationKind::Integrate],
         }
@@ -485,6 +492,21 @@ impl ReconvSetup {
     }
 }
 
+/// Settings of a linear combination fit (#644). The reference columns are not
+/// here: they are rows of the form ([`AnalysisForm::references`]).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CombinationSetup {
+    /// Every weight held at 0 or above.
+    pub non_negative: bool,
+    /// Fitted X range; `None`: the whole series.
+    pub range: Option<(f64, f64)>,
+    pub residuals: bool,
+    /// One column per weighted reference; off by default.
+    pub reference_columns: bool,
+    /// Weight by the error column of each series (`1/σ`), as the fit does.
+    pub weighted: bool,
+}
+
 /// The direct deconvolution algorithm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DirectAlgorithm {
@@ -588,6 +610,7 @@ pub struct Setup {
     pub fit: FitSetup,
     pub peaks: PeaksSetup,
     pub reconv: ReconvSetup,
+    pub combination: CombinationSetup,
     pub direct: DirectSetup,
     pub smooth: SmoothSetup,
 }
@@ -603,6 +626,7 @@ impl Default for Setup {
             fit,
             peaks: PeaksSetup::default(),
             reconv: ReconvSetup::default(),
+            combination: CombinationSetup::default(),
             direct: DirectSetup::default(),
             smooth: SmoothSetup::default(),
         }
@@ -628,6 +652,9 @@ pub enum Issue {
     NeedsReference,
     /// A deconvolution awaits an instrument response.
     NeedsResponse,
+    /// A linear combination awaits its references: no row filled (#644). An empty
+    /// row among filled ones is left out at Create (trial 644-2).
+    NeedsReferences,
     /// Not enough points placed.
     NeedsPoints { needed: usize, have: usize },
     /// At least one background zone.
@@ -649,6 +676,9 @@ pub struct AnalysisForm {
     pub series: Vec<SeriesRef>,
     /// Reference of a correction, instrument response of a deconvolution.
     pub aux: Option<AuxRef>,
+    /// The reference rows of a linear combination (#644): 1 to
+    /// [`MAX_REFERENCES`], a row being empty until its column is chosen.
+    pub references: Vec<Option<AuxRef>>,
     /// Automatic recalculation (M9 b).
     pub auto_recalc: bool,
     /// The user touched the checkbox: a change of family no longer resets it to the
@@ -692,6 +722,8 @@ pub enum OutputRowId {
     Normalized,
     /// One column per peak.
     Peaks,
+    /// One column per weighted reference of a linear combination (#644).
+    References,
     /// The background of the peaks or of the reconvolution.
     Background,
     PeaksSum,
@@ -718,8 +750,8 @@ pub enum InputKind {
     Source,
     /// The error (±) column of a weighted series.
     Error,
-    /// The reference of a correction or the response (IRF) of a deconvolution,
-    /// copied with its own X.
+    /// The reference of a correction, the response (IRF) of a deconvolution or
+    /// a reference of a linear combination, copied with its own X.
     Reference,
 }
 
@@ -752,6 +784,7 @@ impl AnalysisForm {
             setup,
             series,
             aux: None,
+            references: vec![None],
             auto_recalc: true,
             auto_recalc_chosen: false,
             low_r2_dialog: true,
@@ -770,6 +803,7 @@ impl AnalysisForm {
         // the user can untick it, and `from_calculation` restores the stored
         // choice when editing.
         form.setup.fit.weighted = form.series.iter().any(|s| s.sigma.is_some());
+        form.setup.combination.weighted = form.setup.fit.weighted;
         form.apply_default_auto();
         form.tool = form.natural_tool();
         form
@@ -782,6 +816,7 @@ impl AnalysisForm {
         self.kind == other.kind
             && self.current == other.current
             && self.aux == other.aux
+            && self.references == other.references
             && self.series == other.series
             && self.setup == other.setup
     }
@@ -791,6 +826,7 @@ impl AnalysisForm {
     pub fn same_values(&self, other: &Self) -> bool {
         self.kind == other.kind
             && self.aux == other.aux
+            && self.references == other.references
             && self.series == other.series
             && self.setup == other.setup
     }
@@ -806,6 +842,10 @@ impl AnalysisForm {
         form.setup.load(&calc.operation);
         // Weighting is not in the operation: it is read from the series.
         form.setup.fit.weighted = calc.series.iter().any(|s| s.sigma.is_some());
+        form.setup.combination.weighted = form.setup.fit.weighted;
+        if !calc.references.is_empty() {
+            form.references = calc.references.iter().cloned().map(Some).collect();
+        }
         let has = |key: &str| calc.outputs.iter().any(|o| o.key == key);
         // The boxes the operation does not hold come from the outputs that
         // exist (#631). A decomposition without background has no such column:
@@ -816,6 +856,7 @@ impl AnalysisForm {
         form.setup.peaks.sum_column = has("peaks_sum");
         form.setup.reconv.component_columns = has("component");
         form.setup.reconv.background_column = has("background");
+        form.setup.combination.reference_columns = has("reference");
         form
     }
 
@@ -854,6 +895,60 @@ impl AnalysisForm {
         )
     }
 
+    /// This family reads reference columns, one per row of
+    /// [`Self::references`] (#644).
+    pub fn needs_references(&self) -> bool {
+        self.kind == OperationKind::Combination
+    }
+
+    /// The references the calculation reads, in row order; empty for a family
+    /// without references. An empty row is left out: it is dropped at Create
+    /// rather than blocking it (#644, trial 644-2).
+    pub fn reference_refs(&self) -> Vec<AuxRef> {
+        if self.needs_references() {
+            self.references.iter().flatten().cloned().collect()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Is `column` already the reference of a row (other than `except`)?
+    pub fn reference_in_use(&self, column: NodeId, except: Option<usize>) -> bool {
+        self.references
+            .iter()
+            .enumerate()
+            .any(|(i, r)| Some(i) != except && r.as_ref().is_some_and(|r| r.y == column))
+    }
+
+    /// Why a reference row cannot be added, `None` when it can (the "+ Add
+    /// Reference" button greys out with this reason).
+    pub fn add_reference_disabled(&self) -> Option<String> {
+        (self.references.len() >= MAX_REFERENCES).then(|| {
+            tr!(
+                "disabled-analysis-reference-limit",
+                max = i64::try_from(MAX_REFERENCES).unwrap_or(i64::MAX)
+            )
+        })
+    }
+
+    /// Adds an empty row; returns its index, `None` at the cap.
+    pub fn add_reference_row(&mut self) -> Option<usize> {
+        if self.references.len() >= MAX_REFERENCES {
+            return None;
+        }
+        self.references.push(None);
+        Some(self.references.len() - 1)
+    }
+
+    /// Removes a row; the last row is never removed (the form always shows one).
+    pub fn remove_reference_row(&mut self, row: usize) -> bool {
+        if self.references.len() <= 1 || row >= self.references.len() {
+            return false;
+        }
+        self.references.remove(row);
+        true
+    }
+
     /// The fit links parameters across series: the preview computes them all.
     pub fn is_global(&self) -> bool {
         self.kind == OperationKind::Fit && self.setup.fit.is_global() && self.series.len() > 1
@@ -878,6 +973,9 @@ impl AnalysisForm {
             } else {
                 Issue::NeedsResponse
             });
+        }
+        if self.needs_references() && self.references.iter().all(Option::is_none) {
+            issues.push(Issue::NeedsReferences);
         }
         issues.extend(self.setup_issues());
         issues
@@ -995,6 +1093,11 @@ impl AnalysisForm {
             OperationKind::Smooth => Operation::Smooth {
                 spec: s.smooth.spec(),
             },
+            OperationKind::Combination => Operation::Combination {
+                non_negative: s.combination.non_negative,
+                range: s.combination.range,
+                residuals: s.combination.residuals || for_preview,
+            },
             OperationKind::DirectDeconvolution => {
                 let d = &s.direct;
                 Operation::DirectDeconvolution {
@@ -1018,7 +1121,11 @@ impl AnalysisForm {
     /// The series as the computation reads them: the error column counts only for
     /// a weighted fit.
     pub fn effective_series(&self) -> Vec<SeriesRef> {
-        let weighted = self.kind == OperationKind::Fit && self.setup.fit.weighted;
+        let weighted = match self.kind {
+            OperationKind::Fit => self.setup.fit.weighted,
+            OperationKind::Combination => self.setup.combination.weighted,
+            _ => false,
+        };
         self.series
             .iter()
             .map(|s| SeriesRef {
@@ -1047,7 +1154,13 @@ impl AnalysisForm {
         }
         let op = self.operation_for(true).ok_or(Issue::NoSeries)?;
         let series = self.preview_series();
-        run(tree, &op, &series, self.aux.as_ref())
+        run(
+            tree,
+            &op,
+            &series,
+            self.aux.as_ref(),
+            &self.reference_refs(),
+        )
     }
 
     /// The rank, in `preview`, of the shown series.
@@ -1113,6 +1226,7 @@ impl AnalysisForm {
             sum_column: s.peaks.sum_column,
             components: s.reconv.component_columns,
             reconv_background: s.reconv.background_column,
+            reference_columns: s.combination.reference_columns,
         }
     }
 
@@ -1124,6 +1238,7 @@ impl AnalysisForm {
         s.peaks.sum_column = choice.sum_column;
         s.reconv.component_columns = choice.components;
         s.reconv.background_column = choice.reconv_background;
+        s.combination.reference_columns = choice.reference_columns;
     }
 
     /// The **Columns** list (#631): one row per family of output column the
@@ -1229,6 +1344,16 @@ impl AnalysisForm {
                 rows
             }
             OperationKind::Smooth => vec![main("smoothed", tr!("analysis-column-smoothed"))],
+            OperationKind::Combination => vec![
+                main("fit", tr!("analysis-column-fit")),
+                row(
+                    OutputRowId::References,
+                    "reference",
+                    tr!("analysis-column-references"),
+                    s.combination.reference_columns,
+                ),
+                residuals(s.combination.residuals),
+            ],
             OperationKind::DirectDeconvolution => {
                 vec![main("deconvolved", tr!("analysis-column-deconvolved"))]
             }
@@ -1247,6 +1372,8 @@ impl AnalysisForm {
             (OutputRowId::Residuals, OperationKind::Fit) => s.fit.residuals = on,
             (OutputRowId::Residuals, OperationKind::Peaks) => s.peaks.residuals = on,
             (OutputRowId::Residuals, OperationKind::Reconvolution) => s.reconv.residuals = on,
+            (OutputRowId::Residuals, OperationKind::Combination) => s.combination.residuals = on,
+            (OutputRowId::References, _) => s.combination.reference_columns = on,
             (OutputRowId::Residuals, _) => {}
             (OutputRowId::Peaks, _) => s.peaks.peak_columns = on,
             (OutputRowId::PeaksSum, _) => s.peaks.sum_column = on,
@@ -1276,6 +1403,9 @@ impl AnalysisForm {
         };
         if let Some(aux) = self.aux.as_ref().filter(|_| self.needs_aux()) {
             push(aux.y, InputKind::Reference);
+        }
+        for reference in self.reference_refs() {
+            push(reference.y, InputKind::Reference);
         }
         for series in self.effective_series() {
             push(series.y, InputKind::Source);
@@ -1321,6 +1451,16 @@ impl AnalysisForm {
             }
             push(aux.y);
         }
+        for reference in self
+            .reference_refs()
+            .iter()
+            .filter(|r| self.copy_inputs.contains(&r.y))
+        {
+            if let Some(x) = reference.x {
+                push(x);
+            }
+            push(reference.y);
+        }
         out
     }
 
@@ -1335,7 +1475,8 @@ impl AnalysisForm {
         }
         let operation = self.operation().ok_or(Issue::NoSeries)?;
         let series = self.effective_series();
-        let computed = run(tree, &operation, &series, self.aux.as_ref())?;
+        let references = self.reference_refs();
+        let computed = run(tree, &operation, &series, self.aux.as_ref(), &references)?;
         // The helper columns follow the operation; the other boxes of the Columns
         // list live in the form (the list is the core's).
         let peak_outputs = self.output_choice();
@@ -1373,6 +1514,7 @@ impl AnalysisForm {
             operation,
             series,
             aux: self.aux.clone(),
+            references,
             outputs,
             results: computed.results,
             auto_recalc: self.auto_recalc,
@@ -1387,8 +1529,9 @@ fn run(
     op: &Operation,
     series: &[SeriesRef],
     aux: Option<&AuxRef>,
+    references: &[AuxRef],
 ) -> Result<Computed, Issue> {
-    compute(tree, op, series, aux).map_err(|e| match e {
+    compute(tree, op, series, aux, references).map_err(|e| match e {
         ComputeError::MissingInput(_) => Issue::MissingColumn,
         ComputeError::Analysis(e) => Issue::Failed(e),
     })
@@ -1459,6 +1602,11 @@ pub fn output_name_text_in(loader: &FluentLanguageLoader, name: &OutputName) -> 
             index = i64::try_from(*index).unwrap_or(i64::MAX),
             column = column.as_str()
         ),
+        OutputName::Reference { index, column } => tr!(
+            "analysis-output-reference",
+            index = i64::try_from(*index).unwrap_or(i64::MAX),
+            column = column.as_str()
+        ),
         OutputName::Deconvolved { name } => {
             tr!("analysis-output-deconvolved", name = name.as_str())
         }
@@ -1506,6 +1654,7 @@ pub fn kind_title(kind: OperationKind) -> String {
         OperationKind::Reconvolution => tr!("analysis-kind-reconvolution"),
         OperationKind::DirectDeconvolution => tr!("analysis-kind-direct-deconvolution"),
         OperationKind::Smooth => tr!("analysis-kind-smooth"),
+        OperationKind::Combination => tr!("analysis-kind-combination"),
     }
 }
 
@@ -1542,6 +1691,15 @@ pub fn reference_label(tree: &Tree, aux: &AuxRef, series: &[SeriesRef]) -> Strin
     }
 }
 
+/// The label of each reference of a linear combination, in row order: what the
+/// Results say after "w1", "w2"… (#644).
+pub fn reference_names(tree: &Tree, references: &[AuxRef], series: &[SeriesRef]) -> Vec<String> {
+    references
+        .iter()
+        .map(|r| reference_label(tree, r, series))
+        .collect()
+}
+
 /// The folder part of a canonical column path: what precedes `/[Book]`.
 fn folders_of(path: &str) -> &str {
     path.find("/[").map_or("", |i| &path[..i])
@@ -1575,6 +1733,7 @@ pub fn preset_of(op: &Operation) -> Preset {
             SmoothMethod::SavitzkyGolay { .. } => Preset::SmoothSavitzkyGolay,
             SmoothMethod::Median => Preset::SmoothMedian,
         },
+        Operation::Combination { .. } => Preset::Combination,
     }
 }
 
@@ -1619,6 +1778,15 @@ impl Setup {
                 }
             }
             Operation::Correct { op } => self.correct = *op,
+            Operation::Combination {
+                non_negative,
+                range,
+                residuals,
+            } => {
+                self.combination.non_negative = *non_negative;
+                self.combination.range = *range;
+                self.combination.residuals = *residuals;
+            }
             Operation::Smooth { spec } => {
                 let s = &mut self.smooth;
                 match spec.method {
@@ -1718,6 +1886,7 @@ pub fn issue_message(issue: &Issue) -> String {
         Issue::NoSeries => tr!("analysis-issue-no-series"),
         Issue::NeedsReference => tr!("analysis-issue-needs-reference"),
         Issue::NeedsResponse => tr!("analysis-issue-needs-response"),
+        Issue::NeedsReferences => tr!("analysis-issue-needs-references"),
         Issue::NeedsPoints { needed, have } => tr!(
             "analysis-issue-needs-points",
             needed = i64::try_from(*needed).unwrap_or(i64::MAX),
@@ -1761,9 +1930,10 @@ impl AnalysisForm {
             {
                 PreviewTool::Zone
             }
-            OperationKind::Integrate | OperationKind::Fit | OperationKind::Reconvolution => {
-                PreviewTool::Zone
-            }
+            OperationKind::Integrate
+            | OperationKind::Fit
+            | OperationKind::Combination
+            | OperationKind::Reconvolution => PreviewTool::Zone,
             _ => PreviewTool::Points,
         }
     }
@@ -1838,6 +2008,7 @@ impl AnalysisForm {
             }
             OperationKind::Integrate => self.setup.integrate.ranges.push(range),
             OperationKind::Fit => self.setup.fit.range = Some(range),
+            OperationKind::Combination => self.setup.combination.range = Some(range),
             OperationKind::Peaks => self.setup.peaks.range = Some(range),
             OperationKind::Reconvolution => self.setup.reconv.spec.window = Some(range),
             _ => {}
@@ -1909,6 +2080,17 @@ impl AnalysisForm {
                 }
                 hit
             }
+            OperationKind::Combination => {
+                let hit = self
+                    .setup
+                    .combination
+                    .range
+                    .is_some_and(|(a, b)| a <= x && x <= b);
+                if hit {
+                    self.setup.combination.range = None;
+                }
+                hit
+            }
             OperationKind::Reconvolution => {
                 let hit = self
                     .setup
@@ -1935,6 +2117,8 @@ pub enum RangeSet {
     Integrate,
     /// The range of a fit.
     Fit,
+    /// The range of a linear combination fit.
+    Combination,
     /// The range of a peak decomposition.
     Peaks,
     /// The window of a reconvolution.
@@ -2016,6 +2200,10 @@ impl AnalysisForm {
             OperationKind::Fit => {
                 edges(RangeSet::Fit, &s.fit.range.into_iter().collect::<Vec<_>>())
             }
+            OperationKind::Combination => edges(
+                RangeSet::Combination,
+                &s.combination.range.into_iter().collect::<Vec<_>>(),
+            ),
             OperationKind::Peaks => {
                 edges(
                     RangeSet::Peaks,
@@ -2111,6 +2299,13 @@ impl AnalysisForm {
                     .get_mut(i)
                     .is_some_and(|r| edge(r, which, x)),
                 RangeSet::Fit => i == 0 && s.fit.range.as_mut().is_some_and(|r| edge(r, which, x)),
+                RangeSet::Combination => {
+                    i == 0
+                        && s.combination
+                            .range
+                            .as_mut()
+                            .is_some_and(|r| edge(r, which, x))
+                }
                 RangeSet::Peaks => {
                     i == 0 && s.peaks.range.as_mut().is_some_and(|r| edge(r, which, x))
                 }
@@ -2220,6 +2415,10 @@ pub enum AuxRefusal {
     OwnOutput,
     /// A column of the hidden "Analysis Data" workbook.
     AnalysisData,
+    /// Already another reference of the linear combination (#644).
+    ReferenceUsed,
+    /// The linear combination already has [`MAX_REFERENCES`] references (#644).
+    ReferenceLimit,
 }
 
 /// May `column` be the auxiliary column (reference, instrument response) of the
@@ -2279,6 +2478,11 @@ pub fn aux_refusal_text(refusal: AuxRefusal) -> String {
         AuxRefusal::AnalysedSeries => tr!("analysis-pick-refused-series"),
         AuxRefusal::OwnOutput => tr!("analysis-pick-refused-own-output"),
         AuxRefusal::AnalysisData => tr!("analysis-pick-refused-analysis-data"),
+        AuxRefusal::ReferenceUsed => tr!("analysis-pick-refused-reference-used"),
+        AuxRefusal::ReferenceLimit => tr!(
+            "analysis-pick-refused-reference-limit",
+            max = i64::try_from(MAX_REFERENCES).unwrap_or(i64::MAX)
+        ),
     }
 }
 

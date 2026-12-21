@@ -111,6 +111,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Left | À gauche |
 | Legend | Légende |
 | Legend… | Légende… |
+| Linear Combination Fit… | Ajustement par combinaison linéaire… |
 | Low R² | R² faible |
 | Maximize Window | Agrandir la fenêtre |
 | Messages | Messages |

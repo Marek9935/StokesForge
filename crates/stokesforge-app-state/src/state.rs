@@ -955,8 +955,25 @@ pub enum Action {
     /// "Pick in Workbook" (#630): the analysis window steps aside and the
     /// person clicks the auxiliary column in any workbook.
     StartAuxPick,
-    /// A click on a column while picking: it is the selection, if acceptable.
+    /// "Pick in Workbook" on a row of a linear combination (#644): the same
+    /// mode, filling that row.
+    StartReferencePick(usize),
+    /// A plain click on a column while picking: it is the selection alone, if
+    /// acceptable, and the anchor.
     SelectPickColumn(NodeId),
+    /// A Ctrl+click while picking the references of a linear combination
+    /// (#644): the column joins or leaves the selection, in any workbook.
+    TogglePickColumn(NodeId),
+    /// A Shift+click while picking the references of a linear combination
+    /// (#644): the range from the anchor, resolved in the state, to this column.
+    ExtendPickRange(NodeId),
+    /// A drag across the column letters while picking the references of a
+    /// linear combination (#644): the columns from `from` (where the press
+    /// began) to `to` are the selection, confirmed by "Use These Columns".
+    SelectPickRange {
+        from: NodeId,
+        to: NodeId,
+    },
     /// "Use This Column": the selection fills the field, the pick ends.
     ConfirmPick,
     /// A double click on a column letter while picking: that column, at once.
@@ -7610,7 +7627,11 @@ impl AppState {
                 y,
             } => self.move_calculation_handle(calculation, slot, x, y),
             Action::StartAuxPick => self.start_aux_pick(),
+            Action::StartReferencePick(row) => self.start_reference_pick(row),
             Action::SelectPickColumn(node) => self.select_pick_column(node),
+            Action::TogglePickColumn(node) => self.toggle_pick_column(node),
+            Action::ExtendPickRange(node) => self.extend_pick_range(node),
+            Action::SelectPickRange { from, to } => self.select_pick_range(from, to),
             Action::ConfirmPick => self.confirm_pick(),
             Action::PickColumnNow(node) => self.pick_column_now(node),
             Action::CancelPick => self.cancel_pick(),

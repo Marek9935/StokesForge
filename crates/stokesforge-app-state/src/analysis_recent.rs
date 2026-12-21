@@ -116,6 +116,7 @@ impl RecentAnalysis {
             Preset::Peaks => tr!("analysis-recent-peaks"),
             Preset::Reconvolution => tr!("analysis-recent-reconvolution"),
             Preset::DirectDeconvolution => tr!("analysis-recent-direct"),
+            Preset::Combination => tr!("analysis-recent-combination"),
             Preset::SmoothAdjacent => tr!("analysis-recent-smooth-adjacent"),
             Preset::SmoothSavitzkyGolay => tr!("analysis-recent-smooth-savitzky-golay"),
             Preset::SmoothMedian => tr!("analysis-recent-smooth-median"),
@@ -178,6 +179,7 @@ impl RecentAnalysis {
                 "sum_column": self.outputs.sum_column,
                 "components": self.outputs.components,
                 "reconv_background": self.outputs.reconv_background,
+                "reference_columns": self.outputs.reference_columns,
             },
         })
     }
@@ -211,6 +213,7 @@ impl RecentAnalysis {
                     sum_column: flag("sum_column", d.sum_column),
                     components: flag("components", d.components),
                     reconv_background: flag("reconv_background", d.reconv_background),
+                    reference_columns: flag("reference_columns", d.reference_columns),
                 }
             },
         })

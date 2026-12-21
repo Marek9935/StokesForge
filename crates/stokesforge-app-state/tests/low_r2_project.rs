@@ -111,6 +111,7 @@ impl World {
                 operation,
                 series,
                 aux: None,
+                references: Vec::new(),
                 outputs: Vec::new(),
                 results: if keep {
                     r2.iter().map(|r| series_result(*r)).collect()

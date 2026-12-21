@@ -291,6 +291,7 @@ fn a_folder_with_a_calculation_survives_the_transport() {
                 sigma: None,
             }],
             aux: None,
+            references: Vec::new(),
             outputs: vec![OutputDraft {
                 series: 0,
                 key: "corrected".into(),

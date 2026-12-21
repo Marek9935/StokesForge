@@ -272,6 +272,15 @@ impl Operation {
                 .opt("rise_limit", spec.rise_limit)
                 .bool("residuals", *residuals)
                 .done(),
+            Operation::Combination {
+                non_negative,
+                range,
+                residuals,
+            } => W::kind("combination")
+                .bool("non_negative", *non_negative)
+                .put("range", range_tree(*range))
+                .bool("residuals", *residuals)
+                .done(),
             Operation::DirectDeconvolution { method, shift } => {
                 let m = match method {
                     DirectMethod::RichardsonLucy { iterations } => W::kind("richardson_lucy")
@@ -589,6 +598,11 @@ impl Operation {
                     shift: r.num("shift")?,
                 }
             }
+            "combination" => Operation::Combination {
+                non_negative: r.bool("non_negative", false)?,
+                range: r.opt_pair("range")?,
+                residuals: r.bool("residuals", false)?,
+            },
             "smooth" => {
                 let width = r.num("window")?;
                 let window = match r.text("window_unit")? {
@@ -741,6 +755,16 @@ mod tests {
                 shift: 0.0,
             },
         ];
+        v.push(Operation::Combination {
+            non_negative: true,
+            range: Some((1.0, 9.0)),
+            residuals: true,
+        });
+        v.push(Operation::Combination {
+            non_negative: false,
+            range: None,
+            residuals: false,
+        });
         for c in [CorrectOp::Divide, CorrectOp::Multiply, CorrectOp::Subtract] {
             v.push(Operation::Correct { op: c });
         }

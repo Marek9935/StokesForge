@@ -738,13 +738,14 @@ fn correction_command(tree: &Tree, columns: &[NodeId], rank: usize) -> Option<Co
         y,
         sigma: None,
     }];
-    let result = compute(tree, &operation, &series, None).ok()?;
+    let result = compute(tree, &operation, &series, None, &[]).ok()?;
     Some(Command::ReplaceAnalysisData {
         draft: CalculationDraft {
             destination: None,
             operation,
             series,
             aux: None,
+            references: Vec::new(),
             outputs: result
                 .columns
                 .into_iter()
@@ -994,7 +995,30 @@ fn command(step: &Step, tree: &Tree, rank: usize) -> Option<Command> {
             if cx == cy {
                 return None;
             }
-            let (operation, aux) = if correction {
+            let mut references = Vec::new();
+            // One correction in three is a linear combination (#644) of two
+            // other columns instead: same rate of calculations as before.
+            let combination = correction && y % 3 == 0;
+            let (operation, aux) = if combination {
+                let others: Vec<NodeId> = cols
+                    .iter()
+                    .copied()
+                    .filter(|c| *c != cx && *c != cy)
+                    .collect();
+                let two = [pick(&others, x)?, pick(&others, y + 1)?];
+                if two[0] == two[1] {
+                    return None;
+                }
+                references = two.iter().map(|&y| AuxRef { x: None, y }).collect();
+                (
+                    Operation::Combination {
+                        non_negative: x % 2 == 0,
+                        range: None,
+                        residuals: false,
+                    },
+                    None,
+                )
+            } else if correction {
                 (
                     Operation::Correct {
                         op: CorrectOp::Divide,
@@ -1022,13 +1046,14 @@ fn command(step: &Step, tree: &Tree, rank: usize) -> Option<Command> {
                 y: cy,
                 sigma: None,
             }];
-            let computation = compute(tree, &operation, &series, aux.as_ref()).ok()?;
+            let computation = compute(tree, &operation, &series, aux.as_ref(), &references).ok()?;
             Some(Command::AddCalculation {
                 draft: CalculationDraft {
                     destination,
                     operation,
                     series,
                     aux,
+                    references,
                     outputs: computation
                         .columns
                         .iter()

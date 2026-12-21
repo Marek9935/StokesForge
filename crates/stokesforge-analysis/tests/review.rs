@@ -99,7 +99,7 @@ fn an_empty_or_tiny_series_never_panics() {
         for op in every_operation() {
             // Ok or Err, no matter: the session actor has no `catch_unwind`,
             // a panic there is fatal.
-            let _ = run(&op, std::slice::from_ref(&series), Some(&aux));
+            let _ = run(&op, std::slice::from_ref(&series), Some(&aux), &[]);
         }
         let _ = run(
             &Operation::Reconvolution {
@@ -116,6 +116,7 @@ fn an_empty_or_tiny_series_never_panics() {
             },
             std::slice::from_ref(&series),
             Some(&aux),
+            &[],
         );
     }
 }
@@ -124,7 +125,7 @@ fn an_empty_or_tiny_series_never_panics() {
 fn hand_placed_peaks_on_an_emptied_column_are_an_error() {
     let op = every_operation().remove(5);
     assert!(matches!(
-        run(&op, &[input(vec![], vec![])], None),
+        run(&op, &[input(vec![], vec![])], None, &[]),
         Err(AnalysisError::NotEnoughPoints { .. })
     ));
 }
@@ -146,7 +147,8 @@ fn the_fit_does_not_depend_on_the_y_scale() {
             range: None,
             residuals: false,
         };
-        let out = run(&op, &[input(x, y)], None).unwrap_or_else(|e| panic!("scale {scale}: {e}"));
+        let out =
+            run(&op, &[input(x, y)], None, &[]).unwrap_or_else(|e| panic!("scale {scale}: {e}"));
         let tau = value(&out[0], "param.tau");
         assert!((tau - 2.0).abs() < 1e-4, "scale {scale}: τ = {tau}");
     }
@@ -173,7 +175,7 @@ fn an_independent_batch_carries_the_degrees_of_freedom_of_each_curve() {
         range: None,
         residuals: false,
     };
-    let out = run(&op, &curves, None).unwrap();
+    let out = run(&op, &curves, None, &[]).unwrap();
     for o in &out {
         assert_eq!(value(o, "stat.dof"), 18.0, "20 points − 2 parameters");
     }
@@ -191,7 +193,12 @@ fn settings_beyond_the_cap_are_refused_by_run() {
         residuals: false,
     };
     assert!(matches!(
-        run(&poly(1_000_000_000), std::slice::from_ref(&series), None),
+        run(
+            &poly(1_000_000_000),
+            std::slice::from_ref(&series),
+            None,
+            &[]
+        ),
         Err(AnalysisError::InvalidParameter { .. })
     ));
     let aux = AuxInput {
@@ -205,7 +212,7 @@ fn settings_beyond_the_cap_are_refused_by_run() {
     ] {
         let op = Operation::DirectDeconvolution { method, shift: 0.0 };
         assert!(matches!(
-            run(&op, std::slice::from_ref(&series), Some(&aux)),
+            run(&op, std::slice::from_ref(&series), Some(&aux), &[]),
             Err(AnalysisError::InvalidParameter { .. })
         ));
     }

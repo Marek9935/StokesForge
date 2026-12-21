@@ -925,6 +925,7 @@ fn a_stored_fit_with_an_out_of_range_number_reopens_refused() {
                     sigma: None,
                 }],
                 aux: None,
+                references: Vec::new(),
                 outputs: vec![],
                 results: vec![],
                 auto_recalc: false,

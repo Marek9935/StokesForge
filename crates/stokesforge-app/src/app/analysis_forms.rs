@@ -30,6 +30,7 @@ use stokesforge_app_state::analysis::{
     OutputRowId, Preset, SmoothAlgorithm, SmoothUnit,
 };
 use stokesforge_app_state::quantities;
+use stokesforge_app_state::state::Action;
 use stokesforge_app_state::tr;
 
 /// An editable real number, without bounds but **finite** (the building block
@@ -372,16 +373,21 @@ fn pick_request_id() -> egui::Id {
     egui::Id::new("stokesforge_analysis_pick_request")
 }
 
+/// What a "Pick in Workbook" button asked for: the auxiliary column (`None`) or
+/// the reference of a row of a linear combination (`Some(row)`).
+#[derive(Clone, Copy, Default)]
+struct PickRequest(Option<usize>);
+
 /// The button of the auxiliary-column field asks for the pick mode; the window
 /// turns it into [`Action::StartAuxPick`] once its form is no longer borrowed.
-fn request_pick(ctx: &egui::Context) {
-    ctx.data_mut(|data| data.insert_temp(pick_request_id(), true));
+fn request_pick(ctx: &egui::Context, row: Option<usize>) {
+    ctx.data_mut(|data| data.insert_temp(pick_request_id(), PickRequest(row)));
 }
 
-/// Takes the request of [`request_pick`], once.
-pub(super) fn take_pick_request(ctx: &egui::Context) -> bool {
-    ctx.data_mut(|data| data.remove_temp::<bool>(pick_request_id()))
-        .unwrap_or(false)
+/// Takes the request of [`request_pick`], once, as the action it stands for.
+pub(super) fn take_pick_request(ctx: &egui::Context) -> Option<Action> {
+    ctx.data_mut(|data| data.remove_temp::<PickRequest>(pick_request_id()))
+        .map(|PickRequest(row)| row.map_or(Action::StartAuxPick, Action::StartReferencePick))
 }
 
 /// The selector of the auxiliary column (Reference / Response), at the top of
@@ -443,7 +449,7 @@ fn aux_block(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: &
             .on_hover_text(tr!("analysis-pick-button", "hint"))
             .clicked()
         {
-            request_pick(ui.ctx());
+            request_pick(ui.ctx(), None);
         }
     });
     if let Some(aux) = picked {
@@ -451,6 +457,151 @@ fn aux_block(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: &
     }
     if candidates.is_empty() {
         rows.note_dimmed(tr!("analysis-field-no-candidate"));
+    }
+}
+
+/// The reference rows of a linear combination (#644): per row the field of the
+/// auxiliary column (path, drop-down, "Pick in Workbook"), then a remove button;
+/// under them "+ Add Reference", greyed at the cap with its reason. A column
+/// already used by another row, like an analysed series, is refused with its
+/// reason.
+fn references_block(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: &Tree) {
+    let candidates = aux_candidates(tree, &form.series, form.editing);
+    let focus_id = id.with("reference_focus");
+    let mut picked: Vec<(usize, stokesforge_core::AuxRef)> = Vec::new();
+    let mut remove = None;
+    let many = form.references.len() > 1;
+    for row in 0..form.references.len() {
+        let shown = form.references[row]
+            .as_ref()
+            .map(|a| aux_field_text(tree, &form.series, form.editing, a))
+            .unwrap_or_default();
+        let heading = tr!(
+            "analysis-combination-reference-row",
+            index = i64::try_from(row + 1).unwrap_or(i64::MAX)
+        );
+        rows.row(heading, |ui| {
+            let (series, editing) = (form.series.clone(), form.editing);
+            let others: Vec<stokesforge_core::NodeId> = form
+                .references
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| *i != row)
+                .filter_map(|(_, r)| r.as_ref().map(|r| r.y))
+                .collect();
+            let edited = field_state::edit_text_hinted(
+                ui,
+                id.with(("reference_text", row)),
+                (ui.available_width() - 36.0 - PICK_BUTTON_ROOM - 28.0).max(100.0),
+                &shown,
+                &tr!("analysis-field-path-hint"),
+                |text| match aux_by_path(tree, &series, editing, text) {
+                    Ok(aux) if others.contains(&aux.y) => {
+                        field_state::Verdict::Refused(aux_refusal_text(
+                            stokesforge_app_state::analysis::AuxRefusal::ReferenceUsed,
+                        ))
+                    }
+                    Ok(aux) => field_state::Verdict::Valid(aux),
+                    Err(refusal) => field_state::Verdict::Refused(aux_refusal_text(refusal)),
+                },
+            );
+            if let Some(aux) = edited.value {
+                picked.push((row, aux));
+            }
+            if ui.data(|d| d.get_temp::<usize>(focus_id)) == Some(row) {
+                edited.response.request_focus();
+                ui.data_mut(|d| d.remove::<usize>(focus_id));
+            }
+            if !shown.is_empty() && !edited.response.has_focus() {
+                edited.response.on_hover_text(&shown);
+            }
+            egui::ComboBox::from_id_salt(id.with(("reference", row)))
+                .selected_text("")
+                .width(0.0)
+                .show_ui(ui, |ui| {
+                    for (y, label) in candidates.iter().filter(|(y, _)| !others.contains(y)) {
+                        let current = form.references[row].as_ref().is_some_and(|a| a.y == *y);
+                        if ui.selectable_label(current, label).clicked() {
+                            picked.push((row, aux_for(tree, *y)));
+                        }
+                    }
+                });
+            if ui
+                .button(tr!("analysis-pick-button"))
+                .on_hover_text(tr!("analysis-pick-button", "hint"))
+                .clicked()
+            {
+                request_pick(ui.ctx(), Some(row));
+            }
+            ui.add_enabled_ui(many, |ui| {
+                let response = icon_button(
+                    ui,
+                    Icon::Delete,
+                    IconRole::Danger,
+                    tr!("analysis-field-remove"),
+                );
+                if response.clicked() {
+                    remove = Some(row);
+                }
+            })
+            .response
+            .on_disabled_hover_text(tr!("analysis-combination-remove-disabled"));
+        });
+    }
+    for (row, aux) in picked {
+        if let Some(slot) = form.references.get_mut(row) {
+            *slot = Some(aux);
+        }
+    }
+    if let Some(row) = remove {
+        form.remove_reference_row(row);
+    }
+    let disabled = form.add_reference_disabled();
+    let add = rows.field(|ui| {
+        ui.add_enabled(
+            disabled.is_none(),
+            egui::Button::new(tr!("analysis-combination-add")),
+        )
+        .on_hover_text(tr!("analysis-combination-add", "hint"))
+        .on_disabled_hover_text(tr!(
+            "disabled-analysis-reference-limit",
+            max = i64::try_from(stokesforge_analysis::ops::MAX_REFERENCES).unwrap_or(i64::MAX)
+        ))
+        .clicked()
+    });
+    if add {
+        if let Some(row) = form.add_reference_row() {
+            rows.ui().data_mut(|d| d.insert_temp(focus_id, row));
+        }
+    }
+    if candidates.is_empty() {
+        rows.note_dimmed(tr!("analysis-field-no-candidate"));
+    }
+}
+
+/// The settings of a linear combination fit (#644): the references, the sign
+/// of the weights, the fitted range and, when a series has an error column,
+/// its weighting as the fit offers it. No background term: correct the
+/// baseline first.
+fn combination_form(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: &Tree) {
+    references_block(rows, id, form, tree);
+    let has_sigma = form.series.iter().any(|s| s.sigma.is_some());
+    let extent = x_extent(form, tree);
+    let c = &mut form.setup.combination;
+    rows.checkbox(
+        &mut c.non_negative,
+        tr!("analysis-combination-non-negative"),
+        Some(tr!("analysis-combination-non-negative", "hint")),
+    );
+    rows.row(tr!("analysis-field-range"), |ui| {
+        optional_range(ui, id.with("combination-range"), &mut c.range, extent);
+    });
+    if has_sigma {
+        rows.checkbox(
+            &mut c.weighted,
+            tr!("analysis-fit-weighted"),
+            Some(tr!("analysis-fit-weighted", "hint")),
+        );
     }
 }
 
@@ -488,6 +639,7 @@ fn family_block(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree
         OperationKind::Reconvolution => reconv_form(rows, id, form, tree),
         OperationKind::DirectDeconvolution => direct_form(rows, id, form),
         OperationKind::Smooth => smooth_form(rows, id, form),
+        OperationKind::Combination => combination_form(rows, id, form, tree),
     }
 }
 
@@ -1152,6 +1304,7 @@ fn columns_list(rows: &mut Form<'_>, form: &mut AnalysisForm) {
                 let tip = match item.id {
                     OutputRowId::Peaks => Some(tr!("analysis-column-peaks", "hint")),
                     OutputRowId::Exponentials => Some(tr!("analysis-column-exponentials", "hint")),
+                    OutputRowId::References => Some(tr!("analysis-column-references", "hint")),
                     _ => None,
                 };
                 let response = ui.checkbox(&mut on, &item.label);

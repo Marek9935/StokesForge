@@ -222,6 +222,22 @@ fn seed() -> impl Strategy<Value = PeakSeed> {
     })
 }
 
+/// The reference columns of a linear combination: the auxiliary column and
+/// one more, so that the fit has two references (#644).
+fn references(aux: &Option<AuxInput>) -> Vec<AuxInput> {
+    aux.iter()
+        .flat_map(|a| {
+            [
+                a.clone(),
+                AuxInput {
+                    x: a.x.clone(),
+                    y: a.x.clone(),
+                },
+            ]
+        })
+        .collect()
+}
+
 /// One operation of `kind`. The `match` has no wildcard: a new kind must be
 /// given its strategy here before this battery compiles.
 fn operation(kind: OperationKind) -> BoxedStrategy<Operation> {
@@ -361,6 +377,13 @@ fn operation(kind: OperationKind) -> BoxedStrategy<Operation> {
         )
             .prop_map(|(method, shift)| Operation::DirectDeconvolution { method, shift })
             .boxed(),
+        OperationKind::Combination => (any::<bool>(), opt_range(), any::<bool>())
+            .prop_map(|(non_negative, range, residuals)| Operation::Combination {
+                non_negative,
+                range,
+                residuals,
+            })
+            .boxed(),
         OperationKind::Smooth => (
             prop_oneof![
                 Just(SmoothMethod::AdjacentAverage),
@@ -402,7 +425,9 @@ fn sweep_kind(kind: OperationKind) -> Tally {
     );
     common::env_runner(CASES_PER_KIND)
         .run(&hostile, |(op, inputs, aux)| {
-            let hostile_run = catch_unwind(AssertUnwindSafe(|| run(&op, &inputs, aux.as_ref())));
+            let hostile_run = catch_unwind(AssertUnwindSafe(|| {
+                run(&op, &inputs, aux.as_ref(), &references(&aux))
+            }));
             prop_assert!(
                 hostile_run.is_ok(),
                 "run panicked on {}",
@@ -429,7 +454,9 @@ fn sweep_kind(kind: OperationKind) -> Tally {
                     x,
                     y: y.iter().map(|v| v + 1.0).collect(),
                 });
-                let result = catch_unwind(AssertUnwindSafe(|| run(&op, &clean, aux.as_ref())));
+                let result = catch_unwind(AssertUnwindSafe(|| {
+                    run(&op, &clean, aux.as_ref(), &references(&aux))
+                }));
                 prop_assert!(result.is_ok(), "run panicked on a clean curve: {op:?}");
                 t.ready_and_valid_on_clean += 1;
                 if matches!(result, Ok(Ok(_))) {
@@ -479,10 +506,11 @@ fn b24_every_kind_has_its_test() {
             | OperationKind::Peaks
             | OperationKind::Reconvolution
             | OperationKind::DirectDeconvolution
-            | OperationKind::Smooth => {}
+            | OperationKind::Smooth
+            | OperationKind::Combination => {}
         }
     }
-    assert_eq!(OperationKind::ALL.len(), 8);
+    assert_eq!(OperationKind::ALL.len(), 9);
 }
 
 macro_rules! kind_test {
@@ -505,3 +533,4 @@ kind_test!(
     DirectDeconvolution
 );
 kind_test!(b24_smooth_survives_hostile_series, Smooth);
+kind_test!(b24_combination_survives_hostile_series, Combination);

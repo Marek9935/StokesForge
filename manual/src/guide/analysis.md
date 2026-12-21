@@ -25,7 +25,7 @@ The **Analysis** menu groups the methods in four categories.
 |---|---|
 | **Data Manipulation** | **Constant…**, **Linear…**, **Polynomial…**, **Anchor Points…** (baselines), **Reference Correction…**, **Adjacent Averaging…**, **Savitzky-Golay…**, **Rolling Median…** |
 | **Fitting** | **Linear…**, **Polynomial…**, **Exponential…**, **Exponential with Plateau…**, **Two Exponentials…**, **Logarithm…**, **Power…**, **Gaussian…**, **Lorentzian…**, **Custom Model…** |
-| **Peaks and Deconvolution** | **Decompose Peaks…**, **Reconvolution…**, **Direct Deconvolution…** |
+| **Peaks and Deconvolution** | **Decompose Peaks…**, **Reconvolution…**, **Direct Deconvolution…**, **Linear Combination Fit…** |
 | **Integrate…** | Opens the Integrate window directly. |
 
 Below these, **Recalculate Out of Date** refreshes every analysis whose data changed. It is grayed out when everything is up to date.
@@ -48,7 +48,7 @@ The preview updates as you change a setting. Long computations run in the backgr
 
 The **Input** block shows the curve being analysed. When you selected several columns or curves, the window works on a batch. The arrows <img class="icon" src="../images/icons/caret-left.neutral.svg" alt=""> **Previous series** and <img class="icon" src="../images/icons/caret-right.neutral.svg" alt=""> **Next series** move through the batch, and the text **Series 2 of 5** shows where you are. The settings apply to all series of the batch. The preview shows one series at a time.
 
-When the window belongs to a category with several methods, the block **Analysis type** lets you switch between them: **Correction**, **Reference** and **Smoothing** for Data Manipulation, or **Peak Decomposition**, **Reconvolution** and **Direct Deconvolution** for Peaks and Deconvolution. The settings of each method are kept when you switch.
+When the window belongs to a category with several methods, the block **Analysis type** lets you switch between them: **Correction**, **Reference** and **Smoothing** for Data Manipulation, or **Peak Decomposition**, **Reconvolution**, **Direct Deconvolution** and **Linear Combination Fit** for Peaks and Deconvolution. The settings of each method are kept when you switch.
 
 ### Working in the preview
 
@@ -138,6 +138,7 @@ Result columns are inserted in the same sheet, right after the Y column they com
 | Peak decomposition | `<name> (fit)`; optionally residuals, `Peak N of <column>`, `Background of <column>` and `Sum of peaks of <column>` |
 | Reconvolution | `<name> (fit)`; optionally residuals, `Exponential N of <column>` (one per exponential) and `Background of <column>` |
 | Direct deconvolution | `<name> (deconvolved)` |
+| Linear combination fit | `<name> (fit)`; optionally residuals and `Reference N of <column>` (one per reference, multiplied by its weight) |
 
 #### Choosing the columns
 
@@ -186,13 +187,15 @@ The analysis keeps its own copy of the reference values, shown as `copy of <name
 
 ### Picking a column in a workbook
 
-**Pick in Workbook**, beside the **Reference column** field (and the **Instrument response** field of Reconvolution and Direct Deconvolution), hides the analysis window so you can browse the project and choose the column by clicking it.
+**Pick in Workbook**, beside the **Reference column** field (and the **Instrument response** field of Reconvolution and Direct Deconvolution, and each **Reference** row of the Linear Combination Fit), hides the analysis window so you can browse the project and choose the column by clicking it.
 
 - A violet frame appears around the main window and around every detached window. A small hint in the bottom right corner of the main window says what to pick.
 - Browse as usual: double-click a workbook in the Project Manager to open it, switch window or sheet tabs, scroll, move or resize windows. Windows can be docked or detached.
 - Click a column, its letter, a header row or a cell: the whole column is highlighted in violet, like a selected column, and its name appears in the hint. Press **Use This Column** to confirm. A **double-click** anywhere in the column picks it at once.
 - A column that cannot be used does nothing when clicked. Hover over it to read the reason.
-- Press **Esc** (in any window) to cancel. The analysis window comes back unchanged.
+- For the references of a **Linear Combination Fit**, <kbd>Ctrl</kbd>+click (<kbd>Cmd</kbd>+click on macOS) adds a column to your selection, or removes it if it is already selected, in any workbook, so you can take columns from several workbooks. A plain click selects that column alone. Press **Use These Columns** to confirm.
+- For the references of a **Linear Combination Fit**, you can also take a range of columns: <kbd>Shift</kbd>+click from a column you clicked to another one in the same sheet, or drag across the column letters. The columns of the range are highlighted and the hint says how many; press **Use These Columns** to confirm. The first column fills the row you started from and the others are added as new rows, in the order you selected them (column order for a range); a column that cannot be used is left out.
+- Press **Esc** (in any window) to cancel. The analysis window comes back unchanged; nothing is added.
 - While you pick, nothing can be edited: typing, undo, drops, menus that change the project and deleting are refused, and the frame flashes. You can close windows with their cross, as usual. The **Detach** and **Reattach** buttons of the windows are greyed out until the pick ends.
 
 When you confirm or cancel, the windows stay exactly as you left them (opened, closed, moved or maximized), and each workbook keeps the sheet it shows. Only the analysis window comes back.
@@ -378,6 +381,20 @@ Beyond the usual statistics, the window gives **τ (amplitude-weighted)** and **
 | **Wiener** | **Noise ratio**. Leave it empty (`auto`) to estimate it from the spectrum of the signal. The value used is reported as **Noise ratio**. |
 
 Set the **Response shift** if the response and the signal are offset. The output is one column, `<name> (deconvolved)`. The method refuses a signal whose mean is not positive or whose X steps are too uneven.
+
+### Linear combination fit
+
+**Linear Combination Fit** fits a measured curve as a weighted sum of reference curves you measured separately, `w1·S1 + w2·S2 + …`, and finds the weights. It is used, for example, to say how much of each pure component a mixture spectrum holds.
+
+1. Choose **Analysis ▸ Peaks and Deconvolution ▸ Linear Combination Fit…**.
+2. Fill the **Reference 1** row with the column of the first reference: choose it in the list of the workbook, type its path (`[Book2]Sheet1!B`), or use **Pick in Workbook** (see [Picking a column in a workbook](#picking-a-column-in-a-workbook)). Press **+ Add Reference** for another row, which takes the focus; the <img class="icon" src="../images/icons/trash.danger.svg" alt=""> button removes a row. A fit takes 1 to 8 references (one reference fits a single scale factor); **+ Add Reference** is greyed out beyond 8. A row left empty is ignored when you press **Create**.
+3. Check **Non-negative weights** to keep every weight at 0 or above.
+4. Optionally set a **Range** to fit only an X range, and **Weight by the error column** when the series has one.
+5. Press **Create**.
+
+Every reference may have its own X values: it is interpolated on the X of the curve, and the points of the curve outside the range of a reference are left out and counted in **Points outside the reference**. The references are read live: editing one makes the calculation out of date. There is no background term: correct the baseline first. Two identical or proportional references cannot be told apart and are refused, nothing being written.
+
+The results list each weight with the column it belongs to, such as `w2 — Book1 › D`, with its uncertainty (a weight held at 0 by **Non-negative weights** has none), then **R²** and the usual statistics. The output is the fitted curve, `<name> (fit)`. The **Result columns** list also offers **Weighted references** (one column `Reference N of <column>` per reference, multiplied by its weight) and **Residuals**, both unticked by default.
 
 ## Analysing rows
 

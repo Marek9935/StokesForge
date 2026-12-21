@@ -89,7 +89,7 @@ pub fn correct(
 /// Does `x` fall between two kept reference points that surround a hole?
 /// An `x` exactly on a kept point is exact, not bridged; outside the
 /// domain, there is nothing to bridge.
-fn bridges_hole(kept: &[f64], holes: &[f64], x: f64) -> bool {
+pub(crate) fn bridges_hole(kept: &[f64], holes: &[f64], x: f64) -> bool {
     if holes.is_empty() {
         return false;
     }

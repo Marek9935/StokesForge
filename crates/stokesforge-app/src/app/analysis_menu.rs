@@ -307,6 +307,11 @@ pub(super) fn analysis_menu_contents(
                     tr!("action-analysis-direct", "hint"),
                     Preset::DirectDeconvolution,
                 ),
+                (
+                    tr!("action-analysis-combination"),
+                    tr!("action-analysis-combination", "hint"),
+                    Preset::Combination,
+                ),
             ] {
                 open_entry(ui, actions, target, enabled, label, hint, preset);
             }
