@@ -25,7 +25,7 @@ Your first prompt says so and gives that session's id: you are a package orchest
 
 ## Packages that overlap
 
-An overlap is information, never a reason to wait (rule in `aidevdesk-work`): an item whose trial entries are OK merges at once, and the one merging later brings its target into its branch just before its own merge. `aidevdesk status` lists the overlaps; send each package one `SendMessage` naming the other and the common files, so neither is surprised at its merge. Ask the user only when they disagree on a behaviour.
+An overlap (`aidevdesk status` lists the items touching the same files) is information only: no item ever waits for another item's work. The first item whose trial entries are all OK (returned ones settled) runs `aidevdesk merge prepare` at once; while another merge into the same target is prepared, clicked or running, AIDevDesk queues it (first come, first merged) and wakes it with "your turn", then it brings the target into its branch, runs `aidevdesk test` and prepares again, once. Details: `aidevdesk-work`, `aidevdesk-trials` § Merge. Your part: send each package one `SendMessage` naming the other and the common files, never an order to wait; ask the user only when they disagree on a behaviour.
 
 ## After a merge
 
