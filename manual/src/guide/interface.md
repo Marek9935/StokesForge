@@ -24,7 +24,7 @@ The title bar of the application window shows the name of the project. A dot aft
 
 | Menu | Content |
 |---|---|
-| **File** | **New** (**New Project**, **Add Workbook**, **Add Graph**, **Add Folder**, **Add Script Settings**), **Import**, **Open…**, **Save**, **Save As…**, **Language**, **Preferences…**, **Quit** |
+| **File** | **New** (**New Project**, **Add Workbook**, **Add Graph**, **Add Note**, **Add Folder**, **Add Script Settings**), **Import**, **Open…**, **Save**, **Save As…**, **Language**, **Preferences…**, **Quit** |
 | **Edit** | **Undo**, **Redo**, **Select All**, **Selection** |
 | **Workbook** | Commands for the active workbook: sheets, columns, plot, header rows. Shown only when a workbook is in the foreground |
 | **Graph** | Commands for the active graph. Shown only when a graph is in the foreground |
@@ -52,6 +52,7 @@ The toolbars sit under the menu bar. Their content and place are fixed: you cann
 | <img class="icon" src="../images/icons/file-plus.neutral.svg" alt=""> | **New Project** | Creates an empty project in this window |
 | <img class="icon" src="../images/icons/table.workbook.svg" alt=""> | **Add Workbook** | Adds a workbook with X and Y columns |
 | <img class="icon" src="../images/icons/chart-line.graph.svg" alt=""> | **Add Graph** | Adds an empty graph with one plot area |
+| <img class="icon" src="../images/icons/note.note.svg" alt=""> | **Add Note** | Adds an empty note |
 | <img class="icon" src="../images/icons/folder-simple.folder.svg" alt=""> | **Add Folder** | Adds an empty folder, then lets you name it |
 | <img class="icon" src="../images/icons/download-simple.neutral.svg" alt=""> | **Import…** | Reads instrument files into sheets |
 | <img class="icon" src="../images/icons/folder-open.neutral.svg" alt=""> | **Open…** | Opens a project, or an image saved with its data |
