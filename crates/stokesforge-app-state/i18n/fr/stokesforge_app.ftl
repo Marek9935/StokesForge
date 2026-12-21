@@ -1114,6 +1114,14 @@ plot-axes-show-minor-ticks = Afficher les sous-graduations
 plot-axes-minor-tick-count = Sous-graduations
     .auto = Auto
     .hint = Nombre de petits tirets entre deux graduations principales. Vide = Auto.
+plot-axes-reference-section = Lignes de référence
+plot-axes-reference-line = Ligne { $number }
+plot-axes-reference-add =
+    Ajouter une ligne
+    .hint = Trace une ligne à travers le graphique à une valeur de cet axe, à 0 au départ
+plot-axes-reference-remove =
+    Retirer
+    .hint = Retire cette ligne de la liste
 plot-axes-ticks-section = Graduations
 
 plot-axes-tick-length = Grands tirets (px)
@@ -2374,6 +2382,7 @@ disabled-visibility-empty = Rien à afficher ou masquer
 disabled-axis-blocked = Un calque au-dessus dessine déjà cet axe
 disabled-axis-on-overlay = Indisponible sur un calque superposé
 disabled-axis-own-scale-off = Cochez Échelle propre pour donner à ce calque sa propre échelle
+disabled-reference-line-off-scale = Cette valeur n'est pas sur l'échelle de l'axe
 disabled-symbol-every-no-shape = Choisissez d'abord une forme : sans forme, aucun symbole n'est dessiné
 disabled-axis-side-base-x = L'axe X du calque { $layer } est tracé ici. L'axe X de ce calque est dans l'onglet { $tab }
 disabled-axis-side-base-y = L'axe Y du calque { $layer } est tracé ici. L'axe Y de ce calque est dans l'onglet { $tab }
