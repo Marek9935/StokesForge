@@ -209,6 +209,45 @@ fn remove_unused_deletes_only_the_unused_environments_then_prunes() {
     fx.finish();
 }
 
+/// A big file shared by hard link between a kept environment and an unused one
+/// is not given back by removing the unused one: Space shows each environment's
+/// own bytes, Unused and the removal's figure agree.
+/// Witness: the plain folder size shows 3 MB for the unused one and for the
+/// freed line.
+#[test]
+fn a_file_shared_with_a_kept_environment_is_not_counted_as_freed() {
+    let mut fx = fixture();
+    fx.extension("six.py", SIX);
+    let kept = id_of(SIX);
+    let unused = id_of(OTHER);
+    build(&fx.root, &kept, (3 << 20) - 100_000);
+    build(&fx.root, &unused, 10);
+    let root = fx.root.clone();
+    let built = |id: &str| {
+        inventory::environment_dirs(&root, id)
+            .remove(0)
+            .join("big.bin")
+    };
+    std::fs::remove_file(built(&unused)).unwrap();
+    std::fs::hard_link(built(&kept), built(&unused)).unwrap();
+    let tab = fx.look();
+    // The kept one shows only what it alone holds: its big file stays linked
+    // from the other environment.
+    let six = tab.rows.iter().find(|row| row.name == "six.py").unwrap();
+    assert_eq!(six.size, "1 MB");
+    assert_eq!(tab.unused.as_deref(), Some("Unused: 1 environment, 1 MB"));
+
+    fx.state
+        .dispatch(Action::PythonEnvironments(PythonJob::RemoveUnused));
+    fx.settle();
+    assert_eq!(
+        fx.state.python_tab().status.as_deref(),
+        Some("Removed 1 environment, 1 MB freed")
+    );
+    assert!(built(&kept).is_file());
+    fx.finish();
+}
+
 #[test]
 fn an_extension_open_now_keeps_its_environment() {
     let mut fx = fixture();
