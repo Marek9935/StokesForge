@@ -765,6 +765,8 @@ pub(crate) fn reconvolve_operation(
         window: finite_range("window", window)?,
         background,
         rise_limit: rise,
+        subtract_response_floor: false,
+        response_rise_limit: None,
     };
     Ok(Operation::Reconvolution { spec, residuals })
 }
@@ -785,7 +787,12 @@ pub(crate) fn deconvolve_operation(
             )))
         }
     };
-    Ok(Operation::DirectDeconvolution { method, shift })
+    Ok(Operation::DirectDeconvolution {
+        method,
+        shift,
+        subtract_response_floor: false,
+        response_rise_limit: None,
+    })
 }
 
 /// The "linear combination" operation (#644). The references are not part of

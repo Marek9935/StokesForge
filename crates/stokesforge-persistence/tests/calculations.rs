@@ -930,6 +930,8 @@ fn a_stored_reconvolution_keeps_its_parameter_list_as_saved() {
                 window: None,
                 background: ReconvBackground::Fitted,
                 rise_limit: None,
+                subtract_response_floor: false,
+                response_rise_limit: None,
             },
             residuals: false,
         };
@@ -940,5 +942,44 @@ fn a_stored_reconvolution_keeps_its_parameter_list_as_saved() {
         let back = load(&path).unwrap();
         let kept = back.tree().calculations().values().next().unwrap();
         assert_eq!(kept.operation, operation);
+    }
+}
+
+/// #658: the response floor setting of a stored Reconvolution and Direct
+/// Deconvolution comes back from the file, ticked and with its typed limit.
+#[test]
+fn a_stored_response_floor_setting_comes_back() {
+    use stokesforge_analysis::deconv::{DirectMethod, ReconvBackground, ReconvSpec};
+    for subtract in [false, true] {
+        for operation in [
+            Operation::Reconvolution {
+                spec: ReconvSpec {
+                    components: 1,
+                    params: ReconvSpec::default_params(1),
+                    shift_initial: 0.0,
+                    fit_shift: false,
+                    window: None,
+                    background: ReconvBackground::None,
+                    rise_limit: None,
+                    subtract_response_floor: subtract,
+                    response_rise_limit: Some(0.75),
+                },
+                residuals: false,
+            },
+            Operation::DirectDeconvolution {
+                method: DirectMethod::RichardsonLucy { iterations: 5 },
+                shift: 0.0,
+                subtract_response_floor: subtract,
+                response_rise_limit: Some(0.75),
+            },
+        ] {
+            let project = project_with_operation(operation.clone());
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("p.stf");
+            save(&project, &path).unwrap();
+            let back = load(&path).unwrap();
+            let kept = back.tree().calculations().values().next().unwrap();
+            assert_eq!(kept.operation, operation);
+        }
     }
 }

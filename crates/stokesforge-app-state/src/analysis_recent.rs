@@ -629,6 +629,8 @@ mod tests {
                 Operation::DirectDeconvolution {
                     method: DirectMethod::RichardsonLucy { iterations: 5 },
                     shift: bad,
+                    subtract_response_floor: false,
+                    response_rise_limit: None,
                 },
             ] {
                 let back = RecentAnalysis::from_json(&recent(operation.clone()).to_json());

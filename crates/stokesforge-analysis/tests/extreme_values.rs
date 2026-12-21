@@ -490,6 +490,8 @@ fn scene(subject: Subject, e: Exps) -> Scene {
         window: None,
         background: ReconvBackground::Fitted,
         rise_limit: None,
+        subtract_response_floor: false,
+        response_rise_limit: None,
     };
     let op = match subject {
         Subject::BaselineSegments => {
@@ -546,6 +548,8 @@ fn scene(subject: Subject, e: Exps) -> Scene {
         Subject::DirectDeconvolution => Operation::DirectDeconvolution {
             method: DirectMethod::Wiener { noise: Some(0.01) },
             shift: px(0.0),
+            subtract_response_floor: false,
+            response_rise_limit: None,
         },
         Subject::Smooth => Operation::Smooth {
             spec: SmoothSpec {
@@ -1280,6 +1284,8 @@ mod rescale_contracts {
                 window: None,
                 background: ReconvBackground::Fitted,
                 rise_limit: None,
+                subtract_response_floor: false,
+                response_rise_limit: None,
             },
             residuals: false,
         };
@@ -1505,6 +1511,47 @@ mod combination_extremes {
                 );
             }
             assert!((r.r_squared - base.r_squared).abs() < 1e-15);
+        }
+    }
+}
+
+// The floor of the response on a huge response (#658): it is measured in the
+// units the kernel scales by an exact power of two (#575), so a response
+// multiplied by 2^500 gives the very kernel, and the floor, of the unscaled one.
+mod response_floor_on_a_huge_response {
+    use stokesforge_analysis::deconv::{
+        deconvolve_with_floor, response_floor, DirectMethod, ResponseFloor,
+    };
+    use stokesforge_analysis::series::Series;
+
+    #[test]
+    fn a_response_times_two_to_the_1020_gives_the_same_floor_and_kernel() {
+        let x: Vec<f64> = (0..200).map(|i| i as f64 * 0.1).collect();
+        let irf_y: Vec<f64> = x
+            .iter()
+            .map(|t| 0.5 + libm::exp(-(t - 5.0_f64).powi(2) / 0.5))
+            .collect();
+        let huge_y: Vec<f64> = irf_y.iter().map(|v| libm::scalbn(*v, 1020)).collect();
+        let signal_y: Vec<f64> = x.iter().map(|t| 3.0 * libm::exp(-t / 2.0)).collect();
+        let signal = Series::new(x.clone(), signal_y);
+        let plain = Series::new(x.clone(), irf_y);
+        let huge = Series::new(x, huge_y);
+        let (level, points) = response_floor(&plain, None).unwrap();
+        let (big_level, big_points) = response_floor(&huge, None).unwrap();
+        assert_eq!(points, big_points);
+        assert_eq!(libm::scalbn(level, 1020).to_bits(), big_level.to_bits());
+        let floor = ResponseFloor {
+            subtract: true,
+            rise_limit: None,
+        };
+        for method in [
+            DirectMethod::RichardsonLucy { iterations: 10 },
+            DirectMethod::Wiener { noise: Some(1e-3) },
+        ] {
+            let a = deconvolve_with_floor(&signal, &plain, 0.0, method, floor).unwrap();
+            let b = deconvolve_with_floor(&signal, &huge, 0.0, method, floor).unwrap();
+            assert_eq!(a.values, b.values, "{method:?}");
+            assert_eq!(a.response_floor_points, b.response_floor_points);
         }
     }
 }

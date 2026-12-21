@@ -47,6 +47,10 @@ pub struct DeconvWarnings {
     /// Reconvolution with the background read before the rise: no signal point
     /// lies before the rise, the background is 0 (#645).
     pub no_point_before_rise: bool,
+    /// The response floor is to be subtracted but no response point lies
+    /// before its own rise (or the response is flat): nothing was subtracted
+    /// (#658).
+    pub no_response_point_before_rise: bool,
 }
 
 /// Y whose largest finite magnitude is above `2^RESCALE_ABOVE_EXPONENT` or
@@ -353,6 +357,48 @@ pub fn background_before_rise(signal: &Series, rise: Option<f64>) -> Option<(f64
     (n > 0).then(|| (sum / n as f64, n))
 }
 
+/// The constant floor of the instrument response and the number of its points
+/// read (#658): the mean of the response points strictly before its own rise
+/// ([`rise_x`] without shift, or the typed `rise_limit`, in the response's X).
+/// `None` when no point lies before the rise, or the response is flat or empty:
+/// nothing to subtract. The mean is summed on Y scaled by the power of two that
+/// [`kernel`] would apply, so a huge response does not overflow (#575); the
+/// level comes back in the response's own units. Negative levels are kept.
+pub fn response_floor(irf: &Series, rise_limit: Option<f64>) -> Option<(f64, usize)> {
+    let irf = irf.sorted();
+    // A flat response has no rise, even with a typed limit.
+    rise_x(&irf, 0.0, None)?;
+    let rise = rise_x(&irf, 0.0, rise_limit)?;
+    let e = rescale_exponent(&irf.y).filter(|e| *e > 0).unwrap_or(0);
+    let (sum, n) = irf
+        .x
+        .iter()
+        .zip(&irf.y)
+        .filter(|(x, y)| **x < rise && y.is_finite())
+        .fold((0.0, 0usize), |(s, n), (_, &y)| {
+            (s + libm::scalbn(y, -e), n + 1)
+        });
+    (n > 0).then(|| (libm::scalbn(sum / n as f64, e), n))
+}
+
+/// The response with its floor subtracted (#658), in its own units, with the
+/// floor and the points read. Unchanged, `None`, when there is nothing to
+/// subtract. The result of `kernel` clips what goes below 0 and normalizes.
+fn subtract_response_floor(irf: &Series, rise_limit: Option<f64>) -> Option<(Series, f64, usize)> {
+    let (level, points) = response_floor(irf, rise_limit)?;
+    let y = irf.y.iter().map(|v| v - level).collect();
+    Some((Series::new(irf.x.clone(), y), level, points))
+}
+
+/// Setting of the response floor of a direct deconvolution (#658).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ResponseFloor {
+    /// Subtract the floor of the response before using it.
+    pub subtract: bool,
+    /// Hand limit of the response's rise, in its X (`None`: automatic).
+    pub rise_limit: Option<f64>,
+}
+
 fn irf_step_mismatch(irf: &Series, grid: &Grid) -> bool {
     if irf.len() < 2 {
         return false;
@@ -387,20 +433,47 @@ pub struct Deconvolved {
     pub warnings: DeconvWarnings,
     /// Wiener: the `K` used (given or estimated).
     pub noise_ratio: Option<f64>,
+    /// Floor subtracted from the response (#658); 0 when nothing was.
+    pub response_floor: f64,
+    /// Response points read to measure that floor (#658); 0 when none.
+    pub response_floor_points: usize,
 }
 
+/// Direct deconvolution with the response as given (no floor subtracted).
 pub fn deconvolve(
     signal: &Series,
     irf: &Series,
     shift: f64,
     method: DirectMethod,
 ) -> Result<Deconvolved, AnalysisError> {
+    deconvolve_with_floor(signal, irf, shift, method, ResponseFloor::default())
+}
+
+/// Direct deconvolution; `floor` may subtract the constant floor of the
+/// response before it is resampled and normalized (#658).
+pub fn deconvolve_with_floor(
+    signal: &Series,
+    irf: &Series,
+    shift: f64,
+    method: DirectMethod,
+    floor: ResponseFloor,
+) -> Result<Deconvolved, AnalysisError> {
     if irf.is_empty() {
         return Err(AnalysisError::EmptyResponse);
     }
     let mut sig = signal.sorted();
-    let irf = irf.sorted();
+    let mut irf = irf.sorted();
     let mut warnings = DeconvWarnings::default();
+    let (mut response_floor, mut response_floor_points) = (0.0, 0);
+    if floor.subtract {
+        match subtract_response_floor(&irf, floor.rise_limit) {
+            Some((corrected, level, points)) => {
+                irf = corrected;
+                (response_floor, response_floor_points) = (level, points);
+            }
+            None => warnings.no_response_point_before_rise = true,
+        }
+    }
     let grid = grid_of(&sig.x, &mut warnings)?;
     warnings.irf_step_mismatch = irf_step_mismatch(&irf, &grid);
     warnings.irf_truncated = irf_truncated(&irf, &grid, shift);
@@ -468,6 +541,8 @@ pub fn deconvolve(
                 values: scale_back(grid.read_back(&sig.x, &u))?,
                 warnings,
                 noise_ratio: None,
+                response_floor,
+                response_floor_points,
             })
         }
         DirectMethod::Wiener { noise } => {
@@ -489,6 +564,8 @@ pub fn deconvolve(
                 values: scale_back(grid.read_back(&sig.x, &ur))?,
                 warnings,
                 noise_ratio: Some(k),
+                response_floor,
+                response_floor_points,
             })
         }
     }
@@ -528,6 +605,11 @@ pub struct ReconvSpec {
     /// Hand limit of the rise, in X (`None`: found from the response). Read
     /// only by [`ReconvBackground::BeforeRise`].
     pub rise_limit: Option<f64>,
+    /// Subtract the constant floor of the response before using it (#658).
+    pub subtract_response_floor: bool,
+    /// Hand limit of the response's own rise, in its X (`None`: found from the
+    /// response). Read only when the floor is subtracted (#658).
+    pub response_rise_limit: Option<f64>,
 }
 
 /// How the constant background of a reconvolution is obtained (#645). The file
@@ -584,6 +666,10 @@ pub struct Reconvolution {
     pub points: usize,
     /// Points read to fix the background before the rise (#645); 0 otherwise.
     pub background_points: usize,
+    /// Floor subtracted from the response (#658); 0 when nothing was.
+    pub response_floor: f64,
+    /// Response points read to measure that floor (#658); 0 when none.
+    pub response_floor_points: usize,
     pub r_squared: f64,
     pub reduced_chi2: f64,
     pub dof: usize,
@@ -690,10 +776,23 @@ pub fn reconvolve(
     let mut sig = signal.sorted();
     let mut irf = irf.sorted();
     let mut warnings = DeconvWarnings::default();
-    // The rise of the response, in the user's X (#645), before any rescaling.
+    // The rise of the response, in the user's X (#645), before any rescaling,
+    // read on the response as given: its floor does not move it (#658).
     let rise = (spec.background == ReconvBackground::BeforeRise)
         .then(|| rise_x(&irf, spec.shift_initial, spec.rise_limit))
         .flatten();
+    // The floor of the response, measured once, in the raw X and Y (the typed
+    // limit is in the user's X); it does not depend on the shift (#658).
+    let (mut floor_level, mut floor_points) = (0.0, 0);
+    if spec.subtract_response_floor {
+        match subtract_response_floor(&irf, spec.response_rise_limit) {
+            Some((corrected, level, points)) => {
+                irf = corrected;
+                (floor_level, floor_points) = (level, points);
+            }
+            None => warnings.no_response_point_before_rise = true,
+        }
+    }
     // Exact power-of-two scaling of X before anything reads it, ONE exponent
     // for the signal and the IRF (they share the time axis): the grid, the
     // kernel, the window and the starting values read the scaled X, and every
@@ -924,6 +1023,8 @@ pub fn reconvolve(
         x: raw_x,
         points: sol.terms[0].points,
         background_points,
+        response_floor: floor_level,
+        response_floor_points: floor_points,
         r_squared: sol.terms[0].r_squared,
         reduced_chi2,
         dof: sol.dof,
@@ -1005,6 +1106,8 @@ mod tests {
             window: None,
             background: ReconvBackground::Fitted,
             rise_limit: None,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         };
         let r = reconvolve(&signal, &irf, &spec).unwrap();
         let get = |name: &str| r.values[r.names.iter().position(|n| n == name).unwrap()];
@@ -1035,6 +1138,8 @@ mod tests {
             window: None,
             background: ReconvBackground::Fitted,
             rise_limit: None,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         };
         let fixed = reconvolve(&signal, &irf, &mk(false)).unwrap();
         let free = reconvolve(&signal, &irf, &mk(true)).unwrap();
@@ -1059,6 +1164,8 @@ mod tests {
             window: Some((4.0, 25.0)),
             background: ReconvBackground::Fitted,
             rise_limit: None,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         };
         let r = reconvolve(&signal, &irf, &spec).unwrap();
         assert!((r.values[2] - 2.5).abs() < 1e-3, "tau {}", r.values[2]);
@@ -1076,6 +1183,8 @@ mod tests {
             window: None,
             background: ReconvBackground::Fitted,
             rise_limit: None,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         }
     }
 
@@ -1133,6 +1242,8 @@ mod tests {
             window: None,
             background: ReconvBackground::Fitted,
             rise_limit: None,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         };
         let r = reconvolve(&signal, &irf, &spec).unwrap();
         assert!(r.warnings.irf_step_mismatch);
@@ -1250,6 +1361,8 @@ mod tests {
             window: None,
             background: ReconvBackground::Fitted,
             rise_limit: None,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         };
         assert!(matches!(
             reconvolve(&s, &irf, &spec),
@@ -1285,6 +1398,8 @@ mod tests {
             window: None,
             background: ReconvBackground::Fitted,
             rise_limit: None,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         };
         let r = reconvolve(&signal, &irf, &spec);
         assert!(
@@ -1480,6 +1595,8 @@ mod tests {
             window: None,
             background: ReconvBackground::Fitted,
             rise_limit: None,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         };
         for x in [
             vec![0.0, 1.0, 2.0, 3.0, 1e300],
@@ -1644,6 +1761,8 @@ mod tests {
             window: None,
             background: ReconvBackground::Fitted,
             rise_limit: None,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         };
         let r = reconvolve(&signal, &irf, &spec).unwrap();
         assert!(r.warnings.non_uniform_signal);
@@ -1864,6 +1983,8 @@ mod tests {
             window: None,
             background: ReconvBackground::Fitted,
             rise_limit: None,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         };
         let r = reconvolve(&signal, &irf, &spec).unwrap();
         assert!(r.tau_amplitude_weighted.is_nan(), "{r:?}");
@@ -2077,6 +2198,8 @@ mod tests {
             window: None,
             background: ReconvBackground::Fitted,
             rise_limit: None,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         };
         let a = reconvolve(&signal, &shape, &spec).unwrap();
         let b = reconvolve(&signal, &huge, &spec).unwrap();
@@ -2092,6 +2215,8 @@ mod tests {
             window: None,
             background: ReconvBackground::Fitted,
             rise_limit: None,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         }
     }
 
@@ -2103,6 +2228,8 @@ mod tests {
         ReconvSpec {
             background: mode,
             rise_limit,
+            subtract_response_floor: false,
+            response_rise_limit: None,
             ..decay_spec(vec![ParamSetting::default(); 4])
         }
     }
@@ -2279,10 +2406,268 @@ mod tests {
         assert_eq!(fixed.errors[pos], None);
         assert_eq!(fixed.dof, free.dof + 1);
     }
+
+    // ── Response floor (#658) ──────────────────────────────────────────
+
+    /// Triangle response: 0 before x = 2, peak 1 at 2.5, back to 0 at 3.5.
+    fn triangle_irf() -> Series {
+        let x = grid(200, 0.1);
+        let y = x
+            .iter()
+            .map(|&t| {
+                if t < 2.0 || t >= 3.5 {
+                    0.0
+                } else if t < 2.5 {
+                    (t - 2.0) / 0.5
+                } else {
+                    (3.5 - t) / 1.0
+                }
+            })
+            .collect();
+        Series::new(x, y)
+    }
+
+    fn lifted(irf: &Series, by: f64) -> Series {
+        Series::new(irf.x.clone(), irf.y.iter().map(|y| y + by).collect())
+    }
+
+    fn grid_of_irf(irf: &Series) -> Grid {
+        Grid {
+            start: irf.x[0],
+            step: irf.x[1] - irf.x[0],
+            n: irf.len(),
+            identity: true,
+        }
+    }
+
+    fn floor_spec(subtract: bool) -> ReconvSpec {
+        ReconvSpec {
+            background: ReconvBackground::None,
+            subtract_response_floor: subtract,
+            ..decay_spec(ReconvSpec::default_params(1))
+        }
+    }
+
+    fn tau_of(r: &Reconvolution) -> f64 {
+        r.values[r.names.iter().position(|n| n == "tau1").unwrap()]
+    }
+
+    #[test]
+    fn the_floor_is_subtracted_before_the_response_is_normalized() {
+        let clean = triangle_irf();
+        let floored = lifted(&clean, 0.05);
+        let (corrected, level, points) = subtract_response_floor(&floored, None).unwrap();
+        assert!((level - 0.05).abs() < 1e-15);
+        assert_eq!(points, 21);
+        let g = grid_of_irf(&clean);
+        let a = kernel(&corrected, &g, g.n, 0.0).unwrap();
+        let b = kernel(&clean, &g, g.n, 0.0).unwrap();
+        for (a, b) in a.iter().zip(&b) {
+            assert!((a - b).abs() < 1e-12, "{a} vs {b}");
+        }
+        // Normalizing first would not give it back.
+        let raw = kernel(&floored, &g, g.n, 0.0).unwrap();
+        assert!(raw.iter().zip(&b).any(|(a, b)| (a - b).abs() > 1e-4));
+    }
+
+    /// Gaussian response on a 5 % floor and the signal it would give without.
+    fn floored_gaussian() -> (Series, Series, Series) {
+        let step = 0.05;
+        let clean = irf_series(800, step, 2.0, 0.15);
+        let signal = synth(&clean, step, &[(100.0, 1.5)], 0.0);
+        let floored = lifted(&clean, 0.05);
+        (signal, clean, floored)
+    }
+
+    #[test]
+    fn subtracting_the_floor_gives_the_lifetime_of_the_clean_response() {
+        let (signal, clean, floored) = floored_gaussian();
+        let reference = tau_of(&reconvolve(&signal, &clean, &floor_spec(false)).unwrap());
+        let ticked = tau_of(&reconvolve(&signal, &floored, &floor_spec(true)).unwrap());
+        let unticked = tau_of(&reconvolve(&signal, &floored, &floor_spec(false)).unwrap());
+        assert!((reference - 1.5).abs() < 1e-3, "{reference}");
+        assert!((ticked - reference).abs() < 0.02 * reference, "{ticked}");
+        assert!((unticked - reference).abs() > 0.1 * reference, "{unticked}");
+    }
+
+    #[test]
+    fn the_truncation_warning_reads_the_corrected_response() {
+        let (signal, _, floored) = floored_gaussian();
+        let off = reconvolve(&signal, &floored, &floor_spec(false)).unwrap();
+        assert!(off.warnings.irf_truncated);
+        let on = reconvolve(&signal, &floored, &floor_spec(true)).unwrap();
+        assert!(!on.warnings.irf_truncated);
+        assert!(!on.warnings.no_response_point_before_rise);
+    }
+
+    #[test]
+    fn the_background_before_the_rise_does_not_depend_on_the_response_floor() {
+        let (signal, clean, floored) = floored_gaussian();
+        let signal = Series::new(signal.x.clone(), signal.y.iter().map(|y| y + 3.0).collect());
+        let mut spec = floor_spec(false);
+        spec.background = ReconvBackground::BeforeRise;
+        let off = reconvolve(&signal, &floored, &spec).unwrap();
+        spec.subtract_response_floor = true;
+        let on = reconvolve(&signal, &floored, &spec).unwrap();
+        let reference = reconvolve(&signal, &clean, &spec).unwrap();
+        assert_eq!(on.background_points, off.background_points);
+        assert_eq!(on.background_points, reference.background_points);
+        assert_eq!(bkg_of(&on).to_bits(), bkg_of(&off).to_bits());
+        assert!(on.background_points > 0);
+    }
+
+    #[test]
+    fn unticked_ignores_the_floor_and_its_limit() {
+        let (signal, _, floored) = floored_gaussian();
+        let a = reconvolve(&signal, &floored, &floor_spec(false)).unwrap();
+        let mut spec = floor_spec(false);
+        spec.response_rise_limit = Some(1.0);
+        let b = reconvolve(&signal, &floored, &spec).unwrap();
+        assert_eq!(a, b);
+        assert_eq!((a.response_floor, a.response_floor_points), (0.0, 0));
+        assert!(!a.warnings.no_response_point_before_rise);
+        let d0 = deconvolve(
+            &signal,
+            &floored,
+            0.0,
+            DirectMethod::Wiener { noise: Some(1e-3) },
+        )
+        .unwrap();
+        let d1 = deconvolve_with_floor(
+            &signal,
+            &floored,
+            0.0,
+            DirectMethod::Wiener { noise: Some(1e-3) },
+            ResponseFloor {
+                subtract: false,
+                rise_limit: Some(1.0),
+            },
+        )
+        .unwrap();
+        assert_eq!(d0, d1);
+    }
+
+    #[test]
+    fn a_noisy_floor_still_gives_a_non_negative_kernel_of_sum_one() {
+        let clean = triangle_irf();
+        let noisy = Series::new(
+            clean.x.clone(),
+            clean
+                .y
+                .iter()
+                .enumerate()
+                .map(|(i, y)| y + 0.05 + if i % 2 == 0 { 0.004 } else { -0.004 })
+                .collect(),
+        );
+        let (corrected, ..) = subtract_response_floor(&noisy, None).unwrap();
+        assert!(corrected.y.iter().any(|v| *v < 0.0));
+        let g = grid_of_irf(&clean);
+        let h = kernel(&corrected, &g, g.n, 0.0).unwrap();
+        assert!(h.iter().all(|v| *v >= 0.0));
+        assert!((h.iter().sum::<f64>() - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_typed_response_limit_replaces_the_automatic_rise() {
+        let floored = lifted(&triangle_irf(), 0.05);
+        assert_eq!(response_floor(&floored, None).unwrap().1, 21);
+        let (level, points) = response_floor(&floored, Some(1.0)).unwrap();
+        assert_eq!(points, 10);
+        assert!((level - 0.05).abs() < 1e-15);
+        // A limit before the first point leaves nothing to read.
+        assert_eq!(response_floor(&floored, Some(-1.0)), None);
+    }
+
+    #[test]
+    fn a_negative_floor_is_subtracted_too() {
+        let clean = triangle_irf();
+        let sunk = lifted(&clean, -0.05);
+        let (corrected, level, _) = subtract_response_floor(&sunk, None).unwrap();
+        assert!((level + 0.05).abs() < 1e-15);
+        let g = grid_of_irf(&clean);
+        let a = kernel(&corrected, &g, g.n, 0.0).unwrap();
+        let b = kernel(&clean, &g, g.n, 0.0).unwrap();
+        for (a, b) in a.iter().zip(&b) {
+            assert!((a - b).abs() < 1e-12);
+        }
+        // Left alone, the clip at 0 would have cut the whole floor.
+        let raw = kernel(&sunk, &g, g.n, 0.0).unwrap();
+        assert!(raw.iter().zip(&b).any(|(a, b)| (a - b).abs() > 1e-4));
+    }
+
+    #[test]
+    fn a_response_without_point_before_its_rise_is_left_alone_with_a_warning() {
+        let step = 0.05;
+        let signal = synth(
+            &irf_series(400, step, 0.0, 0.15),
+            step,
+            &[(100.0, 1.5)],
+            0.0,
+        );
+        // Starts at its peak: nothing lies before the rise.
+        let x = grid(400, step);
+        let y: Vec<f64> = x.iter().map(|t| 0.05 + libm::exp(-t / 0.3)).collect();
+        let at_peak = Series::new(x.clone(), y);
+        assert_eq!(response_floor(&at_peak, None), None);
+        let flat = Series::new(x, vec![0.7; 400]);
+        assert_eq!(response_floor(&flat, Some(5.0)), None);
+        for irf in [&at_peak, &flat] {
+            let on = reconvolve(&signal, irf, &floor_spec(true)).unwrap();
+            let off = reconvolve(&signal, irf, &floor_spec(false)).unwrap();
+            assert!(on.warnings.no_response_point_before_rise);
+            assert!(!off.warnings.no_response_point_before_rise);
+            assert_eq!((on.response_floor, on.response_floor_points), (0.0, 0));
+            assert_eq!(on.fitted, off.fitted);
+            let floor = ResponseFloor {
+                subtract: true,
+                rise_limit: None,
+            };
+            let m = DirectMethod::RichardsonLucy { iterations: 5 };
+            let d = deconvolve_with_floor(&signal, irf, 0.0, m, floor).unwrap();
+            assert!(d.warnings.no_response_point_before_rise);
+            assert_eq!(d.values, deconvolve(&signal, irf, 0.0, m).unwrap().values);
+        }
+    }
+
+    #[test]
+    fn the_floor_and_its_points_are_reported() {
+        let (signal, _, floored) = floored_gaussian();
+        let r = reconvolve(&signal, &floored, &floor_spec(true)).unwrap();
+        assert!((r.response_floor - 0.05).abs() < 1e-3);
+        assert!(r.response_floor_points > 20);
+    }
+
+    #[test]
+    fn direct_deconvolution_on_a_floored_response_matches_the_clean_one() {
+        let step = 0.1;
+        let clean = triangle_irf();
+        let signal = synth(&clean, step, &[(100.0, 1.5)], 0.0);
+        let floored = lifted(&clean, 0.05);
+        let floor = ResponseFloor {
+            subtract: true,
+            rise_limit: None,
+        };
+        for method in [
+            DirectMethod::RichardsonLucy { iterations: 20 },
+            DirectMethod::Wiener { noise: Some(1e-3) },
+        ] {
+            let want = deconvolve(&signal, &clean, 0.0, method).unwrap();
+            let got = deconvolve_with_floor(&signal, &floored, 0.0, method, floor).unwrap();
+            let raw = deconvolve(&signal, &floored, 0.0, method).unwrap();
+            let scale = want.values.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+            let diff = |a: &[f64], b: &[f64]| {
+                a.iter()
+                    .zip(b)
+                    .fold(0.0f64, |m, (a, b)| m.max((a - b).abs()))
+                    / scale
+            };
+            assert!(diff(&got.values, &want.values) < 1e-8, "{method:?}");
+            assert!(diff(&raw.values, &want.values) > 1e-3, "{method:?}");
+            assert_eq!(got.response_floor_points, 21);
+        }
+    }
 }
 
-/// Reconvolution on an X far from 1 (#599): one exponent for the signal and
-/// the IRF, the window, the shift and the bounds in the user's units.
 #[cfg(test)]
 mod x_scaling {
     use super::*;
@@ -2320,6 +2705,8 @@ mod x_scaling {
             window: Some((p2(3.0, k), p2(19.0, k))),
             background: ReconvBackground::Fitted,
             rise_limit: None,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         }
     }
 

@@ -446,6 +446,8 @@ impl Default for ReconvSetup {
                 // A new calculation (#645); a saved one keeps its own choice.
                 background: ReconvBackground::NEW_DEFAULT,
                 rise_limit: None,
+                subtract_response_floor: false,
+                response_rise_limit: None,
             },
             residuals: false,
             component_columns: false,
@@ -1108,6 +1110,8 @@ impl AnalysisForm {
                         DirectAlgorithm::Wiener => DirectMethod::Wiener { noise: d.noise },
                     },
                     shift: d.shift,
+                    subtract_response_floor: false,
+                    response_rise_limit: None,
                 }
             }
         }

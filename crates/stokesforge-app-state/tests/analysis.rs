@@ -1168,6 +1168,8 @@ fn editing_a_reconvolution_loads_its_background_choice_and_limit() {
             window: None,
             background: ReconvBackground::None,
             rise_limit: Some(1.5),
+            subtract_response_floor: false,
+            response_rise_limit: None,
         },
         residuals: false,
     };
