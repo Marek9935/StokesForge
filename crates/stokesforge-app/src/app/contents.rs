@@ -163,9 +163,18 @@ pub(super) fn keeps_edit_on_scroll_bar_press<R>(
     text_id: egui::Id,
 ) -> bool {
     let overflows = scrolled.content_size.y > scrolled.inner_rect.height() + 0.5;
+    // A window wider than the area that shows it is clipped, and egui then
+    // draws the bar against the clip's right edge, not the window's: the strip
+    // keeps its width and slides back inside the clip (seen in the real
+    // application at the trial of #675: the strip was 17 px beyond the bar).
+    let width = outer.right() - scrolled.inner_rect.right();
+    let clip_right = ui.clip_rect().right();
     let bar = egui::Rect::from_min_max(
-        egui::pos2(scrolled.inner_rect.right(), outer.top()),
-        egui::pos2(outer.right(), outer.bottom()),
+        egui::pos2(
+            scrolled.inner_rect.right().min(clip_right - width),
+            outer.top(),
+        ),
+        egui::pos2(outer.right().min(clip_right), outer.bottom()),
     );
     let on_bar = ui.input(|input| {
         (input.pointer.any_down() || input.pointer.any_released())

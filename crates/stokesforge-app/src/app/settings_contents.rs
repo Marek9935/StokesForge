@@ -837,6 +837,9 @@ mod tests {
         state: RefCell<AppState>,
         settings: NodeId,
         offset: std::cell::Cell<f32>,
+        /// Right edge of the clip, when the window is wider than the area that
+        /// shows it (the real window of #675 was 546 px wide in a 517 px area).
+        clip_right: std::cell::Cell<Option<f32>>,
         _session: Session,
     }
 
@@ -850,6 +853,7 @@ mod tests {
                 state: RefCell::new(state),
                 settings,
                 offset: std::cell::Cell::new(0.0),
+                clip_right: std::cell::Cell::new(None),
                 _session: session,
             };
             let first = bench.image(Vec::new());
@@ -866,6 +870,11 @@ mod tests {
                 ..Default::default()
             };
             let mut output = self.context.run_ui(input, |ui| {
+                if let Some(right) = self.clip_right.get() {
+                    let mut clip = ui.clip_rect();
+                    clip.max.x = right;
+                    ui.set_clip_rect(clip);
+                }
                 settings_contents(ui, &mut self.state.borrow_mut(), self.settings);
                 let id = ui.make_persistent_id(egui::IdSalt::new("scroll_area"));
                 self.offset.set(
@@ -938,6 +947,25 @@ mod tests {
         let typed = bench.buffer().expect("still editing");
         assert!(typed.contains("XY"), "typing went on at the caret");
         assert_eq!(typed.len(), draft.len() + 1);
+    }
+
+    /// A window wider than the area that shows it: egui draws the bar against
+    /// the clip, so a lone click on it must keep the edit too (the trial of
+    /// #675: the strip was computed against the window's own edge).
+    #[test]
+    fn a_click_on_the_bar_of_a_clipped_window_keeps_the_text_edit_open() {
+        let text = long_text("k200 = 200\n");
+        let bench = Bench::new(&text);
+        bench.clip_right.set(Some(SMALL.x - 30.0));
+        bench.image(Vec::new());
+        bench.click(egui::pos2(100.0, 100.0));
+        bench.type_text("X");
+        let draft = bench.buffer().expect("editing");
+        let bar = egui::pos2(SMALL.x - 30.0 - 4.0, 280.0);
+        bench.click(bar);
+        bench.image(Vec::new());
+        assert_eq!(bench.buffer(), Some(draft), "the edit stays open");
+        assert_eq!(bench.stored(), Some(text), "nothing committed");
     }
 
     /// Same with a malformed text (its error labels sit in the scroll area):
