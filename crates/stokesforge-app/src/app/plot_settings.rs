@@ -2554,8 +2554,9 @@ fn axis_editor(
 
     // Reference lines (#665): lines at data values, drawn without the
     // gridlines. They live here, next to the grid, for now; as this tab grows
-    // they may move to a Graph Properties tab of their own one day (not
-    // planned). Never on a mirror axis (`mirror_axis_editor`), which has none.
+    // they may move to a Graph Properties tab of their own one day, with a
+    // colour and a dash per line (#686, not planned). Never on a mirror axis
+    // (`mirror_axis_editor`), which has none.
     form.section(tr!("plot-axes-reference-section"));
     let reference_rows = form.enabled(scale_enabled, |form| reference_lines_rows(form, axis));
     if !scale_enabled {
