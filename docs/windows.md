@@ -180,7 +180,8 @@ its saved windows (#513). Each new window is offset in a cascade.
 text sits in a vertical `theme::page_scroll_area()` that fills the rest of the
 window and follows its resizing. Long lines wrap at the window width, so there is
 no horizontal bar, and a short note shows no bar. A click in the blank area under
-the text puts the caret at the end; the wheel scrolls without starting an edit; the
+the text puts the caret at the end; the wheel scrolls without starting an edit; typing brings a caret scrolled out of
+view back into it (egui scrolls to the caret on every change); the
 offset is not kept at reopen. A press or drag on the scroll bar while typing
 keeps the edit open (`keeps_edit_on_scroll_bar_press`, `app/contents.rs`: egui
 drops the focus on any click that does not hover the field, so the helper gives

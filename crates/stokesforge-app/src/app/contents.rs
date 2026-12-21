@@ -616,6 +616,31 @@ mod tests {
         assert_eq!(typed.len(), draft.len() + 1);
     }
 
+    /// Caret at the bottom, the view scrolled to the top without a click:
+    /// typing brings the view back to the caret, so the user sees what they
+    /// type (asked at the trial of #674).
+    #[test]
+    fn typing_scrolls_the_view_back_to_the_caret() {
+        let bench = Bench::new(&many_lines(), SMALL);
+        let over = egui::pos2(100.0, 150.0);
+        bench.wheel(over, -100_000.0);
+        bench.click(egui::pos2(380.0, SMALL.y - 20.0));
+        assert!(bench.buffer().is_some(), "editing at the bottom");
+        let bottom_offset = bench.offset().y;
+        bench.wheel(over, 100_000.0);
+        assert_eq!(bench.offset().y, 0.0, "scrolled back to the top");
+        bench.type_text("Z");
+        for _ in 0..40 {
+            bench.image(Vec::new());
+        }
+        assert!(
+            bench.offset().y > bottom_offset - 50.0,
+            "the view followed the caret: {:?} (bottom {bottom_offset})",
+            bench.offset()
+        );
+        assert!(bench.buffer().unwrap().contains("Z"));
+    }
+
     /// A click elsewhere still commits, and Escape after a scroll abandons.
     #[test]
     fn a_click_elsewhere_commits_and_escape_after_a_scroll_abandons() {
