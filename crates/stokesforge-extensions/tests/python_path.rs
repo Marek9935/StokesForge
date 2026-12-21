@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 
 use stokesforge_extensions::host::{Host, Status};
 use stokesforge_extensions::launch::{self, log_path, LaunchError, Launcher};
-use stokesforge_extensions::process::{ProcessStarter, UvStarter};
 use stokesforge_extensions::python::install;
 
 fn python() -> Option<PathBuf> {
@@ -102,6 +101,7 @@ fn nothing_named_python_py_or_uv_on_the_path_is_ever_run() {
 #[test]
 fn a_uv_on_the_path_is_never_run_by_the_uv_starter() {
     use std::os::unix::fs::PermissionsExt;
+    use stokesforge_extensions::process::{ProcessStarter, UvStarter};
 
     let dir = tempfile::tempdir().unwrap();
     let fakes = dir.path().join("bin2");
