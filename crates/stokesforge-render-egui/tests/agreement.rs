@@ -628,6 +628,51 @@ fn the_agreement_holds_on_ln_and_log2_axes() {
     }
 }
 
+/// #656 (invariant 5): the scales whose ticks are not evenly spaced
+/// (reciprocal, probability, probit, logit) are drawn by one key-point
+/// function, so the screen and the SVG agree on the labels, the tick marks and
+/// the grid, and the labels are the nice data values of the scale.
+#[test]
+fn the_agreement_holds_on_the_uneven_scales() {
+    let fixture = realistic();
+    let cases: [(AxisScale, (f64, f64), &[&str]); 5] = [
+        (AxisScale::Reciprocal, (0.5, 10.0), &["1", "2", "5", "10"]),
+        (
+            AxisScale::OffsetReciprocal,
+            (-50.0, 100.0),
+            &["0", "50", "100"],
+        ),
+        (AxisScale::Probability, (0.001, 0.999), &["0.01", "0.5", "0.99"]),
+        (AxisScale::Probit, (0.001, 0.999), &["0.01", "0.5", "0.99"]),
+        (AxisScale::Logit, (0.001, 0.999), &["0.01", "0.5", "0.99"]),
+    ];
+    for (scale, (from, to), wanted) in cases {
+        let mut spec = fixture.spec.clone();
+        let panel = spec.panels.get_mut(0).expect("a panel");
+        panel.left.scale = scale;
+        panel.left.auto_range = false;
+        panel.left.range_min = Some(from);
+        panel.left.range_max = Some(to);
+        panel.left.grid = true;
+        let (primitives, drawn) = agree(
+            fixture.project.tree(),
+            &spec,
+            LARGE,
+            &format!("realistic graph with {scale:?}"),
+        );
+        let shown = &drawn.panels[0];
+        assert_eq!(shown.y_scale, scale);
+        for label in wanted {
+            assert!(
+                primitives
+                    .iter()
+                    .any(|p| matches!(p, Primitive::Text(text) if text == label)),
+                "{scale:?}: no tick labelled {label}"
+            );
+        }
+    }
+}
+
 /// A feature of R5, and what is needed to unplug it: the name serves the
 /// failure message, the function modifies the realistic graph.
 type Variant = (&'static str, fn(&mut PlotSpec));

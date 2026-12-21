@@ -404,6 +404,40 @@ fn ln_and_log2_axes_are_labelled_with_their_powers() {
     }
 }
 
+/// #656 (invariant 5, the screen side is in `render-egui/tests/agreement.rs`):
+/// the uneven scales write their nice data values, from one key-point
+/// function.
+#[test]
+fn the_uneven_scales_are_labelled_with_nice_data_values() {
+    use stokesforge_plot::AxisScale;
+    let labels = |scale: AxisScale, range: (f64, f64)| {
+        let svg = export(&format!("uneven-{scale:?}"), |p| {
+            p.left.scale = scale;
+            p.left.auto_range = false;
+            p.left.range_min = Some(range.0);
+            p.left.range_max = Some(range.1);
+        });
+        texts_of(&svg)
+    };
+    let reciprocal = labels(AxisScale::Reciprocal, (0.5, 10.0));
+    for wanted in ["1", "10"] {
+        assert!(reciprocal.iter().any(|t| t == wanted), "{reciprocal:?}");
+    }
+    for scale in [AxisScale::Probability, AxisScale::Probit, AxisScale::Logit] {
+        let fractions = labels(scale, (0.001, 0.999));
+        for wanted in ["0.01", "0.5", "0.99"] {
+            assert!(
+                fractions.iter().any(|t| t == wanted),
+                "{scale:?}: {fractions:?}"
+            );
+        }
+    }
+    let shifted = labels(AxisScale::OffsetReciprocal, (-50.0, 100.0));
+    for wanted in ["0", "20", "100"] {
+        assert!(shifted.iter().any(|t| t == wanted), "{shifted:?}");
+    }
+}
+
 #[test]
 fn a_fresh_axis_has_its_minor_ticks() {
     let off = export("minor-default-off", |_| {});

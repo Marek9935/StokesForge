@@ -1918,4 +1918,34 @@ mod tests {
         assert!(a > -9.0 && b < 9.0);
         assert!(inverse(p, b) < 1.0 && inverse(p, a) > 0.0);
     }
+
+    /// The coordinate Plotters draws labels and grid from carries the key
+    /// points of the scale, and keeps Plotters' own for Linear and the logs
+    /// (so their pixels do not move).
+    #[test]
+    fn the_coordinate_carries_the_key_points_of_the_scale() {
+        use plotters::coord::ranged1d::{BoldPoints, Ranged};
+        let tr = AxisTransform::from(AxisScale::Probability);
+        let range = (forward(tr, 0.001).unwrap(), forward(tr, 0.999).unwrap());
+        let coordinate = TickedRange::new(tr, range, 11, true);
+        let bold = coordinate.key_points(BoldPoints(11));
+        assert_eq!(bold, key_points(tr, range, 11));
+        assert!(coordinate.key_points(BoldPoints(0)).is_empty());
+        for scale in [
+            AxisScale::Linear,
+            AxisScale::Log,
+            AxisScale::Ln,
+            AxisScale::Log2,
+        ] {
+            let range = (0.0, 3.0);
+            let coordinate = TickedRange::new(scale, range, 4, true);
+            let plain = plotters::coord::types::RangedCoordf64::from(range.0..range.1);
+            assert_eq!(
+                coordinate.key_points(BoldPoints(4)),
+                plain.key_points(BoldPoints(4)),
+                "{scale:?}"
+            );
+            assert_eq!(coordinate.map(&1.25, (0, 300)), plain.map(&1.25, (0, 300)));
+        }
+    }
 }

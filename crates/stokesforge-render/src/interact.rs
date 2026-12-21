@@ -672,6 +672,39 @@ mod tests {
         assert!((px - 50.0).abs() < 1e-6, "px = {px}");
     }
 
+    /// #656: zoom and pan stop at the edge of the domain: the pole of a
+    /// reciprocal axis, 0 and 1 for the fractions.
+    #[test]
+    fn zoom_and_pan_stop_at_the_edge_of_the_domain() {
+        let on = |scale: AxisScale, range: (f64, f64)| PanelTransform {
+            origin: (0.0, 0.0),
+            size: (100.0, 100.0),
+            x_range: range,
+            y_range: (0.0, 100.0),
+            x_scale: scale.into(),
+            y_scale: AxisScale::Linear.into(),
+        };
+        // A fraction axis: zooming far out, and panning far, stay inside (0, 1).
+        let fractions = on(AxisScale::Probability, (0.1, 0.9));
+        let (x, _) = fractions.zoom((50.0, 50.0), 1.0e6).expect("zoom out");
+        assert!(x.0 > 0.0 && x.1 < 1.0 && x.0 < x.1, "{x:?}");
+        let (x, _) = fractions.pan(1.0e9, 0.0).expect("pan");
+        assert!(x.0 > 0.0 && x.1 < 1.0 && x.0 < x.1, "{x:?}");
+        let (x, _) = fractions.pan(-1.0e9, 0.0).expect("pan");
+        assert!(x.0 > 0.0 && x.1 < 1.0, "{x:?}");
+        // A reciprocal axis never crosses 0: both bounds keep their sign.
+        let reciprocal = on(AxisScale::Reciprocal, (1.0, 10.0));
+        let (x, _) = reciprocal.zoom((50.0, 50.0), 1.0e6).expect("zoom out");
+        assert!(x.0 > 0.0 && x.1 > x.0 && x.1.is_finite(), "{x:?}");
+        let (x, _) = reciprocal.pan(1.0e9, 0.0).expect("pan");
+        assert!(x.0 > 0.0 && x.1 > x.0 && x.1.is_finite(), "{x:?}");
+        let (x, _) = reciprocal.pan(-1.0e9, 0.0).expect("pan");
+        assert!(x.0 > 0.0 && x.1 > x.0 && x.1.is_finite(), "{x:?}");
+        let negative = on(AxisScale::Reciprocal, (-10.0, -1.0));
+        let (x, _) = negative.pan(1.0e9, 0.0).expect("pan");
+        assert!(x.1 < 0.0 && x.0 < x.1, "{x:?}");
+    }
+
     #[test]
     fn the_rubber_band_rectangle_reads_both_corners() {
         let t = square();
