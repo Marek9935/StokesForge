@@ -107,7 +107,12 @@ pub(super) fn note_contents(
             ui.add(
                 egui::TextEdit::multiline(&mut buffer)
                     .desired_width(f32::INFINITY)
-                    .min_size(viewport.size()),
+                    // Less the area's bottom margin, else a short note would
+                    // always overflow by that margin and show a bar.
+                    .min_size(egui::vec2(
+                        viewport.width(),
+                        (viewport.height() - theme::SPACE_SECTION).max(0.0),
+                    )),
             )
         });
     let response = scrolled.inner.clone();
@@ -557,6 +562,15 @@ mod tests {
         assert!(galley.rect.width() <= SMALL.x, "{}", galley.rect.width());
         bench.wheel(egui::pos2(100.0, 150.0), -300.0);
         assert_eq!(bench.offset().x, 0.0);
+    }
+
+    /// A short note does not overflow its window, even by the scroll area's
+    /// bottom margin: nothing scrolls, so no bar is shown.
+    #[test]
+    fn a_short_note_has_nothing_to_scroll() {
+        let bench = Bench::new("Début", SMALL);
+        bench.wheel(egui::pos2(100.0, 150.0), -200.0);
+        assert_eq!(bench.offset().y, 0.0, "{:?}", bench.offset());
     }
 
     /// A click in the blank area under a short text edits it, caret at the end.
