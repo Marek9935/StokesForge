@@ -982,3 +982,39 @@ else:
 ",
     );
 }
+
+/// #658: the response floor is off by default in `pyst`, the argument is
+/// honoured for both methods, the results report it, and a response with no
+/// point before its rise warns. Witness: the host ignoring the argument; the
+/// default ticked; the warning dropped.
+#[test]
+fn a_scripted_response_floor_is_off_by_default_and_honoured_when_asked() {
+    let Some(bench) = reconvolution_bench() else {
+        return;
+    };
+    run(
+        &bench,
+        "
+floored = pyst.create_column(pyst.resolve('[Book1]Sheet1'))
+pyst.set_values(floored, [v + 0.05 for v in pyst.values(ref)])
+r = pyst.analysis.reconvolve(y, floored, x, response_x=x, fit_shift=False)
+assert 'stat.response_floor' not in r['values'], r['values']
+r = pyst.analysis.reconvolve(y, floored, x, response_x=x, fit_shift=False, subtract_response_floor=True)
+assert abs(r['values']['stat.response_floor'] - 0.05) < 1e-3, r['values']
+assert r['values']['count.response_floor_points'] > 10, r['values']
+assert abs(r['values']['param.tau1'] - 1.5) < 0.05, r['values']
+r = pyst.analysis.reconvolve(y, floored, x, response_x=x, fit_shift=False, subtract_response_floor=True, response_rise=0.5)
+assert r['values']['count.response_floor_points'] == 10.0, r['values']
+d = pyst.analysis.deconvolve(y, floored, x, response_x=x, subtract_response_floor=True)
+assert abs(d['values']['stat.response_floor'] - 0.05) < 1e-3, d['values']
+d = pyst.analysis.deconvolve(y, floored, x, response_x=x)
+assert 'stat.response_floor' not in d['values'], d['values']
+# A response that starts at its peak: nothing before its rise.
+peak = pyst.create_column(pyst.resolve('[Book1]Sheet1'))
+pyst.set_values(peak, [2.0 ** (-i / 4.0) for i in range(300)])
+r = pyst.analysis.reconvolve(y, peak, x, response_x=x, fit_shift=False, subtract_response_floor=True)
+assert r['values']['count.response_floor_points'] == 0.0, r['values']
+assert any('response point before its rise' in w for w in r['warnings']), r['warnings']
+",
+    );
+}

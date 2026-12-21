@@ -286,6 +286,9 @@ pub(crate) fn warning_text(warning: &Warning) -> String {
         Warning::NoPointBeforeRise => {
             "no signal point before the rise of the response: the background is 0".to_string()
         }
+        Warning::NoResponsePointBeforeRise => {
+            "no response point before its rise: no floor was subtracted".to_string()
+        }
         Warning::ReducedChi2TooLarge => {
             "the reduced chi-squared is too large to be stored: left empty".to_string()
         }
@@ -743,6 +746,8 @@ pub(crate) fn reconvolve_operation(
     window: Option<(f64, f64)>,
     background: &str,
     rise: Option<f64>,
+    subtract_response_floor: bool,
+    response_rise: Option<f64>,
     residuals: bool,
 ) -> Result<Operation, HostError> {
     if !(1..=4).contains(&components) {
@@ -765,8 +770,8 @@ pub(crate) fn reconvolve_operation(
         window: finite_range("window", window)?,
         background,
         rise_limit: rise,
-        subtract_response_floor: false,
-        response_rise_limit: None,
+        subtract_response_floor,
+        response_rise_limit: response_rise,
     };
     Ok(Operation::Reconvolution { spec, residuals })
 }
@@ -777,6 +782,8 @@ pub(crate) fn deconvolve_operation(
     iterations: usize,
     noise: Option<f64>,
     shift: f64,
+    subtract_response_floor: bool,
+    response_rise: Option<f64>,
 ) -> Result<Operation, HostError> {
     let method = match method {
         "richardson-lucy" => DirectMethod::RichardsonLucy { iterations },
@@ -790,8 +797,8 @@ pub(crate) fn deconvolve_operation(
     Ok(Operation::DirectDeconvolution {
         method,
         shift,
-        subtract_response_floor: false,
-        response_rise_limit: None,
+        subtract_response_floor,
+        response_rise_limit: response_rise,
     })
 }
 
@@ -1327,6 +1334,8 @@ pub(crate) fn serve(context: &ScriptContext, op: &str, args: &Value) -> Result<A
                 args.opt("window", pair)?,
                 &args.text("background", "before_rise")?,
                 args.opt("rise", number)?,
+                args.flag("subtract_response_floor", false)?,
+                args.opt("response_rise", number)?,
                 args.flag("residuals", false)?,
             )?;
             let inputs = inputs(args, false, Some(("response", "response_x")))?;
@@ -1346,6 +1355,8 @@ pub(crate) fn serve(context: &ScriptContext, op: &str, args: &Value) -> Result<A
                 args.or("iterations", 50, whole::<usize>)?,
                 args.opt("noise", number)?,
                 args.float("shift", 0.0)?,
+                args.flag("subtract_response_floor", false)?,
+                args.opt("response_rise", number)?,
             )?;
             let inputs = inputs(args, false, Some(("response", "response_x")))?;
             let auto_recalc = args.flag("auto_recalc", false)?;
