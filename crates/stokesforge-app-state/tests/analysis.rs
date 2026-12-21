@@ -4,7 +4,7 @@
 //! edit).
 
 use stokesforge_analysis::baseline::{BaselineMethod, BaselineOp};
-use stokesforge_analysis::deconv::{ReconvBackground, ReconvSpec};
+use stokesforge_analysis::deconv::{DirectMethod, ReconvBackground, ReconvSpec};
 use stokesforge_analysis::fit::ParamSetting;
 use stokesforge_analysis::model::Model;
 use stokesforge_analysis::ops::{Operation, OperationKind, HEAVY_BATCH};
@@ -1176,4 +1176,52 @@ fn editing_a_reconvolution_loads_its_background_choice_and_limit() {
     form.setup.load(&op);
     assert_eq!(form.setup.reconv.spec.background, ReconvBackground::None);
     assert_eq!(form.setup.reconv.spec.rise_limit, Some(1.5));
+}
+
+/// #658: a new calculation leaves the response floor unticked, both methods;
+/// editing a saved one loads its box and its typed limit; the operation built
+/// from the form carries them. Witness: a default ticked; `load` or the
+/// builder resetting them.
+#[test]
+fn the_response_floor_starts_unticked_and_a_loaded_calculation_keeps_its_setting() {
+    let f = fixture();
+    let mut reconv = AnalysisForm::new(&Preset::Reconvolution, series(&f));
+    assert!(!reconv.setup.reconv.spec.subtract_response_floor);
+    assert_eq!(reconv.setup.reconv.spec.response_rise_limit, None);
+    let mut direct = AnalysisForm::new(&Preset::DirectDeconvolution, series(&f));
+    assert!(!direct.setup.direct.subtract_response_floor);
+    assert_eq!(direct.setup.direct.response_rise_limit, None);
+    for subtract in [false, true] {
+        let mut spec = reconv.setup.reconv.spec.clone();
+        spec.subtract_response_floor = subtract;
+        spec.response_rise_limit = Some(0.75);
+        reconv.setup.load(&Operation::Reconvolution {
+            spec,
+            residuals: false,
+        });
+        assert_eq!(reconv.setup.reconv.spec.subtract_response_floor, subtract);
+        assert_eq!(reconv.setup.reconv.spec.response_rise_limit, Some(0.75));
+        let Some(Operation::Reconvolution { spec, .. }) = reconv.operation() else {
+            panic!("a reconvolution");
+        };
+        assert_eq!(spec.subtract_response_floor, subtract);
+        assert_eq!(spec.response_rise_limit, Some(0.75));
+        direct.setup.load(&Operation::DirectDeconvolution {
+            method: DirectMethod::Wiener { noise: None },
+            shift: 0.0,
+            subtract_response_floor: subtract,
+            response_rise_limit: Some(0.75),
+        });
+        assert_eq!(direct.setup.direct.subtract_response_floor, subtract);
+        let Some(Operation::DirectDeconvolution {
+            subtract_response_floor,
+            response_rise_limit,
+            ..
+        }) = direct.operation()
+        else {
+            panic!("a direct deconvolution");
+        };
+        assert_eq!(subtract_response_floor, subtract);
+        assert_eq!(response_rise_limit, Some(0.75));
+    }
 }

@@ -370,6 +370,26 @@ mod tests {
         assert_eq!(reopened.setup.reconv.spec.rise_limit, None);
     }
 
+    /// #658: the recent analyses keep the response floor box and its limit, for
+    /// both methods. Witness: `forget_positions` or `apply` resetting them.
+    #[test]
+    fn a_recent_keeps_the_response_floor_setting() {
+        let mut f = form(&Preset::Reconvolution);
+        f.setup.reconv.spec.subtract_response_floor = true;
+        f.setup.reconv.spec.response_rise_limit = Some(0.6);
+        let mut reopened = form(&Preset::Reconvolution);
+        RecentAnalysis::from_form(&f).unwrap().apply(&mut reopened);
+        assert!(reopened.setup.reconv.spec.subtract_response_floor);
+        assert_eq!(reopened.setup.reconv.spec.response_rise_limit, Some(0.6));
+        let mut f = form(&Preset::DirectDeconvolution);
+        f.setup.direct.subtract_response_floor = true;
+        f.setup.direct.response_rise_limit = Some(0.6);
+        let mut reopened = form(&Preset::DirectDeconvolution);
+        RecentAnalysis::from_form(&f).unwrap().apply(&mut reopened);
+        assert!(reopened.setup.direct.subtract_response_floor);
+        assert_eq!(reopened.setup.direct.response_rise_limit, Some(0.6));
+    }
+
     #[test]
     fn the_label_names_the_method_and_its_setting() {
         let _language = english();

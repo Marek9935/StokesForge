@@ -738,7 +738,8 @@ pub(crate) fn peaks_operation(
     })
 }
 
-/// The "reconvolution" operation.
+/// The "reconvolution" operation: one argument per keyword of `pyst`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn reconvolve_operation(
     components: usize,
     shift: f64,
