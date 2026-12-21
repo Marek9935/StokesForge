@@ -5100,9 +5100,9 @@ mod tests {
         click_label(context, &mut harness.state, label);
     }
 
-    /// #656: the Scale row is a list of four options (S-C1), in this order.
+    /// #656: the Scale row is a list of nine options (S-C1), in this order.
     #[test]
-    fn the_scale_list_offers_linear_log10_ln_and_log2() {
+    fn the_scale_list_offers_the_nine_scales_of_origin() {
         let context = test_support::context();
         let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
@@ -5112,11 +5112,16 @@ mod tests {
             tr!("plot-axes-scale-log10"),
             tr!("plot-axes-scale-ln"),
             tr!("plot-axes-scale-log2"),
+            tr!("plot-axes-scale-reciprocal"),
+            tr!("plot-axes-scale-offset-reciprocal"),
+            tr!("plot-axes-scale-probability"),
+            tr!("plot-axes-scale-probit"),
+            tr!("plot-axes-scale-logit"),
         ] {
             assert!(is_painted(&painted, &label), "{label} is offered");
         }
         let options = super::scale_options();
-        assert_eq!(options.len(), 4);
+        assert_eq!(options.len(), 9);
         assert_eq!(
             super::super::form::choice_layout(
                 &options.iter().map(|o| o.label.as_str()).collect::<Vec<_>>()
@@ -5124,6 +5129,143 @@ mod tests {
             super::super::form::ChoiceLayout::List
         );
         harness.state.close_plot_settings();
+    }
+
+    /// #656: the Offset row belongs to Offset Reciprocal alone: shown there,
+    /// absent (not greyed) on every other scale.
+    /// Witness: the row drawn whatever the scale.
+    #[test]
+    fn the_offset_row_is_shown_only_on_offset_reciprocal() {
+        let context = test_support::context();
+        for scale in stokesforge_plot::AxisScale::ALL {
+            let mut harness = harness(|spec| first_panel(spec).bottom.scale = scale);
+            harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+            let painted = paint_window(&context, &mut harness.state, Vec::new());
+            assert_eq!(
+                is_painted(&painted, &tr!("plot-axes-scale-offset")),
+                scale == stokesforge_plot::AxisScale::OffsetReciprocal,
+                "{scale:?}"
+            );
+            harness.state.close_plot_settings();
+        }
+    }
+
+    /// #656: on a Reciprocal axis a range From -1 To 5 crosses 0: the field
+    /// just left is refused (nothing committed, the typed text stays), while a
+    /// bound on the same side of 0 is kept.
+    /// Witness: the bound check removed from the From / To fields.
+    #[test]
+    fn a_range_across_zero_on_a_reciprocal_axis_refuses_the_field_just_left() {
+        let context = test_support::context();
+        for (typed, committed) in [("-1", false), ("1", true)] {
+            let mut harness = harness(|spec| {
+                let axis = &mut first_panel(spec).bottom;
+                axis.scale = stokesforge_plot::AxisScale::Reciprocal;
+                axis.auto_range = false;
+                axis.range_min = Some(2.0);
+                axis.range_max = Some(5.0);
+            });
+            harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+            publish_bottom_bounds(&context, &harness, (2.0, 5.0));
+            type_and_leave(&context, &mut harness, "2", typed, Leave::Tab, false);
+            let axis = harness.model().panels[0].bottom.clone();
+            let case = format!("typed {typed}");
+            if committed {
+                assert_eq!(axis.range_min, Some(1.0), "{case}");
+            } else {
+                assert_eq!(axis.range_min, Some(2.0), "{case}: model unchanged");
+                assert_eq!(
+                    harness.draft().panels[0].bottom.range_min,
+                    Some(2.0),
+                    "{case}: draft unchanged"
+                );
+                let painted = paint_window(&context, &mut harness.state, Vec::new());
+                assert!(is_painted(&painted, typed), "{case}: the typed text stays");
+            }
+            harness.state.close_plot_settings();
+        }
+    }
+
+    /// #656: the message of a range across the pole says so.
+    #[test]
+    fn the_pole_messages_are_phrased_per_scale() {
+        use stokesforge_plot::{AxisScale, AxisTransform};
+        let reciprocal = AxisTransform::from(AxisScale::Reciprocal);
+        assert_eq!(
+            super::bound_check(reciprocal, -1.0, 5.0),
+            Some(tr!("field-refused-range-pole"))
+        );
+        assert_eq!(super::bound_check(reciprocal, 1.0, 5.0), None);
+        let offset = AxisTransform::new(AxisScale::OffsetReciprocal, 273.15);
+        assert!(
+            super::bound_check(offset, -300.0, 100.0).is_some_and(|text| text.contains("-273.15"))
+        );
+        assert!(super::bound_check(offset, -273.15, 100.0).is_some());
+        assert_eq!(super::bound_check(offset, -100.0, 100.0), None);
+        let linear = AxisTransform::from(AxisScale::Linear);
+        assert_eq!(super::bound_check(linear, -1.0, 5.0), None);
+    }
+
+    /// #656: picking Reciprocal, Offset Reciprocal, Probability, Probit or
+    /// Logit on a frozen range their domain cannot show (across the pole, or
+    /// outside (0, 1)) puts it back to Auto in the one change; a range inside
+    /// is kept. Witness: `set_scale` checking the bounds one by one without
+    /// the pair.
+    #[test]
+    fn picking_a_new_scale_puts_an_impossible_range_back_to_auto() {
+        use stokesforge_plot::AxisScale;
+        let context = test_support::context();
+        let cases: [(AxisScale, (f64, f64), bool); 8] = [
+            (AxisScale::Reciprocal, (-1.0, 5.0), true),
+            (AxisScale::Reciprocal, (1.0, 5.0), false),
+            (AxisScale::OffsetReciprocal, (-300.0, 100.0), true),
+            (AxisScale::OffsetReciprocal, (-100.0, 100.0), false),
+            (AxisScale::Probability, (-1.0, 5.0), true),
+            (AxisScale::Probit, (0.1, 1.0), true),
+            (AxisScale::Logit, (0.0, 0.5), true),
+            (AxisScale::Logit, (0.1, 0.9), false),
+        ];
+        for (scale, (low, high), back_to_auto) in cases {
+            let label = super::scale_options()
+                .into_iter()
+                .find(|option| option.value == scale)
+                .expect("offered")
+                .label;
+            let mut harness = harness(|spec| {
+                let axis = &mut first_panel(spec).bottom;
+                axis.auto_range = false;
+                axis.range_min = Some(low);
+                axis.range_max = Some(high);
+            });
+            harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+            publish_bottom_bounds(&context, &harness, (0.2, 0.8));
+            pick_scale(
+                &context,
+                &mut harness,
+                &tr!("plot-axes-scale-linear"),
+                &label,
+            );
+            let axis = harness.draft().panels[0].bottom.clone();
+            let case = format!("{scale:?} {low}..{high}");
+            assert_eq!(axis.scale, scale, "{case}");
+            if back_to_auto {
+                assert!(
+                    axis.range_min != Some(low) || axis.range_max != Some(high),
+                    "{case}: back to the computed range"
+                );
+            } else {
+                assert_eq!(
+                    (axis.range_min, axis.range_max),
+                    (Some(low), Some(high)),
+                    "{case}"
+                );
+            }
+            harness.state.close_plot_settings();
+            harness.state.dispatch(Action::Undo);
+            let undone = harness.model().panels[0].bottom.clone();
+            assert_eq!(undone.scale, AxisScale::Linear, "{case}: one entry");
+            assert_eq!(undone.range_min, Some(low), "{case}: one entry");
+        }
     }
 
     /// #655, #656: picking a logarithmic scale on a frozen range with a bound
