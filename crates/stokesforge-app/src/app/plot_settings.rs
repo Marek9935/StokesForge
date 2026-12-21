@@ -2100,29 +2100,35 @@ fn reference_lines_rows(form: &mut Form<'_>, axis: &mut AxisSpec) -> bool {
             label.into()
         };
         form.row(label, |ui| {
-            if off_scale {
-                let dim = ui.visuals().weak_text_color();
-                ui.visuals_mut().override_text_color = Some(dim);
-            }
-            let response = number_field(
-                ui,
-                ("axis_reference_line", index),
-                &mut line.value,
-                &quantities::REFERENCE_LINE,
-            );
-            commit |= response.changed;
-            if off_scale {
-                response
-                    .response
-                    .on_hover_text(tr!("disabled-reference-line-off-scale"));
-            }
-            if ui
-                .button(tr!("plot-axes-reference-remove"))
-                .on_hover_text(tr!("plot-axes-reference-remove", "hint"))
-                .clicked()
-            {
-                remove = Some(index);
-            }
+            // The row wraps (#525): where the labels column leaves too little
+            // room (a long translation), Remove goes under the field instead
+            // of past the dialog edge.
+            ui.horizontal_wrapped(|ui| {
+                ui.set_max_width(ui.available_width() + 1.0);
+                if off_scale {
+                    let dim = ui.visuals().weak_text_color();
+                    ui.visuals_mut().override_text_color = Some(dim);
+                }
+                let response = number_field(
+                    ui,
+                    ("axis_reference_line", index),
+                    &mut line.value,
+                    &quantities::REFERENCE_LINE,
+                );
+                commit |= response.changed;
+                if off_scale {
+                    response
+                        .response
+                        .on_hover_text(tr!("disabled-reference-line-off-scale"));
+                }
+                if ui
+                    .button(tr!("plot-axes-reference-remove"))
+                    .on_hover_text(tr!("plot-axes-reference-remove", "hint"))
+                    .clicked()
+                {
+                    remove = Some(index);
+                }
+            });
         });
     }
     if let Some(index) = remove {
