@@ -103,12 +103,20 @@ struct AxisSpecRecord {
     /// The offset of an Offset Reciprocal axis (#656).
     #[serde(skip_serializing_if = "Option::is_none")]
     scale_offset: Option<f64>,
+    /// Reference lines (#665).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    reference_lines: Vec<ReferenceLineRecord>,
     auto_range: bool,
     range_min: Option<f64>,
     range_max: Option<f64>,
     grid: bool,
     visible: bool,
     inverted: bool,
+}
+
+#[derive(Serialize)]
+struct ReferenceLineRecord {
+    value: f64,
 }
 
 #[derive(Serialize, Default)]
@@ -674,6 +682,71 @@ fn b19_the_new_scale_kinds_read_and_a_damaged_offset_is_the_default() {
             assert_eq!(panel.right.scale, AxisScale::Logit);
             assert_eq!(panel.right.scale_offset, DEFAULT_SCALE_OFFSET);
             assert_eq!(panel.top.scale_offset, 310.15);
+            let plot = stokesforge_core::resolve::resolve_spec(project.tree(), spec);
+            let measurer = stokesforge_render::TextMeasurer::default();
+            stokesforge_render_svg::render_to_string(&plot, (480, 360), &measurer)
+                .expect("drawable");
+        }
+        other => panic!("expected a graph, got {other:?}"),
+    }
+}
+
+#[test]
+// #665: an axis written without `reference_lines` reads with an empty list; one
+// written with the key reads its lines back, a damaged value (NaN) included
+// without losing the file, and the graph stays drawable.
+fn b19_reference_lines_are_absent_or_read_back() {
+    let spec = PlotSpecRecord {
+        panels: vec![PanelSpecRecord {
+            bottom: AxisSpecRecord {
+                reference_lines: vec![
+                    ReferenceLineRecord { value: 0.0 },
+                    ReferenceLineRecord { value: -2.5 },
+                    ReferenceLineRecord { value: f64::NAN },
+                ],
+                ..AxisSpecRecord::default()
+            },
+            ..PanelSpecRecord::default()
+        }],
+        ..PlotSpecRecord::default()
+    };
+    let body = FileBody {
+        root: 1,
+        next_id_hint: 3,
+        nodes: vec![
+            NodeRecord {
+                id: 1,
+                name: "R".to_string(),
+                parent: None,
+                kind: KindWithNewPlot::Folder { children: vec![2] },
+            },
+            NodeRecord {
+                id: 2,
+                name: "Fig1".to_string(),
+                parent: Some(1),
+                kind: KindWithNewPlot::Graph {
+                    label: String::new(),
+                    comment: String::new(),
+                    spec,
+                },
+            },
+        ],
+    };
+    let dir = TempDir::new().expect("directory");
+    let path = write_file(&dir, "reference_lines.stf", 1, &body);
+    let project = load(&path).expect("the file opens");
+    let graph = project
+        .tree()
+        .node(stokesforge_core::NodeId::from_raw(2))
+        .expect("graph present");
+    match graph.kind() {
+        NodeKind::Graph { spec, .. } => {
+            let panel = &spec.panels[0];
+            let values: Vec<f64> = panel.bottom.reference_lines.iter().map(|l| l.value).collect();
+            assert_eq!(values.len(), 3);
+            assert_eq!(&values[..2], &[0.0, -2.5]);
+            assert!(panel.left.reference_lines.is_empty());
+            assert!(panel.right.reference_lines.is_empty());
             let plot = stokesforge_core::resolve::resolve_spec(project.tree(), spec);
             let measurer = stokesforge_render::TextMeasurer::default();
             stokesforge_render_svg::render_to_string(&plot, (480, 360), &measurer)
