@@ -368,10 +368,10 @@ impl UserThemes {
         if !taken(name) {
             return name.to_string();
         }
-        (2..)
+        (2..=MAX_THEMES + 2)
             .map(|n| format!("{name} {n}"))
             .find(|candidate| !taken(candidate))
-            .expect("an unused name")
+            .unwrap_or_else(|| name.to_string())
     }
 
     /// The file the library is written to, if there is one.
