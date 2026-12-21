@@ -18,7 +18,7 @@ Code documentation: `docs/`. [`docs/README.md`](docs/README.md) is the entry poi
 
 ```sh
 cargo build --workspace
-scripts/test-all.sh                          # fmt check, French guard, then nextest + doc tests (else cargo test --workspace); the project's test command: `aidevdesk test <n>` stamps the commit it passed on (a documentation-only change since a tested commit runs a short set, #619)
+scripts/test-all.sh                          # fmt check, French guard, Windows clippy from Linux (scripts/windows-check.sh, #659), then nextest + doc tests (else cargo test --workspace); the project's test command: `aidevdesk test <n>` stamps the commit it passed on (a documentation-only change since a tested commit runs a short set, #619)
 cargo test --workspace                       # includes stokesforge-robustness (except #[ignore])
 cargo test -p <crate> <test_name>             # a single test
 cargo test -p stokesforge-robustness -- --ignored  # costly benches
