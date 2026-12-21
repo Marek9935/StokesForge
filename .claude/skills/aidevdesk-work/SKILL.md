@@ -32,8 +32,9 @@ aidevdesk item set <item> --state code --what "rewriting the parser"
 - `--wait user|dependency|agent --waiting "note"`: who you wait on. Every `item set` erases the note unless you
   restate it. `--wait user` is refused while the user has no open form or trial entry: pose one first
   (`aidevdesk-forms`, `aidevdesk-trials`).
-- `aidevdesk status [<item>]`: the live state of every item. Check it before relaying anything about another
-  session's item (a note you received may be stale).
+- `aidevdesk status [<item>]`: the live state of every item. Read it in the same turn, just before any sentence
+  telling the user what waits on them or what state an item is in (relay, summary, recap, closing message); never
+  list open trial entries or forms from memory or an earlier read: the user may have answered since.
 
 ## Waiting for the user
 

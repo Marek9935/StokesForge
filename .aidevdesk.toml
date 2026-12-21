@@ -39,6 +39,7 @@ max_form_cards  = 8
 colours         = 6
 merge_title     = true    # first line of a merge message: "Merge #<n>: <text>"
 require_tested  = true    # only a head `aidevdesk test` passed on merges
+require_close   = true    # a merge into main closes its issues ("Closes #N"), or `merge prepare --partial` says why not
 
 # Pipeline status on the project page. Integration lines (an issue labelled `ligne-<line>` before) are target
 # branches: `aidevdesk git start <n> --base <line>`; add a line here while it exists (none today).
