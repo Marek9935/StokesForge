@@ -9,6 +9,9 @@
 # Inputs: assets/icons/src/*.svg (versioned Phosphor subset), palette.tsv
 # (roles), icons.tsv (icon → roles). Output: assets/icons/<name>.<role>.svg.
 set -euo pipefail
+# A heavy script: one job of AIDevDesk's build queue when it is installed.
+# shellcheck source=buildq.sh
+. "$(dirname "${BASH_SOURCE[0]}")/buildq.sh"
 cd "$(dirname "$0")/.."
 dir=crates/stokesforge-app/assets/icons
 out=${ICON_SHEET_DIR:-target/icons}

@@ -17,6 +17,9 @@
 #
 # `pkg_version` is pure and can be sourced (STOKESFORGE_PKG_SOURCE_ONLY=1).
 set -euo pipefail
+# A heavy script: one job of AIDevDesk's build queue when it is installed.
+# shellcheck source=buildq.sh
+. "$(dirname "${BASH_SOURCE[0]}")/buildq.sh"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
