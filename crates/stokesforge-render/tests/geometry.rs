@@ -1393,7 +1393,7 @@ fn values_outside_the_fraction_domain_do_not_frame_the_axis() {
     });
     let (low, high) = drawn.y_range();
     assert!(
-        low > 0.0 && low <= 0.2 && high >= 0.4 && high < 1.0,
+        low > 0.0 && low <= 0.2 && (0.4..1.0).contains(&high),
         "{low}..{high}"
     );
 }

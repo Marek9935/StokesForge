@@ -862,7 +862,7 @@ fn b13_hostile_scales_offsets_and_ranges_draw_without_panic() {
                 }
                 let spec = PlotSpec::empty("T").with_panels(Panels::new(vec![panel]));
                 let plot = stokesforge_core::resolve::resolve_spec(
-                    &stokesforge_core::Project::new("P").expect("project").tree(),
+                    stokesforge_core::Project::new("P").expect("project").tree(),
                     &spec,
                 );
                 stokesforge_render_svg::render_to_string(&plot, (480, 360), &measurer)

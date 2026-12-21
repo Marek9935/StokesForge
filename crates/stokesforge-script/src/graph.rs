@@ -161,6 +161,19 @@ pub(crate) fn update_axis(
     if let Some(offset) = offset {
         axis.scale_offset = offset;
     }
+    // A scale picked over a frozen range it cannot show: back to Auto, as in
+    // Graph Properties (#656); a range given in the same call is checked below.
+    if scale.is_some() && range.is_none() {
+        let transform = axis.transform();
+        if axis.has_explicit_range()
+            && axis
+                .range_min
+                .zip(axis.range_max)
+                .is_some_and(|bounds| !transform.accepts_range(bounds))
+        {
+            axis.auto_range = true;
+        }
+    }
     if let Some((min, max)) = range {
         axis.auto_range = false;
         axis.range_min = Some(min);

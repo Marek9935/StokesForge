@@ -335,6 +335,29 @@ fn set_graph_accepts_the_offset_and_ranges_inside_the_domain() {
     assert_eq!(graph_spec(&b).panels[0].bottom.scale, AxisScale::Reciprocal);
 }
 
+/// #656: a scale picked over a frozen range it cannot show puts the axis back
+/// to Auto, as Graph Properties does; a range given in the same call that it
+/// cannot show stays refused (see the refusal list below).
+/// Witness: `update_axis` without that fallback.
+#[test]
+fn a_scale_over_an_impossible_frozen_range_goes_back_to_auto() {
+    let python = python_or_skip!();
+    let b = bench(&python);
+    run(&b, GRAPH);
+    run(
+        &b,
+        "pyst.set_graph(pyst.resolve('[G]'), x_from=-5, x_to=50)",
+    );
+    assert!(!graph_spec(&b).panels[0].bottom.auto_range);
+    run(
+        &b,
+        "pyst.set_graph(pyst.resolve('[G]'), x_scale='probability')",
+    );
+    let axis = graph_spec(&b).panels[0].bottom.clone();
+    assert_eq!(axis.scale, AxisScale::Probability);
+    assert!(axis.auto_range);
+}
+
 #[test]
 fn set_graph_is_a_single_undoable_write() {
     let python = python_or_skip!();
