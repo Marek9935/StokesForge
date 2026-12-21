@@ -35,6 +35,9 @@ aidevdesk item set <item> --state code --what "rewriting the parser"
 - `aidevdesk status [<item>]`: the live state of every item. Read it in the same turn, just before any sentence
   telling the user what waits on them or what state an item is in (relay, summary, recap, closing message); never
   list open trial entries or forms from memory or an earlier read: the user may have answered since.
+- Overlaps (`status` lists items touching the same files) are information, never a reason to wait: an item whose
+  trial entries are OK merges at once, whatever the other items do; the one merging later brings its target into
+  its branch first (one more build is fine). A finished item holds a colour and its build folder: free them.
 
 ## Waiting for the user
 
@@ -56,6 +59,8 @@ finished form, a merge click or result, a batch of trial results). Do not poll, 
 - Stopping for now: `aidevdesk item pause <item>`; the colour stays while the user has a form or trial of it open.
 - Setting it aside for longer (default flow): commit, then `aidevdesk git pause <item>` pushes the branch and removes
   the worktree; `aidevdesk git start <item>` later resumes from that branch.
+- Woken with "disk full: the user asks you to pause this item": do exactly that now (commit, `aidevdesk git pause
+  <item>`), say so in one line, end the turn.
 
 ## When a command fails
 
