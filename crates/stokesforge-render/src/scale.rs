@@ -455,8 +455,24 @@ impl plotters::coord::ranged1d::Ranged for TickedRange {
     type FormatOption = plotters::coord::ranged1d::DefaultFormatting;
     type ValueType = f64;
 
+    /// Plotters' `RangedCoordf64::map`, with the pixel saturated instead of
+    /// added with overflow: deep in a zoom, a point far outside the range
+    /// maps billions of pixels away and `limit.0 + offset as i32` panicked
+    /// in debug (wrapped in release), seen at the #656 trial. Same pixels as
+    /// Plotters everywhere else.
     fn map(&self, value: &f64, limit: (i32, i32)) -> i32 {
-        self.inner.map(value, limit)
+        let range = self.inner.range();
+        let logic = (value - range.start) / (range.end - range.start);
+        if range.start == range.end || !logic.is_finite() {
+            return self.inner.map(value, limit);
+        }
+        let actual = f64::from(limit.1) - f64::from(limit.0);
+        let offset = if actual >= 0.0 {
+            (actual * logic + 1e-3).floor()
+        } else {
+            (actual * logic - 1e-3).ceil()
+        };
+        (f64::from(limit.0) + offset).clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
     }
 
     fn key_points<Hint: plotters::coord::ranged1d::KeyPointHint>(&self, hint: Hint) -> Vec<f64> {
@@ -2028,6 +2044,19 @@ mod tests {
             );
             assert_eq!(coordinate.map(&1.25, (0, 300)), plain.map(&1.25, (0, 300)));
         }
+    }
+
+    /// Deep in a zoom, a point far outside the range maps past `i32`: the
+    /// pixel saturates instead of panicking on an overflowing add (crash of
+    /// the #656 trial, Plotters' own `map` adds with overflow).
+    #[test]
+    fn a_point_far_outside_a_deep_zoom_saturates_instead_of_overflowing() {
+        use plotters::coord::ranged1d::Ranged;
+        let coordinate = TickedRange::new(AxisScale::Linear, (0.0, 1e-9), 4, true);
+        assert_eq!(coordinate.map(&1e6, (100, 900)), i32::MAX);
+        assert_eq!(coordinate.map(&-1e6, (100, 900)), i32::MIN);
+        assert_eq!(coordinate.map(&1e6, (900, 100)), i32::MIN);
+        assert_eq!(coordinate.map(&5e-10, (100, 900)), 500);
     }
 
     /// #656 (form 656-2): a Probit axis is labelled in probits, 5 + the normal
