@@ -78,8 +78,8 @@ An empty section disappears with its separators.
   equivalent in the menu bar, a shortcut or a toolbar.
   **Accepted exception (#326)**: *Add Folder* in the right-click of a folder
   creates *in* that folder, a destination that File ▸ New ▸ Add Folder and the
-  button of the File bar (which create at the root, like Add Workbook and Add
-  Graph) cannot target. Creating in a subfolder goes only through the
+  button of the File bar (which create at the root, like Add Workbook, Add
+  Graph and Add Note) cannot target. Creating in a subfolder goes only through the
   right-click.
 - **Detached windows**: same paints, same targets; the actions
   go up to the root like the others.
@@ -127,8 +127,8 @@ While the window edits an object of another program's document, **Save** reads �
 | Free text | Edit Text ─ Delete ─ Properties… |
 | Object | Bring to Front · Send to Back ─ Delete ─ Properties… |
 
-Reset Zoom is not in the right-click: it stays in the toolbar, the Graph menu,
-the button of the zoomed graph and the double-click. Export ▸ is only on the
+Reset Zoom is not in the right-click: it stays in the toolbar, the Graph menu
+and the double-click. Export ▸ is only on the
 background and the plot area, never on an object (consistent with Ctrl+C, which
 copies the figure only with no selection, #149).
 

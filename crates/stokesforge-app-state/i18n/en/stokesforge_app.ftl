@@ -49,6 +49,8 @@ action-new-project = New Project
     .hint = Creates an empty project in this window
 action-add-graph = Add Graph
     .hint = Adds an empty graph with one plot area
+action-add-note = Add Note
+    .hint = Adds an empty note
 action-add-folder = Add Folder
     .hint = Adds an empty folder, then lets you name it
 action-sort-folder = Sort
@@ -1347,7 +1349,6 @@ plot-text-ok =
     OK
     .hint = Applies the text (Enter)
 plot-text-placeholder = Text, $math$
-plot-view-reset-zoom = Reset Zoom
 menu-layout-page-mode = Page Layout Mode
     .hint = Edits the figure size and the position and size of each graph with rulers, a grid and handles (Esc leaves)
 layout-mode-placement = Grid mode:

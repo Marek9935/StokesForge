@@ -45,6 +45,8 @@ action-new-project = Nouveau projet
     .hint = Crée un projet vide dans cette fenêtre
 action-add-graph = Ajouter un graphique
     .hint = Ajoute un graphique vide avec une zone de tracé
+action-add-note = Ajouter une note
+    .hint = Ajoute une note vide
 action-add-folder = Ajouter un dossier
     .hint = Ajoute un dossier vide, puis permet de le nommer
 action-sort-folder = Trier
@@ -1346,7 +1348,6 @@ plot-text-ok =
     OK
     .hint = Applique le texte (Entrée)
 plot-text-placeholder = Texte, $maths$
-plot-view-reset-zoom = Réinitialiser le zoom
 menu-layout-page-mode = Mode mise en page
     .hint = Modifie la taille de la figure ainsi que la position et la taille de chaque graphique, avec des règles, une grille et des poignées (Échap quitte)
 layout-mode-placement = Mode de grille :

@@ -92,11 +92,12 @@ Create objects from the **File ▸ New** menu or the **File** toolbar:
 |---|---|
 | **Add Workbook** | A workbook with one sheet, with an X column and a Y column |
 | **Add Graph** | An empty graph with one plot area |
+| **Add Note** | An empty note, in its own window |
 | **Add Folder** | An empty folder at the root of the project |
 
-A new workbook is named `Book1`, `Book2`… A new window opens in the foreground.
+A new workbook is named `Book1`, `Book2`…, a new note `Note1`, `Note2`… A new window opens in the foreground.
 
-A new workbook or graph is created in the folder you have selected in the Project Manager, or in the folder of the selected window. With nothing selected, or several entries, it goes to the top level of the project. That folder opens to show it. In a folder shown sorted it takes its place in the order, in a folder in manual order it goes to the end.
+A new workbook, graph or note is created in the folder you have selected in the Project Manager, or in the folder of the selected window. With nothing selected, or several entries, it goes to the top level of the project. That folder opens to show it. In a folder shown sorted it takes its place in the order, in a folder in manual order it goes to the end.
 
 To create a folder inside another folder, right-click the folder in the Project Manager and choose **Add Folder**. The new folder opens with its name ready to edit. A right-click in the empty area below the last row holds **Add Folder**, **Paste** and **Sort** for the top level. A click in that empty area deselects everything, so the next new workbook or graph, or **Paste**, goes to the top level.
 

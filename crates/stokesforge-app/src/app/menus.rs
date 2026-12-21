@@ -161,6 +161,14 @@ impl StokesForgeApp {
                         ui.close();
                     }
                     if ui
+                        .button(tr!("action-add-note"))
+                        .on_hover_text(tr!("action-add-note", "hint"))
+                        .clicked()
+                    {
+                        actions.push(Action::AddNote);
+                        ui.close();
+                    }
+                    if ui
                         .button(tr!("action-add-folder"))
                         .on_hover_text(tr!("action-add-folder", "hint"))
                         .clicked()
@@ -2118,6 +2126,13 @@ mod tests {
             click_at(&mut app, &ctx, tab, pos),
             vec![Action::AddWorkbook]
         );
+        assert_closed(&mut app, &ctx, tab);
+
+        // #664: Add Note is in the same menu, enabled, and pushes its action.
+        let (ctx, menu) = open_path(&mut app, tab, &[tr!("menu-file"), tr!("menu-new")]);
+        assert!(active(&menu, &tr!("action-add-note")).enabled);
+        let pos = active(&menu, &tr!("action-add-note")).center;
+        assert_eq!(click_at(&mut app, &ctx, tab, pos), vec![Action::AddNote]);
         assert_closed(&mut app, &ctx, tab);
 
         // #326: Add Folder targets the project root.
