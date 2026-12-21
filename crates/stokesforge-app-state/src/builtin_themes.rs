@@ -7,7 +7,9 @@
 
 use crate::tr;
 
-pub use stokesforge_plot::builtin_themes::{index_of, original, COUNT, KEYS, NAMES};
+pub use stokesforge_plot::builtin_themes::{
+    index_of, original, COUNT, DISPLAY_ORDER, KEYS, NAMES, WORK,
+};
 
 /// The name shown for the built-in `index`, in the current language (catalog
 /// keys `plot-theme-<key>`). Empty past the catalogue.
@@ -24,6 +26,7 @@ pub fn display_name_in(loader: &i18n_embed::fluent::FluentLanguageLoader, index:
         2 => tr!(in loader; "plot-theme-article"),
         3 => tr!(in loader; "plot-theme-presentation"),
         4 => tr!(in loader; "plot-theme-presentation-dark"),
+        5 => tr!(in loader; "plot-theme-work"),
         _ => String::new(),
     }
 }

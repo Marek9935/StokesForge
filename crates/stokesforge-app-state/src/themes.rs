@@ -9,12 +9,16 @@
 //! - **In this file**: the project's own copy (`Tree::project_themes`). A graph
 //!   follows a theme *of the file* by its id; the file carries the whole theme
 //!   of every theme used in it, so it reads the same on another computer.
-//! - **User**: the themes of this machine ([`crate::user_themes`]), and the
-//!   software themes the user edited (marked *edited*; Restore original gives
-//!   the software's back).
-//! - **Default**: the software themes as shipped, the whole catalogue in its
-//!   order: Light, Dark, Article, Slides, Slides Dark (#649; the six older
-//!   built-ins of #514 were removed).
+//! - **User**: the themes of this machine ([`crate::user_themes`]).
+//! - **Default**: the software themes, which **never change** (#649): the
+//!   whole catalogue in its display order, Work, Light, Dark, Article, Slides,
+//!   Slides Dark (the six older built-ins of #514 were removed). Saving "Light"
+//!   makes the user's own "Light" in User; the Default one stays.
+//!
+//! A theme has an **origin** (`stokesforge_plot::ThemeOrigin`): the copies of
+//! the file keep the one of the theme they were made from, so the Default
+//! "Light" and the user's "Light" coexist in a file; the list shows the origin
+//! only when two copies of the file bear the same name.
 
 use stokesforge_core::NodeId;
 use stokesforge_plot::{GraphTheme, ThemePart, ThemeParts};
@@ -42,9 +46,9 @@ pub enum ThemeKey {
 pub enum ThemeGroup {
     /// The project's own themes.
     File,
-    /// The user's themes and the edited software themes.
+    /// The user's themes.
     User,
-    /// Light, Dark, Article, Slides and Slides Dark as shipped.
+    /// The software themes.
     Default,
 }
 
@@ -73,10 +77,21 @@ pub struct ThemeItem {
     pub name: String,
     /// The theme.
     pub theme: GraphTheme,
-    /// True for a software theme the user edited (listed under User).
-    pub edited: bool,
+    /// The origin of a theme of the file, set only when another copy of the
+    /// file bears the same name (#649): the list says "Light · Default" then,
+    /// and just "Light" otherwise.
+    pub origin: Option<stokesforge_plot::ThemeOrigin>,
     /// True when it is the theme new graphs start with.
     pub is_default: bool,
+}
+
+/// The name of an origin: the name of the group the theme comes from (#649).
+pub fn origin_name(origin: stokesforge_plot::ThemeOrigin) -> String {
+    match origin {
+        stokesforge_plot::ThemeOrigin::File => ThemeGroup::File.name(),
+        stokesforge_plot::ThemeOrigin::User => ThemeGroup::User.name(),
+        stokesforge_plot::ThemeOrigin::Default => ThemeGroup::Default.name(),
+    }
 }
 
 /// How a graph relates to the themes.
@@ -198,9 +213,8 @@ pub struct SaveSummary {
     pub changes: Vec<String>,
     /// The parts the theme sets that this save leaves alone.
     pub untouched: ThemeParts,
-    /// The theme is a software one: the user's version goes to User, marked
-    /// edited.
-    pub software: bool,
+    /// A Default theme bears the same name and stays as it is (#649).
+    pub default_stays: bool,
     /// A copy of it in the file is replaced too.
     pub in_file: bool,
 }

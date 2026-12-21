@@ -1314,6 +1314,7 @@ plot-theme-dark = Sombre
 plot-theme-article = Article
 plot-theme-presentation = Diapositives
 plot-theme-presentation-dark = Diapositives sombres
+plot-theme-work = Travail
 
 # Mémo de la syntaxe Typst, sous chaque champ de titre
 
@@ -3293,7 +3294,6 @@ theme-delete-body = Supprimer le thème « { $name } » ? Cette action est ir
 theme-delete-verb = Supprimer
     .hint = Supprime définitivement le thème
 status-theme-renamed = Thème renommé en « { $name } »
-status-theme-reset = Thème « { $name } » revenu à son style d'origine
 status-theme-deleted = Thème « { $name } » supprimé
 error-theme-read-only = Le fichier de thèmes a été écrit par un StokesForge plus récent et ne peut pas être modifié
 error-theme-empty-name = Le thème a besoin d'un nom
@@ -3443,7 +3443,6 @@ themes-part-changes = { $part } : va changer
 themes-part-same = { $part } : déjà identique
 themes-rename-disabled = Un thème par défaut garde son nom
 themes-delete-software = Un thème par défaut ne peut pas être supprimé
-themes-restore-unchanged = Ce thème par défaut n'a pas été modifié
 status-theme-library-read-only = Le fichier des thèmes utilisateur est en lecture seule : le thème est gardé dans ce fichier seulement
 
 # La fenêtre Appliquer un thème, l'onglet Thème et la fenêtre d'enregistrement (#635)
@@ -3483,14 +3482,13 @@ themes-save-graph-as = Enregistrer { $graph } comme thème…
 themes-save-graph-generic = Enregistrer le graphique comme thème…
 themes-delete-file = Les graphiques gardent leur aspect et passent à Aucun thème
 themes-delete-user = Demande d'abord : il est retiré pour tous vos fichiers
-themes-restore = Rétablir l'original
-    .hint = Retirer votre version : le thème par défaut est utilisé de nouveau
 themes-tile-graphs = { $count ->
     [0] 0 graphique
     [one] 1 graphique
    *[other] { $count } graphiques
 }
-themes-tile-edited = modifié · { $count }
+themes-tile-origin = { $origin } · { $count }
+themes-name-origin = { $name } · { $origin }
 themes-default-star = ★ Par défaut pour les nouveaux graphiques
 themes-group-empty = Aucun
 themes-tab-theme = Thème : { $name }
@@ -3516,7 +3514,8 @@ themes-replace-verb = Remplacer
 themes-save-reason-name = Donnez un nom au thème
 themes-save-reason-parts = Cochez au moins une partie
 themes-save-new = Nouveau thème dans Utilisateur avec : { $parts }
-themes-save-software-note = Les thèmes par défaut ne changent jamais : votre version va dans Utilisateur, marquée modifiée. Rétablir l'original rend le thème par défaut
+themes-save-default-note = Les thèmes par défaut ne changent jamais : ceci enregistre votre propre « { $name } » dans Utilisateur
+themes-save-default-stays = Le thème par défaut « { $name } » reste tel quel
 themes-save-file-note = La copie de ce fichier est remplacée aussi
 themes-untouched = Reste intact : { $parts }
 themes-nothing-differs = Rien ne diffère de ce que le thème contient déjà

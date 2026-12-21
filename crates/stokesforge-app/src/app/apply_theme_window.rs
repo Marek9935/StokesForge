@@ -43,7 +43,7 @@ pub(super) fn apply_theme_window(
     let selected = if data.items.iter().any(|item| item.key == window.selected) {
         window.selected
     } else {
-        ThemeKey::Software(0)
+        ThemeKey::Software(stokesforge_app_state::builtin_themes::WORK)
     };
     // A large window on a large screen, the whole window on a small one.
     let screen = ctx.content_rect().size();
@@ -167,7 +167,7 @@ fn theme_block(
         ui.add(egui::Label::new(tr!("themes-leaves", parts = parts_list(left_alone))).wrap());
     }
     ui.add_space(theme::SPACE_ITEM);
-    let (rename_off, delete_off, restore_off) = state.theme_button_reasons(item.key);
+    let (rename_off, delete_off) = state.theme_button_reasons(item.key);
     ui.horizontal_wrapped(|ui| {
         if ui
             .add_enabled(
@@ -227,19 +227,6 @@ fn theme_block(
             .clicked()
         {
             actions.push(Action::DeleteTheme { theme: item.key });
-        }
-        if let ThemeKey::Software(index) = item.key {
-            if ui
-                .add_enabled(
-                    restore_off.is_none(),
-                    egui::Button::new(tr!("themes-restore")),
-                )
-                .on_hover_text(tr!("themes-restore", "hint"))
-                .on_disabled_hover_text(restore_off.clone().unwrap_or_default())
-                .clicked()
-            {
-                actions.push(Action::RestoreSoftwareTheme { index });
-            }
         }
     });
 }

@@ -14,6 +14,11 @@
 //! | 2 | `article` | Light closed in black and white, plot area 8.5 x 6.4 cm, texts at 60 %, nine curves (solid, dash, dot, colour shifted each block of three); sets every part |
 //! | 3 | `presentation` | the interface calls it Slides: open frame, large texts, thick tick marks, plot area 24 x 16 cm (3:2); software theme plus Size |
 //! | 4 | `presentation-dark` | Slides Dark: the dark twin of Slides |
+//! | 5 | `work` | Work (#649): Slides' look in the light colours (open frame, texts at 150 %, thick tick marks, no grid), plot area 18 x 12 cm (3:2); software theme plus Size; no dark version. The theme of new graphs unless the user chose another |
+//!
+//! The index is the identity inside a run; the **order of the Default group**
+//! is [`DISPLAY_ORDER`] (Work first, then the catalogue order), so Light and
+//! Dark keep the indices `0` and `1` of the predefined colours ([`THEMES`]).
 //!
 //! The six built-ins of #514 (Publication, Publication Wide, Fit + Residuals,
 //! Kinetics, Side by Side, Color Map) were removed by #649: a script naming
@@ -42,7 +47,7 @@ use crate::{
 };
 
 /// Number of built-in themes.
-pub const COUNT: usize = 5;
+pub const COUNT: usize = 6;
 
 /// Stable keys, by catalogue index. Light and Dark keep the keys of the
 /// predefined colours ([`THEMES`]), which the files of #539 already carry;
@@ -53,13 +58,22 @@ pub const KEYS: [&str; COUNT] = [
     "article",
     "presentation",
     "presentation-dark",
+    "work",
 ];
 
 /// English names, by index: what a built-in theme stores, the name a file
 /// keeps for it, and what a user theme may not be called.
-pub const NAMES: [&str; COUNT] = ["Light", "Dark", "Article", "Slides", "Slides Dark"];
+pub const NAMES: [&str; COUNT] = ["Light", "Dark", "Article", "Slides", "Slides Dark", "Work"];
 
-/// What Light, Dark, Slides and Slides Dark set: the software parts and the
+/// The index of Work, the theme new graphs start with unless the user chose
+/// another (#649).
+pub const WORK: usize = 5;
+
+/// The built-ins in the order the Default group, the Preferences list and the
+/// script listing show them: Work first, then the catalogue order.
+pub const DISPLAY_ORDER: [usize; COUNT] = [WORK, 0, 1, 2, 3, 4];
+
+/// What Light, Dark, Slides, Slides Dark and Work set: the software parts and the
 /// size (never Curves).
 pub const SIZED_PARTS: ThemeParts = ThemeParts::SOFTWARE.with(ThemePart::Size);
 
@@ -75,8 +89,9 @@ pub fn original(index: usize) -> Option<GraphTheme> {
     Some(match index {
         0 | 1 => software_colours(name, &THEMES[index]),
         2 => article(name),
-        3 => slides(name, &THEMES[0]),
-        _ => slides(name, &THEMES[1]),
+        3 => slides(name, &THEMES[0], 24.0, 16.0),
+        4 => slides(name, &THEMES[1], 24.0, 16.0),
+        _ => work(name),
     })
 }
 
@@ -201,11 +216,11 @@ fn article(name: &str) -> GraphTheme {
     GraphTheme::capture_with_parts(name, &spec, ThemeParts::ALL)
 }
 
-/// Slides and Slides Dark (#649): an open frame, large texts (text scale
-/// 150 %), thick tick marks, a plot area 24 x 16 cm (3:2, trial of #649), in
-/// the colours of `colours`. Sets [`SIZED_PARTS`]: the curves of the theme
+/// Slides, Slides Dark and Work (#649): an open frame, large texts (text scale
+/// 150 %), thick tick marks, a plot area of `width` x `height` cm (3:2: 24 x 16
+/// for Slides, 18 x 12 for Work), in the colours of `colours`. Sets [`SIZED_PARTS`]: the curves of the theme
 /// (3 pt) are kept in the style but never applied, since Curves is not set.
-fn slides(name: &str, colours: &Theme) -> GraphTheme {
+fn slides(name: &str, colours: &Theme, width: f64, height: f64) -> GraphTheme {
     let mut panel = PanelSpec::at(0, 0);
     ink(&mut panel, colours.text);
     for side in [AxisSide::Bottom, AxisSide::Left] {
@@ -223,9 +238,20 @@ fn slides(name: &str, colours: &Theme) -> GraphTheme {
         .collect();
     let mut spec = spec_of(panel, colours);
     spec.text_scale = Some(1.5);
-    spec.frame_widths = vec![cm(24.0)];
-    spec.frame_heights = vec![cm(16.0)];
+    spec.frame_widths = vec![cm(width)];
+    spec.frame_heights = vec![cm(height)];
     GraphTheme::capture_with_parts(name, &spec, SIZED_PARTS)
+}
+
+/// Work (#649): Slides' look in the light colours at 18 x 12 cm, with no frame
+/// around the legend (a graph made by the application has none, D6 of #507:
+/// Work is what new graphs start with).
+fn work(name: &str) -> GraphTheme {
+    let mut theme = slides(name, &THEMES[0], 18.0, 12.0);
+    for panel in theme.style.panels.iter_mut() {
+        panel.legend.frame = false;
+    }
+    theme
 }
 
 #[cfg(test)]
@@ -238,6 +264,7 @@ mod tests {
     const ARTICLE: usize = 2;
     const SLIDES: usize = 3;
     const SLIDES_DARK: usize = 4;
+    const WORK_INDEX: usize = super::WORK;
 
     fn panel_of(index: usize) -> PanelSpec {
         original(index).expect("theme").style.panels[0].clone()
@@ -368,6 +395,56 @@ mod tests {
             assert_eq!(panel.legend.font.size, None);
             assert_eq!(panel.axis(AxisSide::Bottom).title_font.size, None);
         }
+    }
+
+    /// Work (#649): Slides' look in the light colours at 18 x 12 cm, open, no
+    /// grid, sets the sized software parts, and it comes first in the display
+    /// order. Witness: a closed frame, a 24 x 16 size, a grid or Work last in
+    /// `DISPLAY_ORDER` fails.
+    #[test]
+    fn work_is_an_open_18_by_12_light_theme_first_in_the_default_group() {
+        assert_eq!(DISPLAY_ORDER[0], WORK_INDEX);
+        assert_eq!(NAMES[WORK_INDEX], "Work");
+        assert_eq!(KEYS[WORK_INDEX], "work");
+        let mut sorted = DISPLAY_ORDER;
+        sorted.sort_unstable();
+        assert_eq!(sorted, [0, 1, 2, 3, 4, 5], "every built-in once");
+        let theme = original(WORK_INDEX).expect("work");
+        assert_eq!(theme.parts, SIZED_PARTS);
+        let panel = &theme.style.panels[0];
+        assert!(!panel.frame_closed());
+        assert_eq!(theme.style.text_scale, Some(1.5));
+        assert_eq!(theme.style.background, THEMES[0].background);
+        let widths = theme.style.sanitized_frame_widths().expect("stored");
+        let heights = theme.style.sanitized_frame_heights().expect("stored");
+        assert!((widths[0] - cm(18.0)).abs() < 1e-9);
+        assert!((heights[0] - cm(12.0)).abs() < 1e-9);
+        assert_eq!(panel.axis(AxisSide::Bottom).tick_width, Some(2.0));
+        for side in [
+            AxisSide::Bottom,
+            AxisSide::Left,
+            AxisSide::Right,
+            AxisSide::Top,
+        ] {
+            assert!(!panel.axis(side).grid);
+        }
+        // Slides, Slides Dark and Work are the same look in three sizes and
+        // colours: nothing else differs between Slides and Work.
+        let slides = original(SLIDES).expect("slides");
+        let mut as_slides = theme.style.clone();
+        as_slides.frame_widths = slides.style.frame_widths.clone();
+        as_slides.frame_heights = slides.style.frame_heights.clone();
+        for panel in as_slides.panels.iter_mut() {
+            panel.legend.frame = true;
+        }
+        assert_eq!(
+            as_slides, slides.style,
+            "only the size and the legend frame"
+        );
+        assert!(
+            !panel.legend.frame,
+            "a new graph has no legend frame (#507)"
+        );
     }
 
     /// Slides Dark is Slides with the dark colours: applying everything but

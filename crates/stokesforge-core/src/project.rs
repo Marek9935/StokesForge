@@ -1106,7 +1106,7 @@ impl Project {
     /// Refused, nothing written and no id consumed, when a name is empty
     /// ([`CoreError::InvalidName`]), longer than
     /// [`stokesforge_plot::MAX_THEME_NAME_CHARS`], or taken twice with the case
-    /// ignored ([`CoreError::DuplicateName`]), when an id is taken twice
+    /// ignored by two themes of the same origin ([`CoreError::DuplicateName`], #649), when an id is taken twice
     /// ([`CoreError::Structure`]), or when the list is longer than
     /// [`stokesforge_plot::MAX_THEMES`] ([`CoreError::Structure`]).
     pub fn set_project_themes(
@@ -1127,9 +1127,10 @@ impl Project {
     /// (a command that also adds a graph).
     pub fn ensure_project_theme(&mut self, theme: GraphTheme) -> CoreResult<NodeId> {
         let mut themes = self.tree.project_themes().to_vec();
-        let position = themes
-            .iter()
-            .position(|held| stokesforge_plot::same_theme_name(&held.name, &theme.name));
+        let position = themes.iter().position(|held| {
+            held.origin == theme.origin
+                && stokesforge_plot::same_theme_name(&held.name, &theme.name)
+        });
         match position {
             Some(at) => {
                 let held = &themes[at];
@@ -1142,11 +1143,16 @@ impl Project {
             }
             None => themes.push(GraphTheme { id: None, ..theme }),
         }
-        let name = themes[position.unwrap_or(themes.len() - 1)].name.clone();
+        let (name, origin) = {
+            let stored = &themes[position.unwrap_or(themes.len() - 1)];
+            (stored.name.clone(), stored.origin)
+        };
         let (_, after) = self.set_project_themes(themes)?;
         after
             .iter()
-            .find(|held| stokesforge_plot::same_theme_name(&held.name, &name))
+            .find(|held| {
+                held.origin == origin && stokesforge_plot::same_theme_name(&held.name, &name)
+            })
             .and_then(|held| held.id)
             .ok_or_else(|| CoreError::Structure("the theme was not stored".into()))
     }
@@ -1686,10 +1692,9 @@ fn check_theme_list(themes: &[GraphTheme]) -> CoreResult<()> {
         if name.is_empty() || name.chars().count() > stokesforge_plot::MAX_THEME_NAME_CHARS {
             return Err(CoreError::InvalidName(theme.name.clone()));
         }
-        if themes[..i]
-            .iter()
-            .any(|other| stokesforge_plot::same_theme_name(&other.name, name))
-        {
+        if themes[..i].iter().any(|other| {
+            other.origin == theme.origin && stokesforge_plot::same_theme_name(&other.name, name)
+        }) {
             return Err(CoreError::DuplicateName(theme.name.clone()));
         }
     }

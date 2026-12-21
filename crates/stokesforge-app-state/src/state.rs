@@ -1455,11 +1455,6 @@ pub enum Action {
         /// The theme.
         theme: crate::themes::ThemeKey,
     },
-    /// Restore original of an edited software theme (#635).
-    RestoreSoftwareTheme {
-        /// Catalogue index of the software theme.
-        index: usize,
-    },
     /// Chooses the theme new graphs start with, `None` for no theme (#635).
     SetDefaultThemeKey(Option<crate::themes::ThemeKey>),
     /// Copy Theme (#541): the style of `graph` goes to the app's own theme
@@ -4537,6 +4532,7 @@ impl AppState {
             script_ranges_before: None,
             script_range_writes: Vec::new(),
         };
+        state.remap_default_theme_after_migration();
         state.seed_low_r2();
         state.refresh_low_r2_groups();
         Ok(state)
@@ -7960,7 +7956,6 @@ impl AppState {
             }
             Action::RenameThemeKey { theme, name } => self.rename_theme_by_key(theme, &name),
             Action::DeleteThemeKey { theme } => self.delete_theme_by_key(theme),
-            Action::RestoreSoftwareTheme { index } => self.restore_original_theme(index),
             Action::SetDefaultThemeKey(theme) => self.set_default_theme_by_key(theme),
             Action::CopyTheme { graph } => self.copy_theme(graph),
             Action::PasteTheme { graphs } => self.paste_theme(&graphs),

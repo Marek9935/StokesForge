@@ -149,7 +149,8 @@ impl ThemeLibrary {
     /// What a host without a library gets: the original built-ins, answering
     /// to their key and their English name only.
     fn headless() -> Self {
-        let entries = (0..builtin_themes::COUNT)
+        let entries = builtin_themes::DISPLAY_ORDER
+            .into_iter()
             .filter_map(|index| {
                 let theme = builtin_themes::original(index)?;
                 let key = builtin_themes::KEYS.get(index)?;

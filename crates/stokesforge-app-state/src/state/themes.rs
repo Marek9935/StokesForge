@@ -1,6 +1,6 @@
 //! The graph-theme gestures of the state, on **parts** (#635): apply a theme
 //! to graphs, apply it into the Graph Properties draft, save a graph as a
-//! theme, rename, delete, restore, choose the default theme of new graphs, and
+//! theme, rename, delete, choose the default theme of new graphs, and
 //! the questions the interface asks (the groups, the theme a graph follows,
 //! the hand edits). The data and texts are in [`crate::themes`].
 //!
@@ -10,9 +10,13 @@
 //! a theme from the library (User or Default) first **copies it into the
 //! file** (`Command::SetProjectThemes`), once, then writes each graph
 //! (`Command::SetPlotSpec`) with its link to the copy. All of it is one
-//! `MacroKind::ApplyTheme` history step. A copy of the same name and content is
-//! reused; one of the same name that differs is replaced (its id stays, so the
-//! graphs that follow it keep their link).
+//! `MacroKind::ApplyTheme` history step. A copy carries the **origin** of the
+//! theme it was made from (Default, User, or File for one made in the file):
+//! a copy of the same origin and name with the same content is reused, one of
+//! the same origin and name that differs is replaced (its id stays, so the
+//! graphs that follow it keep their link), and a copy of another origin is
+//! never touched: applying the Default "Light" does not change the graphs that
+//! follow the user's own "Light" (#649).
 //!
 //! Applied from the Graph Properties window, the file copy rides in the
 //! window's own macro (invariant 1): Cancel takes it back with the rest.
@@ -30,7 +34,7 @@ use std::collections::HashMap;
 use stokesforge_commands::{Command, MacroKind};
 use stokesforge_core::NodeId;
 use stokesforge_plot::{
-    differing_parts, same_theme_name, GraphTheme, PlotSpec, ThemeParts, MAX_THEMES,
+    differing_parts, same_theme_name, GraphTheme, PlotSpec, ThemeOrigin, ThemeParts, MAX_THEMES,
 };
 
 use super::AppState;
@@ -83,7 +87,7 @@ impl AppState {
     // -- Questions -------------------------------------------------------------
 
     /// The theme `key` designates, if it still exists. A software theme is the
-    /// complete one (its edit if the user made one).
+    /// complete original of the catalogue (it never changes, #649).
     pub fn theme_by_key(&self, key: ThemeKey) -> Option<GraphTheme> {
         match key {
             ThemeKey::File(id) => self
@@ -211,6 +215,7 @@ impl AppState {
                     style,
                     parts,
                     id: None,
+                    origin: ThemeOrigin::File,
                 },
                 graphs: vec![graph],
             });
@@ -219,7 +224,7 @@ impl AppState {
     }
 
     /// The theme new graphs start with: the one the user chose (Set as
-    /// Default), Light while none is chosen or the chosen one is gone. Scripts
+    /// Default), Work while none is chosen or the chosen one is gone. Scripts
     /// never use it.
     pub fn default_theme_key(&self) -> Option<ThemeKey> {
         let chosen = self
@@ -229,39 +234,60 @@ impl AppState {
                 ThemeRef::User(id) => Some(ThemeKey::User(id)),
                 ThemeRef::Project(_) => None,
             });
-        chosen.or(Some(ThemeKey::Software(0)))
+        chosen.or(Some(ThemeKey::Software(crate::builtin_themes::WORK)))
+    }
+
+    /// The origin a theme designated by `key` has in a file (#649): a software
+    /// theme is Default, a user theme User, a copy its own origin, a variant
+    /// File.
+    pub(super) fn origin_of_key(&self, key: ThemeKey) -> ThemeOrigin {
+        match key {
+            ThemeKey::Software(_) => ThemeOrigin::Default,
+            ThemeKey::User(_) => ThemeOrigin::User,
+            ThemeKey::File(id) => self
+                .snapshot
+                .tree
+                .project_themes()
+                .iter()
+                .find(|theme| theme.id == Some(id))
+                .map_or(ThemeOrigin::File, |theme| theme.origin),
+            ThemeKey::Variant(_) => ThemeOrigin::File,
+        }
     }
 
     /// Every theme the interface lists, by group: the file's, then the user's
-    /// (library order, edited software themes after), then the software themes
-    /// as shipped, in catalogue order (Light, Dark, Article, Slides, Slides Dark).
+    /// (library order), then the software themes, which never change (Work,
+    /// Light, Dark, Article, Slides, Slides Dark: [`crate::builtin_themes::DISPLAY_ORDER`]).
+    /// A theme of the file whose name another copy of the file bears too says
+    /// its origin ([`ThemeItem::origin`]).
     pub fn theme_items(&self) -> Vec<ThemeItem> {
         let default = self.default_theme_key();
         let default_theme = default.and_then(|key| self.theme_by_key(key));
-        let item =
-            |key: ThemeKey, group: ThemeGroup, name: String, theme: GraphTheme, edited| ThemeItem {
-                key,
-                group,
-                name,
-                theme,
-                edited,
-                is_default: default == Some(key),
-            };
+        let default_origin = default.map(|key| self.origin_of_key(key));
+        let item = |key: ThemeKey, group: ThemeGroup, name: String, theme: GraphTheme| ThemeItem {
+            key,
+            group,
+            name,
+            theme,
+            origin: None,
+            is_default: default == Some(key),
+        };
         let mut items = Vec::new();
-        for theme in self.snapshot.tree.project_themes() {
+        let held = self.snapshot.tree.project_themes();
+        for theme in held {
             if let Some(id) = theme.id {
                 let key = ThemeKey::File(id);
-                let mut listed = item(
-                    key,
-                    ThemeGroup::File,
-                    theme.name.clone(),
-                    theme.clone(),
-                    false,
-                );
+                let mut listed = item(key, ThemeGroup::File, theme.name.clone(), theme.clone());
                 // The copy of the default theme in the file is the default too.
                 listed.is_default = default_theme.as_ref().is_some_and(|chosen| {
-                    same_theme_name(&chosen.name, &theme.name) && same_content(chosen, theme)
+                    default_origin == Some(theme.origin)
+                        && same_theme_name(&chosen.name, &theme.name)
+                        && same_content(chosen, theme)
                 });
+                let shared = held
+                    .iter()
+                    .any(|other| other.id != theme.id && same_theme_name(&other.name, &theme.name));
+                listed.origin = shared.then_some(theme.origin);
                 items.push(listed);
             }
         }
@@ -271,7 +297,6 @@ impl AppState {
                 ThemeGroup::File,
                 variant.name.clone(),
                 variant.theme.clone(),
-                false,
             ));
         }
         for entry in self.user_themes.entries() {
@@ -281,26 +306,21 @@ impl AppState {
                     ThemeGroup::User,
                     entry.theme.name.clone(),
                     entry.theme,
-                    false,
                 ));
             }
         }
-        for index in 0..crate::builtin_themes::COUNT {
+        for index in crate::builtin_themes::DISPLAY_ORDER {
             let Some(theme) = self.user_themes.software(index) else {
                 continue;
             };
-            let edited = self.user_themes.is_modified(index);
-            let group = if edited {
-                ThemeGroup::User
-            } else {
-                ThemeGroup::Default
-            };
-            let key = ThemeKey::Software(index);
-            items.push(item(key, group, software_name(index), theme, edited));
+            items.push(item(
+                ThemeKey::Software(index),
+                ThemeGroup::Default,
+                software_name(index),
+                theme,
+            ));
         }
-        // Stable: inside a group the order above holds (an edited software
-        // theme follows the user's own, the shipped ones are in catalogue
-        // order).
+        // Stable: inside a group the order above holds.
         items.sort_by_key(|item| {
             ThemeGroup::ALL
                 .iter()
@@ -352,7 +372,7 @@ impl AppState {
     }
 
     /// The themes that already bear `name` (case and outer spaces ignored),
-    /// anywhere: what a save under that name would replace.
+    /// anywhere, the software ones included.
     pub fn themes_named(&self, name: &str) -> Vec<ThemeKey> {
         self.theme_items()
             .into_iter()
@@ -363,6 +383,37 @@ impl AppState {
             })
             .map(|item| item.key)
             .collect()
+    }
+
+    /// What a save under `name` replaces (#649): the user's theme of that name
+    /// and nothing else of the library or, when there is none, the copies of
+    /// the file that bear it and are not a Default copy. A Default theme is
+    /// never in it: a name only a Default theme holds makes a new User theme.
+    pub fn replaced_by_save(&self, name: &str) -> Vec<ThemeKey> {
+        let named = self.themes_named(name);
+        let user: Vec<ThemeKey> = named
+            .iter()
+            .copied()
+            .filter(|key| matches!(key, ThemeKey::User(_)))
+            .collect();
+        if !user.is_empty() {
+            return user;
+        }
+        named
+            .into_iter()
+            .filter(|key| {
+                matches!(key, ThemeKey::File(_) | ThemeKey::Variant(_))
+                    && self.origin_of_key(*key) != ThemeOrigin::Default
+            })
+            .collect()
+    }
+
+    /// True when a Default theme bears `name`: a save under it leaves that
+    /// theme as it is.
+    pub fn names_a_default_theme(&self, name: &str) -> bool {
+        self.themes_named(name)
+            .iter()
+            .any(|key| matches!(key, ThemeKey::Software(_)))
     }
 
     fn theme_link_cache_valid(&self) -> bool {
@@ -426,18 +477,22 @@ impl AppState {
         }
     }
 
-    fn file_copy_of(&self, key: ThemeKey, theme: &GraphTheme) -> FileCopy {
-        let name = Self::file_name_of(key, theme);
-        let found = self
-            .snapshot
+    /// The copy of the file that stands for `key`: by id for a theme of the
+    /// file, else the one of the same origin and name (#649).
+    fn held_copy_of(&self, key: ThemeKey, origin: ThemeOrigin, name: &str) -> Option<&GraphTheme> {
+        self.snapshot
             .tree
             .project_themes()
             .iter()
             .find(|held| match key {
                 ThemeKey::File(id) if id.raw() != 0 => held.id == Some(id),
-                _ => same_theme_name(&held.name, &name),
-            });
-        match found {
+                _ => held.origin == origin && same_theme_name(&held.name, name),
+            })
+    }
+
+    fn file_copy_of(&self, key: ThemeKey, origin: ThemeOrigin, theme: &GraphTheme) -> FileCopy {
+        let name = Self::file_name_of(key, theme);
+        match self.held_copy_of(key, origin, &name) {
             Some(held) if same_content(held, theme) => {
                 held.id.map_or(FileCopy::Missing, FileCopy::Same)
             }
@@ -445,21 +500,35 @@ impl AppState {
         }
     }
 
-    /// Makes the file hold `theme` under the name of `key`, and returns the
-    /// id of the copy: nothing is written when the file already says the same;
-    /// a copy of that name that differs is replaced (same id); otherwise it is
-    /// added. One `SetProjectThemes`, joined to whatever macro is open.
+    /// Makes the file hold `theme` under the name of `key` and the origin of
+    /// its source, and returns the id of the copy: nothing is written when the
+    /// file already says the same; a copy of that origin and name that differs
+    /// is replaced (same id); otherwise it is added. One `SetProjectThemes`,
+    /// joined to whatever macro is open.
     fn ensure_theme_in_file(&mut self, key: ThemeKey, theme: &GraphTheme) -> Option<NodeId> {
-        if let FileCopy::Same(id) = self.file_copy_of(key, theme) {
+        let origin = self.origin_of_key(key);
+        self.ensure_theme_in_file_as(key, origin, theme)
+    }
+
+    /// [`AppState::ensure_theme_in_file`] with the origin given (a save whose
+    /// library was refused writes the copy of the user's theme all the same).
+    fn ensure_theme_in_file_as(
+        &mut self,
+        key: ThemeKey,
+        origin: ThemeOrigin,
+        theme: &GraphTheme,
+    ) -> Option<NodeId> {
+        if let FileCopy::Same(id) = self.file_copy_of(key, origin, theme) {
             return Some(id);
         }
         let name = Self::file_name_of(key, theme);
         let mut copy = theme.clone();
         copy.name = name.clone();
+        copy.origin = origin;
         let mut themes = self.snapshot.tree.project_themes().to_vec();
         let position = themes.iter().position(|held| match key {
             ThemeKey::File(id) if id.raw() != 0 => held.id == Some(id),
-            _ => same_theme_name(&held.name, &name),
+            _ => held.origin == origin && same_theme_name(&held.name, &name),
         });
         match position {
             Some(position) => {
@@ -481,7 +550,7 @@ impl AppState {
             .tree
             .project_themes()
             .iter()
-            .find(|held| same_theme_name(&held.name, &name))
+            .find(|held| held.origin == origin && same_theme_name(&held.name, &name))
             .and_then(|held| held.id)
     }
 
@@ -524,7 +593,7 @@ impl AppState {
         if graphs.is_empty() {
             return;
         }
-        if let FileCopy::Same(id) = self.file_copy_of(key, &theme) {
+        if let FileCopy::Same(id) = self.file_copy_of(key, self.origin_of_key(key), &theme) {
             let nothing = graphs.iter().all(|graph| {
                 self.plot_spec(*graph)
                     .is_none_or(|current| self.themed_graph(&current, &theme, id) == current)
@@ -703,6 +772,7 @@ impl AppState {
         // are one history entry, and nothing waits for a running recalculation.
         let mut copy = theme.clone();
         copy.name = Self::file_name_of(key, &theme);
+        copy.origin = self.origin_of_key(key);
         let mut themed =
             crate::theme_apply::themed_spec_parts(&self.snapshot.tree, &spec, &theme, theme.parts);
         // The preferences of a new graph win over the theme where they meet.
@@ -716,15 +786,17 @@ impl AppState {
         });
     }
 
-    // -- Save, rename, delete, restore, default ----------------------------------
+    // -- Save, rename, delete, default ----------------------------------
 
     /// Save `graph` as the theme `name`, with the ticked `parts` (#635). The
     /// graph's automatic ink is written as **forced** colours, so the theme
-    /// reads the same on any background. A name that no theme bears makes a
-    /// new User theme; a name that does replaces **only the ticked parts** of
-    /// each theme of that name (the file's, the user's, a software theme, which
-    /// then becomes an edited one under User). The graph then follows the
-    /// result, through a copy in the file: the file part is one history step.
+    /// reads the same on any background. Default themes never change (#649):
+    /// a name that only a Default theme bears makes a **new User theme** of
+    /// that name holding the ticked parts of the graph; a name the user's own
+    /// theme (or a theme made in the file) bears replaces **only the ticked
+    /// parts** of that theme and of its copy in the file. The graph then
+    /// follows the result, through a copy in the file: the file part is one
+    /// history step.
     pub(super) fn save_graph_as_theme(&mut self, graph: NodeId, name: &str, parts: ThemeParts) {
         let name = name.trim().to_string();
         if name.is_empty() {
@@ -760,7 +832,7 @@ impl AppState {
         }
         spec.force_automatic_ink();
         let captured = GraphTheme::capture_with_parts(name.clone(), &spec, parts);
-        let named = self.themes_named(&name);
+        let named = self.replaced_by_save(&name);
         let merge = |held: &GraphTheme| {
             let mut style = held.style.clone();
             style.copy_theme_parts(&captured, parts);
@@ -769,12 +841,13 @@ impl AppState {
                 style,
                 parts: held.parts.union(parts),
                 id: held.id,
+                origin: held.origin,
             }
         };
         // The library first (not undoable), remembering the theme the graph
         // will follow. A library that cannot be written (read-only) does not
         // stop the save: the theme goes to the file alone and the status says so.
-        let mut result: Option<(ThemeKey, GraphTheme)> = None;
+        let mut result: Option<(ThemeKey, ThemeOrigin, GraphTheme)> = None;
         let mut library_refused = false;
         for key in &named {
             let Some(held) = self.theme_by_key(*key) else {
@@ -783,15 +856,15 @@ impl AppState {
             let merged = merge(&held);
             let stored = match key {
                 ThemeKey::User(id) => self.user_themes.replace_theme(*id, merged.clone()),
-                ThemeKey::Software(index) => self.user_themes.set_software(*index, merged.clone()),
-                ThemeKey::File(_) | ThemeKey::Variant(_) => Ok(()),
+                ThemeKey::File(_) | ThemeKey::Variant(_) | ThemeKey::Software(_) => Ok(()),
             };
+            let origin = self.origin_of_key(*key);
             match stored {
                 Ok(()) => {}
                 Err(UserThemeError::ReadOnly) => {
                     library_refused = true;
                     // The file copy of that name still takes the merge.
-                    result = result.or(Some((ThemeKey::File(NodeId::from_raw(0)), merged)));
+                    result = result.or(Some((ThemeKey::File(NodeId::from_raw(0)), origin, merged)));
                     continue;
                 }
                 Err(err) => {
@@ -800,15 +873,21 @@ impl AppState {
                 }
             }
             if result.is_none() || !matches!(key, ThemeKey::File(_)) {
-                result = Some((*key, merged));
+                result = Some((*key, origin, merged));
             }
         }
         if named.is_empty() {
             match self.user_themes.add_theme(captured.clone()) {
-                Ok(id) => result = Some((ThemeKey::User(id), captured.clone())),
+                Ok(id) => {
+                    result = Some((ThemeKey::User(id), ThemeOrigin::User, captured.clone()));
+                }
                 Err(UserThemeError::ReadOnly) => {
                     library_refused = true;
-                    result = Some((ThemeKey::File(NodeId::from_raw(0)), captured.clone()));
+                    result = Some((
+                        ThemeKey::File(NodeId::from_raw(0)),
+                        ThemeOrigin::File,
+                        captured.clone(),
+                    ));
                 }
                 Err(err) => {
                     self.fail(crate::errors::theme::error_message(&err));
@@ -816,7 +895,7 @@ impl AppState {
                 }
             }
         }
-        let Some((key, theme)) = result else {
+        let Some((key, origin, theme)) = result else {
             return;
         };
         // The file part: one step.
@@ -827,15 +906,9 @@ impl AppState {
             ));
             return;
         }
-        // The file copy of a theme from the library follows it; a file-only
-        // theme was merged above.
-        let id = match key {
-            // A theme that lives in the file only (or whose library was
-            // refused): the copy of that name is replaced, or added.
-            ThemeKey::File(_) => self.ensure_theme_in_file(key, &theme),
-            _ => self.ensure_theme_in_file(key, &theme),
-        };
-        if let Some(id) = id {
+        // The copy of the file that stands for the saved theme (the user's own
+        // of that name, or the one made in the file) is replaced, or added.
+        if let Some(id) = self.ensure_theme_in_file_as(key, origin, &theme) {
             self.link_graph(graph, id);
         }
         self.end_grouped_macro();
@@ -863,13 +936,16 @@ impl AppState {
                 let mut themes = self.snapshot.tree.project_themes().to_vec();
                 if name.is_empty() {
                     Err(UserThemeError::EmptyName)
-                } else if themes
-                    .iter()
-                    .any(|held| held.id != Some(id) && same_theme_name(&held.name, &name))
-                {
+                } else if themes.iter().any(|held| {
+                    // A renamed copy is a copy of the file's own (#649).
+                    held.id != Some(id)
+                        && held.origin == ThemeOrigin::File
+                        && same_theme_name(&held.name, &name)
+                }) {
                     Err(UserThemeError::DuplicateName)
                 } else if let Some(held) = themes.iter_mut().find(|held| held.id == Some(id)) {
                     held.name = name.clone();
+                    held.origin = ThemeOrigin::File;
                     self.execute(Command::SetProjectThemes { themes });
                     Ok(())
                 } else {
@@ -887,17 +963,14 @@ impl AppState {
     }
 
     /// Deletes the theme `key`: a file theme (the graphs that followed it read
-    /// « No theme »), a user theme, or the edit of a software theme (which is
-    /// Restore original). An untouched software theme cannot be deleted.
+    /// « No theme ») or a user theme (the user's own "Light" goes like any
+    /// other; the Default one stays). A software theme cannot be deleted.
     pub(super) fn delete_theme_by_key(&mut self, key: ThemeKey) {
         let name = self.theme_by_key(key).map(|theme| theme.name);
         let result = match key {
             ThemeKey::Variant(_) => {
                 self.fail(tr!("themes-delete-variant"));
                 return;
-            }
-            ThemeKey::Software(index) if self.user_themes.is_modified(index) => {
-                return self.restore_original_theme(index);
             }
             ThemeKey::Software(_) => Err(UserThemeError::Software),
             ThemeKey::User(id) => self.user_themes.delete(id),
@@ -920,7 +993,7 @@ impl AppState {
                 }
                 if let Some(window) = self.theme_window.as_mut() {
                     if window.selected == key {
-                        window.selected = ThemeKey::Software(0);
+                        window.selected = ThemeKey::Software(crate::builtin_themes::WORK);
                     }
                 }
                 if let Some(name) = name {
@@ -931,32 +1004,7 @@ impl AppState {
         }
     }
 
-    /// Restore original: the software theme `index` gets its shipped value
-    /// back, and the file copy of that name (if any) too, so the graphs that
-    /// follow it follow the original again. The links stay.
-    pub(super) fn restore_original_theme(&mut self, index: usize) {
-        if let Err(err) = self.user_themes.reset_builtin(index) {
-            self.fail(crate::errors::theme::error_message(&err));
-            return;
-        }
-        let Some(original) = self.user_themes.software(index) else {
-            return;
-        };
-        let key = ThemeKey::Software(index);
-        let name = software_file_name(index);
-        let held = self
-            .snapshot
-            .tree
-            .project_themes()
-            .iter()
-            .any(|theme| same_theme_name(&theme.name, &name));
-        if held {
-            self.ensure_theme_in_file(key, &original);
-        }
-        self.notice(tr!("status-theme-reset", name = name));
-    }
-
-    /// Chooses the theme new graphs start with (`None`: back to Light). A theme
+    /// Chooses the theme new graphs start with (`None`: back to Work). A theme
     /// of the file is copied into User first (the same name; a copy of the same
     /// content is reused, and a software theme it equals is the default
     /// itself): the default lives on this machine, not in a file.
@@ -991,25 +1039,32 @@ impl AppState {
     }
 
     /// The library theme that stands for the file theme `id`: an equal one of
-    /// the same name (software or user), else a new User theme. `None` after
-    /// saying why (a different theme already bears the name, the library is
-    /// read-only).
+    /// the copy's own origin and name (a Default copy: the software theme; any
+    /// other: the user's), else a new User theme of that name. `None` after
+    /// saying why (a different User theme already bears the name, the library
+    /// is read-only).
     fn library_key_for_file_theme(&mut self, id: NodeId) -> Option<ThemeKey> {
         let held = self.theme_by_key(ThemeKey::File(id))?;
         let same = |other: &GraphTheme| same_content(other, &held);
-        for key in self.themes_named(&held.name) {
-            match key {
-                ThemeKey::File(_) => {}
-                other => {
-                    if self.theme_by_key(other).is_some_and(|t| same(&t)) {
-                        return Some(other);
-                    }
-                    self.fail(crate::errors::theme::error_message(
-                        &UserThemeError::DuplicateName,
-                    ));
-                    return None;
-                }
-            }
+        let own_group = |key: &ThemeKey| match held.origin {
+            ThemeOrigin::Default => matches!(key, ThemeKey::Software(_)),
+            ThemeOrigin::User | ThemeOrigin::File => matches!(key, ThemeKey::User(_)),
+        };
+        let named = self.themes_named(&held.name);
+        if let Some(found) = named
+            .iter()
+            .copied()
+            .filter(own_group)
+            .find(|key| self.theme_by_key(*key).is_some_and(|t| same(&t)))
+        {
+            return Some(found);
+        }
+        // A different User theme of that name: the name is taken.
+        if named.iter().any(|key| matches!(key, ThemeKey::User(_))) {
+            self.fail(crate::errors::theme::error_message(
+                &UserThemeError::DuplicateName,
+            ));
+            return None;
         }
         let mut copy = held;
         copy.id = None;
@@ -1133,7 +1188,7 @@ impl AppState {
         let selected = own
             .filter(|key| items.iter().any(|item| item.key == *key))
             .or_else(|| self.default_theme_key())
-            .unwrap_or(ThemeKey::Software(0));
+            .unwrap_or(ThemeKey::Software(crate::builtin_themes::WORK));
         self.theme_window = Some(ThemeWindow {
             selected,
             ticked: graphs,
@@ -1187,7 +1242,8 @@ impl AppState {
     }
 
     /// How many graphs follow the theme `key` (a library theme counts the
-    /// graphs that follow the copy of that name in the file).
+    /// graphs that follow its own copy in the file: the one of its origin and
+    /// name, #649).
     pub fn theme_graph_count(&self, key: ThemeKey) -> usize {
         if let ThemeKey::Variant(fingerprint) = key {
             return self.variant_graphs(fingerprint).len();
@@ -1196,6 +1252,7 @@ impl AppState {
             return 0;
         };
         let name = Self::file_name_of(key, &theme);
+        let origin = self.origin_of_key(key);
         let file = match key {
             ThemeKey::File(id) => Some(id),
             _ => self
@@ -1203,7 +1260,7 @@ impl AppState {
                 .tree
                 .project_themes()
                 .iter()
-                .find(|held| same_theme_name(&held.name, &name))
+                .find(|held| held.origin == origin && same_theme_name(&held.name, &name))
                 .and_then(|held| held.id),
         };
         self.graphs()
@@ -1216,8 +1273,9 @@ impl AppState {
             .count()
     }
 
-    /// True when `key` is the theme the graph follows, or a library theme of
-    /// the same name as the file theme it follows (the green mark).
+    /// True when `key` is the theme the graph follows, or the library theme a
+    /// file theme the graph follows is the copy of (same origin and name, the
+    /// green mark).
     pub fn is_graph_theme(&self, graph: NodeId, key: ThemeKey) -> bool {
         // A graph with a look of its own: that look is its theme.
         if let Some(variant) = self.graph_variant(graph) {
@@ -1235,6 +1293,7 @@ impl AppState {
         };
         matches!(link.key, ThemeKey::File(_))
             && !matches!(key, ThemeKey::File(_))
+            && followed.origin == self.origin_of_key(key)
             && same_theme_name(&followed.name, &Self::file_name_of(key, &theme))
     }
 
@@ -1248,12 +1307,31 @@ impl AppState {
     }
 
     /// The choices of the « Default theme » row of the Preferences: the user's
-    /// themes and the software ones (a file theme cannot be the default).
+    /// themes and the software ones (a file theme cannot be the default). A
+    /// name two choices share says where each comes from (« Light · User »).
     pub fn default_theme_choices(&self) -> Vec<(ThemeKey, String)> {
-        self.theme_items()
+        let items: Vec<ThemeItem> = self
+            .theme_items()
             .into_iter()
             .filter(|item| item.group != ThemeGroup::File)
-            .map(|item| (item.key, item.name))
+            .collect();
+        items
+            .iter()
+            .map(|item| {
+                let shared = items
+                    .iter()
+                    .any(|other| other.key != item.key && same_theme_name(&other.name, &item.name));
+                let name = if shared {
+                    tr!(
+                        "themes-name-origin",
+                        name = item.name.clone(),
+                        origin = item.group.name()
+                    )
+                } else {
+                    item.name.clone()
+                };
+                (item.key, name)
+            })
             .collect()
     }
 
@@ -1291,7 +1369,7 @@ impl AppState {
     /// What saving `window` under an existing name replaces, `None` for a new
     /// name.
     pub fn save_summary(&self, window: &SaveThemeWindow) -> Option<SaveSummary> {
-        let named = self.themes_named(&window.name);
+        let named = self.replaced_by_save(&window.name);
         let key = *named.first()?;
         let held = self.theme_by_key(key)?;
         let spec = self.spec_for_theme(window.graph)?;
@@ -1320,8 +1398,10 @@ impl AppState {
             },
             changes,
             untouched: held.parts.minus(window.parts),
-            software: named.iter().any(|k| matches!(k, ThemeKey::Software(_))),
-            in_file: named.iter().any(|k| matches!(k, ThemeKey::File(_))),
+            default_stays: self.names_a_default_theme(&window.name),
+            in_file: self
+                .held_copy_of(key, self.origin_of_key(key), &held.name)
+                .is_some(),
         })
     }
 
@@ -1339,8 +1419,7 @@ impl AppState {
         });
     }
 
-    /// Delete: a file theme at once, a user theme after its confirmation, the
-    /// edit of a software theme is its Restore original.
+    /// Delete: a file theme at once, a user theme after its confirmation.
     pub(super) fn delete_theme(&mut self, theme: ThemeKey) {
         match theme {
             ThemeKey::User(_) => {
@@ -1359,14 +1438,10 @@ impl AppState {
         }
     }
 
-    /// Why Rename, Delete and Restore original are greyed for `key`, if they
-    /// are: `(rename, delete, restore)`.
-    pub fn theme_button_reasons(
-        &self,
-        key: ThemeKey,
-    ) -> (Option<String>, Option<String>, Option<String>) {
+    /// Why Rename and Delete are greyed for `key`, if they are:
+    /// `(rename, delete)`.
+    pub fn theme_button_reasons(&self, key: ThemeKey) -> (Option<String>, Option<String>) {
         let software = matches!(key, ThemeKey::Software(_));
-        let edited = matches!(key, ThemeKey::Software(i) if self.user_themes.is_modified(i));
         let library = matches!(key, ThemeKey::User(_)).then(|| {
             self.user_themes_read_only()
                 .map(|_| tr!("theme-save-mine-read-only"))
@@ -1379,12 +1454,10 @@ impl AppState {
         };
         let delete = match key {
             ThemeKey::Variant(_) => Some(tr!("themes-delete-variant")),
-            ThemeKey::Software(_) if !edited => Some(tr!("themes-delete-software")),
-            ThemeKey::Software(_) => None,
+            ThemeKey::Software(_) => Some(tr!("themes-delete-software")),
             _ => library,
         };
-        let restore = (!edited).then(|| tr!("themes-restore-unchanged"));
-        (rename, delete, restore)
+        (rename, delete)
     }
 
     /// Select a tile of the Theme tab and show it on the draft of `graph`.

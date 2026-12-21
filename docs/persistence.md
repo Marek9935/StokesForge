@@ -998,7 +998,7 @@ keeps its look. Tests: `convert.rs` and `tests/witness_files.rs`.
 `FileBody::project_themes` (`Vec<ThemeRecord>`, `#[serde(default)]`, placed before
 `window_geometries` and `save_counter`): the graph themes of the project
 (`Tree::project_themes`, `stokesforge_plot::GraphTheme`), in order. A theme is
-`{ name, parts, id, style }` (older files also carry `colors_only`, still read and no longer written; `parts` and `id`: see "Theme parts and
+`{ name, parts, id, origin, style }` (older files also carry `colors_only`, still read and no longer written; `parts` and `id`: see "Theme parts and
 the graph's theme link", #635) where `style` is a `PlotSpecRecord`, exactly the
 record of a graph spec (`themes.rs`, the same module offers `encode_theme`,
 `decode_theme`, `encode_themes`, `decode_themes` for the themes of the user's
@@ -1008,7 +1008,7 @@ no theme; an older reader ignores it and drops it at its next save.
 Read degrades (invariant 10): each theme is decoded on its own, so one the reader
 cannot decode (a newer variant, a wrong type, an out-of-range layer) is dropped
 alone and the project opens; a nameless theme is dropped, a later theme whose
-name repeats an earlier one (case ignored) is dropped, a name is cut at
+name repeats an earlier one of the **same origin** (case ignored, #649) is dropped, a name is cut at
 `MAX_THEME_NAME_CHARS`, the list at `MAX_THEMES`. Witnesses:
 `tests/witnesses/v1/project.stf` regenerated with two themes;
 `tests/witnesses/v1-before-themes/project.stf` is the previous bytes, frozen,
@@ -1025,6 +1025,7 @@ additive and `#[serde(default)]`: **`FORMAT_VERSION` did not move.**
 |---|---|---|
 | `ThemeRecord` | `parts` | the sum of `ThemePart::bit` (Colours 1, Fonts 2, Axes 4, Legend 8, Curves 16, Size 32; **frozen**). Always written. |
 | `ThemeRecord` | `id` | the id the project allocated (`Project::set_project_themes`, invariant 7); written when the theme has one. |
+| `ThemeRecord` | `origin` | where the copy comes from (#649): 1 Default, 2 User (**frozen**); nothing is written for a copy of no known origin (File), and an absent or unknown number reads as File (invariant 10). |
 | `PlotSpecRecord` | `theme` | the id of the project theme the graph follows; written only when set. A theme record's own style never carries one (`GraphTheme::capture` clears it). |
 | `SeriesSpecRecord` | `color_source` | `CurveColorSource::code`: 0 Automatic, 1 FromTheme, 2 Picked. Always written, because the colour alone cannot say (a dark-palette curve is Automatic). |
 
@@ -1060,6 +1061,31 @@ is the previous bytes, frozen, read back with the legacy rules
 (`witness_files.rs`); `b3_hostile_theme_parts_ids_and_links`,
 `b3_a_dangling_theme_link_opens_as_no_theme`,
 `b13_project_theme_ids_are_unique_and_never_reissued`.
+
+## Theme origin: additive field (#649)
+
+`ThemeRecord::origin` (`Option<u8>`, `#[serde(default)]`, written only when set):
+the origin of a project theme (`stokesforge_plot::ThemeOrigin`), 1 for a copy of
+a Default (software) theme, 2 for a copy of one of the user's themes; the codes
+are **frozen**. Nothing is written for File (a theme made in the file, or read
+from an older file), and an absent or unknown code reads as File (invariant 10).
+**`FORMAT_VERSION` did not move.** Why: two copies of one name, one per origin,
+coexist in a file (the Default "Light" and the user's "Light"), so applying one
+never changes the graphs that follow the other. The theme names are unique
+**per origin**: a repeat of the same origin and name is dropped when read
+(`bounded_themes`) and refused by `Project::set_project_themes`
+(`CoreError::DuplicateName`). A theme of the user's own machine file
+(`user_themes.json`) never carries an origin (the codec writes none for File).
+
+An older reader ignores the field and drops it at its next save, and its
+`bounded_themes` keeps only the **first** of two copies that share a name: the
+graphs that followed the dropped copy read « No theme » (their look is kept).
+Witnesses: `tests/witnesses/v1/project.stf` regenerated (Default, User, and a
+third theme sharing the name of the first from another origin);
+`tests/witnesses/v1-before-theme-origin/project.stf` is the previous bytes,
+frozen, read back with every theme as File (`witness_files.rs`);
+`b3_hostile_theme_origin_codes_read_as_file`,
+`b13_project_themes_of_one_name_coexist_across_origins`.
 
 ## Extension notes: additive field (#616)
 
@@ -1101,34 +1127,37 @@ and the b14 sweep plays `AddScriptSettings` / `SetScriptSettingsText`.
 The graph themes kept on this machine (offered in every project) are not in a
 `.stf`: they live in `user_themes.json` of the configuration folder, written by
 `stokesforge-app-state::user_themes`. The file has its **own** `version`
-(`1`), independent of the `.stf` version. A theme is stored as the record of
+(`2` since #649), independent of the `.stf` version. A theme is stored as the record of
 `stokesforge_persistence::encode_theme` (the same record as a project theme,
 #540), in hexadecimal, so the codec stays the only reader of theme bytes:
 
 ```json
-{ "version": 1, "next_id": 4,
-  "themes":    [ { "id": 3, "data": "<hex>" } ],
-  "overrides": { "light": "<hex>", "dark": "<hex>" },
-  "uses":      { "builtin:dark": 2, "user:3": 5, "project:fig a": 1 } }
+{ "version": 2, "next_id": 4,
+  "themes": [ { "id": 3, "data": "<hex>" } ],
+  "uses":   { "builtin:dark": 2, "user:3": 5, "project:fig a": 1 } }
 ```
 
 - `id`: stable, never reused, survives renaming. Names are unique ignoring case
-  and spaces (`same_theme_name`), and may not be the English name of a built-in.
-- `overrides`: an edited built-in, by its stable key: `light`, `dark` (#539) and,
-  since #544, `presentation`, and since #649 `article` and
-  `presentation-dark` (`stokesforge_app_state::builtin_themes::KEYS`; never
-  the translated name). The keys of the six built-ins removed by #649
-  (`publication`, `publication-wide`, `fit-residuals`, `kinetics`,
-  `side-by-side`, `color-map`) are dropped silently when read, in `overrides`
-  and in `uses`; the other entries are kept.
-  Reset removes the key. Without an override the built-in is its original
-  (`GraphTheme::from_colors` for Light and Dark, a full-style theme for the
-  others). A file with only the `light` and `dark` keys reads unchanged: the
-  file `version` stays `1`, a new key is just an additional optional entry.
+  and spaces (`same_theme_name`) **inside the file**; a user theme may carry the
+  name of a built-in (#649: the user's "Light" next to the Default one).
+- **Built-ins never change (#649).** Version 1 stored an edited built-in as an
+  `overrides` entry by its stable key (`light`, `dark`, `presentation`,
+  `article`, `presentation-dark`, and the keys of the six built-ins removed by
+  #649: `publication`, `publication-wide`, `fit-residuals`, `kinetics`,
+  `side-by-side`, `color-map`). Reading a version 1 file **migrates** every
+  override into a user theme (new id, the built-in's English name, "Name 2" when
+  taken; the removed ones under their old English names), moves the use count
+  of `builtin:<key>` to `user:<id>`, and **rewrites the file at version 2
+  without `overrides`**. An older build, which knows only version 1, then reads
+  the file as read-only instead of erasing the user's "Light" or "Article". A
+  default theme that named an edited built-in (`new_graph_theme` =
+  `builtin:light`) is pointed at the migrated user theme when the state is
+  built. Nothing is lost.
 - `uses`: use counts on this machine, by `builtin:<key>`, `user:<id>` or
   `project:<name>` (a project theme is keyed by its trimmed, lowercased name
   only: a path would lose the count when the file moves). At most 500 project
-  counts are kept, the least used forgotten first.
+  counts are kept, the least used forgotten first. The keys of the removed
+  built-ins are dropped.
 - A missing, oversized (> 64 MiB), unreadable or corrupt file reads as an empty
   library; a theme whose record does not decode is dropped alone; at most 200
   themes. The first write replaces a corrupt file.
@@ -1137,7 +1166,7 @@ The graph themes kept on this machine (offered in every project) are not in a
 - Writes are atomic (temporary file, rename). None of it is in the history.
 
 The default theme of new graphs is `new_graph_theme` in `preferences.json` (a
-`builtin:` or `user:` key, `null` for none; a deleted theme reads as none). It
+`builtin:` or `user:` key, `null` for none, which reads Work since #649; a deleted theme reads as none). It
 is applied by `AppState::with_new_graph_defaults` through the theme engine with
 every family but Texts and Axis ranges; graphs made by scripts do not take it.
 

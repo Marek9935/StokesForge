@@ -141,6 +141,6 @@ pub use text_font::{GraphText, TextFont};
 pub use theme::{Theme, THEMES};
 pub use theme_family::{
     bounded_themes, default_theme_families, differing_parts, same_theme_name, GraphTheme,
-    ThemeFamilies, ThemeFamily, ThemePart, ThemeParts, MAX_THEMES, MAX_THEME_NAME_CHARS,
-    STYLE_PARTS, SURPLUS_GAP,
+    ThemeFamilies, ThemeFamily, ThemeOrigin, ThemePart, ThemeParts, MAX_THEMES,
+    MAX_THEME_NAME_CHARS, STYLE_PARTS, SURPLUS_GAP,
 };

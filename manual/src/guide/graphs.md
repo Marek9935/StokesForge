@@ -388,8 +388,9 @@ A graph made with **Add Graph**, **Plot** or a drop starts with the **Default** 
 The themes are in three groups, in this order:
 
 - **In this file**: the project's own copies. A graph follows a theme of the file, and the file carries the whole theme of every theme used in it, so the graph looks the same on another computer.
-- **User**: your themes, kept for every project on this computer, and the software themes you edited (marked *edited*).
-- **Default**: **Light**, **Dark**, **Article**, **Slides** and **Slides Dark** as StokesForge ships them:
+- **User**: your themes, kept for every project on this computer.
+- **Default**: **Work**, **Light**, **Dark**, **Article**, **Slides** and **Slides Dark** as StokesForge ships them. A default theme never changes: saving « Light » makes your own **Light** in **User**, next to the default one. A graph made with **Add Graph…** starts with the default theme, **Work** at first (change it with **Set as Default**):
+  - **Work** is made to work on data: left and bottom axes only, large texts, thick tick marks and an 18 × 12 cm plot area (3:2), with no grid. It has no dark version.
   - **Light** and **Dark** have a **closed frame**: the top and right axes are plain lines, with no ticks, no numbers and no title (a curve placed on the right axis keeps that axis's numbers). Their plot area is 8.5 × 6.4 cm, the size of a journal column.
   - **Article** is a black-and-white closed frame for a journal column: a plot area of 8.5 × 6.4 cm, texts at 60 %, and nine curves that differ by line style (solid, dashed, dotted) and by shade (black, dark grey, light grey).
   - **Slides** keeps the left and bottom axes only, with large texts, thick tick marks and a 24 × 16 cm plot area (3:2). **Slides Dark** is its dark twin. To get a closed slide, close a Slides graph by hand and save it as a theme.
@@ -413,7 +414,7 @@ Choose **Apply Theme…** (right-click a graph, or **Graph ▸ Apply Theme…**)
 
 Clicking a tile only selects it. Click **Apply to 2 graphs** (the number is the number of ticked graphs) to apply the theme in one step; **Ctrl+Z** takes back the graphs and the copy in the file together. The button is greyed out while no graph is ticked.
 
-Under the preview, the buttons act on the selected theme: **Set as Default** (new graphs start with it), **Save Graph as Theme…**, **Rename…**, **Delete** and **Restore original**. A button that cannot act is greyed out, and a bubble on it says why. A theme of **In this file** is deleted at once (**Ctrl+Z** takes it back) and the graphs that followed it read « No theme ». A theme of **User** is not part of the project, so StokesForge asks first. A default theme keeps its name and cannot be deleted; once you edited it, **Restore original** gives the shipped one back.
+Under the preview, the buttons act on the selected theme: **Set as Default** (new graphs start with it), **Save Graph as Theme…**, **Rename…** and **Delete**. A button that cannot act is greyed out, and a bubble on it says why. A theme of **In this file** is deleted at once (**Ctrl+Z** takes it back) and the graphs that followed it read « No theme ». A theme of **User** is not part of the project, so StokesForge asks first. A default theme keeps its name and cannot be deleted; your own theme of the same name is deleted like any other. When a file holds two themes of the same name (the default **Light** and your **Light**, say), each tile says where it comes from under its name, and applying one never changes the graphs that follow the other.
 
 ### A look you made by hand
 
@@ -424,7 +425,7 @@ A graph whose look differs from the theme it follows (you changed its background
 Choose **Save Graph as Theme…** in the window above, in the **Theme** tab, or **Graph ▸ Save Theme As…**. Type a name, tick the parts to keep (**Curves** is not ticked to start with), then **Save**.
 
 - A **new name** makes a theme in **User**, and the graph follows it. Saved themes hold their colours as real colours, so they look the same on any background.
-- An **existing name** says « Replace » with a summary: only the ticked parts change, the others stay as the theme had them. Replacing **Light**, **Dark** or **Slides** keeps your version in **User**, marked *edited*, and the copies in the file follow; **Restore original** brings the shipped one back.
+- An **existing name** says « Replace » with a summary: only the ticked parts change, the others stay as the theme had them. Only your own theme (in **User**, or made in the file) is replaced, with its copy in the file. A default theme is never replaced: a name that only a default theme bears, **Light** say, makes your own theme of that name in **User** and leaves the default one as it is.
 - If the file of your themes is read-only (written by a newer StokesForge), the theme is kept in this file only and the status bar says so.
 
 ### The Theme tab of Graph Properties

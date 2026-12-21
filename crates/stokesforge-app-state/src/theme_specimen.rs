@@ -314,6 +314,7 @@ mod tests {
             style: PlotSpec::empty("").with_panels(panels),
             parts: stokesforge_plot::ThemeParts::LEGACY_FULL,
             id: None,
+            origin: stokesforge_plot::ThemeOrigin::File,
         }
     }
 

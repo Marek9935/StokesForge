@@ -125,8 +125,11 @@ pub(super) fn save_theme_window(
                                     parts = parts_list(boxed.untouched)
                                 )));
                             }
-                            if boxed.software {
-                                ui.label(theme::secondary_text(tr!("themes-save-software-note")));
+                            if boxed.default_stays {
+                                ui.label(theme::secondary_text(tr!(
+                                    "themes-save-default-stays",
+                                    name = boxed.name.clone()
+                                )));
                             }
                             if boxed.in_file {
                                 ui.label(theme::secondary_text(tr!("themes-save-file-note")));
@@ -137,6 +140,13 @@ pub(super) fn save_theme_window(
                                 "themes-save-new",
                                 parts = parts_list(window.parts)
                             )));
+                            // A name only a Default theme bears (#649).
+                            if state.names_a_default_theme(&window.name) {
+                                ui.label(theme::secondary_text(tr!(
+                                    "themes-save-default-note",
+                                    name = window.name.trim().to_string()
+                                )));
+                            }
                         }
                     }
                 });

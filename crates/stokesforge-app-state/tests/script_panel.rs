@@ -527,9 +527,13 @@ fn the_themes_of_the_application_are_injected_before_every_run() {
     );
     let output = state.script_output().unwrap();
     assert!(output.error.is_none(), "{:?}", output.error);
-    // A built-in the user modified applies modified (and `themes()` says so).
-    let modified = graph_named(&state, "Scripted");
-    let mut spec = modified.clone();
+    // #649: a user's own "Light" never changes the built-in one. `builtin:light`
+    // applies the original and `themes()` says modified False, whatever the
+    // user saved under that name; a bare name finds the user's first (the rule
+    // of the script, unchanged). Witness: the library injecting the user's
+    // theme under the built-in key.
+    let source = graph_named(&state, "Scripted");
+    let mut spec = source.clone();
     spec.background = "#abcdef".into();
     let graph = state
         .graphs()
@@ -538,18 +542,47 @@ fn the_themes_of_the_application_are_injected_before_every_run() {
         .unwrap()
         .0;
     state.dispatch(Action::SetPlotSpec { graph, spec });
-    state.edit_builtin_theme(0, graph).unwrap();
+    state.add_user_theme("Light", graph).unwrap();
     run_and_wait(
         &mut state,
-        // The file may already hold a copy of Light (a new graph starts with it,
-        // #635) and a project theme wins a bare name: say the built-in.
+        // The file may already hold a copy of Light (a new graph starts with
+        // Work now) and a project theme wins a bare name: say the built-in.
         "pyst.apply_theme(g, 'builtin:light')\n\
          print([x['modified'] for x in pyst.themes() if x['key'] == 'builtin:light'])\n",
     );
     let output = state.script_output().unwrap();
     assert!(output.error.is_none(), "{:?}", output.error);
-    assert_eq!(output.stdout.trim(), "[True]");
+    assert_eq!(output.stdout.trim(), "[False]");
+    assert_eq!(graph_named(&state, "Scripted").background, "#ffffff");
+    run_and_wait(
+        &mut state,
+        "pyst.apply_theme(g, [x['key'] for x in pyst.themes() if x['source'] == 'user' and x['name'] == 'Light'][0])\n",
+    );
+    let output = state.script_output().unwrap();
+    assert!(output.error.is_none(), "{:?}", output.error);
     assert_eq!(graph_named(&state, "Scripted").background, "#abcdef");
+}
+
+/// #649: `pyst.themes()` lists the built-ins in the order of the Default
+/// group, Work first. Witness: the catalogue order (Light first) fails.
+#[test]
+fn pyst_themes_lists_work_first_among_the_built_ins() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some((_session, mut state, _sheet)) = start() else {
+        return;
+    };
+    state.use_user_themes_file(dir.path().join("themes.json"));
+    run_and_wait(
+        &mut state,
+        "print([x['key'] for x in pyst.themes() if x['source'] == 'builtin'])\n",
+    );
+    let output = state.script_output().unwrap();
+    assert!(output.error.is_none(), "{:?}", output.error);
+    assert_eq!(
+        output.stdout.trim(),
+        "['builtin:work', 'builtin:light', 'builtin:dark', 'builtin:article', \
+         'builtin:presentation', 'builtin:presentation-dark']"
+    );
 }
 
 /// A family answers to the name the Apply Theme window shows, in French as

@@ -21,8 +21,8 @@ impl AppState {
         &self.user_themes
     }
 
-    /// The themes a script may name (#546): the built-ins as the user left them
-    /// (a modified one applies modified), each under its key, its English name
+    /// The themes a script may name (#546): the built-ins (they never change,
+    /// #649), each under its key, its English name
     /// and its name in every catalogue language (never the pseudo-locale),
     /// then the user's themes. Set on the engine before **every** run: the
     /// library changes between two runs of the same engine. The themes of the
@@ -35,9 +35,17 @@ impl AppState {
             .filter(|language| *language != Language::PseudoEnglish)
             .map(build_loader)
             .collect();
-        let entries = self
-            .user_themes
-            .entries()
+        // Work first among the built-ins (the display order, #649), the user's
+        // themes after them in their order.
+        let mut library = self.user_themes.entries();
+        library.sort_by_key(|entry| match entry.reference {
+            ThemeRef::Builtin(index) => crate::builtin_themes::DISPLAY_ORDER
+                .iter()
+                .position(|shown| *shown == index)
+                .map_or((0, usize::MAX), |at| (0, at)),
+            _ => (1, 0),
+        });
+        let entries = library
             .into_iter()
             .filter_map(|entry| match entry.reference {
                 ThemeRef::Builtin(index) => {
@@ -57,7 +65,9 @@ impl AppState {
                         // The complete software theme (#635): a script applies
                         // its parts, as the interface does.
                         self.user_themes.software(index).unwrap_or(entry.theme),
-                        entry.modified,
+                        // A built-in never changes (#649); the `modified` key of
+                        // `pyst` stays, frozen, always false.
+                        false,
                     ))
                 }
                 ThemeRef::User(id) => Some(ThemeLibraryEntry::new(
@@ -113,16 +123,6 @@ impl AppState {
         self.user_themes.delete(id)
     }
 
-    /// Edits the built-in Light (`0`) or Dark (`1`) from `graph`.
-    pub fn edit_builtin_theme(
-        &mut self,
-        index: usize,
-        graph: stokesforge_core::NodeId,
-    ) -> Result<(), UserThemeError> {
-        let spec = self.spec_for_theme(graph).ok_or(UserThemeError::Unknown)?;
-        self.user_themes.set_builtin_from_graph(index, &spec)
-    }
-
     /// Counts one application of a theme (a project theme included).
     pub fn record_theme_use(&mut self, reference: &ThemeRef) -> Result<(), UserThemeError> {
         self.user_themes.record_use(reference)
@@ -134,6 +134,23 @@ impl AppState {
         let reference = self.object_manager_preferences.new_graph_theme()?.clone();
         let theme = self.user_themes.get(&reference)?;
         Some((reference, theme))
+    }
+
+    /// A default theme that named a built-in the user had edited (a version 1
+    /// themes file) now names the user theme that edit became (#649): the
+    /// edited look stays the default. Done once, when the state is built, while
+    /// the library still knows the migration; a preference that cannot be
+    /// written is retried by the next start (the library is rewritten without
+    /// the memory of it, so the built-in then reads as itself).
+    pub(super) fn remap_default_theme_after_migration(&mut self) {
+        let Some(ThemeRef::Builtin(index)) = self.object_manager_preferences.new_graph_theme()
+        else {
+            return;
+        };
+        let Some(id) = self.user_themes.migrated_override(*index) else {
+            return;
+        };
+        let _ = self.set_new_graph_theme(Some(ThemeRef::User(id)));
     }
 
     /// Chooses the default theme of new graphs (`None`: no theme). A project

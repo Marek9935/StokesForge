@@ -1176,6 +1176,74 @@ fn b3_hostile_theme_parts_ids_and_links() {
     }
 }
 
+/// #649: an origin number this reader does not know reads as File and the file
+/// opens; two copies of one name with different origins are both kept, a
+/// repeat of the same origin and name is dropped. Witness: the origin ignored
+/// at read drops the second "Light" copy; an unknown code failing the record
+/// drops the theme.
+#[test]
+fn b3_hostile_theme_origin_codes_read_as_file() {
+    use stokesforge_persistence::load_with_report;
+    use stokesforge_plot::ThemeOrigin;
+
+    #[derive(Serialize)]
+    struct ThemeRec {
+        name: String,
+        parts: u64,
+        origin: u8,
+        style: PlotSpecRecord,
+    }
+    #[derive(Serialize)]
+    struct FileBodyThemes {
+        root: u64,
+        next_id_hint: u64,
+        nodes: Vec<NodeRecord>,
+        project_themes: Vec<rmpv::Value>,
+    }
+    let record = |name: &str, origin: u8| {
+        let rec = ThemeRec {
+            name: name.into(),
+            parts: 63,
+            origin,
+            style: PlotSpecRecord {
+                panels: vec![PanelSpecRecord::default()],
+                ..Default::default()
+            },
+        };
+        rmp_serde::from_slice::<rmpv::Value>(&rmp_serde::to_vec_named(&rec).unwrap()).unwrap()
+    };
+    let body = FileBodyThemes {
+        root: 1,
+        next_id_hint: 2,
+        nodes: vec![folder(1, "R", None, vec![])],
+        project_themes: vec![
+            record("Light", 99),
+            record("Light", 1),
+            record("Light", 2),
+            record("light", 2),
+        ],
+    };
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("hostile-origin.stf");
+    let mut f = std::fs::File::create(&path).unwrap();
+    f.write_all(b"STKF").unwrap();
+    f.write_all(&1u32.to_le_bytes()).unwrap();
+    f.write_all(&rmp_serde::to_vec_named(&body).unwrap())
+        .unwrap();
+    drop(f);
+    let (project, _, _) = load_with_report(&path).expect("an unknown origin does not fail");
+    let origins: Vec<ThemeOrigin> = project
+        .tree()
+        .project_themes()
+        .iter()
+        .map(|t| t.origin)
+        .collect();
+    assert_eq!(
+        origins,
+        [ThemeOrigin::File, ThemeOrigin::Default, ThemeOrigin::User]
+    );
+}
+
 /// #635: a graph whose link names a theme the project does not hold opens, and
 /// the link reads as no theme (nothing carries the id).
 #[test]

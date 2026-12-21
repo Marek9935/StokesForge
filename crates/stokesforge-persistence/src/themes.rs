@@ -12,7 +12,7 @@
 
 use serde::{Deserialize, Serialize};
 use stokesforge_core::NodeId;
-use stokesforge_plot::{GraphTheme, ThemePart, ThemeParts, MAX_THEME_NAME_CHARS};
+use stokesforge_plot::{GraphTheme, ThemeOrigin, ThemePart, ThemeParts, MAX_THEME_NAME_CHARS};
 
 use crate::convert::{self, ConvertError};
 use crate::schema::PlotSpecRecord;
@@ -41,6 +41,12 @@ pub(crate) struct ThemeRecord {
     /// gives it one on opening).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) id: Option<u64>,
+    /// Where the copy comes from (#649), inside a project: 1 Default, 2 User
+    /// (**frozen** codes). Nothing is written for a copy of no known origin
+    /// (`ThemeOrigin::File`); an absent or unknown number reads as File
+    /// (invariant 10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) origin: Option<u8>,
     pub(crate) style: PlotSpecRecord,
 }
 
@@ -51,12 +57,31 @@ fn corrupt(detail: String) -> PersistenceError {
     }
 }
 
+/// The frozen code of an origin (#649); nothing for File.
+fn origin_code(origin: ThemeOrigin) -> Option<u8> {
+    match origin {
+        ThemeOrigin::File => None,
+        ThemeOrigin::Default => Some(1),
+        ThemeOrigin::User => Some(2),
+    }
+}
+
+/// The origin a code names; absent or unknown reads as File.
+fn origin_of(code: Option<u8>) -> ThemeOrigin {
+    match code {
+        Some(1) => ThemeOrigin::Default,
+        Some(2) => ThemeOrigin::User,
+        _ => ThemeOrigin::File,
+    }
+}
+
 pub(crate) fn theme_to_record(theme: &GraphTheme) -> ThemeRecord {
     ThemeRecord {
         name: theme.name.clone(),
         colors_only: false,
         parts: Some(u64::from(theme.parts.bits())),
         id: theme.id.map(NodeId::raw),
+        origin: origin_code(theme.origin),
         style: convert::plot_spec_to_record(&theme.style),
     }
 }
@@ -79,6 +104,7 @@ pub(crate) fn record_to_theme(record: ThemeRecord) -> Result<GraphTheme, Convert
         style,
         parts,
         id: record.id.map(NodeId::from_raw),
+        origin: origin_of(record.origin),
     })
 }
 
@@ -194,6 +220,25 @@ mod tests {
             decode_theme(&encode_theme(&colors).unwrap()).unwrap(),
             colors
         );
+    }
+
+    /// #649: the origin round-trips with its frozen codes, nothing is written
+    /// for File, and an unknown code reads as File. Witness: `record_to_theme`
+    /// ignoring the origin fails the round trip.
+    #[test]
+    fn the_origin_round_trips_with_frozen_codes() {
+        for (origin, code) in [
+            (ThemeOrigin::File, None),
+            (ThemeOrigin::Default, Some(1)),
+            (ThemeOrigin::User, Some(2)),
+        ] {
+            let mut theme = sample("Light");
+            theme.origin = origin;
+            assert_eq!(theme_to_record(&theme).origin, code);
+            assert_eq!(decode_theme(&encode_theme(&theme).unwrap()).unwrap(), theme);
+        }
+        let back = decode_theme(&record_bytes(&sample("x"), |r| r.origin = Some(99))).unwrap();
+        assert_eq!(back.origin, ThemeOrigin::File);
     }
 
     #[test]

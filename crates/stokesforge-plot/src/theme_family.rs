@@ -484,8 +484,8 @@ pub fn same_theme_name(a: &str, b: &str) -> bool {
 }
 
 /// A list of themes as a store keeps it: nameless ones dropped, names trimmed
-/// and cut at [`MAX_THEME_NAME_CHARS`], a later duplicate name dropped (case
-/// ignored), the list cut at [`MAX_THEMES`] (the first kept).
+/// and cut at [`MAX_THEME_NAME_CHARS`], a later duplicate (origin, name) pair
+/// dropped (case ignored), the list cut at [`MAX_THEMES`] (the first kept).
 pub fn bounded_themes(themes: Vec<GraphTheme>) -> Vec<GraphTheme> {
     let mut out: Vec<GraphTheme> = Vec::new();
     for mut theme in themes {
@@ -495,7 +495,11 @@ pub fn bounded_themes(themes: Vec<GraphTheme>) -> Vec<GraphTheme> {
             .chars()
             .take(MAX_THEME_NAME_CHARS)
             .collect();
-        if theme.name.is_empty() || out.iter().any(|t| same_theme_name(&t.name, &theme.name)) {
+        if theme.name.is_empty()
+            || out
+                .iter()
+                .any(|t| t.origin == theme.origin && same_theme_name(&t.name, &theme.name))
+        {
             continue;
         }
         out.push(theme);
@@ -504,6 +508,23 @@ pub fn bounded_themes(themes: Vec<GraphTheme>) -> Vec<GraphTheme> {
         }
     }
     out
+}
+
+/// Where a theme comes from (#649). A project keeps copies of the themes its
+/// graphs follow; two copies may share a name when their origins differ, so
+/// applying the Default "Light" never changes the graphs that follow the
+/// user's own "Light". Not serialised by this crate (the codec maps it to
+/// frozen numbers, invariant 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ThemeOrigin {
+    /// A theme of the file with no known origin: a theme made in the file, or
+    /// read from an older file. The value of a theme outside a project too.
+    #[default]
+    File,
+    /// A copy of a Default (software) theme.
+    Default,
+    /// A copy of one of the user's own themes.
+    User,
 }
 
 /// A named theme: the style of a whole graph, kept as a [`PlotSpec`] with no
@@ -524,6 +545,10 @@ pub struct GraphTheme {
     /// is stored (invariant 7); `None` for a theme outside a project (the
     /// user's, the software's, one being built).
     pub id: Option<stokesforge_id::NodeId>,
+    /// Where the copy comes from (#649). Only a theme kept in a project
+    /// carries anything but [`ThemeOrigin::File`]; two copies of a project may
+    /// share a name when their origins differ.
+    pub origin: ThemeOrigin,
 }
 
 /// The placeholder column of a captured series: a spec cannot hold a series
@@ -562,6 +587,7 @@ impl GraphTheme {
             style,
             parts,
             id: None,
+            origin: ThemeOrigin::File,
         }
     }
 
@@ -576,6 +602,7 @@ impl GraphTheme {
             style,
             parts: ThemeParts::only(ThemePart::Colours),
             id: None,
+            origin: ThemeOrigin::File,
         }
     }
 

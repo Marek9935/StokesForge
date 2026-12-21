@@ -12,10 +12,9 @@
 //! `user_themes.json` in the configuration folder, next to `couleurs.json`:
 //!
 //! ```json
-//! { "version": 1, "next_id": 4,
-//!   "themes":    [ { "id": 3, "data": "<hex>" } ],
-//!   "overrides": { "light": "<hex>", "dark": "<hex>" },
-//!   "uses":      { "builtin:dark": 2, "user:3": 5, "project:fig a": 1 } }
+//! { "version": 2, "next_id": 4,
+//!   "themes": [ { "id": 3, "data": "<hex>" } ],
+//!   "uses":   { "builtin:dark": 2, "user:3": 5, "project:fig a": 1 } }
 //! ```
 //!
 //! `data` is `stokesforge_persistence::encode_theme` (the `.stf` record of a
@@ -41,40 +40,60 @@
 //!
 //! # Built-ins
 //!
-//! The catalogue is [`crate::builtin_themes`]: Light and Dark (colour-only,
-//! form 514-4 V4) then seven full-style themes (#544). Editing one stores an
-//! **override** ([`UserThemes::set_builtin_from_graph`]), keyed in the file by the
-//! built-in's stable key (`light`, `dark`, `article`, ...);
-//! [`UserThemes::reset_builtin`] removes it, and the theme then equals the
-//! original again. A file written before #544 holds only the `light` and
-//! `dark` keys and reads unchanged. [`ThemeEntry::modified`] tells the
-//! interface to mark an edited built-in.
+//! The catalogue is [`crate::builtin_themes`]. **A built-in never changes**
+//! (#649): saving "Light" makes the user's own "Light" in the library, next to
+//! the built-in one, and a user theme may carry the name of a built-in.
+//!
+//! # Migration (#649)
+//!
+//! Versions 1 of the file stored an edited built-in as an **override** keyed
+//! by its stable key (`"overrides": { "light": "<hex>" }`). Reading such a
+//! file turns each override (the six built-ins removed by #649 included, by
+//! their old keys) into a user theme of the same name (a taken name gets
+//! "Name 2"), moves the use count of `builtin:<key>` to the new `user:<id>`,
+//! and writes the file again at version 2 without overrides, so an older
+//! build, which knows only version 1, reads it as read-only instead of erasing
+//! the user's "Light" ([`UserThemes::migrated_override`] tells the application
+//! which user theme replaces a built-in the user had chosen as default).
 //!
 //! # Use counts
 //!
 //! Counted on this machine, per [`ThemeRef`], including project themes; the
-//! tile order is [`UserThemes::ranked`] (Light and Dark first, then the others
+//! tile order is [`UserThemes::ranked`] (the first two built-ins first, then the others
 //! most used first, ties keep the list order). A count is dropped with its user theme. Project counts are capped
 //! ([`MAX_PROJECT_COUNTS`]): the least used are forgotten first.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use stokesforge_plot::{same_theme_name, GraphTheme, PlotSpec, MAX_THEMES, MAX_THEME_NAME_CHARS};
+use stokesforge_plot::{
+    same_theme_name, GraphTheme, PlotSpec, ThemeOrigin, MAX_THEMES, MAX_THEME_NAME_CHARS,
+};
 
 use crate::builtin_themes;
 
 /// Version of the file written by this build.
-pub const FILE_VERSION: u32 = 1;
+pub const FILE_VERSION: u32 = 2;
 
 /// Largest file read (bytes); a bigger one reads as an empty library.
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// The built-ins removed by #649 (key, English name): their overrides, which a
+/// version 1 file may still hold, become user themes like any other (#649).
+const REMOVED_BUILT_INS: [(&str, &str); 6] = [
+    ("publication", "Publication"),
+    ("publication-wide", "Publication Wide"),
+    ("fit-residuals", "Fit + Residuals"),
+    ("kinetics", "Kinetics"),
+    ("side-by-side", "Side by Side"),
+    ("color-map", "Color Map"),
+];
 
 /// Most project themes whose use count is kept.
 pub const MAX_PROJECT_COUNTS: usize = 500;
 
 /// Built-ins that always come first in the ranking, whatever their use:
-/// Light and Dark (the indexes `0` and `1` of the catalogue).
+/// the indexes `0` and `1` of the catalogue.
 pub const PINNED_BUILTINS: usize = 2;
 
 /// A theme designated independently of where it is stored (module
@@ -82,7 +101,7 @@ pub const PINNED_BUILTINS: usize = 2;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ThemeRef {
     /// A built-in, by its index in the catalogue
-    /// ([`crate::builtin_themes::KEYS`]: Light `0`, Dark `1`, then Article, Slides, Slides Dark).
+    /// ([`crate::builtin_themes::KEYS`]).
     Builtin(usize),
     /// A theme of the user's library, by stable id.
     User(u64),
@@ -138,7 +157,7 @@ pub enum UserThemeError {
     ReadOnly,
     /// The name is empty once trimmed.
     EmptyName,
-    /// Another theme (or a built-in) already has this name.
+    /// Another theme of the library already has this name.
     DuplicateName,
     /// The library holds [`MAX_THEMES`] themes already.
     Full,
@@ -172,10 +191,8 @@ impl std::error::Error for UserThemeError {}
 pub struct ThemeEntry {
     /// How to designate it.
     pub reference: ThemeRef,
-    /// The theme (the override of an edited built-in).
+    /// The theme.
     pub theme: GraphTheme,
-    /// True for an edited built-in: the interface marks it (V4).
-    pub modified: bool,
     /// Times it was applied on this machine.
     pub uses: u64,
 }
@@ -184,7 +201,11 @@ pub struct ThemeEntry {
 #[derive(Debug, Clone, Default)]
 pub struct UserThemes {
     themes: Vec<(u64, GraphTheme)>,
-    overrides: [Option<GraphTheme>; builtin_themes::COUNT],
+    /// The user theme that replaced the override of each built-in, read from a
+    /// version 1 file (#649); empty once the file is rewritten.
+    migrated: [Option<u64>; builtin_themes::COUNT],
+    /// True when a removed built-in's override was migrated too.
+    migrated_removed: bool,
     uses: BTreeMap<String, u64>,
     next_id: u64,
     read_only: Option<ReadOnlyReason>,
@@ -233,6 +254,11 @@ impl UserThemes {
             return library;
         }
         library.read_content(&root);
+        if library.migrated.iter().any(Option::is_some) || library.migrated_removed {
+            // Best effort: the library holds the themes whatever happens; the
+            // next write retries.
+            let _ = library.write();
+        }
         library
     }
 
@@ -248,37 +274,16 @@ impl UserThemes {
                     .and_then(serde_json::Value::as_str)
                     .and_then(from_hex)
                     .and_then(|bytes| stokesforge_persistence::decode_theme(&bytes).ok());
-                let (Some(id), Some(theme)) = (id, theme) else {
+                let (Some(id), Some(mut theme)) = (id, theme) else {
                     continue;
                 };
-                let taken =
-                    self.themes.iter().any(|(other, kept)| {
-                        *other == id || same_theme_name(&kept.name, &theme.name)
-                    }) || self.name_of_builtin(&theme.name);
+                theme.origin = ThemeOrigin::File;
+                let taken = self
+                    .themes
+                    .iter()
+                    .any(|(other, kept)| *other == id || same_theme_name(&kept.name, &theme.name));
                 if !taken {
                     self.themes.push((id, theme));
-                }
-            }
-        }
-        if let Some(map) = root.get("overrides").and_then(serde_json::Value::as_object) {
-            for (index, key) in builtin_themes::KEYS.iter().enumerate() {
-                self.overrides[index] = map
-                    .get(*key)
-                    .and_then(serde_json::Value::as_str)
-                    .and_then(from_hex)
-                    .and_then(|bytes| stokesforge_persistence::decode_theme(&bytes).ok())
-                    .map(|mut theme| {
-                        theme.name = builtin_themes::NAMES[index].to_string();
-                        theme
-                    });
-            }
-        }
-        if let Some(map) = root.get("uses").and_then(serde_json::Value::as_object) {
-            for (key, count) in map.iter().take(MAX_THEMES + MAX_PROJECT_COUNTS + 2) {
-                if let (Some(reference), Some(count)) = (ThemeRef::from_key(key), count.as_u64()) {
-                    if count > 0 {
-                        self.uses.insert(reference.key(), count);
-                    }
                 }
             }
         }
@@ -293,6 +298,80 @@ impl UserThemes {
             .and_then(serde_json::Value::as_u64)
             .unwrap_or(0);
         self.next_id = stored.max(highest);
+        let mut moved: BTreeMap<String, u64> = BTreeMap::new();
+        if let Some(map) = root.get("overrides").and_then(serde_json::Value::as_object) {
+            self.migrate_overrides(map, &mut moved);
+        }
+        if let Some(map) = root.get("uses").and_then(serde_json::Value::as_object) {
+            for (key, count) in map.iter().take(MAX_THEMES + MAX_PROJECT_COUNTS + 2) {
+                let Some(count) = count.as_u64().filter(|count| *count > 0) else {
+                    continue;
+                };
+                // The count of an edited built-in follows its edit (#649).
+                if let Some(user) = moved.get(key) {
+                    *self.uses.entry(ThemeRef::User(*user).key()).or_insert(0) += count;
+                } else if let Some(reference) = ThemeRef::from_key(key) {
+                    self.uses.insert(reference.key(), count);
+                }
+            }
+        }
+    }
+
+    /// Turns every override of a version 1 file into a user theme (#649).
+    /// `moved` receives, by `builtin:<key>`, the id of the theme made.
+    fn migrate_overrides(
+        &mut self,
+        map: &serde_json::Map<String, serde_json::Value>,
+        moved: &mut BTreeMap<String, u64>,
+    ) {
+        let current = builtin_themes::KEYS
+            .iter()
+            .zip(builtin_themes::NAMES)
+            .enumerate()
+            .map(|(index, (key, name))| (*key, name, Some(index)));
+        let removed = REMOVED_BUILT_INS
+            .iter()
+            .map(|(key, name)| (*key, *name, None));
+        for (key, name, index) in current.chain(removed) {
+            let Some(mut theme) = map
+                .get(key)
+                .and_then(serde_json::Value::as_str)
+                .and_then(from_hex)
+                .and_then(|bytes| stokesforge_persistence::decode_theme(&bytes).ok())
+            else {
+                continue;
+            };
+            if self.themes.len() >= MAX_THEMES {
+                break;
+            }
+            theme.name = self.free_name(name);
+            theme.id = None;
+            theme.origin = ThemeOrigin::File;
+            let id = self.next_id;
+            self.next_id += 1;
+            self.themes.push((id, theme));
+            moved.insert(format!("builtin:{key}"), id);
+            match index {
+                Some(index) => self.migrated[index] = Some(id),
+                None => self.migrated_removed = true,
+            }
+        }
+    }
+
+    /// `name`, or "name 2", "name 3"... when the library holds it already.
+    fn free_name(&self, name: &str) -> String {
+        let taken = |candidate: &str| {
+            self.themes
+                .iter()
+                .any(|(_, kept)| same_theme_name(&kept.name, candidate))
+        };
+        if !taken(name) {
+            return name.to_string();
+        }
+        (2..)
+            .map(|n| format!("{name} {n}"))
+            .find(|candidate| !taken(candidate))
+            .expect("an unused name")
     }
 
     /// The file the library is written to, if there is one.
@@ -307,16 +386,17 @@ impl UserThemes {
 
     // -- Reading -------------------------------------------------------------
 
-    /// The built-in theme `index` of the catalogue: its override if it was
-    /// edited, otherwise the original. `None` past the catalogue.
+    /// The built-in theme `index` of the catalogue: always the original, a
+    /// built-in never changes (#649). `None` past the catalogue.
     pub fn builtin(&self, index: usize) -> Option<GraphTheme> {
-        let original = builtin_themes::original(index)?;
-        Some(self.overrides[index].clone().unwrap_or(original))
+        builtin_themes::original(index)
     }
 
-    /// True when the built-in `index` carries an edit (to be reset).
-    pub fn is_modified(&self, index: usize) -> bool {
-        self.overrides.get(index).is_some_and(Option::is_some)
+    /// The user theme that took the place of the edit the user had made to the
+    /// built-in `index` in a version 1 file (#649), for this session: the
+    /// application points a preference that named the built-in at it.
+    pub fn migrated_override(&self, index: usize) -> Option<u64> {
+        self.migrated.get(index).copied().flatten()
     }
 
     /// The theme designated by `reference`, for a built-in or a user theme.
@@ -340,14 +420,12 @@ impl UserThemes {
             Some(ThemeEntry {
                 reference: ThemeRef::Builtin(index),
                 theme: self.builtin(index)?,
-                modified: self.is_modified(index),
                 uses: self.uses_of(&ThemeRef::Builtin(index)),
             })
         });
         let users = self.themes.iter().map(|(id, theme)| ThemeEntry {
             reference: ThemeRef::User(*id),
             theme: theme.clone(),
-            modified: false,
             uses: self.uses_of(&ThemeRef::User(*id)),
         });
         builtins.chain(users).collect()
@@ -363,7 +441,6 @@ impl UserThemes {
         all.extend(project.iter().map(|theme| ThemeEntry {
             reference: ThemeRef::project(&theme.name),
             theme: theme.clone(),
-            modified: false,
             uses: self.uses_of(&ThemeRef::project(&theme.name)),
         }));
         let rest = all.split_off(PINNED_BUILTINS);
@@ -379,20 +456,16 @@ impl UserThemes {
     }
 
     /// Moves each time the library changes (a theme added, edited, renamed,
-    /// deleted, a software theme edited or restored): a cache built from the
+    /// deleted): a cache built from the
     /// library is valid while it holds.
     pub fn generation(&self) -> u64 {
         self.generation
     }
 
-    /// The complete software theme `index` (#635): its edit if it has one,
-    /// else the original of the catalogue. Unlike [`UserThemes::builtin`], never
-    /// the colours-only form the current window still uses.
+    /// The complete software theme `index` (#635): the original of the
+    /// catalogue, never edited (#649).
     pub fn software(&self, index: usize) -> Option<GraphTheme> {
-        self.overrides
-            .get(index)?
-            .clone()
-            .or_else(|| stokesforge_plot::builtin_themes::original(index))
+        builtin_themes::original(index)
     }
 
     // -- Writing -------------------------------------------------------------
@@ -403,6 +476,7 @@ impl UserThemes {
         self.writable()?;
         theme.name = self.checked_name(&theme.name, None)?;
         theme.id = None;
+        theme.origin = ThemeOrigin::File;
         if self.themes.len() >= MAX_THEMES {
             return Err(UserThemeError::Full);
         }
@@ -423,24 +497,8 @@ impl UserThemes {
             .ok_or(UserThemeError::Unknown)?;
         theme.name = entry.1.name.clone();
         theme.id = None;
+        theme.origin = ThemeOrigin::File;
         entry.1 = theme;
-        self.write()
-    }
-
-    /// Stores `theme` as the edit of the software theme `index`; the name stays
-    /// the catalogue's.
-    pub fn set_software(
-        &mut self,
-        index: usize,
-        mut theme: GraphTheme,
-    ) -> Result<(), UserThemeError> {
-        self.writable()?;
-        let name = builtin_themes::NAMES
-            .get(index)
-            .ok_or(UserThemeError::Unknown)?;
-        theme.name = (*name).to_string();
-        theme.id = None;
-        self.overrides[index] = Some(theme);
         self.write()
     }
 
@@ -451,12 +509,6 @@ impl UserThemes {
         }
     }
 
-    fn name_of_builtin(&self, name: &str) -> bool {
-        builtin_themes::NAMES
-            .iter()
-            .any(|builtin| same_theme_name(builtin, name))
-    }
-
     /// The name cut and checked against the library (`except`: the theme being
     /// renamed or overwritten).
     fn checked_name(&self, name: &str, except: Option<u64>) -> Result<String, UserThemeError> {
@@ -464,11 +516,10 @@ impl UserThemes {
         if name.is_empty() {
             return Err(UserThemeError::EmptyName);
         }
-        let taken = self.name_of_builtin(&name)
-            || self
-                .themes
-                .iter()
-                .any(|(id, kept)| Some(*id) != except && same_theme_name(&kept.name, &name));
+        let taken = self
+            .themes
+            .iter()
+            .any(|(id, kept)| Some(*id) != except && same_theme_name(&kept.name, &name));
         if taken {
             return Err(UserThemeError::DuplicateName);
         }
@@ -527,34 +578,6 @@ impl UserThemes {
         self.write()
     }
 
-    /// Stores the edited built-in `index` as the style of `spec` (an
-    /// override); the name stays the built-in's.
-    pub fn set_builtin_from_graph(
-        &mut self,
-        index: usize,
-        spec: &PlotSpec,
-    ) -> Result<(), UserThemeError> {
-        self.writable()?;
-        let name = builtin_themes::NAMES
-            .get(index)
-            .ok_or(UserThemeError::Unknown)?;
-        self.overrides[index] = Some(GraphTheme::capture(*name, spec));
-        self.write()
-    }
-
-    /// Removes the edit of the built-in `index`: it equals its original again.
-    pub fn reset_builtin(&mut self, index: usize) -> Result<(), UserThemeError> {
-        self.writable()?;
-        let slot = self
-            .overrides
-            .get_mut(index)
-            .ok_or(UserThemeError::Unknown)?;
-        if slot.take().is_none() {
-            return Ok(());
-        }
-        self.write()
-    }
-
     /// Counts one application of `reference` (a project theme included).
     pub fn record_use(&mut self, reference: &ThemeRef) -> Result<(), UserThemeError> {
         self.writable()?;
@@ -608,20 +631,10 @@ impl UserThemes {
         for (id, theme) in &self.themes {
             themes.push(serde_json::json!({ "id": id, "data": encode(theme)? }));
         }
-        let mut overrides = serde_json::Map::new();
-        for (index, slot) in self.overrides.iter().enumerate() {
-            if let Some(theme) = slot {
-                overrides.insert(
-                    builtin_themes::KEYS[index].to_string(),
-                    encode(theme)?.into(),
-                );
-            }
-        }
         let document = serde_json::json!({
             "version": FILE_VERSION,
             "next_id": self.next_id,
             "themes": themes,
-            "overrides": overrides,
             "uses": self.uses,
         });
         if let Some(folder) = path.parent() {
@@ -688,16 +701,12 @@ mod tests {
         library
             .record_use(&ThemeRef::project("Fig A"))
             .expect("use");
-        library
-            .set_builtin_from_graph(0, &styled("#eeeeee"))
-            .expect("edit");
         let reread = UserThemes::load_from(Some(path));
         let theme = reread.get(&ThemeRef::User(id)).expect("kept");
         assert_eq!(theme.name, "Poster");
         assert_eq!(theme.style.background, "#102030");
         assert_eq!(reread.uses_of(&ThemeRef::User(id)), 1);
         assert_eq!(reread.uses_of(&ThemeRef::project(" fig a ")), 1);
-        assert!(reread.is_modified(0) && !reread.is_modified(1));
     }
 
     #[test]
@@ -718,7 +727,6 @@ mod tests {
                 builtin_themes::COUNT,
                 "built-ins only"
             );
-            assert!(!library.is_modified(0));
         }
     }
 
@@ -739,26 +747,6 @@ mod tests {
             Err(UserThemeError::ReadOnly)
         ));
         assert_eq!(std::fs::read_to_string(&path).expect("read"), newer);
-    }
-
-    #[test]
-    fn an_edited_built_in_equals_the_original_after_a_reset() {
-        let (_dir, path) = temp();
-        let mut library = UserThemes::load_from(Some(path.clone()));
-        let original = library.builtin(0).expect("light");
-        library
-            .set_builtin_from_graph(0, &styled("#abcdef"))
-            .expect("edit");
-        assert_ne!(library.builtin(0).expect("light"), original);
-        assert!(library.entries()[0].modified);
-        library.reset_builtin(0).expect("reset");
-        assert_eq!(library.builtin(0).expect("light"), original);
-        assert!(!library.entries()[0].modified);
-        assert_eq!(
-            UserThemes::load_from(Some(path)).builtin(0).expect("light"),
-            original,
-            "the reset is written"
-        );
     }
 
     #[test]
@@ -809,10 +797,10 @@ mod tests {
             library.add_from_graph(" poster ", &styled("#222222")),
             Err(UserThemeError::DuplicateName)
         ));
-        assert!(matches!(
-            library.add_from_graph("light", &styled("#222222")),
-            Err(UserThemeError::DuplicateName)
-        ));
+        // The name of a built-in is free (#649): the user's own "light".
+        library
+            .add_from_graph("light", &styled("#222222"))
+            .expect("a built-in's name is allowed");
         assert!(matches!(
             library.add_from_graph("  ", &styled("#222222")),
             Err(UserThemeError::EmptyName)
@@ -873,98 +861,168 @@ mod tests {
         assert_eq!(ranked[3].reference, ThemeRef::Builtin(4));
     }
 
-    #[test]
-    fn every_new_built_in_can_be_edited_and_reset_to_its_original() {
-        let (_dir, path) = temp();
-        let mut library = UserThemes::load_from(Some(path.clone()));
-        for index in 2..builtin_themes::COUNT {
-            let original = library.builtin(index).expect("built-in");
-            library
-                .set_builtin_from_graph(index, &styled("#abcdef"))
-                .expect("edit");
-            assert!(library.is_modified(index));
-            assert_ne!(library.builtin(index).expect("built-in"), original);
-            assert_eq!(
-                UserThemes::load_from(Some(path.clone()))
-                    .builtin(index)
-                    .expect("built-in")
-                    .style
-                    .background,
-                "#abcdef",
-                "the edit is written under its key"
-            );
-            library.reset_builtin(index).expect("reset");
-            assert_eq!(library.builtin(index).expect("built-in"), original);
-            assert_eq!(builtin_themes::original(index), Some(original));
+    /// A file as version 1 wrote it: user themes plus overrides keyed by the
+    /// built-in's stable key, each a theme with the given background.
+    fn v1_file(path: &std::path::Path, overrides: &[(&str, &str)], uses: &[(&str, u64)]) {
+        let hex = |name: &str, background: &str| {
+            to_hex(
+                &stokesforge_persistence::encode_theme(&GraphTheme::capture(
+                    name,
+                    &styled(background),
+                ))
+                .expect("encode"),
+            )
+        };
+        let mut over = serde_json::Map::new();
+        for (key, background) in overrides {
+            over.insert((*key).to_string(), hex(key, background).into());
         }
+        let mut used = serde_json::Map::new();
+        for (key, count) in uses {
+            used.insert((*key).to_string(), (*count).into());
+        }
+        let document = serde_json::json!({
+            "version": 1,
+            "next_id": 4,
+            "themes": [ { "id": 3, "data": hex("Poster", "#010101") } ],
+            "overrides": over,
+            "uses": used,
+        });
+        std::fs::create_dir_all(path.parent().expect("folder")).expect("folder");
+        std::fs::write(path, document.to_string()).expect("write");
     }
 
+    /// #649: a version 1 file whose overrides edited Light and Dark opens with
+    /// the originals back in the catalogue and the edits as user themes named
+    /// Light and Dark (nothing lost), the use count follows the edit, and the
+    /// file is rewritten at version 2 with no overrides (an older build then
+    /// reads it read-only). Witness: dropping the overrides at read loses the
+    /// user themes; leaving the file at version 1 fails the version assertion.
     #[test]
-    fn a_file_written_before_the_catalogue_still_reads() {
+    fn a_version_1_override_becomes_a_user_theme_and_the_file_is_rewritten() {
         let (_dir, path) = temp();
-        let mut library = UserThemes::load_from(Some(path.clone()));
-        library
-            .set_builtin_from_graph(0, &styled("#eeeeee"))
-            .expect("edit light");
-        library
-            .set_builtin_from_graph(1, &styled("#222222"))
-            .expect("edit dark");
-        library.record_use(&ThemeRef::Builtin(1)).expect("use");
-        let text = std::fs::read_to_string(&path).expect("file");
-        let json: serde_json::Value = serde_json::from_str(&text).expect("json");
-        let keys: Vec<&String> = json["overrides"].as_object().expect("map").keys().collect();
-        assert_eq!(keys, ["dark", "light"], "the keys of #539 are kept");
-        assert!(json["uses"].get("builtin:dark").is_some());
-        let reread = UserThemes::load_from(Some(path));
-        assert!(reread.is_modified(0) && reread.is_modified(1));
-        assert_eq!(reread.builtin(1).expect("dark").style.background, "#222222");
-        assert_eq!(reread.uses_of(&ThemeRef::Builtin(1)), 1);
-        assert!((2..builtin_themes::COUNT).all(|index| !reread.is_modified(index)));
+        v1_file(
+            &path,
+            &[("light", "#eeeeee"), ("dark", "#222222")],
+            &[("builtin:dark", 4), ("builtin:article", 2), ("user:3", 1)],
+        );
+        let library = UserThemes::load_from(Some(path.clone()));
+        assert_eq!(
+            library.builtin(0).expect("light"),
+            builtin_themes::original(0).expect("light"),
+            "the original is back"
+        );
+        let light = library.migrated_override(0).expect("light migrated");
+        let dark = library.migrated_override(1).expect("dark migrated");
+        assert_eq!(library.migrated_override(2), None);
+        let theme = library.get(&ThemeRef::User(light)).expect("user Light");
+        assert_eq!(theme.name, "Light");
+        assert_eq!(theme.style.background, "#eeeeee");
+        assert_eq!(
+            library
+                .get(&ThemeRef::User(dark))
+                .expect("Dark")
+                .style
+                .background,
+            "#222222"
+        );
+        assert_eq!(library.uses_of(&ThemeRef::User(dark)), 4, "the count moved");
+        assert_eq!(library.uses_of(&ThemeRef::Builtin(1)), 0);
+        assert_eq!(library.uses_of(&ThemeRef::Builtin(2)), 2, "unedited: stays");
+        assert!(library.get(&ThemeRef::User(3)).is_some(), "Poster stays");
+        let json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).expect("file")).expect("json");
+        assert_eq!(json["version"], 2);
+        assert!(json.get("overrides").is_none());
+        // Read again: the same two user themes, nothing migrated twice.
+        let again = UserThemes::load_from(Some(path));
+        assert_eq!(again.migrated_override(0), None);
+        assert_eq!(
+            again.get(&ThemeRef::User(light)).expect("kept").name,
+            "Light"
+        );
+        assert_eq!(again.entries().len(), builtin_themes::COUNT + 3);
     }
 
-    /// #649: a `themes.json` written when Publication & co existed still
-    /// loads; the removed keys are dropped silently and the other overrides
-    /// and use counts stay. Witness: a loader that fails on an unknown key (or
-    /// keeps its count) fails.
+    /// #649: the overrides of the six removed built-ins are kept as user
+    /// themes under their old English names, and a taken name gets a number.
+    /// Witness: skipping the removed keys loses them; no numbering fails on
+    /// the second "Light".
     #[test]
-    fn a_file_naming_the_removed_built_ins_loads_and_keeps_the_rest() {
+    fn the_overrides_of_the_removed_built_ins_become_user_themes_too() {
         let (_dir, path) = temp();
-        let mut library = UserThemes::load_from(Some(path.clone()));
-        library
-            .set_builtin_from_graph(1, &styled("#222222"))
-            .expect("edit dark");
-        library.record_use(&ThemeRef::Builtin(1)).expect("use");
+        v1_file(
+            &path,
+            &[
+                ("light", "#eeeeee"),
+                ("publication", "#aa0000"),
+                ("kinetics", "#00aa00"),
+            ],
+            &[("builtin:publication", 7), ("builtin:fit-residuals", 3)],
+        );
+        // A user theme already named "Light": the migrated one is "Light 2".
         let text = std::fs::read_to_string(&path).expect("file");
         let mut json: serde_json::Value = serde_json::from_str(&text).expect("json");
-        let dark = json["overrides"]["dark"].clone();
-        for key in ["publication", "publication-wide", "kinetics", "color-map"] {
-            json["overrides"][key] = dark.clone();
-            json["uses"][format!("builtin:{key}")] = 7.into();
-        }
-        json["uses"]["builtin:fit-residuals"] = 3.into();
+        let hex = to_hex(
+            &stokesforge_persistence::encode_theme(&GraphTheme::capture(
+                "light",
+                &styled("#123456"),
+            ))
+            .expect("encode"),
+        );
+        json["themes"]
+            .as_array_mut()
+            .expect("themes")
+            .push(serde_json::json!({ "id": 9, "data": hex }));
         std::fs::write(&path, json.to_string()).expect("write");
-        let reread = UserThemes::load_from(Some(path));
-        assert!(reread.is_modified(1));
-        assert_eq!(reread.builtin(1).expect("dark").style.background, "#222222");
-        assert_eq!(reread.uses_of(&ThemeRef::Builtin(1)), 1);
-        assert!((0..builtin_themes::COUNT)
-            .filter(|index| *index != 1)
-            .all(|index| !reread.is_modified(index)));
+        let library = UserThemes::load_from(Some(path));
+        let names: Vec<String> = library
+            .entries()
+            .into_iter()
+            .filter(|entry| matches!(entry.reference, ThemeRef::User(_)))
+            .map(|entry| entry.theme.name)
+            .collect();
+        assert_eq!(
+            names,
+            ["Poster", "light", "Light 2", "Publication", "Kinetics"]
+        );
+        let publication = library
+            .entries()
+            .into_iter()
+            .find(|entry| entry.theme.name == "Publication")
+            .expect("Publication");
+        assert_eq!(publication.uses, 7, "its count followed");
         assert!(ThemeRef::from_key("builtin:publication").is_none());
-        assert!(!reread
-            .ranked(&[])
-            .iter()
-            .any(|entry| entry.theme.name.contains("Publication")));
+        assert!(!library.ranked(&[]).iter().any(|entry| matches!(
+            &entry.reference,
+            ThemeRef::Builtin(_)
+        ) && entry
+            .theme
+            .name
+            .contains("Publication")));
     }
 
+    /// #649: a user theme may carry the name of a built-in, on the library and
+    /// when a file is read (it used to be refused and dropped). Witness: the
+    /// old name check in `checked_name` or at read fails.
     #[test]
-    fn a_name_of_a_built_in_is_refused_to_a_user_theme() {
-        let mut library = UserThemes::load_from(None);
+    fn a_user_theme_may_carry_the_name_of_a_built_in() {
+        let (_dir, path) = temp();
+        let mut library = UserThemes::load_from(Some(path.clone()));
         for name in builtin_themes::NAMES {
-            assert!(matches!(
-                library.add_from_graph(name, &styled("#111111")),
-                Err(UserThemeError::DuplicateName)
-            ));
+            library
+                .add_from_graph(name, &styled("#111111"))
+                .unwrap_or_else(|err| panic!("{name}: {err}"));
         }
+        let reread = UserThemes::load_from(Some(path));
+        assert_eq!(
+            reread.entries().len(),
+            builtin_themes::COUNT * 2,
+            "every one was kept at read"
+        );
+        assert!(matches!(
+            library.add_from_graph("ARTICLE", &styled("#111111")),
+            Err(UserThemeError::DuplicateName)
+        ));
     }
 }

@@ -137,3 +137,37 @@ fn a_graph_pasted_into_another_project_drops_its_theme_link() {
         .unwrap();
     assert_eq!(linked(&other, pasted), None, "another project: dropped");
 }
+
+/// #649: two copies named "Light" of different origins are kept side by side
+/// (each keeps its own id), the same origin twice is refused, and
+/// `ensure_project_theme` reaches the copy of its own origin only. Witness:
+/// comparing the name alone in `check_theme_list` or `ensure_project_theme`
+/// fails one of the assertions.
+#[test]
+fn two_copies_of_one_name_coexist_when_their_origins_differ() {
+    use stokesforge_plot::ThemeOrigin;
+    let of = |origin| GraphTheme {
+        origin,
+        ..theme("Light")
+    };
+    let mut project = Project::new("P").unwrap();
+    let (_, stored) = project
+        .set_project_themes(vec![of(ThemeOrigin::Default), of(ThemeOrigin::User)])
+        .expect("two origins, one name");
+    assert_eq!(stored.len(), 2);
+
+    let err = project
+        .set_project_themes(vec![of(ThemeOrigin::User), of(ThemeOrigin::User)])
+        .expect_err("same origin twice");
+    assert!(matches!(err, CoreError::DuplicateName(_)));
+
+    let user_id = project
+        .ensure_project_theme(of(ThemeOrigin::User))
+        .expect("ensure");
+    let default_id = project
+        .ensure_project_theme(of(ThemeOrigin::Default))
+        .expect("ensure");
+    assert_eq!(Some(user_id), stored[1].id);
+    assert_eq!(Some(default_id), stored[0].id);
+    assert_eq!(project.tree().project_themes().len(), 2);
+}

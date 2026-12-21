@@ -32,7 +32,7 @@ use stokesforge_persistence::{
 };
 use stokesforge_plot::{
     ColorUsage, CurveColorSource, GraphTheme, PanelSpec, PlotSpec, PlotType, SavedColors,
-    SeriesSpec, ThemePart, ThemeParts, THEMES,
+    SeriesSpec, ThemeOrigin, ThemePart, ThemeParts, THEMES,
 };
 
 fn witnesses_dir() -> PathBuf {
@@ -400,12 +400,23 @@ fn witness_project() -> (Project, ViewTables) {
     // of colours only, in an order that is not the alphabetical one.
     project
         .set_project_themes(vec![
-            GraphTheme::capture_with_parts(
-                "Zeta thesis",
-                &common::as_read_back(non_trivial_spec(x, y1, y2)),
-                ThemeParts::of(&[ThemePart::Colours, ThemePart::Curves, ThemePart::Size]),
-            ),
-            GraphTheme::from_colors("Dark copy", &THEMES[1]),
+            GraphTheme {
+                origin: ThemeOrigin::Default,
+                ..GraphTheme::capture_with_parts(
+                    "Zeta thesis",
+                    &common::as_read_back(non_trivial_spec(x, y1, y2)),
+                    ThemeParts::of(&[ThemePart::Colours, ThemePart::Curves, ThemePart::Size]),
+                )
+            },
+            GraphTheme {
+                origin: ThemeOrigin::User,
+                ..GraphTheme::from_colors("Dark copy", &THEMES[1])
+            },
+            // The same name as the first, from another origin (#649).
+            GraphTheme {
+                origin: ThemeOrigin::User,
+                ..GraphTheme::from_colors("Zeta thesis", &THEMES[0])
+            },
         ])
         .expect("project themes");
 
@@ -523,7 +534,7 @@ fn a_file_written_before_the_project_themes_reads_back_without_any() {
         .iter()
         .map(|theme| theme.name.as_str())
         .collect();
-    assert_eq!(names, ["Zeta thesis", "Dark copy"]);
+    assert_eq!(names, ["Zeta thesis", "Dark copy", "Zeta thesis"]);
 }
 
 /// The V1 witness as it was before the theme parts (#635): its themes carry no
@@ -575,6 +586,20 @@ fn a_file_written_before_the_theme_parts_reads_back_with_the_legacy_rules() {
     assert!(series_seen > 0);
 }
 
+/// The V1 witness as it was before the theme origin (#649): its themes carry no
+/// origin, so every one reads back as File, and the file stays clean.
+#[test]
+fn a_file_written_before_the_theme_origin_reads_back_as_file_copies() {
+    let path = witnesses_dir()
+        .join("v1-before-theme-origin")
+        .join("project.stf");
+    let (read_back, _, report) = load_with_report(&path).expect("the old witness reads back");
+    assert!(report.is_clean(), "{report:?}");
+    let themes = read_back.tree().project_themes();
+    assert_eq!(themes.len(), 2);
+    assert!(themes.iter().all(|theme| theme.origin == ThemeOrigin::File));
+}
+
 /// The current witness carries the new fields: parts, ids, the link of the
 /// graph Fig1 to the first theme, and a colour source of each kind.
 #[test]
@@ -586,6 +611,19 @@ fn the_current_witness_carries_the_theme_parts_the_link_and_the_colour_sources()
         ThemeParts::of(&[ThemePart::Colours, ThemePart::Curves, ThemePart::Size])
     );
     assert_eq!(themes[1].parts, ThemeParts::only(ThemePart::Colours));
+    // Origins (#649): two copies share the name "Zeta thesis".
+    let origins: Vec<(&str, ThemeOrigin)> = themes
+        .iter()
+        .map(|theme| (theme.name.as_str(), theme.origin))
+        .collect();
+    assert_eq!(
+        origins,
+        [
+            ("Zeta thesis", ThemeOrigin::Default),
+            ("Dark copy", ThemeOrigin::User),
+            ("Zeta thesis", ThemeOrigin::User),
+        ]
+    );
     let root = current.root();
     let fig1 = current
         .tree()

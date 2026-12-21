@@ -748,19 +748,18 @@ list of the Theme tab and `figure_texts::theme_name` are gone.
 **"Theme" tab: the theme manager (#542, S5 of #514)**. The shared picker
 (`app/theme_picker.rs`: rows Project and Mine, specimen tiles, More themes)
 chooses a theme (`AppState::theme_selection`, session state; a theme that goes
-falls back to Light). The picker scrolls; the controls stay at the foot of the
+falls back to Work). The picker scrolls; the controls stay at the foot of the
 page (`app/theme_manager.rs`, their height measured the frame before because
 they wrap): in one wrapping row **Save Theme As…** (the #541 window, from this
 graph as the Properties draft holds it: `AppState::spec_for_theme`, never the
 model alone), **Rename…** (the Rename Theme window, `rename_theme_window.rs`),
-**Update From This Graph**, **Reset** (an edited built-in only), **Delete**
+**Update From This Graph**, **Delete**
 (destructive look); then the box **Use for new graphs** with its « ? » and
 **Apply Theme…**. What each control allows, with the reason when it is greyed,
 is `AppState::theme_buttons` (`ThemeButtons`: Rename and Delete greyed on a
-built-in and on the Copied Theme; Reset on an unedited built-in and on any
-other theme; Use for new graphs on a project theme; a library that is
+built-in and on the Copied Theme; Use for new graphs on a project theme; a library that is
 read-only greys what writes it). Library writes (`AppState::rename_user_theme`,
-`overwrite_user_theme`, `edit_builtin_theme`, `reset_builtin_theme`) are not in
+`overwrite_user_theme`) are not in
 the history: **Delete of a user theme asks a confirmation**
 (`pending_theme_delete`, `confirmations::theme_delete_window`, Cancel is the
 default); a project theme is `Command::SetProjectThemes`: a delete is **undoable
@@ -807,8 +806,8 @@ the theme's own layout). **Themes are lists of parts (#635)**: Colours, Fonts,
 Axes, Legend, Curves, Size (`ThemePart`, `GraphTheme::parts`). The families
 engine above is what each part copies (`ThemePart::families`), except Colours,
 which is one gate, `PlotSpec::apply_theme_parts`: every non-curve colour with
-Colours, none without. The software themes (Light, Dark, Slides, Slides Dark)
-are complete themes setting Colours, Fonts, Axes and Legend (Slides add Size); a theme without
+Colours, none without. The software themes (Work, Light, Dark, Slides, Slides Dark)
+are complete themes setting Colours, Fonts, Axes and Legend (and Size, #649); a theme without
 Curves keeps the curves, the automatic ones follow the background's palette
 (`DARK_PALETTE`) and the ones a theme gave return to automatic
 (`CurveColorSource`: Automatic, FromTheme, Picked; every gesture that writes a
@@ -816,7 +815,7 @@ colour by hand sets Picked). A graph follows a theme of the file by id
 (`PlotSpec::theme`); the file carries a copy of every theme used. The windows and
 gestures are `stokesforge-app-state::state::themes` (`Action::ApplyThemeToGraphs`,
 `ApplyThemeIntoDraft`, `SaveGraphAsTheme`…), one `MacroKind::ApplyTheme` step for
-N graphs, `Command::AddGraphThemed` for a new graph (Light by default). The
+N graphs, `Command::AddGraphThemed` for a new graph (Work by default, #649). The
 theme an older graph equals is derived, never stored
 (`AppState::refresh_theme_links`). `from_colors` and a record flagged
 `colors_only` read as a theme that sets Colours alone.
@@ -826,7 +825,7 @@ theme an older graph equals is derived, never stored
 (the index is `ThemeRef::Builtin`, the key is the stable identity in
 `user_themes.json`, the displayed name is the catalog key `plot-theme-<key>`):
 Light (`light`), Dark (`dark`), Article (`article`), Slides
-(`presentation`) and Slides Dark (`presentation-dark`), each built with the
+(`presentation`), Slides Dark (`presentation-dark`) and Work (`work`), each built with the
 ordinary constructors and passed through `GraphTheme::capture` (so it holds no
 data). **Light and Dark have a closed frame (#649)**: the top and right axes
 are mirrors drawn as plain continuous lines, with no tick marks (major or
@@ -842,18 +841,29 @@ distinct before the list repeats: apply cycles `theme.series[j % len]`).
 cm, 3:2; text scale 150 %, thick tick marks; its 3 pt curves are not applied,
 Curves is not set); **Slides Dark** is its dark twin
 (`builtin_themes::SIZED_PARTS`, shared with Light and Dark). A closed slide: close a Slides graph by hand
-and save it as a User theme. The six older built-ins of #514 (Publication,
+and save it as a User theme. **Work** (#649) is Slides' look in the light
+colours for working on data: open frame, texts at 150 %, thick tick marks, no
+grid, no frame around the legend (D6 of #507), plot area 18 x 12 cm (3:2), no
+dark version; it is the first theme of the Default group
+(`builtin_themes::DISPLAY_ORDER`: Work, then the catalogue order, so Light and
+Dark keep the indices of the predefined colours) and the theme of new graphs
+while the user chose none (`builtin_themes::WORK`). The six older built-ins of #514 (Publication,
 Publication Wide, Fit + Residuals, Kinetics, Side by Side, Color Map) were
 removed by #649: a script naming one gets the unknown-theme error, a
 `themes.json` that mentions one drops it silently, and a `.stf` keeps its own
 copy. A curve attached to the right axis of a closed frame keeps that axis's
 numbers: `PanelSpec::set_series_axis` and a theme's Axes part give the right
 axis its numbers and ticks back (`give_right_axis_its_numbers`). **No built-in
-has a grid.** Every built-in is editable
-(an override, `UserThemes::set_builtin_from_graph`) and comes back with Reset.
-Names of user and project themes are never translated; a user theme cannot take
+has a grid.** **A built-in never changes (#649)**: there is no override and no
+Restore original. Saving "Light" makes the user's own "Light" in User, next to
+the Default one (`UserThemes` holds no override; a version 1 file's overrides
+become user themes when read). Every theme has an **origin**
+(`stokesforge_plot::ThemeOrigin`: Default, User, File); a file copy keeps the
+of the theme it came from, names are unique per origin, and the list shows the
+origin (`ThemeItem::origin`) only when two copies of the file share a name.
+Names of user and project themes are never translated; a user theme may take
 the English name of a built-in. Order in the picker (`UserThemes::ranked`):
-Light and Dark **always first**, then every other theme by use count, ties in
+the first two built-ins **always first**, then every other theme by use count, ties in
 catalogue order, then creation order.
 
 **Theme specimens (#543, S6 of #514; the tiles are drawn by the picker of #541)**. A tile
@@ -904,7 +914,7 @@ themes file is read-only. Errors go through `errors::theme::error_message`.
 The **picker** (`app/theme_picker.rs`, one component, #542 reuses it) draws the
 rows Project then Mine, two columns by three rows per row group, the last cell
 of a full group being the drop-down More themes; the copied theme comes first,
-in italics; an edited built-in carries an accent dot. Each tile draws the
+in italics. Each tile draws the
 specimen through ONE `ScaledDrawings<DrawKey>` held by `StokesForgeApp` (built at
 the first use; the large view of the hovered tile, about 480 pt, and the Apply
 Theme preview have their own keys so that the tile and its large view never

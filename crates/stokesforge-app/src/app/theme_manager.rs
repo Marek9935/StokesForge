@@ -44,7 +44,9 @@ impl ThemeTab {
             .filter(|key| data.items.iter().any(|item| item.key == *key))
             .or_else(|| own_item.map(|i| data.items[i].key))
             .or_else(|| data.items.first().map(|item| item.key))
-            .unwrap_or(ThemeKey::Software(0));
+            .unwrap_or(ThemeKey::Software(
+                stokesforge_app_state::builtin_themes::WORK,
+            ));
         Self {
             graph,
             graph_name: state.graph_name(graph),
