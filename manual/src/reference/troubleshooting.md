@@ -146,7 +146,7 @@ See [Axes](../guide/graphs.md#axes) and [Zoom and pan](../guide/graphs.md#zoom-a
 
 **Cause.** An export shows what you see, with the current zoom.
 
-**What to do.** Click **Reset Zoom** under the figure, or choose **Graph ▸ Reset Zoom**, then export again. See [What the file contains](../guide/export.md#what-the-file-contains).
+**What to do.** Double-click an empty area of the graph, or choose **Graph ▸ Reset Zoom**, then export again. See [What the file contains](../guide/export.md#what-the-file-contains).
 
 ### Other graph messages
 

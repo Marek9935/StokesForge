@@ -127,8 +127,8 @@ While the window edits an object of another program's document, **Save** reads �
 | Free text | Edit Text ─ Delete ─ Properties… |
 | Object | Bring to Front · Send to Back ─ Delete ─ Properties… |
 
-Reset Zoom is not in the right-click: it stays in the toolbar, the Graph menu,
-the button of the zoomed graph and the double-click. Export ▸ is only on the
+Reset Zoom is not in the right-click: it stays in the toolbar, the Graph menu
+and the double-click. Export ▸ is only on the
 background and the plot area, never on an object (consistent with Ctrl+C, which
 copies the figure only with no selection, #149).
 

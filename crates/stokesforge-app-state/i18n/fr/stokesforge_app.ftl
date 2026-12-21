@@ -1348,7 +1348,6 @@ plot-text-ok =
     OK
     .hint = Applique le texte (Entrée)
 plot-text-placeholder = Texte, $maths$
-plot-view-reset-zoom = Réinitialiser le zoom
 menu-layout-page-mode = Mode mise en page
     .hint = Modifie la taille de la figure ainsi que la position et la taille de chaque graphique, avec des règles, une grille et des poignées (Échap quitte)
 layout-mode-placement = Mode de grille :

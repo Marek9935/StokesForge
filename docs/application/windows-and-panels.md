@@ -70,15 +70,16 @@ the same Project Manager entry a second time never duplicates its
 tab, it is brought to the front). One `Tab::Graph` tab per open
 graph keeps its own `stokesforge_render_egui::GraphView` (hence its own
 shape cache — `StokesForgeApp::graph_views` is a table indexed by
-`NodeId`). Its content reserves the height of the controls under the figure: the rendered
-rectangle stays stable on hover, so the
+`NodeId`). Outside Page Layout Mode its content has no strip under the figure (#666): the
+figure takes the full height. In that mode the settings strip under the figure is reserved
+at its height of the last frame, so the rendered rectangle stays stable on hover, the
 cache is not rebuilt and the window does not drift in height. A
 new graph window starts large enough to hold the reference figure
-(480×360), these controls and its header; if the user
+(480×360) and its header; if the user
 shrinks it, the figure keeps its size and its geometry. It stays centered,
 and its parts outside the allocated area are truncated by egui's
 clipping, for drawing as for interactions. It therefore covers
-neither the header nor the controls placed under it. The cache counters and
+neither the header nor, in Page Layout Mode, the strip placed under it. The cache counters and
 the technical summary of the figure are no longer displayed.
 
 The custom title bar centers the name of the content; it is clipped only

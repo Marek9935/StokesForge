@@ -46,12 +46,6 @@ use super::object_manager_ui::{
 use super::shortcuts::SHORTCUT_EXPORT_GRAPH;
 use crate::color_picker::{saved_colors_id, SavedColorRequest};
 
-/// Height of the only control kept under a figure: the return to the
-/// initial framing. Reserving its height keeps the figure's rectangle stable
-/// from one frame to the next — otherwise the shape cache would be invalidated
-/// at the slightest hover.
-const GRAPH_CONTROLS_HEIGHT: f32 = 28.0;
-
 /// Wraps [`graph_contents`] in a drop zone for dragging a
 /// selection of workbook columns — the counterpart, on the target side, of the
 /// grab zone placed by [`grid_contents`](crate::app::grid::grid_contents) at the edge of the grid. Called by
@@ -413,10 +407,10 @@ fn graph_figure_contents(
     let controls_height = if layout_mode {
         super::page_layout::controls_height(ui.ctx(), graph_id)
     } else {
-        GRAPH_CONTROLS_HEIGHT
+        0.0
     };
-    // The figure takes everything left after its controls. Reserving their
-    // full height avoids the same auto-growing mechanism that has
+    // The figure takes everything left after the Page Layout Mode strip (#666:
+    // outside that mode nothing is reserved). Reserving its full height avoids the same auto-growing mechanism that has
     // already hit the workbook windows: an overrun would make
     // `rect` change every frame, hence cause a cache miss on hover.
     let (area, _) = ui.allocate_exact_size(
@@ -592,13 +586,17 @@ fn graph_figure_contents(
                         actions,
                     );
                 }
-            } else if ui.small_button(tr!("plot-view-reset-zoom")).clicked() {
-                view.reset_view();
             }
         }
         Err(err) => {
-            ui.colored_label(
-                ui.visuals().error_fg_color,
+            // Inside `area`: nothing is reserved below it (#666).
+            let mut err_ui = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(area)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            err_ui.colored_label(
+                err_ui.visuals().error_fg_color,
                 stokesforge_app_state::errors::render::error_message(&err),
             );
         }
@@ -1555,15 +1553,13 @@ pub(super) mod tests {
             egui::vec2(200.0, 100.0),
         ] {
             let contents = egui::Rect::from_min_size(egui::pos2(300.0, 300.0), size);
-            let visible = egui::Rect::from_min_max(
-                contents.min,
-                contents.max - egui::vec2(0.0, GRAPH_CONTROLS_HEIGHT),
-            );
+            // #666: outside Page Layout Mode nothing is reserved under the figure.
+            let visible = contents;
             let scale = (visible.width() / fig_w as f32).min(visible.height() / fig_h as f32);
             let expected_size = egui::vec2(fig_w as f32 * scale, fig_h as f32 * scale);
             for frame in 0..3 {
-                // The wheel is below the visible area, outside the
-                // figure and its controls: it must not zoom it.
+                // The wheel is below the contents, outside the figure: it
+                // must not zoom it.
                 let pos = egui::pos2(visible.center().x, visible.bottom() + 10.0);
                 let input = egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
@@ -1594,6 +1590,11 @@ pub(super) mod tests {
                     );
                 });
                 output.textures_delta.clear();
+                assert_eq!(
+                    published_figure_area(&context, graph),
+                    Some(size),
+                    "the figure area is the whole contents (#666)"
+                );
                 let rect = view.cache().key().unwrap().rect;
                 assert!(
                     (rect.size() - egui::vec2(fig_w as f32, fig_h as f32)).length() < 0.1,
@@ -1615,7 +1616,7 @@ pub(super) mod tests {
                 assert_eq!(
                     view.view().generation(),
                     0,
-                    "interaction outside the figure and its controls"
+                    "interaction outside the figure"
                 );
                 if frame > 0 {
                     assert_eq!(view.cache().misses(), misses, "recomputed without change");
@@ -2602,8 +2603,8 @@ pub(super) mod tests {
             }],
             "a release on the right band adds a cell to the right"
         );
-        // The figure is centred in the window, its bottom is at about y = 560.
-        let bottom_edge = egui::pos2(300.0, 550.0);
+        // The figure is centred in the window, its bottom is at about y = 575 (#666: no strip under it).
+        let bottom_edge = egui::pos2(300.0, 565.0);
         paint(vec![egui::Event::PointerMoved(bottom_edge)], true);
         let (_, actions) = paint(vec![release(bottom_edge)], false);
         assert_eq!(
@@ -2634,7 +2635,7 @@ pub(super) mod tests {
             }],
             "a release on the left band adds a cell to the left"
         );
-        let top_edge = egui::pos2(380.0, 160.0);
+        let top_edge = egui::pos2(380.0, 175.0);
         paint(vec![egui::Event::PointerMoved(top_edge)], true);
         let (_, actions) = paint(vec![release(top_edge)], false);
         assert_eq!(
@@ -2978,10 +2979,56 @@ pub(super) mod tests {
         session.shutdown().unwrap();
     }
 
+    /// #666: outside Page Layout Mode the figure takes the whole contents; in the
+    /// mode the inspector strip stays reserved under it.
+    #[test]
+    fn page_layout_mode_keeps_its_strip_under_the_figure() {
+        let (session, graph) = plotted_graph();
+        let snapshot = session.handle().snapshot().unwrap();
+        let context = egui::Context::default();
+        context.set_fonts(stokesforge_render_egui::font_definitions());
+        let size = GRAPH_WINDOW_SIZE;
+        let contents = egui::Rect::from_min_size(egui::pos2(300.0, 300.0), size);
+        let mut view = GraphView::new();
+        view.set_layout_mode(true);
+        for _ in 0..3 {
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1400.0, 1200.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    let mut content_ui = ui.new_child(egui::UiBuilder::new().max_rect(contents));
+                    content_ui.set_clip_rect(contents);
+                    graph_view_contents(
+                        &mut content_ui,
+                        &mut view,
+                        &snapshot,
+                        graph,
+                        &mut Vec::new(),
+                    );
+                },
+            );
+            output.textures_delta.clear();
+        }
+        let strip = super::super::page_layout::controls_height(&context, graph);
+        assert!(strip > 0.0);
+        assert_eq!(
+            published_figure_area(&context, graph),
+            Some(egui::vec2(size.x, size.y - strip)),
+            "the layout strip stays reserved under the figure"
+        );
+        session.shutdown().unwrap();
+    }
+
     /// #152: the right-click opens the menu **of the targeted object**. On a curve,
     /// Show Data, the organizing gestures, Delete and Properties… — without
     /// Add Text, Export or Reset Zoom; on the background, Add Text, Insert Object ▸,
     /// Export ▸ and Properties… — without Show Data, Reset Zoom or "Properties ▸".
+    /// Reset Zoom is painted nowhere (#666): neither in the menu nor under the figure.
     #[test]
     fn right_click_on_the_figure_opens_the_curve_menu_or_the_background_menu() {
         use super::super::test_support::{context as new_context, frame_of};
@@ -3055,8 +3102,8 @@ pub(super) mod tests {
                 })
                 .count();
             assert_eq!(
-                resets, 1,
-                "Reset Zoom stays the graph's button, no longer a right-click entry"
+                resets, 0,
+                "no Reset Zoom, neither in the right-click menu nor under the figure (#666)"
             );
             assert!(!painted(&tr!("menu-properties")), "no \"Properties ▸\"");
             assert!(painted(&tr!("action-properties")), "Properties… direct");

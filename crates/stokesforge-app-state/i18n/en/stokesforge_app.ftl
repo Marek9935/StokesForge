@@ -1349,7 +1349,6 @@ plot-text-ok =
     OK
     .hint = Applies the text (Enter)
 plot-text-placeholder = Text, $math$
-plot-view-reset-zoom = Reset Zoom
 menu-layout-page-mode = Page Layout Mode
     .hint = Edits the figure size and the position and size of each graph with rulers, a grid and handles (Esc leaves)
 layout-mode-placement = Grid mode:
