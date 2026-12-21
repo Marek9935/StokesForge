@@ -25,7 +25,7 @@ Your first prompt says so and gives that session's id: you are a package orchest
 
 ## Packages that overlap
 
-`aidevdesk status` lists the items whose branches touch the same files. Send each package one `SendMessage` naming the other and the common files. They agree on the order: the first ready merges, the other merges its target into its branch early and drops duplicates (stacking: `stokesforge-feature`). Ask the user only when they disagree on a behaviour.
+An overlap is information, never a reason to wait (rule in `aidevdesk-work`): an item whose trial entries are OK merges at once, and the one merging later brings its target into its branch just before its own merge. `aidevdesk status` lists the overlaps; send each package one `SendMessage` naming the other and the common files, so neither is surprised at its merge. Ask the user only when they disagree on a behaviour.
 
 ## After a merge
 
