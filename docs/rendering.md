@@ -417,9 +417,12 @@ way), the normal quantile (Wichura AS241, `normal_quantile`) for Probability and
 Probit, ln(x / (1 - x)) for Logit. The scale and its offset travel as an
 `AxisTransform` (`AxisSpec::transform()`), never as a bare `AxisScale`. The
 domain is `ScaleDomain` (non-zero, shifted non-zero, open interval (0, 1)).
-**Uneven ticks.** These ticks are not evenly spaced in the transformed space,
-so **one** function, `scale::key_points`, gives the major ticks (nice data
-values mapped to the transformed space, thinned to the tick count: 1-2-5 per
+**Uneven ticks.** Those of Reciprocal, Offset Reciprocal, Probability and Logit
+are not evenly spaced in the transformed space (Probit is: it is labelled in
+probits, 5 + the quantile, like a linear axis on `t`: 3, 4, 5, 6, 7, finer when
+zoomed in), so **one** function, `scale::key_points`, gives the major ticks
+(nice data values mapped to the transformed space, the most important first up
+to the tick count: 1-2-5 per
 decade for Reciprocal, Plotters' nice data values for Offset Reciprocal, the
 fraction table 0.001, 0.01, 0.05, 0.1, 0.2… 0.99, 0.999 for the fraction
 scales; `minor_key_points` gives the rest). Tick marks, labels, grid, the label
@@ -427,10 +430,13 @@ reserves, `tick_count` and the analysis preview all read it. Labels and grid
 come from Plotters through `scale::TickedRange`, the single coordinate of every
 axis: it delegates to `RangedCoordf64` (no pixel moves for Linear and the logs)
 and imposes these key points for the uneven scales, so the screen and the SVG
-agree (invariant 5). #657 (a top axis in 1/λ) reuses it. Labels: fractions for
-Probability, Probit and Logit (the Probit choice is the one function
-`probit_label`; probit units 3 to 7 would be a one-line change), data values for
-the reciprocal scales. Framing: a reciprocal axis keeps one side of the pole
+agree (invariant 5). #657 (a top axis in 1/λ) reuses it. **Colliding labels:**
+the ticks stay, and `TickFormat::with_collisions` keeps a label only if it
+clears the labels already kept, taken from the most important (round decades,
+then 2 and 5, then the rest), so 0.5 to 20 on Reciprocal keeps every round
+value that fits and not just the decades; the tick of a dropped label stays
+unlabelled. Labels: fractions for Probability and Logit, probits for Probit
+(`probit_label`, the one function), data values for the reciprocal scales. Framing: a reciprocal axis keeps one side of the pole
 (`scale::Side`: positive when there is data on it) and a margin never carries an
 edge across it; a fraction axis never frames 0 or 1 (`scale::confine` caps the
 transformed bounds). Zoom and pan stop at the pole and at 0 and 1.

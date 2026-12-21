@@ -1026,7 +1026,8 @@ fn edge_reserves<DB: DrawingBackend>(
         );
         let format = scale::TickFormat::new(axis.transform(), range, count)
             .with_decimal_comma(comma)
-            .with_label_every(axis.label_every, range, count);
+            .with_label_every(axis.label_every, range, count)
+            .with_collisions(length, &width_of);
         for tick in scale::key_points(axis.transform(), range, count) {
             let text = format.format(tick);
             if text.is_empty() {
@@ -3615,10 +3616,36 @@ fn draw_panel<DB: DrawingBackend>(
             axis.display_label()
         }
     };
-    let tick_x =
-        scale::TickFormat::new(x_scale, x_range, x_count).with_decimal_comma(decimal_comma);
-    let tick_y =
-        scale::TickFormat::new(y_scale, y_range, y_count).with_decimal_comma(decimal_comma);
+    // The labels of an uneven scale that would touch are dropped (#656), each
+    // axis measuring its numbers at its own size.
+    let collide = |format: scale::TickFormat,
+                   horizontal: bool,
+                   style: &TextStyle<'static>|
+     -> scale::TickFormat {
+        if horizontal {
+            let width = |text: &str| -> f64 {
+                area.estimate_text_size(text, style)
+                    .map_or(0.0, |size| f64::from(size.0))
+            };
+            format.with_collisions(f64::from(axis_width), &width)
+        } else {
+            let height = |text: &str| -> f64 {
+                area.estimate_text_size(text, style)
+                    .map_or(0.0, |size| f64::from(size.1))
+            };
+            format.with_collisions(f64::from(axis_height), &height)
+        }
+    };
+    let tick_x = collide(
+        scale::TickFormat::new(x_scale, x_range, x_count).with_decimal_comma(decimal_comma),
+        true,
+        &style_of(&spec.bottom),
+    );
+    let tick_y = collide(
+        scale::TickFormat::new(y_scale, y_range, y_count).with_decimal_comma(decimal_comma),
+        false,
+        &style_of(&spec.left),
+    );
     let format_x = |value: &f64| tick_x.format(*value);
     let format_y = |value: &f64| tick_y.format(*value);
     // The numbers of an axis: none (#176, the tick marks stay), all, or one in n
@@ -3750,9 +3777,12 @@ fn draw_panel<DB: DrawingBackend>(
     }
 
     if let Some(range) = y2_range {
-        let tick_y2 = scale::TickFormat::new(y2_scale, range, y2_count)
-            .with_decimal_comma(decimal_comma)
-            .with_label_every(spec.right.label_every, range, y2_count);
+        let tick_y2 = collide(
+            scale::TickFormat::new(y2_scale, range, y2_count).with_decimal_comma(decimal_comma),
+            false,
+            &style_of(&spec.right),
+        )
+        .with_label_every(spec.right.label_every, range, y2_count);
         let format_y2 = |value: &f64| {
             if spec.right.tick_labels {
                 tick_y2.format(*value)
@@ -3938,8 +3968,14 @@ fn draw_panel<DB: DrawingBackend>(
                     .margin_right(MARGIN + right_label_area)
                     .top_x_label_area_size(top_area);
                 let mut axis = b
-                    .build_cartesian_2d(x_range.0..x_range.1, y_range.0..y_range.1)?
-                    .set_secondary_coord(x_range.0..x_range.1, y_range.0..y_range.1);
+                    .build_cartesian_2d(
+                        scale::TickedRange::new(x_scale, x_range, x_count, false),
+                        scale::TickedRange::new(y_scale, y_range, y_count, false),
+                    )?
+                    .set_secondary_coord(
+                        scale::TickedRange::new(x_scale, x_range, x_count, false),
+                        scale::TickedRange::new(y_scale, y_range, y_count, false),
+                    );
                 let mut mesh = axis.configure_secondary_axes();
                 mesh.label_style(colors_x.tick_style.clone())
                     .axis_desc_style(colors_x.title_style.clone())
@@ -3964,8 +4000,14 @@ fn draw_panel<DB: DrawingBackend>(
                     .margin_bottom(MARGIN + x_label_area)
                     .right_y_label_area_size(right_area);
                 let mut axis = b
-                    .build_cartesian_2d(x_range.0..x_range.1, y_range.0..y_range.1)?
-                    .set_secondary_coord(x_range.0..x_range.1, y_range.0..y_range.1);
+                    .build_cartesian_2d(
+                        scale::TickedRange::new(x_scale, x_range, x_count, false),
+                        scale::TickedRange::new(y_scale, y_range, y_count, false),
+                    )?
+                    .set_secondary_coord(
+                        scale::TickedRange::new(x_scale, x_range, x_count, false),
+                        scale::TickedRange::new(y_scale, y_range, y_count, false),
+                    );
                 let mut mesh = axis.configure_secondary_axes();
                 mesh.label_style(colors_y.tick_style.clone())
                     .axis_desc_style(colors_y.title_style.clone())
