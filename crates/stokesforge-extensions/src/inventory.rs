@@ -95,6 +95,8 @@ pub fn environment_dirs(root: &Path, id: &str) -> Vec<PathBuf> {
 }
 
 /// Bytes under `path`, links not followed; what cannot be read counts for 0.
+/// A file hard linked twice under `path` counts twice: this is the plain
+/// size, not what deleting `path` would give back (see [`space_report`]).
 pub fn dir_size(path: &Path) -> u64 {
     let Ok(meta) = std::fs::symlink_metadata(path) else {
         return 0;
@@ -111,12 +113,288 @@ pub fn dir_size(path: &Path) -> u64 {
         .sum()
 }
 
-/// Bytes the built environment of `id` takes (0 when not built).
-pub fn environment_bytes(root: &Path, id: &str) -> u64 {
-    environment_dirs(root, id)
-        .iter()
-        .map(|dir| dir_size(dir))
-        .sum()
+/// Who a file is on its volume, whatever its path: two hard links of the same
+/// file have the same identity. Unix: device and inode; Windows: volume serial
+/// number and file index; any other platform: a hash of the path (every path
+/// then counts as its own file).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct FileIdentity {
+    volume: u64,
+    index: u64,
+}
+
+/// A file's identity and the number of hard links the file system says it has
+/// (all the paths that lead to it, inside or outside the Python data folder).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileLinks {
+    pub identity: FileIdentity,
+    pub links: u64,
+}
+
+/// The identity and link count of the file at `path`, a link itself and not
+/// what it points to; `None` when it cannot be read.
+pub fn file_links(path: &Path) -> Option<FileLinks> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    links_of(path, &meta)
+}
+
+#[cfg(unix)]
+fn links_of(_path: &Path, meta: &std::fs::Metadata) -> Option<FileLinks> {
+    use std::os::unix::fs::MetadataExt;
+    Some(FileLinks {
+        identity: FileIdentity {
+            volume: meta.dev(),
+            index: meta.ino(),
+        },
+        links: meta.nlink(),
+    })
+}
+
+/// Windows: `GetFileInformationByHandle` (std's `file_index` and
+/// `number_of_links` are still unstable), on a handle opened without any
+/// access, sharing everything, on the link itself. Written from the
+/// documentation and checked by `cargo clippy --target x86_64-pc-windows-gnu`;
+/// proved by `test-windows` (the hard link tests run there).
+#[cfg(windows)]
+fn links_of(path: &Path, _meta: &std::fs::Metadata) -> Option<FileLinks> {
+    use std::ffi::c_void;
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    const SHARE_ALL: u32 = 0x7;
+
+    #[repr(C)]
+    struct FileTime {
+        low: u32,
+        high: u32,
+    }
+
+    #[repr(C)]
+    struct ByHandleInformation {
+        attributes: u32,
+        creation: FileTime,
+        access: FileTime,
+        write: FileTime,
+        volume_serial: u32,
+        size_high: u32,
+        size_low: u32,
+        links: u32,
+        index_high: u32,
+        index_low: u32,
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetFileInformationByHandle(file: *mut c_void, info: *mut ByHandleInformation) -> i32;
+    }
+
+    let file = std::fs::OpenOptions::new()
+        .access_mode(0)
+        .share_mode(SHARE_ALL)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+        .ok()?;
+    // SAFETY: the handle is valid for the life of `file`; the structure is
+    // `repr(C)`, zeroed, and filled by the call.
+    let info = unsafe {
+        let mut info: ByHandleInformation = std::mem::zeroed();
+        if GetFileInformationByHandle(file.as_raw_handle(), &raw mut info) == 0 {
+            return None;
+        }
+        info
+    };
+    Some(FileLinks {
+        identity: FileIdentity {
+            volume: u64::from(info.volume_serial),
+            index: (u64::from(info.index_high) << 32) | u64::from(info.index_low),
+        },
+        links: u64::from(info.links),
+    })
+}
+
+#[cfg(not(any(unix, windows)))]
+fn links_of(path: &Path, _meta: &std::fs::Metadata) -> Option<FileLinks> {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    path.hash(&mut hasher);
+    Some(FileLinks {
+        identity: FileIdentity {
+            volume: 0,
+            index: hasher.finish(),
+        },
+        links: 1,
+    })
+}
+
+/// What a walk saw of one file.
+#[derive(Debug, Clone)]
+struct Seen {
+    bytes: u64,
+    /// Hard links the file system counts.
+    links: u64,
+    /// Of them, the ones the walks found.
+    found: u64,
+    /// Where they were found (only kept when the footprint re-checks).
+    paths: Vec<PathBuf>,
+}
+
+/// The files under some folders, each counted once by identity, with how many
+/// of its links were found. A file is given back to the disk when every one of
+/// its links is among those found and then deleted.
+#[derive(Debug, Default)]
+struct Footprint {
+    files: BTreeMap<FileIdentity, Seen>,
+    keep_paths: bool,
+}
+
+impl Footprint {
+    fn new(keep_paths: bool) -> Self {
+        Self {
+            files: BTreeMap::new(),
+            keep_paths,
+        }
+    }
+
+    /// Adds every file under `path` (links not followed; what cannot be read
+    /// is left out, so it counts for 0).
+    fn add_tree(&mut self, path: &Path) {
+        let Ok(meta) = std::fs::symlink_metadata(path) else {
+            return;
+        };
+        if meta.is_dir() {
+            if let Ok(entries) = std::fs::read_dir(path) {
+                for entry in entries.filter_map(Result::ok) {
+                    self.add_tree(&entry.path());
+                }
+            }
+            return;
+        }
+        let Some(file) = links_of(path, &meta) else {
+            return;
+        };
+        let seen = self.files.entry(file.identity).or_insert_with(|| Seen {
+            bytes: meta.len(),
+            links: file.links,
+            found: 0,
+            paths: Vec::new(),
+        });
+        seen.found += 1;
+        if self.keep_paths {
+            seen.paths.push(path.to_path_buf());
+        }
+    }
+
+    /// Bytes of the files all of whose links were found and are gone once the
+    /// deletion is done: a file with a path still on disk (an
+    /// archive left because uv holds the cache, a locked file on Windows, a
+    /// folder that would not go) is not freed.
+    fn freed_after_deletion(&self) -> u64 {
+        self.files
+            .values()
+            .filter(|seen| seen.found >= seen.links)
+            .filter(|seen| {
+                seen.paths.iter().all(|path| {
+                    matches!(
+                        std::fs::symlink_metadata(path),
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound
+                    )
+                })
+            })
+            .map(|seen| seen.bytes)
+            .sum()
+    }
+}
+
+/// What the Python tab shows as the space of each environment and of the unused
+/// ones.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct SpaceReport {
+    /// Per environment id: what removing **that one alone** would free.
+    pub per_environment: BTreeMap<String, u64>,
+    /// What Remove Unused would free: the same count as [`Removal::freed`].
+    pub unused: u64,
+}
+
+/// The space the disk gets back, by identity of file, never by path.
+///
+/// A file is freed when its **last link** disappears. The links that count as
+/// going are those in the environment folders removed and in the download
+/// buckets of uv's cache ([`prune_download_cache`] empties them whenever an
+/// environment goes, so a link into `archive-*` or `wheels-*` counts as going
+/// too). A file also linked from another environment (kept, or only listed
+/// next to this one), or from anywhere else, stays and counts for 0; a file
+/// linked twice from the same environment counts once.
+///
+/// - `per_environment[id]` (`ids`): the environment `id` removed **alone**
+///   (its folder and the buckets emptied): the files it does not share with
+///   another environment. An environment that shares most of its files with
+///   another shows few bytes: the other one holds them.
+/// - `unused`: the `unused` ids removed **together**, plus the buckets: two
+///   unused environments sharing a file free it, and the files left in the
+///   buckets alone count too. 0 when `unused` is empty (nothing is removed and
+///   the cache is left alone).
+///
+/// Nothing is sampled or capped: every file under the environments and the
+/// buckets is looked at, so the time follows the size of the cache. A file
+/// that cannot be read counts for 0.
+pub fn space_report(root: &Path, ids: &[String], unused: &[String]) -> SpaceReport {
+    let mut buckets = Footprint::new(false);
+    for dir in download_roots(&root.join("cache")) {
+        buckets.add_tree(&dir);
+    }
+    let mut footprints: BTreeMap<&str, Footprint> = BTreeMap::new();
+    for id in ids.iter().chain(unused) {
+        footprints.entry(id).or_insert_with(|| {
+            let mut footprint = Footprint::new(false);
+            for dir in environment_dirs(root, id) {
+                footprint.add_tree(&dir);
+            }
+            footprint
+        });
+    }
+    let in_buckets = |identity: &FileIdentity| buckets.files.get(identity).map_or(0, |s| s.found);
+    let mut report = SpaceReport::default();
+    for id in ids {
+        let own = &footprints[id.as_str()];
+        let bytes = own
+            .files
+            .iter()
+            .filter(|(identity, seen)| seen.found + in_buckets(identity) >= seen.links)
+            .map(|(_, seen)| seen.bytes)
+            .sum();
+        report.per_environment.insert(id.clone(), bytes);
+    }
+    if !unused.is_empty() {
+        let mut together: BTreeMap<FileIdentity, Seen> = BTreeMap::new();
+        for id in unused.iter().collect::<BTreeSet<_>>() {
+            for (identity, seen) in &footprints[id.as_str()].files {
+                together
+                    .entry(*identity)
+                    .or_insert_with(|| Seen {
+                        found: 0,
+                        paths: Vec::new(),
+                        ..seen.clone()
+                    })
+                    .found += seen.found;
+            }
+        }
+        report.unused = together
+            .iter()
+            .filter(|(identity, seen)| seen.found + in_buckets(identity) >= seen.links)
+            .map(|(_, seen)| seen.bytes)
+            .sum::<u64>()
+            + buckets
+                .files
+                .iter()
+                .filter(|(identity, seen)| {
+                    !together.contains_key(identity) && seen.found >= seen.links
+                })
+                .map(|(_, seen)| seen.bytes)
+                .sum::<u64>();
+    }
+    report
 }
 
 /// The Python version (`3.13.18`) the built environment of `id` runs, read
@@ -133,23 +411,31 @@ pub fn python_version(root: &Path, id: &str) -> Option<String> {
 }
 
 /// Deletes the environment of `id`: its built folder and its proxy script.
-/// Returns the bytes freed. An id of the wrong shape is refused.
+/// Returns the bytes freed: the files whose last link was in this folder (a
+/// file also linked from another environment or from the cache stays and does
+/// not count). An id of the wrong shape is refused.
 pub fn remove_environment(root: &Path, id: &str) -> std::io::Result<u64> {
+    let mut footprint = Footprint::new(true);
+    for dir in environment_dirs(root, id) {
+        footprint.add_tree(&dir);
+    }
+    delete_environment(root, id)?;
+    Ok(footprint.freed_after_deletion())
+}
+
+fn delete_environment(root: &Path, id: &str) -> std::io::Result<()> {
     if !is_environment_id(id) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "not an environment id",
         ));
     }
-    let mut freed = 0;
     for dir in environment_dirs(root, id) {
-        freed += dir_size(&dir);
         remove_tolerant(std::fs::remove_dir_all(&dir))?;
     }
     remove_tolerant(std::fs::remove_file(
         proxies_dir(root).join(format!("{id}.py")),
-    ))?;
-    Ok(freed)
+    ))
 }
 
 fn remove_tolerant(result: std::io::Result<()>) -> std::io::Result<()> {
@@ -306,7 +592,10 @@ pub fn note_start(environment: &crate::environment::UvEnvironment, file: &Path, 
 pub struct Removal {
     /// The environments deleted.
     pub removed: Vec<String>,
-    /// Bytes they took.
+    /// Bytes the disk got back through the removal: every file whose last link
+    /// went, in the environment folders and in the download buckets emptied,
+    /// each counted once (see [`space_report`]). A file still linked from a
+    /// kept environment or left in the cache is not in it.
     pub freed: u64,
     /// Why an environment could not be deleted (raw English, for the
     /// application to phrase). What the download cache clean-up leaves behind
@@ -320,12 +609,23 @@ pub struct Removal {
 pub fn remove_and_prune(env: &UvEnvironment, ids: &[String], log: &Path) -> Removal {
     let root = env.root();
     let mut removal = Removal::default();
+    // Measured before anything goes, checked again once the prune is done.
+    let mut footprint = Footprint::new(true);
+    for id in ids {
+        for dir in environment_dirs(root, id) {
+            footprint.add_tree(&dir);
+        }
+    }
+    if !ids.is_empty() {
+        for dir in download_roots(&root.join("cache")) {
+            footprint.add_tree(&dir);
+        }
+    }
     locked(|| {
         let mut record = UsageRecord::load(root);
         for id in ids {
-            match remove_environment(root, id) {
-                Ok(freed) => {
-                    removal.freed += freed;
+            match delete_environment(root, id) {
+                Ok(()) => {
                     removal.removed.push(id.clone());
                     record.forget(id);
                 }
@@ -343,6 +643,7 @@ pub fn remove_and_prune(env: &UvEnvironment, ids: &[String], log: &Path) -> Remo
     if !removal.removed.is_empty() {
         prune_download_cache(root, log);
     }
+    removal.freed = footprint.freed_after_deletion();
     removal
 }
 
@@ -410,6 +711,31 @@ pub fn prune_download_cache(root: &Path, log: &Path) {
             let _ = writeln!(file, "[stokesforge] {note}");
         }
     }
+}
+
+/// What [`prune_download_cache`] empties, as folders to walk: the download
+/// buckets whole and the archives of `archive-*` (one by one).
+fn download_roots(cache: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(cache) else {
+        return Vec::new();
+    };
+    let mut roots = Vec::new();
+    for entry in entries.filter_map(Result::ok) {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if DOWNLOAD_BUCKETS
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
+        {
+            roots.push(entry.path());
+        } else if name.starts_with(ARCHIVE_BUCKET) {
+            if let Ok(archives) = std::fs::read_dir(entry.path()) {
+                roots.extend(archives.filter_map(Result::ok).map(|a| a.path()));
+            }
+        }
+    }
+    roots
 }
 
 fn remove_buckets(cache: &Path, notes: &mut Vec<String>) {
@@ -533,13 +859,18 @@ mod tests {
         let ids = [id(1), id(2)];
         let root = fake_root(&ids);
         assert_eq!(installed_ids(root.path()), ids);
-        assert!(environment_bytes(root.path(), &ids[0]) >= 1000);
-        assert!(environment_bytes(root.path(), &ids[1]) > environment_bytes(root.path(), &ids[0]));
+        let report = space_report(root.path(), &ids, &[]);
+        assert!(report.per_environment[&ids[0]] >= 1000);
+        assert!(report.per_environment[&ids[1]] > report.per_environment[&ids[0]]);
+        assert_eq!(report.unused, 0, "nothing unused, nothing to free");
         assert_eq!(
             python_version(root.path(), &ids[0]).as_deref(),
             Some("3.13.18")
         );
-        assert_eq!(environment_bytes(root.path(), &id(9)), 0);
+        assert_eq!(
+            space_report(root.path(), &[id(9)], &[]).per_environment[&id(9)],
+            0
+        );
         assert_eq!(python_version(root.path(), &id(9)), None);
     }
 
@@ -817,6 +1148,177 @@ mod tests {
         let kept = environment_dirs(root.path(), &ids[1]);
         assert!(kept[0].join("lib").join("big.bin").is_file());
         drop(open);
+    }
+
+    /// An environment folder of `n` with an empty `lib`.
+    fn bare_env(root: &Path, n: u64) -> PathBuf {
+        let dir = built_dir(root).join(format!("{}-{n:016x}", id(n)));
+        std::fs::create_dir_all(dir.join("lib")).unwrap();
+        dir
+    }
+
+    fn put(path: &Path, len: usize) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, vec![0_u8; len]).unwrap();
+    }
+
+    fn link(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::hard_link(from, to).unwrap();
+    }
+
+    fn remove_ids(root: &Path, ids: &[String]) -> Removal {
+        let tools = tempfile::tempdir().unwrap();
+        let env = UvEnvironment::new("/no-uv", root);
+        remove_and_prune(&env, ids, &tools.path().join("log"))
+    }
+
+    /// Two environments share `f` (1000 bytes) by hard link and `A` owns `g`
+    /// (500): removing A frees `g` only, `f` stays through B's link.
+    /// Witness: the plain `dir_size` (500 + 1000) or a count without the link
+    /// count gives 1500.
+    #[test]
+    fn a_file_still_linked_from_a_kept_environment_is_not_freed() {
+        let root = tempfile::tempdir().unwrap();
+        let a = bare_env(root.path(), 1);
+        let b = bare_env(root.path(), 2);
+        put(&a.join("lib/f"), 1000);
+        link(&a.join("lib/f"), &b.join("lib/f"));
+        put(&a.join("lib/g"), 500);
+        assert_eq!(dir_size(&a), 1500);
+        let removal = remove_ids(root.path(), &[id(1)]);
+        assert_eq!(removal.freed, 500);
+        assert_eq!(removal.failure, None);
+        assert!(b.join("lib/f").is_file());
+        assert_eq!(remove_environment(root.path(), &id(2)).unwrap(), 1000);
+    }
+
+    /// Both environments that share `f` go: it is freed once.
+    /// Witness: no deduplication by identity gives 2000.
+    #[test]
+    fn a_file_shared_by_two_removed_environments_counts_once() {
+        let root = tempfile::tempdir().unwrap();
+        let a = bare_env(root.path(), 1);
+        let c = bare_env(root.path(), 3);
+        put(&a.join("lib/f"), 1000);
+        link(&a.join("lib/f"), &c.join("lib/f"));
+        assert_eq!(remove_ids(root.path(), &[id(1), id(3)]).freed, 1000);
+    }
+
+    /// `f` is also linked from an archive of the cache, which the prune empties:
+    /// the last link goes, `f` counts, and so does the bucket-only file.
+    /// Witness: the archive left out of the files looked at gives 0 for `f`.
+    #[test]
+    fn a_link_into_the_download_cache_that_is_emptied_counts_as_freed() {
+        let root = tempfile::tempdir().unwrap();
+        let a = bare_env(root.path(), 1);
+        put(&a.join("lib/f"), 1000);
+        let archive = root.path().join("cache/archive-v0/x/f");
+        link(&a.join("lib/f"), &archive);
+        put(&root.path().join("cache/wheels-v8/pypi/w"), 300);
+        let removal = remove_ids(root.path(), &[id(1)]);
+        assert_eq!(removal.freed, 1300);
+        assert!(!archive.exists());
+    }
+
+    /// uv holds the lock of its cache: the prune skips, the archive keeps its
+    /// link to `f`, nothing is freed for `f`.
+    /// Witness: counting the archive link whatever the lock (no re-check after
+    /// the prune) gives 1000.
+    #[test]
+    fn a_file_whose_archive_stays_because_uv_holds_the_cache_is_not_freed() {
+        let root = tempfile::tempdir().unwrap();
+        let a = bare_env(root.path(), 1);
+        put(&a.join("lib/f"), 1000);
+        let archive = root.path().join("cache/archive-v0/x/f");
+        link(&a.join("lib/f"), &archive);
+        let held = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(root.path().join("cache/.lock"))
+            .unwrap();
+        held.lock().unwrap();
+        let removal = remove_ids(root.path(), &[id(1)]);
+        assert_eq!(removal.removed, vec![id(1)]);
+        assert_eq!(removal.freed, 0);
+        assert!(archive.is_file());
+        drop(held);
+    }
+
+    /// On Windows an archive file that is open cannot be deleted: it stays and
+    /// `f` is not freed. Witness: no re-check after the prune gives 1000.
+    #[cfg(windows)]
+    #[test]
+    fn a_locked_archive_link_keeps_its_file_out_of_the_freed_bytes() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let a = bare_env(root.path(), 1);
+        put(&a.join("lib/f"), 1000);
+        let archive = root.path().join("cache/archive-v0/x/f");
+        link(&a.join("lib/f"), &archive);
+        let open = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&archive)
+            .unwrap();
+        let removal = remove_ids(root.path(), &[id(1)]);
+        assert_eq!(removal.freed, 0);
+        assert!(archive.is_file());
+        drop(open);
+    }
+
+    /// Witness: an identity made of the path (or of the size) tells two links
+    /// apart, or two files of the same size together.
+    #[test]
+    fn two_links_of_one_file_share_an_identity_and_two_files_do_not() {
+        let dir = tempfile::tempdir().unwrap();
+        put(&dir.path().join("one"), 10);
+        put(&dir.path().join("two"), 10);
+        link(&dir.path().join("one"), &dir.path().join("sub/one-again"));
+        let one = file_links(&dir.path().join("one")).unwrap();
+        let again = file_links(&dir.path().join("sub/one-again")).unwrap();
+        let two = file_links(&dir.path().join("two")).unwrap();
+        assert_eq!(one.identity, again.identity);
+        assert_eq!(one.links, 2);
+        assert_eq!(again.links, 2);
+        assert_ne!(one.identity, two.identity);
+        assert_eq!(two.links, 1);
+        assert!(file_links(&dir.path().join("missing")).is_none());
+    }
+
+    /// Space is what removing the environment alone frees, Unused is what Remove
+    /// Unused frees, and the click gives the same figure when nothing changed.
+    /// Witness: Space from the plain `dir_size` shows 1500 for A; an Unused that
+    /// is not the Removal's figure (sum of the Spaces, no bucket-only files)
+    /// differs from `freed`.
+    #[test]
+    fn space_unused_and_the_removal_agree() {
+        let root = tempfile::tempdir().unwrap();
+        let a = bare_env(root.path(), 1);
+        let b = bare_env(root.path(), 2);
+        put(&a.join("lib/f"), 1000);
+        link(&a.join("lib/f"), &b.join("lib/f"));
+        put(&a.join("lib/g"), 500);
+        put(&a.join("lib/k"), 200);
+        link(&a.join("lib/k"), &root.path().join("cache/archive-v0/x/k"));
+        put(&b.join("lib/h"), 300);
+        put(&root.path().join("cache/wheels-v8/pypi/w"), 100);
+        let ids = [id(1), id(2)];
+        let report = space_report(root.path(), &ids, &[id(1)]);
+        // A: g and k (k's archive link goes with the cache); f stays through B.
+        assert_eq!(report.per_environment[&ids[0]], 700);
+        // B: h only; f stays through A.
+        assert_eq!(report.per_environment[&ids[1]], 300);
+        assert_eq!(report.unused, 800);
+        assert_eq!(space_report(root.path(), &ids, &[]).unused, 0);
+        let removal = remove_ids(root.path(), &[id(1)]);
+        assert_eq!(removal.freed, report.unused);
+        // A gone: B now holds f alone.
+        assert_eq!(
+            space_report(root.path(), &[id(2)], &[id(2)]).per_environment[&id(2)],
+            1300
+        );
     }
 
     /// The sweep: an absent file at 30 days loses its environment, at 29 it
