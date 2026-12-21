@@ -192,6 +192,7 @@ impl AppState {
         recent.apply(form);
         form.replace_original =
             recent.replace_original && form.replacement_disabled(&tree).is_none();
+        form.new_workbook = recent.new_workbook && form.new_workbook_disabled().is_none();
         if !run || !form.issues().is_empty() {
             return;
         }
@@ -351,7 +352,9 @@ impl AppState {
         };
         match target {
             Some(graph) => self.add_calculation_to_graph(command, graph, &form),
-            None => self.execute(command),
+            None => {
+                self.execute_analysis_command(command, &form);
+            }
         }
         // The failure goes into the footer of the window (S-M7, #228): it
         // stays open.
@@ -482,7 +485,7 @@ impl AppState {
         }
         let spec_before = current_plot_spec(&self.snapshot.tree, graph);
         let before: Vec<NodeId> = self.snapshot.tree.calculations().keys().copied().collect();
-        self.execute(command);
+        let workbook = self.execute_analysis_command(command, form);
         if self.gesture_failed() {
             let _ = self.handle.abort_macro();
             self.refresh();
@@ -508,10 +511,21 @@ impl AppState {
                     .position(|p| p.series.iter().any(|s| ys.contains(&s.y)))
             })
             .unwrap_or(0);
+        let x_of_series = workbook.map(|w| w.x_of_series).unwrap_or_default();
+        let x_of_column: std::collections::BTreeMap<NodeId, NodeId> = tree
+            .calculations()
+            .iter()
+            .find(|(id, _)| !before.contains(id))
+            .map(|(_, calc)| {
+                calc.live_outputs(tree)
+                    .filter_map(|o| Some((o.column?, (*x_of_series.get(o.series)?)?)))
+                    .collect()
+            })
+            .unwrap_or_default();
         if form.graph == Some(graph) && form.graph_source.is_some() {
-            self.add_graph_analysis_outputs(graph, form, &before);
+            self.add_graph_analysis_outputs(graph, form, &before, &x_of_series);
         } else {
-            self.add_series_to_graph(graph, panel, columns, None);
+            self.add_series_to_graph_against(graph, panel, columns, &x_of_column);
         }
         if self.gesture_failed() {
             let _ = self.handle.abort_macro();
@@ -544,6 +558,7 @@ impl AppState {
         graph: NodeId,
         form: &AnalysisForm,
         before: &[NodeId],
+        x_of_series: &[Option<NodeId>],
     ) {
         let Some((source_spec, sources)) = &form.graph_source else {
             return;
@@ -580,6 +595,11 @@ impl AppState {
             };
             let mut result = curve.clone();
             result.y = column;
+            // Results written into a new workbook (#631) are plotted against
+            // the X copied next to them.
+            if let Some(Some(x)) = x_of_series.get(output.series) {
+                result.x = Some(*x);
+            }
             result.y_error = None;
             result.name.clear();
             result.visible = true;
@@ -783,10 +803,16 @@ impl AppState {
                         tree,
                         &calc.series,
                         calc.aux.as_ref(),
+                        &calc.references,
                         Some(&calc.operation),
                     ),
                     table: has_values.then(|| {
                         crate::result_table::series_table(tree, &calc.series, &calc.results)
+                            .naming_references(&crate::analysis::reference_names(
+                                tree,
+                                &calc.references,
+                                &calc.series,
+                            ))
                     }),
                 })
             })

@@ -129,7 +129,8 @@ in common (files vs the merge-base of local main, worktree incl. uncommitted tra
 then ONE line `done (2 d): #<n> <sha> <time>, ...` (newest first) for the
 issues done in the last 2 days (the run of `deliver/<root>.json`, else the entries' commit, else the `Merge #<n>` commit of main).
 `status <n>` prints only that issue (a done one as `done: #<n> <name> merged as <sha> at <time>`), whatever its state (held, paused, done, or `unknown`). `--json` adds `live`, `merged`,
-`recent` and `query` keys, none of the old ones changes (the page's /api/state is built apart). Read-only: it never
+`recent` and `query` keys, none of the old ones changes (the page's /api/state is built apart). #648: a `disk` key ({avail_kb, warn_kb, floor_kb, level ok|warn|floor}; also in /api/state, where the page
+shows a banner under the warning level) and, only below the warning, one text line `disk: <n> GB free (warning under 80 GB, floor 40 GB)`. Read-only: it never
 records what was heard, never arms a wait, and `hook_issue` ignores it. A note from another session is a snapshot: run it.
 
 PAUSE (#563). `chantier.sh --pause <n>` pushes the branch, removes the worktree and calls `pause <n> --full --removed
@@ -966,6 +967,43 @@ def build_status():
             "colourless": sorted(colourless), "done": done}
 
 
+# Disk guard (#648). MIRROR of scripts/workflow-lib.sh (SF_DISK_*_KB, the one place that documents them; the
+# cargo queue mirrors them too, and scripts/cargo-queue-test.py checks the three defaults agree).
+DISK_WARN_KB = 80 * 1024 * 1024
+DISK_FLOOR_KB = 40 * 1024 * 1024
+
+
+def _env_kb(name, default):
+    try:
+        return int(os.environ.get(name, default))
+    except ValueError:
+        return default
+
+
+def disk_view():
+    """Free space of the dev volume: {avail_kb, warn_kb, floor_kb, level: ok|warn|floor} (seam SF_DF_AVAIL_KB), or
+    None when it cannot be read."""
+    warn, floor = _env_kb("SF_DISK_WARN_KB", DISK_WARN_KB), _env_kb("SF_DISK_FLOOR_KB", DISK_FLOOR_KB)
+    try:
+        if os.environ.get("SF_DF_AVAIL_KB"):
+            avail = int(os.environ["SF_DF_AVAIL_KB"])
+        else:
+            st = os.statvfs(main_dir())
+            avail = st.f_bavail * st.f_frsize // 1024
+    except (OSError, ValueError):
+        return None
+    return {"avail_kb": avail, "warn_kb": warn, "floor_kb": floor,
+            "level": "floor" if avail < floor else "warn" if avail < warn else "ok"}
+
+
+def disk_text(d):
+    """The `disk:` line of `status`, only below the warning level."""
+    if not d or d["level"] == "ok":
+        return None
+    return "disk: %d GB free (warning under %d GB, floor %d GB)" % (
+        d["avail_kb"] // 1024 // 1024, d["warn_kb"] // 1024 // 1024, d["floor_kb"] // 1024 // 1024)
+
+
 DONE_WINDOW_DAYS = 2        # `status` lists a done issue for this many days (done_at is a date: about 48 h)
 
 
@@ -1175,6 +1213,7 @@ def status_filter(s, recs, n):
 def cmd_status(a):
     recs = load_all()
     s = status_decorate(build_status(), recs)
+    s["disk"] = disk_view()
     if a.issue is not None:
         s = status_filter(s, recs, a.issue)
     if a.json:
@@ -1218,6 +1257,8 @@ def cmd_status(a):
     if a.issue is None:
         for l in labels_status_lines():
             print(l)
+        if disk_text(s.get("disk")):
+            print(disk_text(s["disk"]))
     return 0
 
 
@@ -4086,7 +4127,7 @@ def build_state():
             "done": s["done"][:10], "qcms": qcms, "tests": tests,
             "control": read_json(os.path.join(suivi_dir(), "control.json")), "ci": ci_view(),
             "lines": line_rows(),
-            "build_queue": build_queue_view(),
+            "build_queue": build_queue_view(), "disk": disk_view(),
             "pending": len(qcms) + sum(1 for t in tests if t.get("status", "todo") == "todo")}
 
 

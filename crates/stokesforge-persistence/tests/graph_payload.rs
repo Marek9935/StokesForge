@@ -68,6 +68,7 @@ fn source() -> (Project, [NodeId; 2]) {
         .expect("formula set");
     project
         .add_calculation(CalculationDraft {
+            destination: None,
             operation: fit(),
             series: vec![SeriesRef {
                 x: Some(x),
@@ -75,6 +76,7 @@ fn source() -> (Project, [NodeId; 2]) {
                 sigma: None,
             }],
             aux: None,
+            references: Vec::new(),
             outputs: vec![OutputDraft {
                 series: 0,
                 key: "fit".into(),
@@ -221,6 +223,7 @@ fn a_copied_figure_carries_every_book_its_books_depend_on() {
         .expect("moved into the plotted book");
     project
         .add_calculation(CalculationDraft {
+            destination: None,
             operation: fit(),
             series: vec![SeriesRef {
                 x: Some(abscissa[0]),
@@ -228,6 +231,7 @@ fn a_copied_figure_carries_every_book_its_books_depend_on() {
                 sigma: None,
             }],
             aux: None,
+            references: Vec::new(),
             outputs: vec![OutputDraft {
                 series: 0,
                 key: "fit".into(),

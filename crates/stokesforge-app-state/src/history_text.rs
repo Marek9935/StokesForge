@@ -39,6 +39,7 @@ pub fn kind_title(loader: &FluentLanguageLoader, kind: OperationKind) -> String 
         OperationKind::Peaks => tr!("analysis-kind-peaks"),
         OperationKind::Reconvolution => tr!("analysis-kind-reconvolution"),
         OperationKind::DirectDeconvolution => tr!("analysis-kind-direct-deconvolution"),
+        OperationKind::Combination => tr!("analysis-kind-combination"),
     }
 }
 
@@ -232,6 +233,7 @@ pub fn history_text_in(loader: &FluentLanguageLoader, label: &HistoryLabel) -> S
             MacroKind::AnalyzeRows => tr!("history-macro-analyze-rows"),
             MacroKind::ApplyTheme => tr!("history-macro-apply-theme"),
             MacroKind::AddDocumentGraphs => tr!("history-macro-add-document-graphs"),
+            MacroKind::AnalysisToWorkbook => tr!("history-macro-analysis-to-workbook"),
         },
     }
 }

@@ -20,7 +20,7 @@ use std::f64::consts::{LN_2, PI};
 use anyhow::Context as _;
 use stokesforge_analysis::baseline::{BaselineMethod, BaselineOp};
 use stokesforge_analysis::correct::CorrectOp;
-use stokesforge_analysis::deconv::{DirectMethod, ReconvSpec};
+use stokesforge_analysis::deconv::{DirectMethod, ReconvBackground, ReconvSpec};
 use stokesforge_analysis::fit::FitSpec;
 use stokesforge_analysis::integrate::{IntegrateSpec, Under};
 use stokesforge_analysis::model::Model;
@@ -60,6 +60,8 @@ pub(super) struct Dataset {
     pub(super) sigma: Option<Vec<f64>>,
     /// The reference of a correction, the IRF of a deconvolution: its X, its Y.
     pub(super) reference: Option<(Vec<f64>, Vec<f64>)>,
+    /// The references of a linear combination: their X, their Y.
+    pub(super) references: Vec<(Vec<f64>, Vec<f64>)>,
     pub(super) operation: Operation,
     pub(super) expected: Vec<Expected>,
     /// The calculation is already recorded in the project (Results pane).
@@ -72,6 +74,7 @@ pub(super) struct Columns {
     pub(super) y: NodeId,
     pub(super) sigma: Option<NodeId>,
     pub(super) reference: Option<AuxRef>,
+    pub(super) references: Vec<AuxRef>,
 }
 
 impl Dataset {
@@ -98,6 +101,7 @@ fn dataset(
         y,
         sigma: None,
         reference: None,
+        references: Vec::new(),
         operation,
         expected,
         computed: false,
@@ -528,6 +532,8 @@ fn decay(name: &'static str, seed: u64, components: &[(f64, f64)]) -> Dataset {
                 shift_initial: 0.0,
                 fit_shift: false,
                 window: None,
+                background: ReconvBackground::Fitted,
+                rise_limit: None,
             },
             residuals: true,
         },
@@ -562,6 +568,37 @@ fn deconvolution() -> Dataset {
     dataset
 }
 
+/// A mixture of two pure spectra, `2·S1 + 3·S2`, whose references are measured
+/// on their own wavelength grid: the weights are recovered.
+fn combination() -> Dataset {
+    let mut noise = Noise::new(26);
+    let s1 = |x: f64| gaussian(x, 1.0, 520.0, 35.0);
+    let s2 = |x: f64| gaussian(x, 0.8, 610.0, 45.0);
+    let x = grid(450.0, 700.0, 2.0);
+    let clean: Vec<f64> = x.iter().map(|&x| 2.0 * s1(x) + 3.0 * s2(x)).collect();
+    let xr = grid(440.0, 710.0, 5.0);
+    let mut dataset = dataset(
+        "Combination",
+        [("Wavelength", "nm"), ("Mixture", "a.u.")],
+        (x, noise.noisy(&clean, 0.01)),
+        Operation::Combination {
+            non_negative: false,
+            range: None,
+            residuals: false,
+        },
+        vec![
+            Expected::Value("param.w1", None, 2.0, 0.1),
+            Expected::Value("param.w2", None, 3.0, 0.1),
+        ],
+    );
+    dataset.references = vec![
+        (xr.clone(), xr.iter().map(|&x| s1(x)).collect()),
+        (xr.clone(), xr.iter().map(|&x| s2(x)).collect()),
+    ];
+    dataset.computed = true;
+    dataset
+}
+
 /// All the datasets, in the order of the Analysis menu families.
 pub(super) fn datasets() -> Vec<Dataset> {
     vec![
@@ -581,6 +618,7 @@ pub(super) fn datasets() -> Vec<Dataset> {
         peaks(),
         reconvolution(),
         deconvolution(),
+        combination(),
     ]
 }
 
@@ -651,11 +689,30 @@ pub(super) fn build(
             })
         })
         .transpose()?;
+    let references = dataset
+        .references
+        .iter()
+        .enumerate()
+        .map(|(i, (rx, ry))| -> anyhow::Result<AuxRef> {
+            let title_y = format!("Reference {}", i + 1);
+            Ok(AuxRef {
+                x: Some(titled_column(
+                    project,
+                    sheet,
+                    rx,
+                    ("Wavelength (ref.)", "nm"),
+                    ColumnRole::X,
+                )?),
+                y: titled_column(project, sheet, ry, (&title_y, "a.u."), ColumnRole::Y)?,
+            })
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
     Ok(Columns {
         x,
         y,
         sigma,
         reference,
+        references,
     })
 }
 
@@ -673,12 +730,19 @@ fn record_calculation(
         &dataset.operation,
         &series,
         columns.reference.as_ref(),
+        &columns.references,
     )
     .with_context(|| format!("calculation of {}", dataset.name))?;
     let kind = dataset.operation.kind();
+    let is_combination = matches!(dataset.operation, Operation::Combination { .. });
     let outputs = computed
         .columns
         .iter()
+        // A combination writes the fitted curve only, as the dialog does by
+        // default; the weighted references are an opt-in column.
+        .filter(|c| {
+            !(matches!(dataset.operation, Operation::Combination { .. }) && c.key == "reference")
+        })
         .map(|c| OutputDraft {
             series: c.series,
             key: c.key.clone(),
@@ -695,9 +759,17 @@ fn record_calculation(
         .collect();
     project
         .add_calculation(CalculationDraft {
+            // The fit of a combination goes after the references, so the
+            // inputs keep their place (B, then the reference pairs, then G).
+            destination: if is_combination {
+                project.tree().parent(columns.y).ok().flatten()
+            } else {
+                None
+            },
             operation: dataset.operation.clone(),
             series,
             aux: columns.reference.clone(),
+            references: columns.references.clone(),
             outputs,
             results: computed.results,
             auto_recalc: dataset.operation.auto_recalc_by_default(1),

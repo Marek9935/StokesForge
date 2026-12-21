@@ -73,9 +73,10 @@ pub mod tree;
 pub mod tsv;
 
 pub use calc::{
-    compute, family_english, output_unit, wants_output, AuxRef, Calculation, CalculationDraft,
-    ComputeError, Computed, ComputedColumn, CorrectionRecord, OutputDraft, OutputName, OutputRef,
-    PeakOutputs, ResultValue, SeriesRef, SeriesResult, Staleness, MAX_CALCULATION_SERIES,
+    compute, family_english, output_unit, validate_references, wants_output, AuxRef, Calculation,
+    CalculationDraft, ComputeError, Computed, ComputedColumn, CorrectionRecord, OutputChoice,
+    OutputDraft, OutputName, OutputRef, ResultValue, SeriesRef, SeriesResult, Staleness,
+    MAX_CALCULATION_SERIES,
 };
 pub use column::{
     Cell, Column, ColumnMeta, ColumnRole, ColumnType, ColumnValues, ExtensionNoteEntry,

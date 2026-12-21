@@ -153,12 +153,14 @@ fn correction_command(tree: &Tree, columns: &[NodeId], rank: usize) -> Option<Co
         y,
         sigma: None,
     }];
-    let result = compute(tree, &operation, &series, None).ok()?;
+    let result = compute(tree, &operation, &series, None, &[]).ok()?;
     Some(Command::ReplaceAnalysisData {
         draft: CalculationDraft {
+            destination: None,
             operation,
             series,
             aux: None,
+            references: Vec::new(),
             outputs: result
                 .columns
                 .into_iter()

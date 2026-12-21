@@ -241,6 +241,10 @@ enum Step {
         y: usize,
         correction: bool,
         automatic: bool,
+        /// The outputs go into another sheet (the next one) instead of after
+        /// the source Y: the "New workbook" destination of the analysis
+        /// window (#631), whose outputs and copies live outside the source sheet.
+        elsewhere: bool,
     },
     /// Removes the `rank`-th calculation (by identifier), columns included or not.
     RemoveCalculation {
@@ -398,13 +402,14 @@ fn step() -> impl Strategy<Value = Step> {
         1 => f.clone().prop_map(|sheet| Step::PasteFolder { sheet }),
         1 => f.clone().prop_map(|sheet| Step::DeleteWorksheet { sheet }),
         3 => (f.clone(), 0usize..8).prop_map(|(sheet, column)| Step::ReplaceCorrection { sheet, column }),
-        4 => (f, 0usize..8, 0usize..8, any::<bool>(), any::<bool>()).prop_map(
-            |(sheet, x, y, correction, automatic)| Step::AddCalculation {
+        4 => (f, 0usize..8, 0usize..8, any::<bool>(), any::<bool>(), any::<bool>()).prop_map(
+            |(sheet, x, y, correction, automatic, elsewhere)| Step::AddCalculation {
                 sheet,
                 x,
                 y,
                 correction,
                 automatic,
+                elsewhere,
             }
         ),
         2 => (0usize..4, any::<bool>())
@@ -733,12 +738,14 @@ fn correction_command(tree: &Tree, columns: &[NodeId], rank: usize) -> Option<Co
         y,
         sigma: None,
     }];
-    let result = compute(tree, &operation, &series, None).ok()?;
+    let result = compute(tree, &operation, &series, None, &[]).ok()?;
     Some(Command::ReplaceAnalysisData {
         draft: CalculationDraft {
+            destination: None,
             operation,
             series,
             aux: None,
+            references: Vec::new(),
             outputs: result
                 .columns
                 .into_iter()
@@ -976,13 +983,42 @@ fn command(step: &Step, tree: &Tree, rank: usize) -> Option<Command> {
             y,
             correction,
             automatic,
+            elsewhere,
         } => {
+            let destination = if elsewhere {
+                sheet_at(f + 1).filter(|other| Some(*other) != sheet_at(f))
+            } else {
+                None
+            };
             let cols = columns_of(tree, sheet_at(f));
             let (cx, cy) = (pick(&cols, x)?, pick(&cols, y)?);
             if cx == cy {
                 return None;
             }
-            let (operation, aux) = if correction {
+            let mut references = Vec::new();
+            // One correction in three is a linear combination (#644) of two
+            // other columns instead: same rate of calculations as before.
+            let combination = correction && y % 3 == 0;
+            let (operation, aux) = if combination {
+                let others: Vec<NodeId> = cols
+                    .iter()
+                    .copied()
+                    .filter(|c| *c != cx && *c != cy)
+                    .collect();
+                let two = [pick(&others, x)?, pick(&others, y + 1)?];
+                if two[0] == two[1] {
+                    return None;
+                }
+                references = two.iter().map(|&y| AuxRef { x: None, y }).collect();
+                (
+                    Operation::Combination {
+                        non_negative: x % 2 == 0,
+                        range: None,
+                        residuals: false,
+                    },
+                    None,
+                )
+            } else if correction {
                 (
                     Operation::Correct {
                         op: CorrectOp::Divide,
@@ -1010,12 +1046,14 @@ fn command(step: &Step, tree: &Tree, rank: usize) -> Option<Command> {
                 y: cy,
                 sigma: None,
             }];
-            let computation = compute(tree, &operation, &series, aux.as_ref()).ok()?;
+            let computation = compute(tree, &operation, &series, aux.as_ref(), &references).ok()?;
             Some(Command::AddCalculation {
                 draft: CalculationDraft {
+                    destination,
                     operation,
                     series,
                     aux,
+                    references,
                     outputs: computation
                         .columns
                         .iter()

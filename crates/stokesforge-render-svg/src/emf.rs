@@ -33,7 +33,11 @@
 //!
 //! GDI has **no alpha**: a translucent colour is blended with white, and a
 //! fully transparent fill draws nothing, so a figure with a transparent
-//! background stays transparent. A gradient or a pattern is replaced by its
+//! background stays transparent. One exception: the rectangle marked
+//! [`crate::export::HIT_AREA_ID`] (#646), written behind a figure without a
+//! background so that Office selects it anywhere, is filled over the whole
+//! frame with the stock null brush and pen (`NULL_BRUSH`, `NULL_PEN`): it
+//! covers the frame as a hit target and shows nothing, never a white blend. A gradient or a pattern is replaced by its
 //! average colour (a pattern by a mid grey); masks and filters are ignored.
 //! None of these ever fails the export.
 //!
@@ -129,7 +133,9 @@ const ALTERNATE: u32 = 1;
 const WINDING: u32 = 2;
 const RGN_AND: u32 = 1;
 const STOCK_WHITE_BRUSH: u32 = 0x8000_0000;
+const STOCK_NULL_BRUSH: u32 = 0x8000_0005;
 const STOCK_BLACK_PEN: u32 = 0x8000_0007;
+const STOCK_NULL_PEN: u32 = 0x8000_0008;
 const PS_GEOMETRIC: u32 = 0x0001_0000;
 const PS_USERSTYLE: u32 = 7;
 const PS_ENDCAP_SQUARE: u32 = 0x0100;
@@ -519,6 +525,20 @@ impl Emitter {
         self.words(EMR_FILLPATH, &[0, 0, 0, 0]);
     }
 
+    /// The hit rectangle of #646: the whole frame filled with the stock null
+    /// brush and pen, so that nothing is drawn. The selected brush and pen
+    /// are forgotten, for the next real fill or stroke to select its own.
+    fn hit_area(&mut self, path: &DevicePath) {
+        self.words(EMR_SELECTOBJECT, &[STOCK_NULL_BRUSH]);
+        self.words(EMR_SELECTOBJECT, &[STOCK_NULL_PEN]);
+        self.brush_selected = false;
+        self.pen_selected = false;
+        self.words(EMR_BEGINPATH, &[]);
+        self.path_body(path);
+        self.words(EMR_ENDPATH, &[]);
+        self.words(EMR_FILLPATH, &[0, 0, 0, 0]);
+    }
+
     fn stroke(&mut self, path: &DevicePath, key: PenKey, miter_limit: f32) {
         self.select_pen(key, miter_limit);
         self.words(EMR_BEGINPATH, &[]);
@@ -604,6 +624,12 @@ impl Walker {
         let Some(device) = device_path(path.data(), ts, self.emitter.sx, self.emitter.sy) else {
             return;
         };
+        if path.id() == crate::export::HIT_AREA_ID {
+            // Its fill is fully transparent, which draws nothing below: the
+            // marked rectangle is written with the stock null objects instead.
+            self.emitter.hit_area(&device);
+            return;
+        }
         let stroke_first = path.paint_order() == usvg::PaintOrder::StrokeAndFill;
         for step in 0..2 {
             let stroking = (step == 0) == stroke_first;

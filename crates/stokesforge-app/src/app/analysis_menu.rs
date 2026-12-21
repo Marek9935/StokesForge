@@ -307,6 +307,11 @@ pub(super) fn analysis_menu_contents(
                     tr!("action-analysis-direct", "hint"),
                     Preset::DirectDeconvolution,
                 ),
+                (
+                    tr!("action-analysis-combination"),
+                    tr!("action-analysis-combination", "hint"),
+                    Preset::Combination,
+                ),
             ] {
                 open_entry(ui, actions, target, enabled, label, hint, preset);
             }
@@ -557,6 +562,8 @@ mod tests {
                 keep_baseline: false,
             },
             replace_original: false,
+            new_workbook: false,
+            outputs: stokesforge_core::OutputChoice::default(),
         };
         preferences.save_analysis_recent(&[recent]).unwrap();
         publish_last_presets(&ctx, &state(&preferences));

@@ -631,6 +631,7 @@ history-macro-script = Run Script
 history-macro-set-columns-type = Change Column Types
 history-macro-set-columns-role = Change Column Roles
 history-macro-analysis-to-graph = Analyze and Plot
+history-macro-analysis-to-workbook = Analyze into New Workbook
 history-macro-remove-formula = Remove Formula
 history-macro-delete-columns = Delete Columns
 history-macro-move-columns = Move Columns
@@ -1795,6 +1796,8 @@ analysis-output-residuals = { $name } (resid.)
 analysis-output-peak = Peak { $index } of { $column }
 analysis-output-background = Background of { $column }
 analysis-output-peaks-sum = Sum of peaks of { $column }
+analysis-output-component = Exponential { $index } of { $column }
+analysis-output-reference = Reference { $index } of { $column }
 analysis-output-deconvolved = { $name } (deconvolved)
 
 ## Analysis — errors of a calculation (#181)
@@ -2031,8 +2034,6 @@ analysis-correct-subtract = Subtract
 analysis-integrate-hint = Without a range, the whole curve is integrated. Drag across the preview to add ranges
 analysis-integrate-zero = Area down to zero
 analysis-integrate-line = Area above the line between the bounds
-analysis-integrate-cumulative = Write the cumulative integral
-analysis-integrate-normalize = Write the normalized integral
 analysis-model-linear = Linear
 analysis-model-polynomial = Polynomial
 analysis-model-exponential = Exponential
@@ -2050,7 +2051,6 @@ analysis-fit-degree = Degree
 analysis-fit-custom-hint = Write y as a function of x; every other name becomes a parameter
 analysis-fit-weighted = Weight by the error column
     .hint = Uses the error column of each series as the standard deviation of its points
-analysis-fit-residuals = Write the residuals
 analysis-param-initial = Start
 analysis-param-fixed = Fixed
 analysis-param-min = Min
@@ -2075,14 +2075,18 @@ analysis-reconv-hint = Fits a sum of exponentials convolved with the instrument 
 analysis-reconv-components = Exponentials
 analysis-reconv-shift = Response shift
 analysis-reconv-fit-shift = Fit the shift
+analysis-reconv-background = Background
+analysis-reconv-bg-none = None
+analysis-reconv-bg-before-rise = Before the rise
+analysis-reconv-bg-fitted = Fitted
+analysis-reconv-rise-limit = Rise at
+    .hint = Where the signal starts to rise. Leave empty to find it from the response: the point where it reaches 1% of its height, moved by the shift. The background is the mean of the signal before it.
+analysis-reconv-bkg-locked = The Background choice sets this value. Choose Fitted to edit it.
 analysis-direct-hint = Recovers the signal before the instrument response, without a model
 analysis-direct-richardson-lucy = Richardson-Lucy
 analysis-direct-wiener = Wiener
 analysis-direct-iterations = Iterations
 analysis-direct-noise = Noise ratio
-analysis-output-baseline-column = Write the baseline
-analysis-output-peak-columns = Write one column per peak
-analysis-output-sum-column = Write the sum of the peaks
 analysis-output-to-graph = Add to graph
     .hint = Plots the new columns on the graph that shows this curve, in the same undo step
 analysis-output-auto = Recalculate automatically
@@ -2106,6 +2110,7 @@ analysis-warning-bridged-reference-gap = { $count } point(s) were interpolated a
 analysis-warning-division-by-zero = { $count } division(s) by zero were left empty
 analysis-warning-signal-rescaled = Very large Y values: calculated at another scale, the result is exact
 analysis-warning-reduced-chi2-too-large = Reduced χ² too large to be stored: cell left empty
+analysis-warning-no-point-before-rise = No signal point before the rise of the response: the background is 0
 analysis-warning-shifted-x = The constrained polynomial was fitted on X values far from 0: precision may be low. Subtract the mean of X first
 stale-series-hint = Out of date: its calculation needs to be recalculated
 stale-export-title = Out-of-date data
@@ -2328,6 +2333,7 @@ status-import-dropped = { $count ->
 field-clamped-min = Set to the minimum, { $limit }
 field-clamped-max = Set to the maximum, { $limit }
 field-refused-number = Enter a number
+field-refused-log-bound = On a log axis, enter a number above 0
 field-refused-integer = Enter a whole number
 field-refused-use-auto = Type Auto to follow the data
 field-refused-name-empty = The name cannot be empty
@@ -2708,6 +2714,13 @@ row-plot-needs-x-prime = Set x' values to plot a row
 
 # Lissage (#324)
 analysis-kind-smooth = Smoothing
+# Linear combination fit (#644)
+analysis-kind-combination = Linear Combination Fit
+low-r2-count-combination =
+    { $count ->
+        [one] { $count } linear combination fit
+       *[other] { $count } linear combination fits
+    }
 analysis-output-smoothed = { $name } (smoothed)
 analysis-recent-smooth-adjacent = Adjacent Averaging
 analysis-recent-smooth-savitzky-golay = Savitzky-Golay
@@ -2720,6 +2733,7 @@ low-r2-count-smooth =
        *[other] { $count } smoothings
     }
 analysis-value-window = Width used (points)
+analysis-value-background-points = Points read for the background
 analysis-smooth-adjacent = Adjacent Averaging…
     .hint = Replaces each point by the mean of its neighbors
 analysis-smooth-savitzky-golay = Savitzky-Golay…
@@ -3417,6 +3431,37 @@ analysis-input-series = Series: { $name }
 analysis-input-range = Range: { $from } to { $to }
 analysis-results-zone = Results
 
+# Analysis: destination of the new columns (#631)
+analysis-output-destination = Write to
+analysis-output-copy = Copy
+analysis-output-after-source = Next to the source column
+analysis-output-new-workbook = New workbook
+analysis-output-workbook-hint = The result goes into a new workbook, next to its X column. The copies follow their source.
+analysis-output-copy-source = { $column }
+analysis-output-copy-error = { $column } (errors)
+analysis-output-copy-reference = { $column } with its X
+disabled-analysis-new-workbook-edit = The destination of an existing calculation cannot change.
+disabled-analysis-new-workbook-replace = Replacing original data writes no new column.
+disabled-analysis-new-workbook-no-column = This calculation writes no column.
+
+# Analysis: the Columns list of the Output block (#631)
+analysis-columns-title = Result columns
+analysis-columns-main-tip = This column is always written
+analysis-column-fit = Fit
+analysis-column-corrected = Corrected curve
+analysis-column-smoothed = Smoothed curve
+analysis-column-deconvolved = Deconvolved curve
+analysis-column-baseline = Baseline
+analysis-column-cumulative = Cumulative integral
+analysis-column-normalized = Normalized integral
+analysis-column-residuals = Residuals
+analysis-column-peaks = Peaks
+    .hint = One column per peak
+analysis-column-background = Background
+analysis-column-peaks-sum = Sum of peaks
+analysis-column-exponentials = Exponentials
+    .hint = One column per exponential, convolved with the instrument response
+
 # Graph themes made of parts (#635)
 themes-part-colours = Colours
     .hint = Every colour of the graph except the curves: backgrounds, texts, scales, legend
@@ -3523,3 +3568,26 @@ themes-name-default = ★ { $name }
 themes-variant-numbered = { $theme } { $number }
 themes-variant-look = { $graph } look
 themes-delete-variant = This look belongs to its graphs: revert them to their theme to remove it
+
+# Linear combination fit window (#644)
+action-analysis-combination = Linear Combination Fit…
+    .hint = Fits the curve as a weighted sum of reference curves you measured
+analysis-recent-combination = Linear Combination Fit
+analysis-issue-needs-references = Choose at least one reference
+analysis-column-references = Weighted references
+    .hint = One column per reference, multiplied by its weight
+analysis-combination-reference-row = Reference { $index }
+analysis-combination-add = + Add Reference
+    .hint = Adds a reference column; Ctrl+click columns in Pick in Workbook to select several, then use them at once
+analysis-combination-remove-disabled = A linear combination needs at least one reference
+analysis-combination-non-negative = Non-negative weights
+    .hint = Keeps every weight at 0 or above; a weight held at 0 shows no error
+disabled-analysis-reference-limit = A linear combination takes at most { $max } references
+analysis-pick-refused-reference-used = This column is already a reference of this calculation
+analysis-pick-refused-reference-limit = A linear combination takes at most { $max } references
+analysis-pick-prompt-references = Reference { $index }: click a column, Shift+click or drag for a range, Ctrl+click to select several
+analysis-pick-escape-done = Press Esc when done
+analysis-pick-use-many = Use These Columns
+analysis-pick-selected-count = { $count } columns
+analysis-reference-line-numbered = Reference { $index }: { $reference }
+analysis-reference-weight = { $weight } — { $reference }

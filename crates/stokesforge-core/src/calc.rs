@@ -41,7 +41,7 @@
 use std::sync::Arc;
 
 use stokesforge_analysis::ops::{
-    self, AuxInput, Operation, OperationKind, SeriesInput, Value, Warning,
+    self, AuxInput, Operation, OperationKind, SeriesInput, Value, Warning, MAX_REFERENCES,
 };
 use stokesforge_analysis::AnalysisError;
 
@@ -146,6 +146,9 @@ pub struct Calculation {
     pub operation: Operation,
     pub series: Vec<SeriesRef>,
     pub aux: Option<AuxRef>,
+    /// The reference columns of a [`Operation::Combination`] (1 to
+    /// [`MAX_REFERENCES`]), read live; empty for every other operation.
+    pub references: Vec<AuxRef>,
     pub outputs: Vec<OutputRef>,
     /// One entry per series: the values are always kept (#564) and shown in
     /// the Results pane.
@@ -170,6 +173,12 @@ impl Calculation {
         if let Some(a) = &self.aux {
             out.extend(a.x);
             out.push(a.y);
+        }
+        // After `aux`: the digest of a calculation without references does
+        // not move.
+        for r in &self.references {
+            out.extend(r.x);
+            out.push(r.y);
         }
         out
     }
@@ -276,11 +285,18 @@ pub struct CalculationDraft {
     pub operation: Operation,
     pub series: Vec<SeriesRef>,
     pub aux: Option<AuxRef>,
+    /// See [`Calculation::references`].
+    pub references: Vec<AuxRef>,
     pub outputs: Vec<OutputDraft>,
     pub results: Vec<SeriesResult>,
     pub auto_recalc: bool,
     /// See [`Calculation::low_r2_dialog`].
     pub low_r2_dialog: bool,
+    /// The sheet that receives the output columns, **appended at its end** (the
+    /// "New workbook" destination, #631); `None`: right after the Y column of
+    /// each series. A new calculation only: an update keeps where the
+    /// calculation already writes ([`Tree::calculation_destination`]).
+    pub destination: Option<NodeId>,
 }
 
 /// Immutable trace of a correction that replaced its source data (#212).
@@ -311,6 +327,14 @@ pub fn validate_calculation_shape(
     output_series: impl IntoIterator<Item = usize>,
     results: usize,
 ) -> CoreResult<()> {
+    validate_series_shape(series, output_series, results)
+}
+
+fn validate_series_shape(
+    series: usize,
+    output_series: impl IntoIterator<Item = usize>,
+    results: usize,
+) -> CoreResult<()> {
     if series == 0 || series > MAX_CALCULATION_SERIES {
         return Err(CoreError::Structure(format!(
             "a calculation needs between 1 and {MAX_CALCULATION_SERIES} series, got {series}"
@@ -329,6 +353,47 @@ pub fn validate_calculation_shape(
     Ok(())
 }
 
+/// The references of a calculation (#644): a [`Operation::Combination`] has
+/// 1 to [`MAX_REFERENCES`] distinct columns, none of them an analysed series
+/// column, and no `aux`; every other operation has none.
+pub fn validate_references(
+    operation: &Operation,
+    series: &[SeriesRef],
+    aux: Option<&AuxRef>,
+    references: &[AuxRef],
+) -> CoreResult<()> {
+    let bad = |what: &str| Err(CoreError::Structure(what.to_string()));
+    if !operation.needs_references() {
+        return if references.is_empty() {
+            Ok(())
+        } else {
+            bad("only a linear combination has reference columns")
+        };
+    }
+    if aux.is_some() {
+        return bad("a linear combination has no auxiliary column");
+    }
+    if references.is_empty() || references.len() > MAX_REFERENCES {
+        return Err(CoreError::Structure(format!(
+            "a linear combination needs between 1 and {MAX_REFERENCES} references, got {}",
+            references.len()
+        )));
+    }
+    let analysed: Vec<NodeId> = series
+        .iter()
+        .flat_map(|s| [Some(s.y), s.x])
+        .flatten()
+        .collect();
+    let mut seen: Vec<NodeId> = Vec::new();
+    for r in references {
+        if analysed.contains(&r.y) || seen.contains(&r.y) {
+            return bad("a reference column is an analysed column or is picked twice");
+        }
+        seen.push(r.y);
+    }
+    Ok(())
+}
+
 impl Calculation {
     /// Checks the shape (see [`validate_calculation_shape`]).
     pub fn validate_shape(&self) -> CoreResult<()> {
@@ -336,6 +401,12 @@ impl Calculation {
             self.series.len(),
             self.outputs.iter().map(|o| o.series),
             self.results.len(),
+        )?;
+        validate_references(
+            &self.operation,
+            &self.series,
+            self.aux.as_ref(),
+            &self.references,
         )
     }
 }
@@ -366,6 +437,12 @@ impl CalculationDraft {
             self.series.len(),
             self.outputs.iter().map(|o| o.series),
             self.results.len(),
+        )?;
+        validate_references(
+            &self.operation,
+            &self.series,
+            self.aux.as_ref(),
+            &self.references,
         )?;
         // An invalid operation (non-finite, cap) is not recorded: it
         // would be written then lost when the `.stf` is reread (#278).
@@ -404,6 +481,7 @@ impl Project {
             inputs.push(aux.y);
             inputs.extend(aux.x);
         }
+
         if inputs
             .iter()
             .any(|id| !expected_versions.iter().any(|(read, _)| read == id))
@@ -658,7 +736,7 @@ impl Project {
         let mut last_after: Vec<NodeId> = draft.series.iter().map(|s| s.y).collect();
         let mut outputs = Vec::with_capacity(draft.outputs.len());
         for out in &draft.outputs {
-            let column = self.insert_output_column(&mut last_after, out)?;
+            let column = self.insert_output_column(&mut last_after, draft.destination, out)?;
             outputs.push(OutputRef {
                 series: out.series,
                 key: out.key.clone(),
@@ -671,6 +749,7 @@ impl Project {
             operation: draft.operation,
             series: draft.series,
             aux,
+            references: draft.references,
             outputs,
             results: draft.results,
             auto_recalc: draft.auto_recalc,
@@ -712,12 +791,19 @@ impl Project {
         Ok(())
     }
 
-    /// Creates the column of `out`, right after `last_after[out.series]`.
+    /// Creates the column of `out`: at the end of `destination` when there is
+    /// one, otherwise right after `last_after[out.series]`.
     fn insert_output_column(
         &mut self,
         last_after: &mut [NodeId],
+        destination: Option<NodeId>,
         out: &OutputDraft,
     ) -> CoreResult<NodeId> {
+        if let Some(sheet) = destination {
+            let mut column = Column::from_f64(&out.data);
+            column.set_meta(out.meta.clone());
+            return self.add_column(sheet, None, None, column);
+        }
         let anchor = last_after[out.series];
         let sheet = self
             .tree()
@@ -765,6 +851,12 @@ impl Project {
     ) -> CoreResult<()> {
         let aux = self.frozen_aux(&draft.operation, draft.aux.as_ref())?;
         let mut last_after: Vec<NodeId> = draft.series.iter().map(|s| s.y).collect();
+        // A calculation that writes into another sheet (#631) keeps writing
+        // there: a new output lands after the existing ones, not after the
+        // source Y.
+        let destination = draft
+            .destination
+            .or_else(|| self.tree().calculation_destination(current));
         let mut outputs = Vec::with_capacity(draft.outputs.len());
         let mut kept: Vec<NodeId> = Vec::new();
         for out in &draft.outputs {
@@ -785,7 +877,7 @@ impl Project {
                     last_after[out.series] = col;
                     col
                 }
-                None => self.insert_output_column(&mut last_after, out)?,
+                None => self.insert_output_column(&mut last_after, destination, out)?,
             };
             kept.push(column);
             outputs.push(OutputRef {
@@ -806,6 +898,7 @@ impl Project {
             operation: draft.operation,
             series: draft.series,
             aux,
+            references: draft.references,
             outputs,
             results: draft.results,
             auto_recalc: draft.auto_recalc,
@@ -1069,6 +1162,7 @@ pub fn compute(
     op: &Operation,
     series: &[SeriesRef],
     aux: Option<&AuxRef>,
+    references: &[AuxRef],
 ) -> Result<Computed, ComputeError> {
     let mut inputs = Vec::with_capacity(series.len());
     for s in series {
@@ -1082,7 +1176,12 @@ pub fn compute(
         }
         None => None,
     };
-    let outcomes = ops::run(op, &inputs, aux_input.as_ref())?;
+    let mut reference_inputs = Vec::with_capacity(references.len());
+    for r in references {
+        let (x, y, _) = read_pair(tree, r.x, r.y, None)?;
+        reference_inputs.push(AuxInput { x, y });
+    }
+    let outcomes = ops::run(op, &inputs, aux_input.as_ref(), &reference_inputs)?;
     let mut computed = Computed::default();
     for (rank, outcome) in outcomes.iter().enumerate() {
         for c in &outcome.columns {
@@ -1134,6 +1233,12 @@ pub enum OutputName {
     Background { column: String },
     /// `Sum of peaks of B`.
     PeaksSum { column: String },
+    /// `Exponential 2 of B`: one exponential of a reconvolution (#631),
+    /// rank starting at 1.
+    Component { index: usize, column: String },
+    /// `Reference 2 of B`: one weighted reference of a linear combination
+    /// (#644), rank starting at 1.
+    Reference { index: usize, column: String },
     /// `Intensity (deconvolved)`.
     Deconvolved { name: String },
     /// The smoothed Y: `Intensity (smoothed)`.
@@ -1183,6 +1288,14 @@ impl OutputName {
             },
             (_, "background") => Self::Background { column },
             (_, "peaks_sum") => Self::PeaksSum { column },
+            (_, "component") => Self::Component {
+                index: index.unwrap_or(1),
+                column,
+            },
+            (_, "reference") => Self::Reference {
+                index: index.unwrap_or(1),
+                column,
+            },
             (_, "deconvolved") => Self::Deconvolved { name },
             (_, "smoothed") => Self::Smoothed { name },
             _ => Self::Source { name },
@@ -1202,6 +1315,8 @@ impl OutputName {
             Self::Peak { index, column } => format!("Peak {index} of {column}"),
             Self::Background { column } => format!("Background of {column}"),
             Self::PeaksSum { column } => format!("Sum of peaks of {column}"),
+            Self::Component { index, column } => format!("Exponential {index} of {column}"),
+            Self::Reference { index, column } => format!("Reference {index} of {column}"),
             Self::Deconvolved { name } => format!("{name} (deconvolved)"),
             Self::Smoothed { name } => format!("{name} (smoothed)"),
             Self::Source { name } => name.clone(),
@@ -1210,15 +1325,16 @@ impl OutputName {
 }
 
 /// The unit of an output column: **always that of the source** for the
-/// eleven known keys, empty for an unknown key.
+/// thirteen known keys, empty for an unknown key.
 pub fn output_unit(tree: &Tree, series: &SeriesRef, key: &str) -> String {
     match key {
         "corrected" | "baseline" | "cumulative" | "normalized" | "fit" | "residuals" | "peak"
-        | "background" | "peaks_sum" | "deconvolved" | "smoothed" => tree
-            .node(series.y)
-            .and_then(|n| n.as_column())
-            .map(|c| c.meta().unit.clone())
-            .unwrap_or_default(),
+        | "background" | "peaks_sum" | "component" | "reference" | "deconvolved" | "smoothed" => {
+            tree.node(series.y)
+                .and_then(|n| n.as_column())
+                .map(|c| c.meta().unit.clone())
+                .unwrap_or_default()
+        }
         _ => String::new(),
     }
 }
@@ -1236,27 +1352,41 @@ pub fn family_english(kind: OperationKind) -> &'static str {
         OperationKind::Reconvolution => "Reconvolution",
         OperationKind::DirectDeconvolution => "Direct Deconvolution",
         OperationKind::Smooth => "Smoothing",
+        OperationKind::Combination => "Linear Combination Fit",
     }
 }
 
-/// The two output settings of a peak decomposition that are not in the
-/// [`Operation`] (nor in the file): the "one peak + background" columns and the
-/// "sum of peaks" column. The window's checkboxes and the options of
-/// `pyst.peaks` carry them.
+/// The output columns a calculation may write that are not decided by its
+/// [`Operation`] (nor stored in the file): the window's **Columns** list and
+/// the options of `pyst` carry them (#631). The helper columns that the
+/// operation owns (residuals, kept baseline, integrals) stay in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PeakOutputs {
-    /// One column per peak and the background column.
+pub struct OutputChoice {
+    /// One column per peak.
     pub peak_columns: bool,
+    /// The background column of a peak decomposition.
+    pub peak_background: bool,
     /// The column of the sum of peaks.
     pub sum_column: bool,
+    /// One column per exponential of a reconvolution.
+    pub components: bool,
+    /// The background column of a reconvolution.
+    pub reconv_background: bool,
+    /// One column per weighted reference of a linear combination.
+    pub reference_columns: bool,
 }
 
-impl Default for PeakOutputs {
-    /// The default values of the window: everything is written.
+impl Default for OutputChoice {
+    /// The default values: a peak decomposition writes everything, a
+    /// reconvolution only its fit (and the residuals when asked).
     fn default() -> Self {
         Self {
             peak_columns: true,
+            peak_background: true,
             sum_column: true,
+            components: false,
+            reconv_background: false,
+            reference_columns: false,
         }
     }
 }
@@ -1264,17 +1394,22 @@ impl Default for PeakOutputs {
 /// Is output `key` of `op` to be written? A single list for the analysis
 /// window and `pyst`: the helper columns (baseline, integrals,
 /// residuals) follow the operation's option; those of a peak decomposition
-/// follow `peaks`. Every other output is written.
-pub fn wants_output(op: &Operation, key: &str, peaks: PeakOutputs) -> bool {
+/// and of a reconvolution follow `choice`. Every other output is written.
+pub fn wants_output(op: &Operation, key: &str, choice: OutputChoice) -> bool {
     match (op, key) {
         (Operation::Baseline { keep_baseline, .. }, "baseline") => *keep_baseline,
         (Operation::Integrate { spec }, "cumulative") => spec.cumulative,
         (Operation::Integrate { spec }, "normalized") => spec.normalize,
         (Operation::Fit { residuals, .. }, "residuals")
         | (Operation::Peaks { residuals, .. }, "residuals")
+        | (Operation::Combination { residuals, .. }, "residuals")
         | (Operation::Reconvolution { residuals, .. }, "residuals") => *residuals,
-        (Operation::Peaks { .. }, "peak" | "background") => peaks.peak_columns,
-        (Operation::Peaks { .. }, "peaks_sum") => peaks.sum_column,
+        (Operation::Combination { .. }, "reference") => choice.reference_columns,
+        (Operation::Peaks { .. }, "peak") => choice.peak_columns,
+        (Operation::Peaks { .. }, "background") => choice.peak_background,
+        (Operation::Peaks { .. }, "peaks_sum") => choice.sum_column,
+        (Operation::Reconvolution { .. }, "component") => choice.components,
+        (Operation::Reconvolution { .. }, "background") => choice.reconv_background,
         _ => true,
     }
 }
@@ -1412,6 +1547,7 @@ mod output_name_tests {
             "peak",
             "background",
             "peaks_sum",
+            "reference",
             "deconvolved",
             "smoothed",
         ] {
@@ -1434,7 +1570,8 @@ mod output_name_tests {
                 "Peak Decomposition",
                 "Reconvolution",
                 "Direct Deconvolution",
-                "Smoothing"
+                "Smoothing",
+                "Linear Combination Fit"
             ]
         );
     }
@@ -1459,9 +1596,11 @@ mod output_name_tests {
         let op = peaks_op();
         for peak_columns in [false, true] {
             for sum_column in [false, true] {
-                let options = PeakOutputs {
+                let options = OutputChoice {
                     peak_columns,
+                    peak_background: peak_columns,
                     sum_column,
+                    ..OutputChoice::default()
                 };
                 assert_eq!(wants_output(&op, "peak", options), peak_columns);
                 assert_eq!(wants_output(&op, "background", options), peak_columns);
@@ -1471,13 +1610,41 @@ mod output_name_tests {
                 assert!(!wants_output(&op, "residuals", options));
             }
         }
-        assert!(PeakOutputs::default().peak_columns);
-        assert!(PeakOutputs::default().sum_column);
+        assert!(OutputChoice::default().peak_columns);
+        assert!(OutputChoice::default().sum_column);
+    }
+
+    #[test]
+    fn a_reconvolution_writes_only_its_fit_by_default() {
+        let op = Operation::Reconvolution {
+            spec: stokesforge_analysis::deconv::ReconvSpec {
+                components: 2,
+                params: Vec::new(),
+                shift_initial: 0.0,
+                fit_shift: true,
+                window: None,
+                background: stokesforge_analysis::deconv::ReconvBackground::Fitted,
+                rise_limit: None,
+            },
+            residuals: false,
+        };
+        let default = OutputChoice::default();
+        assert!(wants_output(&op, "fit", default));
+        assert!(!wants_output(&op, "component", default));
+        assert!(!wants_output(&op, "background", default));
+        assert!(!wants_output(&op, "residuals", default));
+        let all = OutputChoice {
+            components: true,
+            reconv_background: true,
+            ..default
+        };
+        assert!(wants_output(&op, "component", all));
+        assert!(wants_output(&op, "background", all));
     }
 
     #[test]
     fn the_helper_columns_follow_the_option_of_their_operation() {
-        let options = PeakOutputs::default();
+        let options = OutputChoice::default();
         let baseline = |keep_baseline| Operation::Baseline {
             method: BaselineMethod::Constant { point: (0.0, 0.0) },
             op: BaselineOp::Subtract,
@@ -1521,6 +1688,7 @@ mod inputs_digest_tests {
                 sigma: None,
             }],
             aux: None,
+            references: Vec::new(),
             outputs: Vec::new(),
             results: Vec::new(),
             auto_recalc: false,

@@ -31,6 +31,7 @@ fn project_with_operation(operation: Operation) -> Project {
         .unwrap();
     project
         .add_calculation(CalculationDraft {
+            destination: None,
             operation,
             series: vec![SeriesRef {
                 x: Some(x),
@@ -38,6 +39,7 @@ fn project_with_operation(operation: Operation) -> Project {
                 sigma: None,
             }],
             aux: None,
+            references: Vec::new(),
             outputs: vec![OutputDraft {
                 series: 0,
                 key: "corrected".into(),
@@ -73,6 +75,7 @@ fn project_with_operation(operation: Operation) -> Project {
                     Warning::DivisionByZero(2),
                     Warning::SignalRescaled,
                     Warning::ReducedChi2TooLarge,
+                    Warning::NoPointBeforeRise,
                 ],
             }],
             auto_recalc: false,
@@ -234,9 +237,11 @@ fn the_two_constant_baselines_go_through_the_stf_file() {
         };
         project
             .add_calculation(CalculationDraft {
+                destination: None,
                 operation: operation.clone(),
                 series: old.series.clone(),
                 aux: None,
+                references: Vec::new(),
                 outputs: Vec::new(),
                 results: Vec::new(),
                 auto_recalc: true,
@@ -290,9 +295,11 @@ fn final_corrections_survive_the_file_without_a_calculation_link() {
         project
             .replace_analysis_data(
                 CalculationDraft {
+                    destination: None,
                     operation: calc.operation.clone(),
                     series: calc.series.clone(),
                     aux: None,
+                    references: Vec::new(),
                     outputs: vec![OutputDraft {
                         series: 0,
                         key: "corrected".into(),
@@ -369,6 +376,7 @@ fn frozen_copies_and_originals_survive_the_file() {
     project
         .replace_analysis_data(
             CalculationDraft {
+                destination: None,
                 operation: Operation::Correct {
                     op: CorrectOp::Divide,
                 },
@@ -378,6 +386,7 @@ fn frozen_copies_and_originals_survive_the_file() {
                     sigma: None,
                 }],
                 aux: Some(AuxRef { x: Some(rx), y: ry }),
+                references: Vec::new(),
                 outputs: vec![OutputDraft {
                     series: 0,
                     key: "corrected".into(),
@@ -484,6 +493,7 @@ fn project_with_three_calculations() -> (Project, Vec<(u64, &'static str)>) {
             .unwrap();
         let id = project
             .add_calculation(CalculationDraft {
+                destination: None,
                 operation: Operation::Correct { op },
                 series: vec![SeriesRef {
                     x: None,
@@ -491,6 +501,7 @@ fn project_with_three_calculations() -> (Project, Vec<(u64, &'static str)>) {
                     sigma: None,
                 }],
                 aux: None,
+                references: Vec::new(),
                 outputs: vec![OutputDraft {
                     series: 0,
                     key: "corrected".into(),
@@ -596,6 +607,7 @@ fn a_nan_edited_by_hand_in_the_file_discards_and_reports_the_calculation() {
         .unwrap();
     let id = project
         .add_calculation(CalculationDraft {
+            destination: None,
             operation: Operation::Baseline {
                 method: BaselineMethod::Constant {
                     point: (1234.5, 6.25),
@@ -609,6 +621,7 @@ fn a_nan_edited_by_hand_in_the_file_discards_and_reports_the_calculation() {
                 sigma: None,
             }],
             aux: None,
+            references: Vec::new(),
             outputs: vec![OutputDraft {
                 series: 0,
                 key: "corrected".into(),
@@ -665,6 +678,7 @@ fn an_unreadable_correction_trace_is_counted_by_the_report() {
     let trace = project
         .replace_analysis_data(
             CalculationDraft {
+                destination: None,
                 operation: Operation::Correct {
                     op: CorrectOp::Subtract,
                 },
@@ -674,6 +688,7 @@ fn an_unreadable_correction_trace_is_counted_by_the_report() {
                     sigma: None,
                 }],
                 aux: None,
+                references: Vec::new(),
                 outputs: vec![OutputDraft {
                     series: 0,
                     key: "corrected".into(),
@@ -790,4 +805,140 @@ fn keep_results_is_written_true_and_ignored_on_read() {
         .unwrap()
         .results
         .is_empty());
+}
+
+/// #631: a calculation whose output lives in another workbook keeps its link
+/// through the file: nothing is discarded, the column stays the output of the
+/// calculation (read-only), in the other workbook. Witness: a reader that drops
+/// the outputs outside the sheet of the sources would discard the calculation.
+#[test]
+fn an_output_in_another_workbook_survives_the_file() {
+    let mut project = project_with_calculation();
+    let id = *project.tree().calculations().keys().next().unwrap();
+    let source = project.tree().calculation(id).unwrap().series[0].clone();
+    let other = project
+        .add_workbook(project.root(), Some("Results"))
+        .unwrap();
+    let sheet = project.tree().children(other).unwrap()[0];
+    let mut draft = stokesforge_core::CalculationDraft {
+        destination: Some(sheet),
+        operation: Operation::Correct {
+            op: CorrectOp::Subtract,
+        },
+        series: vec![source],
+        aux: None,
+        references: Vec::new(),
+        outputs: vec![OutputDraft {
+            series: 0,
+            key: "corrected".into(),
+            index: None,
+            meta: ColumnMeta::default(),
+            data: vec![1.0, 2.0, 3.0],
+        }],
+        results: vec![SeriesResult::default()],
+        auto_recalc: true,
+        low_r2_dialog: true,
+    };
+    // The first calculation already owns the Y: remove it, keep one.
+    project.remove_calculation(id, true).unwrap();
+    draft.destination = Some(sheet);
+    let id = project.add_calculation(draft).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("p.stf");
+    save(&project, &path).unwrap();
+    let (back, _, report) = stokesforge_persistence::load_with_report(&path).unwrap();
+    assert!(report.discarded_calculations.is_empty());
+    assert_eq!(back.tree(), project.tree());
+    let out = back.tree().calculation(id).unwrap().outputs[0]
+        .column
+        .unwrap();
+    assert_eq!(back.tree().parent(out).unwrap(), Some(sheet));
+    assert_eq!(back.tree().calculation_of_column(out), Some((id, 0)));
+}
+
+/// A linear combination (#644): its references, range and options go through
+/// the file, and the calculation reads back equal.
+#[test]
+fn a_linear_combination_survives_a_round_trip() {
+    use stokesforge_core::AuxRef;
+    let mut project = Project::new("P").unwrap();
+    let book = project.add_workbook(project.root(), Some("Book")).unwrap();
+    let sheet = project.tree().children(book).unwrap()[0];
+    let mut add = |name: &str, values: &[f64]| {
+        project
+            .add_column(sheet, None, Some(name), Column::from_f64(values))
+            .unwrap()
+    };
+    let x = add("X", &[1.0, 2.0, 3.0, 4.0]);
+    let y = add("Y", &[2.0, 4.0, 6.0, 8.0]);
+    let r1 = add("R1", &[1.0, 2.0, 3.0, 4.0]);
+    let r2 = add("R2", &[1.0, 1.0, 1.0, 2.0]);
+    project
+        .add_calculation(CalculationDraft {
+            destination: None,
+            operation: Operation::Combination {
+                non_negative: true,
+                range: Some((1.5, 3.5)),
+                residuals: true,
+            },
+            series: vec![SeriesRef {
+                x: Some(x),
+                y,
+                sigma: None,
+            }],
+            aux: None,
+            references: vec![AuxRef { x: Some(x), y: r1 }, AuxRef { x: None, y: r2 }],
+            outputs: vec![OutputDraft {
+                series: 0,
+                key: "fit".into(),
+                index: None,
+                meta: ColumnMeta::default(),
+                data: vec![f64::NAN, 4.0, 6.0, f64::NAN],
+            }],
+            results: vec![SeriesResult::default()],
+            auto_recalc: true,
+            low_r2_dialog: true,
+        })
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("p.stf");
+    save(&project, &path).unwrap();
+    let back = load(&path).unwrap();
+    assert_eq!(back.tree(), project.tree());
+    let calc = back.tree().calculations().values().next().unwrap();
+    assert_eq!(calc.references.len(), 2);
+    assert_eq!(calc.references[1], AuxRef { x: None, y: r2 });
+}
+
+/// #645, invariant 12: the reader neither fills in nor rewrites the settings of
+/// a stored Reconvolution; an all-default list and an empty one come back as saved.
+#[test]
+fn a_stored_reconvolution_keeps_its_parameter_list_as_saved() {
+    use stokesforge_analysis::deconv::{ReconvBackground, ReconvSpec};
+    use stokesforge_analysis::fit::ParamSetting;
+    for params in [
+        vec![ParamSetting::default(); 4],
+        Vec::new(),
+        ReconvSpec::default_params(1),
+    ] {
+        let operation = Operation::Reconvolution {
+            spec: ReconvSpec {
+                components: 1,
+                params,
+                shift_initial: 0.0,
+                fit_shift: true,
+                window: None,
+                background: ReconvBackground::Fitted,
+                rise_limit: None,
+            },
+            residuals: false,
+        };
+        let project = project_with_operation(operation.clone());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("p.stf");
+        save(&project, &path).unwrap();
+        let back = load(&path).unwrap();
+        let kept = back.tree().calculations().values().next().unwrap();
+        assert_eq!(kept.operation, operation);
+    }
 }

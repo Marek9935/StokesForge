@@ -680,6 +680,10 @@ impl Project {
                         aux.x = aux.x.map(renumber);
                         aux.y = renumber(aux.y);
                     }
+                    for reference in &mut calc.references {
+                        reference.x = reference.x.map(renumber);
+                        reference.y = renumber(reference.y);
+                    }
                     for output in &mut calc.outputs {
                         output.column = output.column.map(renumber);
                     }

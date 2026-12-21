@@ -1990,11 +1990,13 @@ fn draft_from(
     series: Vec<SeriesRef>,
     auto: bool,
 ) -> CalculationDraft {
-    let result = compute(t, &operation, &series, None).expect("compute");
+    let result = compute(t, &operation, &series, None, &[]).expect("compute");
     CalculationDraft {
+        destination: None,
         operation,
         series,
         aux: None,
+        references: Vec::new(),
         outputs: result
             .columns
             .into_iter()
@@ -3169,6 +3171,7 @@ fn a_change_travels_from_the_source_through_the_followed_row_in_one_pass() {
                 sigma: None,
             }],
             None,
+            &[],
         )
         .expect("fresh fit");
         let fresh_slope = fresh.results[0]
@@ -3198,7 +3201,8 @@ fn add_fit_chain(h: &SessionHandle, x: NodeId, y: NodeId) -> NodeId {
         y,
         sigma: None,
     }];
-    let computed = stokesforge_core::compute(&snap(h).tree, &fit_op(), &series, None).expect("fit");
+    let computed =
+        stokesforge_core::compute(&snap(h).tree, &fit_op(), &series, None, &[]).expect("fit");
     let outputs = computed
         .columns
         .iter()
@@ -3212,9 +3216,11 @@ fn add_fit_chain(h: &SessionHandle, x: NodeId, y: NodeId) -> NodeId {
         .collect();
     h.execute(Command::AddCalculation {
         draft: stokesforge_core::CalculationDraft {
+            destination: None,
             operation: fit_op(),
             series,
             aux: None,
+            references: Vec::new(),
             outputs,
             results: computed.results,
             auto_recalc: true,

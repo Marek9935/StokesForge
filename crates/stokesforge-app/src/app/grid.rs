@@ -774,7 +774,7 @@ fn column_letter_widget(
         ui.painter().rect_filled(
             rect,
             0.0,
-            gutter_fill_in(state, is_column_selected, touched),
+            column_gutter_fill(state, column, is_column_selected, touched),
         );
         header_row_separator(ui, rect);
         // The whole row width selects the column — not only the letter —, dragging or
@@ -1483,27 +1483,30 @@ fn gutter_fill(selected: bool, touched: bool) -> egui::Color32 {
     }
 }
 
-/// [`gutter_fill`] in the pick mode's colour while a column is picked (#630):
-/// the picked column is painted like a selected one, the same three levels,
-/// in [`crate::theme::pick_mode_color`] instead of the accent.
-fn gutter_fill_in(state: &AppState, selected: bool, touched: bool) -> egui::Color32 {
-    if !state.picking() {
-        return gutter_fill(selected, touched);
-    }
-    let pick = crate::theme::pick_mode_color();
-    if selected {
-        pick.gamma_multiply(0.42)
-    } else if touched {
-        pick.gamma_multiply(0.24)
+/// [`gutter_fill`] of a column letter: the column the pick mode selected (#630)
+/// is painted like a selected one, in [`crate::theme::pick_mode_color`] instead
+/// of the accent. Only that column: a selection made before the pick keeps its
+/// own colours (#644, trial 644-1), so do the row and header-row gutters, which
+/// call [`gutter_fill`] directly.
+fn column_gutter_fill(
+    state: &AppState,
+    column: NodeId,
+    selected: bool,
+    touched: bool,
+) -> egui::Color32 {
+    if state.pick_selects(column) {
+        crate::theme::pick_mode_color().gamma_multiply(0.42)
     } else {
-        crate::theme::header_letter_row_fill()
+        gutter_fill(selected, touched)
     }
 }
 
-/// The fill of a selected cell or header field: the selection colour, or the
-/// pick mode's colour while a column is picked (#630), painted the same way.
-fn selection_fill(ui: &egui::Ui, state: &AppState) -> egui::Color32 {
-    let base = if state.picking() {
+/// The fill of a selected cell or header field of `column`: the selection
+/// colour, or the pick mode's colour for the column the pick selected (#630),
+/// painted the same way. A selection made before the pick keeps the selection
+/// colour (#644, trial 644-1).
+fn selection_fill(ui: &egui::Ui, state: &AppState, column: NodeId) -> egui::Color32 {
+    let base = if state.pick_selects(column) {
         crate::theme::pick_mode_color()
     } else {
         ui.visuals().selection.bg_fill
@@ -1649,7 +1652,7 @@ fn header_field_widget(
         let selected = column_selected || state.is_header_field_selected(sheet, column, field);
         if selected {
             ui.painter()
-                .rect_filled(rect, 0.0, selection_fill(ui, state));
+                .rect_filled(rect, 0.0, selection_fill(ui, state, column));
         }
         // The tint goes under the text.
         let issue = (field == HeaderField::Formula)
@@ -1753,7 +1756,7 @@ fn row_number_header_widget(
             let selected = state.is_all_selected(sheet);
             let rect = ui.available_rect_before_wrap();
             ui.painter()
-                .rect_filled(rect, 0.0, gutter_fill_in(state, selected, false));
+                .rect_filled(rect, 0.0, gutter_fill(selected, false));
             header_row_separator(ui, rect);
             let id = ui.id().with("stokesforge_select_all");
             let response = super::cursors::clickable(
@@ -1925,7 +1928,7 @@ fn header_row_label_widget(
         let selected = state.is_header_row_selected(sheet, field);
         let rect = ui.available_rect_before_wrap();
         ui.painter()
-            .rect_filled(rect, 0.0, gutter_fill_in(state, selected, false));
+            .rect_filled(rect, 0.0, gutter_fill(selected, false));
         header_row_separator(ui, rect);
         let id = ui.id().with(("stokesforge_header_row_label", field as u8));
         let response = ui.interact(rect, id, egui::Sense::click_and_drag());
@@ -3683,7 +3686,7 @@ fn row_number_widget(
     let touched = state.row_touched_by_selection(sheet, row);
     let rect = ui.available_rect_before_wrap();
     ui.painter()
-        .rect_filled(rect, 0.0, gutter_fill_in(state, selected, touched));
+        .rect_filled(rect, 0.0, gutter_fill(selected, touched));
     let id = ui.id().with(("stokesforge_row_number", row));
     let response = super::cursors::clickable(ui.interact(rect, id, egui::Sense::click_and_drag()));
     ui.put(
@@ -3931,7 +3934,7 @@ fn display_cell_widget(
     let response = ui.interact(rect, ui.id().with("cell"), egui::Sense::click_and_drag());
     if selected {
         ui.painter()
-            .rect_filled(rect, 0.0, selection_fill(ui, state));
+            .rect_filled(rect, 0.0, selection_fill(ui, state, column));
     }
     // `.truncate()` rather than the default line wrapping of a `Label`: a value
     // too wide for its column is cut on the right (with a slight fade), never sent
@@ -9281,6 +9284,214 @@ mod tests {
         );
     }
 
+    /// Picking the references of a linear combination (#644): a plain click
+    /// selects, a Ctrl+click toggles the column into the selection and goes on,
+    /// adding nothing to the form before the confirm; the analysed column is
+    /// refused for both. Witness: the Ctrl+click read as a plain click pushes
+    /// `SelectPickColumn` and leaves one column painted.
+    #[test]
+    fn while_picking_references_a_ctrl_click_toggles_the_column_into_the_selection() {
+        let mut bench = Bench::new();
+        bench.state.dispatch(Action::OpenAnalysis {
+            preset: stokesforge_app_state::analysis::Preset::Combination,
+            sheet: bench.sheet,
+            columns: vec![bench.columns[0]],
+        });
+        bench.state.dispatch(Action::StartReferencePick(0));
+        assert!(bench.state.picking_references());
+        bench.image(Vec::new());
+        bench.image(Vec::new());
+        let (analysed, b_col, c_col) = (bench.columns[0], bench.columns[1], bench.columns[2]);
+        let pick_fill = theme::pick_mode_color().linear_multiply(0.35);
+        let pick_letter = theme::pick_mode_color().gamma_multiply(0.42);
+        let count_of = |bench: &Bench, color: egui::Color32| {
+            bench
+                .last_frame
+                .as_ref()
+                .unwrap()
+                .shapes
+                .iter()
+                .filter(|painted| {
+                    matches!(&painted.shape, egui::Shape::Rect(rect) if rect.fill == color)
+                })
+                .count()
+        };
+        let letter = letter_of(&bench, "B");
+        bench.click_with(&letter, egui::Modifiers::COMMAND);
+        assert!(
+            bench.seen.contains(&Action::TogglePickColumn(b_col)),
+            "{:?}",
+            bench.seen
+        );
+        apply_seen(&mut bench);
+        let one_column = count_of(&bench, pick_fill);
+        assert!(one_column > 0);
+        let letter = letter_of(&bench, "C");
+        bench.click_with(&letter, egui::Modifiers::COMMAND);
+        assert!(
+            bench.seen.contains(&Action::TogglePickColumn(c_col)),
+            "{:?}",
+            bench.seen
+        );
+        apply_seen(&mut bench);
+        assert_eq!(picked_columns(&bench), vec![b_col, c_col]);
+        assert_eq!(count_of(&bench, pick_fill), 2 * one_column, "both painted");
+        assert_eq!(count_of(&bench, pick_letter), 2);
+        assert!(bench.state.picking(), "the mode goes on");
+        let form = bench.state.analysis_form().unwrap();
+        assert_eq!(form.references.len(), 1);
+        assert!(form.references[0].is_none(), "nothing added before confirm");
+        bench.seen.clear();
+        // The analysed column is refused, with or without Ctrl.
+        let analysed_letter = letter_of(&bench, "A");
+        bench.click_with(&analysed_letter, egui::Modifiers::COMMAND);
+        bench.click_on(&analysed_letter);
+        assert!(
+            bench.seen.iter().all(|a| !matches!(
+                a,
+                Action::TogglePickColumn(c) | Action::SelectPickColumn(c) if *c == analysed
+            )),
+            "{:?}",
+            bench.seen
+        );
+    }
+
+    /// A bench picking the references of a linear combination of the first
+    /// column: the second and third columns are acceptable, in that order.
+    fn picking_references_bench() -> Bench {
+        let mut bench = Bench::new();
+        bench.state.dispatch(Action::OpenAnalysis {
+            preset: stokesforge_app_state::analysis::Preset::Combination,
+            sheet: bench.sheet,
+            columns: vec![bench.columns[0]],
+        });
+        bench.state.dispatch(Action::StartReferencePick(0));
+        assert!(bench.state.picking_references());
+        bench.image(Vec::new());
+        bench.image(Vec::new());
+        bench
+    }
+
+    /// Hands the actions the bench saw to the state, as the application does.
+    fn apply_seen(bench: &mut Bench) {
+        for action in std::mem::take(&mut bench.seen) {
+            bench.state.dispatch(action);
+        }
+        bench.image(Vec::new());
+    }
+
+    fn picked_columns(bench: &Bench) -> Vec<NodeId> {
+        bench.state.pick_mode().unwrap().columns().to_vec()
+    }
+
+    /// Case 1 (#644 trial 644-2). Shift+click on a letter, after a plain click on
+    /// another column, selects the range between them, painted in the pick
+    /// colour like the single column; the analysed column outside is not.
+    /// Witness: a Shift+click read as a plain click pushes `SelectPickColumn`
+    /// and keeps one column; the anchor is the state's (`ExtendPickRange`
+    /// carries the clicked column only).
+    #[test]
+    fn while_picking_references_a_shift_click_on_a_letter_selects_the_range() {
+        let mut bench = picking_references_bench();
+        let (second, third) = (bench.columns[1], bench.columns[2]);
+        let letter = letter_of(&bench, "B");
+        bench.click_on(&letter);
+        apply_seen(&mut bench);
+        let pick_fill = theme::pick_mode_color().linear_multiply(0.35);
+        let pick_letter = theme::pick_mode_color().gamma_multiply(0.42);
+        let count_of = |bench: &Bench, color: egui::Color32| {
+            bench
+                .last_frame
+                .as_ref()
+                .unwrap()
+                .shapes
+                .iter()
+                .filter(|painted| {
+                    matches!(&painted.shape, egui::Shape::Rect(rect) if rect.fill == color)
+                })
+                .count()
+        };
+        let one_column = count_of(&bench, pick_fill);
+        assert!(one_column > 0);
+        let letter = letter_of(&bench, "C");
+        bench.click_with(&letter, egui::Modifiers::SHIFT);
+        assert!(
+            bench.seen.contains(&Action::ExtendPickRange(third)),
+            "{:?}",
+            bench.seen
+        );
+        apply_seen(&mut bench);
+        assert_eq!(picked_columns(&bench), vec![second, third]);
+        assert_eq!(count_of(&bench, pick_fill), 2 * one_column);
+        assert_eq!(count_of(&bench, pick_letter), 2, "two letters, not three");
+    }
+
+    /// Case 2. A drag across the letters selects the range dragged over, from
+    /// the column where the press began. Witness: a drag left to the overlay's
+    /// plain click handling pushes no `SelectPickRange`.
+    #[test]
+    fn while_picking_references_a_drag_across_the_letters_selects_the_range() {
+        let mut bench = picking_references_bench();
+        let (second, third) = (bench.columns[1], bench.columns[2]);
+        let from = bench.center_of(&letter_of(&bench, "B")).unwrap();
+        let to = bench.center_of(&letter_of(&bench, "C")).unwrap();
+        bench.image(vec![egui::Event::PointerMoved(from)]);
+        bench.image(vec![egui::Event::PointerButton {
+            pos: from,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        for step in 1..=6 {
+            let t = step as f32 / 6.0;
+            bench.image(vec![egui::Event::PointerMoved(from + (to - from) * t)]);
+        }
+        bench.image(vec![egui::Event::PointerButton {
+            pos: to,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        assert!(
+            bench.seen.contains(&Action::SelectPickRange {
+                from: second,
+                to: third
+            }),
+            "{:?}",
+            bench.seen
+        );
+        apply_seen(&mut bench);
+        assert_eq!(picked_columns(&bench), vec![second, third]);
+    }
+
+    /// Case 3. A double click with a range selected keeps its single-column
+    /// meaning: that column at once, never the range. Witness: a double click
+    /// confirming the selection fills two rows.
+    #[test]
+    fn while_picking_references_a_double_click_with_a_range_picks_one_column() {
+        let mut bench = picking_references_bench();
+        let (second, third) = (bench.columns[1], bench.columns[2]);
+        bench.state.dispatch(Action::SelectPickColumn(second));
+        bench.state.dispatch(Action::SelectPickRange {
+            from: second,
+            to: third,
+        });
+        bench.image(Vec::new());
+        assert_eq!(picked_columns(&bench).len(), 2);
+        let at = bench.center_of(&letter_of(&bench, "B")).unwrap();
+        double_click_at(&mut bench, at);
+        assert!(
+            bench.seen.contains(&Action::PickColumnNow(second)),
+            "{:?}",
+            bench.seen
+        );
+        apply_seen(&mut bench);
+        assert!(!bench.state.picking());
+        let form = bench.state.analysis_form().unwrap();
+        assert_eq!(form.references.len(), 1, "one row, not the range");
+        assert_eq!(form.references[0].as_ref().map(|r| r.y), Some(second));
+    }
+
     /// A double click on the letter picks at once, and so does one on a cell of
     /// the column (trial 630-7: the whole column, not only its letter). Witness:
     /// the double click limited to the letter row fails the cell assertion.
@@ -9456,6 +9667,63 @@ mod tests {
             fills(&bench).len(),
             fills(&normal).len(),
             "no shape of its own"
+        );
+    }
+
+    /// A selection made before the pick (the analysed column, selected to open
+    /// the analysis) keeps the accent while picking: only the column the pick
+    /// selects takes the pick colour (#644, trial 644-1). Witness: `selection_fill`
+    /// or `column_gutter_fill` switching on `picking()` instead of `pick_selects`
+    /// paints the earlier selection in the pick colour.
+    #[test]
+    fn while_picking_an_earlier_selection_keeps_the_accent() {
+        let mut bench = Bench::new();
+        bench.click_on(&letter_of(&bench, "A"));
+        bench.image(Vec::new());
+        let accent = bench
+            .context
+            .global_style()
+            .visuals
+            .selection
+            .bg_fill
+            .linear_multiply(0.35);
+        let count_of = |bench: &Bench, color: egui::Color32| {
+            bench
+                .last_frame
+                .as_ref()
+                .unwrap()
+                .shapes
+                .iter()
+                .filter(|painted| matches!(&painted.shape, egui::Shape::Rect(rect) if rect.fill == color))
+                .count()
+        };
+        let selected_cells = count_of(&bench, accent);
+        assert!(selected_cells > 0, "column A is selected");
+        bench.state.dispatch(Action::OpenAnalysis {
+            preset: stokesforge_app_state::analysis::Preset::Correct,
+            sheet: bench.sheet,
+            columns: vec![bench.columns[0]],
+        });
+        bench.state.dispatch(Action::StartAuxPick);
+        assert!(bench.state.picking());
+        bench.image(Vec::new());
+        bench.image(Vec::new());
+        let pick_fill = theme::pick_mode_color().linear_multiply(0.35);
+        let pick_letter = theme::pick_mode_color().gamma_multiply(0.42);
+        assert_eq!(count_of(&bench, pick_fill), 0, "nothing picked yet");
+        assert_eq!(
+            count_of(&bench, pick_letter),
+            0,
+            "no letter in the pick colour"
+        );
+        assert_eq!(
+            count_of(&bench, accent),
+            selected_cells,
+            "A keeps the accent"
+        );
+        assert_eq!(
+            count_of(&bench, theme::header_letter_row_selected_fill()),
+            1
         );
     }
 

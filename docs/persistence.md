@@ -291,6 +291,22 @@ file again loses the field (CHANGELOG). The same field is in
 `not_automatic`, the names of the old templates kept but not applied by
 themselves (F1 of #488), absent in an older file and ignored by an older app.
 
+## Linear combination: additive field (#644)
+
+`CalculationRecord` gained `references` (the reference columns of a
+`combination` calculation, same shape as `aux`), `#[serde(default,
+skip_serializing_if = "Vec::is_empty")]`: only that operation writes it, so the
+bytes of every other calculation are unchanged. The references are read live
+(no frozen copy, unlike the `aux` of a correction); every identifier of the
+list is bounded by the largest id like the others, and the shape rule (1 to 8
+distinct references for a combination, none for any other operation) is
+`stokesforge_core::validate_references`, applied at write and at read. An older
+build reads the operation kind `combination` as unknown and discards the
+calculation (invariant 10); if it saves the file again the calculation is
+lost, hence the CHANGELOG line. Witness `tests/witnesses/v1/project.stf`
+regenerated with one combination (added last, so no existing id moves); the
+file before the change is kept in `tests/witnesses/v1-before-combination/`.
+
 ## Symbol density: additive field (#547)
 
 `SymbolSpecRecord` gained `every` (`u32`, one symbol every N data rows),

@@ -825,6 +825,19 @@ pub(super) fn preview(
     for (a, b) in zones_of(form) {
         band(&plot, a, b);
     }
+    // The zone read for the background, before the rise (#645): not draggable.
+    if let Some((a, b)) = background_zone_of(form, tree, &rows_x) {
+        if let (Some(l), Some(r)) = (
+            to_screen(&transform, a, base),
+            to_screen(&transform, b, base),
+        ) {
+            plot.rect_filled(
+                egui::Rect::from_x_y_ranges(l.x..=r.x, plot_rect.y_range()),
+                0.0,
+                theme::preview_background_zone_fill(),
+            );
+        }
+    }
 
     // Data, then results.
     let data_stroke = egui::Stroke::new(1.2, text_color);
@@ -860,7 +873,13 @@ pub(super) fn preview(
     }
     let helper = egui::Stroke::new(1.5, theme::preview_helper_color(dark));
     let result = egui::Stroke::new(1.8, theme::preview_result_color(dark));
+    // The background of a reconvolution is drawn when its box is ticked (#631).
+    let reconv_hidden = form.kind == stokesforge_analysis::ops::OperationKind::Reconvolution
+        && !form.setup.reconv.background_column;
     for k in ["baseline", "background"] {
+        if k == "background" && reconv_hidden {
+            continue;
+        }
         if let Some(c) = column(k, None) {
             curve(&plot, c, helper);
         }
@@ -871,11 +890,16 @@ pub(super) fn preview(
         }
     }
     if let Some(Ok(computed)) = Some(&cache.result) {
-        for c in computed
-            .columns
-            .iter()
-            .filter(|c| c.series == rank && c.key == "peak")
-        {
+        for c in computed.columns.iter().filter(|c| {
+            c.series == rank
+                && (c.key == "peak"
+                    || (c.key == "reference"
+                        && form.kind == stokesforge_analysis::ops::OperationKind::Combination
+                        && form.setup.combination.reference_columns)
+                    || (c.key == "component"
+                        && form.kind == stokesforge_analysis::ops::OperationKind::Reconvolution
+                        && form.setup.reconv.component_columns))
+        }) {
             let index = c.index.unwrap_or(1);
             curve(
                 &plot,
@@ -1146,10 +1170,46 @@ fn zones_of(form: &AnalysisForm) -> Vec<(f64, f64)> {
         }
         K::Integrate => s.integrate.ranges.clone(),
         K::Fit => s.fit.range.into_iter().collect(),
+        K::Combination => s.combination.range.into_iter().collect(),
         K::Peaks => s.peaks.range.into_iter().collect(),
         K::Reconvolution => s.reconv.spec.window.into_iter().collect(),
         _ => Vec::new(),
     }
+}
+
+/// The zone `[first X, rise)` that a reconvolution reads for its background
+/// (#645), from the same rule as the calculation. `None` outside *Before the
+/// rise*, without a usable response, or when nothing lies before the rise.
+fn background_zone_of(form: &AnalysisForm, tree: &Tree, rows_x: &[f64]) -> Option<(f64, f64)> {
+    use stokesforge_analysis::deconv::{rise_x, ReconvBackground};
+    use stokesforge_analysis::series::Series;
+    if form.kind != stokesforge_analysis::ops::OperationKind::Reconvolution {
+        return None;
+    }
+    let spec = &form.setup.reconv.spec;
+    if spec.background != ReconvBackground::BeforeRise {
+        return None;
+    }
+    let first = rows_x
+        .iter()
+        .copied()
+        .filter(|x| x.is_finite())
+        .fold(f64::INFINITY, f64::min);
+    let rise = if spec.rise_limit.is_some() {
+        spec.rise_limit
+    } else {
+        let aux = form.aux.as_ref()?;
+        let (x, y) = stokesforge_app_state::analysis::series_points(
+            tree,
+            &stokesforge_core::SeriesRef {
+                x: aux.x,
+                y: aux.y,
+                sigma: None,
+            },
+        );
+        rise_x(&Series::new(x, y), spec.shift_initial, None)
+    }?;
+    (first.is_finite() && rise > first).then_some((first, rise))
 }
 
 /// The points placed (line, anchor points).

@@ -600,6 +600,7 @@ fn an_analysis_reading_the_followed_sheet_may_not_land_in_the_source() {
     let sheet = f.project.transpose_rows(f.sheet, &[0]).unwrap();
     let cols = children(&f.project, sheet);
     let draft = |x: NodeId, y: NodeId| CalculationDraft {
+        destination: None,
         operation: Operation::Correct {
             op: CorrectOp::Divide,
         },
@@ -609,6 +610,7 @@ fn an_analysis_reading_the_followed_sheet_may_not_land_in_the_source() {
             sigma: None,
         }],
         aux: None,
+        references: Vec::new(),
         outputs: vec![OutputDraft {
             series: 0,
             key: "corrected".to_string(),

@@ -34,10 +34,13 @@ Source: `app/pick_mode.rs`, `app/grid.rs` (`grid_overlay`). Started by **Pick in
 
 | Gesture | On | Effect |
 |---|---|---|
-| Click | column letter, header rows or cell of any workbook, docked or detached | selects the whole column for the pick, painted the way a column selected by a click on its letter is, in the violet of the mode; nothing is edited |
+| Click | column letter, header rows or cell of any workbook, docked or detached | the selection becomes this column alone (a column selected in another workbook is deselected) and it is the anchor; the whole column is painted the way a column selected by a click on its letter is, in the violet of the mode; nothing is edited |
 | Hover | a refused column | says why in a tooltip, the click does nothing; no highlight on hover |
 | Double-click | column letter, header rows or cell | picks that column at once |
-| Click | **Use This Column** (hint, main window) | confirms the selected column |
+| Ctrl+click | column letter, header rows or cell, while picking the references of a **Linear Combination Fit** (#644) | toggles that column in the selection, in any workbook (several workbooks at once), and it is the anchor; nothing is added to the form until **Use These Columns**, which adds every selected column in click order (the first fills the target row, the others append rows; past 8 the extra ones are not added and the refusal flashes); a column already used, the analysed series, an X column or a text column never enters the selection and says why on hover; for the other pick purpose it is a plain click |
+| Shift+click | column letter, header rows or cell, while picking the references of a **Linear Combination Fit** (#644) | selects the range from the anchor (the column last clicked, with or without Ctrl, resolved by `AppState` when the action is dispatched, never read by the window) to the clicked column, replacing the previous selection; an X column, text or empty column, the analysed series and a column already used are left out of the range; with the anchor in another sheet (or none) it is a plain click; for the other pick purpose it selects the clicked column only |
+| Drag | across the column letters (or any column of the grid), same purpose | selects the range dragged over, from the column where the press began; same exclusions |
+| Click | **Use This Column** / **Use These Columns** (hint, main window; the label changes when more than one column is selected) | confirms the selection; a range fills the target row with its first column and appends one row per other column, in column order; past 8 references the rest is not added and the frames flash; no double-click commits a range |
 | Esc | any window | ends the pick; the analysis window returns unchanged |
 | Double-click, window tabs, sheet tabs, scrolling, moving, resizing, maximizing, closing (cross) | Project Manager entry, windows, grids | work as usual; nothing is put back at the end |
 | Typing, Ctrl+Z, drops, menus that modify, delete | anywhere | refused: the frames flash, no message |

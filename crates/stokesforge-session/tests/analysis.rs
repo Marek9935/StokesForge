@@ -103,7 +103,7 @@ fn add_stored_fit(
         sigma: None,
     }];
     let op = op.clone();
-    let computed = compute(&snapshot.tree, computed, &series, None).unwrap();
+    let computed = compute(&snapshot.tree, computed, &series, None, &[]).unwrap();
     let outputs = computed
         .columns
         .iter()
@@ -118,9 +118,11 @@ fn add_stored_fit(
     handle
         .execute(Command::AddCalculation {
             draft: CalculationDraft {
+                destination: None,
                 operation: op,
                 series,
                 aux: None,
+                references: Vec::new(),
                 outputs,
                 results: computed.results,
                 auto_recalc: auto,
@@ -177,7 +179,7 @@ fn fresh_fit(snapshot: &Snapshot, m: &Setup) -> (f64, Vec<f64>) {
         y: m.y,
         sigma: None,
     }];
-    let computed = compute(&snapshot.tree, &fit_operation(), &series, None).unwrap();
+    let computed = compute(&snapshot.tree, &fit_operation(), &series, None, &[]).unwrap();
     let slope = computed.results[0]
         .values
         .iter()
@@ -815,7 +817,7 @@ fn editing_a_stale_manual_calculation_updates_it_without_making_it_stale_again()
     // the command — the calculation is up to date by construction.
     let snapshot = handle.snapshot().unwrap();
     let calc = snapshot.tree.calculation(id).unwrap();
-    let computed = compute(&snapshot.tree, &calc.operation, &calc.series, None).unwrap();
+    let computed = compute(&snapshot.tree, &calc.operation, &calc.series, None, &[]).unwrap();
     let outputs = computed
         .columns
         .iter()
@@ -831,9 +833,11 @@ fn editing_a_stale_manual_calculation_updates_it_without_making_it_stale_again()
         .execute(Command::UpdateCalculation {
             id,
             draft: CalculationDraft {
+                destination: None,
                 operation: calc.operation.clone(),
                 series: calc.series.clone(),
                 aux: None,
+                references: Vec::new(),
                 outputs,
                 results: computed.results,
                 auto_recalc: false,
@@ -868,7 +872,7 @@ fn an_output_that_refuses_the_result_marks_the_calculation_as_failed() {
             sigma: None,
         }];
         let op = fit_operation();
-        let computed = compute(project.tree(), &op, &series, None).unwrap();
+        let computed = compute(project.tree(), &op, &series, None, &[]).unwrap();
         let outputs = computed
             .columns
             .iter()
@@ -882,9 +886,11 @@ fn an_output_that_refuses_the_result_marks_the_calculation_as_failed() {
             .collect();
         let id = project
             .add_calculation(CalculationDraft {
+                destination: None,
                 operation: op,
                 series,
                 aux: None,
+                references: Vec::new(),
                 outputs,
                 results: computed.results,
                 auto_recalc: true,
@@ -935,7 +941,7 @@ fn replacing_updates_the_dependents_and_undo_restores_their_values() {
         op: BaselineOp::Subtract,
         keep_baseline: false,
     };
-    let computed = compute(&before.tree, &operation, &series, None).unwrap();
+    let computed = compute(&before.tree, &operation, &series, None, &[]).unwrap();
     let outputs = computed
         .columns
         .into_iter()
@@ -958,9 +964,11 @@ fn replacing_updates_the_dependents_and_undo_restores_their_values() {
     handle
         .execute(Command::ReplaceAnalysisData {
             draft: CalculationDraft {
+                destination: None,
                 operation,
                 series,
                 aux: None,
+                references: Vec::new(),
                 outputs,
                 results: computed.results,
                 auto_recalc: false,
@@ -996,7 +1004,7 @@ fn recalculation_keeps_the_low_r2_dialog_setting() {
     let calc = before.tree.calculation(id).unwrap();
     let series = calc.series.clone();
     let op = calc.operation.clone();
-    let computed = compute(&before.tree, &op, &series, None).unwrap();
+    let computed = compute(&before.tree, &op, &series, None, &[]).unwrap();
     let outputs = computed
         .columns
         .iter()
@@ -1012,9 +1020,11 @@ fn recalculation_keeps_the_low_r2_dialog_setting() {
         .execute(Command::UpdateCalculation {
             id,
             draft: CalculationDraft {
+                destination: None,
                 operation: op,
                 series,
                 aux: None,
+                references: Vec::new(),
                 outputs,
                 results: computed.results,
                 auto_recalc: true,
@@ -1053,9 +1063,11 @@ fn the_session_refuses_a_non_finite_operation_without_changing_anything() {
         keep_baseline: false,
     };
     let draft = CalculationDraft {
+        destination: None,
         operation: nan,
         series: calc.series.clone(),
         aux: None,
+        references: Vec::new(),
         outputs: vec![OutputDraft {
             series: 0,
             key: "corrected".into(),
@@ -1172,6 +1184,7 @@ fn loading_relays_the_dropped_correction_traces() {
     let trace = project
         .replace_analysis_data(
             CalculationDraft {
+                destination: None,
                 operation: Operation::Correct {
                     op: CorrectOp::Subtract,
                 },
@@ -1181,6 +1194,7 @@ fn loading_relays_the_dropped_correction_traces() {
                     sigma: None,
                 }],
                 aux: None,
+                references: Vec::new(),
                 outputs: vec![OutputDraft {
                     series: 0,
                     key: "corrected".into(),
@@ -1507,7 +1521,7 @@ fn delete_first_row(handle: &SessionHandle, m: &Setup) {
 /// The slope a fresh fit of the current inputs gives.
 fn fresh_slope(snapshot: &Snapshot, id: NodeId) -> f64 {
     let calc = snapshot.tree.calculation(id).unwrap();
-    let computed = compute(&snapshot.tree, &calc.operation, &calc.series, None).unwrap();
+    let computed = compute(&snapshot.tree, &calc.operation, &calc.series, None, &[]).unwrap();
     computed.results[0]
         .values
         .iter()
@@ -1728,7 +1742,7 @@ fn a_row_deleted_from_the_input_sheet_marks_a_manual_calculation_with_moved_outp
 fn update_with_current_data(handle: &SessionHandle, id: NodeId) {
     let snapshot = handle.snapshot().unwrap();
     let calc = snapshot.tree.calculation(id).unwrap();
-    let computed = compute(&snapshot.tree, &calc.operation, &calc.series, None).unwrap();
+    let computed = compute(&snapshot.tree, &calc.operation, &calc.series, None, &[]).unwrap();
     let outputs = computed
         .columns
         .iter()
@@ -1744,9 +1758,11 @@ fn update_with_current_data(handle: &SessionHandle, id: NodeId) {
         .execute(Command::UpdateCalculation {
             id,
             draft: CalculationDraft {
+                destination: None,
                 operation: calc.operation.clone(),
                 series: calc.series.clone(),
                 aux: None,
+                references: Vec::new(),
                 outputs,
                 results: computed.results,
                 auto_recalc: false,
@@ -2086,7 +2102,7 @@ fn a_calculation_fed_by_a_kept_formula_that_computes_at_load_is_not_left_as_save
                 y: tmp,
                 sigma: None,
             }];
-            let computed = compute(project.tree(), &fit, &on_t, None).unwrap();
+            let computed = compute(project.tree(), &fit, &on_t, None, &[]).unwrap();
             let outputs = computed
                 .columns
                 .iter()
@@ -2100,6 +2116,7 @@ fn a_calculation_fed_by_a_kept_formula_that_computes_at_load_is_not_left_as_save
                 .collect();
             let id = project
                 .add_calculation(CalculationDraft {
+                    destination: None,
                     operation: fit.clone(),
                     series: vec![SeriesRef {
                         x: Some(x),
@@ -2107,6 +2124,7 @@ fn a_calculation_fed_by_a_kept_formula_that_computes_at_load_is_not_left_as_save
                         sigma: None,
                     }],
                     aux: None,
+                    references: Vec::new(),
                     outputs,
                     results: computed.results,
                     auto_recalc: auto,
@@ -2192,7 +2210,7 @@ fn add_valueless_fit(handle: &SessionHandle, m: &Setup, auto: bool) -> NodeId {
         y: m.y,
         sigma: None,
     }];
-    let computed = compute(&snapshot.tree, &fit_operation(), &series, None).unwrap();
+    let computed = compute(&snapshot.tree, &fit_operation(), &series, None, &[]).unwrap();
     let outputs = computed
         .columns
         .iter()
@@ -2207,9 +2225,11 @@ fn add_valueless_fit(handle: &SessionHandle, m: &Setup, auto: bool) -> NodeId {
     handle
         .execute(Command::AddCalculation {
             draft: CalculationDraft {
+                destination: None,
                 operation: fit_operation(),
                 series,
                 aux: None,
+                references: Vec::new(),
                 outputs,
                 results: Vec::new(),
                 auto_recalc: auto,
@@ -2262,7 +2282,7 @@ fn recalculate_fills_the_values_of_an_up_to_date_calculation_without_values() {
 /// input like any other: editing it recalculates the reconvolution that reads it.
 #[test]
 fn editing_a_response_in_another_workbook_recalculates_the_reconvolution() {
-    use stokesforge_analysis::deconv::ReconvSpec;
+    use stokesforge_analysis::deconv::{ReconvBackground, ReconvSpec};
     use stokesforge_core::AuxRef;
     let step = 0.05;
     let xs: Vec<f64> = (0..400).map(|i| f64::from(i) * step).collect();
@@ -2310,6 +2330,8 @@ fn editing_a_response_in_another_workbook_recalculates_the_reconvolution() {
             shift_initial: 0.0,
             fit_shift: false,
             window: None,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         },
         residuals: false,
     };
@@ -2323,7 +2345,7 @@ fn editing_a_response_in_another_workbook_recalculates_the_reconvolution() {
         y: irf,
     };
     let snapshot = handle.snapshot().unwrap();
-    let computed = compute(&snapshot.tree, &op, &series, Some(&aux)).unwrap();
+    let computed = compute(&snapshot.tree, &op, &series, Some(&aux), &[]).unwrap();
     let outputs = computed
         .columns
         .iter()
@@ -2341,10 +2363,12 @@ fn editing_a_response_in_another_workbook_recalculates_the_reconvolution() {
                 operation: op.clone(),
                 series: series.clone(),
                 aux: Some(aux.clone()),
+                references: Vec::new(),
                 outputs,
                 results: computed.results,
                 auto_recalc: true,
                 low_r2_dialog: true,
+                destination: None,
             },
         })
         .unwrap();
@@ -2362,11 +2386,195 @@ fn editing_a_response_in_another_workbook_recalculates_the_reconvolution() {
     // A response shifted by half a unit changes the reconvolution.
     handle.execute(enter(irf, &pulse(1.5))).unwrap();
     let after = handle.snapshot().unwrap();
-    let fresh = compute(&after.tree, &op, &series, Some(&aux)).unwrap();
+    let fresh = compute(&after.tree, &op, &series, Some(&aux), &[]).unwrap();
     let fresh_fit = &fresh.columns.iter().find(|c| c.key == "fit").unwrap().data;
     assert!(
         !same_numbers(&before, &fit_of(&after)),
         "the output follows the response of the other workbook"
     );
     assert!(same_numbers(fresh_fit, &fit_of(&after)));
+}
+
+// ── Linear combination (#644): the references are read live ───────────
+
+struct Mix {
+    x: NodeId,
+    y: NodeId,
+    r1: NodeId,
+    r2: NodeId,
+}
+
+fn start_mix(mode: FormulaRecalc) -> (Session, SessionHandle, Mix) {
+    let mut project = Project::new("Demo").unwrap();
+    let root = project.root();
+    project.add_workbook(root, Some("Book1")).unwrap();
+    let sheet = project.resolve_path("[Book1]Sheet1").unwrap();
+    let xs: Vec<f64> = (0..12).map(f64::from).collect();
+    let s1: Vec<f64> = xs.iter().map(|v| 1.0 + v).collect();
+    let s2: Vec<f64> = xs.iter().map(|v| (v - 5.0) * (v - 5.0) / 10.0).collect();
+    let ys: Vec<f64> = s1.iter().zip(&s2).map(|(a, b)| 0.3 * a + 0.7 * b).collect();
+    let mut add = |name: &str, v: &[f64]| {
+        project
+            .add_column(sheet, None, Some(name), Column::from_f64(v))
+            .unwrap()
+    };
+    let (x, y, r1, r2) = (add("X", &xs), add("Y", &ys), add("R1", &s1), add("R2", &s2));
+    let session = Session::spawn_with_recalc(project, None, mode).unwrap();
+    let handle = session.handle();
+    (session, handle, Mix { x, y, r1, r2 })
+}
+
+fn combination_series(m: &Mix) -> Vec<SeriesRef> {
+    vec![SeriesRef {
+        x: Some(m.x),
+        y: m.y,
+        sigma: None,
+    }]
+}
+
+fn combination_refs(m: &Mix) -> Vec<stokesforge_core::AuxRef> {
+    [m.r1, m.r2]
+        .into_iter()
+        .map(|y| stokesforge_core::AuxRef { x: Some(m.x), y })
+        .collect()
+}
+
+fn combination_op() -> Operation {
+    Operation::Combination {
+        non_negative: false,
+        range: None,
+        residuals: false,
+    }
+}
+
+fn add_combination(handle: &SessionHandle, m: &Mix, auto: bool) -> NodeId {
+    let snapshot = handle.snapshot().unwrap();
+    let series = combination_series(m);
+    let references = combination_refs(m);
+    let computed = compute(
+        &snapshot.tree,
+        &combination_op(),
+        &series,
+        None,
+        &references,
+    )
+    .unwrap();
+    let outputs = computed
+        .columns
+        .iter()
+        .map(|c| OutputDraft {
+            series: c.series,
+            key: c.key.clone(),
+            index: c.index,
+            meta: ColumnMeta::default(),
+            data: c.data.clone(),
+        })
+        .collect();
+    handle
+        .execute(Command::AddCalculation {
+            draft: CalculationDraft {
+                destination: None,
+                operation: combination_op(),
+                series,
+                aux: None,
+                references,
+                outputs,
+                results: computed.results,
+                auto_recalc: auto,
+                low_r2_dialog: true,
+            },
+        })
+        .unwrap();
+    *handle
+        .snapshot()
+        .unwrap()
+        .tree
+        .calculations()
+        .keys()
+        .max()
+        .unwrap()
+}
+
+fn weights(snapshot: &Snapshot, id: NodeId) -> Vec<f64> {
+    snapshot.tree.calculation(id).unwrap().results[0]
+        .values
+        .iter()
+        .filter(|v| v.key.starts_with("param.w"))
+        .map(|v| v.value)
+        .collect()
+}
+
+/// What a fresh computation gives on the data of `snapshot`.
+fn fresh_weights(snapshot: &Snapshot, m: &Mix) -> Vec<f64> {
+    let computed = compute(
+        &snapshot.tree,
+        &combination_op(),
+        &combination_series(m),
+        None,
+        &combination_refs(m),
+    )
+    .unwrap();
+    computed.results[0]
+        .values
+        .iter()
+        .filter(|v| v.key.starts_with("param.w"))
+        .map(|v| v.value)
+        .collect()
+}
+
+#[test]
+fn editing_a_reference_recalculates_the_combination_in_both_modes() {
+    for mode in modes() {
+        let (_session, handle, m) = start_mix(mode);
+        let id = add_combination(&handle, &m, true);
+        let before = weights(&handle.snapshot().unwrap(), id);
+        assert!((before[0] - 0.3).abs() < 1e-9 && (before[1] - 0.7).abs() < 1e-9);
+
+        // The second reference doubles: its weight halves.
+        let doubled: Vec<f64> = (0..12)
+            .map(|v| 2.0 * (f64::from(v) - 5.0).powi(2) / 10.0)
+            .collect();
+        handle.execute(enter(m.r2, &doubled)).unwrap();
+        let after = handle.snapshot().unwrap();
+        let got = weights(&after, id);
+        assert!((got[1] - 0.35).abs() < 1e-9, "{mode:?}: {got:?}");
+        assert_eq!(got, fresh_weights(&after, &m), "{mode:?}");
+        assert_eq!(after.tree.calculation(id).unwrap().stale, None);
+    }
+}
+
+#[test]
+fn a_deleted_reference_makes_the_combination_stale_and_undo_restores_it() {
+    for mode in modes() {
+        let (_session, handle, m) = start_mix(mode);
+        let id = add_combination(&handle, &m, true);
+        handle
+            .execute(Command::DeleteColumn { column: m.r1 })
+            .unwrap();
+        let lost = handle.snapshot().unwrap();
+        assert_eq!(
+            lost.tree.calculation(id).unwrap().stale,
+            Some(Staleness::InputMissing),
+            "{mode:?}"
+        );
+        assert!((weights(&lost, id)[0] - 0.3).abs() < 1e-9, "values kept");
+        handle.undo().unwrap();
+        let found = handle.snapshot().unwrap();
+        assert_eq!(found.tree.calculation(id).unwrap().stale, None, "{mode:?}");
+    }
+}
+
+#[test]
+fn a_manual_combination_goes_stale_when_a_reference_changes() {
+    for mode in modes() {
+        let (_session, handle, m) = start_mix(mode);
+        let id = add_combination(&handle, &m, false);
+        handle.execute(enter(m.r1, &[1.0; 12])).unwrap();
+        let snapshot = handle.snapshot().unwrap();
+        assert_eq!(
+            snapshot.tree.calculation(id).unwrap().stale,
+            Some(Staleness::Manual),
+            "{mode:?}"
+        );
+    }
 }

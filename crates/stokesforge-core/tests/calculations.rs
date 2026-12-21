@@ -69,6 +69,7 @@ fn out(series: usize, key: &str, data: Vec<f64>, long: &str) -> OutputDraft {
 
 fn draft(f: &Fixture, outputs: Vec<OutputDraft>) -> CalculationDraft {
     CalculationDraft {
+        destination: None,
         operation: Operation::Correct {
             op: CorrectOp::Divide,
         },
@@ -85,6 +86,7 @@ fn draft(f: &Fixture, outputs: Vec<OutputDraft>) -> CalculationDraft {
             },
         ],
         aux: None,
+        references: Vec::new(),
         outputs,
         results: vec![SeriesResult::default(), SeriesResult::default()],
         auto_recalc: true,
@@ -188,7 +190,7 @@ fn a_non_finite_operation_is_refused_on_add_and_on_update() {
 /// the error, operation)`.
 fn non_finite_operations() -> Vec<(&'static str, Operation)> {
     use stokesforge_analysis::baseline::{BaselineMethod, BaselineOp};
-    use stokesforge_analysis::deconv::{DirectMethod, ReconvSpec};
+    use stokesforge_analysis::deconv::{DirectMethod, ReconvBackground, ReconvSpec};
     use stokesforge_analysis::fit::FitSpec;
     use stokesforge_analysis::integrate::{IntegrateSpec, Under};
     use stokesforge_analysis::model::Model;
@@ -285,6 +287,8 @@ fn non_finite_operations() -> Vec<(&'static str, Operation)> {
                     shift_initial: 0.0,
                     fit_shift: false,
                     window: Some((nan, 1.0)),
+                    background: ReconvBackground::Fitted,
+                    rise_limit: None,
                 },
                 residuals: false,
             },
@@ -682,6 +686,7 @@ fn compute_reads_the_columns_and_aligns_the_outputs_on_the_rows() {
             sigma: None,
         }],
         Some(&AuxRef { x: Some(rx), y: ry }),
+        &[],
     )
     .unwrap();
     assert_eq!(computed.columns.len(), 1);
@@ -705,6 +710,7 @@ fn compute_names_the_vanished_input_column() {
             sigma: None,
         }],
         None,
+        &[],
     )
     .unwrap_err();
     assert_eq!(err, ComputeError::MissingInput(f.y1));
@@ -837,6 +843,7 @@ fn corrects(project: &Project, series: SeriesRef, aux: &AuxRef) -> Vec<f64> {
         },
         &[series],
         Some(aux),
+        &[],
     )
     .unwrap();
     computed.columns[0].data.clone()
@@ -871,11 +878,13 @@ fn replacement_with_y_longer_than_x_keeps_the_cells_beyond_x() {
         .map(|c| (c, p.tree().get(c).unwrap().as_column().unwrap().version()))
         .collect();
     let mut draft = CalculationDraft {
+        destination: None,
         operation: Operation::Correct {
             op: CorrectOp::Divide,
         },
         series: vec![s],
         aux: Some(aux),
+        references: Vec::new(),
         outputs: vec![out(0, "corrected", data, "c")],
         results: vec![SeriesResult::default()],
         auto_recalc: false,
@@ -917,6 +926,7 @@ fn a_smoothing_replaces_the_ys_with_its_smoothed_output() {
         })
         .collect();
     let smooth = |key: &str| CalculationDraft {
+        destination: None,
         operation: Operation::Smooth {
             spec: SmoothSpec {
                 method: SmoothMethod::AdjacentAverage,
@@ -929,6 +939,7 @@ fn a_smoothing_replaces_the_ys_with_its_smoothed_output() {
             sigma: None,
         }],
         aux: None,
+        references: Vec::new(),
         outputs: vec![out(0, key, vec![12.0, 20.0, 28.0], "Y1 (smoothed)")],
         results: vec![SeriesResult::default()],
         auto_recalc: false,
@@ -945,4 +956,233 @@ fn a_smoothing_replaces_the_ys_with_its_smoothed_output() {
     let column = f.project.tree().get(f.y1).unwrap().as_column().unwrap();
     let got: Vec<f64> = (0..3).map(|r| column.values().number_at(r)).collect();
     assert_eq!(got, vec![12.0, 20.0, 28.0]);
+}
+
+// ── Linear combination (#644): references read live ───────────────────
+
+mod combination {
+    use super::*;
+    use stokesforge_core::{wants_output, AuxRef, NodeCopy, OutputChoice, OutputName};
+
+    struct Mix {
+        project: Project,
+        book: NodeId,
+        sheet: NodeId,
+        x: NodeId,
+        y: NodeId,
+        r1: NodeId,
+        r2: NodeId,
+    }
+
+    fn mix() -> Mix {
+        let mut project = Project::new("P").unwrap();
+        let book = project.add_workbook(project.root(), Some("Book")).unwrap();
+        let sheet = project.tree().children(book).unwrap()[0];
+        let xs: Vec<f64> = (0..12).map(f64::from).collect();
+        let s1: Vec<f64> = xs.iter().map(|v| 1.0 + v).collect();
+        let s2: Vec<f64> = xs.iter().map(|v| (v - 5.0) * (v - 5.0) / 10.0).collect();
+        let ys: Vec<f64> = s1.iter().zip(&s2).map(|(a, b)| 0.3 * a + 0.7 * b).collect();
+        let mut add = |name: &str, v: &[f64]| {
+            project
+                .add_column(sheet, None, Some(name), Column::from_f64(v))
+                .unwrap()
+        };
+        let x = add("X", &xs);
+        let y = add("Y", &ys);
+        let r1 = add("R1", &s1);
+        let r2 = add("R2", &s2);
+        Mix {
+            project,
+            book,
+            sheet,
+            x,
+            y,
+            r1,
+            r2,
+        }
+    }
+
+    fn combination() -> Operation {
+        Operation::Combination {
+            non_negative: false,
+            range: None,
+            residuals: true,
+        }
+    }
+
+    fn series(m: &Mix) -> Vec<SeriesRef> {
+        vec![SeriesRef {
+            x: Some(m.x),
+            y: m.y,
+            sigma: None,
+        }]
+    }
+
+    fn refs(m: &Mix) -> Vec<AuxRef> {
+        vec![
+            AuxRef {
+                x: Some(m.x),
+                y: m.r1,
+            },
+            AuxRef {
+                x: Some(m.x),
+                y: m.r2,
+            },
+        ]
+    }
+
+    /// The draft the way the application builds it: the outputs the
+    /// operation wants, `choice` deciding the optional ones.
+    fn draft(m: &Mix, choice: OutputChoice) -> CalculationDraft {
+        let op = combination();
+        let (series, references) = (series(m), refs(m));
+        let computed = compute(m.project.tree(), &op, &series, None, &references).unwrap();
+        CalculationDraft {
+            destination: None,
+            outputs: computed
+                .columns
+                .iter()
+                .filter(|c| wants_output(&op, &c.key, choice))
+                .map(|c| OutputDraft {
+                    series: c.series,
+                    key: c.key.clone(),
+                    index: c.index,
+                    meta: ColumnMeta {
+                        long_name: OutputName::of(
+                            m.project.tree(),
+                            op.kind(),
+                            &series[0],
+                            &c.key,
+                            c.index,
+                        )
+                        .english(),
+                        ..Default::default()
+                    },
+                    data: c.data.clone(),
+                })
+                .collect(),
+            operation: op,
+            series,
+            aux: None,
+            references,
+            results: computed.results,
+            auto_recalc: true,
+            low_r2_dialog: true,
+        }
+    }
+
+    fn long_names(m: &Mix) -> Vec<String> {
+        m.project
+            .tree()
+            .children(m.sheet)
+            .unwrap()
+            .iter()
+            .filter_map(|c| m.project.tree().get(*c).unwrap().as_column())
+            .map(|c| c.meta().long_name.clone())
+            .collect()
+    }
+
+    #[test]
+    fn the_main_curve_is_always_written_and_the_optional_columns_only_when_chosen() {
+        let mut m = mix();
+        let id = m
+            .project
+            .add_calculation(draft(&m, OutputChoice::default()))
+            .unwrap();
+        let calc = m.project.tree().calculation(id).unwrap();
+        let keys: Vec<_> = calc.outputs.iter().map(|o| o.key.as_str()).collect();
+        assert_eq!(keys, ["residuals", "fit"]);
+        assert_eq!(calc.references.len(), 2);
+
+        let mut m = mix();
+        let all = OutputChoice {
+            reference_columns: true,
+            ..OutputChoice::default()
+        };
+        let id = m.project.add_calculation(draft(&m, all)).unwrap();
+        let calc = m.project.tree().calculation(id).unwrap();
+        assert_eq!(calc.outputs.len(), 4);
+        let names = long_names(&m);
+        assert!(names.contains(&"Reference 1 of Y".to_string()), "{names:?}");
+        assert!(names.contains(&"Reference 2 of Y".to_string()));
+    }
+
+    #[test]
+    fn the_references_are_inputs_after_the_series() {
+        let mut m = mix();
+        let id = m
+            .project
+            .add_calculation(draft(&m, OutputChoice::default()))
+            .unwrap();
+        let calc = m.project.tree().calculation(id).unwrap();
+        assert_eq!(calc.input_columns(), vec![m.x, m.y, m.x, m.r1, m.x, m.r2]);
+    }
+
+    #[test]
+    fn copying_the_workbook_renumbers_the_references() {
+        let mut m = mix();
+        m.project
+            .add_calculation(draft(&m, OutputChoice::default()))
+            .unwrap();
+        let copy = NodeCopy::capture(m.project.tree(), m.book).unwrap();
+        let root = m.project.root();
+        let pasted = m.project.insert_copy(root, &copy, "Copy").unwrap();
+        let sheet = m.project.tree().children(pasted).unwrap()[0];
+        let inside = m.project.tree().children(sheet).unwrap().to_vec();
+        let copies: Vec<_> = m
+            .project
+            .tree()
+            .calculations()
+            .iter()
+            .filter(|(_, c)| c.series[0].y != m.y)
+            .collect();
+        assert_eq!(copies.len(), 1);
+        let calc = copies[0].1;
+        assert_eq!(calc.references.len(), 2);
+        for r in &calc.references {
+            assert!(inside.contains(&r.y), "reference still outside the copy");
+            assert_ne!(r.y, m.r1);
+            assert_ne!(r.y, m.r2);
+            assert!(r.x.is_some_and(|x| inside.contains(&x)));
+        }
+    }
+
+    #[test]
+    fn the_shape_refuses_what_a_combination_cannot_be() {
+        let mut m = mix();
+        // Zero references.
+        let mut d = draft(&m, OutputChoice::default());
+        d.references.clear();
+        assert!(matches!(
+            m.project.add_calculation(d),
+            Err(CoreError::Structure(_))
+        ));
+        // Nine references.
+        let mut d = draft(&m, OutputChoice::default());
+        d.references = vec![AuxRef { x: None, y: m.r1 }; 9];
+        assert!(m.project.add_calculation(d).is_err());
+        // The same column twice.
+        let mut d = draft(&m, OutputChoice::default());
+        d.references[1] = d.references[0].clone();
+        assert!(matches!(
+            m.project.add_calculation(d),
+            Err(CoreError::Structure(_))
+        ));
+        // An analysed column as a reference.
+        let mut d = draft(&m, OutputChoice::default());
+        d.references[1] = AuxRef { x: None, y: m.y };
+        assert!(m.project.add_calculation(d).is_err());
+        // References on a fit.
+        let mut d = draft(&m, OutputChoice::default());
+        d.operation = Operation::Correct {
+            op: CorrectOp::Divide,
+        };
+        d.outputs.clear();
+        assert!(matches!(
+            m.project.add_calculation(d),
+            Err(CoreError::Structure(_))
+        ));
+        // Nothing was added by any refusal.
+        assert!(m.project.tree().calculations().is_empty());
+    }
 }

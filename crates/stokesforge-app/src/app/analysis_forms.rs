@@ -9,6 +9,7 @@
 use eframe::egui;
 use stokesforge_analysis::baseline::{BaselineOp, Interpolation};
 use stokesforge_analysis::correct::CorrectOp;
+use stokesforge_analysis::deconv::ReconvBackground;
 use stokesforge_analysis::fit::ParamSetting;
 use stokesforge_analysis::integrate::Under;
 use stokesforge_analysis::model::Model;
@@ -24,11 +25,12 @@ use crate::number_field::{number_field, NumberResponse};
 use crate::theme;
 use crate::theme::FieldWidth;
 use stokesforge_app_state::analysis::{
-    aux_by_path, aux_candidates, aux_field_text, aux_for, aux_refusal_text, kind_title,
-    series_label, AnalysisForm, BaselineShape, Category, DirectAlgorithm, Preset, SmoothAlgorithm,
-    SmoothUnit,
+    aux_by_path, aux_candidates, aux_field_text, aux_for, aux_refusal_text, column_label,
+    kind_title, series_label, AnalysisForm, BaselineShape, Category, DirectAlgorithm, InputKind,
+    OutputRowId, Preset, SmoothAlgorithm, SmoothUnit,
 };
 use stokesforge_app_state::quantities;
+use stokesforge_app_state::state::Action;
 use stokesforge_app_state::tr;
 
 /// An editable real number, without bounds but **finite** (the building block
@@ -371,16 +373,21 @@ fn pick_request_id() -> egui::Id {
     egui::Id::new("stokesforge_analysis_pick_request")
 }
 
+/// What a "Pick in Workbook" button asked for: the auxiliary column (`None`) or
+/// the reference of a row of a linear combination (`Some(row)`).
+#[derive(Clone, Copy, Default)]
+struct PickRequest(Option<usize>);
+
 /// The button of the auxiliary-column field asks for the pick mode; the window
 /// turns it into [`Action::StartAuxPick`] once its form is no longer borrowed.
-fn request_pick(ctx: &egui::Context) {
-    ctx.data_mut(|data| data.insert_temp(pick_request_id(), true));
+fn request_pick(ctx: &egui::Context, row: Option<usize>) {
+    ctx.data_mut(|data| data.insert_temp(pick_request_id(), PickRequest(row)));
 }
 
-/// Takes the request of [`request_pick`], once.
-pub(super) fn take_pick_request(ctx: &egui::Context) -> bool {
-    ctx.data_mut(|data| data.remove_temp::<bool>(pick_request_id()))
-        .unwrap_or(false)
+/// Takes the request of [`request_pick`], once, as the action it stands for.
+pub(super) fn take_pick_request(ctx: &egui::Context) -> Option<Action> {
+    ctx.data_mut(|data| data.remove_temp::<PickRequest>(pick_request_id()))
+        .map(|PickRequest(row)| row.map_or(Action::StartAuxPick, Action::StartReferencePick))
 }
 
 /// The selector of the auxiliary column (Reference / Response), at the top of
@@ -442,7 +449,7 @@ fn aux_block(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: &
             .on_hover_text(tr!("analysis-pick-button", "hint"))
             .clicked()
         {
-            request_pick(ui.ctx());
+            request_pick(ui.ctx(), None);
         }
     });
     if let Some(aux) = picked {
@@ -450,6 +457,151 @@ fn aux_block(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: &
     }
     if candidates.is_empty() {
         rows.note_dimmed(tr!("analysis-field-no-candidate"));
+    }
+}
+
+/// The reference rows of a linear combination (#644): per row the field of the
+/// auxiliary column (path, drop-down, "Pick in Workbook"), then a remove button;
+/// under them "+ Add Reference", greyed at the cap with its reason. A column
+/// already used by another row, like an analysed series, is refused with its
+/// reason.
+fn references_block(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: &Tree) {
+    let candidates = aux_candidates(tree, &form.series, form.editing);
+    let focus_id = id.with("reference_focus");
+    let mut picked: Vec<(usize, stokesforge_core::AuxRef)> = Vec::new();
+    let mut remove = None;
+    let many = form.references.len() > 1;
+    for row in 0..form.references.len() {
+        let shown = form.references[row]
+            .as_ref()
+            .map(|a| aux_field_text(tree, &form.series, form.editing, a))
+            .unwrap_or_default();
+        let heading = tr!(
+            "analysis-combination-reference-row",
+            index = i64::try_from(row + 1).unwrap_or(i64::MAX)
+        );
+        rows.row(heading, |ui| {
+            let (series, editing) = (form.series.clone(), form.editing);
+            let others: Vec<stokesforge_core::NodeId> = form
+                .references
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| *i != row)
+                .filter_map(|(_, r)| r.as_ref().map(|r| r.y))
+                .collect();
+            let edited = field_state::edit_text_hinted(
+                ui,
+                id.with(("reference_text", row)),
+                (ui.available_width() - 36.0 - PICK_BUTTON_ROOM - 28.0).max(100.0),
+                &shown,
+                &tr!("analysis-field-path-hint"),
+                |text| match aux_by_path(tree, &series, editing, text) {
+                    Ok(aux) if others.contains(&aux.y) => {
+                        field_state::Verdict::Refused(aux_refusal_text(
+                            stokesforge_app_state::analysis::AuxRefusal::ReferenceUsed,
+                        ))
+                    }
+                    Ok(aux) => field_state::Verdict::Valid(aux),
+                    Err(refusal) => field_state::Verdict::Refused(aux_refusal_text(refusal)),
+                },
+            );
+            if let Some(aux) = edited.value {
+                picked.push((row, aux));
+            }
+            if ui.data(|d| d.get_temp::<usize>(focus_id)) == Some(row) {
+                edited.response.request_focus();
+                ui.data_mut(|d| d.remove::<usize>(focus_id));
+            }
+            if !shown.is_empty() && !edited.response.has_focus() {
+                edited.response.on_hover_text(&shown);
+            }
+            egui::ComboBox::from_id_salt(id.with(("reference", row)))
+                .selected_text("")
+                .width(0.0)
+                .show_ui(ui, |ui| {
+                    for (y, label) in candidates.iter().filter(|(y, _)| !others.contains(y)) {
+                        let current = form.references[row].as_ref().is_some_and(|a| a.y == *y);
+                        if ui.selectable_label(current, label).clicked() {
+                            picked.push((row, aux_for(tree, *y)));
+                        }
+                    }
+                });
+            if ui
+                .button(tr!("analysis-pick-button"))
+                .on_hover_text(tr!("analysis-pick-button", "hint"))
+                .clicked()
+            {
+                request_pick(ui.ctx(), Some(row));
+            }
+            ui.add_enabled_ui(many, |ui| {
+                let response = icon_button(
+                    ui,
+                    Icon::Delete,
+                    IconRole::Danger,
+                    tr!("analysis-field-remove"),
+                );
+                if response.clicked() {
+                    remove = Some(row);
+                }
+            })
+            .response
+            .on_disabled_hover_text(tr!("analysis-combination-remove-disabled"));
+        });
+    }
+    for (row, aux) in picked {
+        if let Some(slot) = form.references.get_mut(row) {
+            *slot = Some(aux);
+        }
+    }
+    if let Some(row) = remove {
+        form.remove_reference_row(row);
+    }
+    let disabled = form.add_reference_disabled();
+    let add = rows.field(|ui| {
+        ui.add_enabled(
+            disabled.is_none(),
+            egui::Button::new(tr!("analysis-combination-add")),
+        )
+        .on_hover_text(tr!("analysis-combination-add", "hint"))
+        .on_disabled_hover_text(tr!(
+            "disabled-analysis-reference-limit",
+            max = i64::try_from(stokesforge_analysis::ops::MAX_REFERENCES).unwrap_or(i64::MAX)
+        ))
+        .clicked()
+    });
+    if add {
+        if let Some(row) = form.add_reference_row() {
+            rows.ui().data_mut(|d| d.insert_temp(focus_id, row));
+        }
+    }
+    if candidates.is_empty() {
+        rows.note_dimmed(tr!("analysis-field-no-candidate"));
+    }
+}
+
+/// The settings of a linear combination fit (#644): the references, the sign
+/// of the weights, the fitted range and, when a series has an error column,
+/// its weighting as the fit offers it. No background term: correct the
+/// baseline first.
+fn combination_form(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: &Tree) {
+    references_block(rows, id, form, tree);
+    let has_sigma = form.series.iter().any(|s| s.sigma.is_some());
+    let extent = x_extent(form, tree);
+    let c = &mut form.setup.combination;
+    rows.checkbox(
+        &mut c.non_negative,
+        tr!("analysis-combination-non-negative"),
+        Some(tr!("analysis-combination-non-negative", "hint")),
+    );
+    rows.row(tr!("analysis-field-range"), |ui| {
+        optional_range(ui, id.with("combination-range"), &mut c.range, extent);
+    });
+    if has_sigma {
+        rows.checkbox(
+            &mut c.weighted,
+            tr!("analysis-fit-weighted"),
+            Some(tr!("analysis-fit-weighted", "hint")),
+        );
     }
 }
 
@@ -487,6 +639,7 @@ fn family_block(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree
         OperationKind::Reconvolution => reconv_form(rows, id, form, tree),
         OperationKind::DirectDeconvolution => direct_form(rows, id, form),
         OperationKind::Smooth => smooth_form(rows, id, form),
+        OperationKind::Combination => combination_form(rows, id, form, tree),
     }
 }
 
@@ -624,12 +777,6 @@ fn integrate_form(
             ],
         )
     });
-    rows.checkbox(
-        &mut i.cumulative,
-        tr!("analysis-integrate-cumulative"),
-        None,
-    );
-    rows.checkbox(&mut i.normalize, tr!("analysis-integrate-normalize"), None);
 }
 
 /// The name of a model in the dropdown.
@@ -763,6 +910,7 @@ fn fit_form(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: &T
         &f.param_names(),
         &mut f.params,
         multi,
+        None,
     );
     rows.row(tr!("analysis-field-range"), |ui| {
         optional_range(ui, id.with("fit-range"), &mut f.range, extent);
@@ -774,7 +922,6 @@ fn fit_form(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: &T
             Some(tr!("analysis-fit-weighted", "hint")),
         );
     }
-    rows.checkbox(&mut f.residuals, tr!("analysis-fit-residuals"), None);
 }
 
 /// The table of the parameters of a fit: starting value, fixed, bounds and,
@@ -785,6 +932,9 @@ fn params_table(
     names: &[String],
     params: &mut [ParamSetting],
     shareable: bool,
+    // A row the table shows but does not let the user edit, with the reason
+    // (#645): its index and the tooltip.
+    locked: Option<(usize, String)>,
 ) {
     if names.is_empty() {
         return;
@@ -803,16 +953,26 @@ fn params_table(
             }
             ui.end_row();
             for (i, (name, p)) in names.iter().zip(params.iter_mut()).enumerate() {
-                ui.label(name);
-                optional_number(ui, id.with(("initial", i)), &mut p.initial);
-                ui.checkbox(&mut p.fixed, "");
-                optional_number(ui, id.with(("min", i)), &mut p.min);
-                optional_number(ui, id.with(("max", i)), &mut p.max);
-                if shareable {
-                    help_beside(ui, tr!("analysis-param-shared", "hint"), |ui| {
-                        ui.checkbox(&mut p.shared, "")
-                    });
-                }
+                let reason = locked.as_ref().filter(|(row, _)| *row == i).map(|l| &l.1);
+                ui.add_enabled_ui(reason.is_none(), |ui| {
+                    let label = ui.add(egui::Label::new(name).sense(egui::Sense::hover()));
+                    if let Some(reason) = reason {
+                        label.on_disabled_hover_text(reason);
+                    }
+                    let (_, start) =
+                        optional_number_response(ui, id.with(("initial", i)), &mut p.initial);
+                    if let Some(reason) = reason {
+                        start.on_disabled_hover_text(reason);
+                    }
+                    ui.checkbox(&mut p.fixed, "");
+                    optional_number(ui, id.with(("min", i)), &mut p.min);
+                    optional_number(ui, id.with(("max", i)), &mut p.max);
+                    if shareable {
+                        help_beside(ui, tr!("analysis-param-shared", "hint"), |ui| {
+                            ui.checkbox(&mut p.shared, "")
+                        });
+                    }
+                });
                 ui.end_row();
             }
         });
@@ -905,7 +1065,6 @@ fn peaks_form(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: 
     rows.row(tr!("analysis-field-range"), |ui| {
         optional_range(ui, id.with("peaks-range"), &mut p.range, extent);
     });
-    rows.checkbox(&mut p.residuals, tr!("analysis-fit-residuals"), None);
 }
 
 fn reconv_form(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: &Tree) {
@@ -924,18 +1083,50 @@ fn reconv_form(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree:
         ui.checkbox(&mut r.spec.fit_shift, tr!("analysis-reconv-fit-shift"));
     });
     r.resize_params();
+    rows.row(tr!("analysis-reconv-background"), |ui| {
+        let mut mode = r.spec.background;
+        choice(
+            ui,
+            id.with("reconv-background"),
+            &mut mode,
+            &[
+                ChoiceOption::new(ReconvBackground::None, tr!("analysis-reconv-bg-none")),
+                ChoiceOption::new(
+                    ReconvBackground::BeforeRise,
+                    tr!("analysis-reconv-bg-before-rise"),
+                ),
+                ChoiceOption::new(ReconvBackground::Fitted, tr!("analysis-reconv-bg-fitted")),
+            ],
+        );
+        if mode != r.spec.background {
+            r.set_background(mode);
+            // The rows below (Rise at, Result columns) change with the choice:
+            // lay them out again now, not at the next input.
+            ui.ctx().request_repaint();
+        }
+    });
+    if r.spec.background == ReconvBackground::BeforeRise {
+        rows.row(tr!("analysis-reconv-rise-limit"), |ui| {
+            help_beside(ui, tr!("analysis-reconv-rise-limit", "hint"), |ui| {
+                optional_number(ui, id.with("reconv-rise-limit"), &mut r.spec.rise_limit)
+            });
+        });
+    }
     let names = r.param_names();
+    let locked = r
+        .background_row_locked()
+        .then(|| (0, tr!("analysis-reconv-bkg-locked")));
     params_table(
         rows.ui(),
         id.with("reconv-params"),
         &names,
         &mut r.spec.params,
         false,
+        locked,
     );
     rows.row(tr!("analysis-field-range"), |ui| {
         optional_range(ui, id.with("reconv-window"), &mut r.spec.window, extent);
     });
-    rows.checkbox(&mut r.residuals, tr!("analysis-fit-residuals"), None);
 }
 
 fn direct_form(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm) {
@@ -1068,29 +1259,12 @@ fn output_block(
         rows.note(tr!("analysis-output-replace-hint"));
         return;
     }
-    // The columns this family can write besides the main one.
-    match form.kind {
-        OperationKind::Baseline => {
-            rows.checkbox(
-                &mut form.setup.baseline.baseline_column,
-                tr!("analysis-output-baseline-column"),
-                None,
-            );
-        }
-        OperationKind::Peaks => {
-            rows.checkbox(
-                &mut form.setup.peaks.peak_columns,
-                tr!("analysis-output-peak-columns"),
-                None,
-            );
-            rows.checkbox(
-                &mut form.setup.peaks.sum_column,
-                tr!("analysis-output-sum-column"),
-                None,
-            );
-        }
-        _ => {}
-    }
+    // A section gap after each group of rows (where, which columns), so the
+    // options below do not read as part of the Columns list (trial 631-1).
+    destination_block(rows, id, form, tree);
+    rows.ui().add_space(theme::SPACE_SECTION);
+    columns_list(rows, form);
+    rows.ui().add_space(theme::SPACE_SECTION);
     if form.editing.is_none() && !graphs.is_empty() {
         graph_target(rows, id, form, graphs);
     }
@@ -1108,6 +1282,102 @@ fn output_block(
     );
     if !form.auto_recalc && form.series.len() > stokesforge_analysis::ops::HEAVY_BATCH {
         rows.note_dimmed(tr!("analysis-output-heavy"));
+    }
+}
+
+/// The **Columns** row (#631): one checkbox per family of output column the
+/// method can write, one under the other in the fields column, labelled
+/// "Columns" like any form row. The main curve is ticked and greyed: it is
+/// always written.
+fn columns_list(rows: &mut Form<'_>, form: &mut AnalysisForm) {
+    let items = form.output_rows();
+    let mut changed = Vec::new();
+    rows.row(tr!("analysis-columns-title"), |ui| {
+        ui.vertical(|ui| {
+            for item in &items {
+                let mut on = item.checked;
+                if item.locked {
+                    ui.add_enabled(false, egui::Checkbox::new(&mut on, &item.label))
+                        .on_disabled_hover_text(tr!("analysis-columns-main-tip"));
+                    continue;
+                }
+                let tip = match item.id {
+                    OutputRowId::Peaks => Some(tr!("analysis-column-peaks", "hint")),
+                    OutputRowId::Exponentials => Some(tr!("analysis-column-exponentials", "hint")),
+                    OutputRowId::References => Some(tr!("analysis-column-references", "hint")),
+                    _ => None,
+                };
+                let response = ui.checkbox(&mut on, &item.label);
+                let response = match tip {
+                    Some(tip) => response.on_hover_text(tip),
+                    None => response,
+                };
+                if response.changed() {
+                    changed.push((item.id, on));
+                }
+            }
+        });
+    });
+    for (row, on) in changed {
+        form.set_output_row(row, on);
+    }
+}
+
+/// Where the new columns go (#631), in a "Write to" row: next to the source
+/// column, or into a new workbook, then a "Copy" row with one box per input
+/// column to copy next to the result (the X is always copied). An existing
+/// calculation keeps its destination, which is shown greyed.
+fn destination_block(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree: &Tree) {
+    let disabled = form.new_workbook_disabled();
+    if let Some(calc) = form.editing.and_then(|e| tree.calculation(e)) {
+        form.new_workbook = tree.calculation_destination(calc).is_some();
+    } else if disabled.is_some() {
+        form.new_workbook = false;
+    }
+    let after_disabled = form.editing.and(disabled.clone());
+    rows.row(tr!("analysis-output-destination"), |ui| {
+        choice(
+            ui,
+            id.with("destination"),
+            &mut form.new_workbook,
+            &[
+                ChoiceOption::new(false, tr!("analysis-output-after-source"))
+                    .disabled(after_disabled),
+                ChoiceOption::new(true, tr!("analysis-output-new-workbook")).disabled(disabled),
+            ],
+        )
+    });
+    if !form.wants_new_workbook() {
+        return;
+    }
+    rows.note(tr!("analysis-output-workbook-hint"));
+    let candidates = form.input_candidates();
+    if candidates.is_empty() {
+        return;
+    }
+    let mut toggled = Vec::new();
+    rows.row(tr!("analysis-output-copy"), |ui| {
+        ui.vertical(|ui| {
+            for (column, kind) in candidates {
+                let name = column_label(tree, column);
+                let label = match kind {
+                    InputKind::Source => tr!("analysis-output-copy-source", column = name),
+                    InputKind::Error => tr!("analysis-output-copy-error", column = name),
+                    InputKind::Reference => tr!("analysis-output-copy-reference", column = name),
+                };
+                let mut on = form.copy_inputs.contains(&column);
+                if ui.checkbox(&mut on, label).changed() {
+                    toggled.push((column, on));
+                }
+            }
+        });
+    });
+    for (column, on) in toggled {
+        if on {
+            form.copy_inputs.insert(column);
+        } else {
+            form.copy_inputs.remove(&column);
+        }
     }
 }
 

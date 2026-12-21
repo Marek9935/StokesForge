@@ -11,6 +11,7 @@
 //! [`OutColumn::key`]): the application turns them into translated labels.
 
 use crate::baseline::{self, Baseline, BaselineMethod, BaselineOp};
+use crate::combination::{self, CombinationSpec};
 use crate::correct::{self, CorrectOp};
 use crate::deconv::{self, DirectMethod, ReconvSpec};
 use crate::error::AnalysisError;
@@ -89,6 +90,15 @@ pub enum Operation {
     Smooth {
         spec: SmoothSpec,
     },
+    /// Fit as a weighted sum of 1 to [`MAX_REFERENCES`] reference columns
+    /// (#644), no offset term. The references are not part of the operation:
+    /// the calculation carries them and `run` receives them.
+    Combination {
+        /// Every weight held ≥ 0.
+        non_negative: bool,
+        range: Option<(f64, f64)>,
+        residuals: bool,
+    },
 }
 
 /// The family of an operation, without its settings: the history label, the
@@ -104,10 +114,11 @@ pub enum OperationKind {
     Reconvolution,
     DirectDeconvolution,
     Smooth,
+    Combination,
 }
 
 impl OperationKind {
-    pub const ALL: [OperationKind; 8] = [
+    pub const ALL: [OperationKind; 9] = [
         OperationKind::Baseline,
         OperationKind::Correct,
         OperationKind::Integrate,
@@ -116,6 +127,7 @@ impl OperationKind {
         OperationKind::Reconvolution,
         OperationKind::DirectDeconvolution,
         OperationKind::Smooth,
+        OperationKind::Combination,
     ];
 
     /// Stable key (that of `Tree` and of the scripts).
@@ -129,6 +141,7 @@ impl OperationKind {
             OperationKind::Reconvolution => "reconvolution",
             OperationKind::DirectDeconvolution => "direct_deconvolution",
             OperationKind::Smooth => "smooth",
+            OperationKind::Combination => "combination",
         }
     }
 
@@ -152,6 +165,7 @@ impl Operation {
             Operation::Reconvolution { .. } => OperationKind::Reconvolution,
             Operation::DirectDeconvolution { .. } => OperationKind::DirectDeconvolution,
             Operation::Smooth { .. } => OperationKind::Smooth,
+            Operation::Combination { .. } => OperationKind::Combination,
         }
     }
 
@@ -163,6 +177,11 @@ impl Operation {
             self.kind(),
             OperationKind::Reconvolution | OperationKind::DirectDeconvolution
         ) && series_count <= HEAVY_BATCH
+    }
+
+    /// This operation reads reference columns (1 to [`MAX_REFERENCES`]).
+    pub fn needs_references(&self) -> bool {
+        matches!(self, Operation::Combination { .. })
     }
 
     /// This operation reads an auxiliary column.
@@ -180,10 +199,11 @@ impl Operation {
 #[derive(Debug, Clone, PartialEq)]
 pub struct OutColumn {
     /// Stable key: `corrected`, `baseline`, `fit`, `residuals`, `cumulative`,
-    /// `normalized`, `peak` (+ `index`), `peaks_sum`, `background`,
-    /// `deconvolved`.
+    /// `normalized`, `peak` (+ `index`), `peaks_sum`, `background` (peaks and
+    /// reconvolution), `component` (+ `index`, one exponential of a
+    /// reconvolution, #631), `deconvolved`, `smoothed`.
     pub key: &'static str,
-    /// Rank of the peak for `peak` (from 1).
+    /// Rank of the peak for `peak`, of the exponential for `component` (from 1).
     pub index: Option<usize>,
     pub data: Vec<f64>,
 }
@@ -233,6 +253,9 @@ pub enum Warning {
     /// The unweighted reduced χ² (it grows with the square of Y) overflowed
     /// once scaled back: the statistic is left empty (#588).
     ReducedChi2TooLarge,
+    /// Reconvolution with the background read before the rise: no point of the
+    /// signal lies before the rise, the background was set to 0 (#645).
+    NoPointBeforeRise,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -436,6 +459,9 @@ fn deconv_warnings(w: deconv::DeconvWarnings) -> Vec<Warning> {
     if w.negative_clipped > 0 {
         out.push(Warning::NegativeClipped(w.negative_clipped));
     }
+    if w.no_point_before_rise {
+        out.push(Warning::NoPointBeforeRise);
+    }
     out
 }
 
@@ -465,6 +491,8 @@ pub const MAX_ITERATIONS: usize = 5000;
 pub const MAX_PEAKS: usize = 100;
 /// Maximum number of components of a reconvolution (the minimum is 1).
 pub const MAX_COMPONENTS: usize = 4;
+/// Maximum number of reference spectra of a weighted-sum fit (#644).
+pub const MAX_REFERENCES: usize = 8;
 
 /// What an operation lacks to be launched, **without consulting the
 /// data**: a piece of data, never a sentence (the interface turns it into a sentence
@@ -546,7 +574,8 @@ impl Operation {
             | Operation::Peaks { .. }
             | Operation::Reconvolution { .. }
             | Operation::DirectDeconvolution { .. }
-            | Operation::Smooth { .. } => Readiness::Ready,
+            | Operation::Smooth { .. }
+            | Operation::Combination { .. } => Readiness::Ready,
         }
     }
 
@@ -569,9 +598,21 @@ impl Operation {
                 *range = None;
             }
             Operation::Reconvolution { spec, .. } => {
-                spec.params = vec![ParamSetting::default(); spec.params.len()];
+                // New default (#645: background fixed at 0), same length.
+                let len = spec.params.len();
+                spec.params = if spec.background == deconv::ReconvBackground::Fitted {
+                    vec![ParamSetting::default(); len]
+                } else {
+                    // The row of `bkg` is greyed out then: its start at 0 is harmless.
+                    let mut p = ReconvSpec::default_params(spec.components);
+                    p.resize(len, ParamSetting::default());
+                    p
+                };
                 spec.window = None;
+                // The hand limit is a position; the mode is a method setting.
+                spec.rise_limit = None;
             }
+            Operation::Combination { range, .. } => *range = None,
             Operation::Baseline { .. }
             | Operation::Correct { .. }
             | Operation::DirectDeconvolution { .. }
@@ -594,7 +635,11 @@ impl Operation {
                 method: BaselineMethod::Zones { degree, .. },
                 ..
             } if *degree > MAX_DEGREE => bad("degree"),
-            Operation::Fit { range, .. } if range.is_some_and(|r| !is_posed(r)) => bad("range"),
+            Operation::Fit { range, .. } | Operation::Combination { range, .. }
+                if range.is_some_and(|r| !is_posed(r)) =>
+            {
+                bad("range")
+            }
             Operation::Fit { spec, .. } => match spec.model {
                 Model::Polynomial { degree } if !(1..=MAX_DEGREE).contains(&degree) => {
                     bad("degree")
@@ -650,6 +695,11 @@ impl Operation {
             Operation::Reconvolution { spec, .. } if !spec.shift_initial.is_finite() => {
                 bad("shift_initial")
             }
+            Operation::Reconvolution { spec, .. }
+                if spec.rise_limit.is_some_and(|l| !l.is_finite()) =>
+            {
+                bad("rise_limit")
+            }
             Operation::Reconvolution { spec, .. } if spec.window.is_some_and(|w| !is_posed(w)) => {
                 bad("window")
             }
@@ -680,6 +730,7 @@ pub fn run(
     op: &Operation,
     inputs: &[SeriesInput],
     aux: Option<&AuxInput>,
+    references: &[AuxInput],
 ) -> Result<Vec<Outcome>, AnalysisError> {
     op.validate()?;
     if inputs.is_empty() {
@@ -755,6 +806,14 @@ pub fn run(
                 for (i, name) in r.names.iter().enumerate() {
                     o.value(format!("param.{name}"), None, r.values[i], r.errors[i]);
                 }
+                if spec.background == deconv::ReconvBackground::BeforeRise {
+                    o.value(
+                        "count.background_points",
+                        None,
+                        r.background_points as f64,
+                        None,
+                    );
+                }
                 o.value("stat.tau_amplitude", None, r.tau_amplitude_weighted, None);
                 o.value("stat.tau_intensity", None, r.tau_intensity_weighted, None);
                 o.stats(r.points, r.r_squared, r.reduced_chi2, r.dof);
@@ -765,6 +824,14 @@ pub fn run(
                 // at the rows whose Y is empty.
                 let by_x = |x: f64| interpolate(&r.x, &r.fitted, x).unwrap_or(f64::NAN);
                 let fitted = a.eval_all(by_x);
+                // One column per exponential, then the background (#631): in the
+                // order of the peaks, the model is background + their sum.
+                for (i, c) in r.components.iter().enumerate() {
+                    let at = |x: f64| interpolate(&r.x, c, x).unwrap_or(f64::NAN);
+                    o.column("component", Some(i + 1), a.eval_all(at));
+                }
+                let bkg_at = |x: f64| interpolate(&r.x, &r.background, x).unwrap_or(f64::NAN);
+                o.column("background", None, a.eval_all(bkg_at));
                 if *residuals {
                     let y = a.y_rows(input);
                     o.column(
@@ -786,6 +853,19 @@ pub fn run(
                     o.warnings.push(Warning::SignalStepNotUniform);
                 }
             }
+            Operation::Combination {
+                non_negative,
+                range,
+                residuals,
+            } => run_combination(
+                &mut o,
+                a,
+                input,
+                references,
+                *non_negative,
+                *range,
+                *residuals,
+            )?,
             Operation::DirectDeconvolution { method, shift } => {
                 let irf = aux_series(aux).map_err(|_| AnalysisError::EmptyResponse)?;
                 let r = deconv::deconvolve(&a.series, &irf, *shift, *method)?;
@@ -801,6 +881,58 @@ pub fn run(
         out.push(o);
     }
     Ok(out)
+}
+
+/// Fit as a weighted sum of references (#644). A row whose σ is empty, zero
+/// or negative is left out and counted, as in a fit (#205).
+fn run_combination(
+    o: &mut Outcome,
+    a: &Aligned,
+    input: &SeriesInput,
+    references: &[AuxInput],
+    non_negative: bool,
+    range: Option<(f64, f64)>,
+    residuals: bool,
+) -> Result<(), AnalysisError> {
+    let mut data = input.clone();
+    data.x = a.x_all.clone();
+    if let Some(sigma) = &mut data.sigma {
+        sigma.resize(a.len, f64::NAN);
+        for s in sigma.iter_mut() {
+            if !(s.is_finite() && *s > 0.0) {
+                *s = f64::NAN;
+            }
+        }
+    }
+    let spec = CombinationSpec {
+        non_negative,
+        range,
+    };
+    let r = combination::combine(&data, references, &spec)?;
+    for (i, w) in r.weights.iter().enumerate() {
+        o.value(format!("param.w{}", i + 1), None, w.value, w.error);
+    }
+    let reduced = if r.dof > 0 {
+        r.chi2 / r.dof as f64
+    } else {
+        f64::NAN
+    };
+    o.stats(r.points, r.r_squared, reduced, r.dof);
+    o.value(
+        "count.out_of_reference",
+        None,
+        r.out_of_reference as f64,
+        None,
+    );
+    o.warnings.extend(r.warnings);
+    for (i, c) in r.components.into_iter().enumerate() {
+        o.column("reference", Some(i + 1), c);
+    }
+    if residuals {
+        o.column("residuals", None, r.residuals);
+    }
+    o.column("fit", None, r.fitted);
+    Ok(())
 }
 
 fn run_baseline(

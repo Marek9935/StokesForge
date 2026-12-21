@@ -31,10 +31,12 @@ fn rank(name: &OutputName) -> usize {
         OutputName::Deconvolved { .. } => 10,
         OutputName::Source { .. } => 11,
         OutputName::Smoothed { .. } => 12,
+        OutputName::Component { .. } => 13,
+        OutputName::Reference { .. } => 14,
     }
 }
 
-const VARIANTS: usize = 13;
+const VARIANTS: usize = 15;
 
 fn all_names() -> Vec<OutputName> {
     let text = |s: &str| s.to_string();
@@ -58,6 +60,18 @@ fn all_names() -> Vec<OutputName> {
         names.push(OutputName::Residuals { name: text(name) });
         for index in [1, 2, 12] {
             names.push(OutputName::Peak {
+                index,
+                column: text(column),
+            });
+        }
+        for index in [1, 8] {
+            names.push(OutputName::Reference {
+                index,
+                column: text(column),
+            });
+        }
+        for index in [1, 3] {
+            names.push(OutputName::Component {
                 index,
                 column: text(column),
             });
@@ -134,5 +148,25 @@ fn french_translates_the_same_name() {
     assert_ne!(
         output_name_text_in(&french, &name),
         output_name_text_in(&english, &name)
+    );
+}
+
+/// The weighted references of a linear combination (#644): the number comes
+/// first, as for the peaks.
+#[test]
+fn a_weighted_reference_is_named_by_its_rank_in_both_languages() {
+    let name = OutputName::Reference {
+        index: 2,
+        column: "B".to_string(),
+    };
+    assert_eq!(name.english(), "Reference 2 of B");
+    assert_eq!(
+        output_name_text_in(&build_loader(Language::English), &name),
+        "Reference 2 of B"
+    );
+    assert_eq!(
+        output_name_text_in(&build_loader(Language::French), &name),
+        // lang: fr
+        "Référence 2 de B"
     );
 }

@@ -34,6 +34,10 @@ pub(crate) struct CalculationRecord {
     pub(crate) series: Vec<SeriesRefRecord>,
     #[serde(default)]
     pub(crate) aux: Option<AuxRefRecord>,
+    /// The reference columns of a linear combination (#644). Absent from
+    /// every other calculation and from an older file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) references: Vec<AuxRefRecord>,
     #[serde(default)]
     pub(crate) outputs: Vec<OutputRefRecord>,
     #[serde(default)]
@@ -198,6 +202,10 @@ fn warning_to_record(w: &Warning) -> WarningRecord {
             kind: "reduced_chi2_too_large".into(),
             count: 0,
         },
+        Warning::NoPointBeforeRise => WarningRecord {
+            kind: "no_point_before_rise".into(),
+            count: 0,
+        },
     }
 }
 
@@ -214,6 +222,7 @@ fn record_to_warning(r: &WarningRecord) -> Option<Warning> {
         "shifted_x" => Some(Warning::ShiftedX),
         "signal_rescaled" => Some(Warning::SignalRescaled),
         "reduced_chi2_too_large" => Some(Warning::ReducedChi2TooLarge),
+        "no_point_before_rise" => Some(Warning::NoPointBeforeRise),
         _ => None,
     }
 }
@@ -258,6 +267,14 @@ fn map_to_records(
                 x: a.x.map(NodeId::raw),
                 y: a.y.raw(),
             }),
+            references: calc
+                .references
+                .iter()
+                .map(|a| AuxRefRecord {
+                    x: a.x.map(NodeId::raw),
+                    y: a.y.raw(),
+                })
+                .collect(),
             outputs: calc
                 .outputs
                 .iter()
@@ -337,6 +354,7 @@ pub(crate) fn corrections_to_records(tree: &ModelTree) -> Vec<CorrectionTraceRec
                     operation: trace.operation.clone(),
                     series: trace.series.clone(),
                     aux: trace.aux.clone(),
+                    references: Vec::new(),
                     outputs: Vec::new(),
                     results: trace.results.clone(),
                     auto_recalc: false,
@@ -404,6 +422,7 @@ pub(crate) fn records_to_corrections(
         operation: r.operation.clone(),
         series: r.series.clone(),
         aux: r.aux.clone(),
+        references: Vec::new(),
         outputs: Vec::new(),
         results: r.results.clone(),
         keep_results: true,
@@ -497,6 +516,11 @@ pub(crate) fn records_to_calculations_with_digests(
                     .flat_map(|s| std::iter::once(s.y).chain(s.x).chain(s.sigma)),
             )
             .chain(r.aux.iter().flat_map(|a| std::iter::once(a.y).chain(a.x)))
+            .chain(
+                r.references
+                    .iter()
+                    .flat_map(|a| std::iter::once(a.y).chain(a.x)),
+            )
             .chain(r.outputs.iter().filter_map(|o| o.column));
         if !all_ids.all(|i| i <= max_id) {
             discarded.push(discarded_calculation(&r));
@@ -530,6 +554,14 @@ pub(crate) fn records_to_calculations_with_digests(
                 x: a.x.map(node),
                 y: node(a.y),
             }),
+            references: r
+                .references
+                .iter()
+                .map(|a| AuxRef {
+                    x: a.x.map(node),
+                    y: node(a.y),
+                })
+                .collect(),
             outputs: r
                 .outputs
                 .iter()
@@ -683,6 +715,7 @@ mod tests {
                 sigma: None,
             }],
             aux: None,
+            references: vec![],
             outputs: vec![],
             results: vec![],
             keep_results: false,
@@ -777,6 +810,86 @@ mod tests {
             vec![1001, 51, 53, 54, 55, 56],
             "in the order of the records"
         );
+    }
+
+    fn combination_operation() -> Value {
+        tree_to_value(
+            &Operation::Combination {
+                non_negative: false,
+                range: None,
+                residuals: false,
+            }
+            .to_tree(),
+        )
+    }
+
+    #[test]
+    fn a_reference_out_of_bounds_discards_the_combination() {
+        let with_references = |id: u64, refs: Vec<AuxRefRecord>| {
+            let mut r = record(combination_operation(), 7);
+            r.id = id;
+            r.references = refs;
+            r
+        };
+        let sound = vec![
+            AuxRefRecord { x: None, y: 8 },
+            AuxRefRecord { x: Some(9), y: 10 },
+        ];
+        let y_out = vec![
+            AuxRefRecord { x: None, y: 8 },
+            AuxRefRecord { x: None, y: 1001 },
+        ];
+        let x_out = vec![AuxRefRecord {
+            x: Some(1001),
+            y: 8,
+        }];
+        let (kept, discarded) = records_to_calculations(
+            vec![
+                with_references(60, sound),
+                with_references(61, y_out),
+                with_references(62, x_out),
+            ],
+            1000,
+        );
+        assert_eq!(kept.keys().map(|k| k.raw()).collect::<Vec<_>>(), vec![60]);
+        assert_eq!(
+            discarded.iter().map(|d| d.id).collect::<Vec<_>>(),
+            vec![61, 62]
+        );
+        assert_eq!(kept[&NodeId::from_raw(60)].references.len(), 2);
+    }
+
+    #[test]
+    fn a_combination_without_references_or_a_fit_with_some_is_discarded() {
+        let mut none = record(combination_operation(), 7);
+        none.id = 70;
+        let mut on_correct = record(good_operation(), 7);
+        on_correct.id = 71;
+        on_correct.references = vec![AuxRefRecord { x: None, y: 8 }];
+        let (kept, discarded) = records_to_calculations(vec![none, on_correct], 1000);
+        assert!(kept.is_empty());
+        assert_eq!(
+            discarded.iter().map(|d| d.id).collect::<Vec<_>>(),
+            vec![70, 71]
+        );
+    }
+
+    /// Additive field: an empty list is not written (the bytes of every other
+    /// calculation do not move), and a record without it reads an empty list.
+    #[test]
+    fn the_references_field_is_written_only_when_there_are_some() {
+        let plain = record(good_operation(), 7);
+        let bytes = rmp_serde::to_vec_named(&plain).unwrap();
+        let needle = b"references";
+        assert!(!bytes.windows(needle.len()).any(|w| w == needle));
+        let back: CalculationRecord = rmp_serde::from_slice(&bytes).unwrap();
+        assert!(back.references.is_empty());
+        let mut with = plain;
+        with.references = vec![AuxRefRecord { x: None, y: 8 }];
+        let bytes = rmp_serde::to_vec_named(&with).unwrap();
+        assert!(bytes.windows(needle.len()).any(|w| w == needle));
+        let back: CalculationRecord = rmp_serde::from_slice(&bytes).unwrap();
+        assert_eq!(back.references, with.references);
     }
 
     #[test]
@@ -962,6 +1075,7 @@ mod tests {
             Warning::ShiftedX => 8,
             Warning::SignalRescaled => 9,
             Warning::ReducedChi2TooLarge => 10,
+            Warning::NoPointBeforeRise => 11,
         }
     }
 
@@ -974,6 +1088,7 @@ mod tests {
             Warning::ShiftedX,
             Warning::SignalRescaled,
             Warning::ReducedChi2TooLarge,
+            Warning::NoPointBeforeRise,
         ];
         for n in [0, 1, 2, 3, 17, u32::MAX as usize, usize::MAX] {
             all.push(Warning::NegativeClipped(n));
@@ -988,7 +1103,7 @@ mod tests {
     fn every_warning_round_trips_through_the_records() {
         let all = all_warnings();
         let ranks: std::collections::BTreeSet<usize> = all.iter().map(rank).collect();
-        assert_eq!(ranks.len(), 11, "all the variants are exercised");
+        assert_eq!(ranks.len(), 12, "all the variants are exercised");
         for w in &all {
             assert_eq!(record_to_warning(&warning_to_record(w)).as_ref(), Some(w));
         }
@@ -1009,6 +1124,7 @@ mod tests {
             (Warning::ShiftedX, "shifted_x", 0),
             (Warning::SignalRescaled, "signal_rescaled", 0),
             (Warning::ReducedChi2TooLarge, "reduced_chi2_too_large", 0),
+            (Warning::NoPointBeforeRise, "no_point_before_rise", 0),
         ];
         for (w, kind, count) in expected {
             let r = warning_to_record(&w);

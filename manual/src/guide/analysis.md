@@ -25,7 +25,7 @@ The **Analysis** menu groups the methods in four categories.
 |---|---|
 | **Data Manipulation** | **Constant…**, **Linear…**, **Polynomial…**, **Anchor Points…** (baselines), **Reference Correction…**, **Adjacent Averaging…**, **Savitzky-Golay…**, **Rolling Median…** |
 | **Fitting** | **Linear…**, **Polynomial…**, **Exponential…**, **Exponential with Plateau…**, **Two Exponentials…**, **Logarithm…**, **Power…**, **Gaussian…**, **Lorentzian…**, **Custom Model…** |
-| **Peaks and Deconvolution** | **Decompose Peaks…**, **Reconvolution…**, **Direct Deconvolution…** |
+| **Peaks and Deconvolution** | **Decompose Peaks…**, **Reconvolution…**, **Direct Deconvolution…**, **Linear Combination Fit…** |
 | **Integrate…** | Opens the Integrate window directly. |
 
 Below these, **Recalculate Out of Date** refreshes every analysis whose data changed. It is grayed out when everything is up to date.
@@ -48,7 +48,7 @@ The preview updates as you change a setting. Long computations run in the backgr
 
 The **Input** block shows the curve being analysed. When you selected several columns or curves, the window works on a batch. The arrows <img class="icon" src="../images/icons/caret-left.neutral.svg" alt=""> **Previous series** and <img class="icon" src="../images/icons/caret-right.neutral.svg" alt=""> **Next series** move through the batch, and the text **Series 2 of 5** shows where you are. The settings apply to all series of the batch. The preview shows one series at a time.
 
-When the window belongs to a category with several methods, the block **Analysis type** lets you switch between them: **Correction**, **Reference** and **Smoothing** for Data Manipulation, or **Peak Decomposition**, **Reconvolution** and **Direct Deconvolution** for Peaks and Deconvolution. The settings of each method are kept when you switch.
+When the window belongs to a category with several methods, the block **Analysis type** lets you switch between them: **Correction**, **Reference** and **Smoothing** for Data Manipulation, or **Peak Decomposition**, **Reconvolution**, **Direct Deconvolution** and **Linear Combination Fit** for Peaks and Deconvolution. The settings of each method are kept when you switch.
 
 ### Working in the preview
 
@@ -113,6 +113,9 @@ A value keeps at most 6 significant digits, and its uncertainty is rounded to th
 | Setting | Effect |
 |---|---|
 | **New column** / **Replace original data** | Corrections and smoothing only. See [Replacing the original data](#replacing-the-original-data). |
+| **Write to**: **Next to the source column** / **New workbook** | Where the new columns go: right after the source Y (default), or into a new workbook. See [Where the results go](#where-the-results-go). Not offered with **Replace original data**, for a calculation that writes no column, nor when editing a calculation. |
+| **Copy** | With **New workbook** only: one checkbox per input column (the source Y, its error column, the instrument response with its X) to copy next to the result. The copies follow their source. |
+| **Result columns** | Which columns the method writes, one checkbox per kind of column. See [Choosing the columns](#choosing-the-columns). Not shown with **Replace original data**. |
 | **Add to graph** | Plots the new columns on the graph that shows the curve, in the same undo step. Only shown when a graph plots the curve. If several graphs plot it, a list lets you choose. |
 | **Recalculate automatically** | Recalculates the columns whenever the source data change. When off, the columns are marked out of date instead. |
 | **Warn when R² is low** | Opens a dialog after the calculation when the R² of a fit is below 0.6. |
@@ -123,7 +126,7 @@ When **Recalculate automatically** is off and a script deletes a row (`pyst.dele
 
 ### Where the results go
 
-Result columns are inserted in the same sheet, right after the Y column they come from. Their names follow a fixed pattern, with the long name of the source column when it has one.
+Result columns are inserted in the same sheet, right after the Y column they come from, unless you choose **New workbook** in the Output block (see below). Their names follow a fixed pattern, with the long name of the source column when it has one.
 
 | Method | Columns written |
 |---|---|
@@ -133,8 +136,19 @@ Result columns are inserted in the same sheet, right after the Y column they com
 | Integration | Optionally `Cumulative integral of <column>` and `Normalized integral of <column>` |
 | Fit | `<name> (fit)`; optionally `<name> (resid.)` |
 | Peak decomposition | `<name> (fit)`; optionally residuals, `Peak N of <column>`, `Background of <column>` and `Sum of peaks of <column>` |
-| Reconvolution | `<name> (fit)`; optionally residuals |
+| Reconvolution | `<name> (fit)`; optionally residuals, `Exponential N of <column>` (one per exponential) and `Background of <column>` |
 | Direct deconvolution | `<name> (deconvolved)` |
+| Linear combination fit | `<name> (fit)`; optionally residuals and `Reference N of <column>` (one per reference, multiplied by its weight) |
+
+#### Choosing the columns
+
+The **Result columns** list of the Output block has one row per kind of column the method can write, each with a checkbox: **Fit**, **Residuals**, **Peaks** (one column per peak), **Exponentials** (one column per exponential), **Background**, **Sum of peaks**, **Baseline**, **Cumulative integral** and **Normalized integral**. It is the same list for both destinations, next to the source column or in a new workbook, and it is the only place where these choices are made. The main curve of a method (the fit, the corrected curve, the smoothed curve, the deconvolved curve) is always written: its row is ticked and greyed. Editing a calculation shows the columns it writes; unticking a row removes its columns, ticking one adds them after the existing ones. A recalculation never adds a column.
+
+#### Writing into a new workbook
+
+With **New workbook**, the result columns go into a new workbook of one sheet, created in the folder of the source workbook and named `<source workbook> – <method>` (made unique). The X column of the series is always written first. Under the choice, one checkbox per input column, unticked by default, adds a copy of it next to the result: **Copy** the source Y, **Copy (errors)** its ± column, and, for a reconvolution, a direct deconvolution or a reference correction, **Copy with its X** the instrument response or the reference, with its own X column, as measured. A calculation on several series writes one sheet: the X columns first (a single one when the series share it), then for each series its ticked copies followed by its result columns, and last the instrument response or the reference with its own X.
+
+The result columns stay linked to the calculation exactly as after the source Y: **Recalculate**, **Edit Calculation…**, the Results and **Delete** work as before, and the columns stay read-only. The copies are read-only too: they read their source column, so they follow it when the data change. **Add to graph** plots the result against the X of the new workbook. The whole is one undo step. **Edit Calculation…** cannot change the destination; a column you tick later (the residuals, for example) is added after the existing ones in the new workbook.
 
 The columns carry the unit of the source column. They are read-only, because the analysis owns them. To type in one, first detach it (see [Editing, recalculating and undoing](#editing-recalculating-and-undoing)).
 
@@ -156,7 +170,7 @@ The window title of this family is **Correction**. Choose the shape of the backg
 
 Outside the first and last anchor, the curve is extended. Two anchors must not share the same X value. The polynomial needs enough points in the zones for its degree; if not, the window tells you to widen the zones or lower the degree.
 
-Check **Write the baseline** to also write the baseline itself in a column. This helps to check the correction on a graph.
+Tick **Baseline** in the **Result columns** list of the Output block to also write the baseline itself in a column. This helps to check the correction on a graph.
 
 ### Reference correction
 
@@ -173,13 +187,15 @@ The analysis keeps its own copy of the reference values, shown as `copy of <name
 
 ### Picking a column in a workbook
 
-**Pick in Workbook**, beside the **Reference column** field (and the **Instrument response** field of Reconvolution and Direct Deconvolution), hides the analysis window so you can browse the project and choose the column by clicking it.
+**Pick in Workbook**, beside the **Reference column** field (and the **Instrument response** field of Reconvolution and Direct Deconvolution, and each **Reference** row of the Linear Combination Fit), hides the analysis window so you can browse the project and choose the column by clicking it.
 
 - A violet frame appears around the main window and around every detached window. A small hint in the bottom right corner of the main window says what to pick.
 - Browse as usual: double-click a workbook in the Project Manager to open it, switch window or sheet tabs, scroll, move or resize windows. Windows can be docked or detached.
 - Click a column, its letter, a header row or a cell: the whole column is highlighted in violet, like a selected column, and its name appears in the hint. Press **Use This Column** to confirm. A **double-click** anywhere in the column picks it at once.
 - A column that cannot be used does nothing when clicked. Hover over it to read the reason.
-- Press **Esc** (in any window) to cancel. The analysis window comes back unchanged.
+- For the references of a **Linear Combination Fit**, <kbd>Ctrl</kbd>+click (<kbd>Cmd</kbd>+click on macOS) adds a column to your selection, or removes it if it is already selected, in any workbook, so you can take columns from several workbooks. A plain click selects that column alone. Press **Use These Columns** to confirm.
+- For the references of a **Linear Combination Fit**, you can also take a range of columns: <kbd>Shift</kbd>+click from a column you clicked to another one in the same sheet, or drag across the column letters. The columns of the range are highlighted and the hint says how many; press **Use These Columns** to confirm. The first column fills the row you started from and the others are added as new rows, in the order you selected them (column order for a range); a column that cannot be used is left out.
+- Press **Esc** (in any window) to cancel. The analysis window comes back unchanged; nothing is added.
 - While you pick, nothing can be edited: typing, undo, drops, menus that change the project and deleting are refused, and the frame flashes. You can close windows with their cross, as usual. The **Detach** and **Reattach** buttons of the windows are greyed out until the pick ends.
 
 When you confirm or cancel, the windows stay exactly as you left them (opened, closed, moved or maximized), and each workbook keeps the sheet it shows. Only the analysis window comes back.
@@ -233,8 +249,8 @@ Settings:
 
 - **Range**: use **Add Range** or drag across the preview to add an X range. Each range has two bounds, separated by **to**, and a <img class="icon" src="../images/icons/trash.danger.svg" alt=""> **Remove** button. Leave a bound empty to take the end of the data. Without any range, the whole curve is integrated. A range that holds no point is refused.
 - **Area down to zero** or **Area above the line between the bounds**. The first integrates down to Y = 0. The second subtracts the straight line that joins the curve at the two bounds, which gives the area of a peak above its local baseline.
-- **Write the cumulative integral**: writes a column with the running integral.
-- **Write the normalized integral**: writes the curve divided by the total area.
+
+In the **Result columns** list of the Output block, **Cumulative integral** writes a column with the running integral and **Normalized integral** writes the curve divided by the total area.
 
 The values shown are **Area 1**, **Area 1: from**, **Area 1: to** and so on for each range, then **Total area**. The edges of a range are interpolated on the curve.
 
@@ -290,7 +306,8 @@ You can use `+ - * / ^`, parentheses and these functions: `exp`, `ln`, `log` (ba
 
 - **Range**: fits only the X range you give. Leave both bounds empty to fit all the data.
 - **Weight by the error column**: shown when the series has an error column, for example the Y Error column to the right of its Y column (see [How columns become series](graphs.md#how-columns-become-series)). It is ticked when you open the fit on a series that has an error column; untick it to fit without weights. The error is used as the standard deviation of each point. A missing, zero or negative error makes the fit stop with a message; fix it or turn weighting off.
-- **Write the residuals**: writes the `data − fit` column.
+
+**Residuals**, in the **Result columns** list of the Output block, writes the `data − fit` column.
 
 ### Goodness of fit
 
@@ -323,7 +340,7 @@ To place peaks yourself, switch to the **Point** tool and click the preview. Eac
 
 The values are listed for each peak: **Peak 1: height**, **center**, **FWHM**, **area** and **area (%)**. For a Voigt peak, the Gaussian and Lorentzian widths are given too. The background appears as **Background: offset** and **Background: slope**. The fit statistics are the same as for a fit.
 
-The output block lets you add **Write one column per peak** (the peaks and the background) and **Write the sum of the peaks**. **Write the residuals** is in the method settings.
+The **Result columns** list of the Output block chooses what is written: **Peaks** (one column per peak), **Background** (when the decomposition has one), **Sum of peaks** and **Residuals**. The first three are ticked by default.
 
 <img src="../images/analysis-peaks.png" alt="The New analysis: Peaks and Deconvolution window on Graph1, with Peak Decomposition chosen: Gaussian peaks with a Constant background detected on the spectrum. The preview shows the two fitted peaks (centred near 520 and 610 nm), their sum and the Residuals; the list gives Peak 1 and Peak 2 with height, center, FWHM, area and area (%), the background offset, Points used, R², Reduced χ² and Degrees of freedom." width="1000">
 
@@ -335,9 +352,22 @@ The output block lets you add **Write one column per peak** (the peaks and the b
 2. In **Instrument response**, choose the column that holds the measured response, from the list of the workbook by typing its path (`[Book2]Sheet1!B`) when it sits in another workbook or folder, or with **Pick in Workbook** (see [Picking a column in a workbook](#picking-a-column-in-a-workbook)). A column that cannot be used is refused with the reason.
 3. Set the number of **Exponentials** (1 to 4).
 4. Set the **Response shift** and check **Fit the shift** if it should be fitted.
-5. Adjust the starting values in the table, then press **Create**.
+5. Choose the **Background** (see below).
+6. Adjust the starting values in the table, then press **Create**.
 
 The signal and the response must share the origin of the X axis. The response is normalised to a sum of 1 and resampled on the signal grid. The model is the sum `Σ Aᵢ e^(−t/τᵢ)` convolved with the response shifted by `shift`, plus the constant background `bkg`. The parameters are `bkg`, `A1`, `tau1`, `A2`, `tau2`, … and `shift`. You can fix them, bound them, or leave them to the automatic start, as in a fit.
+
+The **Background** choice says where `bkg` comes from. A lifetime decay normally has none, or only the dark counts of the detector, which are measured rather than fitted.
+
+| Background | `bkg` |
+|---|---|
+| **None** | fixed at 0 |
+| **Before the rise** (default) | fixed at the mean of the signal before the rise of the response, over the whole curve |
+| **Fitted** | fitted, or set by its row of the table |
+
+With **Before the rise**, the rise is the point where the response reaches 1% of its height, moved by the **Response shift**. Type an X value in **Rise at** to set it by hand; leave it empty for the automatic one. The zone read is shaded in blue on the preview, and the results give the **Points read for the background**. If no point of the signal lies before the rise, the background is 0 and a warning says so. The **bkg** row of the table can be edited only with **Fitted**; leaving **Fitted** keeps what you typed there. With **None**, the **Background** column is not offered.
+
+By default the output is the fit. In the **Result columns** list of the Output block, **Exponentials** also writes one column per exponential, `Aᵢ e^(−t/τᵢ)` convolved with the shifted response and named `Exponential N of <column>`, and **Background** writes the constant `bkg`. The background plus the exponentials add up to the fit. Both are unticked by default, and the preview draws them when they are ticked.
 
 Beyond the usual statistics, the window gives **τ (amplitude-weighted)** and **τ (intensity-weighted)**. If the response is cut off above 1% of its peak at the chosen shift, a warning tells you the lifetimes may be biased.
 
@@ -351,6 +381,20 @@ Beyond the usual statistics, the window gives **τ (amplitude-weighted)** and **
 | **Wiener** | **Noise ratio**. Leave it empty (`auto`) to estimate it from the spectrum of the signal. The value used is reported as **Noise ratio**. |
 
 Set the **Response shift** if the response and the signal are offset. The output is one column, `<name> (deconvolved)`. The method refuses a signal whose mean is not positive or whose X steps are too uneven.
+
+### Linear combination fit
+
+**Linear Combination Fit** fits a measured curve as a weighted sum of reference curves you measured separately, `w1·S1 + w2·S2 + …`, and finds the weights. It is used, for example, to say how much of each pure component a mixture spectrum holds.
+
+1. Choose **Analysis ▸ Peaks and Deconvolution ▸ Linear Combination Fit…**.
+2. Fill the **Reference 1** row with the column of the first reference: choose it in the list of the workbook, type its path (`[Book2]Sheet1!B`), or use **Pick in Workbook** (see [Picking a column in a workbook](#picking-a-column-in-a-workbook)). Press **+ Add Reference** for another row, which takes the focus; the <img class="icon" src="../images/icons/trash.danger.svg" alt=""> button removes a row. A fit takes 1 to 8 references (one reference fits a single scale factor); **+ Add Reference** is greyed out beyond 8. A row left empty is ignored when you press **Create**.
+3. Check **Non-negative weights** to keep every weight at 0 or above.
+4. Optionally set a **Range** to fit only an X range, and **Weight by the error column** when the series has one.
+5. Press **Create**.
+
+Every reference may have its own X values: it is interpolated on the X of the curve, and the points of the curve outside the range of a reference are left out and counted in **Points outside the reference**. The references are read live: editing one makes the calculation out of date. There is no background term: correct the baseline first. Two identical or proportional references cannot be told apart and are refused, nothing being written.
+
+The results list each weight with the column it belongs to, such as `w2 — Book1 › D`, with its uncertainty (a weight held at 0 by **Non-negative weights** has none), then **R²** and the usual statistics. The output is the fitted curve, `<name> (fit)`. The **Result columns** list also offers **Weighted references** (one column `Reference N of <column>` per reference, multiplied by its weight) and **Residuals**, both unticked by default.
 
 ## Analysing rows
 

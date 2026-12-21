@@ -631,6 +631,7 @@ history-macro-script = Exécuter le script
 history-macro-set-columns-type = Changer le type des colonnes
 history-macro-set-columns-role = Changer le rôle des colonnes
 history-macro-analysis-to-graph = Analyser et tracer
+history-macro-analysis-to-workbook = Analyser dans un nouveau classeur
 history-macro-remove-formula = Retirer la formule
 history-macro-delete-columns = Supprimer des colonnes
 history-macro-move-columns = Déplacer des colonnes
@@ -1794,6 +1795,8 @@ analysis-output-residuals = { $name } (résid.)
 analysis-output-peak = Pic { $index } de { $column }
 analysis-output-background = Fond de { $column }
 analysis-output-peaks-sum = Somme des pics de { $column }
+analysis-output-component = Exponentielle { $index } de { $column }
+analysis-output-reference = Référence { $index } de { $column }
 analysis-output-deconvolved = { $name } (déconvolué)
 
 ## Analysis — errors of a calculation (#181)
@@ -2030,8 +2033,6 @@ analysis-correct-subtract = Soustraire
 analysis-integrate-hint = Sans plage, toute la courbe est intégrée. Glissez sur l'aperçu pour ajouter des plages
 analysis-integrate-zero = Aire jusqu'à zéro
 analysis-integrate-line = Aire au-dessus de la droite entre les bornes
-analysis-integrate-cumulative = Écrire l'intégrale cumulée
-analysis-integrate-normalize = Écrire l'intégrale normalisée
 analysis-model-linear = Linéaire
 analysis-model-polynomial = Polynôme
 analysis-model-exponential = Exponentielle
@@ -2049,7 +2050,6 @@ analysis-fit-degree = Degré
 analysis-fit-custom-hint = Écrivez y en fonction de x ; tout autre nom devient un paramètre
 analysis-fit-weighted = Pondérer par la colonne d'erreur
     .hint = Utilise la colonne d'erreur de chaque série comme écart-type de ses points
-analysis-fit-residuals = Écrire les résidus
 analysis-param-initial = Départ
 analysis-param-fixed = Fixé
 analysis-param-min = Min
@@ -2074,14 +2074,18 @@ analysis-reconv-hint = Ajuste une somme d'exponentielles convoluées avec la ré
 analysis-reconv-components = Exponentielles
 analysis-reconv-shift = Décalage de la réponse
 analysis-reconv-fit-shift = Ajuster le décalage
+analysis-reconv-background = Fond
+analysis-reconv-bg-none = Aucun
+analysis-reconv-bg-before-rise = Avant la montée
+analysis-reconv-bg-fitted = Ajusté
+analysis-reconv-rise-limit = Montée à
+    .hint = Là où le signal commence à monter. Laissez vide pour la trouver à partir de la réponse : le point où elle atteint 1 % de sa hauteur, déplacé du décalage. Le fond est la moyenne du signal avant ce point.
+analysis-reconv-bkg-locked = Le choix du fond fixe cette valeur. Choisissez Ajusté pour la modifier.
 analysis-direct-hint = Retrouve le signal avant la réponse instrumentale, sans modèle
 analysis-direct-richardson-lucy = Richardson-Lucy
 analysis-direct-wiener = Wiener
 analysis-direct-iterations = Itérations
 analysis-direct-noise = Rapport de bruit
-analysis-output-baseline-column = Écrire la ligne de base
-analysis-output-peak-columns = Écrire une colonne par pic
-analysis-output-sum-column = Écrire la somme des pics
 analysis-output-to-graph = Ajouter au graphique
     .hint = Trace les nouvelles colonnes sur le graphique qui montre cette courbe, dans la même étape d'annulation
 analysis-output-auto = Recalculer automatiquement
@@ -2105,6 +2109,7 @@ analysis-warning-bridged-reference-gap = { $count } point(s) ont été interpol�
 analysis-warning-division-by-zero = { $count } division(s) par zéro ont été laissées vides
 analysis-warning-signal-rescaled = Valeurs de Y très grandes : calcul fait à une autre échelle, résultat exact
 analysis-warning-reduced-chi2-too-large = χ² réduit trop grand pour être enregistré : case laissée vide
+analysis-warning-no-point-before-rise = Aucun point du signal avant la montée de la réponse : le fond vaut 0
 analysis-warning-shifted-x = Le polynôme contraint a été ajusté sur des X loin de 0 : la précision peut être faible. Soustrayez d'abord la moyenne de X
 stale-series-hint = Pas à jour : son calcul doit être refait
 stale-export-title = Données pas à jour
@@ -2327,6 +2332,7 @@ status-import-dropped = { $count ->
 field-clamped-min = Ramené au minimum, { $limit }
 field-clamped-max = Ramené au maximum, { $limit }
 field-refused-number = Saisissez un nombre
+field-refused-log-bound = Sur un axe log, saisissez un nombre supérieur à 0
 field-refused-integer = Saisissez un nombre entier
 field-refused-use-auto = Tapez Auto pour suivre les données
 field-refused-name-empty = Le nom ne peut pas être vide
@@ -2707,6 +2713,13 @@ row-plot-needs-x-prime = Donner des valeurs x' pour tracer une ligne
 
 # Lissage (#324)
 analysis-kind-smooth = Lissage
+# Ajustement par combinaison linéaire (#644)
+analysis-kind-combination = Ajustement par combinaison linéaire
+low-r2-count-combination =
+    { $count ->
+        [one] { $count } ajustement par combinaison linéaire
+       *[other] { $count } ajustements par combinaison linéaire
+    }
 analysis-output-smoothed = { $name } (lissé)
 analysis-recent-smooth-adjacent = Moyenne adjacente
 analysis-recent-smooth-savitzky-golay = Savitzky-Golay
@@ -2719,6 +2732,7 @@ low-r2-count-smooth =
        *[other] { $count } lissages
     }
 analysis-value-window = Largeur utilisée (points)
+analysis-value-background-points = Points lus pour le fond
 analysis-smooth-adjacent = Moyenne adjacente…
     .hint = Remplace chaque point par la moyenne de ses voisins
 analysis-smooth-savitzky-golay = Savitzky-Golay…
@@ -3416,6 +3430,37 @@ analysis-input-series = Série : { $name }
 analysis-input-range = Plage : de { $from } à { $to }
 analysis-results-zone = Résultats
 
+# Analyse : destination des nouvelles colonnes (#631)
+analysis-output-destination = Écrire
+analysis-output-copy = Copier
+analysis-output-after-source = À côté de la colonne source
+analysis-output-new-workbook = Nouveau classeur
+analysis-output-workbook-hint = Le résultat va dans un nouveau classeur, à côté de sa colonne X. Les copies suivent leur source.
+analysis-output-copy-source = { $column }
+analysis-output-copy-error = { $column } (erreurs)
+analysis-output-copy-reference = { $column } avec son X
+disabled-analysis-new-workbook-edit = La destination d'un calcul existant ne peut pas changer.
+disabled-analysis-new-workbook-replace = Remplacer les données originales n'écrit aucune nouvelle colonne.
+disabled-analysis-new-workbook-no-column = Ce calcul n'écrit aucune colonne.
+
+# Analysis: the Columns list of the Output block (#631)
+analysis-columns-title = Colonnes de résultat
+analysis-columns-main-tip = Cette colonne est toujours écrite
+analysis-column-fit = Ajustement
+analysis-column-corrected = Courbe corrigée
+analysis-column-smoothed = Courbe lissée
+analysis-column-deconvolved = Courbe déconvoluée
+analysis-column-baseline = Ligne de base
+analysis-column-cumulative = Intégrale cumulée
+analysis-column-normalized = Intégrale normalisée
+analysis-column-residuals = Résidus
+analysis-column-peaks = Pics
+    .hint = Une colonne par pic
+analysis-column-background = Fond
+analysis-column-peaks-sum = Somme des pics
+analysis-column-exponentials = Exponentielles
+    .hint = Une colonne par exponentielle, convoluée avec la réponse instrumentale
+
 # Thèmes de graphique faits de parties (#635)
 themes-part-colours = Couleurs
     .hint = Toutes les couleurs du graphique sauf les courbes : fonds, textes, échelles, légende
@@ -3524,3 +3569,26 @@ themes-name-default = ★ { $name }
 themes-variant-numbered = { $theme } { $number }
 themes-variant-look = Aspect de { $graph }
 themes-delete-variant = Cet aspect appartient à ses graphiques : revenez au thème pour le retirer
+
+# Fenêtre de l'ajustement par combinaison linéaire (#644)
+action-analysis-combination = Ajustement par combinaison linéaire…
+    .hint = Ajuste la courbe par une somme pondérée de courbes de référence mesurées
+analysis-recent-combination = Ajustement par combinaison linéaire
+analysis-issue-needs-references = Choisissez au moins une référence
+analysis-column-references = Références pondérées
+    .hint = Une colonne par référence, multipliée par son poids
+analysis-combination-reference-row = Référence { $index }
+analysis-combination-add = + Ajouter une référence
+    .hint = Ajoute une colonne de référence ; Ctrl+clic sur des colonnes dans Choisir dans un classeur en sélectionne plusieurs, à utiliser d'un coup
+analysis-combination-remove-disabled = Une combinaison linéaire demande au moins une référence
+analysis-combination-non-negative = Poids positifs ou nuls
+    .hint = Garde chaque poids à 0 ou plus ; un poids maintenu à 0 n'a pas d'erreur
+disabled-analysis-reference-limit = Une combinaison linéaire prend au plus { $max } références
+analysis-pick-refused-reference-used = Cette colonne est déjà une référence de ce calcul
+analysis-pick-refused-reference-limit = Une combinaison linéaire prend au plus { $max } références
+analysis-pick-prompt-references = Référence { $index } : cliquez une colonne, Maj+clic ou glissez pour une plage, Ctrl+clic pour en sélectionner plusieurs
+analysis-pick-escape-done = Échap pour terminer
+analysis-pick-use-many = Utiliser ces colonnes
+analysis-pick-selected-count = { $count } colonnes
+analysis-reference-line-numbered = Référence { $index } : { $reference }
+analysis-reference-weight = { $weight } — { $reference }

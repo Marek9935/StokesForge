@@ -22,7 +22,7 @@ fn error_of(o: &Outcome, key: &str) -> Option<f64> {
 }
 
 fn run_one(op: &Operation, input: SeriesInput) -> Result<Outcome, AnalysisError> {
-    run(op, &[input], None).map(|mut v| v.remove(0))
+    run(op, &[input], None, &[]).map(|mut v| v.remove(0))
 }
 
 #[test]

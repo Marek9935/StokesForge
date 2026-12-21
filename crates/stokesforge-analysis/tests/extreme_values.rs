@@ -29,7 +29,7 @@
 
 use stokesforge_analysis::baseline::{BaselineMethod, BaselineOp, Interpolation};
 use stokesforge_analysis::correct::CorrectOp;
-use stokesforge_analysis::deconv::{DirectMethod, ReconvSpec};
+use stokesforge_analysis::deconv::{DirectMethod, ReconvBackground, ReconvSpec};
 use stokesforge_analysis::fit::FitSpec;
 use stokesforge_analysis::integrate::{IntegrateSpec, Under};
 use stokesforge_analysis::model::Model;
@@ -488,6 +488,8 @@ fn scene(subject: Subject, e: Exps) -> Scene {
         shift_initial: px(0.0),
         fit_shift: false,
         window: None,
+        background: ReconvBackground::Fitted,
+        rise_limit: None,
     };
     let op = match subject {
         Subject::BaselineSegments => {
@@ -567,7 +569,7 @@ fn scene(subject: Subject, e: Exps) -> Scene {
 }
 
 fn run_scene(s: &Scene) -> Result<Outcome, AnalysisError> {
-    run(&s.op, std::slice::from_ref(&s.input), s.aux.as_ref()).map(|mut v| v.remove(0))
+    run(&s.op, std::slice::from_ref(&s.input), s.aux.as_ref(), &[]).map(|mut v| v.remove(0))
 }
 
 // ── The scaling exponents of the outputs ──────────────────────────────
@@ -625,9 +627,9 @@ fn exponent(kind: OperationKind, key: &str) -> Exp {
             _ => None,
         },
         OperationKind::Reconvolution => match key {
-            "param.bkg" | "param.A1" | "fit" | "residuals" => Some(Y),
+            "param.bkg" | "param.A1" | "fit" | "residuals" | "component" | "background" => Some(Y),
             "param.tau1" | "param.shift" | "stat.tau_amplitude" | "stat.tau_intensity" => Some(X),
-            "stat.r_squared" | "stat.dof" | "stat.points" => Some(NONE),
+            "stat.r_squared" | "stat.dof" | "stat.points" | "count.background_points" => Some(NONE),
             "stat.reduced_chi2" => Some(Exp { x: 0, y: 2, r: 0 }),
             _ => None,
         },
@@ -639,6 +641,13 @@ fn exponent(kind: OperationKind, key: &str) -> Exp {
         OperationKind::Smooth => match key {
             "smoothed" => Some(Y),
             "count.window" => Some(NONE),
+            _ => None,
+        },
+        OperationKind::Combination => match key {
+            "fit" | "residuals" | "reference" => Some(Y),
+            k if k.starts_with("param.w") => Some(Exp { x: 0, y: 1, r: -1 }),
+            "stat.r_squared" | "stat.dof" | "stat.points" | "count.out_of_reference" => Some(NONE),
+            "stat.reduced_chi2" => Some(Exp { x: 0, y: 2, r: 0 }),
             _ => None,
         },
     };
@@ -672,6 +681,7 @@ fn tolerance(subject: Subject) -> f64 {
         | OperationKind::Correct
         | OperationKind::Integrate
         | OperationKind::Smooth
+        | OperationKind::Combination
         | OperationKind::DirectDeconvolution => 1e-9,
         OperationKind::Fit | OperationKind::Peaks | OperationKind::Reconvolution => 1e-6,
     }
@@ -914,7 +924,13 @@ defect_tests! {}
 
 #[test]
 fn every_operation_kind_has_a_subject() {
-    for kind in OperationKind::ALL {
+    // The linear combination (#644) has its own module below
+    // (`combination_extremes`): its scene needs several references, which a
+    // `Scene` does not carry yet.
+    for kind in OperationKind::ALL
+        .into_iter()
+        .filter(|k| *k != OperationKind::Combination)
+    {
         assert!(
             SUBJECTS.iter().any(|s| s.kind() == kind),
             "{kind:?} has no subject"
@@ -956,7 +972,7 @@ fn every_defect_cell_is_registered_with_its_issue() {
 // base curve whose largest `|y|` is in `[1, 2)`, so that the scaled curve is
 // bit-for-bit the base curve.
 mod rescale_contracts {
-    use stokesforge_analysis::deconv::{ReconvSpec, RESCALE_ABOVE_EXPONENT};
+    use stokesforge_analysis::deconv::{ReconvBackground, ReconvSpec, RESCALE_ABOVE_EXPONENT};
     use stokesforge_analysis::fit::{FitSpec, ParamSetting};
     use stokesforge_analysis::model::Model;
     use stokesforge_analysis::ops::{run, AuxInput, Operation, Outcome, SeriesInput, Warning};
@@ -1032,7 +1048,7 @@ mod rescale_contracts {
     }
 
     fn fit_one(op: &Operation, inp: &SeriesInput) -> Result<Outcome, AnalysisError> {
-        run(op, std::slice::from_ref(inp), None).map(|mut v| v.remove(0))
+        run(op, std::slice::from_ref(inp), None, &[]).map(|mut v| v.remove(0))
     }
 
     fn setting(
@@ -1262,13 +1278,15 @@ mod rescale_contracts {
                 shift_initial: 0.0,
                 fit_shift: false,
                 window: None,
+                background: ReconvBackground::Fitted,
+                rise_limit: None,
             },
             residuals: false,
         };
-        let a = run(&op, std::slice::from_ref(&base), Some(&aux))
+        let a = run(&op, std::slice::from_ref(&base), Some(&aux), &[])
             .unwrap()
             .remove(0);
-        let b = run(&op, &[scaled(&base, 600)], Some(&aux))
+        let b = run(&op, &[scaled(&base, 600)], Some(&aux), &[])
             .unwrap()
             .remove(0);
         for key in ["param.bkg", "param.A1"] {
@@ -1373,7 +1391,7 @@ mod rescale_contracts {
             },
         ];
         let op = fit_op(Model::Gaussian, params);
-        let out = run(&op, &[scaled(&a, 600), scaled(&b, 590)], None).unwrap();
+        let out = run(&op, &[scaled(&a, 600), scaled(&b, 590)], None, &[]).unwrap();
         assert!(out[0].warnings.contains(&Warning::SignalRescaled));
         let (a1, a2) = (val(&out[0], "param.A"), val(&out[1], "param.A"));
         assert!(close(a1 / a2, 2048.0, 0.1), "{a1} {a2}");
@@ -1430,5 +1448,63 @@ mod integral_step_overflow {
     fn a_true_overflow_is_still_nan() {
         let s = Series::new(vec![-1e308, 1e308], vec![1.5, 1.5]);
         assert!(integrate(&s, &spec(Under::Zero)).unwrap().total.is_nan());
+    }
+}
+
+// Weighted sum of reference spectra on a huge or a tiny Y (#644): the fit
+// runs on Y and the reference columns divided by exact powers of two, so
+// scaling Y by `2^k` scales the weights and their errors by
+// exactly `2^k`. (Not a cell of the table above: a `Scene` carries one reference at most;
+// `every_operation_kind_has_a_subject` exempts it.)
+mod combination_extremes {
+    use stokesforge_analysis::combination::{combine, CombinationSpec};
+    use stokesforge_analysis::ops::{AuxInput, SeriesInput};
+
+    fn run(k: i32) -> stokesforge_analysis::combination::Combination {
+        let xs: Vec<f64> = (0..20).map(f64::from).collect();
+        let s1 = |x: f64| 1.0 + x;
+        let s2 = |x: f64| (x - 9.0) * (x - 9.0) / 10.0;
+        let y: Vec<f64> = xs
+            .iter()
+            .map(|&x| {
+                let v = 0.3 * s1(x) + 0.7 * s2(x) + 0.05 * (((x * 7.0) % 5.0) - 2.0);
+                libm::scalbn(v, k)
+            })
+            .collect();
+        let refs: Vec<AuxInput> = [s1, s2]
+            .iter()
+            .map(|f| AuxInput {
+                x: xs.clone(),
+                y: xs.iter().map(|&x| f(x)).collect(),
+            })
+            .collect();
+        let data = SeriesInput {
+            x: xs,
+            y,
+            sigma: None,
+        };
+        let spec = CombinationSpec {
+            non_negative: false,
+            range: None,
+        };
+        combine(&data, &refs, &spec).unwrap()
+    }
+
+    #[test]
+    fn weights_scale_exactly_with_y() {
+        let base = run(0);
+        for k in [996, -996] {
+            let r = run(k);
+            let pairs = base.weights.iter().zip(&r.weights);
+            for (b, g) in pairs {
+                assert_eq!(g.value, libm::scalbn(b.value, k), "k = {k}");
+                assert_eq!(
+                    g.error.unwrap(),
+                    libm::scalbn(b.error.unwrap(), k),
+                    "k = {k}"
+                );
+            }
+            assert!((r.r_squared - base.r_squared).abs() < 1e-15);
+        }
     }
 }

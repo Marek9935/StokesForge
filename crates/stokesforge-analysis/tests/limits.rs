@@ -2,7 +2,7 @@
 //! interface, `pyst` and the file read from a single source.
 
 use stokesforge_analysis::baseline::{BaselineMethod, BaselineOp, Interpolation};
-use stokesforge_analysis::deconv::{DirectMethod, ReconvSpec};
+use stokesforge_analysis::deconv::{DirectMethod, ReconvBackground, ReconvSpec};
 use stokesforge_analysis::expr::{ExprError, ExprErrorKind};
 use stokesforge_analysis::fit::{FitSpec, ParamSetting};
 use stokesforge_analysis::integrate::{IntegrateSpec, Under};
@@ -67,6 +67,8 @@ fn reconvolution(components: usize) -> Operation {
             shift_initial: 0.0,
             fit_shift: false,
             window: None,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         },
         residuals: false,
     }
@@ -184,6 +186,8 @@ fn validate_refuses_a_non_finite_initial_shift() {
             shift_initial,
             fit_shift: true,
             window: None,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         },
         residuals: false,
     };
@@ -295,6 +299,8 @@ fn validate_refuses_a_non_finite_shift_or_window() {
             shift_initial: 0.0,
             fit_shift: true,
             window,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         },
         residuals: false,
     };
@@ -355,6 +361,8 @@ fn numeric_fields() -> Vec<Field> {
             shift_initial,
             fit_shift: true,
             window,
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         },
         residuals: false,
     };
@@ -512,7 +520,7 @@ fn run_of_anchors_ignores_the_non_finite_and_counts_the_placed_anchors() {
         })
     };
     let good = anchors(vec![(4.0, 4.0), (0.0, 0.0), (2.0, 2.0)]);
-    let out = run(&good, std::slice::from_ref(&input), None).unwrap();
+    let out = run(&good, std::slice::from_ref(&input), None, &[]).unwrap();
     let points = out[0]
         .values
         .iter()
@@ -532,7 +540,7 @@ fn run_of_anchors_ignores_the_non_finite_and_counts_the_placed_anchors() {
     // A NaN: ignored by `run`, as by `readiness` (#298); counted as nothing.
     let bad = anchors(vec![(0.0, 0.0), (2.0, 2.0), (f64::NAN, 1.0)]);
     assert_eq!(bad.readiness(), Readiness::Ready);
-    let out = run(&bad, std::slice::from_ref(&input), None).unwrap();
+    let out = run(&bad, std::slice::from_ref(&input), None, &[]).unwrap();
     let used = out[0]
         .values
         .iter()
@@ -571,7 +579,7 @@ fn validate_refuses_a_fit_without_a_free_parameter() {
         sigma: None,
     };
     assert_eq!(
-        run(&fit(custom("2 + 3"), Vec::new()), &[input], None).err(),
+        run(&fit(custom("2 + 3"), Vec::new()), &[input], None, &[]).err(),
         Some(AnalysisError::NoFreeParameter)
     );
 }
@@ -806,6 +814,8 @@ fn forget_positions_clears_the_ranges_and_the_per_parameter_settings() {
             shift_initial: 0.25,
             fit_shift: true,
             window: Some((1.0, 2.0)),
+            background: ReconvBackground::Fitted,
+            rise_limit: None,
         },
         residuals: false,
     };
@@ -819,6 +829,8 @@ fn forget_positions_clears_the_ranges_and_the_per_parameter_settings() {
                 shift_initial: 0.25,
                 fit_shift: true,
                 window: None,
+                background: ReconvBackground::Fitted,
+                rise_limit: None,
             },
             residuals: false,
         }
@@ -978,7 +990,8 @@ fn run_refuses_a_non_finite_zone_bound_and_computes_otherwise() {
                 run(
                     &zones(vec![(0.0, 1.0), z]),
                     std::slice::from_ref(&input),
-                    None
+                    None,
+                    &[]
                 )
                 .unwrap_err(),
                 AnalysisError::InvalidParameter {
@@ -995,7 +1008,7 @@ fn run_refuses_a_non_finite_zone_bound_and_computes_otherwise() {
         } else {
             vec![z]
         };
-        let out = run(&zones(zs), std::slice::from_ref(&input), None).unwrap();
+        let out = run(&zones(zs), std::slice::from_ref(&input), None, &[]).unwrap();
         let corrected = out[0]
             .columns
             .iter()
@@ -1055,7 +1068,7 @@ fn seed_width_validate_decompose_and_run_give_the_same_variant() {
             "decompose {fwhm:e}"
         );
         assert_eq!(
-            run(&op, std::slice::from_ref(&input), None).unwrap_err(),
+            run(&op, std::slice::from_ref(&input), None, &[]).unwrap_err(),
             AnalysisError::InvalidParameter {
                 name: "seeds".into()
             },
@@ -1068,7 +1081,7 @@ fn seed_width_validate_decompose_and_run_give_the_same_variant() {
         let op = seeded_peaks(Some(fwhm));
         assert_eq!(op.validate(), invalid("seeds"));
         assert_eq!(
-            run(&op, std::slice::from_ref(&input), None).unwrap_err(),
+            run(&op, std::slice::from_ref(&input), None, &[]).unwrap_err(),
             AnalysisError::InvalidParameter {
                 name: "seeds".into()
             }
@@ -1078,7 +1091,7 @@ fn seed_width_validate_decompose_and_run_give_the_same_variant() {
     for fwhm in [None, Some(2.0), Some(f64::MIN_POSITIVE)] {
         assert_eq!(seeded_peaks(fwhm).validate(), Ok(()));
     }
-    let ok = run(&seeded_peaks(None), std::slice::from_ref(&input), None).unwrap();
+    let ok = run(&seeded_peaks(None), std::slice::from_ref(&input), None, &[]).unwrap();
     assert_eq!(ok.len(), 1);
 }
 
@@ -1089,6 +1102,41 @@ fn a_tiny_seed_height_is_accepted_by_run_with_the_not_converged_warning() {
     if let Operation::Peaks { spec, .. } = &mut op {
         spec.seeds[0].height = Some(1e-9);
     }
-    let out = run(&op, &[gaussian_peak()], None).unwrap();
+    let out = run(&op, &[gaussian_peak()], None, &[]).unwrap();
     assert!(out[0].warnings.contains(&Warning::NotConverged));
+}
+
+/// #645: "forget the positions" clears the hand limit of the rise (a position)
+/// and keeps the background choice; with the background not fitted, the row of
+/// `bkg` goes back to its fixed 0, with *Fitted* it is free.
+#[test]
+fn forget_positions_keeps_the_background_choice_and_clears_the_rise_limit() {
+    let reconv = |background, params| Operation::Reconvolution {
+        spec: ReconvSpec {
+            components: 1,
+            params,
+            shift_initial: 0.0,
+            fit_shift: true,
+            window: Some((1.0, 2.0)),
+            background,
+            rise_limit: Some(0.7),
+        },
+        residuals: false,
+    };
+    let mut before_rise = reconv(ReconvBackground::BeforeRise, vec![set(); 4]);
+    before_rise.forget_positions();
+    let Operation::Reconvolution { spec, .. } = &before_rise else {
+        panic!("reconvolution");
+    };
+    assert_eq!(spec.background, ReconvBackground::BeforeRise);
+    assert_eq!(spec.rise_limit, None);
+    assert_eq!(spec.window, None);
+    assert_eq!(spec.params, ReconvSpec::default_params(1));
+    let mut fitted = reconv(ReconvBackground::Fitted, vec![set(); 4]);
+    fitted.forget_positions();
+    let Operation::Reconvolution { spec, .. } = &fitted else {
+        panic!("reconvolution");
+    };
+    assert_eq!(spec.background, ReconvBackground::Fitted);
+    assert_eq!(spec.params, vec![ParamSetting::default(); 4]);
 }

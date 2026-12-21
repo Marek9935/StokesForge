@@ -234,6 +234,7 @@ fn witness_project() -> (Project, ViewTables) {
     let ry = add_column(&mut project, calculation_sheet, "RY", &[2.0, 2.0, 2.0]);
     project
         .add_calculation(CalculationDraft {
+            destination: None,
             operation: Operation::Correct {
                 op: CorrectOp::Subtract,
             },
@@ -243,6 +244,7 @@ fn witness_project() -> (Project, ViewTables) {
                 sigma: None,
             }],
             aux: None,
+            references: Vec::new(),
             outputs: vec![OutputDraft {
                 series: 0,
                 key: "corrected".into(),
@@ -276,6 +278,7 @@ fn witness_project() -> (Project, ViewTables) {
     project
         .replace_analysis_data(
             CalculationDraft {
+                destination: None,
                 operation: Operation::Correct {
                     op: CorrectOp::Divide,
                 },
@@ -285,6 +288,7 @@ fn witness_project() -> (Project, ViewTables) {
                     sigma: None,
                 }],
                 aux: Some(AuxRef { x: Some(cx), y: cy }),
+                references: Vec::new(),
                 outputs: vec![OutputDraft {
                     series: 0,
                     key: "corrected".into(),
@@ -450,6 +454,81 @@ fn witness_project() -> (Project, ViewTables) {
     project
         .set_folder_manual_order(manual, true)
         .expect("manual order");
+
+    // A linear combination (#644), added last so that no identifier of the
+    // calculations above moves: two references, each on its own X.
+    let combination_book = project
+        .add_workbook(root, Some("Combinaison"))
+        .expect("workbook");
+    let combination_sheet = project.tree().children(combination_book).expect("sheet")[0];
+    let kx = add_column(
+        &mut project,
+        combination_sheet,
+        "X",
+        &[0.0, 1.0, 2.0, 3.0, 4.0, 5.0],
+    );
+    let ky = add_column(
+        &mut project,
+        combination_sheet,
+        "Y",
+        &[1.3, 2.4, 3.9, 6.2, 9.3, 13.0],
+    );
+    let s1 = add_column(
+        &mut project,
+        combination_sheet,
+        "S1",
+        &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+    );
+    let s2 = add_column(
+        &mut project,
+        combination_sheet,
+        "S2",
+        &[0.0, 1.0, 4.0, 9.0, 16.0, 25.0],
+    );
+    project
+        .add_calculation(CalculationDraft {
+            destination: None,
+            operation: Operation::Combination {
+                non_negative: true,
+                range: Some((0.5, 4.5)),
+                residuals: true,
+            },
+            series: vec![SeriesRef {
+                x: Some(kx),
+                y: ky,
+                sigma: None,
+            }],
+            aux: None,
+            references: vec![AuxRef { x: Some(kx), y: s1 }, AuxRef { x: None, y: s2 }],
+            outputs: vec![OutputDraft {
+                series: 0,
+                key: "fit".into(),
+                index: None,
+                meta: ColumnMeta::default(),
+                data: vec![f64::NAN, 2.5, 3.9, 6.1, 9.2, f64::NAN],
+            }],
+            results: vec![SeriesResult {
+                values: vec![
+                    ResultValue {
+                        key: "param.w1".into(),
+                        index: None,
+                        value: 0.75,
+                        error: Some(0.125),
+                    },
+                    ResultValue {
+                        key: "param.w2".into(),
+                        index: None,
+                        value: 0.0,
+                        error: None,
+                    },
+                ],
+                skipped: 0,
+                warnings: vec![],
+            }],
+            auto_recalc: true,
+            low_r2_dialog: true,
+        })
+        .expect("combination");
 
     // View tables: more than two windows, so that the order matters.
     let mut window_geometries = HashMap::new();
@@ -821,4 +900,37 @@ fn regenerate() {
     let path = v1_file();
     std::fs::create_dir_all(path.parent().expect("folder")).expect("creation");
     std::fs::write(&path, witness_project_bytes()).expect("write");
+}
+
+/// The V1 witness as it was before the linear combination (#644): the
+/// `references` field is absent from it, and it reads back clean with the
+/// same calculations as the current witness, minus the combination.
+#[test]
+fn a_file_written_before_the_linear_combination_reads_back_without_one() {
+    let path = witnesses_dir()
+        .join("v1-before-combination")
+        .join("project.stf");
+    let (read_back, _, report) = load_with_report(&path).expect("the old witness reads back");
+    assert!(report.is_clean(), "{report:?}");
+    let (current, _, report) = load_with_report(&v1_file()).expect("current witness");
+    assert!(report.is_clean(), "{report:?}");
+    let combinations = |project: &Project| {
+        project
+            .tree()
+            .calculations()
+            .values()
+            .filter(|c| !c.references.is_empty())
+            .count()
+    };
+    assert_eq!(combinations(&read_back), 0);
+    assert_eq!(combinations(&current), 1);
+    // The calculations of the old file are the others, untouched: same
+    // identifiers, same content, so the bytes of their records did not move.
+    for (id, old) in read_back.tree().calculations() {
+        assert_eq!(current.tree().calculation(*id), Some(old), "{id:?}");
+    }
+    assert_eq!(
+        current.tree().calculations().len(),
+        read_back.tree().calculations().len() + 1
+    );
 }

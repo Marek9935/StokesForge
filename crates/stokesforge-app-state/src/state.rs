@@ -90,6 +90,7 @@ use crate::user_colors::UserColors;
 use crate::user_themes::UserThemes;
 
 mod analysis;
+mod analysis_workbook;
 mod autosave;
 mod column_use;
 mod extensions;
@@ -156,6 +157,13 @@ pub use origin_import::{
     OriginTick,
 };
 pub use stokesforge_importer::{OriginColumnKey, OriginWhere};
+
+/// What a graph sent to Word or PowerPoint (Copy Graph, the embedded object)
+/// asks of the export: the invisible hit rectangle behind a graph without a
+/// background colour, so that the picture is selected by a click anywhere
+/// (#646). Only the EMF of the embedded object takes it; an SVG never does.
+pub(crate) const OFFICE_EXPORT: stokesforge_render_svg::ExportOptions =
+    stokesforge_render_svg::ExportOptions { hit_area: true };
 
 /// How long a command waits for the formula recalculation it started to
 /// finish before handing control back to the interface (#239): a recalculation
@@ -947,8 +955,25 @@ pub enum Action {
     /// "Pick in Workbook" (#630): the analysis window steps aside and the
     /// person clicks the auxiliary column in any workbook.
     StartAuxPick,
-    /// A click on a column while picking: it is the selection, if acceptable.
+    /// "Pick in Workbook" on a row of a linear combination (#644): the same
+    /// mode, filling that row.
+    StartReferencePick(usize),
+    /// A plain click on a column while picking: it is the selection alone, if
+    /// acceptable, and the anchor.
     SelectPickColumn(NodeId),
+    /// A Ctrl+click while picking the references of a linear combination
+    /// (#644): the column joins or leaves the selection, in any workbook.
+    TogglePickColumn(NodeId),
+    /// A Shift+click while picking the references of a linear combination
+    /// (#644): the range from the anchor, resolved in the state, to this column.
+    ExtendPickRange(NodeId),
+    /// A drag across the column letters while picking the references of a
+    /// linear combination (#644): the columns from `from` (where the press
+    /// began) to `to` are the selection, confirmed by "Use These Columns".
+    SelectPickRange {
+        from: NodeId,
+        to: NodeId,
+    },
     /// "Use This Column": the selection fills the field, the pick ends.
     ConfirmPick,
     /// A double click on a column letter while picking: that column, at once.
@@ -6672,7 +6697,11 @@ impl AppState {
             return;
         };
         if let Some(edit) = self.plot_edit.as_mut().filter(|edit| edit.graph == graph) {
-            if edit.spec == edit.base && edit.base != model {
+            // Not while the snapshot is behind the commands applied (#655): the
+            // model it holds is the old one and would overwrite what the draft
+            // just handed over.
+            let snapshot_is_current = self.applied_revision <= self.snapshot.revision;
+            if snapshot_is_current && edit.spec == edit.base && edit.base != model {
                 edit.spec = model.clone();
                 edit.base = model;
             }
@@ -6868,7 +6897,10 @@ impl AppState {
                 spec: edit.spec.clone(),
             });
         }
-        if let Some(current) = self.plot_edit.as_mut() {
+        // A refused command leaves the draft as it is, ahead of its base: the
+        // next frame must not hand the old model back over what was typed (#655).
+        let refused = self.last_error_gesture == Some(self.gesture_id);
+        if let Some(current) = self.plot_edit.as_mut().filter(|_| !refused) {
             current.base = edit.spec;
         }
     }
@@ -7591,7 +7623,11 @@ impl AppState {
                 y,
             } => self.move_calculation_handle(calculation, slot, x, y),
             Action::StartAuxPick => self.start_aux_pick(),
+            Action::StartReferencePick(row) => self.start_reference_pick(row),
             Action::SelectPickColumn(node) => self.select_pick_column(node),
+            Action::TogglePickColumn(node) => self.toggle_pick_column(node),
+            Action::ExtendPickRange(node) => self.extend_pick_range(node),
+            Action::SelectPickRange { from, to } => self.select_pick_range(from, to),
             Action::ConfirmPick => self.confirm_pick(),
             Action::PickColumnNow(node) => self.pick_column_now(node),
             Action::CancelPick => self.cancel_pick(),
@@ -10580,8 +10616,14 @@ impl AppState {
         let formats: Vec<ExportFormat> = wanted.iter().map(|(_, format)| *format).collect();
         let choice = stokesforge_render_svg::FontChoice::default();
         let size = stokesforge_render_svg::figure_size(spec, &measurer, &choice);
-        let results = match stokesforge_render_svg::export_bytes_many_with_texts(
-            &plot, size, &measurer, &choice, &formats, &texts,
+        let results = match stokesforge_render_svg::export_bytes_many_with_options(
+            &plot,
+            size,
+            &measurer,
+            &choice,
+            &formats,
+            &texts,
+            OFFICE_EXPORT,
         ) {
             Ok(results) => results,
             Err(err) => {
@@ -10722,13 +10764,14 @@ impl AppState {
         let measurer = stokesforge_render_svg::SvgTextMeasurer::default();
         let choice = stokesforge_render_svg::FontChoice::default();
         let size = stokesforge_render_svg::figure_size(spec, &measurer, &choice);
-        let picture = match stokesforge_render_svg::export_bytes_many_with_texts(
+        let picture = match stokesforge_render_svg::export_bytes_many_with_options(
             &plot,
             size,
             &measurer,
             &choice,
             &[ExportFormat::Emf],
             &texts,
+            OFFICE_EXPORT,
         ) {
             Ok(mut done) => done
                 .pop()
@@ -13758,6 +13801,43 @@ impl AppState {
         };
         match self.add_columns_to_spec(&mut spec, panel, &columns, plot_type) {
             Ok(()) => {
+                self.execute(Command::SetPlotSpec { graph, spec });
+                true
+            }
+            Err(message) => {
+                self.fail(message);
+                false
+            }
+        }
+    }
+
+    /// [`Self::add_series_to_graph`] with an explicit X for some of the added
+    /// curves: the results of a calculation written into a new workbook (#631)
+    /// are plotted against the X copied next to them, whatever the sheet order.
+    pub(crate) fn add_series_to_graph_against(
+        &mut self,
+        graph: NodeId,
+        panel: usize,
+        columns: Vec<NodeId>,
+        x_of_column: &std::collections::BTreeMap<NodeId, NodeId>,
+    ) -> bool {
+        if x_of_column.is_empty() {
+            return self.add_series_to_graph(graph, panel, columns, None);
+        }
+        if columns.is_empty() {
+            return false;
+        }
+        let Some(mut spec) = current_plot_spec(&self.snapshot.tree, graph) else {
+            self.fail(tr!("error-graph-gone"));
+            return false;
+        };
+        match self.add_columns_to_spec(&mut spec, panel, &columns, None) {
+            Ok(()) => {
+                for series in spec.panels.iter_mut().flat_map(|p| p.series.iter_mut()) {
+                    if let Some(x) = x_of_column.get(&series.y) {
+                        series.x = Some(*x);
+                    }
+                }
                 self.execute(Command::SetPlotSpec { graph, spec });
                 true
             }

@@ -136,7 +136,7 @@ const EXPECTED_STEPS: [(&str, Option<usize>, u64, Option<u64>); 20] = [
 
 #[test]
 fn the_peak_decomposition_of_the_steps_gives_the_same_bits_everywhere() {
-    let outputs = run(&peak_decomposition(), &[steps()], None).unwrap();
+    let outputs = run(&peak_decomposition(), &[steps()], None, &[]).unwrap();
     let obtained: Vec<(&str, Option<usize>, u64, Option<u64>)> = outputs[0]
         .values
         .iter()
@@ -157,7 +157,7 @@ fn the_peak_decomposition_of_the_steps_gives_the_same_bits_everywhere() {
 /// steps, which converge.
 #[test]
 fn the_sawtooth_converges_on_no_platform() {
-    let error = run(&peak_decomposition(), &[sawtooth()], None).unwrap_err();
+    let error = run(&peak_decomposition(), &[sawtooth()], None, &[]).unwrap_err();
     assert!(
         matches!(error, AnalysisError::NotConverged { iterations: 400 }),
         "{error:?}"
@@ -210,4 +210,46 @@ fn the_sweep_of_the_expression_functions_gives_the_same_bits_everywhere() {
         ("tanh(x)", 0x1b6c_37db_5200_3baa),
     ];
     assert_eq!(obtained, expected);
+}
+
+/// Weighted-sum fit (#644): weights and errors frozen to the bit.
+#[test]
+fn combination_weights_are_frozen() {
+    use stokesforge_analysis::combination::{combine, CombinationSpec};
+    use stokesforge_analysis::ops::AuxInput;
+    let xs: Vec<f64> = (0..20).map(f64::from).collect();
+    let s1 = |x: f64| 1.0 + x;
+    let s2 = |x: f64| (x - 9.0) * (x - 9.0) / 10.0;
+    let y: Vec<f64> = xs
+        .iter()
+        .map(|&x| 0.3 * s1(x) + 0.7 * s2(x) + 0.05 * (((x * 7.0) % 5.0) - 2.0))
+        .collect();
+    let refs: Vec<AuxInput> = [s1, s2]
+        .iter()
+        .map(|f| AuxInput {
+            x: xs.clone(),
+            y: xs.iter().map(|&x| f(x)).collect(),
+        })
+        .collect();
+    let data = SeriesInput {
+        x: xs,
+        y,
+        sigma: None,
+    };
+    let r = combine(&data, &refs, &CombinationSpec::default()).unwrap();
+    let got: Vec<u64> = r
+        .weights
+        .iter()
+        .flat_map(|w| [w.value.to_bits(), w.error.unwrap().to_bits()])
+        .collect();
+    assert_eq!(
+        got,
+        [
+            0x3fd33ecd9df8a7f1,
+            0x3f60310b2b9c5844,
+            0x3fe65b6a325e24c4,
+            0x3f7581d974df467f
+        ],
+        "{got:x?}"
+    );
 }

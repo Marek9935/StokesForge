@@ -1510,6 +1510,7 @@ mod folder_copy {
     fn calculation_in(project: &mut Project, x: NodeId, y: NodeId) -> NodeId {
         project
             .add_calculation(CalculationDraft {
+                destination: None,
                 operation: stokesforge_analysis::ops::Operation::Correct {
                     op: stokesforge_analysis::correct::CorrectOp::Divide,
                 },
@@ -1519,6 +1520,7 @@ mod folder_copy {
                     sigma: None,
                 }],
                 aux: None,
+                references: Vec::new(),
                 outputs: vec![OutputDraft {
                     series: 0,
                     key: "corrected".into(),

@@ -499,6 +499,7 @@ All the functions accept `keep_results` (kept for old scripts and ignored: the v
 | `pyst.analysis.peaks(y, x=None, *, shape="gaussian", background="constant", centers=None, link_widths=False, center_window=None, prominence=0.05, max_peaks=6, fit_range=None, residuals=False, peak_columns=True, sum_column=True, keep_results=False, auto_recalc=True)` | Fits several peaks |
 | `pyst.analysis.reconvolve(y, response, x=None, response_x=None, *, components=1, shift=0.0, fit_shift=True, window=None, residuals=False, keep_results=False, auto_recalc=False)` | Fits exponentials convolved with an instrument response |
 | `pyst.analysis.deconvolve(y, response, x=None, response_x=None, *, method="richardson-lucy", iterations=50, noise=None, shift=0.0, keep_results=False, auto_recalc=False)` | Removes the instrument response by deconvolution |
+| `pyst.analysis.combination(y, references, x=None, reference_x=None, *, non_negative=False, fit_range=None, residuals=False, reference_columns=False, sigma=None, keep_results=False, auto_recalc=True)` | Fits a curve as a weighted sum of 1 to 8 reference columns (Linear Combination Fit) |
 | `pyst.analysis.readiness(kind, **options)` | Tells whether a calculation has what it needs, without running it |
 
 ### Baseline
@@ -553,6 +554,18 @@ print(r["values"]["param.tau"], "+/-", r["errors"]["param.tau"])
 ### Peaks
 
 Without `centers`, the peaks are detected, using `prominence` (a fraction of the range of the data) and `max_peaks`. With `centers=[...]`, you place the peaks yourself. `center_window` limits how far each center can move from its starting position. The peak values are in `values`, with keys such as `peak.height.1`.
+
+### Linear Combination Fit
+
+`pyst.analysis.combination(y, references, x)` fits the curve `y` as `w1·S1 + w2·S2 + …`, where `S1`, `S2`, … are 1 to 8 reference columns (a handle or a list of handles) and the weights are fitted. There is no background term: correct the baseline first. `reference_x` gives each reference its own X (one handle per reference, `None` allowed, or one handle for all); a reference is interpolated on the X of `y`, and the points outside it are left out and counted in `count.out_of_reference`. `non_negative=True` keeps every weight at 0 or above; a weight held at 0 has no entry in `errors`.
+
+```python
+r = pyst.analysis.combination(y, [s1, s2], x, reference_x=[x1, x2], residuals=True)
+w1, w2 = r["values"]["param.w1"], r["values"]["param.w2"]
+dw1 = r["errors"]["param.w1"]
+```
+
+The result holds `param.w1` … `param.wN` with their errors, the statistics, and the column `fit`; `residuals=True` adds `residuals` and `reference_columns=True` one `reference.N` column per weighted reference. Zero references, more than 8, or the same column twice raise `InvalidValueError`. `pyst.analysis.readiness("combination")` always answers ready.
 
 ### Check before you run
 

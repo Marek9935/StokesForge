@@ -53,6 +53,7 @@ fn bench() -> Bench {
         .unwrap();
     project
         .add_calculation(CalculationDraft {
+            destination: None,
             operation: Operation::Correct {
                 op: CorrectOp::Subtract,
             },
@@ -62,6 +63,7 @@ fn bench() -> Bench {
                 sigma: None,
             }],
             aux: None,
+            references: Vec::new(),
             outputs: vec![],
             results: vec![],
             auto_recalc: false,

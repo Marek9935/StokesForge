@@ -243,6 +243,7 @@ fn deviations(dataset: &Dataset) -> Vec<String> {
         &dataset.operation,
         &dataset.series(&columns),
         columns.reference.as_ref(),
+        &columns.references,
     ) {
         Ok(computed) => computed,
         Err(error) => return vec![format!("{}: {error}", dataset.name)],
@@ -594,4 +595,35 @@ fn demo_visible_texts_are_english() {
         offenders.is_empty(),
         "French texts in the demo: {offenders:?}"
     );
+}
+
+/// #645: on the demo decay, two exponentials with the background before the
+/// rise and a fitted shift end on a node of the response grid (shift 0): an
+/// excellent fit, not a "did not converge" (the false positive of trial 645-2).
+#[test]
+fn the_demo_reconvolution_before_the_rise_is_not_flagged_unconverged() {
+    use stokesforge_analysis::deconv::{reconvolve, ReconvBackground, ReconvSpec};
+    use stokesforge_analysis::series::Series;
+    let d = analysis::datasets()
+        .into_iter()
+        .find(|j| j.name == "Reconvolution")
+        .unwrap();
+    let (rx, ry) = d.reference.clone().unwrap();
+    let spec = ReconvSpec {
+        components: 2,
+        params: ReconvSpec::default_params(2),
+        shift_initial: 0.0,
+        fit_shift: true,
+        window: None,
+        background: ReconvBackground::BeforeRise,
+        rise_limit: None,
+    };
+    let r = reconvolve(
+        &Series::new(d.x.clone(), d.y.clone()),
+        &Series::new(rx, ry),
+        &spec,
+    )
+    .unwrap();
+    assert!(r.r_squared > 0.9999, "{}", r.r_squared);
+    assert!(!r.plateau, "{r:?}");
 }

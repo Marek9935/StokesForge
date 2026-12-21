@@ -38,6 +38,19 @@ sf_worktrees() {
 # SF_TEMPLATE_DIR moves it (tests).
 sf_template_dir() { printf '%s\n' "${SF_TEMPLATE_DIR:-$(realpath -m "$(sf_wt_root)")/.template}"; }
 
+# Disk guard (#648): the ONE place the shell scripts read these (kB of free space on the dev volume). The
+# cargo queue (scripts/cargo-queue.py) and scripts/suivi.py mirror the defaults in a constant block;
+# scripts/cargo-queue-test.py (TestDiskFloor) checks the three agree.
+#   WARN: under it, a warning (queue, `suivi.py status`, tracking page). FLOOR: under it, every queued
+#   heavy build is refused and the template copy is skipped. MERGE_FLOOR: the lower floor of a merge
+#   (deliver.sh; its builds carry SF_CARGO_QUEUE_MERGE=1), since a merge then frees its worktree.
+SF_DISK_WARN_KB="${SF_DISK_WARN_KB:-83886080}"            # 80 GB
+SF_DISK_FLOOR_KB="${SF_DISK_FLOOR_KB:-41943040}"          # 40 GB
+SF_DISK_MERGE_FLOOR_KB="${SF_DISK_MERGE_FLOOR_KB:-20971520}"   # 20 GB
+
+# Free kB on the volume of path $1 (seam SF_DF_AVAIL_KB in tests).
+sf_avail_kb() { printf '%s\n' "${SF_DF_AVAIL_KB:-$(df --output=avail -k "$1" | tail -n 1 | tr -d ' ')}"; }
+
 # Integration line of issue $1 (#480): `main` unless its record declares one (a sub-issue
 # inherits its parent's). Reads the records through suivi.py: no git, no glab. A declared line
 # whose branch is missing is the caller's refusal, never a fallback to `main`.
@@ -172,13 +185,14 @@ sf_merge_base_in() {
 # A full pause (chantier.sh --pause) removes the worktree; scripts/try.sh may recreate one for a trial; both
 # first ask the same question: is this folder safe to delete? One line per reason on stdout, nothing when safe.
 
-# Ignored paths a worktree may carry at removal (build output, caches, copies made by the scripts); anything
-# else is refused by name (it may be a private file).
+# Ignored paths a worktree may carry at removal (build output, caches, copies made by the scripts, downloads the
+# scripts re-fetch: vendor/uv, #653); anything else is refused by name (it may be a private file).
 sf_ignored_ok() {
     case "$1" in
     target | target/* | .target-copying | .target-copying/* | dist | dist/* | manual/book | manual/book/*) return 0 ;;
     __pycache__ | __pycache__/* | */__pycache__ | */__pycache__/* ) return 0 ;;
     vendor/python/extracted | vendor/python/extracted/* | vendor/smithay-clipboard/Cargo.lock) return 0 ;;
+    vendor/uv/uv | vendor/uv/uv.exe | vendor/uv/uv-* | vendor/uv/python-dist | vendor/uv/python-dist/* | vendor/uv/.extract.* | vendor/uv/.extract.*/*) return 0 ;;
     esac
     return 1
 }

@@ -23,7 +23,7 @@ use super::form::{toggle_texts, ChoiceOption};
 use super::result_table::{result_table, table_title_row};
 use crate::theme;
 use stokesforge_app_state::analysis::{
-    issue_message, kind_title, AnalysisForm, Category, PreviewTool,
+    issue_message, kind_title, reference_names, AnalysisForm, Category, PreviewTool,
 };
 use stokesforge_app_state::result_table::{input_lines, shows_values, values_table, SeriesValues};
 use stokesforge_app_state::state::{Action, AppState, CalculationDelete};
@@ -92,6 +92,7 @@ pub(super) fn warning_text(warning: &Warning) -> String {
         Warning::ShiftedX => tr!("analysis-warning-shifted-x"),
         Warning::SignalRescaled => tr!("analysis-warning-signal-rescaled"),
         Warning::ReducedChi2TooLarge => tr!("analysis-warning-reduced-chi2-too-large"),
+        Warning::NoPointBeforeRise => tr!("analysis-warning-no-point-before-rise"),
     }
 }
 
@@ -107,8 +108,9 @@ fn values_panel(
     tree: &stokesforge_core::Tree,
     actions: &mut Vec<Action>,
 ) {
-    // RAW-SCROLL(#347): results zone of fixed height (VALUES_HEIGHT)
-    egui::ScrollArea::vertical()
+    // RAW-SCROLL(#347): results zone of fixed height (VALUES_HEIGHT); both ways,
+    // a long reference label would push the ± column out of the pane (#644)
+    egui::ScrollArea::both()
         .id_salt("stokesforge_analysis_values")
         .max_height(values_height())
         .auto_shrink([false, true])
@@ -141,7 +143,8 @@ fn values_panel(
                 ui.label(theme::dimmed_text(tr!("analysis-calculating")));
                 return;
             }
-            let table = values_table(tree, &form.series, &values);
+            let table = values_table(tree, &form.series, &values)
+                .naming_references(&reference_names(tree, &form.reference_refs(), &form.series));
             table_title_row(
                 ui,
                 id.with("zone"),
@@ -322,8 +325,8 @@ pub(super) fn analysis_window(
             });
         },
     );
-    if super::analysis_forms::take_pick_request(ctx) {
-        actions.push(Action::StartAuxPick);
+    if let Some(start) = super::analysis_forms::take_pick_request(ctx) {
+        actions.push(start);
         return;
     }
     match outcome {
@@ -479,6 +482,10 @@ mod tests {
             (
                 Warning::ReducedChi2TooLarge,
                 tr!(in &loader; "analysis-warning-reduced-chi2-too-large"),
+            ),
+            (
+                Warning::NoPointBeforeRise,
+                tr!(in &loader; "analysis-warning-no-point-before-rise"),
             ),
         ];
         for (warning, text) in &expected {
@@ -831,6 +838,64 @@ mod tests {
         session.shutdown().unwrap();
     }
 
+    /// The Linear Combination Fit window (#644): one reference row to start
+    /// with, "+ Add Reference" adds an empty row, the button of a row asks for
+    /// the pick of that row, and at the cap the add button does nothing.
+    #[test]
+    fn the_combination_window_adds_rows_and_asks_the_pick_of_a_row() {
+        let ctx = context();
+        let (session, mut state, sheet, ids) = bench();
+        state.dispatch(Action::OpenAnalysis {
+            preset: Preset::Combination,
+            sheet,
+            columns: vec![ids[0], ids[1]],
+        });
+        frame(&ctx, &mut state);
+        let (output, _) = frame(&ctx, &mut state);
+        assert!(painted(&output, &tr!("analysis-combination-add")));
+        assert!(painted(&output, &tr!("analysis-combination-non-negative")));
+        assert!(painted(
+            &output,
+            &tr!("analysis-combination-reference-row", index = 1)
+        ));
+        assert!(!painted(
+            &output,
+            &tr!("analysis-combination-reference-row", index = 2)
+        ));
+        // The pick button of the only row asks for the pick of that row.
+        let pick = text_exact(&texts(&output.shapes), &tr!("analysis-pick-button")).center;
+        let mut actions = Vec::new();
+        click(&ctx, pick, egui::PointerButton::Primary, |ui| {
+            analysis_window(ui.ctx(), &mut state, &mut actions);
+        });
+        assert!(
+            actions.contains(&Action::StartReferencePick(0)),
+            "{actions:?}"
+        );
+        frame(&ctx, &mut state);
+        let (output, _) = frame(&ctx, &mut state);
+        let add = text_exact(&texts(&output.shapes), &tr!("analysis-combination-add")).center;
+        click(&ctx, add, egui::PointerButton::Primary, |ui| {
+            analysis_window(ui.ctx(), &mut state, &mut actions);
+        });
+        assert_eq!(state.analysis_form().unwrap().references.len(), 2);
+        // At the cap the add button is greyed: a click adds nothing.
+        while state
+            .analysis_form_mut()
+            .unwrap()
+            .add_reference_row()
+            .is_some()
+        {}
+        frame(&ctx, &mut state);
+        let (output, _) = frame(&ctx, &mut state);
+        let add = text_exact(&texts(&output.shapes), &tr!("analysis-combination-add")).center;
+        click(&ctx, add, egui::PointerButton::Primary, |ui| {
+            analysis_window(ui.ctx(), &mut state, &mut actions);
+        });
+        assert_eq!(state.analysis_form().unwrap().references.len(), 8);
+        session.shutdown().unwrap();
+    }
+
     /// While the pick mode is on the analysis window is not painted (its form
     /// stays in memory) and the small hint is: the prompt, the way out, and
     /// "Use This Column", grey until a column is selected (#630).
@@ -893,6 +958,68 @@ mod tests {
             crate::app::pick_mode::show_hint(ui.ctx(), &state, &mut actions);
         });
         assert_eq!(actions, vec![Action::ConfirmPick]);
+        session.shutdown().unwrap();
+    }
+
+    /// The hint of a pick of references says "Use This Column" for one selected
+    /// column and "Use These Columns" with the count for a range (#644 trial
+    /// 644-2). Witness: the label not switched on the number of columns keeps
+    /// the singular.
+    #[test]
+    fn the_hint_says_use_these_columns_for_a_range() {
+        let ctx = context();
+        // Three Y columns besides the analysed one.
+        let mut project = Project::new("Analysis").unwrap();
+        let book = project.add_workbook(project.root(), Some("Book")).unwrap();
+        let sheet = project.tree().children(book).unwrap()[0];
+        let data: Vec<f64> = (0..21).map(f64::from).collect();
+        let ids: Vec<NodeId> = ["A", "B", "C", "D"]
+            .iter()
+            .map(|name| {
+                project
+                    .add_column(sheet, None, Some(name), Column::from_f64(&data))
+                    .unwrap()
+            })
+            .collect();
+        let session = Session::spawn(project, None).unwrap();
+        let mut state = AppState::new(session.handle(), "test.stf".into()).unwrap();
+        state.dispatch(Action::OpenAnalysis {
+            preset: Preset::Combination,
+            sheet,
+            columns: vec![ids[0]],
+        });
+        state.dispatch(Action::StartReferencePick(0));
+        assert!(state.picking_references());
+        let painted_texts = |state: &mut AppState| -> Vec<String> {
+            let mut actions = Vec::new();
+            let mut output = None;
+            for _ in 0..2 {
+                output = Some(frame_of(
+                    &ctx,
+                    egui::vec2(1400.0, 900.0),
+                    Vec::new(),
+                    |ui| {
+                        crate::app::pick_mode::show_hint(ui.ctx(), state, &mut actions);
+                    },
+                ));
+            }
+            texts(&output.unwrap().shapes)
+                .into_iter()
+                .map(|text| text.text)
+                .collect()
+        };
+        state.dispatch(Action::SelectPickColumn(ids[1]));
+        let one = painted_texts(&mut state);
+        assert!(one.contains(&tr!("analysis-pick-use")), "{one:?}");
+        state.dispatch(Action::TogglePickColumn(ids[2]));
+        assert!(state.pick_selects_many());
+        let many = painted_texts(&mut state);
+        assert!(many.contains(&tr!("analysis-pick-use-many")), "{many:?}");
+        assert!(!many.contains(&tr!("analysis-pick-use")), "{many:?}");
+        assert!(
+            many.iter().any(|text| text.contains("2 columns")),
+            "{many:?}"
+        );
         session.shutdown().unwrap();
     }
 
