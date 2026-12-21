@@ -46,7 +46,8 @@ imports, minimal visibility (`pub(super)` between `app` modules), no
 `use …::*` outside test code (guard `no_global_import_outside_tests`), a
 head doc per module. Direction of dependencies: `app.rs` → surface modules →
 shared building blocks (`dialogs`, `tab_strip`, `list_row`, `window_chrome`,
-`crate::icons`…). Internal tests follow the code they test: a test lives in
+`crate::icons`…). A panel or widget never names `StokesForgeApp` (guard
+`no_panel_names_the_central_app`). Internal tests follow the code they test: a test lives in
 the module of its surface, and the `tests` module of `app.rs` tests only the
 orchestration. The guards that read the code walk all of `src/`,
 subfolders included, and look for their functions by name (#116): see
