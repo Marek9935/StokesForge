@@ -76,3 +76,11 @@ Goal: keep the main session's context small, and reserve Opus for judgment, with
 - Never delegated to Haiku: design, data model, commands, invariants, tests (scope by `perimetre`, writing by Sonnet), interface texts, choices to be decided.
 - Heavy cargo may wait in the local queue (#476), and a foreground Bash command is cut at 10 minutes, waiting included: run `cargo test`, `clippy`, `cargo build` in the background with the log in a file, and read the summary from it (wait for a log marker with `scripts/wait-for.sh`, never a `sleep`/`pgrep -f` loop). `SF_CARGO_QUEUE=off` skips the queue (only for a trial or an emergency).
 - Long output of a command (`cargo test`, `clippy`, `cargo build`): no agent. Redirect the full log to a file (`> "$tmp/test.log" 2>&1`) and show only the summary (`rg -n 'FAILED|panicked|^error|^warning' …`, `tail`); re-read the file if needed rather than rerun.
+
+<!-- aidevdesk:begin (written by aidevdesk project init; edit outside this block) -->
+## AIDevDesk
+
+This project is tracked by AIDevDesk (page: http://127.0.0.1:8440/p/stokesforge/). Follow the skills:
+`aidevdesk-work` in every session, `aidevdesk-forms` to ask the user decisions, `aidevdesk-trials` to hand a
+change over, `aidevdesk-builds` before any build, test suite or heavy script, `aidevdesk-tickets` for tickets.
+<!-- aidevdesk:end -->

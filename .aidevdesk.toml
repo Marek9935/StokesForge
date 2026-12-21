@@ -1,0 +1,104 @@
+# AIDevDesk project configuration (committed; no machine paths). Reference: docs/tracking.md, docs/modules.md and
+# docs/build-queue.md in the AIDevDesk repository; the modules below other than gitlab-* come from the
+# aidevdesk-modules repository (`aidevdesk module install <folder>`).
+# Tickets stay GitLab issues (`glab`): no "tickets" feature. An item's id is its GitLab issue number.
+features = ["tracking", "forms", "trials", "merge", "buildq"]
+
+[commands]
+start        = "aidevdesk git start"                          # branch item/<n>-<slug>, worktree, claim
+deliver      = "aidevdesk git deliver"                        # the merge button's merge (--no-ff, push)
+test         = "scripts/test-all.sh"                          # `aidevdesk test` stamps the commit it passed on
+before_merge = ["aidevdesk stokesforge screenshots"]          # regenerates the manual screenshots when needed
+try          = "aidevdesk stokesforge try {args}"             # {args}: <item> [--release] [<file.stf>]
+try_check    = "aidevdesk stokesforge try --dry-run {args}"   # `trial add` dry-runs every entry's try
+cleanup      = "aidevdesk cargo-template prune"               # idle worktrees lose debug/incremental and release
+
+[buildq]
+# Heavy scripts that are more than one cargo call: each queues itself (scripts/buildq.sh) when AIDevDesk is
+# installed, so run them as they are. cargo calls queue through the shim. Not queued on purpose: the
+# measurements of scripts/perf/, which want a quiet machine rather than a slot beside agent builds.
+heavy = [
+  "scripts/manual-build.sh",
+  "scripts/manual-screenshots.sh",
+  "scripts/app-dist.sh",
+  "scripts/cli-dist.sh",
+  "scripts/release-linux-packages.sh",
+  "scripts/icons-build.sh",
+]
+
+[policy]
+max_open_trials = 5
+max_form_cards  = 8
+colours         = 6
+merge_title     = true    # first line of a merge message: "Merge #<n>: <text>"
+require_tested  = true    # only a head `aidevdesk test` passed on merges
+
+# Pipeline status on the project page. Integration lines (an issue labelled `ligne-<line>` before) are target
+# branches: `aidevdesk git start <n> --base <line>`; add a line here while it exists (none today).
+[modules.gitlab-ci]
+project  = "askrzypczak/stokesforge"
+branches = ["main"]
+
+[modules.gitlab-labels]
+project      = "askrzypczak/stokesforge"
+in_progress  = "en-cours"
+paused       = "en-pause"
+demote_after = 600
+comment_text = "Paused: the branch is pushed to origin and nobody works on this issue for now. It resumes with `aidevdesk git start <n>`."
+off          = []         # part `comment` on: one note when an item is fully paused
+
+# Sub-issues: "Parent: #N" (and the older phrasings) in their description, or a task list of `#N` in the
+# parent's (`tasklist`, new). The title form "(#N)" of the old scripts is not supported.
+[modules.gitlab-issues]
+project  = "askrzypczak/stokesforge"
+# lang: fr begin
+patterns = ["Parent: #{n}", "Parent : #{n}", "Sous-ticket du chantier #{n}", "Sous-ticket de #{n}",
+            "Suite du chantier #{n}", "sub-issue of #{n}", "tasklist"]
+# lang: fr end
+
+# An issue waits for an rc tag or a final tag (vX.Y.Z), `aidevdesk release-wait add <n> rc|final`. A tag counts
+# once the files every release uploads are in the generic package (rpm and deb only with PUBLISH_LINUX_PACKAGES,
+# scripts/linux-packages.env). force: the entry's `try` is a download, not a launch of the change, so the
+# project's try_check would refuse it.
+[modules.release-wait]
+project     = "askrzypczak/stokesforge"
+kinds       = { rc = "re:v[0-9]+\\.[0-9]+\\.[0-9]+-rc[0-9]+", final = "re:v[0-9]+\\.[0-9]+\\.[0-9]+" }
+labels      = { rc = "attente-rc", final = "attente-final" }
+published   = "package"
+package     = "stokesforge"
+files       = ["StokesForge-{version}-linux-x86_64.tar.gz", "StokesForge-{version}-windows-setup.exe",
+               "StokesForge-{version}-manual.tar.gz"]
+try         = "aidevdesk release-download get {version}"
+close_on_ok = true
+force       = true
+
+# The files of a release (scripts/release-upload.sh, release-publish.sh); `--kind` takes one of them.
+[modules.release-download]
+project = "askrzypczak/stokesforge"
+package = "stokesforge"
+dest    = "~/Downloads/StokesForge-{version}"
+timeout = 600
+
+[modules.release-download.files]
+linux   = ["StokesForge-{version}-linux-x86_64.tar.gz"]
+windows = ["StokesForge-{version}-windows-setup.exe"]
+rpm     = ["StokesForge-{version}-linux-x86_64.rpm"]
+deb     = ["StokesForge-{version}-linux-x86_64.deb"]
+manual  = ["StokesForge-{version}-manual.tar.gz"]
+
+# The cached target copied into new worktrees: the four commands the agents run, with JSON messages for the sweep.
+[modules.cargo-template]
+commands = [
+  "cargo nextest run --workspace --no-run --cargo-message-format json",
+  "cargo clippy --workspace --all-targets --message-format json",
+  "cargo build -p stokesforge-app --message-format json",
+  "cargo test -p stokesforge-app --release --lib --no-run --message-format json",
+]
+max_gb        = 80
+prune_days    = 3
+min_free_gb   = 40
+wait_seconds  = 900
+
+# Manual screenshots before a merge, trying an item (also a paused one) with scripts/try.sh --dir <folder>.
+[modules.stokesforge]
+after_create = ["aidevdesk cargo-template copy {dir}"]

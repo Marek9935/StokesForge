@@ -1,0 +1,63 @@
+---
+name: aidevdesk-trials
+description: "Hand a change to the user with AIDevDesk trial entries (`aidevdesk trial add`), settle returned ones, store the merge (`aidevdesk merge prepare`). Use when a change is ready to try or to merge."
+---
+
+# Handing a change to the user with trial entries
+
+A trial entry is a short guided test the user runs by hand on the real application: where to go, what to do, what
+they must see, and the command that launches your change. The user marks it OK, returned (not OK, with a comment or a
+screenshot), or OK with an idea. The user checks what your entries point at: aim them at what could be wrong.
+
+## Writing entries
+
+`aidevdesk trial template` prints a complete example entry file with every field: start from it.
+
+- One route per entry, a few minutes each; at most `max_open_trials` (default 5) unmerged entries per item.
+- `goal`: one line, what this route tests. `steps`: imperative, "gesture → what you must see". `expect`: what
+  makes it OK. `around`: what else is worth poking nearby (at least one entry of the batch has it).
+- `try`: the command that opens your change without merging: the project's `[commands] try` with `{args}` filled in,
+  if it has one (`trial add` may dry-run it and refuse a broken one). Test it yourself first. **Every entry needs
+  one**: an entry without `try` is not watched (it never wakes you, does not count for the merge button, and does
+  not let `--wait user` through).
+- `kind: "measure"`: something the user must do before you code (a measurement on their machine); its `try` is the
+  command to run first.
+- Plain language, no code words.
+
+```sh
+aidevdesk trial add <item> trials.json      # prints the entry ids
+aidevdesk item set <item> --state trial --what "waiting for the trials" --wait user --waiting "routes 1 and 2"
+# end your turn: returned entries wake you once the user has stopped answering for a few minutes
+```
+
+## Reading answers
+
+```sh
+aidevdesk trial list --item <item>          # status, comments, ideas, screenshot paths
+```
+
+- **Returned**: read the comment and look at every screenshot. Fix, then file it as handled with the fixing commit:
+  `aidevdesk trial settle <id> --commit <sha> [--note "…"]`. If the fix changes what to try, add a new entry.
+- **OK + idea**: not a defect. Do it now if small and in scope, else note it for a ticket; then settle it with a
+  note saying which.
+- Remove an entry only if it is wrong or obsolete: `aidevdesk trial remove <item> <id> [--answered]`.
+
+## Merge
+
+Once every entry is OK (returned ones settled) and everything is committed on the item's branch. The branch must be
+on record: `aidevdesk git start` records it; otherwise `aidevdesk item claim <item> --branch <name>`.
+
+The message's first line is `Merge #<item>: <what the change does>` (for a group, the group's item); the rest
+says what changed and why. If the project requires tested commits, run its tests on the final commit first:
+
+```sh
+aidevdesk test <item>                        # the project's test command on the worktree's HEAD, stamped if green
+aidevdesk merge prepare <item> message.txt   # stores the merge message; the merge button appears on the page
+aidevdesk item set <item> --state merge --what "waiting for the merge click"
+# end your turn: the user clicks, the hub merges and wakes you with the result
+```
+
+- A commit on the branch after `merge prepare` voids it ("the branch moved"): `merge prepare` again.
+- Delivered: finish the item (`aidevdesk git finish <item>` in the default flow) and report.
+- Failed: read the log path given, fix, test, `merge prepare` again.
+- Never merge by hand once the user clicked.
