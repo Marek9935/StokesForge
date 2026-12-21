@@ -132,7 +132,7 @@ path, and startup does not fail. The decision is
 `main.rs` carries it out. **`STOKESFORGE_DEMO=1`** (development, screenshots, `run-stokesforge`
 driver) keeps the demonstration in memory at every launch, **without** a
 path (#315: the title reads "Untitled project", the first Ctrl+S opens the
-picker), without setting the marker and **without asking to save on close**; a `demo.stf` in the current folder is
+picker), without setting the marker and **without asking to save on close** (unless `STOKESFORGE_SAVE_PROMPT=1`, see `theme-i18n-system.md`); a `demo.stf` in the current folder is
 never taken for the project nor overwritten without a check. The example script of the
 console is prefilled only with the demonstration (it reads `[Book1]Sheet1!A`). **File › Save** and the
 toolbar button are disabled while a script runs (`disabled-script-running`).
