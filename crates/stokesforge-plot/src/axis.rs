@@ -3,13 +3,83 @@
 use crate::text_anchor::TextAnchor;
 
 /// Scale of an axis.
+///
+/// Data-less on purpose (`Copy`, `Eq`, `Hash`): a scale that needs a
+/// parameter keeps it in a separate [`AxisSpec`] field. `Ln` and `Log2` place
+/// a point exactly where `Log` does (same screen position, same domain); only
+/// the ticks and their labels differ (#656).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum AxisScale {
     /// Linear scale (default).
     #[default]
     Linear,
-    /// Logarithmic scale.
+    /// Base-10 logarithmic scale (`log10`; the stored name stays `Log`).
     Log,
+    /// Natural logarithmic scale: ticks at e^n.
+    Ln,
+    /// Base-2 logarithmic scale: ticks at 2^n.
+    Log2,
+}
+
+/// The set of values a scale can place on its axis (#656). One place decides
+/// it for the settings dialog, `pyst` and the themes, so a later scale only
+/// adds a variant here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ScaleDomain {
+    /// Every finite number.
+    #[default]
+    All,
+    /// Only numbers above 0 (the logarithmic scales).
+    Positive,
+}
+
+impl ScaleDomain {
+    /// A value this domain can place: finite, and inside it.
+    pub fn accepts(self, value: f64) -> bool {
+        value.is_finite()
+            && match self {
+                ScaleDomain::All => true,
+                ScaleDomain::Positive => value > 0.0,
+            }
+    }
+
+    /// Both ends of an interval are accepted (in either order).
+    pub fn accepts_range(self, (low, high): (f64, f64)) -> bool {
+        self.accepts(low) && self.accepts(high)
+    }
+}
+
+impl AxisScale {
+    /// Every scale the Axes page offers, in the order of its list.
+    pub const ALL: [AxisScale; 4] = [
+        AxisScale::Linear,
+        AxisScale::Log,
+        AxisScale::Ln,
+        AxisScale::Log2,
+    ];
+
+    /// The values this scale can place.
+    pub fn domain(self) -> ScaleDomain {
+        match self {
+            AxisScale::Linear => ScaleDomain::All,
+            AxisScale::Log | AxisScale::Ln | AxisScale::Log2 => ScaleDomain::Positive,
+        }
+    }
+
+    /// A value this scale can place on an axis.
+    pub fn accepts(self, value: f64) -> bool {
+        self.domain().accepts(value)
+    }
+
+    /// Both ends of an interval can be placed on this scale.
+    pub fn accepts_range(self, range: (f64, f64)) -> bool {
+        self.domain().accepts_range(range)
+    }
+
+    /// The axis is logarithmic, whatever the base.
+    pub fn is_logarithmic(self) -> bool {
+        matches!(self, AxisScale::Log | AxisScale::Ln | AxisScale::Log2)
+    }
 }
 
 /// Side of the panel where an axis lives. All four exist; a series, though,
@@ -225,6 +295,19 @@ impl Default for AxisSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_logarithmic_scales_share_the_positive_domain() {
+        assert!(AxisScale::Linear.accepts_range((-5.0, 0.0)));
+        for scale in [AxisScale::Log, AxisScale::Ln, AxisScale::Log2] {
+            assert!(scale.accepts_range((0.1, 9.0)), "{scale:?}");
+            assert!(!scale.accepts(0.0), "{scale:?}");
+            assert!(!scale.accepts(-1.0), "{scale:?}");
+            assert!(!scale.accepts_range((-1.0, 5.0)), "{scale:?}");
+            assert!(!scale.accepts(f64::NAN), "{scale:?}");
+        }
+        assert!(!AxisScale::Linear.accepts(f64::INFINITY));
+    }
 
     fn axis(auto: bool, inverted: bool, bounds: (Option<f64>, Option<f64>)) -> AxisSpec {
         AxisSpec {

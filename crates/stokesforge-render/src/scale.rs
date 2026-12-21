@@ -42,17 +42,19 @@ pub fn forward(scale: AxisScale, value: f64) -> Option<f64> {
     if !value.is_finite() {
         return None;
     }
-    match scale {
-        AxisScale::Linear => Some(value),
-        AxisScale::Log => {
-            if value > 0.0 {
-                let t = value.log10();
-                t.is_finite().then_some(t)
-            } else {
-                None
-            }
-        }
+    // The domain of the scale (`ScaleDomain`) decides what has an image; the
+    // arms below only compute it. Ln and Log2 are Log10 with another unit on
+    // the transformed axis: the same screen positions (#656).
+    if !scale.accepts(value) {
+        return None;
     }
+    let t = match scale {
+        AxisScale::Linear => value,
+        AxisScale::Log => value.log10(),
+        AxisScale::Ln => value.ln(),
+        AxisScale::Log2 => value.log2(),
+    };
+    t.is_finite().then_some(t)
 }
 
 /// Back to the data space. Inverse of [`forward`] where the latter is
@@ -61,6 +63,8 @@ pub fn inverse(scale: AxisScale, t: f64) -> f64 {
     match scale {
         AxisScale::Linear => t,
         AxisScale::Log => 10f64.powf(t),
+        AxisScale::Ln => t.exp(),
+        AxisScale::Log2 => 2f64.powf(t),
     }
 }
 
@@ -74,7 +78,7 @@ pub const DEFAULT_LABELS: usize = 11;
 pub fn max_label_count(scale: AxisScale, range: (f64, f64)) -> usize {
     match scale {
         AxisScale::Linear => DEFAULT_LABELS,
-        AxisScale::Log => decade_label_count(range),
+        AxisScale::Log | AxisScale::Ln | AxisScale::Log2 => decade_label_count(range),
     }
 }
 
@@ -166,7 +170,8 @@ pub fn linear_key_points(range: (f64, f64), labels: usize) -> Vec<f64> {
 /// between two minor ticks would be ugly. The minor ticks also extend beyond
 /// the outermost major ticks, up to the axis bounds. Logarithmic (`count`
 /// has no effect): the multiples 2 to 9 of each decade; when the major step
-/// exceeds a decade, the interleaved decades. Empty below a decade of step
+/// exceeds a decade, the interleaved decades. `Ln` and `Log2`: no minor tick
+/// below a step of two units, then the interleaved powers, as on `Log`. Empty below a decade of step
 /// (narrow interval: no "round" mark to place), or if the interval is not
 /// finite or is zero.
 pub fn minor_key_points(
@@ -219,7 +224,7 @@ pub fn minor_key_points(
                 }
             }
         }
-        AxisScale::Log => {
+        AxisScale::Log | AxisScale::Ln | AxisScale::Log2 => {
             if step < 0.99 {
                 return Vec::new();
             }
@@ -228,6 +233,12 @@ pub fn minor_key_points(
             for decade in lowest..=highest {
                 let decade = decade as f64;
                 if step < 1.5 {
+                    // Only a base-10 axis has the multiples 2 to 9 to place;
+                    // Ln and Log2 keep their major ticks alone until the step
+                    // exceeds one unit (#656).
+                    if scale != AxisScale::Log {
+                        continue;
+                    }
                     for multiple in 2..=9 {
                         let value = decade + f64::from(multiple).log10();
                         if inside(value) && !is_major(value) {
@@ -277,7 +288,7 @@ impl TickFormat {
     pub fn new(scale: AxisScale, range: (f64, f64), labels: usize) -> Self {
         let decimals = match scale {
             AxisScale::Linear => decimals_for(&linear_key_points(range, labels)),
-            AxisScale::Log => 0,
+            AxisScale::Log | AxisScale::Ln | AxisScale::Log2 => 0,
         };
         Self {
             scale,
@@ -318,6 +329,8 @@ impl TickFormat {
         let text = match self.scale {
             AxisScale::Linear => format_linear_tick(t, self.decimals),
             AxisScale::Log => format_decade(t),
+            AxisScale::Ln => format_ln_power(t),
+            AxisScale::Log2 => format_binary_power(t),
         };
         if self.comma {
             text.replace('.', ",")
@@ -404,6 +417,8 @@ pub fn format_tick(scale: AxisScale, t: f64) -> String {
     match scale {
         AxisScale::Linear => format_plain(t),
         AxisScale::Log => format_decade(t),
+        AxisScale::Ln => format_ln_power(t),
+        AxisScale::Log2 => format_binary_power(t),
     }
 }
 
@@ -426,6 +441,53 @@ fn format_decade(t: f64) -> String {
     } else {
         format!("1e{exponent}")
     }
+}
+
+/// `e^t`, written with a Unicode superscript exponent (#656): "e⁻¹", "e⁰",
+/// "e¹", "e²". The **single** place the Ln label is decided: writing the
+/// decimal value instead (0.368, 1, 2.718…) is a change of this function
+/// alone. A non-integer exponent (a narrow interval) returns the value itself.
+fn format_ln_power(t: f64) -> String {
+    if !t.is_finite() {
+        return String::new();
+    }
+    let rounded = t.round();
+    if (t - rounded).abs() > 1e-9 {
+        return format_plain(inverse(AxisScale::Ln, t));
+    }
+    format!("e{}", superscript(rounded as i32))
+}
+
+/// `2^t`, written as a reader would write it: decimal (1, 2, 4, 8…) while it
+/// stays readable (2^-6 to 2^20), `2^n` with a superscript exponent beyond.
+/// A non-integer exponent returns the value itself.
+fn format_binary_power(t: f64) -> String {
+    if !t.is_finite() {
+        return String::new();
+    }
+    let rounded = t.round();
+    if (t - rounded).abs() > 1e-9 {
+        return format_plain(inverse(AxisScale::Log2, t));
+    }
+    let exponent = rounded as i32;
+    if (-6..=20).contains(&exponent) {
+        format_plain(2f64.powi(exponent))
+    } else {
+        format!("2{}", superscript(exponent))
+    }
+}
+
+/// An integer in Unicode superscript digits, with a superscript minus.
+fn superscript(value: i32) -> String {
+    const DIGITS: [char; 10] = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
+    let mut text = String::new();
+    if value < 0 {
+        text.push('⁻');
+    }
+    for digit in value.unsigned_abs().to_string().bytes() {
+        text.push(DIGITS[usize::from(digit - b'0')]);
+    }
+    text
 }
 
 /// A number without useless zeros, and without surprise scientific notation.
@@ -563,6 +625,88 @@ mod tests {
         // on it, and it is not an error.
         assert_eq!(forward(AxisScale::Linear, f64::NAN), None);
         assert_eq!(forward(AxisScale::Linear, f64::NEG_INFINITY), None);
+    }
+
+    #[test]
+    fn every_scale_round_trips_inside_its_domain() {
+        for scale in AxisScale::ALL {
+            for value in [0.001, 0.5, 1.0, 2.0, 7.389, 1234.5] {
+                let t = forward(scale, value).expect("inside the domain");
+                let back = inverse(scale, t);
+                assert!(
+                    (back - value).abs() <= 1e-9 * value.abs(),
+                    "{scale:?} {value}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn ln_and_log2_refuse_what_log_refuses() {
+        for scale in [AxisScale::Ln, AxisScale::Log2] {
+            assert_eq!(forward(scale, 0.0), None, "{scale:?}");
+            assert_eq!(forward(scale, -1.0), None, "{scale:?}");
+            assert_eq!(forward(scale, f64::NAN), None, "{scale:?}");
+        }
+        assert_eq!(forward(AxisScale::Ln, 1.0), Some(0.0));
+        assert_eq!(forward(AxisScale::Log2, 8.0), Some(3.0));
+    }
+
+    #[test]
+    fn ln_and_log2_place_a_point_where_log_does() {
+        // The same data window gives the same fraction on the three axes.
+        let fraction = |scale: AxisScale| {
+            let (lo, hi) = (forward(scale, 1.0)?, forward(scale, 1000.0)?);
+            Some((forward(scale, 10.0)? - lo) / (hi - lo))
+        };
+        let log = fraction(AxisScale::Log).unwrap();
+        for scale in [AxisScale::Ln, AxisScale::Log2] {
+            assert!((fraction(scale).unwrap() - log).abs() < 1e-12, "{scale:?}");
+        }
+    }
+
+    #[test]
+    fn ln_ticks_are_the_powers_of_e() {
+        let labels = |range| {
+            axis_ticks(
+                AxisScale::Ln,
+                range,
+                false,
+                600.0,
+                AxisDirection::Horizontal,
+                &|text: &str| text.chars().count() as f64 * 7.0,
+            )
+        };
+        let ticks = labels((std::f64::consts::E.powi(-1), std::f64::consts::E.powi(3)));
+        let names: Vec<&str> = ticks.iter().map(|(_, label)| label.as_str()).collect();
+        assert_eq!(names, ["e⁻¹", "e⁰", "e¹", "e²", "e³"]);
+        for ((value, _), n) in ticks.iter().zip(-1..) {
+            assert!((value - std::f64::consts::E.powi(n)).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn log2_ticks_are_the_powers_of_two() {
+        let ticks = axis_ticks(
+            AxisScale::Log2,
+            (0.5, 16.0),
+            false,
+            600.0,
+            AxisDirection::Horizontal,
+            &|text: &str| text.chars().count() as f64 * 7.0,
+        );
+        let names: Vec<&str> = ticks.iter().map(|(_, label)| label.as_str()).collect();
+        assert_eq!(names, ["0.5", "1", "2", "4", "8", "16"]);
+        assert_eq!(format_tick(AxisScale::Log2, 21.0), "2²¹");
+        assert_eq!(format_tick(AxisScale::Log2, -7.0), "2⁻⁷");
+        assert_eq!(format_tick(AxisScale::Log2, 20.0), "1048576");
+    }
+
+    #[test]
+    fn linear_and_log_labels_are_unchanged() {
+        assert_eq!(format_tick(AxisScale::Linear, 2.5), "2.5");
+        assert_eq!(format_tick(AxisScale::Log, 3.0), "1000");
+        assert_eq!(format_tick(AxisScale::Log, 7.0), "1e7");
     }
 
     #[test]

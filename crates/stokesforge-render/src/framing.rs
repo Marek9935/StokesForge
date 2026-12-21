@@ -93,7 +93,7 @@ pub fn auto_frame(
         min = min.min(baseline);
         max = max.max(baseline);
     }
-    if matches!(scale, stokesforge_plot::AxisScale::Log) {
+    if scale.is_logarithmic() {
         return crate::scale::snap_to_decades((min, max));
     }
     if min == max {

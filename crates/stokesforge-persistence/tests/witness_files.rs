@@ -890,6 +890,42 @@ fn a_file_written_before_the_graph_base_reads_back_without_one() {
     assert_eq!(base.ink_background, "#FFFFFFFF");
 }
 
+/// The V1 witness as it was before the Ln and Log2 axis scales (#656): it has
+/// no `scale_kind` key and only Linear and Log axes, and reads back clean; the
+/// current witness carries an Ln axis, written as `Log` for an older reader.
+#[test]
+fn a_file_written_before_the_axis_scales_reads_back_unchanged() {
+    use stokesforge_plot::AxisScale;
+    let path = witnesses_dir()
+        .join("v1-before-axis-scales")
+        .join("project.stf");
+    let (read_back, _, report) = load_with_report(&path).expect("the old witness reads back");
+    assert!(report.is_clean(), "{report:?}");
+    let scales = |project: &Project| -> Vec<AxisScale> {
+        project
+            .tree()
+            .iter()
+            .filter_map(|(_, node)| match node.kind() {
+                stokesforge_core::NodeKind::Graph { spec, .. } => {
+                    Some(spec.panels.iter().flat_map(|panel| {
+                        [panel.bottom.scale, panel.left.scale, panel.right.scale]
+                    }))
+                }
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    };
+    let old = scales(&read_back);
+    assert!(old.contains(&AxisScale::Log));
+    assert!(old
+        .iter()
+        .all(|scale| matches!(scale, AxisScale::Linear | AxisScale::Log)));
+    let (current, _, report) = load_with_report(&v1_file()).expect("current witness");
+    assert!(report.is_clean(), "{report:?}");
+    assert!(scales(&current).contains(&AxisScale::Ln));
+}
+
 #[test]
 #[ignore = "explicit gesture: regenerates the witness of the current format"]
 fn regenerate() {

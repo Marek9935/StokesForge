@@ -271,6 +271,12 @@ pub fn non_trivial_spec(
             // #545: tick numbers set by hand.
             tick_label_size: Some(9.5),
         },
+        // #656: a scale added after the first format, so the witness pins the
+        // additive `scale_kind` key.
+        left: AxisSpec {
+            scale: AxisScale::Ln,
+            ..AxisSpec::default()
+        },
         title_visible: true,
         title_anchor: Some(stokesforge_plot::TextAnchor {
             axis: SeriesAxis::Right,

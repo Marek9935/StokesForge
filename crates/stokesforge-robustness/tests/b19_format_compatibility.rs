@@ -97,6 +97,9 @@ struct AxisSpecRecord {
     label: String,
     unit: String,
     scale: AxisScaleRecord,
+    /// The real scale, written by a version that knows more than two (#656).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scale_kind: Option<String>,
     auto_range: bool,
     range_min: Option<f64>,
     range_max: Option<f64>,
@@ -109,6 +112,7 @@ struct AxisSpecRecord {
 enum AxisScaleRecord {
     #[default]
     Linear,
+    Log,
 }
 
 #[derive(Serialize, Default)]
@@ -538,6 +542,73 @@ fn b19_an_unknown_plot_type_does_not_lose_the_data() {
         std::fs::read(&b).expect("read b"),
         "the unknown plot type must survive two identical saves"
     );
+}
+
+#[test]
+// #656: an axis scale added after this reader travels as an additive
+// `scale_kind` next to `scale`, which holds the nearest scale known here. An
+// unknown kind reads as `scale`; a kind that disagrees with `scale` does not
+// panic (the kind wins when it is known), and the rest of the graph survives.
+fn b19_an_unknown_axis_scale_kind_reads_as_its_scale() {
+    use stokesforge_plot::AxisScale;
+    let axis = |scale, kind: Option<&str>| AxisSpecRecord {
+        scale,
+        scale_kind: kind.map(str::to_string),
+        ..AxisSpecRecord::default()
+    };
+    let spec = PlotSpecRecord {
+        panels: vec![PanelSpecRecord {
+            // Unknown kind, `scale` Log: reads Log.
+            bottom: axis(AxisScaleRecord::Log, Some("Probit")),
+            // Unknown kind, `scale` Linear: reads Linear.
+            left: axis(AxisScaleRecord::Linear, Some("Offset reciprocal")),
+            // Known kind that disagrees with `scale`: the kind wins.
+            right: axis(AxisScaleRecord::Linear, Some("Log2")),
+            // An empty name is just as unknown.
+            top: axis(AxisScaleRecord::Log, Some("")),
+            ..PanelSpecRecord::default()
+        }],
+        ..PlotSpecRecord::default()
+    };
+    let body = FileBody {
+        root: 1,
+        next_id_hint: 3,
+        nodes: vec![
+            NodeRecord {
+                id: 1,
+                name: "R".to_string(),
+                parent: None,
+                kind: KindWithNewPlot::Folder { children: vec![2] },
+            },
+            NodeRecord {
+                id: 2,
+                name: "Fig1".to_string(),
+                parent: Some(1),
+                kind: KindWithNewPlot::Graph {
+                    label: String::new(),
+                    comment: String::new(),
+                    spec,
+                },
+            },
+        ],
+    };
+    let dir = TempDir::new().expect("directory");
+    let path = write_file(&dir, "scale_kind.stf", 1, &body);
+    let project = load(&path).expect("an unknown scale kind must not lose the file");
+    let graph = project
+        .tree()
+        .node(stokesforge_core::NodeId::from_raw(2))
+        .expect("graph present");
+    match graph.kind() {
+        NodeKind::Graph { spec, .. } => {
+            let panel = &spec.panels[0];
+            assert_eq!(panel.bottom.scale, AxisScale::Log);
+            assert_eq!(panel.left.scale, AxisScale::Linear);
+            assert_eq!(panel.right.scale, AxisScale::Log2);
+            assert_eq!(panel.top.scale, AxisScale::Log);
+        }
+        other => panic!("expected a graph, got {other:?}"),
+    }
 }
 
 // -- the *backward* compatibility of mixed-type columns ----------------------
