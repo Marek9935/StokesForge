@@ -304,6 +304,7 @@ pub(super) fn column_metadata_window(
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     scroll_while_selecting(ui);
+                    // SCROLL-BAR-EDIT(#675): read-only metadata text, there is no edit to keep.
                     ui.add(
                         egui::TextEdit::multiline(&mut text)
                             .font(egui::TextStyle::Monospace)
@@ -341,6 +342,8 @@ pub(super) fn column_metadata_window(
             let mut draft: String = ui
                 .data(|data| data.get_temp(draft_id))
                 .unwrap_or_else(|| meta.note.clone());
+            // SCROLL-BAR-EDIT(#675): fixed 80 pt field with no scroll area of its own;
+            // a press on the page bar applies it like any form field (S-N3).
             let response = ui.add_sized(
                 [ui.available_width(), 80.0],
                 egui::TextEdit::multiline(&mut draft),
