@@ -356,11 +356,18 @@ fn minor_ticks_are_plotted_alone_when_the_main_tick_marks_are_off() {
 
 #[test]
 fn a_logarithmic_axis_has_its_minor_ticks_at_the_multiples() {
+    // Three powers: one decade alone writes data values instead (#680).
     let without = export("minor-log-without", |p| {
-        p.left.scale = stokesforge_plot::AxisScale::Log
+        p.left.scale = stokesforge_plot::AxisScale::Log;
+        p.left.auto_range = false;
+        p.left.range_min = Some(1.0);
+        p.left.range_max = Some(1000.0);
     });
     let with = export("minor-log-with", |p| {
         p.left.scale = stokesforge_plot::AxisScale::Log;
+        p.left.auto_range = false;
+        p.left.range_min = Some(1.0);
+        p.left.range_max = Some(1000.0);
         p.left.minor_ticks = true;
     });
     let added = lines_and_tick_marks(&with).1.len() - lines_and_tick_marks(&without).1.len();
@@ -401,6 +408,33 @@ fn ln_and_log2_axes_are_labelled_with_their_powers() {
             log2.iter().any(|t| t == label),
             "Log2 axis without {label}: {log2:?}"
         );
+    }
+}
+
+/// #680 (invariant 5, the screen side is in `render-egui/tests/agreement.rs`):
+/// a logarithmic axis over 2 to 7 writes round data values, not powers.
+#[test]
+fn sub_decade_logarithmic_axes_are_labelled_with_data_values() {
+    use stokesforge_plot::AxisScale;
+    for scale in [AxisScale::Log, AxisScale::Ln, AxisScale::Log2] {
+        let svg = export(&format!("sub-decade-{scale:?}"), |p| {
+            p.left.scale = scale;
+            p.left.auto_range = false;
+            p.left.range_min = Some(2.0);
+            p.left.range_max = Some(7.0);
+        });
+        let texts = texts_of(&svg);
+        for wanted in ["2", "5"] {
+            assert!(texts.iter().any(|t| t == wanted), "{scale:?}: {texts:?}");
+        }
+        for text in texts
+            .iter()
+            .filter(|t| t.starts_with(|c: char| c.is_ascii_digit()))
+        {
+            assert!(text.chars().count() <= 12, "{scale:?}: {text}");
+            let decimals = text.split_once('.').map_or(0, |(_, rest)| rest.len());
+            assert!(decimals <= 3, "{scale:?}: {text}");
+        }
     }
 }
 

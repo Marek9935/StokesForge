@@ -24,6 +24,10 @@ without a message, see `docs/persistence.md`).
 
 ## [Unreleased]
 
+### Fixed
+
+- A logarithmic axis (Log10, Ln, Log2) that covers less than two decades (or less than two powers of e, or of 2) shows round values (2, 5, 10…) instead of a single raw 17-digit number (#680).
+
 ### Added
 
 - The axis **Scale** of Graph Properties › Axes is a list (#656): **Linear**, **Log10**, **Ln** (ticks at powers of e, written e⁻¹, e⁰, e¹…) and **Log2** (ticks at powers of 2). Ln and Log2 place points like Log10. The `pyst` axis scales accept `ln`, `log2` and `log10` (`pyst.__api_version__` 0.15). **Minor ticks per interval** is shown on a linear axis only. A file with an Ln or Log2 axis still opens in an earlier version, with a log10 axis; saved again there, the Ln or Log2 scale is lost and the axis stays Log10 (additive `.stf` field `scale_kind`, no format version change).

@@ -677,6 +677,45 @@ fn the_agreement_holds_on_the_uneven_scales() {
     }
 }
 
+/// #680 (invariant 5): a logarithmic axis over fewer than three powers writes
+/// round data values, the same on screen and in the SVG, never a raw float.
+#[test]
+fn the_agreement_holds_on_sub_decade_logarithmic_axes() {
+    let fixture = realistic();
+    for scale in [AxisScale::Log, AxisScale::Ln, AxisScale::Log2] {
+        let mut spec = fixture.spec.clone();
+        let panel = spec.panels.get_mut(0).expect("a panel");
+        panel.left.scale = scale;
+        panel.left.auto_range = false;
+        panel.left.range_min = Some(2.0);
+        panel.left.range_max = Some(7.0);
+        let (primitives, _) = agree(
+            fixture.project.tree(),
+            &spec,
+            LARGE,
+            &format!("realistic graph with {scale:?} over 2 to 7"),
+        );
+        let texts: Vec<&str> = primitives
+            .iter()
+            .filter_map(|p| match p {
+                Primitive::Text(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        for wanted in ["2", "5"] {
+            assert!(texts.contains(&wanted), "{scale:?}: no {wanted}: {texts:?}");
+        }
+        for text in texts
+            .iter()
+            .filter(|t| t.starts_with(|c: char| c.is_ascii_digit()))
+        {
+            assert!(text.chars().count() <= 12, "{scale:?}: {text}");
+            let decimals = text.split_once('.').map_or(0, |(_, rest)| rest.len());
+            assert!(decimals <= 3, "{scale:?}: {text}");
+        }
+    }
+}
+
 /// A feature of R5, and what is needed to unplug it: the name serves the
 /// failure message, the function modifies the realistic graph.
 type Variant = (&'static str, fn(&mut PlotSpec));

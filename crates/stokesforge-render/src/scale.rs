@@ -17,10 +17,11 @@
 //! **to the values**: the plot area reasons in log₁₀, and only two places
 //! know there is a scale, the input ([`forward`]) and the labeling
 //! ([`format_tick`]). The price paid is real and fits in one line: the ticks
-//! are **decades** (and their submultiples if Plotters sees fit to
-//! interleave some), not the logarithmic minor ticks that `LogRange` can
-//! place — those are drawn by the pipeline ([`minor_key_points`], #344). No
-//! other piece of the rendering — series, bars, legend, secondary axis — has
+//! are **powers** (every whole exponent, or every n-th one) when the
+//! interval holds three of them or more, and round **data values** (2, 5, 10,
+//! 2.2…) below that ([`ticks_as_data`], #680), not the logarithmic minor ticks
+//! that `LogRange` can place — those are drawn by the pipeline
+//! ([`minor_key_points`], #344). No other piece of the rendering — series, bars, legend, secondary axis — has
 //! to know which of the two scales is in force.
 //!
 //! # Unrepresentable values disappear, and it is said
@@ -307,15 +308,61 @@ pub fn confine(
 /// Number of ticks Plotters aims for by default on an axis.
 pub const DEFAULT_LABELS: usize = 11;
 
-/// The most ticks an axis can ask for: one per decade on a logarithmic scale
-/// ([`decade_label_count`]), Plotters' default otherwise. This is only the
-/// upper bound of [`tick_count`], which is what every caller must use: the
-/// count of a drawn axis depends on its length in pixels (#397).
+/// The most ticks an axis can ask for: one per power on a logarithmic scale
+/// that writes powers ([`decade_label_count`]), Plotters' default otherwise,
+/// and so on a logarithmic one that writes data values
+/// ([`ticks_as_data`], #680). This is only the upper bound of [`tick_count`],
+/// which is what every caller must use: the count of a drawn axis depends on
+/// its length in pixels (#397).
 pub fn max_label_count(scale: impl Into<AxisTransform>, range: (f64, f64)) -> usize {
-    match scale.into().scale {
+    let transform = scale.into();
+    if ticks_as_data(transform, range) {
+        return DEFAULT_LABELS;
+    }
+    match transform.scale {
         AxisScale::Log | AxisScale::Ln | AxisScale::Log2 => decade_label_count(range),
         _ => DEFAULT_LABELS,
     }
+}
+
+/// Number of whole powers (whole numbers) inside an interval of the
+/// transformed space of a logarithmic scale, either order, with a tolerance
+/// for the rounding of the trip through `forward` (`forward(1000)` is
+/// 2.9999999999999996).
+fn whole_powers((a, b): (f64, f64)) -> u64 {
+    if !a.is_finite() || !b.is_finite() {
+        return u64::MAX;
+    }
+    let (low, high) = if a <= b { (a, b) } else { (b, a) };
+    let first = (low - 1e-9).ceil();
+    let last = (high + 1e-9).floor();
+    if last < first {
+        0
+    } else {
+        (last - first) as u64 + 1
+    }
+}
+
+/// Whether the ticks of an axis are written as **data values** (2, 5, 10,
+/// 2.2…) rather than as evenly spaced points of the transformed space (#680).
+/// True on the scales that are uneven in the transformed space, and on a
+/// logarithmic scale (Log10, Ln, Log2) whose interval holds fewer than three
+/// whole powers: with so few powers, a label per power says nothing, or
+/// nothing at all. Depends only on the scale and the interval, so the count
+/// loop of [`tick_count`] cannot flip it as the count falls.
+pub fn ticks_as_data(scale: impl Into<AxisTransform>, range: (f64, f64)) -> bool {
+    let scale = scale.into().scale;
+    scale.has_uneven_ticks()
+        || (matches!(scale, AxisScale::Log | AxisScale::Ln | AxisScale::Log2)
+            && whole_powers(range) < 3)
+}
+
+/// Whether a logarithmic scale writes powers (three whole powers or more).
+fn is_log_powers(transform: AxisTransform, range: (f64, f64)) -> bool {
+    matches!(
+        transform.scale,
+        AxisScale::Log | AxisScale::Ln | AxisScale::Log2
+    ) && !ticks_as_data(transform, range)
 }
 
 /// Pixels an axis gives to one tick (#397). A horizontal axis is calibrated
@@ -403,8 +450,10 @@ pub fn linear_key_points(range: (f64, f64), labels: usize) -> Vec<f64> {
 ///
 /// Positions are those of `RangedCoordf64` (not one pixel moves); what differs
 /// is only where Plotters is told to draw its labels and grid lines. Linear and
-/// the logarithmic scales delegate to Plotters' own key points; the scales that
-/// are uneven in the transformed space carry **their** key points
+/// the logarithmic scales over three powers or more delegate to Plotters' own
+/// key points (a logarithmic axis imposes only the bold ones, and only when
+/// they differ); the scales that are uneven in the transformed space, and a
+/// logarithmic axis over fewer than three powers, carry **their** key points
 /// ([`key_points`], [`minor_key_points`]), so the labels and the grid agree
 /// with the tick marks the pipeline draws by hand. One type for every axis keeps
 /// the single drawing path of the pipeline (see the module documentation).
@@ -417,7 +466,8 @@ pub struct TickedRange {
 #[derive(Clone)]
 struct Imposed {
     bold: Vec<f64>,
-    light: Vec<f64>,
+    /// `None`: Plotters' own light points.
+    light: Option<Vec<f64>>,
 }
 
 impl TickedRange {
@@ -431,14 +481,24 @@ impl TickedRange {
         minor: bool,
     ) -> Self {
         let transform = scale.into();
-        let imposed = transform.scale.has_uneven_ticks().then(|| Imposed {
-            bold: key_points(transform, range, labels),
-            light: if minor {
-                minor_key_points(transform, range, None, labels)
-            } else {
-                Vec::new()
-            },
-        });
+        let imposed = if ticks_as_data(transform, range) {
+            Some(Imposed {
+                bold: key_points(transform, range, labels),
+                light: Some(if minor {
+                    minor_key_points(transform, range, None, labels)
+                } else {
+                    Vec::new()
+                }),
+            })
+        } else if is_log_powers(transform, range) {
+            // Powers: the light points stay Plotters', so no grid pixel
+            // moves; the bold ones are imposed only when the guard of
+            // [`key_points`] moved them.
+            let bold = key_points(transform, range, labels);
+            (bold != linear_key_points(range, labels)).then_some(Imposed { bold, light: None })
+        } else {
+            None
+        };
         Self {
             inner: plotters::coord::types::RangedCoordf64::from(range.0..range.1),
             imposed,
@@ -462,7 +522,10 @@ impl plotters::coord::ranged1d::Ranged for TickedRange {
             return Vec::new();
         }
         if hint.weight().allow_light_points() {
-            imposed.light.clone()
+            match &imposed.light {
+                Some(light) => light.clone(),
+                None => self.inner.key_points(hint),
+            }
         } else {
             imposed.bold.clone()
         }
@@ -477,18 +540,52 @@ impl plotters::coord::ranged1d::Ranged for TickedRange {
 /// point function every drawing path reads (tick marks, labels, grid, label
 /// reserves, tick count, analysis preview), on every backend (invariant 5).
 ///
-/// Linear and the logarithmic scales are evenly spaced in the transformed
-/// space: Plotters' own key points ([`linear_key_points`]). The other scales
-/// are not (1/x, probability, logit): their ticks are nice **data** values
+/// Linear, and the logarithmic scales over three whole powers or more, are
+/// evenly spaced in the transformed space: Plotters' own key points
+/// ([`linear_key_points`]), lowered on a logarithmic axis until all are whole.
+/// The other scales (1/x, probability, logit) and a logarithmic axis over
+/// fewer than three powers ([`ticks_as_data`]) carry nice **data** values
 /// mapped to the transformed space, thinned to fit `labels` ([`uneven_ticks`]),
 /// in increasing order.
 pub fn key_points(scale: impl Into<AxisTransform>, range: (f64, f64), labels: usize) -> Vec<f64> {
     let transform = scale.into();
-    if transform.scale.has_uneven_ticks() {
+    if ticks_as_data(transform, range) {
         uneven_ticks(transform, range, labels).0
+    } else if is_log_powers(transform, range) {
+        whole_power_points(range, labels)
     } else {
         linear_key_points(range, labels)
     }
+}
+
+/// The key points of a logarithmic axis that writes powers: Plotters' own,
+/// with `labels` lowered until every one is whole (a half step would be
+/// written as a raw value, #680). Failing that, the whole powers themselves,
+/// every n-th one.
+fn whole_power_points(range: (f64, f64), labels: usize) -> Vec<f64> {
+    let is_whole = |points: &[f64]| points.iter().all(|t| (t - t.round()).abs() <= 1e-9);
+    for count in (2..=labels).rev() {
+        let points = linear_key_points(range, count);
+        if is_whole(&points) {
+            return points;
+        }
+    }
+    let (low, high) = if range.0 <= range.1 {
+        range
+    } else {
+        (range.1, range.0)
+    };
+    let first = (low - 1e-9).ceil();
+    let last = (high + 1e-9).floor();
+    let total = whole_powers(range);
+    let stride = total.div_ceil(labels.max(1) as u64).max(1) as usize;
+    let mut points = Vec::new();
+    let mut t = first;
+    while t <= last {
+        points.push(t);
+        t += stride as f64;
+    }
+    points
 }
 
 /// Candidate tick values of a fraction scale, each with the rank at which it
@@ -574,12 +671,25 @@ fn uneven_ticks(
             .copied()
             .filter(|&(value, _)| inside(value))
             .collect(),
-        AxisScale::Reciprocal => decade_candidates((wide_low, wide_high))
-            .into_iter()
-            .filter(|&(value, _)| inside(value))
-            .collect(),
+        AxisScale::Reciprocal | AxisScale::Log | AxisScale::Ln | AxisScale::Log2 => {
+            decade_candidates((wide_low, wide_high))
+                .into_iter()
+                .filter(|&(value, _)| inside(value))
+                .collect()
+        }
         // Evenly spaced in x, not in 1/x: the nice values of the data.
         _ => Vec::new(),
+    };
+    // A logarithmic range with only one or two round values (2..3 holds
+    // exactly those) is better served by Plotters' finer data values.
+    let ranked = if matches!(
+        transform.scale,
+        AxisScale::Log | AxisScale::Ln | AxisScale::Log2
+    ) && ranked.len() < 3
+    {
+        Vec::new()
+    } else {
+        ranked
     };
     let ticks = finish_ticks(transform, ranked, labels);
     if ticks.0.len() >= 2 {
@@ -692,9 +802,10 @@ fn finish_ticks(
 /// the outermost major ticks, up to the axis bounds. Logarithmic (`count`
 /// has no effect): the multiples 2 to 9 of each decade; when the major step
 /// exceeds a decade, the interleaved decades. `Ln` and `Log2`: no minor tick
-/// below a step of two units, then the interleaved powers, as on `Log`. Empty below a decade of step
-/// (narrow interval: no "round" mark to place), or if the interval is not
-/// finite or is zero.
+/// below a step of two units, then the interleaved powers, as on `Log`. Over
+/// fewer than three whole powers ([`ticks_as_data`]) the minors are the round
+/// data values left out of the majors (2, 5 major; 3, 4, 6, 7 minor). Empty
+/// if the interval is not finite or is zero.
 pub fn minor_key_points(
     scale: impl Into<AxisTransform>,
     range: (f64, f64),
@@ -703,7 +814,7 @@ pub fn minor_key_points(
 ) -> Vec<f64> {
     let transform = scale.into();
     let scale = transform.scale;
-    if scale.has_uneven_ticks() {
+    if ticks_as_data(transform, range) {
         return uneven_ticks(transform, range, labels).1;
     }
     let (low, high) = if range.0 <= range.1 {
@@ -816,6 +927,9 @@ pub struct TickFormat {
     /// The key points of a scale that is uneven in the transformed space: the
     /// number "one in `every`" is then counted along them.
     points: Vec<f64>,
+    /// The ticks are data values ([`ticks_as_data`]): written as such, and
+    /// counted along `points` for "one in `every`".
+    data: bool,
 }
 
 impl TickFormat {
@@ -823,9 +937,10 @@ impl TickFormat {
     pub fn new(scale: impl Into<AxisTransform>, range: (f64, f64), labels: usize) -> Self {
         let transform = scale.into();
         let mut points = Vec::new();
+        let data = ticks_as_data(transform, range);
         let decimals = match transform.scale {
             AxisScale::Linear => decimals_for(&linear_key_points(range, labels)),
-            AxisScale::Log | AxisScale::Ln | AxisScale::Log2 => 0,
+            AxisScale::Log | AxisScale::Ln | AxisScale::Log2 if !data => 0,
             _ => {
                 points = key_points(transform, range, labels);
                 let biggest = points
@@ -850,6 +965,7 @@ impl TickFormat {
             origin: 0.0,
             step: 0.0,
             points,
+            data,
         }
     }
 
@@ -857,7 +973,7 @@ impl TickFormat {
     /// ticks of `range`, then one every `every`. 0 and 1 write them all.
     pub fn with_label_every(mut self, every: u8, range: (f64, f64), labels: usize) -> Self {
         let majors = key_points(self.transform, range, labels);
-        if self.transform.scale.has_uneven_ticks() {
+        if ticks_as_data(self.transform, range) {
             self.every = u32::from(every.max(1));
             self.points = majors;
         } else if let [first, second, ..] = majors[..] {
@@ -881,6 +997,9 @@ impl TickFormat {
         }
         let text = match self.transform.scale {
             AxisScale::Linear => format_linear_tick(t, self.decimals),
+            AxisScale::Log | AxisScale::Ln | AxisScale::Log2 if self.data => {
+                format_data_value(inverse(self.transform, t), self.decimals)
+            }
             AxisScale::Log => format_decade(t),
             AxisScale::Ln => format_ln_power(t),
             AxisScale::Log2 => format_binary_power(t),
@@ -899,7 +1018,7 @@ impl TickFormat {
 
     /// Whether the tick at `t` is one of those written ("one in `every`").
     fn is_written(&self, t: f64) -> bool {
-        if self.transform.scale.has_uneven_ticks() {
+        if self.data {
             let nearest = self
                 .points
                 .iter()
@@ -1003,7 +1122,8 @@ pub fn snap_to_decades((lo, hi): (f64, f64)) -> (f64, f64) {
 
 /// How many ticks to ask for on a given logarithmic interval.
 ///
-/// One per decade, capped at the number Plotters aims for by default (11):
+/// One per decade (only where powers are written, [`ticks_as_data`]), capped at
+/// the number Plotters aims for by default (11):
 /// beyond that it chooses a step of several decades by itself, which is the
 /// wanted behavior.
 pub fn decade_label_count((lo, hi): (f64, f64)) -> usize {
@@ -1031,15 +1151,16 @@ pub fn format_tick(scale: impl Into<AxisTransform>, t: f64) -> String {
 /// `10^t`, written as a reader would write it.
 ///
 /// Decimal as long as it stays readable (from 0.0001 to 1,000,000), power of
-/// ten beyond. A non-integer exponent — Plotters can produce some if the
-/// interval is narrow — returns the value itself.
+/// ten beyond. A non-integer exponent — the axis writes data values then
+/// ([`ticks_as_data`]), but this function has no range to know — returns the
+/// value with about ten significant digits.
 fn format_decade(t: f64) -> String {
     if !t.is_finite() {
         return String::new();
     }
     let rounded = t.round();
     if (t - rounded).abs() > 1e-9 {
-        return format_plain(inverse(AxisScale::Log, t));
+        return format_significant(inverse(AxisScale::Log, t));
     }
     let exponent = rounded as i32;
     if (-4..=6).contains(&exponent) {
@@ -1052,28 +1173,28 @@ fn format_decade(t: f64) -> String {
 /// `e^t`, written with a Unicode superscript exponent (#656): "e⁻¹", "e⁰",
 /// "e¹", "e²". The **single** place the Ln label is decided: writing the
 /// decimal value instead (0.368, 1, 2.718…) is a change of this function
-/// alone. A non-integer exponent (a narrow interval) returns the value itself.
+/// alone. A non-integer exponent (a narrow interval) returns the value with about ten significant digits.
 fn format_ln_power(t: f64) -> String {
     if !t.is_finite() {
         return String::new();
     }
     let rounded = t.round();
     if (t - rounded).abs() > 1e-9 {
-        return format_plain(inverse(AxisScale::Ln, t));
+        return format_significant(inverse(AxisScale::Ln, t));
     }
     format!("e{}", superscript(rounded as i32))
 }
 
 /// `2^t`, written as a reader would write it: decimal (1, 2, 4, 8…) while it
 /// stays readable (2^-6 to 2^20), `2^n` with a superscript exponent beyond.
-/// A non-integer exponent returns the value itself.
+/// A non-integer exponent returns the value with about ten significant digits.
 fn format_binary_power(t: f64) -> String {
     if !t.is_finite() {
         return String::new();
     }
     let rounded = t.round();
     if (t - rounded).abs() > 1e-9 {
-        return format_plain(inverse(AxisScale::Log2, t));
+        return format_significant(inverse(AxisScale::Log2, t));
     }
     let exponent = rounded as i32;
     if (-6..=20).contains(&exponent) {
@@ -1094,6 +1215,18 @@ fn superscript(value: i32) -> String {
         text.push(DIGITS[usize::from(digit - b'0')]);
     }
     text
+}
+
+/// A data value written with about ten significant digits, no useless zero:
+/// what a logarithmic label becomes when its exponent is not a whole number
+/// and nobody told it the axis's decimals (#680), never a raw `f64`.
+fn format_significant(value: f64) -> String {
+    let magnitude = if value.is_finite() && value != 0.0 {
+        value.abs().log10().floor() as i64
+    } else {
+        0
+    };
+    format_data_value(value, (9 - magnitude).clamp(0, 12) as usize)
 }
 
 /// A number without useless zeros, and without surprise scientific notation.
@@ -1348,6 +1481,152 @@ mod tests {
     fn a_non_integer_log_tick_returns_its_value() {
         let label = format_tick(AxisScale::Log, 0.5);
         assert!(label.starts_with("3.16"), "{label}");
+        assert!(label.len() <= 11, "{label}");
+    }
+
+    // Sub-decade logarithmic axes write data values (#680).
+
+    fn lg(value: f64) -> f64 {
+        value.log10()
+    }
+
+    fn data_values(scale: AxisScale, range: (f64, f64), labels: usize) -> Vec<f64> {
+        key_points(scale, range, labels)
+            .into_iter()
+            .map(|t| inverse(scale, t))
+            .collect()
+    }
+
+    fn labels_of(scale: AxisScale, range: (f64, f64), labels: usize) -> Vec<String> {
+        let format = TickFormat::new(scale, range, labels);
+        key_points(scale, range, labels)
+            .into_iter()
+            .map(|t| format.format(t))
+            .collect()
+    }
+
+    #[test]
+    fn a_log_axis_over_two_to_seven_has_a_tick_on_each_integer() {
+        let values = data_values(AxisScale::Log, (lg(2.0), lg(7.0)), 11);
+        let wanted = [2.0, 3.0, 4.0, 5.0, 6.0, 7.0];
+        assert_eq!(values.len(), 6, "{values:?}");
+        assert!(
+            values.iter().zip(wanted).all(|(a, b)| (a - b).abs() < 1e-9),
+            "{values:?}"
+        );
+    }
+
+    #[test]
+    fn a_sub_decade_log_axis_asks_for_the_default_count_and_writes_integers() {
+        let range = (lg(2.0), lg(7.0));
+        assert_eq!(max_label_count(AxisScale::Log, range), 11);
+        let ticks = axis_ticks(
+            AxisScale::Log,
+            (2.0, 7.0),
+            false,
+            600.0,
+            AxisDirection::Vertical,
+            &tall,
+        );
+        let labels: Vec<&str> = ticks.iter().map(|(_, text)| text.as_str()).collect();
+        assert_eq!(labels, ["2", "3", "4", "5", "6", "7"]);
+    }
+
+    #[test]
+    fn a_very_narrow_log_axis_writes_plotters_nice_data_values() {
+        let labels = labels_of(AxisScale::Log, (lg(2.1), lg(2.9)), 6);
+        assert!(labels.len() >= 2, "{labels:?}");
+        assert!(labels.iter().any(|l| l == "2.2"), "{labels:?}");
+        assert!(labels.iter().any(|l| l == "2.4"), "{labels:?}");
+        let mut unique = labels.clone();
+        unique.dedup();
+        assert_eq!(unique, labels, "{labels:?}");
+    }
+
+    #[test]
+    fn ln_and_log2_sub_power_axes_write_short_data_values() {
+        let ln = labels_of(AxisScale::Ln, (2f64.ln(), 7f64.ln()), 11);
+        assert_eq!(ln, ["2", "3", "4", "5", "6", "7"]);
+        let binary = labels_of(AxisScale::Log2, (2f64.log2(), 3f64.log2()), 11);
+        assert!(binary.iter().any(|l| l == "2.2"), "{binary:?}");
+        for label in ln.iter().chain(&binary) {
+            assert!(label.len() <= 12, "{label}");
+        }
+    }
+
+    #[test]
+    fn one_decade_writes_data_values_and_two_decades_write_powers() {
+        let one = labels_of(AxisScale::Log, (0.0, 1.0), 11);
+        for wanted in ["1", "2", "5", "10"] {
+            assert!(one.iter().any(|l| l == wanted), "{one:?}");
+        }
+        assert!(ticks_as_data(AxisScale::Log, (0.0, 1.0)));
+        assert!(!ticks_as_data(AxisScale::Log, (0.0, 2.0)));
+        let two = labels_of(AxisScale::Log, (0.0, 2.0), 3);
+        assert_eq!(two, ["1", "10", "100"]);
+        // The test is reversible and does not depend on the order of the bounds.
+        assert!(!ticks_as_data(AxisScale::Log, (2.0, 0.0)));
+        assert!(ticks_as_data(AxisScale::Log, (1.0, 0.0)));
+    }
+
+    #[test]
+    fn a_power_axis_never_gets_a_half_step() {
+        let mut ranges = Vec::new();
+        for low in 0..40 {
+            for span in 0..30 {
+                let low = -1.0 + f64::from(low) * 0.05;
+                ranges.push((low, low + 2.0 + f64::from(span) * 0.1));
+            }
+        }
+        let mut guarded = 0;
+        for range in ranges {
+            if ticks_as_data(AxisScale::Log, range) {
+                continue;
+            }
+            for labels in 2..=11 {
+                let plotters = linear_key_points(range, labels);
+                if plotters.iter().any(|t| (t - t.round()).abs() > 1e-9) {
+                    guarded += 1;
+                }
+                for point in key_points(AxisScale::Log, range, labels) {
+                    assert!(
+                        (point - point.round()).abs() < 1e-9,
+                        "{range:?} {labels}: {point}"
+                    );
+                }
+            }
+        }
+        assert!(guarded > 0, "the guard is never exercised");
+    }
+
+    #[test]
+    fn a_ticked_range_imposes_the_data_ticks_of_a_sub_decade_log_axis() {
+        use plotters::coord::ranged1d::{BoldPoints, Ranged};
+        let range = (lg(2.0), lg(7.0));
+        let ticked = TickedRange::new(AxisScale::Log, range, 11, true);
+        assert_eq!(
+            ticked.key_points(BoldPoints(11)),
+            key_points(AxisScale::Log, range, 11)
+        );
+    }
+
+    #[test]
+    fn a_sub_decade_log_axis_has_minor_ticks_for_the_left_out_integers() {
+        let range = (lg(2.0), lg(7.0));
+        let minor = minor_key_points(AxisScale::Log, range, None, 2);
+        let values: Vec<f64> = minor.iter().map(|&t| inverse(AxisScale::Log, t)).collect();
+        assert!(approx(&values, &[3.0, 4.0, 6.0, 7.0]), "{values:?}");
+    }
+
+    #[test]
+    fn label_every_counts_along_the_data_ticks_of_a_sub_decade_axis() {
+        let range = (lg(2.0), lg(7.0));
+        let thin = TickFormat::new(AxisScale::Log, range, 11).with_label_every(2, range, 11);
+        let shown = key_points(AxisScale::Log, range, 11)
+            .into_iter()
+            .filter(|&t| !thin.format(t).is_empty())
+            .count();
+        assert_eq!(shown, 3);
     }
 
     #[test]

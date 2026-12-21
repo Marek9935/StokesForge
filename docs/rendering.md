@@ -402,8 +402,15 @@ power, and the domain (`x > 0`) is the single predicate `AxisScale::accepts` /
 `ScaleDomain` of `stokesforge-plot`, shared by the settings dialog, `pyst` and
 the themes. The transformed axis is the same line for the three, in another
 unit, so a point lands on the same pixel; the major ticks are evenly spaced
-integers in the transformed space (Plotters' path is unchanged): powers of 10,
-of e, of 2. Labels: `Log` as before; `Ln` `e⁻¹`, `e⁰`, `e¹`… (one function,
+integers in the transformed space (Plotters' path is unchanged, lowered until
+every key point is whole): powers of 10, of e, of 2. Over **fewer than three
+whole powers** (`scale::ticks_as_data`, #680: 1 to 10, or 2 to 7, or e to e²)
+the axis writes round **data values** instead, through the uneven-ticks path
+below (2, 3, 4, 5, 6, 7; 2, 5, 10, 20, 50; 1, 2, 5, 10; Plotters' nice values on
+a very narrow range), never a power and never a raw `f64`: the one predicate
+depends on the scale and the range only, so the count loop of `tick_count`
+cannot flip it. An Auto axis of one decade is in that case too; two decades or
+more keep their ticks. Labels over three powers or more: `Log` as before; `Ln` `e⁻¹`, `e⁰`, `e¹`… (one function,
 `format_ln_power`); `Log2` decimal (1, 2, 4, 8…) from 2⁻⁶ to 2²⁰, `2ⁿ` with
 Unicode superscripts beyond. Ticks never go through Typst. Minor ticks: `Log`
 keeps 2 to 9; `Ln` and `Log2` have none until the major step exceeds one unit,
@@ -420,7 +427,7 @@ domain is `ScaleDomain` (non-zero, shifted non-zero, open interval (0, 1)).
 **Uneven ticks.** These ticks are not evenly spaced in the transformed space,
 so **one** function, `scale::key_points`, gives the major ticks (nice data
 values mapped to the transformed space, thinned to the tick count: 1-2-5 per
-decade for Reciprocal, Plotters' nice data values for Offset Reciprocal, the
+decade for Reciprocal and for a logarithmic axis over fewer than three powers, Plotters' nice data values for Offset Reciprocal, the
 fraction table 0.001, 0.01, 0.05, 0.1, 0.2… 0.99, 0.999 for the fraction
 scales; `minor_key_points` gives the rest). Tick marks, labels, grid, the label
 reserves, `tick_count` and the analysis preview all read it. Labels and grid
@@ -829,7 +836,9 @@ ticks: linear, the major step cut in 5 (in 4 for mantissa 2:
 0.2 → 0.05), extended to the bounds; logarithmic, the multiples 2 to 9 of
 each decade, or the interleaved decades when the step exceeds a decade;
 none under a decade of step; `Ln` and `Log2`: no minor tick under one unit
-of step, then the interleaved powers. Never on a major tick; none
+of step, then the interleaved powers. Over fewer than three powers
+(`ticks_as_data`): the round data values left out of the major ticks (2 and 5
+major, 3, 4, 6, 7 minor). Never on a major tick; none
 on the axes of an overlaid layer. Plotters' light grid is not
 aligned with them. Tests: `scale.rs`, `mirrors.rs`, `agreement.rs`.
 
@@ -882,8 +891,8 @@ secondary, mirrors, overlay axes), the home-made tick marks, the minor ticks
 rebuilt its own count would put the marks and the numbers at different places:
 there is no count-less entry point left (`max_label_count` is only the upper bound).
 The rule: one tick per `TICK_SPACING_X` (29 px, horizontal) or `TICK_SPACING_Y`
-(20 px, vertical), at most `max_label_count` (11, or one per decade on a log
-axis); then, while two neighbouring labels, **measured through the backend**
+(20 px, vertical), at most `max_label_count` (11, or one per power on a log
+axis that writes powers); then, while two neighbouring labels, **measured through the backend**
 (`estimate_text_size`: width on a horizontal axis, height on a vertical one) and
 kept `MIN_LABEL_GAP` (6 px) apart, would touch, one tick fewer (never below 2).
 The spacings are calibrated so that a default one-cell graph (frame
