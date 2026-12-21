@@ -469,6 +469,54 @@ fn saving_light_again_replaces_only_the_users_light() {
     );
 }
 
+/// The file keeps a copy of a user theme the library no longer holds (deleted,
+/// or a file from another machine): saving "Light" makes the user's own "Light"
+/// in User again, it does not edit that copy alone. Witness: a fallback that
+/// also takes the copies of origin User replaces the file copy and leaves the
+/// library without a "Light".
+#[test]
+fn saving_light_with_only_an_orphan_user_copy_makes_a_user_light() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, mut state) = start(dir.path());
+    let h = graph(&mut state, "#00aa00");
+    state.dispatch(Action::SaveGraphAsTheme {
+        graph: h,
+        name: "Light".into(),
+        parts: ThemeParts::only(ThemePart::Colours),
+    });
+    let user = state
+        .theme_items()
+        .into_iter()
+        .find(|i| i.name == "Light" && i.group == ThemeGroup::User)
+        .expect("saved in User");
+    state.dispatch(Action::DeleteTheme { theme: user.key });
+    state.dispatch(Action::ConfirmDeleteTheme);
+    assert!(state
+        .theme_items()
+        .iter()
+        .all(|i| !(i.name == "Light" && i.group == ThemeGroup::User)));
+    assert_eq!(state.tree().project_themes().len(), 1, "the orphan copy");
+    let window = stokesforge_app_state::themes::SaveThemeWindow {
+        graph: h,
+        name: "Light".into(),
+        parts: ThemeParts::only(ThemePart::Colours),
+        preset_for: String::new(),
+    };
+    assert!(
+        state.save_summary(&window).is_none(),
+        "a new theme, not a replacement"
+    );
+    state.dispatch(Action::SaveGraphAsTheme {
+        graph: h,
+        name: "Light".into(),
+        parts: ThemeParts::only(ThemePart::Colours),
+    });
+    assert!(state
+        .theme_items()
+        .iter()
+        .any(|i| i.name == "Light" && i.group == ThemeGroup::User));
+}
+
 /// g1 follows the Default Light; the user's Light is applied to g2: the file
 /// holds two copies and g1's is unchanged, no graph is counted for the user's
 /// theme and the green mark is not on it. Witness: a file lookup by name only.

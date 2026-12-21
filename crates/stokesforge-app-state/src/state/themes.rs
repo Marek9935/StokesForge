@@ -386,9 +386,11 @@ impl AppState {
     }
 
     /// What a save under `name` replaces (#649): the user's theme of that name
-    /// and nothing else of the library or, when there is none, the copies of
-    /// the file that bear it and are not a Default copy. A Default theme is
-    /// never in it: a name only a Default theme holds makes a new User theme.
+    /// and nothing else of the library or, when there is none, the file's own
+    /// copies that bear it (origin File). A Default theme is never in it: a name
+    /// only a Default theme holds makes a new User theme, and so does a name only
+    /// a copy of a user theme the library no longer holds (deleted, or from
+    /// another machine) bears.
     pub fn replaced_by_save(&self, name: &str) -> Vec<ThemeKey> {
         let named = self.themes_named(name);
         let user: Vec<ThemeKey> = named
@@ -403,7 +405,7 @@ impl AppState {
             .into_iter()
             .filter(|key| {
                 matches!(key, ThemeKey::File(_) | ThemeKey::Variant(_))
-                    && self.origin_of_key(*key) != ThemeOrigin::Default
+                    && self.origin_of_key(*key) == ThemeOrigin::File
             })
             .collect()
     }
