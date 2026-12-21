@@ -15,7 +15,7 @@ screenshot), or OK with an idea. The user checks what your entries point at: aim
 
 - One route per entry, a few minutes each; at most `max_open_trials` (default 5) unmerged entries per item.
 - `goal`: one line, what this route tests. `steps`: imperative, "gesture → what you must see". `expect`: what
-  makes it OK. `around`: what else is worth poking nearby (at least one entry of the batch has it).
+  makes it OK. `around`: what else is worth poking nearby (at least one entry with a `try` has it; a batch of review entries needs none).
 - `try`: the command that opens your change without merging: the project's `[commands] try` with `{args}` filled in,
   if it has one (`trial add` may dry-run it and refuse a broken one). Test it yourself first. **Every entry needs
   one**: an entry without `try` is not watched (it never wakes you, does not count for the merge button, and does
