@@ -260,6 +260,10 @@ pub enum Action {
     /// Manager selection (#425, [`AppState::creation_folder`]), the root when
     /// nothing or several rows are selected.
     AddWorkbook,
+    /// Adds an empty note in the folder of the Project Manager selection
+    /// (#664, [`AppState::creation_folder`]), the root when nothing or several
+    /// rows are selected; the name is the first free "NoteN".
+    AddNote,
     /// Adds an empty folder in `parent`, under the first free name "FolderN"
     /// among its children (#326). The File menu and the toolbar target the
     /// root; the right-click on a folder of the Project Manager targets that
@@ -7338,6 +7342,7 @@ impl AppState {
                 }
             }
             Action::AddWorkbook => self.add_workbook(),
+            Action::AddNote => self.add_note(),
             Action::AddFolder { parent } => self.add_folder(parent),
             Action::SelectSheet(id) => self.select_sheet(id),
             Action::BeginRenameSheet(sheet) => self.begin_rename_sheet(sheet),
@@ -13091,6 +13096,17 @@ impl AppState {
             index: None,
             name: None,
             column: Column::new(ColumnType::Numeric),
+        });
+    }
+
+    /// New empty note (#664): one command, one history entry, in the folder of
+    /// the Project Manager selection like a workbook. The window layer opens it.
+    fn add_note(&mut self) {
+        let parent = self.creation_folder();
+        self.execute(Command::AddNote {
+            parent,
+            name: None,
+            text: String::new(),
         });
     }
 

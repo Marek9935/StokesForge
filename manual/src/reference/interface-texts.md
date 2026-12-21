@@ -20,6 +20,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Above | Au-dessus |
 | Add Folder | Ajouter un dossier |
 | Add Graph | Ajouter un graphique |
+| Add Note | Ajouter une note |
 | Add Script Settings | Ajouter des réglages de script |
 | Add Text | Ajouter un texte |
 | Add Workbook | Ajouter un classeur |

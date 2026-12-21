@@ -30,7 +30,7 @@ copied columns) and the rest keeps reading the original. The same rule covers ev
 copy beside the original; Ctrl+V with the copied folder itself selected also
 pastes beside it (`AppState::paste_objects`), with another folder selected
 inside that folder.
-**New windows go into the selected folder (#425).** Add Workbook and Add Graph
+**New windows go into the selected folder (#425).** Add Workbook, Add Graph and Add Note (#664: one empty note, opened at once)
 (File menu, File bar, shortcut) create in the folder given by
 `stokesforge_app_state::creation_folder::creation_folder` over the Project
 Manager selection: one folder, inside it; one window, in its folder; nothing or
