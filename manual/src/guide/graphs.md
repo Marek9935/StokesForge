@@ -567,7 +567,6 @@ To go back to the original view, use any of these:
 
 - Double-click an empty area of the graph.
 - Choose **Graph ▸ Reset Zoom**.
-- Click **Reset Zoom** under the figure.
 
 Zoom and pan only change what you see. They are not part of the graph settings and do not change the range you typed in the **Axes** tab. An exported figure uses the current view.
 

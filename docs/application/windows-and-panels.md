@@ -70,8 +70,9 @@ the same Project Manager entry a second time never duplicates its
 tab, it is brought to the front). One `Tab::Graph` tab per open
 graph keeps its own `stokesforge_render_egui::GraphView` (hence its own
 shape cache — `StokesForgeApp::graph_views` is a table indexed by
-`NodeId`). Its content reserves the height of the controls under the figure: the rendered
-rectangle stays stable on hover, so the
+`NodeId`). Outside Page Layout Mode its content has no strip under the figure (#666): the
+figure takes the full height. Only that mode reserves its settings strip, so the
+rendered rectangle stays stable on hover, the
 cache is not rebuilt and the window does not drift in height. A
 new graph window starts large enough to hold the reference figure
 (480×360), these controls and its header; if the user
