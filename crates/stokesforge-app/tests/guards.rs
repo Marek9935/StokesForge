@@ -54,6 +54,8 @@
 //! - `the_window_catalog_and_the_code_agree` (#300, S-F11): every
 //!   `stokesforge_…` identifier passed to a `modal_*` function appears in
 //!   `docs/windows.md`, and conversely; does not check the sizes.
+//! - `no_panel_names_the_central_app` (#667): a panel or widget file never names
+//!   `StokesForgeApp` nor a handle to it, no exemption;
 //!
 //! The old guard "the state modules do not name egui" (#255) is gone: since
 //! #263 these modules live in `stokesforge-app-state`, which depends on no
@@ -2774,6 +2776,156 @@ fn the_panel_guard_sees_every_name_of_the_queue() {
             "false positive: {code}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// A panel or widget never names the central application (#667)
+// ---------------------------------------------------------------------------
+
+/// The panel and widget files of `stokesforge-app` (paths relative to `src/`).
+/// Each takes `&mut AppState` and what the shell passes, never the central
+/// struct.
+const PANEL_FILES: [&str; 13] = [
+    "app/plot_settings.rs",
+    "app/curve_settings.rs",
+    "app/color_bar_settings.rs",
+    "app/import_wizard.rs",
+    "app/analysis_forms.rs",
+    "color_picker.rs",
+    "number_field.rs",
+    "font_list.rs",
+    "field_state.rs",
+    "slider_field.rs",
+    "toolbar.rs",
+    "theme.rs",
+    "icons.rs",
+];
+
+/// Folders whose every file is a panel file (prefixes).
+const PANEL_DIRS: [&str; 1] = ["app/import_wizard/"];
+
+/// The central struct and the names that give access to it.
+const CENTRAL_APP_NAMES: [&str; 7] = [
+    "StokesForgeApp",
+    "AppSlot",
+    "WindowIdentity",
+    "SharedApp",
+    "AppGuard",
+    "ServedApp",
+    "lock_app_from_viewport",
+];
+
+/// `(missing, offenders)`: the listed entries that match no source (moved or
+/// renamed: the list is stale), and `path:line` of each production use of a
+/// central name in a panel file.
+fn central_app_in_panels(sources: &[SourceFile]) -> (Vec<String>, Vec<String>) {
+    let sources: Vec<&SourceFile> = sources
+        .iter()
+        .filter(|f| !f.path.starts_with("app-state/"))
+        .collect();
+    let mut missing = Vec::new();
+    for path in PANEL_FILES {
+        if !sources.iter().any(|f| f.path == path) {
+            missing.push(path.to_string());
+        }
+    }
+    for dir in PANEL_DIRS {
+        if !sources.iter().any(|f| f.path.starts_with(dir)) {
+            missing.push(dir.to_string());
+        }
+    }
+    let mut offenders = Vec::new();
+    for file in sources {
+        if !PANEL_FILES.contains(&file.path.as_str())
+            && !PANEL_DIRS.iter().any(|dir| file.path.starts_with(dir))
+        {
+            continue;
+        }
+        let source = file.production();
+        for i in 0..source.mask.len() {
+            if CENTRAL_APP_NAMES
+                .iter()
+                .any(|name| word_at(&source.mask, i, name))
+            {
+                offenders.push(format!(
+                    "src/{}:{}",
+                    file.path,
+                    line_of(&source.original, i)
+                ));
+            }
+        }
+    }
+    (missing, offenders)
+}
+
+#[test]
+fn no_panel_names_the_central_app() {
+    let (missing, offenders) = central_app_in_panels(&sources::sources());
+    assert!(
+        missing.is_empty(),
+        "listed panel files or folders match no source (moved or renamed? update the \
+         list): {missing:?}"
+    );
+    assert!(
+        offenders.is_empty(),
+        "a panel or widget takes `&mut AppState` and what the shell passes, never \
+         `StokesForgeApp` nor a handle to it (#667): {offenders:?}"
+    );
+}
+
+/// The witness: a name in a listed file or folder is seen; the same code
+/// elsewhere, in test code, a comment, a string or a longer name passes.
+#[test]
+fn the_central_app_guard_sees_a_panel_naming_it() {
+    for (path, code) in [
+        ("app/plot_settings.rs", "fn f(a: &mut StokesForgeApp) {}"),
+        (
+            "app/import_wizard/grid/panel.rs",
+            "impl StokesForgeApp { fn f(&self) {} }",
+        ),
+        ("theme.rs", "use crate::app::StokesForgeApp;"),
+        ("toolbar.rs", "fn f(s: &SharedApp) {}"),
+    ] {
+        let (_, offenders) = central_app_in_panels(&[file(path, code)]);
+        assert_eq!(offenders.len(), 1, "not seen: {path}: {code}");
+        assert!(offenders[0].starts_with(&format!("src/{path}:1")));
+    }
+    for (path, code) in [
+        ("app/grid.rs", "fn f(a: &mut StokesForgeApp) {}"),
+        (
+            "theme.rs",
+            "#[cfg(test)] mod tests { use super::StokesForgeApp; }",
+        ),
+        ("theme.rs", "/// [`StokesForgeApp::ui`]\nfn f() {}"),
+        ("theme.rs", "fn f() { let s = \"StokesForgeApp\"; }"),
+        ("theme.rs", "fn f(a: StokesForgeAppState) {}"),
+        ("app-state/theme.rs", "fn f(a: &StokesForgeApp) {}"),
+    ] {
+        let (_, offenders) = central_app_in_panels(&[file(path, code)]);
+        assert!(offenders.is_empty(), "false positive: {path}: {code}");
+    }
+    let test_file = SourceFile {
+        path: "theme.rs".to_string(),
+        text: "fn f(a: &StokesForgeApp) {}".to_string(),
+        is_test: true,
+    };
+    assert!(central_app_in_panels(&[test_file]).1.is_empty());
+}
+
+/// A stale list fails the guard: an entry that matches no source is reported.
+#[test]
+fn the_central_app_guard_reports_a_stale_list() {
+    let sources: Vec<SourceFile> = PANEL_FILES
+        .iter()
+        .filter(|p| **p != "app/curve_settings.rs")
+        .map(|p| file(p, "fn f() {}"))
+        .chain([file("app/import_wizard/a.rs", "fn f() {}")])
+        .collect();
+    let (missing, _) = central_app_in_panels(&sources);
+    assert_eq!(missing, vec!["app/curve_settings.rs".to_string()]);
+    let sources: Vec<SourceFile> = PANEL_FILES.iter().map(|p| file(p, "fn f() {}")).collect();
+    let (missing, _) = central_app_in_panels(&sources);
+    assert_eq!(missing, vec!["app/import_wizard/".to_string()]);
 }
 
 /// The names of the fork of the application state that a detached workbook once

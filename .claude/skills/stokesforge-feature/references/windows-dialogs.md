@@ -19,6 +19,7 @@ Read when creating or changing a content window, dialog, wizard, confirmation or
 ## Check
 
 - [ ] no raw `egui::Window` (`no_window_is_a_raw_egui_window`), even when a neighbour does it: existing code that deviates is not a model
+- [ ] a panel takes `&mut AppState` and what the shell passes, never `StokesForgeApp` (`no_panel_names_the_central_app`)
 - [ ] a reference twin named and compared by screenshot; mockup validated by the user before code (new window)
 - [ ] editing dialog: gesture in a macro (`begin_macro`), OK closes it, Cancel aborts it
 - [ ] greyed main button: `DialogFooter::gated` (tooltip and reason), otherwise `DialogFooter::always`
