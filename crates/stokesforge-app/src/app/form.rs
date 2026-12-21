@@ -386,8 +386,15 @@ pub(super) fn choice_by<T: Clone>(
     match choice_layout(&labels) {
         ChoiceLayout::List => {
             let shown = current.map(|index| labels[index]).unwrap_or_default();
+            // egui cuts the list at `combo_height` (200 px) and scrolls: nine
+            // scales (#656) would hide the last row. Grow with the options,
+            // up to a cap.
+            let row = ui.spacing().interact_size.y + ui.spacing().item_spacing.y;
+            let height =
+                (options.len() as f32 * (row + 4.0) + 16.0).clamp(ui.spacing().combo_height, 400.0);
             egui::ComboBox::from_id_salt(id_salt)
                 .selected_text(shown)
+                .height(height)
                 .show_ui(ui, |ui| {
                     for (index, option) in options.iter().enumerate() {
                         let mut entry = ui
