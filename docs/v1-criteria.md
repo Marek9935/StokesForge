@@ -118,29 +118,19 @@ Each line is observed by a command or a page; none is declared
    downloaded from it.
 6. The issues waiting for a tag (`glab issue list --label attente-rc` and
    `--label attente-final`; #467): their code is merged but only runs at a tag.
-   `attente-rc` is proved by an `-rcN` or the final tag, `attente-final` by the
-   final tag only. **Before the tag**, run `python3 scripts/suivi.py tag-check
-   <tag> --dry-run`: it reads GitLab and GitHub and prints what would be reported,
-   without writing. **Automatic** (the local `suivi.py serve`, which must be
-   running): within about 10 minutes of the tag, each waiting issue gets a comment
-   with the results of the jobs it names (read from GitHub, `pages` from the GitLab
-   pipeline) and, if none failed, a card in « En attente » of the tracking page;
-   OK on the card closes the issue and drops the label, Retour keeps it open. A
-   job not listed yet while the CI run is still going delays the report (6 h at
-   most); once the run is finished a missing job is final. `tag-check --card N`
-   only shows a sample card with the jobs green and does not read them
-   (`--dry-run` does). A
-   failed job gives the comment only and the label stays. **Still by hand**: the
-   tag itself (the user's order), reading `scripts/ci-status.sh` for the release
-   jobs, the check of what a card says to look at, and any issue whose label was
-   not declared (`suivi.py tag-wait`, or `deliver.sh --wait-tag`): it gets a
-   generic card « relis l'issue ». A declared issue names its steps (`--step`) and the
-   built files it needs (`--files exe,tar.gz,rpm,deb,manual`): its card links each file
-   from the GitLab package registry (and the service downloads them to
-   `~/Downloads/StokesForge-<version>/`), gives the hand route, and says "nothing to do
-   by hand" when a job is the whole proof (#497). The non-blocking jobs (`test-linux-packages`
-   while the packages are unpublished, #390) need it most: their failure does
-   not stop the release.
+   They are declared after their merge with `aidevdesk release-wait add <n> rc|final`
+   (AIDevDesk module `release-wait`, settings in `.aidevdesk.toml`), which puts the label:
+   `attente-rc` waits for an `-rcN` tag, `attente-final` for a final tag. **Automatic**
+   (the AIDevDesk hub, which must be running): once the tag's files are in the GitLab
+   package registry, the item gets a trial entry whose command downloads them
+   (`aidevdesk release-download get <version>`, into `~/Downloads/StokesForge-<version>/`);
+   OK on it closes the issue and drops the label, a returned entry keeps it open and waits
+   for the next tag. `aidevdesk release-wait list` shows what waits and in which phase.
+   **Still by hand**: the tag itself (the user's order), reading `scripts/ci-status.sh` for
+   the release jobs (a failed job means no file, hence no entry: read it), the check of what
+   an entry says to look at, and any issue labelled by hand without a declaration. The
+   non-blocking jobs (`test-linux-packages` while the packages are unpublished, #390) need it
+   most: their failure does not stop the release.
 
 **Variant for a following version `X.Y.Z`** (`1.0.1`, `1.1.0`, `2.0.0`): the
 steps are the same, with what changes:
@@ -200,9 +190,9 @@ must not reach `main` before the V1.1 tag (see "Integration line" below).
   feature added without breaking anything; `X` (`2.0.0`) = compatibility
   break, including any breaking change of the format (`FORMAT_VERSION`
   goes up).
-- **Feature branches**: `feature/<n>-<sujet>`, one per ticket, short
-  (a few days). Before merging, `main` is merged into it. It goes
-  into `main` by a `--no-ff` merge, commit "Fusion #N : … (Closes #N)".
+- **Item branches**: `item/<n>-<slug>` (`aidevdesk git start <n>`), one per ticket, short
+  (a few days). Before merging, the target is merged into it (AIDevDesk's merge does it when
+  the target moved). It goes into `main` by a `--no-ff` merge, commit "Merge #N: … (Closes #N)".
   **Never** squash or rebase a shared branch.
 - **Open `vN`** (e.g. `v2`) when a work package would leave the code unusable
   for weeks (change of interface library, rework of the
@@ -212,23 +202,17 @@ must not reach `main` before the V1.1 tag (see "Integration line" below).
   only fixes and small additions; features go into
   `vN`. In `vN`, commits say "Refs #N": "Closes" closes the
   issue only at the merge into `main`.
-- **Integration line `PostV1.1`** (#480). Work that follows the V1.1 is developed now and
-  must not enter `main` before the V1.1 tag. The line is a branch created from `main` by
-  `scripts/line.sh create PostV1.1` (permanent worktree `../_stokesforge/line-PostV1.1`, pushed,
-  CI on every push). An issue declared on it (GitLab label `ligne-PostV1.1`; a sub-issue follows its parent) gets its worktree from `origin/PostV1.1`, is tried
-  as any issue and is delivered into the line by `scripts/deliver.sh`, which merges and pushes the
-  line instead of `main` (same lock, same exit codes). `main` reaches the line by a regular
-  merge (`scripts/line.sh sync PostV1.1`), never the other way before the V1.1 tag. A line merge
-  may not say `Closes #N` (it would close the issue when the line lands): `Refs #N`. The V1.1
-  issues keep targeting `main`, and a branch holding a commit of the line is refused on `main`.
-  At the V1.1 tag the line is merged into `main`, its issues are closed and the branch is removed:
-  `scripts/line.sh land PostV1.1` does it, and refuses until the line's settings exist on `origin/main`
-  (`scripts/lines/<line>.conf`: `tag=`, `trial_issue=`, `close_also=`, #626), its final tag (`v1.1.0` for PostV1.1, never an `-rc`; empty = none) is on
-  `main` and the user's OK on the whole line (`scripts/try.sh <line>`, trial entries of the `trial_issue`, #480 for PostV1.1) is
-  recorded. If `main` is not in the line yet it is merged into the line first (exit 3, recheck, rerun);
-  otherwise the line is merged into `main` with `--no-ff` and pushed, every issue with a `Merge #n:` commit
-  in the merge commit's second-parent range, and each issue of `close_also`, is commented and closed (rerunnable, never closed twice), then
-  the label, the records' `line`, the line worktree and the branch are removed. No branch protection on the line.
+- **Integration line** (#480, e.g. `PostV1.1`). Work that must not enter `main` yet (work that
+  follows a version not tagged yet) is developed on a line: a branch created from `main` and pushed,
+  with CI on every push (`branches` of `ci.yml`) and listed in `[modules.gitlab-ci] branches` of
+  `.aidevdesk.toml` while it lives. An item for the line starts from it with
+  `aidevdesk git start <n> --base <line>` (a sub-issue follows its parent), is tried as any
+  item and is merged into the line by the merge button. `main` reaches the line by a regular
+  merge, never the other way before the line lands. A line merge may not say `Closes #N` (it would
+  close the issue when the line lands): `Refs #N`. Landing the line (at its version's final tag, never
+  an `-rc`, after the user's OK on a trial of the whole line) merges `main` into it, then the line into
+  `main` with `--no-ff`, closes its issues and removes the branch; it is done on the user's order.
+  No branch protection on the line.
 - **The bug is fixed where it was born**: a bug present on `main` is fixed
   on `main`, in an isolated commit, and reaches `vN` by **merging** `main`
   (not by hand copy); a bug of `release/1.x` absent from `main` is

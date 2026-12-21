@@ -23,7 +23,6 @@ FRENCH_CHANGELOG_UP_TO = (1, 0, 0)
 
 EXEMPT_PREFIXES = ("assets/logo/", "docs/archive/", "test/import/")
 EXEMPT_FILES = {
-    ".claude/skills/stokesforge-bug-report/references/decision-form.html",
     "scripts/french-guard-test.py",
 }
 THRESHOLD = 2
