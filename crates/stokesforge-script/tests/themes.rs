@@ -622,8 +622,10 @@ fn themes_lists_built_ins_then_user_then_project_with_their_keys() {
         "print([(t['key'], t['source'], t['modified']) for t in pyst.themes()])\nprint(sorted(pyst.themes()[0].keys()))",
     );
     let lines: Vec<&str> = headless.lines().collect();
-    let mut keys: Vec<String> = builtin_themes::KEYS
+    // The built-ins come in the order of the Default group, Work first (#649).
+    let mut keys: Vec<String> = builtin_themes::DISPLAY_ORDER
         .iter()
+        .map(|index| builtin_themes::KEYS[*index])
         .map(|k| format!("('builtin:{k}', 'builtin', False)"))
         .collect();
     keys.push("('project:fig a', 'project', False)".to_owned());
