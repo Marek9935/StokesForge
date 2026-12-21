@@ -104,7 +104,8 @@ pub(super) fn note_contents(
         .id_salt(("stokesforge_note_text", note))
         .auto_shrink([false, false])
         .show_viewport(ui, |ui, viewport| {
-            ui.add(
+            multiline_edit_in_scroll_area(
+                ui,
                 egui::TextEdit::multiline(&mut buffer)
                     .desired_width(f32::INFINITY)
                     // Less the area's bottom margin, else a short note would
@@ -139,6 +140,30 @@ pub(super) fn note_contents(
             }
         }
     }
+}
+
+/// Adds a multi-line text edit that sits in a scroll area, and keeps the view
+/// on its caret: when the caret is out of view and the user types or moves it,
+/// the view scrolls the least it can (a caret below ends on the bottom edge, a
+/// caret above on the top edge, a visible caret changes nothing). Shared by
+/// the note and Script Settings; pair it with [`keeps_edit_on_scroll_bar_press`].
+///
+/// Why the animation is off: egui follows the caret with `scroll_to_rect`,
+/// which by default glides to its target over a few frames. A second key
+/// pressed during the glide re-aims the glide from the half-way offset, and
+/// the view overshoots (measured in the real application at the trial of
+/// #675: two characters typed 40 ms apart put the caret 87 px short of the
+/// edge instead of on it; a longer word ends near the centre). Without the
+/// animation, each key's move is final and the minimum.
+pub(super) fn multiline_edit_in_scroll_area(
+    ui: &mut egui::Ui,
+    edit: egui::TextEdit<'_>,
+) -> egui::Response {
+    ui.scope(|ui| {
+        ui.style_mut().scroll_animation = egui::style::ScrollAnimation::none();
+        ui.add(edit)
+    })
+    .inner
 }
 
 /// Keeps a text edit open when the pointer works the scroll bar of the
@@ -193,7 +218,7 @@ pub(super) fn keeps_edit_on_scroll_bar_press<R>(
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_support::painted;
+    use super::super::test_support::{caret_row, painted};
     use super::*;
     use std::cell::RefCell;
 
@@ -625,29 +650,79 @@ mod tests {
         assert_eq!(typed.len(), draft.len() + 1);
     }
 
-    /// Caret at the bottom, the view scrolled to the top without a click:
-    /// typing brings the view back to the caret, so the user sees what they
-    /// type (asked at the trial of #674).
-    #[test]
-    fn typing_scrolls_the_view_back_to_the_caret() {
-        let bench = Bench::new(&many_lines(), SMALL);
+    /// A note of 60 lines.
+    fn sixty_lines() -> String {
+        (0..60)
+            .map(|n| format!("line {n}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// Puts the caret by a click at `at` while the view is at `from_bottom`
+    /// (or the top), scrolls the other way and types: the view moves the least
+    /// it can to show the caret (asked at the trial of #675).
+    fn type_after_scrolling_away(caret_at_bottom: bool) -> egui::FullOutput {
+        let bench = Bench::new(&sixty_lines(), SMALL);
         let over = egui::pos2(100.0, 150.0);
-        bench.wheel(over, -100_000.0);
-        bench.click(egui::pos2(380.0, SMALL.y - 20.0));
-        assert!(bench.buffer().is_some(), "editing at the bottom");
-        let bottom_offset = bench.offset().y;
-        bench.wheel(over, 100_000.0);
-        assert_eq!(bench.offset().y, 0.0, "scrolled back to the top");
+        if caret_at_bottom {
+            // Half way down, so the caret is not near the end of the text
+            // (the end would clamp the scroll and hide an overshoot).
+            bench.wheel(over, -300.0);
+            bench.click(egui::pos2(100.0, SMALL.y - 20.0));
+            bench.wheel(over, 100_000.0);
+        } else {
+            bench.click(egui::pos2(100.0, 100.0));
+            bench.wheel(over, -100_000.0);
+        }
+        assert!(bench.buffer().is_some(), "editing");
+        // Several keys, a few frames apart: the view must not re-aim from a
+        // half-way offset (the real cause of the overshoot).
+        for _ in 0..4 {
+            bench.type_text("Z");
+            bench.image(Vec::new());
+        }
+        for _ in 0..40 {
+            bench.image(Vec::new());
+        }
+        bench.image(Vec::new())
+    }
+
+    /// Caret below the view: typing scrolls down just enough, the caret ends
+    /// on the bottom edge.
+    #[test]
+    fn typing_with_the_caret_below_scrolls_it_to_the_bottom_edge() {
+        let settled = type_after_scrolling_away(true);
+        let (top, bottom) = caret_row(&settled, 'Z');
+        assert!(
+            (SMALL.y - 20.0..=SMALL.y + 0.5).contains(&bottom),
+            "the caret row ends at the bottom edge: {top}..{bottom}"
+        );
+    }
+
+    /// Caret above the view: the caret ends on the top edge of the view.
+    #[test]
+    fn typing_with_the_caret_above_scrolls_it_to_the_top_edge() {
+        let settled = type_after_scrolling_away(false);
+        let (top, _) = caret_row(&settled, 'Z');
+        // The view starts under the heading and its separator.
+        assert!(
+            (0.0..=90.0).contains(&top),
+            "the caret row is at the top edge: {top}"
+        );
+    }
+
+    /// Caret already visible: typing does not move the view.
+    #[test]
+    fn typing_with_the_caret_visible_does_not_scroll() {
+        let bench = Bench::new(&sixty_lines(), SMALL);
+        bench.click(egui::pos2(100.0, 150.0));
+        bench.wheel(egui::pos2(100.0, 150.0), 40.0);
+        let before = bench.offset();
         bench.type_text("Z");
         for _ in 0..40 {
             bench.image(Vec::new());
         }
-        assert!(
-            bench.offset().y > bottom_offset - 50.0,
-            "the view followed the caret: {:?} (bottom {bottom_offset})",
-            bench.offset()
-        );
-        assert!(bench.buffer().unwrap().contains("Z"));
+        assert_eq!(bench.offset(), before);
     }
 
     /// A click elsewhere still commits, and Escape after a scroll abandons.

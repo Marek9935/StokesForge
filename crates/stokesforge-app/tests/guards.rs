@@ -2463,8 +2463,9 @@ fn block_end(mask: &[char], from: usize) -> usize {
 
 /// The production `TextEdit::multiline(` whose enclosing `fn` also holds a
 /// scroll area and a `lost_focus(`, and that neither calls
-/// `keeps_edit_on_scroll_bar_press(` nor carries a justified marker,
-/// `path:line: reason`. The enclosing `fn` is the nearest `fn ` before the
+/// `keeps_edit_on_scroll_bar_press(` and adds the edit through
+/// `multiline_edit_in_scroll_area(` (the view follows the caret with the
+/// smallest scroll), nor carries a justified marker, `path:line: reason`. The enclosing `fn` is the nearest `fn ` before the
 /// call whose body spans it.
 fn multiline_edits_without_bar_protection(sources: &[SourceFile]) -> Vec<String> {
     let mut found = Vec::new();
@@ -2482,16 +2483,22 @@ fn multiline_edits_without_bar_protection(sources: &[SourceFile]) -> Vec<String>
                 .iter()
                 .collect();
             let scrolls = body.contains("page_scroll_area(") || body.contains("ScrollArea::");
-            if !scrolls
-                || !body.contains("lost_focus(")
-                || body.contains("keeps_edit_on_scroll_bar_press(")
-            {
+            let bar = body.contains("keeps_edit_on_scroll_bar_press(");
+            let caret = body.contains("multiline_edit_in_scroll_area(");
+            if !scrolls || !body.contains("lost_focus(") || (bar && caret) {
                 continue;
             }
+            let missing = match (bar, caret) {
+                (false, false) => {
+                    "keeps_edit_on_scroll_bar_press and multiline_edit_in_scroll_area"
+                }
+                (false, true) => "keeps_edit_on_scroll_bar_press",
+                _ => "multiline_edit_in_scroll_area",
+            };
             let line = line_of(&source.original, i);
             let place = format!("src/{}:{line}", file.path);
             match marker_justification(&source.original, line, BAR_EDIT_MARKER) {
-                None => found.push(format!("{place}: no helper call, no marker")),
+                None => found.push(format!("{place}: no {missing}, no marker")),
                 Some(text) if text.chars().count() < MINIMUM_JUSTIFICATION => {
                     found.push(format!("{place}: empty or too short justification"));
                 }
@@ -2503,21 +2510,23 @@ fn multiline_edits_without_bar_protection(sources: &[SourceFile]) -> Vec<String>
 }
 
 /// S-T7 (#675): an editable multi-line field in a scroll area keeps its edit on
-/// a press of the scroll bar, through `keeps_edit_on_scroll_bar_press`.
+/// a press of the scroll bar, through `keeps_edit_on_scroll_bar_press`, and
+/// brings the caret back into view with the smallest scroll when the user
+/// types, through `multiline_edit_in_scroll_area`.
 #[test]
 fn multiline_edit_in_a_scroll_area_keeps_its_edit_on_the_bar() {
     let sources = sources::sources();
     let offenders = multiline_edits_without_bar_protection(&sources);
     assert!(
         offenders.is_empty(),
-        "multi-line edit in a scroll area without `keeps_edit_on_scroll_bar_press` — call it \
-         or write `// {BAR_EDIT_MARKER} <justification>` right before \
+        "multi-line edit in a scroll area without `keeps_edit_on_scroll_bar_press` and \
+         `multiline_edit_in_scroll_area` — call them or write `// {BAR_EDIT_MARKER} <justification>` right before \
          (docs/interface-standard.md S-T7): {offenders:?}"
     );
 }
 
-/// The witness: a missing helper without marker is seen, an empty marker too;
-/// the helper, a justified marker, no scroll area, no `lost_focus` and test
+/// The witness: a missing helper (either) without marker is seen, an empty
+/// marker too; both helpers, a justified marker, no scroll area, no `lost_focus` and test
 /// code pass.
 #[test]
 fn the_scroll_bar_edit_guard_sees_a_missing_helper() {
@@ -2547,9 +2556,27 @@ fn the_scroll_bar_edit_guard_sees_a_missing_helper() {
         1,
         "empty marker"
     );
+    assert_eq!(
+        seen(body(
+            "if r.lost_focus() { keeps_edit_on_scroll_bar_press(a); }",
+            ""
+        ))
+        .len(),
+        1,
+        "missing caret helper"
+    );
+    assert_eq!(
+        seen(body(
+            "if r.lost_focus() {}",
+            "multiline_edit_in_scroll_area(a);\n"
+        ))
+        .len(),
+        1,
+        "missing bar helper"
+    );
     assert!(seen(body(
         "if r.lost_focus() { keeps_edit_on_scroll_bar_press(a); }",
-        ""
+        "multiline_edit_in_scroll_area(a);\n"
     ))
     .is_empty());
     assert!(seen(body(

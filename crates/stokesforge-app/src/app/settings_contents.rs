@@ -41,7 +41,7 @@ use crate::field_state::{self, Bound, FieldIssue, Verdict};
 use crate::icons::{icon_button, Icon, IconRole};
 use crate::theme::{self, FieldWidth};
 
-use super::contents::keeps_edit_on_scroll_bar_press;
+use super::contents::{keeps_edit_on_scroll_bar_press, multiline_edit_in_scroll_area};
 use super::form::{form, Form};
 use super::tab_strip::{tab_strip, TabStripSide};
 
@@ -124,7 +124,8 @@ fn text_page(
     let scrolled = theme::page_scroll_area()
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            let response = ui.add(
+            let response = multiline_edit_in_scroll_area(
+                ui,
                 egui::TextEdit::multiline(&mut buffer)
                     .font(egui::TextStyle::Monospace)
                     .code_editor()
@@ -573,7 +574,7 @@ mod tests {
     use stokesforge_session::Session;
 
     use super::super::project_manager::tests::find_text_center;
-    use super::super::test_support::painted;
+    use super::super::test_support::{caret_row, painted};
 
     /// A project holding Script Settings "Cfg" with `text`.
     fn project_with(text: &str) -> (Session, AppState, NodeId) {
@@ -966,6 +967,49 @@ mod tests {
         bench.image(Vec::new());
         assert_eq!(bench.buffer(), Some(draft), "the edit stays open");
         assert_eq!(bench.stored(), Some(text), "nothing committed");
+    }
+
+    /// Typing with the caret out of view scrolls the least: a caret above the
+    /// view ends on its top edge (asked at the trial of #675). Typed keys come
+    /// a frame apart, as at a keyboard.
+    #[test]
+    fn typing_with_the_caret_above_scrolls_it_to_the_top_edge() {
+        let bench = Bench::new(&long_text("k200 = 200\n"));
+        let first = bench.image(Vec::new());
+        let (first_top, first_bottom) = caret_row_of(&first, "k0 = 0");
+        // Line 10, well inside the first screenful, then scrolled away.
+        let row = first_bottom - first_top;
+        bench.click(egui::pos2(150.0, first_top + 10.5 * row));
+        bench.drag_bar();
+        assert!(bench.offset() > 100.0, "the text was scrolled away");
+        for _ in 0..4 {
+            bench.type_text("Z");
+            bench.image(Vec::new());
+        }
+        for _ in 0..40 {
+            bench.image(Vec::new());
+        }
+        let settled = bench.image(Vec::new());
+        let (row_top, _) = caret_row(&settled, 'Z');
+        assert!(
+            (row_top - first_top).abs() <= 4.0,
+            "the caret row is on the top edge (egui keeps its item spacing): {row_top} (edge {first_top})"
+        );
+    }
+
+    /// The top and bottom of the painted row of `needle`.
+    fn caret_row_of(output: &egui::FullOutput, needle: &str) -> (f32, f32) {
+        output
+            .shapes
+            .iter()
+            .find_map(|painted| match &painted.shape {
+                egui::Shape::Text(shape) if shape.galley.job.text.contains(needle) => Some((
+                    shape.pos.y,
+                    shape.pos.y + shape.galley.rows[0].rect().height(),
+                )),
+                _ => None,
+            })
+            .expect("the text is painted")
     }
 
     /// Same with a malformed text (its error labels sit in the scroll area):
