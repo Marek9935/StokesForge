@@ -1,6 +1,6 @@
 //! Graph themes made of parts, seen from the state (#635): applying to several
 //! graphs in one history step, the file copy, the link, the draft of Graph
-//! Properties, save under an existing name, Restore original, the default
+//! Properties, save under an existing name, Default themes that never change, the default
 //! theme of new graphs, the theme an older graph equals, the hand edits.
 
 use std::path::Path;
@@ -47,6 +47,7 @@ fn graph(state: &mut AppState, background: &str) -> NodeId {
 
 const LIGHT: ThemeKey = ThemeKey::Software(0);
 const DARK: ThemeKey = ThemeKey::Software(1);
+const WORK: ThemeKey = ThemeKey::Software(5);
 
 fn file_themes(state: &AppState) -> Vec<(String, NodeId)> {
     state
@@ -212,17 +213,30 @@ fn a_new_graph_with_a_default_theme_is_one_step() {
     undo(&mut state);
     assert_eq!(state.graphs().len(), before, "one undo takes the graph");
     assert!(file_themes(&state).is_empty(), "and the copy");
-    // Without a chosen default the graph starts with Light.
+    // Without a chosen default the graph starts with Work (#649).
     state.dispatch(Action::SetDefaultThemeKey(None));
-    assert_eq!(state.default_theme_key(), Some(LIGHT));
+    assert_eq!(state.default_theme_key(), Some(WORK));
     state.dispatch(Action::AddGraph);
     let g = state.graphs().last().unwrap().0;
-    let light = file_themes(&state)
+    let work = file_themes(&state)
         .into_iter()
-        .find(|(name, _)| name == "Light")
-        .expect("a copy of Light");
-    assert_eq!(state.plot_spec(g).unwrap().theme, Some(light.1));
+        .find(|(name, _)| name == "Work")
+        .expect("a copy of Work");
+    assert_eq!(state.plot_spec(g).unwrap().theme, Some(work.1));
     assert_eq!(state.plot_spec(g).unwrap().background, "#ffffff");
+    // Work is an open frame at 18 x 12 cm. Witness: the fallback still Light.
+    let spec = state.plot_spec(g).unwrap();
+    assert!(!spec.panels.as_slice()[0].frame_closed());
+    assert_eq!(spec.frame_widths, vec![510.0]);
+    assert_eq!(spec.frame_heights, vec![340.0]);
+    // #649: Light, chosen as the default, is closed: a new graph is a closed
+    // frame with plain mirrors. Witness: an open Light.
+    state.dispatch(Action::SetDefaultThemeKey(Some(LIGHT)));
+    state.dispatch(Action::AddGraph);
+    let g = state.graphs().last().unwrap().0;
+    let panel = state.plot_spec(g).unwrap().panels.as_slice()[0].clone();
+    assert!(panel.frame_closed());
+    assert!(!panel.top.tick_labels && !panel.top.ticks);
 }
 
 /// Save under a new name: a User theme, the graph follows it through a file
@@ -311,68 +325,272 @@ fn a_saved_theme_holds_forced_colours() {
     assert_eq!(theme.theme.style.text_color, "#ffffff");
 }
 
-/// Saving over a software theme stores an edit under User (marked edited), the
-/// file copy follows; Restore original brings the shipped one back, the
-/// graph keeps its link and follows the original again.
+/// Default themes never change (#649). Saving "Light" with no user "Light"
+/// makes the user's own "Light" in User, the Default Light is the original, the
+/// graph that follows the Default copy keeps its copy, and the saved graph
+/// follows a copy of the user's theme. Witness: `set_software` back (the
+/// software theme edited in place) fails the original check.
 #[test]
-fn replacing_a_software_theme_is_an_edit_and_restore_original_undoes_it() {
+fn saving_light_makes_the_users_own_light_and_the_default_never_changes() {
     let dir = tempfile::tempdir().unwrap();
     let (_session, mut state) = start(dir.path());
     let h = graph(&mut state, "#00aa00");
-    let g = graph(&mut state, "#aa0000");
+    let g1 = graph(&mut state, "#aa0000");
     state.dispatch(Action::ApplyThemeToGraphs {
         theme: LIGHT,
-        graphs: vec![g],
+        graphs: vec![g1],
     });
-    let id = file_themes(&state)[0].1;
+    let default_copy = file_themes(&state)[0].1;
     let original = state.theme_by_key(LIGHT).unwrap();
     state.dispatch(Action::SaveGraphAsTheme {
         graph: h,
         name: "Light".into(),
         parts: ThemeParts::only(ThemePart::Colours),
     });
-    let light = state
+    assert_eq!(state.theme_by_key(LIGHT).unwrap(), original);
+    let items = state.theme_items();
+    let default = items.iter().find(|item| item.key == LIGHT).unwrap();
+    assert_eq!(default.group, ThemeGroup::Default);
+    let user = items
+        .iter()
+        .find(|item| item.name == "Light" && item.group == ThemeGroup::User)
+        .expect("the user's own Light");
+    assert_eq!(user.theme.style.background, "#00aa00");
+    assert_eq!(
+        user.theme.parts,
+        ThemeParts::only(ThemePart::Colours),
+        "only the ticked parts: nothing of the Default's"
+    );
+    // g1 keeps the Default copy, untouched; the graph saved follows a User copy.
+    let held = state.tree().project_themes().to_vec();
+    assert_eq!(held.len(), 2, "two copies named Light, two origins");
+    let of = |origin| held.iter().find(|t| t.origin == origin).unwrap().clone();
+    assert_eq!(
+        of(stokesforge_plot::ThemeOrigin::Default).id,
+        Some(default_copy)
+    );
+    assert_eq!(
+        of(stokesforge_plot::ThemeOrigin::Default).style,
+        original.style
+    );
+    assert_eq!(
+        of(stokesforge_plot::ThemeOrigin::User).style.background,
+        "#00aa00"
+    );
+    assert_eq!(state.plot_spec(g1).unwrap().theme, Some(default_copy));
+    assert_eq!(
+        state.plot_spec(h).unwrap().theme,
+        of(stokesforge_plot::ThemeOrigin::User).id
+    );
+    // The two copies of one name say where they come from.
+    let origins: Vec<_> = state
         .theme_items()
         .into_iter()
-        .find(|item| item.key == LIGHT)
-        .unwrap();
-    assert!(light.edited && light.group == ThemeGroup::User);
-    assert_eq!(light.theme.style.background, "#00aa00");
-    let followed = state
+        .filter(|item| item.group == ThemeGroup::File)
+        .map(|item| item.origin)
+        .collect();
+    assert_eq!(
+        origins,
+        [
+            Some(stokesforge_plot::ThemeOrigin::Default),
+            Some(stokesforge_plot::ThemeOrigin::User)
+        ]
+    );
+}
+
+/// Saving "Light" again while the user's "Light" exists replaces it (only the
+/// ticked parts), with a summary of that replacement; the Default Light and its
+/// file copy do not move. Witness: a summary or a replacement taken from the
+/// Default theme (name match over every group).
+#[test]
+fn saving_light_again_replaces_only_the_users_light() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, mut state) = start(dir.path());
+    let h = graph(&mut state, "#00aa00");
+    let g1 = graph(&mut state, "#aa0000");
+    state.dispatch(Action::ApplyThemeToGraphs {
+        theme: LIGHT,
+        graphs: vec![g1],
+    });
+    state.dispatch(Action::SaveGraphAsTheme {
+        graph: h,
+        name: "Light".into(),
+        parts: ThemeParts::only(ThemePart::Colours),
+    });
+    let default_copy = state
         .tree()
         .project_themes()
         .iter()
-        .find(|t| t.id == Some(id))
+        .find(|t| t.origin == stokesforge_plot::ThemeOrigin::Default)
         .unwrap()
         .clone();
-    assert_eq!(
-        followed.style.background, "#00aa00",
-        "the file copy follows"
-    );
-    state.dispatch(Action::RestoreSoftwareTheme { index: 0 });
-    let light = state
+    let mut spec = state.plot_spec(h).unwrap();
+    spec.background = "#112233".into();
+    state.dispatch(Action::SetPlotSpec { graph: h, spec });
+    let window = stokesforge_app_state::themes::SaveThemeWindow {
+        graph: h,
+        name: "light".into(),
+        parts: ThemeParts::only(ThemePart::Colours),
+        preset_for: String::new(),
+    };
+    let summary = state.save_summary(&window).expect("a replacement");
+    assert!(summary.default_stays, "the Default of that name stays");
+    assert!(summary.in_file, "its copy in the file is replaced too");
+    state.dispatch(Action::SaveGraphAsTheme {
+        graph: h,
+        name: "light".into(),
+        parts: ThemeParts::only(ThemePart::Colours),
+    });
+    let users: Vec<_> = state
         .theme_items()
         .into_iter()
-        .find(|item| item.key == LIGHT)
-        .unwrap();
-    assert!(!light.edited && light.group == ThemeGroup::Default);
-    assert_eq!(light.theme, original);
+        .filter(|item| item.group == ThemeGroup::User && item.name == "Light")
+        .collect();
+    assert_eq!(users.len(), 1);
+    assert_eq!(users[0].theme.style.background, "#112233");
+    let after = state.tree().project_themes().to_vec();
+    assert_eq!(after.len(), 2);
     assert_eq!(
-        state.plot_spec(g).unwrap().theme,
-        Some(id),
-        "the link stays"
+        after
+            .iter()
+            .find(|t| t.origin == stokesforge_plot::ThemeOrigin::Default)
+            .unwrap(),
+        &default_copy,
+        "the Default copy did not move"
     );
-    let back = state
-        .tree()
-        .project_themes()
+    assert_eq!(
+        after
+            .iter()
+            .find(|t| t.origin == stokesforge_plot::ThemeOrigin::User)
+            .unwrap()
+            .style
+            .background,
+        "#112233"
+    );
+}
+
+/// The file keeps a copy of a user theme the library no longer holds (deleted,
+/// or a file from another machine): saving "Light" makes the user's own "Light"
+/// in User again, it does not edit that copy alone. Witness: a fallback that
+/// also takes the copies of origin User replaces the file copy and leaves the
+/// library without a "Light".
+#[test]
+fn saving_light_with_only_an_orphan_user_copy_makes_a_user_light() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, mut state) = start(dir.path());
+    let h = graph(&mut state, "#00aa00");
+    state.dispatch(Action::SaveGraphAsTheme {
+        graph: h,
+        name: "Light".into(),
+        parts: ThemeParts::only(ThemePart::Colours),
+    });
+    let user = state
+        .theme_items()
+        .into_iter()
+        .find(|i| i.name == "Light" && i.group == ThemeGroup::User)
+        .expect("saved in User");
+    state.dispatch(Action::DeleteTheme { theme: user.key });
+    state.dispatch(Action::ConfirmDeleteTheme);
+    assert!(state
+        .theme_items()
         .iter()
-        .find(|t| t.id == Some(id))
-        .unwrap()
-        .clone();
-    assert_eq!(
-        back.style, original.style,
-        "the file copy is the original again"
+        .all(|i| !(i.name == "Light" && i.group == ThemeGroup::User)));
+    assert_eq!(state.tree().project_themes().len(), 1, "the orphan copy");
+    let window = stokesforge_app_state::themes::SaveThemeWindow {
+        graph: h,
+        name: "Light".into(),
+        parts: ThemeParts::only(ThemePart::Colours),
+        preset_for: String::new(),
+    };
+    assert!(
+        state.save_summary(&window).is_none(),
+        "a new theme, not a replacement"
     );
+    state.dispatch(Action::SaveGraphAsTheme {
+        graph: h,
+        name: "Light".into(),
+        parts: ThemeParts::only(ThemePart::Colours),
+    });
+    assert!(state
+        .theme_items()
+        .iter()
+        .any(|i| i.name == "Light" && i.group == ThemeGroup::User));
+}
+
+/// g1 follows the Default Light; the user's Light is applied to g2: the file
+/// holds two copies and g1's is unchanged, no graph is counted for the user's
+/// theme and the green mark is not on it. Witness: a file lookup by name only.
+#[test]
+fn a_default_copy_and_a_user_copy_of_one_name_coexist() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, mut state) = start(dir.path());
+    let h = graph(&mut state, "#00aa00");
+    let g1 = graph(&mut state, "#aa0000");
+    let g2 = graph(&mut state, "#0000aa");
+    state.dispatch(Action::ApplyThemeToGraphs {
+        theme: LIGHT,
+        graphs: vec![g1],
+    });
+    let default_copy = state.tree().project_themes()[0].clone();
+    // The user's Light, from h; then drop the copy the save made in the file
+    // so that applying it below is what makes the second copy.
+    state.dispatch(Action::SaveGraphAsTheme {
+        graph: h,
+        name: "Light".into(),
+        parts: ThemeParts::only(ThemePart::Colours),
+    });
+    let user = state
+        .theme_items()
+        .into_iter()
+        .find(|item| item.group == ThemeGroup::User && item.name == "Light")
+        .unwrap();
+    assert_eq!(state.theme_graph_count(user.key), 1, "only h follows it");
+    assert!(!state.is_graph_theme(g1, user.key));
+    assert!(state.is_graph_theme(g1, LIGHT));
+    state.dispatch(Action::ApplyThemeToGraphs {
+        theme: user.key,
+        graphs: vec![g2],
+    });
+    let held = state.tree().project_themes().to_vec();
+    assert_eq!(held.len(), 2);
+    assert_eq!(held[0], default_copy, "g1's copy is unchanged");
+    assert_eq!(state.plot_spec(g1).unwrap().theme, default_copy.id);
+    assert_eq!(state.theme_graph_count(user.key), 2);
+    assert_eq!(state.theme_graph_count(LIGHT), 1);
+}
+
+/// The origin label shows only while two copies of the file bear one name.
+/// Witness: always shown.
+#[test]
+fn the_origin_label_shows_only_when_two_copies_share_a_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, mut state) = start(dir.path());
+    let h = graph(&mut state, "#00aa00");
+    let g1 = graph(&mut state, "#aa0000");
+    state.dispatch(Action::ApplyThemeToGraphs {
+        theme: LIGHT,
+        graphs: vec![g1],
+    });
+    let file_items = |state: &AppState| -> Vec<_> {
+        state
+            .theme_items()
+            .into_iter()
+            .filter(|item| matches!(item.key, ThemeKey::File(_)))
+            .collect()
+    };
+    assert!(file_items(&state).iter().all(|item| item.origin.is_none()));
+    state.dispatch(Action::SaveGraphAsTheme {
+        graph: h,
+        name: "Light".into(),
+        parts: ThemeParts::only(ThemePart::Colours),
+    });
+    assert!(file_items(&state).iter().all(|item| item.origin.is_some()));
+    // The Default group and the User group never carry one.
+    assert!(state
+        .theme_items()
+        .iter()
+        .filter(|item| item.group != ThemeGroup::File)
+        .all(|item| item.origin.is_none()));
 }
 
 /// An older graph equals a theme: derived, never stored. The hidden built-ins
@@ -414,15 +632,6 @@ fn an_unlinked_graph_reads_the_theme_it_equals_and_hand_edits_are_counted() {
         state.graph_hand_edits(g),
         ThemeParts::only(ThemePart::Colours).with(ThemePart::Legend)
     );
-    // A graph that equals a hidden built-in reads « No theme ».
-    let h = graph(&mut state, "#aa0000");
-    let hidden = state
-        .theme_by_key(ThemeKey::Software(2))
-        .expect("Publication");
-    let mut spec = state.plot_spec(h).unwrap();
-    spec.apply_theme_parts(&hidden, hidden.parts);
-    state.dispatch(Action::SetPlotSpec { graph: h, spec });
-    assert!(state.graph_theme(h).is_none());
 }
 
 /// The cache follows the project and the library: undo changes the answer.
@@ -434,7 +643,8 @@ fn the_inferred_link_follows_the_tree_and_the_library() {
     state.refresh_theme_links();
     assert!(state.graph_theme(g).is_none());
     let mut spec: PlotSpec = state.plot_spec(g).unwrap();
-    spec.apply_theme_parts(&state.theme_by_key(LIGHT).unwrap(), ThemeParts::SOFTWARE);
+    let light = state.theme_by_key(LIGHT).unwrap();
+    spec.apply_theme_parts(&light, light.parts);
     state.dispatch(Action::SetPlotSpec { graph: g, spec });
     state.refresh_theme_links();
     assert_eq!(state.graph_theme(g).map(|l| l.key), Some(LIGHT));
@@ -551,10 +761,11 @@ fn the_default_theme_is_a_user_or_software_theme() {
         .any(|i| i.is_default && i.key == mine.key));
 }
 
-/// The three groups, in order, with Light, Dark and Slides under Default and
-/// the six hidden built-ins nowhere.
+/// The three groups, in order. The Default group is the whole catalogue (#649):
+/// Work first, then Light, Dark, Article, Slides, Slides Dark; the six built-ins
+/// of #514 are nowhere. Witness: Work last (catalogue order) or the old list.
 #[test]
-fn the_groups_list_light_dark_and_slides_only() {
+fn the_default_group_lists_the_six_software_themes_work_first() {
     let dir = tempfile::tempdir().unwrap();
     let (_session, state) = start(dir.path());
     let items = state.theme_items();
@@ -563,8 +774,17 @@ fn the_groups_list_light_dark_and_slides_only() {
         .filter(|i| i.group == ThemeGroup::Default)
         .map(|i| i.name.as_str())
         .collect();
-    assert_eq!(default, ["Light", "Dark", "Slides"]);
-    assert_eq!(items.len(), 3);
+    assert_eq!(
+        default,
+        ["Work", "Light", "Dark", "Article", "Slides", "Slides Dark"]
+    );
+    assert_eq!(items.len(), 6);
+    let choices: Vec<String> = state
+        .default_theme_choices()
+        .into_iter()
+        .map(|(_, name)| name)
+        .collect();
+    assert_eq!(choices[0], "Work", "the Preferences list starts with Work");
 }
 
 /// A colour written by hand (the format toolbar, the colour of an object) is a
@@ -895,4 +1115,64 @@ fn renaming_a_variant_makes_it_a_theme_of_the_file() {
     state.sync_variants();
     assert_eq!(state.graph_variant(g), None);
     assert_eq!(state.graph_theme(g).map(|l| l.explicit), Some(true));
+}
+
+/// #649: a user who had edited Light (a version 1 themes file) and chosen it as
+/// the default for new graphs keeps both: the edit is now their own "Light" in
+/// User and the default theme follows it, the Default Light is the original.
+/// The file is rewritten at version 2. Witness: no remap of the preference
+/// leaves the default on the Default Light.
+#[test]
+fn a_default_theme_that_named_an_edited_built_in_follows_the_migrated_user_theme() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut edited = PlotSpec::empty("g");
+    edited.background = "#abcdef".into();
+    let bytes = stokesforge_persistence::encode_theme(&stokesforge_plot::GraphTheme::capture(
+        "Light", &edited,
+    ))
+    .unwrap();
+    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    let themes = serde_json::json!({
+        "version": 1, "next_id": 1, "themes": [],
+        "overrides": { "light": hex }, "uses": {}
+    });
+    std::fs::write(dir.path().join("user_themes.json"), themes.to_string()).unwrap();
+    std::fs::write(
+        dir.path().join("preferences.json"),
+        r#"{"new_graph_theme":"builtin:light"}"#,
+    )
+    .unwrap();
+    let mut project = Project::new("Themes").expect("project");
+    let root = project.root();
+    project.add_workbook(root, Some("Book1")).expect("workbook");
+    let session = Session::spawn(project, None).expect("session");
+    let state = AppState::new_with_preferences(
+        session.handle(),
+        dir.path().join("projet.stf").display().to_string(),
+        stokesforge_app_state::preferences::Preferences::load_from(Some(
+            dir.path().join("preferences.json"),
+        )),
+    )
+    .expect("state");
+    let key = state.default_theme_key().expect("a default");
+    let ThemeKey::User(id) = key else {
+        panic!("the default is the migrated user theme, not {key:?}");
+    };
+    let theme = state.theme_by_key(key).unwrap();
+    assert_eq!(
+        (theme.name.as_str(), theme.style.background.as_str()),
+        ("Light", "#abcdef")
+    );
+    assert_eq!(
+        state.theme_by_key(LIGHT).unwrap(),
+        stokesforge_app_state::builtin_themes::original(0).unwrap(),
+        "the Default Light is the original"
+    );
+    assert_eq!(state.user_themes().migrated_override(0), Some(id));
+    let rewritten: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(dir.path().join("user_themes.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(rewritten["version"], 2);
+    assert!(rewritten.get("overrides").is_none());
 }

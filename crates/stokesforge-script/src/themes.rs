@@ -4,7 +4,7 @@
 //!
 //! - **built-in** themes: the catalogue of `stokesforge_plot::builtin_themes`.
 //!   Without a library injected by the host (the command line, the script
-//!   tests) they are the originals, named by their key (`publication-wide`) or
+//!   tests) they are the originals, named by their key (`presentation-dark`) or
 //!   their English name. The application injects its own library before every
 //!   run ([`ThemeLibrary`], `ScriptEngine::set_theme_library`): the
 //!   built-ins as the user left them (a modified built-in applies modified),
@@ -149,7 +149,8 @@ impl ThemeLibrary {
     /// What a host without a library gets: the original built-ins, answering
     /// to their key and their English name only.
     fn headless() -> Self {
-        let entries = (0..builtin_themes::COUNT)
+        let entries = builtin_themes::DISPLAY_ORDER
+            .into_iter()
             .filter_map(|index| {
                 let theme = builtin_themes::original(index)?;
                 let key = builtin_themes::KEYS.get(index)?;
@@ -287,8 +288,8 @@ fn split_prefix(query: &str) -> (Option<ThemeSource>, &str) {
     (None, query)
 }
 
-/// `text` with every run of spaces made one: "Publication   Wide" is the same
-/// name as "Publication Wide".
+/// `text` with every run of spaces made one: "Slides   Dark" is the same
+/// name as "Slides Dark".
 fn squash(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }

@@ -13,8 +13,8 @@
 //!
 //! The selection is neutral (a grey frame); **green** (a dot and a frame) marks
 //! only the theme the graph concerned follows. A ★ before the name marks the
-//! theme new graphs start with; an *edited* software theme says so under its
-//! name.
+//! theme new graphs start with. Two copies of the file that bear one name say
+//! their origin (Default, User) next to the count under the name (#649).
 
 use eframe::egui;
 use stokesforge_app_state::figure_texts::figure_texts;
@@ -254,10 +254,14 @@ fn tile(
         "themes-tile-graphs",
         count = (view.counts.get(index).copied().unwrap_or(0) as i64)
     );
-    let sub = if item.edited {
-        tr!("themes-tile-edited", count = count)
-    } else {
-        count
+    // Two copies of the file with one name say where each comes from (#649).
+    let sub = match item.origin {
+        Some(origin) => tr!(
+            "themes-tile-origin",
+            origin = stokesforge_app_state::themes::origin_name(origin),
+            count = count
+        ),
+        None => count,
     };
     ui.painter().text(
         egui::pos2(rect.center().x, rect.bottom() - 4.0),

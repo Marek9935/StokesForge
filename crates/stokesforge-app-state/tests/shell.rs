@@ -7836,6 +7836,9 @@ fn dropping_rows_on_a_graph_with_x_asks_which_axis() {
     let mut base = spec.panels[0].clone();
     assert!(base.left.range_max > before.panels[0].left.range_max);
     base.left = before.panels[0].left.clone();
+    // The new layer owns the top axis: the closed frame's top mirror gives way.
+    assert!(!base.top.mirror);
+    base.top = before.panels[0].top.clone();
     assert_eq!(base, before.panels[0], "the rest of the original layer");
     assert!(spec.panels[1]
         .overlay
@@ -7848,9 +7851,11 @@ fn dropping_rows_on_a_graph_with_x_asks_which_axis() {
         2,
         "layer kept"
     );
+    // The layer keeps the top axis it took from the closed frame (#649).
+    let mut first = state.plot_spec(graph).unwrap().panels[0].clone();
+    first.top = before.panels[0].top.clone();
     assert_eq!(
-        state.plot_spec(graph).unwrap().panels[0],
-        before.panels[0],
+        first, before.panels[0],
         "the first step gives the ranges back"
     );
     state.dispatch(Action::Undo);
@@ -8696,7 +8701,11 @@ fn the_graph_font_and_text_scale_are_one_undo_step_and_cancel_writes_nothing() {
     let (_session, mut state) = start_demo(dir.path());
     let graph = plotted_graph(&mut state);
     let before = state.plot_spec(graph).expect("spec");
-    assert_eq!((before.text_font.as_str(), before.text_scale), ("", None));
+    // Work, the theme of a new graph, sets the texts at 150 %.
+    assert_eq!(
+        (before.text_font.as_str(), before.text_scale),
+        ("", Some(1.5))
+    );
     let label_before = state.undo_label();
 
     let open = |state: &mut AppState| {
@@ -9737,10 +9746,11 @@ fn gradients_are_saved_in_the_project_or_with_the_user_and_deleted() {
     assert!(state.saved_colors(SaveTarget::User).gradients.is_empty());
 }
 
-/// A graph created from the workbook starts with the default theme, Light
-/// (#635): a white background, the copy of Light in the file and the link.
+/// A graph created from the workbook starts with the default theme, Work since
+/// #649 (#635): a white background, the copy of Work in the file and the link.
+/// Witness: the fallback still Light holds a copy named Light.
 #[test]
-fn a_new_graph_starts_with_the_default_theme_light() {
+fn a_new_graph_starts_with_the_default_theme_work() {
     let dir = tempfile::tempdir().expect("temporary directory");
     let (_session, mut state) = start_demo(dir.path());
     let graph = plotted_graph(&mut state);
@@ -9750,8 +9760,9 @@ fn a_new_graph_starts_with_the_default_theme_light() {
         .tree()
         .project_themes()
         .iter()
-        .find(|theme| theme.name == "Light")
-        .expect("the file holds Light");
+        .find(|theme| theme.name == "Work")
+        .expect("the file holds Work");
+    assert_eq!(light.origin, stokesforge_plot::ThemeOrigin::Default);
     assert_eq!(spec.theme, light.id);
 }
 
@@ -16436,6 +16447,20 @@ fn the_configuration_folder_is_that_of_the_preferences_file() {
 /// A graph of one cell built through the real gesture, plus the X, Y, X2, Y2
 /// columns of its sheet.
 fn cell_bench(dir: &Path) -> (Session, AppState, NodeId, Vec<NodeId>) {
+    // These benches read the look of Light (the tests were written when it
+    // was the default theme); Work, the default since #649, has its own.
+    cell_bench_with(
+        dir,
+        Some(stokesforge_app_state::themes::ThemeKey::Software(0)),
+    )
+}
+
+/// [`cell_bench`] with the default theme of new graphs set to `default` (`None`:
+/// none chosen, so the fallback applies).
+fn cell_bench_with(
+    dir: &Path,
+    default: Option<stokesforge_app_state::themes::ThemeKey>,
+) -> (Session, AppState, NodeId, Vec<NodeId>) {
     let mut project = Project::new("Cells").expect("project");
     let root = project.root();
     let book = project.add_workbook(root, Some("Book1")).expect("workbook");
@@ -16451,6 +16476,9 @@ fn cell_bench(dir: &Path) -> (Session, AppState, NodeId, Vec<NodeId>) {
     };
     let c: Vec<NodeId> = ["X", "Y", "X2", "Y2"].map(&mut add).to_vec();
     let (session, mut state) = start(project, &dir.join("cells.stf"));
+    if default.is_some() {
+        state.dispatch(Action::SetDefaultThemeKey(default));
+    }
     for (column, role) in
         c.iter()
             .copied()
@@ -16624,18 +16652,22 @@ fn put_legacy_spec(
     state.refresh();
 }
 
-/// #394: a new graph is created with explicit frames, chosen so that its
-/// figure is exactly 480 x 360 pt, and a cell added beside it has the same
-/// frame: the figure grows by one cell, 4/3 each.
+/// #394: a new graph is created with explicit frames, and a cell added
+/// beside it has the same frame: the figure grows by one cell. Since #649
+/// the default theme (Work, while none is chosen) sets the size: a plot area of
+/// 18 x 12 cm.
 #[test]
-fn a_new_graph_is_480_by_360_and_a_cell_beside_it_has_the_same_frame() {
+fn a_new_graph_has_the_default_theme_frame_and_a_cell_beside_it_has_the_same() {
     use stokesforge_core::compose::CellSide;
     let dir = tempfile::tempdir().expect("temporary directory");
-    let (_session, mut state, graph, _c) = cell_bench(dir.path());
+    let (_session, mut state, graph, _c) = cell_bench_with(dir.path(), None);
     let spec = graph_spec(&state, graph);
     assert_eq!(spec.frame_widths.len(), 1, "explicit from the start");
     assert_eq!(spec.frame_heights.len(), 1);
-    assert_eq!(layout_of(&spec).size, (480, 360));
+    let cm = |value: f64| stokesforge_plot::LengthUnit::Cm.to_points(value).round();
+    assert_eq!(spec.frame_widths, [cm(18.0)]);
+    assert_eq!(spec.frame_heights, [cm(12.0)]);
+    let (w, h) = layout_of(&spec).size;
     let frame = layout_of(&spec).frame_rect(0, 0).expect("frame");
 
     state.dispatch(Action::AddCell {
@@ -16647,7 +16679,10 @@ fn a_new_graph_is_480_by_360_and_a_cell_beside_it_has_the_same_frame() {
     let wider = graph_spec(&state, graph);
     assert_eq!(wider.frame_widths, [spec.frame_widths[0]; 2]);
     let layout = layout_of(&wider);
-    assert_eq!(layout.size, (960, 360));
+    // One more cell wide; the whole-pixel rounding of the margins may give or
+    // take one pixel on a frame as wide as Work's.
+    assert!(layout.size.0.abs_diff(2 * w) <= 1, "{:?}", layout.size);
+    assert_eq!(layout.size.1, h);
     assert_eq!(
         layout.frame_rect(0, 1).map(|r| (r.2, r.3)),
         Some((frame.2, frame.3)),
@@ -16660,7 +16695,11 @@ fn a_new_graph_is_480_by_360_and_a_cell_beside_it_has_the_same_frame() {
         side: CellSide::Below,
         columns: Vec::new(),
     });
-    assert_eq!(layout_of(&graph_spec(&state, graph)).size, (960, 720));
+    let both = layout_of(&graph_spec(&state, graph)).size;
+    assert!(
+        both.0.abs_diff(2 * w) <= 1 && both.1.abs_diff(2 * h) <= 1,
+        "{both:?}"
+    );
 }
 
 /// #503: `AddCell` with side Left is one undo step; the reference shifts right,
@@ -17259,14 +17298,15 @@ fn deleting_the_last_cell_of_a_column_shrinks_the_figure_by_its_outer_width() {
         size: 300.0,
     });
     let two = graph_spec(&state, graph);
+    let (w, h) = layout_of(&one).size;
     // The new column: its frame (300) and the bands of the reference.
-    assert_eq!(layout_of(&two).size, (480 + 300 + 24 + 64, 360));
+    assert_eq!(layout_of(&two).size, (w + 300 + 24 + 64, h));
     state.dispatch(Action::RemovePlotObject {
         graph,
         target: T::Panel(1),
     });
     assert_eq!(graph_spec(&state, graph).frame_widths, one.frame_widths);
-    assert_eq!(layout_of(&graph_spec(&state, graph)).size, (480, 360));
+    assert_eq!(layout_of(&graph_spec(&state, graph)).size, (w, h));
     state.dispatch(Action::Undo);
     assert_eq!(graph_spec(&state, graph), two);
 }

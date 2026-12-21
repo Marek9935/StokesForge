@@ -129,7 +129,7 @@ A new graph has no background color: the figure is transparent when exported, an
 
 **Text color** and **Axes color** set a color for the whole graph, but only for the parts still on automatic color: the graph title, the axis titles and the free texts for **Text color**, the axis line, ticks, numbers and gridlines for **Axes color**. A part whose color you set yourself in another tab keeps it, and changing the global color later recolors again every part left on automatic. **Text color** reaches every text of the graph: the graph title, the layer titles, the axis titles, the free texts, the legend text and the labels of the color bar; it does not change a frame, an outline or a curve.
 
-Under each row, a grey note such as « 1 part has its own color » tells you when some parts keep a color of their own. The **Reset Parts to Graph Settings** button, under **Font** and **Text scale (%)**, is described below. It is one step of **Undo** once you press **OK**. In the color choice of a title, an axis, the legend or a free text, **Auto (graph color)** means that this part follows the graph. Applying **Light**, **Dark** or **Slides** puts every part back to automatic, since they set **Colours**.
+Under each row, a grey note such as « 1 part has its own color » tells you when some parts keep a color of their own. The **Reset Parts to Graph Settings** button, under **Font** and **Text scale (%)**, is described below. It is one step of **Undo** once you press **OK**. In the color choice of a title, an axis, the legend or a free text, **Auto (graph color)** means that this part follows the graph. Applying **Light**, **Dark**, **Article**, **Slides** or **Slides Dark** puts every part back to automatic or to the theme's ink, since they set **Colours**.
 
 **Font** and **Text scale (%)** do the same for fonts and sizes. **Font** sets the font of every text that is on **Auto** (the same field as on the **Text format** toolbar: type part of a name to find a font, or open the list with its arrow; **Graph font** is the default one), tick numbers and the numbers of a color bar included. **Text scale (%)** multiplies the size of those texts, from 25 to 400; **Auto** is 100 %, the usual size. The titles, the tick numbers, the legend, the color bar and the free texts you add follow them, and the room around the axes grows with the text while the plot area keeps its size. A text whose font or size you set yourself keeps it: the scale does not change a size you typed. The size shown as **Auto (N)** on the **Text format** toolbar is the size actually drawn.
 
@@ -141,7 +141,7 @@ What you set is the size of the **plot area**, the rectangle bounded by the axes
 
 <img src="../images/graphs-properties-general.png" alt="The General tab of Graph Properties for a graph with two layers side by side: Title, colors, then Size with the Figure size and its padlock first, Layer placement (Regular grid selected), and the opened Advanced block with Plot area width for columns 1 and 2, Plot area height, the distance from the left and top edges, and When axes are added." width="480">
 
-A new graph is 480 × 360 points (about 17 × 12.7 cm) in all. Adding an axis, or a title, makes the figure bigger around the plot area: the plot area keeps its size, and the whole figure is shown scaled to fit its window. Removing one makes the figure smaller. A plot area can be from 36 points (about 1.3 cm) to 2000 points (about 70 cm) wide or high. Changing one size does not change the others: the graph grows or shrinks by the difference. The plot areas of one column are as wide as each other and line up, and so do those of one row, even when one layer has more axes than its neighbor. Setting the plot area of two graphs to the same numbers lets you place them one over the other at the same scale. The size is part of the file, and the change is one step of the window's single **Undo**.
+A new graph takes the size of its theme: with **Light**, the default, a plot area of 8.5 × 6.4 cm. A graph made by a script, which takes no theme, is 480 × 360 points (about 17 × 12.7 cm) in all. Adding an axis, or a title, makes the figure bigger around the plot area: the plot area keeps its size, and the whole figure is shown scaled to fit its window. Removing one makes the figure smaller. A plot area can be from 36 points (about 1.3 cm) to 2000 points (about 70 cm) wide or high. Changing one size does not change the others: the graph grows or shrinks by the difference. The plot areas of one column are as wide as each other and line up, and so do those of one row, even when one layer has more axes than its neighbor. Setting the plot area of two graphs to the same numbers lets you place them one over the other at the same scale. The size is part of the file, and the change is one step of the window's single **Undo**.
 
 Dragging the edge of a layer or of the graph with the pointer no longer resizes anything: resizing and moving with the mouse happens only in the **Page Layout Mode** (**Layout ▸ Page Layout Mode**, described below). Outside the mode a plain drag in the plot area does nothing, on the regular grid and in **Free** alike.
 
@@ -381,17 +381,21 @@ A **theme** is a list of chosen parts of a graph's look, kept under a name. It n
 | **Curves** | Line and marker styles and colours of the curves |
 | **Size** | Size of the graph on the page and its layout |
 
-Applying a theme replaces what its parts contain and leaves the rest alone. **Light**, **Dark** and **Slides** set **Colours**, **Fonts**, **Axes** and **Legend**, never the curves. A graph keeps its curves when you change theme: the colours the software chose follow the background (a brighter palette on a dark graph), and a colour you picked by hand stays.
+Applying a theme replaces what its parts contain and leaves the rest alone. **Light**, **Dark**, **Slides** and **Slides Dark** set **Colours**, **Fonts**, **Axes**, **Legend** and **Size**, never the curves. **Article** sets every part, the curves and the size included. A graph keeps its curves when you change theme: the colours the software chose follow the background (a brighter palette on a dark graph), and a colour you picked by hand stays.
 
-A graph made with **Add Graph**, **Plot** or a drop starts with the **Default** theme, **Light** at first. Graphs made by a script take no theme.
+A graph made with **Add Graph**, **Plot** or a drop starts with the **Default** theme, **Light** at first: a closed frame. Graphs made by a script take no theme. When a theme changes the size or the texts, a legend the software placed goes back to its corner; a legend you dragged stays where you put it.
 
 ### Where themes live
 
 The themes are in three groups, in this order:
 
 - **In this file**: the project's own copies. A graph follows a theme of the file, and the file carries the whole theme of every theme used in it, so the graph looks the same on another computer.
-- **User**: your themes, kept for every project on this computer, and the software themes you edited (marked *edited*).
-- **Default**: **Light**, **Dark** and **Slides** as StokesForge ships them.
+- **User**: your themes, kept for every project on this computer.
+- **Default**: **Work**, **Light**, **Dark**, **Article**, **Slides** and **Slides Dark** as StokesForge ships them. A default theme never changes: saving « Light » makes your own **Light** in **User**, next to the default one. A graph made with **Add Graph…** starts with the default theme, **Work** at first (change it with **Set as Default**):
+  - **Work** is made to work on data: left and bottom axes only, large texts, thick tick marks and an 18 × 12 cm plot area (3:2), with no grid. It has no dark version.
+  - **Light** and **Dark** have a **closed frame**: the top and right axes are plain lines, with no ticks, no numbers and no title (a curve placed on the right axis keeps that axis's numbers). Their plot area is 8.5 × 6.4 cm, the size of a journal column.
+  - **Article** is a black-and-white closed frame for a journal column: a plot area of 8.5 × 6.4 cm, texts at 60 %, and nine curves that differ by line style (solid, dashed, dotted) and by shade (black, dark grey, light grey).
+  - **Slides** keeps the left and bottom axes only, with large texts, thick tick marks and a 24 × 16 cm plot area (3:2). **Slides Dark** is its dark twin. To get a closed slide, close a Slides graph by hand and save it as a theme.
 
 Applying a theme from **User** or **Default** first copies it into the file, once.
 
@@ -412,7 +416,7 @@ Choose **Apply Theme…** (right-click a graph, or **Graph ▸ Apply Theme…**)
 
 Clicking a tile only selects it. Click **Apply to 2 graphs** (the number is the number of ticked graphs) to apply the theme in one step; **Ctrl+Z** takes back the graphs and the copy in the file together. The button is greyed out while no graph is ticked.
 
-Under the preview, the buttons act on the selected theme: **Set as Default** (new graphs start with it), **Save Graph as Theme…**, **Rename…**, **Delete** and **Restore original**. A button that cannot act is greyed out, and a bubble on it says why. A theme of **In this file** is deleted at once (**Ctrl+Z** takes it back) and the graphs that followed it read « No theme ». A theme of **User** is not part of the project, so StokesForge asks first. A default theme keeps its name and cannot be deleted; once you edited it, **Restore original** gives the shipped one back.
+Under the preview, the buttons act on the selected theme: **Set as Default** (new graphs start with it), **Save Graph as Theme…**, **Rename…** and **Delete**. A button that cannot act is greyed out, and a bubble on it says why. A theme of **In this file** is deleted at once (**Ctrl+Z** takes it back) and the graphs that followed it read « No theme ». A theme of **User** is not part of the project, so StokesForge asks first. A default theme keeps its name and cannot be deleted; your own theme of the same name is deleted like any other. When a file holds two themes of the same name (the default **Light** and your **Light**, say), each tile says where it comes from under its name, and applying one never changes the graphs that follow the other.
 
 ### A look you made by hand
 
@@ -423,7 +427,7 @@ A graph whose look differs from the theme it follows (you changed its background
 Choose **Save Graph as Theme…** in the window above, in the **Theme** tab, or **Graph ▸ Save Theme As…**. Type a name, tick the parts to keep (**Curves** is not ticked to start with), then **Save**.
 
 - A **new name** makes a theme in **User**, and the graph follows it. Saved themes hold their colours as real colours, so they look the same on any background.
-- An **existing name** says « Replace » with a summary: only the ticked parts change, the others stay as the theme had them. Replacing **Light**, **Dark** or **Slides** keeps your version in **User**, marked *edited*, and the copies in the file follow; **Restore original** brings the shipped one back.
+- An **existing name** says « Replace » with a summary: only the ticked parts change, the others stay as the theme had them. Only your own theme (in **User**, or made in the file) is replaced, with its copy in the file. A default theme is never replaced: a name that only a default theme bears, **Light** say, makes your own theme of that name in **User** and leaves the default one as it is.
 - If the file of your themes is read-only (written by a newer StokesForge), the theme is kept in this file only and the status bar says so.
 
 ### The Theme tab of Graph Properties

@@ -1313,13 +1313,10 @@ curve-color-by-bar = The color comes from the color bar of this layer. Take the 
 
 plot-theme-light = Light
 plot-theme-dark = Dark
-plot-theme-publication = Publication
-plot-theme-publication-wide = Publication Wide
-plot-theme-presentation = Presentation
-plot-theme-fit-residuals = Fit + Residuals
-plot-theme-kinetics = Kinetics
-plot-theme-side-by-side = Side by Side
-plot-theme-color-map = Color Map
+plot-theme-article = Article
+plot-theme-presentation = Slides
+plot-theme-presentation-dark = Slides Dark
+plot-theme-work = Work
 
 # Memo of the Typst syntax, under every title field
 
@@ -3312,7 +3309,6 @@ theme-delete-body = Delete the theme “{ $name }”? This cannot be undone
 theme-delete-verb = Delete
     .hint = Deletes the theme for good
 status-theme-renamed = Theme renamed to “{ $name }”
-status-theme-reset = Theme “{ $name }” back to its original style
 status-theme-deleted = Theme “{ $name }” deleted
 error-theme-read-only = The themes file was written by a newer StokesForge and cannot be changed
 error-theme-empty-name = The theme needs a name
@@ -3483,7 +3479,6 @@ themes-parts-none = nothing
 themes-group-file = In this file
 themes-group-user = User
 themes-group-default = Default
-theme-software-slides = Slides
 themes-replace-question = Replace “{ $name }”? Only these parts change: { $parts }
 status-theme-applied = Theme “{ $name }” applied
 status-theme-default-set = Theme “{ $name }” is now the theme of new graphs
@@ -3494,7 +3489,6 @@ themes-part-changes = { $part }: will change
 themes-part-same = { $part }: already the same
 themes-rename-disabled = A default theme keeps its name
 themes-delete-software = A default theme cannot be deleted
-themes-restore-unchanged = This default theme has not been edited
 status-theme-library-read-only = The user themes file is read-only: the theme is kept in this file only
 
 # The Apply Theme window, the Theme tab and the Save window (#635)
@@ -3533,13 +3527,12 @@ themes-save-graph-as = Save { $graph } as Theme…
 themes-save-graph-generic = Save Graph as Theme…
 themes-delete-file = The graphs keep their look and become No theme
 themes-delete-user = Asks first: it is removed for all your files
-themes-restore = Restore original
-    .hint = Remove your version: the default theme is used again
 themes-tile-graphs = { $count ->
     [one] 1 graph
    *[other] { $count } graphs
 }
-themes-tile-edited = edited · { $count }
+themes-tile-origin = { $origin } · { $count }
+themes-name-origin = { $name } · { $origin }
 themes-default-star = ★ Default for new graphs
 themes-group-empty = None
 themes-tab-theme = Theme: { $name }
@@ -3565,7 +3558,8 @@ themes-replace-verb = Replace
 themes-save-reason-name = Give the theme a name
 themes-save-reason-parts = Tick at least one part
 themes-save-new = New theme in User with: { $parts }
-themes-save-software-note = Default themes never change: your version goes to User, marked edited. Restore original brings the default back
+themes-save-default-note = Default themes never change: this saves your own “{ $name }” in User
+themes-save-default-stays = The Default “{ $name }” stays as it is
 themes-save-file-note = The copy in this file is replaced too
 themes-untouched = Stays untouched: { $parts }
 themes-nothing-differs = Nothing differs from what the theme already holds

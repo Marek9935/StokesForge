@@ -597,7 +597,7 @@ impl AppState {
                             .find(|theme| theme.id == Some(id))
                     });
                     if let Some(theme) = followed {
-                        relinks.push((name.clone(), rank, theme.name.clone()));
+                        relinks.push((name.clone(), rank, theme.name.clone(), theme.origin));
                     }
                 }
                 if let Some(rank) = row
@@ -631,7 +631,7 @@ impl AppState {
             .map_err(session)?;
         let marks: Vec<(String, usize)> =
             plans.iter().flat_map(|plan| plan.marks.clone()).collect();
-        let relinks: Vec<(String, usize, String)> =
+        let relinks: Vec<(String, usize, String, stokesforge_plot::ThemeOrigin)> =
             plans.iter().flat_map(|plan| plan.relinks.clone()).collect();
         let mut commands: Vec<Command> = plans
             .into_iter()
@@ -697,17 +697,20 @@ impl AppState {
     /// skipped (the graph reads « No theme »).
     fn relink_document_graphs(
         &mut self,
-        relinks: &[(String, usize, String)],
+        relinks: &[(String, usize, String, stokesforge_plot::ThemeOrigin)],
     ) -> Result<(), stokesforge_session::SessionError> {
         let root = self.tree().root();
         let mut commands = Vec::new();
         {
             let tree = self.tree();
-            for (name, rank, theme_name) in relinks {
+            for (name, rank, theme_name, origin) in relinks {
                 let Some(theme) = tree
                     .project_themes()
                     .iter()
-                    .find(|theme| stokesforge_plot::same_theme_name(&theme.name, theme_name))
+                    .find(|theme| {
+                        theme.origin == *origin
+                            && stokesforge_plot::same_theme_name(&theme.name, theme_name)
+                    })
                     .and_then(|theme| theme.id)
                 else {
                     continue;
@@ -801,8 +804,8 @@ struct Chosen {
 struct RowPlan {
     items: Vec<CopyInsertion>,
     marks: Vec<(String, usize)>,
-    /// Graph (new root name, rank in the copy) and the name of the theme it followed.
-    relinks: Vec<(String, usize, String)>,
+    /// Graph (new root name, rank in the copy) the name and the origin of the theme it followed.
+    relinks: Vec<(String, usize, String, stokesforge_plot::ThemeOrigin)>,
 }
 
 /// The names the roots `originals` of a row get among `taken` (the siblings

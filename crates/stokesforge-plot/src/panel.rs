@@ -323,8 +323,9 @@ impl PanelSpec {
 
     /// Attaches the series `index` to a Y axis (#358). Choosing the right axis
     /// also makes it visible: otherwise the series would be silently drawn on
-    /// the left scale. Going back to the left hides nothing. No effect if the
-    /// index is out of range.
+    /// the left scale. A right axis that was a mirror of a closed frame (#649)
+    /// is a real axis from now on and gets its numbers and ticks back. Going
+    /// back to the left hides nothing. No effect if the index is out of range.
     pub fn set_series_axis(&mut self, index: usize, axis: SeriesAxis) {
         let Some(series) = self.series.get_mut(index) else {
             return;
@@ -332,6 +333,16 @@ impl PanelSpec {
         series.axis = axis;
         if axis == SeriesAxis::Right {
             self.right.visible = true;
+            self.give_right_axis_its_numbers();
+        }
+    }
+
+    /// A right axis that is a mirror (closed frame, no numbers, no ticks) and
+    /// carries a series is a real axis (#649): numbers and ticks come back.
+    pub fn give_right_axis_its_numbers(&mut self) {
+        if self.overlay.is_none() && self.right.mirror && self.uses_right_axis() {
+            self.right.tick_labels = true;
+            self.right.ticks = true;
         }
     }
 
@@ -1001,6 +1012,23 @@ mod group_tests {
         assert!(panel.right.visible);
         // Out of range: nothing happens.
         panel.set_series_axis(9, SeriesAxis::Right);
+    }
+
+    /// #649: a curve attached to the right axis of a closed frame gets that
+    /// axis's numbers and ticks back (the mirror had none). Witness: remove
+    /// `give_right_axis_its_numbers` from `set_series_axis`.
+    #[test]
+    fn a_curve_on_the_right_of_a_closed_frame_gives_the_right_axis_its_numbers() {
+        let mut panel = PanelSpec::default();
+        panel.series.push(make_series(1));
+        panel.set_frame_closed(true);
+        panel.right.ticks = false;
+        panel.right.minor_ticks = false;
+        assert!(!panel.right.tick_labels);
+        panel.set_series_axis(0, SeriesAxis::Right);
+        assert!(panel.right.tick_labels);
+        assert!(panel.right.ticks);
+        assert!(panel.frame_closed());
     }
 
     /// #257: `remove_series` removes exactly the series of rank `index`, without

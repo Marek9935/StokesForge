@@ -1915,3 +1915,39 @@ fn a_tick_label_size_grows_the_band_of_its_own_axis() {
     let small = with(&|panel| panel.left.tick_label_size = Some(6.0));
     assert_eq!(small, plain);
 }
+
+/// A closed frame's mirrors reserve the 12 pt tick band only when they draw
+/// marks outside the frame (#649): none or inward marks leave the plot area
+/// of an open frame untouched.
+#[test]
+fn a_mirror_reserves_its_band_only_for_tick_marks_outside_the_frame() {
+    use stokesforge_plot::TickDirection;
+    let size_with = |closed: bool, ticks: Option<TickDirection>| {
+        let mut spec = framed(grid("", 1, 1), &[300.0], &[200.0]);
+        let panel = spec.panels.get_mut(0).expect("panel");
+        panel.set_frame_closed(closed);
+        if closed {
+            for mirror in [&mut panel.top, &mut panel.right] {
+                mirror.ticks = ticks.is_some();
+                mirror.minor_ticks = false;
+                if let Some(direction) = ticks {
+                    mirror.tick_direction = direction;
+                }
+            }
+        }
+        let layout = layout_of(&spec);
+        (layout.size, layout.frame_rect(0, 0))
+    };
+    let open = size_with(false, None);
+    assert_eq!(size_with(true, None), open, "no marks: no band");
+    assert_eq!(
+        size_with(true, Some(TickDirection::In)),
+        open,
+        "inward marks: no band"
+    );
+    let outward = size_with(true, Some(TickDirection::Out));
+    assert_eq!(outward.0, (open.0 .0 + 12, open.0 .1 + 12), "outward marks");
+    assert_eq!(outward.1, open.1.map(|r| (r.0, r.1 + 12, r.2, r.3)));
+    let both = size_with(true, Some(TickDirection::Both));
+    assert_eq!(both.0, outward.0, "in and out marks reach outside too");
+}

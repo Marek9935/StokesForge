@@ -746,7 +746,20 @@ left, **without a title**, through Plotters' secondary axes. An overlaid
 layer of the cell that occupies this side wins (`CellPlan::mirror_top` /
 `mirror_right`). `AxisSpec::tick_labels` false keeps the line and the tick marks without
 the numbers (empty formatter); the tick area of a mirror without labels
-is only `BARE_LABEL_AREA`. Test: `stokesforge-render-svg/tests/mirrors.rs`.
+is only `BARE_LABEL_AREA`, and only when the mirror draws marks outside the
+frame (`ticks` or `minor_ticks`, direction not `In`; `CellPlan::top_marks` /
+`right_marks`). A mirror with no marks or inward marks reserves no band, so a
+closed frame has the plot area of an open one (test
+`figure_layout.rs::a_mirror_reserves_its_band_only_for_tick_marks_outside_the_frame`). Plotters draws a
+secondary axis line only inside a label area that exists, so the drawn mirror
+with no band takes a one-unit area paid back by the margin (`top_hair` /
+`right_hair` in `draw_panel`'s builder): the plot area does not move and the
+line stays (`mirrors.rs::a_bare_stroke_keeps_the_line_without_tick_marks_or_numbers`). Test: `stokesforge-render-svg/tests/mirrors.rs`.
+The Light and Dark themes (#649) are a closed frame whose mirrors have no
+tick marks either (`ticks` and `minor_ticks` false): plain lines. A series
+attached to the right axis makes that axis real: `PanelSpec::set_series_axis`
+and a theme's Axes part give it `tick_labels` and `ticks` back
+(`give_right_axis_its_numbers`).
 
 **Tick marks and tick direction (#344).** `AxisSpec::ticks` (plotted tick marks) and
 `AxisSpec::tick_direction` (`TickDirection`: `Out` default, `In`, `Both`)
@@ -1316,7 +1329,11 @@ the graph title grows or shrinks the *image*, never the frame.
   `plot`) call it, so the edit moves the bands and never the plot areas; nothing
   is written at load, nothing is added to the history. A new graph is created
   legacy and fixed at once: its figure is exactly 480 × 360 pt, explicit
-  (frame 392 × 284 pt without a title).
+  (frame 392 × 284 pt without a title); the default theme then gives it its
+  own size (`docs/application/graph.md`). A theme that changes the frame size
+  or the texts releases a legend place the software froze (`anchor_auto`,
+  #634): the legend goes back to its corner and is frozen again at the next
+  draw; a dragged legend stays (`PlotSpec::apply_theme_parts`, trial of #649).
 
 ### Free placement of the cells (#398)
 

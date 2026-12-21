@@ -112,8 +112,17 @@ fn expected(
             &texts,
         ),
     };
-    // A graph edited by a script has its base kept in step (#634).
+    // A graph edited by a script has its base kept in step (#634), and what
+    // is still automatic is frozen as drawn (#529): the ranges, and the legend
+    // place a theme released (trial of #649). The script's own door.
     stokesforge_render_svg::freeze_base(&mut spec);
+    let _ = stokesforge_render_svg::freeze_auto_ranges(
+        &snap.tree,
+        &mut spec,
+        stokesforge_render_svg::AutoMargins::default(),
+        &stokesforge_render_svg::SvgTextMeasurer::default(),
+        &stokesforge_render_svg::FontChoice::default(),
+    );
     spec
 }
 
@@ -182,11 +191,11 @@ fn a_built_in_is_applied_by_its_key() {
     let python = python_or_skip!();
     let b = bench(&python);
     let before = plot_graph(&b);
-    run(&b, "pyst.apply_theme(g, 'publication-wide')");
+    run(&b, "pyst.apply_theme(g, 'presentation-dark')");
     let want = expected(
         &b,
         &before,
-        &builtin("publication-wide"),
+        &builtin("presentation-dark"),
         default_families(),
         false,
     );
@@ -240,23 +249,23 @@ fn a_built_in_is_found_by_its_name_whatever_the_case_and_spaces() {
     let python = python_or_skip!();
     let b = bench(&python);
     b.engine.set_theme_library(Some(library(
-        &[("publication-wide", "Publication large")],
+        &[("presentation-dark", "Diapositives sombres")],
         vec![],
     )));
     let before = plot_graph(&b);
     let want = expected(
         &b,
         &before,
-        &builtin("publication-wide"),
+        &builtin("presentation-dark"),
         default_families(),
         false,
     );
-    run(&b, "pyst.apply_theme(g, 'publication-wide')");
+    run(&b, "pyst.apply_theme(g, 'presentation-dark')");
     for name in [
-        "Publication Wide",
-        " publication WIDE ",
-        "Publication   Wide",
-        "Publication large",
+        "Slides Dark",
+        " slides DARK ",
+        "Slides   Dark",
+        "Diapositives sombres",
     ] {
         undo(&b);
         run(&b, &format!("pyst.apply_theme(g, {name:?})"));
@@ -272,9 +281,9 @@ fn a_name_in_another_language_is_found_only_when_the_host_injected_it() {
     let message = refused(
         &b,
         "UnknownThemeError",
-        "pyst.apply_theme(g, 'Publication large')",
+        "pyst.apply_theme(g, 'Diapositives sombres')",
     );
-    assert!(message.contains("Publication large"), "{message}");
+    assert!(message.contains("Diapositives sombres"), "{message}");
 }
 
 #[test]
@@ -332,30 +341,24 @@ fn a_missing_name_raises_and_changes_neither_graph_nor_history() {
 #[test]
 fn a_prefix_restricts_the_source() {
     let python = python_or_skip!();
-    let b = bench_with(&python, vec![named("Publication", 5.0)]);
+    let b = bench_with(&python, vec![named("Article", 5.0)]);
     b.engine
         .set_theme_library(Some(library(&[], vec![named("Poster", 6.0)])));
     let before = plot_graph(&b);
     // `builtin:` skips the project theme that shares the name of a built-in.
-    run(&b, "pyst.apply_theme(g, 'builtin:Publication')");
+    run(&b, "pyst.apply_theme(g, 'builtin:Article')");
     assert_eq!(
         graph_spec(&b),
-        expected(
-            &b,
-            &before,
-            &builtin("publication"),
-            default_families(),
-            false
-        )
+        expected(&b, &before, &builtin("article"), default_families(), false)
     );
     undo(&b);
-    run(&b, "pyst.apply_theme(g, 'project:publication')");
+    run(&b, "pyst.apply_theme(g, 'project:article')");
     assert_eq!(
         graph_spec(&b),
         expected(
             &b,
             &before,
-            &named("Publication", 5.0),
+            &named("Article", 5.0),
             default_families(),
             false
         )
@@ -380,10 +383,16 @@ fn a_prefix_restricts_the_source() {
     );
     // The key `themes()` returns is accepted.
     undo(&b);
-    run(&b, "pyst.apply_theme(g, 'builtin:kinetics')");
+    run(&b, "pyst.apply_theme(g, 'builtin:presentation')");
     assert_eq!(
         graph_spec(&b),
-        expected(&b, &before, &builtin("kinetics"), default_families(), false)
+        expected(
+            &b,
+            &before,
+            &builtin("presentation"),
+            default_families(),
+            false
+        )
     );
 }
 
@@ -399,7 +408,7 @@ fn the_default_families_keep_the_titles_and_the_axis_ranges() {
         "pyst.set_graph(g, title='Mine', x_title='Time', x_from=0.5, x_to=3.5)",
     );
     let before = graph_spec(&b);
-    run(&b, "pyst.apply_theme(g, 'publication')");
+    run(&b, "pyst.apply_theme(g, 'article')");
     let after = graph_spec(&b);
     assert_eq!(after.title, "Mine");
     assert_eq!(after.panels[0].bottom.label, "Time");
@@ -413,14 +422,11 @@ fn naming_the_families_applies_only_those() {
     let python = python_or_skip!();
     let b = bench(&python);
     let before = plot_graph(&b);
-    run(
-        &b,
-        "pyst.apply_theme(g, 'publication', families=['curves'])",
-    );
+    run(&b, "pyst.apply_theme(g, 'article', families=['curves'])");
     let want = expected(
         &b,
         &before,
-        &builtin("publication"),
+        &builtin("article"),
         ThemeFamilies::only(ThemeFamily::Curves),
         false,
     );
@@ -434,14 +440,14 @@ fn naming_the_families_applies_only_those() {
     undo(&b);
     run(
         &b,
-        "pyst.apply_theme(g, 'publication', families=['Size and page', 'axes'])",
+        "pyst.apply_theme(g, 'article', families=['Size and page', 'axes'])",
     );
     let got = graph_spec(&b);
     assert_eq!(got.panels[0].series, before.panels[0].series);
     undo(&b);
     run(
         &b,
-        "pyst.apply_theme(g, 'publication', families=('title_fonts',))",
+        "pyst.apply_theme(g, 'article', families=('title_fonts',))",
     );
 }
 
@@ -454,13 +460,13 @@ fn bad_families_are_refused_and_nothing_is_written() {
     let message = refused(
         &b,
         "InvalidValueError",
-        "pyst.apply_theme(g, 'publication', families=[])",
+        "pyst.apply_theme(g, 'article', families=[])",
     );
     assert!(message.contains("empty"), "{message}");
     let message = refused(
         &b,
         "InvalidValueError",
-        "pyst.apply_theme(g, 'publication', families=['colors'])",
+        "pyst.apply_theme(g, 'article', families=['colors'])",
     );
     assert!(
         message.contains("colors") && message.contains("title-fonts"),
@@ -469,30 +475,74 @@ fn bad_families_are_refused_and_nothing_is_written() {
     refused(
         &b,
         "InvalidValueError",
-        "pyst.apply_theme(g, 'publication', families='curves')",
+        "pyst.apply_theme(g, 'article', families='curves')",
     );
     refused(
         &b,
         "InvalidValueError",
-        "pyst.apply_theme(g, 'publication', families=[3])",
+        "pyst.apply_theme(g, 'article', families=[3])",
     );
     let after = b.session.snapshot().unwrap();
     assert_eq!(*after.tree, *before.tree);
     assert_eq!(after.history, before.history);
 }
 
+/// A project theme of two stacked layers: no built-in has more than one.
+fn stacked(name: &str) -> GraphTheme {
+    let mut spec = PlotSpec::empty("Graph1");
+    spec.panels.push(stokesforge_plot::PanelSpec::at(1, 0));
+    GraphTheme::capture_with_parts(name, &spec, stokesforge_plot::ThemeParts::ALL)
+}
+
 #[test]
 fn missing_layers_are_added_only_on_request() {
     let python = python_or_skip!();
-    let b = bench(&python);
+    let b = bench_with(&python, vec![stacked("Stacked")]);
     plot_graph(&b);
-    run(&b, "pyst.apply_theme(g, 'fit-residuals')");
+    run(&b, "pyst.apply_theme(g, 'Stacked')");
     assert_eq!(graph_spec(&b).panels.len(), 1);
     run(
         &b,
-        "pyst.apply_theme(g, 'fit-residuals', add_missing_layers=True)",
+        "pyst.apply_theme(g, 'Stacked', add_missing_layers=True)",
     );
     assert_eq!(graph_spec(&b).panels.len(), 2);
+}
+
+/// #649: the six older built-ins are gone; a script naming one gets the
+/// unknown-theme error, and the new ones are found by key and by name.
+#[test]
+fn a_removed_built_in_is_an_unknown_theme_and_the_new_ones_are_found() {
+    let python = python_or_skip!();
+    let b = bench(&python);
+    plot_graph(&b);
+    for name in [
+        "publication",
+        "Publication Wide",
+        "fit-residuals",
+        "kinetics",
+        "Side by Side",
+        "color-map",
+    ] {
+        let message = refused(
+            &b,
+            "UnknownThemeError",
+            &format!("pyst.apply_theme(g, {name:?})"),
+        );
+        assert!(message.contains(name), "{message}");
+    }
+    let before = graph_spec(&b);
+    for name in ["article", "Slides", "slides dark", "presentation-dark"] {
+        undo_if_changed(&b, &before);
+        run(&b, &format!("pyst.apply_theme(g, {name:?})"));
+        assert_ne!(graph_spec(&b), before, "{name}");
+    }
+}
+
+/// Puts the graph back to `before` when a previous application changed it.
+fn undo_if_changed(b: &Bench, before: &PlotSpec) {
+    if graph_spec(b) != *before {
+        undo(b);
+    }
 }
 
 // --- History -------------------------------------------------------------------------
@@ -504,7 +554,7 @@ fn plot_then_apply_is_one_history_entry_and_one_undo_removes_all() {
     let start = b.session.snapshot().unwrap();
     run(
         &b,
-        &format!("{HANDLES}g = pyst.plot(y, x, name='Graph1')\npyst.apply_theme(g, 'publication')"),
+        &format!("{HANDLES}g = pyst.plot(y, x, name='Graph1')\npyst.apply_theme(g, 'article')"),
     );
     let after = b.session.snapshot().unwrap();
     assert_eq!(
@@ -522,14 +572,14 @@ fn the_same_theme_twice_writes_nothing_the_second_time() {
     let python = python_or_skip!();
     let b = bench(&python);
     plot_graph(&b);
-    run(&b, "pyst.apply_theme(g, 'publication')");
+    run(&b, "pyst.apply_theme(g, 'article')");
     let first = b.session.snapshot().unwrap();
     // A run whose first write is the theme opens the script's group itself.
     assert_eq!(
         first.history.undo_label,
         Some(HistoryLabel::Macro(MacroKind::Script))
     );
-    run(&b, "pyst.apply_theme(g, 'publication')");
+    run(&b, "pyst.apply_theme(g, 'article')");
     let second = b.session.snapshot().unwrap();
     assert_eq!(second.revision, first.revision);
     assert_eq!(second.history, first.history);
@@ -543,11 +593,7 @@ fn a_stale_handle_a_non_graph_and_hostile_names_are_refused() {
     let b = bench(&python);
     plot_graph(&b);
     let before = b.session.snapshot().unwrap();
-    let message = refused(
-        &b,
-        "InvalidValueError",
-        "pyst.apply_theme(x, 'publication')",
-    );
+    let message = refused(&b, "InvalidValueError", "pyst.apply_theme(x, 'article')");
     assert!(message.contains("graph"), "{message}");
     refused(&b, "InvalidValueError", "pyst.apply_theme(g, 'a' * 10000)");
     refused(
@@ -560,7 +606,7 @@ fn a_stale_handle_a_non_graph_and_hostile_names_are_refused() {
     refused(
         &b,
         "BrokenReferenceError",
-        "pyst.remove(g)\npyst.apply_theme(g, 'publication')",
+        "pyst.remove(g)\npyst.apply_theme(g, 'article')",
     );
     let _ = before;
 }
@@ -576,8 +622,10 @@ fn themes_lists_built_ins_then_user_then_project_with_their_keys() {
         "print([(t['key'], t['source'], t['modified']) for t in pyst.themes()])\nprint(sorted(pyst.themes()[0].keys()))",
     );
     let lines: Vec<&str> = headless.lines().collect();
-    let mut keys: Vec<String> = builtin_themes::KEYS
+    // The built-ins come in the order of the Default group, Work first (#649).
+    let mut keys: Vec<String> = builtin_themes::DISPLAY_ORDER
         .iter()
+        .map(|index| builtin_themes::KEYS[*index])
         .map(|k| format!("('builtin:{k}', 'builtin', False)"))
         .collect();
     keys.push("('project:fig a', 'project', False)".to_owned());
@@ -718,12 +766,12 @@ fn an_injected_family_name_is_found_and_normalised() {
         let before = plot_graph(&b);
         run(
             &b,
-            &format!("pyst.apply_theme(g, 'publication', families={families})"),
+            &format!("pyst.apply_theme(g, 'article', families={families})"),
         );
         let want = expected(
             &b,
             &before,
-            &builtin("publication"),
+            &builtin("article"),
             ThemeFamilies::only(only),
             false,
         );
@@ -740,19 +788,19 @@ fn an_injected_library_still_accepts_keys_and_english_names() {
     for families in ["['size_and_page']", "['Size and page']", "['Size']"] {
         run(
             &b,
-            &format!("pyst.apply_theme(g, 'publication', families={families})"),
+            &format!("pyst.apply_theme(g, 'article', families={families})"),
         );
         let want = expected(
             &b,
             &before,
-            &builtin("publication"),
+            &builtin("article"),
             ThemeFamilies::only(ThemeFamily::SizeAndPage),
             false,
         );
         assert_eq!(graph_spec(&b), want, "{families}");
         undo(&b);
     }
-    run(&b, "pyst.apply_theme(g, 'publication', families=['axes'])");
+    run(&b, "pyst.apply_theme(g, 'article', families=['axes'])");
 }
 
 #[test]
@@ -764,13 +812,10 @@ fn accents_are_not_folded() {
     let message = refused(
         &b,
         "InvalidValueError",
-        "pyst.apply_theme(g, 'publication', families=['Legende'])",
+        "pyst.apply_theme(g, 'article', families=['Legende'])",
     );
     assert!(message.contains("Legende"), "{message}");
-    run(
-        &b,
-        "pyst.apply_theme(g, 'publication', families=['légende'])",
-    );
+    run(&b, "pyst.apply_theme(g, 'article', families=['légende'])");
 }
 
 #[test]
@@ -781,7 +826,7 @@ fn headless_french_names_are_refused_and_the_error_lists_style() {
     let message = refused(
         &b,
         "InvalidValueError",
-        "pyst.apply_theme(g, 'publication', families=['Courbes'])",
+        "pyst.apply_theme(g, 'article', families=['Courbes'])",
     );
     assert!(
         message.contains("Courbes") && message.contains("title-fonts") && message.contains("style"),
@@ -813,9 +858,9 @@ fn headless_english_labels_and_style_work() {
         let before = plot_graph(&b);
         run(
             &b,
-            &format!("pyst.apply_theme(g, 'publication', families={families})"),
+            &format!("pyst.apply_theme(g, 'article', families={families})"),
         );
-        let want = expected(&b, &before, &builtin("publication"), want_set, false);
+        let want = expected(&b, &before, &builtin("article"), want_set, false);
         assert_eq!(graph_spec(&b), want, "{families}");
     }
 }
@@ -827,10 +872,10 @@ fn an_injected_style_name_means_the_six_parts() {
     let library = library(&[], Vec::new()).with_family_names(Vec::new(), vec!["Stil".to_owned()]);
     b.engine.set_theme_library(Some(library));
     let before = plot_graph(&b);
-    run(&b, "pyst.apply_theme(g, 'publication', families=['stil'])");
+    run(&b, "pyst.apply_theme(g, 'article', families=['stil'])");
     let parts = stokesforge_plot::STYLE_PARTS
         .iter()
         .fold(ThemeFamilies::none(), |set, part| set.with(*part));
-    let want = expected(&b, &before, &builtin("publication"), parts, false);
+    let want = expected(&b, &before, &builtin("article"), parts, false);
     assert_eq!(graph_spec(&b), want);
 }

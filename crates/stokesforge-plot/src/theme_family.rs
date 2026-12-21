@@ -484,8 +484,8 @@ pub fn same_theme_name(a: &str, b: &str) -> bool {
 }
 
 /// A list of themes as a store keeps it: nameless ones dropped, names trimmed
-/// and cut at [`MAX_THEME_NAME_CHARS`], a later duplicate name dropped (case
-/// ignored), the list cut at [`MAX_THEMES`] (the first kept).
+/// and cut at [`MAX_THEME_NAME_CHARS`], a later duplicate (origin, name) pair
+/// dropped (case ignored), the list cut at [`MAX_THEMES`] (the first kept).
 pub fn bounded_themes(themes: Vec<GraphTheme>) -> Vec<GraphTheme> {
     let mut out: Vec<GraphTheme> = Vec::new();
     for mut theme in themes {
@@ -495,7 +495,11 @@ pub fn bounded_themes(themes: Vec<GraphTheme>) -> Vec<GraphTheme> {
             .chars()
             .take(MAX_THEME_NAME_CHARS)
             .collect();
-        if theme.name.is_empty() || out.iter().any(|t| same_theme_name(&t.name, &theme.name)) {
+        if theme.name.is_empty()
+            || out
+                .iter()
+                .any(|t| t.origin == theme.origin && same_theme_name(&t.name, &theme.name))
+        {
             continue;
         }
         out.push(theme);
@@ -504,6 +508,23 @@ pub fn bounded_themes(themes: Vec<GraphTheme>) -> Vec<GraphTheme> {
         }
     }
     out
+}
+
+/// Where a theme comes from (#649). A project keeps copies of the themes its
+/// graphs follow; two copies may share a name when their origins differ, so
+/// applying the Default "Light" never changes the graphs that follow the
+/// user's own "Light". Not serialised by this crate (the codec maps it to
+/// frozen numbers, invariant 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ThemeOrigin {
+    /// A theme of the file with no known origin: a theme made in the file, or
+    /// read from an older file. The value of a theme outside a project too.
+    #[default]
+    File,
+    /// A copy of a Default (software) theme.
+    Default,
+    /// A copy of one of the user's own themes.
+    User,
 }
 
 /// A named theme: the style of a whole graph, kept as a [`PlotSpec`] with no
@@ -524,6 +545,10 @@ pub struct GraphTheme {
     /// is stored (invariant 7); `None` for a theme outside a project (the
     /// user's, the software's, one being built).
     pub id: Option<stokesforge_id::NodeId>,
+    /// Where the copy comes from (#649). Only a theme kept in a project
+    /// carries anything but [`ThemeOrigin::File`]; two copies of a project may
+    /// share a name when their origins differ.
+    pub origin: ThemeOrigin,
 }
 
 /// The placeholder column of a captured series: a spec cannot hold a series
@@ -562,6 +587,7 @@ impl GraphTheme {
             style,
             parts,
             id: None,
+            origin: ThemeOrigin::File,
         }
     }
 
@@ -576,6 +602,7 @@ impl GraphTheme {
             style,
             parts: ThemeParts::only(ThemePart::Colours),
             id: None,
+            origin: ThemeOrigin::File,
         }
     }
 
@@ -797,6 +824,10 @@ fn apply_panel(
     for side in SIDES {
         apply_axis(target.axis_mut(side), theme.axis(side), families, rule);
     }
+    if families.contains(ThemeFamily::Axes) {
+        // A closed theme's mirror must not strip a real right axis (#649).
+        target.give_right_axis_its_numbers();
+    }
     // The legend text colour is a colour of the Legend family; under the
     // Colours part it travels with the colours even when the legend look is
     // not copied.
@@ -876,9 +907,62 @@ impl PlotSpec {
     ///
     /// Never panics whatever the theme holds (invariant 10).
     pub fn apply_theme_parts(&mut self, theme: &GraphTheme, parts: ThemeParts) {
+        let before = self.legend_footprint();
         self.copy_parts(theme, parts);
         if !parts.contains(ThemePart::Curves) {
             self.recolour_automatic_curves();
+        }
+        if self.legend_footprint() != before {
+            self.release_automatic_legend_places();
+        }
+    }
+
+    /// What decides where an automatic legend lands and how big it is: the
+    /// frame sizes, the text scale and font, the base, and each legend's own
+    /// font and layout. Compared before and after a theme, so applying the
+    /// same theme twice keeps the place (the second Apply writes nothing).
+    fn legend_footprint(&self) -> String {
+        let legends: Vec<String> = self
+            .panels
+            .iter()
+            .map(|panel| {
+                let legend = &panel.legend;
+                format!(
+                    "{:?}{:?}{}{:?}{:?}{:?}{:?}",
+                    legend.position,
+                    legend.font,
+                    legend.columns,
+                    legend.row_gap,
+                    legend.column_gap,
+                    legend.swatch_length,
+                    legend.frame
+                )
+            })
+            .collect();
+        // The ink of the base is a colour: it moves no text.
+        let base = self.base.clone().map(|mut base| {
+            base.ink = String::new();
+            base.ink_background = String::new();
+            base
+        });
+        format!(
+            "{:?}{:?}{:?}{}{:?}{:?}",
+            self.frame_widths, self.frame_heights, self.text_scale, self.text_font, base, legends
+        )
+    }
+
+    /// Forgets the legend places the software wrote (#634, `anchor_auto`),
+    /// never one the user dragged (trial of #649): such a place is the centre
+    /// the legend had at the old size and text size, frozen in data, so a
+    /// theme that shrinks the frame or grows the texts pushed the legend past
+    /// the edge. Released, the legend goes back to its corner and is placed
+    /// again at the next draw.
+    fn release_automatic_legend_places(&mut self) {
+        for panel in self.panels.iter_mut() {
+            if panel.legend.anchor_auto {
+                panel.legend.anchor = None;
+                panel.legend.anchor_auto = false;
+            }
         }
     }
 
@@ -1952,6 +2036,62 @@ mod tests {
         assert_eq!(series[0].line.color, crate::DEFAULT_PALETTE[0]);
         assert_eq!(series[1].line.color, crate::DEFAULT_PALETTE[1]);
         assert_eq!(series[2].line.color, "#123456");
+    }
+
+    /// #649: a closed theme's Axes part does not strip the numbers of a right
+    /// axis that carries a curve. Witness: remove the call in `apply_panel`.
+    #[test]
+    fn a_closed_theme_leaves_a_right_axis_curve_its_numbers() {
+        let light = crate::builtin_themes::original(0).expect("light");
+        let mut target = graph(&[&["#4c78a8", "#123456"]]);
+        target.panels.get_mut(0).unwrap().series[1].axis = crate::SeriesAxis::Right;
+        target.apply_theme_parts(&light, light.parts);
+        let right = &panel(&target, 0).right;
+        assert!(right.tick_labels && right.ticks);
+    }
+
+    /// Trial of #649: a theme that changes the size or the texts releases a
+    /// legend place the software wrote, so the legend goes back to its corner
+    /// at the new size; a place the user dragged stays, and a theme that
+    /// changes neither (colours only) keeps it. Witness: remove the call to
+    /// `release_automatic_legend_places`.
+    #[test]
+    fn a_theme_releases_an_automatic_legend_place_and_keeps_a_dragged_one() {
+        let article = crate::builtin_themes::original(2).expect("article");
+        let anchored = |auto: bool| {
+            let mut spec = graph(&[&["#4c78a8"]]);
+            let legend = &mut spec.panels.get_mut(0).unwrap().legend;
+            legend.anchor = Some(crate::TextAnchor::new(9.0, 3.0));
+            legend.anchor_auto = auto;
+            spec
+        };
+        let mut automatic = anchored(true);
+        automatic.apply_theme_parts(&article, article.parts);
+        let legend = &panel(&automatic, 0).legend;
+        assert_eq!(legend.anchor, None);
+        assert!(!legend.anchor_auto);
+        let mut dragged = anchored(false);
+        dragged.apply_theme_parts(&article, article.parts);
+        assert_eq!(
+            panel(&dragged, 0).legend.anchor,
+            Some(crate::TextAnchor::new(9.0, 3.0))
+        );
+        // Already at Article's size and texts, Dark's colours move nothing.
+        let mut colours_only = anchored(true);
+        colours_only.apply_theme_parts(&article, article.parts);
+        colours_only.panels.get_mut(0).unwrap().legend.anchor =
+            Some(crate::TextAnchor::new(9.0, 3.0));
+        colours_only.panels.get_mut(0).unwrap().legend.anchor_auto = true;
+        let dark = crate::builtin_themes::original(1).expect("dark");
+        colours_only.apply_theme_parts(&dark, ThemeParts::NONE.with(ThemePart::Colours));
+        assert!(panel(&colours_only, 0).legend.anchor_auto);
+        // The same theme twice: the second keeps the place.
+        let mut twice = colours_only.clone();
+        twice.apply_theme_parts(&article, article.parts);
+        twice.panels.get_mut(0).unwrap().legend.anchor = Some(crate::TextAnchor::new(9.0, 3.0));
+        twice.panels.get_mut(0).unwrap().legend.anchor_auto = true;
+        twice.apply_theme_parts(&article, article.parts);
+        assert!(panel(&twice, 0).legend.anchor_auto);
     }
 
     /// A theme with Curves styles the curves and marks them as the theme's.

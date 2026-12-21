@@ -629,19 +629,22 @@ applied only by this call.
   Neither the recent-theme order nor the use counters of the application move.
 - **Parts (#635).** Without `families=`, the call applies the **parts the theme
   sets** (Colours, Fonts, Axes, Legend, Curves, Size: `themed_spec_parts`), like
-  the Apply Theme window: Light, Dark and Slides never touch the curves except
+  the Apply Theme window: Light, Dark, Slides and Slides Dark never touch the curves except
   that the automatic curve colours follow the background and the colours a
   previous theme gave return to automatic. With `families=`, exactly the named
   families are copied, as before (the list of names is unchanged). The script
   creates no link to a theme and copies nothing into the file. The signature
   does not change, so `__api_version__` does not move (a behaviour of an
   existing default, not a line of the list).
-- **Names.** A built-in by its key (`publication-wide`) or its name in any
-  catalogue language, whatever the interface language (`Publication Wide`,
-  `Publication large`); a user or project theme by its name. Case and extra
+- **Names.** A built-in by its key (`presentation-dark`) or its name in any
+  catalogue language, whatever the interface language (`Slides Dark`,
+  `Diapositives sombres`); the catalogue is Work, Light, Dark, Article, Slides and
+  Slides Dark (listed in that order), and a removed name (`publication`, `kinetics`...) is an
+  unknown theme (#649); a user or project theme by its name. Case and extra
   spaces are ignored. A `builtin:`, `user:` or `project:` prefix restricts the
-  source, and the `key` that `themes()` returns is accepted too. A built-in the
-  user modified on this machine applies **modified**, like in the application.
+  source, and the `key` that `themes()` returns is accepted too. A built-in never
+  changes (#649): the user's own "Light" is a user theme (a bare name finds it
+  before the built-in; `builtin:light` is always the original).
 - **Where the library comes from.** The engine holds plain data, never a
   callback (invariant 9): the host calls `ScriptEngine::set_theme_library`
   **before every run** (the engine is reused, the user's themes change between
@@ -677,14 +680,13 @@ applied only by this call.
   `BrokenReferenceError` for a stale handle, `InvalidValueError` for a handle
   that is not a graph.
 - `themes()` returns dicts `name`, `key`, `source` (`builtin`, `user`,
-  `project`) and `modified`, built-ins first, then user, then project.
+  `project`) and `modified` (frozen API, always `False` since #649), built-ins first (Work first), then user, then project.
 
 **Portability, to say in every script that uses a theme.** A theme is not part
 of the script. A **user theme** exists on one machine and is unknown to the
 command line: the same script gives another result, or fails with
 `UnknownThemeError`, elsewhere. A **project theme** travels with the `.stf`. A
-**built-in** has the same name everywhere but the user may have modified it on a
-machine. A robust script draws its own style (`set_graph`, `plot` options) and
+**built-in** is the same everywhere (it never changes), but a user theme of the same name wins a bare name on one machine. A robust script draws its own style (`set_graph`, `plot` options) and
 uses no theme.
 
 ### Series groups (#196)

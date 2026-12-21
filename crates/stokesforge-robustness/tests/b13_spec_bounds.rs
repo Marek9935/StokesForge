@@ -970,6 +970,40 @@ fn b13_project_theme_ids_are_unique_and_never_reissued() {
     assert!(ids[0] != ids[1] && ids[1] != ids[2] && ids[0] != ids[2]);
 }
 
+/// #649: two themes of one name and different origins are stored side by side
+/// through the command; the same origin twice is refused and nothing is
+/// written. Witness: the duplicate check on the name alone refuses the first.
+#[test]
+fn b13_project_themes_of_one_name_coexist_across_origins() {
+    use stokesforge_commands::{Command, History};
+    use stokesforge_plot::{GraphTheme, ThemeOrigin};
+    let theme = |origin| GraphTheme {
+        origin,
+        ..GraphTheme::capture("Light", &PlotSpec::empty("t"))
+    };
+    let mut project = Project::new("P").unwrap();
+    let mut history = History::new();
+    history
+        .execute(
+            &mut project,
+            Command::SetProjectThemes {
+                themes: vec![theme(ThemeOrigin::Default), theme(ThemeOrigin::User)],
+            },
+        )
+        .expect("two origins are accepted");
+    assert_eq!(project.tree().project_themes().len(), 2);
+    let stored = project.tree().project_themes().to_vec();
+    assert!(history
+        .execute(
+            &mut project,
+            Command::SetProjectThemes {
+                themes: vec![theme(ThemeOrigin::User), theme(ThemeOrigin::User)],
+            },
+        )
+        .is_err());
+    assert_eq!(project.tree().project_themes(), stored.as_slice());
+}
+
 // -- the base of a graph (#634) ----------------------------------------------
 
 /// A graph whose stored base holds hostile numbers (NaN, 1e30, negative)
