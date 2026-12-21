@@ -319,9 +319,13 @@ fn die_with_parent(command: &mut Command) {
 /// Spawns a helper process (uv) so that it dies with the host, like a Python
 /// child: PDEATHSIG through the spawner thread on Linux, the job object on
 /// Windows (#641). The environment is the caller's.
-pub(crate) fn spawn_tied(mut command: Command) -> std::io::Result<Child> {
+pub(crate) fn spawn_tied(command: Command) -> std::io::Result<Child> {
     #[cfg(target_os = "linux")]
-    die_with_parent(&mut command);
+    let command = {
+        let mut command = command;
+        die_with_parent(&mut command);
+        command
+    };
     spawn_python(command)
 }
 

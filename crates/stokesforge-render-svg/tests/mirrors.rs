@@ -423,7 +423,12 @@ fn the_uneven_scales_are_labelled_with_nice_data_values() {
     for wanted in ["1", "10"] {
         assert!(reciprocal.iter().any(|t| t == wanted), "{reciprocal:?}");
     }
-    for scale in [AxisScale::Probability, AxisScale::Probit, AxisScale::Logit] {
+    // Probit is labelled in probits, on ticks evenly spaced in the quantile.
+    let probits = labels(AxisScale::Probit, (0.001, 0.999));
+    for wanted in ["3", "5", "7"] {
+        assert!(probits.iter().any(|t| t == wanted), "{probits:?}");
+    }
+    for scale in [AxisScale::Probability, AxisScale::Logit] {
         let fractions = labels(scale, (0.001, 0.999));
         for wanted in ["0.01", "0.5", "0.99"] {
             assert!(

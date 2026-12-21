@@ -143,15 +143,15 @@ impl AxisScale {
     }
 
     /// The tick positions are not evenly spaced in the transformed space, so
-    /// the ticks come from nice data values ([`ScaleDomain::has_pole`] or a
-    /// fraction domain). The logarithmic scales and Linear are even in it.
+    /// the ticks come from nice data values (Reciprocal, Offset Reciprocal,
+    /// Probability, Logit). Linear, the logarithmic scales and Probit (labelled
+    /// in probits, 5 + the normal quantile) are even in it.
     pub fn has_uneven_ticks(self) -> bool {
         matches!(
             self,
             AxisScale::Reciprocal
                 | AxisScale::OffsetReciprocal
                 | AxisScale::Probability
-                | AxisScale::Probit
                 | AxisScale::Logit
         )
     }
