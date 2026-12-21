@@ -22,7 +22,11 @@ screenshot), or OK with an idea. The user checks what your entries point at: aim
   not let `--wait user` through).
 - `kind: "measure"`: something the user must do before you code (a measurement on their machine); its `try` is the
   command to run first.
-- Plain language, no code words.
+- Plain language, no code words (not in a review, below).
+- **Nothing visible to try** (docs, refactoring, internal cleanup): post one `kind: "review"` entry instead of an
+  invented test: `summary` (what you did), `decisions` (architecture, trade-offs: what the user may push back on),
+  `checked` (what you verified yourself, tests run). No `try`. It is watched like any entry, so the user's OK or
+  return counts for the merge. Never both a fake test and a review for the same change.
 
 ```sh
 aidevdesk trial add <item> trials.json      # prints the entry ids

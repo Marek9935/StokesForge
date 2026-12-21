@@ -58,8 +58,8 @@ patterns = ["Parent: #{n}", "Parent : #{n}", "Sous-ticket du chantier #{n}", "So
 
 # An issue waits for an rc tag or a final tag (vX.Y.Z), `aidevdesk release-wait add <n> rc|final`. A tag counts
 # once the files every release uploads are in the generic package (rpm and deb only with PUBLISH_LINUX_PACKAGES,
-# scripts/linux-packages.env). force: the entry's `try` is a download, not a launch of the change, so the
-# project's try_check would refuse it.
+# scripts/linux-packages.env). Module entries skip the project's try_check, so their download `try` needs no
+# `force`. proves: a final tag also ends the wait of an rc.
 [modules.release-wait]
 project     = "askrzypczak/stokesforge"
 kinds       = { rc = "re:v[0-9]+\\.[0-9]+\\.[0-9]+-rc[0-9]+", final = "re:v[0-9]+\\.[0-9]+\\.[0-9]+" }
@@ -70,7 +70,7 @@ files       = ["StokesForge-{version}-linux-x86_64.tar.gz", "StokesForge-{versio
                "StokesForge-{version}-manual.tar.gz"]
 try         = "aidevdesk release-download get {version}"
 close_on_ok = true
-force       = true
+proves      = { final = ["rc"] }
 
 # The files of a release (scripts/release-upload.sh, release-publish.sh); `--kind` takes one of them.
 [modules.release-download]

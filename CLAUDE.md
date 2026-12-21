@@ -81,5 +81,5 @@ Goal: keep the main session's context small, and reserve Opus for judgment, with
 
 This project is tracked by AIDevDesk (page: http://127.0.0.1:8440/p/stokesforge/). Follow the skills:
 `aidevdesk-work` in every session, `aidevdesk-forms` to ask the user decisions, `aidevdesk-trials` to hand a
-change over, `aidevdesk-builds` before any build, test suite or heavy script, `aidevdesk-tickets` for tickets.
+change over, `aidevdesk-builds` before any build, test suite or heavy script.
 <!-- aidevdesk:end -->
