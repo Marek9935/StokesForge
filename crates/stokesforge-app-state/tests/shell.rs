@@ -1537,6 +1537,28 @@ fn child_names(
         .collect()
 }
 
+/// #664: Add Note is one history entry, undoable and redoable.
+#[test]
+fn creating_a_note_is_one_undoable_and_redoable_entry() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let (_session, mut state) = start_demo(dir.path());
+    let before = std::sync::Arc::clone(state.tree());
+    assert!(!state.can_undo(), "a fresh project has nothing to undo");
+
+    state.dispatch(Action::AddNote);
+
+    let after = std::sync::Arc::clone(state.tree());
+    assert_eq!(after.len(), before.len() + 1);
+    assert_eq!(state.undo_label(), Some(undo_entry(&HistoryLabel::AddNote)));
+
+    state.dispatch(Action::Undo);
+    assert_eq!(**state.tree(), *before);
+    assert!(!state.can_undo(), "one undo empties the history");
+
+    state.dispatch(Action::Redo);
+    assert_eq!(**state.tree(), *after);
+}
+
 /// #326: Add Folder creates a named folder, undoable and redoable.
 #[test]
 fn creating_a_folder_is_undoable_and_redoable() {

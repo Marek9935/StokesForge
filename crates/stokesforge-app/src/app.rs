@@ -2128,6 +2128,7 @@ impl StokesForgeApp {
         };
         let creates_workbook = matches!(action, Action::AddWorkbook);
         let creates_graph = matches!(action, Action::AddGraph);
+        let creates_note = matches!(action, Action::AddNote);
         // *Add Folder* (#326): same pattern as `plotted_from` — the new folder
         // is the last child of its parent, and its name is edited in place.
         let folder_parent = if let Action::AddFolder { parent } = &action {
@@ -2334,8 +2335,19 @@ impl StokesForgeApp {
                 self.open_tab(Tab::Book(book));
             }
         }
+        if creates_note && self.state.revision() != revision_before {
+            if let Some(note) = self
+                .state
+                .tree()
+                .node(creation_folder)
+                .and_then(|node| node.children().last().copied())
+                .filter(|id| self.state.note_text(*id).is_some())
+            {
+                self.open_tab(Tab::Note(note));
+            }
+        }
         // The folder that received a new window shows it (#425).
-        if (creates_workbook || creates_graph)
+        if (creates_workbook || creates_graph || creates_note)
             && creation_folder != self.state.tree().root()
             && self.state.revision() != revision_before
         {

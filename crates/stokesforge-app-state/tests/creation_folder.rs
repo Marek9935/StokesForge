@@ -180,3 +180,84 @@ fn an_unnamed_graph_in_the_selected_folder_skips_the_folder_it_holds() {
         "no error shown"
     );
 }
+
+// -- #664: Add Note follows the same folder and naming rules --
+
+fn name_in(state: &AppState, id: NodeId) -> String {
+    state.tree().node(id).unwrap().name().to_string()
+}
+
+fn note_in(state: &AppState, parent: NodeId, before: &[NodeId]) -> NodeId {
+    let now = children(state, parent);
+    assert_eq!(now.len(), before.len() + 1, "exactly one new child");
+    let id = *now.iter().find(|id| !before.contains(id)).unwrap();
+    assert!(matches!(
+        state.tree().node(id).unwrap().kind(),
+        stokesforge_core::NodeKind::Note { .. }
+    ));
+    id
+}
+
+#[test]
+fn a_new_note_lands_in_the_selected_folder_and_undo_redo_restore_it() {
+    let (_session, mut state, w) = state_with(|w| vec![w.folder]);
+    let (in_folder, at_root) = (children(&state, w.folder), children(&state, w.root));
+    state.dispatch(Action::AddNote);
+    let note = note_in(&state, w.folder, &in_folder);
+    assert_eq!(name_in(&state, note), "Note1");
+    assert_eq!(children(&state, w.root), at_root, "nothing at the root");
+    state.dispatch(Action::Undo);
+    assert_eq!(children(&state, w.folder), in_folder, "one undo");
+    state.dispatch(Action::Redo);
+    let again = note_in(&state, w.folder, &in_folder);
+    assert_eq!((again, name_in(&state, again)), (note, "Note1".to_string()));
+}
+
+#[test]
+fn with_two_rows_selected_a_new_note_goes_to_the_root() {
+    let (_session, mut state, w) = state_with(|w| vec![w.folder, w.book_at_root]);
+    let in_folder = children(&state, w.folder);
+    let at_root = children(&state, w.root);
+    state.dispatch(Action::AddNote);
+    assert_eq!(children(&state, w.folder), in_folder);
+    note_in(&state, w.root, &at_root);
+}
+
+fn note_world(folder_name: &str, note_in_folder: bool) -> (Session, AppState, NodeId, NodeId) {
+    let mut project = Project::new("Test").unwrap();
+    let root = project.root();
+    let folder = project.add_folder(root, folder_name).unwrap();
+    if note_in_folder {
+        project.add_note(folder, Some("Note2"), "").unwrap();
+    }
+    let session = Session::spawn(project, None).unwrap();
+    let state = AppState::new_with_preferences(
+        session.handle(),
+        String::new(),
+        stokesforge_app_state::preferences::Preferences::load_from(None),
+    )
+    .unwrap();
+    (session, state, root, folder)
+}
+
+#[test]
+fn an_unnamed_note_skips_a_sibling_folder_without_error() {
+    let (_session, mut state, root, _folder) = note_world("note1", false);
+    let before = children(&state, root);
+    state.dispatch(Action::AddNote);
+    let note = note_in(&state, root, &before);
+    assert_eq!(name_in(&state, note), "Note2");
+    assert!(
+        !state.status().is_some_and(|m| m.is_error()),
+        "no error shown"
+    );
+}
+
+#[test]
+fn an_unnamed_note_skips_a_note_of_the_same_name_in_a_subfolder() {
+    let (_session, mut state, root, _folder) = note_world("F", true);
+    let before = children(&state, root);
+    state.dispatch(Action::AddNote);
+    let note = note_in(&state, root, &before);
+    assert_eq!(name_in(&state, note), "Note3", "Note2 lives in the folder");
+}

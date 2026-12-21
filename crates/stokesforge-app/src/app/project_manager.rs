@@ -4204,6 +4204,42 @@ pub(super) mod tests {
         assert_eq!(tree.children(folder).unwrap().len(), 1, "Folder1 unchanged");
     }
 
+    /// #664: Add Note in a selected folder opens the new note's window and
+    /// shows it in the opened folder. Witnesses: without the open branch no
+    /// tab; without `creates_note` in the reveal condition the name is not painted.
+    #[test]
+    fn a_new_note_opens_its_window_and_the_folder_shows_it() {
+        let mut project = Project::new("Reveal").unwrap();
+        let root = project.root();
+        let folder = project.add_folder(root, "Measurements").unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let state = AppState::new(session.handle(), "test.stf".to_string()).unwrap();
+        let mut app = StokesForgeApp::new(state);
+        let context = egui::Context::default();
+        let bench = Bench::new(HashSet::new());
+        bench.paint(&context, &app.state.project_tree(), Vec::new());
+        app.pm_selection = [PmEntry::Folder(folder)].into_iter().collect();
+        app.dispatch_action(&context, Action::AddNote);
+        let note = app
+            .state
+            .tree()
+            .children(folder)
+            .unwrap()
+            .last()
+            .copied()
+            .expect("the note is in the folder");
+        assert_eq!(app.floating_tabs.last().copied(), Some(Tab::Note(note)));
+        let name = app.state.tree().node(note).unwrap().name().to_string();
+        assert_eq!(name, "Note1");
+        let tree = app.state.project_tree();
+        bench.paint(&context, &tree, Vec::new());
+        let output = bench.paint(&context, &tree, Vec::new());
+        assert!(
+            painted(&output, &name),
+            "{name} is shown in the open folder"
+        );
+    }
+
     /// #425: after a new window is created from the File menu or the toolbar,
     /// the folder of the selection is painted open and shows it. Witness: without
     /// the reveal request the folder stays collapsed.

@@ -115,7 +115,8 @@ cost anything.
 
 The zoom reset (#74) uses `arrows-out`: four arrows toward
 the framing limits, distinct from the maximize corners. "New Project"
-(#73) uses `file-plus`; the new graph keeps the `Graph` role.
+(#73) uses `file-plus`; the new graph keeps the `Graph` role. Add Note (#664) uses the note glyph in
+the `Note` role.
 
 Object Manager (#82) reuses the `Graph` icon in neutral role for its toolbar
 button: its tooltip carries the panel name. The fixed panels (#100) reuse `Detach`, `Reattach` and the chevrons

@@ -454,6 +454,17 @@ pub fn bar_contents(
             }
             if button(
                 ui,
+                Icon::Note,
+                IconRole::Note,
+                tr!("action-add-note"),
+                Some(tr!("action-add-note", "hint")),
+                "",
+                true,
+            ) {
+                requests.push(ToolbarRequest::Action(Box::new(Action::AddNote)));
+            }
+            if button(
+                ui,
                 Icon::Folder,
                 IconRole::Folder,
                 tr!("action-add-folder"),
@@ -1342,6 +1353,18 @@ mod tests {
         assert!(folder_actions
             .iter()
             .all(|action| *action == Action::AddFolder { parent: root }));
+    }
+
+    /// #664: the Add Note button pushes `AddNote`, always enabled.
+    #[test]
+    fn the_add_note_button_pushes_add_note() {
+        let notes = clicks_along_the_file_bar(&BarEnv::default())
+            .into_iter()
+            .filter(|request| {
+                matches!(request, ToolbarRequest::Action(action) if **action == Action::AddNote)
+            })
+            .count();
+        assert!(notes > 0, "the button exists and pushes AddNote");
     }
 
     /// Witness: with no known root, the button is greyed out and pushes nothing.
