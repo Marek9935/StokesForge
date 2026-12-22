@@ -4870,30 +4870,30 @@ fn paint_whiskers<DB: DrawingBackend>(
         return Ok(());
     }
     let line = series.line();
-    let segments: Vec<_> = whiskers
-        .iter()
-        .map(|(from, to)| (map(*from), map(*to)))
-        .collect();
+    // Clipped in pixels (#690): a whisker leaving the plot area is cut at the
+    // edge, and carries a cap only at an end the clip did not move.
+    let mut segments: Vec<paint::WhiskerSegment> = Vec::with_capacity(whiskers.len());
+    for (from, to) in whiskers {
+        let (a, b) = (map(*from), map(*to));
+        match bounds {
+            Some(bounds) => {
+                let (fa, fb) = ((a.0 as f64, a.1 as f64), (b.0 as f64, b.1 as f64));
+                if let Some((ca, cb)) = clip::clip_segment(bounds, fa, fb) {
+                    let round = |p: (f64, f64)| (p.0.round() as i32, p.1.round() as i32);
+                    segments.push((round(ca), round(cb), ca == fa, cb == fb));
+                }
+            }
+            None => segments.push((a, b, true, true)),
+        }
+    }
     if series.stale {
         paint::whiskers(screen, &segments, &paint::grayed(&line))?;
     } else {
         paint::whiskers(screen, &segments, &line)?;
     }
-    for (a, b) in segments {
-        match bounds {
-            Some(bounds) => {
-                if let Some((a, b)) =
-                    clip::clip_segment(bounds, (a.0 as f64, a.1 as f64), (b.0 as f64, b.1 as f64))
-                {
-                    geometry.whiskers.push((
-                        (a.0.round() as i32, a.1.round() as i32),
-                        (b.0.round() as i32, b.1.round() as i32),
-                    ));
-                }
-            }
-            None => geometry.whiskers.push((a, b)),
-        }
-    }
+    geometry
+        .whiskers
+        .extend(segments.iter().map(|&(a, b, _, _)| (a, b)));
     Ok(())
 }
 
@@ -4919,9 +4919,19 @@ fn paint_series<DB: DrawingBackend>(
             // and the bottom of the framing otherwise — on a logarithmic
             // scale, zero has no place.
             let baseline = scale_baseline(ranges.1);
+            // A bar whose whole rectangle lies outside the plot area is not
+            // painted (#690): it would otherwise flatten onto the frame.
             let rects: Vec<_> = bars
                 .iter()
                 .map(|(left, right, top)| (map((*left, *top)), map((*right, baseline))))
+                .filter(|&(a, b)| {
+                    bounds.is_none_or(|bounds| {
+                        (a.0.max(b.0) as f64) >= bounds.x_min
+                            && (a.0.min(b.0) as f64) <= bounds.x_max
+                            && (a.1.max(b.1) as f64) >= bounds.y_min
+                            && (a.1.min(b.1) as f64) <= bounds.y_max
+                    })
+                })
                 .collect();
             if series.stale {
                 paint::bars(screen, &rects, &paint::grayed(&line), ink)?;
@@ -5025,10 +5035,12 @@ fn paint_series<DB: DrawingBackend>(
                     thinned = series::thin_symbols(points, rows, every);
                     &thinned
                 };
-                let mapped: Vec<_> = symbol_points.iter().map(|point| map(*point)).collect();
-                paint::symbols(screen, &mapped, &symbol, series.stale)?;
-                geometry.points = mapped
-                    .into_iter()
+                // Symbols outside the plot area are left out (#690), in
+                // pixels after `map`: painted = selectable. Never in data
+                // space (invariant 10).
+                let mapped: Vec<_> = symbol_points
+                    .iter()
+                    .map(|point| map(*point))
                     .filter(|&(x, y)| {
                         bounds.is_none_or(|b| {
                             x as f64 >= b.x_min
@@ -5038,6 +5050,8 @@ fn paint_series<DB: DrawingBackend>(
                         })
                     })
                     .collect();
+                paint::symbols(screen, &mapped, &symbol, series.stale)?;
+                geometry.points = mapped;
             }
             if series.stale {
                 if let Some(&last) = drawn_points.last() {

@@ -1134,6 +1134,27 @@ fn the_menu_lists_the_folder_and_says_why_it_is_empty() {
     );
 }
 
+/// #691: the hello reaches the process between two polls. Until a poll reads
+/// the panel it declared, the view still has the file's name and the default
+/// Data row, so it must not say "Ready" yet.
+#[test]
+fn a_hello_not_yet_polled_is_still_starting_with_the_file_name() {
+    let mut fx = fixture();
+    fx.starter.set_setup(|process| {
+        process.set_ui(Some(Ok(gain_ui("Gain"))));
+        process.set_starting();
+    });
+    let id = fx.open();
+    fx.process().hello();
+    let view = fx.state.extension_view(id).expect("view");
+    assert_eq!(view.title, "gain", "the panel is not read yet");
+    assert_eq!(view.status.text, "Starting…");
+    fx.state.poll_extensions();
+    let view = fx.state.extension_view(id).expect("view");
+    assert_eq!(view.title, "Gain");
+    assert_eq!(view.status.text, "Ready");
+}
+
 #[test]
 fn a_broken_panel_is_a_message_in_the_window_and_the_process_stays() {
     let mut fx = fixture();
