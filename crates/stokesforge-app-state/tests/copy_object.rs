@@ -2,7 +2,8 @@
 //! vector picture only. The switch of the state defaults to `cfg!(windows)`;
 //! these tests turn it on (and off) so that Linux sees the Windows list.
 
-use stokesforge_app_state::state::{Action, AppState};
+use stokesforge_app_state::preferences::{CopyFormat, CopyFormatEntry};
+use stokesforge_app_state::state::{Action, AppState, StatusLevel};
 use stokesforge_core::{Column, NodeId, Project};
 use stokesforge_persistence::graph_payload::{decode, extract};
 use stokesforge_persistence::ole_object;
@@ -49,6 +50,30 @@ fn started() -> (Session, AppState, NodeId, PlotSpec) {
     )
     .unwrap();
     (session, state, graph, spec)
+}
+
+fn set_list(list: &[(CopyFormat, bool)]) -> Action {
+    Action::SetCopyFormats(
+        list.iter()
+            .map(|&(format, on)| CopyFormatEntry { format, on })
+            .collect(),
+    )
+}
+
+fn object_ticked() -> Action {
+    set_list(&[
+        (CopyFormat::Svg, true),
+        (CopyFormat::Png, true),
+        (CopyFormat::Pdf, true),
+        (CopyFormat::Object, true),
+    ])
+}
+
+fn copy_figure(state: &mut AppState, graph: NodeId, spec: &PlotSpec) {
+    state.dispatch(Action::CopyGraphFigure {
+        graph,
+        spec: Box::new(spec.clone()),
+    });
 }
 
 fn formats(state: &mut AppState) -> Vec<ExportFormat> {
@@ -103,11 +128,19 @@ fn the_copy_with_data_is_the_object_and_its_picture_only() {
 
 #[test]
 fn a_plain_copy_is_the_same_with_the_switch_on_or_off() {
-    let (_session, mut state, _graph, spec) = started();
+    let (_session, mut state, graph, spec) = started();
+    // the OLE object unticked: Ctrl+C is the plain copy (#661).
+    state.dispatch(set_list(&[
+        (CopyFormat::Object, false),
+        (CopyFormat::Svg, true),
+        (CopyFormat::Png, true),
+        (CopyFormat::Pdf, true),
+    ]));
     let mut lists = Vec::new();
     for on in [false, true] {
         state.set_copy_object_only(on);
         state.dispatch(Action::CopyGraphFigure {
+            graph,
             spec: Box::new(spec.clone()),
         });
         assert!(
@@ -206,4 +239,100 @@ fn a_half_that_fails_offers_nothing() {
     state.keep_object_copy(Err(GraphPayloadError::Malformed("test")), Ok(vec![9; 100]));
     assert!(state.take_figure_clipboard().is_none(), "no picture alone");
     assert!(state.take_figure_object().is_none());
+}
+
+/// #661: Ctrl+C with the object box ticked keeps SVG, PNG and PDF plain and
+/// adds the LibreOffice drawing (witness: embed the data in the SVG).
+#[test]
+fn the_list_copy_adds_the_plain_images_and_the_drawing() {
+    let (_session, mut state, graph, spec) = started();
+    state.set_copy_object_only(false);
+    state.dispatch(object_ticked());
+    copy_figure(&mut state, graph, &spec);
+    assert!(state.take_figure_object().is_none());
+    assert!(state.take_figure_drawing().is_some());
+    let figures = state.take_figure_clipboard().expect("ready");
+    assert_eq!(figures.len(), 3);
+    for figure in &figures {
+        if matches!(
+            figure.format,
+            ExportFormat::Svg { .. } | ExportFormat::Png { .. }
+        ) {
+            assert_eq!(extract(&figure.bytes).unwrap(), None, "plain");
+        }
+    }
+    let status = state.status().expect("a message");
+    assert_eq!(status.level, StatusLevel::Info);
+    assert_eq!(
+        status.text,
+        stokesforge_app_state::tr!("status-graph-copied-data", formats = "SVG, PNG, PDF")
+    );
+}
+
+/// #661: the object box unticked, no drawing, whatever the rest of the list says
+/// (witness: ignore the list and always build the drawing).
+#[test]
+fn the_list_copy_without_the_object_has_no_drawing() {
+    let (_session, mut state, graph, spec) = started();
+    state.set_copy_object_only(false);
+    state.dispatch(set_list(&[
+        (CopyFormat::Svg, true),
+        (CopyFormat::Object, false),
+        (CopyFormat::Png, true),
+        (CopyFormat::Pdf, true),
+    ]));
+    copy_figure(&mut state, graph, &spec);
+    assert!(state.take_figure_drawing().is_none());
+    assert_eq!(state.take_figure_clipboard().expect("ready").len(), 3);
+}
+
+/// #661: data over the cap leave the plain ticked images and an orange message,
+/// on Linux and on the Windows object path (witness: return without offering).
+#[test]
+fn data_over_the_cap_copy_the_plain_images_from_the_list() {
+    for object_only in [false, true] {
+        let (_session, mut state, graph, spec) = started();
+        state.set_copy_object_only(object_only);
+        state.set_graph_data_limit(64);
+        state.dispatch(object_ticked());
+        copy_figure(&mut state, graph, &spec);
+        assert!(state.take_figure_object().is_none(), "{object_only}");
+        assert!(state.take_figure_drawing().is_none(), "{object_only}");
+        let figures = state.take_figure_clipboard().expect("images offered");
+        assert_eq!(figures.len(), 3, "{object_only}: SVG, PNG, PDF");
+        assert_eq!(extract(&figures[0].bytes).unwrap(), None);
+        let status = state.status().expect("a message");
+        assert_eq!(status.level, StatusLevel::Warning, "{status:?}");
+        let cause = stokesforge_app_state::errors::graph_payload::error_message(
+            &stokesforge_persistence::graph_payload::GraphPayloadError::TooLarge { limit: 64 },
+        );
+        assert_eq!(
+            status.text,
+            stokesforge_app_state::tr!(
+                "status-graph-copied-without-data",
+                formats = "SVG, PNG, PDF",
+                cause = cause
+            )
+        );
+    }
+}
+
+/// #661: on Windows, Ctrl+C with the object box ticked is the object and its EMF
+/// alone, never the images or the drawing (witness: drop the object-only
+/// branch for the list path).
+#[test]
+fn the_list_copy_on_windows_is_the_object_alone() {
+    let (_session, mut state, graph, spec) = started();
+    state.set_copy_object_only(true);
+    state.dispatch(object_ticked());
+    copy_figure(&mut state, graph, &spec);
+    let figures = state.take_figure_clipboard().expect("ready");
+    assert_eq!(figures.len(), 1);
+    assert_eq!(figures[0].format, ExportFormat::Emf);
+    assert!(state.take_figure_object().is_some());
+    assert!(state.take_figure_drawing().is_none());
+    assert_eq!(
+        state.status().expect("a message").text,
+        stokesforge_app_state::tr!("status-graph-copied-object")
+    );
 }

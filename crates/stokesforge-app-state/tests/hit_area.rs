@@ -49,8 +49,9 @@ fn has_marker(bytes: &[u8]) -> bool {
 /// does (an SVG would need a visible 1/255 fill, declined by the user).
 #[test]
 fn copy_graph_of_a_transparent_graph_has_no_hit_rectangle_in_its_svg() {
-    let (_session, mut state, _graph, spec) = started();
+    let (_session, mut state, graph, spec) = started();
     state.dispatch(Action::CopyGraphFigure {
+        graph,
         spec: Box::new(spec),
     });
     let figures = state.take_figure_clipboard().expect("ready");
@@ -63,9 +64,10 @@ fn copy_graph_of_a_transparent_graph_has_no_hit_rectangle_in_its_svg() {
 
 #[test]
 fn copy_graph_with_a_background_has_no_hit_rectangle() {
-    let (_session, mut state, _graph, mut spec) = started();
+    let (_session, mut state, graph, mut spec) = started();
     spec.background = "#ffffff".to_owned();
     state.dispatch(Action::CopyGraphFigure {
+        graph,
         spec: Box::new(spec),
     });
     let figures = state.take_figure_clipboard().expect("ready");

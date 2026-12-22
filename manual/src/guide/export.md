@@ -115,11 +115,13 @@ The SVG on the clipboard always keeps its text as text (the **Text** choice). Th
 
 <img src="../images/preferences-export.png" alt="The Export rubric of Preferences: SVG text, PNG resolution and the formats offered together by Copy Graph, in order." width="480">
 
+Under the three formats, the box **Editable STF graph** is unticked at first. Tick it and <kbd>Ctrl</kbd>+<kbd>C</kbd> or **Copy Graph** also offers a StokesForge object that carries the graph and its data; the images stay plain. Word, PowerPoint and LibreOffice paste it instead of a picture, and a double-click reopens it in StokesForge. On Windows the copy is then the object alone, as with **Copy Graph with Data**. If the data are too large to travel, only the images are copied, and a message says so. **Copy Graph with Data** does not depend on this row.
+
 The change applies right away.
 
 ### Copy a graph with its data
 
-**Graph ▸ Export ▸ Copy Graph with Data**, also under **Export** of the plot area's right-click menu, copies the same image and puts the data inside it. It has no shortcut: <kbd>Ctrl</kbd>+<kbd>C</kbd> and **Copy Graph** copy the image alone.
+**Graph ▸ Export ▸ Copy Graph with Data**, also under **Export** of the plot area's right-click menu, copies the same image and puts the data inside it. Its shortcut, shown beside it in both menus, is <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> on a graph. <kbd>Ctrl</kbd>+<kbd>C</kbd> and **Copy Graph** copy the image alone, unless **Editable STF graph** is ticked in the formats list (see above).
 
 What travels with the image:
 
@@ -131,7 +133,7 @@ Anyone who receives the document can read all of it. Use **Copy Graph** when the
 
 If you zoomed or panned, the axis limits kept with the data are those of the image; otherwise the axes stay automatic. Your project does not change.
 
-Only the **SVG** and the **PNG** carry data, never the PDF. If only PDF is ticked in the formats above, the image is copied without data, and LibreOffice still gets its object. If the data are larger than 64 MiB, the image is copied without them and an orange message says so. A program that converts or compresses the picture drops the data.
+Only the **SVG** carries data, never the PNG or the PDF, which stay plain pictures. If SVG is not ticked in the formats above, no picture carries data, and LibreOffice still gets its object. If the data are larger than 64 MiB, the image is copied without them and an orange message says so. A program that converts or compresses the picture drops the data.
 
 LibreOffice Impress and Draw keep them when you paste: for them the copy also offers a LibreOffice drawing that holds a StokesForge object, shown as the picture of the graph.
 
@@ -177,7 +179,7 @@ Once the module is installed, **double-click a pasted graph** in Impress or Draw
 |---|---|
 | Linux, Wayland | Copy from the StokesForge window, with the key or the menu. The desktop accepts a copy only from the window that has the focus, right after you act. |
 | Linux, X11 | The copy stays available while StokesForge is running and is lost when you close it. A very large format (about 16 MB or more) is left out; the others are still offered. |
-| Windows | **Copy Graph** offers SVG, PNG and PDF as separate clipboard formats. **Copy Graph with Data** offers only the StokesForge object; see [Paste a graph into Word, PowerPoint or Excel](#paste-a-graph-into-word-powerpoint-or-excel-windows). |
+| Windows | **Copy Graph** offers SVG, PNG and PDF as separate clipboard formats (the object alone if **Editable STF graph** is ticked). **Copy Graph with Data** offers only the StokesForge object; see [Paste a graph into Word, PowerPoint or Excel](#paste-a-graph-into-word-powerpoint-or-excel-windows). |
 | macOS | The same, through the system pasteboard. |
 
 If your system cannot receive the copy, the status bar says so ("This display cannot receive a copied graph") or gives the cause. Export a file instead.

@@ -3539,7 +3539,7 @@ fn navigate_grid_selection(
 /// releases to land in the same pass, so the end-of-pass modifiers alone would
 /// turn Ctrl+Alt+V into a plain paste. The value is remembered once per pass,
 /// so a second grid painted in the same pass reads the same answer.
-fn held_paste_modifiers(ctx: &egui::Context) -> egui::Modifiers {
+pub(super) fn held_paste_modifiers(ctx: &egui::Context) -> egui::Modifiers {
     #[derive(Clone, Copy, Default)]
     struct Held {
         pass: u64,

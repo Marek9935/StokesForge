@@ -250,6 +250,11 @@ pub(super) const SHORTCUT_COPY_FULL_COLUMNS: egui::KeyboardShortcut = egui::Keyb
     egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT),
     egui::Key::C,
 );
+/// Ctrl+Shift+C on a graph — Copy Graph with Data (#661). Same key as
+/// [`SHORTCUT_COPY_FULL_COLUMNS`] (the grid's, when a workbook is in the
+/// foreground); decorative too: `figure_copy.rs` reads the `Event::Copy` with
+/// Shift held.
+pub(super) const SHORTCUT_COPY_GRAPH_WITH_DATA: egui::KeyboardShortcut = SHORTCUT_COPY_FULL_COLUMNS;
 /// Ctrl+A — select all in the grid and in Edit (#159), same effect as the
 /// corner box.
 pub(super) const SHORTCUT_SELECT_ALL: egui::KeyboardShortcut =
@@ -414,6 +419,7 @@ pub(super) const HELP: &[HelpEntry] = &[
     entry!(Workbook, "help-clear-cells", text shortcut_text_delete),
     entry!(Workbook, "help-duplicate-sheet", shortcut SHORTCUT_DUPLICATE_SHEET),
     entry!(Graph, "help-copy-graph", shortcut SHORTCUT_COPY),
+    entry!(Graph, "help-copy-graph-with-data", shortcut SHORTCUT_COPY_GRAPH_WITH_DATA),
     entry!(Graph, "help-delete-object", text shortcut_text_delete),
     entry!(Graph, "help-move-series-up", shortcut SHORTCUT_MOVE_SERIES_UP),
     entry!(Graph, "help-move-series-down", shortcut SHORTCUT_MOVE_SERIES_DOWN),

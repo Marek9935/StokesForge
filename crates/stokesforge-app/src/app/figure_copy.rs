@@ -40,7 +40,7 @@ use stokesforge_render_svg::ExportFormat;
 use stokesforge_app_state::state::Action;
 use stokesforge_app_state::tr;
 
-use super::grid::keyboard_focus_outside_grid;
+use super::grid::{held_paste_modifiers, keyboard_focus_outside_grid};
 use super::object_manager_ui::selected_manager_target;
 use super::tab::Tab;
 use super::StokesForgeApp;
@@ -67,27 +67,32 @@ pub(super) fn copy_event_pending(ctx: &egui::Context) -> bool {
 }
 
 /// Is this the "copy the figure" gesture? If so, it **removes** the
-/// `Event::Copy` so that nobody else handles it.
+/// `Event::Copy` so that nobody else handles it, and says whether Shift was
+/// held: Ctrl+Shift+C is Copy Graph with Data (#661), told apart from Ctrl+C
+/// the way the grid does (`egui-winit` sends the same `Event::Copy`).
 ///
 /// `view` is the view of the graph that the gesture would target: its selection decides.
-pub(super) fn take_figure_copy_gesture(ctx: &egui::Context, view: &GraphView) -> bool {
+pub(super) fn take_figure_copy_gesture(ctx: &egui::Context, view: &GraphView) -> Option<bool> {
     if keyboard_focus_outside_grid(ctx)
         || super::project_manager::owns_keyboard(ctx)
         || selected_manager_target(view).is_some()
     {
-        return false;
+        return None;
     }
-    ctx.input_mut(|input| {
+    let with_data = held_paste_modifiers(ctx).shift;
+    let taken = ctx.input_mut(|input| {
         let before = input.events.len();
         input
             .events
             .retain(|event| !matches!(event, egui::Event::Copy));
         input.events.len() != before
-    })
+    });
+    taken.then_some(with_data)
 }
 
-/// Pushes [`Action::CopyGraphFigure`] if the gesture is the one for the figure of
-/// `graph`, framed by `view`.
+/// Pushes [`Action::CopyGraphFigure`] (Ctrl+C) or [`Action::CopyGraphWithData`]
+/// (Ctrl+Shift+C) if the gesture is the one for the figure of `graph`, framed
+/// by `view`.
 pub(super) fn request_figure_copy(
     ctx: &egui::Context,
     view: &GraphView,
@@ -95,12 +100,18 @@ pub(super) fn request_figure_copy(
     graph: NodeId,
     actions: &mut Vec<Action>,
 ) {
-    if !copy_event_pending(ctx) || !take_figure_copy_gesture(ctx, view) {
+    if !copy_event_pending(ctx) {
         return;
     }
+    let Some(with_data) = take_figure_copy_gesture(ctx, view) else {
+        return;
+    };
     if let Some(spec) = stokesforge_core::compose::current_plot_spec(tree, graph) {
-        actions.push(Action::CopyGraphFigure {
-            spec: Box::new(view.framed_spec(&spec)),
+        let spec = Box::new(view.framed_spec(&spec));
+        actions.push(if with_data {
+            Action::CopyGraphWithData { graph, spec }
+        } else {
+            Action::CopyGraphFigure { graph, spec }
         });
     }
 }
@@ -135,6 +146,7 @@ impl StokesForgeApp {
         self.with_graph_view(graph, |view| {
             if let Some(spec) = stokesforge_core::compose::current_plot_spec(&tree, graph) {
                 actions.push(Action::CopyGraphFigure {
+                    graph,
                     spec: Box::new(view.framed_spec(&spec)),
                 });
             }
@@ -186,15 +198,15 @@ impl StokesForgeApp {
             Representation::new(mime::OLE_OBJECT, object.bytes)
                 .with_preview_stream(object.preview_stream)
         });
-        let representations: Vec<Representation> = object
+        // The LibreOffice drawing goes after the images (#576, #661).
+        let mut images: Vec<Representation> = figures
             .into_iter()
-            .chain(
-                figures
-                    .into_iter()
-                    .map(|figure| Representation::new(mime_of(figure.format), figure.bytes)),
-            )
-            .chain(drawing.map(|bytes| Representation::new(mime::DRAWING, bytes)))
+            .map(|figure| Representation::new(mime_of(figure.format), figure.bytes))
             .collect();
+        if let Some(bytes) = drawing {
+            images.push(Representation::new(mime::DRAWING, bytes));
+        }
+        let representations: Vec<Representation> = object.into_iter().chain(images).collect();
         let offered = match &self.figure_offer {
             Some(offer) => offer.offer(&representations),
             None => Err(ClipboardError::Backend(
@@ -284,6 +296,7 @@ mod tests {
     use super::super::test_support::{click, context, frame_of, image};
     use super::*;
     use stokesforge_app_state::errors::tests_support::check;
+    use stokesforge_app_state::preferences::{CopyFormat, CopyFormatEntry};
     use stokesforge_app_state::state::AppState;
     use stokesforge_session::Session;
 
@@ -391,6 +404,7 @@ mod tests {
         assert_eq!(
             actions,
             vec![Action::CopyGraphFigure {
+                graph,
                 spec: Box::new(framed)
             }]
         );
@@ -471,50 +485,94 @@ mod tests {
         session.shutdown().unwrap();
     }
 
-    /// #576: only the copy with data offers the LibreOffice drawing, after the
-    /// images.
-    #[test]
-    fn only_a_copy_with_data_offers_the_drawing() {
-        use std::sync::{Arc, Mutex};
-        struct Types(Arc<Mutex<Vec<Vec<&'static str>>>>);
-        impl FigureOffer for Types {
-            fn offer(&self, representations: &[Representation]) -> Result<(), ClipboardError> {
-                let types = representations.iter().map(|rep| rep.mime).collect();
-                self.0.lock().unwrap().push(types);
-                Ok(())
-            }
+    /// A fake offer that records the types of each offer.
+    struct Types(std::sync::Arc<std::sync::Mutex<Vec<Vec<&'static str>>>>);
+    impl FigureOffer for Types {
+        fn offer(&self, representations: &[Representation]) -> Result<(), ClipboardError> {
+            let types = representations.iter().map(|rep| rep.mime).collect();
+            self.0.lock().unwrap().push(types);
+            Ok(())
         }
+    }
+
+    fn set_list(app: &mut StokesForgeApp, list: &[(CopyFormat, bool)]) {
+        app.state.dispatch(Action::SetCopyFormats(
+            list.iter()
+                .map(|&(format, on)| CopyFormatEntry { format, on })
+                .collect(),
+        ));
+    }
+
+    /// Copies `graph` with `make` and returns what the fake offer received.
+    fn offered_for(
+        app: &mut StokesForgeApp,
+        graph: NodeId,
+        make: fn(NodeId, Box<stokesforge_plot::PlotSpec>) -> Action,
+    ) -> Vec<&'static str> {
+        let offered = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        app.set_figure_offer(Box::new(Types(std::sync::Arc::clone(&offered))));
+        let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+        app.state.dispatch(make(graph, Box::new(spec)));
+        app.offer_figure();
+        let mut all = offered.lock().unwrap();
+        assert_eq!(all.len(), 1, "one offer");
+        all.pop().unwrap()
+    }
+
+    fn plain(graph: NodeId, spec: Box<stokesforge_plot::PlotSpec>) -> Action {
+        Action::CopyGraphFigure { graph, spec }
+    }
+
+    fn with_data(graph: NodeId, spec: Box<stokesforge_plot::PlotSpec>) -> Action {
+        Action::CopyGraphWithData { graph, spec }
+    }
+
+    /// #661: Ctrl+C with the object box ticked offers the drawing after the
+    /// images, whatever their order; unticked, the images alone; Copy Graph
+    /// with Data keeps the drawing last whatever the list says (witness: insert
+    /// the drawing first in `offer_figure`).
+    #[test]
+    fn the_drawing_is_offered_last() {
         let (session, mut app, graph) = bench();
         app.state.set_copy_object_only(false);
-        let offered = Arc::new(Mutex::new(Vec::new()));
-        app.set_figure_offer(Box::new(Types(Arc::clone(&offered))));
-        let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
-        let spec = Box::new(spec);
-        for action in [
-            Action::CopyGraphWithData {
-                graph,
-                spec: spec.clone(),
-            },
-            Action::CopyGraphFigure { spec },
-        ] {
-            app.state.dispatch(action);
-            app.offer_figure();
-        }
-        let images = vec![mime::SVG, mime::PNG, mime::PDF];
-        let with_drawing = [images.clone(), vec![mime::DRAWING]].concat();
-        assert_eq!(*offered.lock().unwrap(), [with_drawing, images]);
+        let on = |format| (format, true);
+        set_list(
+            &mut app,
+            &[
+                on(CopyFormat::Pdf),
+                on(CopyFormat::Svg),
+                on(CopyFormat::Png),
+                on(CopyFormat::Object),
+            ],
+        );
+        let drawing_last = [mime::PDF, mime::SVG, mime::PNG, mime::DRAWING];
+        assert_eq!(offered_for(&mut app, graph, plain), drawing_last);
+        assert_eq!(offered_for(&mut app, graph, with_data), drawing_last);
+        set_list(
+            &mut app,
+            &[
+                on(CopyFormat::Pdf),
+                on(CopyFormat::Svg),
+                on(CopyFormat::Png),
+                (CopyFormat::Object, false),
+            ],
+        );
+        assert_eq!(
+            offered_for(&mut app, graph, plain),
+            [mime::PDF, mime::SVG, mime::PNG]
+        );
         session.shutdown().unwrap();
     }
 
-    /// #579: with the Windows switch on, Copy Graph with Data offers the OLE
-    /// object and its picture and nothing else, the object naming the stream
-    /// of its picture; a plain copy is the three images, whatever the switch.
+    /// #579, #661: with the Windows switch on, the object and its picture are
+    /// offered and nothing else, for Copy Graph with Data and for Ctrl+C with
+    /// the object box ticked; unticked, Ctrl+C is the three images.
     #[test]
     fn with_the_object_switch_only_the_object_and_its_picture_are_offered() {
         use std::sync::{Arc, Mutex};
         type Offered = Vec<Vec<(&'static str, Option<&'static str>)>>;
-        struct Types(Arc<Mutex<Offered>>);
-        impl FigureOffer for Types {
+        struct Streams(Arc<Mutex<Offered>>);
+        impl FigureOffer for Streams {
             fn offer(&self, representations: &[Representation]) -> Result<(), ClipboardError> {
                 let types = representations
                     .iter()
@@ -527,22 +585,122 @@ mod tests {
         let (session, mut app, graph) = bench();
         app.state.set_copy_object_only(true);
         let offered = Arc::new(Mutex::new(Vec::new()));
-        app.set_figure_offer(Box::new(Types(Arc::clone(&offered))));
+        app.set_figure_offer(Box::new(Streams(Arc::clone(&offered))));
         let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
         let spec = Box::new(spec);
-        for action in [
-            Action::CopyGraphWithData {
-                graph,
-                spec: spec.clone(),
-            },
-            Action::CopyGraphFigure { spec },
-        ] {
+        let copy = |app: &mut StokesForgeApp, action: Action| {
             app.state.dispatch(action);
             app.offer_figure();
-        }
+        };
+        copy(&mut app, with_data(graph, spec.clone()));
+        set_list(
+            &mut app,
+            &[
+                (CopyFormat::Object, true),
+                (CopyFormat::Svg, true),
+                (CopyFormat::Png, true),
+                (CopyFormat::Pdf, true),
+            ],
+        );
+        copy(&mut app, plain(graph, spec.clone()));
+        set_list(
+            &mut app,
+            &[
+                (CopyFormat::Object, false),
+                (CopyFormat::Svg, true),
+                (CopyFormat::Png, true),
+                (CopyFormat::Pdf, true),
+            ],
+        );
+        copy(&mut app, plain(graph, spec));
         let object = vec![(mime::OLE_OBJECT, Some("Preview")), (mime::EMF, None)];
         let images = vec![(mime::SVG, None), (mime::PNG, None), (mime::PDF, None)];
-        assert_eq!(*offered.lock().unwrap(), [object, images]);
+        assert_eq!(*offered.lock().unwrap(), [object.clone(), object, images]);
+        session.shutdown().unwrap();
+    }
+
+    /// #661: Ctrl+Shift+C arrives as the same `Event::Copy` with Shift held: on
+    /// a graph it is Copy Graph with Data, plain Ctrl+C is Copy Graph (witness:
+    /// ignore the Shift).
+    #[test]
+    fn ctrl_shift_c_on_a_graph_is_copy_graph_with_data() {
+        let (session, mut app, graph) = bench();
+        let ctx = context();
+        let tab = Some(Tab::Graph(graph));
+        let frame = |app: &mut StokesForgeApp, shift: bool| {
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(900.0, 700.0),
+                )),
+                events: [
+                    vec![egui::Event::ModifiersChanged(egui::Modifiers {
+                        shift,
+                        ..egui::Modifiers::COMMAND
+                    })],
+                    copy_events(),
+                ]
+                .concat(),
+                ..Default::default()
+            };
+            let mut actions = Vec::new();
+            let mut remaining = Vec::new();
+            ctx.run_ui(raw, |ui| {
+                app.request_active_figure_copy(ui.ctx(), tab, &mut actions);
+                remaining = ui.input(|input| input.events.clone());
+            })
+            .textures_delta
+            .clear();
+            (actions, remaining)
+        };
+        let (actions, remaining) = frame(&mut app, true);
+        assert!(
+            matches!(actions[..], [Action::CopyGraphWithData { graph: g, .. }] if g == graph),
+            "{actions:?}"
+        );
+        assert!(!is_copy(&remaining), "the event must be consumed");
+        // A pass without the gesture in between: the Shift of the previous
+        // pass only helps a slow clipboard read, never a later press.
+        input(&ctx, Vec::new(), |_| {});
+        let (actions, _) = frame(&mut app, false);
+        assert!(
+            matches!(actions[..], [Action::CopyGraphFigure { graph: g, .. }] if g == graph),
+            "{actions:?}"
+        );
+        session.shutdown().unwrap();
+    }
+
+    /// Ctrl+Shift+C belongs to the grid when a workbook is the active tab: the
+    /// figure gesture does not take it (and does not consume it).
+    #[test]
+    fn ctrl_shift_c_in_a_workbook_stays_with_the_grid() {
+        let (session, mut app, _graph) = bench();
+        let ctx = context();
+        let book = app.state.books()[0].0;
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 700.0),
+            )),
+            events: [
+                vec![egui::Event::ModifiersChanged(
+                    egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+                )],
+                copy_events(),
+            ]
+            .concat(),
+            ..Default::default()
+        };
+        let mut actions = Vec::new();
+        let mut remaining = Vec::new();
+        ctx.run_ui(raw, |ui| {
+            app.request_active_figure_copy(ui.ctx(), Some(Tab::Book(book)), &mut actions);
+            remaining = ui.input(|input| input.events.clone());
+        })
+        .textures_delta
+        .clear();
+        assert!(actions.is_empty(), "{actions:?}");
+        assert!(is_copy(&remaining), "the grid still reads it");
         session.shutdown().unwrap();
     }
 
@@ -577,6 +735,7 @@ mod tests {
         assert_eq!(
             actions,
             vec![Action::CopyGraphFigure {
+                graph: second,
                 spec: Box::new(spec_of(&app, second))
             }]
         );
