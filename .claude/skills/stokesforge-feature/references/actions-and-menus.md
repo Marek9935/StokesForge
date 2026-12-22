@@ -17,7 +17,7 @@ Read for every feature before coding (decide where the user finds it), and whene
 ## Check
 
 - [ ] place decided and stated in the report (menu bar and context menus); nothing reachable only by right-click
-- [ ] entry in a section, separators only by `MenuSections::section`; absent (no object) or greyed with `.disabled`
+- [ ] entry in a section (guard `no_raw_separator_in_a_menu`); absent (no object) or greyed with `.disabled`
 - [ ] test in the `mod tests` of `app/menus.rs` (greying read through the accessibility tree); toggles: two clicks in the same menu
 - [ ] grid menu: decision in `AppState::grid_menu`, tested in `stokesforge-app-state/tests/shell.rs`
 - [ ] shortcut collisions: `rg "SHORTCUT_" crates/stokesforge-app/src/app/shortcuts.rs`; shortcut in the registry, a `HELP` row and `help-*` keys in en/fr

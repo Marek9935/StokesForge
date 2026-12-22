@@ -67,6 +67,9 @@ pub(crate) struct ScriptContext {
     /// epoch)`. Pure Rust data (invariant 9). The context lives as long as
     /// the script thread: the table survives from one console input to the next.
     read_versions: Mutex<HashMap<(NodeId, u64), u64>>,
+    /// Warnings a served call hands to the script (a Python `UserWarning`),
+    /// taken by the dispatch when the call answers.
+    warnings: Mutex<Vec<String>>,
 }
 
 impl ScriptContext {
@@ -77,7 +80,23 @@ impl ScriptContext {
             shared,
             macro_open: AtomicBool::new(false),
             read_versions: Mutex::new(HashMap::new()),
+            warnings: Mutex::new(Vec::new()),
         }
+    }
+
+    /// Queues a warning for the script, raw English.
+    pub(crate) fn warn(&self, text: String) {
+        if let Ok(mut warnings) = self.warnings.lock() {
+            warnings.push(text);
+        }
+    }
+
+    /// The warnings queued since the last call.
+    pub(crate) fn take_warnings(&self) -> Vec<String> {
+        self.warnings
+            .lock()
+            .map(|mut warnings| std::mem::take(&mut *warnings))
+            .unwrap_or_default()
     }
 
     /// True if an interruption was requested for the current run.

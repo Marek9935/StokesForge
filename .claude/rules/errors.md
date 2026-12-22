@@ -48,12 +48,7 @@ through `crates/stokesforge-app-state/src/errors.rs`:
   `progress`.
   **One rule for the line (S-R18, #453)**: red = not done, orange = done but not as asked or needs your eyes, plain = done as asked. A message takes the line by that rule (most serious of the gesture, last on a tie; a plain message with no gesture never replaces orange or red), so a gesture says its messages in any order: no "set it last" trick, no `paste_warnings`-style buffer. A new emitter outside `dispatch` that says several messages wraps its body in `AppState::gesture`; a poll or timer in `AppState::background`; a progress line is `progress`, never `notice`. Orange fades after 30 s, red stays. A script exception reads "Script failed. See the console" (S-M10).
 
-Same pattern for the **names of analysis output columns** (#256): the core
-returns a data item (`stokesforge_core::OutputName`, with `english()`), the application
-phrases it through `analysis::output_name_text_in` (exhaustive `match` without `_`
-to `analysis-output-*`), and `tests/output_names.rs` guards the agreement of
-the catalog's English with `english()`: changing one of these texts means changing
-both.
+Same pattern for the names of analysis output columns (#256): `.claude/rules/analysis.md` § Analysis (#181).
 
 Wording: what happened, then what to do only if useful;
 Sentence case, no final period on a single line, no "please", no

@@ -1742,6 +1742,21 @@ pub(super) fn axes_settings_page(
                     AxisSide::Left => bounds.left,
                     _ => bounds.right,
                 });
+                // The points this axis' scale hides, as the last draw counted
+                // them (#684).
+                let hidden = bounds.map_or((0, 0), |bounds| {
+                    let h = bounds.hidden;
+                    match (side.own_scale, field) {
+                        // An overlaid layer's own axes are drawn at the top and
+                        // on the right.
+                        (true, AxisSide::Bottom) => (h.top, h.of_top),
+                        (true, _) => (h.right, h.of_right),
+                        (false, AxisSide::Bottom) => (h.bottom, h.of_bottom),
+                        (false, AxisSide::Left) => (h.left, h.of_left),
+                        (false, AxisSide::Top) => (h.top, h.of_top),
+                        (false, AxisSide::Right) => (h.right, h.of_right),
+                    }
+                });
                 let scale = TextBasis::of(spec);
                 let Some(panel) = spec.panels.get_mut(panel_index) else {
                     return false;
@@ -1769,12 +1784,13 @@ pub(super) fn axes_settings_page(
                                     } else {
                                         &mut panel.left
                                     };
-                                    axis_editor(form, axis, computed, own, scale, env)
+                                    axis_editor(form, axis, computed, hidden, own, scale, env)
                                 } else {
                                     axis_editor(
                                         form,
                                         panel.axis_mut(field),
                                         computed,
+                                        hidden,
                                         None,
                                         scale,
                                         env,
@@ -2346,29 +2362,17 @@ fn scale_options() -> Vec<ChoiceOption<stokesforge_plot::AxisScale>> {
         .collect()
 }
 
-/// Puts `scale` on the axis. A frozen range with a bound outside the domain of
-/// the new scale cannot be drawn: the axis goes back to Auto, in the same undo
-/// step as the scale (#655, generalised by #656 through the domain predicate).
+/// Puts `scale` on the axis, and the axis back on Auto (#684): a range framed
+/// for the old scale means nothing on the new one (a frozen 0.01..0.99 left on
+/// Linear, a bound outside the domain of a logarithm), so every pick in the Type
+/// list reframes the axis on its data, in the same undo step as the scale (one
+/// Ctrl+Z restores both, typed range included). #655 and #656 did it only when
+/// the frozen range could not be drawn; a range typed by hand is lost on a Type
+/// change. The direction of the axis is kept (`orient`).
 fn set_scale(axis: &mut AxisSpec, scale: stokesforge_plot::AxisScale) {
     axis.scale = scale;
-    let transform = axis.transform();
-    // A bound outside the domain, or a range across the pole of a reciprocal
-    // scale, cannot be drawn.
-    let impossible = !axis.auto_range
-        && (axis
-            .range_min
-            .is_some_and(|bound| !transform.accepts(bound))
-            || axis
-                .range_max
-                .is_some_and(|bound| !transform.accepts(bound))
-            || axis
-                .range_min
-                .zip(axis.range_max)
-                .is_some_and(|bounds| !transform.accepts_range(bounds)));
-    if impossible {
-        axis.auto_range = true;
-        *axis = axis.orient();
-    }
+    axis.auto_range = true;
+    *axis = axis.orient();
 }
 
 /// Edits an [`AxisSpec`], in four groups: the axis title (one free text and
@@ -2380,6 +2384,7 @@ fn axis_editor(
     form: &mut Form<'_>,
     axis: &mut AxisSpec,
     computed: Option<(f64, f64)>,
+    hidden: (usize, usize),
     own_scale: Option<&mut bool>,
     scale: TextBasis,
     env: &mut PickerEnv,
@@ -2435,6 +2440,15 @@ fn axis_editor(
         }) {
             set_scale(axis, scale);
             commit = true;
+        }
+        // Said under the Type row, and live: the dialog redraws the graph as
+        // the Type is picked, and the count comes from that drawing (#684).
+        if hidden.0 > 0 {
+            form.note_dimmed(tr!(
+                "plot-axes-hidden-points-note",
+                count = hidden.0,
+                of = hidden.1
+            ));
         }
         commit |= scale_offset_row(form, axis);
         // From and To: always editable (#344). Under Auto, they show the computed
@@ -5211,6 +5225,35 @@ mod tests {
         harness.state.close_plot_settings();
     }
 
+    /// #684: the note under the Type row says how many points the scale hides,
+    /// and nothing when none. Witness: a note painted at 0, or never painted.
+    #[test]
+    fn the_type_row_is_followed_by_a_note_when_the_scale_hides_points() {
+        let context = egui::Context::default();
+        let mut axis = stokesforge_plot::AxisSpec::default();
+        let (_, quiet) = paint_axis_hiding(&context, &mut axis, None, (0, 3));
+        assert!(!is_painted(
+            &quiet,
+            &tr!("plot-axes-hidden-points-note", count = 2, of = 3)
+        ));
+        // "2 of 3": the hidden count and the points that had a value to place.
+        let (_, noted) = paint_axis_hiding(&context, &mut axis, None, (2, 3));
+        assert!(is_painted(
+            &noted,
+            "2 of 3 points are outside this scale: hidden"
+        ));
+        let (_, wrong) = paint_axis_hiding(&context, &mut axis, None, (2, 5));
+        assert!(!is_painted(
+            &wrong,
+            "2 of 3 points are outside this scale: hidden"
+        ));
+        let (_, one) = paint_axis_hiding(&context, &mut axis, None, (1, 4));
+        assert!(is_painted(
+            &one,
+            "1 of 4 points is outside this scale: hidden"
+        ));
+    }
+
     /// #344: under Auto, From and To show the computed bounds; typing in one
     /// freezes both (the other is taken from the computation), in **one** history
     /// entry, and the direction follows the order: From > To inverts the axis.
@@ -5423,24 +5466,23 @@ mod tests {
         assert_eq!(super::bound_check(linear, -1.0, 5.0), None);
     }
 
-    /// #656: picking Reciprocal, Offset Reciprocal, Probability, Probit or
-    /// Logit on a frozen range their domain cannot show (across the pole, or
-    /// outside (0, 1)) puts it back to Auto in the one change; a range inside
-    /// is kept. Witness: `set_scale` checking the bounds one by one without
-    /// the pair.
+    /// #684 (generalising #655 and #656): every pick in the Type list puts the
+    /// axis back on Auto, whether the typed range could be drawn on the new
+    /// scale or not; one Ctrl+Z restores the scale and the typed range.
+    /// Witness: `set_scale` keeping a range its domain can show.
     #[test]
-    fn picking_a_new_scale_puts_an_impossible_range_back_to_auto() {
+    fn picking_any_scale_puts_the_axis_back_to_auto() {
         use stokesforge_plot::AxisScale;
         let context = test_support::context();
         let cases: [(AxisScale, (f64, f64), bool); 8] = [
             (AxisScale::Reciprocal, (-1.0, 5.0), true),
-            (AxisScale::Reciprocal, (1.0, 5.0), false),
+            (AxisScale::Reciprocal, (1.0, 5.0), true),
             (AxisScale::OffsetReciprocal, (-300.0, 100.0), true),
-            (AxisScale::OffsetReciprocal, (-100.0, 100.0), false),
+            (AxisScale::OffsetReciprocal, (-100.0, 100.0), true),
             (AxisScale::Probability, (-1.0, 5.0), true),
             (AxisScale::Probit, (0.1, 1.0), true),
             (AxisScale::Logit, (0.0, 0.5), true),
-            (AxisScale::Logit, (0.1, 0.9), false),
+            (AxisScale::Logit, (0.1, 0.9), true),
         ];
         for (scale, (low, high), back_to_auto) in cases {
             let label = super::scale_options()
@@ -5487,12 +5529,11 @@ mod tests {
         }
     }
 
-    /// #655, #656: picking a logarithmic scale on a frozen range with a bound
-    /// outside its domain (at or under 0) puts it back to Auto, in the one
-    /// change; a range above 0 is kept. The same for Log10, Ln and Log2.
+    /// #655, #656, #684: picking a logarithmic scale puts the axis back on
+    /// Auto, a range above 0 included. The same for Log10, Ln and Log2.
     /// Witness: `set_scale` testing the domain of `Log` alone.
     #[test]
-    fn picking_a_log_scale_puts_a_range_with_a_bound_under_zero_back_to_auto() {
+    fn picking_a_log_scale_puts_the_axis_back_to_auto() {
         let context = test_support::context();
         for scale in [
             stokesforge_plot::AxisScale::Log,
@@ -5504,11 +5545,9 @@ mod tests {
                 stokesforge_plot::AxisScale::Ln => tr!("plot-axes-scale-ln"),
                 _ => tr!("plot-axes-scale-log2"),
             };
-            for (low, high, back_to_auto) in [
-                (-10.0, 100.0, true),
-                (0.0, 100.0, true),
-                (1.0, 100.0, false),
-            ] {
+            for (low, high, back_to_auto) in
+                [(-10.0, 100.0, true), (0.0, 100.0, true), (2.0, 50.0, true)]
+            {
                 let mut harness = harness(|spec| {
                     let axis = &mut first_panel(spec).bottom;
                     axis.auto_range = false;
@@ -5553,6 +5592,71 @@ mod tests {
                 assert_eq!(undone.range_min, Some(low), "{case}: one entry");
             }
         }
+    }
+
+    /// #684: Probit then back to Linear on x = 0.5, 2, 20 frames the data again
+    /// (the Linear frame holds 2 and 20), not the 0.01..0.99 that Probit froze;
+    /// one Ctrl+Z undoes the pick. Witness: `set_scale` keeping a frozen range
+    /// that is valid on the new scale.
+    #[test]
+    fn probit_then_linear_frames_the_data_again() {
+        use stokesforge_plot::AxisScale;
+        let context = test_support::context();
+        let mut project = Project::new("Properties").unwrap();
+        let root = project.root();
+        let book = project.add_empty_workbook(root, None).unwrap();
+        let sheet = project.add_worksheet(book, None).unwrap();
+        let x = project
+            .add_column(sheet, None, None, Column::from_f64(&[0.5, 2.0, 20.0]))
+            .unwrap();
+        let y = project
+            .add_column(sheet, None, None, Column::from_f64(&[1.0, 2.0, 3.0]))
+            .unwrap();
+        let mut panel = PanelSpec::at(0, 0);
+        panel.series.push(SeriesSpec::new_xy(x, y));
+        let graph = project
+            .add_graph(root, None, PlotSpec::default().with_panels(panel))
+            .unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let state = AppState::new(session.handle(), "test.stf".to_string()).unwrap();
+        let mut harness = Harness {
+            state,
+            graph,
+            _session: session,
+        };
+        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        pick_scale(
+            &context,
+            &mut harness,
+            &tr!("plot-axes-scale-linear"),
+            &tr!("plot-axes-scale-probit"),
+        );
+        let probit = harness.model().panels[0].bottom.clone();
+        assert_eq!(probit.scale, AxisScale::Probit);
+        assert!(
+            probit.range_max.is_some_and(|high| high < 1.0),
+            "{probit:?}"
+        );
+        pick_scale(
+            &context,
+            &mut harness,
+            &tr!("plot-axes-scale-probit"),
+            &tr!("plot-axes-scale-linear"),
+        );
+        harness.state.close_plot_settings();
+        let linear = harness.model().panels[0].bottom.clone();
+        assert_eq!(linear.scale, AxisScale::Linear);
+        let (low, high) = (
+            linear.range_min.expect("framed"),
+            linear.range_max.expect("framed"),
+        );
+        assert!(low <= 2.0 && high >= 20.0, "{low}..{high}");
+        harness.state.dispatch(Action::Undo);
+        assert_eq!(
+            harness.model().panels[0].bottom.scale,
+            AxisScale::Linear,
+            "one entry for the whole window"
+        );
     }
 
     /// #529: the Auto button computes the range of the data once, with the
@@ -8040,6 +8144,15 @@ mod tests {
         axis: &mut stokesforge_plot::AxisSpec,
         computed: Option<(f64, f64)>,
     ) -> (bool, Vec<Text>) {
+        paint_axis_hiding(context, axis, computed, (0, 0))
+    }
+
+    fn paint_axis_hiding(
+        context: &egui::Context,
+        axis: &mut stokesforge_plot::AxisSpec,
+        computed: Option<(f64, f64)>,
+        hidden: (usize, usize),
+    ) -> (bool, Vec<Text>) {
         let mut env = PickerEnv {
             project: Default::default(),
             user: Default::default(),
@@ -8052,6 +8165,7 @@ mod tests {
                     form,
                     axis,
                     computed,
+                    hidden,
                     None,
                     super::TextBasis::of(&PlotSpec::empty("")),
                     &mut env,
