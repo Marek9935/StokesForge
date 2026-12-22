@@ -626,6 +626,8 @@ fn strip_panel(panel: &mut PanelSpec) {
         axis.title_anchor = None;
         // Data values, like the range: a theme never carries them (#665).
         axis.reference_lines.clear();
+        // #676: provisional, decided by form 676-1 card F6
+        axis.tick_label_factor = 1.0;
     }
     if let Some(bar) = &mut panel.color_bar {
         bar.segments.clear();
@@ -1332,6 +1334,7 @@ fn every_field_has_a_family(
         tick_mark_color: _,   // Colours (Axes)
         tick_label_size: _,   // Axes (#545: a tick property, like its colour)
         reference_lines: _,   // never: data values (#665), like the range
+        tick_label_factor: _, // never (#676: provisional, decided by form 676-1 card F6)
     } = axis;
     let SeriesSpec {
         y: _,              // never: data

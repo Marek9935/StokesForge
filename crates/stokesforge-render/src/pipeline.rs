@@ -1016,18 +1016,20 @@ fn edge_reserves<DB: DrawingBackend>(
             (low, high)
         };
         let comma = spec.decimal_comma;
-        let count = scale::tick_count(
+        let count = scale::tick_count_scaled(
             axis.transform(),
             range,
             length,
             scale::AxisDirection::Horizontal,
             comma,
+            axis.tick_label_multiplier(),
             &width_of,
         );
-        let format = scale::TickFormat::new(axis.transform(), range, count)
-            .with_decimal_comma(comma)
-            .with_label_every(axis.label_every, range, count)
-            .with_collisions(length, &width_of);
+        let format =
+            scale::TickFormat::scaled(axis.transform(), range, count, axis.tick_label_multiplier())
+                .with_decimal_comma(comma)
+                .with_label_every(axis.label_every, range, count)
+                .with_collisions(length, &width_of);
         for tick in scale::key_points(axis.transform(), range, count) {
             let text = format.format(tick);
             if text.is_empty() {
@@ -3390,6 +3392,7 @@ fn draw_panel<DB: DrawingBackend>(
     let count_of = |scale: AxisTransform,
                     range: (f64, f64),
                     horizontal: bool,
+                    multiplier: f64,
                     style: &TextStyle<'static>|
      -> usize {
         if horizontal {
@@ -3397,12 +3400,13 @@ fn draw_panel<DB: DrawingBackend>(
                 area.estimate_text_size(text, style)
                     .map_or(0.0, |size| f64::from(size.0))
             };
-            scale::tick_count(
+            scale::tick_count_scaled(
                 scale,
                 range,
                 f64::from(axis_width),
                 scale::AxisDirection::Horizontal,
                 decimal_comma,
+                multiplier,
                 &width,
             )
         } else {
@@ -3410,26 +3414,45 @@ fn draw_panel<DB: DrawingBackend>(
                 area.estimate_text_size(text, style)
                     .map_or(0.0, |size| f64::from(size.1))
             };
-            scale::tick_count(
+            scale::tick_count_scaled(
                 scale,
                 range,
                 f64::from(axis_height),
                 scale::AxisDirection::Vertical,
                 decimal_comma,
+                multiplier,
                 &height,
             )
         }
     };
     let x_count = match base {
         Some(base) if !x_own => base.x_count,
-        _ => count_of(x_scale, x_range, true, &style_of(&spec.bottom)),
+        _ => count_of(
+            x_scale,
+            x_range,
+            true,
+            spec.bottom.tick_label_multiplier(),
+            &style_of(&spec.bottom),
+        ),
     };
     let y_count = match base {
         Some(base) if !y_own => base.y_count,
-        _ => count_of(y_scale, y_range, false, &style_of(&spec.left)),
+        _ => count_of(
+            y_scale,
+            y_range,
+            false,
+            spec.left.tick_label_multiplier(),
+            &style_of(&spec.left),
+        ),
     };
     let y2_count = y2_range.map_or(y_count, |range| {
-        count_of(y2_scale, range, false, &style_of(&spec.right))
+        count_of(
+            y2_scale,
+            range,
+            false,
+            spec.right.tick_label_multiplier(),
+            &style_of(&spec.right),
+        )
     });
     let chart = builder.build_cartesian_2d(
         scale::TickedRange::new(
@@ -3637,12 +3660,19 @@ fn draw_panel<DB: DrawingBackend>(
         }
     };
     let tick_x = collide(
-        scale::TickFormat::new(x_scale, x_range, x_count).with_decimal_comma(decimal_comma),
+        scale::TickFormat::scaled(
+            x_scale,
+            x_range,
+            x_count,
+            spec.bottom.tick_label_multiplier(),
+        )
+        .with_decimal_comma(decimal_comma),
         true,
         &style_of(&spec.bottom),
     );
     let tick_y = collide(
-        scale::TickFormat::new(y_scale, y_range, y_count).with_decimal_comma(decimal_comma),
+        scale::TickFormat::scaled(y_scale, y_range, y_count, spec.left.tick_label_multiplier())
+            .with_decimal_comma(decimal_comma),
         false,
         &style_of(&spec.left),
     );
@@ -3778,7 +3808,13 @@ fn draw_panel<DB: DrawingBackend>(
 
     if let Some(range) = y2_range {
         let tick_y2 = collide(
-            scale::TickFormat::new(y2_scale, range, y2_count).with_decimal_comma(decimal_comma),
+            scale::TickFormat::scaled(
+                y2_scale,
+                range,
+                y2_count,
+                spec.right.tick_label_multiplier(),
+            )
+            .with_decimal_comma(decimal_comma),
             false,
             &style_of(&spec.right),
         )

@@ -529,6 +529,8 @@ impl From<AxisSpecRecord> for AxisSpec {
                 .iter()
                 .map(|line| stokesforge_plot::ReferenceLine::new(line.value))
                 .collect(),
+            // #676: not persisted yet (a later lot of the issue).
+            tick_label_factor: 1.0,
             tick_direction: match value.tick_direction {
                 TickDirectionRecord::Out => TickDirection::Out,
                 TickDirectionRecord::In => TickDirection::In,

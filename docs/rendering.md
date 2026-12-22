@@ -393,6 +393,8 @@ values**. Only two places know there is a scale: the input
 ticks are **decades**, not the minor ticks that `LogRange`
 knows how to put down.
 
+**Tick label factor (#676).** `AxisSpec::tick_label_factor` (read through `tick_label_multiplier`, which turns 0, negative, NaN and infinite into 1) multiplies the **displayed** tick values: 0.1 reads 10 with 100. Positions, framing and data never read it, and it is not in `AxisTransform` (that one places points). The single funnel is `TickFormat::scaled(.., multiplier)` (`new` is the factor 1): decimals are computed from the scaled numbers, and `tick_count_scaled` / `axis_ticks_scaled` measure collisions on the same text. The pipeline reads it from the same `AxisSpec` as the axis transform (edge reserves, `count_of`, the three formats; a mirror axis uses its source's formatter). Log10 decade powers move by `log10 f` when `f` is an exact power of ten, else write `10^t * f`. Ln and Log2 power labels and Probit labels ignore the factor for now (decision pending). A product that overflows writes an empty label.
+
 On a log scale, zero and negatives have no image: they are removed from the
 plot, as `NaN`s already are.
 

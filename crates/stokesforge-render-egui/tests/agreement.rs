@@ -408,6 +408,28 @@ fn the_two_backends_agree_on_the_ticks_of_a_narrow_cell() {
     );
 }
 
+/// #676: the tick labels times a factor are the same text on screen and in
+/// the export (invariant 5), and differ from the unscaled ones.
+#[test]
+fn the_two_backends_agree_on_scaled_tick_labels() {
+    let fixture = minimal();
+    let texts = |factor: f64| {
+        let mut spec = fixture.spec.clone();
+        let panel = spec.panels.get_mut(0).expect("panel");
+        panel.bottom.tick_label_factor = factor;
+        panel.left.tick_label_factor = factor;
+        let (primitives, _) = agree(fixture.project.tree(), &spec, SIZE, "scaled labels");
+        primitives
+            .into_iter()
+            .filter_map(|p| match p {
+                Primitive::Text(t) if t.parse::<f64>().is_ok() => Some(t),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_ne!(texts(1.0), texts(1000.0));
+}
+
 #[test]
 fn the_agreement_holds_at_several_figure_sizes() {
     // A single size could come out right by chance — two margins that cancel

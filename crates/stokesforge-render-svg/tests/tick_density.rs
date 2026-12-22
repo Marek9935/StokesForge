@@ -273,3 +273,36 @@ fn a_short_axis_writes_fewer_numbers_one_text_height_apart() {
         short.len()
     );
 }
+
+/// #676: the numbers of the export are the data times the factor.
+#[test]
+fn the_export_writes_the_tick_values_times_the_factor() {
+    let plain = bottom_labels(&export(&[0.0, 1.0], (392.0, 284.0), |_| {}));
+    let scaled = bottom_labels(&export(&[0.0, 1.0], (392.0, 284.0), |p| {
+        p.bottom.tick_label_factor = 100.0;
+    }));
+    let values = |labels: &[(f64, String)]| -> Vec<f64> {
+        labels.iter().map(|l| l.1.parse().unwrap()).collect()
+    };
+    // Same ticks at the same places, numbers a hundred times larger.
+    assert_eq!(
+        plain.iter().map(|l| l.0).collect::<Vec<_>>(),
+        scaled.iter().map(|l| l.0).collect::<Vec<_>>()
+    );
+    let (plain, scaled) = (values(&plain), values(&scaled));
+    assert!(scaled.iter().any(|v| *v >= 100.0), "{scaled:?}");
+    for (a, b) in plain.iter().zip(&scaled) {
+        assert!((a * 100.0 - b).abs() < 1e-6, "{plain:?} vs {scaled:?}");
+    }
+}
+
+/// #676: wide numbers thin the ticks out like any wide number: the count is
+/// taken on the displayed text. Witness: factor not passed to `tick_count`.
+#[test]
+fn a_large_factor_thins_the_labels_so_they_do_not_touch() {
+    let labels = bottom_labels(&export(&RANGE, (120.0, 200.0), |p| {
+        p.bottom.tick_label_factor = 1e6;
+    }));
+    assert!(labels.len() >= 2, "{labels:?}");
+    assert_no_overlap(&labels);
+}

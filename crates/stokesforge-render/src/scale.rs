@@ -401,6 +401,20 @@ pub fn tick_count(
     decimal_comma: bool,
     extent: &dyn Fn(&str) -> f64,
 ) -> usize {
+    tick_count_scaled(scale, range, length, direction, decimal_comma, 1.0, extent)
+}
+
+/// [`tick_count`] for labels written times `multiplier` (#676): the collisions
+/// are measured on the displayed text.
+pub fn tick_count_scaled(
+    scale: impl Into<AxisTransform>,
+    range: (f64, f64),
+    length: f64,
+    direction: AxisDirection,
+    decimal_comma: bool,
+    multiplier: f64,
+    extent: &dyn Fn(&str) -> f64,
+) -> usize {
     let scale = scale.into();
     let cap = max_label_count(scale, range);
     let span = range.1 - range.0;
@@ -418,7 +432,8 @@ pub fn tick_count(
         return count;
     }
     while count > 2 {
-        let format = TickFormat::new(scale, range, count).with_decimal_comma(decimal_comma);
+        let format =
+            TickFormat::scaled(scale, range, count, multiplier).with_decimal_comma(decimal_comma);
         let mut marks: Vec<(f64, f64)> = key_points(scale, range, count)
             .into_iter()
             .map(|t| {
@@ -959,17 +974,42 @@ pub struct TickFormat {
     range: (f64, f64),
     /// Ticks whose label collides with a more important one: written empty.
     hidden: Vec<f64>,
+    /// The labels show the value times this (#676), finite and above 0. The one
+    /// place the factor is applied, for every scale.
+    multiplier: f64,
 }
 
 impl TickFormat {
     /// The format of the axis of this interval (in the transformed space).
     pub fn new(scale: impl Into<AxisTransform>, range: (f64, f64), labels: usize) -> Self {
+        Self::scaled(scale, range, labels, 1.0)
+    }
+
+    /// [`TickFormat::new`] with the labels showing the value times
+    /// `multiplier` (#676); the decimals are those of the displayed numbers.
+    /// A multiplier that is not finite and above 0 reads as 1.
+    pub fn scaled(
+        scale: impl Into<AxisTransform>,
+        range: (f64, f64),
+        labels: usize,
+        multiplier: f64,
+    ) -> Self {
+        let multiplier = if multiplier.is_finite() && multiplier > 0.0 {
+            multiplier
+        } else {
+            1.0
+        };
         let transform = scale.into();
         let mut points = Vec::new();
         let mut order = Vec::new();
         let data = ticks_as_data(transform, range);
         let decimals = match transform.scale {
-            AxisScale::Linear => decimals_for(&linear_key_points(range, labels)),
+            AxisScale::Linear => decimals_for(
+                &linear_key_points(range, labels)
+                    .into_iter()
+                    .map(|t| t * multiplier)
+                    .collect::<Vec<_>>(),
+            ),
             // Probits: 5 + t, written with the decimals of those numbers.
             AxisScale::Probit => decimals_for(
                 &linear_key_points(range, labels)
@@ -984,7 +1024,10 @@ impl TickFormat {
                 let ticks = uneven_ticks(transform, range, labels);
                 points = ticks.majors;
                 order = ticks.order;
-                let values: Vec<f64> = points.iter().map(|&t| inverse(transform, t)).collect();
+                let values: Vec<f64> = points
+                    .iter()
+                    .map(|&t| inverse(transform, t) * multiplier)
+                    .collect();
                 decimals_for(&values)
             }
             _ => {
@@ -993,7 +1036,7 @@ impl TickFormat {
                 order = ticks.order;
                 let biggest = points
                     .iter()
-                    .map(|&t| inverse(transform, t).abs())
+                    .map(|&t| (inverse(transform, t) * multiplier).abs())
                     .filter(|value| value.is_finite())
                     .fold(0.0, f64::max);
                 // Ten significant digits of the largest tick, no more.
@@ -1017,6 +1060,7 @@ impl TickFormat {
             order,
             range,
             hidden: Vec::new(),
+            multiplier,
         }
     }
 
@@ -1087,21 +1131,40 @@ impl TickFormat {
         {
             return String::new();
         }
+        let f = self.multiplier;
         let text = match self.transform.scale {
-            AxisScale::Linear => format_linear_tick(t, self.decimals),
+            AxisScale::Linear => {
+                let shown = t * f;
+                if !shown.is_finite() {
+                    return String::new();
+                }
+                format_linear_tick(shown, self.decimals)
+            }
             // Each label with its own decimals, never more than the axis's: the
             // ticks span decades, so "0.1, 1, 10", not "0.10, 1.00, 10.00" (#685).
             AxisScale::Log | AxisScale::Ln | AxisScale::Log2 if self.data => {
-                let value = inverse(self.transform, t);
+                let value = inverse(self.transform, t) * f;
+                if !value.is_finite() {
+                    return String::new();
+                }
                 format_data_tick(value, decimals_for(&[value]).min(self.decimals))
             }
-            AxisScale::Log => format_decade(t),
+            AxisScale::Log => format_decade_scaled(t, f),
+            // The powers of e and 2 keep their own writing: the factor is
+            // ignored there for now (#676, decision pending, card F5).
             AxisScale::Ln => format_ln_power(t),
             AxisScale::Log2 => format_binary_power(t),
-            AxisScale::Reciprocal | AxisScale::OffsetReciprocal | AxisScale::Logit => {
-                format_data_value(inverse(self.transform, t), self.decimals)
+            AxisScale::Reciprocal
+            | AxisScale::OffsetReciprocal
+            | AxisScale::Logit
+            | AxisScale::Probability => {
+                let value = inverse(self.transform, t) * f;
+                if !value.is_finite() {
+                    return String::new();
+                }
+                format_data_value(value, self.decimals)
             }
-            AxisScale::Probability => format_data_value(inverse(self.transform, t), self.decimals),
+            // Probits are not data values: the factor is ignored (#676, card F5).
             AxisScale::Probit => probit_label(t, self.decimals),
         };
         if self.comma {
@@ -1181,13 +1244,35 @@ pub fn axis_ticks(
     direction: AxisDirection,
     extent: &dyn Fn(&str) -> f64,
 ) -> Vec<(f64, String)> {
+    axis_ticks_scaled(scale, range, decimal_comma, length, direction, 1.0, extent)
+}
+
+/// [`axis_ticks`] with the labels written times `multiplier` (#676); the
+/// positions are unchanged.
+pub fn axis_ticks_scaled(
+    scale: impl Into<AxisTransform>,
+    range: (f64, f64),
+    decimal_comma: bool,
+    length: f64,
+    direction: AxisDirection,
+    multiplier: f64,
+    extent: &dyn Fn(&str) -> f64,
+) -> Vec<(f64, String)> {
     let scale = scale.into();
     let (Some(low), Some(high)) = (forward(scale, range.0), forward(scale, range.1)) else {
         return Vec::new();
     };
     let transformed = (low, high);
-    let count = tick_count(scale, transformed, length, direction, decimal_comma, extent);
-    let format = TickFormat::new(scale, transformed, count)
+    let count = tick_count_scaled(
+        scale,
+        transformed,
+        length,
+        direction,
+        decimal_comma,
+        multiplier,
+        extent,
+    );
+    let format = TickFormat::scaled(scale, transformed, count, multiplier)
         .with_decimal_comma(decimal_comma)
         .with_collisions(length, extent);
     key_points(scale, transformed, count)
@@ -1271,6 +1356,25 @@ fn format_decade(t: f64) -> String {
         format_plain(10f64.powi(exponent))
     } else {
         format!("1e{exponent}")
+    }
+}
+
+/// The Log10 decade label `10^t` times `factor` (#676): an exact power of ten
+/// moves the exponent ("10^-2 x 100" reads "1"), any other factor writes the
+/// product. Factor 1 is [`format_decade`].
+fn format_decade_scaled(t: f64, factor: f64) -> String {
+    if factor == 1.0 {
+        return format_decade(t);
+    }
+    let exponent = factor.log10().round();
+    if exponent.abs() <= 300.0 && 10f64.powi(exponent as i32) == factor {
+        return format_decade(t + exponent);
+    }
+    let value = inverse(AxisScale::Log, t) * factor;
+    if value.is_finite() {
+        format_significant(value)
+    } else {
+        String::new()
     }
 }
 
@@ -2517,6 +2621,104 @@ mod tests {
             .collect();
         for wanted in ["0.01", "0.5", "0.99"] {
             assert!(labels.contains(&wanted.to_owned()), "{labels:?}");
+        }
+    }
+
+    // -- #676: the tick labels times a factor
+
+    fn factor_labels(scale: AxisScale, range: (f64, f64), factor: f64) -> Vec<String> {
+        axis_ticks_scaled(
+            scale,
+            range,
+            false,
+            400.0,
+            AxisDirection::Horizontal,
+            factor,
+            &|text| text.len() as f64 * 8.0,
+        )
+        .into_iter()
+        .map(|(_, label)| label)
+        .collect()
+    }
+
+    #[test]
+    fn a_linear_axis_writes_the_value_times_the_factor() {
+        // Positions are those of the data: only the text moves.
+        let at_one = axis_ticks(
+            AxisScale::Linear,
+            (0.0, 1.0),
+            false,
+            400.0,
+            AxisDirection::Horizontal,
+            &|text| text.len() as f64 * 8.0,
+        );
+        let scaled = axis_ticks_scaled(
+            AxisScale::Linear,
+            (0.0, 1.0),
+            false,
+            400.0,
+            AxisDirection::Horizontal,
+            100.0,
+            &|text| text.len() as f64 * 8.0,
+        );
+        let positions = |ticks: &[(f64, String)]| ticks.iter().map(|t| t.0).collect::<Vec<_>>();
+        assert_eq!(positions(&at_one), positions(&scaled));
+        let labels: Vec<&str> = scaled.iter().map(|t| t.1.as_str()).collect();
+        assert_eq!(labels.first(), Some(&"0"));
+        assert_eq!(labels.last(), Some(&"100"));
+        assert!(labels.contains(&"20"), "{labels:?}");
+        // 0.07 x 100 is 7.000000000000001: written "7".
+        let noisy = factor_labels(AxisScale::Linear, (0.0, 0.07), 100.0);
+        assert!(noisy.iter().all(|l| l.parse::<u32>().is_ok()), "{noisy:?}");
+    }
+
+    #[test]
+    fn a_decade_axis_moves_its_powers_by_a_power_of_ten_factor() {
+        let format = TickFormat::scaled(AxisScale::Log, (-2.0, 2.0), 5, 100.0);
+        let labels: Vec<String> = (-2..=2).map(|t| format.format(f64::from(t))).collect();
+        assert_eq!(labels, ["1", "10", "100", "1000", "10000"]);
+        // Another factor writes the product.
+        let odd = TickFormat::scaled(AxisScale::Log, (-2.0, 2.0), 5, 2.0);
+        assert_eq!(odd.format(0.0), "2");
+        assert_eq!(odd.format(1.0), "20");
+    }
+
+    #[test]
+    fn the_data_value_scales_write_the_value_times_the_factor() {
+        let sub_decade = factor_labels(AxisScale::Log, (2.0, 7.0), 10.0);
+        assert!(sub_decade.contains(&"20".to_owned()), "{sub_decade:?}");
+        assert!(sub_decade.contains(&"30".to_owned()), "{sub_decade:?}");
+        let probability = factor_labels(AxisScale::Probability, (0.01, 0.99), 100.0);
+        for wanted in ["1", "50", "99"] {
+            assert!(
+                probability.contains(&wanted.to_owned()),
+                "{wanted} in {probability:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_extreme_factor_never_panics_and_never_writes_inf() {
+        for factor in [1e308, f64::MIN_POSITIVE / 4.0, 5e-324, -0.0, 0.0] {
+            for scale in [
+                AxisScale::Linear,
+                AxisScale::Log,
+                AxisScale::Ln,
+                AxisScale::Log2,
+                AxisScale::Reciprocal,
+                AxisScale::Logit,
+                AxisScale::Probability,
+                AxisScale::Probit,
+            ] {
+                let range = match scale {
+                    AxisScale::Probability | AxisScale::Logit => (0.1, 0.9),
+                    AxisScale::Probit => (-2.0, 2.0),
+                    _ => (1.0, 1e300),
+                };
+                for text in factor_labels(scale, range, factor) {
+                    assert!(!text.contains("inf") && !text.contains("NaN"), "{text}");
+                }
+            }
         }
     }
 }
