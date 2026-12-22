@@ -2378,6 +2378,7 @@ field-refused-domain-nonzero = On a reciprocal axis, enter a number other than 0
 field-refused-domain-fraction = On this axis, enter a number between 0 and 1, both excluded
 field-refused-domain-fraction-scaled = On this axis, enter a number between 0 and { $top }, both excluded
 field-refused-above-zero = Enter a number above 0
+field-refused-out-of-range = Enter a number between { $min } and { $max }
 field-refused-offset-pole = Enter a number other than { $pole }
 field-refused-range-pole = The range crosses 0: keep both bounds on the same side
 field-refused-range-offset-pole = The range crosses { $pole }: keep both bounds on the same side

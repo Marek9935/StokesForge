@@ -634,6 +634,14 @@ fn read(quantity: &Quantity, text: &str) -> Verdict<Entry> {
     if quantity.above_zero && parsed <= 0.0 {
         return Verdict::Refused(tr!("field-refused-above-zero"));
     }
+    // Such a quantity refuses what is outside its bounds instead of clamping.
+    if quantity.above_zero && (parsed < quantity.min || parsed > quantity.max) {
+        return Verdict::Refused(tr!(
+            "field-refused-out-of-range",
+            min = format_grid(quantity.min),
+            max = format_grid(quantity.max)
+        ));
+    }
     if !quantity.domain.accepts_value(parsed) {
         return Verdict::Refused(domain_message(quantity.domain));
     }
@@ -739,7 +747,18 @@ mod tests {
                 "{text:?}"
             );
         }
-        for text in ["2.54", "100", "0.001"] {
+        // Out of the bounds: refused, never clamped; a small factor reads back.
+        for text in ["1e-10", "1e13", "1e-12"] {
+            assert!(
+                matches!(
+                    read(&quantities::TICK_LABEL_FACTOR, text),
+                    Verdict::Refused(_)
+                ),
+                "{text}"
+            );
+        }
+        assert_eq!(format_grid(1e-9), "1e-9");
+        for text in ["2.54", "100", "0.001", "1e-9"] {
             assert!(
                 matches!(
                     read(&quantities::TICK_LABEL_FACTOR, text),

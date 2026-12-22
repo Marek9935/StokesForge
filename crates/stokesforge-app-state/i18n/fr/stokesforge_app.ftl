@@ -2377,6 +2377,7 @@ field-refused-domain-nonzero = Sur un axe inverse, saisissez un nombre différen
 field-refused-domain-fraction = Sur cet axe, saisissez un nombre entre 0 et 1, bornes exclues
 field-refused-domain-fraction-scaled = Sur cet axe, saisissez un nombre entre 0 et { $top }, bornes exclues
 field-refused-above-zero = Saisissez un nombre supérieur à 0
+field-refused-out-of-range = Saisissez un nombre entre { $min } et { $max }
 field-refused-offset-pole = Saisissez un nombre différent de { $pole }
 field-refused-range-pole = La plage traverse 0 : gardez les deux bornes du même côté
 field-refused-range-offset-pole = La plage traverse { $pole } : gardez les deux bornes du même côté

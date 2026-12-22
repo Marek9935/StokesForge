@@ -2073,6 +2073,12 @@ fn bound_check(
     .then(|| pole_message(scale, pole * shown))
 }
 
+/// The pole `-offset` of an Offset Reciprocal axis as the window shows it
+/// (#676): times what the tick labels are multiplied by.
+fn offset_pole_shown(offset: f64, shown: f64) -> f64 {
+    displayed(-offset, shown)
+}
+
 /// A data value as the window shows it with a factor on the tick labels
 /// (#676): times `m`, cleaned of the noise of the product (0.3 x 100 reads 30).
 fn displayed(value: f64, m: f64) -> f64 {
@@ -2140,6 +2146,8 @@ fn scale_offset_row(form: &mut Form<'_>, axis: &mut AxisSpec) -> bool {
         .then(|| axis.range_min.zip(axis.range_max))
         .flatten();
     let scale = axis.scale;
+    // The pole is told in the numbers From / To show (#676).
+    let shown = axis.tick_label_multiplier();
     form.row(tr!("plot-axes-scale-offset"), |ui| {
         let response = number_field_checked(
             ui,
@@ -2150,7 +2158,7 @@ fn scale_offset_row(form: &mut Form<'_>, axis: &mut AxisSpec) -> bool {
                 let transform = stokesforge_plot::AxisTransform::new(scale, offset);
                 frozen
                     .filter(|bounds| !transform.accepts_range(*bounds))
-                    .map(|_| pole_message(scale, -offset))
+                    .map(|_| pole_message(scale, offset_pole_shown(offset, shown)))
             },
         );
         response
@@ -5731,6 +5739,9 @@ mod tests {
         let offset = AxisTransform::new(AxisScale::OffsetReciprocal, 273.15);
         assert!(super::bound_check(offset, -300.0, 100.0, 2.0)
             .is_some_and(|text| text.contains("-546.3")));
+        // The Offset row's refusal tells the pole in displayed numbers too.
+        assert_eq!(super::offset_pole_shown(273.15, 2.0), -546.3);
+        assert_eq!(super::offset_pole_shown(273.15, 1.0), -273.15);
         assert_eq!(super::displayed(0.3, 100.0), 30.0);
         assert_eq!(super::stored(30.0, 100.0), 0.3);
     }
