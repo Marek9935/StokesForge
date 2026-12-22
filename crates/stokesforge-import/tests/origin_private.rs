@@ -2,7 +2,7 @@
 
 //! Local check on real Origin files that are kept private (never committed).
 //! Ignored by default; run it with
-//! `cargo test -p stokesforge-import --test origin_private -- --ignored`.
+//! `cargo test -p stokesforge-import --test it -- origin_private:: --ignored`.
 //! The folder comes from `STOKESFORGE_PRIVATE_OPJ_DIR` (default
 //! `test/private_file/` of the main checkout). The test passes with a message
 //! when the folder is absent. Only counts and equalities are asserted here.

@@ -4,9 +4,7 @@
 //! Scripts run in the Python process of the out-of-process engine (#639): see
 //! `script_bench` for the interpreter (`STOKESFORGE_SCRIPT_PYTHON`).
 
-#[macro_use]
-mod script_bench;
-
+use crate::script_bench;
 use std::sync::OnceLock;
 use stokesforge_commands::Command;
 use stokesforge_core::{Column, ColumnType, ColumnValues, NodeId, Project, ValueBlock};

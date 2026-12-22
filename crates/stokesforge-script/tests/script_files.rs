@@ -3,8 +3,7 @@
 //!
 //! Every test mutates process-global interpreter state (`sys.path`,
 //! `sys.modules`), so they take one exclusive lock and run one after the other.
-mod common;
-
+use crate::common;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;

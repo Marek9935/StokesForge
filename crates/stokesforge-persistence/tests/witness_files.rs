@@ -13,10 +13,9 @@
 //!   the change is additive and the witness is regenerated.
 //!
 //! Regenerate (explicit gesture):
-//! `STOKESFORGE_REGENERATE_WITNESSES=1 cargo test -p stokesforge-persistence --test witness_files regenerate -- --ignored`
+//! `STOKESFORGE_REGENERATE_WITNESSES=1 cargo test -p stokesforge-persistence --test it -- witness_files::regenerate --ignored`
 
-mod common;
-
+use crate::common;
 use std::collections::HashMap;
 use std::path::PathBuf;
 

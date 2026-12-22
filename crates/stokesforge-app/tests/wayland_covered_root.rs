@@ -6,7 +6,7 @@
 //! `server_bench.rs`, scenarios `reattach` and `covering`.)
 //!
 //! Real compositor, so manual: `#[ignore]`d. Run it with
-//! `cargo test -p stokesforge-app --test wayland_covered_root -- --ignored --nocapture`.
+//! `cargo test -p stokesforge-app --test it -- wayland_covered_root:: --ignored --nocapture`.
 //! It starts a headless `mutter` on its own Wayland socket, runs the example
 //! `wayland_covered_root` (a root, one maximised child that locks one shared state, applies the
 //! gestures and paints them in its own pass) with the GL backend, then kills the
@@ -21,9 +21,7 @@
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-#[path = "support/compositor.rs"]
-mod compositor;
-use compositor::Compositor;
+use crate::compositor::Compositor;
 
 /// Builds and runs the probe under the compositor; returns (exit success, stdout).
 /// `extra`: environment knobs of the probe (see its doc).

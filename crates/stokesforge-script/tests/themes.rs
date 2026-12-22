@@ -1,7 +1,6 @@
 //! `pyst.apply_theme` and `pyst.themes` (#546): a graph theme applied by name
 //! from a script, in the script's undoable group.
-mod common;
-
+use crate::common;
 use std::path::Path;
 
 use stokesforge_commands::{HistoryLabel, MacroKind};

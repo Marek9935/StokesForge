@@ -4,6 +4,7 @@ version = "1.2.0"
 edition.workspace = true
 license.workspace = true
 description = "egui backend for plotters: collects egui::Shape values in a Vec, cache keyed on (revision, rect, pixels_per_point)."
+autotests = false
 
 [lints]
 workspace = true
@@ -38,3 +39,8 @@ stokesforge-commands = { path = "../stokesforge-commands" }
 # a development dependency, it would bring egui into the tree of the export
 # crate, which `cargo tree -p stokesforge-render-svg` must keep disproving.
 stokesforge-render-svg = { path = "../stokesforge-render-svg" }
+
+# One test binary per crate (#683); see tests/it.rs. Standalone binaries keep their own process.
+[[test]]
+name = "it"
+path = "tests/it.rs"

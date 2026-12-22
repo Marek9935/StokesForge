@@ -1,5 +1,10 @@
 //! Robustness bench: this crate holds no production code.
 //!
+//! The batteries are modules of one test binary (`tests/it.rs`, #683), except `b17` and
+//! `b21`, which count allocated bytes with their own `#[global_allocator]` and so
+//! keep their own binaries. One battery: `cargo test -p stokesforge-robustness --test it b14_sweep::`
+//! (`--test b17_operation_cost` for the standalone ones).
+//!
 //! It carries two things, and nothing else:
 //!
 //! - `tests/`: twenty-three batteries that test the base at its limits:

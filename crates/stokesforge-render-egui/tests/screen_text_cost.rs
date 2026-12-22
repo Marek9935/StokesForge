@@ -2,7 +2,7 @@
 //!
 //! Prints figures only, asserts nothing about them. Costly and noisy, so
 //! `#[ignore]`: run it with
-//! `cargo test -p stokesforge-render-egui --test screen_text_cost -- --ignored --nocapture`.
+//! `cargo test -p stokesforge-render-egui --test it -- screen_text_cost:: --ignored --nocapture`.
 //!
 //! It lives here and not in `stokesforge-robustness` (next to the cost battery
 //! b17): that crate does not depend on egui, and the textures belong to an
