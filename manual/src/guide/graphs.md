@@ -335,7 +335,7 @@ A line is drawn only when its value lies inside the visible range of the axis. A
 
 ### Mirror axes
 
-To repeat a scale on the opposite side of the plot, choose **Graph ▸ Top Mirror Axis** or **Graph ▸ Right Mirror Axis**. A mirror axis repeats the scale of the opposite axis and has no title. You can also tick **Show mirror axis** in the **Axes** tab. A mirror axis and an overlay axis cannot share a side: while a mirror is shown, the same side is grayed out for an overlay layer, and the other way round. Adding an overlay axis on a side that shows a mirror turns the mirror off; **Undo** brings both back.
+To repeat a scale on the opposite side of the plot, choose **Graph ▸ Top Mirror Axis** or **Graph ▸ Right Mirror Axis**. A mirror axis repeats the scale of the opposite axis and has no title (except the top axis when it shows its own unit, see below). You can also tick **Show mirror axis** in the **Axes** tab. A mirror axis and an overlay axis cannot share a side: while a mirror is shown, the same side is grayed out for an overlay layer, and the other way round. Adding an overlay axis on a side that shows a mirror turns the mirror off; **Undo** brings both back.
 
 #### Showing another unit on the top axis
 

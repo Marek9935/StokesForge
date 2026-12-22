@@ -2048,16 +2048,27 @@ fn derived_unit_rows(
         shown.response.on_disabled_hover_text(&reason);
         shown.inner
     });
-    commit |= form
-        .enabled(enabled, |form| {
-            formula_field(
-                form,
-                &tr!("plot-axes-top-title"),
-                &tr!("plot-axes-top-title", "hint"),
-                &mut axis.label,
-            )
-        })
-        .inner;
+    // The title is only drawn with a unit: greyed, with its reason, until one
+    // is chosen.
+    if enabled && axis.derived.is_none() {
+        let mut shown = axis.label.clone();
+        form.row(tr!("plot-axes-top-title"), |ui| {
+            ui.add_enabled(false, egui::TextEdit::singleline(&mut shown))
+                .on_disabled_hover_text(tr!("disabled-top-title-no-unit"));
+            false
+        });
+    } else {
+        commit |= form
+            .enabled(enabled, |form| {
+                formula_field(
+                    form,
+                    &tr!("plot-axes-top-title"),
+                    &tr!("plot-axes-top-title", "hint"),
+                    &mut axis.label,
+                )
+            })
+            .inner;
+    }
     commit
 }
 
@@ -4483,6 +4494,33 @@ mod tests {
         let painted = scroll_down(&context, &mut harness.state, &tr!("plot-axes-scale"));
         assert!(!is_painted(&painted, &tr!("plot-axes-top-unit")));
         assert!(!is_painted(&painted, &tr!("plot-axes-top-title")));
+    }
+
+    /// #657: the top axis title is greyed while no unit is chosen (it is only
+    /// drawn with one), and editable once a unit is set. Witness: the field
+    /// enabled whatever the unit.
+    #[test]
+    fn the_top_axis_title_is_greyed_until_a_unit_is_chosen() {
+        let run = |derived: Option<stokesforge_plot::AxisDerivation>| {
+            let context = test_support::context();
+            let mut harness = harness(move |spec| {
+                let top = &mut first_panel(spec).top;
+                top.mirror = true;
+                top.label = "WN".into();
+                top.derived = derived;
+            });
+            harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Top));
+            let painted = scroll_down(&context, &mut harness.state, &tr!("plot-axes-show-ticks"));
+            let pos = text_exact(&painted, &tr!("common-advanced")).center;
+            click(&context, pos, egui::PointerButton::Primary, |ui| {
+                plot_settings_window(ui.ctx(), &mut harness.state, &mut None)
+            });
+            scroll_down(&context, &mut harness.state, &tr!("plot-axes-show-ticks"));
+            type_into(&context, &mut harness, "WN", "X");
+            harness.model().panels[0].top.label.clone()
+        };
+        assert_eq!(run(None), "WN", "greyed: nothing typed");
+        assert_eq!(run(Some(stokesforge_plot::AxisDerivation::NmToEv)), "WXN");
     }
 
     /// #344: the page of an axis no longer has "Reverse axis" or "Auto range"

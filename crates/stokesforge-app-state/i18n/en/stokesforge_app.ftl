@@ -1159,7 +1159,7 @@ plot-axes-tick-out = Outward
 plot-axes-tick-in = Inward
 plot-axes-tick-both = Both sides
 plot-axes-show-mirror = Show mirror axis
-plot-axes-mirror-note = Repeats the scale of the opposite axis (bottom or left), with no title
+plot-axes-mirror-note = Repeats the scale of the opposite axis (bottom or left). It has a title only on the top axis, with a unit chosen in Advanced
 plot-axes-color = Axis color
 plot-axes-color-note = Axis line, ticks and tick labels. Gridlines use it, faded
 
@@ -2450,6 +2450,7 @@ disabled-legend-frame-off = Show the frame first
 disabled-minor-ticks-off = Show the minor ticks first
 disabled-tick-labels-off = Show the tick labels first
 disabled-label-factor-scale = The labels of this scale are powers or probits
+disabled-top-title-no-unit = Choose a unit first: the title is written only with a unit
 disabled-top-unit-scale = Needs a Linear or Log10 bottom axis
 disabled-analysis-issues = Fix the problem shown in the form first
 

@@ -1158,7 +1158,7 @@ plot-axes-tick-out = Vers l'extérieur
 plot-axes-tick-in = Vers l'intérieur
 plot-axes-tick-both = Des deux côtés
 plot-axes-show-mirror = Afficher l'axe miroir
-plot-axes-mirror-note = Reprend l'échelle de l'axe opposé (bas ou gauche), sans titre
+plot-axes-mirror-note = Reprend l'échelle de l'axe opposé (bas ou gauche). Il n'a de titre que sur l'axe du haut, avec une unité choisie dans Avancé
 plot-axes-color = Couleur de l'axe
 plot-axes-color-note = Trait de l'axe, graduations et étiquettes de graduation. Le quadrillage la reprend, estompée
 
@@ -2447,6 +2447,7 @@ disabled-legend-frame-off = Affichez d'abord le cadre
 disabled-minor-ticks-off = Affichez d'abord les sous-graduations
 disabled-tick-labels-off = Affichez d'abord les étiquettes de graduation
 disabled-label-factor-scale = Les étiquettes de cette échelle sont des puissances ou des probits
+disabled-top-title-no-unit = Choisissez d'abord une unité : le titre n'est écrit qu'avec une unité
 disabled-top-unit-scale = Demande un axe du bas Linéaire ou Log10
 disabled-analysis-issues = Corrigez d'abord le problème signalé dans le formulaire
 
