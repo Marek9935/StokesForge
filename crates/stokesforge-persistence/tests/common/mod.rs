@@ -300,8 +300,8 @@ pub fn non_trivial_spec(
         legend: LegendSpec {
             visible: true,
             position: LegendPosition::BottomLeft,
-            anchor: Some(stokesforge_plot::TextAnchor::new(-2.0, 8.0)),
-            anchor_auto: true,
+            legacy_anchor: Some(stokesforge_plot::TextAnchor::new(-2.0, 8.0)),
+            offset: None,
             font: stokesforge_plot::TextFont {
                 family: "Libertinus Sans".to_string(),
                 size: Some(11.0),
@@ -422,7 +422,12 @@ pub fn non_trivial_spec(
         legend: LegendSpec {
             visible: false,
             position: LegendPosition::TopLeft,
-            anchor: None,
+            // #663: dragged, from the bottom right corner.
+            offset: Some(stokesforge_plot::LegendOffset {
+                corner: LegendPosition::BottomRight,
+                x: 14.5,
+                y: -3.0,
+            }),
             font: stokesforge_plot::TextFont::default(),
             // Issue #90: color of the legend and of the title of the panel.
             color: "#228833".to_string(),

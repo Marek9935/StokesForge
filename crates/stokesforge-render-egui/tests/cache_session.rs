@@ -982,13 +982,27 @@ fn a_click_selects_a_title_or_the_legend() {
         entry + egui::vec2(-60.0, 40.0),
         10.0,
     );
-    assert!(
-        signals
-            .iter()
-            .any(|s| matches!(s, GraphEvent::TextMoved { target, .. } if *target == legend)),
-        "{signals:?}"
-    );
+    // #663: the legend hangs on the plot frame: one `LegendMoved` carrying an
+    // offset from a corner, never a data anchor. Witness: the event still
+    // carrying a `TextAnchor` (`TextMoved`).
+    let [GraphEvent::LegendMoved { panel: 0, offset }] = &signals[..] else {
+        panic!("one LegendMoved expected: {signals:?}")
+    };
+    assert!(offset.x.is_finite() && offset.y.is_finite());
     assert_eq!(view.selected_text(), Some(legend));
+    // A zoom afterwards does not move the frame: it is attached to the frame,
+    // not to data.
+    let (before, _, _) = view.text_screen_box(legend).expect("legend drawn");
+    view.set_framing(
+        0,
+        stokesforge_render::view::Framing::xy((0.2, 0.8), (10.0, 20.0)),
+    );
+    frame_with(&context, &mut view, &fixture, rect, vec![], 20.0);
+    let (after, _, _) = view.text_screen_box(legend).expect("legend drawn");
+    assert!(
+        (before - after).length() < 1.0,
+        "the legend moved with the zoom: {before:?} -> {after:?}"
+    );
 }
 
 /// #499 step C: the colour bar is picked by a click anywhere on its box, and

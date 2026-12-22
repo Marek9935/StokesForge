@@ -343,7 +343,7 @@ The **Text** section has **Font**, **Font size (pt)** and **Text color**. They a
 
 The **Frame** section has **Show frame**, **Frame color** (**Auto (text color)** by default), **Frame width (pt)** and **Background**. **Background** is **Auto (background of the layer)** or a color; write it as `#RRGGBBAA` or use the opacity of the color picker to let the curves show through. A legend without a frame stays clickable, and its background is still painted. New graphs start without a frame; graphs from earlier files keep theirs.
 
-The **Layout** section has **Columns**, **Row gap (pt)**, **Column gap (pt)** and **Line sample length (pt)**. The entries fill the first column from top to bottom, then the next one. The number of columns never exceeds the number of entries, and a legend of more than 24 entries still ends with its line "… and N more" over the full width. Auto gives the usual spacing. All lengths are in points; a legend wider than the plot area is clipped.
+The **Layout** section has **Columns**, **Row gap (pt)**, **Column gap (pt)** and **Line sample length (pt)**. The entries fill the first column from top to bottom, then the next one. The number of columns never exceeds the number of entries, and a legend of more than 24 entries still ends with its line "… and N more" over the full width. Auto gives the usual spacing. All lengths are in points. A legend wider than the plot area keeps its margin on the left and runs out on the right, unclipped. A legend taller than the plot area lists only the entries that fit, then the line "… and N more"; more columns bring the others back.
 
 Each entry shows the name of its series. To rename a series, double-click its entry in the legend and type the new name. An empty name goes back to the column name.
 
@@ -353,7 +353,7 @@ For a series made from a row of a worksheet, **Row series** chooses between **Ro
 
 New graphs start with the **Legend text from** setting of **File** > **Preferences** > **Display** > **New**, including a **Custom…** template: it is typed once there, and every new graph starts with it.
 
-Drag the legend to move it anywhere on the figure. Right-click it and choose **Reset Position** to put it back. A series with **Show in legend** cleared does not appear.
+Drag the legend to move it anywhere on the figure. It stays attached to the frame of the plot from its nearest corner: zooming, panning or typing new axis limits does not move it, and when its names grow it grows away from that corner. Right-click it and choose **Reset Position** to put it back in the corner chosen in **Position**. A series with **Show in legend** cleared does not appear.
 
 ## Color bar
 
@@ -525,7 +525,7 @@ The **Text format** toolbar has a row of its own and is always shown; its button
 ## Edit and move titles
 
 - **Edit**: double-click a title, an axis title or a legend entry. Press <kbd>Enter</kbd> or click elsewhere to confirm. Press <kbd>Esc</kbd> to cancel.
-- **Move**: drag the title or the legend. The position stays tied to the data, so it follows the zoom. The move is saved with the project and is used in exports.
+- **Move**: drag the title or the legend. A title stays tied to the data, so it follows the zoom; the legend stays tied to the frame of the plot (see **Legend**). The move is saved with the project and is used in exports.
 - **Reset one**: right-click the title and choose **Reset Position**.
 - **Reset all**: choose **Graph ▸ Reset Text Positions**.
 

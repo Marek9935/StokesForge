@@ -561,7 +561,7 @@ fn a_moved_title_is_drawn_on_its_anchor_without_changing_the_layout() {
                     panel.title_anchor = Some(TextAnchor::new(1.5, 25.0));
                     panel.bottom.title_anchor = Some(TextAnchor::new(0.5, 12.0));
                     panel.left.title_anchor = Some(TextAnchor::new(0.25, 20.0));
-                    panel.legend.anchor = Some(TextAnchor::new(1.0, 15.0));
+                    panel.legend.legacy_anchor = Some(TextAnchor::new(1.0, 15.0));
                 }
             })
         }
@@ -1284,6 +1284,220 @@ fn a_corner_legend_with_two_columns_stays_inside_the_plot_area() {
         assert!(top >= oy && bottom <= oy + h, "{position:?}: vertical");
         let _ = frame;
     }
+}
+
+/// A graph of `n` curves named by `name(i)`, the legend adjusted by `adjust`;
+/// returns the legend frame as (left, top, right, bottom), the plot area the
+/// same way, and the drawn panel.
+type Box4 = (i32, i32, i32, i32);
+
+fn legend_in_area(
+    n: usize,
+    name: impl Fn(usize) -> String + 'static,
+    adjust: impl Fn(&mut stokesforge_plot::LegendSpec) + 'static,
+) -> (Box4, Box4, stokesforge_render::DrawnPanel) {
+    let mut columns = vec![("X".to_string(), vec![0.0, 1.0, 2.0])];
+    for index in 0..n {
+        columns.push((format!("Y{index}"), vec![10.0, 20.0, 30.0]));
+    }
+    let borrowed: Vec<(&str, Vec<f64>)> = columns
+        .iter()
+        .map(|(name, values)| (name.as_str(), values.clone()))
+        .collect();
+    let drawn = geometry(&borrowed, move |ids| {
+        let mut panel = PanelSpec::at(0, 0);
+        for index in 0..n {
+            let mut series = SeriesSpec::new_xy(ids[0], ids[index + 1]);
+            series.name = name(index);
+            panel.series.push(series);
+        }
+        adjust(&mut panel.legend);
+        PlotSpec::empty("Test").with_panels(panel)
+    });
+    let panel = drawn.panel(0).expect("panel").clone();
+    let text = panel
+        .texts
+        .iter()
+        .find(|text| matches!(text.target, stokesforge_plot::TextTarget::Legend { .. }))
+        .expect("legend");
+    let left = (text.center.0 - f64::from(text.size.0) / 2.0).round() as i32;
+    let top = (text.center.1 - f64::from(text.size.1) / 2.0).round() as i32;
+    let frame = (
+        left,
+        top,
+        left + text.size.0 as i32,
+        top + text.size.1 as i32,
+    );
+    let area = (
+        panel.pixel_origin.0,
+        panel.pixel_origin.1,
+        panel.pixel_origin.0 + panel.pixel_size.0 as i32,
+        panel.pixel_origin.1 + panel.pixel_size.1 as i32,
+    );
+    (frame, area, panel)
+}
+
+/// #663 (C1): a box wider than the plot area keeps its margin from the area's
+/// left edge and leaves through the right one, whatever the corner.
+/// Witness: `.max(0)` instead of `.max(margin)` in `legend::draw` (the box
+/// then starts at the area's edge).
+#[test]
+fn a_legend_wider_than_the_plot_area_keeps_its_left_margin_and_overflows_right() {
+    use stokesforge_plot::LegendPosition;
+    for position in [LegendPosition::TopRight, LegendPosition::BottomRight] {
+        let (frame, area, _) = legend_in_area(
+            1,
+            |_| "W".repeat(120),
+            move |legend| legend.position = position,
+        );
+        assert!(frame.2 - frame.0 > area.2 - area.0, "wider than the area");
+        assert_eq!(frame.0, area.0 + 8, "{position:?}: left margin kept");
+        assert!(frame.2 > area.2, "{position:?}: overflows on the right");
+    }
+}
+
+/// #663 (C2): a box taller than the plot area lists only the rows that fit,
+/// then the « … and N more » line, and stays inside the area. Witness: no
+/// height cap in `legend::draw` (all 24 rows are listed, the frame leaves).
+#[test]
+fn a_legend_taller_than_the_plot_area_lists_what_fits_then_the_more_line() {
+    let (frame, area, panel) = legend_in_area(30, |i| format!("Curve {i}"), |_| {});
+    let shown = panel.legend_rows.len();
+    assert!((1..24).contains(&shown), "cut: {shown} rows");
+    assert_eq!(panel.legend_entries, shown);
+    assert!(
+        frame.1 >= area.1 + 8 && frame.3 <= area.3 - 8,
+        "{frame:?} inside {area:?}"
+    );
+    // The cut keeps the more line: the frame is one row taller than the rows.
+    let row = panel.legend_rows[0].height as i32;
+    assert_eq!(
+        frame.3 - frame.1,
+        12 + (shown as i32 + 1) * row + shown as i32 * 4
+    );
+    // And one more row would not have fitted.
+    assert!(frame.3 - frame.1 + row + 4 > area.3 - area.1 - 16);
+}
+
+/// #663 (C2): more columns bring the entries back: the rows that fit are
+/// counted per column. Witness: `per_column` taken from `div_ceil` alone (the
+/// two columns then list the same rows as before the cut, overflowing).
+#[test]
+fn more_columns_list_more_entries_in_a_short_area() {
+    // A large row gap leaves room for a few rows only.
+    let tall = |l: &mut stokesforge_plot::LegendSpec| l.row_gap = Some(30.0);
+    let (_, _, one) = legend_in_area(20, |i| format!("C{i}"), tall);
+    let (frame, area, two) = legend_in_area(
+        20,
+        |i| format!("C{i}"),
+        move |l| {
+            tall(l);
+            l.columns = 2;
+        },
+    );
+    let rows_one = one.legend_rows.len();
+    assert!(rows_one < 20);
+    assert_eq!(
+        two.legend_rows.len(),
+        rows_one * 2,
+        "two columns of the same height"
+    );
+    assert!(frame.3 <= area.3 - 8);
+}
+
+/// #663 (C2): an area shorter than one row (a huge font) still draws one entry
+/// and the more line, at the margin. Witness: allowing zero entries (the rows are empty).
+#[test]
+fn a_very_short_area_still_shows_one_entry_and_the_more_line() {
+    let columns = [
+        ("X", vec![0.0, 1.0, 2.0]),
+        ("A", vec![1.0, 2.0, 3.0]),
+        ("B", vec![1.0, 2.0, 3.0]),
+    ];
+    let build = |ids: &[NodeId]| {
+        let mut panel = PanelSpec::at(0, 0);
+        panel.series.push(SeriesSpec::new_xy(ids[0], ids[1]));
+        panel.series.push(SeriesSpec::new_xy(ids[0], ids[2]));
+        // One row is taller than the whole plot area.
+        panel.legend.font.size = Some(300.0);
+        PlotSpec::empty("Test").with_panels(panel)
+    };
+    let drawn = geometry(&columns, build);
+    let panel = drawn.panel(0).expect("panel");
+    assert_eq!(panel.legend_rows.len(), 1);
+    let text = panel
+        .texts
+        .iter()
+        .find(|t| matches!(t.target, stokesforge_plot::TextTarget::Legend { .. }))
+        .expect("legend");
+    let top = (text.center.1 - f64::from(text.size.1) / 2.0).round() as i32;
+    assert_eq!(top, panel.pixel_origin.1 + 8, "at the margin");
+}
+
+/// #663 (D1): a dragged legend sits from its corner of the frame, positive
+/// inward, grows away from the corner, and can be dropped outside the frame.
+/// Witness: the offset read from the wrong corner, or passed through the
+/// data projection.
+#[test]
+fn a_dragged_legend_is_placed_from_its_corner_and_grows_away_from_it() {
+    use stokesforge_plot::{LegendOffset, LegendPosition};
+    for (corner, dx, dy) in [
+        (LegendPosition::TopRight, 10.0, 20.0),
+        (LegendPosition::TopLeft, 10.0, 20.0),
+        (LegendPosition::BottomRight, 10.0, 20.0),
+        (LegendPosition::BottomLeft, 10.0, 20.0),
+        (LegendPosition::TopRight, -30.0, -15.0),
+    ] {
+        let place = move |l: &mut stokesforge_plot::LegendSpec| {
+            l.offset = Some(LegendOffset {
+                corner,
+                x: dx,
+                y: dy,
+            });
+        };
+        let (frame, area, _) = legend_in_area(2, |i| format!("Curve {i}"), place);
+        let (dx, dy) = (dx as i32, dy as i32);
+        match corner {
+            LegendPosition::TopLeft | LegendPosition::BottomLeft => {
+                assert_eq!(frame.0, area.0 + dx, "{corner:?}")
+            }
+            _ => assert_eq!(frame.2, area.2 - dx, "{corner:?}"),
+        }
+        match corner {
+            LegendPosition::TopLeft | LegendPosition::TopRight => {
+                assert_eq!(frame.1, area.1 + dy, "{corner:?}")
+            }
+            _ => assert_eq!(frame.3, area.3 - dy, "{corner:?}"),
+        }
+        // A longer name moves only the edge away from the corner.
+        let (longer, _, _) = legend_in_area(2, |i| format!("Curve with a long name {i}"), place);
+        match corner {
+            LegendPosition::TopLeft | LegendPosition::BottomLeft => {
+                assert_eq!((longer.0, longer.2 > frame.2), (frame.0, true))
+            }
+            _ => assert_eq!((longer.2, longer.0 < frame.0), (frame.2, true)),
+        }
+    }
+}
+
+/// #663 (invariant 10): a non-finite offset in a file is drawn at the corner.
+/// Witness: no `is_finite` check (the box lands on a nonsense pixel).
+#[test]
+fn a_non_finite_legend_offset_is_drawn_at_the_corner() {
+    use stokesforge_plot::{LegendOffset, LegendPosition};
+    let (plain, _, _) = legend_in_area(2, |i| format!("Curve {i}"), |_| {});
+    let (broken, _, _) = legend_in_area(
+        2,
+        |i| format!("Curve {i}"),
+        |l| {
+            l.offset = Some(LegendOffset {
+                corner: LegendPosition::BottomLeft,
+                x: f64::NAN,
+                y: 3.0,
+            })
+        },
+    );
+    assert_eq!(plain, broken);
 }
 
 /// The drawn geometry of a LineScatter series of `ys` with symbol density

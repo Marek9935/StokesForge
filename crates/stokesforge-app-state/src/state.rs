@@ -1923,8 +1923,20 @@ pub enum Action {
         graph: NodeId,
         /// The moved text.
         target: TextTarget,
-        /// Its new anchor; `None` puts it back at its default place.
+        /// Its new anchor; `None` puts it back at its default place (for the
+        /// legend, at its corner: it has no data anchor since #663).
         anchor: Option<TextAnchor>,
+    },
+    /// Sets the place of a dragged legend (#663): its offset from the
+    /// nearest corner of the plot frame, the drag that ends. One model change
+    /// like [`Action::SetTextAnchor`].
+    SetLegendOffset {
+        /// Target graph.
+        graph: NodeId,
+        /// Index of the layer in `PlotSpec::panels`.
+        panel: usize,
+        /// Its new place.
+        offset: stokesforge_plot::LegendOffset,
     },
     /// Sets the strip size of a colour bar inside the frame (#499): the
     /// resize handle that was pulled and released. One undo entry
@@ -8119,7 +8131,22 @@ impl AppState {
                 graph,
                 target,
                 anchor,
-            } => self.edit_annotations(graph, |spec| target.set_anchor(spec, anchor)),
+            } => self.edit_annotations(graph, |spec| match anchor {
+                None => target.reset_place(spec),
+                Some(_) => target.set_anchor(spec, anchor),
+            }),
+            Action::SetLegendOffset {
+                graph,
+                panel,
+                offset,
+            } => self.edit_annotations(graph, |spec| {
+                let Some(layer) = spec.panels.get_mut(panel) else {
+                    return false;
+                };
+                layer.legend.offset = Some(offset);
+                layer.legend.legacy_anchor = None;
+                true
+            }),
             Action::SetColorBarSize {
                 graph,
                 panel,
