@@ -1097,6 +1097,10 @@ pub struct TickFormat {
     /// The whole axis is written in scientific form (#689, N1): decided once
     /// from all its major ticks, never per label.
     scientific: Option<Scientific>,
+    /// A fraction axis (Probability, Logit): its tiny ticks are written one at
+    /// a time, never switching the axis (#689).
+    tiny: Option<Scientific>,
+    tiny_alone: bool,
     /// The numbers the labels show (major ticks, after the factor).
     shown: Vec<f64>,
 }
@@ -1126,21 +1130,49 @@ const SCIENTIFIC_MAX_DIGITS: usize = 12;
 /// N1 (#689): whether the axis whose major ticks show `values` (after the
 /// factor, all of them, not only the written ones) is written in scientific
 /// form, and with how many digits (N2). **The one place** that decides it.
-fn scientific_axis(values: &[f64], least: usize) -> Option<Scientific> {
+fn scientific_axis(values: &[f64], least: usize, tiny_alone: bool) -> Option<Scientific> {
     let finite: Vec<f64> = values.iter().copied().filter(|v| v.is_finite()).collect();
     let biggest = finite.iter().fold(0.0_f64, |acc, v| acc.max(v.abs()));
     let zero_below = biggest * 1e-9;
     // One tick out of the positional range puts the whole axis in the form; a
-    // tick that is only noise around 0 does not count.
-    let out_of_range = finite
-        .iter()
-        .any(|v| v.abs() > zero_below && !(SCIENTIFIC_BELOW..SCIENTIFIC_FROM).contains(&v.abs()));
+    // tick that is only noise around 0 does not count. On a fraction axis a
+    // tiny tick (1e-5 is always offered) never does: it is written alone
+    // ([`tiny_alone`]) so 0.5 and 0.999999 stay as they are.
+    let out_of_range = finite.iter().any(|v| {
+        let magnitude = v.abs();
+        magnitude > zero_below
+            && (magnitude >= SCIENTIFIC_FROM || (!tiny_alone && magnitude < SCIENTIFIC_BELOW))
+    });
     if !out_of_range {
         return None;
     }
+    Some(Scientific {
+        digits: distinct_digits(&finite, least, zero_below),
+        zero_below,
+    })
+}
+
+/// The scientific writing of the tiny ticks of a fraction axis, one at a time
+/// among the positional ones (#689): the axis digits, raised only to tell the
+/// tiny ticks apart. `None` without such a tick.
+fn tiny_scientific(values: &[f64], least: usize) -> Option<Scientific> {
+    let tiny: Vec<f64> = values
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite() && *v != 0.0 && v.abs() < SCIENTIFIC_BELOW)
+        .collect();
+    (!tiny.is_empty()).then(|| Scientific {
+        digits: distinct_digits(&tiny, least, 0.0),
+        zero_below: 0.0,
+    })
+}
+
+/// N2 (#689): at least `least` significant digits, more until the labels of
+/// `values` that are not the same number are all different.
+fn distinct_digits(finite: &[f64], least: usize, zero_below: f64) -> usize {
     let apart = |digits: usize| {
         let mut seen: Vec<(String, f64)> = Vec::new();
-        for &value in &finite {
+        for &value in finite {
             let label = format_scientific(value, digits, zero_below);
             let clash = seen
                 .iter()
@@ -1153,10 +1185,9 @@ fn scientific_axis(values: &[f64], least: usize) -> Option<Scientific> {
         true
     };
     let least = least.clamp(1, SCIENTIFIC_MAX_DIGITS);
-    let digits = (least..=SCIENTIFIC_MAX_DIGITS)
+    (least..=SCIENTIFIC_MAX_DIGITS)
         .find(|&digits| apart(digits))
-        .unwrap_or(SCIENTIFIC_MAX_DIGITS);
-    Some(Scientific { digits, zero_below })
+        .unwrap_or(SCIENTIFIC_MAX_DIGITS)
 }
 
 /// N4 (#689): "1.5×10⁶", "-2×10⁻⁷", trailing zeros trimmed, zero "0" (also what
@@ -1202,6 +1233,7 @@ impl TickFormat {
         let data = ticks_as_data(transform, range);
         // The numbers the labels will show, for the notation of the axis (#689).
         let mut shown: Vec<f64> = Vec::new();
+        let tiny_alone = matches!(transform.scale, AxisScale::Probability | AxisScale::Logit);
         let decimals = match transform.scale {
             AxisScale::Linear => {
                 shown = linear_key_points((range.0 * multiplier, range.1 * multiplier), labels);
@@ -1271,7 +1303,11 @@ impl TickFormat {
             range,
             hidden: Vec::new(),
             multiplier,
-            scientific: scientific_axis(&shown, SCIENTIFIC_DIGITS),
+            scientific: scientific_axis(&shown, SCIENTIFIC_DIGITS, tiny_alone),
+            tiny: tiny_alone
+                .then(|| tiny_scientific(&shown, SCIENTIFIC_DIGITS))
+                .flatten(),
+            tiny_alone,
             shown,
         }
     }
@@ -1328,7 +1364,11 @@ impl TickFormat {
     /// The significant digits of the scientific form (the per-axis setting,
     /// #689): the axis keeps more of them only to tell two ticks apart.
     pub fn with_scientific_digits(mut self, digits: usize) -> Self {
-        self.scientific = scientific_axis(&self.shown, digits);
+        self.scientific = scientific_axis(&self.shown, digits, self.tiny_alone);
+        self.tiny = self
+            .tiny_alone
+            .then(|| tiny_scientific(&self.shown, digits))
+            .flatten();
         self
     }
 
@@ -1394,7 +1434,12 @@ impl TickFormat {
                 }
                 match self.scientific {
                     Some(sci) => format_scientific(value, sci.digits, sci.zero_below),
-                    None => format_data_value(value, self.decimals),
+                    None => match self.tiny {
+                        Some(tiny) if value != 0.0 && value.abs() < SCIENTIFIC_BELOW => {
+                            format_scientific(value, tiny.digits, 0.0)
+                        }
+                        _ => format_data_value(value, self.decimals),
+                    },
                 }
             }
             // Probits are not data values: the factor is ignored (#676, card F5).
@@ -3056,15 +3101,15 @@ mod tests {
     #[test]
     fn fractions_near_one_stay_positional_on_a_probability_axis() {
         for scale in [AxisScale::Probability, AxisScale::Logit] {
-            let format = TickFormat::new(
-                scale,
-                (
-                    forward(scale, 1e-6).unwrap(),
-                    forward(scale, 0.999999).unwrap(),
-                ),
-                8,
-            );
-            assert_eq!(format.format(forward(scale, 0.999999).unwrap()), "0.999999");
+            let at = |p: f64| forward(scale, p).unwrap();
+            // The ticks run from 1e-6 to 0.999999: the tiny ones are written
+            // alone (the axis never switches), the others as they are.
+            let range = (at(1e-6), at(0.999999));
+            let labels = labels_of(scale, range, 14);
+            for wanted in ["0.5", "0.999999", "1×10⁻⁶"] {
+                assert!(labels.iter().any(|l| l == wanted), "{scale:?} {labels:?}");
+            }
+            assert!(labels.iter().any(|l| l == "1×10⁻⁵"), "{scale:?} {labels:?}");
         }
         assert_eq!(linear_labels((1234.567, 1234.568), 3, 1.0)[0], "1234.567");
     }
