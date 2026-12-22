@@ -41,6 +41,7 @@ use crate::field_state::{self, Bound, FieldIssue, Verdict};
 use crate::icons::{icon_button, Icon, IconRole};
 use crate::theme::{self, FieldWidth};
 
+use super::contents::{keeps_edit_on_scroll_bar_press, multiline_edit_in_scroll_area};
 use super::form::{form, Form};
 use super::tab_strip::{tab_strip, TabStripSide};
 
@@ -117,37 +118,20 @@ fn text_page(
     } else {
         state.script_settings_text(settings).unwrap_or_default()
     };
-    theme::page_scroll_area()
+    // The room of the scroll area before it is shown: the scroll bar lies at
+    // its right edge (see `keeps_edit_on_scroll_bar_press`).
+    let outer = ui.available_rect_before_wrap();
+    let scrolled = theme::page_scroll_area()
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            let response = ui.add(
+            let response = multiline_edit_in_scroll_area(
+                ui,
                 egui::TextEdit::multiline(&mut buffer)
                     .font(egui::TextStyle::Monospace)
                     .code_editor()
                     .desired_rows(16)
                     .desired_width(f32::INFINITY),
             );
-            if response.gained_focus() && !editing_here {
-                state.begin_settings_edit(settings);
-            }
-            if let Some(edit) = state
-                .settings_editing_mut()
-                .filter(|edit| edit.settings == settings)
-            {
-                edit.buffer = buffer;
-            }
-            if response.lost_focus() {
-                if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
-                    state.cancel_settings_edit();
-                } else if state
-                    .settings_editing()
-                    .is_some_and(|edit| edit.settings == settings)
-                {
-                    // Through the state, not an action: a blocking dialog that
-                    // took the focus empties the actions of the frame (#465).
-                    state.commit_settings_edit();
-                }
-            }
             if let Some(error) = error {
                 ui.add_space(theme::SPACE_ITEM);
                 ui.add(
@@ -159,7 +143,32 @@ fn text_page(
                 );
                 ui.add(egui::Label::new(theme::secondary_text(tr!("settings-text-kept"))).wrap());
             }
+            response
         });
+    let response = scrolled.inner.clone();
+    if response.gained_focus() && !editing_here {
+        state.begin_settings_edit(settings);
+    }
+    if let Some(edit) = state
+        .settings_editing_mut()
+        .filter(|edit| edit.settings == settings)
+    {
+        edit.buffer = buffer;
+    }
+    if response.lost_focus() {
+        if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+            state.cancel_settings_edit();
+        } else if keeps_edit_on_scroll_bar_press(ui, &scrolled, outer, response.id) {
+            // The press was on the scroll bar: the edit goes on.
+        } else if state
+            .settings_editing()
+            .is_some_and(|edit| edit.settings == settings)
+        {
+            // Through the state, not an action: a blocking dialog that
+            // took the focus empties the actions of the frame (#465).
+            state.commit_settings_edit();
+        }
+    }
 }
 
 // ---------------------------------------------------------------- Form tab
@@ -565,7 +574,7 @@ mod tests {
     use stokesforge_session::Session;
 
     use super::super::project_manager::tests::find_text_center;
-    use super::super::test_support::painted;
+    use super::super::test_support::{caret_row, painted};
 
     /// A project holding Script Settings "Cfg" with `text`.
     fn project_with(text: &str) -> (Session, AppState, NodeId) {
@@ -820,6 +829,221 @@ mod tests {
             painted(&after, "Line 1"),
             "its line is shown under the editor"
         );
+    }
+
+    /// A Script Settings window of 400 x 300 on its Text tab, for the scroll
+    /// bar tests.
+    struct Bench {
+        context: egui::Context,
+        state: RefCell<AppState>,
+        settings: NodeId,
+        offset: std::cell::Cell<f32>,
+        /// Right edge of the clip, when the window is wider than the area that
+        /// shows it (the real window of #675 was 546 px wide in a 517 px area).
+        clip_right: std::cell::Cell<Option<f32>>,
+        _session: Session,
+    }
+
+    const SMALL: egui::Vec2 = egui::vec2(400.0, 300.0);
+
+    impl Bench {
+        fn new(text: &str) -> Self {
+            let (session, state, settings) = project_with(text);
+            let bench = Self {
+                context: super::super::test_support::context(),
+                state: RefCell::new(state),
+                settings,
+                offset: std::cell::Cell::new(0.0),
+                clip_right: std::cell::Cell::new(None),
+                _session: session,
+            };
+            let first = bench.image(Vec::new());
+            let tab = find_text_center(&first.shapes, &tr!("settings-tab-text"));
+            bench.click(tab);
+            bench.image(Vec::new());
+            bench
+        }
+
+        fn image(&self, events: Vec<egui::Event>) -> egui::FullOutput {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, SMALL)),
+                events,
+                ..Default::default()
+            };
+            let mut output = self.context.run_ui(input, |ui| {
+                if let Some(right) = self.clip_right.get() {
+                    let mut clip = ui.clip_rect();
+                    clip.max.x = right;
+                    ui.set_clip_rect(clip);
+                }
+                settings_contents(ui, &mut self.state.borrow_mut(), self.settings);
+                let id = ui.make_persistent_id(egui::IdSalt::new("scroll_area"));
+                self.offset.set(
+                    egui::scroll_area::State::load(ui.ctx(), id)
+                        .map(|state| state.offset.y)
+                        .unwrap_or_default(),
+                );
+            });
+            output.textures_delta.clear();
+            output
+        }
+
+        fn click(&self, at: egui::Pos2) {
+            self.image(vec![egui::Event::PointerMoved(at), pointer(at, true)]);
+            self.image(vec![pointer(at, false)]);
+        }
+
+        fn type_text(&self, text: &str) {
+            self.image(vec![egui::Event::Text(text.to_owned())]);
+        }
+
+        fn buffer(&self) -> Option<String> {
+            self.state
+                .borrow()
+                .settings_editing()
+                .map(|edit| edit.buffer.clone())
+        }
+
+        fn stored(&self) -> Option<String> {
+            self.state.borrow().script_settings_text(self.settings)
+        }
+
+        fn offset(&self) -> f32 {
+            self.offset.get()
+        }
+
+        /// Click the bar (egui drops the focus of a field on a click that does
+        /// not hover it, not on a drag), then press it, drag it down and release.
+        fn drag_bar(&self) {
+            self.click(egui::pos2(SMALL.x - 3.0, 280.0));
+            let bar = egui::pos2(SMALL.x - 3.0, 90.0);
+            self.image(vec![egui::Event::PointerMoved(bar), pointer(bar, true)]);
+            let dragged = egui::pos2(SMALL.x - 3.0, 250.0);
+            self.image(vec![egui::Event::PointerMoved(dragged)]);
+            self.image(vec![pointer(dragged, false)]);
+            self.image(Vec::new());
+        }
+    }
+
+    fn long_text(last: &str) -> String {
+        let mut text: String = (0..200).map(|n| format!("k{n} = {n}\n")).collect();
+        text.push_str(last);
+        text
+    }
+
+    /// Pressing and dragging the scroll bar while typing keeps the edit open:
+    /// the text scrolls, the draft stays, nothing is committed, typing goes on.
+    #[test]
+    fn a_press_on_the_scroll_bar_keeps_the_text_edit_open() {
+        let text = long_text("k200 = 200\n");
+        let bench = Bench::new(&text);
+        bench.click(egui::pos2(100.0, 100.0));
+        bench.type_text("X");
+        let draft = bench.buffer().expect("editing");
+        bench.drag_bar();
+        assert!(bench.offset() > 0.0, "the bar scrolled the text");
+        assert_eq!(bench.buffer(), Some(draft.clone()), "the draft stays");
+        assert_eq!(bench.stored(), Some(text), "nothing committed");
+        bench.type_text("Y");
+        let typed = bench.buffer().expect("still editing");
+        assert!(typed.contains("XY"), "typing went on at the caret");
+        assert_eq!(typed.len(), draft.len() + 1);
+    }
+
+    /// A window wider than the area that shows it: egui draws the bar against
+    /// the clip, so a lone click on it must keep the edit too (the trial of
+    /// #675: the strip was computed against the window's own edge).
+    #[test]
+    fn a_click_on_the_bar_of_a_clipped_window_keeps_the_text_edit_open() {
+        let text = long_text("k200 = 200\n");
+        let bench = Bench::new(&text);
+        bench.clip_right.set(Some(SMALL.x - 30.0));
+        bench.image(Vec::new());
+        bench.click(egui::pos2(100.0, 100.0));
+        bench.type_text("X");
+        let draft = bench.buffer().expect("editing");
+        let bar = egui::pos2(SMALL.x - 30.0 - 4.0, 280.0);
+        bench.click(bar);
+        bench.image(Vec::new());
+        assert_eq!(bench.buffer(), Some(draft), "the edit stays open");
+        assert_eq!(bench.stored(), Some(text), "nothing committed");
+    }
+
+    /// Typing with the caret out of view scrolls the least: a caret above the
+    /// view ends on its top edge (asked at the trial of #675). Typed keys come
+    /// a frame apart, as at a keyboard.
+    #[test]
+    fn typing_with_the_caret_above_scrolls_it_to_the_top_edge() {
+        let bench = Bench::new(&long_text("k200 = 200\n"));
+        let first = bench.image(Vec::new());
+        let (first_top, first_bottom) = caret_row_of(&first, "k0 = 0");
+        // Line 10, well inside the first screenful, then scrolled away.
+        let row = first_bottom - first_top;
+        bench.click(egui::pos2(150.0, first_top + 10.5 * row));
+        bench.drag_bar();
+        assert!(bench.offset() > 100.0, "the text was scrolled away");
+        for _ in 0..4 {
+            bench.type_text("Z");
+            bench.image(Vec::new());
+        }
+        for _ in 0..40 {
+            bench.image(Vec::new());
+        }
+        let settled = bench.image(Vec::new());
+        let (row_top, _) = caret_row(&settled, 'Z');
+        assert!(
+            (row_top - first_top).abs() <= 4.0,
+            "the caret row is on the top edge (egui keeps its item spacing): {row_top} (edge {first_top})"
+        );
+    }
+
+    /// The top and bottom of the painted row of `needle`.
+    fn caret_row_of(output: &egui::FullOutput, needle: &str) -> (f32, f32) {
+        output
+            .shapes
+            .iter()
+            .find_map(|painted| match &painted.shape {
+                egui::Shape::Text(shape) if shape.galley.job.text.contains(needle) => Some((
+                    shape.pos.y,
+                    shape.pos.y + shape.galley.rows[0].rect().height(),
+                )),
+                _ => None,
+            })
+            .expect("the text is painted")
+    }
+
+    /// Same with a malformed text (its error labels sit in the scroll area):
+    /// the bar keeps the edit, then Escape abandons it.
+    #[test]
+    fn the_bar_keeps_a_malformed_text_edit_and_escape_abandons_it() {
+        let text = long_text("b = = 2\n");
+        let bench = Bench::new(&text);
+        bench.click(egui::pos2(100.0, 100.0));
+        bench.type_text("X");
+        let draft = bench.buffer().expect("editing");
+        bench.drag_bar();
+        assert!(bench.offset() > 0.0, "the bar scrolled the text");
+        assert_eq!(bench.buffer(), Some(draft), "the edit stays open");
+        assert_eq!(bench.stored(), Some(text.clone()));
+        bench.image(vec![key(egui::Key::Escape, egui::Modifiers::NONE)]);
+        bench.image(Vec::new());
+        assert_eq!(bench.buffer(), None, "Escape abandoned the edit");
+        assert_eq!(bench.stored(), Some(text), "the stored text is unchanged");
+    }
+
+    /// After a bar press, a click elsewhere still commits.
+    #[test]
+    fn a_click_elsewhere_after_a_bar_press_still_commits_the_text() {
+        let bench = Bench::new(&long_text("k200 = 200\n"));
+        bench.click(egui::pos2(100.0, 100.0));
+        bench.type_text("X");
+        bench.drag_bar();
+        assert!(bench.buffer().is_some(), "the edit is open");
+        // The blank part of the tab strip.
+        bench.click(egui::pos2(300.0, 12.0));
+        bench.image(Vec::new());
+        assert_eq!(bench.buffer(), None, "the edit is closed");
+        assert!(bench.stored().is_some_and(|text| text.contains('X')));
     }
 
     fn bounded(min: Option<f64>, max: Option<f64>) -> Hint {

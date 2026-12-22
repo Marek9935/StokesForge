@@ -725,3 +725,27 @@ pub(super) fn script_python() -> bool {
     });
     true
 }
+
+/// The painted row holding the char `typed` (a marker the test typed at the
+/// caret), as (top, bottom) on the screen: where the caret is, to tell whether
+/// a scroll area brought it into view with the smallest scroll (#675).
+pub(super) fn caret_row(output: &egui::FullOutput, typed: char) -> (f32, f32) {
+    output
+        .shapes
+        .iter()
+        .find_map(|painted| match &painted.shape {
+            egui::Shape::Text(shape) if shape.galley.job.text.contains(typed) => {
+                shape.galley.rows.iter().find_map(|row| {
+                    let text: String = row.glyphs.iter().map(|glyph| glyph.chr).collect();
+                    text.contains(typed).then(|| {
+                        (
+                            shape.pos.y + row.rect().min.y,
+                            shape.pos.y + row.rect().max.y,
+                        )
+                    })
+                })
+            }
+            _ => None,
+        })
+        .expect("the typed row is painted")
+}

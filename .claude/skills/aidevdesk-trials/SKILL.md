@@ -69,6 +69,10 @@ aidevdesk item set <item> --state merge --what "waiting for the merge click"
 # end your turn: the user clicks, the hub merges and wakes you with the result
 ```
 
+- "queued: waiting for #N's merge" (or "its branch carries #N's commits": your branch is stacked on #N's): another
+  item's merge into the same target comes first; nothing is stored. End your turn; on "your turn", bring the target
+  into your branch, test, `merge prepare` again.
+- Going back to work after `merge prepare`: `aidevdesk merge withdraw <item>` frees the target for the others.
 - A commit on the branch after `merge prepare` voids it ("the branch moved"): `merge prepare` again.
 - Delivered: finish the item (`aidevdesk git finish <item>` in the default flow) and report.
 - Failed: read the log path given, fix, test, `merge prepare` again.

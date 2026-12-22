@@ -180,12 +180,17 @@ its saved windows (#513). Each new window is offset in a cascade.
 text sits in a vertical `theme::page_scroll_area()` that fills the rest of the
 window and follows its resizing. Long lines wrap at the window width, so there is
 no horizontal bar, and a short note shows no bar. A click in the blank area under
-the text puts the caret at the end; the wheel scrolls without starting an edit; typing brings a caret scrolled out of
-view back into it (egui scrolls to the caret on every change); the
-offset is not kept at reopen. A press or drag on the scroll bar while typing
+the text puts the caret at the end; the wheel scrolls without starting an edit; typing (or moving the caret) brings a caret scrolled out of
+view back into it with the smallest scroll: below the view it ends on the bottom
+edge, above on the top edge, visible it changes nothing. egui follows the caret
+with `scroll_to_rect`, whose glide re-aims from a half-way offset when a second key
+comes during it (overshoot, seen in the real application), so the edit is added by
+`multiline_edit_in_scroll_area` (`app/contents.rs`), which turns the animation off;
+the offset is not kept at reopen. A press or drag on the scroll bar while typing
 keeps the edit open (`keeps_edit_on_scroll_bar_press`, `app/contents.rs`: egui
 drops the focus on any click that does not hover the field, so the helper gives
-it back; nothing is committed). Escape still abandons and a click elsewhere still
+it back; nothing is committed). Script Settings' Text tab is the second user of this
+behaviour (#675). Escape still abandons and a click elsewhere still
 commits.
 
 **Extension panels (#617).** The panel of an open extension is not a `Tab` (every
@@ -212,7 +217,7 @@ graph applies a release in its own pass and wakes the root. The slider is
 `slider_field.rs`, the only `egui::Slider` of the application, always beside its
 `number_field` (exception to S-N12).
 
-**Script Settings (#548).** The twin of the note (except that a click on its scroll bar commits the edit, while the note's keeps it open; #675 gives it the same helper), for the TOML a script reads
+**Script Settings (#548).** The twin of the note (a press on its scroll bar while typing keeps the edit open, and typing brings the caret back into view with the smallest scroll, through the same helpers; #675), for the TOML a script reads
 (`app/settings_contents.rs`, opened with a double-click or Enter in the Project
 Manager, or created by File ▸ New ▸ Script Settings and File ▸ Import ▸ Script
 Settings…, which open it). Two tabs on top (`tab_strip`, `TabStripSide::Top`):
