@@ -4,6 +4,7 @@ version = "1.2.0"
 edition.workspace = true
 license.workspace = true
 description = "Headless binary: imports files and runs Python scripts in a session without an interface."
+autotests = false
 
 [lints]
 workspace = true
@@ -20,3 +21,18 @@ stokesforge-persistence = { path = "../stokesforge-persistence" }
 [dev-dependencies]
 stokesforge-analysis = { path = "../stokesforge-analysis" }
 tempfile = "3"
+
+# One test binary per crate (#683); see tests/it.rs. Standalone binaries keep their own process.
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+# Own process: sets process environment variables.
+[[test]]
+name = "import"
+path = "tests/import.rs"
+
+# Own process: sets process environment variables.
+[[test]]
+name = "no_builtin_recipes"
+path = "tests/no_builtin_recipes.rs"

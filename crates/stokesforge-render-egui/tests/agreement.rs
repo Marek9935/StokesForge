@@ -848,6 +848,33 @@ fn witness_each_r5_feature_changes_the_figure() {
     }
 }
 
+// -- #684: points an axis scale hides --
+
+/// #684 (invariant 5): the screen and the SVG count the same hidden points,
+/// per panel and in total, and the count is not zero (witness: a counter that
+/// stays at 0 would agree with itself).
+#[test]
+fn the_two_backends_count_the_same_hidden_points() {
+    let mut project = Project::new("Hidden").expect("project");
+    let root = project.root();
+    let book = project.add_empty_workbook(root, None).expect("workbook");
+    let sheet = project.add_worksheet(book, None).expect("worksheet");
+    let x = project
+        .add_column(sheet, None, Some("x"), numeric(&[-1.0, 0.0, 1.0, 10.0]))
+        .expect("x");
+    let y = project
+        .add_column(sheet, None, Some("y"), numeric(&[1.0, 2.0, 3.0, 4.0]))
+        .expect("y");
+    let mut panel = PanelSpec::at(0, 0);
+    panel.series.push(SeriesSpec::new_xy(x, y));
+    panel.bottom.scale = AxisScale::Log;
+    let spec = PlotSpec::empty("Hidden").with_panels(panel);
+
+    let (_, drawn) = agree(project.tree(), &spec, SIZE, "two points off a log axis");
+    assert_eq!(drawn.hidden_points, 2);
+    assert_eq!(drawn.panels[0].hidden_points.bottom, 2);
+}
+
 // -- R5.5: decimation --
 
 #[test]

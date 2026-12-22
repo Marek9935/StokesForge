@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 publish = false
 description = "Windows COM server for the StokesForge graph embedded in Word and PowerPoint: starts the application on the object's data and puts its updates back into the document (#579)."
+autotests = false
 
 [lints]
 workspace = true
@@ -43,3 +44,8 @@ windows = { version = "=0.62.2", features = [
 [dev-dependencies]
 stokesforge-persistence = { path = "../stokesforge-persistence" }
 tempfile = "3.27.0"
+
+# One test binary per crate (#683); see tests/it.rs. Standalone binaries keep their own process.
+[[test]]
+name = "it"
+path = "tests/it.rs"

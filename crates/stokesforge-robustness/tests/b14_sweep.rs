@@ -20,8 +20,7 @@
 //! This sweep found A7 and A8 without being told where to look; it stays here
 //! as a safety net, not only as proof.
 
-mod common;
-
+use crate::common;
 use std::collections::HashMap;
 
 use proptest::prelude::*;

@@ -4,6 +4,7 @@ version = "1.2.0"
 edition.workspace = true
 license.workspace = true
 description = "Runs a StokesForge extension as a separate process: framed protocol over its stdin/stdout, mailbox, status, and the session client that applies its results."
+autotests = false
 
 [lints]
 workspace = true
@@ -32,3 +33,28 @@ stokesforge-arch-guard = { path = "../stokesforge-arch-guard" }
 stokesforge-commands = { path = "../stokesforge-commands" }
 stokesforge-core = { path = "../stokesforge-core" }
 tempfile = "3"
+
+# One test binary per crate (#683); see tests/it.rs. Standalone binaries keep their own process.
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+# Own process: sets process environment variables.
+[[test]]
+name = "python_path"
+path = "tests/python_path.rs"
+
+# Own process: sets process environment variables.
+[[test]]
+name = "uv_environment"
+path = "tests/uv_environment.rs"
+
+# Own process: sets process environment variables.
+[[test]]
+name = "uv_offline"
+path = "tests/uv_offline.rs"
+
+# Own process: re-executes itself on one test by name (--exact helper_host_that_spins_in_c).
+[[test]]
+name = "python_lifetime"
+path = "tests/python_lifetime.rs"

@@ -1,7 +1,6 @@
 //! Freezing the `pyst` API (#331, batch 1): English parameters, `redo`, `save` /
 //! `save_as`, `export_graph` and `analysis.readiness`.
-mod common;
-
+use crate::common;
 use std::sync::Arc;
 
 use stokesforge_core::{Column, NodeId, Project};

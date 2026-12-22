@@ -319,7 +319,7 @@ exist), and #472 removed it: no `AppHost`, no host rule, no veil.
 
 PowerPoint asks `CF_METAFILEPICT` (Word reads only the EMF), and takes it for the picture it stores in the file: while that request failed, a PowerPoint document kept its old picture and size after an update (third Windows trial). The EMF draws with paths, which a classic metafile cannot record: played into a metafile DC they fail and the result is empty (Windows 11; Wine hides it). So the classic metafile is converted by `GetWinMetaFileBits` (`wmf::classic_metafile`), from a copy of the EMF reframed by 96 dpi over the resolution of the reference DC (`HORZRES / HORZSIZE`), so that its window extent comes out as the object's extent in 96-dpi units (`picture::window_ext_96`, then set exactly), because PowerPoint takes those units for 96-dpi pixels whatever the screen declares (a screen declaring 92.5 dpi once cost 3.2 % of the width). `tests/wmf.rs` checks it on a path-drawn EMF (window extent, drawing filling it to the edges). With the `OleLog` log on, every `GetData` of cf=14 and cf=3 writes the EMF frame, bounds, device and millimetre fields, and cf=3 also the window extent read back from the bits and `xExt`/`yExt`; `SetHostNames` writes the container application name, never the document name.
 
-## Ctrl+Z, Ctrl+Y, Ctrl+S in a detached window (#459)## Ctrl+Z, Ctrl+Y, Ctrl+S in a detached window (#459)
+## Ctrl+Z, Ctrl+Y, Ctrl+S in a detached window (#459)
 
 The detached graph, the detached workbook and the three detached panels read
 exactly three keys, Ctrl+Z, Ctrl+Y (with Ctrl+Shift+Z) and Ctrl+S, through

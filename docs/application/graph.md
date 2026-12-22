@@ -418,7 +418,7 @@ an error, like the text of egui-winit.
 
 Verified: the composition and order of the three formats, the gesture (selection,
 focus, active tab, event consumed) and the menu entry by tests;
-X11 against a real server (`cargo test -p stokesforge-clipboard --test x11 --
+X11 against a real server (`cargo test -p stokesforge-clipboard --test it x11:: --
 --ignored`, XWayland is enough). **Not run by the CI or here**: real Wayland,
 Windows and macOS (the last two only compile,
 `cargo check -p stokesforge-clipboard --target x86_64-pc-windows-gnu` and

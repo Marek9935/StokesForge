@@ -581,3 +581,35 @@ fn the_base_tick_rule_keeps_rescaling_with_the_plot_area() {
     });
     assert_ne!(export(&small, &project), legacy);
 }
+
+/// #684: `hidden_points` counts even when every axis has a frozen range
+/// (`freeze_auto_ranges` returns early then). Witness: calling it through the
+/// freeze path, which would give nothing here.
+#[test]
+fn hidden_points_counts_with_every_range_frozen() {
+    use stokesforge_plot::AxisScale;
+    let mut project = Project::new("Hidden").expect("project");
+    let spec = spec_edited(&mut project, None, &[0.0], |panel| {
+        panel.series.truncate(1);
+        panel.bottom.scale = AxisScale::Log;
+        panel.bottom.auto_range = false;
+        panel.bottom.range_min = Some(0.5);
+        panel.bottom.range_max = Some(3.0);
+        panel.left.auto_range = false;
+        panel.left.range_min = Some(0.0);
+        panel.left.range_max = Some(3.0);
+        panel.legend.visible = false;
+    });
+    let counts = stokesforge_render_svg::hidden_points(
+        project.tree(),
+        &spec,
+        AutoMargins::default(),
+        &TextMeasurer::default(),
+        &FontChoice::default(),
+    )
+    .expect("count");
+    // X = 0, 1, 2: the 0 is out of a logarithm's domain.
+    assert_eq!(counts.total, 1);
+    assert_eq!(counts.panels.len(), 1);
+    assert_eq!(counts.panels[0].bottom, 1);
+}

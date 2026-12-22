@@ -179,6 +179,40 @@ pub fn fix_legacy_frames(
     Ok(true)
 }
 
+/// The points the axis scales hide in a figure (#684): every finite value a
+/// logarithmic, reciprocal or probability axis cannot place.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct HiddenPointCounts {
+    /// Points hidden, all panels together, each counted once.
+    pub total: usize,
+    /// The count of each drawn panel, per axis, in the order of
+    /// [`stokesforge_render::DrawnPlot::panels`].
+    pub panels: Vec<stokesforge_render::HiddenPoints>,
+}
+
+/// Counts the points the axis scales hide in `spec`, whatever its ranges:
+/// unlike [`freeze_auto_ranges`], it always draws (geometry only), so an axis
+/// with a frozen range is counted too. Reads the figure the way the drawing
+/// does, texts bound first; `spec` is not changed. The one entry point for the
+/// application, `pyst` and the command line.
+pub fn hidden_points(
+    tree: &Tree,
+    spec: &PlotSpec,
+    margins: stokesforge_render::AutoMargins,
+    measurer: &TextMeasurer,
+    choice: &stokesforge_render::FontChoice,
+) -> Result<HiddenPointCounts, SvgError> {
+    let texts = FigureTexts::default().with_margins(margins);
+    let bound = bind_spec(tree, spec, &texts);
+    let size = figure_size(&bound, measurer, choice);
+    let plot = resolve_spec(tree, &bound);
+    let drawn = draw_geometry(&plot, size, measurer, choice, &texts)?;
+    Ok(HiddenPointCounts {
+        total: drawn.hidden_points,
+        panels: drawn.panels.iter().map(|p| p.hidden_points).collect(),
+    })
+}
+
 /// Freezes the automatic axis ranges of `spec` (#529): draws it once, with the
 /// export's own measurement and the user's `margins`, and writes the ranges
 /// drawn into every axis still on Auto (From/To in data space, in the order of the

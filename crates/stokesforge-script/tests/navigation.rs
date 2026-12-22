@@ -2,8 +2,7 @@
 //! The same snapshots and handles serve a console and a session without an
 //! interface; no test depends on an active sheet or a window.
 
-mod common;
-
+use crate::common;
 use stokesforge_commands::Command;
 use stokesforge_core::{
     Column, ColumnFormula, ColumnMeta, ColumnRole, ColumnType, FormulaPart, MixedCell, NodeId,

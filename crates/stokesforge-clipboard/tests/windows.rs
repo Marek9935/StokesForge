@@ -5,7 +5,7 @@
 //! interactive desktop, absent from a service runner. Run by hand:
 //!
 //! ```sh
-//! cargo test -p stokesforge-clipboard --test windows -- --ignored
+//! cargo test -p stokesforge-clipboard --test it -- windows:: --ignored
 //! ```
 #![cfg(windows)]
 

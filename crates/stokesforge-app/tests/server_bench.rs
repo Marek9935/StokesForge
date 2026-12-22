@@ -3,7 +3,7 @@
 //!
 //! Manual, `#[ignore]`d. Run it in release (the debug build is far slower than
 //! what a user has):
-//! `cargo test --release -p stokesforge-app --test server_bench -- --ignored --nocapture --test-threads=1`
+//! `cargo test --release -p stokesforge-app --test it -- server_bench:: --ignored --nocapture --test-threads=1`
 //! (`SERVER_BENCH_RUNS=3` runs per test by default). Each test prints
 //! `server-bench: M<n> … PASS|FAIL` lines. Same environment as
 //! `wayland_covered_root.rs`: `mutter` and `dbus-run-session`, GL backend,
@@ -28,9 +28,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-#[path = "support/compositor.rs"]
-mod compositor;
-use compositor::Compositor;
+use crate::compositor::Compositor;
 
 /// One sample of `server_stats.rs`.
 #[derive(Clone, Debug)]

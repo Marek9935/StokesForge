@@ -1096,6 +1096,11 @@ plot-axes-scale-probit = Probit
     .hint = Same positions as Probability, labelled in probits (5 + the normal quantile: 3, 4, 5, 6, 7). Data as fractions between 0 and 1, excluded
 plot-axes-scale-logit = Logit
     .hint = ln(x / (1 - x)): data as fractions between 0 and 1, excluded
+plot-axes-hidden-points-note =
+    { $count ->
+        [one] 1 of { $of } points is outside this scale: hidden
+       *[other] { $count } of { $of } points are outside this scale: hidden
+    }
 plot-axes-scale-offset = Offset
     .hint = Added to x before taking 1/x: 273.15 turns °C into K
 plot-axes-from = From
@@ -2671,6 +2676,16 @@ status-axes-widened =
     { $count ->
         [one] Widened the { $axes } axis to show the new series. Ctrl+Z undoes the new range
        *[other] Widened the { $axes } axes to show the new series. Ctrl+Z undoes the new ranges
+    }
+status-points-hidden =
+    { $count ->
+        [one] 1 point is hidden: outside the range of the { $scale } scale ({ $axis } axis)
+       *[other] { $count } points are hidden: outside the range of the { $scale } scale ({ $axis } axis)
+    }
+status-points-hidden-axes =
+    { $count ->
+        [one] 1 point is hidden: outside the range of the scales of the { $axes } axes
+       *[other] { $count } points are hidden: outside the range of the scales of the { $axes } axes
     }
 widen-axis-x = X
 widen-axis-y = Y

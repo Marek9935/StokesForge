@@ -4,7 +4,7 @@
 //! version 1. They live in documents for years: they must always read back.
 //!
 //! Regenerate (explicit gesture, additive format changes only):
-//! `STOKESFORGE_REGENERATE_WITNESSES=1 cargo test -p stokesforge-persistence --test graph_payload regenerate -- --ignored`
+//! `STOKESFORGE_REGENERATE_WITNESSES=1 cargo test -p stokesforge-persistence --test it -- graph_payload::regenerate --ignored`
 
 use std::path::PathBuf;
 

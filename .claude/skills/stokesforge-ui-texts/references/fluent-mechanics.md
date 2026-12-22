@@ -10,7 +10,7 @@ Read from `stokesforge-ui-texts` when writing a key. Overview and the *why*: `do
 - A number that changes the sentence is a Fluent selector in the `.ftl` (`{ $count -> [one] … *[other] … }`), never an `if` in Rust nor two keys.
 - French (`fr/stokesforge_app.ftl`): infinitive for instructions, only the first letter capitalised, non-breaking space (U+00A0) before « : », « ? » and inside « », same arguments as `en`, French CLDR plural (singular for 0 and 1). A key removed from `en` is removed from `fr`.
 - **History labels** (#46): one `history-*` key per `HistoryLabel` variant (and per form), wired in `stokesforge-app-state/src/history_text.rs`; Title Case, verb first; a user name between “ ”; a column is « Column A ». `stokesforge-app-state/tests/history_text.rs` checks the `en` catalogue and the `Display` of `stokesforge-commands` agree.
-- Status bar messages (`AppState::notice` / `warn` / `fail`): `status-*` for information or warning, `error-*` for a failure. Choose the level by S-R18: red (`fail`) = not done; orange (`warn`) = done but not as asked, or needs your eyes; plain (`notice`) = done as asked.
+- Status bar messages (`AppState::notice` / `warn` / `fail`): `status-*` for information or warning, `error-*` for a failure; the level (S-R18) is chosen by `.claude/rules/errors.md` § Errors: raw English below, catalog sentence in the application.
 
 ## What the compiler checks, and what it does not
 
@@ -26,6 +26,6 @@ Built on the fly from `en` (`stokesforge-app-state/src/i18n/pseudo.rs`): accente
 
 ## Guards
 
-- `no_hardcoded_label` (`crates/stokesforge-app/tests/labels.rs`) reads every `src/` of both crates and refuses a text literal in label-like calls (`label`, `button`, `checkbox`, `on_hover_text`, `heading`, `hint_text`, `set_title`, the visible name of `add_filter`, the free functions of the common look…). **Absolute, no exemption** (#48). It does not see a `&str` passed through a variable nor a `modal_dialog_with` title: the `en-XA` capture covers those. `ZONE_43` forbids any text literal in the graph properties functions.
+- `no_hardcoded_label` (`crates/stokesforge-app/tests/labels.rs`) refuses a text literal in a label-like call, with **no exemption** (#48). It does not see a `&str` passed through a variable nor a `modal_dialog_with` title: the `en-XA` capture covers those. `ZONE_43` forbids any text literal in the graph properties functions.
 - `no_catalog_key_is_dead`: an `en` key used by no source fails.
-- `i18n.rs` tests: `every_french_key_exists_in_english_with_the_same_arguments` (blocking), its witness `completeness_detects_an_unknown_key_and_a_different_argument`, `the_pseudo_locale_frames_and_lengthens_every_message`, `a_corrupted_preference_starts_in_english`. `labels.rs` also holds the guard's witness `the_guard_sees_a_literal_in_every_call_form` and `translation_dependencies_stay_in_stokesforge_app`.
+- `every_french_key_exists_in_english_with_the_same_arguments` (`i18n.rs`, blocking): `fr` and `en` agree on keys and arguments.

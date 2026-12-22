@@ -8,7 +8,7 @@
 //! say nothing about the real cost of the architecture. Run it with:
 //!
 //! ```text
-//! cargo test -p stokesforge-app-state --release --test perf_write_under_snapshot -- --ignored --nocapture
+//! cargo test -p stokesforge-app-state --release --test it -- perf_write_under_snapshot:: --ignored --nocapture
 //! ```
 //!
 //! The test is marked `#[ignore]`: it allocates an 8 MB column and takes

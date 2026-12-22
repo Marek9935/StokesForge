@@ -193,7 +193,7 @@ touched (`<crate>` and `<file>` are to be replaced):
 
 ```sh
 cargo test -p <crate>
-cargo test -p <crate> --test <file>
+cargo test -p <crate> --test it <file>::
 ```
 
 Before delivering a Rust change, repeat the CI checks:

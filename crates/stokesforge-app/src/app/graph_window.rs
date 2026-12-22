@@ -613,6 +613,9 @@ pub(super) struct PanelBounds {
     pub bottom: Option<(f64, f64)>,
     pub left: Option<(f64, f64)>,
     pub right: Option<(f64, f64)>,
+    /// The points each axis scale hides because they are outside its domain
+    /// (#684): the note under the Type row of the properties window.
+    pub hidden: stokesforge_render::HiddenPoints,
 }
 
 fn axis_bounds_id(graph: NodeId) -> egui::Id {
@@ -637,6 +640,7 @@ fn publish_axis_bounds(ctx: &egui::Context, view: &GraphView, graph: NodeId) {
             bottom: Some(ascending(panel.x_range)),
             left: Some(ascending(panel.y_range)),
             right: panel.y2_range.map(ascending),
+            hidden: panel.hidden_points,
         })
         .collect();
     ctx.data_mut(|data| data.insert_temp(axis_bounds_id(graph), bounds));
