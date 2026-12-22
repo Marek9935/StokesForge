@@ -26,7 +26,7 @@ Open issues that touch one mechanism (example: #503, #504 and #505, decided sepa
 
 ## Feedback checklist for gesture work
 
-Answer each point in the pre-trial sheet:
+Put each point in the pre-trial tester's checks:
 
 - a preview is shown while dragging;
 - a blocked case says why (`docs/ui-principles.md`, principle 4);

@@ -86,7 +86,16 @@ pub fn auto_frame(
     data: Option<(f64, f64)>,
     baseline: Option<f64>,
 ) -> (f64, f64) {
-    let scale = scale.into().scale;
+    let transform = scale.into();
+    let scale = transform.scale;
+    // With nothing, or a single value, in its domain, a fraction or reciprocal
+    // axis takes its usual range around it instead of a fraction of nothing
+    // (#684).
+    if data.is_none_or(|(min, max)| min == max) {
+        if let Some(framed) = sparse_frame(transform, data.map(|(min, _)| min)) {
+            return framed;
+        }
+    }
     let Some((mut min, mut max)) = data else {
         return (0.0, 1.0);
     };
@@ -113,6 +122,68 @@ pub fn auto_frame(
         in_domain(scale, (min, max), framed)
     } else {
         (min, max)
+    }
+}
+
+/// The usual range of a scale that has almost no data to frame (#684), in the
+/// transformed space; `value` is the transformed single value, `None` for no
+/// data at all.
+///
+/// - Probability, Probit, Logit: 1 % to 99 % (0.01 to 0.99), widened to hold a
+///   value in the tails.
+/// - Reciprocal, Offset Reciprocal: half to double the value, on its side of
+///   the pole; with no data, 1 to 10 (`x + offset` for the offset form).
+///
+/// `None` for the other scales: the logarithmic ones already snap to the whole
+/// power holding the value (1 to the base with none), the linear ones keep
+/// their margins.
+fn sparse_frame(
+    transform: stokesforge_plot::AxisTransform,
+    value: Option<f64>,
+) -> Option<(f64, f64)> {
+    use crate::scale::{forward, inverse};
+    use stokesforge_plot::AxisScale;
+    let scale = transform.scale;
+    match scale {
+        AxisScale::Probability | AxisScale::Probit | AxisScale::Logit => {
+            let (mut low, mut high) = (0.01, 0.99);
+            if let Some(p) = value
+                .map(|t| inverse(transform, t))
+                .filter(|p| p.is_finite())
+            {
+                low = f64::min(low, p / 2.0);
+                high = f64::max(high, p + (1.0 - p) / 2.0);
+            }
+            let (low, high) = (forward(transform, low)?, forward(transform, high)?);
+            Some(crate::scale::confine(
+                scale,
+                (low, high),
+                (low, high),
+                false,
+            ))
+        }
+        AxisScale::Reciprocal | AxisScale::OffsetReciprocal => {
+            let offset = if scale == AxisScale::OffsetReciprocal {
+                transform.offset
+            } else {
+                0.0
+            };
+            let u = match value {
+                Some(t) => -1.0 / t,
+                None => 1.0,
+            };
+            let (a, b) = if value.is_some() {
+                (u / 2.0, u * 2.0)
+            } else {
+                (1.0, 10.0)
+            };
+            let (a, b) = (
+                forward(transform, a - offset)?,
+                forward(transform, b - offset)?,
+            );
+            Some((a.min(b), a.max(b)))
+        }
+        _ => None,
     }
 }
 
@@ -203,5 +274,91 @@ mod tests {
     fn extreme_data_never_gives_a_non_finite_bound() {
         let (low, high) = frame(AxisRole::Vertical, false, (-f64::MAX, f64::MAX));
         assert!(low.is_finite() && high.is_finite());
+    }
+
+    /// #684: one value (or none) in a fraction scale's domain frames the usual
+    /// 1 %..99 % range, in data values. Witness: the former 5 % pad around the
+    /// transformed value.
+    #[test]
+    fn a_fraction_axis_with_one_or_no_value_frames_one_to_ninety_nine_percent() {
+        use crate::scale::{forward, inverse};
+        use stokesforge_plot::AxisScale::{Logit, Probability, Probit};
+        for scale in [Probability, Probit, Logit] {
+            for data in [None, Some(forward(scale, 0.5).unwrap())] {
+                let data = data.map(|t| (t, t));
+                let (low, high) = auto_frame(
+                    scale,
+                    AxisRole::Horizontal,
+                    AutoMargins::default(),
+                    false,
+                    data,
+                    None,
+                );
+                assert!((inverse(scale, low) - 0.01).abs() < 1e-9, "{scale:?} {low}");
+                assert!(
+                    (inverse(scale, high) - 0.99).abs() < 1e-9,
+                    "{scale:?} {high}"
+                );
+            }
+        }
+    }
+
+    /// #684: a logarithmic axis with one value frames the power holding it,
+    /// with none 1 to the base. Witness: a margin around the value.
+    #[test]
+    fn a_log_axis_with_one_or_no_value_frames_the_power_holding_it() {
+        use crate::scale::inverse;
+        let frame = |scale, data| {
+            let (low, high) = auto_frame(
+                scale,
+                AxisRole::Horizontal,
+                AutoMargins::default(),
+                false,
+                data,
+                None,
+            );
+            (inverse(scale, low), inverse(scale, high))
+        };
+        let t = 300f64.log10();
+        let (low, high) = frame(Log, Some((t, t)));
+        assert!((low - 100.0).abs() < 1e-6 && (high - 1000.0).abs() < 1e-6);
+        let (low, high) = frame(Log, None);
+        assert!((low - 1.0).abs() < 1e-9 && (high - 10.0).abs() < 1e-9);
+        let (low, high) = frame(stokesforge_plot::AxisScale::Log2, None);
+        assert!((low - 1.0).abs() < 1e-9 && (high - 2.0).abs() < 1e-9);
+        let t = 5f64.ln();
+        let (low, high) = frame(stokesforge_plot::AxisScale::Ln, Some((t, t)));
+        assert!(low <= 5.0 && 5.0 <= high, "{low}..{high}");
+    }
+
+    /// #684: a reciprocal axis with one value frames half to double it, with
+    /// none 1 to 10. Witness: the former 5 % pad.
+    #[test]
+    fn a_reciprocal_axis_with_one_or_no_value_frames_half_to_double() {
+        use crate::scale::{forward, inverse};
+        use stokesforge_plot::AxisScale::Reciprocal;
+        let frame = |data| {
+            let (a, b) = auto_frame(
+                Reciprocal,
+                AxisRole::Horizontal,
+                AutoMargins::default(),
+                false,
+                data,
+                None,
+            );
+            let (a, b) = (inverse(Reciprocal, a), inverse(Reciprocal, b));
+            (a.min(b), a.max(b))
+        };
+        let t = forward(Reciprocal, 4.0).unwrap();
+        let (low, high) = frame(Some((t, t)));
+        assert!(
+            (low - 2.0).abs() < 1e-9 && (high - 8.0).abs() < 1e-9,
+            "{low}..{high}"
+        );
+        let (low, high) = frame(None);
+        assert!(
+            (low - 1.0).abs() < 1e-9 && (high - 10.0).abs() < 1e-9,
+            "{low}..{high}"
+        );
     }
 }

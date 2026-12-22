@@ -73,6 +73,28 @@ pub fn freeze_ranges(
         .unwrap_or(false)
 }
 
+/// The points the axis scales of `spec` hide (#684), measured like the
+/// exports. `None` when no axis has a scale with a domain (nothing can be
+/// hidden, no drawing is made) or the figure cannot be drawn.
+pub fn hidden_points(
+    tree: &Tree,
+    spec: &PlotSpec,
+    margins: stokesforge_render_svg::AutoMargins,
+) -> Option<stokesforge_render_svg::HiddenPointCounts> {
+    use stokesforge_plot::AxisScale;
+    let has_domain = |scale: AxisScale| scale != AxisScale::Linear;
+    if !spec.panels.iter().any(|panel| {
+        [&panel.bottom, &panel.left, &panel.right, &panel.top]
+            .iter()
+            .any(|axis| has_domain(axis.scale))
+    }) {
+        return None;
+    }
+    let measurer = stokesforge_render_svg::SvgTextMeasurer::default();
+    let choice = stokesforge_render_svg::FontChoice::default();
+    stokesforge_render_svg::hidden_points(tree, spec, margins, &measurer, &choice).ok()
+}
+
 /// Writes the base of `spec` (#634) if it has none: see
 /// [`PlotSpec::fix_base`]. Data-independent, so it also runs during a
 /// recalculation. Returns `true` if it wrote.
