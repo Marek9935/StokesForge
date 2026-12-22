@@ -2275,27 +2275,23 @@ fn label_factor_rows(form: &mut Form<'_>, axis: &mut AxisSpec, scale_enabled: bo
                 &mut axis.tick_label_factor,
                 &quantities::TICK_LABEL_FACTOR,
             );
-            response
-                .response
-                .on_hover_text(tr!("plot-axes-label-factor", "hint"));
             response.changed
         });
         if !enabled {
             shown.response.on_disabled_hover_text(&reason);
         }
+        help_text(ui, tr!("plot-axes-label-factor", "hint"));
         shown.inner
     });
     commit |= form.row(tr!("plot-axes-label-suffix"), |ui| {
-        let response = ui.add_enabled(
-            labels,
-            egui::TextEdit::singleline(&mut axis.tick_label_suffix)
-                .desired_width(FieldWidth::Short.points(ui)),
-        );
-        let response = if labels {
-            response.on_hover_text(tr!("plot-axes-label-suffix", "hint"))
-        } else {
-            response.on_disabled_hover_text(tr!("disabled-tick-labels-off"))
-        };
+        let response = ui
+            .add_enabled(
+                labels,
+                egui::TextEdit::singleline(&mut axis.tick_label_suffix)
+                    .desired_width(FieldWidth::Short.points(ui)),
+            )
+            .on_disabled_hover_text(tr!("disabled-tick-labels-off"));
+        help_text(ui, tr!("plot-axes-label-suffix", "hint"));
         response.lost_focus()
     });
     commit
