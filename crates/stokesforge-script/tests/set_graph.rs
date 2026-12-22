@@ -327,6 +327,57 @@ fn set_graph_sets_the_reference_lines_of_the_axis_asked_for() {
     assert_eq!(graph_spec(&b), after_clear);
 }
 
+/// #676: `x_tick_label_factor` / `y_tick_label_factor` and the suffixes write
+/// the axis fields (Y follows `axis`), the ranges and the reference lines stay
+/// data values, and the write is one undoable entry. Witness: the factor
+/// applied to `x_from` (the range would be stored times 100) or Y written on
+/// the left axis whatever `axis`.
+#[test]
+fn set_graph_sets_the_tick_label_factor_and_suffix_of_the_axis_asked_for() {
+    let python = python_or_skip!();
+    let b = bench(&python);
+    run(&b, GRAPH);
+    run(
+        &b,
+        "pyst.set_graph(pyst.resolve('[G]'), axis='right', y_tick_label_factor=100, y_tick_label_suffix='%')",
+    );
+    let panel = graph_spec(&b).panels[0].clone();
+    assert_eq!(panel.right.tick_label_factor, 100.0);
+    assert_eq!(panel.right.tick_label_suffix, "%");
+    assert_eq!(panel.left.tick_label_factor, 1.0);
+    assert!(panel.left.tick_label_suffix.is_empty());
+    let before = graph_spec(&b);
+    run(
+        &b,
+        "pyst.set_graph(pyst.resolve('[G]'), x_tick_label_factor=2.54, x_tick_label_suffix=' cm', \
+         x_from=0.25, x_to=0.75, x_reference_lines=[0.5])",
+    );
+    let panel = graph_spec(&b).panels[0].clone();
+    assert_eq!(panel.bottom.tick_label_factor, 2.54);
+    assert_eq!(panel.bottom.tick_label_suffix, " cm");
+    assert_eq!(
+        (panel.bottom.range_min, panel.bottom.range_max),
+        (Some(0.25), Some(0.75)),
+        "ranges stay data values"
+    );
+    assert_eq!(panel.bottom.reference_lines[0].value, 0.5);
+    // The factor is kept on a scale that ignores it.
+    run(
+        &b,
+        "pyst.set_graph(pyst.resolve('[G]'), x_scale='log', x_from=1, x_to=10)",
+    );
+    assert_eq!(graph_spec(&b).panels[0].bottom.tick_label_factor, 2.54);
+    // An empty suffix removes it; one undoable entry per call.
+    run(
+        &b,
+        "g = pyst.resolve('[G]')\n\
+         pyst.set_graph(g, x_tick_label_suffix='')\n\
+         assert pyst.undo() is True\n",
+    );
+    assert_eq!(graph_spec(&b).panels[0].bottom.tick_label_suffix, " cm");
+    drop(before);
+}
+
 /// #656: `ln`, `log2` and `log10` (the same scale as `log`) are accepted, in
 /// `set_graph`; a range outside the domain of the scale is refused.
 /// Witness: the domain check of `update_axis` left on `Log` alone.
@@ -493,6 +544,12 @@ fn set_graph_refuses_without_writing_anything() {
         "pyst.set_graph(g, y_reference_lines=[True])",
         "pyst.set_graph(g, x_reference_lines=[float('nan')])",
         "pyst.set_graph(g, x_reference_lines=[float('inf')])",
+        "pyst.set_graph(g, x_tick_label_factor=0)",
+        "pyst.set_graph(g, x_tick_label_factor=-2)",
+        "pyst.set_graph(g, y_tick_label_factor='100')",
+        "pyst.set_graph(g, y_tick_label_factor=float('nan'))",
+        "pyst.set_graph(g, x_tick_label_factor=float('inf'))",
+        "pyst.set_graph(g, x_tick_label_suffix=3)",
         "pyst.set_graph(g, legend_visible='yes')",
         "pyst.set_graph(g, legend_position='middle')",
         "pyst.set_graph(g, background='red')",

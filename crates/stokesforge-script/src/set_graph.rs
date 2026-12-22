@@ -57,6 +57,12 @@ pub(crate) const SET_GRAPH_OPTIONS: &[&str] = &[
     // Reference lines (#665): a list of data values per axis, replacing the list.
     "x_reference_lines",
     "y_reference_lines",
+    // The tick labels of an axis (#676): what they are multiplied by (data
+    // values stay as they are) and the text written after each.
+    "x_tick_label_factor",
+    "y_tick_label_factor",
+    "x_tick_label_suffix",
+    "y_tick_label_suffix",
     "x_visible",
     "y_visible",
     // The targeted panel's legend.
@@ -126,6 +132,10 @@ pub(crate) struct AxisChange {
     /// The data values of the reference lines (#665); replaces the whole list,
     /// an empty one clears it.
     pub(crate) reference_lines: Option<Vec<f64>>,
+    /// What the tick labels are multiplied by (#676): finite and above 0.
+    pub(crate) tick_label_factor: Option<f64>,
+    /// The text written after every tick label (#676).
+    pub(crate) tick_label_suffix: Option<String>,
     pub(crate) visible: Option<bool>,
 }
 
@@ -151,6 +161,12 @@ impl AxisChange {
                 .iter()
                 .map(|&value| stokesforge_plot::ReferenceLine::new(value))
                 .collect();
+        }
+        if let Some(factor) = self.tick_label_factor {
+            axis.tick_label_factor = factor;
+        }
+        if let Some(suffix) = &self.tick_label_suffix {
+            axis.tick_label_suffix.clone_from(suffix);
         }
         if let Some(visible) = self.visible {
             axis.visible = visible;

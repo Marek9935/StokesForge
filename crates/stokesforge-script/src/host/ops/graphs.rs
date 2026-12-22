@@ -694,6 +694,26 @@ fn changes_of(options: &[(&str, &Value)], unit: LengthUnit) -> Result<Changes, H
                     changes.y.reference_lines = Some(lines);
                 }
             }
+            "x_tick_label_factor" | "y_tick_label_factor" => {
+                // Finite and above 0, whatever the scale (kept on a scale that
+                // ignores it): a bad value is refused, nothing is changed.
+                let factor = float(value)
+                    .filter(|v| v.is_finite() && *v > 0.0)
+                    .ok_or_else(|| invalid(format!("{key} must be a finite number above 0")))?;
+                if key == "x_tick_label_factor" {
+                    changes.x.tick_label_factor = Some(factor);
+                } else {
+                    changes.y.tick_label_factor = Some(factor);
+                }
+            }
+            "x_tick_label_suffix" | "y_tick_label_suffix" => {
+                let suffix = string()?.to_owned();
+                if key == "x_tick_label_suffix" {
+                    changes.x.tick_label_suffix = Some(suffix);
+                } else {
+                    changes.y.tick_label_suffix = Some(suffix);
+                }
+            }
             "x_visible" => changes.x.visible = Some(boolean()?),
             "y_visible" => changes.y.visible = Some(boolean()?),
             "legend_visible" => changes.legend_visible = Some(boolean()?),
