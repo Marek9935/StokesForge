@@ -1300,6 +1300,8 @@ PNG       one iTXt chunk, keyword "StokesForge Graph", uncompressed,
   `PAYLOAD_VERSION` and keeps the old reading.
 - Witnesses: `tests/witnesses/graph-payload-v1/figure.{svg,png}`, read back by
   `tests/graph_payload.rs` (which also holds the regeneration command).
+  `figure.png` is frozen since #688 (no PNG writer): `regenerate` writes the
+  SVG only.
 
 ## OLE object (#610)
 

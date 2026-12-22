@@ -1416,7 +1416,7 @@ plot-layer-choice-disabled = Cette page vaut pour tout le graphique, pas pour un
 export-dialog-title = Exporter le graphique
 export-format = Format
 export-include-data = Inclure les données
-    .hint = Le graphique et les classeurs qu’il lit voyagent avec le fichier : qui reçoit le fichier peut les ouvrir. Un PNG avec données d’une ancienne version s’ouvre encore.
+    .hint = Le graphique et les classeurs qu’il lit voyagent avec le fichier : qui reçoit le fichier peut les ouvrir. Un PNG avec données d’une ancienne version s’ouvre encore
 export-data-svg-only = Seul un SVG porte les données
 disabled-export-include-data = Seul un SVG porte les données
 export-choose-file = Exporter…
@@ -2596,6 +2596,7 @@ document-graphs-select-none =
 status-document-opened = « { $name } » de { $path } ajouté au projet
 status-document-opened-slide = « { $name } » de la diapositive { $slide } de { $path } ajouté au projet
 status-document-opened-several = { $count } graphiques de { $path } ajoutés au projet
+status-document-old-png = { $path } contient une image PNG avec des données d’une ancienne version. StokesForge 2 ne lira plus les données d’un PNG : collez à nouveau le graphique avec Copier le graphique avec les données pour les garder
 error-document-no-graph = { $path } ne contient aucun graphique enregistré par StokesForge
 error-document-unreadable-parts = { $count ->
     [one] 1 partie du document n'a pas pu être lue

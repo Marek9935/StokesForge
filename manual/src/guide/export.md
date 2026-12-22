@@ -18,7 +18,7 @@ The suggested file name is the name of the graph in the project, with the extens
 
 Tick **Include data** to save an SVG that also holds the graph and its data, the same as [Copy Graph with Data](#copy-a-graph-with-its-data): the graph, every workbook it reads, whole, and those they depend on. The picture looks the same. You can insert the file in a document, and later [open it again in StokesForge](projects-and-workbooks.md#open-the-data-of-an-image).
 
-**The data travel with the file**: anyone who receives it can read all of it. The box is off each time the window opens. It is greyed out for **PNG** and **PDF**: only an SVG carries the data, because a program that saves a picture again may drop what is hidden in it, Microsoft Office among them. For a Word, PowerPoint or LibreOffice document, [Copy Graph](#copy-a-graph-with-its-data) puts an object that carries the data. A PNG with data exported by an older version still opens. If the data are larger than 64 MiB, the file is written without them and an orange message says so.
+**The data travel with the file**: anyone who receives it can read all of it. The box is off each time the window opens. It is greyed out for **PNG** and **PDF**: only an SVG carries the data, because a program that saves a picture again may drop what is hidden in it, Microsoft Office among them. For a Word, PowerPoint or LibreOffice document, [Copy Graph with Data](#copy-a-graph-with-its-data) puts an object that carries the data. A PNG with data exported by an older version still opens. If the data are larger than 64 MiB, the file is written without them and an orange message says so.
 
 ### What the file contains
 
@@ -158,7 +158,7 @@ Then **double-click the graph** in the document: StokesForge opens on the graph 
 
 OnlyOffice cannot reopen a StokesForge graph. On a StokesForge object that a Word or PowerPoint document brings, a double-click only selects it, nothing starts, and its **Edit object** entry stays greyed out. The graph is kept in the document, though, and StokesForge can read it from there.
 
-To get a graph back from a document that went through OnlyOffice, save the document in OnlyOffice, then open it in StokesForge with **File ▸ Open…** (see [Open a graph from a document](projects-and-workbooks.md#open-a-graph-from-a-word-powerpoint-or-libreoffice-document)). To put a graph into an OnlyOffice document on purpose, export it as a **PNG** with **Include data** ticked (see [Include the data in the file](#include-the-data-in-the-file)) and insert the file as a picture: OnlyOffice keeps the picture and its data in the saved `.docx` or `.pptx`.
+To get a graph back from a document that went through OnlyOffice, save the document in OnlyOffice, then open it in StokesForge with **File ▸ Open…** (see [Open a graph from a document](projects-and-workbooks.md#open-a-graph-from-a-word-powerpoint-or-libreoffice-document)). To put a graph into an OnlyOffice document on purpose, export it as an **SVG** with **Include data** ticked (see [Include the data in the file](#include-the-data-in-the-file)) and insert the file as a picture: OnlyOffice keeps the SVG and its data in the saved `.docx` or `.pptx`.
 
 ### Reopen a pasted graph from LibreOffice
 

@@ -85,6 +85,8 @@ enum Content {
 }
 
 struct DocumentRow {
+    /// Read from a PNG picture only (#688).
+    old_png: bool,
     copies: usize,
     slide: Option<u32>,
     content: Content,
@@ -339,6 +341,7 @@ impl AppState {
                     },
                 };
                 DocumentRow {
+                    old_png: entry.old_png,
                     copies: entry.copies,
                     slide: entry.slide,
                     content,
@@ -502,11 +505,16 @@ impl AppState {
                     graph,
                     slide: row.slide,
                     name,
+                    old_png: row.old_png,
                 }),
                 Content::Damaged { .. } => None,
             })
             .collect();
         let path = path.display().to_string();
+        let old_png_notice = chosen
+            .iter()
+            .any(|row| row.old_png)
+            .then(|| tr!("status-document-old-png", path = path.clone()));
         let notice = match chosen.as_slice() {
             [] => return,
             [one] => match one.slide {
@@ -537,6 +545,10 @@ impl AppState {
         match self.insert_document_rows(&chosen) {
             Ok(graphs) => {
                 self.notice(notice);
+                if let Some(text) = old_png_notice {
+                    // No PNG writer since #688; StokesForge 2 drops the reading.
+                    self.notice(text);
+                }
                 for row in &chosen {
                     if let Some(text) = discarded_calculations_text(&row.report) {
                         self.warn(text);
@@ -797,6 +809,7 @@ struct Chosen {
     graph: Option<NodeId>,
     name: String,
     slide: Option<u32>,
+    old_png: bool,
 }
 
 /// What one chosen row adds: the insertions, and for each root its new name and
