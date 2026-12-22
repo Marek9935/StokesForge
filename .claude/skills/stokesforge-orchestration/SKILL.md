@@ -18,7 +18,7 @@ Your first prompt says so and gives that session's id: you are a package orchest
 
 ## Relay a note
 
-1. A note is a snapshot (#584): relay the live state, read as `aidevdesk-work` says (§ While working, `aidevdesk status`).
+1. A note is a snapshot (#584): relay the live state, read as `aidevdesk-work` says (`.claude/skills/aidevdesk-work/SKILL.md` § While working, `aidevdesk status`).
 2. One or two lines per package, starting with its colour tag and linking its session.
 3. An « Autre » answer or a comment that contradicts the ticked box: ask the package (`SendMessage`) to pose a follow-up card. Never decide for it or for the user.
 4. Never do a package's work: no `aidevdesk git start`, form, trial entry or merge message for it.
