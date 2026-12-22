@@ -52,15 +52,27 @@ Once every entry is OK (returned ones settled) and everything is committed on th
 on record: `aidevdesk git start` records it; otherwise `aidevdesk item claim <item> --branch <name>`.
 
 The message's first line is `Merge #<item>: <what the change does>` (for a group, the group's item); the rest
-says what changed and why. If the project requires tested commits, run its tests on the final commit first:
+says what changed and why. If the project requires tested commits, run its tests on the final commit first.
+
+**Work left on the item?** Even when the user says "merge", an item whose work is not finished (a second lot, a
+sub-item, a postponed part) is not merged silently: tell the user what remains and ask why merge now, then store
+with `--partial "<what remains, and why merge now>"`; the merge card shows it, so the click is informed. With
+`[policy] require_close`, `merge prepare` refuses a message that neither closes the item (`Closes #<item>`) nor has
+`--partial`; an item that stays open by design (a module closes it after a release) takes `--partial` with that
+reason.
 
 ```sh
 aidevdesk test <item>                        # the project's test command on the worktree's HEAD, stamped if green
 aidevdesk merge prepare <item> message.txt   # stores the merge message; the merge button appears on the page
+                                             # [--partial "<what remains, and why merge now>"]
 aidevdesk item set <item> --state merge --what "waiting for the merge click"
 # end your turn: the user clicks, the hub merges and wakes you with the result
 ```
 
+- "queued: waiting for #N's merge" (or "its branch carries #N's commits": your branch is stacked on #N's): another
+  item's merge into the same target comes first; nothing is stored. End your turn; on "your turn", bring the target
+  into your branch, test, `merge prepare` again.
+- Going back to work after `merge prepare`: `aidevdesk merge withdraw <item>` frees the target for the others.
 - A commit on the branch after `merge prepare` voids it ("the branch moved"): `merge prepare` again.
 - Delivered: finish the item (`aidevdesk git finish <item>` in the default flow) and report.
 - Failed: read the log path given, fix, test, `merge prepare` again.

@@ -10,7 +10,7 @@ Read when placing a field, message, dialog, confirmation, greying, keyboard or m
 - Refused or clamped input: `docs/interface-standard.md` § Input refused or brought back.
 - Decimal comma: `docs/interface-standard.md` § Decimal comma.
 - Displayed numbers: `docs/interface-standard.md` § Number display.
-- Text, in-place editing, Typst: `docs/interface-standard.md` § Text fields and in-place editing.
+- Text, in-place editing, Typst: `docs/interface-standard.md` § Text fields and in-place editing. A multi-line field in a scroll area calls `keeps_edit_on_scroll_bar_press` (S-T7, guard).
 - Field help, dimmed text: `docs/interface-standard.md` § Messages and help.
 - Greyed and its reason: `docs/interface-standard.md` § Disabled.
 - Keyboard, mouse, cursors: `docs/interface-standard.md` § Keyboard and mouse ; `docs/gestures.md` § The model.

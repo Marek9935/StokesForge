@@ -32,8 +32,15 @@ aidevdesk item set <item> --state code --what "rewriting the parser"
 - `--wait user|dependency|agent --waiting "note"`: who you wait on. Every `item set` erases the note unless you
   restate it. `--wait user` is refused while the user has no open form or trial entry: pose one first
   (`aidevdesk-forms`, `aidevdesk-trials`).
-- `aidevdesk status [<item>]`: the live state of every item. Check it before relaying anything about another
-  session's item (a note you received may be stale).
+- `aidevdesk status [<item>]`: the live state of every item. Read it in the same turn, just before any sentence
+  telling the user what waits on them or what state an item is in (relay, summary, recap, closing message); never
+  list open trial entries or forms from memory or an earlier read: the user may have answered since.
+- Overlaps (`status` lists items touching the same files) are information, never a reason to wait: once your trial
+  entries are OK, run `merge prepare` at once. If it answers "queued: waiting for #N's merge", end your turn; when
+  woken with "your turn", bring the target into your branch, `aidevdesk test`, then `merge prepare` again, once.
+  A branch stacked on another item's branch (you merged it in) runs `merge prepare` too once its entries are OK:
+  it queues behind that item. Never wait by hand with `--wait dependency` for a merge.
+  A finished item holds a colour and its build folder: free them.
 
 ## Waiting for the user
 
@@ -55,6 +62,8 @@ finished form, a merge click or result, a batch of trial results). Do not poll, 
 - Stopping for now: `aidevdesk item pause <item>`; the colour stays while the user has a form or trial of it open.
 - Setting it aside for longer (default flow): commit, then `aidevdesk git pause <item>` pushes the branch and removes
   the worktree; `aidevdesk git start <item>` later resumes from that branch.
+- Woken with "disk full: the user asks you to pause this item": do exactly that now (commit, `aidevdesk git pause
+  <item>`), say so in one line, end the turn.
 
 ## When a command fails
 

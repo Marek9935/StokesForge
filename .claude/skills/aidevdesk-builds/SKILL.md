@@ -35,8 +35,9 @@ workspace, heavy scripts, renders). Not heavy: a quick script, a single fast tes
   file: a queued job can wait minutes before it starts, and a foreground command may hit your tool's time limit.
 - `aidevdesk buildq: waiting …, N ahead`, with who is ahead: normal. Do other useful work, then read the log. The
   line's hint about `AIDEVDESK_BUILDQ=off` is for the user, not for you.
-- `refused: … free on the volume …`: the disk is under its floor. Do not retry in a loop: free space you own (your
-  old worktrees and build folders, the project's `[commands] cleanup`) or tell the user.
+- `waiting for disk: … free on the volume …`: the disk is under its floor; the job starts by itself when space
+  comes back. Do not retry or bypass: free space you own (your old worktrees and build folders, the project's
+  `[commands] cleanup`) or tell the user.
 - `aidevdesk build status`: mode, running and waiting jobs of every project.
 
 ## Never

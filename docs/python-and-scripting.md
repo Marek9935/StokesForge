@@ -1623,7 +1623,28 @@ interpreter the user picked.
    (`cache/.lock`) without waiting (a uv that is building makes it skip), goes
    on after an error and only notes in the log what it left (a file a running
    Python holds open); the list of buckets is that of the pinned uv, to check
-   at every uv update. It asks nothing: the environments are derived data, set up
+   at every uv update. **The figures (#659)** count what the disk really gets
+   back, by file identity (device and inode on Unix; volume serial and file
+   index through `GetFileInformationByHandle` on Windows; never the path),
+   because uv builds environments from hard links to `archive-*`: a file is
+   freed when its **last link** goes, i.e. when the links the walk found
+   (under the folders removed and the buckets emptied) equal the link count of
+   the file system; a link from a kept environment or from anywhere else keeps
+   it, and a file linked twice counts once. `Removal::freed` (the « N MB
+   freed » line) measures before deleting, then, after the prune, drops every
+   file that still has a path on disk (the archives left because uv holds the
+   lock, a locked file on Windows, a folder that would not go). The **Space**
+   column is `inventory::space_report`: for each environment, what removing it
+   **alone** would free, counting its links into the download buckets as freed
+   (Remove Unused empties them) but a file also linked from another
+   environment, listed or not, as kept: an environment sharing most of its
+   files with another shows few MB, by design. The **Unused** line is the same
+   computation over the unused environments together plus the bucket-only
+   files, so it equals the click's figure when nothing changed in between (0
+   when nothing is unused). No sampling or cap: the scan walks every file, so
+   its time follows the size of the cache; an unreadable file counts 0. On a
+   platform with neither Unix nor Windows ids, every path counts as its own
+   file. It asks nothing: the environments are derived data, set up
    again when an extension needs them, and the line above the button says what
    goes. **The 30-day rule:** `environments.json` in the Python data folder
    records, per environment id, the extension files that used it and when each
