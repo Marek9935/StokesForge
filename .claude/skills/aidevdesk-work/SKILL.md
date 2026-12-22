@@ -36,17 +36,17 @@ aidevdesk item set <item> --state code --what "rewriting the parser"
   telling the user what waits on them or what state an item is in (relay, summary, recap, closing message); never
   list open trial entries or forms from memory or an earlier read: the user may have answered since.
 - Overlaps (`status` lists items touching the same files) are information, never a reason to wait: once your trial
-  entries are OK, run `merge prepare` at once. If it answers "queued: waiting for #N's merge", end your turn; when
-  woken with "your turn", bring the target into your branch, `aidevdesk test`, then `merge prepare` again, once.
-  A branch stacked on another item's branch (you merged it in) runs `merge prepare` too once its entries are OK:
-  it queues behind that item. Never wait by hand with `--wait dependency` for a merge.
+  entries are OK, run `merge prepare` once and end your turn; the hub merges in line after the user's click (it
+  brings the target into your branch and tests again by itself). A branch stacked on another item's branch (you
+  merged it in) runs `merge prepare` too once its entries are OK: it merges after that item. Never wait by hand,
+  with `--wait dependency` or otherwise, for a merge.
   A finished item holds a colour and its build folder: free them.
 
 ## Waiting for the user
 
 After `aidevdesk form pose`, `aidevdesk trial add` or `aidevdesk merge prepare`, **end your turn** with a short
 message. A hook keeps a wait running and wakes you with the events once the user's answers are worth acting on (a
-finished form, a merge click or result, a batch of trial results). Do not poll, do not sleep. On wake-up, read them
+finished form, a failed or delivered merge, a batch of trial results). Do not poll, do not sleep. On wake-up, read them
 (`aidevdesk form answers <id>`, `aidevdesk trial list --item <item>`), act, and continue.
 
 "nobody is listening" after those commands: no hook can wake you (the session has no id,
