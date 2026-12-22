@@ -442,7 +442,7 @@ greyed out (#577): with only PDF or PNG ticked, nothing carries the data in an i
 but LibreOffice still gets its object (below). Data over 64 MiB, or that cannot
 be built, leave the plain image and an orange message.
 
-**The optional "Graph that reopens in StokesForge" checkbox** (#661,
+**The optional "Editable STF graph" checkbox** (#661,
 `CopyFormat::Object`, label and hover `preferences-copy-object`; default state in
 the one function `default_copy_object_entry`: unticked; an older list reads it
 unticked, and an old `"data"` entry of a trial is skipped by

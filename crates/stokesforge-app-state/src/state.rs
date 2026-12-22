@@ -2105,7 +2105,7 @@ pub struct TableClipboard {
 enum CopyData {
     /// Ctrl+C without the OLE object ticked: the plain images.
     Plain,
-    /// Ctrl+C with "Graph that reopens in StokesForge" ticked: plain images,
+    /// Ctrl+C with "Editable STF graph" ticked: plain images,
     /// and the data in the LibreOffice drawing, last (on Windows the OLE object
     /// alone).
     Listed(NodeId),

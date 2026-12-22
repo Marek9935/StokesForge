@@ -99,8 +99,8 @@ impl ObjectManagerSettings {
 }
 
 /// An entry of the Copy Graph preference (#149): an image format (a row of the
-/// ordered list), or `Object` (#661), the checkbox "Graph that reopens in
-/// StokesForge" under the list, always stored last: it adds the LibreOffice
+/// ordered list), or `Object` (#661), the checkbox "Editable STF graph" under
+/// the list, always stored last: it adds the LibreOffice
 /// drawing carrying the graph's data after the images (on Windows the OLE
 /// object alone).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
