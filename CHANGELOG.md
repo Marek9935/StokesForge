@@ -24,6 +24,10 @@ without a message, see `docs/persistence.md`).
 
 ## [Unreleased]
 
+### Fixed
+
+- A logarithmic axis (Log10, Ln, Log2) that covers less than two decades (or less than two powers of e, or of 2) shows round values (2, 5, 10…) instead of a single raw 17-digit number (#680), and an axis under two decades no longer writes half decades with fifteen decimals such as 0.0316227766 (#685).
+
 ### Added
 
 - Reference lines (#665): **Graph Properties › Axes › Reference lines** lists, for each active axis (Bottom, Left, and Right when a curve is on it, and the own axes of an added layer), lines at values you type (**Add Line** proposes 0, **Remove** takes one out). A line crosses the plot area under the curves, in the axis color, faded, without turning on the gridlines; it is drawn only inside the visible range, and a value the scale cannot show (0 on a log axis) stays in the list, grayed, and is not drawn. `pyst.set_graph` accepts `x_reference_lines` / `y_reference_lines` (lists of numbers; `pyst.__api_version__` 0.16). A theme never sets reference lines. A file with reference lines still opens in an earlier version, which ignores them; saved again there, the lines are lost (additive `.stf` field `reference_lines`, no format version change).

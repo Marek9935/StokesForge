@@ -23,7 +23,7 @@ A feature almost always spans several layers. This skill keeps each piece in the
 
 **Agent prompts.** Start every implementing or pre-trial agent from the templates and the shared "Bans" block (no sleep/until/`pgrep -f` loops, `type -a cargo` first, no `git stash`, wait with `scripts/wait-for.sh`): [references/agent-prompts.md](references/agent-prompts.md).
 
-**Stacked work packages.** When B needs A's unmerged code, do not wait for A's trial: `git reset --hard <A head>` in B's fresh worktree (no own commit yet), then `perimetre` and Sonnet; merge `main` into B after A lands.
+**Stacked work packages.** Stack only when B really needs A's unmerged code. Then do not wait for A's trial: `git reset --hard <A head>` in B's fresh worktree (no own commit yet), then `perimetre` and Sonnet. Once B's trial entries are OK, run `aidevdesk merge prepare` at once: AIDevDesk queues B behind A and wakes it with "your turn"; then merge `main` into B, `aidevdesk test`, prepare again (`.claude/skills/aidevdesk-work/SKILL.md`). Never wait by hand with `--wait dependency` for a merge.
 
 A work note (`docs/*-work-package.md`, `docs/work-packages/`) proves nothing: the code is the truth.
 
