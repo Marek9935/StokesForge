@@ -70,19 +70,17 @@ fn plot(state: &mut AppState, sheet: NodeId, columns: &[NodeId]) -> NodeId {
         .expect("graph created")
 }
 
-/// The legend's place written at creation is an Auto value, not a moved text:
-/// it does not count as a dragged anchor, dragging it makes it a hand value,
-/// and « Reset Position » writes the automatic place of the moment again.
-/// Witness: the flag dropped (the legend would read as moved at creation).
+/// The legend's place is never written (#663): a new graph has no legend
+/// anchor, dragging sets one, and « Reset Position » gives none back.
+/// Witness: the freeze writing an anchor again (`freeze_auto_ranges`).
 #[test]
-fn the_written_legend_place_is_auto_until_dragged() {
+fn no_legend_place_is_written_until_dragged() {
     let dir = tempfile::tempdir().expect("dir");
     let (_session, mut state, sheet, [x, y, ..]) = start(dir.path(), TOP_10);
     let graph = plot(&mut state, sheet, &[x, y]);
     let target = TextTarget::Legend { panel: 0 };
     let spec = state.plot_spec(graph).expect("spec");
-    assert!(spec.panels[0].legend.anchor.is_some() && spec.panels[0].legend.anchor_auto);
-    assert_eq!(target.anchor(&spec), None);
+    assert_eq!(spec.panels[0].legend.anchor, None);
     assert!(!spec.has_text_anchors(), "nothing is moved at creation");
 
     state.dispatch(Action::SetTextAnchor {
@@ -91,7 +89,6 @@ fn the_written_legend_place_is_auto_until_dragged() {
         anchor: Some(TextAnchor::new(1.5, 5.0)),
     });
     let spec = state.plot_spec(graph).expect("spec");
-    assert!(!spec.panels[0].legend.anchor_auto);
     assert_eq!(target.anchor(&spec), Some(TextAnchor::new(1.5, 5.0)));
 
     state.dispatch(Action::SetTextAnchor {
@@ -100,8 +97,7 @@ fn the_written_legend_place_is_auto_until_dragged() {
         anchor: None,
     });
     let spec = state.plot_spec(graph).expect("spec");
-    assert!(spec.panels[0].legend.anchor_auto, "written again, as Auto");
-    assert!(spec.panels[0].legend.anchor.is_some());
+    assert_eq!(spec.panels[0].legend.anchor, None, "back at its corner");
     state.dispatch(Action::Undo);
     let spec = state.plot_spec(graph).expect("spec");
     assert_eq!(target.anchor(&spec), Some(TextAnchor::new(1.5, 5.0)));

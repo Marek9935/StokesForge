@@ -3006,7 +3006,7 @@ fn legend_editor(
 /// Position: a dragged legend (its anchor wins over the corner) shows
 /// « Dragged »; choosing any corner, even the one it names, drops the anchor.
 fn legend_position_row(form: &mut Form<'_>, legend: &mut stokesforge_plot::LegendSpec) -> bool {
-    let dragged = legend.anchor.is_some() && !legend.anchor_auto;
+    let dragged = legend.anchor.is_some();
     let mut shown = (!dragged).then_some(legend.position);
     let mut options: Vec<ChoiceOption<Option<LegendPosition>>> = [
         LegendPosition::TopLeft,
@@ -5890,9 +5890,7 @@ mod tests {
         let mut expected = original.panels[0].clone();
         expected.bottom = after.panels[0].bottom.clone();
         expected.left = after.panels[0].left.clone();
-        // ... and the legend's place and the bars' width (#634).
-        expected.legend.anchor = after.panels[0].legend.anchor;
-        expected.legend.anchor_auto = after.panels[0].legend.anchor_auto;
+        // ... and the bars' width (#634).
         for (e, a) in expected.series.iter_mut().zip(&after.panels[0].series) {
             e.bar_width = a.bar_width;
             e.bar_width_auto = a.bar_width_auto;

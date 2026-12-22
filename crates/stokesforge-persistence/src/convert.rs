@@ -544,7 +544,8 @@ impl From<&LegendSpec> for LegendSpecRecord {
             visible: value.visible,
             position: value.position.into(),
             anchor: value.anchor.map(anchor_to_record),
-            anchor_auto: value.anchor_auto,
+            // Never written: the software no longer stores an automatic place (#663).
+            anchor_auto: false,
             font: font_to_record(&value.font),
             color: value.color.clone(),
             // The default source is written as nothing: a file with no
@@ -573,8 +574,12 @@ impl From<LegendSpecRecord> for LegendSpec {
         Self {
             visible: value.visible,
             position: value.position.into(),
-            anchor: value.anchor.map(record_to_anchor),
-            anchor_auto: value.anchor_auto,
+            // A place the software wrote before #663 (`anchor_auto`) is no
+            // longer stored: the legend is laid out at its corner again.
+            anchor: value
+                .anchor
+                .filter(|_| !value.anchor_auto)
+                .map(record_to_anchor),
             font: record_to_font(value.font),
             color: value.color,
             text: LegendText {
@@ -1036,6 +1041,7 @@ pub(crate) fn plot_spec_to_record(spec: &PlotSpec) -> PlotSpecRecord {
             legend_row_gap: base.legend_row_gap,
             legend_column_gap: base.legend_column_gap,
             legend_swatch_length: base.legend_swatch_length,
+            legend_margin: base.legend_margin,
             family: base.family.clone(),
             tick_length_share: base.tick_length_share,
             tick_length: base.tick_length,
@@ -1105,6 +1111,7 @@ pub(crate) fn record_to_plot_spec(record: PlotSpecRecord) -> Result<PlotSpec, Co
                 legend_row_gap: base.legend_row_gap,
                 legend_column_gap: base.legend_column_gap,
                 legend_swatch_length: base.legend_swatch_length,
+                legend_margin: base.legend_margin,
                 family: base.family,
                 tick_length_share: base.tick_length_share,
                 tick_length: base.tick_length,
@@ -1700,6 +1707,22 @@ mod tests {
         let bytes = rmp_serde::to_vec_named(&plot_spec_to_record(&none)).unwrap();
         assert!(!bytes.windows(9).any(|w| w == b"text_font"));
         assert!(!bytes.windows(10).any(|w| w == b"text_scale"));
+    }
+
+    /// #663: a legend record flagged `anchor_auto` (the place the software
+    /// wrote before #663) reads as no anchor; one without the flag keeps its
+    /// dragged anchor. Witness: the anchor copied whatever the flag.
+    #[test]
+    fn an_automatic_legend_place_reads_as_no_anchor_and_a_dragged_one_stays() {
+        let dragged = LegendSpec {
+            anchor: Some(stokesforge_plot::TextAnchor::new(2.0, 3.0)),
+            ..LegendSpec::default()
+        };
+        let mut record = LegendSpecRecord::from(&dragged);
+        assert!(!record.anchor_auto, "never written");
+        assert_eq!(LegendSpec::from(record.clone()).anchor, dragged.anchor);
+        record.anchor_auto = true;
+        assert_eq!(LegendSpec::from(record).anchor, None);
     }
 
     /// #634: the base round-trips as written, a graph without one writes no

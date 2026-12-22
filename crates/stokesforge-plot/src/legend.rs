@@ -26,10 +26,6 @@ pub struct LegendSpec {
     /// Position of the frame (its center) if it was moved (issue #53);
     /// takes precedence over [`Self::position`]. `None` = the anchor corner.
     pub anchor: Option<TextAnchor>,
-    /// The anchor was written by the software (the automatic place, #634),
-    /// not dragged: shown as « Auto », never counted as a moved text. Dragging
-    /// or choosing a corner clears it.
-    pub anchor_auto: bool,
     /// Font and size of the series names in the legend (issue #77).
     pub font: crate::TextFont,
     /// Color of the series names in the legend (issue #90); empty =
@@ -72,6 +68,9 @@ impl LegendSpec {
     pub const DEFAULT_COLUMN_GAP: f64 = 12.0;
     /// Thumbnail length when none is set, in points.
     pub const DEFAULT_SWATCH_LENGTH: f64 = 26.0;
+    /// Distance between the legend and its corner of the plot area, in
+    /// pixels, when the graph has no base (#663).
+    pub const DEFAULT_MARGIN: f64 = 8.0;
     /// Shortest thumbnail drawn, in points.
     pub const MIN_SWATCH_LENGTH: f64 = 4.0;
     /// Upper bound of any length read from a spec (a file can hold anything).
@@ -98,6 +97,13 @@ impl LegendSpec {
             resolved.swatch_length = self.swatch_length.or(Some(base.legend_swatch_length));
         }
         resolved
+    }
+
+    /// Distance between the automatic legend and the edges of the plot area,
+    /// in whole pixels (#663): the base's value, else [`Self::DEFAULT_MARGIN`].
+    pub fn margin_px(base: Option<&crate::GraphBase>) -> i32 {
+        let margin = base.map_or(Self::DEFAULT_MARGIN, |b| b.legend_margin);
+        Self::length(Some(margin), Self::DEFAULT_MARGIN, 0.0).round() as i32
     }
 
     /// Frame thickness in points (at least 0.25).
@@ -130,7 +136,6 @@ impl LegendSpec {
     pub fn set_position(&mut self, position: LegendPosition) {
         self.position = position;
         self.anchor = None;
-        self.anchor_auto = false;
     }
 
     /// Number of columns asked, at least 1.
@@ -145,7 +150,6 @@ impl Default for LegendSpec {
             visible: true,
             position: LegendPosition::TopRight,
             anchor: None,
-            anchor_auto: false,
             font: crate::TextFont::default(),
             color: String::new(),
             text: LegendText::default(),

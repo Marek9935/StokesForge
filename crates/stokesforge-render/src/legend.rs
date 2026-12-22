@@ -41,8 +41,6 @@ use crate::paint::{self, BROKEN, SERIES_FALLBACK};
 use crate::series::{Geometry, Prepared};
 use crate::texts::FigureTexts;
 
-/// Margin between the legend frame and the edge of the plot area.
-const MARGIN: i32 = 8;
 /// Inner margin of the frame.
 const PADDING: i32 = 6;
 /// Default width of the thumbnail (the line stub, or the solid fill): the
@@ -123,6 +121,11 @@ pub struct LegendColors {
 /// `center` (issue #53): the center where to put the frame, in backend
 /// pixels, when the legend was moved; it takes precedence over the anchor
 /// corner.
+///
+/// `margin` (#663): the distance in pixels between the frame and the edges of
+/// the plot area at the legend's corner (the graph base's `legend_margin`).
+/// The box is laid out from its size measured here, at every draw, so it grows
+/// inward from its corner.
 #[allow(clippy::too_many_arguments)]
 pub fn draw<DB: DrawingBackend>(
     area: &DrawingArea<DB, Shift>,
@@ -134,6 +137,7 @@ pub fn draw<DB: DrawingBackend>(
     figure_texts: &FigureTexts,
     colors: LegendColors,
     center: Option<BackendCoord>,
+    margin: i32,
 ) -> Result<DrawnLegend, DrawingAreaErrorKind<DB::ErrorType>> {
     let LegendColors {
         background,
@@ -216,16 +220,16 @@ pub fn draw<DB: DrawingBackend>(
 
     let (area_w, area_h) = (size.0 as i32, size.1 as i32);
     let left = match spec.position {
-        LegendPosition::TopLeft | LegendPosition::BottomLeft => MARGIN,
-        LegendPosition::TopRight | LegendPosition::BottomRight => area_w - box_width - MARGIN,
+        LegendPosition::TopLeft | LegendPosition::BottomLeft => margin,
+        LegendPosition::TopRight | LegendPosition::BottomRight => area_w - box_width - margin,
     };
     let top = match spec.position {
-        LegendPosition::TopLeft | LegendPosition::TopRight => MARGIN,
-        LegendPosition::BottomLeft | LegendPosition::BottomRight => area_h - box_height - MARGIN,
+        LegendPosition::TopLeft | LegendPosition::TopRight => margin,
+        LegendPosition::BottomLeft | LegendPosition::BottomRight => area_h - box_height - margin,
     };
     // A legend wider than its plot area stays anchored at the top left
-    // rather than leaving through the opposite side: Plotters' clipping
-    // handles the rest.
+    // rather than leaving through the opposite side. Drawing is not clipped
+    // (`pipeline.rs`): the overflow is still open, pending #663.
     let (x0, y0) = match center {
         Some((cx, cy)) => (cx - box_width / 2, cy - box_height / 2),
         None => (origin.0 + left.max(0), origin.1 + top.max(0)),

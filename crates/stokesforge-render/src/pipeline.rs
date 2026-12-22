@@ -4427,6 +4427,7 @@ fn draw_panel<DB: DrawingBackend>(
             frame: crate::color::rgb_or(&spec.legend.frame_color, ink),
         },
         legend_center,
+        stokesforge_plot::LegendSpec::margin_px(graph.base),
     )?;
     drawn.legend_entries = inscribed.entries;
     if let Some(((left, top), (frame_w, frame_h))) = inscribed.frame {

@@ -2116,3 +2116,38 @@ fn the_two_backends_draw_the_graph_level_colors_alike() {
     );
     assert_eq!(screen, export, "text colours differ between the backends");
 }
+
+/// #663: a frozen graph (ranges and base written) keeps its automatic legend
+/// at its corner on screen and in the SVG, to the pixel, also once a curve
+/// name is longer. `agree` compares every primitive and the geometry; the
+/// frame is also read back: its right edge is one margin inside the plot
+/// area. Witness: the legend anchor written again by `freeze_auto_ranges`
+/// (the longer name then grows both ways past the corner).
+#[test]
+fn the_agreement_holds_on_a_frozen_graph_with_a_longer_legend_name() {
+    let fixture = realistic();
+    let mut spec = fixture.spec.clone();
+    stokesforge_render_svg::freeze_auto_ranges(
+        fixture.project.tree(),
+        &mut spec,
+        stokesforge_render::AutoMargins::default(),
+        &TextMeasurer::default(),
+        &stokesforge_render::FontChoice::default(),
+    )
+    .expect("freeze");
+    assert_eq!(
+        spec.panels[0].legend.anchor, None,
+        "no legend place written"
+    );
+    spec.panels.get_mut(0).unwrap().series[0].name =
+        "A much longer curve name, Sample mu 1".to_string();
+    let (_, drawn) = agree(fixture.project.tree(), &spec, LARGE, "frozen legend");
+    let panel = &drawn.panels[0];
+    let legend = panel
+        .texts
+        .iter()
+        .find(|t| t.target == stokesforge_plot::TextTarget::Legend { panel: 0 })
+        .expect("legend drawn");
+    let right = (legend.center.0 + f64::from(legend.size.0) / 2.0).round() as i32;
+    assert_eq!(right, panel.pixel_origin.0 + panel.pixel_size.0 as i32 - 8);
+}

@@ -1203,7 +1203,7 @@ No purely automatic value stays in the file. `PlotSpecRecord` gains `base`
 absent = no base, not written when absent, so a file without it is
 byte-identical to before. The record holds the four built-in text sizes
 (graph title, layer title, axis title, label), the font family (the embedded
-default's name), the four legend metrics, the tick marks **in pixels** (major
+default's name), the four legend metrics and the legend margin (`legend_margin`, #663: `#[serde(default = ...)]` reading 8, never 0, for a base written before), the tick marks **in pixels** (major
 length, minor length, thickness), the colour-bar strip thickness, and the
 automatic ink with the background it was computed for (`ink`,
 `ink_background`; the four automatic colours title / text / axes / tick are
@@ -1227,10 +1227,14 @@ thickness with Colour bar, ink with Background); Light and Dark bring the
 current software base; values set by hand are untouched
 (`theme_family::every_field_has_a_family` classes every `GraphBase` field).
 Written like the axis ranges (data-dependent: never during a recalculation):
-the ends of a colour-bar segment, the width of bars (`bar_width`), and the
-place of the legend (`legend.anchor`, the centre it is drawn at, in the layer's
-data frame; the freeze draws with the export's measurement, so it can sit a
-pixel off on screen). Not written: the figure margins (Left / Top stay
+the ends of a colour-bar segment and the width of bars (`bar_width`). The place
+of the legend is **not** written (#663): an automatic legend is laid out at its
+corner, `legend_margin` pixels from the plot area, at every draw. A legend
+record of an older file flagged `anchor_auto` (the centre the software froze,
+#634) is still read but becomes *no anchor*; it is never written again, and a
+dragged anchor (no flag) is kept. Witness `v1-before-legend-margin` (its base
+has no margin, its legend an automatic place); `FORMAT_VERSION` did not move.
+Not written: the figure margins (Left / Top stay
 computed), the graph and layer title anchors, the colour-bar anchor, the minor
 tick count (a step-dependent Auto per axis). **`FORMAT_VERSION` did not
 move.** A 1.2 reader that saves the file again drops the base without a

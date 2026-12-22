@@ -338,8 +338,12 @@ fn the_base_colour_bar_thickness_is_drawn() {
     assert_ne!(export(&spec, &project), constants);
 }
 
-/// The legend centre as drawn, in figure pixels.
-fn legend_centre(project: &Project, spec: &PlotSpec) -> (f64, f64) {
+/// The legend frame as drawn, in figure pixels (left, top, right, bottom),
+/// with the plot area (left, top, right, bottom).
+/// A rectangle as (left, top, right, bottom) in figure pixels.
+type Rect = (i32, i32, i32, i32);
+
+fn legend_frame(project: &Project, spec: &PlotSpec) -> (Rect, Rect) {
     let measurer = TextMeasurer::default();
     let size = stokesforge_render_svg::figure_size(spec, &measurer, &FontChoice::default());
     let plot = resolve_spec(project.tree(), spec);
@@ -350,32 +354,106 @@ fn legend_centre(project: &Project, spec: &PlotSpec) -> (f64, f64) {
         &stokesforge_render::FigureTexts::default(),
     )
     .expect("draw");
-    geometry.panels[0]
+    let panel = &geometry.panels[0];
+    let text = panel
         .texts
         .iter()
         .find(|t| t.target == stokesforge_plot::TextTarget::Legend { panel: 0 })
-        .expect("legend")
-        .center
+        .expect("legend");
+    let left = (text.center.0 - f64::from(text.size.0) / 2.0).round() as i32;
+    let top = (text.center.1 - f64::from(text.size.1) / 2.0).round() as i32;
+    let area = (
+        panel.pixel_origin.0,
+        panel.pixel_origin.1,
+        panel.pixel_origin.0 + panel.pixel_size.0 as i32,
+        panel.pixel_origin.1 + panel.pixel_size.1 as i32,
+    );
+    (
+        (
+            left,
+            top,
+            left + text.size.0 as i32,
+            top + text.size.1 as i32,
+        ),
+        area,
+    )
 }
 
-/// The place of the legend and the width of the bars are written as drawn.
-/// The legend lands where it was, to the pixel the two measurements agree on
-/// (the freeze draws with the export's measurer: at most 2 px apart); the bar
-/// width is the derived one, so the bars do not move. Witness: no write (both
-/// stay `None`), or the anchor taken from another corner.
+/// The width of the bars is written as drawn, and no legend place is (#663).
+/// Witness: no bar width written (stays `None`), or an anchor written again.
 #[test]
-fn the_legend_place_and_the_bar_width_are_written_where_they_were_drawn() {
+fn the_bar_width_is_written_and_the_legend_place_is_not() {
     let mut project = Project::new("Layout").expect("project");
     let mut spec = spec_edited(&mut project, None, &[0.0, 5.0], |panel| {
         panel.series[0].plot_type = stokesforge_plot::PlotType::Bar;
     });
-    let before = legend_centre(&project, &spec);
     assert!(freeze(&project, &mut spec));
     let panel = &spec.panels[0];
-    assert!(panel.legend.anchor.is_some());
+    assert!(panel.legend.anchor.is_none());
     assert!(panel.series[0].bar_width.is_some());
-    let after = legend_centre(&project, &spec);
-    assert!((before.0 - after.0).abs() <= 2.0 && (before.1 - after.1).abs() <= 2.0);
+}
+
+/// A frozen graph keeps its legend inside the plot area when a name gets
+/// longer: the box grows inward from its corner, its right edge staying one
+/// margin from the plot area. Witness: put the write of the legend anchor
+/// (centre in data) back in `freeze_auto_ranges`.
+#[test]
+fn a_longer_name_grows_the_frozen_legend_inward() {
+    let mut project = Project::new("Grow").expect("project");
+    let mut spec = spec_with(&mut project, None, &[0.0, 5.0]);
+    assert!(freeze(&project, &mut spec));
+    let (frame, area) = legend_frame(&project, &spec);
+    assert_eq!(frame.2, area.2 - 8);
+    spec.panels.get_mut(0).unwrap().series[0].name =
+        "A much longer curve name, Sample mu 1".to_string();
+    let (longer, area) = legend_frame(&project, &spec);
+    assert_eq!(longer.2, area.2 - 8, "right edge stays one margin inside");
+    assert_eq!(longer.1, frame.1);
+    assert!(longer.0 < frame.0, "it grew to the left");
+}
+
+/// After the freeze, a zoom and a typed From/To do not move the legend.
+/// Witness: the legend anchor still written, in data.
+#[test]
+fn a_zoom_or_a_typed_range_does_not_move_the_frozen_legend() {
+    let mut project = Project::new("Zoom").expect("project");
+    let mut spec = spec_with(&mut project, None, &[0.0, 5.0]);
+    assert!(freeze(&project, &mut spec));
+    let before = legend_frame(&project, &spec);
+    let mut view = stokesforge_render::view::ViewState::new();
+    view.set_framing(
+        0,
+        stokesforge_render::view::Framing::xy((0.5, 1.0), (0.2, 0.9)),
+    );
+    let mut zoomed = spec.clone();
+    view.apply(&mut zoomed);
+    assert_ne!(zoomed.panels[0].bottom, spec.panels[0].bottom, "zoomed");
+    assert_eq!(legend_frame(&project, &zoomed), before);
+    let mut typed = spec.clone();
+    let panel = typed.panels.get_mut(0).unwrap();
+    panel.bottom.range_min = Some(-10.0);
+    panel.bottom.range_max = Some(40.0);
+    panel.left.range_min = Some(-3.0);
+    assert_eq!(legend_frame(&project, &typed), before);
+}
+
+/// The margin is the base's: 20 puts the box 20 px from the corner; with no
+/// base it is 8, like every graph before. Witness: the `MARGIN` constant used
+/// again, the base ignored.
+#[test]
+fn the_legend_margin_comes_from_the_base() {
+    let mut project = Project::new("Margin").expect("project");
+    let mut spec = spec_with(&mut project, None, &[0.0, 5.0]);
+    let (frame, area) = legend_frame(&project, &spec);
+    assert_eq!((frame.2, frame.1), (area.2 - 8, area.1 + 8), "no base");
+    spec.base = Some(GraphBase {
+        legend_margin: 20.0,
+        ..legacy_base()
+    });
+    let (frame, area) = legend_frame(&project, &spec);
+    assert_eq!((frame.2, frame.1), (area.2 - 20, area.1 + 20));
+    spec.base = Some(legacy_base());
+    assert_eq!(legend_frame(&project, &spec).0 .2, area.2 - 8);
 }
 
 /// The tick rule is stored as a rule, not a number of pixels: a small plot

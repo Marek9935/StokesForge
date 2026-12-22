@@ -12704,9 +12704,8 @@ fn object_manager_deletes_a_curve_without_touching_the_data() {
     after.base = written.base.clone();
     after.panels.get_mut(0).unwrap().bottom = written.panels[0].bottom.clone();
     after.panels.get_mut(0).unwrap().left = written.panels[0].left.clone();
-    // The legend's place is written too (#634).
-    after.panels.get_mut(0).unwrap().legend.anchor = written.panels[0].legend.anchor;
-    after.panels.get_mut(0).unwrap().legend.anchor_auto = true;
+    // No legend place is written (#663): it stays at its corner.
+    assert_eq!(written.panels[0].legend.anchor, None);
     assert_eq!(written, after);
     let model = object_tree(state.tree(), graph, None).unwrap();
     assert_eq!(model.layers[0].series.len(), 1);
@@ -13000,11 +12999,8 @@ fn object_manager_series_rename_order_delete_undo_redo() {
             .collect::<Vec<_>>(),
         ["A", "C", "Reference"]
     );
-    // Same layer, except the legend's place written by the edit (#634).
-    let mut layer0 = before.panels[0].clone();
-    layer0.legend.anchor = moved.panels[0].legend.anchor;
-    layer0.legend.anchor_auto = moved.panels[0].legend.anchor_auto;
-    assert_eq!(moved.panels[0], layer0);
+    // Same layer: no legend place is written by the edit (#663).
+    assert_eq!(moved.panels[0], before.panels[0]);
     assert_eq!(
         state.snapshot().history.undo_label,
         Some(HistoryLabel::EditPlotSpec(K::ReorderSeries))

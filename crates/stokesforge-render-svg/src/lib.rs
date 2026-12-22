@@ -273,44 +273,6 @@ pub fn freeze_auto_ranges(
             written = true;
         }
     }
-    // Legend: its centre as drawn, as an anchor in the layer's data frame.
-    for panel in &drawn.panels {
-        let Some(target) = spec.panels.get_mut(panel.index) else {
-            continue;
-        };
-        if !target.legend.visible || target.legend.anchor.is_some() {
-            continue;
-        }
-        let Some(text) = panel
-            .texts
-            .iter()
-            .find(|t| t.target == stokesforge_plot::TextTarget::Legend { panel: panel.index })
-        else {
-            continue;
-        };
-        if text.anchored {
-            continue;
-        }
-        let moved =
-            stokesforge_render::PanelTransform::of_axis(panel, false).and_then(|transform| {
-                // The legend places its frame at `centre - size / 2` in
-                // integer pixels: the centre that gives the same corner back
-                // is `corner + size / 2` rounded down.
-                let corner = (
-                    text.center.0 - f64::from(text.size.0) / 2.0,
-                    text.center.1 - f64::from(text.size.1) / 2.0,
-                );
-                transform.pixel_to_data(
-                    corner.0 + f64::from(text.size.0 / 2),
-                    corner.1 + f64::from(text.size.1 / 2),
-                )
-            });
-        if let Some((x, y)) = moved {
-            target.legend.anchor = Some(stokesforge_plot::TextAnchor::new(x, y));
-            target.legend.anchor_auto = true;
-            written = true;
-        }
-    }
     for (target, segments) in spec.panels.iter_mut().zip(&bar_ends) {
         let Some(bar) = target.color_bar.as_mut() else {
             continue;
