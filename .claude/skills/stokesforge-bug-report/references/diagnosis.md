@@ -5,7 +5,7 @@ Shared by `stokesforge-bug-report` (to classify) and `stokesforge-bug-fix` (befo
 ## Three false positives
 
 - **Arbitrated limit.** Name length, `MAX_NODE_ID`, `MAX_CELLS`, histogram bins, history limits: documented at their constant and listed in `docs/archive/rustrewrite/questions-ouvertes.md` §11. A refusal at the bound is not a bug.
-- **Assumed limit.** `stokesforge-app` is still called an integration bench, but its capabilities move fast. Check each limit in `docs/application/README.md` **and in the code**; never reuse a remembered list of missing features.
+- **Assumed limit.** Check each limit in the code; never reuse a remembered list of missing features.
 - **Deliberate degradation.** A grey series annotated "broken reference", an unknown enum variant kept as is, a Typst formula shown as raw text: expected (`docs/invariants.md` § 10. A data defect degrades, it does not crash).
 
 ## A documented choice closes one option, not all
@@ -61,7 +61,6 @@ Add **Cause probable** only when established, with its `path:line`. « Non local
 
 The state of a bug lives only in the project's GitLab issues (`origin` = `gitlab.com:askrzypczak/stokesforge`). A dated `.md` does not know a commit made it false.
 
-- A sub-issue of a work package: `stokesforge-bug-report` step 7 (the `Parent: #<n>` line goes before the template below).
 - Create: `glab issue create --title "<symptom>" --label bug --description "<template>" </dev/null` (`--label évolution` for a request; without `</dev/null` it may wait for an answer on stdin and hang). One issue per bug.
 - Recap of open bugs: `glab issue list --label bug`. A bug believed open without an issue is checked (`git log --all --grep`, unmerged branches, the user) before being repeated.
 - `glab` missing or not authenticated: say so and suggest `! glab auth login`; never fall back silently to a `.md`.

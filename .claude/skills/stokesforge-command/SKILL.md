@@ -7,7 +7,7 @@ Invariant 1: no model mutation outside a command (`docs/invariants.md` § 1. No 
 
 ## Read first
 
-`docs/commands-and-history.md` § What to know before modifying, then the header of `stokesforge-commands/src/command.rs` and `Command::is_structural` — the code is the list that counts. `.stf` touched: `docs/persistence.md` § What to know before modifying, then `docs/archive/rustrewrite/format-fichier-plx.md` for options already ruled out.
+`docs/commands-and-history.md` § What to know before modifying, then the header of `stokesforge-commands/src/command.rs` and `Command::is_structural` — the code is the list that counts.
 
 ## Walk the chain
 
@@ -21,8 +21,6 @@ Stop at the links the command really touches; detail and traps of each link: [re
 6. `stokesforge-app-state`: an `Action`, its `dispatch`, the `history-*` sentence; then the UI surfaces with `stokesforge-feature`.
 
 Object copy (#105–107) and definitive analysis corrections (#212) reuse existing commands: `.claude/rules/copy.md` § Copying objects and figures ; `.claude/rules/analysis.md` § Analysis (#181).
-
-Graph size and layout (#394, #398: one `EditPlotSpec`, a legacy graph framed inside that same command, a Free graph never given grid frames) and project themes (#540 `SetProjectThemes`, the whole list; #538 `ApplyTheme`, one group): `docs/commands-and-history.md` § What to know before modifying.
 
 ## Tests
 

@@ -1,6 +1,6 @@
 # Script console and distribution
 
-Read from `stokesforge-script` when touching the console or the packages.
+Read from `stokesforge-python` when touching the console or the packages.
 
 ## The console never freezes the window
 

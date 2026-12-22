@@ -1,12 +1,12 @@
 # Bridge rules: the channel, arrays, Stop
 
-Read from `stokesforge-script` before touching the host/runner channel or `python/pyst/`.
+Read from `stokesforge-python` before touching the host/runner channel or `python/pyst/`.
 
 ## Invariant 9 — no Python in the application process
 
 Source: `docs/invariants.md` § 9. No Python in the application process; `docs/python-and-scripting.md` § No Python in the application process — the part the build holds.
 
-1. The application and its crates link no CPython and no binding (`pyo3`, `numpy` crate): an architecture test refuses them in the workspace resolution.
+1. The application and its crates link no CPython and no binding (`pyo3`, `numpy` crate): `crates/stokesforge-arch-guard/tests/no_python_binding.rs` refuses them in the workspace resolution.
 2. The actor never talks to Python: a script's operation reaches it as an ordinary request made by the host side of `stokesforge-script` (`host/dispatch.rs` decodes the JSON of a `call`, `bridge.rs` and the other operation files hold the Rust logic and name no Python type).
 3. The Python is a process started by `stokesforge-extensions::launch` (the one place a process starts) on a uv-managed interpreter: never PATH, never `uv run`.
 

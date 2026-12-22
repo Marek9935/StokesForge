@@ -27,7 +27,7 @@ Architecture choices are shown as step-by-step concrete scenarios (one gesture, 
 
 ## When: one start batch, one follow-up batch (#413)
 
-- **Start**: every decision known before coding goes in **one** form, posed once `perimetre` has returned (its `changes behaviour` edge cases become cards; `stated by the issue` and `obvious default` are not asked, the default is said in one line). Over the cap (8 cards, #520): two forms, the essentials first, the second after the first is finished.
+- **Start**: every decision known before coding goes in **one** form, posed once `perimetre` has returned (its `changes behaviour` edge cases become cards; `stated by the issue` and `obvious default` are not asked, the default is said in one line). Over the cap (the `[policy] max_form_cards` cap of `.aidevdesk.toml`): two forms, the essentials first, the second after the first is finished.
 - **First card, always: the list card « je fais ceci sauf objection »** (`kind: "list"`, no priority): its **first line is the understanding** (what the issue asks, in one line); the others are what you will do anyway (obvious defaults, choices followed 90 % of the time). A line marked « à discuter » that the code depends on (the understanding, or a choice the code needs): do not code that part; pose the follow-up form **at once** with those lines as real cards and code the rest meanwhile. Other marked lines wait for the normal follow-up.
 - **Sibling issues on one mechanism share one joint form**: a « rule across issues » card first (the one choice that holds for all), then the list card, then each issue's cards, each naming its issue (number and short name) (`.claude/skills/stokesforge-feature/references/ui-exploration.md` § Sibling issues on one mechanism).
 - Lots that no answer can change start when the form is posed; the report and `aidevdesk item set <n> --what` name them. A work split inside one issue is a step with a trial on the cards, never a « livraison »: one issue, one merge.
@@ -54,7 +54,7 @@ Architecture choices are shown as step-by-step concrete scenarios (one gesture, 
 
 1. The form's JSON file lives in the scratchpad; `intro` names the issues of the batch (a sequence as plain-text steps when it helps).
 2. `kind`: `look`, `gesture`, `syntax`, `other` (default), `tech` or `list`; order the non-`tech` cards by priority.
-3. Start form of a **package** (a parent with sub-issues, #419): one form for the whole package on the parent's item; the first card is the understanding card, the second the list and order of the sub-issues (the user removes, adds or reorders), then the cards grouped by sub-issue, each title naming `#<sub>`.
+3. Start form of a **package** (a parent with sub-issues, #419): one form for the whole package on the parent's item; the first card is the list card above (its first line the understanding), the second the list and order of the sub-issues (the user removes, adds or reorders), then the cards grouped by sub-issue, each title naming `#<sub>`.
 4. Sketches are plain text (`sketch` in `now` and in each option): a few lines drawing the window, the field, the button, aligned in a monospace block. A new window gets one.
 5. Template, posing, replacing or withdrawing a form, its checks and `--force`: `.claude/skills/aidevdesk-forms/SKILL.md`.
 
