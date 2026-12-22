@@ -68,8 +68,8 @@ jobs:
           {
             cargo test --release -p stokesforge-core --lib -- deep depth &&
             cargo test --release -p stokesforge-core --test it -- formula_evaluation::deeply_nested &&
-            cargo test --release -p stokesforge-session --test it -- recalc_targeted::too_deep &&
-            cargo test --release -p stokesforge-persistence --test it -- formula_roundtrip::deeper_than_the_cap
+            cargo test --release -p stokesforge-session --test it -- recalc_targeted::a_too_deep recalc_targeted::undoing_one_by_one_crosses_a_formula_column_made_mixed_by_a_too_deep &&
+            cargo test --release -p stokesforge-persistence --test it -- formula_roundtrip::a_formula_deeper_than_the_cap
           } > depth.log 2>&1
           code=$?
           if [ "$code" -ne 0 ]; then

@@ -88,8 +88,9 @@ pub fn assert_only_allowed_dependencies(manifest_dir: &str, allowed: &[&str]) {
 /// binary: every test of `it` runs as a thread of one process, so a global
 /// mutation (environment, working directory, allocator, process-wide
 /// language switch) would leak into the other tests. `test_language(` is
-/// allowed: it only pins English under a lock; `set_language(` switches. A test that needs one of them
-/// is a standalone `[[test]]` of its own.
+/// checked separately ([`language_switch_in`]): it only pins English under a
+/// lock when its argument is `Language::English`, otherwise it switches. A test
+/// that needs one of them is a standalone `[[test]]` of its own.
 pub const FORBIDDEN_IN_IT: &[&str] = &[
     "set_var(",
     "remove_var(",
@@ -133,8 +134,36 @@ pub fn crate_test_binary_errors(manifest_dir: &std::path::Path) -> Vec<String> {
 }
 
 /// The text of a line without its `//` comment.
+/// A `//` inside a string literal (`"https://…"`) does not start a comment.
 fn without_line_comment(line: &str) -> &str {
-    line.find("//").map_or(line, |at| &line[..at])
+    let bytes = line.as_bytes();
+    let mut in_string = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' if in_string => i += 1,
+            b'"' => in_string = !in_string,
+            b'/' if !in_string && bytes.get(i + 1) == Some(&b'/') => return &line[..i],
+            _ => {}
+        }
+        i += 1;
+    }
+    line
+}
+
+/// Whether `code` calls `test_language(` with something other than
+/// `Language::English` (which only pins the default under a lock).
+fn language_switch_in(code: &str) -> bool {
+    let mut rest = code;
+    while let Some(at) = rest.find("test_language(") {
+        let after = &rest[at + "test_language(".len()..];
+        let argument = after.split(')').next().unwrap_or(after).trim();
+        if !argument.ends_with("Language::English") {
+            return true;
+        }
+        rest = after;
+    }
+    false
 }
 
 /// `name` of a `mod name;` declaration on this line (any visibility), if any.
@@ -206,6 +235,8 @@ fn reached_files(root: &str, files: &std::collections::BTreeMap<String, String>)
                         pending.push((found, false));
                     }
                 }
+            }
+            if !after_attributes.trim().is_empty() {
                 path_attribute = None;
             }
         }
@@ -233,7 +264,17 @@ pub fn test_binary_errors(
         .and_then(|p| p.get("autotests"))
         .and_then(Value::as_bool);
     if autotests != Some(false) {
-        return Vec::new();
+        let top_level = files
+            .keys()
+            .filter(|f| f.strip_prefix("tests/").is_some_and(|r| !r.contains('/')))
+            .count();
+        return if top_level >= 2 {
+            vec![format!(
+                "Cargo.toml has {top_level} files in tests/ but no `autotests = false` in [package]: each file would be its own test binary. Add `autotests = false`, `[[test]] name = \"it\" path = \"tests/it.rs\"` and a `mod` line per file (docs/tests.md, Integration test layout)"
+            )]
+        } else {
+            Vec::new()
+        };
     }
     let mut errors = Vec::new();
     let mut targets: Vec<(String, String)> = Vec::new();
@@ -307,6 +348,12 @@ pub fn test_binary_errors(
             };
             for (number, line) in text.lines().enumerate() {
                 let code = without_line_comment(line);
+                if language_switch_in(code) {
+                    errors.push(format!(
+                        "{file}:{}: `test_language(` with an argument other than `Language::English` in a file merged into the `it` test binary: it switches the process-wide language; move this file into the standalone `language` binary or its own [[test]] target",
+                        number + 1
+                    ));
+                }
                 for token in FORBIDDEN_IN_IT {
                     if code.contains(token) {
                         errors.push(format!(

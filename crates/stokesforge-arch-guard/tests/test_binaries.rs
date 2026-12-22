@@ -10,19 +10,12 @@ use std::path::Path;
 fn every_integration_test_file_is_run_by_exactly_one_binary() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut errors = Vec::new();
-    let mut checked = 0;
     for entry in std::fs::read_dir(&crates).expect("crates directory") {
         let dir = entry.expect("entry").path();
         if !dir.join("Cargo.toml").is_file() {
             continue;
         }
         let found = stokesforge_arch_guard::crate_test_binary_errors(&dir);
-        if std::fs::read_to_string(dir.join("Cargo.toml"))
-            .expect("manifest")
-            .contains("autotests = false")
-        {
-            checked += 1;
-        }
         let name = dir
             .file_name()
             .expect("name")
@@ -34,9 +27,5 @@ fn every_integration_test_file_is_run_by_exactly_one_binary() {
         errors.is_empty(),
         "test layout errors:\n{}",
         errors.join("\n")
-    );
-    assert!(
-        checked >= 1 || !errors.is_empty(),
-        "no crate with autotests = false found"
     );
 }
