@@ -30,6 +30,7 @@ request  ──► stokesforge-feature ──► command / rendering / import / 
 
 ## Keeping them true
 
+- The skills synced from AIDevDesk are never edited here: `.claude/rules.md` § AIDevDesk skills.
 - A change that installs a new rule updates the skills concerned in the same commit (`CLAUDE.md`, « Conventions »); a skill that notes a deviation says it must be fixed, never that it exists.
 - A user-visible feature updates the manual `manual/src/` in the same commit (`CLAUDE.md`, « Conventions »); `stokesforge-feature` and `stokesforge-verification` carry the step.
 - A skill cites a path where the code lives now. References such as "`x.md` § Title" are checked by `crates/stokesforge-arch-guard/tests/skill_references.rs`, which also refuses an unlinked `references/` file and a description a YAML parser would cut (unquoted ` #` or `: `), longer than 1024 characters or holding a tag.

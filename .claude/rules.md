@@ -30,6 +30,10 @@ read it before touching rendering, history or the actor.
 
 **New window or dialog (#300, E1).** Choose its **nature** (`DialogNature` in `app/dialogs.rs`, S-F11: it sets the footer, the size class Small / Medium / Large, the initial focus) and add it to the catalog with its `stokesforge_…` identifier. Open the list of existing windows (`docs/windows.md`) and **a reference window of the same type** (its module in `src/app/`: `window_*.rs`, `dialogs.rs`…): imitate a twin, do not invent. These modules then leave the "Do not open" column. Also read `docs/ui-principles.md`.
 
+## AIDevDesk skills
+
+`aidevdesk-builds`, `aidevdesk-forms`, `aidevdesk-trials`, `aidevdesk-work`, `gitlab-issues` and `release-wait` (the folders of `.claude/skills/` holding an `.aidevdesk-stamp`) are synced from AIDevDesk: never edited here, a sync overwrites them. Boundary (#678): a StokesForge skill, rule or `CLAUDE.md` line may **specify** how one of them applies here (which command, file, setting or project rule) and point to it, never copy, correct or work around it. A problem in one of them (a contradiction, a stale rule, a missing behaviour) is reported on the AIDevDesk project (`glab issue create -R askrzypczak/aidevdesk`); when AIDevDesk offers no place for a project behaviour, that report asks for one (a setting, a hook, a project section) instead of a twisted rule here.
+
 ## `docs/archive/`
 
 Code comments cite documents by their file name
