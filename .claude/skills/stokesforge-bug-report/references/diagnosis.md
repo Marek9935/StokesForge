@@ -27,11 +27,11 @@ The two diagnoses send you to opposite places.
 
 ## Docked / detached duplicate
 
-A content once had two writings, floating and detached. Workbook, graph, note and matrix are unified; a report that cites only one path of a reintroduced duplicate gets half a fix. Rules: `.claude/rules/windows.md` § Interface: wiring not to forget (detached window, layer, dialog).
+A content once had two writings, floating and detached. The workbook and the graph, the only contents that detach (#473), now have one; a report that cites only one path of a reintroduced duplicate gets half a fix. Rules: `.claude/rules/windows.md` § Interface: wiring not to forget (detached window, layer, dialog).
 
 ## Wrong or ambiguous error message
 
-The displayed text comes from the catalogue (`crates/stokesforge-app-state/i18n/en/stokesforge_app.ftl`, `error-*` key) and the variant → key mapping in `crates/stokesforge-app-state/src/errors.rs`. Locate the message **by its key**, and say whether the catalogue sentence, the mapping, or the raw `detail` of the source crate is at fault. Chain: `.claude/rules/errors.md` § Errors: raw English below, catalog sentence in the application.
+Locate the message **by its `error-*` key** (catalogue `crates/stokesforge-app-state/i18n/en/stokesforge_app.ftl`), and say whether the catalogue sentence, the variant → key mapping (`errors.rs`) or the raw `detail` of the source crate is at fault. Chain: `.claude/rules/errors.md` § Errors: raw English below, catalog sentence in the application.
 
 ## Report template (non-obvious bugs only)
 
@@ -61,20 +61,13 @@ Add **Cause probable** only when established, with its `path:line`. « Non local
 
 The state of a bug lives only in the project's GitLab issues (`origin` = `gitlab.com:askrzypczak/stokesforge`). A dated `.md` does not know a commit made it false.
 
-- A sub-issue of a work package: its description starts with the line `Parent: #<n>` (before the template below), and the parent's description lists the sub-issues in delivery order (#419).
+- A sub-issue of a work package: `stokesforge-bug-report` step 7 (the `Parent: #<n>` line goes before the template below).
 - Create: `glab issue create --title "<symptom>" --label bug --description "<template>" </dev/null` (`--label évolution` for a request; without `</dev/null` it may wait for an answer on stdin and hang). One issue per bug.
 - Recap of open bugs: `glab issue list --label bug`. A bug believed open without an issue is checked (`git log --all --grep`, unmerged branches, the user) before being repeated.
 - `glab` missing or not authenticated: say so and suggest `! glab auth login`; never fall back silently to a `.md`.
 
 ## A test can hold the bug open
 
-A reproduction fails on purpose and carries `#[ignore = "#<issue> : <reason>"]`. When it starts passing, remove `#[ignore]`: it becomes the guard.
-
-| Scope of the bug | Where the test goes |
-|---|---|
-| local behaviour of a function | `#[cfg(test)]` in the `src/` concerned |
-| public contract or crate boundary | `crates/<crate>/tests/` |
-| the core at its limits | the `bN` battery of `stokesforge-robustness` |
-| interface logic | `crates/stokesforge-app-state/tests/shell.rs` |
+A reproduction that fails on purpose, and where each kind of test goes: `stokesforge-verification`, sheet `test-placement` (sections Placement and Reproduction vs guard).
 
 A purely visual symptom is not testable in CI: say so rather than write a test that proves nothing.

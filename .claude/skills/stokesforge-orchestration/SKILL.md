@@ -18,14 +18,14 @@ Your first prompt says so and gives that session's id: you are a package orchest
 
 ## Relay a note
 
-1. A note is a snapshot (#584). Before saying a package waits for the user (« attend ton essai », « ton feu vert »), run `aidevdesk status N`; relay the live state, not the note.
+1. A note is a snapshot (#584): relay the live state, read as `aidevdesk-work` says (§ While working, `aidevdesk status`).
 2. One or two lines per package, starting with its colour tag and linking its session.
 3. An « Autre » answer or a comment that contradicts the ticked box: ask the package (`SendMessage`) to pose a follow-up card. Never decide for it or for the user.
 4. Never do a package's work: no `aidevdesk git start`, form, trial entry or merge message for it.
 
 ## Packages that overlap
 
-An overlap (`aidevdesk status` lists the items touching the same files) is information only: no item ever waits for another item's work. The first item whose trial entries are all OK (returned ones settled) runs `aidevdesk merge prepare` at once; while another merge into the same target is prepared, clicked or running, AIDevDesk queues it (first come, first merged) and wakes it with "your turn", then it brings the target into its branch, runs `aidevdesk test` and prepares again, once. Details: `aidevdesk-work`, `.claude/skills/aidevdesk-trials/SKILL.md` § Merge. Your part: send each package one `SendMessage` naming the other and the common files, never an order to wait; ask the user only when they disagree on a behaviour.
+An overlap (`aidevdesk status` lists the items touching the same files) is information only, and the merge queue orders the merges: `.claude/skills/aidevdesk-work/SKILL.md` § While working. Your part: send each package one `SendMessage` naming the other and the common files, never an order to wait; ask the user only when they disagree on a behaviour.
 
 ## After a merge
 

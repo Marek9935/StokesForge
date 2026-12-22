@@ -18,11 +18,10 @@ Read when creating or changing a content window, dialog, wizard, confirmation or
 
 ## Check
 
-- [ ] no raw `egui::Window` (`no_window_is_a_raw_egui_window`), even when a neighbour does it: existing code that deviates is not a model
-- [ ] a panel takes `&mut AppState` and what the shell passes, never `StokesForgeApp` (`no_panel_names_the_central_app`)
+- [ ] guards `no_window_is_a_raw_egui_window` and `no_panel_names_the_central_app` green; existing code that deviates is not a model
 - [ ] a reference twin named and compared by screenshot; mockup validated by the user before code (new window)
 - [ ] editing dialog: gesture in a macro (`begin_macro`), OK closes it, Cancel aborts it
 - [ ] greyed main button: `DialogFooter::gated` (tooltip and reason), otherwise `DialogFooter::always`
-- [ ] nature chosen (`DialogNature`, S-F11) and a size class; free size only with `// FREE-SIZE(#300): <justification>`
-- [ ] row added to `docs/windows.md` with the `stokesforge_…` id (`the_window_catalog_and_the_code_agree`)
+- [ ] nature chosen (`DialogNature`, S-F11) and a size class; a free size has a real reason (`no_free_size_without_justification` sees only the marker)
+- [ ] the `docs/windows.md` row says the size, type and page of the window (`the_window_catalog_and_the_code_agree` checks only the id)
 - [ ] an undoable deletion asks nothing; otherwise `modal_confirm`
