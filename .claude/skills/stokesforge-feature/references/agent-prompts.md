@@ -41,7 +41,7 @@ The one home of a work package's agent pipeline: who runs, in which order, when 
 ```
 Implement lot <k> of GitLab issue #<n> in the worktree <path> (branch <branch>). Work only there.
 Goal: <one or two sentences, the behaviour after the change>.
-Read first: the scope comment of #<n> (`glab issue view <n> --comments`, "Scope (perimetre), lot <k>"), CLAUDE.md, <the rules file / skill of the domain>.
+Read first: the scope comment of #<n> (`glab issue view <n> --comments`, "Scope (perimetre), lot <k>"), <the rules file / skill of the domain> (CLAUDE.md is already loaded).
 Start-form answers: <the decisions that shape the code>.
 Files to touch: <list>. Do not touch: <list>.
 Tests with their witness: <case 1: what it proves, the line to break so that it fails>; ... For each test, break the code, see it fail, restore.
@@ -71,11 +71,11 @@ Answer: one remark per line, `file:line: problem, expected`, at most <15> lines;
 ## Pre-trial tester (fresh, `effort: "low"`)
 
 ```
-Pre-trial of #<n> in the worktree <path>: the real application on the invisible screen (skill run-stokesforge). You FIX NOTHING: no edit, no commit; you report defects.
+Pre-trial of #<n> in the worktree <path>: the real application on the invisible screen (skill run-stokesforge). You FIX NOTHING: no edit, no commit; you report defects (the implementer owns every fix, so a defect that comes back is counted once, step 6).
 Routes, played literally, step by step, in order: <the draft trial routes>.
 Detailed checks: <each edge case of the start form, refusals and their messages, STOKESFORGE_LANG=en-XA when texts changed>. For a drag or resize, play the gesture and its reverse with no modifier, then Shift, Ctrl, Alt.
 Leave to the automatic tests what they already see: Ctrl+Z/Ctrl+Y, save and reopen, other routines. Keep every check where the screen can lag behind the state: a test can pass while the display shows the result late, so look at the frame right after each gesture.
-Capture budget: the screenshots are your own check, never shown to the user. One full frame per checkpoint (`driver.py ss f.png`), then only crops and shrinks: `ss f.png --crop WxH+X+Y --max-width 800`. Do not re-read an unchanged image. Captures and notes stay in <scratchpad dir>, never in the worktree. Stop the stack (`driver.py stop`) at the end.
+Capture budget: the screenshots are your own check, never shown to the user. One full frame per checkpoint (`driver.py ss <scratchpad dir>/f.png`), then only crops and shrinks: `ss <scratchpad dir>/f.png --crop WxH+X+Y --max-width 800`. Do not re-read an unchanged image. Captures and notes stay in <scratchpad dir>, never in the worktree. Stop the stack (`driver.py stop`) at the end.
 Bans: <paste the Bans block>
 Report: at most <15> lines: each route and check ok / defect / cannot (why); each defect with the step, what you saw, what was expected, the capture path; what the driver cannot show (left to the user).
 ```
