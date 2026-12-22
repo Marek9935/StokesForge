@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build a checkout and open it on the user's screen (#413, #417).
 #
-#   scripts/try.sh [--dir <folder>] [--dry-run] [--release] [--python] [<file.stf>]
+#   scripts/try.sh [--dir <folder>] [--dry-run] [--release] [--python] [--ask-save] [<file.stf>]
 #
 # <folder> is the checkout to build and open (a worktree, the main checkout…); without --dir, the checkout
 # holding this script. It prints the folder, its branch and the commits not yet on the target branch
@@ -18,6 +18,8 @@
 # stays the default, for its build time; debug is much slower to draw).
 # --python (#549, #616) is accepted and does nothing since #639: scripts and extensions run in a separate
 # uv-managed Python on every build, so there is no feature to switch on.
+# --ask-save (#682) brings back the "unsaved project" question on close; a trial otherwise closes without it
+# (STOKESFORGE_SAVE_PROMPT=0, whether it opened the demo or a .stf file; New and Open still ask).
 # The build is a plain `cargo build`: through AIDevDesk's cargo shim, a build the user types in a terminal starts
 # at once, outside the agents' queue, so a trial never waits behind agent builds.
 set -euo pipefail
@@ -25,6 +27,7 @@ set -euo pipefail
 dry=0
 release=0
 python=0
+ask_save=0
 wt=""
 file=""
 while [ "$#" -gt 0 ]; do
@@ -32,13 +35,14 @@ while [ "$#" -gt 0 ]; do
     --dry-run) dry=1 ;;
     --release) release=1 ;;
     --python) python=1 ;;
+    --ask-save) ask_save=1 ;;
     --dir)
         [ "$#" -ge 2 ] || { echo "try.sh: --dir needs a folder" >&2; exit 2; }
         wt="$2"
         shift
         ;;
     --dir=*) wt="${1#--dir=}" ;;
-    -h | --help) sed -n '2,22p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,24p' "$0"; exit 0 ;;
     -*) echo "try.sh: unknown option $1" >&2; exit 2 ;;
     *) if [ -z "$file" ]; then file="$1"; else echo "try.sh: too many arguments" >&2; exit 2; fi ;;
     esac
@@ -93,6 +97,7 @@ if [ "$dry" = 1 ]; then
     [ "$need_uv" = 0 ] || echo "would vendor uv: $wt/scripts/uv-vendor.sh"
     [ "$need_dist" = 0 ] || echo "would vendor the base set: $wt/scripts/python-dist-vendor.sh"
     echo "CARGO_TARGET_DIR=$CARGO_TARGET_DIR"
+    echo "STOKESFORGE_SAVE_PROMPT=$ask_save"
     printf 'would build:'; printf ' %q' "${build[@]}"; printf '\n'
     printf 'would run:'; printf ' %q' "${run[@]}"; printf '\n'
     exit 0
@@ -106,4 +111,5 @@ fi
 "${build[@]}"
 unset STOKESFORGE_X11
 export STOKESFORGE_DEMO=1
+export STOKESFORGE_SAVE_PROMPT="$ask_save"
 exec "${run[@]}"

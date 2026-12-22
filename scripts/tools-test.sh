@@ -60,6 +60,14 @@ grep -q 'no effect' "$tmp/err" || fail "try --python note: $(cat "$tmp/err")"
 if try --dir "$tmp/none" --dry-run 2> /dev/null; then fail "try accepted a missing folder"; fi
 mkdir -p "$tmp/empty"
 if try --dir "$tmp/empty" --dry-run 2> /dev/null; then fail "try accepted a folder without Cargo.toml"; fi
+echo "$out" | grep -qx 'STOKESFORGE_SAVE_PROMPT=0' || fail "try dry-run default save prompt: $out"
+aout="$(try --dir "$co" --dry-run --ask-save)" || fail "try --ask-save: $aout"
+echo "$aout" | grep -qx 'STOKESFORGE_SAVE_PROMPT=1' || fail "try --ask-save prints 1: $aout"
+echo "$aout" | grep -q -- "would build: cargo build -p stokesforge-app --manifest-path $co/Cargo.toml" || fail "try --ask-save build: $aout"
+echo "$aout" | grep -q "would run: $co/target/debug/stokesforge-app" || fail "try --ask-save run: $aout"
+hout="$(try --help)"
+echo "$hout" | grep -q -- '--ask-save' || fail "try --help does not mention --ask-save"
+echo "$hout" | grep -q 'a trial never waits behind agent builds' || fail "try --help is cut before the end of the header"
 if try --dir "$co" --dry-run --bogus 2> /dev/null; then fail "try accepted an unknown option"; fi
 if try --dry-run --dir 2> /dev/null; then fail "try accepted --dir without a folder"; fi
 # Without --dir: the checkout holding the script.
