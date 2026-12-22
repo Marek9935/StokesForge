@@ -15,7 +15,8 @@ DRIVER = HERE.parent / ".claude/skills/run-stokesforge/driver.py"
 def load(env):
     """Imports a fresh copy of the driver under the given environment."""
     for k in ("SF_RUN_DIR", "SF_DISPLAY", "SF_VISIBLE", "SF_X_SOCKET_DIR", "SF_X_LOCK_DIR",
-              "SF_RESERVE_DIR", "SF_STOP_GRACE"):
+              "SF_RESERVE_DIR", "SF_STOP_GRACE", "SF_SETTLE_FRAMES", "SF_SETTLE_QUIET", "SF_SETTLE_CAP",
+              "SF_SETTLE_GAP", "SF_SETTLE_HOLD"):
         os.environ.pop(k, None)
     os.environ.update(env)
     spec = importlib.util.spec_from_file_location("driver_under_test", DRIVER)
@@ -228,7 +229,7 @@ class Gestures(Base):
         self.d = load(self.env)
 
     def kinds(self, ev):
-        return [e[0] for e in ev if e[0] != "sleep"]
+        return [e[0] for e in ev if e[0] not in ("sleep", "frame", "settle")]
 
     def test_plain_clicks_unchanged(self):
         for how, btn, n in (("left", 1, 1), ("right", 3, 1), ("double", 1, 2)):
@@ -269,6 +270,179 @@ class Gestures(Base):
         self.assertEqual(k[-2:], ["btnup", "keyup"])         # release last
         self.assertLess([e[0] for e in ev].index("keydown"), down)
 
+    def long_sleeps(self, ev):
+        return [e for e in ev if e[0] == "sleep" and e[1] >= 0.3]
+
+    def test_click_plans_wait_for_frames_not_for_a_clock(self):
+        for how in ("left", "right", "double", "shift+left"):
+            ev = self.d.plan_click(10, 20, how)
+            self.assertEqual(self.long_sleeps(ev), [], how)
+            self.assertEqual(ev[-1], ("settle",))
+            # a frame event right after each of the three hover moves, before the press
+            down = [e[0] for e in ev].index("btndown")
+            head = ev[:down]
+            self.assertEqual([e[0] for e in head[:6]], ["move", "frame"] * 3)
+
+    def test_drag_plan_waits_for_frames_only_after_the_press(self):
+        ev = self.d.plan_drag(100, 100, 200, 160)
+        self.assertEqual(self.long_sleeps(ev), [("sleep", 0.3)])
+        down = [e[0] for e in ev].index("btndown")
+        self.assertEqual(ev[down + 1], ("sleep", 0.3))
+        self.assertEqual([e[0] for e in ev[:6]], ["move", "frame"] * 3)
+        self.assertEqual(ev[-1], ("settle",))
+        self.assertIn(("frame",), ev[down:])
+
+
+class FakeWorld:
+    """A fake clock, a fake app and a fake screen for settle_loop. Time only moves when the
+    loop waits (count, pump); `frames` are the times the app draws, `changes` the times the
+    picture changes. A call counter raises if a broken loop never ends."""
+
+    def __init__(self, frames=(), changes=(), queued=(), forced_frame=True, limit=20000):
+        self.t, self.last = 0.0, -1e9
+        self.frames = sorted(list(frames) + list(queued))
+        self.changes = sorted(changes)
+        self.forced_frame, self.calls, self.limit = forced_frame, 0, limit
+        self.pumps = 0
+
+    def tick(self):
+        self.calls += 1
+        if self.calls > self.limit:
+            raise AssertionError("runaway loop")
+
+    def _take(self):
+        n = sum(1 for f in self.frames if self.last < f <= self.t + 1e-9)
+        self.last = self.t + 1e-9
+        return n
+
+    def now(self):
+        self.tick()
+        return self.t
+
+    def count(self, timeout):
+        self.tick()
+        self.t += timeout
+        return self._take()
+
+    def pump(self):
+        self.tick()
+        self.pumps += 1
+        if self.forced_frame:
+            self.frames.append(self.t + 0.005)
+        self.t += 0.01
+        return self._take()
+
+    def grab(self):
+        self.tick()
+        return b"pic%d" % sum(1 for c in self.changes if c <= self.t + 1e-9)
+
+    def run(self, d, cap=10.0, quiet=0.3, gap=0.06, min_frames=3, credit=0):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            pic = d.settle_loop(self.count, self.pump, self.grab, self.now, cap, quiet, gap, min_frames, credit)
+        return pic, err.getvalue()
+
+
+class Settle(Base):
+    """settle_loop (#677): the wait for the app's picture, with a fake clock and fake frames."""
+
+    def setUp(self):
+        super().setUp()
+        self.d = load(self.env)
+
+    def test_old_picture_twice_is_not_settled_before_the_app_drew(self):
+        # the app answers after 0.2 s: until then two grabs of the OLD picture are identical
+        w = FakeWorld(frames=(0.2, 0.25, 0.3), changes=(0.2,))
+        pic, err = w.run(self.d, quiet=0.1)
+        self.assertEqual((pic, err), (b"pic1", ""))
+
+    def test_frames_queued_before_the_call_do_not_count(self):
+        w = FakeWorld(frames=(0.5, 0.55, 0.6), changes=(0.5,), queued=(-0.3, -0.2, -0.1))
+        pic, err = w.run(self.d, quiet=0.1)
+        self.assertEqual((pic, err), (b"pic1", ""))
+
+    def test_frames_the_gesture_already_drew_count_as_seen(self):
+        w = FakeWorld(frames=(0.5, 0.55), changes=(0.5,))
+        pic, err = w.run(self.d, quiet=0.1, credit=3)
+        self.assertEqual((pic, err), (b"pic0", ""))  # settled on what it sees: no wait for more frames
+        self.assertLess(w.t, 0.3)
+
+    def test_forced_frame_must_be_seen_between_the_grabs(self):
+        w = FakeWorld(forced_frame=False)
+        pic, err = w.run(self.d, cap=1.0, quiet=0.1, min_frames=0)
+        self.assertEqual(pic, b"pic0")
+        self.assertIn("picture not settled after 1 s", err)
+        self.assertGreaterEqual(w.t, 1.0)
+
+    def test_repaints_every_100_ms_for_a_second_then_idle_gives_the_final_picture(self):
+        ticks = [round(0.1 * i, 1) for i in range(1, 11)]
+        w = FakeWorld(frames=ticks, changes=ticks)
+        pic, err = w.run(self.d)
+        self.assertEqual((pic, err), (b"pic10", ""))
+
+    def test_blinking_every_500_ms_settles_before_the_cap(self):
+        blinks = [0.5 * i for i in range(1, 400)]
+        w = FakeWorld(frames=blinks, changes=blinks)
+        pic, err = w.run(self.d)
+        self.assertEqual(err, "")
+        self.assertLess(w.t, 10.0)
+
+    def test_endless_change_returns_at_the_cap_with_a_warning_and_the_last_picture(self):
+        ticks = [0.05 * i for i in range(1, 1000)]
+        w = FakeWorld(frames=ticks, changes=ticks)
+        pic, err = w.run(self.d, cap=2.0)
+        self.assertEqual(err.count("warning: picture not settled after 2 s"), 1)
+        self.assertEqual(pic, b"pic%d" % sum(1 for c in ticks if c <= w.t + 1e-9))
+        self.assertLess(w.t, 2.5)
+
+    def test_app_gone_returns_the_picture_without_a_traceback(self):
+        w = FakeWorld()
+        def gone():
+            raise self.d.AppGone()
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            pic = self.d.settle_loop(w.count, gone, w.grab, w.now, 10, 0.3, 0.06, 3)
+        self.assertEqual((pic, err.getvalue()), (b"pic0", ""))
+
+    def test_constants_read_their_environment_variables(self):
+        d = load(dict(self.env, SF_SETTLE_FRAMES="5", SF_SETTLE_QUIET="0.2", SF_SETTLE_CAP="7",
+                      SF_SETTLE_GAP="0.1", SF_SETTLE_HOLD="1.5"))
+        self.assertEqual((d.SETTLE_MIN_FRAMES, d.SETTLE_QUIET, d.SETTLE_CAP, d.SETTLE_GAP, d.HOLD),
+                         (5, 0.2, 7.0, 0.1, 1.5))
+        d = load(self.env)
+        self.assertEqual((d.SETTLE_MIN_FRAMES, d.SETTLE_QUIET, d.SETTLE_CAP, d.HOLD), (3, 0.3, 10.0, 0.6))
+
+
+class Hold(Base):
+    def setUp(self):
+        super().setUp()
+        self.d = load(self.env)
+        self.slept = []
+
+    def hold_at(self, stamp, now=1000.0):
+        if stamp is not None:
+            (self.run / "last-input").write_text(stamp)
+        self.slept.clear()
+        self.d.hold(sleep=self.slept.append, now=lambda: now)
+        return self.slept
+
+    def test_waits_for_the_rest_of_the_hold(self):
+        (waited,) = self.hold_at(repr(999.8))
+        self.assertAlmostEqual(waited, 0.4)
+
+    def test_no_wait_without_a_usable_stamp(self):
+        self.assertEqual(self.hold_at(None), [])           # missing
+        self.assertEqual(self.hold_at("not a number"), [])  # unreadable
+        self.assertEqual(self.hold_at(repr(990.0)), [])     # old
+
+    def test_pixel_format_is_checked(self):
+        self.d.check_pixel_format(24, 32, True)
+        self.d.check_pixel_format(32, 32, True)
+        for args in ((16, 16, True), (24, 24, True), (24, 32, False)):
+            with self.assertRaises(SystemExit) as cm:
+                self.d.check_pixel_format(*args)
+            self.assertIn("little-endian", str(cm.exception))
+
 
 class Capture(Base):
     """`ss` options (#517): pure argument parsing and the ImageMagick command."""
@@ -294,13 +468,15 @@ class Capture(Base):
             self.assertEqual(cm.exception.code, 2, argv)
             self.assertIn("ss:", err.getvalue())
 
-    def test_post_argv(self):
-        pa = self.d.post_argv
-        self.assertIsNone(pa("a.png", None, None))
-        self.assertEqual(pa("a.png", (300, 200, 10, 20), 800),
-                         ["magick", "a.png", "-crop", "300x200+10+20", "+repage", "-resize", "800x>", "a.png"])
-        self.assertEqual(pa("a.png", None, 800), ["magick", "a.png", "-resize", "800x>", "a.png"])
-        self.assertEqual(pa("a.png", (1, 2, 3, 4), None), ["magick", "a.png", "-crop", "1x2+3+4", "+repage", "a.png"])
+    def test_raw_argv(self):
+        ra = self.d.raw_argv
+        head = ["magick", "-size", "1400x900", "-depth", "8", "bgra:-", "-alpha", "off"]
+        self.assertEqual(ra((1400, 900), None, None, "a.png"), head + ["a.png"])
+        self.assertEqual(ra((1400, 900), (300, 200, 10, 20), 800, "a.png"),
+                         head + ["-crop", "300x200+10+20", "+repage", "-resize", "800x>", "a.png"])
+        self.assertEqual(ra((1400, 900), None, 800, "a.png"), head + ["-resize", "800x>", "a.png"])
+        self.assertEqual(ra((1400, 900), (1, 2, 3, 4), None, "a.png"),
+                         head + ["-crop", "1x2+3+4", "+repage", "a.png"])
 
 
 if __name__ == "__main__":
