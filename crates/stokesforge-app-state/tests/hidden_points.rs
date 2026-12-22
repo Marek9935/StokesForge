@@ -155,3 +155,55 @@ fn a_value_typed_in_the_sheet_that_leaves_the_domain_says_it() {
     });
     assert!(hidden_lines(&bench, said).is_empty());
 }
+
+/// #684 (form 684-1, R1): the orange line is still there once the Graph
+/// Properties window is closed with OK, whose own notice ("Edit Graph
+/// Properties") would otherwise replace it. Witness: dropping the re-emit at the
+/// end of the window's macro leaves the plain line. Cancel leaves no such line:
+/// the graph is back as it was.
+#[test]
+fn the_orange_line_survives_ok_in_graph_properties_and_cancel_leaves_none() {
+    use stokesforge_app_state::state::PlotSettingsTab;
+    let dir = tempfile::tempdir().expect("dir");
+    let mut bench = start(dir.path());
+    let graph = bench.graph;
+    let open = |bench: &mut Bench| {
+        bench.state.dispatch(Action::OpenPlotSettings {
+            graph,
+            tab: PlotSettingsTab::Axes,
+            axis: None,
+        });
+        let draft = bench.state.plot_edit_mut().expect("draft");
+        let layer = draft.spec.panels.get_mut(0).expect("layer");
+        layer.bottom.scale = AxisScale::Probit;
+        layer.bottom.auto_range = true;
+        bench.state.commit_plot_edit();
+    };
+
+    open(&mut bench);
+    bench.state.close_plot_settings();
+    let status = bench.state.status().expect("a message");
+    assert_eq!(status.level, StatusLevel::Warning);
+    assert!(
+        status.text.contains("2 points are hidden"),
+        "{}",
+        status.text
+    );
+
+    // Back to Linear, then a window that picks Probit and is cancelled.
+    set_x_scale(&mut bench, AxisScale::Linear);
+    let since = mark(&bench);
+    open(&mut bench);
+    bench.state.cancel_plot_settings();
+    let spec = bench.state.plot_spec(graph).expect("spec");
+    assert_eq!(spec.panels[0].bottom.scale, AxisScale::Linear);
+    let after_cancel: Vec<_> = bench
+        .state
+        .messages_since(since)
+        .filter(|m| m.text.contains("hidden"))
+        .collect();
+    let status = bench.state.status().expect("a message");
+    assert_ne!(status.level, StatusLevel::Warning, "{}", status.text);
+    // Said live while the window was open, never again after the cancel.
+    assert_eq!(after_cancel.len(), 1, "{after_cancel:?}");
+}

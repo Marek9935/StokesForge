@@ -23,6 +23,11 @@ use crate::tr;
 pub(super) struct Seen {
     revision: Option<stokesforge_session::Revision>,
     graphs: BTreeMap<NodeId, HiddenPoints>,
+    /// The counts when the Graph Properties window opened, while it is open:
+    /// its commit ends with a plain notice that would hide the orange line.
+    window: Option<BTreeMap<NodeId, HiddenPoints>>,
+    /// The window said the orange line live: a Cancel must not leave it.
+    said_in_window: bool,
 }
 
 /// The four axes of a graph, in the order the message names them.
@@ -128,6 +133,8 @@ impl AppState {
                 .into_iter()
                 .map(|(id, (hidden, _))| (id, hidden))
                 .collect(),
+            window: None,
+            said_in_window: false,
         };
     }
 
@@ -139,54 +146,94 @@ impl AppState {
         }
         let counts = self.count_hidden_points();
         let seen = std::mem::take(&mut self.hidden_seen.graphs);
-        let mut total = 0;
-        let mut rose = [false; 4];
-        let mut specs = Vec::new();
-        for (graph, (now, spec)) in &counts {
-            let before = seen.get(graph).copied().unwrap_or_default();
-            if now.total > before.total {
-                total += now.total;
-                for (flag, axis) in rose.iter_mut().zip(Axis::ALL) {
-                    *flag |= axis.count(now) > axis.count(&before);
-                }
-                specs.push(spec);
-            }
-        }
-        let axes: Vec<Axis> = Axis::ALL
-            .into_iter()
-            .zip(rose)
-            .filter_map(|(axis, rose)| rose.then_some(axis))
+        let text = hidden_rise_text(&seen, &counts);
+        self.hidden_seen.revision = Some(self.snapshot.revision);
+        self.hidden_seen.graphs = counts
+            .iter()
+            .map(|(id, (hidden, _))| (*id, *hidden))
             .collect();
-        self.hidden_seen = Seen {
-            revision: Some(self.snapshot.revision),
-            graphs: counts
-                .iter()
-                .map(|(id, (hidden, _))| (*id, *hidden))
-                .collect(),
+        if let Some(text) = text {
+            self.hidden_seen.said_in_window |= self.hidden_seen.window.is_some();
+            self.warn(text);
+        }
+    }
+
+    /// The Graph Properties window opened: remembers what the graphs hide.
+    pub(super) fn hidden_window_opened(&mut self) {
+        self.hidden_seen.said_in_window = false;
+        self.hidden_seen.window = Some(self.hidden_seen.graphs.clone());
+    }
+
+    /// The window was cancelled: nothing to say again.
+    /// The orange line said live is about a change that is now undone: a
+    /// plain line takes its place.
+    pub(super) fn hidden_window_aborted(&mut self) {
+        self.hidden_seen.window = None;
+        if std::mem::take(&mut self.hidden_seen.said_in_window) {
+            self.notice(tr!(
+                "history-undone",
+                label = tr!("history-macro-graph-properties")
+            ));
+        }
+    }
+
+    /// The window's macro ended (OK): its own plain notice ("Edit Graph
+    /// Properties") has replaced the orange line of a change made in the
+    /// window, so a rise since it opened is said again (#684, as #405 does).
+    pub(super) fn hidden_window_closed(&mut self) {
+        let Some(opened) = self.hidden_seen.window.take() else {
+            return;
         };
-        let text = match (axes.as_slice(), specs.as_slice()) {
-            ([], _) | (_, []) => return,
-            ([axis], [spec]) => {
-                let Some(scale) = axis.scale(spec) else {
-                    return;
-                };
-                tr!(
-                    "status-points-hidden",
-                    count = total,
-                    scale = scale_name(scale),
-                    axis = axis.name()
-                )
+        let counts = self.count_hidden_points();
+        if let Some(text) = hidden_rise_text(&opened, &counts) {
+            self.warn(text);
+        }
+    }
+}
+
+/// The orange sentence for the graphs whose count rose from `before` to
+/// `counts`, `None` when none did.
+fn hidden_rise_text(
+    before: &BTreeMap<NodeId, HiddenPoints>,
+    counts: &BTreeMap<NodeId, (HiddenPoints, PlotSpec)>,
+) -> Option<String> {
+    let mut total = 0;
+    let mut rose = [false; 4];
+    let mut specs = Vec::new();
+    for (graph, (now, spec)) in counts {
+        let was = before.get(graph).copied().unwrap_or_default();
+        if now.total > was.total {
+            total += now.total;
+            for (flag, axis) in rose.iter_mut().zip(Axis::ALL) {
+                *flag |= axis.count(now) > axis.count(&was);
             }
-            (axes, _) => tr!(
-                "status-points-hidden-axes",
+            specs.push(spec);
+        }
+    }
+    let axes: Vec<Axis> = Axis::ALL
+        .into_iter()
+        .zip(rose)
+        .filter_map(|(axis, rose)| rose.then_some(axis))
+        .collect();
+    match (axes.as_slice(), specs.as_slice()) {
+        ([], _) | (_, []) => None,
+        ([axis], [spec]) => {
+            let scale = axis.scale(spec)?;
+            Some(tr!(
+                "status-points-hidden",
                 count = total,
-                axes = axes
-                    .iter()
-                    .map(|axis| axis.name())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-        };
-        self.warn(text);
+                scale = scale_name(scale),
+                axis = axis.name()
+            ))
+        }
+        (axes, _) => Some(tr!(
+            "status-points-hidden-axes",
+            count = total,
+            axes = axes
+                .iter()
+                .map(|axis| axis.name())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
     }
 }

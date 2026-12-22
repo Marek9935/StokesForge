@@ -6788,6 +6788,7 @@ impl AppState {
     fn abort_plot_macro(&mut self) {
         if self.plot_macro_open {
             self.plot_macro_open = false;
+            self.hidden_window_aborted();
             self.figure_grew_in_window = false;
             self.face_gap_in_window = None;
             if let Err(err) = self.handle.abort_macro() {
@@ -6812,6 +6813,7 @@ impl AppState {
             Ok(_) => {
                 self.plot_macro_open = true;
                 self.refresh();
+                self.hidden_window_opened();
             }
             Err(err) => self.fail(tr!(
                 "error-plot-settings-undo-group",
@@ -6828,6 +6830,7 @@ impl AppState {
         }
         self.plot_macro_open = false;
         self.end_grouped_macro();
+        self.hidden_window_closed();
         // The macro's notice replaced the warning of the change that grew the
         // figure: say it again (#405).
         if std::mem::take(&mut self.figure_grew_in_window) {
