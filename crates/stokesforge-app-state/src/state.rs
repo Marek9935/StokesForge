@@ -96,6 +96,7 @@ mod column_use;
 mod extensions;
 mod figure_file;
 mod graph_themes;
+mod hidden_points;
 mod import_advanced;
 mod import_apply;
 mod import_auto;
@@ -4250,6 +4251,10 @@ pub struct AppState {
     /// For each calculation with a very low R², the fingerprint of that R² at the last
     /// snapshot: the box (#288) opens only when it changes.
     low_r2_seen: std::collections::BTreeMap<NodeId, Vec<(usize, u64)>>,
+    /// For each graph with a scale that has a domain, the points its axes
+    /// hid at the last snapshot checked (#684): the status line speaks only
+    /// when a gesture raises them.
+    hidden_seen: hidden_points::Seen,
     /// The latest analyses run, the most recent first (#249).
     analysis_recent: Vec<crate::analysis_recent::RecentAnalysis>,
     /// Calculation whose deletion waits for confirmation (M8).
@@ -4523,6 +4528,7 @@ impl AppState {
             pick: None,
             pick_refusals: 0,
             low_r2_seen: std::collections::BTreeMap::new(),
+            hidden_seen: hidden_points::Seen::default(),
             analysis_recent,
             pending_calculation_delete: None,
             pending_analysis_replacement: false,
@@ -8474,8 +8480,10 @@ impl AppState {
                 self.refresh_low_r2_groups();
                 if reopened {
                     self.seed_low_r2();
+                    self.seed_hidden_points();
                 } else {
                     self.watch_low_r2();
+                    self.watch_hidden_points();
                 }
             }
             Err(err) => self.fail(errors::session::error_message(&err)),

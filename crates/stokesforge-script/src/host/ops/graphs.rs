@@ -265,14 +265,19 @@ pub(crate) fn serve(context: &ScriptContext, op: &str, args: &Value) -> Result<A
     match op {
         "plot" => {
             let name = optional_string(args, "name")?;
-            answer(handle_json(plot_native(
-                context,
-                plot_request(args, name)?,
-            )?))
+            let target = plot_native(context, plot_request(args, name)?)?;
+            Ok(Answer {
+                result: Some(handle_json(target)),
+                warnings: context.take_warnings(),
+                ..Answer::default()
+            })
         }
         "set_graph" => {
             set_graph(context, args)?;
-            Ok(Answer::default())
+            Ok(Answer {
+                warnings: context.take_warnings(),
+                ..Answer::default()
+            })
         }
         "apply_theme" => {
             let warning = apply_theme(context, args)?;

@@ -441,6 +441,24 @@ unlabelled. Labels: fractions for Probability and Logit, probits for Probit
 edge across it; a fraction axis never frames 0 or 1 (`scale::confine` caps the
 transformed bounds). Zoom and pan stop at the pole and at 0 and 1.
 
+**Hidden points (#684).** The points an axis scale cannot place are counted by
+the pass that drops them (`series::prepare`: `Prepared::hidden`, `hidden_x`,
+`hidden_y`), once per point even when both axes refuse it, only for a finite
+value (never a `NaN`, an empty cell, a broken or unknown series; a histogram
+counts its values, not its bins). The points on the far side of a reciprocal
+pole, clipped by the framing, are counted too when the axis frames from the
+data (`series::count_far_side`); a typed range counts none of them. The counts
+sit on `DrawnPanel::hidden_points` (per axis, `HiddenPoints`) and
+`DrawnPlot::hidden_points` (total), identical on screen and in the SVG (the
+agreement test). The one entry point for a caller with no drawing of its own is
+`stokesforge_render_svg::hidden_points`, which always draws the geometry (unlike
+`freeze_auto_ranges`, it does not stop when every range is frozen). With no
+value, or one value, in the domain, `framing::auto_frame` takes the scale's
+usual range: 1 %..99 % for Probability, Probit and Logit (widened to hold a value
+in the tails), the decade or the power holding the value for the logarithms (1
+to the base with none), half to double the value for Reciprocal and Offset
+Reciprocal (1 to 10 with none, in `x + offset` for the latter).
+
 ### Clipping: in pixels, not in data
 
 A logarithmic axis is linear only in the transformed space; a straight line

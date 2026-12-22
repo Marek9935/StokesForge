@@ -1269,3 +1269,31 @@ fn pyst_adding_a_curve_beyond_the_ranges_leaves_them_alone() {
         "no widening step"
     );
 }
+
+/// #684: `set_graph` that makes a scale hide points gives one Python
+/// `UserWarning` in English; a scale that keeps every point gives none.
+/// Witness: no warning queued (0 instead of 1), or one for every call.
+#[test]
+fn set_graph_warns_once_when_a_scale_hides_points() {
+    let python = python_or_skip!();
+    let b = bench(&python);
+    run(&b, GRAPH);
+    let source = |scale: &str| {
+        format!(
+            "import warnings\ng = pyst.resolve('[G]')\nwith warnings.catch_warnings(record=True) as caught:\n    warnings.simplefilter('always')\n    pyst.set_graph(g, x_scale='{scale}')\nprint(len(caught), caught[0].message if caught else '')\n"
+        )
+    };
+    // x = 1, 2, 3 are all outside (0, 1).
+    let outcome = run(&b, &source("probit"));
+    assert!(
+        outcome.stdout.trim().starts_with("1 3 points are hidden"),
+        "{}",
+        outcome.stdout
+    );
+    // The same call again keeps the count: no new warning.
+    let outcome = run(&b, &source("probit"));
+    assert_eq!(outcome.stdout.trim(), "0");
+    // Every x inside a logarithm's domain: nothing hidden.
+    let outcome = run(&b, &source("log"));
+    assert_eq!(outcome.stdout.trim(), "0");
+}

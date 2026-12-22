@@ -1742,6 +1742,18 @@ pub(super) fn axes_settings_page(
                     AxisSide::Left => bounds.left,
                     _ => bounds.right,
                 });
+                // The points this axis' scale hides, as the last draw counted
+                // them (#684).
+                let hidden = bounds.map_or(0, |bounds| match (side.own_scale, field) {
+                    // An overlaid layer's own axes are drawn at the top and
+                    // on the right.
+                    (true, AxisSide::Bottom) => bounds.hidden.top,
+                    (true, _) => bounds.hidden.right,
+                    (false, AxisSide::Bottom) => bounds.hidden.bottom,
+                    (false, AxisSide::Left) => bounds.hidden.left,
+                    (false, AxisSide::Top) => bounds.hidden.top,
+                    (false, AxisSide::Right) => bounds.hidden.right,
+                });
                 let scale = TextBasis::of(spec);
                 let Some(panel) = spec.panels.get_mut(panel_index) else {
                     return false;
@@ -1769,12 +1781,13 @@ pub(super) fn axes_settings_page(
                                     } else {
                                         &mut panel.left
                                     };
-                                    axis_editor(form, axis, computed, own, scale, env)
+                                    axis_editor(form, axis, computed, hidden, own, scale, env)
                                 } else {
                                     axis_editor(
                                         form,
                                         panel.axis_mut(field),
                                         computed,
+                                        hidden,
                                         None,
                                         scale,
                                         env,
@@ -2314,6 +2327,7 @@ fn axis_editor(
     form: &mut Form<'_>,
     axis: &mut AxisSpec,
     computed: Option<(f64, f64)>,
+    hidden: usize,
     own_scale: Option<&mut bool>,
     scale: TextBasis,
     env: &mut PickerEnv,
@@ -2369,6 +2383,11 @@ fn axis_editor(
         }) {
             set_scale(axis, scale);
             commit = true;
+        }
+        // Said under the Type row, and live: the dialog redraws the graph as
+        // the Type is picked, and the count comes from that drawing (#684).
+        if hidden > 0 {
+            form.note_dimmed(tr!("plot-axes-hidden-points-note", count = hidden));
         }
         commit |= scale_offset_row(form, axis);
         // From and To: always editable (#344). Under Auto, they show the computed
@@ -5006,6 +5025,29 @@ mod tests {
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         assert!(is_painted(&painted, "25"), "read back as typed");
         harness.state.close_plot_settings();
+    }
+
+    /// #684: the note under the Type row says how many points the scale hides,
+    /// and nothing when none. Witness: a note painted at 0, or never painted.
+    #[test]
+    fn the_type_row_is_followed_by_a_note_when_the_scale_hides_points() {
+        let context = egui::Context::default();
+        let mut axis = stokesforge_plot::AxisSpec::default();
+        let (_, quiet) = paint_axis_hiding(&context, &mut axis, None, 0);
+        assert!(!is_painted(
+            &quiet,
+            &tr!("plot-axes-hidden-points-note", count = 2)
+        ));
+        let (_, noted) = paint_axis_hiding(&context, &mut axis, None, 2);
+        assert!(is_painted(
+            &noted,
+            &tr!("plot-axes-hidden-points-note", count = 2)
+        ));
+        let (_, one) = paint_axis_hiding(&context, &mut axis, None, 1);
+        assert!(is_painted(
+            &one,
+            &tr!("plot-axes-hidden-points-note", count = 1)
+        ));
     }
 
     /// #344: under Auto, From and To show the computed bounds; typing in one
@@ -7837,6 +7879,15 @@ mod tests {
         axis: &mut stokesforge_plot::AxisSpec,
         computed: Option<(f64, f64)>,
     ) -> (bool, Vec<Text>) {
+        paint_axis_hiding(context, axis, computed, 0)
+    }
+
+    fn paint_axis_hiding(
+        context: &egui::Context,
+        axis: &mut stokesforge_plot::AxisSpec,
+        computed: Option<(f64, f64)>,
+        hidden: usize,
+    ) -> (bool, Vec<Text>) {
         let mut env = PickerEnv {
             project: Default::default(),
             user: Default::default(),
@@ -7849,6 +7900,7 @@ mod tests {
                     form,
                     axis,
                     computed,
+                    hidden,
                     None,
                     super::TextBasis::of(&PlotSpec::empty("")),
                     &mut env,
