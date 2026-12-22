@@ -1644,9 +1644,9 @@ pub enum Action {
     /// ([`AppState::take_figure_clipboard`]); the window offers them
     /// to the system, because only it knows its display.
     CopyGraphFigure {
-        /// The graph whose figure is copied. The handler does not read it yet:
-        /// it is there so that Ctrl+C can later carry this graph's data like
-        /// [`Action::CopyGraphWithData`] does (#661).
+        /// The graph whose figure is copied: when With data is ticked in
+        /// Preferences › Export, its data travel too, in a LibreOffice object
+        /// (on Windows an OLE object alone), never inside the images (#661).
         graph: NodeId,
         /// Framed spec to copy.
         spec: Box<PlotSpec>,
@@ -2098,6 +2098,19 @@ pub struct FigureBytes {
 pub struct TableClipboard {
     pub text: String,
     pub html: String,
+}
+
+/// How much of the graph's data a copy of the figure carries (#661).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CopyData {
+    /// Ctrl+C without With data ticked: the plain images.
+    Plain,
+    /// Ctrl+C with With data ticked: plain images, and the data in the
+    /// LibreOffice object at With data's rank (on Windows the OLE object alone).
+    Listed(NodeId),
+    /// Copy Graph with Data: the data also inside the SVG and the PNG, the
+    /// drawing last (on Windows the OLE object alone).
+    Full(NodeId),
 }
 
 /// The OLE object of a copy with data (#579): the compound file of
@@ -4067,6 +4080,8 @@ pub struct AppState {
     table_clipboard: Option<TableClipboard>,
     /// The LibreOffice drawing of a copy with data (#576), picked up with it.
     figure_drawing: Option<Vec<u8>>,
+    /// Images offered before the drawing (`figure_drawing_rank`).
+    figure_drawing_rank: usize,
     /// The OLE object of the copy with data just prepared (Windows, #579).
     figure_object: Option<FigureObject>,
     /// Copy Graph with Data offers the OLE object and its picture only (#579,
@@ -4459,6 +4474,7 @@ impl AppState {
             figure_clipboard: None,
             table_clipboard: None,
             figure_drawing: None,
+            figure_drawing_rank: 0,
             figure_object: None,
             copy_object_only: cfg!(windows),
             graph_data_limit: stokesforge_persistence::clipboard::MAX_OBJECT_CLIPBOARD_BYTES,
@@ -10586,16 +10602,34 @@ impl AppState {
     /// formats. A format that fails alone is omitted and named in the
     /// message; if none is ready, nothing is offered. Data that cannot travel
     /// leave a plain image and a warning.
-    fn copy_graph_figure(&mut self, spec: &PlotSpec, data: Option<NodeId>) {
+    fn copy_graph_figure(&mut self, spec: &PlotSpec, data: CopyData) {
         use crate::preferences::CopyFormat;
         use stokesforge_persistence::graph_payload::{embed_png, embed_svg};
         use stokesforge_render_svg::ExportFormat;
 
-        if let Some(graph) = data.filter(|_| self.copy_object_only) {
-            self.copy_graph_object(spec, graph);
-            return;
+        // Ctrl+C with With data ticked (#661): the data travel only in the
+        // LibreOffice object, the images stay plain.
+        let listed = matches!(data, CopyData::Listed(_));
+        let mut payload = match data {
+            CopyData::Plain => None,
+            CopyData::Listed(graph) | CopyData::Full(graph) => Some(self.graph_data(graph, spec)),
+        };
+        if self.copy_object_only {
+            // The object of Windows (#579) alone, unless the data cannot
+            // travel and the copy comes from the list: then the plain images
+            // and the cause (a copy that offers nothing is never the answer).
+            if let Some(found) = payload.take() {
+                let object =
+                    found.and_then(|bytes| stokesforge_persistence::ole_object::write(&bytes));
+                match object {
+                    Err(err) if listed => payload = Some(Err(err)),
+                    object => {
+                        self.copy_graph_object(spec, object);
+                        return;
+                    }
+                }
+            }
         }
-        let payload = data.map(|graph| self.graph_data(graph, spec));
         let texts = self.figure_texts();
         let spec = &*stokesforge_render::bind_spec(&self.snapshot.tree, spec, &texts);
         let plot = stokesforge_core::resolve::resolve_spec(&self.snapshot.tree, spec);
@@ -10603,11 +10637,12 @@ impl AppState {
         // The order and the choice are those of Preferences › Export: the
         // order of the representations is the one in which applications see
         // them.
-        let wanted: Vec<(&str, ExportFormat)> = self
-            .copy_formats()
-            .iter()
-            .filter(|entry| entry.on)
-            .map(|entry| match entry.format {
+        // The images ticked before With data in the list: the drawing goes
+        // after them (#661); Copy Graph with Data puts it last.
+        let mut slot = usize::MAX;
+        let mut wanted: Vec<(&str, ExportFormat)> = Vec::new();
+        for entry in self.copy_formats().iter().filter(|entry| entry.on) {
+            wanted.push(match entry.format {
                 // The clipboard always takes the default, SVG text (#162).
                 CopyFormat::Svg => (
                     "SVG",
@@ -10622,8 +10657,15 @@ impl AppState {
                     },
                 ),
                 CopyFormat::Pdf => ("PDF", ExportFormat::Pdf),
-            })
-            .collect();
+                CopyFormat::Data => {
+                    slot = wanted.len();
+                    continue;
+                }
+            });
+        }
+        if !listed {
+            slot = usize::MAX;
+        }
         let formats: Vec<ExportFormat> = wanted.iter().map(|(_, format)| *format).collect();
         let choice = stokesforge_render_svg::FontChoice::default();
         let size = stokesforge_render_svg::figure_size(spec, &measurer, &choice);
@@ -10646,9 +10688,13 @@ impl AppState {
         let mut offered = Vec::new();
         let mut missing = Vec::new();
         let mut first_error = None;
-        for ((name, format), result) in wanted.iter().zip(results) {
+        let mut drawing_rank = 0;
+        for (index, ((name, format), result)) in wanted.iter().zip(results).enumerate() {
             match result {
                 Ok(bytes) => {
+                    if index < slot {
+                        drawing_rank += 1;
+                    }
                     figures.push(FigureBytes {
                         format: *format,
                         bytes,
@@ -10711,7 +10757,9 @@ impl AppState {
                         Err(err) => data_error = Some(err),
                     }
                 }
-                for figure in &mut figures {
+                // The list's copy keeps the images plain: the data are in the
+                // object only (#661).
+                for figure in figures.iter_mut().filter(|_| !listed) {
                     let embedded = match figure.format {
                         ExportFormat::Svg { .. } => embed_svg(&figure.bytes, &payload),
                         ExportFormat::Png { .. } => embed_png(&figure.bytes, &payload),
@@ -10732,7 +10780,19 @@ impl AppState {
         }
         self.figure_clipboard = Some(figures);
         self.figure_drawing = drawing;
-        let text = if carries_data && missing.is_empty() {
+        self.figure_drawing_rank = drawing_rank;
+        let text = if listed && carries_data && missing.is_empty() {
+            tr!(
+                "status-graph-copied-data-object",
+                formats = offered.join(", ")
+            )
+        } else if listed && carries_data {
+            tr!(
+                "status-graph-copied-data-object-partly",
+                formats = offered.join(", "),
+                missing = missing.join(", ")
+            )
+        } else if carries_data && missing.is_empty() {
             tr!("status-graph-copied-data", formats = offered.join(", "))
         } else if carries_data {
             tr!(
@@ -10763,12 +10823,13 @@ impl AppState {
     /// OLE object of the graph and its vector picture, and no SVG, PNG, PDF or
     /// LibreOffice drawing. Both are prepared before anything is kept: an
     /// object without a picture, or a picture without an object, is never offered.
-    fn copy_graph_object(&mut self, spec: &PlotSpec, graph: NodeId) {
+    fn copy_graph_object(
+        &mut self,
+        spec: &PlotSpec,
+        object: Result<Vec<u8>, stokesforge_persistence::graph_payload::GraphPayloadError>,
+    ) {
         use stokesforge_render_svg::ExportFormat;
 
-        let object = self
-            .graph_data(graph, spec)
-            .and_then(|payload| stokesforge_persistence::ole_object::write(&payload));
         let texts = self.figure_texts();
         let spec = &*stokesforge_render::bind_spec(&self.snapshot.tree, spec, &texts);
         let plot = stokesforge_core::resolve::resolve_spec(&self.snapshot.tree, spec);
@@ -10850,6 +10911,14 @@ impl AppState {
     /// next to [`AppState::take_figure_clipboard`]; read only once.
     pub fn take_figure_drawing(&mut self) -> Option<Vec<u8>> {
         self.figure_drawing.take()
+    }
+
+    /// Where the drawing goes among the figures of
+    /// [`AppState::take_figure_clipboard`]: the number of images offered
+    /// before it. A Copy Graph with Data puts it after all of them; Ctrl+C puts
+    /// it at the rank of With data in Preferences › Export (#661).
+    pub fn figure_drawing_rank(&self) -> usize {
+        self.figure_drawing_rank
     }
 
     /// The shapes of the figure that [`Action::CopyGraphFigure`] has just

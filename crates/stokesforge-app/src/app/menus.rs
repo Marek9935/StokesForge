@@ -708,7 +708,13 @@ impl StokesForgeApp {
                         ui.close();
                     }
                     if ui
-                        .button(tr!("action-copy-graph-with-data"))
+                        .add(
+                            egui::Button::new(tr!("action-copy-graph-with-data")).shortcut_text(
+                                ui.ctx().format_shortcut(
+                                    &super::shortcuts::SHORTCUT_COPY_GRAPH_WITH_DATA,
+                                ),
+                            ),
+                        )
                         .on_hover_text(super::figure_copy::copy_with_data_hint())
                         .clicked()
                     {
@@ -2961,7 +2967,13 @@ mod tests {
         let path = [tr!("menu-graph"), tr!("menu-export")];
         app.with_graph_view(graph, |_| ());
         let (ctx, menu) = open_path(&mut app, tab, &path);
-        let entry = active(&menu, &tr!("action-copy-graph-with-data"));
+        // The entry shows its shortcut, Ctrl+Shift+C (#661).
+        let label = format!(
+            "{} {}",
+            tr!("action-copy-graph-with-data"),
+            ctx.format_shortcut(&super::super::shortcuts::SHORTCUT_COPY_GRAPH_WITH_DATA)
+        );
+        let entry = active(&menu, &label);
         assert!(entry.enabled);
         let expected = app
             .read_graph_view(graph, |view| view.framed_spec(&spec))
@@ -2985,7 +2997,7 @@ mod tests {
                 .to_vec(),
         ));
         let (_, menu) = open_path(&mut app, tab, &path);
-        assert!(active(&menu, &tr!("action-copy-graph-with-data")).enabled);
+        assert!(active(&menu, &label).enabled);
         assert!(active(&menu, &tr!("action-copy-graph")).enabled);
         session.shutdown().unwrap();
     }

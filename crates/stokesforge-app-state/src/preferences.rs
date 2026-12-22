@@ -98,17 +98,28 @@ impl ObjectManagerSettings {
     }
 }
 
-/// A format offered to the clipboard by Copy Graph (#149).
+/// A row of the Copy Graph formats list (#149): an image format, or "With
+/// data" (#661), which adds the LibreOffice object carrying the graph's data
+/// (on Windows the OLE object alone) at its own rank among the images.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CopyFormat {
     Svg,
     Png,
     Pdf,
+    Data,
 }
 
 impl CopyFormat {
-    pub const ALL: [Self; 3] = [Self::Svg, Self::Png, Self::Pdf];
+    pub const ALL: [Self; 4] = [Self::Svg, Self::Png, Self::Pdf, Self::Data];
+    /// The formats that are images: the only ones that count as "a format
+    /// offered".
+    pub const IMAGES: [Self; 3] = [Self::Svg, Self::Png, Self::Pdf];
+
+    /// True for SVG, PNG and PDF.
+    pub fn is_image(self) -> bool {
+        self != Self::Data
+    }
 }
 
 /// A row of the copy formats list: the format, offered or not.
@@ -118,17 +129,37 @@ pub struct CopyFormatEntry {
     pub on: bool,
 }
 
-/// The default order and state: the three formats, offered.
+/// Where "With data" sits when it is added to a list (new users, and an old
+/// list that lacks it): its index, and ticked. The one place to change if the
+/// default becomes platform-dependent.
+#[allow(clippy::unnecessary_min_or_max)] // the index is a constant today
+pub fn default_copy_data_entry(list_len: usize) -> (usize, CopyFormatEntry) {
+    const DEFAULT_INDEX: usize = 0;
+    (
+        DEFAULT_INDEX.min(list_len),
+        CopyFormatEntry {
+            format: CopyFormat::Data,
+            on: true,
+        },
+    )
+}
+
+/// The default order and state: With data first, then the three images, all
+/// offered.
 pub fn default_copy_formats() -> Vec<CopyFormatEntry> {
-    CopyFormat::ALL
+    let mut list: Vec<CopyFormatEntry> = CopyFormat::IMAGES
         .map(|format| CopyFormatEntry { format, on: true })
-        .to_vec()
+        .to_vec();
+    let (index, entry) = default_copy_data_entry(list.len());
+    list.insert(index, entry);
+    list
 }
 
 /// Puts a list that was read (or typed) back in order: a repeated format counts
-/// only the first time, a missing format is added at the end, offered, and at
-/// least one format stays offered (copying while offering nothing would make no
-/// sense).
+/// only the first time, a missing image is added at the end, offered, a
+/// missing With data at its default rank ([`default_copy_data_entry`]), and at
+/// least one **image** stays offered (copying while offering no picture would
+/// make no sense): if none is, the first image of the list is ticked.
 pub fn normalize_copy_formats(entries: &[CopyFormatEntry]) -> Vec<CopyFormatEntry> {
     let mut list: Vec<CopyFormatEntry> = Vec::new();
     for entry in entries {
@@ -136,13 +167,22 @@ pub fn normalize_copy_formats(entries: &[CopyFormatEntry]) -> Vec<CopyFormatEntr
             list.push(*entry);
         }
     }
-    for format in CopyFormat::ALL {
+    for format in CopyFormat::IMAGES {
         if list.iter().all(|kept| kept.format != format) {
             list.push(CopyFormatEntry { format, on: true });
         }
     }
-    if list.iter().all(|entry| !entry.on) {
-        list[0].on = true;
+    if list.iter().all(|kept| kept.format != CopyFormat::Data) {
+        let (index, entry) = default_copy_data_entry(list.len());
+        list.insert(index, entry);
+    }
+    if list
+        .iter()
+        .all(|entry| !(entry.on && entry.format.is_image()))
+    {
+        if let Some(first) = list.iter_mut().find(|entry| entry.format.is_image()) {
+            first.on = true;
+        }
     }
     list
 }
@@ -2087,6 +2127,10 @@ mod object_manager_tests {
                 format: CopyFormat::Png,
                 on: true,
             },
+            CopyFormatEntry {
+                format: CopyFormat::Data,
+                on: false,
+            },
         ];
         prefs.save_copy_formats(&chosen).unwrap();
         assert_eq!(
@@ -2102,11 +2146,15 @@ mod object_manager_tests {
             on: false,
         }];
         let repaired = normalize_copy_formats(&png_only);
-        assert_eq!(repaired.len(), 3, "the missing formats come back");
-        assert_eq!(repaired[0].format, CopyFormat::Png);
-        assert!(repaired.iter().any(|e| e.on), "at least one format offered");
+        assert_eq!(repaired.len(), 4, "the missing formats come back");
+        assert_eq!(repaired[0].format, CopyFormat::Data, "With data first");
+        assert_eq!(repaired[1].format, CopyFormat::Png);
+        assert!(
+            repaired.iter().any(|e| e.on && e.format.is_image()),
+            "at least one image offered"
+        );
         let duplicate = [png_only[0], png_only[0]];
-        assert_eq!(normalize_copy_formats(&duplicate).len(), 3);
+        assert_eq!(normalize_copy_formats(&duplicate).len(), 4);
 
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("preferences.json");
@@ -2133,9 +2181,86 @@ mod object_manager_tests {
         assert_eq!(
             state,
             [
+                (CopyFormat::Data, true),
                 (CopyFormat::Pdf, true),
                 (CopyFormat::Svg, false),
                 (CopyFormat::Png, true)
+            ]
+        );
+    }
+
+    /// An older preferences file (three images) gets With data inserted first,
+    /// ticked; the images keep their order and state, and any other missing
+    /// image still goes to the end (#661).
+    #[test]
+    fn an_old_three_format_list_gets_with_data_first() {
+        let on = |format| CopyFormatEntry { format, on: true };
+        let old = [
+            on(CopyFormat::Pdf),
+            CopyFormatEntry {
+                format: CopyFormat::Svg,
+                on: false,
+            },
+            on(CopyFormat::Png),
+        ];
+        let state: Vec<_> = normalize_copy_formats(&old)
+            .iter()
+            .map(|e| (e.format, e.on))
+            .collect();
+        assert_eq!(
+            state,
+            [
+                (CopyFormat::Data, true),
+                (CopyFormat::Pdf, true),
+                (CopyFormat::Svg, false),
+                (CopyFormat::Png, true)
+            ]
+        );
+        // A listed With data is left where the user put it, ticked or not.
+        let placed = [
+            on(CopyFormat::Svg),
+            CopyFormatEntry {
+                format: CopyFormat::Data,
+                on: false,
+            },
+            on(CopyFormat::Png),
+            on(CopyFormat::Pdf),
+        ];
+        assert_eq!(normalize_copy_formats(&placed), placed);
+        let defaults: Vec<_> = default_copy_formats().iter().map(|e| e.format).collect();
+        assert_eq!(
+            defaults,
+            [
+                CopyFormat::Data,
+                CopyFormat::Svg,
+                CopyFormat::Png,
+                CopyFormat::Pdf
+            ]
+        );
+    }
+
+    /// With data is never "a format offered": with every image unticked the
+    /// first image of the list is ticked again, whatever With data says.
+    #[test]
+    fn at_least_one_image_stays_offered_whatever_with_data_says() {
+        let entry = |format, on| CopyFormatEntry { format, on };
+        let list = [
+            entry(CopyFormat::Data, true),
+            entry(CopyFormat::Svg, false),
+            entry(CopyFormat::Png, false),
+            entry(CopyFormat::Pdf, false),
+        ];
+        let state: Vec<_> = normalize_copy_formats(&list)
+            .iter()
+            .map(|e| (e.format, e.on))
+            .collect();
+        assert_eq!(
+            state,
+            [
+                (CopyFormat::Data, true),
+                (CopyFormat::Svg, true),
+                (CopyFormat::Png, false),
+                (CopyFormat::Pdf, false)
             ]
         );
     }

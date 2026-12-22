@@ -16,7 +16,7 @@ use stokesforge_plot::PlotType;
 
 use stokesforge_core::compose::{current_plot_spec, series_from_columns, OVERLAY_ROLES};
 
-use super::{history_text, Action, AppState};
+use super::{history_text, Action, AppState, CopyData};
 use crate::analysis::{issue_message, AnalysisForm, Preset, RecentTarget};
 use crate::analysis_recent::{remember, RecentAnalysis};
 use crate::errors;
@@ -907,8 +907,21 @@ impl AppState {
     fn run_export(&mut self, action: Action) {
         match action {
             Action::ExportGraph { path, spec, data } => self.export_graph(path, &spec, data),
-            Action::CopyGraphFigure { spec, .. } => self.copy_graph_figure(&spec, None),
-            Action::CopyGraphWithData { graph, spec } => self.copy_graph_figure(&spec, Some(graph)),
+            Action::CopyGraphFigure { graph, spec } => {
+                let with_data = self
+                    .copy_formats()
+                    .iter()
+                    .any(|entry| entry.on && entry.format == crate::preferences::CopyFormat::Data);
+                let data = if with_data {
+                    CopyData::Listed(graph)
+                } else {
+                    CopyData::Plain
+                };
+                self.copy_graph_figure(&spec, data)
+            }
+            Action::CopyGraphWithData { graph, spec } => {
+                self.copy_graph_figure(&spec, CopyData::Full(graph))
+            }
             _ => {}
         }
     }

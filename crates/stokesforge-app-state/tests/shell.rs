@@ -13771,6 +13771,21 @@ fn deleting_a_sheet_needs_no_confirmation_and_keeps_the_last_sheet() {
 
 // -- Issue #149: copy the figure to an external application --
 
+/// Preferences › Export with With data unticked (#661): the plain Ctrl+C list.
+fn untick_with_data(state: &mut AppState) {
+    use stokesforge_app_state::preferences::{CopyFormat, CopyFormatEntry};
+    state.dispatch(Action::SetCopyFormats(
+        [
+            (CopyFormat::Data, false),
+            (CopyFormat::Svg, true),
+            (CopyFormat::Png, true),
+            (CopyFormat::Pdf, true),
+        ]
+        .map(|(format, on)| CopyFormatEntry { format, on })
+        .to_vec(),
+    ));
+}
+
 /// The copy prepares SVG, PNG then PDF of the figure — in that order, that of
 /// the preference — without touching the model: neither the `PlotSpec` nor the revision
 /// moves, so nothing to undo. The PNG follows the magnification set for
@@ -13780,6 +13795,7 @@ fn copying_the_figure_prepares_svg_png_pdf_without_touching_the_model() {
     use stokesforge_render_svg::ExportFormat;
     let dir = tempfile::tempdir().expect("temporary folder");
     let (_session, mut state, graph) = demo_with_graph(dir.path());
+    untick_with_data(&mut state);
     let before = (graph_spec(&state, graph), state.snapshot().revision);
     state.dispatch(Action::SetPngExportScale(2.0));
 
@@ -13832,6 +13848,10 @@ fn copying_the_figure_follows_the_order_and_the_choice_of_the_preferences() {
     let dir = tempfile::tempdir().expect("temporary folder");
     let (_session, mut state, graph) = demo_with_graph(dir.path());
     state.dispatch(Action::SetCopyFormats(vec![
+        CopyFormatEntry {
+            format: CopyFormat::Data,
+            on: false,
+        },
         CopyFormatEntry {
             format: CopyFormat::Pdf,
             on: true,
@@ -13939,6 +13959,7 @@ fn copy_with_data_carries_the_graph_in_svg_png_and_the_libreoffice_object() {
     // The picture carriers of #576 on every platform: on Windows the copy is the
     // OLE object by default (#579, `tests/copy_object.rs`).
     state.set_copy_object_only(false);
+    untick_with_data(&mut state);
     let spec = Box::new(graph_spec(&state, graph));
     let revision = state.snapshot().revision;
 
