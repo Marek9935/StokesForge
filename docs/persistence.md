@@ -1232,8 +1232,21 @@ of the legend is **not** written (#663): an automatic legend is laid out at its
 corner, `legend_margin` pixels from the plot area, at every draw. A legend
 record of an older file flagged `anchor_auto` (the centre the software froze,
 #634) is still read but becomes *no anchor*; it is never written again, and a
-dragged anchor (no flag) is kept. Witness `v1-before-legend-margin` (its base
-has no margin, its legend an automatic place); `FORMAT_VERSION` did not move.
+dragged anchor (no flag) is kept until it is converted (below). Witness
+`v1-before-legend-margin` (its base has no margin, its legend an automatic
+place); `FORMAT_VERSION` did not move.
+
+**Dragged legend (#663).** `LegendSpecRecord` gains `offset` (corner, `x`, `y`:
+figure pixels from the nearest corner of the plot area, positive inward;
+`#[serde(default, skip_serializing_if = "Option::is_none")]`, so a file with
+no dragged legend is byte-identical). The key `anchor` keeps its name and is read
+into `LegendSpec::legacy_anchor`: it is converted into an offset when the graph
+is opened (`freeze_auto_ranges`, same look within a pixel) and cleared, so the
+application writes it only for a hidden legend not converted yet. A version
+before #663 reading a new file ignores `offset` (legend at its Position
+corner). Witness `tests/witnesses/v1/project.stf` regenerated (panel B holds an
+offset, panel A keeps its legacy anchor); `v1-before-legend-offset` is the file
+before the field (reads back with no offset). `FORMAT_VERSION` did not move.
 Not written: the figure margins (Left / Top stay
 computed), the graph and layer title anchors, the colour-bar anchor, the minor
 tick count (a step-dependent Auto per axis). **`FORMAT_VERSION` did not

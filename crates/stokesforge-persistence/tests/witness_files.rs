@@ -990,7 +990,7 @@ fn a_file_written_before_the_legend_margin_reads_back_at_8_with_no_automatic_pla
             .iter()
             .filter_map(|(_, node)| match node.kind() {
                 stokesforge_core::NodeKind::Graph { spec, .. } => {
-                    Some(spec.panels.iter().map(|panel| panel.legend.anchor))
+                    Some(spec.panels.iter().map(|panel| panel.legend.legacy_anchor))
                 }
                 _ => None,
             })
@@ -1017,6 +1017,46 @@ fn a_file_written_before_the_legend_margin_reads_back_at_8_with_no_automatic_pla
     let (reloaded, _, report) = load_with_report(&again).expect("reload");
     assert!(report.is_clean(), "{report:?}");
     assert!(legends(&reloaded).iter().all(Option::is_none));
+}
+
+/// The V1 witness as it was before the legend offset (#663): no legend holds
+/// an offset, the old data anchor of panel A is read as `legacy_anchor`, and
+/// saving what was read keeps it so (the record writes no `offset` key,
+/// see `convert::tests`). The current witness carries
+/// one offset (panel B).
+#[test]
+fn a_file_written_before_the_legend_offset_reads_back_with_none() {
+    let path = witnesses_dir()
+        .join("v1-before-legend-offset")
+        .join("project.stf");
+    let (read_back, views, report) = load_with_report(&path).expect("the old witness reads back");
+    assert!(report.is_clean(), "{report:?}");
+    // The tree is walked in no fixed order: compare the legends as a sorted list.
+    let legends = |project: &Project| -> Vec<stokesforge_plot::LegendSpec> {
+        let mut found: Vec<stokesforge_plot::LegendSpec> = project
+            .tree()
+            .iter()
+            .filter_map(|(_, node)| match node.kind() {
+                stokesforge_core::NodeKind::Graph { spec, .. } => {
+                    Some(spec.panels.iter().map(|panel| panel.legend.clone()))
+                }
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        found.sort_by_key(|legend| format!("{legend:?}"));
+        found
+    };
+    let old = legends(&read_back);
+    assert!(!old.is_empty() && old.iter().all(|l| l.offset.is_none()));
+    assert!(old.iter().any(|l| l.legacy_anchor.is_some()));
+    let (current, _, _) = load_with_report(&v1_file()).expect("the current witness");
+    assert!(legends(&current).iter().any(|l| l.offset.is_some()));
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let again = dir.path().join("again.stf");
+    save_with_geometries(&read_back, &views, &again).expect("re-save");
+    let (reloaded, _, _) = load_with_report(&again).expect("reload");
+    assert_eq!(legends(&reloaded), old);
 }
 
 /// The V1 witness as it was before the reference lines (#665): the key is

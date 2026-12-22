@@ -389,8 +389,114 @@ fn the_bar_width_is_written_and_the_legend_place_is_not() {
     });
     assert!(freeze(&project, &mut spec));
     let panel = &spec.panels[0];
-    assert!(panel.legend.anchor.is_none());
+    assert!(panel.legend.legacy_anchor.is_none() && panel.legend.offset.is_none());
     assert!(panel.series[0].bar_width.is_some());
+}
+
+fn close_frames(a: Rect, b: Rect) -> bool {
+    [(a.0, b.0), (a.1, b.1), (a.2, b.2), (a.3, b.3)]
+        .iter()
+        .all(|(x, y)| (x - y).abs() <= 1)
+}
+
+/// #663 (D1): a legend still anchored in data (file from before #663) is
+/// converted when the graph is frozen: the offset is counted from the nearest
+/// corner of the plot area (right corner, possibly negative when the box is
+/// outside), the look stays within a pixel, and a second run writes nothing.
+/// Witness: corner always TopRight, a sign inverted, or `legacy_anchor` kept.
+#[test]
+fn a_legacy_legend_anchor_becomes_an_offset_from_the_nearest_corner() {
+    use stokesforge_plot::{LegendPosition, TextAnchor};
+    let cases = [
+        ((0.1, 1.9), LegendPosition::TopLeft),
+        ((1.9, 1.9), LegendPosition::TopRight),
+        ((0.1, 0.1), LegendPosition::BottomLeft),
+        ((1.9, 0.1), LegendPosition::BottomRight),
+        // Outside the frame, to the right: the offset is negative.
+        ((2.6, 1.9), LegendPosition::TopRight),
+    ];
+    for ((x, y), corner) in cases {
+        let mut project = Project::new("Legacy").expect("project");
+        let mut spec = spec_edited(&mut project, None, &[0.0, 5.0], |panel| {
+            panel.legend.legacy_anchor = Some(TextAnchor::new(x, y));
+        });
+        // Frozen ranges first, so that the anchor lands where the file drew it.
+        let mut ranged = spec.clone();
+        ranged.panels.get_mut(0).unwrap().legend.legacy_anchor = None;
+        assert!(freeze(&project, &mut ranged));
+        spec.panels.get_mut(0).unwrap().bottom = ranged.panels[0].bottom.clone();
+        spec.panels.get_mut(0).unwrap().left = ranged.panels[0].left.clone();
+        spec.base = ranged.base.clone();
+        let before = legend_frame(&project, &spec);
+        assert!(freeze(&project, &mut spec), "{corner:?}");
+        let legend = &spec.panels[0].legend;
+        assert!(legend.legacy_anchor.is_none(), "{corner:?}: converted");
+        let offset = legend.offset.expect("offset written");
+        assert_eq!(offset.corner, corner, "({x}, {y})");
+        if x > 2.0 {
+            assert!(offset.x < 0.0, "outside: negative, {offset:?}");
+        }
+        let after = legend_frame(&project, &spec);
+        assert!(
+            close_frames(before.0, after.0),
+            "{corner:?}: {:?} vs {:?}",
+            before.0,
+            after.0
+        );
+        assert!(!freeze(&project, &mut spec), "a second run writes nothing");
+    }
+}
+
+/// #663: a hidden legend with a data anchor is left alone at freeze and
+/// converted by the freeze that follows its showing. Witness: converted blind
+/// (the offset exists while hidden).
+#[test]
+fn a_hidden_legacy_legend_is_converted_when_it_is_shown() {
+    use stokesforge_plot::TextAnchor;
+    let mut project = Project::new("Hidden").expect("project");
+    let mut spec = spec_edited(&mut project, None, &[0.0, 5.0], |panel| {
+        panel.legend.visible = false;
+        panel.legend.legacy_anchor = Some(TextAnchor::new(1.9, 1.9));
+    });
+    freeze(&project, &mut spec);
+    let legend = &spec.panels[0].legend;
+    assert!(legend.legacy_anchor.is_some() && legend.offset.is_none());
+    spec.panels.get_mut(0).unwrap().legend.visible = true;
+    assert!(freeze(&project, &mut spec));
+    let legend = &spec.panels[0].legend;
+    assert!(legend.legacy_anchor.is_none() && legend.offset.is_some());
+}
+
+/// #663 (D1): a dragged legend is attached to the frame: a zoom and typed
+/// From/To do not move it. Witness: the offset projected through the data
+/// ranges (the frame follows the range).
+#[test]
+fn a_dragged_legend_does_not_follow_zoom_or_typed_ranges() {
+    use stokesforge_plot::{LegendOffset, LegendPosition};
+    let mut project = Project::new("Dragged").expect("project");
+    let mut spec = spec_with(&mut project, None, &[0.0, 5.0]);
+    assert!(freeze(&project, &mut spec));
+    spec.panels.get_mut(0).unwrap().legend.offset = Some(LegendOffset {
+        corner: LegendPosition::TopRight,
+        x: 10.0,
+        y: 20.0,
+    });
+    let (frame, area) = legend_frame(&project, &spec);
+    assert_eq!((area.2 - frame.2, frame.1 - area.1), (10, 20));
+    let mut view = stokesforge_render::view::ViewState::new();
+    view.set_framing(
+        0,
+        stokesforge_render::view::Framing::xy((0.5, 1.0), (0.2, 0.9)),
+    );
+    let mut zoomed = spec.clone();
+    view.apply(&mut zoomed);
+    assert_ne!(zoomed.panels[0].bottom, spec.panels[0].bottom, "zoomed");
+    assert_eq!(legend_frame(&project, &zoomed), (frame, area));
+    let mut typed = spec.clone();
+    let panel = typed.panels.get_mut(0).unwrap();
+    panel.bottom.range_min = Some(-10.0);
+    panel.bottom.range_max = Some(40.0);
+    assert_eq!(legend_frame(&project, &typed), (frame, area));
 }
 
 /// A frozen graph keeps its legend inside the plot area when a name gets

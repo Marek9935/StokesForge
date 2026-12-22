@@ -1683,14 +1683,30 @@ pub(crate) enum SymbolShapeRecord {
     Cross,
 }
 
+/// [`stokesforge_plot::LegendOffset`], flat (#663).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub(crate) struct LegendOffsetRecord {
+    pub(crate) corner: LegendPositionRecord,
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+}
+
 /// [`stokesforge_plot::LegendSpec`], flat.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct LegendSpecRecord {
     pub(crate) visible: bool,
     pub(crate) position: LegendPositionRecord,
-    /// Legend moved (issue #53), like `PlotSpecRecord::title_anchor`.
+    /// Legend moved (issue #53), like `PlotSpecRecord::title_anchor`: its
+    /// centre in data coordinates. Written only by a version before #663 (and
+    /// by this one for a legend not converted yet); read as
+    /// `LegendSpec::legacy_anchor`.
     #[serde(default)]
     pub(crate) anchor: Option<TextAnchorRecord>,
+    /// Legend dragged (#663): offset from its nearest corner of the plot
+    /// frame. Absent = not dragged, so an older file stays byte-identical; an
+    /// older version reading it ignores it (legend at its corner).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) offset: Option<LegendOffsetRecord>,
     /// The anchor is the automatic place an older version wrote (#634); read
     /// as no anchor (#663), never written. Absent = dragged.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -1762,6 +1778,7 @@ impl Default for LegendSpecRecord {
             visible: true,
             position: LegendPositionRecord::default(),
             anchor: None,
+            offset: None,
             anchor_auto: false,
             font: TextFontRecord::default(),
             color: String::new(),

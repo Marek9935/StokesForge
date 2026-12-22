@@ -8,7 +8,7 @@ use stokesforge_app_state::frame_sizes;
 use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_commands::{HistoryLabel, PlotEditKind};
 use stokesforge_core::{Column, ColumnRole, NodeId, Project};
-use stokesforge_plot::{GraphBase, PlotType, TextAnchor, TextTarget};
+use stokesforge_plot::{GraphBase, PlotType, TextTarget};
 use stokesforge_render::AutoMargins;
 use stokesforge_session::Session;
 
@@ -71,36 +71,64 @@ fn plot(state: &mut AppState, sheet: NodeId, columns: &[NodeId]) -> NodeId {
 }
 
 /// The legend's place is never written (#663): a new graph has no legend
-/// anchor, dragging sets one, and « Reset Position » gives none back.
-/// Witness: the freeze writing an anchor again (`freeze_auto_ranges`).
+/// offset, dragging sets one (one undoable entry, from the frame, not from
+/// data), « Reset Position » and « Reset all » give it back, and choosing a
+/// corner clears it. Witness: `reset_text_anchors` forgetting the offset, or
+/// the freeze writing a place again.
 #[test]
 fn no_legend_place_is_written_until_dragged() {
+    use stokesforge_plot::{LegendOffset, LegendPosition};
     let dir = tempfile::tempdir().expect("dir");
     let (_session, mut state, sheet, [x, y, ..]) = start(dir.path(), TOP_10);
     let graph = plot(&mut state, sheet, &[x, y]);
     let target = TextTarget::Legend { panel: 0 };
     let spec = state.plot_spec(graph).expect("spec");
-    assert_eq!(spec.panels[0].legend.anchor, None);
+    assert!(!spec.panels[0].legend.is_dragged());
     assert!(!spec.has_text_anchors(), "nothing is moved at creation");
 
-    state.dispatch(Action::SetTextAnchor {
+    let offset = LegendOffset {
+        corner: LegendPosition::BottomRight,
+        x: 12.0,
+        y: 30.0,
+    };
+    let before = state.snapshot().revision;
+    state.dispatch(Action::SetLegendOffset {
         graph,
-        target,
-        anchor: Some(TextAnchor::new(1.5, 5.0)),
+        panel: 0,
+        offset,
     });
     let spec = state.plot_spec(graph).expect("spec");
-    assert_eq!(target.anchor(&spec), Some(TextAnchor::new(1.5, 5.0)));
+    assert_eq!(spec.panels[0].legend.offset, Some(offset));
+    assert!(target.is_moved(&spec));
+    assert_ne!(state.snapshot().revision, before);
+    // The same place again stacks nothing.
+    let after = state.snapshot().revision;
+    state.dispatch(Action::SetLegendOffset {
+        graph,
+        panel: 0,
+        offset,
+    });
+    assert_eq!(state.snapshot().revision, after);
 
+    // Reset Position: one entry, undone by one Undo.
     state.dispatch(Action::SetTextAnchor {
         graph,
         target,
         anchor: None,
     });
     let spec = state.plot_spec(graph).expect("spec");
-    assert_eq!(spec.panels[0].legend.anchor, None, "back at its corner");
+    assert!(!spec.panels[0].legend.is_dragged(), "back at its corner");
     state.dispatch(Action::Undo);
     let spec = state.plot_spec(graph).expect("spec");
-    assert_eq!(target.anchor(&spec), Some(TextAnchor::new(1.5, 5.0)));
+    assert_eq!(spec.panels[0].legend.offset, Some(offset));
+
+    // Reset all texts' positions covers the legend.
+    state.dispatch(Action::ResetTextAnchors { graph });
+    let spec = state.plot_spec(graph).expect("spec");
+    assert!(!spec.panels[0].legend.is_dragged());
+    state.dispatch(Action::Undo);
+    let spec = state.plot_spec(graph).expect("spec");
+    assert_eq!(spec.panels[0].legend.offset, Some(offset));
 }
 
 /// A bar width the software wrote is flagged Auto; a typed width, even the

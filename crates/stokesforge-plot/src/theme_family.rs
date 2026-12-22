@@ -619,7 +619,8 @@ fn strip_panel(panel: &mut PanelSpec) {
     panel.annotations.clear();
     panel.shapes.clear();
     panel.group_names.clear();
-    panel.legend.anchor = None;
+    panel.legend.offset = None;
+    panel.legend.legacy_anchor = None;
     panel.legend.text.row_column = None;
     for side in SIDES {
         let axis = panel.axis_mut(side);
@@ -1304,7 +1305,8 @@ fn every_field_has_a_family(
     let LegendSpec {
         visible: _,       // Legend
         position: _,      // Legend
-        anchor: _,        // never: dragged position
+        offset: _,        // never: dragged position
+        legacy_anchor: _, // never: dragged position
         font: _,          // Legend
         color: _,         // Colours (Legend)
         text: _,          // never part (Texts) (from, template); row_column is data
@@ -1681,7 +1683,12 @@ mod tests {
         tp.series[0].name = "theme name".into();
         tp.series[0].visible = false;
         tp.series[0].show_in_legend = false;
-        tp.legend.anchor = Some(TextAnchor::new(1.0, 2.0));
+        tp.legend.legacy_anchor = Some(TextAnchor::new(1.0, 2.0));
+        tp.legend.offset = Some(crate::LegendOffset {
+            corner: crate::LegendPosition::BottomLeft,
+            x: 1.0,
+            y: 2.0,
+        });
         tp.row = 5;
         tp.column = 6;
         let mut target = graph(&[&["#aaaaaa"]]);
@@ -1691,7 +1698,8 @@ mod tests {
         assert_eq!(a.series[0].y, b.series[0].y);
         assert_eq!(a.series[0].name, b.series[0].name);
         assert!(a.series[0].visible && a.series[0].show_in_legend);
-        assert_eq!(a.legend.anchor, None);
+        assert_eq!(a.legend.legacy_anchor, None);
+        assert_eq!(a.legend.offset, None);
         assert_eq!((a.row, a.column), (b.row, b.column));
         assert_eq!(a.series[0].line.color, "#111111");
     }
@@ -1742,7 +1750,12 @@ mod tests {
         let p = spec.panels.get_mut(0).unwrap();
         p.title_anchor = Some(TextAnchor::new(1.0, 1.0));
         p.bottom.title_anchor = Some(TextAnchor::new(2.0, 2.0));
-        p.legend.anchor = Some(TextAnchor::new(3.0, 3.0));
+        p.legend.legacy_anchor = Some(TextAnchor::new(3.0, 3.0));
+        p.legend.offset = Some(crate::LegendOffset {
+            corner: crate::LegendPosition::TopLeft,
+            x: 3.0,
+            y: 3.0,
+        });
         p.legend.text.row_column = Some(NodeId::from_raw(9));
         p.group_names.insert(1, "group".into());
         p.annotations
@@ -1771,7 +1784,8 @@ mod tests {
         assert!(!kept.stale_warning && kept.title_anchor.is_none());
         let p = panel(kept, 0);
         assert!(p.title_anchor.is_none() && p.bottom.title_anchor.is_none());
-        assert!(p.legend.anchor.is_none() && p.legend.text.row_column.is_none());
+        assert!(p.legend.legacy_anchor.is_none() && p.legend.offset.is_none());
+        assert!(p.legend.text.row_column.is_none());
         assert!(p.group_names.is_empty() && p.annotations.is_empty() && p.shapes.is_empty());
         let s = &p.series[0];
         assert_eq!(s.y, NO_COLUMN);
@@ -1795,7 +1809,12 @@ mod tests {
             .unwrap()
             .annotations
             .push(crate::AnnotationSpec::new("note", 0.0, 0.0));
-        b.panels.get_mut(0).unwrap().legend.anchor = Some(TextAnchor::new(5.0, 5.0));
+        b.panels.get_mut(0).unwrap().legend.legacy_anchor = Some(TextAnchor::new(5.0, 5.0));
+        b.panels.get_mut(0).unwrap().legend.offset = Some(crate::LegendOffset {
+            corner: crate::LegendPosition::TopLeft,
+            x: 5.0,
+            y: 5.0,
+        });
         b.stale_warning = true;
         assert_eq!(theme_of(&a), theme_of(&b));
         for edit in [
@@ -1873,6 +1892,24 @@ mod tests {
         let before = target.clone();
         target.apply_theme_families(&theme, ThemeFamilies::only(ThemeFamily::SizeAndPage));
         assert_eq!(target, before);
+    }
+
+    /// #663: applying a theme keeps the graph's own dragged legend position.
+    /// Witness: `apply_legend` copying the offset (or the theme carrying one).
+    #[test]
+    fn applying_a_theme_keeps_a_dragged_legend_offset() {
+        let mut target = graph(&[&["#aaaaaa"]]);
+        let offset = crate::LegendOffset {
+            corner: crate::LegendPosition::BottomRight,
+            x: 7.0,
+            y: 9.0,
+        };
+        target.panels.get_mut(0).unwrap().legend.offset = Some(offset);
+        let mut source = styled();
+        source.panels.get_mut(0).unwrap().legend.columns = 3;
+        target.apply_theme_families(&theme_of(&source), ThemeFamilies::all());
+        assert_eq!(panel(&target, 0).legend.columns, 3, "the legend look moved");
+        assert_eq!(panel(&target, 0).legend.offset, Some(offset));
     }
 
     /// A theme that sets Colours alone (the form older files kept Light and

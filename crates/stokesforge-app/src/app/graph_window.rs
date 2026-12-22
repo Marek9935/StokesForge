@@ -1337,6 +1337,13 @@ fn annotation_interactions(
                     anchor,
                 });
             }
+            stokesforge_render_egui::GraphEvent::LegendMoved { panel, offset } => {
+                actions.push(Action::SetLegendOffset {
+                    graph,
+                    panel,
+                    offset,
+                });
+            }
             stokesforge_render_egui::GraphEvent::TextMoved { target, anchor } => {
                 actions.push(Action::SetTextAnchor {
                     graph,

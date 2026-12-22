@@ -506,8 +506,10 @@ fn the_two_backends_agree_on_the_texts_they_are_given() {
             .any(|p| matches!(p, Primitive::Text(text) if text.contains(needle)))
     };
     assert_eq!(drawn.broken_series, 1);
-    assert!(has("xx-more 3"), "the omitted-entries line is not drawn");
-    assert!(!has("and 3 more"), "the English default leaked");
+    // The height of the plot area cuts the list (#663): the count is whatever
+    // is left out, the line is the given language's.
+    assert!(has("xx-more "), "the omitted-entries line is not drawn");
+    assert!(!has("… and "), "the English default leaked");
 }
 
 // -- R5: the realistic graph --
@@ -2136,7 +2138,7 @@ fn the_agreement_holds_on_a_frozen_graph_with_a_longer_legend_name() {
     )
     .expect("freeze");
     assert_eq!(
-        spec.panels[0].legend.anchor, None,
+        spec.panels[0].legend.legacy_anchor, None,
         "no legend place written"
     );
     spec.panels.get_mut(0).unwrap().series[0].name =
@@ -2150,4 +2152,67 @@ fn the_agreement_holds_on_a_frozen_graph_with_a_longer_legend_name() {
         .expect("legend drawn");
     let right = (legend.center.0 + f64::from(legend.size.0) / 2.0).round() as i32;
     assert_eq!(right, panel.pixel_origin.0 + panel.pixel_size.0 as i32 - 8);
+}
+
+/// #663: a dragged legend (an offset from a corner of the frame) and a legend
+/// cut by the height of a short plot area are drawn alike on screen and in the
+/// SVG: `agree` compares every primitive, the frame is read back where the
+/// offset puts it. Witness: dropping the offset (the frame lands at the
+/// corner), or the height cut (the frame leaves the area).
+#[test]
+fn the_two_backends_draw_an_offset_legend_and_a_cut_legend_alike() {
+    use stokesforge_plot::{LegendOffset, LegendPosition, TextTarget};
+    let frame_of = |drawn: &stokesforge_render::DrawnPlot| {
+        let panel = &drawn.panels[0];
+        let text = panel
+            .texts
+            .iter()
+            .find(|t| t.target == TextTarget::Legend { panel: 0 })
+            .copied()
+            .expect("legend drawn");
+        let left = (text.center.0 - f64::from(text.size.0) / 2.0).round() as i32;
+        let top = (text.center.1 - f64::from(text.size.1) / 2.0).round() as i32;
+        (
+            (
+                left,
+                top,
+                left + text.size.0 as i32,
+                top + text.size.1 as i32,
+            ),
+            (
+                panel.pixel_origin.0,
+                panel.pixel_origin.1,
+                panel.pixel_origin.0 + panel.pixel_size.0 as i32,
+                panel.pixel_origin.1 + panel.pixel_size.1 as i32,
+            ),
+            panel.legend_rows.len(),
+        )
+    };
+    let fixture = realistic();
+    let mut spec = fixture.spec.clone();
+    spec.panels.get_mut(0).unwrap().legend.offset = Some(LegendOffset {
+        corner: LegendPosition::BottomLeft,
+        x: 15.0,
+        y: 25.0,
+    });
+    let (_, drawn) = agree(fixture.project.tree(), &spec, LARGE, "offset legend");
+    let (frame, area, _) = frame_of(&drawn);
+    assert_eq!((frame.0 - area.0, area.3 - frame.3), (15, 25));
+
+    // A box taller than the area keeps the rows that fit, on both backends.
+    let mut cut = fixture.spec.clone();
+    {
+        let panel = cut.panels.get_mut(0).unwrap();
+        let template = panel.series[0].clone();
+        for _ in 0..40 {
+            panel.series.push(template.clone());
+        }
+    }
+    let (_, drawn) = agree(fixture.project.tree(), &cut, LARGE, "cut legend");
+    let (frame, area, rows) = frame_of(&drawn);
+    assert!((1..24).contains(&rows), "{rows} rows");
+    assert!(
+        frame.1 >= area.1 && frame.3 <= area.3,
+        "{frame:?} in {area:?}"
+    );
 }

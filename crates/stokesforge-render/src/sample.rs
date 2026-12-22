@@ -117,7 +117,6 @@ pub fn realistic() -> CoreResult<Sample> {
     spectra.legend = LegendSpec {
         visible: true,
         position: LegendPosition::TopRight,
-        anchor: None,
         ..LegendSpec::default()
     };
     spectra.series.push(SeriesSpec {
@@ -150,7 +149,6 @@ pub fn realistic() -> CoreResult<Sample> {
     kinetics.legend = LegendSpec {
         visible: true,
         position: LegendPosition::TopRight,
-        anchor: None,
         ..LegendSpec::default()
     };
     kinetics.series.push(SeriesSpec {
@@ -185,7 +183,6 @@ pub fn realistic() -> CoreResult<Sample> {
     calibration.legend = LegendSpec {
         visible: true,
         position: LegendPosition::TopLeft,
-        anchor: None,
         ..LegendSpec::default()
     };
     calibration.series.push(SeriesSpec {
@@ -224,7 +221,6 @@ pub fn realistic() -> CoreResult<Sample> {
     distribution.legend = LegendSpec {
         visible: true,
         position: LegendPosition::TopLeft,
-        anchor: None,
         ..LegendSpec::default()
     };
     distribution.series.push(SeriesSpec {
@@ -250,7 +246,6 @@ pub fn realistic() -> CoreResult<Sample> {
     yields.legend = LegendSpec {
         visible: true,
         position: LegendPosition::BottomRight,
-        anchor: None,
         ..LegendSpec::default()
     };
     yields.series.push(SeriesSpec {

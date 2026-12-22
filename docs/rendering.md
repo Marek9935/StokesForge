@@ -252,9 +252,25 @@ legend (no anchor) is laid out at its corner, `legend_margin` pixels (the
 graph base's, 8 by default) from the plot area's edges, from the box size
 measured at each draw, so it grows **inward** when a name gets longer, a curve
 is added or the font grows, and it follows neither zoom, pan nor typed From/To
-(#663); a moved one is drawn around its centre. A box wider or taller than the
-plot area is still pinned at the top left and leaves through the opposite side:
-open, decided in #663 (drawing is not clipped). A **thick frame is a
+(#663). **Overflow (#663):** a box wider than the plot area keeps its margin
+from the area's left edge and leaves through the right one, unclipped, with no
+warning (`left.max(margin)`); a box taller than the area lists only the rows
+that fit inside the area less the margin (at least one entry), then the
+« … and N more » line, whose row is counted in the room; more columns bring
+the entries back (`rows_fit` per column; it applies to a dragged legend too).
+**A dragged legend** (`LegendSpec::offset`, `LegendOffset`) is attached to the
+plot frame from its nearest corner, in figure pixels, positive inward: the box
+grows away from that corner (`LegendPlace::Offset`), may be dropped outside the
+frame, and zoom, pan and typed From/To never move it. `legend::offset_for_box`
+is the one rule (corner = quadrant of the box's centre against the area's
+centre, exactly in the middle left/top) shared by the drag
+(`GraphEvent::LegendMoved`, `Action::SetLegendOffset`) and by the conversion of
+an old data anchor; a non-finite offset reads as no offset (invariant 10). An
+old file's anchor (`legacy_anchor`, the centre in data) is converted at opening
+by `freeze_auto_ranges` (`convert_legacy_legend`, drawn with the export's
+measurement, so within a pixel; a hidden legend waits for the command that shows
+it; a plain load such as a CLI export still draws it at its projected centre).
+Titles, axis titles and the colour bar keep their data anchors. A **thick frame is a
 closed path**, not a `Rectangle`: the SVG backend of Plotters writes no width
 for a rectangle outline (frame off != thickness 0, and `paint::stroke_width`
 rounds, minimum 1). The object-manager thumbnail keeps the 26 pt swatch
@@ -694,7 +710,7 @@ An axis without an explicit range takes the extent of the data plus margins, in 
 
 **Edge numbers (#529, A5).** The first and the last number of a horizontal axis are never cut by the figure edge. `pipeline::edge_reserves` reads the **written** range of each cell's bottom axis (the top one for an overlay with its own X), takes the ticks the draw places (same `tick_count` with the stored frame width as length, so there is no circularity; same `TickFormat` and "Label every"), measures the numbers like the draw does and returns, per column, how far the first and the last overhang the frame edge. `ExplicitGrid::build` takes the larger of that and the usual gutter, so the figure grows its outer margin just enough, only when a tick sits at the edge and its label is wider than `MARGIN`; screen, exports and `figure_layout` share it (invariant 5). An axis still on Auto (no data yet, a file opened by the CLI) asks for nothing and keeps the old margin; a legacy graph (no stored frames) and the free placement are not reserved either.
 
-**Generalised (#634): nothing purely automatic.** The same discipline applies to every default taken from a constant. `PlotSpec::base` (`stokesforge_plot::GraphBase`) holds the built-in text sizes (title, layer title, axis title, label), the font family, the legend metrics, the tick marks in pixels, the colour-bar strip thickness and the automatic ink with its background; it is written at creation and, for an old file, at opening (`pipeline::freeze_base`, called wherever `freeze_ranges` is, plus the load normaliser; it depends on no data, so it also runs during a recalculation, and it rewrites the ink when the background changed). Resolution is `hand-set > graph-level (GraphText: family, scale, colours) > base > constant`: `GraphText::base_size(TextRole)` replaces the role constant as the *starting size* of an Auto text (the scale still multiplies it), `PlotSpec::graph_text()` takes the family from the base when the graph has none, `LegendSpec::with_base` fills the legend metrics and `LegendSpec::margin_px` gives the corner margin (`legend_margin`, #663), `MarkStyle` and `custom_ticks` read the tick pixels (a base equal to what Plotters would draw keeps the default path, so pixels do not move), `color_bar::thick` the strip, and `pipeline::ink_on` the ink (stored ink only while the background is the same). The layout bands keep measuring against `TextRole::built_in`. Absent base = the constants, to the pixel. `freeze_auto_ranges` also writes what is derived from data or layout: colour-bar segment ends and the width of bars (never the place of the legend: it is laid out from its corner and the base margin at each draw, #663). Setting a family makes the tick numbers literal Typst text (one-time slight shift for a graph given its base). Not in the base: figure margins (stay computed), title and colour-bar anchors, minor tick count.
+**Generalised (#634): nothing purely automatic.** The same discipline applies to every default taken from a constant. `PlotSpec::base` (`stokesforge_plot::GraphBase`) holds the built-in text sizes (title, layer title, axis title, label), the font family, the legend metrics, the tick marks in pixels, the colour-bar strip thickness and the automatic ink with its background; it is written at creation and, for an old file, at opening (`pipeline::freeze_base`, called wherever `freeze_ranges` is, plus the load normaliser; it depends on no data, so it also runs during a recalculation, and it rewrites the ink when the background changed). Resolution is `hand-set > graph-level (GraphText: family, scale, colours) > base > constant`: `GraphText::base_size(TextRole)` replaces the role constant as the *starting size* of an Auto text (the scale still multiplies it), `PlotSpec::graph_text()` takes the family from the base when the graph has none, `LegendSpec::with_base` fills the legend metrics and `LegendSpec::margin_px` gives the corner margin (`legend_margin`, #663), `MarkStyle` and `custom_ticks` read the tick pixels (a base equal to what Plotters would draw keeps the default path, so pixels do not move), `color_bar::thick` the strip, and `pipeline::ink_on` the ink (stored ink only while the background is the same). The layout bands keep measuring against `TextRole::built_in`. Absent base = the constants, to the pixel. `freeze_auto_ranges` also writes what is derived from data or layout: colour-bar segment ends and the width of bars (never the place of an automatic legend: it is laid out from its corner and the base margin at each draw, #663; it only converts an old dragged data anchor into an offset). Setting a family makes the tick numbers literal Typst text (one-time slight shift for a graph given its base). Not in the base: figure margins (stay computed), title and colour-bar anchors, minor tick count.
 
 **Frozen ranges (#529).** The automatic range is computed once, at creation, and written. `stokesforge_render_svg::freeze_auto_ranges(tree, spec, margins, measurer, choice)` draws the spec once with the export's measurement and copies `DrawnPanel::x_range` / `y_range` / `y2_range` into the `bottom` / `left` / `right` axes still on Auto (`auto_range = false`, From/To in data space, in the axis direction via `AxisSpec::orient`). It draws rather than calling `padded` so that the written range is the single drawn one (the drawing is the one source of `DrawnPanel::x_range` / `y_range` / `y2_range`, on the export's measurement); an axis the layer does not own (`overlay.x_top` / `y_right` unticked) is skipped, and an axis with no data (`DrawnPanel::has_data`) stays on Auto until a command gives it some. The application calls it in `AppState::execute` (new graph, Add Layer, Y2 added by an add, analysis graphs), `pyst` in `bridge::freeze_ranges` (default margins); the Auto button of the Axes page calls it on a copy of the draft. `auto_range = true` stays readable and drawn (old files). Reset Zoom (`ViewState::reset`) falls back on the written range, since it is now the spec's explicit framing.
 
@@ -1418,7 +1434,7 @@ the graph title grows or shrinks the *image*, never the frame.
   (frame 392 × 284 pt without a title); the default theme then gives it its
   own size (`docs/application/graph.md`). An automatic legend
   is laid out from its corner at each draw (#663), so a theme that changes the
-  frame size or the texts needs no release; a dragged legend stays.
+  frame size or the texts needs no release; a dragged legend (offset) stays.
 
 ### Free placement of the cells (#398)
 

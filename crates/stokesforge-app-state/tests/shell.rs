@@ -12705,7 +12705,7 @@ fn object_manager_deletes_a_curve_without_touching_the_data() {
     after.panels.get_mut(0).unwrap().bottom = written.panels[0].bottom.clone();
     after.panels.get_mut(0).unwrap().left = written.panels[0].left.clone();
     // No legend place is written (#663): it stays at its corner.
-    assert_eq!(written.panels[0].legend.anchor, None);
+    assert_eq!(written.panels[0].legend.legacy_anchor, None);
     assert_eq!(written, after);
     let model = object_tree(state.tree(), graph, None).unwrap();
     assert_eq!(model.layers[0].series.len(), 1);

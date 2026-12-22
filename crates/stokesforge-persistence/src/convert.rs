@@ -21,13 +21,14 @@ use crate::schema::{
     AnnotationSpecRecord, AxisScaleKindRecord, AxisScaleRecord, AxisSpecRecord, ColorBarRecord,
     ColorBarSegmentRecord, ExtensionNotesRecord, FormulaPartRecord, FreeFrameRecord,
     FreePageRecord, GraphBaseRecord, GridSlackRecord, GroupGradientRecord, GroupNameRecord,
-    KindRecord, LayerPlacementRecord, LegendPositionRecord, LegendSpecRecord, LineSpecRecord,
-    LineStyleRecord, NodeRecord, NoteValueRecord, OverlaySpecRecord, PanelSpecRecord,
-    PlotSpecRecord, PlotTypeRecord, ReferenceLineRecord, RemoteRefRecord, RoleRecord,
-    SavedColorsRecord, SavedGradientRecord, SeriesAxisRecord, SeriesSpecRecord, ShapeKindRecord,
-    ShapeSpecRecord, SymbolShapeRecord, SymbolSpecRecord, TextAlignRecord, TextAnchorRecord,
-    TextFontRecord, TickDirectionRecord, TypeRecord, ValuesRecord, WindowGeometryRecord,
-    WindowModeRecord, WindowViewRecord, MIXED_TAG_EMPTY, MIXED_TAG_NUMBER, MIXED_TAG_TEXT,
+    KindRecord, LayerPlacementRecord, LegendOffsetRecord, LegendPositionRecord, LegendSpecRecord,
+    LineSpecRecord, LineStyleRecord, NodeRecord, NoteValueRecord, OverlaySpecRecord,
+    PanelSpecRecord, PlotSpecRecord, PlotTypeRecord, ReferenceLineRecord, RemoteRefRecord,
+    RoleRecord, SavedColorsRecord, SavedGradientRecord, SeriesAxisRecord, SeriesSpecRecord,
+    ShapeKindRecord, ShapeSpecRecord, SymbolShapeRecord, SymbolSpecRecord, TextAlignRecord,
+    TextAnchorRecord, TextFontRecord, TickDirectionRecord, TypeRecord, ValuesRecord,
+    WindowGeometryRecord, WindowModeRecord, WindowViewRecord, MIXED_TAG_EMPTY, MIXED_TAG_NUMBER,
+    MIXED_TAG_TEXT,
 };
 
 /// Upper bound of a panel coordinate (`row`/`column`) read from a file
@@ -543,7 +544,12 @@ impl From<&LegendSpec> for LegendSpecRecord {
         Self {
             visible: value.visible,
             position: value.position.into(),
-            anchor: value.anchor.map(anchor_to_record),
+            anchor: value.legacy_anchor.map(anchor_to_record),
+            offset: value.offset.map(|o| LegendOffsetRecord {
+                corner: o.corner.into(),
+                x: o.x,
+                y: o.y,
+            }),
             // Never written: the software no longer stores an automatic place (#663).
             anchor_auto: false,
             font: font_to_record(&value.font),
@@ -576,10 +582,15 @@ impl From<LegendSpecRecord> for LegendSpec {
             position: value.position.into(),
             // A place the software wrote before #663 (`anchor_auto`) is no
             // longer stored: the legend is laid out at its corner again.
-            anchor: value
+            legacy_anchor: value
                 .anchor
                 .filter(|_| !value.anchor_auto)
                 .map(record_to_anchor),
+            offset: value.offset.map(|o| stokesforge_plot::LegendOffset {
+                corner: o.corner.into(),
+                x: o.x,
+                y: o.y,
+            }),
             font: record_to_font(value.font),
             color: value.color,
             text: LegendText {
@@ -1715,14 +1726,40 @@ mod tests {
     #[test]
     fn an_automatic_legend_place_reads_as_no_anchor_and_a_dragged_one_stays() {
         let dragged = LegendSpec {
-            anchor: Some(stokesforge_plot::TextAnchor::new(2.0, 3.0)),
+            legacy_anchor: Some(stokesforge_plot::TextAnchor::new(2.0, 3.0)),
             ..LegendSpec::default()
         };
         let mut record = LegendSpecRecord::from(&dragged);
         assert!(!record.anchor_auto, "never written");
-        assert_eq!(LegendSpec::from(record.clone()).anchor, dragged.anchor);
+        assert_eq!(
+            LegendSpec::from(record.clone()).legacy_anchor,
+            dragged.legacy_anchor
+        );
         record.anchor_auto = true;
-        assert_eq!(LegendSpec::from(record).anchor, None);
+        assert_eq!(LegendSpec::from(record).legacy_anchor, None);
+    }
+
+    /// #663: a dragged legend's offset round-trips through the record, and a
+    /// record without it reads as not dragged and writes no key. Witness: one
+    /// direction dropping the offset.
+    #[test]
+    fn a_legend_offset_round_trips_and_its_absence_writes_nothing() {
+        let dragged = LegendSpec {
+            offset: Some(stokesforge_plot::LegendOffset {
+                corner: LegendPosition::BottomRight,
+                x: -4.5,
+                y: 12.0,
+            }),
+            ..LegendSpec::default()
+        };
+        let record = LegendSpecRecord::from(&dragged);
+        assert!(record.offset.is_some());
+        assert_eq!(LegendSpec::from(record).offset, dragged.offset);
+        let plain = LegendSpecRecord::from(&LegendSpec::default());
+        assert_eq!(plain.offset, None);
+        let bytes = rmp_serde::to_vec_named(&plain).unwrap();
+        assert!(!bytes.windows(6).any(|w| w == b"offset"));
+        assert_eq!(LegendSpec::from(plain).offset, None);
     }
 
     /// #634: the base round-trips as written, a graph without one writes no

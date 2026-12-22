@@ -210,11 +210,12 @@ pub fn freeze_auto_ranges(
                     .any(|segment| segment.from.is_none() || segment.to.is_none())
         })
     };
-    // The legend's place and the width of the bars (#634) are written like
-    // the ranges: the position the legend is drawn at, the width derived from
-    // the abscissa step.
+    // The width of the bars (#634) is written like the ranges, derived from
+    // the abscissa step; a legend still anchored in data (a file from before
+    // #663) is converted to an offset from the frame (#663). A hidden legend
+    // waits until it is shown.
     let open_layout = |p: &stokesforge_plot::PanelSpec| {
-        (p.legend.visible && p.legend.anchor.is_none())
+        (p.legend.visible && p.legend.legacy_anchor.is_some())
             || p.series
                 .iter()
                 .any(|s| s.plot_type == stokesforge_plot::PlotType::Bar && s.bar_width.is_none())
@@ -296,6 +297,7 @@ pub fn freeze_auto_ranges(
         let Some(target) = spec.panels.get_mut(panel.index) else {
             continue;
         };
+        written |= convert_legacy_legend(&mut target.legend, panel);
         let x_own = panel.overlay.is_none_or(|o| o.x_top);
         let y_own = panel.overlay.is_none_or(|o| o.y_right);
         if x_own && panel.has_data.x {
@@ -309,6 +311,41 @@ pub fn freeze_auto_ranges(
         }
     }
     Ok(written)
+}
+
+/// Converts a legend anchored in data (file from before #663) into an offset
+/// from the nearest corner of the plot area, from the frame as drawn (#663):
+/// the corner is the quadrant of the box's centre against the area's centre
+/// (exactly in the middle: left, top), the offset the gap between that corner
+/// of the area and the same corner of the box, in figure pixels, negative when
+/// the box lies outside. The legend then looks as before, to the pixel.
+fn convert_legacy_legend(
+    legend: &mut stokesforge_plot::LegendSpec,
+    panel: &stokesforge_render::DrawnPanel,
+) -> bool {
+    use stokesforge_plot::TextTarget;
+    if !legend.visible || legend.legacy_anchor.is_none() {
+        return false;
+    }
+    let Some(text) = panel
+        .texts
+        .iter()
+        .find(|t| t.target == TextTarget::Legend { panel: panel.index })
+    else {
+        return false;
+    };
+    let (w, h) = (f64::from(text.size.0), f64::from(text.size.1));
+    legend.offset = Some(stokesforge_render::legend::offset_for_box(
+        (text.center.0 - w / 2.0, text.center.1 - h / 2.0),
+        (w, h),
+        (
+            f64::from(panel.pixel_origin.0),
+            f64::from(panel.pixel_origin.1),
+        ),
+        (f64::from(panel.pixel_size.0), f64::from(panel.pixel_size.1)),
+    ));
+    legend.legacy_anchor = None;
+    true
 }
 
 /// Writes `drawn` (in drawing order, so possibly decreasing) into `axis` if it

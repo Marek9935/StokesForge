@@ -16,6 +16,27 @@ pub enum LegendPosition {
     BottomRight,
 }
 
+/// Where a dragged legend sits (#663): attached to the plot frame from its
+/// nearest corner, in figure units (points, like the legend margin), positive
+/// inward. Zoom, pan and typed axis ranges never move it; the box grows away
+/// from the corner.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LegendOffset {
+    /// Corner of the plot area the offset is counted from.
+    pub corner: LegendPosition,
+    /// Distance from the corner's vertical edge to the box, inward positive.
+    pub x: f64,
+    /// Distance from the corner's horizontal edge to the box, inward positive.
+    pub y: f64,
+}
+
+impl LegendOffset {
+    /// True when both distances are finite (a file can hold anything).
+    pub fn is_finite(&self) -> bool {
+        self.x.is_finite() && self.y.is_finite()
+    }
+}
+
 /// Legend of a panel: visible or not, and where.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LegendSpec {
@@ -23,9 +44,15 @@ pub struct LegendSpec {
     pub visible: bool,
     /// Anchor corner.
     pub position: LegendPosition,
-    /// Position of the frame (its center) if it was moved (issue #53);
-    /// takes precedence over [`Self::position`]. `None` = the anchor corner.
-    pub anchor: Option<TextAnchor>,
+    /// Position of the frame if it was dragged (#663): an offset from the
+    /// nearest corner of the plot frame. Takes precedence over
+    /// [`Self::position`]. `None` = the anchor corner.
+    pub offset: Option<LegendOffset>,
+    /// Old dragged position (issue #53): the frame's centre in data
+    /// coordinates. Only read from files written before #663 and converted
+    /// into [`Self::offset`] when the graph is opened; never written by the
+    /// application.
+    pub legacy_anchor: Option<TextAnchor>,
     /// Font and size of the series names in the legend (issue #77).
     pub font: crate::TextFont,
     /// Color of the series names in the legend (issue #90); empty =
@@ -130,12 +157,28 @@ impl LegendSpec {
         )
     }
 
-    /// Moves the legend to a corner. A dragged legend's anchor wins over the
-    /// corner, so choosing a corner drops it (#507), whether it is the same
-    /// corner or another one: the choice must show.
+    /// Moves the legend to a corner. A dragged legend's position wins over
+    /// the corner, so choosing a corner drops it (#507), whether it is the
+    /// same corner or another one: the choice must show.
     pub fn set_position(&mut self, position: LegendPosition) {
         self.position = position;
-        self.anchor = None;
+        self.offset = None;
+        self.legacy_anchor = None;
+    }
+
+    /// True when the legend was dragged away from its corner (a new offset or
+    /// an old data anchor not converted yet).
+    pub fn is_dragged(&self) -> bool {
+        self.offset.is_some() || self.legacy_anchor.is_some()
+    }
+
+    /// Puts the legend back at its [`Self::position`] corner; true if it
+    /// was dragged.
+    pub fn reset_place(&mut self) -> bool {
+        let was = self.is_dragged();
+        self.offset = None;
+        self.legacy_anchor = None;
+        was
     }
 
     /// Number of columns asked, at least 1.
@@ -149,7 +192,8 @@ impl Default for LegendSpec {
         Self {
             visible: true,
             position: LegendPosition::TopRight,
-            anchor: None,
+            offset: None,
+            legacy_anchor: None,
             font: crate::TextFont::default(),
             color: String::new(),
             text: LegendText::default(),
@@ -422,12 +466,40 @@ mod box_tests {
     #[test]
     fn choosing_a_corner_drops_the_dragged_anchor() {
         let mut legend = LegendSpec {
-            anchor: Some(TextAnchor::new(1.0, 2.0)),
+            legacy_anchor: Some(TextAnchor::new(1.0, 2.0)),
+            offset: Some(LegendOffset {
+                corner: LegendPosition::TopRight,
+                x: 3.0,
+                y: 4.0,
+            }),
             ..LegendSpec::default()
         };
+        assert!(legend.is_dragged());
         legend.set_position(LegendPosition::BottomLeft);
         assert_eq!(legend.position, LegendPosition::BottomLeft);
-        assert_eq!(legend.anchor, None);
+        assert_eq!(legend.legacy_anchor, None);
+        assert_eq!(legend.offset, None);
+        assert!(!legend.is_dragged());
+    }
+
+    /// Reset Position drops both kinds of dragged place and says whether
+    /// there was one. Witness: only clearing the offset leaves the old anchor.
+    #[test]
+    fn reset_place_clears_the_offset_and_the_legacy_anchor() {
+        let mut legend = LegendSpec {
+            legacy_anchor: Some(TextAnchor::new(1.0, 2.0)),
+            ..LegendSpec::default()
+        };
+        assert!(legend.reset_place());
+        assert!(!legend.is_dragged());
+        assert!(!legend.reset_place());
+        legend.offset = Some(LegendOffset {
+            corner: LegendPosition::BottomLeft,
+            x: 1.0,
+            y: 1.0,
+        });
+        assert!(legend.reset_place());
+        assert_eq!(legend.offset, None);
     }
 
     /// A length read from a file is brought into range, a missing one is the
