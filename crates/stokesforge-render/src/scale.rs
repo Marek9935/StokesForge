@@ -33,7 +33,7 @@
 //! on a log axis draws nothing rather than making the figure fail.
 
 use stokesforge_core::number_format::format_tick as format_linear_tick;
-use stokesforge_plot::{AxisDerivation, AxisScale, AxisTransform};
+use stokesforge_plot::{AxisDerivation, AxisScale, AxisSpec, AxisTransform, TickNotation};
 
 /// Image of a value in the space where the plot area works.
 ///
@@ -401,11 +401,52 @@ pub fn tick_count(
     decimal_comma: bool,
     extent: &dyn Fn(&str) -> f64,
 ) -> usize {
-    tick_count_scaled(scale, range, length, direction, decimal_comma, 1.0, extent)
+    tick_count_scaled(
+        scale,
+        range,
+        length,
+        direction,
+        decimal_comma,
+        1.0,
+        LabelForm::default(),
+        extent,
+    )
 }
 
-/// [`tick_count`] for labels written times `multiplier` (#676): the collisions
-/// are measured on the displayed text.
+/// How an axis writes its tick labels beyond the factor (#689): the notation
+/// and the significant digits of the scientific and engineering ones. The
+/// default is the writing every axis had before the setting existed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LabelForm {
+    /// How the labels are written.
+    pub notation: TickNotation,
+    /// Significant digits of [`TickNotation::Scientific`] and
+    /// [`TickNotation::Engineering`].
+    pub digits: usize,
+}
+
+impl Default for LabelForm {
+    fn default() -> Self {
+        Self {
+            notation: TickNotation::Automatic,
+            digits: usize::from(stokesforge_plot::DEFAULT_TICK_LABEL_DIGITS),
+        }
+    }
+}
+
+impl LabelForm {
+    /// The form an axis asks for: its notation and its (sanitised) digits.
+    pub fn of(axis: &AxisSpec) -> Self {
+        Self {
+            notation: axis.tick_label_notation,
+            digits: axis.tick_label_digits(),
+        }
+    }
+}
+
+/// [`tick_count`] for labels written times `multiplier` (#676) in the notation
+/// of `form` (#689): the collisions are measured on the displayed text.
+#[allow(clippy::too_many_arguments)]
 pub fn tick_count_scaled(
     scale: impl Into<AxisTransform>,
     range: (f64, f64),
@@ -413,6 +454,7 @@ pub fn tick_count_scaled(
     direction: AxisDirection,
     decimal_comma: bool,
     multiplier: f64,
+    form: LabelForm,
     extent: &dyn Fn(&str) -> f64,
 ) -> usize {
     let scale = scale.into();
@@ -432,8 +474,9 @@ pub fn tick_count_scaled(
         return count;
     }
     while count > 2 {
-        let format =
-            TickFormat::scaled(scale, range, count, multiplier).with_decimal_comma(decimal_comma);
+        let format = TickFormat::scaled(scale, range, count, multiplier)
+            .with_notation(form.notation, form.digits)
+            .with_decimal_comma(decimal_comma);
         let mut marks: Vec<(f64, f64)> = key_points_scaled(scale, range, count, multiplier)
             .into_iter()
             .map(|t| {
@@ -1073,15 +1116,23 @@ pub fn minor_key_points_scaled(
 /// The smallest number of decimals that writes all the ticks of an axis
 /// without altering them: 0 when they are all integers.
 fn decimals_for(points: &[f64]) -> usize {
-    (0..=10)
+    decimals_up_to(points, 10)
+}
+
+/// [`decimals_for`] with a higher cap, for the Decimal notation (#689): a tick
+/// of 1e-12 never reads "0".
+fn decimals_up_to(points: &[f64], cap: usize) -> usize {
+    // Above the usual cap the tolerance is purely relative, so 1e-12 is not 0.
+    let floor = if cap > 10 { 0.0 } else { 1.0 };
+    (0..=cap)
         .find(|&decimals| {
             let factor = 10f64.powi(decimals as i32);
             points.iter().all(|value| {
                 let scaled = value * factor;
-                (scaled - scaled.round()).abs() <= 1e-6 * scaled.abs().max(1.0)
+                (scaled - scaled.round()).abs() <= 1e-6 * scaled.abs().max(floor)
             })
         })
-        .unwrap_or(10)
+        .unwrap_or(cap)
 }
 
 /// How to write the ticks of an axis: the same number of decimals
@@ -1112,6 +1163,17 @@ pub struct TickFormat {
     /// The labels show the value times this (#676), finite and above 0. The one
     /// place the factor is applied. 1 on the scales that do not read it.
     multiplier: f64,
+    /// How the labels are written (#689); [`TickNotation::Automatic`] is the
+    /// code every axis had before the setting.
+    notation: TickNotation,
+    /// Significant digits of the scientific and engineering notations.
+    digits: usize,
+    /// A displayed value this close to 0 (1e-9 of the largest tick) is the zero
+    /// itself in the other notations: accumulated noise, never "1.2×10⁻¹⁷".
+    zero_below: f64,
+    /// The decimals every label of a Linear axis has in the Decimal notation,
+    /// the shared count of the displayed ticks (#689).
+    decimal_places: usize,
 }
 
 impl TickFormat {
@@ -1178,6 +1240,22 @@ impl TickFormat {
                 (9 - magnitude).clamp(0, 12) as usize
             }
         };
+        // The largest displayed tick, for the noise around 0 of the notations.
+        let biggest = match transform.scale {
+            AxisScale::Linear => range.0.abs().max(range.1.abs()) * multiplier,
+            _ => points
+                .iter()
+                .map(|&t| (inverse(transform, t) * multiplier).abs())
+                .filter(|value| value.is_finite())
+                .fold(0.0, f64::max),
+        };
+        let decimal_places = match transform.scale {
+            AxisScale::Linear => decimals_up_to(
+                &linear_key_points((range.0 * multiplier, range.1 * multiplier), labels),
+                20,
+            ),
+            _ => 0,
+        };
         Self {
             transform,
             decimals,
@@ -1191,7 +1269,28 @@ impl TickFormat {
             range,
             hidden: Vec::new(),
             multiplier,
+            notation: TickNotation::Automatic,
+            digits: usize::from(stokesforge_plot::DEFAULT_TICK_LABEL_DIGITS),
+            decimal_places,
+            zero_below: if biggest.is_finite() {
+                biggest * 1e-9
+            } else {
+                0.0
+            },
         }
+    }
+
+    /// Writes the labels in `notation` (#689), the scientific and engineering
+    /// ones with `digits` significant digits. [`TickNotation::Automatic`] keeps
+    /// the writing of the scale; the Ln and Probit scales (powers of e, probits)
+    /// have no other, so they keep it whatever is asked.
+    pub fn with_notation(mut self, notation: TickNotation, digits: usize) -> Self {
+        self.notation = match self.transform.scale {
+            AxisScale::Ln | AxisScale::Probit => TickNotation::Automatic,
+            _ => notation,
+        };
+        self.digits = digits.clamp(1, 12);
+        self
     }
 
     /// Drops the labels that would touch another (#656), on a scale whose ticks
@@ -1261,8 +1360,23 @@ impl TickFormat {
         {
             return String::new();
         }
+        let text = if self.notation == TickNotation::Automatic {
+            self.automatic_label(t)
+        } else {
+            self.notated_label(t)
+        };
+        if self.comma {
+            text.replace('.', ",")
+        } else {
+            text
+        }
+    }
+
+    /// The label of a tick in the notation of its scale, as it has always been
+    /// written ([`TickNotation::Automatic`]).
+    fn automatic_label(&self, t: f64) -> String {
         let f = self.multiplier;
-        let text = match self.transform.scale {
+        match self.transform.scale {
             AxisScale::Linear => {
                 let shown = t * f;
                 if !shown.is_finite() {
@@ -1296,11 +1410,71 @@ impl TickFormat {
             }
             // Probits are not data values: the factor is ignored (#676, card F5).
             AxisScale::Probit => probit_label(t, self.decimals),
+        }
+    }
+
+    /// The label of a tick in a notation other than Automatic (#689): the
+    /// displayed value (tick times factor) written by the notation. **The one
+    /// place** that decides it, on every scale that has a value to write.
+    fn notated_label(&self, t: f64) -> String {
+        let value = match self.transform.scale {
+            // The powers are exact: written as powers, not rounded values.
+            AxisScale::Log | AxisScale::Log2 if !self.data => return self.power_label(t),
+            AxisScale::Linear => {
+                let shown = t * self.multiplier;
+                if self.notation == TickNotation::Decimal {
+                    return self.decimal_label(shown);
+                }
+                shown
+            }
+            _ => inverse(self.transform, t) * self.multiplier,
         };
-        if self.comma {
-            text.replace('.', ",")
+        write_notation(value, self.notation, self.digits, self.zero_below)
+    }
+
+    /// A Linear tick in the Decimal notation: the axis's shared decimals, like
+    /// Automatic, never an exponent.
+    fn decimal_label(&self, shown: f64) -> String {
+        if !shown.is_finite() {
+            return String::new();
+        }
+        let shown = if shown.abs() <= self.zero_below {
+            0.0
+        } else {
+            shown
+        };
+        let text = format!("{shown:.*}", self.decimal_places);
+        if text
+            .trim_start_matches('-')
+            .chars()
+            .all(|c| c == '0' || c == '.')
+        {
+            text.trim_start_matches('-').to_owned()
         } else {
             text
+        }
+    }
+
+    /// The label of a decade (Log) or a power of two (Log2) in another
+    /// notation: "10000000", "10⁶", "1M"; 2^21 as the number it is.
+    fn power_label(&self, t: f64) -> String {
+        if !t.is_finite() {
+            return String::new();
+        }
+        let rounded = t.round();
+        let whole = (t - rounded).abs() <= 1e-9;
+        if !whole {
+            let value = inverse(self.transform, t);
+            return write_notation(value, self.notation, self.digits, 0.0);
+        }
+        let exponent = rounded as i32;
+        match (self.transform.scale, self.notation) {
+            (AxisScale::Log, TickNotation::Scientific) => format!("10{}", superscript(exponent)),
+            (AxisScale::Log, TickNotation::Engineering) => format_engineering_decade(exponent),
+            (AxisScale::Log, _) => {
+                write_notation(10f64.powi(exponent), self.notation, self.digits, 0.0)
+            }
+            _ => write_notation(2f64.powi(exponent), self.notation, self.digits, 0.0),
         }
     }
 
@@ -1400,6 +1574,7 @@ pub fn axis_ticks_scaled(
         direction,
         decimal_comma,
         multiplier,
+        LabelForm::default(),
         extent,
     );
     let format = TickFormat::scaled(scale, transformed, count, multiplier)
@@ -1520,6 +1695,106 @@ fn format_binary_power(t: f64) -> String {
         format_plain(2f64.powi(exponent))
     } else {
         format!("2{}", superscript(exponent))
+    }
+}
+
+/// A value in a notation other than Automatic (#689). `zero_below`: what is
+/// closer to 0 than this is the zero. No sign on a zero.
+fn write_notation(value: f64, notation: TickNotation, digits: usize, zero_below: f64) -> String {
+    if !value.is_finite() {
+        return String::new();
+    }
+    if value.abs() <= zero_below {
+        return "0".to_owned();
+    }
+    match notation {
+        TickNotation::Automatic | TickNotation::Decimal => format_positional(value),
+        TickNotation::Scientific => format_scientific(value, digits),
+        TickNotation::Engineering => format_engineering(value, digits),
+    }
+}
+
+/// The value in full, never an exponent (#689): twelve significant digits (the
+/// noise of the arithmetic is dropped), then every digit it needs.
+fn format_positional(value: f64) -> String {
+    let clean = format!("{value:.11e}").parse::<f64>().unwrap_or(value);
+    let text = format!("{clean}");
+    if text == "-0" {
+        "0".to_owned()
+    } else {
+        text
+    }
+}
+
+/// "1.5×10⁶", "1.0×10⁶", "-2.00×10⁻⁷": `digits` significant digits, zeros
+/// kept, plain rounding (9.96e5 at 2 digits is "1.0×10⁶"). The decimal comma is
+/// applied afterwards.
+fn format_scientific(value: f64, digits: usize) -> String {
+    let text = format!("{value:.*e}", digits.max(1) - 1);
+    let (mantissa, exponent) = text.split_once('e').unwrap_or((&text, "0"));
+    let exponent: i32 = exponent.parse().unwrap_or(0);
+    format!("{mantissa}×10{}", superscript(exponent))
+}
+
+/// The SI prefix of a power of ten that is a multiple of three, `None` beyond
+/// yocto and yotta.
+fn si_prefix(exponent: i32) -> Option<&'static str> {
+    // µ is U+00B5 (the micro sign), the one the sample files and the fonts use.
+    const PREFIXES: [&str; 17] = [
+        "y", "z", "a", "f", "p", "n", "\u{b5}", "m", "", "k", "M", "G", "T", "P", "E", "Z", "Y",
+    ];
+    let index = exponent / 3 + 8;
+    (exponent % 3 == 0 && (0..17).contains(&index)).then(|| PREFIXES[index as usize])
+}
+
+/// "250k", "1.5M", "3.3µ", "12n": the exponent a multiple of three (#689), the
+/// mantissa from 1 to 999 with `digits` significant digits, zeros kept, the
+/// integer part never rounded (250000 at 2 digits is "250k"). Beyond the
+/// prefixes (±24) it falls back to "1.0×10³⁰".
+fn format_engineering(value: f64, digits: usize) -> String {
+    let digits = digits.max(1);
+    let magnitude = value.abs();
+    let sign = if value < 0.0 { "-" } else { "" };
+    let exponent: i32 = format!("{magnitude:e}")
+        .split_once('e')
+        .and_then(|(_, exponent)| exponent.parse().ok())
+        .unwrap_or(0);
+    let mut engineering = exponent.div_euclid(3) * 3;
+    let mantissa_of = |engineering: i32| {
+        if engineering < 0 {
+            magnitude * 10f64.powi(-engineering)
+        } else {
+            magnitude / 10f64.powi(engineering)
+        }
+    };
+    let mut mantissa = mantissa_of(engineering);
+    let mut integer_digits = (exponent - engineering + 1) as usize;
+    let mut text = format!("{mantissa:.*}", digits.saturating_sub(integer_digits));
+    let written = text.split('.').next().map_or(0, str::len);
+    if written > integer_digits {
+        if written >= 4 {
+            // 999.96 rounds to 1000: the next prefix, "1.00M".
+            engineering += 3;
+            mantissa = mantissa_of(engineering);
+            text = format!("{mantissa:.*}", digits - 1);
+        } else {
+            integer_digits = written;
+            text = format!("{mantissa:.*}", digits.saturating_sub(integer_digits));
+        }
+    }
+    match si_prefix(engineering) {
+        Some(prefix) => format!("{sign}{text}{prefix}"),
+        None => format_scientific(value, digits),
+    }
+}
+
+/// A decade in engineering notation: "1M", "10M", "100k", "1m" (#689). Beyond
+/// the prefixes it is the power of ten.
+fn format_engineering_decade(exponent: i32) -> String {
+    let engineering = exponent.div_euclid(3) * 3;
+    match si_prefix(engineering) {
+        Some(prefix) => format!("{}{prefix}", 10u32.pow((exponent - engineering) as u32)),
+        None => format!("10{}", superscript(exponent)),
     }
 }
 
@@ -1781,6 +2056,13 @@ impl DerivedTicks {
         self.minors.clone()
     }
 
+    /// Writes the labels in the notation and digits of the **top** axis (#689),
+    /// never the bottom's.
+    pub fn with_notation(mut self, notation: TickNotation, digits: usize) -> Self {
+        self.format = self.format.with_notation(notation, digits);
+        self
+    }
+
     /// Writes the comma as the decimal separator (graph setting).
     pub fn with_decimal_comma(mut self, comma: bool) -> Self {
         self.format = self.format.with_decimal_comma(comma);
@@ -1851,15 +2133,20 @@ pub fn derived_tick_count(
     range: (f64, f64),
     length: f64,
     decimal_comma: bool,
+    form: LabelForm,
     extent: &dyn Fn(&str) -> f64,
 ) -> usize {
     match DerivedAxis::of(derivation, bottom.into(), range) {
-        Some(axis) => tick_count(
+        // The factor of the bottom never applies to the derived axis (#657);
+        // the notation and digits are those of the top axis (#689).
+        Some(axis) => tick_count_scaled(
             axis.vs,
             axis.vrange,
             length,
             AxisDirection::Horizontal,
             decimal_comma,
+            1.0,
+            form,
             extent,
         ),
         None => DEFAULT_LABELS,
@@ -3205,6 +3492,194 @@ mod tests {
         }
     }
 
+    /// The labels of an axis in a notation (#689), the key points of the scale.
+    fn notated(
+        scale: AxisScale,
+        range: (f64, f64),
+        labels: usize,
+        notation: TickNotation,
+        digits: usize,
+    ) -> Vec<String> {
+        let format = TickFormat::new(scale, range, labels).with_notation(notation, digits);
+        key_points(scale, range, labels)
+            .into_iter()
+            .map(|t| format.format(t))
+            .collect()
+    }
+
+    /// #689: Automatic is the writing the scales always had, wide numbers
+    /// included, and the other notations never move it. Witness: Automatic
+    /// routed through the notation writer ("5.0×10⁵" instead of "500000").
+    #[test]
+    fn automatic_is_the_writing_of_the_scale() {
+        let automatic =
+            |scale, range, labels| notated(scale, range, labels, TickNotation::Automatic, 2);
+        assert_eq!(
+            automatic(AxisScale::Linear, (0.0, 2e6), 5),
+            ["0", "500000", "1e6", "1.5e6", "2e6"]
+        );
+        assert_eq!(
+            automatic(AxisScale::Linear, (0.0, 2e6), 5),
+            labels_of(AxisScale::Linear, (0.0, 2e6), 5)
+        );
+        let format = TickFormat::scaled(AxisScale::Probability, (-6.0, 6.0), 7, 1e-9)
+            .with_notation(TickNotation::Automatic, 2);
+        let plain = TickFormat::scaled(AxisScale::Probability, (-6.0, 6.0), 7, 1e-9);
+        for t in [-4.0, 0.0, 2.5] {
+            assert_eq!(format.format(t), plain.format(t));
+        }
+        assert_eq!(format_decade(7.0), "1e7");
+        assert_eq!(format_binary_power(20.0), "1048576");
+        assert_eq!(format_binary_power(21.0), "2\u{b2}\u{b9}");
+        let log = TickFormat::new(AxisScale::Log, (0.0, 7.0), 8)
+            .with_notation(TickNotation::Automatic, 2);
+        assert_eq!(log.format(7.0), "1e7");
+    }
+
+    /// Scientific: a fixed count of significant digits, zeros kept, plain
+    /// rounding (#689). Witness: the trailing zeros trimmed ("1×10⁶").
+    #[test]
+    fn scientific_keeps_the_digits_and_the_zeros() {
+        let sci = |digits| {
+            notated(
+                AxisScale::Linear,
+                (0.0, 2e6),
+                5,
+                TickNotation::Scientific,
+                digits,
+            )
+        };
+        assert_eq!(sci(2), ["0", "5.0×10⁵", "1.0×10⁶", "1.5×10⁶", "2.0×10⁶"]);
+        assert_eq!(sci(3)[3], "1.50×10⁶");
+        assert_eq!(sci(1)[3], "2×10⁶");
+        assert_eq!(format_scientific(9.96e5, 2), "1.0×10⁶");
+        assert_eq!(format_scientific(-2.5e-7, 2), "-2.5×10⁻⁷");
+        assert_eq!(format_scientific(0.5, 2), "5.0×10⁻¹");
+    }
+
+    /// Engineering: SI prefixes, the integer part never rounded (#689).
+    /// Witness: the micro sign written as U+03BC, and the carry dropped
+    /// ("1000k").
+    #[test]
+    fn engineering_writes_si_prefixes() {
+        assert_eq!(format_engineering(250_000.0, 2), "250k");
+        assert_eq!(format_engineering(1.5e6, 2), "1.5M");
+        assert_eq!(format_engineering(1.5e6, 3), "1.50M");
+        assert_eq!(format_engineering(3.3e-6, 2), "3.3\u{b5}");
+        assert_eq!(format_engineering(12e-9, 2), "12n");
+        assert_eq!(format_engineering(0.5, 2), "500m");
+        assert_eq!(format_engineering(7.0, 2), "7.0");
+        assert_eq!(format_engineering(999_960.0, 3), "1.00M");
+        assert_eq!(format_engineering(999_960.0, 2), "1.0M");
+        assert_eq!(format_engineering(-1.5e6, 2), "-1.5M");
+        assert_eq!(format_engineering(1e30, 2), "1.0×10³⁰");
+        assert_eq!(format_engineering(2e-30, 2), "2.0×10⁻³⁰");
+        assert_eq!(format_engineering(1e24, 2), "1.0Y");
+        let axis = notated(
+            AxisScale::Linear,
+            (0.0, 2e6),
+            5,
+            TickNotation::Engineering,
+            2,
+        );
+        assert_eq!(axis, ["0", "500k", "1.0M", "1.5M", "2.0M"]);
+    }
+
+    /// Decimal: in full, never an exponent, a tiny tick never "0" (#689).
+    /// Witness: Decimal falling back to Automatic.
+    #[test]
+    fn decimal_writes_every_digit() {
+        let decimal =
+            |scale, range, labels| notated(scale, range, labels, TickNotation::Decimal, 2);
+        assert_eq!(
+            TickFormat::new(AxisScale::Log2, (0.0, 21.0), 22)
+                .with_notation(TickNotation::Decimal, 2)
+                .format(21.0),
+            "2097152"
+        );
+        assert_eq!(
+            TickFormat::new(AxisScale::Log, (0.0, 7.0), 8)
+                .with_notation(TickNotation::Decimal, 2)
+                .format(7.0),
+            "10000000"
+        );
+        assert_eq!(
+            decimal(AxisScale::Linear, (0.0, 2.0), 5),
+            ["0.0", "0.5", "1.0", "1.5", "2.0"]
+        );
+        let tiny = decimal(AxisScale::Linear, (1e-12, 5e-12), 5);
+        assert_eq!(tiny.len(), 5, "{tiny:?}");
+        let mut distinct = tiny.clone();
+        distinct.dedup();
+        assert_eq!(distinct.len(), 5, "{tiny:?}");
+        assert!(
+            tiny.iter().all(|text| text != "0" && !text.contains('e')),
+            "{tiny:?}"
+        );
+        assert_eq!(
+            TickFormat::scaled(AxisScale::Probability, (-6.0, 6.0), 7, 1e-9)
+                .with_notation(TickNotation::Decimal, 2)
+                .format(0.0),
+            "0.0000000005"
+        );
+    }
+
+    /// The powers and the scales without another form (#689): decades,
+    /// Log2 values, Ln and Probit stay what they are.
+    #[test]
+    fn decades_follow_the_notation_and_ln_and_probit_ignore_it() {
+        let log = |notation, t| {
+            TickFormat::new(AxisScale::Log, (0.0, 7.0), 8)
+                .with_notation(notation, 2)
+                .format(t)
+        };
+        assert_eq!(log(TickNotation::Scientific, 6.0), "10⁶");
+        assert_eq!(log(TickNotation::Engineering, 6.0), "1M");
+        assert_eq!(log(TickNotation::Engineering, 7.0), "10M");
+        assert_eq!(log(TickNotation::Engineering, -3.0), "1m");
+        assert_eq!(log(TickNotation::Decimal, -3.0), "0.001");
+        for notation in [
+            TickNotation::Decimal,
+            TickNotation::Scientific,
+            TickNotation::Engineering,
+        ] {
+            let ln = TickFormat::new(AxisScale::Ln, (0.0, 4.0), 5).with_notation(notation, 2);
+            assert_eq!(ln.format(2.0), "e\u{b2}");
+            let probit =
+                TickFormat::new(AxisScale::Probit, (-2.0, 2.0), 5).with_notation(notation, 2);
+            assert_eq!(
+                probit.format(0.0),
+                TickFormat::new(AxisScale::Probit, (-2.0, 2.0), 5).format(0.0)
+            );
+        }
+        let log2 = |notation| {
+            TickFormat::new(AxisScale::Log2, (0.0, 21.0), 22)
+                .with_notation(notation, 2)
+                .format(21.0)
+        };
+        assert_eq!(log2(TickNotation::Scientific), "2.1×10⁶");
+        assert_eq!(log2(TickNotation::Engineering), "2.1M");
+    }
+
+    /// The factor comes first, the decimal comma after, noise around 0 is the
+    /// zero, an ASCII minus (#689). Witness: the comma applied before writing.
+    #[test]
+    fn the_notations_follow_the_factor_the_comma_and_the_zero() {
+        let comma = TickFormat::scaled(AxisScale::Linear, (0.0, 2e6), 5, 1.0)
+            .with_notation(TickNotation::Engineering, 2)
+            .with_decimal_comma(true);
+        assert_eq!(comma.format(1.5e6), "1,5M");
+        let sci = TickFormat::scaled(AxisScale::Linear, (0.0, 2e6), 5, 1.0)
+            .with_notation(TickNotation::Scientific, 2)
+            .with_decimal_comma(true);
+        assert_eq!(sci.format(1.5e6), "1,5×10⁶");
+        assert_eq!(sci.format(1e-12), "0");
+        assert_eq!(sci.format(-1.5e6), "-1,5×10⁶");
+        let factor = TickFormat::scaled(AxisScale::Linear, (0.0, 2.0), 5, 1e6)
+            .with_notation(TickNotation::Engineering, 2);
+        assert_eq!(factor.format(1.5), "1.5M");
+    }
+
     /// #657: the ticks of 400-800 nm in cm⁻¹ are round wavenumbers placed at
     /// 1e7 / v, so unevenly spaced along the bottom. Witness: reuse the
     /// bottom's key points (even in nm, labels not round).
@@ -3293,7 +3768,15 @@ mod tests {
         length: f64,
     ) -> (Vec<(f64, String)>, DerivedTicks) {
         let width = |text: &str| 8.8 * text.chars().count() as f64;
-        let count = derived_tick_count(derivation, AxisScale::Linear, range, length, false, &width);
+        let count = derived_tick_count(
+            derivation,
+            AxisScale::Linear,
+            range,
+            length,
+            false,
+            LabelForm::default(),
+            &width,
+        );
         let ticks = DerivedTicks::new(derivation, AxisScale::Linear, range, count, None)
             .with_collisions(length, &width);
         let labelled = ticks

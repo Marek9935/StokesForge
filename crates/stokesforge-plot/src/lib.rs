@@ -106,7 +106,8 @@ pub mod theme_family;
 pub use annotation::{AnnotationRef, AnnotationSpec, TextAlign};
 pub use axis::{
     AxisDerivation, AxisScale, AxisSide, AxisSpec, AxisTransform, ReferenceLine, ScaleDomain,
-    TickDirection, AXIS_TITLE_TEMPLATE, DEFAULT_SCALE_OFFSET,
+    TickDirection, TickNotation, AXIS_TITLE_TEMPLATE, DEFAULT_SCALE_OFFSET,
+    DEFAULT_TICK_LABEL_DIGITS, TICK_LABEL_DIGITS_RANGE,
 };
 pub use color_bar::{
     value_color, ColorBarOrientation, ColorBarPosition, ColorBarScale, ColorBarSegment,

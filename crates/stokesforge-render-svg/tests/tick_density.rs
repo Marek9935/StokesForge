@@ -8,7 +8,7 @@ use plotters::style::IntoFont;
 use stokesforge_core::column::{Column, ColumnMeta, ColumnType, ValueBlock};
 use stokesforge_core::resolve::resolve_spec;
 use stokesforge_core::{NodeId, Project};
-use stokesforge_plot::{PanelSpec, Panels, PlotSpec, SeriesSpec, TickDirection};
+use stokesforge_plot::{PanelSpec, Panels, PlotSpec, SeriesSpec, TickDirection, TickNotation};
 use stokesforge_render::{estimate, TextMeasurer};
 use stokesforge_render_svg::render_to_string;
 
@@ -64,7 +64,7 @@ fn bottom_labels(svg: &str) -> Vec<(f64, String)> {
             continue;
         };
         let text = lines.next().unwrap_or_default();
-        if y > f64::from(bottom) && text.parse::<f64>().is_ok() {
+        if y > f64::from(bottom) && (text.parse::<f64>().is_ok() || text.contains('×')) {
             out.push((x, text.to_owned()));
         }
     }
@@ -305,6 +305,23 @@ fn a_large_factor_thins_the_labels_so_they_do_not_touch() {
     }));
     assert!(labels.len() >= 2, "{labels:?}");
     assert_no_overlap(&labels);
+}
+
+/// #689: the digits of a Scientific axis are part of the text measured to
+/// thin the ticks: ten digits write longer labels, so fewer ticks than two.
+/// Witness: `tick_count_scaled` called without the notation and digits.
+#[test]
+fn more_digits_in_a_narrow_scientific_axis_thin_the_labels() {
+    let count_of = |digits: u8| {
+        let labels = bottom_labels(&export(&[0.0, 1.0e6], (300.0, 200.0), |p| {
+            p.bottom.tick_label_notation = TickNotation::Scientific;
+            p.bottom.tick_label_digits = digits;
+        }));
+        assert_no_overlap(&labels);
+        labels.len()
+    };
+    let (two, ten) = (count_of(2), count_of(10));
+    assert!(ten < two, "{ten} labels with 10 digits, {two} with 2");
 }
 
 /// #676 (F3): with a factor the ticks fall on round displayed numbers, and the

@@ -37,6 +37,13 @@ pub enum AxisScale {
 /// The offset an Offset Reciprocal axis starts with (°C to K).
 pub const DEFAULT_SCALE_OFFSET: f64 = 273.15;
 
+/// Significant digits of the scientific and engineering tick labels (#689): the
+/// one constant, frozen for good (a file writes the digits only when they
+/// differ from it).
+pub const DEFAULT_TICK_LABEL_DIGITS: u8 = 2;
+/// The digits an axis accepts (#689).
+pub const TICK_LABEL_DIGITS_RANGE: std::ops::RangeInclusive<u8> = 1..=10;
+
 /// The set of values a scale can place on its axis (#656). One place decides
 /// it for the settings dialog, `pyst` and the themes, so a later scale only
 /// adds a variant here.
@@ -257,6 +264,24 @@ pub enum TickDirection {
     Both,
 }
 
+/// How the tick labels of an axis are written (#689). A closed set: every
+/// notation is one writer of the renderer's `TickFormat`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum TickNotation {
+    /// The writing of the scale as it always was (default): positional, `e`
+    /// notation out of the usual range on the data-valued scales.
+    #[default]
+    Automatic,
+    /// Positional, written in full, never an exponent.
+    Decimal,
+    /// Mantissa and power of ten, "1.5×10⁶", with the axis's significant
+    /// digits.
+    Scientific,
+    /// The exponent a multiple of three, as an SI prefix, "250k", "1.5M",
+    /// "3.3µ", with the axis's significant digits.
+    Engineering,
+}
+
 /// The Typst template a new graph gives its axis titles (#506): the column's
 /// long name, else its short name, then ` / units` only when the column has
 /// units (the IUPAC slash). The units go through a code string, never markup:
@@ -460,6 +485,13 @@ pub struct AxisSpec {
     /// [`AxisSpec::scale_offset`]; read it through
     /// [`AxisSpec::tick_label_multiplier`]. A theme never carries it (card F6).
     pub tick_label_factor: f64,
+    /// Significant digits of the tick labels written in scientific or
+    /// engineering notation (#689): 2 by default, a fixed count. Read it
+    /// through [`AxisSpec::tick_label_digits`]. Kept whatever the scale.
+    pub tick_label_digits: u8,
+    /// How the tick labels are written (#689): [`TickNotation::Automatic`] by
+    /// default, the writing of the scale. Ignored on the Ln and Probit scales.
+    pub tick_label_notation: TickNotation,
     /// The unit of the top axis of an ordinary layer, derived point for point
     /// from the bottom axis (#657); `None` = the top mirrors the bottom. Read
     /// only on the top axis, and only while it is a mirror over a linear or
@@ -469,6 +501,17 @@ pub struct AxisSpec {
 }
 
 impl AxisSpec {
+    /// The digits of the scientific and engineering tick labels, sanitised (#689): the field
+    /// when in 1..=10, else [`DEFAULT_TICK_LABEL_DIGITS`]. The one reading, for
+    /// rendering and the Axes page.
+    pub fn tick_label_digits(&self) -> usize {
+        if TICK_LABEL_DIGITS_RANGE.contains(&self.tick_label_digits) {
+            usize::from(self.tick_label_digits)
+        } else {
+            usize::from(DEFAULT_TICK_LABEL_DIGITS)
+        }
+    }
+
     /// The multiplier of the tick labels, sanitised: the field when finite and
     /// above 0, else 1 (0, negative, NaN and infinite read as 1); 1 on a scale
     /// that does not take a factor ([`AxisScale::takes_label_factor`]). The one
@@ -577,6 +620,8 @@ impl Default for AxisSpec {
             tick_label_size: None,
             reference_lines: Vec::new(),
             tick_label_factor: 1.0,
+            tick_label_digits: DEFAULT_TICK_LABEL_DIGITS,
+            tick_label_notation: TickNotation::Automatic,
             derived: None,
         }
     }
@@ -629,6 +674,25 @@ mod tests {
             AxisScale::Probit,
         ] {
             assert!(!scale.takes_label_factor(), "{scale:?}");
+        }
+    }
+
+    /// #689: digits outside 1..=10 read as the default.
+    #[test]
+    fn the_tick_label_digits_read_a_bad_value_as_the_default() {
+        let read = |digits: u8| {
+            AxisSpec {
+                tick_label_digits: digits,
+                ..AxisSpec::default()
+            }
+            .tick_label_digits()
+        };
+        assert_eq!(AxisSpec::default().tick_label_digits(), 2);
+        assert_eq!(read(4), 4);
+        assert_eq!(read(1), 1);
+        assert_eq!(read(10), 10);
+        for bad in [0, 11, 255] {
+            assert_eq!(read(bad), 2, "{bad}");
         }
     }
 

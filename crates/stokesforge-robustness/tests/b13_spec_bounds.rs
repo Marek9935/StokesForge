@@ -912,6 +912,50 @@ fn b13_a_hostile_tick_label_factor_draws_without_panic() {
     }
 }
 
+/// #689: every notation, any digits (0, 11, 255) and a huge or tiny factor
+/// draw without panicking, whatever the range and the scale.
+#[test]
+fn b13_every_tick_notation_with_hostile_digits_and_factor_draws_without_panic() {
+    use stokesforge_plot::{AxisScale, PanelSpec, PlotSpec, TickNotation};
+    let measurer = stokesforge_render::TextMeasurer::default();
+    for scale in AxisScale::ALL {
+        for notation in [
+            TickNotation::Automatic,
+            TickNotation::Decimal,
+            TickNotation::Scientific,
+            TickNotation::Engineering,
+        ] {
+            for digits in [0u8, 1, 255] {
+                for factor in [1e300, 1e-300, 1e9] {
+                    for (low, high) in [(0.0, 2e6), (-1e12, 1e12), (1.0, 1.0 + 1e-3)] {
+                        let mut panel = PanelSpec::at(0, 0);
+                        for axis in [&mut panel.bottom, &mut panel.left] {
+                            axis.scale = scale;
+                            axis.tick_label_notation = notation;
+                            axis.tick_label_digits = digits;
+                            axis.tick_label_factor = factor;
+                            axis.auto_range = false;
+                            axis.range_min = Some(low);
+                            axis.range_max = Some(high);
+                        }
+                        let spec = PlotSpec::empty("T").with_panels(Panels::new(vec![panel]));
+                        let plot = stokesforge_core::resolve::resolve_spec(
+                            stokesforge_core::Project::new("P").expect("project").tree(),
+                            &spec,
+                        );
+                        stokesforge_render_svg::render_to_string(&plot, (480, 360), &measurer)
+                            .unwrap_or_else(|e| {
+                                panic!(
+                                    "{scale:?} {notation:?} {digits} {factor} {low}..{high}: {e:?}"
+                                )
+                            });
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// #538: a theme is data a user can store and share, so a hostile one (NaN and
 /// infinite sizes, free frames out of range, layers without curves) must apply
 /// to a grid graph and a free graph without panicking, and leave sizes the

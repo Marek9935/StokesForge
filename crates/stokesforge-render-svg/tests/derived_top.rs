@@ -324,3 +324,59 @@ fn a_closed_frame_keeps_the_numbers_and_ticks_of_a_derived_top() {
         top_numbers(&with_unit)
     );
 }
+
+/// The numbers above the plot area: texts higher than the bottom axis
+/// numbers, which sit at the largest ordinate.
+fn top_texts(svg: &str) -> Vec<String> {
+    let all = texts(svg);
+    let highest = all.iter().map(|t| t.1).fold(f64::MAX, f64::min);
+    all.into_iter()
+        .filter(|t| (t.1 - highest).abs() < 1.0)
+        .map(|t| t.2)
+        .collect()
+}
+
+fn bottom_texts(svg: &str) -> Vec<String> {
+    let all = texts(svg);
+    let lowest = all.iter().map(|t| t.1).fold(f64::MIN, f64::max);
+    all.into_iter()
+        .filter(|t| (t.1 - lowest).abs() < 1.0)
+        .map(|t| t.2)
+        .collect()
+}
+
+/// #689: the derived top axis writes its labels in the notation of the TOP
+/// axis; the bottom stays Automatic. Witness: `DerivedTicks` given the bottom's
+/// notation (the top would stay positional).
+#[test]
+fn the_derived_top_uses_its_own_notation_and_the_bottom_stays_automatic() {
+    use stokesforge_plot::TickNotation;
+    let svg = export(|panel| panel.top.tick_label_notation = TickNotation::Scientific);
+    let top = top_texts(&svg);
+    assert!(
+        top.iter().any(|t| t.contains("×10")),
+        "the top is in ×10ⁿ: {top:?}"
+    );
+    let bottom = bottom_texts(&svg);
+    assert!(
+        bottom.iter().all(|t| !t.contains('×')),
+        "the bottom is untouched: {bottom:?}"
+    );
+}
+
+/// #689: the reverse: bottom Scientific (and a factor), top Automatic: the top
+/// numbers are exactly what they are without those settings. Witness: the
+/// derived axis reading the bottom's notation or factor.
+#[test]
+fn the_derived_top_ignores_the_bottom_notation_and_factor() {
+    use stokesforge_plot::TickNotation;
+    let plain = export(|_| {});
+    let set = export(|panel| {
+        panel.bottom.tick_label_notation = TickNotation::Scientific;
+        panel.bottom.tick_label_digits = 4;
+        panel.bottom.tick_label_factor = 1000.0;
+    });
+    let top = top_texts(&set);
+    assert!(top.iter().all(|t| !t.contains('×')), "{top:?}");
+    assert_eq!(top, top_texts(&plain));
+}

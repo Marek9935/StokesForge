@@ -1977,6 +1977,15 @@ fn mirror_axis_editor(
         .changed()
     });
     commit |= label_every_row(form, axis, axis.mirror);
+    // A derived top axis writes its own numbers (#657), so its notation and
+    // digits are its own too (#689); the bottom's factor never applies there.
+    let derived = axis.mirror
+        && axis.derived.is_some()
+        && bottom_scale.is_some_and(|scale| scale.allows_derived_top());
+    if derived {
+        commit |= label_notation_row(form, axis, true);
+        commit |= label_digits_row(form, axis, true);
+    }
     form.note(tr!("plot-axes-mirror-note"));
     form.section(tr!("plot-axes-ticks-section"));
     commit |= form.field(|ui| {
@@ -2403,6 +2412,109 @@ fn label_factor_rows(form: &mut Form<'_>, axis: &mut AxisSpec, scale_enabled: bo
     })
 }
 
+/// Whether the scale of the axis writes its labels in the chosen notation: the
+/// Ln and Probit scales (powers of e, probits) have only their own (#689).
+fn takes_label_notation(axis: &AxisSpec) -> bool {
+    !matches!(
+        axis.scale,
+        stokesforge_plot::AxisScale::Ln | stokesforge_plot::AxisScale::Probit
+    )
+}
+
+/// The options of the Notation list (#689), in the order of
+/// [`stokesforge_plot::TickNotation`].
+fn notation_options() -> Vec<ChoiceOption<stokesforge_plot::TickNotation>> {
+    use stokesforge_plot::TickNotation;
+    vec![
+        ChoiceOption::new(TickNotation::Automatic, tr!("plot-axes-notation-automatic"))
+            .hint(tr!("plot-axes-notation-automatic", "hint")),
+        ChoiceOption::new(TickNotation::Decimal, tr!("plot-axes-notation-decimal"))
+            .hint(tr!("plot-axes-notation-decimal", "hint")),
+        ChoiceOption::new(
+            TickNotation::Scientific,
+            tr!("plot-axes-notation-scientific"),
+        )
+        .hint(tr!("plot-axes-notation-scientific", "hint")),
+        ChoiceOption::new(
+            TickNotation::Engineering,
+            tr!("plot-axes-notation-engineering"),
+        )
+        .hint(tr!("plot-axes-notation-engineering", "hint")),
+    ]
+}
+
+/// "Notation" (#689), under "Multiply labels by": how the tick labels are
+/// written. Greyed with the tick labels off, while an overlaid layer has no
+/// scale of its own, and on the Ln and Probit scales.
+fn label_notation_row(form: &mut Form<'_>, axis: &mut AxisSpec, scale_enabled: bool) -> bool {
+    let takes = takes_label_notation(axis);
+    let labels = axis.tick_labels;
+    let reason = if !scale_enabled {
+        tr!("disabled-axis-own-scale-off")
+    } else if !takes {
+        tr!("disabled-label-notation-scale")
+    } else {
+        tr!("disabled-tick-labels-off")
+    };
+    let options = notation_options();
+    form.row(tr!("plot-axes-label-notation"), |ui| {
+        let enabled = scale_enabled && takes && labels;
+        let shown = ui.add_enabled_ui(enabled, |ui| {
+            choice(
+                ui,
+                "plot_axis_label_notation",
+                &mut axis.tick_label_notation,
+                &options,
+            )
+        });
+        if !enabled {
+            shown.response.on_disabled_hover_text(&reason);
+        }
+        help_text(ui, tr!("plot-axes-label-notation", "hint"));
+        shown.inner
+    })
+}
+
+/// "Significant digits" (#689), under "Notation": the digits of the tick labels
+/// written in Scientific or Engineering notation. Greyed with the tick labels
+/// off, while an overlaid layer has no scale of its own, on the scales with
+/// no notation, and in the notations that do not read it (Automatic, Decimal).
+fn label_digits_row(form: &mut Form<'_>, axis: &mut AxisSpec, scale_enabled: bool) -> bool {
+    use stokesforge_plot::TickNotation;
+    let labels = axis.tick_labels;
+    let takes = takes_label_notation(axis);
+    let reads = matches!(
+        axis.tick_label_notation,
+        TickNotation::Scientific | TickNotation::Engineering
+    );
+    let reason = if !scale_enabled {
+        tr!("disabled-axis-own-scale-off")
+    } else if !labels {
+        tr!("disabled-tick-labels-off")
+    } else if !takes {
+        tr!("disabled-label-notation-scale")
+    } else {
+        tr!("disabled-label-digits-notation")
+    };
+    form.row(tr!("plot-axes-label-digits"), |ui| {
+        let enabled = scale_enabled && labels && takes && reads;
+        let shown = ui.add_enabled_ui(enabled, |ui| {
+            number_field(
+                ui,
+                "axis_label_digits",
+                &mut axis.tick_label_digits,
+                &quantities::TICK_LABEL_DIGITS,
+            )
+            .changed
+        });
+        if !enabled {
+            shown.response.on_disabled_hover_text(&reason);
+        }
+        help_text(ui, tr!("plot-axes-label-digits", "hint"));
+        shown.inner
+    })
+}
+
 /// A "number or Auto" row of the Advanced section (#344): `None` shows
 /// "Auto" in gray, emptying the field makes it automatic. Grayed out with `reason`
 /// when `enabled` is false (S-G4).
@@ -2802,6 +2914,8 @@ fn axis_editor(
     );
     commit |= label_every_row(form, axis, true);
     commit |= label_factor_rows(form, axis, scale_enabled);
+    commit |= label_notation_row(form, axis, scale_enabled);
+    commit |= label_digits_row(form, axis, scale_enabled);
     commit |= form.checkbox(&mut axis.grid, tr!("plot-axes-show-gridlines"), None);
     commit |= form.color(
         &tr!("plot-axes-color"),
@@ -3745,11 +3859,15 @@ mod tests {
         // The text itself when it is in view; a point of the page under the tab
         // strip when the page has grown past the window (it is painted, clipped,
         // out of the scroll area, where the wheel does nothing).
-        let at = text_exact(&painted, hover).center;
         let anchor =
             text_exact(&painted, &tr!("plot-tab-general")).center + egui::vec2(260.0, 160.0);
         let page_bottom = text_exact(&painted, &tr!("dialog-ok")).center.y - 30.0;
-        let pos = if at.y < page_bottom { at } else { anchor };
+        // A row clipped below the window is not painted at all (the page grew,
+        // #689): the wheel goes over a point of the page then.
+        let pos = match painted.iter().find(|t| t.text == hover) {
+            Some(at) if at.center.y < page_bottom => at.center,
+            _ => anchor,
+        };
         paint_window(
             context,
             state,
@@ -4347,10 +4465,10 @@ mod tests {
         let scale = text_exact(&painted, &tr!("plot-axes-scale-section"))
             .center
             .y;
-        let grid = text_exact(&painted, &tr!("plot-axes-show-gridlines"))
+        let row = text_exact(&painted, &tr!("plot-axes-label-notation"))
             .center
             .y;
-        assert!(grid > scale + 80.0, "several rows are laid out");
+        assert!(row > scale + 80.0, "several rows are laid out");
     }
 
     /// #545: every text size of a graph is set in Graph Properties, in the tab
@@ -4449,6 +4567,33 @@ mod tests {
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         assert!(is_painted(&painted, &tr!("plot-axes-title")));
         assert!(!is_painted(&painted, &tr!("plot-axes-show-mirror")));
+    }
+
+    /// #689: a derived top axis offers Notation and Significant digits (its
+    /// numbers are its own); a plain top mirror, which repeats the bottom,
+    /// does not. Witness: the rows drawn for every top mirror, or left out of
+    /// `mirror_axis_editor`.
+    #[test]
+    fn a_derived_top_axis_offers_its_own_notation_and_digits() {
+        let context = test_support::context();
+        let rows = |derived: Option<stokesforge_plot::AxisDerivation>| {
+            let mut harness = harness(|spec| {
+                let top = &mut first_panel(spec).top;
+                top.mirror = true;
+                top.derived = derived;
+            });
+            harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Top));
+            let painted = paint_window(&context, &mut harness.state, Vec::new());
+            (
+                is_painted(&painted, &tr!("plot-axes-label-notation")),
+                is_painted(&painted, &tr!("plot-axes-label-digits")),
+            )
+        };
+        assert_eq!(
+            rows(Some(stokesforge_plot::AxisDerivation::NmToWavenumber)),
+            (true, true)
+        );
+        assert_eq!(rows(None), (false, false));
     }
 
     /// #657: the Unit list and the title of the derived top axis sit in the
@@ -5734,6 +5879,7 @@ mod tests {
     /// just left is refused (nothing committed, the typed text stays), while a
     /// bound on the same side of 0 is kept.
     /// Witness: the bound check removed from the From / To fields.
+    /// (The range starts at 3: the digits row shows a 2 of its own, #689.)
     #[test]
     fn a_range_across_zero_on_a_reciprocal_axis_refuses_the_field_just_left() {
         let context = test_support::context();
@@ -5742,32 +5888,32 @@ mod tests {
                 let axis = &mut first_panel(spec).bottom;
                 axis.scale = stokesforge_plot::AxisScale::Reciprocal;
                 axis.auto_range = false;
-                axis.range_min = Some(2.0);
+                axis.range_min = Some(3.0);
                 axis.range_max = Some(5.0);
             });
             harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
-            publish_bottom_bounds(&context, &harness, (2.0, 5.0));
-            type_and_leave(&context, &mut harness, "2", typed, Leave::Tab, false);
+            publish_bottom_bounds(&context, &harness, (3.0, 5.0));
+            type_and_leave(&context, &mut harness, "3", typed, Leave::Tab, false);
             let axis = harness.model().panels[0].bottom.clone();
             let case = format!("typed {typed}");
             if committed {
                 assert_eq!(axis.range_min, Some(1.0), "{case}");
             } else {
-                assert_eq!(axis.range_min, Some(2.0), "{case}: model unchanged");
+                assert_eq!(axis.range_min, Some(3.0), "{case}: model unchanged");
                 assert_eq!(
                     harness.draft().panels[0].bottom.range_min,
-                    Some(2.0),
+                    Some(3.0),
                     "{case}: draft unchanged"
                 );
                 // Enter keeps the refused text in the field, as any refusal.
                 harness.state.close_plot_settings();
                 let context = test_support::context();
                 harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
-                publish_bottom_bounds(&context, &harness, (2.0, 5.0));
-                type_into(&context, &mut harness, "2", typed);
+                publish_bottom_bounds(&context, &harness, (3.0, 5.0));
+                type_into(&context, &mut harness, "3", typed);
                 assert_eq!(
                     harness.model().panels[0].bottom.range_min,
-                    Some(2.0),
+                    Some(3.0),
                     "{case}: Enter commits nothing"
                 );
                 let painted = paint_window(&context, &mut harness.state, Vec::new());
@@ -5873,6 +6019,73 @@ mod tests {
         publish_bottom_bounds(&context, &harness, (0.0, 2.0));
         type_into(&context, &mut harness, "40", "5");
         assert_eq!(harness.model().panels[0].bottom.tick_label_factor, 5.0);
+    }
+
+    /// #689: the "Significant digits" row writes the axis field when the
+    /// notation reads it, and is greyed in Automatic and with the tick labels
+    /// off. Witness: the row enabled in Automatic.
+    #[test]
+    fn the_digits_row_writes_the_axis_and_is_greyed_without_a_notation() {
+        use stokesforge_plot::TickNotation;
+        let typed = |notation: TickNotation, labels: bool| {
+            let context = test_support::context();
+            let mut harness = harness(|spec| {
+                let axis = &mut first_panel(spec).bottom;
+                axis.tick_label_digits = 5;
+                axis.tick_label_notation = notation;
+                axis.tick_labels = labels;
+            });
+            harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+            publish_bottom_bounds(&context, &harness, (0.0, 2.0));
+            scroll_down(&context, &mut harness.state, &tr!("plot-axes-label-digits"));
+            type_into(&context, &mut harness, "5", "7");
+            harness.model().panels[0].bottom.tick_label_digits
+        };
+        assert_eq!(typed(TickNotation::Scientific, true), 7);
+        assert_eq!(typed(TickNotation::Engineering, true), 7);
+        assert_eq!(typed(TickNotation::Automatic, true), 5);
+        assert_eq!(typed(TickNotation::Decimal, true), 5);
+        assert_eq!(typed(TickNotation::Scientific, false), 5);
+    }
+
+    /// #689: the Notation list offers the four notations in the order of the
+    /// model and writes the axis field. Witness: the list writing another field.
+    #[test]
+    fn the_notation_list_offers_four_notations_and_writes_the_axis() {
+        use stokesforge_plot::TickNotation;
+        let options = super::notation_options();
+        assert_eq!(
+            options.iter().map(|o| o.value).collect::<Vec<_>>(),
+            [
+                TickNotation::Automatic,
+                TickNotation::Decimal,
+                TickNotation::Scientific,
+                TickNotation::Engineering,
+            ]
+        );
+        let context = test_support::context();
+        let mut harness = harness(|_| {});
+        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        publish_bottom_bounds(&context, &harness, (0.0, 2.0));
+        // A list of four: the current option opens it, then the pick.
+        let opened = click_label(
+            &context,
+            &mut harness.state,
+            &tr!("plot-axes-notation-automatic"),
+        );
+        assert!(
+            is_painted(&opened, &tr!("plot-axes-notation-engineering")),
+            "the four notations are offered"
+        );
+        click_label(
+            &context,
+            &mut harness.state,
+            &tr!("plot-axes-notation-engineering"),
+        );
+        assert_eq!(
+            harness.model().panels[0].bottom.tick_label_notation,
+            TickNotation::Engineering
+        );
     }
 
     /// #676: a reference line is shown and typed in displayed numbers; the file

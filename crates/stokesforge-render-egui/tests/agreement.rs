@@ -430,6 +430,66 @@ fn the_two_backends_agree_on_scaled_tick_labels() {
     assert_ne!(texts(1.0), texts(1000.0));
 }
 
+/// The texts of a figure whose left axis is written `low..high`, checked to
+/// agree between the screen and the export; `rule` sets the rest of the axis.
+fn left_axis_texts(
+    low: f64,
+    high: f64,
+    rule: impl FnOnce(&mut stokesforge_plot::AxisSpec),
+) -> Vec<String> {
+    let fixture = minimal();
+    let mut spec = fixture.spec.clone();
+    let axis = &mut spec.panels.get_mut(0).expect("panel").left;
+    axis.auto_range = false;
+    axis.range_min = Some(low);
+    axis.range_max = Some(high);
+    rule(axis);
+    let (primitives, _) = agree(fixture.project.tree(), &spec, SIZE, "tick notation");
+    primitives
+        .into_iter()
+        .filter_map(|p| match p {
+            Primitive::Text(t) => Some(t),
+            _ => None,
+        })
+        .collect()
+}
+
+/// #689: an Engineering axis is the same text on screen and in the export
+/// (invariant 5), and differs from the Automatic one. Witnesses: the notation
+/// decided outside `TickFormat` (no "1.2M" on one side), and the Automatic
+/// figure below (it must differ).
+#[test]
+fn the_two_backends_agree_on_an_axis_in_engineering_notation() {
+    let texts = left_axis_texts(0.0, 2e6, |axis| {
+        axis.tick_label_notation = stokesforge_plot::TickNotation::Engineering;
+    });
+    assert!(texts.iter().any(|t| t == "1.2M"), "{texts:?}");
+    assert!(
+        !texts.iter().any(|t| t == "1200000" || t == "1.2e6"),
+        "{texts:?}"
+    );
+    let automatic = left_axis_texts(0.0, 2e6, |_| {});
+    assert_ne!(texts, automatic);
+    assert!(!automatic.iter().any(|t| t.ends_with('M')), "{automatic:?}");
+}
+
+/// #689: the digits of an axis are the same text on screen and in the export,
+/// and differ from the default's. Witness: one backend formatting with the
+/// default digits (the texts would stop agreeing, or not differ).
+#[test]
+fn the_two_backends_agree_on_the_digits_of_an_axis() {
+    let wide = |digits: u8| {
+        left_axis_texts(0.0, 2e6, move |axis| {
+            axis.tick_label_notation = stokesforge_plot::TickNotation::Scientific;
+            axis.tick_label_digits = digits;
+        })
+    };
+    let (two, four) = (wide(2), wide(4));
+    assert!(two.iter().any(|t| t == "1.2×10⁶"), "{two:?}");
+    assert!(four.iter().any(|t| t == "1.200×10⁶"), "{four:?}");
+    assert_ne!(two, four);
+}
+
 /// #676: the factor is the same text on screen and in the export, and a mirror
 /// with numbers shows its source's. Witness: the factor not given to the
 /// formats of the pipeline (no wide numbers).

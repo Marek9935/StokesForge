@@ -61,6 +61,12 @@ pub(crate) const SET_GRAPH_OPTIONS: &[&str] = &[
     // values stay as they are).
     "x_tick_label_factor",
     "y_tick_label_factor",
+    // Significant digits of the scientific and engineering tick labels (#689).
+    "x_tick_label_digits",
+    "y_tick_label_digits",
+    // How the tick labels are written (#689).
+    "x_tick_label_notation",
+    "y_tick_label_notation",
     // The top axis of an ordinary layer in a unit derived from the bottom
     // one (#657): the preset, and its title.
     "x_top_unit",
@@ -136,6 +142,10 @@ pub(crate) struct AxisChange {
     pub(crate) reference_lines: Option<Vec<f64>>,
     /// What the tick labels are multiplied by (#676): finite and above 0.
     pub(crate) tick_label_factor: Option<f64>,
+    /// Significant digits of the scientific and engineering tick labels (#689): 1 to 10.
+    pub(crate) tick_label_digits: Option<u8>,
+    /// Notation of the tick labels (#689).
+    pub(crate) tick_label_notation: Option<stokesforge_plot::TickNotation>,
     pub(crate) visible: Option<bool>,
 }
 
@@ -164,6 +174,12 @@ impl AxisChange {
         }
         if let Some(factor) = self.tick_label_factor {
             axis.tick_label_factor = factor;
+        }
+        if let Some(digits) = self.tick_label_digits {
+            axis.tick_label_digits = digits;
+        }
+        if let Some(notation) = self.tick_label_notation {
+            axis.tick_label_notation = notation;
         }
         if let Some(visible) = self.visible {
             axis.visible = visible;

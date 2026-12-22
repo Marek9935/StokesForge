@@ -319,11 +319,15 @@ The **Ticks** section sets the **Tick direction** (**Outward**, **Inward** or **
 
 The number of tick labels follows the length of the axis: a short axis, for example a narrow plot area, writes fewer numbers so they never touch. **Label every** applies on top of that.
 
-One row of the **Display** section changes how the tick labels are written, never the data:
+Three rows of the **Display** section change how the tick labels are written, never the data:
 
 - **Multiply labels by** writes each tick label times the number you type. With 100, a tick at 0.5 reads 50, so data stored as fractions can be shown in percent. The ticks fall on round displayed numbers (with 2.54, at 0.5, 1, 1.5…), and **From**, **To** and the lines of the **Reference lines** section are shown and typed in the same displayed numbers; the file keeps the data values. The factor must be above 0. It applies on the **Linear**, **Reciprocal**, **Offset Reciprocal**, **Probability** and **Logit** scales; on the others, whose labels are powers or probits, the row is grayed out, the number is kept, and it applies again if you pick a scale that takes it. A mirror axis follows the axis it repeats.
 
-The row is grayed out while **Show tick labels** is off. A theme never sets it.
+- **Notation** chooses how the numbers are written: **Automatic** (the usual writing of the scale, the default), **Decimal** (every number in full, 1500000), **Scientific** (1.5×10⁶) or **Engineering** (a unit prefix: 250k, 1.5M, 3.3µ). Nothing switches by itself: a long number stays long until you pick a notation, and may then overlap the axis title. The factor applies first, then the notation. The row is grayed out on the **Ln** and **Probit** scales, whose labels are powers of e or probits.
+
+- **Significant digits** sets how many digits a **Scientific** or **Engineering** label has, from 1 to 10 (2 by default). The count is fixed and zeros are kept (1.0×10⁶, 1.5×10⁶); the last digit is rounded. It is grayed out in **Automatic** and **Decimal**. A theme carries it, and the notation, with the **Axes** part; a mirror axis follows the axis it repeats. The one exception is a top axis showing a derived **Unit**: its numbers are its own, so it has its own **Notation** and **Significant digits** rows.
+
+The rows are grayed out while **Show tick labels** is off. **Multiply labels by** is never carried by a theme.
 
 **Axis color** sets the line, the ticks and the tick labels. Gridlines use the same color, faded.
 

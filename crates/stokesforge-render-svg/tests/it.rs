@@ -25,4 +25,5 @@ mod objects;
 mod pdf;
 mod theme_apply;
 mod tick_density;
+mod tick_notation;
 mod typst;

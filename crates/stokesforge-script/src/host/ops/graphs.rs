@@ -88,6 +88,20 @@ fn invalid(message: impl Into<String>) -> HostError {
     HostError::InvalidValue(message.into())
 }
 
+/// The one parser of a tick notation name (`set_graph`, #689).
+fn tick_notation_named(name: &str) -> Result<stokesforge_plot::TickNotation, HostError> {
+    use stokesforge_plot::TickNotation;
+    match name {
+        "automatic" => Ok(TickNotation::Automatic),
+        "decimal" => Ok(TickNotation::Decimal),
+        "scientific" => Ok(TickNotation::Scientific),
+        "engineering" => Ok(TickNotation::Engineering),
+        _ => Err(invalid(
+            "unknown tick label notation: use automatic, decimal, scientific or engineering",
+        )),
+    }
+}
+
 /// The one parser of an axis scale name (`plot` and `set_graph`, #656):
 /// `log` and `log10` are the same base-10 scale.
 fn axis_scale_named(name: &str) -> Result<AxisScale, HostError> {
@@ -704,6 +718,28 @@ fn changes_of(options: &[(&str, &Value)], unit: LengthUnit) -> Result<Changes, H
                     changes.x.tick_label_factor = Some(factor);
                 } else {
                     changes.y.tick_label_factor = Some(factor);
+                }
+            }
+            "x_tick_label_digits" | "y_tick_label_digits" => {
+                // A whole number from 1 to 10 (a float, a bool or a string is
+                // refused): nothing changes on a bad value.
+                let digits = value
+                    .as_i64()
+                    .filter(|v| (1..=10).contains(v))
+                    .ok_or_else(|| invalid(format!("{key} must be a whole number from 1 to 10")))?
+                    as u8;
+                if key == "x_tick_label_digits" {
+                    changes.x.tick_label_digits = Some(digits);
+                } else {
+                    changes.y.tick_label_digits = Some(digits);
+                }
+            }
+            "x_tick_label_notation" | "y_tick_label_notation" => {
+                let notation = tick_notation_named(string()?)?;
+                if key == "x_tick_label_notation" {
+                    changes.x.tick_label_notation = Some(notation);
+                } else {
+                    changes.y.tick_label_notation = Some(notation);
                 }
             }
             "x_top_unit" => {

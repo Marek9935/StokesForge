@@ -58,3 +58,38 @@ fn missing_layers_are_added_only_on_request() {
     assert_eq!(stacked.panels.len(), 2);
     assert_eq!(stacked.panels.as_slice()[1].row, 1);
 }
+
+/// #689: the Axes family carries the digits and the notation of the tick
+/// labels. Witness: a field left out of `apply_theme_families`.
+#[test]
+fn a_theme_copies_the_tick_label_digits_and_notation_with_the_axes() {
+    let mut source = PlotSpec::empty("Source");
+    source
+        .panels
+        .get_mut(0)
+        .expect("panel")
+        .left
+        .tick_label_digits = 5;
+    source
+        .panels
+        .get_mut(0)
+        .expect("panel")
+        .left
+        .tick_label_notation = stokesforge_plot::TickNotation::Engineering;
+    let theme = stokesforge_plot::GraphTheme::capture("Digits", &source);
+    let mut target = PlotSpec::empty("Target");
+    target.apply_theme_families(&theme, ThemeFamilies::all());
+    assert_eq!(
+        target.panels.first().expect("panel").left.tick_label_digits,
+        5
+    );
+    assert_eq!(
+        target
+            .panels
+            .first()
+            .expect("panel")
+            .left
+            .tick_label_notation,
+        stokesforge_plot::TickNotation::Engineering
+    );
+}
