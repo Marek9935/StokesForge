@@ -174,17 +174,24 @@ fn the_top_title_is_written_and_picked() {
 /// Witness: `edge_reserves` reading the bottom axis only.
 #[test]
 fn a_top_number_at_the_edge_widens_the_reserve() {
-    let size_of = |derived: bool| {
+    let size_of = |derived: bool, bottom_labels: bool| {
         let mut project = Project::new("Derived").expect("project");
         let spec = spec_of(&mut project, |panel| {
             panel.bottom.range_min = Some(400.0);
             panel.bottom.range_max = Some(1000.0);
+            panel.bottom.tick_labels = bottom_labels;
             if !derived {
                 panel.top.derived = None;
             }
         });
         stokesforge_render_svg::figure_size(&spec, &TextMeasurer::default(), &Default::default())
     };
-    let (plain, derived) = (size_of(false), size_of(true));
+    let (plain, derived) = (size_of(false, true), size_of(true, true));
     assert!(derived.0 > plain.0, "{derived:?} vs {plain:?}");
+    // The bottom numbers off: the top ones still get their room.
+    let (plain, derived) = (size_of(false, false), size_of(true, false));
+    assert!(
+        derived.0 > plain.0,
+        "{derived:?} vs {plain:?} (bottom labels off)"
+    );
 }

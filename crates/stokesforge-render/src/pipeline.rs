@@ -1037,9 +1037,9 @@ fn edge_reserves<DB: DrawingBackend>(
             continue;
         }
         let axis = &panel.bottom;
-        if !axis.visible || !axis.tick_labels {
-            continue;
-        }
+        // The bottom numbers only reserve room when written; the guard covers
+        // them alone, the derived top numbers below have their own (#657).
+        let bottom_labels = axis.visible && axis.tick_labels;
         let Some(((low, high), reversed)) = explicit_range(axis, axis.transform()) else {
             continue;
         };
@@ -1053,38 +1053,47 @@ fn edge_reserves<DB: DrawingBackend>(
             (low, high)
         };
         let comma = spec.decimal_comma;
-        let count = scale::tick_count_scaled(
-            axis.transform(),
-            range,
-            length,
-            scale::AxisDirection::Horizontal,
-            comma,
-            axis.tick_label_multiplier(),
-            &width_of,
-        );
-        let format =
-            scale::TickFormat::scaled(axis.transform(), range, count, axis.tick_label_multiplier())
-                .with_decimal_comma(comma)
-                .with_label_every(axis.label_every, range, count)
-                .with_collisions(length, &width_of);
-        for tick in
-            scale::key_points_scaled(axis.transform(), range, count, axis.tick_label_multiplier())
-        {
-            let text = format.format(tick);
-            if text.is_empty() {
-                continue;
-            }
-            let half = width_of(&text) / 2.0;
-            let position = (tick - range.0) / (range.1 - range.0) * length;
-            // One pixel more than the text: the measure is an estimate.
-            let left = (half - position).ceil() + 1.0;
-            let right = (position + half - length).ceil() + 1.0;
-            let slot = &mut reserves[column];
-            if left > 1.0 {
-                slot.0 = slot.0.max(left as u32);
-            }
-            if right > 1.0 {
-                slot.1 = slot.1.max(right as u32);
+        if bottom_labels {
+            let count = scale::tick_count_scaled(
+                axis.transform(),
+                range,
+                length,
+                scale::AxisDirection::Horizontal,
+                comma,
+                axis.tick_label_multiplier(),
+                &width_of,
+            );
+            let format = scale::TickFormat::scaled(
+                axis.transform(),
+                range,
+                count,
+                axis.tick_label_multiplier(),
+            )
+            .with_decimal_comma(comma)
+            .with_label_every(axis.label_every, range, count)
+            .with_collisions(length, &width_of);
+            for tick in scale::key_points_scaled(
+                axis.transform(),
+                range,
+                count,
+                axis.tick_label_multiplier(),
+            ) {
+                let text = format.format(tick);
+                if text.is_empty() {
+                    continue;
+                }
+                let half = width_of(&text) / 2.0;
+                let position = (tick - range.0) / (range.1 - range.0) * length;
+                // One pixel more than the text: the measure is an estimate.
+                let left = (half - position).ceil() + 1.0;
+                let right = (position + half - length).ceil() + 1.0;
+                let slot = &mut reserves[column];
+                if left > 1.0 {
+                    slot.0 = slot.0.max(left as u32);
+                }
+                if right > 1.0 {
+                    slot.1 = slot.1.max(right as u32);
+                }
             }
         }
         // The numbers of a derived top axis (#657) overhang the frame edge
