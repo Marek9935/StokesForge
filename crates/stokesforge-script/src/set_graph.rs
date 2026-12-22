@@ -61,6 +61,10 @@ pub(crate) const SET_GRAPH_OPTIONS: &[&str] = &[
     // values stay as they are).
     "x_tick_label_factor",
     "y_tick_label_factor",
+    // The top axis of an ordinary layer in a unit derived from the bottom
+    // one (#657): the preset, and its title.
+    "x_top_unit",
+    "x_top_title",
     "x_visible",
     "y_visible",
     // The targeted panel's legend.
@@ -187,6 +191,10 @@ pub(crate) struct Changes {
     pub(crate) panel_title: Option<String>,
     pub(crate) x: AxisChange,
     pub(crate) y: AxisChange,
+    /// The unit of the top axis (`x_top_unit`): `Some(None)` = same as the
+    /// bottom axis (#657).
+    pub(crate) top_unit: Option<Option<stokesforge_plot::AxisDerivation>>,
+    pub(crate) top_title: Option<String>,
     pub(crate) legend_visible: Option<bool>,
     pub(crate) legend_position: Option<LegendPosition>,
     pub(crate) legend_text_from: Option<stokesforge_plot::LegendTextFrom>,
@@ -365,6 +373,16 @@ impl Changes {
         }
         self.x.apply("x", &mut panel.bottom)?;
         self.y.apply("y", panel.axis_mut(side.side()))?;
+        if let Some(unit) = self.top_unit {
+            panel.top.derived = unit;
+            // A unit shows on the top mirror: asking for one turns it on.
+            if unit.is_some() {
+                panel.top.mirror = true;
+            }
+        }
+        if let Some(title) = &self.top_title {
+            panel.top.label.clone_from(title);
+        }
         if let Some(visible) = self.legend_visible {
             panel.legend.visible = visible;
         }

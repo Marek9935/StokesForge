@@ -374,6 +374,51 @@ fn set_graph_sets_the_tick_label_factor_of_the_axis_asked_for() {
     drop(before);
 }
 
+/// #657: `x_top_unit` and `x_top_title` write the top axis of the layer (the
+/// unit turns the top mirror on), "same" clears the unit, an unknown name is
+/// refused with nothing changed, and one call is one undoable entry. Witness:
+/// the unit written on the bottom axis, or the mirror left off.
+#[test]
+fn set_graph_sets_the_derived_unit_of_the_top_axis() {
+    let python = python_or_skip!();
+    let b = bench(&python);
+    run(&b, GRAPH);
+    run(
+        &b,
+        "pyst.set_graph(pyst.resolve('[G]'), x_top_unit='nm_to_wavenumber', \
+         x_top_title='Wavenumber / cm-1')",
+    );
+    let panel = graph_spec(&b).panels[0].clone();
+    assert_eq!(
+        panel.top.derived,
+        Some(stokesforge_plot::AxisDerivation::NmToWavenumber)
+    );
+    assert!(panel.top.mirror);
+    assert_eq!(panel.top.label, "Wavenumber / cm-1");
+    assert_eq!(panel.bottom.derived, None);
+    let before = graph_spec(&b);
+    run(
+        &b,
+        "import pyst\n\
+         try:\n    pyst.set_graph(pyst.resolve('[G]'), x_top_unit='furlongs')\n\
+         except pyst.InvalidValueError:\n    pass\n\
+         else:\n    raise AssertionError('accepted')\n",
+    );
+    assert_eq!(graph_spec(&b), before);
+    run(
+        &b,
+        "g = pyst.resolve('[G]')\n\
+         pyst.set_graph(g, x_top_unit='same')\n\
+         assert pyst.undo() is True\n",
+    );
+    assert_eq!(
+        graph_spec(&b).panels[0].top.derived,
+        Some(stokesforge_plot::AxisDerivation::NmToWavenumber)
+    );
+    run(&b, "pyst.set_graph(pyst.resolve('[G]'), x_top_unit='same')");
+    assert_eq!(graph_spec(&b).panels[0].top.derived, None);
+}
+
 /// #656: `ln`, `log2` and `log10` (the same scale as `log`) are accepted, in
 /// `set_graph`; a range outside the domain of the scale is refused.
 /// Witness: the domain check of `update_axis` left on `Log` alone.

@@ -280,6 +280,9 @@ pub fn switch_off_mirrors_under_overlays(spec: &mut PlotSpec) {
             }
             if place == AxisSide::Top && panel.top.mirror {
                 panel.top.mirror = false;
+                // The unit derived from the bottom axis (#657) goes with its
+                // mirror; Undo gives both back.
+                panel.top.derived = None;
             } else if place == AxisSide::Right && panel.mirrors_right() {
                 panel.right.mirror = false;
             }
@@ -478,6 +481,13 @@ mod tests {
         spec.panels.get_mut(0).unwrap().right.mirror = true;
         switch_off_mirrors_under_overlays(&mut spec);
         assert!(!spec.panels[0].top.mirror && !spec.panels[0].right.mirror);
+        // The unit derived from the bottom axis goes with the top mirror (#657).
+        let mut spec = base_and_overlay(OverlaySpec::new(true, true));
+        let top = &mut spec.panels.get_mut(0).unwrap().top;
+        top.mirror = true;
+        top.derived = Some(stokesforge_plot::AxisDerivation::NmToWavenumber);
+        switch_off_mirrors_under_overlays(&mut spec);
+        assert_eq!(spec.panels[0].top.derived, None);
         // An overlay without a displayed axis leaves the mirror alone.
         let mut spec = base_and_overlay(OverlaySpec::new(false, false));
         spec.panels.get_mut(0).unwrap().top.mirror = true;

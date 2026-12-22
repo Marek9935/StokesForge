@@ -706,6 +706,24 @@ fn changes_of(options: &[(&str, &Value)], unit: LengthUnit) -> Result<Changes, H
                     changes.y.tick_label_factor = Some(factor);
                 }
             }
+            "x_top_unit" => {
+                use stokesforge_plot::AxisDerivation as D;
+                changes.top_unit = Some(match string()? {
+                    "same" => None,
+                    "nm_to_wavenumber" => Some(D::NmToWavenumber),
+                    "nm_to_ev" => Some(D::NmToEv),
+                    "wavenumber_to_nm" => Some(D::WavenumberToNm),
+                    "wavenumber_to_ev" => Some(D::WavenumberToEv),
+                    "ev_to_nm" => Some(D::EvToNm),
+                    _ => {
+                        return Err(invalid(
+                            "unknown x_top_unit: use same, nm_to_wavenumber, nm_to_ev, \
+                             wavenumber_to_nm, wavenumber_to_ev or ev_to_nm",
+                        ))
+                    }
+                })
+            }
+            "x_top_title" => changes.top_title = Some(string()?.to_owned()),
             "x_visible" => changes.x.visible = Some(boolean()?),
             "y_visible" => changes.y.visible = Some(boolean()?),
             "legend_visible" => changes.legend_visible = Some(boolean()?),
