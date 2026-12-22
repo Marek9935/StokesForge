@@ -367,6 +367,82 @@ fn a_logarithmic_axis_has_its_minor_ticks_at_the_multiples() {
     assert!(added >= 8, "at least 2 to 9 over a decade: {added}");
 }
 
+/// The text of every `<text>` element of an SVG, trimmed.
+fn texts_of(svg: &str) -> Vec<String> {
+    svg.split("<text")
+        .skip(1)
+        .filter_map(|chunk| {
+            let body = chunk.split_once('>')?.1;
+            Some(body.split("</text>").next()?.trim().to_string())
+        })
+        .collect()
+}
+
+/// #656 (invariant 5, the screen side is in `render-egui/tests/agreement.rs`):
+/// an Ln axis is labelled with the powers of e, a Log2 axis with those of 2.
+#[test]
+fn ln_and_log2_axes_are_labelled_with_their_powers() {
+    let ln = export("scale-ln", |p| {
+        p.left.scale = stokesforge_plot::AxisScale::Ln
+    });
+    let ln = texts_of(&ln);
+    for label in ["e²", "e³", "e⁴"] {
+        assert!(
+            ln.iter().any(|t| t == label),
+            "Ln axis without {label}: {ln:?}"
+        );
+    }
+    let log2 = export("scale-log2", |p| {
+        p.left.scale = stokesforge_plot::AxisScale::Log2
+    });
+    let log2 = texts_of(&log2);
+    for label in ["8", "16", "32"] {
+        assert!(
+            log2.iter().any(|t| t == label),
+            "Log2 axis without {label}: {log2:?}"
+        );
+    }
+}
+
+/// #656 (invariant 5, the screen side is in `render-egui/tests/agreement.rs`):
+/// the uneven scales write their nice data values, from one key-point
+/// function.
+#[test]
+fn the_uneven_scales_are_labelled_with_nice_data_values() {
+    use stokesforge_plot::AxisScale;
+    let labels = |scale: AxisScale, range: (f64, f64)| {
+        let svg = export(&format!("uneven-{scale:?}"), |p| {
+            p.left.scale = scale;
+            p.left.auto_range = false;
+            p.left.range_min = Some(range.0);
+            p.left.range_max = Some(range.1);
+        });
+        texts_of(&svg)
+    };
+    let reciprocal = labels(AxisScale::Reciprocal, (0.5, 10.0));
+    for wanted in ["1", "10"] {
+        assert!(reciprocal.iter().any(|t| t == wanted), "{reciprocal:?}");
+    }
+    // Probit is labelled in probits, on ticks evenly spaced in the quantile.
+    let probits = labels(AxisScale::Probit, (0.001, 0.999));
+    for wanted in ["3", "5", "7"] {
+        assert!(probits.iter().any(|t| t == wanted), "{probits:?}");
+    }
+    for scale in [AxisScale::Probability, AxisScale::Logit] {
+        let fractions = labels(scale, (0.001, 0.999));
+        for wanted in ["0.01", "0.5", "0.99"] {
+            assert!(
+                fractions.iter().any(|t| t == wanted),
+                "{scale:?}: {fractions:?}"
+            );
+        }
+    }
+    let shifted = labels(AxisScale::OffsetReciprocal, (-50.0, 100.0));
+    for wanted in ["0", "20", "100"] {
+        assert!(shifted.iter().any(|t| t == wanted), "{shifted:?}");
+    }
+}
+
 #[test]
 fn a_fresh_axis_has_its_minor_ticks() {
     let off = export("minor-default-off", |_| {});

@@ -890,6 +890,87 @@ fn a_file_written_before_the_graph_base_reads_back_without_one() {
     assert_eq!(base.ink_background, "#FFFFFFFF");
 }
 
+/// The V1 witness as it was before the Ln and Log2 axis scales (#656): it has
+/// no `scale_kind` key and only Linear and Log axes, and reads back clean; the
+/// current witness carries an Ln axis, written as `Log` for an older reader.
+#[test]
+fn a_file_written_before_the_axis_scales_reads_back_unchanged() {
+    use stokesforge_plot::AxisScale;
+    let path = witnesses_dir()
+        .join("v1-before-axis-scales")
+        .join("project.stf");
+    let (read_back, _, report) = load_with_report(&path).expect("the old witness reads back");
+    assert!(report.is_clean(), "{report:?}");
+    let scales = |project: &Project| -> Vec<AxisScale> {
+        project
+            .tree()
+            .iter()
+            .filter_map(|(_, node)| match node.kind() {
+                stokesforge_core::NodeKind::Graph { spec, .. } => {
+                    Some(spec.panels.iter().flat_map(|panel| {
+                        [panel.bottom.scale, panel.left.scale, panel.right.scale]
+                    }))
+                }
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    };
+    let old = scales(&read_back);
+    assert!(old.contains(&AxisScale::Log));
+    assert!(old
+        .iter()
+        .all(|scale| matches!(scale, AxisScale::Linear | AxisScale::Log)));
+    let (current, _, report) = load_with_report(&v1_file()).expect("current witness");
+    assert!(report.is_clean(), "{report:?}");
+    assert!(scales(&current).contains(&AxisScale::Ln));
+}
+
+/// The V1 witness as it was with only the Ln and Log2 scales (#656, first lot):
+/// `scale_kind` is there, `scale_offset` is not. It reads back clean, and the
+/// current witness carries an Offset Reciprocal axis with its offset and a
+/// Probability axis, both written as `Linear` for an older reader.
+#[test]
+fn a_file_written_before_the_offset_scales_reads_back_unchanged() {
+    use stokesforge_plot::AxisScale;
+    let path = witnesses_dir()
+        .join("v1-before-more-axis-scales")
+        .join("project.stf");
+    let (read_back, _, report) = load_with_report(&path).expect("the old witness reads back");
+    assert!(report.is_clean(), "{report:?}");
+    let axes = |project: &Project| -> Vec<(AxisScale, f64)> {
+        project
+            .tree()
+            .iter()
+            .filter_map(|(_, node)| match node.kind() {
+                stokesforge_core::NodeKind::Graph { spec, .. } => {
+                    Some(spec.panels.iter().flat_map(|panel| {
+                        [&panel.bottom, &panel.left, &panel.right, &panel.top]
+                            .map(|axis| (axis.scale, axis.scale_offset))
+                    }))
+                }
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    };
+    let old = axes(&read_back);
+    assert!(old.iter().any(|(scale, _)| *scale == AxisScale::Ln));
+    assert!(old.iter().all(|(scale, offset)| {
+        matches!(
+            scale,
+            AxisScale::Linear | AxisScale::Log | AxisScale::Ln | AxisScale::Log2
+        ) && *offset == stokesforge_plot::DEFAULT_SCALE_OFFSET
+    }));
+    let (current, _, report) = load_with_report(&v1_file()).expect("current witness");
+    assert!(report.is_clean(), "{report:?}");
+    let now = axes(&current);
+    assert!(now.contains(&(AxisScale::OffsetReciprocal, 273.15)));
+    assert!(now
+        .iter()
+        .any(|(scale, _)| *scale == AxisScale::Probability));
+}
+
 #[test]
 #[ignore = "explicit gesture: regenerates the witness of the current format"]
 fn regenerate() {

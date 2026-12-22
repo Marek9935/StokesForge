@@ -51,7 +51,7 @@ use crate::{graph_size, settings, sheet_edit};
 /// minor. `scripts/versions-aligned.sh` checks it against the frozen snapshot
 /// `tests/api-witnesses/v<version>.txt` (see docs/python-and-scripting.md). A
 /// test keeps `python/pyst/__init__.py` equal to this.
-pub const PYST_API_VERSION: &str = "0.14";
+pub const PYST_API_VERSION: &str = "0.15";
 
 /// The fields that `set_column_meta` accepts, in one place: the error
 /// message for an unknown field and the surface test (`tests/frozen_api.rs`,

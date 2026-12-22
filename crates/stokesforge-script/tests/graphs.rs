@@ -87,6 +87,24 @@ fn a_python_graph_without_a_title_option_stays_untitled() {
     }
 }
 
+/// #656: `plot` takes the same scale names as `set_graph` (one parser).
+#[test]
+fn plot_accepts_the_ln_and_log2_scales_and_refuses_others() {
+    let python = python_or_skip!();
+    let b = bench(&python);
+    run(
+        &b,
+        &format!("{HANDLES}g = pyst.plot(y, x, name='Graph1', x_scale='ln', y_scale='log2')"),
+    );
+    let spec = graph_spec(&b);
+    assert_eq!(spec.panels[0].bottom.scale, AxisScale::Ln);
+    assert_eq!(spec.panels[0].left.scale, AxisScale::Log2);
+    run(
+        &b,
+        "try:\n    pyst.plot(y, graph=g, x_scale='sqrt')\nexcept pyst.InvalidValueError: pass\nelse: raise AssertionError('accepted')\ntry:\n    pyst.plot(y, graph=g, x_scale='ln', x_from=-1., x_to=5.)\nexcept pyst.InvalidValueError: pass\nelse: raise AssertionError('accepted')",
+    );
+}
+
 #[test]
 fn exact_spec_stable_export_and_style_witness() {
     let python = python_or_skip!();

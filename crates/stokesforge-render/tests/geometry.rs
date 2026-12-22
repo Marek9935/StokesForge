@@ -1270,3 +1270,130 @@ fn an_empty_row_counts_and_does_not_shift_the_later_symbols() {
     let expected = vec![all.points[0], all.points[1], all.points[3]];
     assert_eq!(thin.points, expected);
 }
+
+// -- the scales with a pole or a fraction domain (#656) ----------------------
+
+/// A reciprocal axis frames one side of 0: the positive one when the data
+/// reaches it. The data across the pole is hidden (invariant 10), it does not
+/// stretch the axis through infinity.
+#[test]
+fn a_reciprocal_axis_frames_the_positive_side_only() {
+    use stokesforge_plot::AxisScale;
+    let ys = vec![-5.0, -2.0, 0.5, 2.0, 10.0];
+    let drawn = geometry(&[("Y", ys.clone())], |ids| {
+        one_panel(SeriesSpec::new(ids[0]), |panel| {
+            panel.left.scale = AxisScale::Reciprocal;
+        })
+    });
+    let (low, high) = drawn.y_range();
+    assert!(low > 0.0 && high > low, "{low}..{high}");
+    assert!(low <= 0.5 && high >= 10.0, "the positive data is framed");
+    // The analysis preview frames the same way.
+    let axis = AxisSpec {
+        scale: AxisScale::Reciprocal,
+        ..AxisSpec::default()
+    };
+    let preview = stokesforge_render::axis_frame(
+        &ys,
+        &axis,
+        stokesforge_render::AxisRole::Vertical,
+        stokesforge_render::AutoMargins::default(),
+    );
+    assert!(
+        (preview.0 - low).abs() < 1e-9 * low.abs().max(1.0),
+        "{preview:?}"
+    );
+    assert!(
+        (preview.1 - high).abs() < 1e-9 * high.abs().max(1.0),
+        "{preview:?}"
+    );
+}
+
+/// With data only on the negative side, that side is the one framed.
+#[test]
+fn a_reciprocal_axis_with_negative_data_frames_the_negative_side() {
+    use stokesforge_plot::AxisScale;
+    let drawn = geometry(&[("Y", vec![-8.0, -2.0, -0.5])], |ids| {
+        one_panel(SeriesSpec::new(ids[0]), |panel| {
+            panel.left.scale = AxisScale::Reciprocal;
+        })
+    });
+    let (low, high) = drawn.y_range();
+    assert!(high < 0.0 && low < high, "{low}..{high}");
+}
+
+/// A typed range across 0 cannot be drawn: it gives way to the data (as an
+/// impossible range on a log axis does).
+#[test]
+fn a_range_across_the_pole_falls_back_to_the_data() {
+    use stokesforge_plot::AxisScale;
+    let drawn = geometry(&[("Y", vec![0.5, 2.0, 10.0])], |ids| {
+        one_panel(SeriesSpec::new(ids[0]), |panel| {
+            panel.left = AxisSpec {
+                scale: AxisScale::Reciprocal,
+                auto_range: false,
+                range_min: Some(-1.0),
+                range_max: Some(5.0),
+                ..AxisSpec::default()
+            };
+        })
+    });
+    let (low, high) = drawn.y_range();
+    assert!(low > 0.0 && high > low, "{low}..{high}");
+}
+
+/// An Offset Reciprocal axis keeps the side where x + offset is positive.
+#[test]
+fn an_offset_reciprocal_axis_keeps_the_side_above_minus_the_offset() {
+    use stokesforge_plot::AxisScale;
+    let drawn = geometry(&[("Y", vec![-300.0, -100.0, 0.0, 100.0])], |ids| {
+        one_panel(SeriesSpec::new(ids[0]), |panel| {
+            panel.left.scale = AxisScale::OffsetReciprocal;
+            panel.left.scale_offset = 273.15;
+        })
+    });
+    let (low, high) = drawn.y_range();
+    assert!(low > -273.15, "{low}");
+    assert!(high >= 100.0 && low <= -100.0, "{low}..{high}");
+}
+
+/// A fraction axis never frames 0 or 1, whatever the data and the margins.
+#[test]
+fn a_fraction_axis_never_frames_0_or_1() {
+    use stokesforge_plot::AxisScale;
+    for scale in [AxisScale::Probability, AxisScale::Probit, AxisScale::Logit] {
+        for ys in [
+            vec![0.001, 0.5, 0.999],
+            vec![0.9999999, 0.99999999],
+            vec![0.3],
+            vec![1e-12, 0.2],
+        ] {
+            let drawn = geometry(&[("Y", ys.clone())], |ids| {
+                one_panel(SeriesSpec::new(ids[0]), |panel| {
+                    panel.left.scale = scale;
+                })
+            });
+            let (low, high) = drawn.y_range();
+            assert!(
+                low > 0.0 && high < 1.0 && low < high,
+                "{scale:?} {ys:?}: {low}..{high}"
+            );
+        }
+    }
+}
+
+/// What is outside the open interval (0, 1) is left out of the framing.
+#[test]
+fn values_outside_the_fraction_domain_do_not_frame_the_axis() {
+    use stokesforge_plot::AxisScale;
+    let drawn = geometry(&[("Y", vec![-3.0, 0.0, 0.2, 0.4, 1.0, 7.0])], |ids| {
+        one_panel(SeriesSpec::new(ids[0]), |panel| {
+            panel.left.scale = AxisScale::Probability;
+        })
+    });
+    let (low, high) = drawn.y_range();
+    assert!(
+        low > 0.0 && low <= 0.2 && (0.4..1.0).contains(&high),
+        "{low}..{high}"
+    );
+}

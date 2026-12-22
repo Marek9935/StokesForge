@@ -71,8 +71,8 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    AxisScale, AxisSide, AxisSpec, ColorBarSpec, CurveColorSource, FreeFrame, LayerPlacement,
-    LegendSpec, LineStyle, PanelSpec, PlotSpec, SeriesSpec, SymbolShape, Theme, FALLBACK_FRAME,
+    AxisSide, AxisSpec, ColorBarSpec, CurveColorSource, FreeFrame, LayerPlacement, LegendSpec,
+    LineStyle, PanelSpec, PlotSpec, ScaleDomain, SeriesSpec, SymbolShape, Theme, FALLBACK_FRAME,
     MAX_FRAME_SIZE, MIN_FRAME_SIZE,
 };
 
@@ -719,6 +719,7 @@ fn apply_axis(target: &mut AxisSpec, theme: &AxisSpec, families: ThemeFamilies, 
     }
     if families.contains(ThemeFamily::Axes) {
         target.scale = theme.scale;
+        target.scale_offset = theme.scale_offset;
         target.visible = theme.visible;
         target.mirror = theme.mirror;
         target.tick_labels = theme.tick_labels;
@@ -744,16 +745,22 @@ fn apply_axis(target: &mut AxisSpec, theme: &AxisSpec, families: ThemeFamilies, 
     }
 }
 
-/// A log axis cannot show a bound that is not strictly positive: a scale
-/// copied onto a manual range (or a range copied onto a log axis) that makes
-/// it impossible sends the axis back to **automatic**, so the application
-/// freezes a drawable range on the next write instead of drawing nothing.
+/// A scale cannot show a bound outside its domain (a log axis: not strictly
+/// positive): a scale copied onto a manual range (or a range copied onto such
+/// an axis) that makes it impossible sends the axis back to **automatic**, so
+/// the application freezes a drawable range on the next write instead of
+/// drawing nothing.
 fn automatic_if_impossible_on_log(axis: &mut AxisSpec) {
-    if axis.scale != AxisScale::Log || axis.auto_range {
+    if axis.scale.domain() == ScaleDomain::All || axis.auto_range {
         return;
     }
-    let impossible = |bound: Option<f64>| bound.is_some_and(|v| v.is_nan() || v <= 0.0);
-    if impossible(axis.range_min) || impossible(axis.range_max) {
+    let transform = axis.transform();
+    let impossible = |bound: Option<f64>| bound.is_some_and(|v| !transform.accepts(v));
+    let across = match (axis.range_min, axis.range_max) {
+        (Some(min), Some(max)) => !transform.accepts_range((min, max)),
+        _ => false,
+    };
+    if across || impossible(axis.range_min) || impossible(axis.range_max) {
         axis.auto_range = true;
         axis.range_min = None;
         axis.range_max = None;
@@ -1298,6 +1305,7 @@ fn every_field_has_a_family(
         title_visible: _,     // Fonts (TitleFonts)
         unit: _,              // never: legacy, empty after a load
         scale: _,             // Axes
+        scale_offset: _,      // Axes (with the scale)
         auto_range: _,        // never part (AxisRanges)
         range_min: _,         // never part (AxisRanges)
         range_max: _,         // never part (AxisRanges)
@@ -1383,7 +1391,7 @@ fn every_field_has_a_family(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{TextAnchor, THEMES};
+    use crate::{AxisScale, TextAnchor, THEMES};
     use stokesforge_id::NodeId;
 
     fn series(n: u64, color: &str) -> SeriesSpec {
@@ -1648,6 +1656,25 @@ mod tests {
         target.apply_theme_families(&theme, ThemeFamilies::all());
         assert!(!panel(&target, 0).bottom.auto_range);
         assert_eq!(panel(&target, 0).bottom.range_min, Some(1.0));
+    }
+
+    /// #656: the rule holds for every logarithmic scale through the domain of
+    /// the scale, not for `Log` alone.
+    #[test]
+    fn an_ln_or_log2_theme_on_a_range_through_zero_goes_back_to_automatic() {
+        for scale in [AxisScale::Ln, AxisScale::Log2] {
+            let mut source = styled();
+            source.panels.get_mut(0).unwrap().bottom.scale = scale;
+            let mut target = graph(&[&[]]);
+            let axis = &mut target.panels.get_mut(0).unwrap().bottom;
+            axis.auto_range = false;
+            axis.range_min = Some(-1.0);
+            axis.range_max = Some(5.0);
+            target.apply_theme_families(&theme_of(&source), ThemeFamilies::only(ThemeFamily::Axes));
+            let axis = &panel(&target, 0).bottom;
+            assert_eq!(axis.scale, scale);
+            assert!(axis.auto_range && axis.range_min.is_none(), "{scale:?}");
+        }
     }
 
     #[test]

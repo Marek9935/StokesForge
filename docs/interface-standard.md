@@ -90,7 +90,7 @@ mechanics.
 | S-G1 | `grise-avec-sa-raison` | Every disabled element carries its reason, which says what to do ("Select a series first"). |
 | S-G2 | `raison-en-bulle-propre` | The reason is the `.disabled` tooltip of the element itself, never mixed with the normal tooltip nor put on a group. |
 | S-G3 | `undo-redo-grises` | Disabled Undo and Redo say "Nothing to undo"; enabled, they name the action ("Undo Rename"). |
-| S-G4 | `champ-dependant-d-une-case` | A field that depends on a checkbox is disabled, value visible and kept; hidden only if the whole section loses its meaning. |
+| S-G4 | `champ-dependant-d-une-case` | A field that depends on a checkbox is disabled, value visible and kept; hidden only if the whole section loses its meaning. A parameter that belongs to one choice of a list (an axis scale's parameters, #656) is shown only while that choice is selected, never greyed. |
 | S-C1 | `radios-ou-liste` | Radios for 2 to 3 options, drop-down list from 4. |
 | S-C2 | `radios-cote-a-cote-ou-empiles` | Horizontal radios if each label is at most 3 words, vertical otherwise. |
 | S-C3 | `choix-de-menu-coche` | An exclusive choice in a menu is a check mark alone, without radio. |
@@ -731,6 +731,9 @@ History: #229.
   (history label).
 - **Field that depends on a checkbox** (S-G4): disabled, value visible and kept;
   hidden only if the whole section loses its meaning (From / To of an axis: see Auto).
+  A parameter that belongs to one choice of a list (an axis scale's parameters,
+  `plot_settings::scale_parameter_rows`, #656) is shown only while that choice is
+  selected, never greyed.
 
 History: #226.
 

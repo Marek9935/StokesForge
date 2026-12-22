@@ -1403,3 +1403,39 @@ from the bytes alone (`src/office_document.rs`, pure bytes, no I/O).
 ## Accepted limits (2026-10-20, after #302-#305)
 
 Do not re-raise: import recipes stored with `"data_end":"Auto"` keep cutting (no migration); a Stop after a no-effect command ends in `Done` with no status message (no `RecalcEnd::Interrupted`).
+
+## Axis scales Ln and Log2: additive field, older readers degrade (#656)
+
+`AxisScaleRecord` stays `{Linear, Log}`: it has no `#[serde(other)]`, so a new
+variant in it would make an older reader lose the whole graph node
+(`RawVariant`). Instead `AxisSpecRecord` gains `scale_kind`
+(`AxisScaleKindRecord`: `Ln`, `Log2`, and `#[serde(other)] Other`),
+`#[serde(default, skip_serializing_if = "Option::is_none")]`, with no
+`FORMAT_VERSION` change. The writer **always puts in `scale` the nearest value
+every reader knows**: `Log` for `Ln` and `Log2`, `Linear` for any scale added
+later; it writes `scale_kind` only when `scale` cannot say it (never for Linear
+and Log: those files stay byte-identical). A reader that knows the kind uses it;
+one that does not (`Other`, or a name this version lacks) uses `scale`.
+**Rule for any future scale** (Reciprocal, Probability…): add its name to
+`AxisScaleKindRecord` and write the nearest of `Linear` / `Log` in `scale`
+(`Log` for a logarithmic scale, `Linear` otherwise).
+An older version therefore opens an Ln or Log2 graph as a log10 axis, and a
+later scale as a linear one; **saved again there, the real scale is lost**
+(announced in `CHANGELOG.md`). The same record serves the graph payload of a
+document (#576) and the themes, so both follow. Witnesses:
+`tests/witnesses/v1-before-axis-scales`, the schema tests and battery `b19`.
+
+### The five later scales and the offset (#656, second lot)
+
+`AxisScaleKindRecord` gains `Reciprocal`, `OffsetReciprocal`, `Probability`,
+`Probit` and `Logit`; `scale` holds `Linear` for them (the nearest scale an older
+reader knows). `AxisSpecRecord::scale_offset` (`Option<f64>`,
+`#[serde(default, skip_serializing_if = "Option::is_none")]`) holds the offset
+of Offset Reciprocal and is written **only when it is not 273.15**, whatever the
+scale, so an ordinary axis carries no new key and an offset typed then left by
+switching scale is not lost. A missing or non-finite value reads as 273.15.
+No `FORMAT_VERSION` change. The witness `tests/witnesses/v1/project.stf` was
+regenerated with an Offset Reciprocal axis, a Probability axis and a non-default
+offset; the file as it was with Ln and Log2 only is frozen in
+`tests/witnesses/v1-before-more-axis-scales/`. Battery `b19` covers the known
+kinds, a kind that disagrees with `scale`, and a NaN or infinite offset.

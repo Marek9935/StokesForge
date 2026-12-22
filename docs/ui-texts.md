@@ -219,7 +219,9 @@ Before proposing a synonym or a new term, reread § 4 Decisions: a term already 
 | Tick label | Étiquette de graduation | Value written next to a tick | Libellé de graduation | G (Q11) |
 | Gridlines | Quadrillage | Lines that extend the ticks | Grille | G (Q12) |
 | Scale | Échelle | Law of distribution of values on the axis | Mode | O |
-| Linear / Log scale | Linéaire / Échelle log | The two current scales (Log10) | Logarithmique | O |
+| Type (scale list) | Type | Row of the Scale section of Graph Properties › Axes (#656, key `plot-axes-scale`), a list (S-C1) of Linear / Log10 / Ln / Log2 / Reciprocal / Offset Reciprocal / Probability / Probit / Logit (`plot-axes-scale-*`, labels as in Origin; fr « Linéaire / Log10 / Ln / Log2 / Inverse / Inverse décalé / Probabilité / Probit / Logit »); Ln and Log2 are the base-e and base-2 logarithms |
+| Probit (scale) | Probit | Scale of the Type list (#656): the positions of Probability, labelled in probits (5 + the normal quantile: 3 to 7), not in fractions | Probits | O |
+| Offset (scale) | Décalage | Row under the Type list, shown only on Offset Reciprocal (`plot-axes-scale-offset`): the number added to x before 1/x, 273.15 by default | Shift, Décalement | O | Log scale, Échelle log | O |
 | Own scale | Échelle propre | Box on the Top and Right tabs of an overlaid layer: it has its own scale on that side; unticked, it follows the layer it covers (#396) | Independent scale, Échelle indépendante | G |
 | Reciprocal† | Inverse | 1/x scale (spectra in wavenumber) | Réciproque | O |
 | Range | Plage | Interval of values shown on the axis | Bornes, Étendue | O |

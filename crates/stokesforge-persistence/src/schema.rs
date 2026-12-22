@@ -1342,7 +1342,20 @@ pub(crate) struct AxisSpecRecord {
     #[serde(default = "visible_by_default")]
     pub(crate) title_visible: bool,
     pub(crate) unit: String,
+    /// The nearest scale an older reader knows (`Log` for Ln and Log2, `Linear`
+    /// for any later scale): what they open the graph with (#656).
     pub(crate) scale: AxisScaleRecord,
+    /// The real scale, written only when `scale` cannot say it (#656).
+    /// Additive: absent = `scale`. An unknown name reads as
+    /// [`AxisScaleKindRecord::Other`], which also means "use `scale`".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) scale_kind: Option<AxisScaleKindRecord>,
+    /// The offset of an Offset Reciprocal axis (#656). Additive, written only
+    /// when it is not the default 273.15 (an ordinary axis carries no new
+    /// key); absent reads as the default offset, and a non-finite value as
+    /// well.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) scale_offset: Option<f64>,
     pub(crate) auto_range: bool,
     pub(crate) range_min: Option<f64>,
     pub(crate) range_max: Option<f64>,
@@ -1418,6 +1431,8 @@ impl Default for AxisSpecRecord {
             label: String::new(),
             unit: String::new(),
             scale: AxisScaleRecord::Linear,
+            scale_kind: None,
+            scale_offset: None,
             auto_range: true,
             range_min: None,
             range_max: None,
@@ -1458,11 +1473,29 @@ pub(crate) enum TickDirectionRecord {
     Out,
 }
 
-/// [`stokesforge_plot::AxisScale`], flat.
+/// [`stokesforge_plot::AxisScale`], flat: only the two scales every version
+/// reads. A scale added later travels in [`AxisScaleKindRecord`], and this one
+/// then holds the nearest of these two (#656).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum AxisScaleRecord {
     Linear,
     Log,
+}
+
+/// The scales added after the first format (#656), written next to
+/// [`AxisScaleRecord`]. A name this version does not know reads as `Other`
+/// (graceful degradation, invariant 10): the axis then takes `scale`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum AxisScaleKindRecord {
+    Ln,
+    Log2,
+    Reciprocal,
+    OffsetReciprocal,
+    Probability,
+    Probit,
+    Logit,
+    #[serde(other)]
+    Other,
 }
 
 /// [`stokesforge_plot::SeriesSpec`], flat. The referenced columns travel as
@@ -1923,6 +1956,148 @@ mod tests {
         let known = rmp_serde::to_vec_named(&Future::Free).expect("encoding");
         let reloaded: LayerPlacementRecord = rmp_serde::from_slice(&known).expect("decoding");
         assert_eq!(reloaded, LayerPlacementRecord::Free);
+    }
+
+    /// The axis record as the version before #656 reads it: two scales, and no
+    /// `deny_unknown_fields`, so the new `scale_kind` key is skipped.
+    #[derive(Debug, Deserialize)]
+    enum OldScale {
+        Linear,
+        Log,
+    }
+    #[derive(Debug, Deserialize)]
+    struct OldReaderAxis {
+        scale: OldScale,
+    }
+
+    fn axis_with(scale: stokesforge_plot::AxisScale) -> AxisSpecRecord {
+        let spec = stokesforge_plot::AxisSpec {
+            scale,
+            ..stokesforge_plot::AxisSpec::default()
+        };
+        AxisSpecRecord::from(&spec)
+    }
+
+    /// #656: an Ln or Log2 axis is read as Log by the version before the
+    /// additive field: the graph still opens there, with decade ticks.
+    #[test]
+    fn an_ln_axis_reads_as_log_in_an_older_version() {
+        for scale in [
+            stokesforge_plot::AxisScale::Ln,
+            stokesforge_plot::AxisScale::Log2,
+        ] {
+            let bytes = rmp_serde::to_vec_named(&axis_with(scale)).expect("encoding");
+            let old: OldReaderAxis = rmp_serde::from_slice(&bytes).expect("old reader");
+            assert!(matches!(old.scale, OldScale::Log), "{scale:?}: {old:?}");
+            let back: AxisSpecRecord = rmp_serde::from_slice(&bytes).expect("decoding");
+            assert_eq!(stokesforge_plot::AxisSpec::from(back).scale, scale);
+        }
+    }
+
+    /// #656: a scale name this version does not know (a later lot) falls back
+    /// to `scale`, instead of losing the graph.
+    #[test]
+    fn an_unknown_scale_kind_uses_the_scale_field() {
+        #[derive(Serialize)]
+        struct Later {
+            label: String,
+            unit: String,
+            scale: AxisScaleRecord,
+            scale_kind: String,
+            auto_range: bool,
+            range_min: Option<f64>,
+            range_max: Option<f64>,
+            grid: bool,
+            visible: bool,
+            inverted: bool,
+        }
+        let later = Later {
+            label: String::new(),
+            unit: String::new(),
+            scale: AxisScaleRecord::Log,
+            scale_kind: "SomethingFromLater".to_string(),
+            auto_range: true,
+            range_min: None,
+            range_max: None,
+            grid: false,
+            visible: true,
+            inverted: false,
+        };
+        let bytes = rmp_serde::to_vec_named(&later).expect("encoding");
+        let record: AxisSpecRecord = rmp_serde::from_slice(&bytes).expect("decoding");
+        assert_eq!(record.scale_kind, Some(AxisScaleKindRecord::Other));
+        assert_eq!(
+            stokesforge_plot::AxisSpec::from(record).scale,
+            stokesforge_plot::AxisScale::Log
+        );
+    }
+
+    /// #656: a Linear or Log axis writes no new key, so its bytes do not move.
+    #[test]
+    fn linear_and_log_axes_write_no_scale_kind() {
+        for scale in [
+            stokesforge_plot::AxisScale::Linear,
+            stokesforge_plot::AxisScale::Log,
+        ] {
+            let bytes = rmp_serde::to_vec_named(&axis_with(scale)).expect("encoding");
+            let text = String::from_utf8_lossy(&bytes);
+            assert!(!text.contains("scale_kind"), "{scale:?}");
+        }
+        let bytes = rmp_serde::to_vec_named(&axis_with(stokesforge_plot::AxisScale::Ln)).unwrap();
+        assert!(String::from_utf8_lossy(&bytes).contains("scale_kind"));
+    }
+
+    fn axis_scaled(scale: stokesforge_plot::AxisScale, offset: f64) -> AxisSpecRecord {
+        let spec = stokesforge_plot::AxisSpec {
+            scale,
+            scale_offset: offset,
+            ..stokesforge_plot::AxisSpec::default()
+        };
+        AxisSpecRecord::from(&spec)
+    }
+
+    /// #656: every scale added in the second lot reads as `Linear` in the
+    /// version that has no `scale_kind`, and comes back by its kind here.
+    #[test]
+    fn the_new_scales_read_as_linear_in_an_older_version() {
+        use stokesforge_plot::AxisScale;
+        for scale in [
+            AxisScale::Reciprocal,
+            AxisScale::OffsetReciprocal,
+            AxisScale::Probability,
+            AxisScale::Probit,
+            AxisScale::Logit,
+        ] {
+            let bytes = rmp_serde::to_vec_named(&axis_scaled(scale, 273.15)).expect("encoding");
+            let old: OldReaderAxis = rmp_serde::from_slice(&bytes).expect("old reader");
+            assert!(matches!(old.scale, OldScale::Linear), "{scale:?}: {old:?}");
+            let back: AxisSpecRecord = rmp_serde::from_slice(&bytes).expect("decoding");
+            assert_eq!(stokesforge_plot::AxisSpec::from(back).scale, scale);
+        }
+    }
+
+    /// #656: the offset of an Offset Reciprocal axis comes back; the default
+    /// one writes no key; a damaged one reads as the default.
+    #[test]
+    fn an_offset_round_trips_and_a_damaged_one_reads_as_the_default() {
+        use stokesforge_plot::{AxisScale, DEFAULT_SCALE_OFFSET};
+        let bytes =
+            rmp_serde::to_vec_named(&axis_scaled(AxisScale::OffsetReciprocal, 310.15)).unwrap();
+        assert!(String::from_utf8_lossy(&bytes).contains("scale_offset"));
+        let back: AxisSpecRecord = rmp_serde::from_slice(&bytes).unwrap();
+        assert_eq!(stokesforge_plot::AxisSpec::from(back).scale_offset, 310.15);
+        let plain =
+            rmp_serde::to_vec_named(&axis_scaled(AxisScale::OffsetReciprocal, 273.15)).unwrap();
+        assert!(!String::from_utf8_lossy(&plain).contains("scale_offset"));
+        for damaged in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let mut record = axis_scaled(AxisScale::OffsetReciprocal, 5.0);
+            record.scale_offset = Some(damaged);
+            let bytes = rmp_serde::to_vec_named(&record).unwrap();
+            let back: AxisSpecRecord = rmp_serde::from_slice(&bytes).unwrap();
+            let spec = stokesforge_plot::AxisSpec::from(back);
+            assert_eq!(spec.scale, AxisScale::OffsetReciprocal);
+            assert_eq!(spec.scale_offset, DEFAULT_SCALE_OFFSET, "{damaged}");
+        }
     }
 
     /// A file written before the addition of the text colors (graph

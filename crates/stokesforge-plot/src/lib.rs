@@ -104,7 +104,10 @@ pub mod theme;
 pub mod theme_family;
 
 pub use annotation::{AnnotationRef, AnnotationSpec, TextAlign};
-pub use axis::{AxisScale, AxisSide, AxisSpec, TickDirection, AXIS_TITLE_TEMPLATE};
+pub use axis::{
+    AxisScale, AxisSide, AxisSpec, AxisTransform, ScaleDomain, TickDirection, AXIS_TITLE_TEMPLATE,
+    DEFAULT_SCALE_OFFSET,
+};
 pub use color_bar::{
     value_color, ColorBarOrientation, ColorBarPosition, ColorBarScale, ColorBarSegment,
     ColorBarSpec, ColorBarTicks, ColorBarValue,

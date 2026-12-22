@@ -52,7 +52,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 use stokesforge_core::{Computed, Tree};
-use stokesforge_plot::{AxisScale, AxisSpec};
+use stokesforge_plot::{AxisScale, AxisSpec, AxisTransform};
 use stokesforge_render::scale::{axis_ticks, AxisDirection};
 use stokesforge_render::{
     axis_frame, fit_range, snap_to_curve, snap_to_curve_zone, AxisRole, Gesture, PanelTransform,
@@ -87,7 +87,7 @@ fn transform_for(
     rect: egui::Rect,
     x: (f64, f64),
     y: (f64, f64),
-    scales: (AxisScale, AxisScale),
+    scales: (AxisTransform, AxisTransform),
 ) -> Option<PanelTransform> {
     PanelTransform::new(
         (f64::from(rect.min.x), f64::from(rect.min.y)),
@@ -676,8 +676,8 @@ pub(super) fn preview(
     // geometry, from `stokesforge_render`.
     let axes = source_axes(form);
     let scales = (
-        axes.map_or(AxisScale::Linear, |(x, _)| x.scale),
-        axes.map_or(AxisScale::Linear, |(_, y)| y.scale),
+        axes.map_or(AxisScale::Linear.into(), |(x, _)| x.transform()),
+        axes.map_or(AxisScale::Linear.into(), |(_, y)| y.transform()),
     );
     let view_id = id.with("view");
     let key = (form.current, series.y.raw());
@@ -942,7 +942,7 @@ pub(super) fn preview(
             strip,
             frame.0,
             (-bound * 1.1, bound * 1.1),
-            (scales.0, AxisScale::Linear),
+            (scales.0, AxisScale::Linear.into()),
         );
         painter.rect_stroke(
             strip,
@@ -1737,7 +1737,7 @@ mod zone_tests {
                     plot_rect,
                     frame.0,
                     frame.1,
-                    (AxisScale::Linear, AxisScale::Linear),
+                    (AxisScale::Linear.into(), AxisScale::Linear.into()),
                 )
                 .unwrap();
                 to_data(&t, pointeur).unwrap()
@@ -1943,7 +1943,7 @@ mod zone_tests {
                     plot_rect,
                     frame.0,
                     frame.1,
-                    (AxisScale::Linear, AxisScale::Linear),
+                    (AxisScale::Linear.into(), AxisScale::Linear.into()),
                 )
                 .unwrap()
             };

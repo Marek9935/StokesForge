@@ -3,13 +3,208 @@
 use crate::text_anchor::TextAnchor;
 
 /// Scale of an axis.
+///
+/// Data-less on purpose (`Copy`, `Eq`, `Hash`): a scale that needs a
+/// parameter keeps it in a separate [`AxisSpec`] field
+/// ([`AxisSpec::scale_offset`]), and the pair travels as an [`AxisTransform`].
+/// `Ln` and `Log2` place a point exactly where `Log` does (same screen
+/// position, same domain); only the ticks and their labels differ (#656).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum AxisScale {
     /// Linear scale (default).
     #[default]
     Linear,
-    /// Logarithmic scale.
+    /// Base-10 logarithmic scale (`log10`; the stored name stays `Log`).
     Log,
+    /// Natural logarithmic scale: ticks at e^n.
+    Ln,
+    /// Base-2 logarithmic scale: ticks at 2^n.
+    Log2,
+    /// Reciprocal scale: the axis works on -1/x, so it increases with x.
+    Reciprocal,
+    /// Offset reciprocal scale: -1/(x + offset), the offset being
+    /// [`AxisSpec::scale_offset`] (273.15 turns °C into K).
+    OffsetReciprocal,
+    /// Probability scale: the axis works on the normal quantile of a fraction.
+    Probability,
+    /// Probit scale: the positions of [`AxisScale::Probability`], with its own
+    /// labelling.
+    Probit,
+    /// Logit scale: ln(x / (1 - x)) of a fraction.
+    Logit,
+}
+
+/// The offset an Offset Reciprocal axis starts with (°C to K).
+pub const DEFAULT_SCALE_OFFSET: f64 = 273.15;
+
+/// The set of values a scale can place on its axis (#656). One place decides
+/// it for the settings dialog, `pyst` and the themes, so a later scale only
+/// adds a variant here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ScaleDomain {
+    /// Every finite number.
+    #[default]
+    All,
+    /// Only numbers above 0 (the logarithmic scales).
+    Positive,
+    /// Every finite number but 0, a range lying on one side of it
+    /// (Reciprocal).
+    NonZero,
+    /// Every finite number but `-offset`, a range lying on one side of it
+    /// (Offset Reciprocal).
+    ShiftedNonZero,
+    /// Fractions strictly between 0 and 1 (Probability, Probit, Logit).
+    Fraction,
+}
+
+impl ScaleDomain {
+    /// A value this domain can place: finite, and inside it. `offset` only
+    /// matters to [`ScaleDomain::ShiftedNonZero`].
+    pub fn accepts(self, value: f64, offset: f64) -> bool {
+        value.is_finite()
+            && match self {
+                ScaleDomain::All => true,
+                ScaleDomain::Positive => value > 0.0,
+                ScaleDomain::NonZero => value != 0.0,
+                ScaleDomain::ShiftedNonZero => value + offset != 0.0,
+                ScaleDomain::Fraction => value > 0.0 && value < 1.0,
+            }
+    }
+
+    /// A value this domain can place, whatever the parameter of the scale:
+    /// the shifted pole of [`ScaleDomain::ShiftedNonZero`] is not looked at
+    /// (a field checks it against its own offset).
+    pub fn accepts_value(self, value: f64) -> bool {
+        match self {
+            ScaleDomain::ShiftedNonZero => value.is_finite(),
+            _ => self.accepts(value, 0.0),
+        }
+    }
+
+    /// Both ends of an interval are accepted (in either order) **and** the
+    /// interval does not cross the pole of the domain: a range on a reciprocal
+    /// axis lies on one side of 0.
+    pub fn accepts_range(self, (low, high): (f64, f64), offset: f64) -> bool {
+        if !(self.accepts(low, offset) && self.accepts(high, offset)) {
+            return false;
+        }
+        match self {
+            ScaleDomain::NonZero => (low < 0.0) == (high < 0.0),
+            ScaleDomain::ShiftedNonZero => (low + offset < 0.0) == (high + offset < 0.0),
+            _ => true,
+        }
+    }
+
+    /// A range of this domain is also refused when it crosses a pole.
+    pub fn has_pole(self) -> bool {
+        matches!(self, ScaleDomain::NonZero | ScaleDomain::ShiftedNonZero)
+    }
+}
+
+impl AxisScale {
+    /// Every scale the Axes page offers, in the order of its list.
+    pub const ALL: [AxisScale; 9] = [
+        AxisScale::Linear,
+        AxisScale::Log,
+        AxisScale::Ln,
+        AxisScale::Log2,
+        AxisScale::Reciprocal,
+        AxisScale::OffsetReciprocal,
+        AxisScale::Probability,
+        AxisScale::Probit,
+        AxisScale::Logit,
+    ];
+
+    /// The values this scale can place.
+    pub const fn domain(self) -> ScaleDomain {
+        match self {
+            AxisScale::Linear => ScaleDomain::All,
+            AxisScale::Log | AxisScale::Ln | AxisScale::Log2 => ScaleDomain::Positive,
+            AxisScale::Reciprocal => ScaleDomain::NonZero,
+            AxisScale::OffsetReciprocal => ScaleDomain::ShiftedNonZero,
+            AxisScale::Probability | AxisScale::Probit | AxisScale::Logit => ScaleDomain::Fraction,
+        }
+    }
+
+    /// The axis is logarithmic, whatever the base.
+    pub fn is_logarithmic(self) -> bool {
+        matches!(self, AxisScale::Log | AxisScale::Ln | AxisScale::Log2)
+    }
+
+    /// The scale reads [`AxisSpec::scale_offset`].
+    pub fn uses_offset(self) -> bool {
+        self == AxisScale::OffsetReciprocal
+    }
+
+    /// The scale has a pole inside its number line: only one side of it can
+    /// be shown at a time (Reciprocal, Offset Reciprocal).
+    pub fn is_one_sided(self) -> bool {
+        self.domain().has_pole()
+    }
+
+    /// The tick positions are not evenly spaced in the transformed space, so
+    /// the ticks come from nice data values (Reciprocal, Offset Reciprocal,
+    /// Probability, Logit). Linear, the logarithmic scales and Probit (labelled
+    /// in probits, 5 + the normal quantile) are even in it.
+    pub fn has_uneven_ticks(self) -> bool {
+        matches!(
+            self,
+            AxisScale::Reciprocal
+                | AxisScale::OffsetReciprocal
+                | AxisScale::Probability
+                | AxisScale::Logit
+        )
+    }
+}
+
+/// A scale together with its parameter: what places a value on an axis.
+/// Built from an axis by [`AxisSpec::transform`]; a plain [`AxisScale`]
+/// converts into it with the default offset (only [`AxisScale::OffsetReciprocal`]
+/// reads it).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AxisTransform {
+    /// The scale.
+    pub scale: AxisScale,
+    /// Offset of [`AxisScale::OffsetReciprocal`]; always finite.
+    pub offset: f64,
+}
+
+impl AxisTransform {
+    /// A scale with its offset. A non-finite offset (a damaged file) reads as
+    /// the default one, so the transform never carries a NaN.
+    pub fn new(scale: AxisScale, offset: f64) -> Self {
+        Self {
+            scale,
+            offset: if offset.is_finite() {
+                offset
+            } else {
+                DEFAULT_SCALE_OFFSET
+            },
+        }
+    }
+
+    /// A value this scale can place on an axis.
+    pub fn accepts(self, value: f64) -> bool {
+        self.scale.domain().accepts(value, self.offset)
+    }
+
+    /// Both ends of an interval can be placed on this scale, on the same side
+    /// of the pole if it has one.
+    pub fn accepts_range(self, range: (f64, f64)) -> bool {
+        self.scale.domain().accepts_range(range, self.offset)
+    }
+}
+
+impl From<AxisScale> for AxisTransform {
+    fn from(scale: AxisScale) -> Self {
+        Self::new(scale, DEFAULT_SCALE_OFFSET)
+    }
+}
+
+impl PartialEq<AxisScale> for AxisTransform {
+    fn eq(&self, other: &AxisScale) -> bool {
+        self.scale == *other
+    }
 }
 
 /// Side of the panel where an axis lives. All four exist; a series, though,
@@ -68,6 +263,10 @@ pub struct AxisSpec {
     pub unit: String,
     /// Scale.
     pub scale: AxisScale,
+    /// Offset of [`AxisScale::OffsetReciprocal`] (x + offset); kept whatever
+    /// the scale, so switching away and back does not lose it. Finite;
+    /// anything else reads as [`DEFAULT_SCALE_OFFSET`].
+    pub scale_offset: f64,
     /// Automatic framing on the data.
     pub auto_range: bool,
     /// Remembered lower bound.
@@ -182,6 +381,11 @@ impl AxisSpec {
         axis
     }
 
+    /// The scale with its offset: what places a value on this axis.
+    pub fn transform(&self) -> AxisTransform {
+        AxisTransform::new(self.scale, self.scale_offset)
+    }
+
     /// True when manual framing is both requested and complete: both
     /// bounds are there and automatic is off.
     pub fn has_explicit_range(&self) -> bool {
@@ -195,6 +399,7 @@ impl Default for AxisSpec {
             label: String::new(),
             unit: String::new(),
             scale: AxisScale::Linear,
+            scale_offset: DEFAULT_SCALE_OFFSET,
             auto_range: true,
             range_min: None,
             range_max: None,
@@ -225,6 +430,57 @@ impl Default for AxisSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_logarithmic_scales_share_the_positive_domain() {
+        let of = |scale: AxisScale| AxisTransform::from(scale);
+        assert!(of(AxisScale::Linear).accepts_range((-5.0, 0.0)));
+        for scale in [AxisScale::Log, AxisScale::Ln, AxisScale::Log2] {
+            let t = of(scale);
+            assert!(t.accepts_range((0.1, 9.0)), "{scale:?}");
+            assert!(!t.accepts(0.0), "{scale:?}");
+            assert!(!t.accepts(-1.0), "{scale:?}");
+            assert!(!t.accepts_range((-1.0, 5.0)), "{scale:?}");
+            assert!(!t.accepts(f64::NAN), "{scale:?}");
+        }
+        assert!(!of(AxisScale::Linear).accepts(f64::INFINITY));
+    }
+
+    #[test]
+    fn the_reciprocal_domains_refuse_the_pole_and_a_range_across_it() {
+        let reciprocal = AxisTransform::from(AxisScale::Reciprocal);
+        assert!(reciprocal.accepts(-3.0) && reciprocal.accepts(2.0));
+        assert!(!reciprocal.accepts(0.0));
+        assert!(reciprocal.accepts_range((1.0, 5.0)));
+        assert!(reciprocal.accepts_range((-5.0, -1.0)));
+        assert!(!reciprocal.accepts_range((-1.0, 5.0)));
+        assert!(!reciprocal.accepts_range((0.0, 5.0)));
+        let offset = AxisTransform::new(AxisScale::OffsetReciprocal, 273.15);
+        assert!(offset.accepts(0.0) && offset.accepts(-273.0));
+        assert!(!offset.accepts(-273.15));
+        assert!(offset.accepts_range((-100.0, 500.0)));
+        assert!(!offset.accepts_range((-300.0, 100.0)));
+    }
+
+    #[test]
+    fn the_fraction_domain_excludes_both_bounds() {
+        for scale in [AxisScale::Probability, AxisScale::Probit, AxisScale::Logit] {
+            let t = AxisTransform::from(scale);
+            assert!(t.accepts(0.5) && t.accepts(0.001) && t.accepts(0.999));
+            assert!(!t.accepts(0.0) && !t.accepts(1.0), "{scale:?}");
+            assert!(!t.accepts(-0.2) && !t.accepts(1.5), "{scale:?}");
+            assert!(!t.accepts_range((-1.0, 0.5)), "{scale:?}");
+            assert!(t.accepts_range((0.01, 0.99)), "{scale:?}");
+        }
+    }
+
+    #[test]
+    fn a_damaged_offset_reads_as_the_default_one() {
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let t = AxisTransform::new(AxisScale::OffsetReciprocal, bad);
+            assert_eq!(t.offset, DEFAULT_SCALE_OFFSET);
+        }
+    }
 
     fn axis(auto: bool, inverted: bool, bounds: (Option<f64>, Option<f64>)) -> AxisSpec {
         AxisSpec {
