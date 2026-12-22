@@ -100,6 +100,7 @@ pub(super) fn request_figure_copy(
     }
     if let Some(spec) = stokesforge_core::compose::current_plot_spec(tree, graph) {
         actions.push(Action::CopyGraphFigure {
+            graph,
             spec: Box::new(view.framed_spec(&spec)),
         });
     }
@@ -135,6 +136,7 @@ impl StokesForgeApp {
         self.with_graph_view(graph, |view| {
             if let Some(spec) = stokesforge_core::compose::current_plot_spec(&tree, graph) {
                 actions.push(Action::CopyGraphFigure {
+                    graph,
                     spec: Box::new(view.framed_spec(&spec)),
                 });
             }
@@ -391,6 +393,7 @@ mod tests {
         assert_eq!(
             actions,
             vec![Action::CopyGraphFigure {
+                graph,
                 spec: Box::new(framed)
             }]
         );
@@ -495,7 +498,7 @@ mod tests {
                 graph,
                 spec: spec.clone(),
             },
-            Action::CopyGraphFigure { spec },
+            Action::CopyGraphFigure { graph, spec },
         ] {
             app.state.dispatch(action);
             app.offer_figure();
@@ -535,7 +538,7 @@ mod tests {
                 graph,
                 spec: spec.clone(),
             },
-            Action::CopyGraphFigure { spec },
+            Action::CopyGraphFigure { graph, spec },
         ] {
             app.state.dispatch(action);
             app.offer_figure();
@@ -577,6 +580,7 @@ mod tests {
         assert_eq!(
             actions,
             vec![Action::CopyGraphFigure {
+                graph: second,
                 spec: Box::new(spec_of(&app, second))
             }]
         );

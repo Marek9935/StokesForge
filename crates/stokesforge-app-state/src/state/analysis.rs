@@ -879,7 +879,7 @@ impl AppState {
     pub fn pending_stale_export(&self) -> Option<usize> {
         let spec = match self.pending_stale_export.as_ref()? {
             Action::ExportGraph { spec, .. }
-            | Action::CopyGraphFigure { spec }
+            | Action::CopyGraphFigure { spec, .. }
             | Action::CopyGraphWithData { spec, .. } => spec,
             _ => return None,
         };
@@ -891,7 +891,7 @@ impl AppState {
     pub(super) fn export_unless_stale(&mut self, action: Action) {
         let stale = match &action {
             Action::ExportGraph { spec, .. }
-            | Action::CopyGraphFigure { spec }
+            | Action::CopyGraphFigure { spec, .. }
             | Action::CopyGraphWithData { spec, .. } => {
                 !self.stale_calculations_in(spec).is_empty()
             }
@@ -907,7 +907,7 @@ impl AppState {
     fn run_export(&mut self, action: Action) {
         match action {
             Action::ExportGraph { path, spec, data } => self.export_graph(path, &spec, data),
-            Action::CopyGraphFigure { spec } => self.copy_graph_figure(&spec, None),
+            Action::CopyGraphFigure { spec, .. } => self.copy_graph_figure(&spec, None),
             Action::CopyGraphWithData { graph, spec } => self.copy_graph_figure(&spec, Some(graph)),
             _ => {}
         }
@@ -923,7 +923,7 @@ impl AppState {
             StaleExport::Anyway => {}
             StaleExport::WithoutWarning => {
                 if let Action::ExportGraph { spec, .. }
-                | Action::CopyGraphFigure { spec }
+                | Action::CopyGraphFigure { spec, .. }
                 | Action::CopyGraphWithData { spec, .. } = &mut action
                 {
                     spec.stale_warning = false;
@@ -932,7 +932,7 @@ impl AppState {
             StaleExport::Recalculate => {
                 let stale = match &action {
                     Action::ExportGraph { spec, .. }
-                    | Action::CopyGraphFigure { spec }
+                    | Action::CopyGraphFigure { spec, .. }
                     | Action::CopyGraphWithData { spec, .. } => self.stale_calculations_in(spec),
                     _ => Vec::new(),
                 };

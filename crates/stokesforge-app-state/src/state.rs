@@ -1644,6 +1644,10 @@ pub enum Action {
     /// ([`AppState::take_figure_clipboard`]); the window offers them
     /// to the system, because only it knows its display.
     CopyGraphFigure {
+        /// The graph whose figure is copied. The handler does not read it yet:
+        /// it is there so that Ctrl+C can later carry this graph's data like
+        /// [`Action::CopyGraphWithData`] does (#661).
+        graph: NodeId,
         /// Framed spec to copy.
         spec: Box<PlotSpec>,
     },

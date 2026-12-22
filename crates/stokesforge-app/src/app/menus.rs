@@ -2939,6 +2939,7 @@ mod tests {
         assert_eq!(
             click_at(&mut app, &ctx, tab, entry.center),
             vec![Action::CopyGraphFigure {
+                graph,
                 spec: Box::new(expected)
             }]
         );

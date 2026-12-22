@@ -103,11 +103,12 @@ fn the_copy_with_data_is_the_object_and_its_picture_only() {
 
 #[test]
 fn a_plain_copy_is_the_same_with_the_switch_on_or_off() {
-    let (_session, mut state, _graph, spec) = started();
+    let (_session, mut state, graph, spec) = started();
     let mut lists = Vec::new();
     for on in [false, true] {
         state.set_copy_object_only(on);
         state.dispatch(Action::CopyGraphFigure {
+            graph,
             spec: Box::new(spec.clone()),
         });
         assert!(
