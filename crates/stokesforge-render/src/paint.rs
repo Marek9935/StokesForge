@@ -52,7 +52,8 @@
 //! the exact crossing point, a segment entirely outside the rectangle is
 //! omitted rather than flattened onto an edge, and a polyline that leaves and
 //! re-enters several times becomes several disjoint sub-polylines instead of
-//! a single one that would run along the edge. Without an explicit framing
+//! a single one that would run along the edge.
+//! Without an explicit framing
 //! that overflows the data (the common case), every segment stays entirely
 //! inside the rectangle and this clipping is a visual no-op. Pure unit tests
 //! in `crate::clip` (crossing segment, entirely outside, entirely inside,
@@ -61,6 +62,13 @@
 //! (`stokesforge-render-egui/tests/shapes.rs`), next to
 //! `a_narrow_zoomed_framing_stays_bounded_to_the_rectangle`, which already
 //! checked, before the fix, what remained true despite the defect.
+//!
+//! Markers, whiskers and bars follow the same rule (#690): `pipeline::paint_series`
+//! leaves out a symbol whose centre is outside the rectangle, cuts a whisker
+//! at the edge (a cap only at an end the clip did not move) and omits a bar
+//! entirely outside, so Plotters' truncation never has to stand in for clipping.
+//! This module paints what it is given: the legend calls [`symbol_at`], so no
+//! filtering happens here.
 
 use plotters::coord::Shift;
 use plotters::element::{Circle, PathElement, Polygon, Rectangle};
@@ -426,10 +434,14 @@ fn closed(mut vertices: Vec<BackendCoord>) -> Vec<BackendCoord> {
 /// Half-width of a whisker cap, in pixels.
 const WHISKER_CAP: i32 = 3;
 
+/// A whisker already clipped to the plot area (#690): its two ends, and
+/// whether each carries a cap (an end the clip moved does not).
+pub type WhiskerSegment = (BackendCoord, BackendCoord, bool, bool);
+
 /// Draws the error-bar whiskers, caps included.
 pub fn whiskers<DB: DrawingBackend>(
     area: &DrawingArea<DB, Shift>,
-    segments: &[(BackendCoord, BackendCoord)],
+    segments: &[WhiskerSegment],
     line: &LineSpec,
 ) -> Result<(), DrawingAreaErrorKind<DB::ErrorType>> {
     let style = ShapeStyle {
@@ -437,13 +449,16 @@ pub fn whiskers<DB: DrawingBackend>(
         filled: false,
         stroke_width: 1,
     };
-    for &(a, b) in segments {
+    for &(a, b, cap_a, cap_b) in segments {
         area.draw(&PathElement::new(vec![a, b], style))?;
         // The cap is perpendicular to the whisker; the orientation is read
         // from the segment itself rather than carried over from the
         // preparation, where it would be one more field to keep right.
         let vertical = (b.0 - a.0).abs() <= (b.1 - a.1).abs();
-        for end in [a, b] {
+        for (end, capped) in [(a, cap_a), (b, cap_b)] {
+            if !capped {
+                continue;
+            }
             let cap = if vertical {
                 vec![(end.0 - WHISKER_CAP, end.1), (end.0 + WHISKER_CAP, end.1)]
             } else {
