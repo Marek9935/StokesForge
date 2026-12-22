@@ -27,6 +27,7 @@ mod freeze_at_load;
 mod frozen_base;
 mod frozen_ranges;
 mod graph_themes;
+mod hidden_points;
 mod history_text;
 mod hit_area;
 mod isolation_test_support;
