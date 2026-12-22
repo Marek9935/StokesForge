@@ -63,20 +63,27 @@ reason.
 
 ```sh
 aidevdesk test <item>                        # the project's test command on the worktree's HEAD, stamped if green
-aidevdesk merge prepare <item> message.txt   # stores the merge message; the merge button appears on the page
+aidevdesk merge prepare <item> message.txt   # stores the merge message, once; the Merge button appears on the page
                                              # [--partial "<what remains, and why merge now>"]
 aidevdesk item set <item> --state merge --what "waiting for the merge click"
-# end your turn: the user clicks, the hub merges and wakes you with the result
+# end your turn
 ```
 
-- "queued: waiting for #N's merge" (or "its branch carries #N's commits": your branch is stacked on #N's): another
-  item's merge into the same target comes first; nothing is stored: the message is kept as a draft, and the user may
-  approve it in advance. End your turn; on "your turn", bring the target into your branch, test, `merge prepare`
-  again. If it answers "the user approved this merge in advance: the merge runs now", end your turn: the result
-  wakes you. If the turn or `merge prepare` says merges approved in advance wait for yours, tell the user in your
-  message that yours needs their click (or advance approval) first.
-- Going back to work after `merge prepare`: `aidevdesk merge withdraw <item>` frees the target for the others.
-- A commit on the branch after `merge prepare` voids it ("the branch moved"): `merge prepare` again.
-- Delivered: finish the item (`aidevdesk git finish <item>` in the default flow) and report.
-- Failed: read the log path given, fix, test, `merge prepare` again.
-- Never merge by hand once the user clicked.
+**Prepare once, then end your turn.** The user clicks Merge, maybe for several items in one visit; the hub then
+merges them one after the other, in order, per target branch: it brings the target into your branch and tests again
+by itself when the target moved. You wait for nothing and do nothing meanwhile: never merge by hand, never poll.
+You are woken only twice:
+
+- **Failed** (conflict, red tests, the branch moved...): read the reason and the log path given, fix it, run
+  `aidevdesk test <item>`, then `merge prepare` again. The user's click is kept when no trial entry changed since;
+  if one did, the line says "approval void" and the user must click again.
+- **Delivered**: finish the item (`aidevdesk git finish <item>` in the default flow) and report.
+
+Also:
+
+- "its branch carries #N's commits, not merged yet: it merges after #N": your branch is stacked on #N's. Nothing to
+  do: yours merges once #N is delivered, and the other merges do not wait for it.
+- Going back to work after `merge prepare`: `aidevdesk merge withdraw <item>` takes your merge out of the line.
+- A commit on the branch after `merge prepare` makes the run fail ("the branch moved"): `merge prepare` again.
+- A change of a trial entry after the user's click voids the click: tell the user, in your message, that the merge
+  needs a new click.
