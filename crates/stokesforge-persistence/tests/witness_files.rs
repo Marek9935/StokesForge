@@ -407,6 +407,7 @@ fn witness_project() -> (Project, ViewTables) {
     let mut themed_spec = non_trivial_spec(x, y1, y2);
     for panel in themed_spec.panels.iter_mut() {
         panel.left.tick_label_digits = 2;
+        panel.top.tick_label_notation = stokesforge_plot::TickNotation::Automatic;
     }
     project
         .set_project_themes(vec![
@@ -1176,8 +1177,9 @@ fn a_file_written_before_the_tick_label_factor_reads_back_with_a_factor_of_one()
     };
     for panel in spec.panels.iter_mut() {
         panel.bottom.tick_label_factor = 1.0;
-        // The digits of #689 came after the factor.
+        // The digits and the notation of #689 came after the factor.
         panel.left.tick_label_digits = 2;
+        panel.top.tick_label_notation = stokesforge_plot::TickNotation::Automatic;
     }
     project.set_plot_spec(graph, spec).expect("spec set");
     let dir = tempfile::tempdir().expect("temporary directory");
@@ -1189,10 +1191,11 @@ fn a_file_written_before_the_tick_label_factor_reads_back_with_a_factor_of_one()
     );
 }
 
-/// The V1 witness as it was before the tick label digits (#689): the key is
-/// absent, it reads back clean with the default 2 digits, and the current
-/// witness carries 4. The key is additive: the current project at the default
-/// writes the frozen bytes. Witness: the key written at the default.
+/// The V1 witness as it was before the tick label digits and notation (#689):
+/// the keys are absent, it reads back clean with the default 2 digits and the
+/// Automatic notation, and the current witness carries 4 digits and a
+/// Scientific axis. The keys are additive: the current project at the defaults
+/// writes the frozen bytes. Witness: a key written at its default.
 #[test]
 fn a_file_written_before_the_tick_label_digits_reads_back_with_two_digits() {
     let path = witnesses_dir()
@@ -1217,9 +1220,29 @@ fn a_file_written_before_the_tick_label_digits_reads_back_with_two_digits() {
             .collect()
     };
     assert!(axes(&read_back).iter().all(|digits| *digits == 2));
+    let notations = |project: &Project| -> Vec<stokesforge_plot::TickNotation> {
+        project
+            .tree()
+            .iter()
+            .filter_map(|(_, node)| match node.kind() {
+                stokesforge_core::NodeKind::Graph { spec, .. } => {
+                    Some(spec.panels.iter().flat_map(|panel| {
+                        [&panel.bottom, &panel.left, &panel.right, &panel.top]
+                            .map(|axis| axis.tick_label_notation)
+                    }))
+                }
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    };
+    assert!(notations(&read_back)
+        .iter()
+        .all(|notation| *notation == stokesforge_plot::TickNotation::Automatic));
     let (current, _, report) = load_with_report(&v1_file()).expect("current witness");
     assert!(report.is_clean(), "{report:?}");
     assert!(axes(&current).contains(&4));
+    assert!(notations(&current).contains(&stokesforge_plot::TickNotation::Scientific));
     let (mut project, project_views) = witness_project();
     let graphs: Vec<_> = project
         .tree()
@@ -1234,6 +1257,7 @@ fn a_file_written_before_the_tick_label_digits_reads_back_with_two_digits() {
         };
         for panel in spec.panels.iter_mut() {
             panel.left.tick_label_digits = 2;
+            panel.top.tick_label_notation = stokesforge_plot::TickNotation::Automatic;
         }
         project.set_plot_spec(graph, spec).expect("spec set");
     }

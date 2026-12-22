@@ -109,6 +109,10 @@ struct AxisSpecRecord {
     /// Significant digits of the scientific tick labels (#689).
     #[serde(skip_serializing_if = "Option::is_none")]
     tick_label_digits: Option<u8>,
+    /// Notation of the tick labels, by name (#689); a later version may write
+    /// a name this one does not know.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tick_label_notation: Option<&'static str>,
     /// Reference lines (#665).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     reference_lines: Vec<ReferenceLineRecord>,
@@ -886,6 +890,71 @@ fn b19_the_tick_label_digits_are_absent_read_back_or_damaged() {
             assert_eq!(panel.left.tick_label_digits(), 2);
             assert_eq!(panel.right.tick_label_digits(), 2);
             assert_eq!(panel.top.tick_label_digits(), 2);
+            let plot = stokesforge_core::resolve::resolve_spec(project.tree(), spec);
+            let measurer = stokesforge_render::TextMeasurer::default();
+            stokesforge_render_svg::render_to_string(&plot, (480, 360), &measurer)
+                .expect("drawable");
+        }
+        other => panic!("expected a graph, got {other:?}"),
+    }
+}
+
+#[test]
+// #689: an axis written without a notation reads Automatic; a known name
+// reads back; a name from a later version reads Automatic without losing the
+// file, and the graph stays drawable.
+fn b19_the_tick_label_notation_is_absent_read_back_or_unknown() {
+    let axis = |notation: Option<&'static str>| AxisSpecRecord {
+        tick_label_notation: notation,
+        ..AxisSpecRecord::default()
+    };
+    let spec = PlotSpecRecord {
+        panels: vec![PanelSpecRecord {
+            bottom: axis(Some("Engineering")),
+            left: axis(Some("Hexadecimal")),
+            right: axis(Some("Scientific")),
+            top: axis(None),
+            ..PanelSpecRecord::default()
+        }],
+        ..PlotSpecRecord::default()
+    };
+    let body = FileBody {
+        root: 1,
+        next_id_hint: 3,
+        nodes: vec![
+            NodeRecord {
+                id: 1,
+                name: "R".to_string(),
+                parent: None,
+                kind: KindWithNewPlot::Folder { children: vec![2] },
+            },
+            NodeRecord {
+                id: 2,
+                name: "Fig1".to_string(),
+                parent: Some(1),
+                kind: KindWithNewPlot::Graph {
+                    label: String::new(),
+                    comment: String::new(),
+                    spec,
+                },
+            },
+        ],
+    };
+    let dir = TempDir::new().expect("directory");
+    let path = write_file(&dir, "tick_label_notation.stf", 1, &body);
+    let project = load(&path).expect("the file opens");
+    let graph = project
+        .tree()
+        .node(stokesforge_core::NodeId::from_raw(2))
+        .expect("graph present");
+    match graph.kind() {
+        NodeKind::Graph { spec, .. } => {
+            let panel = &spec.panels[0];
+            use stokesforge_plot::TickNotation;
+            assert_eq!(panel.bottom.tick_label_notation, TickNotation::Engineering);
+            assert_eq!(panel.left.tick_label_notation, TickNotation::Automatic);
+            assert_eq!(panel.right.tick_label_notation, TickNotation::Scientific);
+            assert_eq!(panel.top.tick_label_notation, TickNotation::Automatic);
             let plot = stokesforge_core::resolve::resolve_spec(project.tree(), spec);
             let measurer = stokesforge_render::TextMeasurer::default();
             stokesforge_render_svg::render_to_string(&plot, (480, 360), &measurer)

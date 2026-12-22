@@ -1060,12 +1060,12 @@ fn edge_reserves<DB: DrawingBackend>(
             scale::AxisDirection::Horizontal,
             comma,
             axis.tick_label_multiplier(),
-            axis.tick_label_digits(),
+            scale::LabelForm::of(axis),
             &width_of,
         );
         let format =
             scale::TickFormat::scaled(axis.transform(), range, count, axis.tick_label_multiplier())
-                .with_scientific_digits(axis.tick_label_digits())
+                .with_notation(axis.tick_label_notation, axis.tick_label_digits())
                 .with_decimal_comma(comma)
                 .with_label_every(axis.label_every, range, count)
                 .with_collisions(length, &width_of);
@@ -3463,7 +3463,7 @@ fn draw_panel<DB: DrawingBackend>(
                     range: (f64, f64),
                     horizontal: bool,
                     multiplier: f64,
-                    digits: usize,
+                    form: scale::LabelForm,
                     style: &TextStyle<'static>|
      -> usize {
         if horizontal {
@@ -3478,7 +3478,7 @@ fn draw_panel<DB: DrawingBackend>(
                 scale::AxisDirection::Horizontal,
                 decimal_comma,
                 multiplier,
-                digits,
+                form,
                 &width,
             )
         } else {
@@ -3493,7 +3493,7 @@ fn draw_panel<DB: DrawingBackend>(
                 scale::AxisDirection::Vertical,
                 decimal_comma,
                 multiplier,
-                digits,
+                form,
                 &height,
             )
         }
@@ -3505,7 +3505,7 @@ fn draw_panel<DB: DrawingBackend>(
             x_range,
             true,
             spec.bottom.tick_label_multiplier(),
-            spec.bottom.tick_label_digits(),
+            scale::LabelForm::of(&spec.bottom),
             &style_of(&spec.bottom),
         ),
     };
@@ -3516,7 +3516,7 @@ fn draw_panel<DB: DrawingBackend>(
             y_range,
             false,
             spec.left.tick_label_multiplier(),
-            spec.left.tick_label_digits(),
+            scale::LabelForm::of(&spec.left),
             &style_of(&spec.left),
         ),
     };
@@ -3526,7 +3526,7 @@ fn draw_panel<DB: DrawingBackend>(
             range,
             false,
             spec.right.tick_label_multiplier(),
-            spec.right.tick_label_digits(),
+            scale::LabelForm::of(&spec.right),
             &style_of(&spec.right),
         )
     });
@@ -3762,14 +3762,17 @@ fn draw_panel<DB: DrawingBackend>(
     };
     let tick_x = collide(
         scale::TickFormat::scaled(x_scale, x_range, x_count, x_mult)
-            .with_scientific_digits(spec.bottom.tick_label_digits())
+            .with_notation(
+                spec.bottom.tick_label_notation,
+                spec.bottom.tick_label_digits(),
+            )
             .with_decimal_comma(decimal_comma),
         true,
         &style_of(&spec.bottom),
     );
     let tick_y = collide(
         scale::TickFormat::scaled(y_scale, y_range, y_count, y_mult)
-            .with_scientific_digits(spec.left.tick_label_digits())
+            .with_notation(spec.left.tick_label_notation, spec.left.tick_label_digits())
             .with_decimal_comma(decimal_comma),
         false,
         &style_of(&spec.left),
@@ -3912,7 +3915,10 @@ fn draw_panel<DB: DrawingBackend>(
                 y2_count,
                 spec.right.tick_label_multiplier(),
             )
-            .with_scientific_digits(spec.right.tick_label_digits())
+            .with_notation(
+                spec.right.tick_label_notation,
+                spec.right.tick_label_digits(),
+            )
             .with_decimal_comma(decimal_comma),
             false,
             &style_of(&spec.right),

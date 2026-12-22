@@ -454,18 +454,23 @@ fn left_axis_texts(
         .collect()
 }
 
-/// #689: an axis whose numbers pass 6 digits is written in scientific form,
-/// the same text on screen and in the export (invariant 5). Witnesses: the
-/// notation decided outside `TickFormat` (no "1.2×10⁶" on one side), and the
-/// variant below (0..2e5 stays positional: the two figures must differ).
+/// #689: an Engineering axis is the same text on screen and in the export
+/// (invariant 5), and differs from the Automatic one. Witnesses: the notation
+/// decided outside `TickFormat` (no "1.2M" on one side), and the Automatic
+/// figure below (it must differ).
 #[test]
-fn the_two_backends_agree_on_an_axis_in_scientific_form() {
-    let texts = left_axis_texts(0.0, 2e6, |_| {});
-    assert!(texts.iter().any(|t| t == "1.2×10⁶"), "{texts:?}");
-    assert!(!texts.iter().any(|t| t == "1200000"), "{texts:?}");
-    let small = left_axis_texts(0.0, 2e5, |_| {});
-    assert_ne!(texts, small);
-    assert!(!small.iter().any(|t| t.contains('×')), "{small:?}");
+fn the_two_backends_agree_on_an_axis_in_engineering_notation() {
+    let texts = left_axis_texts(0.0, 2e6, |axis| {
+        axis.tick_label_notation = stokesforge_plot::TickNotation::Engineering;
+    });
+    assert!(texts.iter().any(|t| t == "1.2M"), "{texts:?}");
+    assert!(
+        !texts.iter().any(|t| t == "1200000" || t == "1.2e6"),
+        "{texts:?}"
+    );
+    let automatic = left_axis_texts(0.0, 2e6, |_| {});
+    assert_ne!(texts, automatic);
+    assert!(!automatic.iter().any(|t| t.ends_with('M')), "{automatic:?}");
 }
 
 /// #689: the digits of an axis are the same text on screen and in the export,
@@ -474,14 +479,14 @@ fn the_two_backends_agree_on_an_axis_in_scientific_form() {
 #[test]
 fn the_two_backends_agree_on_the_digits_of_an_axis() {
     let wide = |digits: u8| {
-        left_axis_texts(0.2, 0.999, move |axis| {
-            axis.scale = stokesforge_plot::AxisScale::Probability;
-            axis.tick_label_factor = 1e7;
+        left_axis_texts(0.0, 2e6, move |axis| {
+            axis.tick_label_notation = stokesforge_plot::TickNotation::Scientific;
             axis.tick_label_digits = digits;
         })
     };
     let (two, four) = (wide(2), wide(4));
-    assert!(four.iter().any(|t| t == "9.99×10⁶"), "{four:?}");
+    assert!(two.iter().any(|t| t == "1.2×10⁶"), "{two:?}");
+    assert!(four.iter().any(|t| t == "1.200×10⁶"), "{four:?}");
     assert_ne!(two, four);
 }
 

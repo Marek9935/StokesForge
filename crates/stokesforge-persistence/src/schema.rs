@@ -1372,6 +1372,10 @@ pub(crate) struct AxisSpecRecord {
     /// written only when not the default 2; absent or outside 1..=10 reads 2.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) tick_label_digits: Option<u8>,
+    /// Notation of the tick labels (#689). Additive, written only when not
+    /// Automatic; an unknown name from a later version reads Automatic.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) tick_label_notation: Option<TickNotationRecord>,
     pub(crate) auto_range: bool,
     pub(crate) range_min: Option<f64>,
     pub(crate) range_max: Option<f64>,
@@ -1461,6 +1465,7 @@ impl Default for AxisSpecRecord {
             scale_offset: None,
             tick_label_factor: None,
             tick_label_digits: None,
+            tick_label_notation: None,
             auto_range: true,
             range_min: None,
             range_max: None,
@@ -1500,6 +1505,18 @@ pub(crate) enum TickDirectionRecord {
     #[default]
     #[serde(other)]
     Out,
+}
+
+/// [`stokesforge_plot::TickNotation`] other than Automatic, flat (#689). An
+/// unknown value reads as `Automatic` (graceful degradation, invariant 10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub(crate) enum TickNotationRecord {
+    Decimal,
+    Scientific,
+    Engineering,
+    #[default]
+    #[serde(other)]
+    Automatic,
 }
 
 /// [`stokesforge_plot::AxisScale`], flat: only the two scales every version
@@ -2286,6 +2303,47 @@ mod tests {
                 "{damaged}"
             );
         }
+    }
+
+    /// #689: the notation round-trips; Automatic writes no key; a name from a
+    /// later version reads Automatic. Witness: `serde(other)` removed, or
+    /// `skip_serializing_if` dropped.
+    #[test]
+    fn tick_label_notation_round_trips_and_the_default_writes_no_key() {
+        use stokesforge_plot::TickNotation;
+        let plain =
+            rmp_serde::to_vec_named(&AxisSpecRecord::from(&stokesforge_plot::AxisSpec::default()))
+                .unwrap();
+        assert!(!String::from_utf8_lossy(&plain).contains("tick_label_notation"));
+        for notation in [
+            TickNotation::Decimal,
+            TickNotation::Scientific,
+            TickNotation::Engineering,
+        ] {
+            let spec = stokesforge_plot::AxisSpec {
+                tick_label_notation: notation,
+                ..stokesforge_plot::AxisSpec::default()
+            };
+            let bytes = rmp_serde::to_vec_named(&AxisSpecRecord::from(&spec)).unwrap();
+            assert!(String::from_utf8_lossy(&bytes).contains("tick_label_notation"));
+            let back: AxisSpecRecord = rmp_serde::from_slice(&bytes).unwrap();
+            assert_eq!(
+                stokesforge_plot::AxisSpec::from(back).tick_label_notation,
+                notation
+            );
+        }
+        let old: AxisSpecRecord = rmp_serde::from_slice(&plain).unwrap();
+        assert_eq!(
+            stokesforge_plot::AxisSpec::from(old).tick_label_notation,
+            TickNotation::Automatic
+        );
+        #[derive(Serialize)]
+        enum Future {
+            Hexadecimal,
+        }
+        let unknown = rmp_serde::to_vec_named(&Future::Hexadecimal).unwrap();
+        let reloaded: TickNotationRecord = rmp_serde::from_slice(&unknown).unwrap();
+        assert_eq!(reloaded, TickNotationRecord::Automatic);
     }
 
     /// A file written before the addition of the text colors (graph

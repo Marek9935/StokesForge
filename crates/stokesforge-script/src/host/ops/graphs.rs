@@ -88,6 +88,20 @@ fn invalid(message: impl Into<String>) -> HostError {
     HostError::InvalidValue(message.into())
 }
 
+/// The one parser of a tick notation name (`set_graph`, #689).
+fn tick_notation_named(name: &str) -> Result<stokesforge_plot::TickNotation, HostError> {
+    use stokesforge_plot::TickNotation;
+    match name {
+        "automatic" => Ok(TickNotation::Automatic),
+        "decimal" => Ok(TickNotation::Decimal),
+        "scientific" => Ok(TickNotation::Scientific),
+        "engineering" => Ok(TickNotation::Engineering),
+        _ => Err(invalid(
+            "unknown tick label notation: use automatic, decimal, scientific or engineering",
+        )),
+    }
+}
+
 /// The one parser of an axis scale name (`plot` and `set_graph`, #656):
 /// `log` and `log10` are the same base-10 scale.
 fn axis_scale_named(name: &str) -> Result<AxisScale, HostError> {
@@ -718,6 +732,14 @@ fn changes_of(options: &[(&str, &Value)], unit: LengthUnit) -> Result<Changes, H
                     changes.x.tick_label_digits = Some(digits);
                 } else {
                     changes.y.tick_label_digits = Some(digits);
+                }
+            }
+            "x_tick_label_notation" | "y_tick_label_notation" => {
+                let notation = tick_notation_named(string()?)?;
+                if key == "x_tick_label_notation" {
+                    changes.x.tick_label_notation = Some(notation);
+                } else {
+                    changes.y.tick_label_notation = Some(notation);
                 }
             }
             "x_visible" => changes.x.visible = Some(boolean()?),

@@ -37,8 +37,9 @@ pub enum AxisScale {
 /// The offset an Offset Reciprocal axis starts with (°C to K).
 pub const DEFAULT_SCALE_OFFSET: f64 = 273.15;
 
-/// Significant digits of the scientific tick labels (#689): the one constant,
-/// frozen for good (a file writes the digits only when they differ from it).
+/// Significant digits of the scientific and engineering tick labels (#689): the
+/// one constant, frozen for good (a file writes the digits only when they
+/// differ from it).
 pub const DEFAULT_TICK_LABEL_DIGITS: u8 = 2;
 /// The digits an axis accepts (#689).
 pub const TICK_LABEL_DIGITS_RANGE: std::ops::RangeInclusive<u8> = 1..=10;
@@ -257,6 +258,24 @@ pub enum TickDirection {
     Both,
 }
 
+/// How the tick labels of an axis are written (#689). A closed set: every
+/// notation is one writer of the renderer's `TickFormat`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum TickNotation {
+    /// The writing of the scale as it always was (default): positional, `e`
+    /// notation out of the usual range on the data-valued scales.
+    #[default]
+    Automatic,
+    /// Positional, written in full, never an exponent.
+    Decimal,
+    /// Mantissa and power of ten, "1.5×10⁶", with the axis's significant
+    /// digits.
+    Scientific,
+    /// The exponent a multiple of three, as an SI prefix, "250k", "1.5M",
+    /// "3.3µ", with the axis's significant digits.
+    Engineering,
+}
+
 /// The Typst template a new graph gives its axis titles (#506): the column's
 /// long name, else its short name, then ` / units` only when the column has
 /// units (the IUPAC slash). The units go through a code string, never markup:
@@ -382,14 +401,17 @@ pub struct AxisSpec {
     /// [`AxisSpec::scale_offset`]; read it through
     /// [`AxisSpec::tick_label_multiplier`]. A theme never carries it (card F6).
     pub tick_label_factor: f64,
-    /// Significant digits of the tick labels written in scientific form
-    /// (#689): 2 by default; N2 may add digits to tell two ticks apart. Read
-    /// it through [`AxisSpec::tick_label_digits`]. Kept whatever the scale.
+    /// Significant digits of the tick labels written in scientific or
+    /// engineering notation (#689): 2 by default, a fixed count. Read it
+    /// through [`AxisSpec::tick_label_digits`]. Kept whatever the scale.
     pub tick_label_digits: u8,
+    /// How the tick labels are written (#689): [`TickNotation::Automatic`] by
+    /// default, the writing of the scale. Ignored on the Ln and Probit scales.
+    pub tick_label_notation: TickNotation,
 }
 
 impl AxisSpec {
-    /// The digits of the scientific tick labels, sanitised (#689): the field
+    /// The digits of the scientific and engineering tick labels, sanitised (#689): the field
     /// when in 1..=10, else [`DEFAULT_TICK_LABEL_DIGITS`]. The one reading, for
     /// rendering and the Axes page.
     pub fn tick_label_digits(&self) -> usize {
@@ -509,6 +531,7 @@ impl Default for AxisSpec {
             reference_lines: Vec::new(),
             tick_label_factor: 1.0,
             tick_label_digits: DEFAULT_TICK_LABEL_DIGITS,
+            tick_label_notation: TickNotation::Automatic,
         }
     }
 }

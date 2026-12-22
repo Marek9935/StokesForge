@@ -1,11 +1,12 @@
-//! #689: a tick number of more than 6 digits switches its axis to scientific
-//! form (2 significant digits by default), and the fixed label band holds what is left
-//! (no layout change). The text of an axis comes from `TickFormat` alone, so
-//! the screen agrees: `stokesforge-render-egui/tests/agreement.rs`.
+//! #689: the tick notation of an axis (Automatic is the writing the scales
+//! always had, Decimal, Scientific, Engineering) and its significant digits,
+//! in the exported figure; the fixed label band holds the wide labels (no
+//! layout change). The text of an axis comes from `TickFormat` alone, so the
+//! screen agrees: `stokesforge-render-egui/tests/agreement.rs`.
 
 use plotters::style::{IntoFont, BLACK};
 use stokesforge_core::resolve::resolve_spec;
-use stokesforge_plot::TextRole;
+use stokesforge_plot::{TextRole, TickNotation};
 use stokesforge_render::pipeline::{FONT_FAMILY, MARGIN, Y_LABEL_AREA};
 use stokesforge_render::sample;
 use stokesforge_render::text::estimate;
@@ -69,26 +70,63 @@ fn texts(svg: &str) -> Vec<(f64, String)> {
     out
 }
 
+/// [`export_left`] with the notation and digits of the left axis set.
+fn export_notated(low: f64, high: f64, notation: TickNotation, digits: u8) -> String {
+    export_with(|panel| {
+        let axis = &mut panel.left;
+        axis.auto_range = false;
+        axis.range_min = Some(low);
+        axis.range_max = Some(high);
+        axis.tick_label_notation = notation;
+        axis.tick_label_digits = digits;
+    })
+}
+
+/// The labels of the left axis: the numbers written left of the plot area.
+fn left_labels(svg: &str) -> Vec<String> {
+    texts(svg)
+        .into_iter()
+        .map(|(_, t)| t)
+        .filter(|t| {
+            t.chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_digit() || c == '-')
+        })
+        .collect()
+}
+
+/// Automatic is main's writing, wide numbers included: no notation is chosen by
+/// the numbers (#689). Witness: an automatic switch to "×10" form.
 #[test]
-fn an_axis_over_six_digits_is_written_in_scientific_form_inside_the_figure() {
-    let svg = export_left(0.0, 2e6);
-    let texts = texts(&svg);
-    assert!(texts.iter().any(|(_, t)| t == "1×10⁶"), "{texts:?}");
-    assert!(texts.iter().any(|(_, t)| t == "2×10⁶"), "{texts:?}");
+fn the_default_notation_writes_wide_labels_as_before() {
+    let labels = left_labels(&export_left(0.0, 2e6));
     assert!(
-        !svg.contains("1000000") && !svg.contains("200000<"),
-        "{texts:?}"
+        labels.iter().any(|t| t == "1e6") && labels.iter().any(|t| t == "2e6"),
+        "{labels:?}"
     );
-    // One form per axis: no tick of the axis is written in full.
-    assert!(
-        !texts
-            .iter()
-            .any(|(_, t)| t.len() == 6 && t.parse::<f64>().is_ok()),
-        "{texts:?}"
-    );
+    assert!(labels.iter().all(|t| !t.contains('×')), "{labels:?}");
+    let wide = left_labels(&export_left(0.0, 1_234_567.89));
+    assert!(wide.iter().all(|t| !t.contains('×')), "{wide:?}");
+}
+
+/// Scientific and Engineering write the left axis of the figure, inside it.
+/// Witness: the notation not given to the pipeline (the labels stay "1e6").
+#[test]
+fn scientific_and_engineering_write_the_axis_inside_the_figure() {
+    let sci = export_notated(0.0, 2e6, TickNotation::Scientific, 2);
+    let texts = texts(&sci);
+    assert!(texts.iter().any(|(_, t)| t == "1.0×10⁶"), "{texts:?}");
+    assert!(texts.iter().any(|(_, t)| t == "2.0×10⁶"), "{texts:?}");
     for (x, text) in &texts {
         assert!(*x >= 0.0, "{text} at {x}");
     }
+    let eng = left_labels(&export_notated(0.0, 2e6, TickNotation::Engineering, 2));
+    assert!(
+        eng.iter().any(|t| t == "1.0M") && eng.iter().any(|t| t == "200k"),
+        "{eng:?}"
+    );
+    let dec = left_labels(&export_notated(0.0, 2e6, TickNotation::Decimal, 2));
+    assert!(dec.iter().any(|t| t == "1000000"), "{dec:?}");
 }
 
 /// The room before the image edge: margin + label band - label gap (2 x 5).
@@ -105,35 +143,28 @@ fn the_widest_positional_labels_fit_the_fixed_band() {
     }
 }
 
-/// The labels of the left axis: the numbers written left of the plot area.
-fn left_labels(svg: &str) -> Vec<String> {
-    texts(svg)
-        .into_iter()
-        .map(|(_, t)| t)
-        .filter(|t| {
-            t.chars()
-                .next()
-                .is_some_and(|c| c.is_ascii_digit() || c == '-')
-        })
-        .collect()
-}
-
-/// #689 (lot 3): the digits of the axis write its labels. Witness: the
-/// pipeline passing the constant (both runs would read alike).
+/// The digits of the axis write the labels of Scientific and Engineering, and
+/// Automatic ignores them (#689). Witness: the pipeline passing the constant.
 #[test]
 fn the_digits_of_the_axis_write_the_labels() {
-    let run = |digits: u8| {
-        left_labels(&export_sized(130.0, |panel| {
+    let run = |notation, digits| {
+        left_labels(&export_sized(170.0, |panel| {
             let axis = &mut panel.left;
             axis.auto_range = false;
-            axis.scale = stokesforge_plot::AxisScale::Probability;
-            axis.tick_label_factor = 1e7;
-            axis.range_min = Some(0.5);
-            axis.range_max = Some(0.999);
+            axis.range_min = Some(0.0);
+            axis.range_max = Some(1.25e6);
+            axis.tick_label_notation = notation;
             axis.tick_label_digits = digits;
         }))
     };
-    let (two, five) = (run(2), run(5));
-    assert!(two.contains(&"1×10⁷".to_owned()), "{two:?}");
-    assert!(five.contains(&"9.99×10⁶".to_owned()), "{five:?}");
+    let (two, three) = (
+        run(TickNotation::Scientific, 2),
+        run(TickNotation::Scientific, 3),
+    );
+    assert!(two.contains(&"1.2×10⁶".to_owned()), "{two:?}");
+    assert!(three.contains(&"1.20×10⁶".to_owned()), "{three:?}");
+    assert_eq!(
+        run(TickNotation::Automatic, 2),
+        run(TickNotation::Automatic, 7)
+    );
 }

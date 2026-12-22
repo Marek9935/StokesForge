@@ -1470,19 +1470,26 @@ times the factor. The witness `tests/witnesses/v1/project.stf` was regenerated
 `tests/witnesses/v1-before-tick-label-factor/`. Battery `b19` covers the absent,
 read and damaged cases, `b13` a hostile factor.
 
-### Tick label digits (#689)
+### Tick label digits and notation (#689)
 
 `AxisSpecRecord::tick_label_digits` (`Option<u8>`, skipped when `None`) is the
-number of significant digits of the tick labels written in scientific form. It
-is written **only when it is not the default 2** (the constant
-`DEFAULT_TICK_LABEL_DIGITS`, frozen for good, rule #634: a file without the key
-re-saves byte for byte), whatever the scale; absent or outside 1 to 10 reads as
-2. Additive: no `FORMAT_VERSION` change; an older version that saves the file
-again loses it (announced in `CHANGELOG.md`). The Axes theme family carries it
-(like "Label every"). The witness `tests/witnesses/v1/project.stf` was
-regenerated (4 digits on the left axis); the file as it was is frozen in
-`tests/witnesses/v1-before-tick-label-digits/`. Battery `b19` covers the
-absent, read and damaged cases, `b13` a hostile value.
+number of significant digits of the tick labels written in Scientific and
+Engineering notation. It is written **only when it is not the default 2** (the
+constant `DEFAULT_TICK_LABEL_DIGITS`, frozen for good, rule #634: a file without
+the key re-saves byte for byte), whatever the scale; absent or outside 1 to 10
+reads as 2.
+
+`AxisSpecRecord::tick_label_notation` (`Option<TickNotationRecord>`, skipped when
+`None`) is how the labels are written: `Decimal`, `Scientific` or `Engineering`.
+It is written **only when it is not Automatic** (the writing every file had); a
+name from a later version reads as Automatic (`#[serde(other)]`, invariant 10).
+
+Both are additive: no `FORMAT_VERSION` change; an older version that saves the
+file again loses them (announced in `CHANGELOG.md`). The Axes theme family
+carries both (like "Label every"). The witness `tests/witnesses/v1/project.stf`
+was regenerated (4 digits on the left axis, Scientific on the top one); the file
+as it was is frozen in `tests/witnesses/v1-before-tick-label-digits/`. Battery
+`b19` covers the absent, read, damaged and unknown cases, `b13` a hostile value.
 
 ### Reference lines (#665)
 

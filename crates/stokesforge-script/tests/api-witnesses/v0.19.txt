@@ -264,6 +264,7 @@ options set_graph	x_scale
 options set_graph	x_scale_offset
 options set_graph	x_tick_label_digits
 options set_graph	x_tick_label_factor
+options set_graph	x_tick_label_notation
 options set_graph	x_title
 options set_graph	x_to
 options set_graph	x_visible
@@ -276,6 +277,7 @@ options set_graph	y_scale
 options set_graph	y_scale_offset
 options set_graph	y_tick_label_digits
 options set_graph	y_tick_label_factor
+options set_graph	y_tick_label_notation
 options set_graph	y_title
 options set_graph	y_to
 options set_graph	y_visible

@@ -275,6 +275,7 @@ pub fn non_trivial_spec(
             // #676: a factor, so the witness pins the additive key.
             tick_label_factor: 100.0,
             tick_label_digits: 2,
+            tick_label_notation: stokesforge_plot::TickNotation::Automatic,
         },
         // #656: a scale added after the first format, so the witness pins the
         // additive `scale_kind` key.
@@ -295,6 +296,8 @@ pub fn non_trivial_spec(
         },
         top: AxisSpec {
             scale: AxisScale::Probability,
+            // #689: a notation, so the witness pins the additive key.
+            tick_label_notation: stokesforge_plot::TickNotation::Scientific,
             ..AxisSpec::default()
         },
         title_visible: true,

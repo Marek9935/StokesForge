@@ -14,7 +14,7 @@ use stokesforge_plot::{
     ColorBarSegment, ColorBarSpec, ColorBarTicks, ColorBarValue, CurveColorSource, FreeFrame,
     FreePage, GridSlack, LayerPlacement, LegendPosition, LegendSpec, LegendText, LegendTextFrom,
     LineSpec, LineStyle, PanelSpec, PlotSpec, PlotType, SeriesAxis, SeriesSpec, ShapeKind,
-    ShapeSpec, SymbolShape, SymbolSpec, TickDirection,
+    ShapeSpec, SymbolShape, SymbolSpec, TickDirection, TickNotation,
 };
 
 use crate::schema::{
@@ -26,9 +26,9 @@ use crate::schema::{
     PanelSpecRecord, PlotSpecRecord, PlotTypeRecord, ReferenceLineRecord, RemoteRefRecord,
     RoleRecord, SavedColorsRecord, SavedGradientRecord, SeriesAxisRecord, SeriesSpecRecord,
     ShapeKindRecord, ShapeSpecRecord, SymbolShapeRecord, SymbolSpecRecord, TextAlignRecord,
-    TextAnchorRecord, TextFontRecord, TickDirectionRecord, TypeRecord, ValuesRecord,
-    WindowGeometryRecord, WindowModeRecord, WindowViewRecord, MIXED_TAG_EMPTY, MIXED_TAG_NUMBER,
-    MIXED_TAG_TEXT,
+    TextAnchorRecord, TextFontRecord, TickDirectionRecord, TickNotationRecord, TypeRecord,
+    ValuesRecord, WindowGeometryRecord, WindowModeRecord, WindowViewRecord, MIXED_TAG_EMPTY,
+    MIXED_TAG_NUMBER, MIXED_TAG_TEXT,
 };
 
 /// Upper bound of a panel coordinate (`row`/`column`) read from a file
@@ -235,6 +235,26 @@ fn tick_label_digits_from_record(digits: Option<u8>) -> u8 {
     digits
         .filter(|value| stokesforge_plot::TICK_LABEL_DIGITS_RANGE.contains(value))
         .unwrap_or(stokesforge_plot::DEFAULT_TICK_LABEL_DIGITS)
+}
+
+/// The notation an axis writes: only one that is not Automatic (#689).
+fn tick_label_notation_record(axis: &AxisSpec) -> Option<TickNotationRecord> {
+    match axis.tick_label_notation {
+        TickNotation::Automatic => None,
+        TickNotation::Decimal => Some(TickNotationRecord::Decimal),
+        TickNotation::Scientific => Some(TickNotationRecord::Scientific),
+        TickNotation::Engineering => Some(TickNotationRecord::Engineering),
+    }
+}
+
+/// The notation of a file: absent or unknown reads Automatic.
+fn tick_label_notation_from_record(record: Option<TickNotationRecord>) -> TickNotation {
+    match record {
+        None | Some(TickNotationRecord::Automatic) => TickNotation::Automatic,
+        Some(TickNotationRecord::Decimal) => TickNotation::Decimal,
+        Some(TickNotationRecord::Scientific) => TickNotation::Scientific,
+        Some(TickNotationRecord::Engineering) => TickNotation::Engineering,
+    }
 }
 
 /// The scale of a file: the kind when this version knows it, `scale`
@@ -471,6 +491,7 @@ impl From<&AxisSpec> for AxisSpecRecord {
             scale_offset: scale_offset_record(value),
             tick_label_factor: tick_label_factor_record(value),
             tick_label_digits: tick_label_digits_record(value),
+            tick_label_notation: tick_label_notation_record(value),
             auto_range: value.auto_range,
             range_min: value.range_min,
             range_max: value.range_max,
@@ -560,6 +581,7 @@ impl From<AxisSpecRecord> for AxisSpec {
                 .collect(),
             tick_label_factor: tick_label_factor_from_record(value.tick_label_factor),
             tick_label_digits: tick_label_digits_from_record(value.tick_label_digits),
+            tick_label_notation: tick_label_notation_from_record(value.tick_label_notation),
             tick_direction: match value.tick_direction {
                 TickDirectionRecord::Out => TickDirection::Out,
                 TickDirectionRecord::In => TickDirection::In,

@@ -84,8 +84,9 @@ fn the_edge_reserve_follows_the_scaled_numbers() {
     assert!(x + 20.0 < f64::from(scaled.0), "x {x}, width {}", scaled.0);
 }
 
-/// #689: the reserve follows the digits of the axis (the last number is wider
-/// with more of them). Witness: `edge_reserves` not given the digits.
+/// #689: the reserve follows the notation and the digits of the axis (the last
+/// number is wider with more of them). Witness: `edge_reserves` not given the
+/// notation and digits.
 #[test]
 fn the_edge_reserve_follows_the_digits_of_the_axis() {
     let width = |digits: u8| {
@@ -99,6 +100,7 @@ fn the_edge_reserve_follows_the_digits_of_the_axis() {
         axis.auto_range = false;
         axis.range_min = Some(0.5);
         axis.range_max = Some(0.999);
+        axis.tick_label_notation = stokesforge_plot::TickNotation::Scientific;
         axis.tick_label_digits = digits;
         figure_size(
             &sample.spec,

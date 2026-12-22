@@ -735,6 +735,7 @@ fn apply_axis(target: &mut AxisSpec, theme: &AxisSpec, families: ThemeFamilies, 
         target.minor_tick_count = theme.minor_tick_count;
         target.label_every = theme.label_every;
         target.tick_label_digits = theme.tick_label_digits;
+        target.tick_label_notation = theme.tick_label_notation;
         target.tick_length = theme.tick_length;
         target.minor_tick_length = theme.minor_tick_length;
         target.tick_width = theme.tick_width;
@@ -1257,36 +1258,37 @@ fn every_field_has_a_family(
         layer_background: _, // Colours (Background)
     } = panel;
     let AxisSpec {
-        label: _,             // never part (Texts)
-        title_visible: _,     // Fonts (TitleFonts)
-        unit: _,              // never: legacy, empty after a load
-        scale: _,             // Axes
-        scale_offset: _,      // Axes (with the scale)
-        auto_range: _,        // never part (AxisRanges)
-        range_min: _,         // never part (AxisRanges)
-        range_max: _,         // never part (AxisRanges)
-        grid: _,              // Axes
-        visible: _,           // Axes
-        inverted: _,          // never part (AxisRanges)
-        title_color: _,       // Colours (TitleFonts)
-        title_anchor: _,      // never: dragged position
-        title_font: _,        // Fonts (TitleFonts)
-        tick_color: _,        // Colours (Axes)
-        mirror: _,            // Axes
-        tick_labels: _,       // Axes
-        ticks: _,             // Axes
-        tick_direction: _,    // Axes
-        minor_ticks: _,       // Axes
-        minor_tick_count: _,  // Axes
-        label_every: _,       // Axes
-        tick_label_digits: _, // Axes (#689)
-        tick_length: _,       // Axes
-        minor_tick_length: _, // Axes
-        tick_width: _,        // Axes
-        tick_mark_color: _,   // Colours (Axes)
-        tick_label_size: _,   // Axes (#545: a tick property, like its colour)
-        reference_lines: _,   // never: data values (#665), like the range
-        tick_label_factor: _, // never: the display unit of the data (#676 card F6)
+        label: _,               // never part (Texts)
+        title_visible: _,       // Fonts (TitleFonts)
+        unit: _,                // never: legacy, empty after a load
+        scale: _,               // Axes
+        scale_offset: _,        // Axes (with the scale)
+        auto_range: _,          // never part (AxisRanges)
+        range_min: _,           // never part (AxisRanges)
+        range_max: _,           // never part (AxisRanges)
+        grid: _,                // Axes
+        visible: _,             // Axes
+        inverted: _,            // never part (AxisRanges)
+        title_color: _,         // Colours (TitleFonts)
+        title_anchor: _,        // never: dragged position
+        title_font: _,          // Fonts (TitleFonts)
+        tick_color: _,          // Colours (Axes)
+        mirror: _,              // Axes
+        tick_labels: _,         // Axes
+        ticks: _,               // Axes
+        tick_direction: _,      // Axes
+        minor_ticks: _,         // Axes
+        minor_tick_count: _,    // Axes
+        label_every: _,         // Axes
+        tick_label_digits: _,   // Axes (#689)
+        tick_label_notation: _, // Axes (#689)
+        tick_length: _,         // Axes
+        minor_tick_length: _,   // Axes
+        tick_width: _,          // Axes
+        tick_mark_color: _,     // Colours (Axes)
+        tick_label_size: _,     // Axes (#545: a tick property, like its colour)
+        reference_lines: _,     // never: data values (#665), like the range
+        tick_label_factor: _,   // never: the display unit of the data (#676 card F6)
     } = axis;
     let SeriesSpec {
         y: _,              // never: data
