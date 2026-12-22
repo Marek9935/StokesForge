@@ -273,6 +273,7 @@ pub fn non_trivial_spec(
             tick_label_size: Some(9.5),
             reference_lines: Vec::new(),
             tick_label_factor: 1.0,
+            tick_label_suffix: String::new(),
         },
         // #656: a scale added after the first format, so the witness pins the
         // additive `scale_kind` key.
