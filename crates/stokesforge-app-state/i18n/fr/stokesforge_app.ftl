@@ -1099,8 +1099,8 @@ plot-axes-scale-offset = Décalage
     .hint = Ajouté à x avant de prendre 1/x : 273,15 convertit les °C en K
 plot-axes-hidden-points-note =
     { $count ->
-        [one] 1 point est hors de cette échelle : masqué
-       *[other] { $count } points sont hors de cette échelle : masqués
+        [one] 1 point sur { $of } est hors de cette échelle : masqué
+       *[other] { $count } points sur { $of } sont hors de cette échelle : masqués
     }
 plot-axes-from = De
 plot-axes-from-auto = Auto

@@ -1416,6 +1416,8 @@ fn the_points_a_scale_refuses_are_counted() {
     assert_eq!(hidden.total, 2);
     assert_eq!((hidden.bottom, hidden.left), (2, 0));
     assert_eq!(drawn.hidden_points, 2);
+    // The "of M": every point had a finite value to place on each axis.
+    assert_eq!((hidden.of_bottom, hidden.of_left), (3, 3));
 }
 
 /// Witness: counting a `NaN` as hidden (the point is no value, not out of the

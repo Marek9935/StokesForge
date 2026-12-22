@@ -159,6 +159,15 @@ pub struct HiddenPoints {
     /// Those the right axis refuses (a series attached to it, or the Y axis of
     /// a superimposed layer).
     pub right: usize,
+    /// Points of the series on the bottom axis that had a finite value to
+    /// place, hidden or drawn: the "of M" of the note under Type.
+    pub of_bottom: usize,
+    /// Same for the left axis.
+    pub of_left: usize,
+    /// Same for the top axis.
+    pub of_top: usize,
+    /// Same for the right axis.
+    pub of_right: usize,
 }
 
 /// What a panel ended up drawing — enough to write a test without rereading
@@ -4317,13 +4326,17 @@ fn draw_panel<DB: DrawingBackend>(
         drawn.hidden_points.total += series.hidden;
         if horizontal {
             drawn.hidden_points.top += series.hidden_x;
+            drawn.hidden_points.of_top += series.considered_x;
         } else {
             drawn.hidden_points.bottom += series.hidden_x;
+            drawn.hidden_points.of_bottom += series.considered_x;
         }
         if vertical_right {
             drawn.hidden_points.right += series.hidden_y;
+            drawn.hidden_points.of_right += series.considered_y;
         } else {
             drawn.hidden_points.left += series.hidden_y;
+            drawn.hidden_points.of_left += series.considered_y;
         }
         if series.geometry.is_empty() {
             continue;

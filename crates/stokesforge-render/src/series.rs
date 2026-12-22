@@ -144,6 +144,11 @@ pub struct Prepared<'s> {
     pub hidden_x: usize,
     /// Of [`Self::hidden`], the points the ordinate scale refuses.
     pub hidden_y: usize,
+    /// Points of the series that had a finite value to place on the abscissa
+    /// axis, hidden or drawn (#684): the "of M" of the note under Type.
+    pub considered_x: usize,
+    /// Same for the ordinate axis (a histogram has none: its values lie on X).
+    pub considered_y: usize,
     /// A column of the series comes from a stale computation and the graph
     /// warns about it (#198): grayed line and « ! » marker.
     pub stale: bool,
@@ -262,6 +267,8 @@ pub fn prepare<'s>(
         hidden: 0,
         hidden_x: 0,
         hidden_y: 0,
+        considered_x: 0,
+        considered_y: 0,
         stale: resolved.stale,
         value_color: None,
     };
@@ -281,6 +288,8 @@ pub fn prepare<'s>(
     prepared.hidden = hidden.total;
     prepared.hidden_x = hidden.x;
     prepared.hidden_y = hidden.y;
+    prepared.considered_x = hidden.considered_x;
+    prepared.considered_y = hidden.considered_y;
     prepared
 }
 
@@ -290,6 +299,9 @@ struct Hidden {
     total: usize,
     x: usize,
     y: usize,
+    /// Points with a finite value on each axis, hidden or not.
+    considered_x: usize,
+    considered_y: usize,
 }
 
 impl Hidden {
@@ -382,6 +394,10 @@ fn curve_geometry(
             // does when no X column is designated.
             None => index as f64,
         };
+        if raw_x.is_finite() && raw_y.is_finite() {
+            hidden.considered_x += 1;
+            hidden.considered_y += 1;
+        }
         let (Some(x), Some(y)) = (forward(x_scale, raw_x), forward(y_scale, raw_y)) else {
             // Counted only when both values exist: a point with a missing
             // coordinate is not hidden by the scale, it was never there.
@@ -487,6 +503,10 @@ fn bars_geometry(
     // Indexed per point, like `curve_geometry`: the error columns follow the
     // rows, not the bars that survived the scale.
     for (index, (&raw_x, &raw_y)) in xs.iter().zip(ys.iter()).enumerate() {
+        if raw_x.is_finite() && raw_y.is_finite() {
+            hidden.considered_x += 1;
+            hidden.considered_y += 1;
+        }
         let (Some(left), Some(right), Some(top)) = (
             forward(x_scale, raw_x - half),
             forward(x_scale, raw_x + half),
@@ -541,6 +561,9 @@ fn histogram_geometry(
     // A histogram's values lie along X: the ones the abscissa scale refuses
     // are the hidden ones (not the bins, and not the counts on Y).
     for &value in values {
+        if value.is_finite() {
+            hidden.considered_x += 1;
+        }
         if refused(x_scale, value) {
             hidden.record(true, false);
         }

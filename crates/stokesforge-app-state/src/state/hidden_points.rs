@@ -94,6 +94,10 @@ fn sum(panels: &[HiddenPoints]) -> HiddenPoints {
             left: all.left + panel.left,
             top: all.top + panel.top,
             right: all.right + panel.right,
+            of_bottom: all.of_bottom + panel.of_bottom,
+            of_left: all.of_left + panel.of_left,
+            of_top: all.of_top + panel.of_top,
+            of_right: all.of_right + panel.of_right,
         })
 }
 

@@ -1098,8 +1098,8 @@ plot-axes-scale-logit = Logit
     .hint = ln(x / (1 - x)): data as fractions between 0 and 1, excluded
 plot-axes-hidden-points-note =
     { $count ->
-        [one] 1 point is outside this scale: hidden
-       *[other] { $count } points are outside this scale: hidden
+        [one] 1 of { $of } points is outside this scale: hidden
+       *[other] { $count } of { $of } points are outside this scale: hidden
     }
 plot-axes-scale-offset = Offset
     .hint = Added to x before taking 1/x: 273.15 turns °C into K
