@@ -2400,7 +2400,9 @@ fn a_symbol_exactly_at_the_range_end_is_drawn() {
 
 /// The line of a LineScatter still runs to the edge when the symbols
 /// beyond it are left out, and no point is counted as hidden (invariant 10).
-/// Witness: feeding the filtered symbol list to the line.
+/// Witness: keeping only the in-range `drawn_points` in data space
+/// (`pipeline::paint_series`, before the line): the line then stops short of
+/// the edge.
 #[test]
 fn a_line_scatter_keeps_its_line_to_the_edge_without_the_outside_symbols() {
     use stokesforge_plot::PlotType;
@@ -2438,20 +2440,17 @@ fn a_line_scatter_keeps_its_line_to_the_edge_without_the_outside_symbols() {
 fn whiskers_are_cut_at_the_edge_without_a_cap_there() {
     use stokesforge_plot::PlotType;
     let columns = [("X", vec![1.0]), ("Y", vec![12.0]), ("E", vec![4.0])];
-    let build = |y_error: bool| {
-        move |ids: &[NodeId]| {
-            let mut series = bare_series(ids[0], ids[1]);
-            series.y_error = Some(ids[2]);
-            series.plot_type = PlotType::ErrorBar;
-            let _ = y_error;
-            one_panel(series, |panel| {
-                fix_range(&mut panel.left, 0.0, 10.0);
-                fix_range(&mut panel.bottom, 0.0, 2.0);
-            })
-        }
+    let build = |ids: &[NodeId]| {
+        let mut series = bare_series(ids[0], ids[1]);
+        series.y_error = Some(ids[2]);
+        series.plot_type = PlotType::ErrorBar;
+        one_panel(series, |panel| {
+            fix_range(&mut panel.left, 0.0, 10.0);
+            fix_range(&mut panel.bottom, 0.0, 2.0);
+        })
     };
     // 8..16 crosses the top edge (10).
-    let out = painted(&columns, build(true));
+    let out = painted(&columns, build);
     let (top_left, _) = out.area();
     let strokes = out.series_strokes();
     assert!(!strokes.is_empty());
@@ -2472,7 +2471,7 @@ fn whiskers_are_cut_at_the_edge_without_a_cap_there() {
 
     // 14..16 is entirely outside.
     let columns = [("X", vec![1.0]), ("Y", vec![15.0]), ("E", vec![1.0])];
-    let out = painted(&columns, build(true));
+    let out = painted(&columns, build);
     assert!(out.series_strokes().is_empty(), "{:?}", out.strokes);
     assert!(out.drawn.panels[0].series_geometry[0].whiskers.is_empty());
 }

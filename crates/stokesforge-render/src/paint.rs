@@ -52,8 +52,7 @@
 //! the exact crossing point, a segment entirely outside the rectangle is
 //! omitted rather than flattened onto an edge, and a polyline that leaves and
 //! re-enters several times becomes several disjoint sub-polylines instead of
-//! a single one that would run along the edge.
-//! Without an explicit framing
+//! a single one that would run along the edge. Without an explicit framing
 //! that overflows the data (the common case), every segment stays entirely
 //! inside the rectangle and this clipping is a visual no-op. Pure unit tests
 //! in `crate::clip` (crossing segment, entirely outside, entirely inside,
