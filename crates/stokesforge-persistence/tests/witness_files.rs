@@ -181,9 +181,13 @@ fn witness_project() -> (Project, ViewTables) {
         .expect("metadata set");
 
     // Graphs: the non-trivial spec, and a graph with each series type.
-    project
-        .add_graph(root, Some("Fig1"), non_trivial_spec(x, y1, y2))
-        .expect("graph");
+    // #657: Fig1's top axis shows a unit derived from the bottom one, so the
+    // witness pins the additive key (the themes below keep their own copy).
+    let mut fig1 = non_trivial_spec(x, y1, y2);
+    for panel in fig1.panels.iter_mut() {
+        panel.top.derived = Some(stokesforge_plot::AxisDerivation::NmToWavenumber);
+    }
+    project.add_graph(root, Some("Fig1"), fig1).expect("graph");
     let series = [
         PlotType::Scatter,
         PlotType::Line,
@@ -1170,6 +1174,8 @@ fn a_file_written_before_the_tick_label_factor_reads_back_with_a_factor_of_one()
     };
     for panel in spec.panels.iter_mut() {
         panel.bottom.tick_label_factor = 1.0;
+        // The derived unit of #657 came after the factor.
+        panel.top.derived = None;
     }
     project.set_plot_spec(graph, spec).expect("spec set");
     let dir = tempfile::tempdir().expect("temporary directory");
@@ -1178,6 +1184,58 @@ fn a_file_written_before_the_tick_label_factor_reads_back_with_a_factor_of_one()
     assert!(
         std::fs::read(&without).expect("bytes") == std::fs::read(&path).expect("frozen bytes"),
         "a project without the factor no longer writes the frozen bytes"
+    );
+}
+
+/// The V1 witness as it was before the derived top axis unit (#657): the key
+/// is absent, it reads back clean with no derived unit, and the current
+/// witness carries one. The key is additive: the current project without it
+/// writes the frozen bytes.
+#[test]
+fn a_file_written_before_the_derived_unit_reads_back_without_one() {
+    let path = witnesses_dir()
+        .join("v1-before-derived-unit")
+        .join("project.stf");
+    let (read_back, _, report) = load_with_report(&path).expect("the old witness reads back");
+    assert!(report.is_clean(), "{report:?}");
+    let units = |project: &Project| -> Vec<Option<stokesforge_plot::AxisDerivation>> {
+        project
+            .tree()
+            .iter()
+            .filter_map(|(_, node)| match node.kind() {
+                stokesforge_core::NodeKind::Graph { spec, .. } => {
+                    Some(spec.panels.iter().map(|panel| panel.top.derived))
+                }
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    };
+    assert!(units(&read_back).iter().all(Option::is_none));
+    let (current, _, report) = load_with_report(&v1_file()).expect("current witness");
+    assert!(report.is_clean(), "{report:?}");
+    assert!(units(&current).contains(&Some(stokesforge_plot::AxisDerivation::NmToWavenumber)));
+    let (mut project, project_views) = witness_project();
+    let root = project.root();
+    let graph = project
+        .tree()
+        .child_by_name(root, "Fig1")
+        .expect("read")
+        .expect("Fig1");
+    let mut spec = match project.tree().node(graph).expect("node").kind() {
+        stokesforge_core::NodeKind::Graph { spec, .. } => spec.clone(),
+        other => panic!("expected a graph, got {other:?}"),
+    };
+    for panel in spec.panels.iter_mut() {
+        panel.top.derived = None;
+    }
+    project.set_plot_spec(graph, spec).expect("spec set");
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let without = dir.path().join("without.stf");
+    save_with_geometries(&project, &project_views, &without).expect("save");
+    assert!(
+        std::fs::read(&without).expect("bytes") == std::fs::read(&path).expect("frozen bytes"),
+        "a project without the derived unit no longer writes the frozen bytes"
     );
 }
 

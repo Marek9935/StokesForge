@@ -295,12 +295,24 @@ fn definitions_for(name: &str, bytes: &'static [u8], owned: Option<FontData>) ->
             .cloned()
             .unwrap_or_default(),
     );
+    // The text fonts have no arrow: Hack, bundled with epaint (monospace
+    // there), closes the chain so that "\u{2192}" (the Unit list of the top
+    // axis, older texts such as the calculation column use) is no longer a box
+    // (#657). Last, so that no glyph already drawn changes font.
+    if definitions.font_data.contains_key(ARROW_FALLBACK)
+        && !proportional.iter().any(|n| n == ARROW_FALLBACK)
+    {
+        proportional.push(ARROW_FALLBACK.to_owned());
+    }
     definitions
         .families
         .insert(FontFamily::Proportional, proportional);
 
     definitions
 }
+
+/// The epaint font that ends the proportional chain, for the arrow.
+const ARROW_FALLBACK: &str = "Hack";
 
 /// Looks up a system font by its exact name, and returns its raw bytes (with
 /// the face index inside the file) if it exists.
@@ -532,6 +544,33 @@ mod tests {
                     .map(String::as_str),
                 Some(set.sans_family_name())
             );
+        }
+    }
+
+    /// #657: the proportional chain of every embedded set covers the arrow of
+    /// the Unit list and the superscripts of the derived units. Witness: drop
+    /// the `ARROW_FALLBACK` push (the arrow has no glyph in the Noto chain).
+    #[test]
+    fn the_proportional_chain_covers_the_arrow_and_the_superscripts() {
+        use skrifa::MetadataProvider;
+        let wanted: Vec<char> = "\u{2192}\u{207B}\u{B9}\u{2074}\u{2077}\u{D7}\u{B2}\u{B3}\u{2070}\u{2075}\u{2076}\u{2078}\u{2079}"
+            .chars()
+            .collect();
+        for set in FontSet::ALL {
+            let resolved = resolve(&FontChoice::Embedded(set));
+            let chain = &resolved.definitions.families[&FontFamily::Proportional];
+            for &c in &wanted {
+                let covered = chain.iter().any(|name| {
+                    let data = &resolved.definitions.font_data[name];
+                    skrifa::FontRef::new(&data.font)
+                        .is_ok_and(|font| font.charmap().map(c).is_some())
+                });
+                assert!(
+                    covered,
+                    "{set:?}: U+{:04X} has no glyph in the chain",
+                    c as u32
+                );
+            }
         }
     }
 

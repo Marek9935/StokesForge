@@ -885,6 +885,36 @@ secondary axis line only inside a label area that exists, so the drawn mirror
 with no band takes a one-unit area paid back by the margin (`top_hair` /
 `right_hair` in `draw_panel`'s builder): the plot area does not move and the
 line stays (`mirrors.rs::a_bare_stroke_keeps_the_line_without_tick_marks_or_numbers`). Test: `stokesforge-render-svg/tests/mirrors.rs`.
+**Derived top axis (#657).** The top mirror of an ordinary layer can show a unit
+computed point for point from the bottom axis (`AxisSpec::derived`, an
+`AxisDerivation` preset: nm to cm⁻¹ and eV, cm⁻¹ to nm and eV, eV to nm; pure
+`forward` / `inverse` in `stokesforge-plot`), read through
+`PanelSpec::derived_top` (only while the top is a mirror, over a Linear or Log10
+bottom, never on an overlaid layer). Its ticks are **not** the bottom's:
+`scale::DerivedTicks` treats the derived unit as an axis of its own (Linear for
+`k * x`, Reciprocal for `k / x` over a linear bottom, Log over a log bottom),
+takes the major and minor ticks, the round values and the collision filter of
+that scale, writes the numbers through `TickFormat` (one formatter, so a
+notation rule of `TickFormat` reaches them) and gives their **positions in the
+bottom's transformed space**, imposed on the secondary X range by
+`TickedRange::with_points`. `derived_tick_count` counts them on their own text.
+A bottom range that holds 0 under `k / x` ticks both branches by hand
+(`crossing_ticks`: negative on the left, nothing at 0 nor in a fiftieth of the
+span around it). The top follows zoom and pan (it reads the range drawn), flips
+with an inverted bottom, never applies the bottom's *Multiply labels by*, leaves
+the minor ticks unlabelled. `edge_reserves` measures the top numbers too, the
+title is `top.label` (empty by default), written by the pipeline at the outer
+edge of the top band and listed as a `TextTarget::AxisTitle` of the top side
+(pickable, draggable). An overlay with its own top hides the derivation
+(`cell_sides::switch_off_mirrors_under_overlays` clears it, Undo restores it).
+Under a closed frame the derived top keeps its numbers, major and minor ticks:
+`PanelSpec::give_top_axis_its_numbers`, the twin of `give_right_axis_its_numbers`,
+is called by `set_frame_closed`, by a theme's Axes part, by the Unit list and by
+`pyst.set_graph(x_top_unit=)`; a closed top without a unit stays the plain line.
+Over a short range the round candidates (1, 2, 5, 3...) may leave fewer than four
+majors (1.55 to 3.10 eV holds only 2 and 3): the ticks then take the nice values
+of the unit (`DERIVED_MIN_MAJORS`).
+Tests: `scale.rs`, `render-svg/tests/derived_top.rs`, `agreement.rs`.
 The Light and Dark themes (#649) are a closed frame whose mirrors have no
 tick marks either (`ticks` and `minor_ticks` false): plain lines. A series
 attached to the right axis makes that axis real: `PanelSpec::set_series_axis`

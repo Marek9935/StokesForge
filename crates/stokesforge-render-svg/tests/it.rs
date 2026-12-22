@@ -8,6 +8,7 @@
 mod clip_outside;
 mod color_bar;
 mod colors;
+mod derived_top;
 mod edge_labels;
 mod emf;
 mod export;

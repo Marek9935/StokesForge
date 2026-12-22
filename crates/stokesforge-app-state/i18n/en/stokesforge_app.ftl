@@ -1140,12 +1140,27 @@ plot-axes-label-every = Label every
     .hint = Write only one tick label out of this many, starting with the first. 1 writes them all
 plot-axes-label-factor = Multiply labels by
     .hint = Writes each tick label times this number, e.g. 100 shows 0.5 as 50. The data and the range stay as they are. Used on Linear, Reciprocal, Offset Reciprocal, Probability and Logit axes
+plot-axes-top-unit = Unit
+    .hint = Writes the top numbers in a unit computed from the bottom axis, point for point: 500 nm sits under 20000 cm⁻¹. The top ticks fall on round values of that unit, so they are not evenly spaced. Direction follows the bottom axis; the top axis carries no curves
+plot-axes-top-unit-same = Same as bottom
+plot-axes-top-unit-nm-to-wavenumber = nm → cm⁻¹
+    .hint = Wavenumber = 10⁷ / wavelength (nm at the bottom, cm⁻¹ at the top)
+plot-axes-top-unit-nm-to-ev = nm → eV
+    .hint = Energy = 1239.84 / wavelength (nm at the bottom, eV at the top)
+plot-axes-top-unit-wavenumber-to-nm = cm⁻¹ → nm
+    .hint = Wavelength = 10⁷ / wavenumber (cm⁻¹ at the bottom, nm at the top)
+plot-axes-top-unit-wavenumber-to-ev = cm⁻¹ → eV
+    .hint = Energy = wavenumber × 1.23984 × 10⁻⁴ (cm⁻¹ at the bottom, eV at the top)
+plot-axes-top-unit-ev-to-nm = eV → nm
+    .hint = Wavelength = 1239.84 / energy (eV at the bottom, nm at the top)
+plot-axes-top-title = Top axis title
+    .hint = Written above the top numbers. Empty by default: write the quantity and unit yourself, e.g. Wavenumber / cm⁻¹
 plot-axes-tick-direction = Tick direction
 plot-axes-tick-out = Outward
 plot-axes-tick-in = Inward
 plot-axes-tick-both = Both sides
 plot-axes-show-mirror = Show mirror axis
-plot-axes-mirror-note = Repeats the scale of the opposite axis (bottom or left), with no title
+plot-axes-mirror-note = Repeats the scale of the opposite axis (bottom or left). It has a title only on the top axis, with a unit chosen in Advanced
 plot-axes-color = Axis color
 plot-axes-color-note = Axis line, ticks and tick labels. Gridlines use it, faded
 
@@ -2436,6 +2451,8 @@ disabled-legend-frame-off = Show the frame first
 disabled-minor-ticks-off = Show the minor ticks first
 disabled-tick-labels-off = Show the tick labels first
 disabled-label-factor-scale = The labels of this scale are powers or probits
+disabled-top-title-no-unit = Choose a unit first: the title is written only with a unit
+disabled-top-unit-scale = Needs a Linear or Log10 bottom axis
 disabled-analysis-issues = Fix the problem shown in the form first
 
 ## Help › Keyboard Shortcuts (#231, S-K5). The lists are generated from the key

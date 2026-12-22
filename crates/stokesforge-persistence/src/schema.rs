@@ -1368,6 +1368,11 @@ pub(crate) struct AxisSpecRecord {
     /// whatever the scale, so a factor left by switching scale comes back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) tick_label_factor: Option<f64>,
+    /// The unit of the top axis derived from the bottom one (#657). Additive,
+    /// written only when set; a name this version does not know reads as
+    /// `Other`, which means a plain mirror (invariant 10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) derived: Option<AxisDerivationRecord>,
     pub(crate) auto_range: bool,
     pub(crate) range_min: Option<f64>,
     pub(crate) range_max: Option<f64>,
@@ -1456,6 +1461,7 @@ impl Default for AxisSpecRecord {
             scale_kind: None,
             scale_offset: None,
             tick_label_factor: None,
+            derived: None,
             auto_range: true,
             range_min: None,
             range_max: None,
@@ -1518,6 +1524,19 @@ pub(crate) enum AxisScaleKindRecord {
     Probability,
     Probit,
     Logit,
+    #[serde(other)]
+    Other,
+}
+
+/// [`stokesforge_plot::AxisDerivation`] (#657). A name a later version added
+/// reads as `Other` (graceful degradation, invariant 10): a plain mirror.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum AxisDerivationRecord {
+    NmToWavenumber,
+    NmToEv,
+    WavenumberToNm,
+    WavenumberToEv,
+    EvToNm,
     #[serde(other)]
     Other,
 }
@@ -2249,6 +2268,32 @@ mod tests {
                 "{damaged}"
             );
         }
+    }
+
+    /// #657: the derived unit round-trips, the default writes no key, a name
+    /// from a later version reads as a plain mirror. Witness:
+    /// `skip_serializing_if` dropped, or the `Other` arm removed.
+    #[test]
+    fn a_derived_unit_round_trips_and_the_default_writes_no_key() {
+        let plain =
+            rmp_serde::to_vec_named(&AxisSpecRecord::from(&stokesforge_plot::AxisSpec::default()))
+                .unwrap();
+        assert!(!String::from_utf8_lossy(&plain).contains("derived"));
+        for derivation in stokesforge_plot::AxisDerivation::ALL {
+            let spec = stokesforge_plot::AxisSpec {
+                derived: Some(derivation),
+                ..stokesforge_plot::AxisSpec::default()
+            };
+            let bytes = rmp_serde::to_vec_named(&AxisSpecRecord::from(&spec)).unwrap();
+            assert!(String::from_utf8_lossy(&bytes).contains("derived"));
+            let back: AxisSpecRecord = rmp_serde::from_slice(&bytes).unwrap();
+            assert_eq!(
+                stokesforge_plot::AxisSpec::from(back).derived,
+                Some(derivation)
+            );
+        }
+        let old: AxisSpecRecord = rmp_serde::from_slice(&plain).unwrap();
+        assert_eq!(stokesforge_plot::AxisSpec::from(old).derived, None);
     }
 
     /// A file written before the addition of the text colors (graph

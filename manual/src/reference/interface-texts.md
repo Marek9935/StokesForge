@@ -222,6 +222,7 @@ Texts that contain a variable (a name, a number) are not listed. A trailing "…
 | Title from the file | Titre du fichier |
 | Tools | Outils |
 | Top | Haut |
+| Top axis title | Titre de l'axe du haut |
 | Top Mirror Axis | Axe miroir du haut |
 | Top X (Linked Y) | X en haut (Y lié) |
 | Top X, Right Y | X en haut, Y à droite |

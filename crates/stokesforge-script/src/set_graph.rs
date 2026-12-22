@@ -61,6 +61,10 @@ pub(crate) const SET_GRAPH_OPTIONS: &[&str] = &[
     // values stay as they are).
     "x_tick_label_factor",
     "y_tick_label_factor",
+    // The top axis of an ordinary layer in a unit derived from the bottom
+    // one (#657): the preset, and its title.
+    "x_top_unit",
+    "x_top_title",
     "x_visible",
     "y_visible",
     // The targeted panel's legend.
@@ -187,6 +191,10 @@ pub(crate) struct Changes {
     pub(crate) panel_title: Option<String>,
     pub(crate) x: AxisChange,
     pub(crate) y: AxisChange,
+    /// The unit of the top axis (`x_top_unit`): `Some(None)` = same as the
+    /// bottom axis (#657).
+    pub(crate) top_unit: Option<Option<stokesforge_plot::AxisDerivation>>,
+    pub(crate) top_title: Option<String>,
     pub(crate) legend_visible: Option<bool>,
     pub(crate) legend_position: Option<LegendPosition>,
     pub(crate) legend_text_from: Option<stokesforge_plot::LegendTextFrom>,
@@ -356,6 +364,15 @@ impl Changes {
         if let Some(percent) = self.text_scale {
             spec.text_scale = percent.map(|percent| percent / 100.0);
         }
+        // The top of the cell is taken by an overlay axis: a mirror, and so a
+        // derived unit, never shares a side with it (#396, #657).
+        let top_taken = spec.panels.get(layer).is_some_and(|own| {
+            spec.panels.iter().any(|other| {
+                (other.row, other.column) == (own.row, own.column)
+                    && other.overlay.is_some_and(|o| o.x_top)
+                    && other.bottom.visible
+            })
+        });
         let panel = spec
             .panels
             .get_mut(layer)
@@ -365,6 +382,33 @@ impl Changes {
         }
         self.x.apply("x", &mut panel.bottom)?;
         self.y.apply("y", panel.axis_mut(side.side()))?;
+        if let Some(unit) = self.top_unit {
+            if unit.is_some() {
+                if panel.overlay.is_some() {
+                    return Err(HostError::InvalidValue(
+                        "x_top_unit needs an ordinary layer: an overlaid layer has its own top axis"
+                            .to_owned(),
+                    ));
+                }
+                if top_taken {
+                    return Err(HostError::InvalidValue(
+                        "x_top_unit is refused: an overlaid layer of this cell holds the top side"
+                            .to_owned(),
+                    ));
+                }
+                if !panel.bottom.scale.allows_derived_top() {
+                    return Err(HostError::InvalidValue(
+                        "x_top_unit needs a linear or log bottom axis (x_scale)".to_owned(),
+                    ));
+                }
+                // A unit shows on the top mirror: asking for one turns it on.
+                panel.top.mirror = true;
+            }
+            panel.set_top_unit(unit);
+        }
+        if let Some(title) = &self.top_title {
+            panel.top.label.clone_from(title);
+        }
         if let Some(visible) = self.legend_visible {
             panel.legend.visible = visible;
         }
@@ -525,4 +569,52 @@ pub(crate) fn set_graph_native(
 /// The spec as drawn (#501): variables bound, for measuring only. Never stored.
 fn bound<'a>(tree: &stokesforge_core::Tree, spec: &'a PlotSpec) -> std::borrow::Cow<'a, PlotSpec> {
     stokesforge_render_svg::bind_spec(tree, spec, &stokesforge_render_svg::FigureTexts::default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stokesforge_plot::{AxisDerivation, OverlaySpec, PanelSpec, Panels};
+
+    fn unit_change() -> Changes {
+        Changes {
+            top_unit: Some(Some(AxisDerivation::NmToWavenumber)),
+            ..Changes::default()
+        }
+    }
+
+    /// #657: a unit is refused on an overlaid layer (it has its own top axis),
+    /// with nothing written. Witness: the overlay check removed.
+    #[test]
+    fn a_derived_unit_is_refused_on_an_overlaid_layer() {
+        let base = PanelSpec::at(0, 0);
+        let overlay = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
+        let mut spec = PlotSpec::empty("T").with_panels(Panels::new(vec![base, overlay]));
+        let tree = stokesforge_core::Project::new("P").unwrap();
+        let outcome = unit_change().apply(tree.tree(), &mut spec, 1, (0, 0), SeriesAxis::Left);
+        assert!(matches!(outcome, Err(HostError::InvalidValue(_))));
+        assert_eq!(spec.panels[1].top.derived, None);
+    }
+
+    /// #657: `x_top_unit` goes through the panel's one rule: from no unit to a
+    /// unit the top's tick labels come on, nothing else of the axis changes on
+    /// an open frame. Witness: `panel.top.derived = unit` written directly.
+    #[test]
+    fn a_unit_turns_the_top_labels_on_and_nothing_else() {
+        let mut panel = PanelSpec::at(0, 0);
+        panel.top.mirror = true;
+        panel.top.tick_labels = false;
+        panel.top.minor_ticks = true;
+        panel.top.minor_tick_count = Some(4);
+        let mut spec = PlotSpec::empty("T").with_panels(Panels::new(vec![panel]));
+        let tree = stokesforge_core::Project::new("P").unwrap();
+        unit_change()
+            .apply(tree.tree(), &mut spec, 0, (0, 0), SeriesAxis::Left)
+            .expect("applied");
+        let top = &spec.panels[0].top;
+        assert!(top.tick_labels);
+        assert_eq!(top.derived, Some(AxisDerivation::NmToWavenumber));
+        assert!(top.minor_ticks);
+        assert_eq!(top.minor_tick_count, Some(4));
+    }
 }

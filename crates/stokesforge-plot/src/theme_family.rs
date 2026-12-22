@@ -739,6 +739,14 @@ fn apply_axis(target: &mut AxisSpec, theme: &AxisSpec, families: ThemeFamilies, 
         target.tick_width = theme.tick_width;
         target.tick_label_size = theme.tick_label_size;
         target.grid = theme.grid;
+        // The unit derived from the bottom axis (#657, form 657-1 card R6) is
+        // part of the axes: carried with them when the theme has one, kept on
+        // the graph otherwise (a theme without a unit, such as a closed one,
+        // leaves it; a closed frame keeps the numbers of a derived top, form
+        // 657-2 card R5b: `PanelSpec::give_top_axis_its_numbers`).
+        if theme.derived.is_some() {
+            target.derived = theme.derived;
+        }
     }
     if families.contains(ThemeFamily::AxisRanges) {
         target.auto_range = theme.auto_range;
@@ -840,6 +848,8 @@ fn apply_panel(
     if families.contains(ThemeFamily::Axes) {
         // A closed theme's mirror must not strip a real right axis (#649).
         target.give_right_axis_its_numbers();
+        // ... nor the numbers of a top axis in a derived unit (#657).
+        target.give_top_axis_its_numbers();
     }
     // The legend text colour is a colour of the Legend family; under the
     // Colours part it travels with the colours even when the legend look is
@@ -1285,6 +1295,7 @@ fn every_field_has_a_family(
         tick_label_size: _,   // Axes (#545: a tick property, like its colour)
         reference_lines: _,   // never: data values (#665), like the range
         tick_label_factor: _, // never: the display unit of the data (#676 card F6)
+        derived: _,           // Axes (#657 card R6: the unit of the top axis, with its mirror)
     } = axis;
     let SeriesSpec {
         y: _,              // never: data
@@ -1477,6 +1488,105 @@ mod tests {
         let plain = theme_of(&styled());
         target.apply_theme_families(&plain, ThemeFamilies::only(ThemeFamily::Axes));
         assert_eq!(panel(&target, 0).left.tick_label_size, None);
+    }
+
+    /// #657 card R6: the unit of the top axis derived from the bottom one
+    /// belongs to the Axes family: that family copies it (and a theme without
+    /// one clears the target's), no other family does. Witness: the field
+    /// left out of `apply_axis`, or copied by the Title fonts family.
+    #[test]
+    fn the_axes_family_carries_the_derived_top_unit() {
+        let mut source = styled();
+        source.panels.get_mut(0).unwrap().top.derived = Some(crate::AxisDerivation::NmToEv);
+        let theme = theme_of(&source);
+        let mut target = graph(&[&["#aaaaaa"]]);
+        target.apply_theme_families(&theme, ThemeFamilies::only(ThemeFamily::TitleFonts));
+        assert_eq!(panel(&target, 0).top.derived, None);
+        target.apply_theme_families(&theme, ThemeFamilies::only(ThemeFamily::Axes));
+        assert_eq!(
+            panel(&target, 0).top.derived,
+            Some(crate::AxisDerivation::NmToEv)
+        );
+        // Kept on the graph when Axes is not ticked.
+        let plain = theme_of(&styled());
+        target.apply_theme_families(&plain, ThemeFamilies::only(ThemeFamily::Curves));
+        assert_eq!(
+            panel(&target, 0).top.derived,
+            Some(crate::AxisDerivation::NmToEv)
+        );
+        // A theme without a unit leaves the graph's one, Axes ticked or not.
+        target.apply_theme_families(&plain, ThemeFamilies::only(ThemeFamily::Axes));
+        assert_eq!(
+            panel(&target, 0).top.derived,
+            Some(crate::AxisDerivation::NmToEv)
+        );
+    }
+
+    /// #657: on an open frame the top axis keeps what the user set (minor
+    /// ticks and count, labels off) when a theme with Axes is applied: the
+    /// numbers are given back to a derived top only under a closed frame.
+    /// Witness: drop the `frame_closed()` guard of `give_top_axis_its_numbers`.
+    #[test]
+    fn an_open_frame_keeps_its_top_settings_under_a_theme_with_axes() {
+        let mut target = graph(&[&["#aaaaaa"]]);
+        {
+            let top = &mut target.panels.get_mut(0).unwrap().top;
+            top.mirror = true;
+            top.derived = Some(crate::AxisDerivation::NmToEv);
+            top.tick_labels = false;
+            top.minor_ticks = true;
+            top.minor_tick_count = Some(3);
+        }
+        // A theme whose top is the same plain mirror, on an open frame.
+        let mut source = styled();
+        {
+            let top = &mut source.panels.get_mut(0).unwrap().top;
+            top.mirror = true;
+            top.tick_labels = false;
+            top.minor_ticks = true;
+            top.minor_tick_count = Some(3);
+        }
+        let theme = theme_of(&source);
+        target.apply_theme_families(&theme, ThemeFamilies::only(ThemeFamily::Axes));
+        let top = &panel(&target, 0).top;
+        assert!(!panel(&target, 0).frame_closed());
+        assert!(!top.tick_labels);
+        assert!(top.minor_ticks);
+        assert_eq!(top.minor_tick_count, Some(3));
+    }
+
+    /// #657: the one rule of the unit choice (`PanelSpec::set_top_unit`, used
+    /// by the Unit list and `pyst x_top_unit`): from "Same as bottom" to a unit
+    /// the top's tick labels come on and nothing else changes; from one unit
+    /// to another nothing changes. Witness: drop the label line, or make it
+    /// fire on every change.
+    #[test]
+    fn choosing_a_top_unit_turns_the_labels_on_and_nothing_else() {
+        let mut spec = graph(&[&["#aaaaaa"]]);
+        let panel = spec.panels.get_mut(0).unwrap();
+        panel.top.mirror = true;
+        panel.top.tick_labels = false;
+        panel.top.ticks = false;
+        panel.top.minor_ticks = true;
+        panel.top.minor_tick_count = Some(2);
+        let before = panel.top.clone();
+        panel.set_top_unit(Some(crate::AxisDerivation::NmToEv));
+        assert!(panel.top.tick_labels);
+        let mut expected = before.clone();
+        expected.tick_labels = true;
+        expected.derived = Some(crate::AxisDerivation::NmToEv);
+        assert_eq!(panel.top, expected);
+        panel.top.tick_labels = false;
+        panel.set_top_unit(Some(crate::AxisDerivation::NmToWavenumber));
+        assert!(!panel.top.tick_labels, "unit to unit changes nothing else");
+        assert_eq!(
+            panel.top.derived,
+            Some(crate::AxisDerivation::NmToWavenumber)
+        );
+        // Back to "Same as bottom" and again: the labels come on again.
+        panel.set_top_unit(None);
+        panel.set_top_unit(Some(crate::AxisDerivation::NmToEv));
+        assert!(panel.top.tick_labels);
     }
 
     /// #665: reference lines are data values, like the range: no family of a

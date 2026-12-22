@@ -346,9 +346,50 @@ impl PanelSpec {
         }
     }
 
+    /// A top axis that shows a unit derived from the bottom one carries its
+    /// own numbers (#657, form 657-2 card R5b): a closed frame that would
+    /// strip them gives its numbers and tick marks back, as for a right axis
+    /// that carries a curve ([`Self::give_right_axis_its_numbers`]). The line
+    /// still closes the frame. An open frame and a top axis without a unit are
+    /// left as they are.
+    pub fn give_top_axis_its_numbers(&mut self) {
+        if self.frame_closed() && self.derived_top().is_some() {
+            self.top.tick_labels = true;
+            self.top.ticks = true;
+            self.top.minor_ticks = self.bottom.minor_ticks;
+            self.top.minor_tick_count = self.bottom.minor_tick_count;
+        }
+    }
+
+    /// Chooses the unit of the top axis (#657), the one rule of the Unit list
+    /// and of `pyst.set_graph(x_top_unit=)`: going from "Same as bottom" to a
+    /// unit turns the top's tick labels on, so the choice is visible (nothing
+    /// else); going from one unit to another changes nothing else. Under a
+    /// closed frame the top then gets its numbers and ticks
+    /// ([`Self::give_top_axis_its_numbers`]).
+    pub fn set_top_unit(&mut self, unit: Option<crate::AxisDerivation>) {
+        if self.top.derived.is_none() && unit.is_some() {
+            self.top.tick_labels = true;
+        }
+        self.top.derived = unit;
+        self.give_top_axis_its_numbers();
+    }
+
     /// The top axis is a mirror of the bottom one (#176).
     pub fn mirrors_top(&self) -> bool {
         self.overlay.is_none() && self.top.mirror
+    }
+
+    /// The unit the top axis shows, derived from the bottom one (#657): only
+    /// on a top that is a mirror of an ordinary layer, over a linear or
+    /// logarithmic bottom; `None` is a plain mirror. The one reading of the
+    /// field for rendering and for the Axes page.
+    pub fn derived_top(&self) -> Option<crate::AxisDerivation> {
+        if self.mirrors_top() && self.bottom.scale.allows_derived_top() {
+            self.top.derived
+        } else {
+            None
+        }
     }
 
     /// The right axis is a mirror of the left one (#176): only
@@ -389,6 +430,9 @@ impl PanelSpec {
         set(&mut self.top, &bottom);
         if with_right {
             set(&mut self.right, &left);
+        }
+        if closed {
+            self.give_top_axis_its_numbers();
         }
     }
 
