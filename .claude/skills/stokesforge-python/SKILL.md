@@ -3,7 +3,7 @@ name: stokesforge-python
 description: Work on the StokesForge script runner (stokesforge-script, python/pyst) — pyst surface, script console, numpy, the host/runner channel, the test interpreter. Use for a pyst script, an API exposed to scripts, the console, or a Python test (« mon script plante » / my script crashes).
 ---
 
-**No Python in the application process (#639).** The console, script files and `stokesforge-cli run` run in a **separate Python process** (the script runner), prepared by StokesForge's uv. `stokesforge-script` is the host side (engine thread, the Rust logic of every `pyst` operation, `wire.rs`) plus the Python half in `python/pyst/` (`pyst` is a pure-Python client of the framed protocol 1). There is no `python` feature: everything compiles and tests under plain `cargo build/test --workspace`, but a Python test needs the **test interpreter** (below) and prints `SKIPPED` without it (`STOKESFORGE_REQUIRE_PYTHON=1` makes that a failure).
+**Two halves (#639).** `stokesforge-script` is the host side (engine thread, the Rust logic of every `pyst` operation, `wire.rs`); `python/pyst/` is a pure-Python client of the framed protocol 1, running in the separate script-runner process (invariant 9, `CLAUDE.md`). A Python test needs the test interpreter (step 9).
 
 ## Read first
 

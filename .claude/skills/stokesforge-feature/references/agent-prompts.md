@@ -64,8 +64,7 @@ Report: at most <8> lines: per fix, its commit and its test; anything not fixed 
 ## `perimetre` review (resumed)
 
 ```
-Review lot <k> of #<n> against your own scope: `git -C <path> diff <base>...HEAD` (<base>: the item's target).
-Check: files touched against Touch / Do not touch; each test present with its witness; each pitfall handled; no workaround (special case, cap, symptom masked) hiding a cause.
+Review lot <k> of #<n> against your own scope, as your section Review says: `git -C <path> diff <base>...HEAD` (<base>: the item's target).
 Answer: one remark per line, `file:line: problem, expected`, at most <15> lines; or exactly "no remark".
 ```
 

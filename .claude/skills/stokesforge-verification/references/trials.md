@@ -17,7 +17,7 @@ Entries are **guided routes** (their cap, 5 here, and their fields: `.claude/ski
 
 **Copyable text**: write in backticks or a fenced block ONLY what is pasted outside the app (commands, file paths, scripts, URLs). Menu paths and gestures inside the app (`Graph ▸ Apply Theme…`, tabs, windows) are plain text with ▸.
 
-A retour round (a returned entry): the orchestrator rewrites the return cleanly for the resumed implementer, and the resumed tester replays only the routes the fix touched when a gesture or a drawing changed (`.claude/skills/stokesforge-feature/references/agent-prompts.md` § Steps, step 5); it runs the touched crate's tests and the workspace clippy only, no screenshots. A small fix with the user at the screen is a live touch-up, made by the orchestrator itself (`.claude/skills/stokesforge-feature/SKILL.md` § 4. Test, look, document; #515). A retour **after** the merge becomes a GitLab issue through `stokesforge-bug-report`; then settle the entry with `--note "#N"` (#496).
+A retour round (a returned entry) follows `.claude/skills/stokesforge-feature/references/agent-prompts.md` § Steps, step 5, with the retour-round checks of `stokesforge-verification` step 2 and no screenshots; with the user at the screen, a small fix is a live touch-up (`.claude/skills/stokesforge-feature/SKILL.md` § 4. Test, look, document; #515). A retour **after** the merge becomes a GitLab issue through `stokesforge-bug-report`; then settle the entry with `--note "#N"` (#496); `aidevdesk check` lists what is inconsistent.
 
 ## Slowness seen at the trial (#474)
 
@@ -25,12 +25,10 @@ A retour round (a returned entry): the orchestrator rewrites the return cleanly 
 
 ## Pre-trial
 
-(#452, #678) Before `trial add`, only when a gesture or a drawing changes, a fresh pre-trial tester (Sonnet, effort low) works in the item's worktree on the invisible screen (`run-stokesforge`). The loop, the roles and the prompts live in [`stokesforge-feature/references/agent-prompts.md`](../../stokesforge-feature/references/agent-prompts.md) (steps 4 and 5); here, what the tester checks:
+(#452, #518, #678) Before `trial add`, only when a gesture or a drawing changes, a fresh tester (Sonnet, effort low) plays every route and the detailed checks in the item's worktree on the invisible screen (`run-stokesforge`) and **fixes nothing**, so the user tests only what works. The loop, the roles and the tester's brief (what it checks, what it leaves to the automatic tests, the checks kept where the screen can lag behind the state) live in [`stokesforge-feature/references/agent-prompts.md`](../../stokesforge-feature/references/agent-prompts.md) (steps 4 and 5, template Pre-trial tester).
 
-1. It plays **every route literally** (each step as written, in order) before `trial add`, then the detailed checks: each edge case of the start form, refusals and their messages, `STOKESFORGE_LANG=en-XA` when texts changed; for a drag or resize, the gesture and its reverse, with no modifier, then Shift, Ctrl, Alt. Its brief holds only what no automatic test sees: undo/redo, save/reopen and other routines are the Rust tests' job (#518), but a check where the screen can lag behind the state stays (a test passes while the display shows the result late).
-2. It **fixes nothing**: it returns a list of defects. The orchestrator sends them to the resumed implementer, then resumes the tester to re-check only what was fixed, until everything passes. Only then the orchestrator writes the entries: the user tests only what works.
-3. The detailed list and the captures live outside the worktree (the session's scratchpad): `aidevdesk test` and `aidevdesk git pause` refuse untracked files.
-4. The message to the user names what the driver cannot show: native Wayland, `rfd` file chooser, detached OS window, OS drag and drop, multi-screen, scale other than 1, real GPU look, and « is it what I wanted ».
+- Its list and captures stay in the session's scratchpad: `aidevdesk test` and `aidevdesk git pause` refuse untracked files.
+- The message to the user names what the driver cannot show: native Wayland, `rfd` file chooser, detached OS window, OS drag and drop, multi-screen, scale other than 1, real GPU look, and « is it what I wanted ».
 
 **Agent screenshots are the agent's own internal check** (#455): never shown to the user in an entry, as proof or as a comparison bank. The user always opens the app themselves.
 
