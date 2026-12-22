@@ -11,7 +11,9 @@
 //! empty project, like File > New. The decision is
 //! `stokesforge_app_state::startup::plan`. `STOKESFORGE_DEMO=1` keeps the demo
 //! in memory, without a path, at every launch (development, captures): the
-//! first Ctrl+S then opens the picker (#315).
+//! first Ctrl+S then opens the picker (#315). Closing asks to save unless that
+//! forced demo is open; `STOKESFORGE_SAVE_PROMPT=0` (never ask) or `=1` (always
+//! ask) overrides it (#682).
 //!
 //! The demo project lives in the [`demo`] module (code, not a file): `Book1`
 //! and `Graph1` for the example script, then workbooks of column types, a
@@ -98,11 +100,13 @@ fn main() -> anyhow::Result<()> {
     // Environments of extension files absent for 30 days (#641), in the
     // background.
     state.start_python_sweep();
-    // The forced demo is disposable: no question on close. An existing project
-    // passed as argument keeps the question.
-    state.set_quit_without_prompt(
-        demo_forced && matches!(startup.source, StartupSource::DemoMemory(_)),
-    );
+    // Whether closing asks to save: the rule and its `STOKESFORGE_SAVE_PROMPT`
+    // override are in `startup::quit_without_prompt` (#682).
+    state.set_quit_without_prompt(startup::quit_without_prompt(
+        std::env::var_os(startup::SAVE_PROMPT_VAR).as_deref(),
+        demo_forced,
+        &startup.source,
+    ));
     if startup.example_script {
         state.set_script_source(EXAMPLE_SCRIPT.to_string());
     }

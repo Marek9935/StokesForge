@@ -971,6 +971,70 @@ fn a_file_written_before_the_offset_scales_reads_back_unchanged() {
         .any(|(scale, _)| *scale == AxisScale::Probability));
 }
 
+/// The V1 witness as it was before the reference lines (#665): the key is
+/// absent from it, it reads back clean with empty lists, and saving what was
+/// read gives its bytes again. The current witness carries one line.
+#[test]
+fn a_file_written_before_the_reference_lines_reads_back_without_any() {
+    let path = witnesses_dir()
+        .join("v1-before-reference-lines")
+        .join("project.stf");
+    let (read_back, views, report) = load_with_report(&path).expect("the old witness reads back");
+    assert!(report.is_clean(), "{report:?}");
+    let lines = |project: &Project| -> Vec<f64> {
+        project
+            .tree()
+            .iter()
+            .filter_map(|(_, node)| match node.kind() {
+                stokesforge_core::NodeKind::Graph { spec, .. } => {
+                    Some(spec.panels.iter().flat_map(|panel| {
+                        [&panel.bottom, &panel.left, &panel.right, &panel.top]
+                            .into_iter()
+                            .flat_map(|axis| axis.reference_lines.iter().map(|line| line.value))
+                            .collect::<Vec<_>>()
+                    }))
+                }
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    };
+    assert!(lines(&read_back).is_empty());
+    let (current, _, report) = load_with_report(&v1_file()).expect("current witness");
+    assert!(report.is_clean(), "{report:?}");
+    assert_eq!(lines(&current), vec![100.0]);
+    // The key is additive: the current witness project without its line
+    // writes exactly the bytes of the frozen file, and what was read from the
+    // frozen file writes no line either.
+    let (mut project, project_views) = witness_project();
+    let root = project.root();
+    let graph = project
+        .tree()
+        .child_by_name(root, "Fig1")
+        .expect("read")
+        .expect("Fig1");
+    let mut spec = match project.tree().node(graph).expect("node").kind() {
+        stokesforge_core::NodeKind::Graph { spec, .. } => spec.clone(),
+        other => panic!("expected a graph, got {other:?}"),
+    };
+    for panel in spec.panels.iter_mut() {
+        panel.left.reference_lines.clear();
+    }
+    project.set_plot_spec(graph, spec).expect("spec set");
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let without = dir.path().join("without.stf");
+    save_with_geometries(&project, &project_views, &without).expect("save");
+    assert!(
+        std::fs::read(&without).expect("bytes") == std::fs::read(&path).expect("frozen bytes"),
+        "a project without reference lines no longer writes the frozen bytes"
+    );
+    let again = dir.path().join("again.stf");
+    save_with_geometries(&read_back, &views, &again).expect("re-save");
+    let (reloaded, _, report) = load_with_report(&again).expect("reload");
+    assert!(report.is_clean(), "{report:?}");
+    assert!(lines(&reloaded).is_empty());
+}
+
 #[test]
 #[ignore = "explicit gesture: regenerates the witness of the current format"]
 fn regenerate() {

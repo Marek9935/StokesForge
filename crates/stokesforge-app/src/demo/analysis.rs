@@ -534,6 +534,8 @@ fn decay(name: &'static str, seed: u64, components: &[(f64, f64)]) -> Dataset {
                 window: None,
                 background: ReconvBackground::Fitted,
                 rise_limit: None,
+                subtract_response_floor: false,
+                response_rise_limit: None,
             },
             residuals: true,
         },
@@ -557,6 +559,8 @@ fn deconvolution() -> Dataset {
     dataset.operation = Operation::DirectDeconvolution {
         method: DirectMethod::RichardsonLucy { iterations: 40 },
         shift: 0.0,
+        subtract_response_floor: false,
+        response_rise_limit: None,
     };
     // The decay of the object, `500·e^(−t/2)`, read back at t = 2 ns.
     dataset.expected = vec![Expected::Row(

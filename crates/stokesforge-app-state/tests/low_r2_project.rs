@@ -48,6 +48,8 @@ fn reconvolution() -> Operation {
             window: None,
             background: ReconvBackground::Fitted,
             rise_limit: None,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         },
         residuals: false,
     }

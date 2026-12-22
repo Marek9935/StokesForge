@@ -154,6 +154,11 @@ impl Quantity {
 /// A free value: abscissa, ordinate, axis bound, fit parameter.
 pub const FREE: Quantity = Quantity::real(0.1, 1.0, 8);
 
+/// The value of a reference line (#665): any number, whatever the scale. A
+/// value the scale cannot place stays in the list (greyed, not drawn), so the
+/// field never refuses it.
+pub const REFERENCE_LINE: Quantity = FREE;
+
 /// One symbol every n data rows (#547): 1 draws them all, no upper cap
 /// beyond the whole numbers the file can hold.
 pub const SYMBOL_EVERY: Quantity = Quantity::whole(1.0).between(1.0, u32::MAX as f64);

@@ -2332,6 +2332,8 @@ fn editing_a_response_in_another_workbook_recalculates_the_reconvolution() {
             window: None,
             background: ReconvBackground::Fitted,
             rise_limit: None,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         },
         residuals: false,
     };

@@ -270,6 +270,63 @@ fn set_graph_leaves_absent_keys_alone_and_targets_the_right_axis() {
     assert_eq!(after.panels[0].left, before.panels[0].left);
 }
 
+/// #665: `x_reference_lines` / `y_reference_lines` replace the list of the axis
+/// (Y follows `axis`), `[]` clears it, and the write is one undoable entry.
+/// Witness: `y_reference_lines` written on the left axis whatever `axis`.
+#[test]
+fn set_graph_sets_the_reference_lines_of_the_axis_asked_for() {
+    let python = python_or_skip!();
+    let b = bench(&python);
+    run(&b, GRAPH);
+    let values = |axis: &stokesforge_plot::AxisSpec| {
+        axis.reference_lines
+            .iter()
+            .map(|line| line.value)
+            .collect::<Vec<_>>()
+    };
+    run(
+        &b,
+        "pyst.set_graph(pyst.resolve('[G]'), axis='right', y_reference_lines=[0])",
+    );
+    let panel = &graph_spec(&b).panels[0];
+    assert_eq!(values(&panel.right), vec![0.0]);
+    assert!(panel.left.reference_lines.is_empty());
+    assert!(panel.bottom.reference_lines.is_empty());
+    run(
+        &b,
+        "pyst.set_graph(pyst.resolve('[G]'), x_reference_lines=[1.5, -2], y_reference_lines=[10])",
+    );
+    let panel = &graph_spec(&b).panels[0];
+    assert_eq!(values(&panel.bottom), vec![1.5, -2.0]);
+    assert_eq!(values(&panel.left), vec![10.0]);
+    assert_eq!(
+        values(&panel.right),
+        vec![0.0],
+        "the other side keeps its list"
+    );
+    // A list replaces; an empty one clears.
+    run(
+        &b,
+        "pyst.set_graph(pyst.resolve('[G]'), x_reference_lines=[3])",
+    );
+    assert_eq!(values(&graph_spec(&b).panels[0].bottom), vec![3.0]);
+    run(
+        &b,
+        "pyst.set_graph(pyst.resolve('[G]'), x_reference_lines=[], y_reference_lines=[])",
+    );
+    let panel = &graph_spec(&b).panels[0];
+    assert!(panel.bottom.reference_lines.is_empty() && panel.left.reference_lines.is_empty());
+    let after_clear = graph_spec(&b);
+    // One undoable entry per call.
+    run(
+        &b,
+        "g = pyst.resolve('[G]')\n\
+         pyst.set_graph(g, x_reference_lines=[7], y_reference_lines=[8])\n\
+         assert pyst.undo() is True\n",
+    );
+    assert_eq!(graph_spec(&b), after_clear);
+}
+
 /// #656: `ln`, `log2` and `log10` (the same scale as `log`) are accepted, in
 /// `set_graph`; a range outside the domain of the scale is refused.
 /// Witness: the domain check of `update_axis` left on `Log` alone.
@@ -430,6 +487,12 @@ fn set_graph_refuses_without_writing_anything() {
         "pyst.set_graph(g, x_scale_offset='hot')",
         "pyst.set_graph(g, x_scale='offset_reciprocal', x_scale_offset=300, x_from=-310, x_to=5)",
         "pyst.set_graph(g, x_from=1, x_to=5, x_auto_range=True)",
+        "pyst.set_graph(g, x_reference_lines=0)",
+        "pyst.set_graph(g, y_reference_lines='0')",
+        "pyst.set_graph(g, y_reference_lines=[0, 'a'])",
+        "pyst.set_graph(g, y_reference_lines=[True])",
+        "pyst.set_graph(g, x_reference_lines=[float('nan')])",
+        "pyst.set_graph(g, x_reference_lines=[float('inf')])",
         "pyst.set_graph(g, legend_visible='yes')",
         "pyst.set_graph(g, legend_position='middle')",
         "pyst.set_graph(g, background='red')",

@@ -669,6 +669,26 @@ fn changes_of(options: &[(&str, &Value)], unit: LengthUnit) -> Result<Changes, H
             "y_inverted" => changes.y.inverted = Some(boolean()?),
             "x_grid" => changes.x.grid = Some(boolean()?),
             "y_grid" => changes.y.grid = Some(boolean()?),
+            "x_reference_lines" | "y_reference_lines" => {
+                // A list of finite numbers: the data values, whatever the scale
+                // (a value it cannot place is kept and not drawn).
+                let items = value
+                    .as_array()
+                    .ok_or_else(|| invalid(format!("{key} must be a list of numbers")))?;
+                let lines = items
+                    .iter()
+                    .map(|item| {
+                        item.as_f64().filter(|v| v.is_finite()).ok_or_else(|| {
+                            invalid(format!("{key} must be a list of finite numbers"))
+                        })
+                    })
+                    .collect::<Result<Vec<f64>, _>>()?;
+                if key == "x_reference_lines" {
+                    changes.x.reference_lines = Some(lines);
+                } else {
+                    changes.y.reference_lines = Some(lines);
+                }
+            }
             "x_visible" => changes.x.visible = Some(boolean()?),
             "y_visible" => changes.y.visible = Some(boolean()?),
             "legend_visible" => changes.legend_visible = Some(boolean()?),

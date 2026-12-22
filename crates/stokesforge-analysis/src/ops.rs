@@ -85,6 +85,10 @@ pub enum Operation {
     DirectDeconvolution {
         method: DirectMethod,
         shift: f64,
+        /// Subtract the constant floor of the response first (#658).
+        subtract_response_floor: bool,
+        /// Hand limit of the response's rise, in its X (`None`: automatic).
+        response_rise_limit: Option<f64>,
     },
     /// Smoothing of a curve (#324).
     Smooth {
@@ -256,6 +260,9 @@ pub enum Warning {
     /// Reconvolution with the background read before the rise: no point of the
     /// signal lies before the rise, the background was set to 0 (#645).
     NoPointBeforeRise,
+    /// The response floor is to be subtracted but no point of the response lies
+    /// before its own rise (or it is flat): nothing was subtracted (#658).
+    NoResponsePointBeforeRise,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -461,6 +468,9 @@ fn deconv_warnings(w: deconv::DeconvWarnings) -> Vec<Warning> {
     }
     if w.no_point_before_rise {
         out.push(Warning::NoPointBeforeRise);
+    }
+    if w.no_response_point_before_rise {
+        out.push(Warning::NoResponsePointBeforeRise);
     }
     out
 }
@@ -676,6 +686,10 @@ impl Operation {
             }
             Operation::Peaks { range, .. } if range.is_some_and(|r| !is_posed(r)) => bad("range"),
             Operation::DirectDeconvolution { shift, .. } if !shift.is_finite() => bad("shift"),
+            Operation::DirectDeconvolution {
+                response_rise_limit: Some(l),
+                ..
+            } if !l.is_finite() => bad("response_rise_limit"),
             Operation::DirectDeconvolution { method, .. } => match method {
                 DirectMethod::RichardsonLucy { iterations }
                     if !(1..=MAX_ITERATIONS).contains(iterations) =>
@@ -699,6 +713,11 @@ impl Operation {
                 if spec.rise_limit.is_some_and(|l| !l.is_finite()) =>
             {
                 bad("rise_limit")
+            }
+            Operation::Reconvolution { spec, .. }
+                if spec.response_rise_limit.is_some_and(|l| !l.is_finite()) =>
+            {
+                bad("response_rise_limit")
             }
             Operation::Reconvolution { spec, .. } if spec.window.is_some_and(|w| !is_posed(w)) => {
                 bad("window")
@@ -814,6 +833,15 @@ pub fn run(
                         None,
                     );
                 }
+                if spec.subtract_response_floor {
+                    o.value("stat.response_floor", None, r.response_floor, None);
+                    o.value(
+                        "count.response_floor_points",
+                        None,
+                        r.response_floor_points as f64,
+                        None,
+                    );
+                }
                 o.value("stat.tau_amplitude", None, r.tau_amplitude_weighted, None);
                 o.value("stat.tau_intensity", None, r.tau_intensity_weighted, None);
                 o.stats(r.points, r.r_squared, r.reduced_chi2, r.dof);
@@ -866,14 +894,32 @@ pub fn run(
                 *range,
                 *residuals,
             )?,
-            Operation::DirectDeconvolution { method, shift } => {
+            Operation::DirectDeconvolution {
+                method,
+                shift,
+                subtract_response_floor,
+                response_rise_limit,
+            } => {
                 let irf = aux_series(aux).map_err(|_| AnalysisError::EmptyResponse)?;
-                let r = deconv::deconvolve(&a.series, &irf, *shift, *method)?;
+                let floor = deconv::ResponseFloor {
+                    subtract: *subtract_response_floor,
+                    rise_limit: *response_rise_limit,
+                };
+                let r = deconv::deconvolve_with_floor(&a.series, &irf, *shift, *method, floor)?;
                 let sorted = a.series.sorted();
                 let by_x = |x: f64| interpolate(&sorted.x, &r.values, x).unwrap_or(f64::NAN);
                 o.column("deconvolved", None, a.eval_all(by_x));
                 if let Some(k) = r.noise_ratio {
                     o.value("stat.noise_ratio", None, k, None);
+                }
+                if *subtract_response_floor {
+                    o.value("stat.response_floor", None, r.response_floor, None);
+                    o.value(
+                        "count.response_floor_points",
+                        None,
+                        r.response_floor_points as f64,
+                        None,
+                    );
                 }
                 o.warnings = deconv_warnings(r.warnings);
             }

@@ -23,11 +23,11 @@ use crate::schema::{
     FreePageRecord, GraphBaseRecord, GridSlackRecord, GroupGradientRecord, GroupNameRecord,
     KindRecord, LayerPlacementRecord, LegendPositionRecord, LegendSpecRecord, LineSpecRecord,
     LineStyleRecord, NodeRecord, NoteValueRecord, OverlaySpecRecord, PanelSpecRecord,
-    PlotSpecRecord, PlotTypeRecord, RemoteRefRecord, RoleRecord, SavedColorsRecord,
-    SavedGradientRecord, SeriesAxisRecord, SeriesSpecRecord, ShapeKindRecord, ShapeSpecRecord,
-    SymbolShapeRecord, SymbolSpecRecord, TextAlignRecord, TextAnchorRecord, TextFontRecord,
-    TickDirectionRecord, TypeRecord, ValuesRecord, WindowGeometryRecord, WindowModeRecord,
-    WindowViewRecord, MIXED_TAG_EMPTY, MIXED_TAG_NUMBER, MIXED_TAG_TEXT,
+    PlotSpecRecord, PlotTypeRecord, ReferenceLineRecord, RemoteRefRecord, RoleRecord,
+    SavedColorsRecord, SavedGradientRecord, SeriesAxisRecord, SeriesSpecRecord, ShapeKindRecord,
+    ShapeSpecRecord, SymbolShapeRecord, SymbolSpecRecord, TextAlignRecord, TextAnchorRecord,
+    TextFontRecord, TickDirectionRecord, TypeRecord, ValuesRecord, WindowGeometryRecord,
+    WindowModeRecord, WindowViewRecord, MIXED_TAG_EMPTY, MIXED_TAG_NUMBER, MIXED_TAG_TEXT,
 };
 
 /// Upper bound of a panel coordinate (`row`/`column`) read from a file
@@ -464,6 +464,13 @@ impl From<&AxisSpec> for AxisSpecRecord {
             tick_width: value.tick_width,
             tick_mark_color: value.tick_mark_color.clone(),
             tick_label_size: value.tick_label_size,
+            // A value that is not a number would not survive the JSON text.
+            reference_lines: value
+                .reference_lines
+                .iter()
+                .filter(|line| line.value.is_finite())
+                .map(|line| ReferenceLineRecord { value: line.value })
+                .collect(),
             tick_direction: match value.tick_direction {
                 TickDirection::Out => TickDirectionRecord::Out,
                 TickDirection::In => TickDirectionRecord::In,
@@ -517,6 +524,11 @@ impl From<AxisSpecRecord> for AxisSpec {
             tick_width: value.tick_width,
             tick_mark_color: value.tick_mark_color,
             tick_label_size: value.tick_label_size,
+            reference_lines: value
+                .reference_lines
+                .iter()
+                .map(|line| stokesforge_plot::ReferenceLine::new(line.value))
+                .collect(),
             tick_direction: match value.tick_direction {
                 TickDirectionRecord::Out => TickDirection::Out,
                 TickDirectionRecord::In => TickDirection::In,

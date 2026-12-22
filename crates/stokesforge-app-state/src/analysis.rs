@@ -446,6 +446,9 @@ impl Default for ReconvSetup {
                 // A new calculation (#645); a saved one keeps its own choice.
                 background: ReconvBackground::NEW_DEFAULT,
                 rise_limit: None,
+                // Ticked for a new calculation (#658); a saved one keeps its own.
+                subtract_response_floor: true,
+                response_rise_limit: None,
             },
             residuals: false,
             component_columns: false,
@@ -522,6 +525,11 @@ pub struct DirectSetup {
     /// Wiener noise-to-signal ratio; `None`: estimated.
     pub noise: Option<f64>,
     pub shift: f64,
+    /// Subtract the constant floor of the response first (#658): on for a
+    /// new calculation.
+    pub subtract_response_floor: bool,
+    /// Hand limit of the response's rise, in its X (`None`: automatic).
+    pub response_rise_limit: Option<f64>,
 }
 
 impl Default for DirectSetup {
@@ -531,6 +539,8 @@ impl Default for DirectSetup {
             iterations: 50,
             noise: None,
             shift: 0.0,
+            subtract_response_floor: true,
+            response_rise_limit: None,
         }
     }
 }
@@ -1108,6 +1118,8 @@ impl AnalysisForm {
                         DirectAlgorithm::Wiener => DirectMethod::Wiener { noise: d.noise },
                     },
                     shift: d.shift,
+                    subtract_response_floor: d.subtract_response_floor,
+                    response_rise_limit: d.response_rise_limit,
                 }
             }
         }
@@ -1849,8 +1861,15 @@ impl Setup {
                 self.reconv.spec = spec.clone();
                 self.reconv.residuals = *residuals;
             }
-            Operation::DirectDeconvolution { method, shift } => {
+            Operation::DirectDeconvolution {
+                method,
+                shift,
+                subtract_response_floor,
+                response_rise_limit,
+            } => {
                 self.direct.shift = *shift;
+                self.direct.subtract_response_floor = *subtract_response_floor;
+                self.direct.response_rise_limit = *response_rise_limit;
                 match method {
                     DirectMethod::RichardsonLucy { iterations } => {
                         self.direct.algorithm = DirectAlgorithm::RichardsonLucy;
@@ -2675,6 +2694,8 @@ pub fn value_label(key: &str, index: Option<usize>) -> String {
         "count.out_of_reference" => tr!("analysis-value-out-of-reference"),
         "count.window" => tr!("analysis-value-window"),
         "count.background_points" => tr!("analysis-value-background-points"),
+        "count.response_floor_points" => tr!("analysis-value-response-floor-points"),
+        "stat.response_floor" => tr!("analysis-value-response-floor"),
         "stat.points" => tr!("analysis-value-points"),
         "stat.r_squared" => tr!("analysis-value-r-squared"),
         "stat.reduced_chi2" => tr!("analysis-value-reduced-chi2"),

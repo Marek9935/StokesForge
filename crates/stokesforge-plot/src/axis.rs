@@ -241,6 +241,24 @@ pub enum TickDirection {
 pub const AXIS_TITLE_TEMPLATE: &str =
     "#if ln != \"\" [#ln] else [#sn]#if u != \"\" { \" / \" + u }";
 
+/// A straight line drawn across the plot area at a data value of one axis
+/// (#665: Origin's reference lines). A struct, not a bare number, so a colour,
+/// a width or a dash can be added later as additive fields.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ReferenceLine {
+    /// The data value on the axis the line belongs to (0 is what "Add line"
+    /// proposes). Never moves the framing; drawn only when the axis scale
+    /// accepts it and it lies inside the visible range.
+    pub value: f64,
+}
+
+impl ReferenceLine {
+    /// A line at a data value.
+    pub fn new(value: f64) -> Self {
+        Self { value }
+    }
+}
+
 /// An axis: title, scale, limits.
 ///
 /// [`AxisSpec::auto_range`] takes precedence over `range_min`/`range_max`: the bounds
@@ -329,6 +347,11 @@ pub struct AxisSpec {
     /// the graph text scale does not multiply it. `None` = Auto, the built-in
     /// size times the scale. Resolved through [`crate::GraphText::size`].
     pub tick_label_size: Option<f64>,
+    /// Reference lines of this axis (#665): lines at data values, drawn across
+    /// the plot area under the curves without the grid. Empty by default;
+    /// only an active axis draws them (never a mirror axis); a theme never
+    /// sets them (they are data values, like the range).
+    pub reference_lines: Vec<ReferenceLine>,
 }
 
 impl AxisSpec {
@@ -423,6 +446,7 @@ impl Default for AxisSpec {
             tick_width: None,
             tick_mark_color: String::new(),
             tick_label_size: None,
+            reference_lines: Vec::new(),
         }
     }
 }
@@ -430,6 +454,17 @@ impl Default for AxisSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_axis_has_no_reference_line() {
+        assert!(AxisSpec::default().reference_lines.is_empty());
+        assert!(AxisSpec::hidden().reference_lines.is_empty());
+        let with_one = AxisSpec {
+            reference_lines: vec![ReferenceLine::new(0.0)],
+            ..AxisSpec::default()
+        };
+        assert_ne!(with_one, AxisSpec::default());
+    }
 
     #[test]
     fn the_logarithmic_scales_share_the_positive_domain() {

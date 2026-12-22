@@ -402,8 +402,17 @@ power, and the domain (`x > 0`) is the single predicate `AxisScale::accepts` /
 `ScaleDomain` of `stokesforge-plot`, shared by the settings dialog, `pyst` and
 the themes. The transformed axis is the same line for the three, in another
 unit, so a point lands on the same pixel; the major ticks are evenly spaced
-integers in the transformed space (Plotters' path is unchanged): powers of 10,
-of e, of 2. Labels: `Log` as before; `Ln` `e⁻¹`, `e⁰`, `e¹`… (one function,
+integers in the transformed space (Plotters' path is unchanged, lowered until
+every key point is whole): powers of 10, of e, of 2. Over **fewer than three
+whole powers** (`scale::ticks_as_data`, #680: 1 to 10, or 2 to 7, or e to e²)
+the axis writes round **data values** instead, through the uneven-ticks path
+below (2, 3, 4, 5, 6, 7; 2, 5, 10, 20, 50; 1, 2, 5, 10; Plotters' nice values on
+a very narrow range), never a power and never a raw `f64`; each label carries
+its own decimals, at most the axis's (0.02, 0.1, 1, 10, not 1.00 or 10.0, #685),
+and `e` notation outside [1e-4, 1e6): the one predicate
+depends on the scale and the range only, so the count loop of `tick_count`
+cannot flip it; such an axis behaves like the uneven scales (every candidate a tick, colliding labels dropped by `TickFormat::with_collisions`). An Auto axis of one decade is in that case too; two decades or
+more keep their ticks. Labels over three powers or more: `Log` as before; `Ln` `e⁻¹`, `e⁰`, `e¹`… (one function,
 `format_ln_power`); `Log2` decimal (1, 2, 4, 8…) from 2⁻⁶ to 2²⁰, `2ⁿ` with
 Unicode superscripts beyond. Ticks never go through Typst. Minor ticks: `Log`
 keeps 2 to 9; `Ln` and `Log2` have none until the major step exceeds one unit,
@@ -423,7 +432,7 @@ probits, 5 + the quantile, like a linear axis on `t`: 3, 4, 5, 6, 7, finer when
 zoomed in), so **one** function, `scale::key_points`, gives the major ticks
 (nice data values mapped to the transformed space, the most important first up
 to the tick count: 1-2-5 per
-decade for Reciprocal, Plotters' nice data values for Offset Reciprocal, the
+decade for Reciprocal and for a logarithmic axis over fewer than three powers, Plotters' nice data values for Offset Reciprocal, the
 fraction table 0.001, 0.01, 0.05, 0.1, 0.2… 0.99, 0.999 for the fraction
 scales; `minor_key_points` gives the rest). Tick marks, labels, grid, the label
 reserves, `tick_count` and the analysis preview all read it. Labels and grid
@@ -440,6 +449,29 @@ unlabelled. Labels: fractions for Probability and Logit, probits for Probit
 (`scale::Side`: positive when there is data on it) and a margin never carries an
 edge across it; a fraction axis never frames 0 or 1 (`scale::confine` caps the
 transformed bounds). Zoom and pan stop at the pole and at 0 and 1.
+
+### Reference lines (#665)
+
+`AxisSpec::reference_lines` (`Vec<ReferenceLine>`, a struct so a style can be
+added later) holds straight lines at data values, drawn across the plot area
+**without the grid** (Origin's Reference Lines). `pipeline` draws them in **one**
+place for both backends (invariant 5), after the axes and the grid Plotters
+drew in the same mesh pass and **before the series**, so they are under the
+curves. Look: the scale colour (`AxisSpec::tick_color`, or the graph's axes
+colour) at 50 % opacity (`REFERENCE_LINE_OPACITY`: more than the grid's 20 % and
+10 %, less than the axis line), one pixel, solid. A line is drawn only when the
+axis scale accepts the value (`scale::forward` gives an image: `AxisTransform::accepts`,
+so 0 is drawn on Linear and on Offset Reciprocal, not on Log, Ln, Log2,
+Reciprocal, Probability, Probit, Logit) **and** its image lies strictly inside
+the visible range, whichever order the bounds are in (an inverted axis draws
+it); nothing is drawn on the frame's edge, nothing is ever drawn outside the
+frame, never a panic on a non-finite value. A reference line never takes part in
+the automatic framing (0 does not stretch a 1..5 axis). Which axes: bottom and
+left of an ordinary layer, the **active** right Y (a series attached to it),
+mapped through the secondary plot area with y2's range, and the own axes of an
+overlaid layer (its top and right). A mirror axis (top, inactive right) has no
+list and draws nothing. Themes never set them (`theme_family`: `never`, data
+values like the range) and `GraphTheme::capture` leaves them behind.
 
 ### Clipping: in pixels, not in data
 
@@ -835,7 +867,9 @@ ticks: linear, the major step cut in 5 (in 4 for mantissa 2:
 0.2 → 0.05), extended to the bounds; logarithmic, the multiples 2 to 9 of
 each decade, or the interleaved decades when the step exceeds a decade;
 none under a decade of step; `Ln` and `Log2`: no minor tick under one unit
-of step, then the interleaved powers. Never on a major tick; none
+of step, then the interleaved powers. Over fewer than three powers
+(`ticks_as_data`): the round data values left out of the major ticks (2 and 5
+major, 3, 4, 6, 7 minor). Never on a major tick; none
 on the axes of an overlaid layer. Plotters' light grid is not
 aligned with them. Tests: `scale.rs`, `mirrors.rs`, `agreement.rs`.
 
@@ -888,8 +922,8 @@ secondary, mirrors, overlay axes), the home-made tick marks, the minor ticks
 rebuilt its own count would put the marks and the numbers at different places:
 there is no count-less entry point left (`max_label_count` is only the upper bound).
 The rule: one tick per `TICK_SPACING_X` (29 px, horizontal) or `TICK_SPACING_Y`
-(20 px, vertical), at most `max_label_count` (11, or one per decade on a log
-axis); then, while two neighbouring labels, **measured through the backend**
+(20 px, vertical), at most `max_label_count` (11, or one per power on a log
+axis that writes powers); then, while two neighbouring labels, **measured through the backend**
 (`estimate_text_size`: width on a horizontal axis, height on a vertical one) and
 kept `MIN_LABEL_GAP` (6 px) apart, would touch, one tick fewer (never below 2).
 The spacings are calibrated so that a default one-cell graph (frame

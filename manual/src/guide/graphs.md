@@ -289,7 +289,7 @@ You can also double-click an axis title on the figure to edit it in place.
 
 In the **Scale** section:
 
-- Pick the scale of the axis in the **Type** list: **Linear**, **Log10**, **Ln**, **Log2**, **Reciprocal**, **Offset Reciprocal**, **Probability**, **Probit** or **Logit**. The three logarithmic scales place a point in the same spot; only the ticks differ: powers of 10 on **Log10**, of e on **Ln** (written e⁻¹, e⁰, e¹, e²…), of 2 on **Log2** (written 1, 2, 4, 8…, and 2²¹ for the very large ones). Zero and negative values are not drawn on a logarithmic axis. **Minor ticks per interval** appears only on a linear axis.
+- Pick the scale of the axis in the **Type** list: **Linear**, **Log10**, **Ln**, **Log2**, **Reciprocal**, **Offset Reciprocal**, **Probability**, **Probit** or **Logit**. The three logarithmic scales place a point in the same spot; only the ticks differ: powers of 10 on **Log10**, of e on **Ln** (written e⁻¹, e⁰, e¹, e²…), of 2 on **Log2** (written 1, 2, 4, 8…, and 2²¹ for the very large ones). Zero and negative values are not drawn on a logarithmic axis. A logarithmic axis that covers less than two decades (or less than two powers of e, or of 2) shows round values (2, 5, 10…) instead of powers. **Minor ticks per interval** appears only on a linear axis.
 - **Reciprocal** plots -1/x and shows one side of 0 at a time: **Auto** keeps the positive side, and a range across 0 is refused (the field turns red and says so). **Offset Reciprocal** plots -1/(x + **Offset**); the **Offset** row appears under the list only on this scale, 273.15 by default (°C to K). **Probability**, **Probit** and **Logit** take data as fractions strictly between 0 and 1. **Probability** and **Logit** are labelled in fractions (0.001, 0.01, 0.1, 0.5, 0.9, 0.99, 0.999…); **Probit** is labelled in probits, 5 plus the normal quantile (3, 4, 5, 6, 7, with finer steps when you zoom in); values outside are not drawn, and zoom and pan stop before 0 and 1. On these scales, except Probit, the ticks are not evenly spaced, and a label that would touch another is left out (its tick stays). Picking one of them while the range is fixed and cannot be shown gives the range back to **Auto**.
 - Type two values in **From** and **to** to fix the range. The order is free: if the first value is larger than the second, the axis is reversed. This is useful for spectra plotted in wavenumbers.
 - On a logarithmic axis, **From** and **to** refuse 0 and negative numbers: the field turns red, shows "On a log axis, enter a number above 0", and the previous range stays on the graph.
@@ -318,6 +318,12 @@ The **Ticks** section sets the **Tick direction** (**Outward**, **Inward** or **
 The number of tick labels follows the length of the axis: a short axis, for example a narrow plot area, writes fewer numbers so they never touch. **Label every** applies on top of that.
 
 **Axis color** sets the line, the ticks and the tick labels. Gridlines use the same color, faded.
+
+### Reference lines
+
+To see a level clearly without turning on the gridlines, such as the zero of a signal, use the **Reference lines** section of the **Axes** tab. Each active axis (Bottom, Left, and Right when a curve is on it) has its own list. Click **Add Line** to add a line at 0, then type the value you want in its field; **Remove** takes a line out. The line is a straight line across the plot area, in the color of the axis, faded, drawn under the curves. **Ctrl+Z** undoes each change.
+
+A line is drawn only when its value lies inside the visible range of the axis. A value the scale cannot show, such as 0 on a logarithmic axis, stays in the list, grayed, with the reason in its bubble, and is drawn again if you pick a scale that holds it. On an **Offset Reciprocal** axis, 0 is the data value 0, so a line at 0 °C is drawn. A reference line never changes the range of the axis, and a theme never sets one.
 
 ### Mirror axes
 

@@ -289,6 +289,8 @@ fn non_finite_operations() -> Vec<(&'static str, Operation)> {
                     window: Some((nan, 1.0)),
                     background: ReconvBackground::Fitted,
                     rise_limit: None,
+                    subtract_response_floor: false,
+                    response_rise_limit: None,
                 },
                 residuals: false,
             },
@@ -298,6 +300,8 @@ fn non_finite_operations() -> Vec<(&'static str, Operation)> {
             Operation::DirectDeconvolution {
                 method: DirectMethod::RichardsonLucy { iterations: 5 },
                 shift: nan,
+                subtract_response_floor: false,
+                response_rise_limit: None,
             },
         ),
     ]
