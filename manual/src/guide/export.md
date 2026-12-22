@@ -16,9 +16,9 @@ The suggested file name is the name of the graph in the project, with the extens
 
 ### Include the data in the file
 
-Tick **Include data** to save an SVG or a PNG that also holds the graph and its data, the same as [Copy Graph with Data](#copy-a-graph-with-its-data): the graph, every workbook it reads, whole, and those they depend on. The picture looks the same. You can insert the file in a document, and later [open it again in StokesForge](projects-and-workbooks.md#open-the-data-of-an-image).
+Tick **Include data** to save an SVG that also holds the graph and its data, the same as [Copy Graph with Data](#copy-a-graph-with-its-data): the graph, every workbook it reads, whole, and those they depend on. The picture looks the same. You can insert the file in a document, and later [open it again in StokesForge](projects-and-workbooks.md#open-the-data-of-an-image).
 
-**The data travel with the file**: anyone who receives it can read all of it. The box is off each time the window opens. It is greyed out for **PDF**, which cannot carry data. If the data are larger than 64 MiB, the file is written without them and an orange message says so.
+**The data travel with the file**: anyone who receives it can read all of it. The box is off each time the window opens. It is greyed out for **PNG** and **PDF**: only an SVG carries the data, because a program that saves a picture again may drop what is hidden in it, Microsoft Office among them. For a Word, PowerPoint or LibreOffice document, [Copy Graph](#copy-a-graph-with-its-data) puts an object that carries the data. A PNG with data exported by an older version still opens. If the data are larger than 64 MiB, the file is written without them and an orange message says so.
 
 ### What the file contains
 

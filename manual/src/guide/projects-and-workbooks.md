@@ -28,7 +28,7 @@ You can also drop a `.stf` file on the StokesForge window. It opens in a new Sto
 
 ## Open the data of an image
 
-An SVG or PNG saved with its data (**Include data** in [Export Graph](export.md#include-the-data-in-the-file), or [Copy Graph with Data](export.md#copy-a-graph-with-its-data) then saved by another program without converting the picture) can be opened again. Choose **File ▸ Open…** and pick the image, or drop it, alone, on the StokesForge window.
+An SVG saved with its data (**Include data** in [Export Graph](export.md#include-the-data-in-the-file), or [Copy Graph with Data](export.md#copy-a-graph-with-its-data) then saved by another program without converting the picture) can be opened again, and so can a PNG with data written by an older version of StokesForge. StokesForge 2 will no longer read the data of a PNG: when the status bar says so, export the graph again as SVG. Choose **File ▸ Open…** and pick the image, or drop it, alone, on the StokesForge window.
 
 It opens as a **new project with no file**, in place of the current one, after the same question about unsaved changes. The graph window is shown; hidden workbooks stay hidden. **Save** asks where to write the project: the image is never changed.
 

@@ -10564,24 +10564,20 @@ impl AppState {
                 return;
             }
         };
-        use stokesforge_persistence::graph_payload::{embed_png, embed_svg};
+        use stokesforge_persistence::graph_payload::embed_svg;
         use stokesforge_render_svg::ExportFormat;
         // Why the file goes without the data that were asked for.
         let mut without = None;
         let mut carrying = None;
         match (payload, format) {
             (None, _) => {}
-            (Some(_), ExportFormat::Pdf) => without = Some(tr!("export-data-pdf")),
-            (Some(payload), _) => {
-                let embedded = payload.and_then(|payload| match format {
-                    ExportFormat::Svg { .. } => embed_svg(&bytes, &payload),
-                    _ => embed_png(&bytes, &payload),
-                });
-                match embedded {
-                    Ok(embedded) => carrying = Some(embedded),
-                    Err(err) => without = Some(errors::graph_payload::error_message(&err)),
-                }
+            (Some(_), ExportFormat::Png { .. } | ExportFormat::Pdf) => {
+                without = Some(tr!("export-data-svg-only"));
             }
+            (Some(payload), _) => match payload.and_then(|payload| embed_svg(&bytes, &payload)) {
+                Ok(embedded) => carrying = Some(embedded),
+                Err(err) => without = Some(errors::graph_payload::error_message(&err)),
+            },
         }
         let path_text = path.display().to_string();
         if let Err(source) = std::fs::write(path, carrying.as_ref().unwrap_or(&bytes)) {

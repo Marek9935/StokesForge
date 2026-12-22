@@ -835,10 +835,11 @@ error-graph-data-damaged = Les données sont abîmées : { $detail }
 error-figure-newer = { $path } contient des données d’une version plus récente de StokesForge : mettez StokesForge à jour pour l’ouvrir
 error-figure-too-large = Les données de { $path } dépassent { $limit } Mio
 error-figure-damaged = Les données de { $path } sont abîmées : { $detail }
-error-figure-no-data = { $path } est une image sans données. Seul un SVG ou un PNG enregistré avec ses données peut être ouvert
+error-figure-no-data = { $path } est une image sans données. Seul un SVG enregistré avec ses données peut être ouvert
 error-figure-drop-several = Déposez seule une image avec données
 error-figure-drop-busy = Terminez ce qui est ouvert ou en cours, puis déposez l’image à nouveau
 status-figure-opened = Données de { $path } ouvertes dans un nouveau projet
+status-figure-old-png = { $path } est un PNG avec des données d’une ancienne version. StokesForge 2 ne lira plus les données d’un PNG : exportez-le à nouveau en SVG pour les garder
 error-file-changed = { $path } a été modifié ailleurs depuis son ouverture ou son enregistrement. Le recharger avant d'enregistrer
 error-file-unreadable-target = Impossible d'enregistrer sur { $path } : c'est un fichier StokesForge illisible ({ $detail }). Utilisez Enregistrer sous avec un autre nom, ou déplacez d'abord ce fichier
 
@@ -1415,9 +1416,9 @@ plot-layer-choice-disabled = Cette page vaut pour tout le graphique, pas pour un
 export-dialog-title = Exporter le graphique
 export-format = Format
 export-include-data = Inclure les données
-    .hint = Le graphique et les classeurs qu’il lit voyagent avec le fichier : qui reçoit le fichier peut les ouvrir
-export-data-pdf = Un PDF ne peut pas porter de données. Choisissez SVG ou PNG
-disabled-export-include-data = Un PDF ne peut pas porter de données. Choisissez SVG ou PNG
+    .hint = Le graphique et les classeurs qu’il lit voyagent avec le fichier : qui reçoit le fichier peut les ouvrir. Un PNG avec données d’une ancienne version s’ouvre encore.
+export-data-svg-only = Seul un SVG porte les données
+disabled-export-include-data = Seul un SVG porte les données
 export-choose-file = Exporter…
     .hint = Choisit où écrire le fichier
 

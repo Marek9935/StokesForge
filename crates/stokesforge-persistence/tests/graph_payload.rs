@@ -519,6 +519,21 @@ fn regenerate() {
     std::fs::create_dir_all(witness("")).expect("creation");
     let svg = embed_svg(SVG, &payload).expect("svg");
     std::fs::write(witness("figure.svg"), svg).expect("write");
-    let png = embed_png(PNG, &payload).expect("png");
-    std::fs::write(witness("figure.png"), png).expect("write");
+    // `figure.png` is frozen since #688 (no PNG writer any more): it stays as
+    // the witness of an old-version file.
+}
+
+/// #688: reading a PNG with data is kept for the 1.x files only. Fails once
+/// the workspace major version is 2.
+/// Witness: compare against "0" instead of "1".
+#[test]
+fn png_reading_is_removed_for_2_0_0() {
+    assert_eq!(
+        env!("CARGO_PKG_VERSION_MAJOR"),
+        "1",
+        "2.0.0 stops reading the data of a PNG (#688): remove the PNG branch of \
+         graph_payload::extract, the old-PNG notice (status-figure-old-png, en and fr, \
+         and its code in stokesforge-app-state figure_file.rs), embed_png and the PNG \
+         witness test; then delete this test and the 2.0.0 line of docs/v1-criteria.md"
+    );
 }
