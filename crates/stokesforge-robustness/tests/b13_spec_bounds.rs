@@ -941,6 +941,33 @@ fn b13_scientific_tick_labels_draw_without_panic() {
     }
 }
 
+/// #689: any digits value (0, 11, 255) draws without panicking, whatever the
+/// range and the scale.
+#[test]
+fn b13_a_hostile_tick_label_digits_draws_without_panic() {
+    use stokesforge_plot::{AxisScale, PanelSpec, PlotSpec};
+    let measurer = stokesforge_render::TextMeasurer::default();
+    for scale in AxisScale::ALL {
+        for digits in [0u8, 1, 11, 255] {
+            let mut panel = PanelSpec::at(0, 0);
+            for axis in [&mut panel.bottom, &mut panel.left] {
+                axis.scale = scale;
+                axis.tick_label_digits = digits;
+                axis.auto_range = false;
+                axis.range_min = Some(0.2);
+                axis.range_max = Some(2e6);
+            }
+            let spec = PlotSpec::empty("T").with_panels(Panels::new(vec![panel]));
+            let plot = stokesforge_core::resolve::resolve_spec(
+                stokesforge_core::Project::new("P").expect("project").tree(),
+                &spec,
+            );
+            stokesforge_render_svg::render_to_string(&plot, (480, 360), &measurer)
+                .unwrap_or_else(|e| panic!("{scale:?} {digits}: {e:?}"));
+        }
+    }
+}
+
 /// #538: a theme is data a user can store and share, so a hostile one (NaN and
 /// infinite sizes, free frames out of range, layers without curves) must apply
 /// to a grid graph and a free graph without panicking, and leave sizes the

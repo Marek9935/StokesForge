@@ -14,14 +14,26 @@ use stokesforge_render_svg::{export_bytes, figure_size, ExportFormat, FontChoice
 
 /// The minimal graph, 600 x 300, its left axis written `low..high`.
 fn export_left(low: f64, high: f64) -> String {
+    export_with(|panel| {
+        let axis = &mut panel.left;
+        axis.auto_range = false;
+        axis.range_min = Some(low);
+        axis.range_max = Some(high);
+    })
+}
+
+/// The same graph after `rule` changed its first panel.
+fn export_with(rule: impl FnOnce(&mut stokesforge_plot::PanelSpec)) -> String {
+    export_sized(300.0, rule)
+}
+
+/// [`export_with`] with a plot area `height` points high.
+fn export_sized(height: f64, rule: impl FnOnce(&mut stokesforge_plot::PanelSpec)) -> String {
     let mut sample = sample::minimal().expect("minimal graph");
     sample.spec.title.clear();
     sample.spec.frame_widths = vec![600.0];
-    sample.spec.frame_heights = vec![300.0];
-    let axis = &mut sample.spec.panels.get_mut(0).expect("panel").left;
-    axis.auto_range = false;
-    axis.range_min = Some(low);
-    axis.range_max = Some(high);
+    rule(sample.spec.panels.get_mut(0).expect("panel"));
+    sample.spec.frame_heights = vec![height];
     let plot = resolve_spec(sample.project.tree(), &sample.spec);
     let (measurer, choice) = (TextMeasurer::default(), FontChoice::default());
     let size = figure_size(&sample.spec, &measurer, &choice);
@@ -91,4 +103,37 @@ fn the_widest_positional_labels_fit_the_fixed_band() {
         let (width, _) = estimate(&measurer, text, &style);
         assert!(f64::from(width) <= room, "{text}: {width} px > {room}");
     }
+}
+
+/// The labels of the left axis: the numbers written left of the plot area.
+fn left_labels(svg: &str) -> Vec<String> {
+    texts(svg)
+        .into_iter()
+        .map(|(_, t)| t)
+        .filter(|t| {
+            t.chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_digit() || c == '-')
+        })
+        .collect()
+}
+
+/// #689 (lot 3): the digits of the axis write its labels. Witness: the
+/// pipeline passing the constant (both runs would read alike).
+#[test]
+fn the_digits_of_the_axis_write_the_labels() {
+    let run = |digits: u8| {
+        left_labels(&export_sized(130.0, |panel| {
+            let axis = &mut panel.left;
+            axis.auto_range = false;
+            axis.scale = stokesforge_plot::AxisScale::Probability;
+            axis.tick_label_factor = 1e7;
+            axis.range_min = Some(0.5);
+            axis.range_max = Some(0.999);
+            axis.tick_label_digits = digits;
+        }))
+    };
+    let (two, five) = (run(2), run(5));
+    assert!(two.contains(&"1×10⁷".to_owned()), "{two:?}");
+    assert!(five.contains(&"9.99×10⁶".to_owned()), "{five:?}");
 }

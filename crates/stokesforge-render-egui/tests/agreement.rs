@@ -430,27 +430,59 @@ fn the_two_backends_agree_on_scaled_tick_labels() {
     assert_ne!(texts(1.0), texts(1000.0));
 }
 
-/// #689: an axis whose numbers pass 6 digits is written in scientific form,
-/// the same text on screen and in the export (invariant 5). Witness: the
-/// notation decided outside `TickFormat` (no "1.2×10⁶" on one side).
-#[test]
-fn the_two_backends_agree_on_an_axis_in_scientific_form() {
+/// The texts of a figure whose left axis is written `low..high`, checked to
+/// agree between the screen and the export; `rule` sets the rest of the axis.
+fn left_axis_texts(
+    low: f64,
+    high: f64,
+    rule: impl FnOnce(&mut stokesforge_plot::AxisSpec),
+) -> Vec<String> {
     let fixture = minimal();
     let mut spec = fixture.spec.clone();
     let axis = &mut spec.panels.get_mut(0).expect("panel").left;
     axis.auto_range = false;
-    axis.range_min = Some(0.0);
-    axis.range_max = Some(2e6);
-    let (primitives, _) = agree(fixture.project.tree(), &spec, SIZE, "scientific ticks");
-    let texts: Vec<String> = primitives
+    axis.range_min = Some(low);
+    axis.range_max = Some(high);
+    rule(axis);
+    let (primitives, _) = agree(fixture.project.tree(), &spec, SIZE, "tick notation");
+    primitives
         .into_iter()
         .filter_map(|p| match p {
             Primitive::Text(t) => Some(t),
             _ => None,
         })
-        .collect();
+        .collect()
+}
+
+/// #689: an axis whose numbers pass 6 digits is written in scientific form,
+/// the same text on screen and in the export (invariant 5). Witnesses: the
+/// notation decided outside `TickFormat` (no "1.2×10⁶" on one side), and the
+/// variant below (0..2e5 stays positional: the two figures must differ).
+#[test]
+fn the_two_backends_agree_on_an_axis_in_scientific_form() {
+    let texts = left_axis_texts(0.0, 2e6, |_| {});
     assert!(texts.iter().any(|t| t == "1.2×10⁶"), "{texts:?}");
     assert!(!texts.iter().any(|t| t == "1200000"), "{texts:?}");
+    let small = left_axis_texts(0.0, 2e5, |_| {});
+    assert_ne!(texts, small);
+    assert!(!small.iter().any(|t| t.contains('×')), "{small:?}");
+}
+
+/// #689: the digits of an axis are the same text on screen and in the export,
+/// and differ from the default's. Witness: one backend formatting with the
+/// default digits (the texts would stop agreeing, or not differ).
+#[test]
+fn the_two_backends_agree_on_the_digits_of_an_axis() {
+    let wide = |digits: u8| {
+        left_axis_texts(0.2, 0.999, move |axis| {
+            axis.scale = stokesforge_plot::AxisScale::Probability;
+            axis.tick_label_factor = 1e7;
+            axis.tick_label_digits = digits;
+        })
+    };
+    let (two, four) = (wide(2), wide(4));
+    assert!(four.iter().any(|t| t == "9.99×10⁶"), "{four:?}");
+    assert_ne!(two, four);
 }
 
 /// #676: the factor is the same text on screen and in the export, and a mirror

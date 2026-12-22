@@ -1368,6 +1368,10 @@ pub(crate) struct AxisSpecRecord {
     /// whatever the scale, so a factor left by switching scale comes back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) tick_label_factor: Option<f64>,
+    /// Significant digits of the scientific tick labels (#689). Additive,
+    /// written only when not the default 2; absent or outside 1..=10 reads 2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) tick_label_digits: Option<u8>,
     pub(crate) auto_range: bool,
     pub(crate) range_min: Option<f64>,
     pub(crate) range_max: Option<f64>,
@@ -1456,6 +1460,7 @@ impl Default for AxisSpecRecord {
             scale_kind: None,
             scale_offset: None,
             tick_label_factor: None,
+            tick_label_digits: None,
             auto_range: true,
             range_min: None,
             range_max: None,
@@ -2246,6 +2251,38 @@ mod tests {
             assert_eq!(
                 stokesforge_plot::AxisSpec::from(back).tick_label_factor,
                 1.0,
+                "{damaged}"
+            );
+        }
+    }
+
+    /// #689: the digits round-trip; the default writes no key; a damaged
+    /// value reads as 2. Witness: `skip_serializing_if` dropped, or the reading
+    /// filter removed.
+    #[test]
+    fn tick_label_digits_round_trip_and_the_default_writes_no_key() {
+        let plain =
+            rmp_serde::to_vec_named(&AxisSpecRecord::from(&stokesforge_plot::AxisSpec::default()))
+                .unwrap();
+        assert!(!String::from_utf8_lossy(&plain).contains("tick_label_digits"));
+        let spec = stokesforge_plot::AxisSpec {
+            tick_label_digits: 4,
+            ..stokesforge_plot::AxisSpec::default()
+        };
+        let bytes = rmp_serde::to_vec_named(&AxisSpecRecord::from(&spec)).unwrap();
+        assert!(String::from_utf8_lossy(&bytes).contains("tick_label_digits"));
+        let back: AxisSpecRecord = rmp_serde::from_slice(&bytes).unwrap();
+        assert_eq!(stokesforge_plot::AxisSpec::from(back).tick_label_digits, 4);
+        let old: AxisSpecRecord = rmp_serde::from_slice(&plain).unwrap();
+        assert_eq!(stokesforge_plot::AxisSpec::from(old).tick_label_digits, 2);
+        for damaged in [0u8, 11, 255] {
+            let mut record = AxisSpecRecord::from(&spec);
+            record.tick_label_digits = Some(damaged);
+            let bytes = rmp_serde::to_vec_named(&record).unwrap();
+            let back: AxisSpecRecord = rmp_serde::from_slice(&bytes).unwrap();
+            assert_eq!(
+                stokesforge_plot::AxisSpec::from(back).tick_label_digits,
+                2,
                 "{damaged}"
             );
         }

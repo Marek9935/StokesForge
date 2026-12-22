@@ -540,6 +540,7 @@ test will read. The Y keys target the `axis` axis (`left` by default, `right`).
 | `x_from`/`x_to`, `y_from`/`y_to` | both together, finite and different, positive on a log axis; `from > to` draws the axis reversed (and marks the axis as inverted, #344); switch the framing to manual |
 | `x_auto_range`, `y_auto_range` | `True` computes the automatic range **once**, with the default margins (a script has no preferences), and writes it as From/To (#529): the axis does not follow the data afterwards (contradictory with bounds given in the same call). Like every graph written by a script (`plot`, `set_graph`, series groups), a new axis range is frozen at the write; a surface of keys unchanged, so `__api_version__` does not move |
 | `x_reference_lines`, `y_reference_lines` | list of finite numbers (#665): the data values of the axis's reference lines, **replacing** the list (`[]` clears it). Y follows `axis` (left or right, like the grid keys); a mirror axis has none. A value the axis scale cannot place (0 on a log axis) is kept and not drawn. A non-list or a non-number is refused with `InvalidValue`; nothing is changed. Added to `PYST_API_VERSION` 0.16 |
+| `x_tick_label_digits`, `y_tick_label_digits` | whole number from 1 to 10 (#689): significant digits of the tick labels written in scientific form (1.5×10⁶), 2 by default; more digits only appear where two ticks would read the same. A float, a bool, 0 and 11 are refused. Y follows `axis` |
 | `x_tick_label_factor`, `y_tick_label_factor` | finite number above 0 (#676): what the tick labels are multiplied by (0.1 reads 10 with 100); 1 by default. Only the text moves: the data, `x_from`/`x_to` and `x_reference_lines` stay data values (Graph Properties shows them times the factor). Read on `linear`, `reciprocal`, `offset_reciprocal`, `probability` and `logit`; kept but ignored on `log`, `ln`, `log2` and `probit`. Y follows `axis`. Zero, a negative, a non-number or a non-finite value is refused with `InvalidValue`; nothing is changed. Added to `PYST_API_VERSION` 0.18 |
 | `x_inverted`, `y_inverted`, `x_grid`, `y_grid`, `x_visible`, `y_visible` | booleans; `x_inverted=True` on increasing bounds swaps them (the direction is read from their order, `AxisSpec::orient`, #344); the surface itself does not change |
 | `legend_visible`, `legend_position` | boolean; `top_left`, `top_right`, `bottom_left`, `bottom_right` (legend of the `panel` panel) |
@@ -960,7 +961,7 @@ difference with the module actually built, saying which one.
 ### API version (#356)
 
 `pyst.__api_version__` is a string `"MAJOR.MINOR"`, the constant
-`PYST_API_VERSION` of `stokesforge-script/src/host/ops/surface.rs` (currently `"0.18"`).
+`PYST_API_VERSION` of `stokesforge-script/src/host/ops/surface.rs` (currently `"0.19"`).
 It is independent of the software version.
 
 - **Alpha, `0.x`**: any change of the list (addition or break) raises the minor
@@ -1136,6 +1137,8 @@ x_reference_lines
 y_reference_lines
 x_tick_label_factor
 y_tick_label_factor
+x_tick_label_digits
+y_tick_label_digits
 x_visible
 y_visible
 legend_visible

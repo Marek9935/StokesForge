@@ -274,6 +274,7 @@ pub fn non_trivial_spec(
             reference_lines: Vec::new(),
             // #676: a factor, so the witness pins the additive key.
             tick_label_factor: 100.0,
+            tick_label_digits: 2,
         },
         // #656: a scale added after the first format, so the witness pins the
         // additive `scale_kind` key.
@@ -281,6 +282,8 @@ pub fn non_trivial_spec(
             scale: AxisScale::Ln,
             // #665: a reference line, so the witness pins the additive key.
             reference_lines: vec![stokesforge_plot::ReferenceLine::new(100.0)],
+            // #689: digits, so the witness pins the additive key.
+            tick_label_digits: 4,
             ..AxisSpec::default()
         },
         // #656: the scales that carry a parameter or a different domain: the

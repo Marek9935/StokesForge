@@ -2291,6 +2291,35 @@ fn label_factor_rows(form: &mut Form<'_>, axis: &mut AxisSpec, scale_enabled: bo
     })
 }
 
+/// "Significant digits" (#689), under "Multiply labels by": the digits of the
+/// tick labels written in scientific notation. Greyed with the tick labels off
+/// and while an overlaid layer has no scale of its own; never by the scale.
+fn label_digits_row(form: &mut Form<'_>, axis: &mut AxisSpec, scale_enabled: bool) -> bool {
+    let labels = axis.tick_labels;
+    let reason = if !scale_enabled {
+        tr!("disabled-axis-own-scale-off")
+    } else {
+        tr!("disabled-tick-labels-off")
+    };
+    form.row(tr!("plot-axes-label-digits"), |ui| {
+        let enabled = scale_enabled && labels;
+        let shown = ui.add_enabled_ui(enabled, |ui| {
+            number_field(
+                ui,
+                "axis_label_digits",
+                &mut axis.tick_label_digits,
+                &quantities::TICK_LABEL_DIGITS,
+            )
+            .changed
+        });
+        if !enabled {
+            shown.response.on_disabled_hover_text(&reason);
+        }
+        help_text(ui, tr!("plot-axes-label-digits", "hint"));
+        shown.inner
+    })
+}
+
 /// A "number or Auto" row of the Advanced section (#344): `None` shows
 /// "Auto" in gray, emptying the field makes it automatic. Grayed out with `reason`
 /// when `enabled` is false (S-G4).
@@ -2685,6 +2714,7 @@ fn axis_editor(
     );
     commit |= label_every_row(form, axis, true);
     commit |= label_factor_rows(form, axis, scale_enabled);
+    commit |= label_digits_row(form, axis, scale_enabled);
     commit |= form.checkbox(&mut axis.grid, tr!("plot-axes-show-gridlines"), None);
     commit |= form.color(
         &tr!("plot-axes-color"),
@@ -5536,6 +5566,7 @@ mod tests {
     /// just left is refused (nothing committed, the typed text stays), while a
     /// bound on the same side of 0 is kept.
     /// Witness: the bound check removed from the From / To fields.
+    /// (The range starts at 3: the digits row shows a 2 of its own, #689.)
     #[test]
     fn a_range_across_zero_on_a_reciprocal_axis_refuses_the_field_just_left() {
         let context = test_support::context();
@@ -5544,32 +5575,32 @@ mod tests {
                 let axis = &mut first_panel(spec).bottom;
                 axis.scale = stokesforge_plot::AxisScale::Reciprocal;
                 axis.auto_range = false;
-                axis.range_min = Some(2.0);
+                axis.range_min = Some(3.0);
                 axis.range_max = Some(5.0);
             });
             harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
-            publish_bottom_bounds(&context, &harness, (2.0, 5.0));
-            type_and_leave(&context, &mut harness, "2", typed, Leave::Tab, false);
+            publish_bottom_bounds(&context, &harness, (3.0, 5.0));
+            type_and_leave(&context, &mut harness, "3", typed, Leave::Tab, false);
             let axis = harness.model().panels[0].bottom.clone();
             let case = format!("typed {typed}");
             if committed {
                 assert_eq!(axis.range_min, Some(1.0), "{case}");
             } else {
-                assert_eq!(axis.range_min, Some(2.0), "{case}: model unchanged");
+                assert_eq!(axis.range_min, Some(3.0), "{case}: model unchanged");
                 assert_eq!(
                     harness.draft().panels[0].bottom.range_min,
-                    Some(2.0),
+                    Some(3.0),
                     "{case}: draft unchanged"
                 );
                 // Enter keeps the refused text in the field, as any refusal.
                 harness.state.close_plot_settings();
                 let context = test_support::context();
                 harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
-                publish_bottom_bounds(&context, &harness, (2.0, 5.0));
-                type_into(&context, &mut harness, "2", typed);
+                publish_bottom_bounds(&context, &harness, (3.0, 5.0));
+                type_into(&context, &mut harness, "3", typed);
                 assert_eq!(
                     harness.model().panels[0].bottom.range_min,
-                    Some(2.0),
+                    Some(3.0),
                     "{case}: Enter commits nothing"
                 );
                 let painted = paint_window(&context, &mut harness.state, Vec::new());
@@ -5675,6 +5706,31 @@ mod tests {
         publish_bottom_bounds(&context, &harness, (0.0, 2.0));
         type_into(&context, &mut harness, "40", "5");
         assert_eq!(harness.model().panels[0].bottom.tick_label_factor, 5.0);
+    }
+
+    /// #689: the "Significant digits" row writes the axis field, refuses
+    /// nothing in 1..=10 and clamps beyond; greyed with the tick labels off.
+    /// Witness: the row enabled with the labels hidden.
+    #[test]
+    fn the_digits_row_writes_the_axis_and_is_greyed_with_the_labels_off() {
+        let context = test_support::context();
+        let mut harness = harness(|spec| {
+            first_panel(spec).bottom.tick_label_digits = 5;
+        });
+        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        publish_bottom_bounds(&context, &harness, (0.0, 2.0));
+        type_into(&context, &mut harness, "5", "7");
+        assert_eq!(harness.model().panels[0].bottom.tick_label_digits, 7);
+        let context = test_support::context();
+        let mut harness = self::harness(|spec| {
+            let axis = &mut first_panel(spec).bottom;
+            axis.tick_label_digits = 5;
+            axis.tick_labels = false;
+        });
+        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        publish_bottom_bounds(&context, &harness, (0.0, 2.0));
+        type_into(&context, &mut harness, "5", "7");
+        assert_eq!(harness.model().panels[0].bottom.tick_label_digits, 5);
     }
 
     /// #676: a reference line is shown and typed in displayed numbers; the file

@@ -402,13 +402,19 @@ fn witness_project() -> (Project, ViewTables) {
 
     // Graph themes saved in the project (#540): one captured from a graph, one
     // of colours only, in an order that is not the alphabetical one.
+    // The theme keeps the axis digits of the graph it came from (#689): taken
+    // from a spec at the default, so the digits stay out of the frozen bytes.
+    let mut themed_spec = non_trivial_spec(x, y1, y2);
+    for panel in themed_spec.panels.iter_mut() {
+        panel.left.tick_label_digits = 2;
+    }
     project
         .set_project_themes(vec![
             GraphTheme {
                 origin: ThemeOrigin::Default,
                 ..GraphTheme::capture_with_parts(
                     "Zeta thesis",
-                    &common::as_read_back(non_trivial_spec(x, y1, y2)),
+                    &common::as_read_back(themed_spec),
                     ThemeParts::of(&[ThemePart::Colours, ThemePart::Curves, ThemePart::Size]),
                 )
             },
@@ -1170,6 +1176,8 @@ fn a_file_written_before_the_tick_label_factor_reads_back_with_a_factor_of_one()
     };
     for panel in spec.panels.iter_mut() {
         panel.bottom.tick_label_factor = 1.0;
+        // The digits of #689 came after the factor.
+        panel.left.tick_label_digits = 2;
     }
     project.set_plot_spec(graph, spec).expect("spec set");
     let dir = tempfile::tempdir().expect("temporary directory");
@@ -1178,6 +1186,63 @@ fn a_file_written_before_the_tick_label_factor_reads_back_with_a_factor_of_one()
     assert!(
         std::fs::read(&without).expect("bytes") == std::fs::read(&path).expect("frozen bytes"),
         "a project without the factor no longer writes the frozen bytes"
+    );
+}
+
+/// The V1 witness as it was before the tick label digits (#689): the key is
+/// absent, it reads back clean with the default 2 digits, and the current
+/// witness carries 4. The key is additive: the current project at the default
+/// writes the frozen bytes. Witness: the key written at the default.
+#[test]
+fn a_file_written_before_the_tick_label_digits_reads_back_with_two_digits() {
+    let path = witnesses_dir()
+        .join("v1-before-tick-label-digits")
+        .join("project.stf");
+    let (read_back, _, report) = load_with_report(&path).expect("the old witness reads back");
+    assert!(report.is_clean(), "{report:?}");
+    let axes = |project: &Project| -> Vec<usize> {
+        project
+            .tree()
+            .iter()
+            .filter_map(|(_, node)| match node.kind() {
+                stokesforge_core::NodeKind::Graph { spec, .. } => {
+                    Some(spec.panels.iter().flat_map(|panel| {
+                        [&panel.bottom, &panel.left, &panel.right, &panel.top]
+                            .map(|axis| axis.tick_label_digits())
+                    }))
+                }
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    };
+    assert!(axes(&read_back).iter().all(|digits| *digits == 2));
+    let (current, _, report) = load_with_report(&v1_file()).expect("current witness");
+    assert!(report.is_clean(), "{report:?}");
+    assert!(axes(&current).contains(&4));
+    let (mut project, project_views) = witness_project();
+    let graphs: Vec<_> = project
+        .tree()
+        .iter()
+        .filter(|(_, node)| matches!(node.kind(), stokesforge_core::NodeKind::Graph { .. }))
+        .map(|(id, _)| id)
+        .collect();
+    for graph in graphs {
+        let mut spec = match project.tree().node(graph).expect("node").kind() {
+            stokesforge_core::NodeKind::Graph { spec, .. } => spec.clone(),
+            other => panic!("expected a graph, got {other:?}"),
+        };
+        for panel in spec.panels.iter_mut() {
+            panel.left.tick_label_digits = 2;
+        }
+        project.set_plot_spec(graph, spec).expect("spec set");
+    }
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let without = dir.path().join("without.stf");
+    save_with_geometries(&project, &project_views, &without).expect("save");
+    assert!(
+        std::fs::read(&without).expect("bytes") == std::fs::read(&path).expect("frozen bytes"),
+        "a project at the default digits no longer writes the frozen bytes"
     );
 }
 

@@ -706,6 +706,20 @@ fn changes_of(options: &[(&str, &Value)], unit: LengthUnit) -> Result<Changes, H
                     changes.y.tick_label_factor = Some(factor);
                 }
             }
+            "x_tick_label_digits" | "y_tick_label_digits" => {
+                // A whole number from 1 to 10 (a float, a bool or a string is
+                // refused): nothing changes on a bad value.
+                let digits = value
+                    .as_i64()
+                    .filter(|v| (1..=10).contains(v))
+                    .ok_or_else(|| invalid(format!("{key} must be a whole number from 1 to 10")))?
+                    as u8;
+                if key == "x_tick_label_digits" {
+                    changes.x.tick_label_digits = Some(digits);
+                } else {
+                    changes.y.tick_label_digits = Some(digits);
+                }
+            }
             "x_visible" => changes.x.visible = Some(boolean()?),
             "y_visible" => changes.y.visible = Some(boolean()?),
             "legend_visible" => changes.legend_visible = Some(boolean()?),

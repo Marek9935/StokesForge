@@ -83,3 +83,35 @@ fn the_edge_reserve_follows_the_scaled_numbers() {
     let x = text_x(&svg, "100000");
     assert!(x + 20.0 < f64::from(scaled.0), "x {x}, width {}", scaled.0);
 }
+
+/// #689: the reserve follows the digits of the axis (the last number is wider
+/// with more of them). Witness: `edge_reserves` not given the digits.
+#[test]
+fn the_edge_reserve_follows_the_digits_of_the_axis() {
+    let width = |digits: u8| {
+        let mut sample = sample::minimal().expect("minimal graph");
+        sample.spec.title.clear();
+        sample.spec.frame_widths = vec![120.0];
+        sample.spec.frame_heights = vec![200.0];
+        let axis = &mut sample.spec.panels.get_mut(0).expect("panel").bottom;
+        axis.scale = stokesforge_plot::AxisScale::Probability;
+        axis.tick_label_factor = 1e7;
+        axis.auto_range = false;
+        axis.range_min = Some(0.5);
+        axis.range_max = Some(0.999);
+        axis.tick_label_digits = digits;
+        figure_size(
+            &sample.spec,
+            &TextMeasurer::default(),
+            &FontChoice::default(),
+        )
+        .0
+    };
+    assert!(
+        width(5) > width(2),
+        "{} vs {} vs {}",
+        width(5),
+        width(2),
+        width(1)
+    );
+}

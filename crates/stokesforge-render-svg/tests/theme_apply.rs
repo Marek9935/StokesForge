@@ -58,3 +58,23 @@ fn missing_layers_are_added_only_on_request() {
     assert_eq!(stacked.panels.len(), 2);
     assert_eq!(stacked.panels.as_slice()[1].row, 1);
 }
+
+/// #689: the Axes family carries the digits of the tick labels. Witness: the
+/// field left out of `apply_theme_families`.
+#[test]
+fn a_theme_copies_the_tick_label_digits_with_the_axes() {
+    let mut source = PlotSpec::empty("Source");
+    source
+        .panels
+        .get_mut(0)
+        .expect("panel")
+        .left
+        .tick_label_digits = 5;
+    let theme = stokesforge_plot::GraphTheme::capture("Digits", &source);
+    let mut target = PlotSpec::empty("Target");
+    target.apply_theme_families(&theme, ThemeFamilies::all());
+    assert_eq!(
+        target.panels.get(0).expect("panel").left.tick_label_digits,
+        5
+    );
+}

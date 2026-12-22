@@ -734,6 +734,7 @@ fn apply_axis(target: &mut AxisSpec, theme: &AxisSpec, families: ThemeFamilies, 
         target.minor_ticks = theme.minor_ticks;
         target.minor_tick_count = theme.minor_tick_count;
         target.label_every = theme.label_every;
+        target.tick_label_digits = theme.tick_label_digits;
         target.tick_length = theme.tick_length;
         target.minor_tick_length = theme.minor_tick_length;
         target.tick_width = theme.tick_width;
@@ -1278,6 +1279,7 @@ fn every_field_has_a_family(
         minor_ticks: _,       // Axes
         minor_tick_count: _,  // Axes
         label_every: _,       // Axes
+        tick_label_digits: _, // Axes (#689)
         tick_length: _,       // Axes
         minor_tick_length: _, // Axes
         tick_width: _,        // Axes

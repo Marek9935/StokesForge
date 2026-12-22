@@ -326,6 +326,35 @@ fn set_graph_sets_the_reference_lines_of_the_axis_asked_for() {
     assert_eq!(graph_spec(&b), after_clear);
 }
 
+/// #689: `x_tick_label_digits` / `y_tick_label_digits` write the axis field
+/// (Y follows `axis`), in one undoable entry. Witness: Y written on the left
+/// axis whatever `axis`. The bad values are in the refusal test below.
+#[test]
+fn set_graph_sets_the_tick_label_digits_of_the_axis_asked_for() {
+    let python = python_or_skip!();
+    let b = bench(&python);
+    run(&b, GRAPH);
+    run(
+        &b,
+        "pyst.set_graph(pyst.resolve('[G]'), axis='right', y_tick_label_digits=4)",
+    );
+    let panel = graph_spec(&b).panels[0].clone();
+    assert_eq!(panel.right.tick_label_digits, 4);
+    assert_eq!(panel.left.tick_label_digits, 2);
+    run(
+        &b,
+        "pyst.set_graph(pyst.resolve('[G]'), x_tick_label_digits=10)",
+    );
+    assert_eq!(graph_spec(&b).panels[0].bottom.tick_label_digits, 10);
+    run(
+        &b,
+        "g = pyst.resolve('[G]')\n\
+         pyst.set_graph(g, x_tick_label_digits=3)\n\
+         assert pyst.undo() is True\n",
+    );
+    assert_eq!(graph_spec(&b).panels[0].bottom.tick_label_digits, 10);
+}
+
 /// #676: `x_tick_label_factor` / `y_tick_label_factor` write
 /// the axis fields (Y follows `axis`), the ranges and the reference lines stay
 /// data values, and the write is one undoable entry. Witness: the factor
@@ -540,6 +569,11 @@ fn set_graph_refuses_without_writing_anything() {
         "pyst.set_graph(g, y_reference_lines=[True])",
         "pyst.set_graph(g, x_reference_lines=[float('nan')])",
         "pyst.set_graph(g, x_reference_lines=[float('inf')])",
+        "pyst.set_graph(g, x_tick_label_digits=0)",
+        "pyst.set_graph(g, x_tick_label_digits=11)",
+        "pyst.set_graph(g, y_tick_label_digits=2.5)",
+        "pyst.set_graph(g, y_tick_label_digits='x')",
+        "pyst.set_graph(g, y_tick_label_digits=True)",
         "pyst.set_graph(g, x_tick_label_factor=0)",
         "pyst.set_graph(g, x_tick_label_factor=-2)",
         "pyst.set_graph(g, y_tick_label_factor='100')",

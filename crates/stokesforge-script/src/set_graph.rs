@@ -61,6 +61,9 @@ pub(crate) const SET_GRAPH_OPTIONS: &[&str] = &[
     // values stay as they are).
     "x_tick_label_factor",
     "y_tick_label_factor",
+    // Significant digits of the scientific tick labels (#689).
+    "x_tick_label_digits",
+    "y_tick_label_digits",
     "x_visible",
     "y_visible",
     // The targeted panel's legend.
@@ -132,6 +135,8 @@ pub(crate) struct AxisChange {
     pub(crate) reference_lines: Option<Vec<f64>>,
     /// What the tick labels are multiplied by (#676): finite and above 0.
     pub(crate) tick_label_factor: Option<f64>,
+    /// Significant digits of the scientific tick labels (#689): 1 to 10.
+    pub(crate) tick_label_digits: Option<u8>,
     pub(crate) visible: Option<bool>,
 }
 
@@ -160,6 +165,9 @@ impl AxisChange {
         }
         if let Some(factor) = self.tick_label_factor {
             axis.tick_label_factor = factor;
+        }
+        if let Some(digits) = self.tick_label_digits {
+            axis.tick_label_digits = digits;
         }
         if let Some(visible) = self.visible {
             axis.visible = visible;

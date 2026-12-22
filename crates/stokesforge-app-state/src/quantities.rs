@@ -188,6 +188,10 @@ pub const MINOR_TICK_COUNT: Quantity = Quantity::whole(4.0)
     .between(1.0, 9.0)
     .with_auto(AutoKind::Field);
 
+/// Significant digits of the scientific tick labels (#689): a whole number
+/// from 1 to 10, 2 by default.
+pub const TICK_LABEL_DIGITS: Quantity = Quantity::whole(2.0).between(1.0, 10.0);
+
 /// One tick out of n is labeled (#344): 1 labels them all.
 pub const LABEL_EVERY: Quantity = Quantity::whole(1.0).between(1.0, 99.0);
 

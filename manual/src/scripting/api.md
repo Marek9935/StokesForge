@@ -356,6 +356,7 @@ pyst.plot(y2, x, graph=g, line_style="dash", label="Blank")
 | `x_auto_range`, `y_auto_range` | `True` returns the axis to automatic range |
 | `x_inverted`, `y_inverted` | `True` or `False`: reverses the axis |
 | `x_grid`, `y_grid`, `x_visible`, `y_visible` | `True` or `False` |
+| `x_tick_label_digits`, `y_tick_label_digits` | A whole number from 1 to 10: the significant digits of tick labels written in scientific notation (1.5×10⁶), as **Significant digits** in Graph Properties › Axes. 2 by default. |
 | `x_tick_label_factor`, `y_tick_label_factor` | A number above 0: the tick labels show the values times this number (`100` shows 0.5 as 50), as **Multiply labels by** in Graph Properties › Axes. The data and the ranges you give stay as they are. Applies on the `"linear"`, `"reciprocal"`, `"offset_reciprocal"`, `"probability"` and `"logit"` scales and is ignored on the others. `y_tick_label_factor` follows `axis`. |
 | `x_reference_lines`, `y_reference_lines` | A list of numbers: the values where the axis draws a reference line, as in the Reference lines section of Graph Properties › Axes. The list replaces the one the axis has; `[]` removes them all. `y_reference_lines` follows `axis` (`"left"` or `"right"`). A value the axis scale cannot show (0 on a log axis) stays in the list and is not drawn. |
 | `legend_visible` | `True` or `False` |

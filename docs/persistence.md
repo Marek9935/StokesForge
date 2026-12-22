@@ -1470,6 +1470,20 @@ times the factor. The witness `tests/witnesses/v1/project.stf` was regenerated
 `tests/witnesses/v1-before-tick-label-factor/`. Battery `b19` covers the absent,
 read and damaged cases, `b13` a hostile factor.
 
+### Tick label digits (#689)
+
+`AxisSpecRecord::tick_label_digits` (`Option<u8>`, skipped when `None`) is the
+number of significant digits of the tick labels written in scientific form. It
+is written **only when it is not the default 2** (the constant
+`DEFAULT_TICK_LABEL_DIGITS`, frozen for good, rule #634: a file without the key
+re-saves byte for byte), whatever the scale; absent or outside 1 to 10 reads as
+2. Additive: no `FORMAT_VERSION` change; an older version that saves the file
+again loses it (announced in `CHANGELOG.md`). The Axes theme family carries it
+(like "Label every"). The witness `tests/witnesses/v1/project.stf` was
+regenerated (4 digits on the left axis); the file as it was is frozen in
+`tests/witnesses/v1-before-tick-label-digits/`. Battery `b19` covers the
+absent, read and damaged cases, `b13` a hostile value.
+
 ### Reference lines (#665)
 
 `AxisSpecRecord::reference_lines` (`Vec<ReferenceLineRecord>`, a record struct

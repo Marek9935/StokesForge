@@ -652,3 +652,20 @@ fn out_of_range_tick_mark_settings_do_not_crash_and_are_clamped() {
     });
     assert_eq!(bottom_tick_marks(&nan), bottom_tick_marks(&default));
 }
+
+/// #689: a mirror writes its source's numbers, digits included. Witness: the
+/// mirror formatted with the default digits.
+#[test]
+fn a_right_mirror_writes_the_digits_of_the_left_axis() {
+    let svg = export("mirror-digits", |p| {
+        p.left.scale = stokesforge_plot::AxisScale::Probability;
+        p.left.tick_label_factor = 1e7;
+        p.left.auto_range = false;
+        p.left.range_min = Some(0.5);
+        p.left.range_max = Some(0.999);
+        p.left.tick_label_digits = 5;
+        p.right.mirror = true;
+        p.right.tick_labels = true;
+    });
+    assert_eq!(occurrences(&svg, "9.99×10⁶"), 2, "{svg}");
+}

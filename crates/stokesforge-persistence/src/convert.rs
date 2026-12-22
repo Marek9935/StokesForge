@@ -224,6 +224,19 @@ fn tick_label_factor_from_record(factor: Option<f64>) -> f64 {
         .unwrap_or(1.0)
 }
 
+/// The digits an axis writes: only a value that is not the default (#689).
+fn tick_label_digits_record(axis: &AxisSpec) -> Option<u8> {
+    let digits = axis.tick_label_digits();
+    (digits != usize::from(stokesforge_plot::DEFAULT_TICK_LABEL_DIGITS)).then_some(digits as u8)
+}
+
+/// The digits of a file: absent or outside 1..=10 reads as the default.
+fn tick_label_digits_from_record(digits: Option<u8>) -> u8 {
+    digits
+        .filter(|value| stokesforge_plot::TICK_LABEL_DIGITS_RANGE.contains(value))
+        .unwrap_or(stokesforge_plot::DEFAULT_TICK_LABEL_DIGITS)
+}
+
 /// The scale of a file: the kind when this version knows it, `scale`
 /// otherwise (absent kind, or a name from a later version).
 fn scale_from_records(scale: AxisScaleRecord, kind: Option<AxisScaleKindRecord>) -> AxisScale {
@@ -457,6 +470,7 @@ impl From<&AxisSpec> for AxisSpecRecord {
             scale_kind: scale_kind_record(value.scale),
             scale_offset: scale_offset_record(value),
             tick_label_factor: tick_label_factor_record(value),
+            tick_label_digits: tick_label_digits_record(value),
             auto_range: value.auto_range,
             range_min: value.range_min,
             range_max: value.range_max,
@@ -545,6 +559,7 @@ impl From<AxisSpecRecord> for AxisSpec {
                 .map(|line| stokesforge_plot::ReferenceLine::new(line.value))
                 .collect(),
             tick_label_factor: tick_label_factor_from_record(value.tick_label_factor),
+            tick_label_digits: tick_label_digits_from_record(value.tick_label_digits),
             tick_direction: match value.tick_direction {
                 TickDirectionRecord::Out => TickDirection::Out,
                 TickDirectionRecord::In => TickDirection::In,
