@@ -392,28 +392,46 @@ pub(super) fn choice_by<T: Clone>(
             let row = ui.spacing().interact_size.y + ui.spacing().item_spacing.y;
             let height =
                 (options.len() as f32 * (row + 4.0) + 16.0).clamp(ui.spacing().combo_height, 400.0);
-            egui::ComboBox::from_id_salt(id_salt)
+            let mut combo = egui::ComboBox::from_id_salt(id_salt)
                 .selected_text(shown)
-                .height(height)
-                .show_ui(ui, |ui| {
-                    for (index, option) in options.iter().enumerate() {
-                        let mut entry = ui
-                            .add_enabled(
-                                option.disabled.is_none(),
-                                egui::Button::selectable(
-                                    current == Some(index),
-                                    option.label.as_str(),
-                                ),
-                            )
-                            .on_disabled_hover_text(option.disabled.as_deref().unwrap_or_default());
-                        if let Some(hint) = &option.hint {
-                            entry = entry.on_hover_text(hint);
-                        }
-                        if entry.clicked() {
-                            picked = Some(index);
-                        }
+                .height(height);
+            // A selected text wider than what is left of the row (a long unit
+            // in a narrow dialog, #657) would run past the dialog edge: the box
+            // then takes what is left and cuts its text (#657).
+            let font = egui::TextStyle::Button.resolve(ui.style());
+            let widest = labels
+                .iter()
+                .map(|label| {
+                    ui.painter()
+                        .layout_no_wrap(
+                            (*label).to_owned(),
+                            font.clone(),
+                            egui::Color32::PLACEHOLDER,
+                        )
+                        .size()
+                        .x
+                })
+                .fold(0.0_f32, f32::max);
+            let room = ui.available_width();
+            if widest + ui.spacing().icon_width + 2.0 * ui.spacing().button_padding.x > room {
+                combo = combo.width(room).truncate();
+            }
+            combo.show_ui(ui, |ui| {
+                for (index, option) in options.iter().enumerate() {
+                    let mut entry = ui
+                        .add_enabled(
+                            option.disabled.is_none(),
+                            egui::Button::selectable(current == Some(index), option.label.as_str()),
+                        )
+                        .on_disabled_hover_text(option.disabled.as_deref().unwrap_or_default());
+                    if let Some(hint) = &option.hint {
+                        entry = entry.on_hover_text(hint);
                     }
-                });
+                    if entry.clicked() {
+                        picked = Some(index);
+                    }
+                }
+            });
         }
         layout => {
             let radios = |ui: &mut egui::Ui| {
@@ -690,6 +708,38 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// #657: a dropdown list whose selected text is wider than the room left
+    /// stays inside its column (the Unit list of the Top tab, in a narrow
+    /// dialog, ran past the edge). Witness: drop the width cap in `choice_by`.
+    #[test]
+    fn a_dropdown_with_a_long_selected_text_stays_in_its_column() {
+        let context = context();
+        let mut value = 1;
+        let options: Vec<_> = (1..=4)
+            .map(|n| ChoiceOption::new(n, format!("Same as bottom, number {n} with a long tail")))
+            .collect();
+        let width = 160.0;
+        let shapes = image(&context, Vec::new(), |ui| {
+            ui.allocate_ui(egui::vec2(width, 400.0), |ui| {
+                ui.horizontal(|ui| {
+                    ui.add_space(20.0);
+                    choice(ui, "list", &mut value, &options);
+                });
+            });
+        });
+        let mut found = false;
+        for shape in &shapes {
+            if let egui::Shape::Text(text) = &shape.shape {
+                if text.galley.job.text.starts_with("Same as") {
+                    found = true;
+                    let right_edge = text.pos.x + text.galley.rect.right();
+                    assert!(right_edge <= width + 1.0, "{right_edge} > {width}");
+                }
+            }
+        }
+        assert!(found, "the selected text is painted");
     }
 
     /// The same refusal must hold in radios and in a dropdown list.
