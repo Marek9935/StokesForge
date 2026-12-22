@@ -310,6 +310,25 @@ mod tests {
         assert!(!ThemeParts::SOFTWARE.contains(ThemePart::Size));
     }
 
+    /// #657: a closed built-in theme has no derived unit and leaves the one of
+    /// the graph it is applied to (what a closed frame does to a derived top is
+    /// still undecided). Witness: `apply_axis` copying the field unconditionally.
+    #[test]
+    fn applying_a_closed_theme_keeps_the_derived_top_unit() {
+        use crate::{AxisDerivation, ThemeFamilies};
+        for index in [LIGHT, DARK] {
+            let theme = original(index).expect("theme");
+            let mut graph = theme.style.clone();
+            graph.panels.get_mut(0).unwrap().top.derived = Some(AxisDerivation::NmToWavenumber);
+            graph.apply_theme_families(&theme, ThemeFamilies::all());
+            assert_eq!(
+                graph.panels[0].top.derived,
+                Some(AxisDerivation::NmToWavenumber),
+                "{index}"
+            );
+        }
+    }
+
     /// Light and Dark are complete themes at the predefined colours, with a
     /// closed frame whose mirrors are plain lines. Witness: no
     /// `set_frame_closed` call, or the mirrors' ticks left on, fails.

@@ -740,8 +740,13 @@ fn apply_axis(target: &mut AxisSpec, theme: &AxisSpec, families: ThemeFamilies, 
         target.tick_label_size = theme.tick_label_size;
         target.grid = theme.grid;
         // The unit derived from the bottom axis (#657, form 657-1 card R6) is
-        // part of the axes: carried with them, kept on the graph otherwise.
-        target.derived = theme.derived;
+        // part of the axes: carried with them when the theme has one, kept on
+        // the graph otherwise (a theme without a unit, such as a closed one,
+        // leaves it: what a closed frame does to a derived top is still open,
+        // form 657-2 card R5b).
+        if theme.derived.is_some() {
+            target.derived = theme.derived;
+        }
     }
     if families.contains(ThemeFamily::AxisRanges) {
         target.auto_range = theme.auto_range;
@@ -1507,8 +1512,12 @@ mod tests {
             panel(&target, 0).top.derived,
             Some(crate::AxisDerivation::NmToEv)
         );
+        // A theme without a unit leaves the graph's one, Axes ticked or not.
         target.apply_theme_families(&plain, ThemeFamilies::only(ThemeFamily::Axes));
-        assert_eq!(panel(&target, 0).top.derived, None);
+        assert_eq!(
+            panel(&target, 0).top.derived,
+            Some(crate::AxisDerivation::NmToEv)
+        );
     }
 
     /// #665: reference lines are data values, like the range: no family of a
