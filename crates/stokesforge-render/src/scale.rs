@@ -401,6 +401,20 @@ pub fn tick_count(
     decimal_comma: bool,
     extent: &dyn Fn(&str) -> f64,
 ) -> usize {
+    tick_count_scaled(scale, range, length, direction, decimal_comma, 1.0, extent)
+}
+
+/// [`tick_count`] for labels written times `multiplier` (#676): the collisions
+/// are measured on the displayed text.
+pub fn tick_count_scaled(
+    scale: impl Into<AxisTransform>,
+    range: (f64, f64),
+    length: f64,
+    direction: AxisDirection,
+    decimal_comma: bool,
+    multiplier: f64,
+    extent: &dyn Fn(&str) -> f64,
+) -> usize {
     let scale = scale.into();
     let cap = max_label_count(scale, range);
     let span = range.1 - range.0;
@@ -418,8 +432,9 @@ pub fn tick_count(
         return count;
     }
     while count > 2 {
-        let format = TickFormat::new(scale, range, count).with_decimal_comma(decimal_comma);
-        let mut marks: Vec<(f64, f64)> = key_points(scale, range, count)
+        let format =
+            TickFormat::scaled(scale, range, count, multiplier).with_decimal_comma(decimal_comma);
+        let mut marks: Vec<(f64, f64)> = key_points_scaled(scale, range, count, multiplier)
             .into_iter()
             .map(|t| {
                 (
@@ -466,6 +481,10 @@ pub fn linear_key_points(range: (f64, f64), labels: usize) -> Vec<f64> {
 pub struct TickedRange {
     inner: plotters::coord::types::RangedCoordf64,
     imposed: Option<Imposed>,
+    /// A linear axis whose labels show the value times a factor (#676): the
+    /// range as displayed and the factor, for Plotters' light points to fall on
+    /// round displayed numbers too.
+    displayed: Option<(plotters::coord::types::RangedCoordf64, f64)>,
 }
 
 #[derive(Clone)]
@@ -485,15 +504,39 @@ impl TickedRange {
         labels: usize,
         minor: bool,
     ) -> Self {
+        Self::new_scaled(scale, range, labels, minor, 1.0)
+    }
+
+    /// [`TickedRange::new`] for labels written times `multiplier` (#676): the
+    /// bold and light points fall on round displayed numbers, so the grid stays
+    /// on the tick marks and the labels.
+    pub fn new_scaled(
+        scale: impl Into<AxisTransform>,
+        range: (f64, f64),
+        labels: usize,
+        minor: bool,
+        multiplier: f64,
+    ) -> Self {
         let transform = scale.into();
+        let m = effective_multiplier(transform.scale, multiplier);
+        let mut displayed = None;
         let imposed = if ticks_as_data(transform, range) {
             Some(Imposed {
-                bold: key_points(transform, range, labels),
+                bold: key_points_scaled(transform, range, labels, m),
                 light: Some(if minor {
-                    minor_key_points(transform, range, None, labels)
+                    minor_key_points_scaled(transform, range, None, labels, m)
                 } else {
                     Vec::new()
                 }),
+            })
+        } else if m != 1.0 {
+            displayed = Some((
+                plotters::coord::types::RangedCoordf64::from(range.0 * m..range.1 * m),
+                m,
+            ));
+            Some(Imposed {
+                bold: key_points_scaled(transform, range, labels, m),
+                light: minor.then(|| minor_key_points_scaled(transform, range, None, labels, m)),
             })
         } else if is_log_powers(transform, range) {
             // Powers: the light points stay Plotters', so no grid pixel
@@ -507,6 +550,7 @@ impl TickedRange {
         Self {
             inner: plotters::coord::types::RangedCoordf64::from(range.0..range.1),
             imposed,
+            displayed,
         }
     }
 }
@@ -543,9 +587,12 @@ impl plotters::coord::ranged1d::Ranged for TickedRange {
             return Vec::new();
         }
         if hint.weight().allow_light_points() {
-            match &imposed.light {
-                Some(light) => light.clone(),
-                None => self.inner.key_points(hint),
+            match (&imposed.light, &self.displayed) {
+                (Some(light), _) => light.clone(),
+                (None, Some((shown, m))) => {
+                    shown.key_points(hint).into_iter().map(|v| v / m).collect()
+                }
+                (None, None) => self.inner.key_points(hint),
             }
         } else {
             imposed.bold.clone()
@@ -566,17 +613,60 @@ impl plotters::coord::ranged1d::Ranged for TickedRange {
 /// ([`linear_key_points`]), lowered on a logarithmic axis until all are whole.
 /// The other scales (1/x, probability, logit) and a logarithmic axis over
 /// fewer than three powers ([`ticks_as_data`]) carry nice **data** values
-/// mapped to the transformed space, thinned to fit `labels` ([`uneven_ticks`]),
+/// mapped to the transformed space, thinned to fit `labels` ([`uneven_ticks_scaled`]),
 /// in increasing order.
 pub fn key_points(scale: impl Into<AxisTransform>, range: (f64, f64), labels: usize) -> Vec<f64> {
+    key_points_scaled(scale, range, labels, 1.0)
+}
+
+/// The multiplier a scale reads: the finite value above 0 on the scales whose
+/// labels are decimal data values ([`AxisScale::takes_label_factor`]), else 1.
+fn effective_multiplier(scale: AxisScale, multiplier: f64) -> f64 {
+    if scale.takes_label_factor() && multiplier.is_finite() && multiplier > 0.0 {
+        multiplier
+    } else {
+        1.0
+    }
+}
+
+/// [`key_points`] for labels written times `multiplier` (#676, form 676-1 card
+/// F3): the ticks are the round **displayed** numbers (factor 2.54: 0.5, 1,
+/// 1.5), returned as data values. The scales that write powers or probits
+/// ignore the factor.
+pub fn key_points_scaled(
+    scale: impl Into<AxisTransform>,
+    range: (f64, f64),
+    labels: usize,
+    multiplier: f64,
+) -> Vec<f64> {
     let transform = scale.into();
+    let m = effective_multiplier(transform.scale, multiplier);
     if ticks_as_data(transform, range) {
-        uneven_ticks(transform, range, labels).majors
+        uneven_ticks_scaled(transform, range, labels, m).majors
     } else if is_log_powers(transform, range) {
         whole_power_points(range, labels)
     } else {
-        linear_key_points(range, labels)
+        linear_key_points_scaled(range, labels, m)
     }
+}
+
+/// [`linear_key_points`] of the displayed interval `range * m`, back in data.
+fn linear_key_points_scaled(range: (f64, f64), labels: usize, m: f64) -> Vec<f64> {
+    if m == 1.0 {
+        return linear_key_points(range, labels);
+    }
+    // A tick on a bound of the range stays on it despite the division.
+    let tolerance = (range.1 - range.0).abs() * 1e-9;
+    linear_key_points((range.0 * m, range.1 * m), labels)
+        .into_iter()
+        .map(|v| v / m)
+        .map(|v| {
+            [range.0, range.1]
+                .into_iter()
+                .find(|bound| (bound - v).abs() <= tolerance)
+                .unwrap_or(v)
+        })
+        .collect()
 }
 
 /// The key points of a logarithmic axis that writes powers: Plotters' own,
@@ -682,8 +772,17 @@ impl Uneven {
 /// (a tick whose label would collide stays a tick, unlabelled: see
 /// [`TickFormat::with_collisions`]); the minors are the candidates left out. A
 /// range too narrow for two candidates falls back on Plotters' nice values
-/// **of the data**.
-fn uneven_ticks(transform: AxisTransform, range: (f64, f64), labels: usize) -> Uneven {
+/// **of the data**. With a factor `m` (#676) the candidates of the reciprocal
+/// scales and the fallback are picked among round **displayed** numbers (data
+/// times `m`); the fraction candidates of Probability and Logit stay (their
+/// labels are the products).
+fn uneven_ticks_scaled(
+    transform: AxisTransform,
+    range: (f64, f64),
+    labels: usize,
+    m: f64,
+) -> Uneven {
+    let m = effective_multiplier(transform.scale, m);
     let (low_t, high_t) = if range.0 <= range.1 {
         range
     } else {
@@ -712,8 +811,9 @@ fn uneven_ticks(transform: AxisTransform, range: (f64, f64), labels: usize) -> U
             .filter(|&(value, _)| inside(value))
             .collect(),
         AxisScale::Reciprocal | AxisScale::Log | AxisScale::Ln | AxisScale::Log2 => {
-            decade_candidates((wide_low, wide_high))
+            decade_candidates((wide_low * m, wide_high * m))
                 .into_iter()
+                .map(|(value, rank)| (value / m, rank))
                 .filter(|&(value, _)| inside(value))
                 .collect()
         }
@@ -737,12 +837,12 @@ fn uneven_ticks(transform: AxisTransform, range: (f64, f64), labels: usize) -> U
     }
     // No candidate pair inside the range (a narrow one), or an Offset
     // Reciprocal axis: Plotters' nice values of the data.
-    let majors: Vec<(f64, u8)> = linear_key_points((low, high), labels)
+    let majors: Vec<(f64, u8)> = linear_key_points_scaled((low, high), labels, m)
         .into_iter()
         .filter(|&value| inside(value))
         .map(|value| (value, 0))
         .collect();
-    let minors = minor_key_points(AxisScale::Linear, (low, high), None, labels)
+    let minors = minor_key_points_scaled(AxisScale::Linear, (low, high), None, labels, m)
         .into_iter()
         .filter(|&value| inside(value))
         .map(|value| (value, 1));
@@ -782,7 +882,7 @@ fn decade_candidates((low, high): (f64, f64)) -> Vec<(f64, u8)> {
 }
 
 /// Chooses the majors among ranked candidates: the `labels` most important
-/// ones of rank `max_rank` or less. See [`uneven_ticks`].
+/// ones of rank `max_rank` or less. See [`uneven_ticks_scaled`].
 fn finish_ticks(
     transform: AxisTransform,
     ranked: Vec<(f64, u8)>,
@@ -836,10 +936,30 @@ pub fn minor_key_points(
     count: Option<u8>,
     labels: usize,
 ) -> Vec<f64> {
+    minor_key_points_scaled(scale, range, count, labels, 1.0)
+}
+
+/// [`minor_key_points`] between the major ticks of [`key_points_scaled`]
+/// (#676): a linear axis cuts the displayed step, so the minors fall on round
+/// displayed numbers too.
+pub fn minor_key_points_scaled(
+    scale: impl Into<AxisTransform>,
+    range: (f64, f64),
+    count: Option<u8>,
+    labels: usize,
+    multiplier: f64,
+) -> Vec<f64> {
     let transform = scale.into();
     let scale = transform.scale;
+    let m = effective_multiplier(scale, multiplier);
     if ticks_as_data(transform, range) {
-        return uneven_ticks(transform, range, labels).minors;
+        return uneven_ticks_scaled(transform, range, labels, m).minors;
+    }
+    if m != 1.0 {
+        return minor_key_points(transform, (range.0 * m, range.1 * m), count, labels)
+            .into_iter()
+            .map(|v| v / m)
+            .collect();
     }
     let (low, high) = if range.0 <= range.1 {
         range
@@ -959,17 +1079,37 @@ pub struct TickFormat {
     range: (f64, f64),
     /// Ticks whose label collides with a more important one: written empty.
     hidden: Vec<f64>,
+    /// The labels show the value times this (#676), finite and above 0. The one
+    /// place the factor is applied. 1 on the scales that do not read it.
+    multiplier: f64,
 }
 
 impl TickFormat {
     /// The format of the axis of this interval (in the transformed space).
     pub fn new(scale: impl Into<AxisTransform>, range: (f64, f64), labels: usize) -> Self {
+        Self::scaled(scale, range, labels, 1.0)
+    }
+
+    /// [`TickFormat::new`] with the labels showing the value times
+    /// `multiplier` (#676); the decimals are those of the displayed numbers.
+    /// A multiplier that is not finite and above 0 reads as 1.
+    pub fn scaled(
+        scale: impl Into<AxisTransform>,
+        range: (f64, f64),
+        labels: usize,
+        multiplier: f64,
+    ) -> Self {
         let transform = scale.into();
+        // Only the scales whose labels are decimal data values read the factor.
+        let multiplier = effective_multiplier(transform.scale, multiplier);
         let mut points = Vec::new();
         let mut order = Vec::new();
         let data = ticks_as_data(transform, range);
         let decimals = match transform.scale {
-            AxisScale::Linear => decimals_for(&linear_key_points(range, labels)),
+            AxisScale::Linear => decimals_for(&linear_key_points(
+                (range.0 * multiplier, range.1 * multiplier),
+                labels,
+            )),
             // Probits: 5 + t, written with the decimals of those numbers.
             AxisScale::Probit => decimals_for(
                 &linear_key_points(range, labels)
@@ -981,19 +1121,22 @@ impl TickFormat {
             // Data values: the decimals of the ticks themselves ("2, 3", "2.2,
             // 2.4"), written like a linear axis (e notation out of range).
             AxisScale::Log | AxisScale::Ln | AxisScale::Log2 => {
-                let ticks = uneven_ticks(transform, range, labels);
+                let ticks = uneven_ticks_scaled(transform, range, labels, multiplier);
                 points = ticks.majors;
                 order = ticks.order;
-                let values: Vec<f64> = points.iter().map(|&t| inverse(transform, t)).collect();
+                let values: Vec<f64> = points
+                    .iter()
+                    .map(|&t| inverse(transform, t) * multiplier)
+                    .collect();
                 decimals_for(&values)
             }
             _ => {
-                let ticks = uneven_ticks(transform, range, labels);
+                let ticks = uneven_ticks_scaled(transform, range, labels, multiplier);
                 points = ticks.majors;
                 order = ticks.order;
                 let biggest = points
                     .iter()
-                    .map(|&t| inverse(transform, t).abs())
+                    .map(|&t| (inverse(transform, t) * multiplier).abs())
                     .filter(|value| value.is_finite())
                     .fold(0.0, f64::max);
                 // Ten significant digits of the largest tick, no more.
@@ -1017,6 +1160,7 @@ impl TickFormat {
             order,
             range,
             hidden: Vec::new(),
+            multiplier,
         }
     }
 
@@ -1057,7 +1201,7 @@ impl TickFormat {
     /// Writes only one number in `every` (#344): the first of the major
     /// ticks of `range`, then one every `every`. 0 and 1 write them all.
     pub fn with_label_every(mut self, every: u8, range: (f64, f64), labels: usize) -> Self {
-        let majors = key_points(self.transform, range, labels);
+        let majors = key_points_scaled(self.transform, range, labels, self.multiplier);
         if ticks_as_data(self.transform, range) {
             self.every = u32::from(every.max(1));
             self.points = majors;
@@ -1087,21 +1231,40 @@ impl TickFormat {
         {
             return String::new();
         }
+        let f = self.multiplier;
         let text = match self.transform.scale {
-            AxisScale::Linear => format_linear_tick(t, self.decimals),
+            AxisScale::Linear => {
+                let shown = t * f;
+                if !shown.is_finite() {
+                    return String::new();
+                }
+                format_linear_tick(shown, self.decimals)
+            }
             // Each label with its own decimals, never more than the axis's: the
             // ticks span decades, so "0.1, 1, 10", not "0.10, 1.00, 10.00" (#685).
             AxisScale::Log | AxisScale::Ln | AxisScale::Log2 if self.data => {
-                let value = inverse(self.transform, t);
+                let value = inverse(self.transform, t) * f;
+                if !value.is_finite() {
+                    return String::new();
+                }
                 format_data_tick(value, decimals_for(&[value]).min(self.decimals))
             }
+            // The powers keep their own writing: the factor is ignored on the
+            // logarithmic scales (#676, card F5).
             AxisScale::Log => format_decade(t),
             AxisScale::Ln => format_ln_power(t),
             AxisScale::Log2 => format_binary_power(t),
-            AxisScale::Reciprocal | AxisScale::OffsetReciprocal | AxisScale::Logit => {
-                format_data_value(inverse(self.transform, t), self.decimals)
+            AxisScale::Reciprocal
+            | AxisScale::OffsetReciprocal
+            | AxisScale::Logit
+            | AxisScale::Probability => {
+                let value = inverse(self.transform, t) * f;
+                if !value.is_finite() {
+                    return String::new();
+                }
+                format_data_value(value, self.decimals)
             }
-            AxisScale::Probability => format_data_value(inverse(self.transform, t), self.decimals),
+            // Probits are not data values: the factor is ignored (#676, card F5).
             AxisScale::Probit => probit_label(t, self.decimals),
         };
         if self.comma {
@@ -1181,16 +1344,38 @@ pub fn axis_ticks(
     direction: AxisDirection,
     extent: &dyn Fn(&str) -> f64,
 ) -> Vec<(f64, String)> {
+    axis_ticks_scaled(scale, range, decimal_comma, length, direction, 1.0, extent)
+}
+
+/// [`axis_ticks`] with the labels written times `multiplier` (#676); the
+/// positions are unchanged.
+pub fn axis_ticks_scaled(
+    scale: impl Into<AxisTransform>,
+    range: (f64, f64),
+    decimal_comma: bool,
+    length: f64,
+    direction: AxisDirection,
+    multiplier: f64,
+    extent: &dyn Fn(&str) -> f64,
+) -> Vec<(f64, String)> {
     let scale = scale.into();
     let (Some(low), Some(high)) = (forward(scale, range.0), forward(scale, range.1)) else {
         return Vec::new();
     };
     let transformed = (low, high);
-    let count = tick_count(scale, transformed, length, direction, decimal_comma, extent);
-    let format = TickFormat::new(scale, transformed, count)
+    let count = tick_count_scaled(
+        scale,
+        transformed,
+        length,
+        direction,
+        decimal_comma,
+        multiplier,
+        extent,
+    );
+    let format = TickFormat::scaled(scale, transformed, count, multiplier)
         .with_decimal_comma(decimal_comma)
         .with_collisions(length, extent);
-    key_points(scale, transformed, count)
+    key_points_scaled(scale, transformed, count, multiplier)
         .into_iter()
         .map(|t| (inverse(scale, t), format.format(t)))
         .collect()
@@ -2517,6 +2702,175 @@ mod tests {
             .collect();
         for wanted in ["0.01", "0.5", "0.99"] {
             assert!(labels.contains(&wanted.to_owned()), "{labels:?}");
+        }
+    }
+
+    // -- #676: the tick labels times a factor
+
+    fn factor_labels(scale: AxisScale, range: (f64, f64), factor: f64) -> Vec<String> {
+        axis_ticks_scaled(
+            scale,
+            range,
+            false,
+            400.0,
+            AxisDirection::Horizontal,
+            factor,
+            &|text| text.len() as f64 * 8.0,
+        )
+        .into_iter()
+        .map(|(_, label)| label)
+        .collect()
+    }
+
+    #[test]
+    fn a_linear_axis_writes_the_value_times_the_factor() {
+        // Positions are those of the data: only the text moves.
+        let at_one = axis_ticks(
+            AxisScale::Linear,
+            (0.0, 1.0),
+            false,
+            400.0,
+            AxisDirection::Horizontal,
+            &|text| text.len() as f64 * 8.0,
+        );
+        let scaled = axis_ticks_scaled(
+            AxisScale::Linear,
+            (0.0, 1.0),
+            false,
+            400.0,
+            AxisDirection::Horizontal,
+            100.0,
+            &|text| text.len() as f64 * 8.0,
+        );
+        let positions = |ticks: &[(f64, String)]| ticks.iter().map(|t| t.0).collect::<Vec<_>>();
+        for (one, hundred) in positions(&at_one).iter().zip(positions(&scaled)) {
+            assert!((one - hundred).abs() < 1e-9, "{one} {hundred}");
+        }
+        assert_eq!(at_one.len(), scaled.len());
+        let labels: Vec<&str> = scaled.iter().map(|t| t.1.as_str()).collect();
+        assert_eq!(labels.first(), Some(&"0"));
+        assert_eq!(labels.last(), Some(&"100"));
+        assert!(labels.contains(&"20"), "{labels:?}");
+        // 0.07 x 100 is 7.000000000000001: written "7".
+        let noisy = factor_labels(AxisScale::Linear, (0.0, 0.07), 100.0);
+        assert!(noisy.iter().all(|l| l.parse::<u32>().is_ok()), "{noisy:?}");
+    }
+
+    /// F5: the logarithmic scales and Probit write powers or probits, the factor
+    /// is ignored there. Witness: the guard of `TickFormat::scaled` removed
+    /// (Log writes 1, 10, 100, ...).
+    #[test]
+    fn the_factor_is_ignored_on_the_scales_that_do_not_write_decimals() {
+        let format = TickFormat::scaled(AxisScale::Log, (-2.0, 2.0), 5, 100.0);
+        let labels: Vec<String> = (-2..=2).map(|t| format.format(f64::from(t))).collect();
+        assert_eq!(labels, ["0.01", "0.1", "1", "10", "100"]);
+        let sub_decade = factor_labels(AxisScale::Log, (2.0, 7.0), 10.0);
+        assert!(sub_decade.contains(&"2".to_owned()), "{sub_decade:?}");
+        assert!(sub_decade.contains(&"3".to_owned()), "{sub_decade:?}");
+        for scale in [AxisScale::Ln, AxisScale::Log2, AxisScale::Probit] {
+            let range = if scale == AxisScale::Probit {
+                (-2.0, 2.0)
+            } else {
+                (0.0, 6.0)
+            };
+            assert_eq!(
+                factor_labels(scale, range, 100.0),
+                factor_labels(scale, range, 1.0),
+                "{scale:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_fraction_scales_write_the_value_times_the_factor() {
+        let probability = factor_labels(AxisScale::Probability, (0.01, 0.99), 100.0);
+        for wanted in ["1", "50", "99"] {
+            assert!(
+                probability.contains(&wanted.to_owned()),
+                "{wanted} in {probability:?}"
+            );
+        }
+        // Not a power of ten: the fraction candidates stay, the labels are the
+        // products.
+        let odd = factor_labels(AxisScale::Logit, (0.01, 0.99), 2.0);
+        assert!(odd.contains(&"1".to_owned()), "{odd:?}");
+        assert!(odd.contains(&"0.02".to_owned()), "{odd:?}");
+    }
+
+    /// F3: the ticks are round displayed numbers. Witness: the majors taken in
+    /// data (factor 2.54 would write 0.508, 1.016...).
+    #[test]
+    fn a_linear_axis_ticks_on_round_displayed_numbers() {
+        let labels = factor_labels(AxisScale::Linear, (0.0, 1.0), 2.54);
+        assert!(labels.len() >= 4, "{labels:?}");
+        for label in &labels {
+            let value: f64 = label.parse().unwrap();
+            assert!(
+                (value * 2.0 - (value * 2.0).round()).abs() < 1e-9,
+                "{label} in {labels:?}"
+            );
+        }
+        let majors = key_points_scaled(AxisScale::Linear, (0.0, 1.0), 6, 2.54);
+        assert!(majors.iter().all(|t| (0.0..=1.0 + 1e-9).contains(t)));
+        // The minor ticks cut the displayed step.
+        let minors = minor_key_points_scaled(AxisScale::Linear, (0.0, 1.0), None, 6, 2.54);
+        for minor in minors {
+            let shown = minor * 2.54 * 10.0;
+            assert!((shown - shown.round()).abs() < 1e-9, "{minor}");
+        }
+    }
+
+    #[test]
+    fn a_reciprocal_axis_ticks_on_round_displayed_numbers() {
+        let labels = factor_labels(AxisScale::Reciprocal, (0.5, 20.0), 3.0);
+        assert!(labels.len() >= 3, "{labels:?}");
+        for label in labels.iter().filter(|l| !l.is_empty()) {
+            let value: f64 = label.parse().unwrap();
+            let mantissa = value / 10f64.powf(value.log10().floor());
+            assert!(
+                (mantissa - mantissa.round()).abs() < 1e-9,
+                "{label} in {labels:?}"
+            );
+        }
+        // Offset Reciprocal falls back on Plotters' values of the displayed range.
+        let transform = AxisTransform {
+            scale: AxisScale::OffsetReciprocal,
+            offset: 0.0,
+        };
+        let range = (
+            forward(transform, 1.0).unwrap(),
+            forward(transform, 9.0).unwrap(),
+        );
+        let majors = key_points_scaled(transform, range, 6, 2.54);
+        assert!(majors.len() >= 2);
+        for t in majors {
+            let shown = inverse(transform, t) * 2.54 * 2.0;
+            assert!((shown - shown.round()).abs() < 1e-6, "{t}");
+        }
+    }
+
+    #[test]
+    fn an_extreme_factor_never_panics_and_never_writes_inf() {
+        for factor in [1e308, f64::MIN_POSITIVE / 4.0, 5e-324, -0.0, 0.0] {
+            for scale in [
+                AxisScale::Linear,
+                AxisScale::Log,
+                AxisScale::Ln,
+                AxisScale::Log2,
+                AxisScale::Reciprocal,
+                AxisScale::Logit,
+                AxisScale::Probability,
+                AxisScale::Probit,
+            ] {
+                let range = match scale {
+                    AxisScale::Probability | AxisScale::Logit => (0.1, 0.9),
+                    AxisScale::Probit => (-2.0, 2.0),
+                    _ => (1.0, 1e300),
+                };
+                for text in factor_labels(scale, range, factor) {
+                    assert!(!text.contains("inf") && !text.contains("NaN"), "{text}");
+                }
+            }
         }
     }
 }

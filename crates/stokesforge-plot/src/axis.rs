@@ -115,6 +115,23 @@ impl AxisScale {
         AxisScale::Logit,
     ];
 
+    /// True when the tick labels of this scale can show the value times
+    /// [`AxisSpec::tick_label_factor`] (#676, form 676-1 card F5): the scales
+    /// whose labels are data values written as decimals (Linear, the
+    /// reciprocals, Probability, Logit). The logarithmic scales write powers
+    /// or decades and Probit writes probits: the factor is kept but ignored
+    /// there, and the Axes page greys its row out.
+    pub fn takes_label_factor(self) -> bool {
+        match self {
+            AxisScale::Linear
+            | AxisScale::Reciprocal
+            | AxisScale::OffsetReciprocal
+            | AxisScale::Probability
+            | AxisScale::Logit => true,
+            AxisScale::Log | AxisScale::Ln | AxisScale::Log2 | AxisScale::Probit => false,
+        }
+    }
+
     /// The values this scale can place.
     pub const fn domain(self) -> ScaleDomain {
         match self {
@@ -352,9 +369,31 @@ pub struct AxisSpec {
     /// only an active axis draws them (never a mirror axis); a theme never
     /// sets them (they are data values, like the range).
     pub reference_lines: Vec<ReferenceLine>,
+    /// Multiplier of the displayed tick values (#676): a tick at 0.1 reads 10
+    /// with 100. Only the label text changes; the data and the framing never
+    /// read it (the ticks are picked among round displayed numbers, form 676-1
+    /// card F3). 1 by default; kept whatever the scale, like
+    /// [`AxisSpec::scale_offset`]; read it through
+    /// [`AxisSpec::tick_label_multiplier`]. A theme never carries it (card F6).
+    pub tick_label_factor: f64,
 }
 
 impl AxisSpec {
+    /// The multiplier of the tick labels, sanitised: the field when finite and
+    /// above 0, else 1 (0, negative, NaN and infinite read as 1); 1 on a scale
+    /// that does not take a factor ([`AxisScale::takes_label_factor`]). The one
+    /// reading of the factor for rendering and for the Axes page.
+    pub fn tick_label_multiplier(&self) -> f64 {
+        if self.scale.takes_label_factor()
+            && self.tick_label_factor.is_finite()
+            && self.tick_label_factor > 0.0
+        {
+            self.tick_label_factor
+        } else {
+            1.0
+        }
+    }
+
     /// Hidden axis — the default value of the top axis of a panel.
     pub fn hidden() -> Self {
         Self {
@@ -447,6 +486,7 @@ impl Default for AxisSpec {
             tick_mark_color: String::new(),
             tick_label_size: None,
             reference_lines: Vec::new(),
+            tick_label_factor: 1.0,
         }
     }
 }
@@ -454,6 +494,52 @@ impl Default for AxisSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #676: a factor the labels cannot use reads as 1, never as a crash.
+    #[test]
+    fn the_tick_label_multiplier_reads_a_bad_factor_as_one() {
+        let read = |factor: f64| {
+            AxisSpec {
+                tick_label_factor: factor,
+                ..AxisSpec::default()
+            }
+            .tick_label_multiplier()
+        };
+        assert_eq!(AxisSpec::default().tick_label_multiplier(), 1.0);
+        assert_eq!(read(100.0), 100.0);
+        assert_eq!(read(0.001), 0.001);
+        for bad in [0.0, -0.0, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(read(bad), 1.0, "{bad}");
+        }
+    }
+
+    /// #676 card F5: the factor is kept on every scale but only read where the
+    /// labels are decimal data values.
+    #[test]
+    fn the_tick_label_factor_is_read_only_on_the_decimal_scales() {
+        for scale in AxisScale::ALL {
+            let axis = AxisSpec {
+                scale,
+                tick_label_factor: 100.0,
+                ..AxisSpec::default()
+            };
+            let wanted = if scale.takes_label_factor() {
+                100.0
+            } else {
+                1.0
+            };
+            assert_eq!(axis.tick_label_multiplier(), wanted, "{scale:?}");
+            assert_eq!(axis.tick_label_factor, 100.0, "{scale:?}");
+        }
+        for scale in [
+            AxisScale::Log,
+            AxisScale::Ln,
+            AxisScale::Log2,
+            AxisScale::Probit,
+        ] {
+            assert!(!scale.takes_label_factor(), "{scale:?}");
+        }
+    }
 
     #[test]
     fn a_new_axis_has_no_reference_line() {

@@ -9,6 +9,11 @@ use stokesforge_render_svg::{export_bytes, figure_size, ExportFormat, FontChoice
 
 /// The minimal graph, 600 wide, its bottom axis written `low..high`.
 fn export(low: f64, high: f64) -> ((u32, u32), String) {
+    export_with(low, high, 1.0)
+}
+
+/// [`export`] with the bottom labels times `factor` (#676).
+fn export_with(low: f64, high: f64, factor: f64) -> ((u32, u32), String) {
     let mut sample = sample::minimal().expect("minimal graph");
     sample.spec.title.clear();
     sample.spec.frame_widths = vec![600.0];
@@ -17,6 +22,7 @@ fn export(low: f64, high: f64) -> ((u32, u32), String) {
     axis.auto_range = false;
     axis.range_min = Some(low);
     axis.range_max = Some(high);
+    axis.tick_label_factor = factor;
     let plot = resolve_spec(sample.project.tree(), &sample.spec);
     let (measurer, choice) = (TextMeasurer::default(), FontChoice::default());
     let size = figure_size(&sample.spec, &measurer, &choice);
@@ -66,4 +72,14 @@ fn the_last_number_at_the_edge_of_a_written_range_stays_inside_the_figure() {
 fn a_range_whose_last_tick_is_not_at_the_edge_does_not_grow_the_figure() {
     let (size, _) = export(0.0, 1050.0);
     assert_eq!(size, (688, 276), "no growth");
+}
+
+/// #676: the reserve follows the displayed text, not the data.
+#[test]
+fn the_edge_reserve_follows_the_scaled_numbers() {
+    let (plain, _) = export(0.0, 1000.0);
+    let (scaled, svg) = export_with(0.0, 1000.0, 100.0);
+    assert!(scaled.0 > plain.0, "{scaled:?} vs {plain:?}");
+    let x = text_x(&svg, "100000");
+    assert!(x + 20.0 < f64::from(scaled.0), "x {x}, width {}", scaled.0);
 }

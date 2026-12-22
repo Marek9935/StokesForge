@@ -61,6 +61,9 @@ pub struct Quantity {
     /// the domain a value is refused. Unlike `min`, which clamps, the field
     /// turns red and the previous value stays.
     pub domain: stokesforge_plot::ScaleDomain,
+    /// A typed 0 or negative number is refused (#676), with its own sentence;
+    /// unlike `min`, which would clamp it.
+    pub above_zero: bool,
 }
 
 impl Quantity {
@@ -78,6 +81,7 @@ impl Quantity {
             wide: false,
             short: false,
             domain: stokesforge_plot::ScaleDomain::All,
+            above_zero: false,
         }
     }
 
@@ -95,6 +99,7 @@ impl Quantity {
             wide: false,
             short: false,
             domain: stokesforge_plot::ScaleDomain::All,
+            above_zero: false,
         }
     }
 
@@ -145,6 +150,14 @@ impl Quantity {
         Self { domain, ..self }
     }
 
+    /// The same quantity, refusing 0 and the negatives (#676).
+    pub const fn above_zero(self) -> Self {
+        Self {
+            above_zero: true,
+            ..self
+        }
+    }
+
     /// The same quantity with its offered values.
     pub const fn with_presets(self, presets: &'static [f64]) -> Self {
         Self { presets, ..self }
@@ -158,6 +171,13 @@ pub const FREE: Quantity = Quantity::real(0.1, 1.0, 8);
 /// value the scale cannot place stays in the list (greyed, not drawn), so the
 /// field never refuses it.
 pub const REFERENCE_LINE: Quantity = FREE;
+
+/// What the tick labels of an axis are multiplied by (#676): a number above 0,
+/// 0 and the negatives refused. The notch is a tenth, and stops at a tiny
+/// positive number so the arrows never reach 0.
+pub const TICK_LABEL_FACTOR: Quantity = Quantity::real(0.1, 10.0, 8)
+    .between(1e-9, 1e12)
+    .above_zero();
 
 /// One symbol every n data rows (#547): 1 draws them all, no upper cap
 /// beyond the whole numbers the file can hold.

@@ -2050,24 +2050,89 @@ fn pole_message(scale: stokesforge_plot::AxisScale, pole: f64) -> String {
 /// The bound `value` typed in one field of From / To, against the other
 /// (`partner`): refused when the pair crosses the pole of a reciprocal scale
 /// (#656), or when the value is the pole itself on an Offset Reciprocal axis.
-/// `None` = accepted.
+/// `None` = accepted. Both numbers are **data values**; `shown` is what the
+/// tick labels multiply them by (#676), the pole is told in those numbers, the
+/// ones the window shows.
 fn bound_check(
     transform: stokesforge_plot::AxisTransform,
     value: f64,
     partner: f64,
+    shown: f64,
 ) -> Option<String> {
     let scale = transform.scale;
     if scale == stokesforge_plot::AxisScale::OffsetReciprocal && !transform.accepts(value) {
         return Some(tr!(
             "field-refused-offset-pole",
-            pole = format_value(-transform.offset, 6)
+            pole = format_value(-transform.offset * shown, 6)
         ));
     }
     let pole = -transform.offset * f64::from(u8::from(scale.uses_offset()));
     (scale.is_one_sided()
         && transform.accepts(partner)
         && !transform.accepts_range((value, partner)))
-    .then(|| pole_message(scale, pole))
+    .then(|| pole_message(scale, pole * shown))
+}
+
+/// The pole `-offset` of an Offset Reciprocal axis as the window shows it
+/// (#676): times what the tick labels are multiplied by.
+fn offset_pole_shown(offset: f64, shown: f64) -> f64 {
+    displayed(-offset, shown)
+}
+
+/// A data value as the window shows it with a factor on the tick labels
+/// (#676): times `m`, cleaned of the noise of the product (0.3 x 100 reads 30).
+fn displayed(value: f64, m: f64) -> f64 {
+    if m == 1.0 {
+        return value;
+    }
+    let product = value * m;
+    format!("{product:.12e}").parse().unwrap_or(product)
+}
+
+/// The data value of a number typed in the window (#676): divided by `m`.
+fn stored(shown: f64, m: f64) -> f64 {
+    if m == 1.0 {
+        shown
+    } else {
+        shown / m
+    }
+}
+
+/// [`bound_check`] for a bound typed in displayed numbers (#676), against the
+/// other bound given in data: the value is brought back to data first. On a
+/// fraction scale with a factor the field takes any number (the displayed
+/// domain is 0 to `m`) and the domain is checked here, on the data value.
+fn displayed_bound_check(
+    transform: stokesforge_plot::AxisTransform,
+    typed: f64,
+    partner: f64,
+    m: f64,
+) -> Option<String> {
+    let value = stored(typed, m);
+    if m != 1.0
+        && transform.scale.domain() == stokesforge_plot::ScaleDomain::Fraction
+        && !transform.accepts(value)
+    {
+        return Some(tr!(
+            "field-refused-domain-fraction-scaled",
+            top = format_value(m, 6)
+        ));
+    }
+    bound_check(transform, value, partner, m)
+}
+
+/// The bound field of the From / To row: the quantity of the scale, except on
+/// a fraction scale with a factor, where the domain moves to 0..m and
+/// [`displayed_bound_check`] holds it (#676).
+fn displayed_bound_quantity(
+    scale: stokesforge_plot::AxisScale,
+    m: f64,
+) -> &'static quantities::Quantity {
+    if m != 1.0 && scale.domain() == stokesforge_plot::ScaleDomain::Fraction {
+        &quantities::AXIS_BOUND
+    } else {
+        quantities::axis_bound(scale)
+    }
 }
 
 /// The Offset row of an Offset Reciprocal axis, under the Type list: shown
@@ -2081,6 +2146,8 @@ fn scale_offset_row(form: &mut Form<'_>, axis: &mut AxisSpec) -> bool {
         .then(|| axis.range_min.zip(axis.range_max))
         .flatten();
     let scale = axis.scale;
+    // The pole is told in the numbers From / To show (#676).
+    let shown = axis.tick_label_multiplier();
     form.row(tr!("plot-axes-scale-offset"), |ui| {
         let response = number_field_checked(
             ui,
@@ -2091,7 +2158,7 @@ fn scale_offset_row(form: &mut Form<'_>, axis: &mut AxisSpec) -> bool {
                 let transform = stokesforge_plot::AxisTransform::new(scale, offset);
                 frozen
                     .filter(|bounds| !transform.accepts_range(*bounds))
-                    .map(|_| pole_message(scale, -offset))
+                    .map(|_| pole_message(scale, offset_pole_shown(offset, shown)))
             },
         );
         response
@@ -2108,6 +2175,9 @@ fn scale_offset_row(form: &mut Form<'_>, axis: &mut AxisSpec) -> bool {
 /// holds it.
 fn reference_lines_rows(form: &mut Form<'_>, axis: &mut AxisSpec) -> bool {
     let transform = axis.transform();
+    // The values are typed and shown in the numbers of the tick labels (#676);
+    // the stored ones stay data values.
+    let m = axis.tick_label_multiplier();
     let mut commit = false;
     let mut remove = None;
     for (index, line) in axis.reference_lines.iter_mut().enumerate() {
@@ -2128,13 +2198,17 @@ fn reference_lines_rows(form: &mut Form<'_>, axis: &mut AxisSpec) -> bool {
                     let dim = ui.visuals().weak_text_color();
                     ui.visuals_mut().override_text_color = Some(dim);
                 }
+                let mut typed = displayed(line.value, m);
                 let response = number_field(
                     ui,
                     ("axis_reference_line", index),
-                    &mut line.value,
+                    &mut typed,
                     &quantities::REFERENCE_LINE,
                 );
-                commit |= response.changed;
+                if response.changed {
+                    line.value = stored(typed, m);
+                    commit = true;
+                }
                 if off_scale {
                     response
                         .response
@@ -2179,6 +2253,40 @@ fn label_every_row(form: &mut Form<'_>, axis: &mut AxisSpec, enabled: bool) -> b
             )
             .changed
         });
+        shown.inner
+    })
+}
+
+/// The row that changes how the tick labels are written (#676), under "Label
+/// every": "Multiply labels by" (the numbers shown are the data times this;
+/// greyed on the scales that write powers or probits, with the tick labels off,
+/// and while an overlaid layer has no scale of its own). It moves no data; the
+/// From / To fields and the reference lines are typed in the same numbers.
+fn label_factor_rows(form: &mut Form<'_>, axis: &mut AxisSpec, scale_enabled: bool) -> bool {
+    let takes = axis.scale.takes_label_factor();
+    let labels = axis.tick_labels;
+    let reason = if !scale_enabled {
+        tr!("disabled-axis-own-scale-off")
+    } else if !takes {
+        tr!("disabled-label-factor-scale")
+    } else {
+        tr!("disabled-tick-labels-off")
+    };
+    form.row(tr!("plot-axes-label-factor"), |ui| {
+        let enabled = scale_enabled && takes && labels;
+        let shown = ui.add_enabled_ui(enabled, |ui| {
+            let response = number_field(
+                ui,
+                "axis_label_factor",
+                &mut axis.tick_label_factor,
+                &quantities::TICK_LABEL_FACTOR,
+            );
+            response.changed
+        });
+        if !enabled {
+            shown.response.on_disabled_hover_text(&reason);
+        }
+        help_text(ui, tr!("plot-axes-label-factor", "hint"));
         shown.inner
     })
 }
@@ -2470,9 +2578,14 @@ fn axis_editor(
         } else {
             (axis.range_min.unwrap_or(0.0), axis.range_max.unwrap_or(0.0))
         };
-        let bound_quantity = quantities::axis_bound(axis.scale);
+        // From and To are shown and typed in the numbers of the tick labels
+        // (#676); the stored range stays in data, and only a field the user
+        // touched is written back.
+        let m = axis.tick_label_multiplier();
+        let bound_quantity = displayed_bound_quantity(axis.scale, m);
         let transform = axis.transform();
         let (partner_min, partner_max) = (min, max);
+        let (mut shown_min, mut shown_max) = (displayed(min, m), displayed(max, m));
         let mut changed = false;
         let mut auto_asked = false;
         // "From … to …" on a single row; the order is free, unlike the
@@ -2487,15 +2600,27 @@ fn axis_editor(
                 ui.set_max_width(ui.available_width() + 1.0);
                 // A bound that would put the range across the pole of a
                 // reciprocal scale is refused on the field just left (#656).
-                let first =
-                    number_field_checked(ui, "axis_min", &mut min, bound_quantity, &|value| {
-                        bound_check(transform, value, partner_max)
-                    });
+                let first = number_field_checked(
+                    ui,
+                    "axis_min",
+                    &mut shown_min,
+                    bound_quantity,
+                    &|value| displayed_bound_check(transform, value, partner_max, m),
+                );
                 ui.label(tr!("analysis-field-to"));
-                let second =
-                    number_field_checked(ui, "axis_max", &mut max, bound_quantity, &|value| {
-                        bound_check(transform, value, partner_min)
-                    });
+                let second = number_field_checked(
+                    ui,
+                    "axis_max",
+                    &mut shown_max,
+                    bound_quantity,
+                    &|value| displayed_bound_check(transform, value, partner_min, m),
+                );
+                if first.changed {
+                    min = stored(shown_min, m);
+                }
+                if second.changed {
+                    max = stored(shown_max, m);
+                }
                 changed |= first.changed || second.changed;
                 auto_asked |= first.auto || second.auto;
                 if ui
@@ -2559,6 +2684,7 @@ fn axis_editor(
         axis.tick_labels,
     );
     commit |= label_every_row(form, axis, true);
+    commit |= label_factor_rows(form, axis, scale_enabled);
     commit |= form.checkbox(&mut axis.grid, tr!("plot-axes-show-gridlines"), None);
     commit |= form.color(
         &tr!("plot-axes-color"),
@@ -3499,7 +3625,14 @@ mod tests {
     /// for the next frames.
     fn scroll_down(context: &egui::Context, state: &mut AppState, hover: &str) -> Vec<Text> {
         let painted = paint_window(context, state, Vec::new());
-        let pos = text_exact(&painted, hover).center;
+        // The text itself when it is in view; a point of the page under the tab
+        // strip when the page has grown past the window (it is painted, clipped,
+        // out of the scroll area, where the wheel does nothing).
+        let at = text_exact(&painted, hover).center;
+        let anchor =
+            text_exact(&painted, &tr!("plot-tab-general")).center + egui::vec2(260.0, 160.0);
+        let page_bottom = text_exact(&painted, &tr!("dialog-ok")).center.y - 30.0;
+        let pos = if at.y < page_bottom { at } else { anchor };
         paint_window(
             context,
             state,
@@ -5452,18 +5585,151 @@ mod tests {
         use stokesforge_plot::{AxisScale, AxisTransform};
         let reciprocal = AxisTransform::from(AxisScale::Reciprocal);
         assert_eq!(
-            super::bound_check(reciprocal, -1.0, 5.0),
+            super::bound_check(reciprocal, -1.0, 5.0, 1.0),
             Some(tr!("field-refused-range-pole"))
         );
-        assert_eq!(super::bound_check(reciprocal, 1.0, 5.0), None);
+        assert_eq!(super::bound_check(reciprocal, 1.0, 5.0, 1.0), None);
         let offset = AxisTransform::new(AxisScale::OffsetReciprocal, 273.15);
-        assert!(
-            super::bound_check(offset, -300.0, 100.0).is_some_and(|text| text.contains("-273.15"))
-        );
-        assert!(super::bound_check(offset, -273.15, 100.0).is_some());
-        assert_eq!(super::bound_check(offset, -100.0, 100.0), None);
+        assert!(super::bound_check(offset, -300.0, 100.0, 1.0)
+            .is_some_and(|text| text.contains("-273.15")));
+        assert!(super::bound_check(offset, -273.15, 100.0, 1.0).is_some());
+        assert_eq!(super::bound_check(offset, -100.0, 100.0, 1.0), None);
         let linear = AxisTransform::from(AxisScale::Linear);
-        assert_eq!(super::bound_check(linear, -1.0, 5.0), None);
+        assert_eq!(super::bound_check(linear, -1.0, 5.0, 1.0), None);
+    }
+
+    /// #676 (F2): with a factor on the tick labels, From and To show the data
+    /// times the factor and a typed number is divided back; only the touched
+    /// field is written. Witness: the field showing or storing data values.
+    #[test]
+    fn from_and_to_are_shown_and_typed_in_displayed_numbers() {
+        let context = test_support::context();
+        let mut harness = harness(|spec| {
+            let axis = &mut first_panel(spec).bottom;
+            axis.auto_range = false;
+            axis.range_min = Some(0.2);
+            axis.range_max = Some(0.8);
+            axis.tick_label_factor = 100.0;
+        });
+        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        publish_bottom_bounds(&context, &harness, (0.2, 0.8));
+        let painted = paint_window(&context, &mut harness.state, Vec::new());
+        assert!(is_painted(&painted, "20") && is_painted(&painted, "80"));
+        type_into(&context, &mut harness, "20", "50");
+        let axis = harness.model().panels[0].bottom.clone();
+        assert_eq!(axis.range_min, Some(0.5));
+        assert_eq!(axis.range_max, Some(0.8), "the other bound is left alone");
+        assert_eq!(axis.tick_label_factor, 100.0);
+    }
+
+    /// #676: changing the factor never rewrites the stored range; 0 and the
+    /// negatives are refused. Witness: the factor field committing 0.
+    #[test]
+    fn the_factor_row_keeps_the_range_and_refuses_zero() {
+        let spec_of = |spec: &mut PlotSpec| {
+            let axis = &mut first_panel(spec).bottom;
+            axis.auto_range = false;
+            axis.range_min = Some(0.2);
+            axis.range_max = Some(0.8);
+            axis.tick_label_factor = 100.0;
+        };
+        let context = test_support::context();
+        let mut harness = harness(spec_of);
+        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        publish_bottom_bounds(&context, &harness, (0.2, 0.8));
+        type_into(&context, &mut harness, "100", "10");
+        let axis = harness.model().panels[0].bottom.clone();
+        assert_eq!(axis.tick_label_factor, 10.0);
+        assert_eq!((axis.range_min, axis.range_max), (Some(0.2), Some(0.8)));
+        // A fresh window: the refused text of a field stays in its memory.
+        let context = test_support::context();
+        let mut harness = self::harness(spec_of);
+        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        publish_bottom_bounds(&context, &harness, (0.2, 0.8));
+        type_into(&context, &mut harness, "100", "0");
+        assert_eq!(harness.model().panels[0].bottom.tick_label_factor, 100.0);
+        let painted = paint_window(&context, &mut harness.state, Vec::new());
+        assert!(is_painted(&painted, &tr!("field-refused-above-zero")));
+    }
+
+    /// #676 (F5): the factor row is greyed on a scale that writes powers or
+    /// probits: nothing typed there changes it. Witness: the row enabled.
+    #[test]
+    fn the_factor_row_is_greyed_on_a_logarithmic_scale() {
+        let context = test_support::context();
+        let mut harness = harness(|spec| {
+            let axis = &mut first_panel(spec).bottom;
+            axis.scale = stokesforge_plot::AxisScale::Log;
+            axis.tick_label_factor = 100.0;
+        });
+        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        publish_bottom_bounds(&context, &harness, (1.0, 1000.0));
+        type_into(&context, &mut harness, "100", "5");
+        assert_eq!(harness.model().panels[0].bottom.tick_label_factor, 100.0);
+        // The same field is live on Linear.
+        let context = test_support::context();
+        let mut harness = self::harness(|spec| {
+            first_panel(spec).bottom.tick_label_factor = 40.0;
+        });
+        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        publish_bottom_bounds(&context, &harness, (0.0, 2.0));
+        type_into(&context, &mut harness, "40", "5");
+        assert_eq!(harness.model().panels[0].bottom.tick_label_factor, 5.0);
+    }
+
+    /// #676: a reference line is shown and typed in displayed numbers; the file
+    /// keeps the data value.
+    #[test]
+    fn a_reference_line_is_shown_and_typed_in_displayed_numbers() {
+        let context = test_support::context();
+        let mut harness = harness(|spec| {
+            let axis = &mut first_panel(spec).left;
+            axis.tick_label_factor = 100.0;
+            axis.reference_lines = vec![stokesforge_plot::ReferenceLine::new(0.5)];
+        });
+        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Left));
+        scroll_down(
+            &context,
+            &mut harness.state,
+            &tr!("plot-axes-show-gridlines"),
+        );
+        let painted = paint_window(&context, &mut harness.state, Vec::new());
+        assert!(is_painted(&painted, "50"), "shown times the factor");
+        type_into(&context, &mut harness, "50", "25");
+        let lines = harness.model().panels[0].left.reference_lines.clone();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].value, 0.25);
+    }
+
+    /// #676: the displayed bound of a fraction axis is checked on its data value
+    /// (0..m excluded), and the pole message of a reciprocal axis is told in
+    /// displayed numbers.
+    #[test]
+    fn the_bound_checks_work_on_data_values_and_tell_displayed_numbers() {
+        use stokesforge_plot::{AxisScale, AxisTransform};
+        let probability = AxisTransform::from(AxisScale::Probability);
+        assert!(super::displayed_bound_check(probability, 150.0, 0.5, 100.0).is_some());
+        assert!(super::displayed_bound_check(probability, 0.0, 0.5, 100.0).is_some());
+        assert_eq!(
+            super::displayed_bound_check(probability, 50.0, 0.9, 100.0),
+            None
+        );
+        assert!(
+            super::displayed_bound_quantity(AxisScale::Probability, 100.0).domain
+                == stokesforge_plot::ScaleDomain::All
+        );
+        assert!(
+            super::displayed_bound_quantity(AxisScale::Probability, 1.0).domain
+                == stokesforge_plot::ScaleDomain::Fraction
+        );
+        let offset = AxisTransform::new(AxisScale::OffsetReciprocal, 273.15);
+        assert!(super::bound_check(offset, -300.0, 100.0, 2.0)
+            .is_some_and(|text| text.contains("-546.3")));
+        // The Offset row's refusal tells the pole in displayed numbers too.
+        assert_eq!(super::offset_pole_shown(273.15, 2.0), -546.3);
+        assert_eq!(super::offset_pole_shown(273.15, 1.0), -273.15);
+        assert_eq!(super::displayed(0.3, 100.0), 30.0);
+        assert_eq!(super::stored(30.0, 100.0), 0.3);
     }
 
     /// #684 (generalising #655 and #656): every pick in the Type list puts the

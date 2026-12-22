@@ -1457,6 +1457,19 @@ offset; the file as it was with Ln and Log2 only is frozen in
 `tests/witnesses/v1-before-more-axis-scales/`. Battery `b19` covers the known
 kinds, a kind that disagrees with `scale`, and a NaN or infinite offset.
 
+### Tick label factor (#676)
+
+`AxisSpecRecord::tick_label_factor` (`Option<f64>`, skipped when `None`) is written
+**only when it is not 1**, whatever the scale (a factor left by switching scale
+comes back); absent, not finite or not above 0 reads as 1.
+It is additive: no `FORMAT_VERSION` change, and an older version that saves the
+file again loses it (announced in `CHANGELOG.md`). A theme never carries it. The `.stf` keeps the data
+values of the range and the reference lines; only Graph Properties shows them
+times the factor. The witness `tests/witnesses/v1/project.stf` was regenerated
+(factor 100 on the bottom axis); the file as it was is frozen in
+`tests/witnesses/v1-before-tick-label-factor/`. Battery `b19` covers the absent,
+read and damaged cases, `b13` a hostile factor.
+
 ### Reference lines (#665)
 
 `AxisSpecRecord::reference_lines` (`Vec<ReferenceLineRecord>`, a record struct

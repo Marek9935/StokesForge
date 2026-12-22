@@ -272,6 +272,8 @@ pub fn non_trivial_spec(
             // #545: tick numbers set by hand.
             tick_label_size: Some(9.5),
             reference_lines: Vec::new(),
+            // #676: a factor, so the witness pins the additive key.
+            tick_label_factor: 100.0,
         },
         // #656: a scale added after the first format, so the witness pins the
         // additive `scale_kind` key.

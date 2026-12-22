@@ -408,6 +408,59 @@ fn the_two_backends_agree_on_the_ticks_of_a_narrow_cell() {
     );
 }
 
+/// #676: the tick labels times a factor are the same text on screen and in
+/// the export (invariant 5), and differ from the unscaled ones.
+#[test]
+fn the_two_backends_agree_on_scaled_tick_labels() {
+    let fixture = minimal();
+    let texts = |factor: f64| {
+        let mut spec = fixture.spec.clone();
+        let panel = spec.panels.get_mut(0).expect("panel");
+        panel.bottom.tick_label_factor = factor;
+        panel.left.tick_label_factor = factor;
+        let (primitives, _) = agree(fixture.project.tree(), &spec, SIZE, "scaled labels");
+        primitives
+            .into_iter()
+            .filter_map(|p| match p {
+                Primitive::Text(t) if t.parse::<f64>().is_ok() => Some(t),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_ne!(texts(1.0), texts(1000.0));
+}
+
+/// #676: the factor is the same text on screen and in the export, and a mirror
+/// with numbers shows its source's. Witness: the factor not given to the
+/// formats of the pipeline (no wide numbers).
+#[test]
+fn the_two_backends_agree_on_the_factor_and_a_mirror_follows_its_source() {
+    let fixture = minimal();
+    let mut spec = fixture.spec.clone();
+    let panel = spec.panels.get_mut(0).expect("panel");
+    panel.bottom.tick_label_factor = 100.0;
+    panel.top.mirror = true;
+    panel.top.tick_labels = true;
+    let (primitives, _) = agree(fixture.project.tree(), &spec, SIZE, "factor and mirror");
+    let numbers: Vec<String> = primitives
+        .into_iter()
+        .filter_map(|p| match p {
+            Primitive::Text(t) if t.parse::<f64>().is_ok() => Some(t),
+            _ => None,
+        })
+        .collect();
+    // The bottom axis (the wide numbers here) and its top mirror write the
+    // same ones.
+    let wide: Vec<&String> = numbers.iter().filter(|t| t.len() >= 5).collect();
+    assert!(wide.len() >= 6, "{numbers:?}");
+    for text in &wide {
+        assert!(
+            numbers.iter().filter(|t| t == text).count() >= 2,
+            "{text} in {numbers:?}"
+        );
+    }
+}
+
 #[test]
 fn the_agreement_holds_at_several_figure_sizes() {
     // A single size could come out right by chance — two margins that cancel

@@ -1136,6 +1136,8 @@ plot-axes-tick-mark-color = Couleur des tirets
     .auto = Auto (couleur de l'axe)
 plot-axes-label-every = Un nombre sur
     .hint = N'écrit qu'un nombre sur ce nombre, en commençant par le premier. 1 les écrit tous
+plot-axes-label-factor = Multiplier les étiquettes par
+    .hint = Écrit chaque étiquette de graduation multipliée par ce nombre, par exemple 100 affiche 0,5 en 50. Les données et la plage ne changent pas. Valable sur les axes Linéaire, Inverse, Inverse décalé, Probabilité et Logit
 plot-axes-tick-direction = Sens des graduations
 plot-axes-tick-out = Vers l'extérieur
 plot-axes-tick-in = Vers l'intérieur
@@ -2371,6 +2373,9 @@ field-refused-number = Saisissez un nombre
 field-refused-domain-positive = Sur un axe log, saisissez un nombre supérieur à 0
 field-refused-domain-nonzero = Sur un axe inverse, saisissez un nombre différent de 0
 field-refused-domain-fraction = Sur cet axe, saisissez un nombre entre 0 et 1, bornes exclues
+field-refused-domain-fraction-scaled = Sur cet axe, saisissez un nombre entre 0 et { $top }, bornes exclues
+field-refused-above-zero = Saisissez un nombre supérieur à 0
+field-refused-out-of-range = Saisissez un nombre entre { $min } et { $max }
 field-refused-offset-pole = Saisissez un nombre différent de { $pole }
 field-refused-range-pole = La plage traverse 0 : gardez les deux bornes du même côté
 field-refused-range-offset-pole = La plage traverse { $pole } : gardez les deux bornes du même côté
@@ -2425,6 +2430,8 @@ disabled-mirror-off = Activez d'abord l'axe miroir
 disabled-ticks-off = Affichez d'abord les graduations
 disabled-legend-frame-off = Affichez d'abord le cadre
 disabled-minor-ticks-off = Affichez d'abord les sous-graduations
+disabled-tick-labels-off = Affichez d'abord les étiquettes de graduation
+disabled-label-factor-scale = Les étiquettes de cette échelle sont des puissances ou des probits
 disabled-analysis-issues = Corrigez d'abord le problème signalé dans le formulaire
 
 ## Aide › Raccourcis clavier (#231, S-K5). Les listes sont générées du registre
