@@ -132,6 +132,12 @@ impl AxisScale {
         }
     }
 
+    /// A top axis can show a unit derived from a bottom axis of this scale
+    /// (#657): Linear and Log10 only.
+    pub fn allows_derived_top(self) -> bool {
+        matches!(self, AxisScale::Linear | AxisScale::Log)
+    }
+
     /// The values this scale can place.
     pub const fn domain(self) -> ScaleDomain {
         match self {
@@ -276,6 +282,84 @@ impl ReferenceLine {
     }
 }
 
+/// A unit the top axis of an ordinary layer shows, derived point for point
+/// from the bottom axis (#657): 500 nm at the bottom sits under 20000 cm⁻¹ at
+/// the top. A closed list of presets, each a constant `k` and a law (`k / x` or
+/// `k * x`); the pure forward and inverse live here (invariant 3), the ticks in
+/// `stokesforge-render`. No typed constant and no free formula.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AxisDerivation {
+    /// Wavelength in nm at the bottom, wavenumber in cm⁻¹ at the top (1e7 / x).
+    NmToWavenumber,
+    /// Wavelength in nm at the bottom, photon energy in eV at the top (1239.84 / x).
+    NmToEv,
+    /// Wavenumber in cm⁻¹ at the bottom, wavelength in nm at the top (1e7 / x).
+    WavenumberToNm,
+    /// Wavenumber in cm⁻¹ at the bottom, energy in eV at the top (x * 1.23984e-4).
+    WavenumberToEv,
+    /// Energy in eV at the bottom, wavelength in nm at the top (1239.84 / x).
+    EvToNm,
+}
+
+impl AxisDerivation {
+    /// Every preset, in the order of the Unit list (after "Same as bottom").
+    pub const ALL: [AxisDerivation; 5] = [
+        AxisDerivation::NmToWavenumber,
+        AxisDerivation::NmToEv,
+        AxisDerivation::WavenumberToNm,
+        AxisDerivation::WavenumberToEv,
+        AxisDerivation::EvToNm,
+    ];
+
+    /// The constant `k` of the law.
+    pub const fn constant(self) -> f64 {
+        match self {
+            AxisDerivation::NmToWavenumber | AxisDerivation::WavenumberToNm => 1e7,
+            AxisDerivation::NmToEv | AxisDerivation::EvToNm => 1239.84,
+            AxisDerivation::WavenumberToEv => 1.23984e-4,
+        }
+    }
+
+    /// The law is `k / x` (true) or `k * x` (false).
+    pub const fn is_reciprocal(self) -> bool {
+        !matches!(self, AxisDerivation::WavenumberToEv)
+    }
+
+    /// The derived value of a bottom value; `None` where it has none (not
+    /// finite, or 0 under `k / x`).
+    pub fn forward(self, x: f64) -> Option<f64> {
+        if !x.is_finite() {
+            return None;
+        }
+        let v = if self.is_reciprocal() {
+            if x == 0.0 {
+                return None;
+            }
+            self.constant() / x
+        } else {
+            self.constant() * x
+        };
+        v.is_finite().then_some(v)
+    }
+
+    /// The bottom value of a derived value: the inverse of [`Self::forward`]
+    /// (`k / x` is its own inverse).
+    pub fn inverse(self, v: f64) -> Option<f64> {
+        if !v.is_finite() {
+            return None;
+        }
+        let x = if self.is_reciprocal() {
+            if v == 0.0 {
+                return None;
+            }
+            self.constant() / v
+        } else {
+            v / self.constant()
+        };
+        x.is_finite().then_some(x)
+    }
+}
+
 /// An axis: title, scale, limits.
 ///
 /// [`AxisSpec::auto_range`] takes precedence over `range_min`/`range_max`: the bounds
@@ -376,6 +460,12 @@ pub struct AxisSpec {
     /// [`AxisSpec::scale_offset`]; read it through
     /// [`AxisSpec::tick_label_multiplier`]. A theme never carries it (card F6).
     pub tick_label_factor: f64,
+    /// The unit of the top axis of an ordinary layer, derived point for point
+    /// from the bottom axis (#657); `None` = the top mirrors the bottom. Read
+    /// only on the top axis, and only while it is a mirror over a linear or
+    /// logarithmic bottom ([`PanelSpec::derived_top`]); kept otherwise. Its
+    /// title is [`AxisSpec::label`] of the top axis, empty by default.
+    pub derived: Option<AxisDerivation>,
 }
 
 impl AxisSpec {
@@ -487,6 +577,7 @@ impl Default for AxisSpec {
             tick_label_size: None,
             reference_lines: Vec::new(),
             tick_label_factor: 1.0,
+            derived: None,
         }
     }
 }
@@ -539,6 +630,28 @@ mod tests {
         ] {
             assert!(!scale.takes_label_factor(), "{scale:?}");
         }
+    }
+
+    /// #657: 500 nm sits under 20000 cm⁻¹, and back. Witness: drop 1e7.
+    #[test]
+    fn a_derivation_maps_a_bottom_value_to_the_top_one_and_back() {
+        assert_eq!(AxisDerivation::NmToWavenumber.forward(500.0), Some(20000.0));
+        assert_eq!(AxisDerivation::NmToWavenumber.inverse(20000.0), Some(500.0));
+        assert_eq!(AxisDerivation::WavenumberToNm.forward(20000.0), Some(500.0));
+        let ev = AxisDerivation::NmToEv.forward(620.0).unwrap();
+        assert!((ev - 2.0).abs() < 1e-9);
+        let from = AxisDerivation::WavenumberToEv.forward(20000.0).unwrap();
+        assert!((from - 2.47968).abs() < 1e-9);
+        assert!((AxisDerivation::EvToNm.forward(2.0).unwrap() - 619.92).abs() < 1e-9);
+        for derivation in AxisDerivation::ALL {
+            let v = derivation.forward(500.0).unwrap();
+            assert!((derivation.inverse(v).unwrap() - 500.0).abs() < 1e-9);
+            assert_eq!(derivation.forward(f64::NAN), None);
+            assert_eq!(derivation.inverse(f64::INFINITY), None);
+        }
+        assert_eq!(AxisDerivation::NmToWavenumber.forward(0.0), None);
+        assert_eq!(AxisDerivation::NmToWavenumber.inverse(0.0), None);
+        assert_eq!(AxisDerivation::WavenumberToEv.forward(0.0), Some(0.0));
     }
 
     #[test]

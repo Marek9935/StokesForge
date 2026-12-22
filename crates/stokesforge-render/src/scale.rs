@@ -33,7 +33,7 @@
 //! on a log axis draws nothing rather than making the figure fail.
 
 use stokesforge_core::number_format::format_tick as format_linear_tick;
-use stokesforge_plot::{AxisScale, AxisTransform};
+use stokesforge_plot::{AxisDerivation, AxisScale, AxisTransform};
 
 /// Image of a value in the space where the plot area works.
 ///
@@ -551,6 +551,22 @@ impl TickedRange {
             inner: plotters::coord::types::RangedCoordf64::from(range.0..range.1),
             imposed,
             displayed,
+        }
+    }
+}
+
+impl TickedRange {
+    /// The axis of `range` with its major and minor points imposed from
+    /// outside (#657): the unevenly spaced ticks of a derived top axis
+    /// ([`DerivedTicks`]). Positions are those of Plotters' linear range.
+    pub fn with_points(range: (f64, f64), bold: Vec<f64>, light: Vec<f64>) -> Self {
+        Self {
+            inner: plotters::coord::types::RangedCoordf64::from(range.0..range.1),
+            imposed: Some(Imposed {
+                bold,
+                light: Some(light),
+            }),
+            displayed: None,
         }
     }
 }
@@ -1533,6 +1549,302 @@ fn format_plain(value: f64) -> String {
     // `{}` on an `f64` switches to scientific notation beyond 1e16; the
     // values this path sees are bounded by `snap_to_decades`.
     text
+}
+
+// ---------------------------------------------------------------------------
+// The top axis in a unit derived from the bottom one (#657)
+// ---------------------------------------------------------------------------
+
+/// A band of the crossing case (a bottom range that holds 0 under `k / x`):
+/// the part of the span, on each side of 0, left without ticks, where the
+/// derived values would pile up.
+const DERIVED_DEAD_ZONE: f64 = 50.0;
+
+/// The derived axis seen as an axis of its own: the scale `vs` its values are
+/// ticked on, and its range in that scale's transformed space (increasing).
+/// A linear bottom under `k * x` gives a Linear one, under `k / x` a Reciprocal
+/// one (the bottom positions are `-x / k` there, evenly spaced); a logarithmic
+/// bottom gives a Log one. The ticks, their labels and their collisions are
+/// then the ones of that scale, written once (no private formatter).
+struct DerivedAxis {
+    vs: AxisTransform,
+    vrange: (f64, f64),
+    /// Linear bottom, `k / x`, range holding 0: the two branches are ticked by
+    /// hand ([`crossing_ticks`]).
+    crossing: bool,
+    /// The bottom's data range (low, high).
+    data: (f64, f64),
+}
+
+impl DerivedAxis {
+    fn of(derivation: AxisDerivation, bottom: AxisTransform, range: (f64, f64)) -> Option<Self> {
+        if !bottom.scale.allows_derived_top() {
+            return None;
+        }
+        let (xa, xb) = (inverse(bottom, range.0), inverse(bottom, range.1));
+        if !xa.is_finite() || !xb.is_finite() {
+            return None;
+        }
+        let data = (xa.min(xb), xa.max(xb));
+        let sorted = |a: f64, b: f64| (a.min(b), a.max(b));
+        let k = derivation.constant();
+        let linear = bottom.scale == AxisScale::Linear;
+        if linear && !derivation.is_reciprocal() {
+            let (va, vb) = (derivation.forward(xa)?, derivation.forward(xb)?);
+            let vs = AxisTransform::from(AxisScale::Linear);
+            return Some(Self {
+                vs,
+                vrange: sorted(va, vb),
+                crossing: false,
+                data,
+            });
+        }
+        if linear {
+            let vs = AxisTransform::from(AxisScale::Reciprocal);
+            let crossing = xa == 0.0 || xb == 0.0 || (xa < 0.0) != (xb < 0.0);
+            // -1 / v is -x / k: the bottom position, scaled.
+            let vrange = if crossing {
+                sorted(-xa / k, -xb / k)
+            } else {
+                sorted(
+                    forward(vs, derivation.forward(xa)?)?,
+                    forward(vs, derivation.forward(xb)?)?,
+                )
+            };
+            return Some(Self {
+                vs,
+                vrange,
+                crossing,
+                data,
+            });
+        }
+        let (va, vb) = (derivation.forward(xa)?, derivation.forward(xb)?);
+        let vs = AxisTransform::from(AxisScale::Log);
+        Some(Self {
+            vs,
+            vrange: sorted(forward(vs, va)?, forward(vs, vb)?),
+            crossing: false,
+            data,
+        })
+    }
+}
+
+/// The ticks of a range that holds 0 under `k / x`: numbers on both branches
+/// (negative on the left), none at 0 itself nor in the band of a fiftieth of
+/// the span around it. Returns `(x, v, rank)` of every round candidate.
+fn crossing_ticks(derivation: AxisDerivation, (low, high): (f64, f64)) -> Vec<(f64, f64, u8)> {
+    let k = derivation.constant();
+    let span = high - low;
+    let dead = span / DERIVED_DEAD_ZONE;
+    if !span.is_finite() || span <= 0.0 {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut branch = |from: f64, to: f64| {
+        // `from` and `to` are bottom values on one side of 0, `from` nearer 0.
+        let (a, b) = (k / from, k / to);
+        for (v, rank) in decade_candidates((a.min(b), a.max(b))) {
+            if let Some(x) = derivation.inverse(v) {
+                out.push((x, v, rank));
+            }
+        }
+    };
+    if high > dead {
+        branch(dead.max(0.0), high);
+    }
+    if low < -dead {
+        branch(-dead, low);
+    }
+    out
+}
+
+/// The ticks of the top axis of an ordinary layer when it shows a unit derived
+/// point for point from the bottom axis (#657). The majors fall on **round
+/// values of the derived unit**, so they are unevenly spaced along the bottom
+/// axis; they are given as positions in the bottom's transformed space (what
+/// the plot area maps), with the label of each. The numbers are written by
+/// [`TickFormat`] of the derived axis, like any other axis.
+#[derive(Debug, Clone)]
+pub struct DerivedTicks {
+    /// The bottom's transformed range the positions live in.
+    range: (f64, f64),
+    format: TickFormat,
+    /// `(position, value in the transformed space of the derived axis)`,
+    /// increasing in position.
+    majors: Vec<(f64, f64)>,
+    /// Indices of `majors`, most important first.
+    order: Vec<usize>,
+    minors: Vec<f64>,
+    hidden: Vec<usize>,
+    every: u32,
+}
+
+impl DerivedTicks {
+    /// The ticks of the bottom range `range` (transformed space, either
+    /// order), `labels` of them (see [`derived_tick_count`]); `minor_count`
+    /// forces the subdivisions of a linear derived axis. Empty when the bottom
+    /// scale cannot carry a derived axis, or the range has no image.
+    pub fn new(
+        derivation: AxisDerivation,
+        bottom: impl Into<AxisTransform>,
+        range: (f64, f64),
+        labels: usize,
+        minor_count: Option<u8>,
+    ) -> Self {
+        let bottom = bottom.into();
+        let empty = |format: TickFormat| Self {
+            range,
+            format,
+            majors: Vec::new(),
+            order: Vec::new(),
+            minors: Vec::new(),
+            hidden: Vec::new(),
+            every: 1,
+        };
+        let Some(axis) = DerivedAxis::of(derivation, bottom, range) else {
+            return empty(TickFormat::new(AxisScale::Linear, (0.0, 1.0), 2));
+        };
+        let place = |vt: f64| -> Option<f64> {
+            let x = derivation.inverse(inverse(axis.vs, vt))?;
+            forward(bottom, x)
+        };
+        let (vt_majors, vt_order, vt_minors, format_range) = if axis.crossing {
+            let mut ranked = crossing_ticks(derivation, axis.data);
+            let middle = (axis.data.0 + axis.data.1) / 2.0;
+            ranked.sort_by(|a, b| {
+                a.2.cmp(&b.2)
+                    .then((a.0 - middle).abs().total_cmp(&(b.0 - middle).abs()))
+            });
+            ranked.dedup_by(|a, b| a.0 == b.0);
+            let split = ranked.len().min(labels);
+            let vt = |&(_, v, _): &(f64, f64, u8)| forward(axis.vs, v);
+            let order: Vec<f64> = ranked[..split].iter().filter_map(vt).collect();
+            let mut majors = order.clone();
+            majors.sort_by(f64::total_cmp);
+            let minors: Vec<f64> = ranked[split..].iter().filter_map(vt).collect();
+            (majors, order, minors, axis.vrange)
+        } else if ticks_as_data(axis.vs, axis.vrange) {
+            let ticks = uneven_ticks_scaled(axis.vs, axis.vrange, labels, 1.0);
+            (ticks.majors, ticks.order, ticks.minors, axis.vrange)
+        } else {
+            let majors = key_points(axis.vs, axis.vrange, labels);
+            let minors = minor_key_points(axis.vs, axis.vrange, minor_count, labels);
+            (majors.clone(), majors, minors, axis.vrange)
+        };
+        let mut majors: Vec<(f64, f64)> = vt_majors
+            .iter()
+            .filter_map(|&vt| place(vt).map(|position| (position, vt)))
+            .collect();
+        majors.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let order = vt_order
+            .iter()
+            .filter_map(|&vt| majors.iter().position(|major| major.1 == vt))
+            .collect();
+        let minors: Vec<f64> = vt_minors.into_iter().filter_map(place).collect();
+        Self {
+            range,
+            format: TickFormat::scaled(axis.vs, format_range, labels, 1.0),
+            majors,
+            order,
+            minors,
+            hidden: Vec::new(),
+            every: 1,
+        }
+    }
+
+    /// The major ticks, as positions in the bottom's transformed space.
+    pub fn majors(&self) -> Vec<f64> {
+        self.majors.iter().map(|major| major.0).collect()
+    }
+
+    /// The minor ticks, same space.
+    pub fn minors(&self) -> Vec<f64> {
+        self.minors.clone()
+    }
+
+    /// Writes the comma as the decimal separator (graph setting).
+    pub fn with_decimal_comma(mut self, comma: bool) -> Self {
+        self.format = self.format.with_decimal_comma(comma);
+        self
+    }
+
+    /// Writes only one number in `every`, counted along the majors.
+    pub fn with_label_every(mut self, every: u8) -> Self {
+        self.every = u32::from(every.max(1));
+        self
+    }
+
+    /// Drops the labels that would touch another, the most important kept
+    /// first (the round decades, then 2 and 5, then the rest); the tick of a
+    /// dropped label stays, unlabelled. `length` is the bottom axis length in
+    /// pixels and `extent` measures a text along it.
+    pub fn with_collisions(mut self, length: f64, extent: &dyn Fn(&str) -> f64) -> Self {
+        let span = self.range.1 - self.range.0;
+        if !length.is_finite() || length <= 0.0 || !span.is_finite() || span == 0.0 {
+            return self;
+        }
+        let mut kept: Vec<(f64, f64)> = Vec::new();
+        let mut hidden = Vec::new();
+        for &index in &self.order {
+            let (position, vt) = self.majors[index];
+            let text = self.format.format(vt);
+            if text.is_empty() {
+                continue;
+            }
+            let at = ((position - self.range.0) / span * length).abs();
+            let size = extent(&text);
+            let clear = kept
+                .iter()
+                .all(|&(other, wide)| (at - other).abs() >= (size + wide) / 2.0 + MIN_LABEL_GAP);
+            if clear {
+                kept.push((at, size));
+            } else {
+                hidden.push(index);
+            }
+        }
+        self.hidden = hidden;
+        self
+    }
+
+    /// The label of the tick at `position` (empty where nothing is written).
+    pub fn label(&self, position: f64) -> String {
+        let tolerance = 1e-9 * (1.0 + position.abs());
+        let Some(index) = self
+            .majors
+            .iter()
+            .position(|major| (major.0 - position).abs() <= tolerance)
+        else {
+            return String::new();
+        };
+        if index % self.every as usize != 0 || self.hidden.contains(&index) {
+            return String::new();
+        }
+        self.format.format(self.majors[index].1)
+    }
+}
+
+/// The tick count of the derived top axis of `length` pixels: the one count
+/// for its labels, marks and minor ticks ([`tick_count`] on the derived axis,
+/// the labels measured by `extent`). The bottom axis keeps its own.
+pub fn derived_tick_count(
+    derivation: AxisDerivation,
+    bottom: impl Into<AxisTransform>,
+    range: (f64, f64),
+    length: f64,
+    decimal_comma: bool,
+    extent: &dyn Fn(&str) -> f64,
+) -> usize {
+    match DerivedAxis::of(derivation, bottom.into(), range) {
+        Some(axis) => tick_count(
+            axis.vs,
+            axis.vrange,
+            length,
+            AxisDirection::Horizontal,
+            decimal_comma,
+            extent,
+        ),
+        None => DEFAULT_LABELS,
+    }
 }
 
 #[cfg(test)]
@@ -2869,6 +3181,212 @@ mod tests {
                 };
                 for text in factor_labels(scale, range, factor) {
                     assert!(!text.contains("inf") && !text.contains("NaN"), "{text}");
+                }
+            }
+        }
+    }
+
+    /// #657: the ticks of 400-800 nm in cm⁻¹ are round wavenumbers placed at
+    /// 1e7 / v, so unevenly spaced along the bottom. Witness: reuse the
+    /// bottom's key points (even in nm, labels not round).
+    #[test]
+    fn a_wavenumber_axis_over_nanometres_ticks_round_values_unevenly() {
+        let ticks = DerivedTicks::new(
+            AxisDerivation::NmToWavenumber,
+            AxisScale::Linear,
+            (400.0, 800.0),
+            6,
+            None,
+        );
+        let majors = ticks.majors();
+        assert!(majors.len() >= 3, "{majors:?}");
+        for &position in &majors {
+            assert!((400.0..=800.0).contains(&position), "{position}");
+            let text = ticks.label(position);
+            let value: f64 = text.parse().expect(&text);
+            assert!(
+                (1e7 / value - position).abs() < 1e-6,
+                "{text} at {position}"
+            );
+            assert_eq!(value % 500.0, 0.0, "{text} is not round");
+        }
+        let gaps: Vec<f64> = majors.windows(2).map(|w| w[1] - w[0]).collect();
+        assert!(
+            gaps.windows(2).any(|g| (g[0] - g[1]).abs() > 1.0),
+            "{gaps:?}"
+        );
+        let at_500 = majors.iter().find(|p| (**p - 500.0).abs() < 1e-6).copied();
+        assert_eq!(at_500.map(|p| ticks.label(p)).as_deref(), Some("20000"));
+    }
+
+    /// #657 card R3: a range that holds 0 under `k / x` ticks both branches,
+    /// negative on the left, none at 0, nothing not finite. Witness: remove
+    /// the dead band / the domain filter.
+    #[test]
+    fn a_range_crossing_zero_ticks_both_branches_without_a_tick_at_zero() {
+        for range in [
+            (-100.0, 800.0),
+            (0.0, 800.0),
+            (-800.0, 0.0),
+            (800.0, -100.0),
+        ] {
+            let ticks = DerivedTicks::new(
+                AxisDerivation::NmToWavenumber,
+                AxisScale::Linear,
+                range,
+                8,
+                None,
+            );
+            let majors = ticks.majors();
+            assert!(!majors.is_empty(), "{range:?}");
+            for &position in &majors {
+                assert!(position.is_finite() && position != 0.0, "{position}");
+                let text = ticks.label(position);
+                assert!(!text.contains("NaN") && !text.contains("inf"), "{text}");
+            }
+            for &position in ticks.minors().iter() {
+                assert!(position.is_finite() && position != 0.0);
+            }
+        }
+        let ticks = DerivedTicks::new(
+            AxisDerivation::NmToWavenumber,
+            AxisScale::Linear,
+            (-100.0, 800.0),
+            8,
+            None,
+        );
+        let majors = ticks.majors();
+        assert!(majors.iter().any(|p| *p < 0.0), "{majors:?}");
+        assert!(majors.iter().any(|p| *p > 0.0), "{majors:?}");
+        let negative = majors.iter().find(|p| **p < 0.0).unwrap();
+        assert!(
+            ticks.label(*negative).starts_with('-'),
+            "{}",
+            ticks.label(*negative)
+        );
+    }
+
+    /// #657: a log bottom ticks the decades of the derived unit. Witness: the
+    /// linear candidates (nothing round on a log axis).
+    #[test]
+    fn a_logarithmic_bottom_gives_derived_decades() {
+        let range = (2.0, 4.0);
+        let ticks = DerivedTicks::new(
+            AxisDerivation::NmToWavenumber,
+            AxisScale::Log,
+            range,
+            11,
+            None,
+        );
+        let majors = ticks.majors();
+        assert!(!majors.is_empty());
+        // 100-10000 nm: 1e5 .. 1e3 cm⁻¹, powers of ten.
+        let texts: Vec<String> = majors.iter().map(|p| ticks.label(*p)).collect();
+        for (position, text) in majors.iter().zip(&texts) {
+            let value: f64 = text.parse().expect(text);
+            assert!(
+                (value.log10() - value.log10().round()).abs() < 1e-9,
+                "{text}"
+            );
+            assert!(
+                (1e7f64.log10() - value.log10() - position).abs() < 1e-9,
+                "{text}"
+            );
+        }
+    }
+
+    /// #657: a zoom changes the derived ticks (they read the range given, not
+    /// the bottom's ticks). Witness: ticks of the first range reused.
+    #[test]
+    fn the_derived_ticks_follow_the_range() {
+        let wide = DerivedTicks::new(
+            AxisDerivation::NmToWavenumber,
+            AxisScale::Linear,
+            (400.0, 800.0),
+            6,
+            None,
+        );
+        let zoom = DerivedTicks::new(
+            AxisDerivation::NmToWavenumber,
+            AxisScale::Linear,
+            (480.0, 520.0),
+            6,
+            None,
+        );
+        assert!(zoom.majors().iter().all(|p| (480.0..=520.0).contains(p)));
+        assert_ne!(wide.majors(), zoom.majors());
+    }
+
+    /// #657: a bottom scale other than linear or log has no derived ticks;
+    /// colliding labels are dropped and the tick stays; one in n is written.
+    #[test]
+    fn an_unsupported_bottom_is_empty_and_collisions_and_every_apply() {
+        let none = DerivedTicks::new(
+            AxisDerivation::NmToWavenumber,
+            AxisScale::Reciprocal,
+            (0.1, 0.5),
+            6,
+            None,
+        );
+        assert!(none.majors().is_empty());
+        let wide = |text: &str| text.len() as f64 * 8.0;
+        let ticks = DerivedTicks::new(
+            AxisDerivation::NmToWavenumber,
+            AxisScale::Linear,
+            (-100.0, 800.0),
+            12,
+            None,
+        );
+        let before = ticks
+            .majors()
+            .iter()
+            .filter(|p| !ticks.label(**p).is_empty())
+            .count();
+        let crowded = ticks.clone().with_collisions(300.0, &wide);
+        let after = crowded
+            .majors()
+            .iter()
+            .filter(|p| !crowded.label(**p).is_empty())
+            .count();
+        assert_eq!(crowded.majors().len(), ticks.majors().len());
+        assert!(after < before, "{after} {before}");
+        let every = DerivedTicks::new(
+            AxisDerivation::NmToWavenumber,
+            AxisScale::Linear,
+            (400.0, 800.0),
+            6,
+            None,
+        )
+        .with_label_every(2);
+        let written = every
+            .majors()
+            .iter()
+            .filter(|p| !every.label(**p).is_empty())
+            .count();
+        assert_eq!(written, every.majors().len().div_ceil(2));
+    }
+
+    /// #657: every preset gives finite ticks on a spread of ranges.
+    #[test]
+    fn every_preset_survives_every_range() {
+        let ranges = [
+            (400.0, 800.0),
+            (-1.0, 1.0),
+            (0.0, 1e-9),
+            (1e9, 1e12),
+            (-1e12, 1e12),
+            (5.0, 5.0),
+            (800.0, 400.0),
+        ];
+        for derivation in AxisDerivation::ALL {
+            for scale in [AxisScale::Linear, AxisScale::Log] {
+                for range in ranges {
+                    let ticks = DerivedTicks::new(derivation, scale, range, 8, None);
+                    for position in ticks.majors().into_iter().chain(ticks.minors()) {
+                        assert!(position.is_finite());
+                        let text = ticks.label(position);
+                        assert!(!text.contains("NaN") && !text.contains("inf"), "{text}");
+                    }
                 }
             }
         }

@@ -461,6 +461,37 @@ fn the_two_backends_agree_on_the_factor_and_a_mirror_follows_its_source() {
     }
 }
 
+/// #657: a derived top axis is the same text and the same strokes on screen
+/// and in the export, and differs from the plain mirror. Witness: skip the
+/// derived ticks in one path (the strokes or the numbers then differ).
+#[test]
+fn the_two_backends_agree_on_a_derived_top_axis() {
+    let fixture = minimal();
+    let texts = |derived: Option<stokesforge_plot::AxisDerivation>| {
+        let mut spec = fixture.spec.clone();
+        let panel = spec.panels.get_mut(0).expect("panel");
+        panel.bottom.auto_range = false;
+        panel.bottom.range_min = Some(400.0);
+        panel.bottom.range_max = Some(800.0);
+        panel.top.mirror = true;
+        panel.top.tick_labels = true;
+        panel.top.derived = derived;
+        panel.top.label = "Wavenumber".into();
+        let (primitives, _) = agree(fixture.project.tree(), &spec, SIZE, "derived top");
+        primitives
+            .into_iter()
+            .filter_map(|p| match p {
+                Primitive::Text(t) => Some(t),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let derived = texts(Some(stokesforge_plot::AxisDerivation::NmToWavenumber));
+    assert!(derived.iter().any(|t| t == "20000"), "{derived:?}");
+    assert!(derived.iter().any(|t| t == "Wavenumber"), "{derived:?}");
+    assert_ne!(derived, texts(None));
+}
+
 #[test]
 fn the_agreement_holds_at_several_figure_sizes() {
     // A single size could come out right by chance — two margins that cancel

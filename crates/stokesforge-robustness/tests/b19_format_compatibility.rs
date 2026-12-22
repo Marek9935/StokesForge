@@ -106,6 +106,9 @@ struct AxisSpecRecord {
     /// What the tick labels are multiplied by (#676).
     #[serde(skip_serializing_if = "Option::is_none")]
     tick_label_factor: Option<f64>,
+    /// The unit of the top axis derived from the bottom one (#657): a name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    derived: Option<String>,
     /// Reference lines (#665).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     reference_lines: Vec<ReferenceLineRecord>,
@@ -819,6 +822,79 @@ fn b19_the_tick_label_factor_is_absent_read_back_or_damaged() {
             assert_eq!(panel.left.tick_label_factor, 1.0);
             assert_eq!(panel.right.tick_label_factor, 1.0);
             assert_eq!(panel.top.tick_label_factor, 1.0);
+            let plot = stokesforge_core::resolve::resolve_spec(project.tree(), spec);
+            let measurer = stokesforge_render::TextMeasurer::default();
+            stokesforge_render_svg::render_to_string(&plot, (480, 360), &measurer)
+                .expect("drawable");
+        }
+        other => panic!("expected a graph, got {other:?}"),
+    }
+}
+
+#[test]
+// #657: an axis written without a derived unit reads none; a known name reads
+// back; a name from a later version reads as a plain mirror without losing the
+// file, and the graph stays drawable.
+fn b19_the_derived_unit_is_absent_read_back_or_unknown() {
+    let axis = |name: Option<&str>| AxisSpecRecord {
+        derived: name.map(str::to_owned),
+        ..AxisSpecRecord::default()
+    };
+    let spec = PlotSpecRecord {
+        panels: vec![PanelSpecRecord {
+            bottom: axis(None),
+            left: axis(Some("NmToWavenumber")),
+            right: axis(Some("FromTheFuture")),
+            top: axis(Some("EvToNm")),
+            ..PanelSpecRecord::default()
+        }],
+        ..PlotSpecRecord::default()
+    };
+    let body = FileBody {
+        root: 1,
+        next_id_hint: 3,
+        nodes: vec![
+            NodeRecord {
+                id: 1,
+                name: "R".to_string(),
+                parent: None,
+                kind: KindWithNewPlot::Folder { children: vec![2] },
+            },
+            NodeRecord {
+                id: 2,
+                name: "Fig1".to_string(),
+                parent: Some(1),
+                kind: KindWithNewPlot::Graph {
+                    label: String::new(),
+                    comment: String::new(),
+                    spec,
+                },
+            },
+        ],
+    };
+    let dir = TempDir::new().expect("directory");
+    let path = write_file(&dir, "derived_unit.stf", 1, &body);
+    let project = load(&path).expect("the file opens");
+    let graph = project
+        .tree()
+        .node(stokesforge_core::NodeId::from_raw(2))
+        .expect("graph present");
+    match graph.kind() {
+        NodeKind::Graph { spec, .. } => {
+            let panel = &spec.panels[0];
+            assert_eq!(panel.bottom.derived, None);
+            assert_eq!(
+                panel.left.derived,
+                Some(stokesforge_plot::AxisDerivation::NmToWavenumber)
+            );
+            assert_eq!(
+                panel.right.derived, None,
+                "an unknown name is a plain mirror"
+            );
+            assert_eq!(
+                panel.top.derived,
+                Some(stokesforge_plot::AxisDerivation::EvToNm)
+            );
             let plot = stokesforge_core::resolve::resolve_spec(project.tree(), spec);
             let measurer = stokesforge_render::TextMeasurer::default();
             stokesforge_render_svg::render_to_string(&plot, (480, 360), &measurer)

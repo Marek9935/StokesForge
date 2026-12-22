@@ -739,6 +739,9 @@ fn apply_axis(target: &mut AxisSpec, theme: &AxisSpec, families: ThemeFamilies, 
         target.tick_width = theme.tick_width;
         target.tick_label_size = theme.tick_label_size;
         target.grid = theme.grid;
+        // The unit derived from the bottom axis (#657, form 657-1 card R6) is
+        // part of the axes: carried with them, kept on the graph otherwise.
+        target.derived = theme.derived;
     }
     if families.contains(ThemeFamily::AxisRanges) {
         target.auto_range = theme.auto_range;
@@ -1285,6 +1288,7 @@ fn every_field_has_a_family(
         tick_label_size: _,   // Axes (#545: a tick property, like its colour)
         reference_lines: _,   // never: data values (#665), like the range
         tick_label_factor: _, // never: the display unit of the data (#676 card F6)
+        derived: _,           // Axes (#657 card R6: the unit of the top axis, with its mirror)
     } = axis;
     let SeriesSpec {
         y: _,              // never: data

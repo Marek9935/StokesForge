@@ -10,25 +10,25 @@ use stokesforge_core::{
     WindowMeta,
 };
 use stokesforge_plot::{
-    AnnotationSpec, AxisScale, AxisSpec, ColorBarOrientation, ColorBarPosition, ColorBarScale,
-    ColorBarSegment, ColorBarSpec, ColorBarTicks, ColorBarValue, CurveColorSource, FreeFrame,
-    FreePage, GridSlack, LayerPlacement, LegendPosition, LegendSpec, LegendText, LegendTextFrom,
-    LineSpec, LineStyle, PanelSpec, PlotSpec, PlotType, SeriesAxis, SeriesSpec, ShapeKind,
-    ShapeSpec, SymbolShape, SymbolSpec, TickDirection,
+    AnnotationSpec, AxisDerivation, AxisScale, AxisSpec, ColorBarOrientation, ColorBarPosition,
+    ColorBarScale, ColorBarSegment, ColorBarSpec, ColorBarTicks, ColorBarValue, CurveColorSource,
+    FreeFrame, FreePage, GridSlack, LayerPlacement, LegendPosition, LegendSpec, LegendText,
+    LegendTextFrom, LineSpec, LineStyle, PanelSpec, PlotSpec, PlotType, SeriesAxis, SeriesSpec,
+    ShapeKind, ShapeSpec, SymbolShape, SymbolSpec, TickDirection,
 };
 
 use crate::schema::{
-    AnnotationSpecRecord, AxisScaleKindRecord, AxisScaleRecord, AxisSpecRecord, ColorBarRecord,
-    ColorBarSegmentRecord, ExtensionNotesRecord, FormulaPartRecord, FreeFrameRecord,
-    FreePageRecord, GraphBaseRecord, GridSlackRecord, GroupGradientRecord, GroupNameRecord,
-    KindRecord, LayerPlacementRecord, LegendOffsetRecord, LegendPositionRecord, LegendSpecRecord,
-    LineSpecRecord, LineStyleRecord, NodeRecord, NoteValueRecord, OverlaySpecRecord,
-    PanelSpecRecord, PlotSpecRecord, PlotTypeRecord, ReferenceLineRecord, RemoteRefRecord,
-    RoleRecord, SavedColorsRecord, SavedGradientRecord, SeriesAxisRecord, SeriesSpecRecord,
-    ShapeKindRecord, ShapeSpecRecord, SymbolShapeRecord, SymbolSpecRecord, TextAlignRecord,
-    TextAnchorRecord, TextFontRecord, TickDirectionRecord, TypeRecord, ValuesRecord,
-    WindowGeometryRecord, WindowModeRecord, WindowViewRecord, MIXED_TAG_EMPTY, MIXED_TAG_NUMBER,
-    MIXED_TAG_TEXT,
+    AnnotationSpecRecord, AxisDerivationRecord, AxisScaleKindRecord, AxisScaleRecord,
+    AxisSpecRecord, ColorBarRecord, ColorBarSegmentRecord, ExtensionNotesRecord, FormulaPartRecord,
+    FreeFrameRecord, FreePageRecord, GraphBaseRecord, GridSlackRecord, GroupGradientRecord,
+    GroupNameRecord, KindRecord, LayerPlacementRecord, LegendOffsetRecord, LegendPositionRecord,
+    LegendSpecRecord, LineSpecRecord, LineStyleRecord, NodeRecord, NoteValueRecord,
+    OverlaySpecRecord, PanelSpecRecord, PlotSpecRecord, PlotTypeRecord, ReferenceLineRecord,
+    RemoteRefRecord, RoleRecord, SavedColorsRecord, SavedGradientRecord, SeriesAxisRecord,
+    SeriesSpecRecord, ShapeKindRecord, ShapeSpecRecord, SymbolShapeRecord, SymbolSpecRecord,
+    TextAlignRecord, TextAnchorRecord, TextFontRecord, TickDirectionRecord, TypeRecord,
+    ValuesRecord, WindowGeometryRecord, WindowModeRecord, WindowViewRecord, MIXED_TAG_EMPTY,
+    MIXED_TAG_NUMBER, MIXED_TAG_TEXT,
 };
 
 /// Upper bound of a panel coordinate (`row`/`column`) read from a file
@@ -222,6 +222,31 @@ fn tick_label_factor_from_record(factor: Option<f64>) -> f64 {
     factor
         .filter(|value| value.is_finite() && *value > 0.0)
         .unwrap_or(1.0)
+}
+
+/// The derived unit of a top axis (#657), written only when set.
+fn derived_record(axis: &AxisSpec) -> Option<AxisDerivationRecord> {
+    use stokesforge_plot::AxisDerivation as D;
+    axis.derived.map(|derivation| match derivation {
+        D::NmToWavenumber => AxisDerivationRecord::NmToWavenumber,
+        D::NmToEv => AxisDerivationRecord::NmToEv,
+        D::WavenumberToNm => AxisDerivationRecord::WavenumberToNm,
+        D::WavenumberToEv => AxisDerivationRecord::WavenumberToEv,
+        D::EvToNm => AxisDerivationRecord::EvToNm,
+    })
+}
+
+/// The derived unit of a file; a name from a later version is a plain mirror.
+fn derived_from_record(record: Option<AxisDerivationRecord>) -> Option<AxisDerivation> {
+    use AxisDerivation as D;
+    match record? {
+        AxisDerivationRecord::NmToWavenumber => Some(D::NmToWavenumber),
+        AxisDerivationRecord::NmToEv => Some(D::NmToEv),
+        AxisDerivationRecord::WavenumberToNm => Some(D::WavenumberToNm),
+        AxisDerivationRecord::WavenumberToEv => Some(D::WavenumberToEv),
+        AxisDerivationRecord::EvToNm => Some(D::EvToNm),
+        AxisDerivationRecord::Other => None,
+    }
 }
 
 /// The scale of a file: the kind when this version knows it, `scale`
@@ -457,6 +482,7 @@ impl From<&AxisSpec> for AxisSpecRecord {
             scale_kind: scale_kind_record(value.scale),
             scale_offset: scale_offset_record(value),
             tick_label_factor: tick_label_factor_record(value),
+            derived: derived_record(value),
             auto_range: value.auto_range,
             range_min: value.range_min,
             range_max: value.range_max,
@@ -545,6 +571,7 @@ impl From<AxisSpecRecord> for AxisSpec {
                 .map(|line| stokesforge_plot::ReferenceLine::new(line.value))
                 .collect(),
             tick_label_factor: tick_label_factor_from_record(value.tick_label_factor),
+            derived: derived_from_record(value.derived),
             tick_direction: match value.tick_direction {
                 TickDirectionRecord::Out => TickDirection::Out,
                 TickDirectionRecord::In => TickDirection::In,

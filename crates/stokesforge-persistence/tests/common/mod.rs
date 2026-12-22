@@ -274,6 +274,7 @@ pub fn non_trivial_spec(
             reference_lines: Vec::new(),
             // #676: a factor, so the witness pins the additive key.
             tick_label_factor: 100.0,
+            derived: None,
         },
         // #656: a scale added after the first format, so the witness pins the
         // additive `scale_kind` key.

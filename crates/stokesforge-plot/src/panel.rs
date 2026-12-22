@@ -351,6 +351,18 @@ impl PanelSpec {
         self.overlay.is_none() && self.top.mirror
     }
 
+    /// The unit the top axis shows, derived from the bottom one (#657): only
+    /// on a top that is a mirror of an ordinary layer, over a linear or
+    /// logarithmic bottom; `None` is a plain mirror. The one reading of the
+    /// field for rendering and for the Axes page.
+    pub fn derived_top(&self) -> Option<crate::AxisDerivation> {
+        if self.mirrors_top() && self.bottom.scale.allows_derived_top() {
+            self.top.derived
+        } else {
+            None
+        }
+    }
+
     /// The right axis is a mirror of the left one (#176): only
     /// when no series is attached to it, otherwise it is a real axis.
     pub fn mirrors_right(&self) -> bool {
