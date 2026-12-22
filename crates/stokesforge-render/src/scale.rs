@@ -798,6 +798,20 @@ fn uneven_ticks_scaled(
     labels: usize,
     m: f64,
 ) -> Uneven {
+    uneven_ticks_with_floor(transform, range, labels, m, 2)
+}
+
+/// [`uneven_ticks_scaled`] that falls back on the nice values of the data
+/// when the ranked candidates give fewer than `floor` majors (the plain axes
+/// take 2; the derived top axis asks for more, #657: over 1.55 to 3.10 only 2
+/// and 3 are round candidates, which leaves the axis nearly bare).
+fn uneven_ticks_with_floor(
+    transform: AxisTransform,
+    range: (f64, f64),
+    labels: usize,
+    m: f64,
+    floor: usize,
+) -> Uneven {
     let m = effective_multiplier(transform.scale, m);
     let (low_t, high_t) = if range.0 <= range.1 {
         range
@@ -848,7 +862,7 @@ fn uneven_ticks_scaled(
         ranked
     };
     let ticks = finish_ticks(transform, ranked, labels, middle, u8::MAX);
-    if ticks.majors.len() >= 2 {
+    if ticks.majors.len() >= floor {
         return ticks;
     }
     // No candidate pair inside the range (a narrow one), or an Offset
@@ -1560,6 +1574,10 @@ fn format_plain(value: f64) -> String {
 /// derived values would pile up.
 const DERIVED_DEAD_ZONE: f64 = 50.0;
 
+/// Majors a derived top axis wants from the round candidates (1, 2, 5, 3…)
+/// before it falls back on the nice values of its unit.
+const DERIVED_MIN_MAJORS: usize = 4;
+
 /// The derived axis seen as an axis of its own: the scale `vs` its values are
 /// ticked on, and its range in that scale's transformed space (increasing).
 /// A linear bottom under `k * x` gives a Linear one, under `k / x` a Reciprocal
@@ -1724,7 +1742,8 @@ impl DerivedTicks {
             let minors: Vec<f64> = ranked[split..].iter().filter_map(vt).collect();
             (majors, order, minors, axis.vrange)
         } else if ticks_as_data(axis.vs, axis.vrange) {
-            let ticks = uneven_ticks_scaled(axis.vs, axis.vrange, labels, 1.0);
+            let floor = labels.clamp(2, DERIVED_MIN_MAJORS);
+            let ticks = uneven_ticks_with_floor(axis.vs, axis.vrange, labels, 1.0, floor);
             (ticks.majors, ticks.order, ticks.minors, axis.vrange)
         } else {
             let majors = key_points(axis.vs, axis.vrange, labels);
@@ -2474,7 +2493,7 @@ mod tests {
 
     /// Width of a label for these tests: 7 px a character.
     fn wide(text: &str) -> f64 {
-        7.0 * text.chars().count() as f64
+        8.8 * text.chars().count() as f64
     }
 
     /// Height of a label for these tests.
@@ -3263,6 +3282,78 @@ mod tests {
             ticks.label(*negative).starts_with('-'),
             "{}",
             ticks.label(*negative)
+        );
+    }
+
+    /// The labelled majors of the derived top axis of `length` px, counted and
+    /// thinned as the render does, 8.8 px a character.
+    fn labelled_derived(
+        derivation: AxisDerivation,
+        range: (f64, f64),
+        length: f64,
+    ) -> (Vec<(f64, String)>, DerivedTicks) {
+        let width = |text: &str| 8.8 * text.chars().count() as f64;
+        let count = derived_tick_count(derivation, AxisScale::Linear, range, length, false, &width);
+        let ticks = DerivedTicks::new(derivation, AxisScale::Linear, range, count, None)
+            .with_collisions(length, &width);
+        let labelled = ticks
+            .majors()
+            .into_iter()
+            .map(|p| (p, ticks.label(p)))
+            .filter(|(_, text)| !text.is_empty())
+            .collect();
+        (labelled, ticks)
+    }
+
+    /// #657: the derived labels keep the gap the bottom ones keep
+    /// ([`MIN_LABEL_GAP`] between neighbours), and a label is dropped only for
+    /// touching a kept one, never for its place in the range: 400-800 nm in
+    /// cm⁻¹ on 435 px. Witness: a collision filter that keeps every label (a
+    /// pair closer than the gap) or drops the first one whatever its room.
+    #[test]
+    fn derived_labels_keep_the_bottom_gap_and_a_drop_is_always_a_collision() {
+        let width = |text: &str| 8.8 * text.chars().count() as f64;
+        let (labelled, ticks) =
+            labelled_derived(AxisDerivation::NmToWavenumber, (400.0, 800.0), 435.0);
+        assert!(labelled.len() >= 3, "{labelled:?}");
+        let at = |position: f64| (position - 400.0) / 400.0 * 435.0;
+        let near = |a: &(f64, String), b: &(f64, String)| {
+            (at(a.0) - at(b.0)).abs() < (width(&a.1) + width(&b.1)) / 2.0 + MIN_LABEL_GAP
+        };
+        for pair in labelled.windows(2) {
+            assert!(!near(&pair[0], &pair[1]), "too close: {pair:?}");
+        }
+        let all: Vec<(f64, String)> = ticks
+            .majors()
+            .into_iter()
+            .map(|p| {
+                (
+                    p,
+                    ticks.format.format(
+                        ticks.majors[ticks.majors.iter().position(|m| m.0 == p).unwrap()].1,
+                    ),
+                )
+            })
+            .collect();
+        assert!(all.len() > labelled.len(), "the crowded end drops one");
+        for dropped in all.iter().filter(|a| !labelled.iter().any(|l| l.0 == a.0)) {
+            assert!(
+                labelled.iter().any(|kept| near(dropped, kept)),
+                "{dropped:?} dropped with room: {labelled:?}"
+            );
+        }
+    }
+
+    /// #657: nm to eV over 400-800 nm (1.55 to 3.10 eV) is not left with "2"
+    /// and "3": a density comparable to a plain axis of that length. Witness:
+    /// the floor of majors back to 2.
+    #[test]
+    fn a_short_derived_range_is_not_left_nearly_bare() {
+        let (labelled, _) = labelled_derived(AxisDerivation::NmToEv, (400.0, 800.0), 435.0);
+        assert!(
+            (4..=9).contains(&labelled.len()),
+            "{} labels: {labelled:?}",
+            labelled.len()
         );
     }
 
