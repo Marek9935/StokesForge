@@ -323,7 +323,7 @@ One row of the **Display** section changes how the tick labels are written, neve
 
 - **Multiply labels by** writes each tick label times the number you type. With 100, a tick at 0.5 reads 50, so data stored as fractions can be shown in percent. The ticks fall on round displayed numbers (with 2.54, at 0.5, 1, 1.5…), and **From**, **To** and the lines of the **Reference lines** section are shown and typed in the same displayed numbers; the file keeps the data values. The factor must be above 0. It applies on the **Linear**, **Reciprocal**, **Offset Reciprocal**, **Probability** and **Logit** scales; on the others, whose labels are powers or probits, the row is grayed out, the number is kept, and it applies again if you pick a scale that takes it. A mirror axis follows the axis it repeats.
 
-  A number of more than 6 digits (1,000,000 and up) switches the whole axis to scientific notation with 3 significant digits (1.5e6, 2e6), so the labels keep fitting beside the axis; digits are added only when two ticks would otherwise read the same. Smaller numbers are written in full.
+  A number of more than 6 digits (1,000,000 and up) switches the whole axis to scientific notation with 2 significant digits (1.5×10⁶, 2×10⁶), so the labels keep fitting beside the axis; digits are added only when two ticks would otherwise read the same. Smaller numbers are written in full.
 
 The row is grayed out while **Show tick labels** is off. A theme never sets it.
 
