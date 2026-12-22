@@ -223,10 +223,12 @@ fn the_top_title_stays_centred_in_a_zoomed_view() {
             .map(|t| t.center)
     };
     let top = title(AxisSide::Top).expect("top title");
-    eprintln!(
-        "{top:?} {:?} {:?}",
-        title(AxisSide::Bottom),
-        (panel.pixel_origin, panel.pixel_size)
+    let ((plot_x, _), (plot_w, _)) = (panel.pixel_origin, panel.pixel_size);
+    let centre = f64::from(plot_x) + f64::from(plot_w) / 2.0;
+    assert!(
+        (top.0 - centre).abs() < 1.0,
+        "title at {} not over {centre}",
+        top.0
     );
 }
 
