@@ -73,7 +73,8 @@ aidevdesk item set <item> --state merge --what "waiting for the merge click"
   item's merge into the same target comes first; nothing is stored: the message is kept as a draft, and the user may
   approve it in advance. End your turn; on "your turn", bring the target into your branch, test, `merge prepare`
   again. If it answers "the user approved this merge in advance: the merge runs now", end your turn: the result
-  wakes you.
+  wakes you. If the turn or `merge prepare` says merges approved in advance wait for yours, tell the user in your
+  message that yours needs their click (or advance approval) first.
 - Going back to work after `merge prepare`: `aidevdesk merge withdraw <item>` frees the target for the others.
 - A commit on the branch after `merge prepare` voids it ("the branch moved"): `merge prepare` again.
 - Delivered: finish the item (`aidevdesk git finish <item>` in the default flow) and report.
