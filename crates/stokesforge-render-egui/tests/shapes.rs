@@ -217,13 +217,11 @@ fn the_series_is_a_single_polyline() {
 fn a_narrow_zoomed_framing_stays_bounded_to_the_rectangle() {
     // The series covers X = 0..64; this framing shows only a tenth of it. The
     // majority of the points are therefore extrapolated by `map_coordinate` to
-    // very distant pixel coordinates, which Plotters brings back to the edge of
-    // the panel per component (`rect.truncate` — see the module header of
-    // `stokesforge_render::paint`, section "Overflow was mishandled by Plotters").
-    // This test does not claim that the rendering is *correct* in this case —
-    // it is precisely the defect that `paint.rs` documents and that R7 defers —
-    // but checks what must stay true despite it: no shape escapes the
-    // rectangle allocated to it, and no coordinate becomes `NaN`
+    // very distant pixel coordinates, which the pipeline clips to the panel
+    // (see the module header of `stokesforge_render::paint`).
+    // The clipping itself (#690: symbols, whiskers and bars included) is tested
+    // elsewhere; this one checks what must stay true for any framing: no shape
+    // escapes the rectangle allocated to it, and no coordinate becomes `NaN`
     // or infinite. It is the equivalent, for an extreme zoom, of
     // `nothing_overflows_the_allocated_rectangle` above.
     let frame = Rect::from_min_size(Pos2::ZERO, egui::vec2(SIZE.0, SIZE.1));
