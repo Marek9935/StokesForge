@@ -397,23 +397,16 @@ pub(super) fn choice_by<T: Clone>(
                 .height(height);
             // A selected text wider than what is left of the row (a long unit
             // in a narrow dialog, #657) would run past the dialog edge: the box
-            // then takes what is left and cuts its text (#657).
+            // then takes what is left and cuts its text. A text that fits keeps
+            // the box as it was.
             let font = egui::TextStyle::Button.resolve(ui.style());
-            let widest = labels
-                .iter()
-                .map(|label| {
-                    ui.painter()
-                        .layout_no_wrap(
-                            (*label).to_owned(),
-                            font.clone(),
-                            egui::Color32::PLACEHOLDER,
-                        )
-                        .size()
-                        .x
-                })
-                .fold(0.0_f32, f32::max);
+            let selected = ui
+                .painter()
+                .layout_no_wrap(shown.to_owned(), font, egui::Color32::PLACEHOLDER)
+                .size()
+                .x;
             let room = ui.available_width();
-            if widest + ui.spacing().icon_width + 2.0 * ui.spacing().button_padding.x > room {
+            if selected + ui.spacing().icon_width + 2.0 * ui.spacing().button_padding.x > room {
                 combo = combo.width(room).truncate();
             }
             combo.show_ui(ui, |ui| {
@@ -740,6 +733,35 @@ mod tests {
             }
         }
         assert!(found, "the selected text is painted");
+    }
+
+    /// #657: a list whose selected text fits keeps its natural width even when
+    /// another option is long. Witness: the cap decided on the widest option.
+    #[test]
+    fn a_dropdown_whose_selected_text_fits_keeps_its_width() {
+        let context = context();
+        let mut value = 1;
+        let options = [
+            ChoiceOption::new(1, "A"),
+            ChoiceOption::new(2, "B"),
+            ChoiceOption::new(3, "C"),
+            ChoiceOption::new(4, "An option much too long to fit in the narrow row at all"),
+        ];
+        let width = 160.0;
+        let shapes = image(&context, Vec::new(), |ui| {
+            ui.allocate_ui(egui::vec2(width, 400.0), |ui| {
+                ui.horizontal(|ui| {
+                    choice(ui, "fits", &mut value, &options);
+                });
+            });
+        });
+        let right = shapes
+            .iter()
+            .map(|shape| shape.shape.visual_bounding_rect().right())
+            .filter(|x| x.is_finite())
+            .fold(0.0_f32, f32::max);
+        // Content shapes only: the combo box stays well short of the row end.
+        assert!(right < width - 40.0, "the box stretched to {right}");
     }
 
     /// The same refusal must hold in radios and in a dropdown list.

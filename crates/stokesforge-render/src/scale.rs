@@ -2493,7 +2493,7 @@ mod tests {
 
     /// Width of a label for these tests: 7 px a character.
     fn wide(text: &str) -> f64 {
-        8.8 * text.chars().count() as f64
+        7.0 * text.chars().count() as f64
     }
 
     /// Height of a label for these tests.

@@ -404,8 +404,7 @@ impl Changes {
                 // A unit shows on the top mirror: asking for one turns it on.
                 panel.top.mirror = true;
             }
-            panel.top.derived = unit;
-            panel.give_top_axis_its_numbers();
+            panel.set_top_unit(unit);
         }
         if let Some(title) = &self.top_title {
             panel.top.label.clone_from(title);
@@ -595,5 +594,27 @@ mod tests {
         let outcome = unit_change().apply(tree.tree(), &mut spec, 1, (0, 0), SeriesAxis::Left);
         assert!(matches!(outcome, Err(HostError::InvalidValue(_))));
         assert_eq!(spec.panels[1].top.derived, None);
+    }
+
+    /// #657: `x_top_unit` goes through the panel's one rule: from no unit to a
+    /// unit the top's tick labels come on, nothing else of the axis changes on
+    /// an open frame. Witness: `panel.top.derived = unit` written directly.
+    #[test]
+    fn a_unit_turns_the_top_labels_on_and_nothing_else() {
+        let mut panel = PanelSpec::at(0, 0);
+        panel.top.mirror = true;
+        panel.top.tick_labels = false;
+        panel.top.minor_ticks = true;
+        panel.top.minor_tick_count = Some(4);
+        let mut spec = PlotSpec::empty("T").with_panels(Panels::new(vec![panel]));
+        let tree = stokesforge_core::Project::new("P").unwrap();
+        unit_change()
+            .apply(tree.tree(), &mut spec, 0, (0, 0), SeriesAxis::Left)
+            .expect("applied");
+        let top = &spec.panels[0].top;
+        assert!(top.tick_labels);
+        assert_eq!(top.derived, Some(AxisDerivation::NmToWavenumber));
+        assert!(top.minor_ticks);
+        assert_eq!(top.minor_tick_count, Some(4));
     }
 }

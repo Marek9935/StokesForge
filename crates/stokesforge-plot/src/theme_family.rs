@@ -1522,6 +1522,73 @@ mod tests {
         );
     }
 
+    /// #657: on an open frame the top axis keeps what the user set (minor
+    /// ticks and count, labels off) when a theme with Axes is applied: the
+    /// numbers are given back to a derived top only under a closed frame.
+    /// Witness: drop the `frame_closed()` guard of `give_top_axis_its_numbers`.
+    #[test]
+    fn an_open_frame_keeps_its_top_settings_under_a_theme_with_axes() {
+        let mut target = graph(&[&["#aaaaaa"]]);
+        {
+            let top = &mut target.panels.get_mut(0).unwrap().top;
+            top.mirror = true;
+            top.derived = Some(crate::AxisDerivation::NmToEv);
+            top.tick_labels = false;
+            top.minor_ticks = true;
+            top.minor_tick_count = Some(3);
+        }
+        // A theme whose top is the same plain mirror, on an open frame.
+        let mut source = styled();
+        {
+            let top = &mut source.panels.get_mut(0).unwrap().top;
+            top.mirror = true;
+            top.tick_labels = false;
+            top.minor_ticks = true;
+            top.minor_tick_count = Some(3);
+        }
+        let theme = theme_of(&source);
+        target.apply_theme_families(&theme, ThemeFamilies::only(ThemeFamily::Axes));
+        let top = &panel(&target, 0).top;
+        assert!(!panel(&target, 0).frame_closed());
+        assert!(!top.tick_labels);
+        assert!(top.minor_ticks);
+        assert_eq!(top.minor_tick_count, Some(3));
+    }
+
+    /// #657: the one rule of the unit choice (`PanelSpec::set_top_unit`, used
+    /// by the Unit list and `pyst x_top_unit`): from "Same as bottom" to a unit
+    /// the top's tick labels come on and nothing else changes; from one unit
+    /// to another nothing changes. Witness: drop the label line, or make it
+    /// fire on every change.
+    #[test]
+    fn choosing_a_top_unit_turns_the_labels_on_and_nothing_else() {
+        let mut spec = graph(&[&["#aaaaaa"]]);
+        let panel = spec.panels.get_mut(0).unwrap();
+        panel.top.mirror = true;
+        panel.top.tick_labels = false;
+        panel.top.ticks = false;
+        panel.top.minor_ticks = true;
+        panel.top.minor_tick_count = Some(2);
+        let before = panel.top.clone();
+        panel.set_top_unit(Some(crate::AxisDerivation::NmToEv));
+        assert!(panel.top.tick_labels);
+        let mut expected = before.clone();
+        expected.tick_labels = true;
+        expected.derived = Some(crate::AxisDerivation::NmToEv);
+        assert_eq!(panel.top, expected);
+        panel.top.tick_labels = false;
+        panel.set_top_unit(Some(crate::AxisDerivation::NmToWavenumber));
+        assert!(!panel.top.tick_labels, "unit to unit changes nothing else");
+        assert_eq!(
+            panel.top.derived,
+            Some(crate::AxisDerivation::NmToWavenumber)
+        );
+        // Back to "Same as bottom" and again: the labels come on again.
+        panel.set_top_unit(None);
+        panel.set_top_unit(Some(crate::AxisDerivation::NmToEv));
+        assert!(panel.top.tick_labels);
+    }
+
     /// #665: reference lines are data values, like the range: no family of a
     /// theme copies them, and a theme carrying some changes nothing in the
     /// target. Witness: the field copied in `apply_axis`.
