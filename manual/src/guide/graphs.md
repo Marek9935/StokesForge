@@ -319,6 +319,13 @@ The **Ticks** section sets the **Tick direction** (**Outward**, **Inward** or **
 
 The number of tick labels follows the length of the axis: a short axis, for example a narrow plot area, writes fewer numbers so they never touch. **Label every** applies on top of that.
 
+Two rows of the **Display** section change how the tick labels are written, never the data:
+
+- **Multiply labels by** writes each tick label times the number you type. With 100, a tick at 0.5 reads 50, so data stored as fractions can be shown in percent. The ticks fall on round displayed numbers (with 2.54, at 0.5, 1, 1.5…), and **From**, **To** and the lines of the **Reference lines** section are shown and typed in the same displayed numbers; the file keeps the data values. The factor must be above 0. It applies on the **Linear**, **Reciprocal**, **Offset Reciprocal**, **Probability** and **Logit** scales; on the others, whose labels are powers or probits, the row is grayed out, the number is kept, and it applies again if you pick a scale that takes it. A mirror axis follows the axis it repeats.
+- **Suffix** writes a text after every tick label, such as `%` or ` a.u.`, on every scale. Leading spaces count.
+
+Both rows are grayed out while **Show tick labels** is off. A theme never sets them.
+
 **Axis color** sets the line, the ticks and the tick labels. Gridlines use the same color, faded.
 
 ### Reference lines

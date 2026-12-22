@@ -540,6 +540,8 @@ test will read. The Y keys target the `axis` axis (`left` by default, `right`).
 | `x_from`/`x_to`, `y_from`/`y_to` | both together, finite and different, positive on a log axis; `from > to` draws the axis reversed (and marks the axis as inverted, #344); switch the framing to manual |
 | `x_auto_range`, `y_auto_range` | `True` computes the automatic range **once**, with the default margins (a script has no preferences), and writes it as From/To (#529): the axis does not follow the data afterwards (contradictory with bounds given in the same call). Like every graph written by a script (`plot`, `set_graph`, series groups), a new axis range is frozen at the write; a surface of keys unchanged, so `__api_version__` does not move |
 | `x_reference_lines`, `y_reference_lines` | list of finite numbers (#665): the data values of the axis's reference lines, **replacing** the list (`[]` clears it). Y follows `axis` (left or right, like the grid keys); a mirror axis has none. A value the axis scale cannot place (0 on a log axis) is kept and not drawn. A non-list or a non-number is refused with `InvalidValue`; nothing is changed. Added to `PYST_API_VERSION` 0.16 |
+| `x_tick_label_factor`, `y_tick_label_factor` | finite number above 0 (#676): what the tick labels are multiplied by (0.1 reads 10 with 100); 1 by default. Only the text moves: the data, `x_from`/`x_to` and `x_reference_lines` stay data values (Graph Properties shows them times the factor). Read on `linear`, `reciprocal`, `offset_reciprocal`, `probability` and `logit`; kept but ignored on `log`, `ln`, `log2` and `probit`. Y follows `axis`. Zero, a negative, a non-number or a non-finite value is refused with `InvalidValue`; nothing is changed. Added to `PYST_API_VERSION` 0.18 |
+| `x_tick_label_suffix`, `y_tick_label_suffix` | text (#676): written after every tick label, on every scale (`"%"`; `""` removes it). Plain text, control characters dropped when drawn. Y follows `axis`. Added to `PYST_API_VERSION` 0.18 |
 | `x_inverted`, `y_inverted`, `x_grid`, `y_grid`, `x_visible`, `y_visible` | booleans; `x_inverted=True` on increasing bounds swaps them (the direction is read from their order, `AxisSpec::orient`, #344); the surface itself does not change |
 | `legend_visible`, `legend_position` | boolean; `top_left`, `top_right`, `bottom_left`, `bottom_right` (legend of the `panel` panel) |
 | `legend_text_from`, `legend_template` | the header row the legend entries read (`long_name`, `comments`, `x_prime`, `units`, `short_name`, `long_name_units`, `long_name_comments`, `custom`); the Typst template of `custom`, which reads the string variables `long-name`/`ln`, `short-name`/`sn`, `units`/`u`, `comments`/`c`, `x-prime`/`xp` (#499) |
@@ -1133,6 +1135,10 @@ x_grid
 y_grid
 x_reference_lines
 y_reference_lines
+x_tick_label_factor
+y_tick_label_factor
+x_tick_label_suffix
+y_tick_label_suffix
 x_visible
 y_visible
 legend_visible
