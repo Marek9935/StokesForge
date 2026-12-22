@@ -1470,6 +1470,20 @@ times the factor. The witness `tests/witnesses/v1/project.stf` was regenerated
 `tests/witnesses/v1-before-tick-label-factor/`. Battery `b19` covers the absent,
 read and damaged cases, `b13` a hostile factor.
 
+### Derived top axis unit (#657)
+
+`AxisSpecRecord::derived` (`Option<AxisDerivationRecord>`, skipped when `None`) is
+the unit the top axis of an ordinary layer shows, derived from the bottom axis
+(`NmToWavenumber`, `NmToEv`, `WavenumberToNm`, `WavenumberToEv`, `EvToNm`). It is
+additive: no `FORMAT_VERSION` change, and an older version that saves the file
+again loses it (announced in `CHANGELOG.md`). A name this version does not know
+reads as `Other`, which is a plain mirror (invariant 10). The graph payload of
+an embedded object carries it with the rest of the `.stf` body (no
+`PAYLOAD_VERSION` change). The unit belongs to the theme's Axes part. The
+witness `tests/witnesses/v1/project.stf` was regenerated (a unit on Fig1's top
+axis); the file as it was is frozen in `tests/witnesses/v1-before-derived-unit/`.
+Battery `b19` covers the absent, read and unknown cases.
+
 ### Reference lines (#665)
 
 `AxisSpecRecord::reference_lines` (`Vec<ReferenceLineRecord>`, a record struct

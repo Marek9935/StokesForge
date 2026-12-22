@@ -1483,6 +1483,34 @@ mod tests {
         assert_eq!(panel(&target, 0).left.tick_label_size, None);
     }
 
+    /// #657 card R6: the unit of the top axis derived from the bottom one
+    /// belongs to the Axes family: that family copies it (and a theme without
+    /// one clears the target's), no other family does. Witness: the field
+    /// left out of `apply_axis`, or copied by the Title fonts family.
+    #[test]
+    fn the_axes_family_carries_the_derived_top_unit() {
+        let mut source = styled();
+        source.panels.get_mut(0).unwrap().top.derived = Some(crate::AxisDerivation::NmToEv);
+        let theme = theme_of(&source);
+        let mut target = graph(&[&["#aaaaaa"]]);
+        target.apply_theme_families(&theme, ThemeFamilies::only(ThemeFamily::TitleFonts));
+        assert_eq!(panel(&target, 0).top.derived, None);
+        target.apply_theme_families(&theme, ThemeFamilies::only(ThemeFamily::Axes));
+        assert_eq!(
+            panel(&target, 0).top.derived,
+            Some(crate::AxisDerivation::NmToEv)
+        );
+        // Kept on the graph when Axes is not ticked.
+        let plain = theme_of(&styled());
+        target.apply_theme_families(&plain, ThemeFamilies::only(ThemeFamily::Curves));
+        assert_eq!(
+            panel(&target, 0).top.derived,
+            Some(crate::AxisDerivation::NmToEv)
+        );
+        target.apply_theme_families(&plain, ThemeFamilies::only(ThemeFamily::Axes));
+        assert_eq!(panel(&target, 0).top.derived, None);
+    }
+
     /// #665: reference lines are data values, like the range: no family of a
     /// theme copies them, and a theme carrying some changes nothing in the
     /// target. Witness: the field copied in `apply_axis`.

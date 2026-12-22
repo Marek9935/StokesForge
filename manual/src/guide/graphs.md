@@ -337,6 +337,10 @@ A line is drawn only when its value lies inside the visible range of the axis. A
 
 To repeat a scale on the opposite side of the plot, choose **Graph ▸ Top Mirror Axis** or **Graph ▸ Right Mirror Axis**. A mirror axis repeats the scale of the opposite axis and has no title. You can also tick **Show mirror axis** in the **Axes** tab. A mirror axis and an overlay axis cannot share a side: while a mirror is shown, the same side is grayed out for an overlay layer, and the other way round. Adding an overlay axis on a side that shows a mirror turns the mirror off; **Undo** brings both back.
 
+#### Showing another unit on the top axis
+
+A top mirror axis can also show a **second unit computed from the bottom axis**, as is usual in spectroscopy: nanometres at the bottom, wavenumber in cm⁻¹ at the top. In **Axes**, pick **Top**, open **Advanced** and choose a **Unit**: **Same as bottom** (the default), **nm → cm⁻¹**, **nm → eV**, **cm⁻¹ → nm**, **cm⁻¹ → eV** or **eV → nm**. Each top number sits above the bottom value it comes from (500 nm under 20000 cm⁻¹), so the top ticks fall on round values of the new unit and are not evenly spaced. They follow zoom and pan, and the exported figure shows the same numbers. The top axis carries no curves of its own; the **Top axis title** field under the list is empty until you write one, for example *Wavenumber / cm⁻¹*. The list is available while **Show mirror axis** is ticked and the bottom scale is **Linear** or **Log10**; otherwise it is grayed out and says why. **Multiply labels by** on the bottom axis does not apply to the top numbers. When the bottom range crosses 0, a unit of the form 1/x shows the numbers of both sides (negative on the left) and leaves out the crowded ones near 0. Adding an overlay axis on the top turns the mirror and its unit off; **Undo** brings both back.
+
 ## Legend
 
 The **Legend** tab has **Show legend** and **Position**: **Top left**, **Top right**, **Bottom left** or **Bottom right**.

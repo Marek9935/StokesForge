@@ -638,7 +638,7 @@ mod tests {
         assert_eq!(AxisDerivation::NmToWavenumber.forward(500.0), Some(20000.0));
         assert_eq!(AxisDerivation::NmToWavenumber.inverse(20000.0), Some(500.0));
         assert_eq!(AxisDerivation::WavenumberToNm.forward(20000.0), Some(500.0));
-        let ev = AxisDerivation::NmToEv.forward(620.0).unwrap();
+        let ev = AxisDerivation::NmToEv.forward(619.92).unwrap();
         assert!((ev - 2.0).abs() < 1e-9);
         let from = AxisDerivation::WavenumberToEv.forward(20000.0).unwrap();
         assert!((from - 2.47968).abs() < 1e-9);
