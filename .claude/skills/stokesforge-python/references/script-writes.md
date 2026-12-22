@@ -1,6 +1,6 @@
 # Script writes, plotting and messages
 
-Read from `stokesforge-script` before adding or changing what a script writes or sees. Contracts live in the tests named below and in `docs/python-and-scripting.md`.
+Read from `stokesforge-python` before adding or changing what a script writes or sees. Contracts live in the tests named below and in `docs/python-and-scripting.md`.
 
 ## Writes go through the same undoable commands
 

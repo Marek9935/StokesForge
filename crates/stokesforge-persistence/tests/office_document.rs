@@ -487,3 +487,32 @@ fn real_documents_of_the_study() {
         assert!(rows.iter().all(|r| r.payload.is_ok()));
     }
 }
+
+/// #688: a row read from PNG pictures only is flagged as an old PNG; an SVG
+/// picture, an object, or any non-PNG copy of the same graph clears the flag.
+/// Witness: `old_png: true` for every picture.
+#[test]
+fn only_a_png_picture_is_flagged_as_an_old_png() {
+    use stokesforge_persistence::graph_payload::embed_svg;
+    let png = std::fs::read(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/witnesses/graph-payload-v1/figure.png"),
+    )
+    .unwrap();
+    let svg = std::fs::read(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/witnesses/graph-payload-v1/figure.svg"),
+    )
+    .unwrap();
+    let with_png = embed_png(&png, &payload()).unwrap();
+    let with_svg = embed_svg(&svg, &payload()).unwrap();
+    let flag = |entries: &[(&str, &[u8])]| {
+        let entries: Vec<_> = entries.iter().map(|(n, b)| (*n, *b, DEFLATE)).collect();
+        let rows = scan(&zip(&entries)).unwrap().found;
+        assert_eq!(rows.len(), 1);
+        rows[0].old_png
+    };
+    assert!(flag(&[("a.png", &with_png)]));
+    assert!(!flag(&[("a.svg", &with_svg)]));
+    assert!(!flag(&[("a.png", &with_png), ("b.svg", &with_svg)]));
+}

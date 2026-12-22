@@ -528,6 +528,15 @@ intersection is an operation on straight lines: it must be done after the projec
 Algorithm: Liang-Barsky on an axis-aligned rectangle (the plot
 rectangle is never tilted).
 
+Markers, whiskers and bars are clipped the same way (#690), whatever the
+scale: a symbol whose centre is outside the plot rectangle is not painted (nor
+selectable; a centre exactly on the edge stays), a whisker is cut at the edge
+and carries a cap only at an end the clip did not move, a bar entirely outside
+is not painted. Plotters' truncation onto the edge is never relied on. The
+filter works on pixels after the projection, never on data (invariant 10: a
+value beyond the range is not hidden data), and never inside `paint`, whose
+`symbol_at` also draws the legend.
+
 ### LTTB: what it fixes, and what it does not
 
 This is written here rather than diluted elsewhere, because the measurement contradicts

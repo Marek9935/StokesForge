@@ -10,7 +10,7 @@ use stokesforge_plot::PlotSpec;
 pub enum ExportKind {
     /// Vector image.
     Svg,
-    /// Bitmap image.
+    /// Bitmap image: cannot carry data since #688.
     Png,
     /// Document: cannot carry data.
     Pdf,
@@ -38,11 +38,12 @@ impl ExportKind {
         }
     }
 
-    /// Can a file of this format carry the data of the graph?
+    /// Can a file of this format carry the data of the graph? Only an SVG does
+    /// (#688): a program that re-saves a picture may drop the data of a PNG.
     pub fn carries_data(self) -> bool {
         match self {
-            Self::Svg | Self::Png => true,
-            Self::Pdf => false,
+            Self::Svg => true,
+            Self::Png | Self::Pdf => false,
         }
     }
 }

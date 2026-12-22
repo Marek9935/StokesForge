@@ -1591,7 +1591,9 @@ interpreter the user picked.
    Linux). Never the home root.
 5. **Starting does not block.** `UvStarter::start` returns at once with the
    status `Preparing` (`Host::start_deferred`; `Starting` follows once the
-   environment is ready and the child is launched, then `Ready` at its hello);
+   environment is ready and the child is launched, then `Ready` at its hello;
+   the panel keeps saying "Starting…" until a poll has read the panel the hello
+   declared, so "Ready" never shows over the file's name, #691);
    the preparation runs on a thread of its own and can take minutes on first
    use. Any failure (no uv, no network, an unknown package, a broken block)
    ends the host as `SetupFailed(SetupFailure::Packages)`, with the reason and

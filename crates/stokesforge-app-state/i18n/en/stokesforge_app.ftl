@@ -836,10 +836,11 @@ error-graph-data-damaged = The data are damaged: { $detail }
 error-figure-newer = { $path } carries data from a newer version of StokesForge: update StokesForge to open it
 error-figure-too-large = The data in { $path } are larger than { $limit } MiB
 error-figure-damaged = The data in { $path } are damaged: { $detail }
-error-figure-no-data = { $path } is an image without data. Only an SVG or PNG saved with its data can be opened
+error-figure-no-data = { $path } is an image without data. Only an SVG saved with its data can be opened
 error-figure-drop-several = Drop an image with data on its own
 error-figure-drop-busy = Finish what is open or running, then drop the image again
 status-figure-opened = Opened the data of { $path } as a new project
+status-figure-old-png = { $path } is a PNG with data from an older version. StokesForge 2 will no longer read the data of a PNG: export it again as SVG to keep them
 error-file-changed = { $path } was modified elsewhere since it was opened or saved. Reload it before saving
 error-file-unreadable-target = Cannot save over { $path }: it is a StokesForge file that cannot be read ({ $detail }). Use Save As with another name, or move that file first
 
@@ -1431,9 +1432,9 @@ plot-layer-choice-disabled = This page applies to the whole graph, not to a laye
 export-dialog-title = Export Graph
 export-format = Format
 export-include-data = Include data
-    .hint = The graph and the workbooks it reads travel with the file: whoever gets the file can open them
-export-data-pdf = A PDF cannot carry data. Choose SVG or PNG
-disabled-export-include-data = A PDF cannot carry data. Choose SVG or PNG
+    .hint = The graph and the workbooks it reads travel with the file: whoever gets the file can open them. A PNG with data from an older version still opens
+export-data-svg-only = Only an SVG carries the data
+disabled-export-include-data = Only an SVG carries the data
 export-choose-file = Export…
     .hint = Chooses where to write the file
 
@@ -2613,6 +2614,7 @@ document-graphs-select-none =
 status-document-opened = Added “{ $name }” from { $path } to the project
 status-document-opened-slide = Added “{ $name }” from slide { $slide } of { $path } to the project
 status-document-opened-several = Added { $count } graphs from { $path } to the project
+status-document-old-png = { $path } holds a PNG picture with data from an older version. StokesForge 2 will no longer read the data of a PNG: paste the graph again with Copy Graph with Data to keep them
 error-document-no-graph = { $path } holds no graph saved by StokesForge
 error-document-unreadable-parts = { $count ->
     [one] 1 part of the document could not be read

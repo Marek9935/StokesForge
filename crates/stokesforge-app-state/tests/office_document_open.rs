@@ -1035,3 +1035,58 @@ fn time_a_big_document() {
         );
     }
 }
+
+/// #688: a graph read from a PNG picture with data (an older version) says so
+/// in a plain notice after the usual one; from an SVG picture, nothing more.
+/// Witness: drop the `old_png` test in `add_document_rows`.
+#[test]
+fn a_graph_from_an_old_png_picture_says_so_and_one_from_an_svg_does_not() {
+    use stokesforge_app_state::state::StatusLevel;
+    use stokesforge_persistence::graph_payload::{embed_png, embed_svg};
+    let png = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../stokesforge-persistence/tests/witnesses/graph-payload-v1/figure.png"),
+    )
+    .unwrap();
+    let with_png = embed_png(&png, &envelope("Alpha")).unwrap();
+    let with_svg = embed_svg(
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"></svg>"#,
+        &envelope("Alpha"),
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let from_png = write(
+        dir.path(),
+        "png.docx",
+        zip_of(&[("word/media/image1.png", with_png)]),
+    );
+    let from_svg = write(
+        dir.path(),
+        "svg.docx",
+        zip_of(&[("word/media/image1.svg", with_svg)]),
+    );
+    let (_session, mut state) = start();
+    open(&mut state, &from_png);
+    assert!(state.alert().is_none());
+    assert_eq!(graph_names(&state), ["Alpha"]);
+    let said = state.status().expect("message");
+    assert_eq!(said.level, StatusLevel::Info);
+    assert_eq!(
+        said.text,
+        tr!(
+            "status-document-old-png",
+            path = from_png.display().to_string()
+        )
+    );
+    let (_session, mut state) = start();
+    open(&mut state, &from_svg);
+    assert_eq!(graph_names(&state), ["Alpha"]);
+    assert_eq!(
+        state.status().expect("message").text,
+        tr!(
+            "status-document-opened",
+            name = "Alpha",
+            path = from_svg.display().to_string()
+        )
+    );
+}
