@@ -3,11 +3,23 @@
     "ask": [
       "Bash(git tag *)",
       "Bash(git push * --tags*)",
-      "Bash(git push origin v*)"
+      "Bash(git push origin v*)",
+      "Bash(git rebase)",
+      "Bash(git rebase *)",
+      "Bash(git push --force*)",
+      "Bash(git push -f *)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f*)"
     ],
     "deny": [
       "Bash(git stash)",
-      "Bash(git stash *)"
+      "Bash(git stash *)",
+      "Bash(git add -A)",
+      "Bash(git add -A *)",
+      "Bash(git add --all)",
+      "Bash(git add --all *)",
+      "Bash(git add .)",
+      "Bash(git add . *)"
     ]
   },
   "hooks": {

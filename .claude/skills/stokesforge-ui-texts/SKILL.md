@@ -16,7 +16,7 @@ Any task that adds, changes or removes a text the user sees: menu, context menu,
 3. **Where and when a text appears** (greying reason, dialog footer, clamped input, empty state, confirmation) is fixed by `docs/interface-standard.md` § Rule index; menu wording by `docs/menus.md` § Rules (bare verbs, `Properties…` direct, no icon in a menu).
 4. **Write the key** in `crates/stokesforge-app-state/i18n/en/stokesforge_app.ftl`, then the same key with the same arguments in `fr/` in the same commit; use it through `tr!`, never a literal. Mechanics (attributes `.hint` / `.disabled`, plurals, history labels, pseudo-language, guards): [references/fluent-mechanics.md](references/fluent-mechanics.md).
 5. **Errors**: `.claude/rules/errors.md` § Errors: raw English below, catalog sentence in the application.
-6. **A changed menu, entry, window or tab label** (or shortcut) is followed by `UPDATE_MANUAL_PAGES=1 cargo test -p stokesforge-app --lib manual_pages`: the regenerated manual pages (`manual/src/reference/{shortcuts,interface-texts}.md`) are committed with it (#364).
+6. **A changed menu, entry, window or tab label** (or shortcut) is followed by `UPDATE_MANUAL_PAGES=1 cargo test -p stokesforge-app --lib manual_pages` (in the background with its log in a file, `aidevdesk-builds`): the regenerated manual pages (`manual/src/reference/{shortcuts,interface-texts}.md`) are committed with it (#364).
 7. **A new rule or term** goes into the glossary in the same commit.
 8. **Look at it**: capture with `STOKESFORGE_LANG=en-XA` (`run-stokesforge`) — a text without `[[ ]]` escaped the catalogue, a missing `]]` is truncated.
 
@@ -24,4 +24,4 @@ A crate below `stokesforge-app-state` never holds a sentence for the user (rende
 
 Names chosen by the user or by default (*Book1*, *Sheet1*) are never translated. One notion = one key, shared across zones (`common-auto`, `column-type-*`…), except `history-*` keys and words whose French agreement changes.
 
-Done when every new text has its key in `en` and `fr`, follows the glossary, passes `no_hardcoded_label`, `no_catalog_key_is_dead` and the `fr = en` completeness test, and was looked at in `en-XA` when visible.
+Done when every new text has its key in `en` and `fr`, follows the glossary, passes `no_hardcoded_label`, `no_catalog_key_is_dead` and the `every_french_key_exists_in_english_with_the_same_arguments` test, and was looked at in `en-XA` when visible.

@@ -45,19 +45,39 @@ fn headings(file: &Path) -> Vec<String> {
 }
 
 /// References `(path, title)` of a line; `Err` for a `§ ` with no path.
+/// Every `§ ` of the line is read, after a space or a `(`. A title ends at
+/// ` ; ` or ` | ` (table cell), or where the next reference's backticked path starts.
 fn references(line: &str) -> Result<Vec<(String, String)>, String> {
     let mut found = Vec::new();
     let mut rest = line;
-    while let Some(i) = rest.find(" § ") {
-        let before = &rest[..i];
+    while let Some(i) = rest.find("§ ") {
+        let before = rest[..i].strip_suffix(' ').unwrap_or(&rest[..i]);
+        // `path.md` (§ Title) is a reference too.
+        let before = before.strip_suffix('(').map_or(before, |b| b.trim_end());
         let path = before
-            .strip_suffix("`")
+            .strip_suffix('`')
             .and_then(|a| a.rfind('`').map(|j| &a[j + 1..]))
             .filter(|c| c.ends_with(".md"))
             .ok_or_else(|| format!("\"§\" without a .md path before it: {line}"))?;
-        let after = &rest[i + " § ".len()..];
-        let end = after.find(" ; ").unwrap_or(after.len());
-        let title = after[..end].trim().trim_end_matches('.').trim();
+        let after = &rest[i + "§ ".len()..];
+        let mut end = [" ; ", " | "]
+            .iter()
+            .filter_map(|m| after.find(m))
+            .min()
+            .unwrap_or(after.len());
+        if let Some(n) = after[..end].find("§ ") {
+            // Cut before the backticked path of the next reference.
+            let head = after[..n].trim_end();
+            let start = head
+                .strip_suffix('`')
+                .and_then(|a| a.rfind('`'))
+                .unwrap_or(n);
+            end = start;
+        }
+        let title = after[..end]
+            .trim()
+            .trim_end_matches(['.', ',', ';', ' '])
+            .trim();
         found.push((path.to_string(), title.to_string()));
         rest = &after[end..];
     }
@@ -494,6 +514,34 @@ fn witness_paragraph_without_path_is_reported() {
     a.write(
         &format!("{}/references/f.md", a.skill()),
         "See the section § Doc\n",
+    );
+    assert!(contains_error(
+        &reference_errors(&a.0),
+        "without a .md path"
+    ));
+}
+
+#[test]
+fn witness_second_reference_on_a_line_is_checked() {
+    let a = Tree::correct("tworefs");
+    a.write(
+        &format!("{}/references/f.md", a.skill()),
+        "See `docs/a.md` § Real section, and `docs/a.md` § Vanished one\n",
+    );
+    let errors = reference_errors(&a.0);
+    assert!(
+        contains_error(&errors, "no heading \"Vanished one\""),
+        "{errors:?}"
+    );
+    assert!(!contains_error(&errors, "no heading \"Real section"));
+}
+
+#[test]
+fn witness_parenthesised_section_without_file_is_reported() {
+    let a = Tree::correct("parenpath");
+    a.write(
+        &format!("{}/references/f.md", a.skill()),
+        "While working (§ Real section)\n",
     );
     assert!(contains_error(
         &reference_errors(&a.0),

@@ -11,14 +11,14 @@ Your first prompt says so and gives that session's id: you are a package orchest
 
 ## Launch
 
-1. Read the live state: `aidevdesk status`. Six colours at most: issues of one code zone become one package, with `Parent: #N` in each sub-issue (skill `gitlab-issues`: they join the parent's group at the claim).
-2. One session per package: `start_session`, `context` "fresh", prompt « lance #N », then the line « Tu es un chantier, pas l'orchestrateur général : si tu lances un autre chantier, préviens la session qui t'a lancé. », then what the user said about it.
-3. Sessions start only during the user's own turn: never in a turn woken by a note, nor over Remote Control. There, propose the session (a card) and say why.
+1. Read the live state: `aidevdesk status`. The `[policy] colours` cap of `.aidevdesk.toml`: issues of one code zone become one package, with `Parent: #N` in each sub-issue (skill `gitlab-issues`: they join the parent's group at the claim).
+2. One session per package: `mcp__ccd_session__start_session`, `context` "fresh", prompt « lance #N », then the line « Tu es un chantier, pas l'orchestrateur général : si tu lances un autre chantier, préviens la session qui t'a lancé. », then what the user said about it.
+3. Sessions start only during the user's own turn: never in a turn woken by a note, nor over Remote Control. There, propose the session (a card) and say why (the app refuses a start in a turn another session's message began).
 4. The user asks you to code a package here: start its session instead. Only on « ici » insisted, run `stokesforge-feature` yourself, item and colour included.
 
 ## Relay a note
 
-1. A note is a snapshot (#584): relay the live state, read as `aidevdesk-work` says (§ While working, `aidevdesk status`).
+1. A note is a snapshot (#584): relay the live state, read as `aidevdesk-work` says (`.claude/skills/aidevdesk-work/SKILL.md` § While working, `aidevdesk status`).
 2. One or two lines per package, starting with its colour tag and linking its session.
 3. An « Autre » answer or a comment that contradicts the ticked box: ask the package (`SendMessage`) to pose a follow-up card. Never decide for it or for the user.
 4. Never do a package's work: no `aidevdesk git start`, form, trial entry or merge message for it.
@@ -29,4 +29,4 @@ An overlap (`aidevdesk status` lists the items touching the same files) is infor
 
 ## After a merge
 
-When `aidevdesk status N` reads it done, `glab issue view N` shows it closed (or `aidevdesk release-wait list` shows it waiting for a release) and `git worktree list` no longer lists its worktree, offer to archive its session (a `wrap_up` button). Archive only on the user's yes; archiving is refused while that session runs background work.
+When `aidevdesk status N` reads it done, `glab issue view N` shows it closed (or `aidevdesk release-wait list` shows it waiting for a release) and `git worktree list` no longer lists its worktree, offer to archive its session (a `mcp__ccd_turn__wrap_up` button). Archive only on the user's yes; archiving is refused while that session runs background work.

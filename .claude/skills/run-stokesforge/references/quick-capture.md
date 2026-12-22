@@ -8,11 +8,13 @@ A visual symptom is never diagnosed by reading code: a correct reasoning on misr
 
 `stokesforge-app` photographs itself. Two variables, declared in `crates/stokesforge-app/src/app.rs` (`SCREENSHOT_ENV`, `AUTOQUIT_ENV`):
 
+`$SCRATCH` is the session's scratchpad directory (never `/tmp` or the worktree root).
+
 ```sh
-STOKESFORGE_APP_SCREENSHOT=/tmp/stokesforge.ppm \
+STOKESFORGE_APP_SCREENSHOT="$SCRATCH/stokesforge.ppm" \
 STOKESFORGE_APP_AUTOQUIT_MS=2000 \
 timeout 60 cargo run -p stokesforge-app -- /path/to/project.stf
-magick /tmp/stokesforge.ppm /tmp/stokesforge.png   # binary PPM (P6) → PNG, then read it
+magick "$SCRATCH/stokesforge.ppm" "$SCRATCH/stokesforge.png"   # binary PPM (P6) → PNG, then read it
 ```
 
 The window opens, captures itself and closes after the delay. `AUTOQUIT` is evaluated only on a painted frame: in an agent session without a real display the window may never paint, so nothing is written and nothing closes. Always bound the command (`timeout`), try **once** (at most a second time with `STOKESFORGE_X11=1`), never loop, and say in the report that the appearance was not looked at. This is the only way to photograph a native Wayland window; it shows **one** state of the main window, no interaction.
