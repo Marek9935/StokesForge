@@ -779,10 +779,10 @@ arrives (`concurrency`): a cancelled run is *superseded*, not failed. Read the C
 own commit. Merges and pushes go through AIDevDesk's merge button (`aidevdesk git deliver`, under a lock:
 the target brought up to date, merged into the branch and retested when it moved, the manual screenshots
 regenerated, `--no-ff` with the stored message, a push retried). `scripts/try.sh --dir <folder>` builds in
-debug; `--release` (#474) builds and runs the release binary of the same folder, because debug draws about
+debug; `--ask-save` (#682) brings back the "unsaved project" question on close (a trial otherwise closes without it, via `STOKESFORGE_SAVE_PROMPT=0`); `--release` (#474) builds and runs the release binary of the same folder, because debug draws about
 23 frames/s against 120 in release (#340): rerun in release before diagnosing a slowness seen at a trial.
 `scripts/tools-test.sh` (`fmt` job) tests `try.sh` (dry runs: folder, branch log, target, `--release`,
-a `.stf` copy, refusals) and `test-all.sh` (with a fake cargo: order, red steps, no stamp of its own, the
+a `.stf` copy, `--ask-save` and the `STOKESFORGE_SAVE_PROMPT` line, refusals) and `test-all.sh` (with a fake cargo: order, red steps, no stamp of its own, the
 license check, the documentation-only short run against AIDevDesk stamps, the trim), the driver run folders
 and `python3-fallback.sh`.
 

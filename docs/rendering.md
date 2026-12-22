@@ -396,6 +396,83 @@ knows how to put down.
 On a log scale, zero and negatives have no image: they are removed from the
 plot, as `NaN`s already are.
 
+**Three logarithmic scales (#656).** `AxisScale` is `Linear`, `Log` (log10),
+`Ln` and `Log2`. `forward` is `log10`, `ln` or `log2`, `inverse` the matching
+power, and the domain (`x > 0`) is the single predicate `AxisScale::accepts` /
+`ScaleDomain` of `stokesforge-plot`, shared by the settings dialog, `pyst` and
+the themes. The transformed axis is the same line for the three, in another
+unit, so a point lands on the same pixel; the major ticks are evenly spaced
+integers in the transformed space (Plotters' path is unchanged, lowered until
+every key point is whole): powers of 10, of e, of 2. Over **fewer than three
+whole powers** (`scale::ticks_as_data`, #680: 1 to 10, or 2 to 7, or e to e²)
+the axis writes round **data values** instead, through the uneven-ticks path
+below (2, 3, 4, 5, 6, 7; 2, 5, 10, 20, 50; 1, 2, 5, 10; Plotters' nice values on
+a very narrow range), never a power and never a raw `f64`; each label carries
+its own decimals, at most the axis's (0.02, 0.1, 1, 10, not 1.00 or 10.0, #685),
+and `e` notation outside [1e-4, 1e6): the one predicate
+depends on the scale and the range only, so the count loop of `tick_count`
+cannot flip it; such an axis behaves like the uneven scales (every candidate a tick, colliding labels dropped by `TickFormat::with_collisions`). An Auto axis of one decade is in that case too; two decades or
+more keep their ticks. Labels over three powers or more: `Log` as before; `Ln` `e⁻¹`, `e⁰`, `e¹`… (one function,
+`format_ln_power`); `Log2` decimal (1, 2, 4, 8…) from 2⁻⁶ to 2²⁰, `2ⁿ` with
+Unicode superscripts beyond. Ticks never go through Typst. Minor ticks: `Log`
+keeps 2 to 9; `Ln` and `Log2` have none until the major step exceeds one unit,
+then the interleaved powers. A later scale adds a variant, a `forward`/`inverse`
+pair, a domain and a label function, nothing else.
+
+**Reciprocal, Offset Reciprocal, Probability, Probit, Logit (#656).** Still a
+transform of the values: `forward` is -1/x, -1/(x + offset) (increasing, so
+"From" stays left or bottom and `explicit_range` reads `low < high` the same
+way), the normal quantile (Wichura AS241, `normal_quantile`) for Probability and
+Probit, ln(x / (1 - x)) for Logit. The scale and its offset travel as an
+`AxisTransform` (`AxisSpec::transform()`), never as a bare `AxisScale`. The
+domain is `ScaleDomain` (non-zero, shifted non-zero, open interval (0, 1)).
+**Uneven ticks.** Those of Reciprocal, Offset Reciprocal, Probability and Logit
+are not evenly spaced in the transformed space (Probit is: it is labelled in
+probits, 5 + the quantile, like a linear axis on `t`: 3, 4, 5, 6, 7, finer when
+zoomed in), so **one** function, `scale::key_points`, gives the major ticks
+(nice data values mapped to the transformed space, the most important first up
+to the tick count: 1-2-5 per
+decade for Reciprocal and for a logarithmic axis over fewer than three powers, Plotters' nice data values for Offset Reciprocal, the
+fraction table 0.001, 0.01, 0.05, 0.1, 0.2… 0.99, 0.999 for the fraction
+scales; `minor_key_points` gives the rest). Tick marks, labels, grid, the label
+reserves, `tick_count` and the analysis preview all read it. Labels and grid
+come from Plotters through `scale::TickedRange`, the single coordinate of every
+axis: it delegates to `RangedCoordf64` (no pixel moves for Linear and the logs)
+and imposes these key points for the uneven scales, so the screen and the SVG
+agree (invariant 5). #657 (a top axis in 1/λ) reuses it. **Colliding labels:**
+the ticks stay, and `TickFormat::with_collisions` keeps a label only if it
+clears the labels already kept, taken from the most important (round decades,
+then 2 and 5, then the rest), so 0.5 to 20 on Reciprocal keeps every round
+value that fits and not just the decades; the tick of a dropped label stays
+unlabelled. Labels: fractions for Probability and Logit, probits for Probit
+(`probit_label`, the one function), data values for the reciprocal scales. Framing: a reciprocal axis keeps one side of the pole
+(`scale::Side`: positive when there is data on it) and a margin never carries an
+edge across it; a fraction axis never frames 0 or 1 (`scale::confine` caps the
+transformed bounds). Zoom and pan stop at the pole and at 0 and 1.
+
+### Reference lines (#665)
+
+`AxisSpec::reference_lines` (`Vec<ReferenceLine>`, a struct so a style can be
+added later) holds straight lines at data values, drawn across the plot area
+**without the grid** (Origin's Reference Lines). `pipeline` draws them in **one**
+place for both backends (invariant 5), after the axes and the grid Plotters
+drew in the same mesh pass and **before the series**, so they are under the
+curves. Look: the scale colour (`AxisSpec::tick_color`, or the graph's axes
+colour) at 50 % opacity (`REFERENCE_LINE_OPACITY`: more than the grid's 20 % and
+10 %, less than the axis line), one pixel, solid. A line is drawn only when the
+axis scale accepts the value (`scale::forward` gives an image: `AxisTransform::accepts`,
+so 0 is drawn on Linear and on Offset Reciprocal, not on Log, Ln, Log2,
+Reciprocal, Probability, Probit, Logit) **and** its image lies strictly inside
+the visible range, whichever order the bounds are in (an inverted axis draws
+it); nothing is drawn on the frame's edge, nothing is ever drawn outside the
+frame, never a panic on a non-finite value. A reference line never takes part in
+the automatic framing (0 does not stretch a 1..5 axis). Which axes: bottom and
+left of an ordinary layer, the **active** right Y (a series attached to it),
+mapped through the secondary plot area with y2's range, and the own axes of an
+overlaid layer (its top and right). A mirror axis (top, inactive right) has no
+list and draws nothing. Themes never set them (`theme_family`: `never`, data
+values like the range) and `GraphTheme::capture` leaves them behind.
+
 ### Clipping: in pixels, not in data
 
 A logarithmic axis is linear only in the transformed space; a straight line
@@ -607,7 +684,7 @@ result is cached and a frame without change costs one
 
 ### Automatic framing (#529)
 
-An axis without an explicit range takes the extent of the data plus margins, in percent of that extent (`framing::AutoMargins`, `framing::auto_frame`; `pipeline::padded` and `interact::fit_range` both call it, so the graph and the analysis preview agree, #269). The margins are per edge of the frame: defaults left 0, right 0, bottom 1, top 5. The horizontal axis takes left and right, the vertical axes (left and Y2) bottom and top. On an inverted axis (Inverted, or From > To) bottom and top stay the edges of the frame, so `bottom` applies to the high bound. A bound that lands on the zero baseline of positive bars takes no margin (the bars sit on the frame); a constant series or a single point widens by 5 % of its value (1 at zero); a logarithmic axis snaps to whole decades and ignores the margins; no data gives `0..1`; a margin that would overflow leaves the bound where it is (invariant 10). X error bars and bar edges are part of the horizontal extent, Y error bars of the vertical one. An overlaid layer's own axis (its Y2 or its own top X) takes this same rule on its own data and is never aligned on the covered layer's ticks (#529 form 529-5 replaced the #174 alignment). The margins reach the pipeline in `FigureTexts::margins` (`FigureTexts::with_margins`), never in the `PlotSpec`; `GraphView::set_figure_texts` drops the screen cache when they change, and an export must be given the same ones as the screen.
+An axis without an explicit range takes the extent of the data plus margins, in percent of that extent (`framing::AutoMargins`, `framing::auto_frame`; `pipeline::padded` and `interact::fit_range` both call it, so the graph and the analysis preview agree, #269). The margins are per edge of the frame: defaults left 0, right 0, bottom 1, top 5. The horizontal axis takes left and right, the vertical axes (left and Y2) bottom and top. On an inverted axis (Inverted, or From > To) bottom and top stay the edges of the frame, so `bottom` applies to the high bound. A bound that lands on the zero baseline of positive bars takes no margin (the bars sit on the frame); a constant series or a single point widens by 5 % of its value (1 at zero); a logarithmic axis (any base) snaps to whole units of its transformed space (decades, powers of e or of 2) and ignores the margins; no data gives `0..1`; a margin that would overflow leaves the bound where it is (invariant 10). X error bars and bar edges are part of the horizontal extent, Y error bars of the vertical one. An overlaid layer's own axis (its Y2 or its own top X) takes this same rule on its own data and is never aligned on the covered layer's ticks (#529 form 529-5 replaced the #174 alignment). The margins reach the pipeline in `FigureTexts::margins` (`FigureTexts::with_margins`), never in the `PlotSpec`; `GraphView::set_figure_texts` drops the screen cache when they change, and an export must be given the same ones as the screen.
 
 **Edge numbers (#529, A5).** The first and the last number of a horizontal axis are never cut by the figure edge. `pipeline::edge_reserves` reads the **written** range of each cell's bottom axis (the top one for an overlay with its own X), takes the ticks the draw places (same `tick_count` with the stored frame width as length, so there is no circularity; same `TickFormat` and "Label every"), measures the numbers like the draw does and returns, per column, how far the first and the last overhang the frame edge. `ExplicitGrid::build` takes the larger of that and the usual gutter, so the figure grows its outer margin just enough, only when a tick sits at the edge and its label is wider than `MARGIN`; screen, exports and `figure_layout` share it (invariant 5). An axis still on Auto (no data yet, a file opened by the CLI) asks for nothing and keeps the old margin; a legacy graph (no stored frames) and the free placement are not reserved either.
 
@@ -781,15 +858,18 @@ an old file that lacks the field reads back false; independent of `ticks`:
 they can be plotted alone) plots tick marks of half the length of the
 major ones (`draw_minor_ticks`, rounded up), in the same direction, even
 when the major tick marks stay with Plotters (`custom_ticks` false). Their number between two
-major ones is `AxisSpec::minor_tick_count` (`None` = automatic; no effect on a
-logarithmic scale). `AxisSpec::label_every` writes only one number in n, the
+major ones is `AxisSpec::minor_tick_count` (`None` = automatic; the field is
+shown on a linear axis only, #656). `AxisSpec::label_every` writes only one number in n, the
 first always (`TickFormat::with_label_every`, formatter per axis: the top has
 its own). Positions
 by `scale::minor_key_points`, in values then projected like the major
 ticks: linear, the major step cut in 5 (in 4 for mantissa 2:
 0.2 → 0.05), extended to the bounds; logarithmic, the multiples 2 to 9 of
 each decade, or the interleaved decades when the step exceeds a decade;
-none under a decade of step. Never on a major tick; none
+none under a decade of step; `Ln` and `Log2`: no minor tick under one unit
+of step, then the interleaved powers. Over fewer than three powers
+(`ticks_as_data`): the round data values left out of the major ticks (2 and 5
+major, 3, 4, 6, 7 minor). Never on a major tick; none
 on the axes of an overlaid layer. Plotters' light grid is not
 aligned with them. Tests: `scale.rs`, `mirrors.rs`, `agreement.rs`.
 
@@ -842,8 +922,8 @@ secondary, mirrors, overlay axes), the home-made tick marks, the minor ticks
 rebuilt its own count would put the marks and the numbers at different places:
 there is no count-less entry point left (`max_label_count` is only the upper bound).
 The rule: one tick per `TICK_SPACING_X` (29 px, horizontal) or `TICK_SPACING_Y`
-(20 px, vertical), at most `max_label_count` (11, or one per decade on a log
-axis); then, while two neighbouring labels, **measured through the backend**
+(20 px, vertical), at most `max_label_count` (11, or one per power on a log
+axis that writes powers); then, while two neighbouring labels, **measured through the backend**
 (`estimate_text_size`: width on a horizontal axis, height on a vertical one) and
 kept `MIN_LABEL_GAP` (6 px) apart, would touch, one tick fewer (never below 2).
 The spacings are calibrated so that a default one-cell graph (frame

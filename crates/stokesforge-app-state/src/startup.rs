@@ -8,9 +8,12 @@
 //! Development keeps the demo on every launch through `STOKESFORGE_DEMO=1`
 //! (screenshots, trials, measurements): the binary reads the environment and
 //! passes the flag to [`plan`], which never touches it, so it can be tested
-//! without `set_var`. This demo is disposable: the binary also sets
-//! [`crate::state::AppState::set_quit_without_prompt`], and closing no longer
-//! asks to save (New and Open… always ask).
+//! without `set_var`. Whether closing asks to save is decided by
+//! [`quit_without_prompt`] from `STOKESFORGE_SAVE_PROMPT` (#682): `0` never
+//! asks, `1` always asks, anything else keeps the default (only the forced
+//! in-memory demo closes silently). The binary passes the result to
+//! [`crate::state::AppState::set_quit_without_prompt`]; it affects Quit only
+//! (New and Open… always ask).
 //!
 //! Rules, in order:
 //! 1. an existing path is loaded, always;
@@ -183,6 +186,27 @@ pub fn plan(
     }
 }
 
+/// Name of the development variable that overrides the question asked when
+/// closing with unsaved changes (#682): `0` never asks, `1` always asks.
+pub const SAVE_PROMPT_VAR: &str = "STOKESFORGE_SAVE_PROMPT";
+
+/// Whether closing skips the "unsaved project" question (#682). `raw` is the
+/// value of [`SAVE_PROMPT_VAR`] as the system gave it. `0`: never asks, any
+/// project. `1`: always asks, even the forced demo. Unset, empty, any other
+/// value or non-Unicode: the default rule, where only the forced in-memory demo
+/// closes without a question.
+pub fn quit_without_prompt(
+    raw: Option<&std::ffi::OsStr>,
+    demo_forced: bool,
+    source: &StartupSource,
+) -> bool {
+    match raw.and_then(std::ffi::OsStr::to_str) {
+        Some("0") => true,
+        Some("1") => false,
+        _ => demo_forced && matches!(source, StartupSource::DemoMemory(_)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -257,6 +281,75 @@ mod tests {
         assert!(line.ends_with(')'), "{line}");
         #[cfg(target_os = "linux")]
         assert!(line.contains("Linux"), "{line}");
+    }
+
+    fn prompt(raw: Option<&str>, forced: bool, source: &StartupSource) -> bool {
+        quit_without_prompt(raw.map(std::ffi::OsStr::new), forced, source)
+    }
+
+    fn sources() -> [StartupSource; 4] {
+        let p = PathBuf::from("p.stf");
+        [
+            StartupSource::Load(p.clone()),
+            StartupSource::DemoFile(p.clone()),
+            StartupSource::DemoMemory(p.clone()),
+            StartupSource::Empty(p),
+        ]
+    }
+
+    #[test]
+    fn by_default_only_the_forced_memory_demo_closes_silently() {
+        let memory = StartupSource::DemoMemory(PathBuf::new());
+        assert!(prompt(None, true, &memory));
+        assert!(!prompt(None, false, &memory));
+    }
+
+    #[test]
+    fn by_default_a_normal_launch_still_asks() {
+        for source in [
+            StartupSource::Load("p.stf".into()),
+            StartupSource::Empty(PathBuf::new()),
+            StartupSource::DemoFile("demo.stf".into()),
+        ] {
+            assert!(!prompt(None, false, &source), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn zero_never_asks_for_any_project() {
+        for source in sources() {
+            for forced in [false, true] {
+                assert!(prompt(Some("0"), forced, &source), "{source:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn one_always_asks_even_for_the_forced_demo() {
+        for source in sources() {
+            assert!(!prompt(Some("1"), true, &source), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn any_other_value_is_the_default_rule() {
+        let memory = StartupSource::DemoMemory(PathBuf::new());
+        let load = StartupSource::Load("p.stf".into());
+        for raw in ["", "2", "yes", "01"] {
+            assert!(prompt(Some(raw), true, &memory), "{raw:?}");
+            assert!(!prompt(Some(raw), false, &memory), "{raw:?}");
+            assert!(!prompt(Some(raw), false, &load), "{raw:?}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_non_unicode_value_is_the_default_rule() {
+        use std::os::unix::ffi::OsStrExt;
+        let raw = std::ffi::OsStr::from_bytes(b"\xff0");
+        let memory = StartupSource::DemoMemory(PathBuf::new());
+        assert!(quit_without_prompt(Some(raw), true, &memory));
+        assert!(!quit_without_prompt(Some(raw), false, &memory));
     }
 
     fn preferences(done: bool) -> (tempfile::TempDir, Preferences) {

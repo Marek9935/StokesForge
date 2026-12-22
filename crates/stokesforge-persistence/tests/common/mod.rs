@@ -235,6 +235,7 @@ pub fn non_trivial_spec(
             label: "Temps".to_string(),
             unit: "s".to_string(),
             scale: AxisScale::Log,
+            scale_offset: 310.15,
             auto_range: false,
             range_min: Some(-1.0),
             range_max: Some(10.0),
@@ -270,6 +271,26 @@ pub fn non_trivial_spec(
             tick_mark_color: "#cc3300".to_string(),
             // #545: tick numbers set by hand.
             tick_label_size: Some(9.5),
+            reference_lines: Vec::new(),
+        },
+        // #656: a scale added after the first format, so the witness pins the
+        // additive `scale_kind` key.
+        left: AxisSpec {
+            scale: AxisScale::Ln,
+            // #665: a reference line, so the witness pins the additive key.
+            reference_lines: vec![stokesforge_plot::ReferenceLine::new(100.0)],
+            ..AxisSpec::default()
+        },
+        // #656: the scales that carry a parameter or a different domain: the
+        // offset of an Offset Reciprocal axis, and a probability axis.
+        right: AxisSpec {
+            scale: AxisScale::OffsetReciprocal,
+            scale_offset: 273.15,
+            ..AxisSpec::default()
+        },
+        top: AxisSpec {
+            scale: AxisScale::Probability,
+            ..AxisSpec::default()
         },
         title_visible: true,
         title_anchor: Some(stokesforge_plot::TextAnchor {

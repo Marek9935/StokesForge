@@ -196,7 +196,13 @@ fn phases(
         let prepared: Vec<_> = plot.panels[0]
             .series
             .iter()
-            .map(|s| series::prepare(s, spec.panels[0].bottom.scale, spec.panels[0].left.scale))
+            .map(|s| {
+                series::prepare(
+                    s,
+                    spec.panels[0].bottom.transform(),
+                    spec.panels[0].left.transform(),
+                )
+            })
             .collect();
         prepares.push(ms(t));
         let t = Instant::now();

@@ -464,7 +464,7 @@ mod tests {
     fn a_zoom_on_a_log_axis_works_on_the_logarithms() {
         let mut log = panel(0, 0, 0);
         log.x_range = (1.0, 1_000.0);
-        log.x_scale = AxisScale::Log;
+        log.x_scale = AxisScale::Log.into();
         let mut view = ViewState::new();
         view.commit_gesture(
             &[log],

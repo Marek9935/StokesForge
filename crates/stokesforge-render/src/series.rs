@@ -22,9 +22,9 @@
 use std::num::NonZeroU32;
 
 use stokesforge_core::resolve::{bar_width, histogram, ResolvedSeries, SeriesLabel};
-use stokesforge_plot::{AxisScale, PlotType, SeriesAxis, SeriesSpec};
+use stokesforge_plot::{AxisTransform, PlotType, SeriesAxis, SeriesSpec};
 
-use crate::scale::forward;
+use crate::scale::{forward, Side};
 use crate::texts::FigureTexts;
 use crate::variables::{self, VariableValues};
 
@@ -237,8 +237,8 @@ impl Prepared<'_> {
 /// prepared on the right-hand scale.
 pub fn prepare<'s>(
     resolved: &ResolvedSeries<'s>,
-    x_scale: AxisScale,
-    y_scale: AxisScale,
+    x_scale: AxisTransform,
+    y_scale: AxisTransform,
 ) -> Prepared<'s> {
     let spec = resolved.spec;
     let mut prepared = Prepared {
@@ -275,8 +275,8 @@ pub fn prepare<'s>(
 /// `NaN` — a defect that raises nothing and is barely visible.
 fn curve_geometry(
     resolved: &ResolvedSeries<'_>,
-    x_scale: AxisScale,
-    y_scale: AxisScale,
+    x_scale: AxisTransform,
+    y_scale: AxisTransform,
 ) -> Geometry {
     let Some(ys) = resolved.y.as_ref().map(|y| y.as_slice()) else {
         return Geometry::Nothing;
@@ -326,30 +326,40 @@ fn curve_geometry(
     }
 }
 
+/// The image of `value` for a whisker end around `center`: none when `value` has
+/// no image or lies across the pole of a reciprocal scale (a whisker never
+/// goes through infinity).
+fn side_of(scale: AxisTransform, center: f64, value: f64) -> Option<f64> {
+    scale
+        .accepts_range((center, value))
+        .then(|| forward(scale, value))
+        .flatten()
+}
+
 /// Horizontal whisker around `center`, at an already transformed ordinate.
 ///
 /// Returns `None` when the half-width is not a half-width (non-finite,
 /// negative) or when neither end has an image on the scale. A single
 /// representable end gives a half-whisker rather than nothing: on a
 /// logarithmic axis, this is the common case near the origin.
-fn whisker_along_x(center: f64, half: f64, y: f64, scale: AxisScale) -> Option<Whisker> {
+fn whisker_along_x(center: f64, half: f64, y: f64, scale: AxisTransform) -> Option<Whisker> {
     if !half.is_finite() || half <= 0.0 {
         return None;
     }
     let here = forward(scale, center)?;
-    let low = forward(scale, center - half).unwrap_or(here);
-    let high = forward(scale, center + half).unwrap_or(here);
+    let low = side_of(scale, center, center - half).unwrap_or(here);
+    let high = side_of(scale, center, center + half).unwrap_or(here);
     (low != high).then_some(((low, y), (high, y)))
 }
 
 /// Vertical whisker around `center`, at an already transformed abscissa.
-fn whisker_along_y(center: f64, half: f64, x: f64, scale: AxisScale) -> Option<Whisker> {
+fn whisker_along_y(center: f64, half: f64, x: f64, scale: AxisTransform) -> Option<Whisker> {
     if !half.is_finite() || half <= 0.0 {
         return None;
     }
     let here = forward(scale, center)?;
-    let low = forward(scale, center - half).unwrap_or(here);
-    let high = forward(scale, center + half).unwrap_or(here);
+    let low = side_of(scale, center, center - half).unwrap_or(here);
+    let high = side_of(scale, center, center + half).unwrap_or(here);
     (low != high).then_some(((x, low), (x, high)))
 }
 
@@ -361,8 +371,8 @@ fn whisker_along_y(center: f64, half: f64, x: f64, scale: AxisScale) -> Option<W
 /// `PlotSpec`.
 fn bars_geometry(
     resolved: &ResolvedSeries<'_>,
-    x_scale: AxisScale,
-    y_scale: AxisScale,
+    x_scale: AxisTransform,
+    y_scale: AxisTransform,
 ) -> Geometry {
     let Some(ys) = resolved.y.as_ref().map(|y| y.as_slice()) else {
         return Geometry::Nothing;
@@ -421,8 +431,8 @@ fn bars_geometry(
 /// gives it no abscissa.
 fn histogram_geometry(
     resolved: &ResolvedSeries<'_>,
-    x_scale: AxisScale,
-    y_scale: AxisScale,
+    x_scale: AxisTransform,
+    y_scale: AxisTransform,
 ) -> Geometry {
     let Some(values) = resolved.y.as_ref().map(|y| y.as_slice()) else {
         return Geometry::Nothing;
@@ -457,17 +467,25 @@ fn histogram_geometry(
 /// the data running edge to edge, an X error bar beyond the last point would
 /// otherwise be cut by the frame.
 pub fn x_extent(geometry: &Geometry) -> Option<(f64, f64)> {
+    x_extent_on(geometry, Side::Both)
+}
+
+/// [`x_extent`] of the values on one side of a one-sided scale only (the
+/// framing of a reciprocal axis keeps one side, #656).
+pub fn x_extent_on(geometry: &Geometry, side: Side) -> Option<(f64, f64)> {
     match geometry {
         Geometry::Nothing => None,
         Geometry::Curve {
             points, whiskers, ..
         } => extent(
+            side,
             points
                 .iter()
                 .map(|(x, _)| *x)
                 .chain(whiskers.iter().flat_map(|(a, b)| [a.0, b.0])),
         ),
         Geometry::Bars { bars, whiskers } => extent(
+            side,
             bars.iter()
                 .flat_map(|(l, r, _)| [*l, *r])
                 .chain(whiskers.iter().flat_map(|(a, b)| [a.0, b.0])),
@@ -480,17 +498,24 @@ pub fn x_extent(geometry: &Geometry) -> Option<(f64, f64)> {
 /// The whiskers enter the framing: an error bar that leaves the plot area
 /// describes an uncertainty that can no longer be seen.
 pub fn y_extent(geometry: &Geometry) -> Option<(f64, f64)> {
+    y_extent_on(geometry, Side::Both)
+}
+
+/// [`y_extent`] of the values on one side of a one-sided scale only.
+pub fn y_extent_on(geometry: &Geometry, side: Side) -> Option<(f64, f64)> {
     match geometry {
         Geometry::Nothing => None,
         Geometry::Curve {
             points, whiskers, ..
         } => extent(
+            side,
             points
                 .iter()
                 .map(|(_, y)| *y)
                 .chain(whiskers.iter().flat_map(|(a, b)| [a.1, b.1])),
         ),
         Geometry::Bars { bars, whiskers } => extent(
+            side,
             bars.iter()
                 .map(|(_, _, top)| *top)
                 .chain(whiskers.iter().flat_map(|(a, b)| [a.1, b.1])),
@@ -498,10 +523,10 @@ pub fn y_extent(geometry: &Geometry) -> Option<(f64, f64)> {
     }
 }
 
-fn extent(values: impl Iterator<Item = f64>) -> Option<(f64, f64)> {
+fn extent(side: Side, values: impl Iterator<Item = f64>) -> Option<(f64, f64)> {
     let mut min = f64::INFINITY;
     let mut max = f64::NEG_INFINITY;
-    for value in values.filter(|v| v.is_finite()) {
+    for value in values.filter(|v| v.is_finite() && side.holds(*v)) {
         min = min.min(value);
         max = max.max(value);
     }

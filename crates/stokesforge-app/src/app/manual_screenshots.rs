@@ -651,7 +651,11 @@ const SHOTS: &[Shot] = &[
                 },
             );
             grow_dialog(h, 255.0);
-            click(h, "Log scale");
+            // The Type list (#656): open it (a drop-down list shows its
+            // current option as its value, not its label), pick Log10.
+            h.get_by_value("Linear").click();
+            settle(h);
+            click(h, "Log10");
         },
         crop: Crop::Rect(dialog_rect),
     },

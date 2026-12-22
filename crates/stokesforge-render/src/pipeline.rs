@@ -68,8 +68,8 @@ use plotters::coord::Shift;
 use plotters::prelude::*;
 use stokesforge_core::resolve::{ResolvedPanel, ResolvedPlot};
 use stokesforge_plot::{
-    AxisScale, AxisSide as PlotAxisSide, AxisSpec, FreeFrame, FreePage, LayerPlacement, PanelSpec,
-    PlotSpec, SeriesAxis, TextAnchor, TextTarget, TickDirection,
+    AxisSide as PlotAxisSide, AxisSpec, AxisTransform, FreeFrame, FreePage, LayerPlacement,
+    PanelSpec, PlotSpec, ReferenceLine, SeriesAxis, TextAnchor, TextTarget, TickDirection,
 };
 
 use crate::clip::{self, PixelBounds};
@@ -191,12 +191,12 @@ pub struct DrawnPanel {
     /// ([`crate::hit`]).
     pub cell_rank: usize,
     /// Scale of the abscissa axis, as it was applied.
-    pub x_scale: AxisScale,
+    pub x_scale: AxisTransform,
     /// Scale of the left ordinate.
-    pub y_scale: AxisScale,
+    pub y_scale: AxisTransform,
     /// Scale of the right ordinate (no effect if [`Self::y2_range`]
     /// is `None`).
-    pub y2_scale: AxisScale,
+    pub y2_scale: AxisTransform,
     /// Number of series actually drawn.
     pub drawn_series: usize,
     /// Number of series set aside because their reference is broken. Never an
@@ -1003,7 +1003,7 @@ fn edge_reserves<DB: DrawingBackend>(
         if !axis.visible || !axis.tick_labels {
             continue;
         }
-        let Some(((low, high), reversed)) = explicit_range(axis, axis.scale) else {
+        let Some(((low, high), reversed)) = explicit_range(axis, axis.transform()) else {
             continue;
         };
         let column = cell % layout.columns;
@@ -1017,17 +1017,18 @@ fn edge_reserves<DB: DrawingBackend>(
         };
         let comma = spec.decimal_comma;
         let count = scale::tick_count(
-            axis.scale,
+            axis.transform(),
             range,
             length,
             scale::AxisDirection::Horizontal,
             comma,
             &width_of,
         );
-        let format = scale::TickFormat::new(axis.scale, range, count)
+        let format = scale::TickFormat::new(axis.transform(), range, count)
             .with_decimal_comma(comma)
-            .with_label_every(axis.label_every, range, count);
-        for tick in scale::linear_key_points(range, count) {
+            .with_label_every(axis.label_every, range, count)
+            .with_collisions(length, &width_of);
+        for tick in scale::key_points(axis.transform(), range, count) {
             let text = format.format(tick);
             if text.is_empty() {
                 continue;
@@ -2707,7 +2708,7 @@ impl Projection {
         } else {
             self.ranges.y
         };
-        let fraction = |scale: AxisScale, (low, high): (f64, f64), value: f64| {
+        let fraction = |scale: AxisTransform, (low, high): (f64, f64), value: f64| {
             let t = scale::forward(scale, value)?;
             (high != low).then_some((t - low) / (high - low))
         };
@@ -3134,8 +3135,8 @@ struct BaseFrame<DB: DrawingBackend> {
     area: DrawingArea<DB, Shift>,
     x_range: (f64, f64),
     y_range: (f64, f64),
-    x_scale: AxisScale,
-    y_scale: AxisScale,
+    x_scale: AxisTransform,
+    y_scale: AxisTransform,
     /// Tick counts of the covered axes (#397): a superimposed layer aligns its
     /// ticks on them.
     x_count: usize,
@@ -3173,13 +3174,13 @@ fn draw_panel<DB: DrawingBackend>(
     let ink = ink_on(graph, background);
     let x_scale = match base {
         Some(base) if !x_own => base.x_scale,
-        _ => spec.bottom.scale,
+        _ => spec.bottom.transform(),
     };
     let y_scale = match base {
         Some(base) if !y_own => base.y_scale,
-        _ => spec.left.scale,
+        _ => spec.left.transform(),
     };
-    let y2_scale = spec.right.scale;
+    let y2_scale = spec.right.transform();
 
     // 1 — preparation. An invisible series appears nowhere: neither drawn,
     // nor framed, nor in the legend.
@@ -3221,9 +3222,19 @@ fn draw_panel<DB: DrawingBackend>(
 
     // 2 — framing, in the transformed space.
     let margins = figure_texts.margins;
-    let x_data = extent_of(&prepared, series::x_extent, None);
-    let y_data = extent_of(&prepared, series::y_extent, Some(SeriesAxis::Left));
-    let y2_data = extent_of(&prepared, series::y_extent, Some(SeriesAxis::Right));
+    let x_data = extent_of(&prepared, series::x_extent_on, None, x_scale);
+    let y_data = extent_of(
+        &prepared,
+        series::y_extent_on,
+        Some(SeriesAxis::Left),
+        y_scale,
+    );
+    let y2_data = extent_of(
+        &prepared,
+        series::y_extent_on,
+        Some(SeriesAxis::Right),
+        y2_scale,
+    );
     let x_range = match base {
         Some(base) if !x_own => base.x_range,
         _ => axis_range(
@@ -3376,7 +3387,7 @@ fn draw_panel<DB: DrawingBackend>(
         .dim_in_pixel();
     // Each axis counts its ticks with the numbers at its own size (#545).
     let style_of = |axis: &AxisSpec| tick_style(graph, axis.tick_label_size, opaque(ink));
-    let count_of = |scale: AxisScale,
+    let count_of = |scale: AxisTransform,
                     range: (f64, f64),
                     horizontal: bool,
                     style: &TextStyle<'static>|
@@ -3420,7 +3431,15 @@ fn draw_panel<DB: DrawingBackend>(
     let y2_count = y2_range.map_or(y_count, |range| {
         count_of(y2_scale, range, false, &style_of(&spec.right))
     });
-    let chart = builder.build_cartesian_2d(x_range.0..x_range.1, y_range.0..y_range.1)?;
+    let chart = builder.build_cartesian_2d(
+        scale::TickedRange::new(
+            x_scale,
+            x_range,
+            x_count,
+            spec.bottom.minor_ticks || spec.top.minor_ticks,
+        ),
+        scale::TickedRange::new(y_scale, y_range, y_count, spec.left.minor_ticks),
+    )?;
 
     // The secondary axis is **always** attached, even unused: it takes from
     // the main axis only the top and right areas, which do not exist when
@@ -3428,7 +3447,29 @@ fn draw_panel<DB: DrawingBackend>(
     // hence a single drawing path — the price of a branch here would be the
     // same series code twice.
     let secondary = y2_range.unwrap_or(y_range);
-    let mut chart = chart.set_secondary_coord(x_range.0..x_range.1, secondary.0..secondary.1);
+    let secondary_scale = if y2_range.is_some() {
+        y2_scale
+    } else {
+        y_scale
+    };
+    let mut chart = chart.set_secondary_coord(
+        scale::TickedRange::new(
+            x_scale,
+            x_range,
+            x_count,
+            spec.bottom.minor_ticks || spec.top.minor_ticks,
+        ),
+        scale::TickedRange::new(
+            secondary_scale,
+            secondary,
+            if y2_range.is_some() {
+                y2_count
+            } else {
+                y_count
+            },
+            spec.right.minor_ticks,
+        ),
+    );
     // The tick areas of this layer alone: an axis has an area only where it
     // is displayed (the cell plan reserves it for the other layers too).
     // For a superimposed layer, the band of its axis: the area of the cell
@@ -3476,19 +3517,20 @@ fn draw_panel<DB: DrawingBackend>(
         let plotting = chart.plotting_area();
         (plotting.get_base_pixel(), plotting.dim_in_pixel())
     };
-    let ticks_of =
-        |range: (f64, f64), count: usize| -> Vec<f64> { scale::linear_key_points(range, count) };
-    let x_ticks_px: Vec<i32> = ticks_of(x_range, x_count)
+    let ticks_of = |scale: AxisTransform, range: (f64, f64), count: usize| -> Vec<f64> {
+        scale::key_points(scale, range, count)
+    };
+    let x_ticks_px: Vec<i32> = ticks_of(x_scale, x_range, x_count)
         .into_iter()
         .map(|v| chart.plotting_area().map_coordinate(&(v, y_range.0)).0)
         .collect();
-    let y_ticks_px: Vec<i32> = ticks_of(y_range, y_count)
+    let y_ticks_px: Vec<i32> = ticks_of(y_scale, y_range, y_count)
         .into_iter()
         .map(|v| chart.plotting_area().map_coordinate(&(x_range.0, v)).1)
         .collect();
     // The top and right axes are projected by the secondary frame, whose
     // rounding sometimes differs by a pixel from that of the main frame.
-    let x2_ticks_px: Vec<i32> = ticks_of(x_range, x_count)
+    let x2_ticks_px: Vec<i32> = ticks_of(x_scale, x_range, x_count)
         .into_iter()
         .map(|v| {
             chart
@@ -3497,7 +3539,7 @@ fn draw_panel<DB: DrawingBackend>(
                 .0
         })
         .collect();
-    let y2_ticks_px: Vec<i32> = ticks_of(y2_range.unwrap_or(y_range), y2_count)
+    let y2_ticks_px: Vec<i32> = ticks_of(secondary_scale, y2_range.unwrap_or(y_range), y2_count)
         .into_iter()
         .map(|v| {
             chart
@@ -3510,7 +3552,7 @@ fn draw_panel<DB: DrawingBackend>(
     // The minor ticks (#344): positions computed as values, then projected
     // like the major ticks (never interpolated between the pixels of those:
     // rounding, inverted axis, log scale).
-    let minor_of = |axis: &AxisSpec, scale: AxisScale, range: (f64, f64), count: usize| {
+    let minor_of = |axis: &AxisSpec, scale: AxisTransform, range: (f64, f64), count: usize| {
         if axis.minor_ticks {
             scale::minor_key_points(scale, range, axis.minor_tick_count, count)
         } else {
@@ -3574,17 +3616,45 @@ fn draw_panel<DB: DrawingBackend>(
             axis.display_label()
         }
     };
-    let tick_x =
-        scale::TickFormat::new(x_scale, x_range, x_count).with_decimal_comma(decimal_comma);
-    let tick_y =
-        scale::TickFormat::new(y_scale, y_range, y_count).with_decimal_comma(decimal_comma);
+    // The labels of an uneven scale that would touch are dropped (#656), each
+    // axis measuring its numbers at its own size.
+    let collide = |format: scale::TickFormat,
+                   horizontal: bool,
+                   style: &TextStyle<'static>|
+     -> scale::TickFormat {
+        if horizontal {
+            let width = |text: &str| -> f64 {
+                area.estimate_text_size(text, style)
+                    .map_or(0.0, |size| f64::from(size.0))
+            };
+            format.with_collisions(f64::from(axis_width), &width)
+        } else {
+            let height = |text: &str| -> f64 {
+                area.estimate_text_size(text, style)
+                    .map_or(0.0, |size| f64::from(size.1))
+            };
+            format.with_collisions(f64::from(axis_height), &height)
+        }
+    };
+    let tick_x = collide(
+        scale::TickFormat::new(x_scale, x_range, x_count).with_decimal_comma(decimal_comma),
+        true,
+        &style_of(&spec.bottom),
+    );
+    let tick_y = collide(
+        scale::TickFormat::new(y_scale, y_range, y_count).with_decimal_comma(decimal_comma),
+        false,
+        &style_of(&spec.left),
+    );
     let format_x = |value: &f64| tick_x.format(*value);
     let format_y = |value: &f64| tick_y.format(*value);
     // The numbers of an axis: none (#176, the tick marks stay), all, or one in n
     // (#344).
     let shown_x = |axis: &AxisSpec| -> Box<dyn Fn(&f64) -> String> {
         if axis.tick_labels {
-            let format = tick_x.with_label_every(axis.label_every, x_range, x_count);
+            let format = tick_x
+                .clone()
+                .with_label_every(axis.label_every, x_range, x_count);
             Box::new(move |value| format.format(*value))
         } else {
             Box::new(|_| String::new())
@@ -3592,7 +3662,9 @@ fn draw_panel<DB: DrawingBackend>(
     };
     let shown_y = |axis: &AxisSpec| -> Box<dyn Fn(&f64) -> String> {
         if axis.tick_labels {
-            let format = tick_y.with_label_every(axis.label_every, y_range, y_count);
+            let format = tick_y
+                .clone()
+                .with_label_every(axis.label_every, y_range, y_count);
             Box::new(move |value| format.format(*value))
         } else {
             Box::new(|_| String::new())
@@ -3705,9 +3777,12 @@ fn draw_panel<DB: DrawingBackend>(
     }
 
     if let Some(range) = y2_range {
-        let tick_y2 = scale::TickFormat::new(y2_scale, range, y2_count)
-            .with_decimal_comma(decimal_comma)
-            .with_label_every(spec.right.label_every, range, y2_count);
+        let tick_y2 = collide(
+            scale::TickFormat::new(y2_scale, range, y2_count).with_decimal_comma(decimal_comma),
+            false,
+            &style_of(&spec.right),
+        )
+        .with_label_every(spec.right.label_every, range, y2_count);
         let format_y2 = |value: &f64| {
             if spec.right.tick_labels {
                 tick_y2.format(*value)
@@ -3893,8 +3968,14 @@ fn draw_panel<DB: DrawingBackend>(
                     .margin_right(MARGIN + right_label_area)
                     .top_x_label_area_size(top_area);
                 let mut axis = b
-                    .build_cartesian_2d(x_range.0..x_range.1, y_range.0..y_range.1)?
-                    .set_secondary_coord(x_range.0..x_range.1, y_range.0..y_range.1);
+                    .build_cartesian_2d(
+                        scale::TickedRange::new(x_scale, x_range, x_count, false),
+                        scale::TickedRange::new(y_scale, y_range, y_count, false),
+                    )?
+                    .set_secondary_coord(
+                        scale::TickedRange::new(x_scale, x_range, x_count, false),
+                        scale::TickedRange::new(y_scale, y_range, y_count, false),
+                    );
                 let mut mesh = axis.configure_secondary_axes();
                 mesh.label_style(colors_x.tick_style.clone())
                     .axis_desc_style(colors_x.title_style.clone())
@@ -3919,8 +4000,14 @@ fn draw_panel<DB: DrawingBackend>(
                     .margin_bottom(MARGIN + x_label_area)
                     .right_y_label_area_size(right_area);
                 let mut axis = b
-                    .build_cartesian_2d(x_range.0..x_range.1, y_range.0..y_range.1)?
-                    .set_secondary_coord(x_range.0..x_range.1, y_range.0..y_range.1);
+                    .build_cartesian_2d(
+                        scale::TickedRange::new(x_scale, x_range, x_count, false),
+                        scale::TickedRange::new(y_scale, y_range, y_count, false),
+                    )?
+                    .set_secondary_coord(
+                        scale::TickedRange::new(x_scale, x_range, x_count, false),
+                        scale::TickedRange::new(y_scale, y_range, y_count, false),
+                    );
                 let mut mesh = axis.configure_secondary_axes();
                 mesh.label_style(colors_y.tick_style.clone())
                     .axis_desc_style(colors_y.title_style.clone())
@@ -3931,6 +4018,69 @@ fn draw_panel<DB: DrawingBackend>(
                     .x_labels(0);
                 mesh.draw()?;
             }
+        }
+    }
+
+    // The reference lines (#665): under the series, over the grid and the axes
+    // Plotters drew above. Each active axis has its own list: the bottom and
+    // left axes of a layer, the right Y when a series is attached to it, and
+    // the own axes of a superimposed layer; a mirror axis has none. Positions
+    // are projected like the minor ticks, by the plot area of the axis.
+    {
+        let ink_of = |axis: &AxisSpec| graph_inks.axes(&axis.tick_color, ink);
+        let (do_x, do_y) = match overlay {
+            Some(o) => (
+                o.x_top && x_own && spec.bottom.visible,
+                o.y_right && y_own && spec.left.visible,
+            ),
+            None => (true, true),
+        };
+        if do_x {
+            let pixels: Vec<i32> =
+                reference_positions(&spec.bottom.reference_lines, x_scale, x_range)
+                    .into_iter()
+                    .map(|t| chart.plotting_area().map_coordinate(&(t, y_range.0)).0)
+                    .collect();
+            draw_reference_lines(
+                canvas,
+                PlotAxisSide::Bottom,
+                &pixels,
+                frame,
+                ink_of(&spec.bottom),
+            )?;
+        }
+        if do_y {
+            let pixels: Vec<i32> =
+                reference_positions(&spec.left.reference_lines, y_scale, y_range)
+                    .into_iter()
+                    .map(|t| chart.plotting_area().map_coordinate(&(x_range.0, t)).1)
+                    .collect();
+            draw_reference_lines(
+                canvas,
+                PlotAxisSide::Left,
+                &pixels,
+                frame,
+                ink_of(&spec.left),
+            )?;
+        }
+        if let (true, Some(range)) = (right_active, y2_range) {
+            let pixels: Vec<i32> =
+                reference_positions(&spec.right.reference_lines, y2_scale, range)
+                    .into_iter()
+                    .map(|t| {
+                        chart
+                            .secondary_plotting_area()
+                            .map_coordinate(&(x_range.0, t))
+                            .1
+                    })
+                    .collect();
+            draw_reference_lines(
+                canvas,
+                PlotAxisSide::Right,
+                &pixels,
+                frame,
+                ink_of(&spec.right),
+            )?;
         }
     }
 
@@ -4219,12 +4369,12 @@ fn draw_panel<DB: DrawingBackend>(
         .flat_map(|layer| {
             let own = layer.spec.overlay.unwrap_or_default();
             let x = if own.x_top {
-                layer.spec.bottom.scale
+                layer.spec.bottom.transform()
             } else {
                 x_scale
             };
             let y = if own.y_right {
-                layer.spec.left.scale
+                layer.spec.left.transform()
             } else {
                 y_scale
             };
@@ -4482,9 +4632,9 @@ fn draw_panel<DB: DrawingBackend>(
 /// The framings of a panel, in the transformed space, with their scale —
 /// enough to project a data point like a series.
 struct Ranges {
-    x: (AxisScale, (f64, f64)),
-    y: (AxisScale, (f64, f64)),
-    y2: Option<(AxisScale, (f64, f64))>,
+    x: (AxisTransform, (f64, f64)),
+    y: (AxisTransform, (f64, f64)),
+    y2: Option<(AxisTransform, (f64, f64))>,
 }
 
 impl Ranges {
@@ -4792,8 +4942,25 @@ fn needs_baseline(prepared: &[Prepared<'_>], axis: SeriesAxis) -> bool {
 /// takes everything (for the abscissas, common to both vertical axes).
 fn extent_of(
     prepared: &[Prepared<'_>],
-    extent: impl Fn(&Geometry) -> Option<(f64, f64)>,
+    extent: impl Fn(&Geometry, scale::Side) -> Option<(f64, f64)>,
     axis: Option<SeriesAxis>,
+    scale: AxisTransform,
+) -> Option<(f64, f64)> {
+    let all = extent_on(prepared, &extent, axis, scale::Side::Both)?;
+    // A reciprocal axis frames one side of its pole: the positive one when
+    // some data lies on it, and the rest is hidden (invariant 10, #656).
+    match scale::Side::of(scale, all.0) {
+        scale::Side::Both => Some(all),
+        side => extent_on(prepared, &extent, axis, side),
+    }
+}
+
+/// [`extent_of`] on one side of the pole.
+fn extent_on(
+    prepared: &[Prepared<'_>],
+    extent: &impl Fn(&Geometry, scale::Side) -> Option<(f64, f64)>,
+    axis: Option<SeriesAxis>,
+    side: scale::Side,
 ) -> Option<(f64, f64)> {
     let mut min = f64::INFINITY;
     let mut max = f64::NEG_INFINITY;
@@ -4805,7 +4972,7 @@ fn extent_of(
         if axis.is_some_and(|wanted| series.axis != wanted) {
             continue;
         }
-        if let Some((low, high)) = extent(&series.geometry) {
+        if let Some((low, high)) = extent(&series.geometry, side) {
             min = min.min(low);
             max = max.max(high);
             seen = true;
@@ -4818,12 +4985,18 @@ fn extent_of(
 /// its bounds in the transformed space, low first, and whether it was written
 /// from high to low (the axis is then drawn reversed). The one reading of
 /// `range_min` / `range_max`, shared by [`axis_range`] and [`edge_reserves`].
-fn explicit_range(spec: &AxisSpec, scale: AxisScale) -> Option<((f64, f64), bool)> {
+fn explicit_range(spec: &AxisSpec, scale: AxisTransform) -> Option<((f64, f64), bool)> {
     if !spec.has_explicit_range() {
         return None;
     }
     match (spec.range_min, spec.range_max) {
-        (Some(min), Some(max)) if min.is_finite() && max.is_finite() && min != max => {
+        (Some(min), Some(max))
+            if min.is_finite()
+                && max.is_finite()
+                && min != max
+                // On the same side of a pole, inside the domain.
+                && scale.accepts_range((min, max)) =>
+        {
             let (low, high) = (min.min(max), min.max(max));
             match (scale::forward(scale, low), scale::forward(scale, high)) {
                 (Some(low), Some(high)) if low != high => Some(((low, high), min > max)),
@@ -4842,7 +5015,7 @@ fn explicit_range(spec: &AxisSpec, scale: AxisScale) -> Option<((f64, f64), bool
 /// draws the axis reversed, like [`AxisSpec::inverted`]: the two do not add up.
 fn axis_range(
     spec: &AxisSpec,
-    scale: AxisScale,
+    scale: AxisTransform,
     data: Option<(f64, f64)>,
     with_baseline: bool,
     role: AxisRole,
@@ -4875,7 +5048,7 @@ fn axis_range(
 /// preview. `inverted` says the axis is drawn reversed, so that `Bottom` and
 /// `Top` stay the edges of the frame.
 fn padded(
-    scale: AxisScale,
+    scale: AxisTransform,
     data: Option<(f64, f64)>,
     with_baseline: bool,
     role: AxisRole,
@@ -4893,7 +5066,7 @@ fn padded(
 
 /// Puts a transformed interval back into the data space, to be reported to
 /// the caller.
-fn data_range(scale: AxisScale, (low, high): (f64, f64)) -> (f64, f64) {
+fn data_range(scale: AxisTransform, (low, high): (f64, f64)) -> (f64, f64) {
     (scale::inverse(scale, low), scale::inverse(scale, high))
 }
 
@@ -4980,6 +5153,9 @@ fn font_style(
 const GRID_BOLD_OPACITY: f64 = 0.2;
 /// Opacity of the secondary grid lines.
 const GRID_LIGHT_OPACITY: f64 = 0.1;
+/// Opacity of a reference line (#665): the colour of the scale, more present
+/// than the grid (0.2 and 0.1) and fainter than the axis line itself.
+const REFERENCE_LINE_OPACITY: f64 = 0.5;
 
 /// A tint with no effect: Plotters skips drawings of zero alpha (egui and SVG alike).
 const NO_INK: RGBAColor = RGBAColor(0, 0, 0, 0.0);
@@ -5139,6 +5315,46 @@ impl MarkStyle {
             color: rgba_or(&axis.tick_mark_color, ink),
         }
     }
+}
+
+/// Where the reference lines of an axis fall, in the transformed space of the
+/// axis: only a value the scale accepts (`forward` gives an image) and that
+/// lies strictly inside the visible range, in either order of its bounds
+/// (#665). Never moves the framing; a value off the scale is not drawn.
+fn reference_positions(
+    lines: &[ReferenceLine],
+    scale: AxisTransform,
+    range: (f64, f64),
+) -> Vec<f64> {
+    let (low, high) = (range.0.min(range.1), range.0.max(range.1));
+    lines
+        .iter()
+        .filter_map(|line| scale::forward(scale, line.value))
+        .filter(|t| *t > low && *t < high)
+        .collect()
+}
+
+/// Draws reference lines across the plot area: a thin solid line per pixel
+/// position, vertical for the bottom axis, horizontal for the left and right
+/// ones, in the colour of the scale at [`REFERENCE_LINE_OPACITY`].
+fn draw_reference_lines<DB: DrawingBackend>(
+    canvas: &DrawingArea<DB, Shift>,
+    side: PlotAxisSide,
+    positions: &[i32],
+    frame: ((i32, i32), (u32, u32)),
+    ink: (u8, u8, u8, u8),
+) -> Result<(), DrawingAreaErrorKind<DB::ErrorType>> {
+    let ((x0, y0), size) = frame;
+    let (w, h) = (size.0 as i32, size.1 as i32);
+    let style = rgba(ink).mix(REFERENCE_LINE_OPACITY).stroke_width(1);
+    for &position in positions {
+        let points = match side {
+            PlotAxisSide::Bottom | PlotAxisSide::Top => vec![(position, y0), (position, y0 + h)],
+            PlotAxisSide::Left | PlotAxisSide::Right => vec![(x0, position), (x0 + w, position)],
+        };
+        canvas.draw(&PathElement::new(points, style))?;
+    }
+    Ok(())
 }
 
 /// Draws the tick marks of one side: one segment per tick, on either side of the
@@ -5301,7 +5517,7 @@ impl AxisColors {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use stokesforge_plot::{PanelSpec, Panels};
+    use stokesforge_plot::{AxisScale, PanelSpec, Panels};
 
     fn spec_with(panels: Vec<PanelSpec>) -> PlotSpec {
         PlotSpec::empty("Grid").with_panels(Panels::new(panels))
@@ -5320,7 +5536,7 @@ mod tests {
         assert_eq!(
             axis_range(
                 &axis,
-                AxisScale::Linear,
+                AxisScale::Linear.into(),
                 None,
                 false,
                 AxisRole::Vertical,
@@ -5333,7 +5549,7 @@ mod tests {
         assert_eq!(
             axis_range(
                 &axis,
-                AxisScale::Linear,
+                AxisScale::Linear.into(),
                 None,
                 false,
                 AxisRole::Vertical,
@@ -5345,7 +5561,7 @@ mod tests {
         assert_eq!(
             axis_range(
                 &axis,
-                AxisScale::Linear,
+                AxisScale::Linear.into(),
                 None,
                 false,
                 AxisRole::Vertical,
@@ -5358,7 +5574,7 @@ mod tests {
         assert_eq!(
             axis_range(
                 &axis,
-                AxisScale::Linear,
+                AxisScale::Linear.into(),
                 None,
                 false,
                 AxisRole::Vertical,
@@ -5379,7 +5595,14 @@ mod tests {
             inverted,
             ..AxisSpec::default()
         };
-        axis_range(&axis, scale, data, baseline, role, AutoMargins::default())
+        axis_range(
+            &axis,
+            scale.into(),
+            data,
+            baseline,
+            role,
+            AutoMargins::default(),
+        )
     }
 
     fn near(actual: (f64, f64), expected: (f64, f64)) {

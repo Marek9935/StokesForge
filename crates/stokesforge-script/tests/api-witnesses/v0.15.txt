@@ -9,6 +9,16 @@ enum analysis_kind	reconvolve
 enum analysis_kind	smooth
 enum axis	left
 enum axis	right
+enum axis_scale	linear
+enum axis_scale	ln
+enum axis_scale	log
+enum axis_scale	log10
+enum axis_scale	log2
+enum axis_scale	logit
+enum axis_scale	offset_reciprocal
+enum axis_scale	probability
+enum axis_scale	probit
+enum axis_scale	reciprocal
 enum baseline_method	anchors
 enum baseline_method	constant
 enum baseline_method	line
@@ -174,12 +184,12 @@ module pyst	module analysis
 module pyst.analysis	function baseline(y, x=None, *, method='anchors', points=None, zones=None, degree=1, interpolation='segments', op='subtract', keep_baseline=False, keep_results=False, auto_recalc=True, replace_original=False)
 module pyst.analysis	function combination(y, references, x=None, reference_x=None, *, non_negative=False, fit_range=None, residuals=False, reference_columns=False, sigma=None, keep_results=False, auto_recalc=True)
 module pyst.analysis	function correct(y, reference, x=None, reference_x=None, *, op='divide', keep_results=False, auto_recalc=True, replace_original=False)
-module pyst.analysis	function deconvolve(y, response, x=None, response_x=None, *, method='richardson-lucy', iterations=50, noise=None, shift=0.0, subtract_response_floor=True, response_rise=None, keep_results=False, auto_recalc=False)
+module pyst.analysis	function deconvolve(y, response, x=None, response_x=None, *, method='richardson-lucy', iterations=50, noise=None, shift=0.0, keep_results=False, auto_recalc=False)
 module pyst.analysis	function fit(y, x=None, *, model='linear', degree=3, initial=None, bounds=None, fixed=None, shared=None, fit_range=None, residuals=False, sigma=None, keep_results=False, auto_recalc=True)
 module pyst.analysis	function integrate(y, x=None, *, ranges=None, under='zero', cumulative=False, normalize=False, keep_results=False, auto_recalc=True)
 module pyst.analysis	function peaks(y, x=None, *, shape='gaussian', background='constant', centers=None, link_widths=False, center_window=None, prominence=0.05, max_peaks=6, fit_range=None, residuals=False, peak_columns=True, sum_column=True, keep_results=False, auto_recalc=True)
 module pyst.analysis	function readiness(kind, **options)
-module pyst.analysis	function reconvolve(y, response, x=None, response_x=None, *, components=1, shift=0.0, fit_shift=True, window=None, background='before_rise', rise=None, subtract_response_floor=True, response_rise=None, residuals=False, keep_results=False, auto_recalc=False)
+module pyst.analysis	function reconvolve(y, response, x=None, response_x=None, *, components=1, shift=0.0, fit_shift=True, window=None, background='before_rise', rise=None, residuals=False, keep_results=False, auto_recalc=False)
 module pyst.analysis	function smooth(y, x=None, *, method='adjacent', window=5.0, window_unit='points', order=2, keep_results=False, auto_recalc=True, replace_original=False)
 options plot	axis
 options plot	color
@@ -196,11 +206,13 @@ options plot	title
 options plot	x_error
 options plot	x_from
 options plot	x_scale
+options plot	x_scale_offset
 options plot	x_title
 options plot	x_to
 options plot	y_error
 options plot	y_from
 options plot	y_scale
+options plot	y_scale_offset
 options plot	y_title
 options plot	y_to
 options set_column_meta	comment
@@ -248,6 +260,7 @@ options set_graph	x_from
 options set_graph	x_grid
 options set_graph	x_inverted
 options set_graph	x_scale
+options set_graph	x_scale_offset
 options set_graph	x_title
 options set_graph	x_to
 options set_graph	x_visible
@@ -256,6 +269,7 @@ options set_graph	y_from
 options set_graph	y_grid
 options set_graph	y_inverted
 options set_graph	y_scale
+options set_graph	y_scale_offset
 options set_graph	y_title
 options set_graph	y_to
 options set_graph	y_visible
