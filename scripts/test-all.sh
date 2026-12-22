@@ -9,7 +9,8 @@
 # It first runs `cargo fmt --all -- --check` and scripts/french-guard.py (the CI job `fmt`), then checks
 # that the license supplements still match Cargo.lock (the CI job `licenses`, #589). On a full run on a
 # Linux host it then runs scripts/windows-check.sh (#659): clippy for the Windows target, so code that only
-# builds or lints cleanly on Unix fails here rather than in the CI job `test-windows` after the merge.
+# builds or lints cleanly on Unix fails here rather than in the CI job `test-windows` after the merge,
+# then scripts/script-tests.sh, the script tests of the CI job `fmt` (#692, about 20 s).
 #
 # SHORT RUN (#619). When every file changed since a commit AIDevDesk stamped as tested (any ancestor
 # of HEAD) is documentation, only the checks that read documentation run: fmt, French guard, license
@@ -89,6 +90,9 @@ fi
 # #659: the Windows check, on a full run from Linux (on Windows the tests themselves build natively).
 if [ "$short" = 0 ] && [ "$(uname -s)" = Linux ]; then
     scripts/windows-check.sh
+    # #692: the script tests of the CI job `fmt` (one list), so a change to a script cannot go red there
+    # after a green local run. Not present in the sandbox of scripts/tools-test.sh: no recursion.
+    if [ -f scripts/script-tests.sh ]; then scripts/script-tests.sh; fi
 fi
 
 if [ "$short" = 1 ]; then

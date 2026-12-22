@@ -48,22 +48,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - run: python3 scripts/gitlab-status-test.py
-      - run: python3 scripts/french-guard-test.py
+      # The script tests, one list shared with scripts/test-all.sh (#692).
+      - run: scripts/script-tests.sh
       # Hits: translate to English or mark deliberate French (docs/tests.md, "French guard").
       - run: python3 scripts/french-guard.py
-      - run: scripts/release-notes-test.sh
-      - run: scripts/install-linux-test.sh
-      - run: scripts/glibc-floor-test.sh
-      - run: scripts/linux-packages-test.sh
-      - run: scripts/logo-dist-test.sh
       - run: scripts/versions-aligned.sh
-      - run: scripts/release-tag-test.sh
-      - run: scripts/tools-test.sh
-      - run: bash scripts/wait-for-test.sh
-      - run: python3 scripts/driver-test.py
-      - run: python3 scripts/libreoffice-module-test.py
-      - run: python3 scripts/time-report-test.py
       - run: rustup component add rustfmt
       - run: cargo fmt --all -- --check
 
