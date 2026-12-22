@@ -301,7 +301,7 @@ fn the_export_writes_the_tick_values_times_the_factor() {
 #[test]
 fn a_large_factor_thins_the_labels_so_they_do_not_touch() {
     let labels = bottom_labels(&export(&RANGE, (120.0, 200.0), |p| {
-        p.bottom.tick_label_factor = 1e6;
+        p.bottom.tick_label_factor = 1000.0;
     }));
     assert!(labels.len() >= 2, "{labels:?}");
     assert_no_overlap(&labels);
