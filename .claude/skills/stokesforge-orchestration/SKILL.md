@@ -25,7 +25,7 @@ Your first prompt says so and gives that session's id: you are a package orchest
 
 ## Packages that overlap
 
-An overlap (`aidevdesk status` lists the items touching the same files) is information only, and the merge queue orders the merges: `.claude/skills/aidevdesk-work/SKILL.md` § While working. Your part: send each package one `SendMessage` naming the other and the common files, never an order to wait; ask the user only when they disagree on a behaviour.
+An overlap (`aidevdesk status` lists the items touching the same files) is information only (a code dependency is a stack instead: `stokesforge-feature`, stacked work packages), and the merge queue orders the merges: `.claude/skills/aidevdesk-work/SKILL.md` § While working. Your part: send each package one `SendMessage` naming the other and the common files, never an order to wait; ask the user only when they disagree on a behaviour.
 
 ## After a merge
 
