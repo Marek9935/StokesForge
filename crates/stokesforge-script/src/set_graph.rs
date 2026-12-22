@@ -364,6 +364,15 @@ impl Changes {
         if let Some(percent) = self.text_scale {
             spec.text_scale = percent.map(|percent| percent / 100.0);
         }
+        // The top of the cell is taken by an overlay axis: a mirror, and so a
+        // derived unit, never shares a side with it (#396, #657).
+        let top_taken = spec.panels.get(layer).is_some_and(|own| {
+            spec.panels.iter().any(|other| {
+                (other.row, other.column) == (own.row, own.column)
+                    && other.overlay.is_some_and(|o| o.x_top)
+                    && other.bottom.visible
+            })
+        });
         let panel = spec
             .panels
             .get_mut(layer)
@@ -374,11 +383,28 @@ impl Changes {
         self.x.apply("x", &mut panel.bottom)?;
         self.y.apply("y", panel.axis_mut(side.side()))?;
         if let Some(unit) = self.top_unit {
-            panel.top.derived = unit;
-            // A unit shows on the top mirror: asking for one turns it on.
             if unit.is_some() {
+                if panel.overlay.is_some() {
+                    return Err(HostError::InvalidValue(
+                        "x_top_unit needs an ordinary layer: an overlaid layer has its own top axis"
+                            .to_owned(),
+                    ));
+                }
+                if top_taken {
+                    return Err(HostError::InvalidValue(
+                        "x_top_unit is refused: an overlaid layer of this cell holds the top side"
+                            .to_owned(),
+                    ));
+                }
+                if !panel.bottom.scale.allows_derived_top() {
+                    return Err(HostError::InvalidValue(
+                        "x_top_unit needs a linear or log bottom axis (x_scale)".to_owned(),
+                    ));
+                }
+                // A unit shows on the top mirror: asking for one turns it on.
                 panel.top.mirror = true;
             }
+            panel.top.derived = unit;
         }
         if let Some(title) = &self.top_title {
             panel.top.label.clone_from(title);
@@ -543,4 +569,30 @@ pub(crate) fn set_graph_native(
 /// The spec as drawn (#501): variables bound, for measuring only. Never stored.
 fn bound<'a>(tree: &stokesforge_core::Tree, spec: &'a PlotSpec) -> std::borrow::Cow<'a, PlotSpec> {
     stokesforge_render_svg::bind_spec(tree, spec, &stokesforge_render_svg::FigureTexts::default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stokesforge_plot::{AxisDerivation, OverlaySpec, PanelSpec, Panels};
+
+    fn unit_change() -> Changes {
+        Changes {
+            top_unit: Some(Some(AxisDerivation::NmToWavenumber)),
+            ..Changes::default()
+        }
+    }
+
+    /// #657: a unit is refused on an overlaid layer (it has its own top axis),
+    /// with nothing written. Witness: the overlay check removed.
+    #[test]
+    fn a_derived_unit_is_refused_on_an_overlaid_layer() {
+        let base = PanelSpec::at(0, 0);
+        let overlay = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
+        let mut spec = PlotSpec::empty("T").with_panels(Panels::new(vec![base, overlay]));
+        let tree = stokesforge_core::Project::new("P").unwrap();
+        let outcome = unit_change().apply(tree.tree(), &mut spec, 1, (0, 0), SeriesAxis::Left);
+        assert!(matches!(outcome, Err(HostError::InvalidValue(_))));
+        assert_eq!(spec.panels[1].top.derived, None);
+    }
 }
