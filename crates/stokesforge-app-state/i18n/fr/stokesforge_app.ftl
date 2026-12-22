@@ -1139,7 +1139,7 @@ plot-axes-label-every = Un nombre sur
 plot-axes-label-factor = Multiplier les étiquettes par
     .hint = Écrit chaque étiquette de graduation multipliée par ce nombre, par exemple 100 affiche 0,5 en 50. Les données et la plage ne changent pas. Valable sur les axes Linéaire, Inverse, Inverse décalé, Probabilité et Logit
 plot-axes-top-unit = Unité
-    .hint = Écrit les nombres du haut dans une unité calculée à partir de l'axe du bas, point par point : 500 nm se trouve sous 20000 cm⁻¹. Les graduations du haut tombent sur des valeurs rondes de cette unité, donc elles ne sont pas régulièrement espacées. Le sens suit l'axe du bas ; l'axe du haut ne porte aucune courbe
+    .hint = Écrit les nombres du haut dans une unité calculée à partir de l'axe du bas, point par point : 500 nm se trouve sous 20000 cm⁻¹. Les graduations du haut tombent sur des valeurs rondes de cette unité, donc elles ne sont pas régulièrement espacées. Le sens suit l'axe du bas ; l'axe du haut ne porte aucune courbe
 plot-axes-top-unit-same = Comme le bas
 plot-axes-top-unit-nm-to-wavenumber = nm → cm⁻¹
     .hint = Nombre d'onde = 10⁷ / longueur d'onde (nm en bas, cm⁻¹ en haut)
@@ -1152,7 +1152,7 @@ plot-axes-top-unit-wavenumber-to-ev = cm⁻¹ → eV
 plot-axes-top-unit-ev-to-nm = eV → nm
     .hint = Longueur d'onde = 1239,84 / énergie (eV en bas, nm en haut)
 plot-axes-top-title = Titre de l'axe du haut
-    .hint = Écrit au-dessus des nombres du haut. Vide par défaut : écrivez vous-même la grandeur et l'unité, par exemple Nombre d'onde / cm⁻¹
+    .hint = Écrit au-dessus des nombres du haut. Vide par défaut : écrivez vous-même la grandeur et l'unité, par exemple Nombre d'onde / cm⁻¹
 plot-axes-tick-direction = Sens des graduations
 plot-axes-tick-out = Vers l'extérieur
 plot-axes-tick-in = Vers l'intérieur
