@@ -22989,6 +22989,23 @@ fn export_file(
     path
 }
 
+/// A PNG with data as an older version wrote it (#688: no writer any more):
+/// the plain PNG export, with the payload of the SVG export put in by hand.
+fn old_png_with_data(
+    state: &mut AppState,
+    graph: stokesforge_core::NodeId,
+    dir: &std::path::Path,
+    name: &str,
+) -> std::path::PathBuf {
+    use stokesforge_persistence::graph_payload::{embed_png, extract};
+    let svg = export_file(state, graph, dir, &format!("{name}.source.svg"), true);
+    let payload = extract(&std::fs::read(svg).unwrap()).unwrap().unwrap();
+    let plain = export_file(state, graph, dir, name, false);
+    let png = embed_png(&std::fs::read(&plain).unwrap(), &payload).unwrap();
+    std::fs::write(&plain, png).unwrap();
+    plain
+}
+
 fn open(state: &mut AppState, path: &std::path::Path) {
     state.dispatch(Action::OpenProject {
         path: path.display().to_string(),
@@ -22996,29 +23013,45 @@ fn open(state: &mut AppState, path: &std::path::Path) {
     });
 }
 
-/// #576: with `Include data` the exported SVG and PNG carry the graph and its
-/// books; without it they carry nothing; a PDF typed anyway is written without
-/// and says so in orange.
+/// #576, #688: with `Include data` the exported SVG carries the graph and its
+/// books; without it, and for a PNG or a PDF typed anyway, the file carries
+/// nothing (the second case says so in orange).
 #[test]
 fn an_export_carries_the_data_only_when_asked() {
     use stokesforge_persistence::graph_payload::extract;
     let dir = tempfile::tempdir().expect("temporary folder");
     let (_session, mut state, graph) = demo_with_graph(dir.path());
-    for name in ["a.svg", "a.png"] {
-        let plain = export_file(&mut state, graph, dir.path(), name, false);
-        let plain = std::fs::read(plain).unwrap();
-        assert_eq!(extract(&plain).expect("readable"), None, "{name}");
-        let carrying = export_file(&mut state, graph, dir.path(), name, true);
-        let (project, _) = carried_graph(&std::fs::read(&carrying).unwrap());
-        assert!(project.resolve_path("[Book1]Sheet1!Signal").is_ok());
-        assert_eq!(
-            state.status().expect("a message").text,
-            stokesforge_app_state::tr!(
-                "status-graph-exported-data",
-                path = carrying.display().to_string()
-            )
-        );
-    }
+    let plain = export_file(&mut state, graph, dir.path(), "a.svg", false);
+    let plain = std::fs::read(plain).unwrap();
+    assert_eq!(extract(&plain).expect("readable"), None);
+    let carrying = export_file(&mut state, graph, dir.path(), "a.svg", true);
+    let (project, _) = carried_graph(&std::fs::read(&carrying).unwrap());
+    assert!(project.resolve_path("[Book1]Sheet1!Signal").is_ok());
+    assert_eq!(
+        state.status().expect("a message").text,
+        stokesforge_app_state::tr!(
+            "status-graph-exported-data",
+            path = carrying.display().to_string()
+        )
+    );
+    let png = export_file(&mut state, graph, dir.path(), "a.png", true);
+    let png_bytes = std::fs::read(&png).unwrap();
+    assert!(png_bytes.starts_with(b"\x89PNG"));
+    assert_eq!(
+        extract(&png_bytes).expect("readable"),
+        None,
+        "no data in a PNG"
+    );
+    let said = state.status().expect("message");
+    assert_eq!(said.level, StatusLevel::Warning);
+    assert_eq!(
+        said.text,
+        stokesforge_app_state::tr!(
+            "status-graph-exported-without-data",
+            path = png.display().to_string(),
+            cause = stokesforge_app_state::tr!("export-data-svg-only")
+        )
+    );
     let pdf = export_file(&mut state, graph, dir.path(), "a.pdf", true);
     assert!(std::fs::read(pdf).unwrap().starts_with(b"%PDF"));
     assert_eq!(state.status().expect("message").level, StatusLevel::Warning);
@@ -23030,8 +23063,8 @@ fn an_export_carries_the_data_only_when_asked() {
     assert_eq!(state.status().expect("message").level, StatusLevel::Warning);
 }
 
-/// #576: the window opens with the box off, and a PDF carries nothing even
-/// with the box ticked for another format.
+/// #576, #688: the window opens with the box off, and a PDF or a PNG carries
+/// nothing even with the box ticked for SVG.
 #[test]
 fn the_export_window_opens_without_data_and_a_pdf_carries_none() {
     use stokesforge_app_state::export_window::ExportKind;
@@ -23048,6 +23081,8 @@ fn the_export_window_opens_without_data_and_a_pdf_carries_none() {
     assert_eq!(window.data(), Some(graph));
     window.kind = ExportKind::Pdf;
     assert_eq!(window.data(), None);
+    window.kind = ExportKind::Png;
+    assert_eq!(window.data(), None, "#688: a PNG carries none either");
     state.dispatch(Action::CloseExportGraph);
     state.dispatch(Action::AskExportGraph { graph, spec });
     assert!(!state.export_graph_window().expect("open").include_data);
@@ -23059,7 +23094,7 @@ fn the_export_window_opens_without_data_and_a_pdf_carries_none() {
 fn opening_an_image_with_data_gives_an_untitled_project() {
     let dir = tempfile::tempdir().expect("temporary folder");
     let (_session, mut state, graph) = demo_with_graph(dir.path());
-    let image = export_file(&mut state, graph, dir.path(), "figure.PNG", true);
+    let image = old_png_with_data(&mut state, graph, dir.path(), "figure.PNG");
     state.dispatch(Action::SaveAs {
         path: dir.path().join("source.stf").display().to_string(),
     });
@@ -23070,6 +23105,13 @@ fn opening_an_image_with_data_gives_an_untitled_project() {
 
     open(&mut state, &image);
     assert!(state.alert().is_none(), "{:?}", state.alert());
+    // #688: an old PNG with data opens, with a plain notice about StokesForge 2.
+    let said = state.status().expect("message");
+    assert_eq!(said.level, StatusLevel::Info);
+    assert_eq!(
+        said.text,
+        stokesforge_app_state::tr!("status-figure-old-png", path = image.display().to_string())
+    );
     assert!(state.unsaved_pending().is_none());
     assert_eq!(state.path(), "", "Save must ask for a path");
     assert_eq!(state.graphs().len(), 1);
@@ -23188,7 +23230,7 @@ fn a_dropped_image_with_data_is_opened_and_without_data_imported() {
     let dir = tempfile::tempdir().expect("temporary folder");
     let (_session, mut state, graph) = demo_with_graph(dir.path());
     let plain = export_file(&mut state, graph, dir.path(), "plain.png", false);
-    let full = export_file(&mut state, graph, dir.path(), "full.png", true);
+    let full = old_png_with_data(&mut state, graph, dir.path(), "full.png");
     let drop = |state: &mut AppState, paths: Vec<std::path::PathBuf>| {
         state.dispatch(Action::DropFiles {
             paths,

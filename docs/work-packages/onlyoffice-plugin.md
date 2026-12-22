@@ -8,6 +8,8 @@ handover note, not a reference: the code of the branch is authoritative.
 
 - Branch kept on the remote: **`keep/611-onlyoffice-plugin`**, head commit
   **`794791af`** (on top of `main` at `c612c0c3`). No tag, never merged.
+- Since #688 Export Graph no longer writes data into a PNG (SVG only); the plugin
+  route built on "a PNG exported with Include data" would need rethinking.
 - What `main` says to the user: `manual/src/guide/export.md` § Graphs in OnlyOffice
   and `docs/windows.md` § Platforms.
 

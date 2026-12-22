@@ -28,7 +28,7 @@ You can also drop a `.stf` file on the StokesForge window. It opens in a new Sto
 
 ## Open the data of an image
 
-An SVG or PNG saved with its data (**Include data** in [Export Graph](export.md#include-the-data-in-the-file), or [Copy Graph with Data](export.md#copy-a-graph-with-its-data) then saved by another program without converting the picture) can be opened again. Choose **File ▸ Open…** and pick the image, or drop it, alone, on the StokesForge window.
+An SVG saved with its data (**Include data** in [Export Graph](export.md#include-the-data-in-the-file), or [Copy Graph with Data](export.md#copy-a-graph-with-its-data) then saved by another program without converting the picture) can be opened again, and so can a PNG with data written by an older version of StokesForge. StokesForge 2 will no longer read the data of a PNG: when the status bar says so, export the graph again as SVG. Choose **File ▸ Open…** and pick the image, or drop it, alone, on the StokesForge window.
 
 It opens as a **new project with no file**, in place of the current one, after the same question about unsaved changes. The graph window is shown; hidden workbooks stay hidden. **Save** asks where to write the project: the image is never changed.
 
@@ -42,7 +42,7 @@ A graph pasted with its data into a Word document, a PowerPoint presentation or 
 
 - A document with one graph adds it at once to **the project you are working in**: nothing is replaced and nothing is asked about unsaved changes, the graph gets its window, and one <kbd>Ctrl</kbd>+<kbd>Z</kbd> removes it again. The status bar names the document and, in a presentation, the slide.
 - A document with several graphs opens the **Open from Document** window: one row per graph, with a small picture of it, its name, the slide when there is one, and "2 copies" when the same graph is there more than once. Select the graphs you want (click one row, <kbd>Ctrl</kbd>+click to add or remove a row, <kbd>Shift</kbd>+click for a range, <kbd>Space</kbd> on the highlighted row, <kbd>↑</kbd> and <kbd>↓</kbd> to move; **Select All** and **Select None** do all rows), then click **Open** or press <kbd>Enter</kbd>: all the selected graphs are added to the current project, each with its own workbook. The project is not replaced and nothing is asked about unsaved changes; one <kbd>Ctrl</kbd>+<kbd>Z</kbd> removes everything that was added. When a name is already used in the project, or by another graph of the document, the new object is called "Graph1 copy 1". Double-click a row to add that graph alone. A graph that cannot be read is greyed, its reason on hover, and cannot be selected. **Cancel** (or <kbd>Esc</kbd>) leaves everything as it was.
-- A document saved by OnlyOffice works the same, with its graphs as objects or as PNG pictures exported with data ([Graphs in OnlyOffice](export.md#graphs-in-onlyoffice)).
+- A document saved by OnlyOffice works the same, with its graphs as objects or as SVG pictures exported with data ([Graphs in OnlyOffice](export.md#graphs-in-onlyoffice)).
 - A document without any StokesForge graph opens nothing and says so, and says how many parts of the document it could not read when there are some.
 
 Older `.doc` and `.ppt` files are not read. Other documents made of a zip (`.xlsx`, `.ods`, `.odg`) may work when dropped on the window, but they are not supported.

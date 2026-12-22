@@ -386,7 +386,7 @@ value the software takes from a constant stays purely automatic in the file, a
 version that changes a constant cannot move an old project. Full rule:
 [`persistence.md`](persistence.md), "The base of a graph: additive field (#634)".
 
-The **graph payload** a copied SVG or PNG figure carries (#576) is held to the
+The **graph payload** a copied SVG figure carries (#576; a PNG of an older version is read too) is held to the
 same two points: its envelope has its own number (a newer one is refused with
 `GraphPayloadError::NewerVersion`), and the figures of
 `tests/witnesses/graph-payload-v1/` must keep reading back. Full rule:

@@ -1,6 +1,7 @@
 //! Figures that carry their data (#576), as files: the export with `Include
-//! data`, and the opening of such an SVG or PNG as a new untitled project, by
-//! File ▸ Open or by a drop.
+//! data` (SVG only since #688), and the opening of such an SVG, or of a PNG
+//! written by an older version, as a new untitled project, by File ▸ Open or
+//! by a drop.
 
 use std::path::{Path, PathBuf};
 
@@ -22,6 +23,10 @@ pub fn is_figure_path(path: &Path) -> bool {
             extension.eq_ignore_ascii_case("svg") || extension.eq_ignore_ascii_case("png")
         })
 }
+
+/// What an image opens as: the project, its load report, its graph, and
+/// whether the file is a PNG (old version, #688).
+type FigureRead = (Project, LoadReport, Option<NodeId>, bool);
 
 impl AppState {
     /// The **Export Graph** window, while it is open.
@@ -67,20 +72,27 @@ impl AppState {
         std::fs::read(path).map_err(io)
     }
 
-    /// The data bytes of the image `path`, `None` when it carries none.
-    fn figure_payload(&self, path: &Path) -> Result<Option<Vec<u8>>, String> {
+    /// The data bytes of the image `path`, `None` when it carries none, and
+    /// whether the file is a PNG.
+    fn figure_payload(&self, path: &Path) -> Result<(Option<Vec<u8>>, bool), String> {
         let bytes = self.read_capped(path)?;
-        extract(&bytes).map_err(|error| errors::graph_payload::open_message(&error, path))
+        let is_png = bytes.starts_with(b"\x89PNG\r\n\x1a\n");
+        extract(&bytes)
+            .map(|payload| (payload, is_png))
+            .map_err(|error| errors::graph_payload::open_message(&error, path))
     }
 
     /// The project carried by the image `path`, or the sentence that says why
     /// there is none.
-    fn figure_project(&self, path: &Path) -> Result<(Project, LoadReport, Option<NodeId>), String> {
-        let payload = self
-            .figure_payload(path)?
+    fn figure_project(&self, path: &Path) -> Result<FigureRead, String> {
+        let (payload, is_png) = self.figure_payload(path)?;
+        let payload = payload
             .ok_or_else(|| tr!("error-figure-no-data", path = path.display().to_string()))?;
-        decode_document(&payload, path)
-            .map_err(|error: GraphPayloadError| errors::graph_payload::open_message(&error, path))
+        let (project, report, graph) =
+            decode_document(&payload, path).map_err(|error: GraphPayloadError| {
+                errors::graph_payload::open_message(&error, path)
+            })?;
+        Ok((project, report, graph, is_png))
     }
 
     /// Can `path` be opened? An image that cannot says so in the "not opened"
@@ -102,7 +114,7 @@ impl AppState {
     /// where, and never writes over the image. A failure leaves the current
     /// project.
     pub(super) fn open_figure(&mut self, path: &Path) {
-        let (project, report, graph) = match self.figure_project(path) {
+        let (project, report, graph, is_png) = match self.figure_project(path) {
             Ok(read) => read,
             Err(message) => {
                 self.alert = Some(Alert {
@@ -122,6 +134,13 @@ impl AppState {
                     "status-figure-opened",
                     path = path.display().to_string()
                 ));
+                if is_png {
+                    // No writer since #688; StokesForge 2 drops the reading.
+                    self.notice(tr!(
+                        "status-figure-old-png",
+                        path = path.display().to_string()
+                    ));
+                }
                 if let Some(text) = discarded_calculations_text(&report) {
                     self.warn(text);
                 }

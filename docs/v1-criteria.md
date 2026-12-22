@@ -137,7 +137,10 @@ steps are the same, with what changes:
 
 1. A dedicated version commit: `version = "X.Y.Z"` in all crates,
    `cargo update --workspace`, section `## [X.Y.Z] - date` of the CHANGELOG (the
-   `[Unreleased]` section is renamed and dated there).
+   `[Unreleased]` section is renamed and dated there). For `2.0.0`, the planned
+   removals (#688): the PNG reading branch of `graph_payload::extract`, the
+   old-PNG notice (`status-figure-old-png`), `embed_png` and the PNG witness
+   test; the test `png_reading_is_removed_for_2_0_0` fails until they are gone.
 2. Green CI on this commit (`scripts/ci-status.sh <commit>`), `test-python-windows`
    and `dist-windows` included.
 3. Tag `vX.Y.Z` on this commit of `main` (or of `release/N.x` for a fix

@@ -1,6 +1,7 @@
-//! Graph payload (#576): the data a copied figure carries inside its SVG or
-//! PNG bytes, to be read back years later. Pure bytes: no file, no clipboard,
-//! no interface.
+//! Graph payload (#576): the data a copied figure carries inside its SVG
+//! bytes, to be read back years later. Written into SVG only since #688; a PNG
+//! written by an older version is still read. Pure bytes: no file, no
+//! clipboard, no interface.
 //!
 //! ```text
 //! envelope  "SFGP" | PAYLOAD_VERSION u32 LE | a complete .stf
@@ -291,6 +292,10 @@ pub fn embed_svg(svg: &[u8], payload: &[u8]) -> Result<Vec<u8>, GraphPayloadErro
 
 /// `png` with `payload` in one `iTXt` chunk before `IEND`; a payload already
 /// there is replaced. The other chunks are untouched.
+///
+/// No writer since #688: it builds an old-version PNG for the reading tests.
+/// Removed for 2.0.0.
+#[doc(hidden)]
 pub fn embed_png(png: &[u8], payload: &[u8]) -> Result<Vec<u8>, GraphPayloadError> {
     let mut rest = png
         .strip_prefix(PNG_SIGNATURE)
@@ -325,6 +330,8 @@ pub fn embed_png(png: &[u8], payload: &[u8]) -> Result<Vec<u8>, GraphPayloadErro
 /// The envelope bytes carried by an SVG or PNG file, `None` when the file
 /// carries none (or is neither).
 pub fn extract(file: &[u8]) -> Result<Option<Vec<u8>>, GraphPayloadError> {
+    // Reading only since #688 (no writer); dropped for 2.0.0, see the test
+    // `png_reading_is_removed_for_2_0_0` of tests/graph_payload.rs.
     if let Some(mut rest) = file.strip_prefix(PNG_SIGNATURE) {
         loop {
             let chunk = next_chunk(&mut rest)?;

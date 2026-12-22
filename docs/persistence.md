@@ -1256,10 +1256,11 @@ the constants (`v1-before-graph-base` still reads back, `graph-payload-v1` too).
 
 ## Graph payload (#576)
 
-The data a copied figure carries inside its SVG or PNG bytes
+The data a copied figure carries inside its SVG bytes (a PNG only when written
+by a version before #688, read until 2.0.0)
 (`src/graph_payload.rs`). It lives in documents for years, so invariant 12
 covers it. Written by Copy Graph with Data and by Export Graph with Include
-data; read back by File ▸ Open and by a drop (`application/graph.md`).
+data, into an SVG only (#688); read back by File ▸ Open and by a drop (`application/graph.md`).
 
 ```text
 envelope  "SFGP" | PAYLOAD_VERSION u32 LE (1) | a complete .stf
@@ -1282,7 +1283,7 @@ PNG       one iTXt chunk, keyword "StokesForge Graph", uncompressed,
   stay hidden.
 - Not carried: project themes (the graph keeps its look), saved colors, view
   tables, correction traces (as for any copy).
-- `embed_svg` / `embed_png` leave the image as it is; `extract` returns the
+- `embed_svg` leaves the image as it is (`embed_png` has no writer since #688); `extract` returns the
   envelope of a file, `None` when it carries none; `decode` returns the project
   and the `LoadReport` of what was dropped (`decode_named` names the user's file
   in the errors).
@@ -1299,6 +1300,8 @@ PNG       one iTXt chunk, keyword "StokesForge Graph", uncompressed,
   `PAYLOAD_VERSION` and keeps the old reading.
 - Witnesses: `tests/witnesses/graph-payload-v1/figure.{svg,png}`, read back by
   `tests/graph_payload.rs` (which also holds the regeneration command).
+  `figure.png` is frozen since #688 (no PNG writer): `regenerate` writes the
+  SVG only.
 
 ## OLE object (#610)
 
