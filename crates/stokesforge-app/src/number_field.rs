@@ -631,6 +631,9 @@ fn read(quantity: &Quantity, text: &str) -> Verdict<Entry> {
     if quantity.integer && parsed.fract() != 0.0 {
         return refused(quantity);
     }
+    if quantity.above_zero && parsed <= 0.0 {
+        return Verdict::Refused(tr!("field-refused-above-zero"));
+    }
     if !quantity.domain.accepts_value(parsed) {
         return Verdict::Refused(domain_message(quantity.domain));
     }
@@ -713,6 +716,38 @@ mod tests {
             read(&quantities::AXIS_BOUND, "-5"),
             Verdict::Valid(Entry::Value(_))
         ));
+    }
+
+    /// #676: the tick label factor refuses 0 and the negatives with its own
+    /// sentence, and takes any number above 0.
+    #[test]
+    fn the_tick_label_factor_refuses_zero_and_the_negatives() {
+        for text in ["0", "-5", "-0.1", "-0"] {
+            match read(&quantities::TICK_LABEL_FACTOR, text) {
+                Verdict::Refused(message) => {
+                    assert_eq!(message, tr!("field-refused-above-zero"), "{text}")
+                }
+                _ => panic!("{text} must be refused"),
+            }
+        }
+        for text in ["", "abc", "inf", "nan"] {
+            assert!(
+                matches!(
+                    read(&quantities::TICK_LABEL_FACTOR, text),
+                    Verdict::Refused(_)
+                ),
+                "{text:?}"
+            );
+        }
+        for text in ["2.54", "100", "0.001"] {
+            assert!(
+                matches!(
+                    read(&quantities::TICK_LABEL_FACTOR, text),
+                    Verdict::Valid(Entry::Value(_))
+                ),
+                "{text}"
+            );
+        }
     }
 
     #[test]
