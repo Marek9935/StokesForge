@@ -167,6 +167,57 @@ class ReportTest(unittest.TestCase):
         code = note.split("```text\n")[1].split("\n```")[0]
         self.assertEqual(len(code.splitlines()), status.CONTEXT_LINES)
 
+    def github_step(self, command, output):
+        """Lines of one GitHub step: the group header with shell and env, then its output."""
+        return [
+            f"##[group]Run {command}", command, "shell: /usr/bin/bash -e {0}", "env:",
+            "  CARGO_TERM_COLOR: always", "  CARGO_INCREMENTAL: 0", "##[endgroup]", *output,
+        ]
+
+    def failing_log(self, earlier_output):
+        """Log shaped like the real `fmt` failure of 3f968377 (#692)."""
+        tail = [f"tools-test: output line {n}" for n in range(1, 31)]
+        tail[-1] = "scripts/test-all.sh: line 88: scripts/windows-check.sh: No such file or directory"
+        lines = ["Current runner version: '2.330.0'"]
+        lines += self.github_step("scripts/release-tag-test.sh", earlier_output)
+        lines += self.github_step("scripts/tools-test.sh", [
+            "--- test-all.sh: last 30 lines of its output", *tail, "--- end of test-all.sh output, exit code 127",
+            "FAIL: test-all: nextest present, exit code", "##[error]Process completed with exit code 1.",
+        ])
+        lines += ["Post job cleanup.", "[command]/usr/bin/git version"]
+        return "\n".join(f"2026-12-22T16:00:00.1Z {line}" for line in lines)
+
+    def test_comment_holds_only_the_failing_step_and_its_command(self):
+        self.jobs[0]["conclusion"] = "failure"
+        self.jobs[0]["steps"] = [{"name": "Run scripts/tools-test.sh", "conclusion": "failure"}]
+        self.log = self.failing_log(["release-tag-test : ok"])
+        self.report()
+        note = self.comments[0]
+        self.assertIn("$ scripts/tools-test.sh\n", note)
+        self.assertIn("exit code 127", note)
+        self.assertIn("windows-check.sh: No such file or directory", note)
+        self.assertIn("FAIL: test-all: nextest present, exit code", note)
+        self.assertNotIn("release-tag-test", note)
+        self.assertNotIn("env:", note)
+        self.assertNotIn("shell:", note)
+        self.assertNotIn("CARGO_", note)
+        self.assertNotIn("Post job cleanup", note)
+        self.assertIn("No such file", self.posts[0]["description"])
+
+    def test_cause_is_searched_in_the_failing_step_only_and_fail_is_a_cause(self):
+        self.jobs[0]["conclusion"] = "failure"
+        self.jobs[0]["steps"] = [{"name": "Run scripts/x.sh", "conclusion": "failure"}]
+        log = "\n".join(
+            self.github_step("scripts/earlier.sh", ["error: something harmless"])
+            + self.github_step("scripts/x.sh", ["some output", "FAIL: x", "##[error]Process completed with exit code 1."])
+        )
+        self.assertEqual(status.failure_excerpt(log), "FAIL: x")
+        self.log = log
+        self.report()
+        self.assertIn("FAIL: x", self.posts[0]["description"])
+        self.assertNotIn("something harmless", self.posts[0]["description"])
+        self.assertNotIn("something harmless", self.comments[0])
+
     def test_window_anchored_on_the_github_error_marker(self):
         # Real log of `cargo fmt --check`: no `error:` line, the useful output
         # is just before `##[error]`, the job cleanup after.

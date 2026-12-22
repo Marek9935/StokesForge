@@ -795,9 +795,10 @@ the target brought up to date, merged into the branch and retested when it moved
 regenerated, `--no-ff` with the stored message, a push retried). `scripts/try.sh --dir <folder>` builds in
 debug; `--ask-save` (#682) brings back the "unsaved project" question on close (a trial otherwise closes without it, via `STOKESFORGE_SAVE_PROMPT=0`); `--release` (#474) builds and runs the release binary of the same folder, because debug draws about
 23 frames/s against 120 in release (#340): rerun in release before diagnosing a slowness seen at a trial.
+The script tests of the `fmt` job are ONE list, `scripts/script-tests.sh` (#692): the job runs it as a single step, and `test-all.sh` runs it on a full run on Linux (after the Windows check, about 20 s), so a change to a script cannot reach `main` red after a green local run (#659 did). It runs every test even after a red one, then lists the red ones. `versions-aligned.sh` (needs the tags) and `french-guard.py` stay outside it. A new script test goes in that list, in no other place.
 `scripts/tools-test.sh` (`fmt` job) tests `try.sh` (dry runs: folder, branch log, target, `--release`,
 a `.stf` copy, `--ask-save` and the `STOKESFORGE_SAVE_PROMPT` line, refusals) and `test-all.sh` (with a fake cargo: order, red steps, no stamp of its own, the
-license check, the documentation-only short run against AIDevDesk stamps, the trim), the driver run folders
+license check, the documentation-only short run against AIDevDesk stamps, the trim; its sandbox copy has a stub `windows-check.sh`, and a failing check first prints the last 30 lines of the captured `test-all.sh` output and its exit code, so the CI log says why), the no-fail-fast run of `script-tests.sh`, the driver run folders
 and `python3-fallback.sh`.
 
 `scripts/driver-test.py` (#452, stdlib, no display, no Xlib) pins the `run-stokesforge` driver: display reservation by locked file (distinct numbers across threads and processes, a dead holder frees its number), mode choice, process-group `stop`, modifier clicks and the drag event plan (frame and settle events, no fixed sleep), the settle loop with a fake clock and fake frames (#677), the hold after the last input and the ImageMagick command of `ss`. The driver runs on an **invisible screen** (headless mutter and Xwayland, nothing on the user's desktop); `SF_VISIBLE=1` forces the visible one. It handles no OS drag and drop (drags inside the window work). `scripts/time-report-test.py` tests `scripts/time-report.py` (below). Both run in the `fmt` job.
@@ -814,7 +815,8 @@ scripts/ci-status.sh --head        # the newest commit of main on GitLab, jobs o
 Or in the GitLab interface: `Build > Pipelines`, stage `external`. One line per
 job; on failure, the faulty step and the first error are in the
 description, and a **comment on the commit** gives about fifty lines of
-log (the script displays them). "No pipeline for this commit" means that
+log (the script displays them): the failing step only, led by its command (`$ scripts/tools-test.sh`),
+without the header, `shell:` and `env:` lines or the output of the other steps; a `FAIL:` line counts as a cause (#692). "No pipeline for this commit" means that
 GitHub CI has not finished or that the mirror has not yet received the commit.
 
 **Windows** is automatic, on GitHub: a push on `main` or a version tag

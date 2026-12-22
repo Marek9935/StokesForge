@@ -138,7 +138,7 @@ TIMESTAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ?")
 # error. `warning:` lines and compilation noise are ignored.
 CAUSE = re.compile(
     r"^(error(\[E\d+\])?:|\s*thread '.*' .*panicked|\[licences\] ERROR|Traceback|"
-    r"E: |fatal:|.*: command not found|.*No such file)"
+    r"E: |fatal:|.*: command not found|.*No such file|FAIL: )"
 )
 # Fallback: a failing test with no visible panic in the log.
 TEST_FAILED = re.compile(r"^\S.* \.\.\. FAILED")
@@ -148,6 +148,25 @@ LOCATION = re.compile(r"^\s*--> (\S+)")
 
 def clean_lines(log):
     return [TIMESTAMP.sub("", ANSI.sub("", raw)).rstrip() for raw in log.splitlines()]
+
+
+def failing_section(lines):
+    """(lines of the failing step, header or None): the step's output up to the `##[error]` marker.
+
+    GitHub opens each step with `##[group]Run <command>`, then the command, `shell:` and `env:` lines,
+    closed by `##[endgroup]`. The failing step is the last one opened before the marker (the whole log
+    when there is no marker or no group). Its header block is cut and returned as `$ <command>`, so
+    the output of the other steps and the environment never reach the report (#692).
+    """
+    end = next((n for n, line in enumerate(lines) if line.startswith("##[error]")), None)
+    stop = len(lines) if end is None else end + 1
+    opened = [n for n in range(stop) if lines[n].startswith("##[group]Run ")]
+    if not opened:
+        return lines[:stop], None
+    first = opened[-1]
+    header = "$ " + lines[first][len("##[group]Run "):]
+    closed = next((n for n in range(first + 1, stop) if lines[n].startswith("##[endgroup]")), first)
+    return lines[closed + 1 : stop], header
 
 
 def find_cause(lines):
@@ -161,7 +180,7 @@ def find_cause(lines):
 
 def failure_excerpt(log):
     """First failure cause of a log, on one line, or None."""
-    lines = clean_lines(log)
+    lines, _ = failing_section(clean_lines(log))
     i = find_cause(lines)
     if i is None:
         return None
@@ -184,18 +203,21 @@ def failure_context(log):
     GitHub ends the failing step with `##[error]`: what follows it (job
     cleanup) is noise, and what precedes it is the output of the step. The
     window starts ten lines before the first cause when there is one, and
-    otherwise goes back fifty lines from the marker (or from the end of the log).
+    otherwise goes back fifty lines from the marker (or from the end of the log). Only the failing
+    step is read: its command leads the excerpt as `$ <command>` (#692).
     """
-    lines = clean_lines(log)
-    end = next((n for n, line in enumerate(lines) if line.startswith("##[error]")), None)
-    stop = len(lines) if end is None else end + 1
-    cause = find_cause(lines[:stop])
+    lines, header = failing_section(clean_lines(log))
+    cause = find_cause(lines)
     if cause is not None:
         start = max(0, cause - CONTEXT_BEFORE)
     else:
-        start = max(0, stop - CONTEXT_LINES)
+        start = max(0, len(lines) - CONTEXT_LINES)
+    window = lines[start : start + CONTEXT_LINES]
+    if header:
+        # The command of the step always leads the excerpt; it takes one of the fifty lines.
+        window = [header] + window[: CONTEXT_LINES - 1]
     # A code fence in the log would close the comment too early.
-    text = "\n".join(lines[start : min(start + CONTEXT_LINES, stop)]).replace("```", "'" * 3)
+    text = "\n".join(window).replace("```", "'" * 3)
     return text if len(text) <= COMMENT_MAX else text[:COMMENT_MAX] + "\n[…truncated]"
 
 

@@ -8,7 +8,18 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(mktemp -d)"
 trap '[ -n "${KEEP:-}" ] || rm -rf "$tmp"' EXIT
-fail() { echo "FAIL: $*" >&2; exit 1; }
+# A check that follows a test-all.sh run prints that run first (command, exit code, tail of its output),
+# so a red CI log or its GitLab comment says why (#692); the FAIL line stays the last one.
+ta_ran=0 ta_rc=0
+fail() {
+    if [ "$ta_ran" = 1 ]; then
+        echo "--- test-all.sh: last 30 lines of its output" >&2
+        tail -n 30 "$tmp/ta.out" >&2
+        echo "--- end of test-all.sh output, exit code $ta_rc" >&2
+    fi
+    echo "FAIL: $*" >&2
+    exit 1
+}
 eq() { [ "$1" = "$2" ] || fail "$3: expected [$2], got [$1]"; }
 unset AIDEVDESK_TARGET
 # PATH without any real `aidevdesk` (test-all.sh trims through it when it is installed); the cases that want
@@ -108,23 +119,42 @@ cp "$here/test-all.sh" "$here/python3-fallback.sh" "$tas/scripts/"
 printf 'import os, sys\nsys.exit(1 if os.environ.get("FAKE_RED") == "french" else 0)\n' > "$tas/scripts/french-guard.py"
 # test-all.sh sources the test-interpreter script (#639): a stub, no uv here.
 printf '#!/usr/bin/env bash\nexport STOKESFORGE_REQUIRE_PYTHON=1\n' > "$tas/scripts/python-env.sh"
+# #659: a full run on Linux calls scripts/windows-check.sh; the stub logs the call, red on FAKE_RED=windows.
+cat > "$tas/scripts/windows-check.sh" <<'EOF2'
+#!/usr/bin/env bash
+echo windows-check >> "$FAKE_LOG"
+[ "${FAKE_RED:-}" != windows ] || exit 1
+EOF2
+chmod +x "$tas/scripts/windows-check.sh"
 git init -q -b main "$tas"; git -C "$tas" config user.name t; git -C "$tas" config user.email t@t
 git -C "$tas" add scripts; git -C "$tas" commit -q -m init
 : > "$tmp/trim.log"
-ta() { : > "$tmp/fake.log"; rm -f "$tmp/fake.log.class"; PATH="$fc:${FAKE_PATH:+$FAKE_PATH:}$clean_path" FAKE_LOG="$tmp/fake.log" TRIM_LOG="$tmp/trim.log" "$tas/scripts/test-all.sh" "$@" > /dev/null 2>&1; }
+ta() {
+    : > "$tmp/fake.log"; rm -f "$tmp/fake.log.class"; ta_ran=1
+    PATH="$fc:${FAKE_PATH:+$FAKE_PATH:}$clean_path" FAKE_LOG="$tmp/fake.log" TRIM_LOG="$tmp/trim.log" "$tas/scripts/test-all.sh" "$@" > "$tmp/ta.out" 2>&1 && ta_rc=0 || ta_rc=$?
+    return "$ta_rc"
+}
+# windows-check is part of a full run on Linux only.
+wc=""; [ "$(uname -s)" != Linux ] || wc="windows-check
+"
 ta || fail "test-all: nextest present, exit code"
 eq "$(grep -v -- '--version' "$tmp/fake.log")" "fmt --all -- --check
-nextest run --workspace --no-fail-fast
+${wc}nextest run --workspace --no-fail-fast
 test --workspace --doc" "test-all: fmt check, then nextest, then doc tests, in order"
 FAKE_NEXTEST=0 ta || fail "test-all: nextest absent, exit code"
 eq "$(grep -v -- '--version' "$tmp/fake.log")" "fmt --all -- --check
-test --workspace" "test-all: nextest absent runs the fmt check and cargo test --workspace only"
+${wc}test --workspace" "test-all: nextest absent runs the fmt check and cargo test --workspace only"
 set +e; FAKE_RED=nextest ta; rc=$?; set -e
 [ "$rc" -ne 0 ] || fail "test-all: red nextest must fail"
 set +e; FAKE_RED=doc ta; rc=$?; set -e
 [ "$rc" -ne 0 ] || fail "test-all: red doc tests must fail"
 set +e; FAKE_RED=fmt ta; rc=$?; set -e
 [ "$rc" -ne 0 ] || fail "test-all: a fmt failure must fail"
+if [ -n "$wc" ]; then
+    set +e; FAKE_RED=windows ta; rc=$?; set -e
+    [ "$rc" -ne 0 ] || fail "test-all: a red Windows check must fail"
+    grep -qE 'nextest run|test --workspace' "$tmp/fake.log" && fail "test-all: a red Windows check still ran tests: $(cat "$tmp/fake.log")"
+fi
 set +e; FAKE_RED=french ta; rc=$?; set -e
 [ "$rc" -ne 0 ] || fail "test-all: a French-guard failure must fail"
 set +e; ta some_filter; rc=$?; set -e
@@ -172,6 +202,7 @@ mkdir -p "$tas/docs"; echo a > "$tas/docs/a.md"; echo c > "$tas/NOTES.md"
 git -C "$tas" add docs NOTES.md; git -C "$tas" commit -q -m doc1
 ta || fail "test-all: doc-only change, exit code"
 grep -q 'nextest run' "$tmp/fake.log" && fail "test-all: a doc-only change ran the full tests"
+grep -q 'windows-check' "$tmp/fake.log" && fail "test-all: a short run called windows-check"
 grep -q 'test -p stokesforge-arch-guard' "$tmp/fake.log" || fail "test-all: the short run skipped arch-guard"
 grep -q 'test -p stokesforge-app --test guards' "$tmp/fake.log" || fail "test-all: the short run skipped the app guards"
 grep -q 'manual_labels' "$tmp/fake.log" && fail "test-all: manual tests ran without a manual/ change"
@@ -197,6 +228,25 @@ done
 rm -rf "$tas/.git/aidevdesk"; echo b >> "$tas/docs/a.md"; git -C "$tas" commit -q -am doc3
 ta || fail "test-all: no baseline"
 grep -q 'nextest run' "$tmp/fake.log" || fail "test-all: no baseline but a short run"
+
+ta_ran=0
+
+# ---- #692: scripts/script-tests.sh runs every test of its list after a red one, lists the red ones, exits 1.
+# Sandbox copy whose list entries are stubs: every one logs its name, the sixth is red.
+sb="$tmp/stsb"; mkdir -p "$sb/scripts"; cp "$here/script-tests.sh" "$sb/scripts/"
+n=0
+for name in $(grep -oE 'scripts/[a-z0-9-]+-test\.(sh|py)' "$here/script-tests.sh"); do
+    n=$((n + 1)); red=0; [ "$n" = 6 ] && red=1
+    case "$name" in
+        *.py) printf 'import sys\nopen(%s, "a").write(%s)\nsys.exit(%s)\n' "'$tmp/st.log'" "'$name\\n'" "$red" > "$sb/$name" ;;
+        *) printf '#!/usr/bin/env bash\necho %s >> "%s"\nexit %s\n' "$name" "$tmp/st.log" "$red" > "$sb/$name"; chmod +x "$sb/$name" ;;
+    esac
+done
+: > "$tmp/st.log"
+set +e; "$sb/scripts/script-tests.sh" > "$tmp/st.out" 2>&1; rc=$?; set -e
+eq "$rc" 1 "script-tests: a red test fails the run"
+eq "$(grep -c . "$tmp/st.log")" "$n" "script-tests: every test ran, also after the red one"
+grep -q '1 red' "$tmp/st.out" || fail "script-tests: red count not printed: $(cat "$tmp/st.out")"
 
 # ---- #627: Git Bash on Windows has `python` but no `python3`; the fallback makes `python3` run
 # `python`, also in a child script, and leaves a PATH without `python` alone.
