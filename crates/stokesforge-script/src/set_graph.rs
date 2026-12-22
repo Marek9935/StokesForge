@@ -506,7 +506,9 @@ pub(crate) fn set_graph_native(
         (spec, changed) = prepare(&snapshot)?;
     }
     if changed {
-        bridge::set_graph_spec(session, graph, spec)?;
+        if let Some(warning) = bridge::set_graph_spec(session, graph, spec)? {
+            context.warn(warning);
+        }
     }
     Ok(())
 }

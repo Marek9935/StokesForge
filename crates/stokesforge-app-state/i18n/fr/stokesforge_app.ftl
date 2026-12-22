@@ -1097,6 +1097,11 @@ plot-axes-scale-logit = Logit
     .hint = ln(x / (1 - x)) : données en fractions entre 0 et 1, exclus
 plot-axes-scale-offset = Décalage
     .hint = Ajouté à x avant de prendre 1/x : 273,15 convertit les °C en K
+plot-axes-hidden-points-note =
+    { $count ->
+        [one] 1 point sur { $of } est hors de cette échelle : masqué
+       *[other] { $count } points sur { $of } sont hors de cette échelle : masqués
+    }
 plot-axes-from = De
 plot-axes-from-auto = Auto
     .hint = Calcule maintenant la plage à partir des données, avec les marges de Préférences > Affichage > Graphiques, et l'écrit dans De et à. Elle ne suit plus les données. L'axe garde son sens
@@ -2673,6 +2678,16 @@ status-axes-widened =
     { $count ->
         [one] Axe { $axes } élargi pour montrer la nouvelle série. Ctrl+Z annule la nouvelle plage
        *[other] Axes { $axes } élargis pour montrer la nouvelle série. Ctrl+Z annule les nouvelles plages
+    }
+status-points-hidden =
+    { $count ->
+        [one] 1 point est masqué : hors du domaine de l'échelle { $scale } (axe { $axis })
+       *[other] { $count } points sont masqués : hors du domaine de l'échelle { $scale } (axe { $axis })
+    }
+status-points-hidden-axes =
+    { $count ->
+        [one] 1 point est masqué : hors du domaine des échelles des axes { $axes }
+       *[other] { $count } points sont masqués : hors du domaine des échelles des axes { $axes }
     }
 widen-axis-x = X
 widen-axis-y = Y

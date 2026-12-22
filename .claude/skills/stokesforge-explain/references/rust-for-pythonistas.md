@@ -1,6 +1,6 @@
 # Rust explained to someone who knows Python
 
-Use when a Rust term cannot be avoided in an answer. Each entry gives the closest Python analogy **and** where it is wrong — an uncorrected analogy always ends in a wrong expectation. Pick the word you need, in one sentence; never unroll the table. Say the answer in French.
+Use when a Rust term cannot be avoided in an answer. Each entry gives the closest Python analogy **and** where it is wrong — an uncorrected analogy always ends in a wrong expectation. Pick the word you need, in one sentence; never unroll the table. Say the answer in the interaction language (`CLAUDE.md`).
 
 ## Code organisation
 

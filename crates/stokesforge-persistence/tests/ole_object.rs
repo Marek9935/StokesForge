@@ -11,7 +11,7 @@
 //!   start of those bytes into an envelope (`patched`).
 //!
 //! Regenerate `object.bin` (explicit gesture, additive format changes only):
-//! `STOKESFORGE_REGENERATE_WITNESSES=1 cargo test -p stokesforge-persistence --test ole_object regenerate -- --ignored`
+//! `STOKESFORGE_REGENERATE_WITNESSES=1 cargo test -p stokesforge-persistence --test it -- ole_object::regenerate --ignored`
 
 use std::path::PathBuf;
 

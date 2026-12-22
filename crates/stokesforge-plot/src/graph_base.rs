@@ -57,6 +57,9 @@ pub struct GraphBase {
     pub legend_column_gap: f64,
     /// Legend thumbnail length, in points.
     pub legend_swatch_length: f64,
+    /// Distance between the automatic legend and the edges of the plot area
+    /// (the legend's corner), in pixels (#663).
+    pub legend_margin: f64,
     /// Font family of every text left on Auto (the embedded default's name
     /// today). Empty = none: the embedded default, as before the base held one.
     pub family: String,
@@ -100,6 +103,7 @@ impl GraphBase {
             legend_row_gap: LegendSpec::DEFAULT_ROW_GAP,
             legend_column_gap: LegendSpec::DEFAULT_COLUMN_GAP,
             legend_swatch_length: LegendSpec::DEFAULT_SWATCH_LENGTH,
+            legend_margin: LegendSpec::DEFAULT_MARGIN,
             family: Self::DEFAULT_FAMILY.to_string(),
             tick_length_share: 0.05,
             tick_length: 5.0,
@@ -226,6 +230,7 @@ impl GraphBase {
                 cur.legend_swatch_length,
                 LegendSpec::MIN_SWATCH_LENGTH,
             ),
+            legend_margin: length(self.legend_margin, cur.legend_margin, 0.0),
             family: self.family.trim().chars().take(120).collect(),
             tick_length_share: if self.tick_length_share.is_finite() {
                 self.tick_length_share.clamp(0.0, 1.0)

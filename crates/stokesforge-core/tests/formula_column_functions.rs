@@ -1200,7 +1200,7 @@ fn normalisation_formula_has_one_at_the_reference_row() {
 // -- performance bench --
 
 /// Timings of a 1e6-row sheet; prints, never fails. Run with
-/// `cargo test -p stokesforge-core --test formula_column_functions --release -- --ignored --nocapture perf`.
+/// `cargo test -p stokesforge-core --test it --release -- --ignored --nocapture formula_column_functions::per_row_bounds_scale_like_n_log_n`.
 #[test]
 #[ignore = "bench: prints timings, run with --release"]
 fn per_row_bounds_scale_like_n_log_n() {

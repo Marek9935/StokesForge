@@ -4,6 +4,7 @@ version = "1.2.0"
 edition.workspace = true
 license.workspace = true
 description = "SVG export of a StokesForge graph: the plotters SVGBackend, whose estimate_text_size is overridden with the shared measurement."
+autotests = false
 
 [lints]
 workspace = true
@@ -56,3 +57,8 @@ toml = "0.8"
 # "the PDF opens". Without optional features (encryption, image, timestamp):
 # it is only used to find the `MediaBox` of a page.
 lopdf = { version = "0.45", default-features = false }
+
+# One test binary per crate (#683); see tests/it.rs. Standalone binaries keep their own process.
+[[test]]
+name = "it"
+path = "tests/it.rs"

@@ -22,8 +22,7 @@ Read when placing a field, message, dialog, confirmation, greying, keyboard or m
 ## Check
 
 - [ ] each field, message or dialog reread against its section
-- [ ] a "to come" building block is not called; a "to come" rule is applied with existing means
-- [ ] a building block or guard created: switched to "in place" in the page, in the skills, in the same commit
+- [ ] *planned* rules, building blocks and guards handled as `.claude/rules/app.md` says (point behavior standard, #217)
 - [ ] number typed by `number_field`, displayed by `number_format`, read by `parse_input`
 - [ ] every greyed element says why (`.on_disabled_hover_text`)
 - [ ] no `.weak()` on a dialog's main content

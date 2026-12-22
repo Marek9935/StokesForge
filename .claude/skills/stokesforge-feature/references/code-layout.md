@@ -13,6 +13,6 @@ Read when adding or moving code in `stokesforge-app` (new surface, menu, window,
 
 - [ ] drawing and events in the surface module; nothing new in `app.rs` beyond orchestration
 - [ ] new surface: explicit imports, `//!` header, row added to the table of `docs/application/shell-and-code.md`
-- [ ] no `use ...::*` outside tests; visibility `pub(super)` at most
+- [ ] visibility `pub(super)` at most (imports: guard `no_global_import_outside_tests`)
 - [ ] a restructuring is its own commit, without changing egui IDs or event order
 - [ ] a test moves with its code; a guard whose function was renamed is updated, not bypassed

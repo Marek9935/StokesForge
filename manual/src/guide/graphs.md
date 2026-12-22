@@ -125,6 +125,8 @@ While the window is open, your changes show on the graph at once. Click **OK** t
 | **Legend** | **Show legend**, **Position**, **Text from**, the **Text**, **Frame** and **Layout** settings, and the folded **Color bar** section at the bottom |
 | **Theme** | The theme the graph follows, the themes as tiles (a click shows the theme on the graph), **Save Graph as Theme…** and **Manage themes…** |
 
+A scale such as **Log10** or **Probit** cannot place every value: zero and negative values on a logarithm, values outside 0 to 1 on **Probability**, **Probit** and **Logit**, 0 on **Reciprocal**. Those points are not drawn. Under the **Type** row, a grey note such as « 2 of 3 points are outside this scale: hidden » tells you how many, and follows the type you pick; a gesture that hides more points (a new scale, a curve added, a value typed in the worksheet) also says so in orange on the status line. With one point or none left in the domain, **Auto** frames the usual range of the scale (1 % to 99 % for the fractions, the decade around the point for a logarithm).
+
 A new graph has no background color: the figure is transparent when exported, and white on screen. Choose a dark background and the automatic text turns white.
 
 **Text color** and **Axes color** set a color for the whole graph, but only for the parts still on automatic color: the graph title, the axis titles and the free texts for **Text color**, the axis line, ticks, numbers and gridlines for **Axes color**. A part whose color you set yourself in another tab keeps it, and changing the global color later recolors again every part left on automatic. **Text color** reaches every text of the graph: the graph title, the layer titles, the axis titles, the free texts, the legend text and the labels of the color bar; it does not change a frame, an outline or a curve.
@@ -293,7 +295,7 @@ In the **Scale** section:
 - **Reciprocal** plots -1/x and shows one side of 0 at a time: **Auto** keeps the positive side, and a range across 0 is refused (the field turns red and says so). **Offset Reciprocal** plots -1/(x + **Offset**); the **Offset** row appears under the list only on this scale, 273.15 by default (°C to K). **Probability**, **Probit** and **Logit** take data as fractions strictly between 0 and 1. **Probability** and **Logit** are labelled in fractions (0.001, 0.01, 0.1, 0.5, 0.9, 0.99, 0.999…); **Probit** is labelled in probits, 5 plus the normal quantile (3, 4, 5, 6, 7, with finer steps when you zoom in); values outside are not drawn, and zoom and pan stop before 0 and 1. On these scales, except Probit, the ticks are not evenly spaced, and a label that would touch another is left out (its tick stays). Picking one of them while the range is fixed and cannot be shown gives the range back to **Auto**.
 - Type two values in **From** and **to** to fix the range. The order is free: if the first value is larger than the second, the axis is reversed. This is useful for spectra plotted in wavenumbers.
 - On a logarithmic axis, **From** and **to** refuse 0 and negative numbers: the field turns red, shows "On a log axis, enter a number above 0", and the previous range stays on the graph.
-- Picking a logarithmic scale while the range is fixed and one of its values is 0 or negative gives the range back to **Auto**, so that the fields show the bounds computed from the data. A fixed range of positive values is kept.
+- Picking a **Type** always gives the range back to **Auto**, so that the fields show the bounds computed from the data for the new scale. A range you typed is lost by the change, and one **Undo** brings back both the old scale and the old range.
 - Click **Auto** to compute the range from the data once and write it in **From** and **to**, with the margins of Preferences (**Display** > **Graphs**). The range does not follow the data afterwards, and the axis keeps its direction.
 
 A new graph does the same when it is created: its ranges are written once, so they never move by themselves.
@@ -341,7 +343,7 @@ The **Text** section has **Font**, **Font size (pt)** and **Text color**. They a
 
 The **Frame** section has **Show frame**, **Frame color** (**Auto (text color)** by default), **Frame width (pt)** and **Background**. **Background** is **Auto (background of the layer)** or a color; write it as `#RRGGBBAA` or use the opacity of the color picker to let the curves show through. A legend without a frame stays clickable, and its background is still painted. New graphs start without a frame; graphs from earlier files keep theirs.
 
-The **Layout** section has **Columns**, **Row gap (pt)**, **Column gap (pt)** and **Line sample length (pt)**. The entries fill the first column from top to bottom, then the next one. The number of columns never exceeds the number of entries, and a legend of more than 24 entries still ends with its line "… and N more" over the full width. Auto gives the usual spacing. All lengths are in points; a legend wider than the plot area is clipped.
+The **Layout** section has **Columns**, **Row gap (pt)**, **Column gap (pt)** and **Line sample length (pt)**. The entries fill the first column from top to bottom, then the next one. The number of columns never exceeds the number of entries, and a legend of more than 24 entries still ends with its line "… and N more" over the full width. Auto gives the usual spacing. All lengths are in points. A legend wider than the plot area keeps its margin on the left and runs out on the right, unclipped. A legend taller than the plot area lists only the entries that fit, then the line "… and N more"; more columns bring the others back.
 
 Each entry shows the name of its series. To rename a series, double-click its entry in the legend and type the new name. An empty name goes back to the column name.
 
@@ -351,7 +353,7 @@ For a series made from a row of a worksheet, **Row series** chooses between **Ro
 
 New graphs start with the **Legend text from** setting of **File** > **Preferences** > **Display** > **New**, including a **Custom…** template: it is typed once there, and every new graph starts with it.
 
-Drag the legend to move it anywhere on the figure. Right-click it and choose **Reset Position** to put it back. A series with **Show in legend** cleared does not appear.
+Drag the legend to move it anywhere on the figure. It stays attached to the frame of the plot from its nearest corner: zooming, panning or typing new axis limits does not move it, and when its names grow it grows away from that corner. Right-click it and choose **Reset Position** to put it back in the corner chosen in **Position**. A series with **Show in legend** cleared does not appear.
 
 ## Color bar
 
@@ -523,7 +525,7 @@ The **Text format** toolbar has a row of its own and is always shown; its button
 ## Edit and move titles
 
 - **Edit**: double-click a title, an axis title or a legend entry. Press <kbd>Enter</kbd> or click elsewhere to confirm. Press <kbd>Esc</kbd> to cancel.
-- **Move**: drag the title or the legend. The position stays tied to the data, so it follows the zoom. The move is saved with the project and is used in exports.
+- **Move**: drag the title or the legend. A title stays tied to the data, so it follows the zoom; the legend stays tied to the frame of the plot (see **Legend**). The move is saved with the project and is used in exports.
 - **Reset one**: right-click the title and choose **Reset Position**.
 - **Reset all**: choose **Graph ▸ Reset Text Positions**.
 

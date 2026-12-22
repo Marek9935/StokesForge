@@ -24,7 +24,7 @@
 //! this in the test file, through mutter's Xwayland).
 //!
 //! Run it through the headless compositor with
-//! `cargo test -p stokesforge-app --test wayland_covered_root -- --ignored`,
+//! `cargo test -p stokesforge-app --test it -- wayland_covered_root:: --ignored`,
 //! or by hand inside a native Wayland session (not `STOKESFORGE_X11`). Under
 //! the headless mutter it needs `WGPU_BACKEND=gl`: on the Vulkan backend that
 //! compositor stops answering frame callbacks to any window a few seconds in,

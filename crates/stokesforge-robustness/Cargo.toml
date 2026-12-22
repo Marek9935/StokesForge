@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 publish = false
 description = "Robustness bench: failure reproductions and non-regression guards for the model, persistence, history, the session actor and the Python bridge."
+autotests = false
 
 [lints]
 workspace = true
@@ -52,3 +53,18 @@ path = "src/bin/alloc_probe.rs"
 [[bin]]
 name = "stokesforge-stack-probe"
 path = "src/bin/stack_probe.rs"
+
+# One test binary per crate (#683); see tests/it.rs. Standalone binaries keep their own process.
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+# Own process: defines its own #[global_allocator] to count allocated bytes.
+[[test]]
+name = "b17_operation_cost"
+path = "tests/b17_operation_cost.rs"
+
+# Own process: defines its own #[global_allocator] to count allocated bytes.
+[[test]]
+name = "b21_cost_and_identity"
+path = "tests/b21_cost_and_identity.rs"

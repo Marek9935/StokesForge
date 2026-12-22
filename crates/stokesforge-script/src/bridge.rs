@@ -599,11 +599,54 @@ pub(crate) fn freeze_ranges(tree: &stokesforge_core::Tree, spec: &mut PlotSpec) 
     );
 }
 
+/// The points the axis scales of `spec` hide (#684), drawn with the default
+/// margins like [`freeze_ranges`]; 0 when no axis has a scale with a domain.
+fn hidden_count(tree: &stokesforge_core::Tree, spec: &PlotSpec) -> usize {
+    use stokesforge_plot::AxisScale;
+    if !spec.panels.iter().any(|panel| {
+        [&panel.bottom, &panel.left, &panel.right, &panel.top]
+            .iter()
+            .any(|axis| axis.scale != AxisScale::Linear)
+    }) {
+        return 0;
+    }
+    let measurer = stokesforge_render_svg::SvgTextMeasurer::default();
+    let choice = stokesforge_render_svg::FontChoice::default();
+    stokesforge_render_svg::hidden_points(
+        tree,
+        spec,
+        stokesforge_render_svg::AutoMargins::default(),
+        &measurer,
+        &choice,
+    )
+    .map_or(0, |counts| counts.total)
+}
+
+/// The warning for a script that raised the points a scale hides, from
+/// `before` (the graph as it was, `None` for a new graph) to `after`: raw
+/// English, `None` if the count did not rise (#684).
+pub(crate) fn hidden_warning(
+    tree: &stokesforge_core::Tree,
+    before: Option<&PlotSpec>,
+    after: &PlotSpec,
+) -> Option<String> {
+    let now = hidden_count(tree, after);
+    let was = before.map_or(0, |before| hidden_count(tree, before));
+    (now > was).then(|| {
+        format!(
+            "{now} point{} hidden: outside the domain of an axis scale",
+            if now == 1 { " is" } else { "s are" }
+        )
+    })
+}
+
+/// Writes `spec` as the spec of `graph`. Returns the warning to give the
+/// script when the write raised the points a scale hides (#684).
 pub(crate) fn set_graph_spec(
     session: &SessionHandle,
     graph: NodeId,
     mut spec: PlotSpec,
-) -> Result<(), HostError> {
+) -> Result<Option<String>, HostError> {
     let snapshot = session.snapshot().map_err(HostError::from_session)?;
     let current = match snapshot.tree.node(graph).map(|node| node.kind()) {
         Some(stokesforge_core::node::NodeKind::Graph { spec, .. }) => Some(spec.clone()),
@@ -611,10 +654,11 @@ pub(crate) fn set_graph_spec(
     };
     fix_frames(&snapshot.tree, current.as_ref(), &mut spec);
     freeze_ranges(&snapshot.tree, &mut spec);
+    let warning = hidden_warning(&snapshot.tree, current.as_ref(), &spec);
     session
         .execute(Command::SetPlotSpec { graph, spec })
-        .map(|_| ())
-        .map_err(HostError::from_session)
+        .map_err(HostError::from_session)?;
+    Ok(warning)
 }
 
 /// The ordinary (non-overlaid) layer of the cell `(row, column)`: the one
@@ -692,7 +736,7 @@ pub(crate) fn remove_shape(
         let snapshot = session.snapshot().map_err(HostError::from_session)?;
         spec = prepare(&snapshot)?;
     }
-    set_graph_spec(session, id, spec)
+    set_graph_spec(session, id, spec).map(|_| ())
 }
 
 /// Imports a file into a new workbook, one sheet per plane (an Origin `.opj` or `.opju`:

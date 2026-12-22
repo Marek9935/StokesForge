@@ -33,7 +33,7 @@ use stokesforge_persistence::clipboard::{decode_objects, encode_objects};
 use stokesforge_session::{FormulaRecalc, Session, SessionHandle, Snapshot};
 use tempfile::TempDir;
 
-mod common;
+use crate::common;
 use common::link_states;
 
 // -- draw -----------------------------------------------------------------

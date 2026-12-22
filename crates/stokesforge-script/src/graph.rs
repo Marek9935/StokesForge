@@ -354,11 +354,16 @@ pub(crate) fn plot_native(context: &ScriptContext, request: Request) -> Result<T
         spec = build_spec(&snapshot, &request, parent)?;
     }
     if let Some((graph, epoch)) = request.graph {
-        bridge::set_graph_spec(session, graph, spec)?;
+        if let Some(warning) = bridge::set_graph_spec(session, graph, spec)? {
+            context.warn(warning);
+        }
         Ok((graph, epoch))
     } else {
         bridge::fix_frames(&snapshot.tree, None, &mut spec);
         bridge::freeze_ranges(&snapshot.tree, &mut spec);
+        if let Some(warning) = bridge::hidden_warning(&snapshot.tree, None, &spec) {
+            context.warn(warning);
+        }
         let id = bridge::add_created_node(
             session,
             parent.0,

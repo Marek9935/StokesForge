@@ -5,8 +5,7 @@
 //! Needs an interpreter with numpy (see `common`); skipped without one.
 //! Every wait is bounded: a watchdog kills the child, and the reads then fail.
 
-mod common;
-
+use crate::common;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout};
 use std::time::{Duration, Instant};

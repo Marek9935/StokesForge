@@ -30,6 +30,18 @@ fn write_file(dir: &Path, auto: bool, stale_formula: bool) -> Fixture {
 }
 
 fn write_file_with(dir: &Path, auto: bool, stale_formula: bool, with_base: bool) -> Fixture {
+    write_file_full(dir, auto, stale_formula, with_base, None)
+}
+
+/// As [`write_file_with`], the legend dragged with a data anchor when
+/// `legacy_anchor` is given (a file from before #663).
+fn write_file_full(
+    dir: &Path,
+    auto: bool,
+    stale_formula: bool,
+    with_base: bool,
+    legacy_anchor: Option<stokesforge_plot::TextAnchor>,
+) -> Fixture {
     let mut project = Project::new("Old").expect("project");
     let root = project.root();
     let book = project.add_workbook(root, Some("Book1")).expect("book");
@@ -79,6 +91,7 @@ fn write_file_with(dir: &Path, auto: bool, stale_formula: bool, with_base: bool)
     // The legend's place is written at opening too (#634): hide it so a file
     // with nothing left to write opens unmodified.
     panel.legend.visible = auto;
+    panel.legend.legacy_anchor = legacy_anchor;
     panel.series.push(SeriesSpec::new_xy(x, y));
     if !auto {
         panel.bottom = written(1.0, 3.0);
@@ -213,4 +226,30 @@ fn the_ranges_read_the_recalculated_formula_values() {
     // Y = X * 10 = 10..30 (the cache said 1): 10 - 1 % of 20, 30 + 10 % of 20.
     close(spec.panels[0].left.range_min.unwrap(), 9.8);
     close(spec.panels[0].left.range_max.unwrap(), 32.0);
+}
+
+/// #663: a legend dragged in an old file (centre in data) is converted at
+/// opening into an offset from the nearest corner of the frame, like the
+/// ranges (no history entry, the project is modified), and the file then draws
+/// the legend where it was. Witness: the conversion dropped from
+/// `freeze_loaded_graphs` (the data anchor is still there).
+#[test]
+fn a_legend_dragged_in_an_old_file_is_converted_to_an_offset_at_opening() {
+    use stokesforge_plot::{LegendPosition, TextAnchor};
+    let dir = tempfile::tempdir().expect("dir");
+    let fixture = write_file_full(
+        dir.path(),
+        true,
+        false,
+        true,
+        Some(TextAnchor::new(1.2, 5.9)),
+    );
+    let (_session, mut state) = open(dir.path(), &fixture);
+    let spec = state.plot_spec(fixture.graph).expect("spec");
+    let legend = &spec.panels[0].legend;
+    assert!(legend.legacy_anchor.is_none(), "converted");
+    let offset = legend.offset.expect("offset written");
+    assert_eq!(offset.corner, LegendPosition::TopLeft);
+    assert!(!state.snapshot().history.can_undo, "no history entry");
+    assert!(modified(&mut state));
 }

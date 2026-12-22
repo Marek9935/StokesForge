@@ -619,7 +619,8 @@ fn strip_panel(panel: &mut PanelSpec) {
     panel.annotations.clear();
     panel.shapes.clear();
     panel.group_names.clear();
-    panel.legend.anchor = None;
+    panel.legend.offset = None;
+    panel.legend.legacy_anchor = None;
     panel.legend.text.row_column = None;
     for side in SIDES {
         let axis = panel.axis_mut(side);
@@ -917,62 +918,9 @@ impl PlotSpec {
     ///
     /// Never panics whatever the theme holds (invariant 10).
     pub fn apply_theme_parts(&mut self, theme: &GraphTheme, parts: ThemeParts) {
-        let before = self.legend_footprint();
         self.copy_parts(theme, parts);
         if !parts.contains(ThemePart::Curves) {
             self.recolour_automatic_curves();
-        }
-        if self.legend_footprint() != before {
-            self.release_automatic_legend_places();
-        }
-    }
-
-    /// What decides where an automatic legend lands and how big it is: the
-    /// frame sizes, the text scale and font, the base, and each legend's own
-    /// font and layout. Compared before and after a theme, so applying the
-    /// same theme twice keeps the place (the second Apply writes nothing).
-    fn legend_footprint(&self) -> String {
-        let legends: Vec<String> = self
-            .panels
-            .iter()
-            .map(|panel| {
-                let legend = &panel.legend;
-                format!(
-                    "{:?}{:?}{}{:?}{:?}{:?}{:?}",
-                    legend.position,
-                    legend.font,
-                    legend.columns,
-                    legend.row_gap,
-                    legend.column_gap,
-                    legend.swatch_length,
-                    legend.frame
-                )
-            })
-            .collect();
-        // The ink of the base is a colour: it moves no text.
-        let base = self.base.clone().map(|mut base| {
-            base.ink = String::new();
-            base.ink_background = String::new();
-            base
-        });
-        format!(
-            "{:?}{:?}{:?}{}{:?}{:?}",
-            self.frame_widths, self.frame_heights, self.text_scale, self.text_font, base, legends
-        )
-    }
-
-    /// Forgets the legend places the software wrote (#634, `anchor_auto`),
-    /// never one the user dragged (trial of #649): such a place is the centre
-    /// the legend had at the old size and text size, frozen in data, so a
-    /// theme that shrinks the frame or grows the texts pushed the legend past
-    /// the edge. Released, the legend goes back to its corner and is placed
-    /// again at the next draw.
-    fn release_automatic_legend_places(&mut self) {
-        for panel in self.panels.iter_mut() {
-            if panel.legend.anchor_auto {
-                panel.legend.anchor = None;
-                panel.legend.anchor_auto = false;
-            }
         }
     }
 
@@ -1128,6 +1076,7 @@ impl PlotSpec {
             base.legend_row_gap = from.legend_row_gap;
             base.legend_column_gap = from.legend_column_gap;
             base.legend_swatch_length = from.legend_swatch_length;
+            base.legend_margin = from.legend_margin;
         }
         if families.contains(ThemeFamily::ColorBar) {
             base.color_bar_thickness = from.color_bar_thickness;
@@ -1251,6 +1200,7 @@ fn every_field_has_a_family(
         legend_row_gap: _,       // Legend
         legend_column_gap: _,    // Legend
         legend_swatch_length: _, // Legend
+        legend_margin: _,        // Legend
         color_bar_thickness: _,  // Axes (ColorBar)
         ink: _,                  // Colours (Background)
         ink_background: _,       // Colours (Background)
@@ -1355,8 +1305,8 @@ fn every_field_has_a_family(
     let LegendSpec {
         visible: _,       // Legend
         position: _,      // Legend
-        anchor: _,        // never: dragged position
-        anchor_auto: _,   // never: dragged position
+        offset: _,        // never: dragged position
+        legacy_anchor: _, // never: dragged position
         font: _,          // Legend
         color: _,         // Colours (Legend)
         text: _,          // never part (Texts) (from, template); row_column is data
@@ -1733,7 +1683,12 @@ mod tests {
         tp.series[0].name = "theme name".into();
         tp.series[0].visible = false;
         tp.series[0].show_in_legend = false;
-        tp.legend.anchor = Some(TextAnchor::new(1.0, 2.0));
+        tp.legend.legacy_anchor = Some(TextAnchor::new(1.0, 2.0));
+        tp.legend.offset = Some(crate::LegendOffset {
+            corner: crate::LegendPosition::BottomLeft,
+            x: 1.0,
+            y: 2.0,
+        });
         tp.row = 5;
         tp.column = 6;
         let mut target = graph(&[&["#aaaaaa"]]);
@@ -1743,7 +1698,8 @@ mod tests {
         assert_eq!(a.series[0].y, b.series[0].y);
         assert_eq!(a.series[0].name, b.series[0].name);
         assert!(a.series[0].visible && a.series[0].show_in_legend);
-        assert_eq!(a.legend.anchor, None);
+        assert_eq!(a.legend.legacy_anchor, None);
+        assert_eq!(a.legend.offset, None);
         assert_eq!((a.row, a.column), (b.row, b.column));
         assert_eq!(a.series[0].line.color, "#111111");
     }
@@ -1794,7 +1750,12 @@ mod tests {
         let p = spec.panels.get_mut(0).unwrap();
         p.title_anchor = Some(TextAnchor::new(1.0, 1.0));
         p.bottom.title_anchor = Some(TextAnchor::new(2.0, 2.0));
-        p.legend.anchor = Some(TextAnchor::new(3.0, 3.0));
+        p.legend.legacy_anchor = Some(TextAnchor::new(3.0, 3.0));
+        p.legend.offset = Some(crate::LegendOffset {
+            corner: crate::LegendPosition::TopLeft,
+            x: 3.0,
+            y: 3.0,
+        });
         p.legend.text.row_column = Some(NodeId::from_raw(9));
         p.group_names.insert(1, "group".into());
         p.annotations
@@ -1823,7 +1784,8 @@ mod tests {
         assert!(!kept.stale_warning && kept.title_anchor.is_none());
         let p = panel(kept, 0);
         assert!(p.title_anchor.is_none() && p.bottom.title_anchor.is_none());
-        assert!(p.legend.anchor.is_none() && p.legend.text.row_column.is_none());
+        assert!(p.legend.legacy_anchor.is_none() && p.legend.offset.is_none());
+        assert!(p.legend.text.row_column.is_none());
         assert!(p.group_names.is_empty() && p.annotations.is_empty() && p.shapes.is_empty());
         let s = &p.series[0];
         assert_eq!(s.y, NO_COLUMN);
@@ -1847,7 +1809,12 @@ mod tests {
             .unwrap()
             .annotations
             .push(crate::AnnotationSpec::new("note", 0.0, 0.0));
-        b.panels.get_mut(0).unwrap().legend.anchor = Some(TextAnchor::new(5.0, 5.0));
+        b.panels.get_mut(0).unwrap().legend.legacy_anchor = Some(TextAnchor::new(5.0, 5.0));
+        b.panels.get_mut(0).unwrap().legend.offset = Some(crate::LegendOffset {
+            corner: crate::LegendPosition::TopLeft,
+            x: 5.0,
+            y: 5.0,
+        });
         b.stale_warning = true;
         assert_eq!(theme_of(&a), theme_of(&b));
         for edit in [
@@ -1925,6 +1892,24 @@ mod tests {
         let before = target.clone();
         target.apply_theme_families(&theme, ThemeFamilies::only(ThemeFamily::SizeAndPage));
         assert_eq!(target, before);
+    }
+
+    /// #663: applying a theme keeps the graph's own dragged legend position.
+    /// Witness: `apply_legend` copying the offset (or the theme carrying one).
+    #[test]
+    fn applying_a_theme_keeps_a_dragged_legend_offset() {
+        let mut target = graph(&[&["#aaaaaa"]]);
+        let offset = crate::LegendOffset {
+            corner: crate::LegendPosition::BottomRight,
+            x: 7.0,
+            y: 9.0,
+        };
+        target.panels.get_mut(0).unwrap().legend.offset = Some(offset);
+        let mut source = styled();
+        source.panels.get_mut(0).unwrap().legend.columns = 3;
+        target.apply_theme_families(&theme_of(&source), ThemeFamilies::all());
+        assert_eq!(panel(&target, 0).legend.columns, 3, "the legend look moved");
+        assert_eq!(panel(&target, 0).legend.offset, Some(offset));
     }
 
     /// A theme that sets Colours alone (the form older files kept Light and
@@ -2124,50 +2109,6 @@ mod tests {
         target.apply_theme_parts(&light, light.parts);
         let right = &panel(&target, 0).right;
         assert!(right.tick_labels && right.ticks);
-    }
-
-    /// Trial of #649: a theme that changes the size or the texts releases a
-    /// legend place the software wrote, so the legend goes back to its corner
-    /// at the new size; a place the user dragged stays, and a theme that
-    /// changes neither (colours only) keeps it. Witness: remove the call to
-    /// `release_automatic_legend_places`.
-    #[test]
-    fn a_theme_releases_an_automatic_legend_place_and_keeps_a_dragged_one() {
-        let article = crate::builtin_themes::original(2).expect("article");
-        let anchored = |auto: bool| {
-            let mut spec = graph(&[&["#4c78a8"]]);
-            let legend = &mut spec.panels.get_mut(0).unwrap().legend;
-            legend.anchor = Some(crate::TextAnchor::new(9.0, 3.0));
-            legend.anchor_auto = auto;
-            spec
-        };
-        let mut automatic = anchored(true);
-        automatic.apply_theme_parts(&article, article.parts);
-        let legend = &panel(&automatic, 0).legend;
-        assert_eq!(legend.anchor, None);
-        assert!(!legend.anchor_auto);
-        let mut dragged = anchored(false);
-        dragged.apply_theme_parts(&article, article.parts);
-        assert_eq!(
-            panel(&dragged, 0).legend.anchor,
-            Some(crate::TextAnchor::new(9.0, 3.0))
-        );
-        // Already at Article's size and texts, Dark's colours move nothing.
-        let mut colours_only = anchored(true);
-        colours_only.apply_theme_parts(&article, article.parts);
-        colours_only.panels.get_mut(0).unwrap().legend.anchor =
-            Some(crate::TextAnchor::new(9.0, 3.0));
-        colours_only.panels.get_mut(0).unwrap().legend.anchor_auto = true;
-        let dark = crate::builtin_themes::original(1).expect("dark");
-        colours_only.apply_theme_parts(&dark, ThemeParts::NONE.with(ThemePart::Colours));
-        assert!(panel(&colours_only, 0).legend.anchor_auto);
-        // The same theme twice: the second keeps the place.
-        let mut twice = colours_only.clone();
-        twice.apply_theme_parts(&article, article.parts);
-        twice.panels.get_mut(0).unwrap().legend.anchor = Some(crate::TextAnchor::new(9.0, 3.0));
-        twice.panels.get_mut(0).unwrap().legend.anchor_auto = true;
-        twice.apply_theme_parts(&article, article.parts);
-        assert!(panel(&twice, 0).legend.anchor_auto);
     }
 
     /// A theme with Curves styles the curves and marks them as the theme's.

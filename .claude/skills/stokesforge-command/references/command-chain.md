@@ -21,7 +21,7 @@ The label is **data, not a sentence** (#46): a `HistoryLabel` variant (`src/labe
 
 Trap: a column has two identities and only its **position letter** (A, B, C…) is visible. A label designates a column by position (`ColumnRef`, from `command::column_ref`; letter by `stokesforge_core::spreadsheet_name`); other node kinds keep their real name, shown in the Project Manager.
 
-The sentence is written in `stokesforge-app-state`: a `history-*` key in `i18n/en/stokesforge_app.ftl` (and `fr`), and the branch in `src/history_text.rs` (exhaustive `match`). `tests/history_text.rs` checks that the catalogue and the `Display` agree.
+The sentence is written in `stokesforge-app-state` (a `history-*` key and its branch in `src/history_text.rs`, exhaustive `match`): skill `stokesforge-ui-texts`, sheet `fluent-mechanics`, point History labels.
 
 ## Delta
 

@@ -8,8 +8,7 @@
 //! Every wait is bounded: a test body that does not return fails after a
 //! delay (`common::bounded`), it never hangs.
 
-mod common;
-
+use crate::common;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};

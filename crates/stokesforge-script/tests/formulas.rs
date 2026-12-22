@@ -2,8 +2,7 @@
 //! names, column functions, removal of a formula, column type, undo of a
 //! script group, duplication, and a differential check of the numeric
 //! functions against Python's `math` / `statistics`.
-mod common;
-
+use crate::common;
 use std::sync::Arc;
 
 use stokesforge_core::{Column, NodeId, Project};

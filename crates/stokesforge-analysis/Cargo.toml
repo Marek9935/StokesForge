@@ -4,6 +4,7 @@ version = "1.2.0"
 edition.workspace = true
 license.workspace = true
 description = "Mathematical processing of data (baselines, correction, integrals, fits, peaks, deconvolution), in pure Rust."
+autotests = false
 
 [lints]
 workspace = true
@@ -14,3 +15,8 @@ libm = "0.2.16"
 
 [dev-dependencies]
 stokesforge-arch-guard = { path = "../stokesforge-arch-guard" }
+
+# One test binary per crate (#683); see tests/it.rs. Standalone binaries keep their own process.
+[[test]]
+name = "it"
+path = "tests/it.rs"

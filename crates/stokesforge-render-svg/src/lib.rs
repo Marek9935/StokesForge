@@ -179,6 +179,40 @@ pub fn fix_legacy_frames(
     Ok(true)
 }
 
+/// The points the axis scales hide in a figure (#684): every finite value a
+/// logarithmic, reciprocal or probability axis cannot place.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct HiddenPointCounts {
+    /// Points hidden, all panels together, each counted once.
+    pub total: usize,
+    /// The count of each drawn panel, per axis, in the order of
+    /// [`stokesforge_render::DrawnPlot::panels`].
+    pub panels: Vec<stokesforge_render::HiddenPoints>,
+}
+
+/// Counts the points the axis scales hide in `spec`, whatever its ranges:
+/// unlike [`freeze_auto_ranges`], it always draws (geometry only), so an axis
+/// with a frozen range is counted too. Reads the figure the way the drawing
+/// does, texts bound first; `spec` is not changed. The one entry point for the
+/// application, `pyst` and the command line.
+pub fn hidden_points(
+    tree: &Tree,
+    spec: &PlotSpec,
+    margins: stokesforge_render::AutoMargins,
+    measurer: &TextMeasurer,
+    choice: &stokesforge_render::FontChoice,
+) -> Result<HiddenPointCounts, SvgError> {
+    let texts = FigureTexts::default().with_margins(margins);
+    let bound = bind_spec(tree, spec, &texts);
+    let size = figure_size(&bound, measurer, choice);
+    let plot = resolve_spec(tree, &bound);
+    let drawn = draw_geometry(&plot, size, measurer, choice, &texts)?;
+    Ok(HiddenPointCounts {
+        total: drawn.hidden_points,
+        panels: drawn.panels.iter().map(|p| p.hidden_points).collect(),
+    })
+}
+
 /// Freezes the automatic axis ranges of `spec` (#529): draws it once, with the
 /// export's own measurement and the user's `margins`, and writes the ranges
 /// drawn into every axis still on Auto (From/To in data space, in the order of the
@@ -210,11 +244,12 @@ pub fn freeze_auto_ranges(
                     .any(|segment| segment.from.is_none() || segment.to.is_none())
         })
     };
-    // The legend's place and the width of the bars (#634) are written like
-    // the ranges: the position the legend is drawn at, the width derived from
-    // the abscissa step.
+    // The width of the bars (#634) is written like the ranges, derived from
+    // the abscissa step; a legend still anchored in data (a file from before
+    // #663) is converted to an offset from the frame (#663). A hidden legend
+    // waits until it is shown.
     let open_layout = |p: &stokesforge_plot::PanelSpec| {
-        (p.legend.visible && p.legend.anchor.is_none())
+        (p.legend.visible && p.legend.legacy_anchor.is_some())
             || p.series
                 .iter()
                 .any(|s| s.plot_type == stokesforge_plot::PlotType::Bar && s.bar_width.is_none())
@@ -273,44 +308,6 @@ pub fn freeze_auto_ranges(
             written = true;
         }
     }
-    // Legend: its centre as drawn, as an anchor in the layer's data frame.
-    for panel in &drawn.panels {
-        let Some(target) = spec.panels.get_mut(panel.index) else {
-            continue;
-        };
-        if !target.legend.visible || target.legend.anchor.is_some() {
-            continue;
-        }
-        let Some(text) = panel
-            .texts
-            .iter()
-            .find(|t| t.target == stokesforge_plot::TextTarget::Legend { panel: panel.index })
-        else {
-            continue;
-        };
-        if text.anchored {
-            continue;
-        }
-        let moved =
-            stokesforge_render::PanelTransform::of_axis(panel, false).and_then(|transform| {
-                // The legend places its frame at `centre - size / 2` in
-                // integer pixels: the centre that gives the same corner back
-                // is `corner + size / 2` rounded down.
-                let corner = (
-                    text.center.0 - f64::from(text.size.0) / 2.0,
-                    text.center.1 - f64::from(text.size.1) / 2.0,
-                );
-                transform.pixel_to_data(
-                    corner.0 + f64::from(text.size.0 / 2),
-                    corner.1 + f64::from(text.size.1 / 2),
-                )
-            });
-        if let Some((x, y)) = moved {
-            target.legend.anchor = Some(stokesforge_plot::TextAnchor::new(x, y));
-            target.legend.anchor_auto = true;
-            written = true;
-        }
-    }
     for (target, segments) in spec.panels.iter_mut().zip(&bar_ends) {
         let Some(bar) = target.color_bar.as_mut() else {
             continue;
@@ -334,6 +331,7 @@ pub fn freeze_auto_ranges(
         let Some(target) = spec.panels.get_mut(panel.index) else {
             continue;
         };
+        written |= convert_legacy_legend(&mut target.legend, panel);
         let x_own = panel.overlay.is_none_or(|o| o.x_top);
         let y_own = panel.overlay.is_none_or(|o| o.y_right);
         if x_own && panel.has_data.x {
@@ -347,6 +345,41 @@ pub fn freeze_auto_ranges(
         }
     }
     Ok(written)
+}
+
+/// Converts a legend anchored in data (file from before #663) into an offset
+/// from the nearest corner of the plot area, from the frame as drawn (#663):
+/// the corner is the quadrant of the box's centre against the area's centre
+/// (exactly in the middle: left, top), the offset the gap between that corner
+/// of the area and the same corner of the box, in figure pixels, negative when
+/// the box lies outside. The legend then looks as before, to the pixel.
+fn convert_legacy_legend(
+    legend: &mut stokesforge_plot::LegendSpec,
+    panel: &stokesforge_render::DrawnPanel,
+) -> bool {
+    use stokesforge_plot::TextTarget;
+    if !legend.visible || legend.legacy_anchor.is_none() {
+        return false;
+    }
+    let Some(text) = panel
+        .texts
+        .iter()
+        .find(|t| t.target == TextTarget::Legend { panel: panel.index })
+    else {
+        return false;
+    };
+    let (w, h) = (f64::from(text.size.0), f64::from(text.size.1));
+    legend.offset = Some(stokesforge_render::legend::offset_for_box(
+        (text.center.0 - w / 2.0, text.center.1 - h / 2.0),
+        (w, h),
+        (
+            f64::from(panel.pixel_origin.0),
+            f64::from(panel.pixel_origin.1),
+        ),
+        (f64::from(panel.pixel_size.0), f64::from(panel.pixel_size.1)),
+    ));
+    legend.legacy_anchor = None;
+    true
 }
 
 /// Writes `drawn` (in drawing order, so possibly decreasing) into `axis` if it

@@ -14,6 +14,8 @@ export SF_APP="$racine/target/$profil/stokesforge-app"
 export STOKESFORGE_PROF=1
 # Visible Xwayland, as in the earlier measurements: a headless compositor would change the numbers.
 export SF_VISIBLE=1
+# The invisible screen is 1920x1200 by default (#677); pin the old size so the figures stay comparable.
+export SF_GEOMETRY=1400x900
 [ -x "$SF_APP" ] || { echo "$SF_APP missing: cargo build [--release] -p stokesforge-app" >&2; exit 1; }
 
 essai() {

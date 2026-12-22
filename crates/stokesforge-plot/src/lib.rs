@@ -115,7 +115,7 @@ pub use color_bar::{
 pub use gradient::{gradient_at, gradient_colors, GradientPreset, GRADIENT_PRESETS};
 pub use graph_base::{GraphBase, TextRole};
 pub use legend::{
-    typst_literal, typst_string, LegendField, LegendPosition, LegendSpec, LegendText,
+    typst_literal, typst_string, LegendField, LegendOffset, LegendPosition, LegendSpec, LegendText,
     LegendTextFrom, VARIABLES,
 };
 pub use length_unit::LengthUnit;

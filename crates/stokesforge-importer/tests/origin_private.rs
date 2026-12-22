@@ -2,7 +2,7 @@
 
 //! Local check of the Origin column formulas (#556) on real Origin files that
 //! are kept private (never committed). Ignored by default; run it with
-//! `cargo test -p stokesforge-importer --test origin_private -- --ignored --nocapture`.
+//! `cargo test -p stokesforge-importer --test it -- origin_private:: --ignored --nocapture`.
 //! The folder comes from `STOKESFORGE_PRIVATE_OPJ_DIR` (default
 //! `test/private_file/` of the main checkout); it is read with every folder
 //! under it (`these/`). The test passes with a message when the folder is

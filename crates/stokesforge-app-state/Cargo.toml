@@ -4,6 +4,7 @@ version = "1.2.0"
 edition.workspace = true
 license.workspace = true
 description = "StokesForge application state without a graphical interface (#263): decisions, preferences, selection, texts and errors put into sentences, testable without a window."
+autotests = false
 
 [lints]
 workspace = true
@@ -66,3 +67,53 @@ stokesforge-app-state = { path = ".", features = ["test-support"] }
 stokesforge-arch-guard = { path = "../stokesforge-arch-guard" }
 stokesforge-extensions = { path = "../stokesforge-extensions", features = ["test-support"] }
 tempfile = "3"
+
+# One test binary per crate (#683); see tests/it.rs. Standalone binaries keep their own process.
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+# Own process: switches the process-wide language.
+[[test]]
+name = "language"
+path = "tests/language.rs"
+
+# Own process: sets the process environment (isolates the configuration directory).
+[[test]]
+name = "shell"
+path = "tests/shell.rs"
+
+# Own process: sets process environment variables.
+[[test]]
+name = "script_environment"
+path = "tests/script_environment.rs"
+
+# Own process: sets process environment variables.
+[[test]]
+name = "script_default_environment"
+path = "tests/script_default_environment.rs"
+
+# Own process: sets process environment variables.
+[[test]]
+name = "extension_default_starter"
+path = "tests/extension_default_starter.rs"
+
+# Own process: sets process environment variables.
+[[test]]
+name = "office_document_open"
+path = "tests/office_document_open.rs"
+
+# Own process: sets process environment variables.
+[[test]]
+name = "origin_formulas"
+path = "tests/origin_formulas.rs"
+
+# Own process: sets the configuration directory through script_support.
+[[test]]
+name = "script_bridge_lazy"
+path = "tests/script_bridge_lazy.rs"
+
+# Own process: sets the configuration directory through script_support.
+[[test]]
+name = "script_panel"
+path = "tests/script_panel.rs"

@@ -4,11 +4,11 @@ Read at step 3 of `stokesforge-verification`. CI: Linux, Windows and the publica
 
 | The change touches… | Also run |
 |---|---|
-| `stokesforge-script`, the `pyst` surface (`python/pyst/`, the runner) | `scripts/python-test.sh` (prepares the pinned test interpreter with the vendored uv, `STOKESFORGE_REQUIRE_PYTHON=1`: a `SKIPPED` is a failure); a surface change also bumps `PYST_API_VERSION` and adds `tests/api-witnesses/vX.Y.txt`, checked by `scripts/versions-aligned.sh` (#356) |
+| `stokesforge-script`, the `pyst` surface (`python/pyst/`, the runner) | `scripts/python-test.sh` (prepares the pinned test interpreter with the vendored uv, `STOKESFORGE_REQUIRE_PYTHON=1`: a `SKIPPED` is a failure); a surface change also runs `scripts/versions-aligned.sh` (version bump and snapshot: `.claude/rules/pyst.md` § `pyst` scripts) |
 | Python integration of `stokesforge-app-state` / `stokesforge-app`, or CLI `run` | `scripts/python-test.sh` covers these crates (same test interpreter); `scripts/cli-dist.sh` if CLI packaging changes |
 | Typst formulas, `stokesforge-render::formula` | nothing more: `cargo test --workspace` covers them (firm dependency), exports included |
 | a contributor script (`scripts/try.sh`, `test-all.sh`, `buildq.sh`, `python3-fallback.sh`), the `run-stokesforge` driver | `scripts/tools-test.sh` (in the `fmt` job; dry runs of `try.sh`, `test-all.sh` with a fake cargo); for a driver change also `python3 scripts/driver-test.py`; `bash -n` and `shellcheck` on each script |
-| `.aidevdesk.toml` | any `aidevdesk` command of the project reads and validates it (`aidevdesk status`; an unknown key or a bad module setting is an error); `aidevdesk doctor` lists the modules |
+| `.aidevdesk.toml` | `aidevdesk doctor` |
 | `scripts/time-report.py` | `python3 scripts/time-report-test.py` (in the `fmt` job) |
 | a documentation-only branch (no script, CI file, code, comment or image; judged against a fully tested ancestor commit) | `scripts/test-all.sh` runs the short set by itself and writes `<sha>.doc` (#619): fmt, French guard, `stokesforge-arch-guard`, app `guards`, `frozen_api`, and `manual_labels` plus the manual unit tests when `manual/` changed; a doc check that reads a new kind of file must be added to that set in `scripts/test-all.sh` |
 | any text file, comment, test data or doc | `python3 scripts/french-guard.py` (translate, or mark deliberate French with `lang: fr`; see `docs/tests.md`) and, if the guard changed, `python3 scripts/french-guard-test.py` |

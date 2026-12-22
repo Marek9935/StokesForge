@@ -11,8 +11,7 @@
 //!
 //! Needs an interpreter with numpy (see `common`).
 
-mod common;
-
+use crate::common;
 use std::path::PathBuf;
 use std::sync::Arc;
 

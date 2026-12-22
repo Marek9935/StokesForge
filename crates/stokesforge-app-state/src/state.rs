@@ -96,6 +96,7 @@ mod column_use;
 mod extensions;
 mod figure_file;
 mod graph_themes;
+mod hidden_points;
 mod import_advanced;
 mod import_apply;
 mod import_auto;
@@ -1926,8 +1927,20 @@ pub enum Action {
         graph: NodeId,
         /// The moved text.
         target: TextTarget,
-        /// Its new anchor; `None` puts it back at its default place.
+        /// Its new anchor; `None` puts it back at its default place (for the
+        /// legend, at its corner: it has no data anchor since #663).
         anchor: Option<TextAnchor>,
+    },
+    /// Sets the place of a dragged legend (#663): its offset from the
+    /// nearest corner of the plot frame, the drag that ends. One model change
+    /// like [`Action::SetTextAnchor`].
+    SetLegendOffset {
+        /// Target graph.
+        graph: NodeId,
+        /// Index of the layer in `PlotSpec::panels`.
+        panel: usize,
+        /// Its new place.
+        offset: stokesforge_plot::LegendOffset,
     },
     /// Sets the strip size of a colour bar inside the frame (#499): the
     /// resize handle that was pulled and released. One undo entry
@@ -4268,6 +4281,10 @@ pub struct AppState {
     /// For each calculation with a very low R², the fingerprint of that R² at the last
     /// snapshot: the box (#288) opens only when it changes.
     low_r2_seen: std::collections::BTreeMap<NodeId, Vec<(usize, u64)>>,
+    /// For each graph with a scale that has a domain, the points its axes
+    /// hid at the last snapshot checked (#684): the status line speaks only
+    /// when a gesture raises them.
+    hidden_seen: hidden_points::Seen,
     /// The latest analyses run, the most recent first (#249).
     analysis_recent: Vec<crate::analysis_recent::RecentAnalysis>,
     /// Calculation whose deletion waits for confirmation (M8).
@@ -4542,6 +4559,7 @@ impl AppState {
             pick: None,
             pick_refusals: 0,
             low_r2_seen: std::collections::BTreeMap::new(),
+            hidden_seen: hidden_points::Seen::default(),
             analysis_recent,
             pending_calculation_delete: None,
             pending_analysis_replacement: false,
@@ -6801,6 +6819,7 @@ impl AppState {
     fn abort_plot_macro(&mut self) {
         if self.plot_macro_open {
             self.plot_macro_open = false;
+            self.hidden_window_aborted();
             self.figure_grew_in_window = false;
             self.face_gap_in_window = None;
             if let Err(err) = self.handle.abort_macro() {
@@ -6825,6 +6844,7 @@ impl AppState {
             Ok(_) => {
                 self.plot_macro_open = true;
                 self.refresh();
+                self.hidden_window_opened();
             }
             Err(err) => self.fail(tr!(
                 "error-plot-settings-undo-group",
@@ -6841,6 +6861,7 @@ impl AppState {
         }
         self.plot_macro_open = false;
         self.end_grouped_macro();
+        self.hidden_window_closed();
         // The macro's notice replaced the warning of the change that grew the
         // figure: say it again (#405).
         if std::mem::take(&mut self.figure_grew_in_window) {
@@ -8128,7 +8149,22 @@ impl AppState {
                 graph,
                 target,
                 anchor,
-            } => self.edit_annotations(graph, |spec| target.set_anchor(spec, anchor)),
+            } => self.edit_annotations(graph, |spec| match anchor {
+                None => target.reset_place(spec),
+                Some(_) => target.set_anchor(spec, anchor),
+            }),
+            Action::SetLegendOffset {
+                graph,
+                panel,
+                offset,
+            } => self.edit_annotations(graph, |spec| {
+                let Some(layer) = spec.panels.get_mut(panel) else {
+                    return false;
+                };
+                layer.legend.offset = Some(offset);
+                layer.legend.legacy_anchor = None;
+                true
+            }),
             Action::SetColorBarSize {
                 graph,
                 panel,
@@ -8493,8 +8529,10 @@ impl AppState {
                 self.refresh_low_r2_groups();
                 if reopened {
                     self.seed_low_r2();
+                    self.seed_hidden_points();
                 } else {
                     self.watch_low_r2();
+                    self.watch_hidden_points();
                 }
             }
             Err(err) => self.fail(errors::session::error_message(&err)),

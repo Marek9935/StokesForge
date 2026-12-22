@@ -6,7 +6,7 @@
 //! CI. Run by hand:
 //!
 //! ```sh
-//! cargo test -p stokesforge-clipboard --test x11 -- --ignored
+//! cargo test -p stokesforge-clipboard --test it -- x11:: --ignored
 //! ```
 #![cfg(all(unix, not(target_os = "macos")))]
 
