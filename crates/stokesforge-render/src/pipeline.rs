@@ -3278,8 +3278,9 @@ fn draw_panel<DB: DrawingBackend>(
         &prepared,
         series::x_extent_on,
         None,
+        &spec.bottom,
         x_scale,
-        x_own && explicit_range(&spec.bottom, x_scale).is_none(),
+        x_own,
     );
     let y_sides = [SeriesAxis::Left, SeriesAxis::Right].map(|axis| {
         let (axis_spec, axis_scale) = if axis == SeriesAxis::Left {
@@ -3291,8 +3292,9 @@ fn draw_panel<DB: DrawingBackend>(
             &prepared,
             series::y_extent_on,
             Some(axis),
+            axis_spec,
             axis_scale,
-            (axis == SeriesAxis::Right || y_own) && explicit_range(axis_spec, axis_scale).is_none(),
+            axis == SeriesAxis::Right || y_own,
         )
     });
     for series in &mut prepared {
@@ -4977,20 +4979,25 @@ fn extent_of(
     }
 }
 
-/// The side of its pole a reciprocal axis frames from the data of `prepared`
-/// ([`extent_of`]'s choice), `Both` when the scale has no pole or there is no
-/// data. `framed` is false when the axis does not frame from the data (a typed
-/// range, an axis linked to the covered layer): nothing is then counted as
-/// hidden on the far side, a point outside a typed range is not hidden by a pole.
+/// The side of its pole a reciprocal axis shows (#684), `Both` when the scale
+/// has no pole or when the axis follows another layer's (`framed` false). A
+/// typed or frozen range lies on one side of the pole (a range across it is
+/// refused): that is the side shown, and the points on the other one are
+/// hidden by the pole. Under Auto it is the side [`extent_of`] picks from the
+/// data. A point outside a range on the shown side is not hidden by a pole.
 fn framed_side(
     prepared: &[Prepared<'_>],
     extent: impl Fn(&Geometry, scale::Side) -> Option<(f64, f64)>,
     axis: Option<SeriesAxis>,
+    spec: &AxisSpec,
     scale: AxisTransform,
     framed: bool,
 ) -> scale::Side {
     if !framed {
         return scale::Side::Both;
+    }
+    if let Some(((low, _), _)) = explicit_range(spec, scale) {
+        return scale::Side::of(scale, low);
     }
     extent_on(prepared, &extent, axis, scale::Side::Both)
         .map_or(scale::Side::Both, |all| scale::Side::of(scale, all.0))

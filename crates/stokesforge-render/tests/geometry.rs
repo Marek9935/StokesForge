@@ -1501,15 +1501,18 @@ fn a_histogram_counts_the_values_a_log_axis_refuses() {
     assert_eq!(drawn.panels[0].hidden_points.bottom, 3);
 }
 
-/// #684: on a reciprocal axis the side of the pole Auto does not show is
-/// hidden too; a typed range hides nothing by a pole. Witness: not counting
-/// the far side (0 instead of 2), or counting it under a typed range.
+/// #684: on a reciprocal axis the side of the pole that is not shown is hidden
+/// too, whether the range is Auto, frozen or typed (a range lies on one side of
+/// the pole); a point beyond a typed range on the shown side is not. Witness:
+/// not counting the far side (0 instead of 2), counting the point beyond the
+/// typed range (3 instead of 2), or reading the side from the data when the
+/// range is typed.
 #[test]
-fn the_far_side_of_a_reciprocal_pole_is_counted_under_auto_only() {
+fn the_far_side_of_a_reciprocal_pole_is_counted_whatever_the_range() {
     use stokesforge_plot::AxisScale;
     let columns = [
-        ("X", vec![-5.0, -1.0, 1.0, 5.0]),
-        ("Y", vec![1.0, 2.0, 3.0, 4.0]),
+        ("X", vec![-5.0, -1.0, 1.0, 5.0, 50.0]),
+        ("Y", vec![1.0, 2.0, 3.0, 4.0, 5.0]),
     ];
     let auto = geometry(&columns, |ids| {
         one_panel(SeriesSpec::new_xy(ids[0], ids[1]), |panel| {
@@ -1519,6 +1522,7 @@ fn the_far_side_of_a_reciprocal_pole_is_counted_under_auto_only() {
     let hidden = auto.panels[0].hidden_points;
     assert_eq!((hidden.total, hidden.bottom, hidden.left), (2, 2, 0));
 
+    // Typed on the positive side, with 50 beyond it: only the pole counts.
     let typed = geometry(&columns, |ids| {
         one_panel(SeriesSpec::new_xy(ids[0], ids[1]), |panel| {
             panel.bottom.scale = AxisScale::Reciprocal;
@@ -1527,5 +1531,16 @@ fn the_far_side_of_a_reciprocal_pole_is_counted_under_auto_only() {
             panel.bottom.range_max = Some(10.0);
         })
     });
-    assert_eq!(typed.hidden_points, 0);
+    assert_eq!(typed.hidden_points, 2);
+
+    // Typed on the negative side: the positive points are across the pole.
+    let negative = geometry(&columns, |ids| {
+        one_panel(SeriesSpec::new_xy(ids[0], ids[1]), |panel| {
+            panel.bottom.scale = AxisScale::Reciprocal;
+            panel.bottom.auto_range = false;
+            panel.bottom.range_min = Some(-10.0);
+            panel.bottom.range_max = Some(-0.5);
+        })
+    });
+    assert_eq!(negative.hidden_points, 3);
 }

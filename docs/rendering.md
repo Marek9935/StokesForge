@@ -446,8 +446,10 @@ the pass that drops them (`series::prepare`: `Prepared::hidden`, `hidden_x`,
 `hidden_y`), once per point even when both axes refuse it, only for a finite
 value (never a `NaN`, an empty cell, a broken or unknown series; a histogram
 counts its values, not its bins). The points on the far side of a reciprocal
-pole, clipped by the framing, are counted too when the axis frames from the
-data (`series::count_far_side`); a typed range counts none of them. The counts
+pole, clipped by the framing, are counted too (`series::count_far_side`): the
+side shown is the one of the range (typed, or frozen at the command, #529) or,
+under Auto, the one Auto keeps. A point beyond a range on the shown side is not
+hidden by a pole and is not counted. The counts
 sit on `DrawnPanel::hidden_points` (per axis, `HiddenPoints`) and
 `DrawnPlot::hidden_points` (total), identical on screen and in the SVG (the
 agreement test). The one entry point for a caller with no drawing of its own is
