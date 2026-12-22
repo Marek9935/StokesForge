@@ -72,6 +72,7 @@ finished form, a merge click or result, a batch of trial results). Do not poll, 
   `/aidevdesk-setup` (a setup skill only the user can start).
 - The page does not answer: commands still work, but the user cannot answer. Run `aidevdesk doctor` and give the
   user its hint (usually `systemctl --user start aidevdesk.service`).
+- A merge does not move and you do not know why: `aidevdesk merge log <item>` shows what happened to it.
 
 ## Never
 
