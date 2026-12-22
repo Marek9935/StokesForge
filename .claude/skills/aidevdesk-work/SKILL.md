@@ -38,6 +38,8 @@ aidevdesk item set <item> --state code --what "rewriting the parser"
 - Overlaps (`status` lists items touching the same files) are information, never a reason to wait: once your trial
   entries are OK, run `merge prepare` at once. If it answers "queued: waiting for #N's merge", end your turn; when
   woken with "your turn", bring the target into your branch, `aidevdesk test`, then `merge prepare` again, once.
+  A branch stacked on another item's branch (you merged it in) runs `merge prepare` too once its entries are OK:
+  it queues behind that item. Never wait by hand with `--wait dependency` for a merge.
   A finished item holds a colour and its build folder: free them.
 
 ## Waiting for the user
