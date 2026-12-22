@@ -285,9 +285,9 @@ class Gestures(Base):
 
     def test_drag_plan_waits_for_frames_only_after_the_press(self):
         ev = self.d.plan_drag(100, 100, 200, 160)
-        self.assertEqual(self.long_sleeps(ev), [("sleep", 0.3)])
+        self.assertEqual(self.long_sleeps(ev), [])
         down = [e[0] for e in ev].index("btndown")
-        self.assertEqual(ev[down + 1], ("sleep", 0.3))
+        self.assertEqual(ev[down + 1], ("frame",))  # a frame wait is the press-and-hold (live: moves windows and handles)
         self.assertEqual([e[0] for e in ev[:6]], ["move", "frame"] * 3)
         self.assertEqual(ev[-1], ("settle",))
         self.assertIn(("frame",), ev[down:])
@@ -365,10 +365,15 @@ class Settle(Base):
         self.assertEqual((pic, err), (b"pic1", ""))
 
     def test_frames_the_gesture_already_drew_count_as_seen(self):
-        w = FakeWorld(frames=(0.5, 0.55), changes=(0.5,))
+        # the picture changed before the call (the gesture drew 3 frames, already counted)
+        w = FakeWorld(changes=(-0.1,))
         pic, err = w.run(self.d, quiet=0.1, credit=3)
-        self.assertEqual((pic, err), (b"pic0", ""))  # settled on what it sees: no wait for more frames
+        self.assertEqual((pic, err), (b"pic1", ""))
         self.assertLess(w.t, 0.3)
+        # without the credit the loop waits for the frames: it pumps, then ends at the cap
+        w = FakeWorld(changes=(-0.1,), forced_frame=False)
+        pic, err = w.run(self.d, cap=1.0, quiet=0.1, credit=0)
+        self.assertIn("not settled", err)
 
     def test_forced_frame_must_be_seen_between_the_grabs(self):
         w = FakeWorld(forced_frame=False)
@@ -444,6 +449,12 @@ class Hold(Base):
         self.assertEqual(self.hold_at(None), [])           # missing
         self.assertEqual(self.hold_at("not a number"), [])  # unreadable
         self.assertEqual(self.hold_at(repr(990.0)), [])     # old
+
+    def test_crop_is_checked_against_the_real_screen(self):
+        d = load(self.env)
+        self.assertEqual(d.parse_ss(["a.png", "--crop", "100x100+1700+1000"], "1920x1200")[1], (100, 100, 1700, 1000))
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            d.parse_ss(["a.png", "--crop", "100x100+1700+1000"], "1400x900")
 
     def test_pixel_format_is_checked(self):
         self.d.check_pixel_format(24, 32, True)

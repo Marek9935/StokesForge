@@ -3,7 +3,7 @@ name: run-stokesforge
 description: Build, launch, drive and screenshot the real StokesForge desktop app on Linux — clicks, keys, PNG captures. Use for « lance l'app » (launch the app), « screenshot », « vérifie dans l'app » (check in the app), to look at a visual symptom, or to confirm a UI change works in the real app, not only in tests.
 ---
 
-StokesForge is an egui desktop app with no port and no API. Drive it with `driver.py` (headless mutter + rootful Xwayland + XTEST mouse/keyboard + ImageMagick capture). Paths are relative to the repo root; no `sudo`. Prerequisites: `Xwayland`, `mutter` and `dbus-run-session` (invisible screen), ImageMagick (`import`, `magick`), Python 3 with `python-xlib` >= 0.33 (it brings the DAMAGE extension the driver waits with; older: the driver stops with an error). Without `mutter` or with `SF_VISIBLE=1`, the driver falls back to visible mode: Xwayland opens a window on the current Wayland session, which then must be open.
+StokesForge is an egui desktop app with no port and no API. Drive it with `driver.py` (headless mutter + rootful Xwayland + XTEST mouse/keyboard + ImageMagick capture). Paths are relative to the repo root; no `sudo`. Prerequisites: `Xwayland`, `mutter` and `dbus-run-session` (invisible screen), ImageMagick (`magick`), Python 3 with `python-xlib` >= 0.33 (it brings the DAMAGE extension the driver waits with; older: the driver stops with an error). Without `mutter` or with `SF_VISIBLE=1`, the driver falls back to visible mode: Xwayland opens a window on the current Wayland session, which then must be open.
 
 ## Steps
 

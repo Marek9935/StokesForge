@@ -443,7 +443,7 @@ class Clock:
     def pump(self):
         """One frame forced by an Expose sent to the app window: the pointer, the hover and the
         focus stay as they are. The input injected before it is queued ahead of it."""
-        from Xlib import X, protocol
+        from Xlib import X, error, protocol
         try:
             if self.win is None:
                 self.win = find_app_window(self.d)
@@ -454,10 +454,8 @@ class Clock:
                                                       height=g.height, count=0),
                                 event_mask=X.ExposureMask)
             self.d.sync()
-        except AppGone:
-            raise
-        except Exception:
-            raise AppGone()
+        except (error.BadWindow, error.BadDrawable, error.ConnectionClosedError):
+            raise AppGone()  # any other X error is a real one and propagates
         return self.frames(1)
 
     def grab(self):
@@ -465,7 +463,10 @@ class Clock:
         return self.root.get_image(0, 0, self.geo.width, self.geo.height, X.ZPixmap, 0xFFFFFFFF).data
 
     def settle(self, min_frames=None):
-        """The settled picture; the frames drawn since the last input count as seen."""
+        """The settled picture; the frames drawn since the last input count as seen.
+        Sound only because the frame queue is drained before every injected input (execute,
+        key, type): crediting those frames and counting the forced one would otherwise accept
+        a stale picture. Any new way to inject input must drain first."""
         credit = self.count(0)
         return settle_loop(self.count, self.pump, self.grab, time.monotonic, SETTLE_CAP,
                            SETTLE_QUIET, SETTLE_GAP,
@@ -499,7 +500,7 @@ def plan_drag(x1, y1, x2, y2, mods=(), steps=30):
     mods = parse_mods(mods)
     ev = hover_events(x1, y1)
     ev += [("keydown", m) for m in mods]
-    ev += [("btndown", 1), ("sleep", 0.3)]
+    ev += [("btndown", 1), ("frame",)]
     for i in range(1, steps + 1):
         ev += [("move", x1 + (x2 - x1) * i // steps, y1 + (y2 - y1) * i // steps),
                ("sleep", 0.02)]
@@ -662,9 +663,9 @@ def raw_argv(geom, crop, maxw, path):
 
 
 def ss(argv):
-    path, crop, maxw = parse_ss(argv)
-    hold()
     clock = Clock(xconn())
+    path, crop, maxw = parse_ss(argv, "%dx%d" % (clock.geo.width, clock.geo.height))
+    hold()
     data = clock.settle(1)  # no input of its own: `hold` covered the app's delayed repaints
     subprocess.run(raw_argv((clock.geo.width, clock.geo.height), crop, maxw, path),
                    input=data, check=True)
