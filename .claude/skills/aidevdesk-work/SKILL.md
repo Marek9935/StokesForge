@@ -1,6 +1,6 @@
 ---
 name: aidevdesk-work
-description: "Work-item lifecycle in AIDevDesk-tracked projects (`.aidevdesk.toml`): claim, colour tag, `aidevdesk item set`, waiting for the user, finish, failing `aidevdesk` commands. Use at the start of every coding session there."
+description: "Work-item lifecycle in AIDevDesk-tracked projects (`.aidevdesk.toml`): claim, colour tag, `aidevdesk item set`, documents for the user: reports, diagrams, pages (`aidevdesk doc publish`), waiting for the user, finish, failing `aidevdesk` commands. Use at the start of every coding session there."
 ---
 
 # Working on an item with AIDevDesk
@@ -55,6 +55,32 @@ aidevdesk item set <item> --state code --what "rewriting the parser"
   not depend on them. Never wait by hand,
   with `--wait dependency` or otherwise, for a merge.
   A finished item holds a colour and its build folder: free them.
+
+## Documents for the user
+
+Anything you write for the user to read, keep or come back to — a report, an analysis, a comparison, a design or
+spec, a diagram, an explainer, a dashboard or interactive page, a progress map, the questions still open — is an
+item document on the hub, never a claude.ai artifact or a page elsewhere. It belongs to the item (the ticket) it is
+about; a piece of work spanning sub-items keeps its overview on the parent. Decisions still go in forms, things to
+try in trial entries.
+
+```sh
+aidevdesk doc publish <item> report.md [--name N] [--title "..."]   # Markdown; prints the document's address
+aidevdesk doc publish <item> explorer.html                         # a self-contained interactive page
+aidevdesk doc show <item> <name> > report.md                        # its current text, to edit it
+aidevdesk doc list [--item <item>]
+```
+
+- **Markdown** (headings, lists, task lists, tables, code, links; no HTML): the images it shows
+  (`![Map](map.svg)`, SVG or PNG) and the files it links to (`[measures](data.csv)`: CSV, JSON, PDF, logs, text) are
+  attached from beside the file. Images and files from the web are not shown.
+- **HTML** when it needs to be interactive (charts, sliders, filters): one file with everything inline (scripts,
+  styles, `data:` images). It runs in a sandbox that loads nothing and reaches nothing: no library from a CDN, no
+  call to the hub or the web.
+- Publishing the same name again makes a new version; the page keeps the earlier ones.
+- Publishing is silent: nobody is notified. In your message, give the address as a link,
+  `[Latency report #660](http://127.0.0.1:8440/p/<project>/doc/660/report)`, and say what is new in it.
+- A finished item's documents are read-only.
 
 ## Waiting for the user
 

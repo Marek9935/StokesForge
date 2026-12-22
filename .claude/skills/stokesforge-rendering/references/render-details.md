@@ -13,7 +13,7 @@ Each step depends on what the previous one learnt (`docs/rendering.md` § The or
 5. paint in pixels;
 6. the legend last, measured by the same path as the axes.
 
-Two decisions already arbitrated: the log scale transforms **values**, not the coordinate type (`docs/rendering.md` § The logarithmic scale transforms the data, not the type); clipping is done **in pixels**, after projection (`docs/rendering.md` § Clipping: in pixels, not in data).
+Two decisions already arbitrated: the log scale transforms **values**, not the coordinate type (`docs/rendering.md` § The logarithmic scale transforms the data, not the type); clipping is done **in pixels**, after projection (`docs/rendering.md` § Clipping: in pixels, not in data). Symbols outside the plot area are left out, whiskers cut at the edge (no cap at a cut end), bars entirely outside not painted (#690): filtered in `pipeline::paint_series` after `map`, never inside `paint` (the legend calls `paint::symbol_at`).
 
 ## Overlaid layers (#167, #168)
 

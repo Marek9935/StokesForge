@@ -29,6 +29,17 @@ struct Mute {
     measurer: TextMeasurer,
     /// Every path drawn, in order, when a test asks for them (#665).
     strokes: Option<Rc<RefCell<Vec<Stroke>>>>,
+    /// Every circle and rectangle drawn, when a test asks for them (#690).
+    shapes: Option<Rc<RefCell<Vec<Shape>>>>,
+}
+
+/// A circle or a rectangle as the backend received it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Shape {
+    /// Centre, red-green-blue, filled.
+    Circle((i32, i32), (u8, u8, u8), bool),
+    /// Two opposite corners, red-green-blue, filled.
+    Rect((i32, i32), (i32, i32), (u8, u8, u8), bool),
 }
 
 /// A path as the backend received it.
@@ -80,6 +91,36 @@ impl DrawingBackend for Mute {
                 color: (color.rgb.0, color.rgb.1, color.rgb.2, color.alpha),
                 width: style.stroke_width(),
             });
+        }
+        Ok(())
+    }
+
+    fn draw_circle<S: BackendStyle>(
+        &mut self,
+        center: BackendCoord,
+        _radius: u32,
+        style: &S,
+        fill: bool,
+    ) -> Result<(), DrawingErrorKind<Never>> {
+        if let Some(shapes) = &self.shapes {
+            let c = style.color().rgb;
+            shapes.borrow_mut().push(Shape::Circle(center, c, fill));
+        }
+        Ok(())
+    }
+
+    fn draw_rect<S: BackendStyle>(
+        &mut self,
+        upper_left: BackendCoord,
+        bottom_right: BackendCoord,
+        style: &S,
+        fill: bool,
+    ) -> Result<(), DrawingErrorKind<Never>> {
+        if let Some(shapes) = &self.shapes {
+            let c = style.color().rgb;
+            shapes
+                .borrow_mut()
+                .push(Shape::Rect(upper_left, bottom_right, c, fill));
         }
         Ok(())
     }
@@ -166,6 +207,7 @@ fn geometry_from_columns(
         size: (640, 480),
         measurer: TextMeasurer::default(),
         strokes: None,
+        shapes: None,
     };
     pipeline::draw(backend, &plot).expect("drawing")
 }
@@ -200,6 +242,7 @@ fn geometry_with_strokes(
         size: (640, 480),
         measurer: TextMeasurer::default(),
         strokes: Some(Rc::clone(&strokes)),
+        shapes: None,
     };
     let drawn = pipeline::draw(backend, &plot).expect("drawing");
     let all = strokes.borrow().clone();
@@ -2089,4 +2132,366 @@ fn the_far_side_of_a_reciprocal_pole_is_counted_whatever_the_range() {
         })
     });
     assert_eq!(negative.hidden_points, 3);
+}
+
+// ---------------------------------------------------------------------------
+// #690: what lies outside the plot area is left out, whatever the scale.
+// ---------------------------------------------------------------------------
+
+/// The default series color, as the backend receives it.
+const SERIES_RGB: (u8, u8, u8) = (0x4c, 0x78, 0xa8);
+
+/// What a drawing sent to the backend, for a one-panel figure.
+struct Painted {
+    drawn: DrawnPlot,
+    strokes: Vec<Stroke>,
+    shapes: Vec<Shape>,
+}
+
+impl Painted {
+    /// Centres of the filled series-colored circles.
+    fn circles(&self) -> Vec<(i32, i32)> {
+        self.shapes
+            .iter()
+            .filter_map(|s| match *s {
+                Shape::Circle(c, rgb, true) if rgb == SERIES_RGB => Some(c),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Filled series-colored rectangles.
+    fn rects(&self) -> Vec<((i32, i32), (i32, i32))> {
+        self.shapes
+            .iter()
+            .filter_map(|s| match *s {
+                Shape::Rect(a, b, rgb, true) if rgb == SERIES_RGB => Some((a, b)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The series-colored paths (line, whiskers, caps).
+    fn series_strokes(&self) -> Vec<&Stroke> {
+        self.strokes
+            .iter()
+            .filter(|s| (s.color.0, s.color.1, s.color.2) == SERIES_RGB)
+            .collect()
+    }
+
+    /// Top-left and bottom-right of the first panel's plot area.
+    fn area(&self) -> ((i32, i32), (i32, i32)) {
+        let p = &self.drawn.panels[0];
+        (
+            p.pixel_origin,
+            (
+                p.pixel_origin.0 + p.pixel_size.0 as i32,
+                p.pixel_origin.1 + p.pixel_size.1 as i32,
+            ),
+        )
+    }
+}
+
+/// Draws a spec on columns, recording the paths, circles and rectangles.
+fn painted(columns: &[(&str, Vec<f64>)], build: impl Fn(&[NodeId]) -> PlotSpec) -> Painted {
+    let mut project = Project::new("Geometry").expect("project");
+    let root = project.root();
+    let book = project.add_empty_workbook(root, None).expect("workbook");
+    let sheet = project.add_worksheet(book, None).expect("worksheet");
+    let ids: Vec<NodeId> = columns
+        .iter()
+        .map(|(name, values)| {
+            let column = Column::from_block(
+                ColumnType::Numeric,
+                ValueBlock::Float(values.clone()),
+                ColumnMeta::default(),
+            )
+            .expect("column");
+            project
+                .add_column(sheet, None, Some(name), column)
+                .expect("added")
+        })
+        .collect();
+    let spec = build(&ids);
+    let plot = resolve_spec(project.tree(), &spec);
+    let strokes = Rc::new(RefCell::new(Vec::new()));
+    let shapes = Rc::new(RefCell::new(Vec::new()));
+    let backend = Mute {
+        size: (640, 480),
+        measurer: TextMeasurer::default(),
+        strokes: Some(Rc::clone(&strokes)),
+        shapes: Some(Rc::clone(&shapes)),
+    };
+    let drawn = pipeline::draw(backend, &plot).expect("drawing");
+    let strokes = strokes.borrow().clone();
+    let shapes = shapes.borrow().clone();
+    Painted {
+        drawn,
+        strokes,
+        shapes,
+    }
+}
+
+/// A series without a legend entry (the thumbnail would add a circle).
+fn bare_series(x: NodeId, y: NodeId) -> SeriesSpec {
+    let mut series = SeriesSpec::new_xy(x, y);
+    series.show_in_legend = false;
+    series
+}
+
+fn fix_range(axis: &mut AxisSpec, from: f64, to: f64) {
+    axis.auto_range = false;
+    axis.range_min = Some(from);
+    axis.range_max = Some(to);
+}
+
+/// A scatter on a left axis of the given scale whose range ends below the
+/// data: no symbol is painted on or above the top edge, and exactly the
+/// points inside are painted. Witness: painting `mapped` unfiltered
+/// (`pipeline::paint_series`) piles the others up on the edge.
+#[test]
+fn symbols_beyond_the_range_are_left_out_on_every_scale() {
+    use stokesforge_plot::{AxisScale, PlotType};
+    // (scale, offset, ys, from, to, points inside)
+    let cases: [(AxisScale, f64, Vec<f64>, f64, f64, usize); 9] = [
+        (
+            AxisScale::Linear,
+            0.0,
+            vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0],
+            0.0,
+            5.5,
+            5,
+        ),
+        (
+            AxisScale::Probability,
+            0.0,
+            vec![0.1, 0.3, 0.5, 0.7, 0.9, 0.95],
+            0.05,
+            0.8,
+            4,
+        ),
+        (
+            AxisScale::Probit,
+            0.0,
+            vec![0.1, 0.3, 0.5, 0.7, 0.9, 0.95],
+            0.05,
+            0.8,
+            4,
+        ),
+        (
+            AxisScale::Logit,
+            0.0,
+            vec![0.1, 0.3, 0.5, 0.7, 0.9, 0.95],
+            0.05,
+            0.8,
+            4,
+        ),
+        (
+            AxisScale::Log,
+            0.0,
+            vec![1.0, 2.0, 4.0, 8.0, 16.0, 32.0],
+            0.5,
+            10.0,
+            4,
+        ),
+        (
+            AxisScale::Ln,
+            0.0,
+            vec![1.0, 2.0, 4.0, 8.0, 16.0, 32.0],
+            0.5,
+            10.0,
+            4,
+        ),
+        (
+            AxisScale::Log2,
+            0.0,
+            vec![1.0, 2.0, 4.0, 8.0, 16.0, 32.0],
+            0.5,
+            10.0,
+            4,
+        ),
+        (
+            AxisScale::Reciprocal,
+            0.0,
+            vec![1.0, 2.0, 4.0, 8.0, 16.0, 32.0],
+            0.5,
+            10.0,
+            4,
+        ),
+        (
+            AxisScale::OffsetReciprocal,
+            273.15,
+            vec![0.0, 10.0, 20.0, 30.0, 40.0, 50.0],
+            -10.0,
+            25.0,
+            3,
+        ),
+    ];
+    for (scale, offset, ys, from, to, inside) in cases {
+        let xs: Vec<f64> = (0..ys.len()).map(|i| i as f64).collect();
+        let out = painted(&[("X", xs), ("Y", ys)], |ids| {
+            let mut series = bare_series(ids[0], ids[1]);
+            series.plot_type = PlotType::Scatter;
+            one_panel(series, |panel| {
+                panel.left.scale = scale;
+                panel.left.scale_offset = offset;
+                fix_range(&mut panel.left, from, to);
+            })
+        });
+        let (top_left, bottom_right) = out.area();
+        let circles = out.circles();
+        assert_eq!(circles.len(), inside, "{scale:?}: {circles:?}");
+        for (x, y) in circles {
+            assert!(
+                y > top_left.1 && y <= bottom_right.1 && x >= top_left.0 && x <= bottom_right.0,
+                "{scale:?}: a symbol on or outside the plot area at ({x}, {y})"
+            );
+        }
+        let selectable = out.drawn.panels[0].series_geometry[0].points.len();
+        assert_eq!(selectable, inside, "{scale:?}: painted = selectable");
+    }
+}
+
+/// A series attached to the right axis is judged against the right range.
+/// Witness: same as above.
+#[test]
+fn a_right_axis_series_beyond_its_own_range_is_left_out() {
+    use stokesforge_plot::PlotType;
+    let out = painted(
+        &[
+            ("X", vec![0.0, 1.0, 2.0, 3.0]),
+            ("Y", vec![1.0, 2.0, 3.0, 4.0]),
+            ("Y2", vec![10.0, 20.0, 30.0, 40.0]),
+        ],
+        |ids| {
+            let mut panel = PanelSpec::at(0, 0);
+            let mut left = bare_series(ids[0], ids[1]);
+            left.plot_type = PlotType::Scatter;
+            let mut right = bare_series(ids[0], ids[2]);
+            right.plot_type = PlotType::Scatter;
+            right.axis = stokesforge_plot::SeriesAxis::Right;
+            panel.series.push(left);
+            panel.series.push(right);
+            fix_range(&mut panel.left, 0.0, 5.0);
+            fix_range(&mut panel.right, 0.0, 25.0);
+            PlotSpec::empty("Test").with_panels(panel)
+        },
+    );
+    // Left: 4 inside; right: only 10 and 20 are.
+    assert_eq!(out.circles().len(), 6, "{:?}", out.circles());
+    assert_eq!(out.drawn.panels[0].series_geometry[1].points.len(), 2);
+}
+
+/// A point exactly at the end of the range is drawn. Witness: a strict
+/// comparison in the pixel filter.
+#[test]
+fn a_symbol_exactly_at_the_range_end_is_drawn() {
+    use stokesforge_plot::PlotType;
+    let out = painted(
+        &[("X", vec![0.0, 1.0, 2.0]), ("Y", vec![1.0, 5.0, 9.0])],
+        |ids| {
+            let mut series = bare_series(ids[0], ids[1]);
+            series.plot_type = PlotType::Scatter;
+            one_panel(series, |panel| fix_range(&mut panel.left, 0.0, 5.0))
+        },
+    );
+    assert_eq!(out.circles().len(), 2, "{:?}", out.circles());
+}
+
+/// The line of a LineScatter still runs to the edge when the symbols
+/// beyond it are left out, and no point is counted as hidden (invariant 10).
+/// Witness: keeping only the in-range `drawn_points` in data space
+/// (`pipeline::paint_series`, before the line): the line then stops short of
+/// the edge.
+#[test]
+fn a_line_scatter_keeps_its_line_to_the_edge_without_the_outside_symbols() {
+    use stokesforge_plot::PlotType;
+    let out = painted(
+        &[
+            ("X", vec![0.0, 1.0, 2.0, 3.0]),
+            ("Y", vec![1.0, 3.0, 8.0, 9.0]),
+        ],
+        |ids| {
+            let mut series = bare_series(ids[0], ids[1]);
+            series.plot_type = PlotType::LineScatter;
+            one_panel(series, |panel| fix_range(&mut panel.left, 0.0, 5.0))
+        },
+    );
+    assert_eq!(out.circles().len(), 2);
+    assert_eq!(out.drawn.hidden_points, 0);
+    let (top_left, _) = out.area();
+    let path = &out.drawn.panels[0].series_geometry[0].paths;
+    let top = path
+        .iter()
+        .flatten()
+        .map(|p| p.1)
+        .fold(f64::INFINITY, f64::min);
+    assert!(
+        (top - top_left.1 as f64).abs() < 0.6,
+        "the line stops at {top}, the edge is {}",
+        top_left.1
+    );
+}
+
+/// A whisker crossing the edge is cut there, with no cap at the cut end;
+/// one entirely outside is not drawn. Witness: `paint::whiskers` fed the
+/// unclipped segments.
+#[test]
+fn whiskers_are_cut_at_the_edge_without_a_cap_there() {
+    use stokesforge_plot::PlotType;
+    let columns = [("X", vec![1.0]), ("Y", vec![12.0]), ("E", vec![4.0])];
+    let build = |ids: &[NodeId]| {
+        let mut series = bare_series(ids[0], ids[1]);
+        series.y_error = Some(ids[2]);
+        series.plot_type = PlotType::ErrorBar;
+        one_panel(series, |panel| {
+            fix_range(&mut panel.left, 0.0, 10.0);
+            fix_range(&mut panel.bottom, 0.0, 2.0);
+        })
+    };
+    // 8..16 crosses the top edge (10).
+    let out = painted(&columns, build);
+    let (top_left, _) = out.area();
+    let strokes = out.series_strokes();
+    assert!(!strokes.is_empty());
+    for stroke in &strokes {
+        for &(_, y) in &stroke.points {
+            assert!(y >= top_left.1, "a vertex above the plot area: {stroke:?}");
+        }
+    }
+    let caps: Vec<_> = strokes
+        .iter()
+        .filter(|s| s.points.len() == 2 && s.points[0].1 == s.points[1].1)
+        .collect();
+    assert_eq!(caps.len(), 1, "only the end at 8 keeps its cap: {caps:?}");
+    assert!(caps[0].points[0].1 > top_left.1);
+    assert!(out.circles().is_empty(), "the centre is outside");
+    // The pickable whisker is the same clipped segment.
+    assert_eq!(out.drawn.panels[0].series_geometry[0].whiskers.len(), 1);
+
+    // 14..16 is entirely outside.
+    let columns = [("X", vec![1.0]), ("Y", vec![15.0]), ("E", vec![1.0])];
+    let out = painted(&columns, build);
+    assert!(out.series_strokes().is_empty(), "{:?}", out.strokes);
+    assert!(out.drawn.panels[0].series_geometry[0].whiskers.is_empty());
+}
+
+/// A bar entirely beyond the range is not painted. Witness: dropping the
+/// outside test on the bar rectangles.
+#[test]
+fn a_bar_entirely_beyond_the_range_is_not_painted() {
+    use stokesforge_plot::PlotType;
+    let out = painted(
+        &[("X", vec![1.0, 2.0, 3.0]), ("Y", vec![5.0, 5.0, 5.0])],
+        |ids| {
+            let mut series = bare_series(ids[0], ids[1]);
+            series.plot_type = PlotType::Bar;
+            one_panel(series, |panel| {
+                fix_range(&mut panel.bottom, 0.0, 1.4);
+                fix_range(&mut panel.left, 0.0, 10.0);
+            })
+        },
+    );
+    // Bar 1 (0.5..1.5) shows; bars 2 and 3 lie beyond 1.4.
+    assert_eq!(out.rects().len(), 1, "{:?}", out.rects());
 }
