@@ -61,7 +61,7 @@ fi
 # Documentation-only change against a fully tested ancestor (#619)?
 is_doc_path() {
     case "$1" in
-        docs/*.md | .claude/*.md | .claude/*/*.md | .claude/*/*/*.md | .claude/*/*/*/*.md | .codex/*.md | manual/src/*.md | manual/src/*/*.md | manual/src/*/*/*.md) return 0 ;;
+        docs/*.md | .claude/*.md | .claude/*/*.md | .claude/*/*/*.md | .claude/*/*/*/*.md | .claude/skills/*/.aidevdesk-stamp | .codex/*.md | manual/src/*.md | manual/src/*/*.md | manual/src/*/*/*.md) return 0 ;;
         */*) return 1 ;;
         *.md) return 0 ;;
         *) return 1 ;;
