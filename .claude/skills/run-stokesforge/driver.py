@@ -23,7 +23,7 @@ Subcommands (each call is independent; state lives in $SF_RUN_DIR):
   stop [app]            kills the app, Xwayland and the compositor (process groups);
                         `stop app` kills only the app
 """
-import os, re, subprocess, sys, time, signal, pathlib, shutil, fcntl
+import json, os, re, subprocess, sys, time, signal, pathlib, shutil, fcntl
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 # One run folder per checkout (worktree): two sessions never share a display.
@@ -90,7 +90,31 @@ def choose_mode(env=None, which=shutil.which):
 
 DISPLAY = current_display()
 APP = pathlib.Path(os.environ.get("SF_APP", ROOT / "target/debug/stokesforge-app"))
-GEOM = os.environ.get("SF_GEOMETRY", "1400x900")
+
+
+def choose_geom(env, mode):
+    """(geometry, seeded): the screen size and whether the driver picked it. An explicit
+    SF_GEOMETRY wins; the invisible screen is large (1920x1200), the visible one stays 1400x900."""
+    if env.get("SF_GEOMETRY"):
+        return env["SF_GEOMETRY"], False
+    return ("1920x1200", True) if mode == "invisible" else ("1400x900", False)
+
+
+GEOM, SEED_WINDOW = choose_geom(os.environ, choose_mode())
+
+
+def seed_main_window(path, w, h):
+    """Gives a fresh run folder a main window of w x h, unless its preferences already have a
+    `main_window` key or cannot be read as JSON (then the file stays as it is)."""
+    path = pathlib.Path(path)
+    try:
+        prefs = json.loads(path.read_text()) if path.exists() else {}
+    except Exception:
+        return
+    if not isinstance(prefs, dict) or "main_window" in prefs:
+        return
+    prefs["main_window"] = {"width": w, "height": h, "maximized": False}
+    path.write_text(json.dumps(prefs, indent=2))
 
 
 def wayland_name(display):
@@ -205,6 +229,9 @@ def start(args):
         stop(["app"])
     # The app writes its preferences under $RUN/config, never the user's own (#332).
     (RUN / "config").mkdir(exist_ok=True)
+    if SEED_WINDOW:  # the screen minus 20 px each way
+        sw, sh = parse_geom(GEOM)
+        seed_main_window(RUN / "config" / "preferences.json", sw - 20, sh - 20)
     spawn("app", [str(APP), *args], app_env(os.environ, DISPLAY, RUN / "config"))
     time.sleep(10)  # the first wgpu/llvmpipe render is slow
     print("app:", "alive" if alive("app") else "DEAD (see app.log)")
@@ -267,7 +294,7 @@ def parse_mods(names):
 # X: DAMAGE on the root reports every frame the app draws, an Expose sent to the app
 # window forces one more repaint without touching the pointer.
 SETTLE_MIN_FRAMES = int(os.environ.get("SF_SETTLE_FRAMES", "3"))  # frames drawn after the input
-SETTLE_QUIET = float(os.environ.get("SF_SETTLE_QUIET", "0.3"))    # the app draws nothing for this long (< 0.5 s: cursor blink)
+SETTLE_QUIET = float(os.environ.get("SF_SETTLE_QUIET", "0.15"))    # the app draws nothing for this long (< 0.5 s: cursor blink)
 SETTLE_CAP = float(os.environ.get("SF_SETTLE_CAP", "10"))         # give up after this long (slow debug app under load)
 SETTLE_GAP = float(os.environ.get("SF_SETTLE_GAP", "0.06"))       # idle time between the two grabs
 HOLD = float(os.environ.get("SF_SETTLE_HOLD", "0.6"))             # `ss` never grabs sooner after the last input
@@ -289,6 +316,7 @@ def settle_loop(count, pump, grab, now, cap, quiet, gap, min_frames, credit=0):
     end = now() + cap
     count(0)  # frames queued before the call may predate the input: not counted
     seen = credit
+    attempt = 0
     try:
         while seen < min_frames and now() < end:
             got = count(0.15)
@@ -299,6 +327,10 @@ def settle_loop(count, pump, grab, now, cap, quiet, gap, min_frames, credit=0):
             return _unsettled(grab, cap)
         while True:
             still = False
+            # A slow grab makes A..B as long as the gap between two cursor blinks, and each retry
+            # would start at the same phase: shift the start of every retry a little.
+            count(0.05 * (attempt % 8))
+            attempt += 1
             while count(quiet):
                 if now() >= end:
                     still = True

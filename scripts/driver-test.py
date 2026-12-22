@@ -5,7 +5,7 @@ Run: python3 scripts/driver-test.py
 Fake compositors and apps are plain `sleep` processes; the X and reservation folders
 are redirected to a temporary folder through the SF_X_*/SF_RESERVE_DIR seams.
 """
-import contextlib, importlib.util, io, os, pathlib, signal, subprocess, sys, tempfile, threading, time, unittest, warnings
+import contextlib, importlib.util, io, json, os, pathlib, signal, subprocess, sys, tempfile, threading, time, unittest, warnings
 warnings.simplefilter("ignore", ResourceWarning)
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -298,7 +298,8 @@ class FakeWorld:
     loop waits (count, pump); `frames` are the times the app draws, `changes` the times the
     picture changes. A call counter raises if a broken loop never ends."""
 
-    def __init__(self, frames=(), changes=(), queued=(), forced_frame=True, limit=20000):
+    def __init__(self, frames=(), changes=(), queued=(), forced_frame=True, limit=20000, grab_cost=0.0):
+        self.grab_cost = grab_cost
         self.t, self.last = 0.0, -1e9
         self.frames = sorted(list(frames) + list(queued))
         self.changes = sorted(changes)
@@ -334,7 +335,9 @@ class FakeWorld:
 
     def grab(self):
         self.tick()
-        return b"pic%d" % sum(1 for c in self.changes if c <= self.t + 1e-9)
+        pic = b"pic%d" % sum(1 for c in self.changes if c <= self.t + 1e-9)
+        self.t += self.grab_cost  # the picture is taken at the start, the transfer takes time
+        return pic
 
     def run(self, d, cap=10.0, quiet=0.3, gap=0.06, min_frames=3, credit=0):
         err = io.StringIO()
@@ -387,6 +390,13 @@ class Settle(Base):
         self.assertEqual(err, "")
         self.assertLess(w.t, 10.0)
 
+    def test_blinking_with_slow_grabs_does_not_lock_on_one_phase(self):
+        blinks = [0.5 * i for i in range(1, 400)]
+        w = FakeWorld(frames=blinks, changes=blinks, grab_cost=0.15)
+        pic, err = w.run(self.d, quiet=0.25)
+        self.assertEqual(err, "")
+        self.assertLess(w.t, 9.0)
+
     def test_endless_change_returns_at_the_cap_with_a_warning_and_the_last_picture(self):
         ticks = [0.05 * i for i in range(1, 1000)]
         w = FakeWorld(frames=ticks, changes=ticks)
@@ -410,7 +420,7 @@ class Settle(Base):
         self.assertEqual((d.SETTLE_MIN_FRAMES, d.SETTLE_QUIET, d.SETTLE_CAP, d.SETTLE_GAP, d.HOLD),
                          (5, 0.2, 7.0, 0.1, 1.5))
         d = load(self.env)
-        self.assertEqual((d.SETTLE_MIN_FRAMES, d.SETTLE_QUIET, d.SETTLE_CAP, d.HOLD), (3, 0.3, 10.0, 0.6))
+        self.assertEqual((d.SETTLE_MIN_FRAMES, d.SETTLE_QUIET, d.SETTLE_CAP, d.HOLD), (3, 0.15, 10.0, 0.6))
 
 
 class Hold(Base):
@@ -442,6 +452,29 @@ class Hold(Base):
             with self.assertRaises(SystemExit) as cm:
                 self.d.check_pixel_format(*args)
             self.assertIn("little-endian", str(cm.exception))
+
+
+class Geometry(Base):
+    def test_geometry_choice(self):
+        d = load(self.env)
+        self.assertEqual(d.choose_geom({}, "invisible"), ("1920x1200", True))
+        self.assertEqual(d.choose_geom({}, "visible"), ("1400x900", False))
+        self.assertEqual(d.choose_geom({"SF_GEOMETRY": "800x600"}, "invisible"), ("800x600", False))
+        self.assertEqual(d.choose_geom({"SF_GEOMETRY": "800x600"}, "visible"), ("800x600", False))
+
+    def test_seed_main_window(self):
+        d = load(self.env)
+        f = self.tmp / "p.json"
+        want = {"width": 1900, "height": 1180, "maximized": False}
+        d.seed_main_window(f, 1900, 1180)                      # missing: created
+        self.assertEqual(json.loads(f.read_text()), {"main_window": want})
+        f.write_text('{"language": "fr"}')                      # other keys kept
+        d.seed_main_window(f, 1900, 1180)
+        self.assertEqual(json.loads(f.read_text()), {"language": "fr", "main_window": want})
+        for text in ('{"main_window": {"width": 5}}', "{not json", "[1]"):  # left as is
+            f.write_text(text)
+            d.seed_main_window(f, 1900, 1180)
+            self.assertEqual(f.read_text(), text)
 
 
 class Capture(Base):
