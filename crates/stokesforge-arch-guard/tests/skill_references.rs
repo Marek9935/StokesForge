@@ -76,7 +76,7 @@ fn references(line: &str) -> Result<Vec<(String, String)>, String> {
         }
         let title = after[..end]
             .trim()
-            .trim_end_matches(|c: char| c == '.' || c == ',' || c == ';' || c == ' ')
+            .trim_end_matches(['.', ',', ';', ' '])
             .trim();
         found.push((path.to_string(), title.to_string()));
         rest = &after[end..];
