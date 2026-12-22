@@ -25,7 +25,7 @@ A feature almost always spans several layers. This skill keeps each piece in the
 
 **Agent pipeline (#678).** Roles, loops, resuming, escalation, saturation (400k), the prompt templates and the "Bans" block: [references/agent-prompts.md](references/agent-prompts.md). Start every agent from them.
 
-**Stacked work packages.** Stack only when B really needs A's unmerged code. Then do not wait for A's trial: `git reset --hard <A head>` in B's fresh worktree (no own commit yet), then `perimetre` and Sonnet. Its merge then queues behind A: `.claude/skills/aidevdesk-work/SKILL.md` § While working.
+**Stacked work packages.** Stack only when B really needs A's unmerged code: start B with `aidevdesk git start <B> --title "…" --on <A>` (a branch already stacked by hand: `aidevdesk item base <B> <A>`), and bring A's new commits, or `main` once A merged, with `aidevdesk git sync <B>`. Never `git reset --hard` onto another item's head, never merge its branch by hand. Do not wait for A's trial: `perimetre` and Sonnet start at once; B runs `merge prepare` as soon as its entries are OK and merges after A by itself (`.claude/skills/aidevdesk-work/SKILL.md` § While working).
 
 A work note (`docs/*-work-package.md`, `docs/work-packages/`) proves nothing: the code is the truth.
 
