@@ -430,6 +430,42 @@ fn the_two_backends_agree_on_scaled_tick_labels() {
     assert_ne!(texts(1.0), texts(1000.0));
 }
 
+/// #676: the factor and the suffix are the same text on screen and in the
+/// export, and a mirror with numbers shows its source's. Witness: the suffix
+/// not given to the formats of the pipeline (no "%" text).
+#[test]
+fn the_two_backends_agree_on_the_suffix_and_a_mirror_follows_its_source() {
+    let fixture = minimal();
+    let mut spec = fixture.spec.clone();
+    let panel = spec.panels.get_mut(0).expect("panel");
+    for axis in [&mut panel.bottom, &mut panel.left] {
+        axis.tick_label_factor = 100.0;
+        axis.tick_label_suffix = "%".to_owned();
+    }
+    panel.top.mirror = true;
+    panel.top.tick_labels = true;
+    let (primitives, _) = agree(fixture.project.tree(), &spec, SIZE, "suffix and mirror");
+    let percents: Vec<String> = primitives
+        .into_iter()
+        .filter_map(|p| match p {
+            Primitive::Text(t) if t.ends_with('%') => Some(t),
+            _ => None,
+        })
+        .collect();
+    assert!(percents.len() >= 6, "{percents:?}");
+    // The bottom axis (the wide numbers here) and its top mirror write the
+    // same ones.
+    let wide: Vec<&String> = percents.iter().filter(|t| t.len() >= 6).collect();
+    assert!(wide.len() >= 6, "{percents:?}");
+    for text in &wide {
+        assert_eq!(
+            percents.iter().filter(|t| t == text).count(),
+            2,
+            "{text} in {percents:?}"
+        );
+    }
+}
+
 #[test]
 fn the_agreement_holds_at_several_figure_sizes() {
     // A single size could come out right by chance — two margins that cancel

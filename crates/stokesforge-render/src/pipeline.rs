@@ -1060,14 +1060,18 @@ fn edge_reserves<DB: DrawingBackend>(
             scale::AxisDirection::Horizontal,
             comma,
             axis.tick_label_multiplier(),
+            &axis.tick_label_suffix,
             &width_of,
         );
         let format =
             scale::TickFormat::scaled(axis.transform(), range, count, axis.tick_label_multiplier())
                 .with_decimal_comma(comma)
+                .with_suffix(&axis.tick_label_suffix)
                 .with_label_every(axis.label_every, range, count)
                 .with_collisions(length, &width_of);
-        for tick in scale::key_points(axis.transform(), range, count) {
+        for tick in
+            scale::key_points_scaled(axis.transform(), range, count, axis.tick_label_multiplier())
+        {
             let text = format.format(tick);
             if text.is_empty() {
                 continue;
@@ -3459,6 +3463,7 @@ fn draw_panel<DB: DrawingBackend>(
                     range: (f64, f64),
                     horizontal: bool,
                     multiplier: f64,
+                    suffix: &str,
                     style: &TextStyle<'static>|
      -> usize {
         if horizontal {
@@ -3473,6 +3478,7 @@ fn draw_panel<DB: DrawingBackend>(
                 scale::AxisDirection::Horizontal,
                 decimal_comma,
                 multiplier,
+                suffix,
                 &width,
             )
         } else {
@@ -3487,6 +3493,7 @@ fn draw_panel<DB: DrawingBackend>(
                 scale::AxisDirection::Vertical,
                 decimal_comma,
                 multiplier,
+                suffix,
                 &height,
             )
         }
@@ -3498,6 +3505,7 @@ fn draw_panel<DB: DrawingBackend>(
             x_range,
             true,
             spec.bottom.tick_label_multiplier(),
+            &spec.bottom.tick_label_suffix,
             &style_of(&spec.bottom),
         ),
     };
@@ -3508,6 +3516,7 @@ fn draw_panel<DB: DrawingBackend>(
             y_range,
             false,
             spec.left.tick_label_multiplier(),
+            &spec.left.tick_label_suffix,
             &style_of(&spec.left),
         ),
     };
@@ -3517,17 +3526,30 @@ fn draw_panel<DB: DrawingBackend>(
             range,
             false,
             spec.right.tick_label_multiplier(),
+            &spec.right.tick_label_suffix,
             &style_of(&spec.right),
         )
     });
+    // What the labels of each axis are multiplied by (#676): the ticks, the
+    // minor ticks and the grid fall on round displayed numbers. A mirror shows
+    // its source's numbers; a right axis without data of its own repeats the
+    // left one.
+    let x_mult = spec.bottom.tick_label_multiplier();
+    let y_mult = spec.left.tick_label_multiplier();
+    let y2_mult = if y2_range.is_some() {
+        spec.right.tick_label_multiplier()
+    } else {
+        y_mult
+    };
     let chart = builder.build_cartesian_2d(
-        scale::TickedRange::new(
+        scale::TickedRange::new_scaled(
             x_scale,
             x_range,
             x_count,
             spec.bottom.minor_ticks || spec.top.minor_ticks,
+            x_mult,
         ),
-        scale::TickedRange::new(y_scale, y_range, y_count, spec.left.minor_ticks),
+        scale::TickedRange::new_scaled(y_scale, y_range, y_count, spec.left.minor_ticks, y_mult),
     )?;
 
     // The secondary axis is **always** attached, even unused: it takes from
@@ -3542,13 +3564,14 @@ fn draw_panel<DB: DrawingBackend>(
         y_scale
     };
     let mut chart = chart.set_secondary_coord(
-        scale::TickedRange::new(
+        scale::TickedRange::new_scaled(
             x_scale,
             x_range,
             x_count,
             spec.bottom.minor_ticks || spec.top.minor_ticks,
+            x_mult,
         ),
-        scale::TickedRange::new(
+        scale::TickedRange::new_scaled(
             secondary_scale,
             secondary,
             if y2_range.is_some() {
@@ -3557,6 +3580,7 @@ fn draw_panel<DB: DrawingBackend>(
                 y_count
             },
             spec.right.minor_ticks,
+            y2_mult,
         ),
     );
     // The tick areas of this layer alone: an axis has an area only where it
@@ -3606,20 +3630,21 @@ fn draw_panel<DB: DrawingBackend>(
         let plotting = chart.plotting_area();
         (plotting.get_base_pixel(), plotting.dim_in_pixel())
     };
-    let ticks_of = |scale: AxisTransform, range: (f64, f64), count: usize| -> Vec<f64> {
-        scale::key_points(scale, range, count)
-    };
-    let x_ticks_px: Vec<i32> = ticks_of(x_scale, x_range, x_count)
+    let ticks_of =
+        |scale: AxisTransform, range: (f64, f64), count: usize, multiplier: f64| -> Vec<f64> {
+            scale::key_points_scaled(scale, range, count, multiplier)
+        };
+    let x_ticks_px: Vec<i32> = ticks_of(x_scale, x_range, x_count, x_mult)
         .into_iter()
         .map(|v| chart.plotting_area().map_coordinate(&(v, y_range.0)).0)
         .collect();
-    let y_ticks_px: Vec<i32> = ticks_of(y_scale, y_range, y_count)
+    let y_ticks_px: Vec<i32> = ticks_of(y_scale, y_range, y_count, y_mult)
         .into_iter()
         .map(|v| chart.plotting_area().map_coordinate(&(x_range.0, v)).1)
         .collect();
     // The top and right axes are projected by the secondary frame, whose
     // rounding sometimes differs by a pixel from that of the main frame.
-    let x2_ticks_px: Vec<i32> = ticks_of(x_scale, x_range, x_count)
+    let x2_ticks_px: Vec<i32> = ticks_of(x_scale, x_range, x_count, x_mult)
         .into_iter()
         .map(|v| {
             chart
@@ -3628,35 +3653,44 @@ fn draw_panel<DB: DrawingBackend>(
                 .0
         })
         .collect();
-    let y2_ticks_px: Vec<i32> = ticks_of(secondary_scale, y2_range.unwrap_or(y_range), y2_count)
-        .into_iter()
-        .map(|v| {
-            chart
-                .secondary_plotting_area()
-                .map_coordinate(&(x_range.0, v))
-                .1
-        })
-        .collect();
+    let y2_ticks_px: Vec<i32> = ticks_of(
+        secondary_scale,
+        y2_range.unwrap_or(y_range),
+        y2_count,
+        y2_mult,
+    )
+    .into_iter()
+    .map(|v| {
+        chart
+            .secondary_plotting_area()
+            .map_coordinate(&(x_range.0, v))
+            .1
+    })
+    .collect();
 
     // The minor ticks (#344): positions computed as values, then projected
     // like the major ticks (never interpolated between the pixels of those:
     // rounding, inverted axis, log scale).
-    let minor_of = |axis: &AxisSpec, scale: AxisTransform, range: (f64, f64), count: usize| {
+    let minor_of = |axis: &AxisSpec,
+                    scale: AxisTransform,
+                    range: (f64, f64),
+                    count: usize,
+                    multiplier: f64| {
         if axis.minor_ticks {
-            scale::minor_key_points(scale, range, axis.minor_tick_count, count)
+            scale::minor_key_points_scaled(scale, range, axis.minor_tick_count, count, multiplier)
         } else {
             Vec::new()
         }
     };
-    let x_minor_px: Vec<i32> = minor_of(&spec.bottom, x_scale, x_range, x_count)
+    let x_minor_px: Vec<i32> = minor_of(&spec.bottom, x_scale, x_range, x_count, x_mult)
         .into_iter()
         .map(|v| chart.plotting_area().map_coordinate(&(v, y_range.0)).0)
         .collect();
-    let y_minor_px: Vec<i32> = minor_of(&spec.left, y_scale, y_range, y_count)
+    let y_minor_px: Vec<i32> = minor_of(&spec.left, y_scale, y_range, y_count, y_mult)
         .into_iter()
         .map(|v| chart.plotting_area().map_coordinate(&(x_range.0, v)).1)
         .collect();
-    let x2_minor_px: Vec<i32> = minor_of(&spec.top, x_scale, x_range, x_count)
+    let x2_minor_px: Vec<i32> = minor_of(&spec.top, x_scale, x_range, x_count, x_mult)
         .into_iter()
         .map(|v| {
             chart
@@ -3674,6 +3708,7 @@ fn draw_panel<DB: DrawingBackend>(
         },
         y2_range.unwrap_or(y_range),
         y2_count,
+        y2_mult,
     )
     .into_iter()
     .map(|v| {
@@ -3726,19 +3761,16 @@ fn draw_panel<DB: DrawingBackend>(
         }
     };
     let tick_x = collide(
-        scale::TickFormat::scaled(
-            x_scale,
-            x_range,
-            x_count,
-            spec.bottom.tick_label_multiplier(),
-        )
-        .with_decimal_comma(decimal_comma),
+        scale::TickFormat::scaled(x_scale, x_range, x_count, x_mult)
+            .with_decimal_comma(decimal_comma)
+            .with_suffix(&spec.bottom.tick_label_suffix),
         true,
         &style_of(&spec.bottom),
     );
     let tick_y = collide(
-        scale::TickFormat::scaled(y_scale, y_range, y_count, spec.left.tick_label_multiplier())
-            .with_decimal_comma(decimal_comma),
+        scale::TickFormat::scaled(y_scale, y_range, y_count, y_mult)
+            .with_decimal_comma(decimal_comma)
+            .with_suffix(&spec.left.tick_label_suffix),
         false,
         &style_of(&spec.left),
     );
@@ -3880,7 +3912,8 @@ fn draw_panel<DB: DrawingBackend>(
                 y2_count,
                 spec.right.tick_label_multiplier(),
             )
-            .with_decimal_comma(decimal_comma),
+            .with_decimal_comma(decimal_comma)
+            .with_suffix(&spec.right.tick_label_suffix),
             false,
             &style_of(&spec.right),
         )
@@ -4071,12 +4104,12 @@ fn draw_panel<DB: DrawingBackend>(
                     .top_x_label_area_size(top_area);
                 let mut axis = b
                     .build_cartesian_2d(
-                        scale::TickedRange::new(x_scale, x_range, x_count, false),
-                        scale::TickedRange::new(y_scale, y_range, y_count, false),
+                        scale::TickedRange::new_scaled(x_scale, x_range, x_count, false, x_mult),
+                        scale::TickedRange::new_scaled(y_scale, y_range, y_count, false, y_mult),
                     )?
                     .set_secondary_coord(
-                        scale::TickedRange::new(x_scale, x_range, x_count, false),
-                        scale::TickedRange::new(y_scale, y_range, y_count, false),
+                        scale::TickedRange::new_scaled(x_scale, x_range, x_count, false, x_mult),
+                        scale::TickedRange::new_scaled(y_scale, y_range, y_count, false, y_mult),
                     );
                 let mut mesh = axis.configure_secondary_axes();
                 mesh.label_style(colors_x.tick_style.clone())
@@ -4103,12 +4136,12 @@ fn draw_panel<DB: DrawingBackend>(
                     .right_y_label_area_size(right_area);
                 let mut axis = b
                     .build_cartesian_2d(
-                        scale::TickedRange::new(x_scale, x_range, x_count, false),
-                        scale::TickedRange::new(y_scale, y_range, y_count, false),
+                        scale::TickedRange::new_scaled(x_scale, x_range, x_count, false, x_mult),
+                        scale::TickedRange::new_scaled(y_scale, y_range, y_count, false, y_mult),
                     )?
                     .set_secondary_coord(
-                        scale::TickedRange::new(x_scale, x_range, x_count, false),
-                        scale::TickedRange::new(y_scale, y_range, y_count, false),
+                        scale::TickedRange::new_scaled(x_scale, x_range, x_count, false, x_mult),
+                        scale::TickedRange::new_scaled(y_scale, y_range, y_count, false, y_mult),
                     );
                 let mut mesh = axis.configure_secondary_axes();
                 mesh.label_style(colors_y.tick_style.clone())

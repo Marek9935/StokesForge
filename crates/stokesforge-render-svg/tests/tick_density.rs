@@ -64,7 +64,9 @@ fn bottom_labels(svg: &str) -> Vec<(f64, String)> {
             continue;
         };
         let text = lines.next().unwrap_or_default();
-        if y > f64::from(bottom) && text.parse::<f64>().is_ok() {
+        // A suffix (#676) follows the number.
+        let number_part = text.trim_end_matches(|c: char| !c.is_ascii_digit());
+        if y > f64::from(bottom) && number_part.parse::<f64>().is_ok() {
             out.push((x, text.to_owned()));
         }
     }
@@ -304,5 +306,52 @@ fn a_large_factor_thins_the_labels_so_they_do_not_touch() {
         p.bottom.tick_label_factor = 1000.0;
     }));
     assert!(labels.len() >= 2, "{labels:?}");
+    assert_no_overlap(&labels);
+}
+
+/// #676 (F3): with a factor the ticks fall on round displayed numbers, and the
+/// tick marks and the minor ticks stay on the labels. Witness: the majors taken
+/// in data (0.508, 1.016...: the labels would not be multiples of 0.5).
+#[test]
+fn a_factor_puts_the_ticks_on_round_displayed_numbers() {
+    let svg = export(&[0.0, 1.0], (392.0, 284.0), |p| {
+        p.bottom.tick_label_factor = 2.54;
+        p.bottom.tick_direction = TickDirection::Both;
+        p.bottom.minor_ticks = true;
+    });
+    let labels = bottom_labels(&svg);
+    assert!(labels.len() >= 3, "{labels:?}");
+    for (_, text) in &labels {
+        let value: f64 = text.parse().unwrap();
+        assert!((value * 2.0 - (value * 2.0).round()).abs() < 1e-9, "{text}");
+    }
+    let (majors, minors) = bottom_marks(&svg);
+    assert_eq!(majors.len(), labels.len(), "{majors:?} {labels:?}");
+    for ((x, _), mark) in labels.iter().zip(&majors) {
+        assert!((x - mark).abs() <= 1.5, "label at {x}, tick mark at {mark}");
+    }
+    assert!(!minors.is_empty());
+    // Every minor tick is a round displayed number too: it sits on a whole
+    // number of minor steps (a fifth of the major step, a quarter at 0.2) from
+    // the first major, to the pixel.
+    let major_step = (majors[majors.len() - 1] - majors[0]) / (majors.len() - 1) as f64;
+    for minor in &minors {
+        let on_grid = |divisions: f64| {
+            let k = (minor - majors[0]) / (major_step / divisions);
+            (k - k.round()).abs() * major_step / divisions < 2.0
+        };
+        assert!(on_grid(5.0) || on_grid(4.0), "{minor} {majors:?}");
+    }
+}
+
+/// #676 (F4): a suffix follows every written number in the export.
+#[test]
+fn the_export_writes_the_suffix_after_every_number() {
+    let labels = bottom_labels(&export(&[0.0, 1.0], (392.0, 284.0), |p| {
+        p.bottom.tick_label_factor = 100.0;
+        p.bottom.tick_label_suffix = "%".to_owned();
+    }));
+    assert!(labels.len() >= 3, "{labels:?}");
+    assert!(labels.iter().all(|l| l.1.ends_with('%')), "{labels:?}");
     assert_no_overlap(&labels);
 }

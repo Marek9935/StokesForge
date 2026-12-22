@@ -14,6 +14,11 @@ fn export(low: f64, high: f64) -> ((u32, u32), String) {
 
 /// [`export`] with the bottom labels times `factor` (#676).
 fn export_with(low: f64, high: f64, factor: f64) -> ((u32, u32), String) {
+    export_suffixed(low, high, factor, "")
+}
+
+/// [`export_with`] and a suffix after every bottom label (#676).
+fn export_suffixed(low: f64, high: f64, factor: f64, suffix: &str) -> ((u32, u32), String) {
     let mut sample = sample::minimal().expect("minimal graph");
     sample.spec.title.clear();
     sample.spec.frame_widths = vec![600.0];
@@ -23,6 +28,7 @@ fn export_with(low: f64, high: f64, factor: f64) -> ((u32, u32), String) {
     axis.range_min = Some(low);
     axis.range_max = Some(high);
     axis.tick_label_factor = factor;
+    axis.tick_label_suffix = suffix.to_owned();
     let plot = resolve_spec(sample.project.tree(), &sample.spec);
     let (measurer, choice) = (TextMeasurer::default(), FontChoice::default());
     let size = figure_size(&sample.spec, &measurer, &choice);
@@ -82,4 +88,19 @@ fn the_edge_reserve_follows_the_scaled_numbers() {
     assert!(scaled.0 > plain.0, "{scaled:?} vs {plain:?}");
     let x = text_x(&svg, "100000");
     assert!(x + 20.0 < f64::from(scaled.0), "x {x}, width {}", scaled.0);
+}
+
+/// #676: the suffix widens the last number, so the reserve grows with it.
+/// Witness: the suffix left out of the reserve (`TickFormat::with_suffix`).
+#[test]
+fn the_edge_reserve_grows_with_the_suffix() {
+    let (plain, _) = export(0.0, 1000.0);
+    let (suffixed, svg) = export_suffixed(0.0, 1000.0, 1.0, " a.u.");
+    assert!(suffixed.0 > plain.0 + 10, "{suffixed:?} vs {plain:?}");
+    let x = text_x(&svg, "1000 a.u.");
+    assert!(
+        x + 20.0 < f64::from(suffixed.0),
+        "x {x}, width {}",
+        suffixed.0
+    );
 }
