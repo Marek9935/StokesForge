@@ -1082,6 +1082,82 @@ pub struct TickFormat {
     /// The labels show the value times this (#676), finite and above 0. The one
     /// place the factor is applied. 1 on the scales that do not read it.
     multiplier: f64,
+    /// The whole axis is written in scientific form (#689, N1): decided once
+    /// from all its major ticks, never per label.
+    scientific: Option<Scientific>,
+    /// The numbers the labels show (major ticks, after the factor).
+    shown: Vec<f64>,
+}
+
+/// The scientific writing of one axis (#689).
+#[derive(Debug, Clone, Copy)]
+struct Scientific {
+    /// Significant digits of every label of the axis.
+    digits: usize,
+    /// A tick closer to 0 than this is the zero itself (accumulated noise).
+    zero_below: f64,
+}
+
+/// N3 (#689): a displayed value of this magnitude or more (more than 6 digits
+/// before the point) switches its axis to scientific form. Small values keep
+/// their own rule (e form below 1e-4, [`format_data_tick`]).
+const SCIENTIFIC_FROM: f64 = 1e6;
+/// N2 (#689): default significant digits of a scientific label (the per-axis
+/// setting will replace it, [`TickFormat::with_scientific_digits`]); raised
+/// only when two distinct ticks would otherwise print the same.
+const SCIENTIFIC_DIGITS: usize = 2;
+/// The most significant digits [`scientific_axis`] adds to tell ticks apart.
+const SCIENTIFIC_MAX_DIGITS: usize = 12;
+
+/// N1 (#689): whether the axis whose major ticks show `values` (after the
+/// factor, all of them, not only the written ones) is written in scientific
+/// form, and with how many digits (N2). **The one place** that decides it.
+fn scientific_axis(values: &[f64], least: usize) -> Option<Scientific> {
+    let finite: Vec<f64> = values.iter().copied().filter(|v| v.is_finite()).collect();
+    let biggest = finite.iter().fold(0.0_f64, |acc, v| acc.max(v.abs()));
+    if biggest < SCIENTIFIC_FROM {
+        return None;
+    }
+    let zero_below = biggest * 1e-9;
+    let apart = |digits: usize| {
+        let mut seen: Vec<(String, f64)> = Vec::new();
+        for &value in &finite {
+            let label = format_scientific(value, digits, zero_below);
+            let clash = seen
+                .iter()
+                .any(|(other, v)| *other == label && (v - value).abs() > zero_below);
+            if clash {
+                return false;
+            }
+            seen.push((label, value));
+        }
+        true
+    };
+    let least = least.clamp(1, SCIENTIFIC_MAX_DIGITS);
+    let digits = (least..=SCIENTIFIC_MAX_DIGITS)
+        .find(|&digits| apart(digits))
+        .unwrap_or(SCIENTIFIC_MAX_DIGITS);
+    Some(Scientific { digits, zero_below })
+}
+
+/// N4 (#689): "1.5×10⁶", "-2×10⁻⁷", trailing zeros trimmed, zero "0" (also what
+/// is closer to 0 than `zero_below`). The decimal comma is applied afterwards.
+fn format_scientific(value: f64, digits: usize, zero_below: f64) -> String {
+    if !value.is_finite() {
+        return String::new();
+    }
+    if value.abs() <= zero_below {
+        return "0".to_owned();
+    }
+    let text = format!("{value:.*e}", digits.max(1) - 1);
+    let (mantissa, exponent) = text.split_once('e').unwrap_or((&text, "0"));
+    let mantissa = if mantissa.contains('.') {
+        mantissa.trim_end_matches('0').trim_end_matches('.')
+    } else {
+        mantissa
+    };
+    let exponent: i32 = exponent.parse().unwrap_or(0);
+    format!("{mantissa}×10{}", superscript(exponent))
 }
 
 impl TickFormat {
@@ -1105,11 +1181,13 @@ impl TickFormat {
         let mut points = Vec::new();
         let mut order = Vec::new();
         let data = ticks_as_data(transform, range);
+        // The numbers the labels will show, for the notation of the axis (#689).
+        let mut shown: Vec<f64> = Vec::new();
         let decimals = match transform.scale {
-            AxisScale::Linear => decimals_for(&linear_key_points(
-                (range.0 * multiplier, range.1 * multiplier),
-                labels,
-            )),
+            AxisScale::Linear => {
+                shown = linear_key_points((range.0 * multiplier, range.1 * multiplier), labels);
+                decimals_for(&shown)
+            }
             // Probits: 5 + t, written with the decimals of those numbers.
             AxisScale::Probit => decimals_for(
                 &linear_key_points(range, labels)
@@ -1128,15 +1206,21 @@ impl TickFormat {
                     .iter()
                     .map(|&t| inverse(transform, t) * multiplier)
                     .collect();
-                decimals_for(&values)
+                let decimals = decimals_for(&values);
+                shown = values;
+                decimals
             }
             _ => {
                 let ticks = uneven_ticks_scaled(transform, range, labels, multiplier);
                 points = ticks.majors;
                 order = ticks.order;
-                let biggest = points
+                shown = points
                     .iter()
-                    .map(|&t| (inverse(transform, t) * multiplier).abs())
+                    .map(|&t| inverse(transform, t) * multiplier)
+                    .collect();
+                let biggest = shown
+                    .iter()
+                    .map(|value| value.abs())
                     .filter(|value| value.is_finite())
                     .fold(0.0, f64::max);
                 // Ten significant digits of the largest tick, no more.
@@ -1161,6 +1245,8 @@ impl TickFormat {
             range,
             hidden: Vec::new(),
             multiplier,
+            scientific: scientific_axis(&shown, SCIENTIFIC_DIGITS),
+            shown,
         }
     }
 
@@ -1213,6 +1299,13 @@ impl TickFormat {
         self
     }
 
+    /// The significant digits of the scientific form (the per-axis setting,
+    /// #689): the axis keeps more of them only to tell two ticks apart.
+    pub fn with_scientific_digits(mut self, digits: usize) -> Self {
+        self.scientific = scientific_axis(&self.shown, digits);
+        self
+    }
+
     /// Writes the comma as the decimal separator (#223, graph setting).
     pub fn with_decimal_comma(mut self, comma: bool) -> Self {
         self.comma = comma;
@@ -1238,7 +1331,20 @@ impl TickFormat {
                 if !shown.is_finite() {
                     return String::new();
                 }
-                format_linear_tick(shown, self.decimals)
+                match self.scientific {
+                    Some(sci) => format_scientific(shown, sci.digits, sci.zero_below),
+                    // A tiny number is written in the same form (#689).
+                    None if shown != 0.0
+                        && shown.abs() < 1e-4
+                        && !format_linear_tick(shown, self.decimals)
+                            .trim_start_matches('-')
+                            .chars()
+                            .all(|c| c == '0' || c == '.') =>
+                    {
+                        format_scientific(shown, SCIENTIFIC_DIGITS, 0.0)
+                    }
+                    None => format_linear_tick(shown, self.decimals),
+                }
             }
             // Each label with its own decimals, never more than the axis's: the
             // ticks span decades, so "0.1, 1, 10", not "0.10, 1.00, 10.00" (#685).
@@ -1247,7 +1353,10 @@ impl TickFormat {
                 if !value.is_finite() {
                     return String::new();
                 }
-                format_data_tick(value, decimals_for(&[value]).min(self.decimals))
+                match self.scientific {
+                    Some(sci) => format_scientific(value, sci.digits, sci.zero_below),
+                    None => format_data_tick(value, decimals_for(&[value]).min(self.decimals)),
+                }
             }
             // The powers keep their own writing: the factor is ignored on the
             // logarithmic scales (#676, card F5).
@@ -1262,7 +1371,15 @@ impl TickFormat {
                 if !value.is_finite() {
                     return String::new();
                 }
-                format_data_value(value, self.decimals)
+                match self.scientific {
+                    Some(sci) => format_scientific(value, sci.digits, sci.zero_below),
+                    // A tiny value is written in e form, never as a long run of
+                    // zeros ("0.000000009"), like the other scales (#689).
+                    None if value != 0.0 && value.abs() < 1e-4 => {
+                        format_data_tick(value, self.decimals)
+                    }
+                    None => format_data_value(value, self.decimals),
+                }
             }
             // Probits are not data values: the factor is ignored (#676, card F5).
             AxisScale::Probit => probit_label(t, self.decimals),
@@ -1439,8 +1556,9 @@ pub fn format_tick(scale: impl Into<AxisTransform>, t: f64) -> String {
 
 /// `10^t`, written as a reader would write it.
 ///
-/// Decimal as long as it stays readable (from 0.0001 to 1,000,000), power of
-/// ten beyond. A non-integer exponent — the axis writes data values then
+/// Decimal as long as it stays readable (from 0.0001 to 100,000), power of
+/// ten beyond: 10⁶ and up, the 6-digit rule of the other scales (#689).
+/// A non-integer exponent — the axis writes data values then
 /// ([`ticks_as_data`]), but this function has no range to know — returns the
 /// value with about ten significant digits.
 fn format_decade(t: f64) -> String {
@@ -1452,10 +1570,10 @@ fn format_decade(t: f64) -> String {
         return format_significant(inverse(AxisScale::Log, t));
     }
     let exponent = rounded as i32;
-    if (-4..=6).contains(&exponent) {
+    if (-4..=5).contains(&exponent) {
         format_plain(10f64.powi(exponent))
     } else {
-        format!("1e{exponent}")
+        format!("10{}", superscript(exponent))
     }
 }
 
@@ -1475,7 +1593,7 @@ fn format_ln_power(t: f64) -> String {
 }
 
 /// `2^t`, written as a reader would write it: decimal (1, 2, 4, 8…) while it
-/// stays readable (2^-6 to 2^20), `2^n` with a superscript exponent beyond.
+/// stays readable (2^-6 to 2^19, then 2^20 as "1×10⁶"), `2^n` with a superscript exponent beyond.
 /// A non-integer exponent returns the value with about ten significant digits.
 fn format_binary_power(t: f64) -> String {
     if !t.is_finite() {
@@ -1486,8 +1604,11 @@ fn format_binary_power(t: f64) -> String {
         return format_significant(inverse(AxisScale::Log2, t));
     }
     let exponent = rounded as i32;
-    if (-6..=20).contains(&exponent) {
+    if (-6..=19).contains(&exponent) {
         format_plain(2f64.powi(exponent))
+    } else if exponent == 20 {
+        // N5 (#689): 2^20 = 1048576 has 7 digits, written like the other axes.
+        format_scientific(2f64.powi(exponent), SCIENTIFIC_DIGITS, 0.0)
     } else {
         format!("2{}", superscript(exponent))
     }
@@ -1518,7 +1639,7 @@ fn format_significant(value: f64) -> String {
 /// (at most 10) would round a tiny value to zero.
 fn format_data_tick(value: f64, decimals: usize) -> String {
     if value != 0.0 && !(1e-4..1e6).contains(&value.abs()) {
-        format_linear_tick(value, 20)
+        format_scientific(value, SCIENTIFIC_DIGITS, 0.0)
     } else {
         format_linear_tick(value, decimals)
     }
@@ -1738,14 +1859,14 @@ mod tests {
         assert_eq!(names, ["0.5", "1", "2", "4", "8", "16"]);
         assert_eq!(format_tick(AxisScale::Log2, 21.0), "2²¹");
         assert_eq!(format_tick(AxisScale::Log2, -7.0), "2⁻⁷");
-        assert_eq!(format_tick(AxisScale::Log2, 20.0), "1048576");
+        assert_eq!(format_tick(AxisScale::Log2, 20.0), "1×10⁶");
     }
 
     #[test]
     fn linear_and_log_labels_are_unchanged() {
         assert_eq!(format_tick(AxisScale::Linear, 2.5), "2.5");
         assert_eq!(format_tick(AxisScale::Log, 3.0), "1000");
-        assert_eq!(format_tick(AxisScale::Log, 7.0), "1e7");
+        assert_eq!(format_tick(AxisScale::Log, 7.0), "10⁷");
     }
 
     #[test]
@@ -1769,7 +1890,7 @@ mod tests {
         assert_eq!(format_tick(AxisScale::Log, 0.0), "1");
         assert_eq!(format_tick(AxisScale::Log, 2.0), "100");
         assert_eq!(format_tick(AxisScale::Log, -2.0), "0.01");
-        assert_eq!(format_tick(AxisScale::Log, 9.0), "1e9");
+        assert_eq!(format_tick(AxisScale::Log, 9.0), "10⁹");
     }
 
     #[test]
@@ -1864,10 +1985,10 @@ mod tests {
     fn sub_decade_log_labels_use_e_notation_out_of_the_linear_range() {
         let small = labels_of(AxisScale::Log, (lg(2e-13), lg(7e-13)), 11);
         assert!(small.iter().all(|l| l != "0" && !l.is_empty()), "{small:?}");
-        assert!(small.iter().any(|l| l == "2e-13"), "{small:?}");
+        assert!(small.iter().any(|l| l == "2×10⁻¹³"), "{small:?}");
         let large = labels_of(AxisScale::Log, (lg(2e8), lg(7e8)), 11);
-        assert!(large.iter().any(|l| l == "2e8"), "{large:?}");
-        assert!(large.iter().all(|l| l.contains('e')), "{large:?}");
+        assert!(large.iter().any(|l| l == "2×10⁸"), "{large:?}");
+        assert!(large.iter().all(|l| l.contains('×')), "{large:?}");
     }
 
     #[test]
@@ -2872,5 +2993,103 @@ mod tests {
                 }
             }
         }
+    }
+    /// The labels of the major ticks of a linear axis with the factor.
+    fn linear_labels(range: (f64, f64), count: usize, factor: f64) -> Vec<String> {
+        let format = TickFormat::scaled(AxisScale::Linear, range, count, factor);
+        key_points_scaled(AxisScale::Linear, range, count, factor)
+            .into_iter()
+            .map(|t| format.format(t))
+            .collect()
+    }
+
+    /// #689 (N1): one form per axis, decided from all the major ticks.
+    #[test]
+    fn one_big_tick_puts_every_label_of_the_axis_in_scientific_form() {
+        assert_eq!(
+            linear_labels((0.0, 2e6), 5, 1.0),
+            ["0", "5×10⁵", "1×10⁶", "1.5×10⁶", "2×10⁶"]
+        );
+    }
+
+    /// #689 (N3): under 1e6 the labels stay positional.
+    #[test]
+    fn six_digits_stay_positional() {
+        let labels = linear_labels((0.0, 5e5), 5, 1.0);
+        assert!(labels.contains(&"400000".to_owned()), "{labels:?}");
+        assert!(labels.iter().all(|l| !l.contains('×')), "{labels:?}");
+        // The factor is applied before the digits are counted.
+        assert_eq!(linear_labels((0.0, 2.0), 5, 1e6)[4], "2×10⁶");
+        assert!(linear_labels((0.0, 2e6), 5, 1e-3)
+            .iter()
+            .all(|l| !l.contains('×')));
+    }
+
+    /// #689 (N2): ticks that 3 digits would write alike get more digits.
+    #[test]
+    fn close_ticks_get_the_digits_that_tell_them_apart() {
+        let labels = linear_labels((1_234_560.0, 1_234_570.0), 6, 1.0);
+        let mut distinct = labels.clone();
+        distinct.sort();
+        distinct.dedup();
+        assert_eq!(distinct.len(), labels.len(), "{labels:?}");
+        assert!(labels.iter().all(|l| l.contains("×10⁶")), "{labels:?}");
+        assert!(labels.iter().any(|l| l.len() > 6), "{labels:?}");
+    }
+
+    /// #689 (N3): the rule is the magnitude, not a count of digits written.
+    #[test]
+    fn fractions_near_one_stay_positional_on_a_probability_axis() {
+        for scale in [AxisScale::Probability, AxisScale::Logit] {
+            let format = TickFormat::new(
+                scale,
+                (
+                    forward(scale, 1e-6).unwrap(),
+                    forward(scale, 0.999999).unwrap(),
+                ),
+                8,
+            );
+            assert_eq!(format.format(forward(scale, 0.999999).unwrap()), "0.999999");
+        }
+        assert_eq!(linear_labels((1234.567, 1234.568), 3, 1.0)[0], "1234.567");
+    }
+
+    /// #689: a tiny factor on a Probability axis does not leave a run of zeros.
+    #[test]
+    fn a_probability_axis_with_a_tiny_factor_writes_three_digits() {
+        let range = (
+            forward(AxisScale::Probability, 0.1).unwrap(),
+            forward(AxisScale::Probability, 0.9).unwrap(),
+        );
+        let format = TickFormat::scaled(AxisScale::Probability, range, 6, 1e-9);
+        for t in key_points_scaled(AxisScale::Probability, range, 6, 1e-9) {
+            let label = format.format(t);
+            let digits = label
+                .split('e')
+                .next()
+                .unwrap_or("")
+                .chars()
+                .filter(char::is_ascii_digit)
+                .count();
+            assert!(label.contains('×') && digits <= 3, "{label}");
+        }
+    }
+
+    /// #689 (N4): the writing, the decimal comma, the sign, the zero, the decades.
+    #[test]
+    fn the_scientific_writing_is_the_core_one() {
+        assert_eq!(format_scientific(1.5e6, 2, 0.0), "1.5×10⁶");
+        assert_eq!(format_scientific(-1.5e6, 2, 0.0), "-1.5×10⁶");
+        assert_eq!(format_scientific(-2e-7, 2, 0.0), "-2×10⁻⁷");
+        assert_eq!(format_scientific(0.0, 3, 0.0), "0");
+        assert_eq!(format_scientific(1_234_567.0, 2, 0.0), "1.2×10⁶");
+        let format =
+            TickFormat::scaled(AxisScale::Linear, (0.0, 2e6), 5, 1.0).with_decimal_comma(true);
+        assert_eq!(format.format(1.5e6), "1,5×10⁶");
+        assert_eq!(format.format(0.0), "0");
+        let negative = linear_labels((-2e6, 0.0), 5, 1.0);
+        assert_eq!(negative[0], "-2×10⁶", "{negative:?}");
+        assert_eq!(format_decade(6.0), "10⁶");
+        assert_eq!(format_decade(5.0), "100000");
     }
 }

@@ -912,6 +912,35 @@ fn b13_a_hostile_tick_label_factor_draws_without_panic() {
     }
 }
 
+/// #689: the scientific notation of the ticks reads the factor and a range of
+/// any size: wide ranges with a huge or tiny factor draw without panicking.
+#[test]
+fn b13_scientific_tick_labels_draw_without_panic() {
+    use stokesforge_plot::{AxisScale, PanelSpec, PlotSpec};
+    let measurer = stokesforge_render::TextMeasurer::default();
+    for scale in AxisScale::ALL {
+        for factor in [1e300, 1e-300, 1e9, 1e-9] {
+            for (low, high) in [(0.0, 2e6), (-1e12, 1e12), (1.0, 1.0 + 1e-3)] {
+                let mut panel = PanelSpec::at(0, 0);
+                for axis in [&mut panel.bottom, &mut panel.left] {
+                    axis.scale = scale;
+                    axis.tick_label_factor = factor;
+                    axis.auto_range = false;
+                    axis.range_min = Some(low);
+                    axis.range_max = Some(high);
+                }
+                let spec = PlotSpec::empty("T").with_panels(Panels::new(vec![panel]));
+                let plot = stokesforge_core::resolve::resolve_spec(
+                    stokesforge_core::Project::new("P").expect("project").tree(),
+                    &spec,
+                );
+                stokesforge_render_svg::render_to_string(&plot, (480, 360), &measurer)
+                    .unwrap_or_else(|e| panic!("{scale:?} {factor} {low}..{high}: {e:?}"));
+            }
+        }
+    }
+}
+
 /// #538: a theme is data a user can store and share, so a hostile one (NaN and
 /// infinite sizes, free frames out of range, layers without curves) must apply
 /// to a grid graph and a free graph without panicking, and leave sizes the

@@ -430,6 +430,29 @@ fn the_two_backends_agree_on_scaled_tick_labels() {
     assert_ne!(texts(1.0), texts(1000.0));
 }
 
+/// #689: an axis whose numbers pass 6 digits is written in scientific form,
+/// the same text on screen and in the export (invariant 5). Witness: the
+/// notation decided outside `TickFormat` (no "1.2×10⁶" on one side).
+#[test]
+fn the_two_backends_agree_on_an_axis_in_scientific_form() {
+    let fixture = minimal();
+    let mut spec = fixture.spec.clone();
+    let axis = &mut spec.panels.get_mut(0).expect("panel").left;
+    axis.auto_range = false;
+    axis.range_min = Some(0.0);
+    axis.range_max = Some(2e6);
+    let (primitives, _) = agree(fixture.project.tree(), &spec, SIZE, "scientific ticks");
+    let texts: Vec<String> = primitives
+        .into_iter()
+        .filter_map(|p| match p {
+            Primitive::Text(t) => Some(t),
+            _ => None,
+        })
+        .collect();
+    assert!(texts.iter().any(|t| t == "1.2×10⁶"), "{texts:?}");
+    assert!(!texts.iter().any(|t| t == "1200000"), "{texts:?}");
+}
+
 /// #676: the factor is the same text on screen and in the export, and a mirror
 /// with numbers shows its source's. Witness: the factor not given to the
 /// formats of the pipeline (no wide numbers).
