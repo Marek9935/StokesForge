@@ -435,14 +435,31 @@ in a workbook it stays the grid's Copy Full Columns.
 runs the same chain, including the question about an out-of-date calculation,
 so the data are taken after a recalculation. Only the SVG carries the
 graph payload (`persistence.md`, "Graph payload", #661: the PNG and the PDF are
-byte for byte those of "Copy Graph"; a row "With data" in the formats list was
-tried and removed, and an old `preferences.json` entry for it is skipped by
-`read_copy_formats`). Ctrl+C and Copy Graph never carry data. The carried graph takes the framing of the image (a view
+byte for byte those of "Copy Graph"). The carried graph takes the framing of the image (a view
 neither zoomed nor panned leaves the axes on Auto) and keeps its stale warning
 even when the image is copied without it; the project does not change. Never
 greyed out (#577): with only PDF or PNG ticked, nothing carries the data in an image,
 but LibreOffice still gets its object (below). Data over 64 MiB, or that cannot
 be built, leave the plain image and an orange message.
+
+**The optional "Graph that reopens in StokesForge" checkbox** (#661,
+`CopyFormat::Object`, label and hover `preferences-copy-object`; default state in
+the one function `default_copy_object_entry`: unticked; an older list reads it
+unticked, and an old `"data"` entry of a trial is skipped by
+`read_copy_formats`). It is stored as the last entry of the list but is not a
+row: the three images stay the draggable rows (`reorder_list.rs`), the checkbox
+sits under them and `normalize_copy_formats` keeps it last. It never counts as
+"a format offered": the last ticked image stays locked, the first image is
+ticked again if only the object is on, and the checkbox is never locked. Ticked,
+Ctrl+C and Copy Graph offer the ticked images **plain** (no data in the SVG or
+the PNG) and the LibreOffice drawing last (the OLE object before the plain SVG
+picture, #577); status `status-graph-copied-data`. On Windows
+(`copy_object_only`) the copy is the OLE object and its EMF alone, like Copy Graph
+with Data (`status-graph-copied-object`). Data over the cap or that cannot be
+built: the ticked images alone, plain, with the orange
+`status-graph-copied-without-data`, on every platform. Unticked: Ctrl+C is
+unchanged. Copy Graph with Data and Ctrl+Shift+C ignore it. The receiving
+application chooses among the formats; the order is only a preference.
 
 This copy also offers a LibreOffice drawing
 (`stokesforge_clipboard::mime::DRAWING`, `Drawing Format` on Windows,

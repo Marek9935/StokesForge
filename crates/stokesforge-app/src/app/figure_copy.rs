@@ -111,7 +111,7 @@ pub(super) fn request_figure_copy(
         actions.push(if with_data {
             Action::CopyGraphWithData { graph, spec }
         } else {
-            Action::CopyGraphFigure { spec }
+            Action::CopyGraphFigure { graph, spec }
         });
     }
 }
@@ -146,6 +146,7 @@ impl StokesForgeApp {
         self.with_graph_view(graph, |view| {
             if let Some(spec) = stokesforge_core::compose::current_plot_spec(&tree, graph) {
                 actions.push(Action::CopyGraphFigure {
+                    graph,
                     spec: Box::new(view.framed_spec(&spec)),
                 });
             }
@@ -197,15 +198,15 @@ impl StokesForgeApp {
             Representation::new(mime::OLE_OBJECT, object.bytes)
                 .with_preview_stream(object.preview_stream)
         });
-        let representations: Vec<Representation> = object
+        // The LibreOffice drawing goes after the images (#576, #661).
+        let mut images: Vec<Representation> = figures
             .into_iter()
-            .chain(
-                figures
-                    .into_iter()
-                    .map(|figure| Representation::new(mime_of(figure.format), figure.bytes)),
-            )
-            .chain(drawing.map(|bytes| Representation::new(mime::DRAWING, bytes)))
+            .map(|figure| Representation::new(mime_of(figure.format), figure.bytes))
             .collect();
+        if let Some(bytes) = drawing {
+            images.push(Representation::new(mime::DRAWING, bytes));
+        }
+        let representations: Vec<Representation> = object.into_iter().chain(images).collect();
         let offered = match &self.figure_offer {
             Some(offer) => offer.offer(&representations),
             None => Err(ClipboardError::Backend(
@@ -295,6 +296,7 @@ mod tests {
     use super::super::test_support::{click, context, frame_of, image};
     use super::*;
     use stokesforge_app_state::errors::tests_support::check;
+    use stokesforge_app_state::preferences::{CopyFormat, CopyFormatEntry};
     use stokesforge_app_state::state::AppState;
     use stokesforge_session::Session;
 
@@ -402,6 +404,7 @@ mod tests {
         assert_eq!(
             actions,
             vec![Action::CopyGraphFigure {
+                graph,
                 spec: Box::new(framed)
             }]
         );
@@ -482,50 +485,94 @@ mod tests {
         session.shutdown().unwrap();
     }
 
-    /// #576: only the copy with data offers the LibreOffice drawing, after the
-    /// images.
-    #[test]
-    fn only_a_copy_with_data_offers_the_drawing() {
-        use std::sync::{Arc, Mutex};
-        struct Types(Arc<Mutex<Vec<Vec<&'static str>>>>);
-        impl FigureOffer for Types {
-            fn offer(&self, representations: &[Representation]) -> Result<(), ClipboardError> {
-                let types = representations.iter().map(|rep| rep.mime).collect();
-                self.0.lock().unwrap().push(types);
-                Ok(())
-            }
+    /// A fake offer that records the types of each offer.
+    struct Types(std::sync::Arc<std::sync::Mutex<Vec<Vec<&'static str>>>>);
+    impl FigureOffer for Types {
+        fn offer(&self, representations: &[Representation]) -> Result<(), ClipboardError> {
+            let types = representations.iter().map(|rep| rep.mime).collect();
+            self.0.lock().unwrap().push(types);
+            Ok(())
         }
+    }
+
+    fn set_list(app: &mut StokesForgeApp, list: &[(CopyFormat, bool)]) {
+        app.state.dispatch(Action::SetCopyFormats(
+            list.iter()
+                .map(|&(format, on)| CopyFormatEntry { format, on })
+                .collect(),
+        ));
+    }
+
+    /// Copies `graph` with `make` and returns what the fake offer received.
+    fn offered_for(
+        app: &mut StokesForgeApp,
+        graph: NodeId,
+        make: fn(NodeId, Box<stokesforge_plot::PlotSpec>) -> Action,
+    ) -> Vec<&'static str> {
+        let offered = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        app.set_figure_offer(Box::new(Types(std::sync::Arc::clone(&offered))));
+        let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+        app.state.dispatch(make(graph, Box::new(spec)));
+        app.offer_figure();
+        let mut all = offered.lock().unwrap();
+        assert_eq!(all.len(), 1, "one offer");
+        all.pop().unwrap()
+    }
+
+    fn plain(graph: NodeId, spec: Box<stokesforge_plot::PlotSpec>) -> Action {
+        Action::CopyGraphFigure { graph, spec }
+    }
+
+    fn with_data(graph: NodeId, spec: Box<stokesforge_plot::PlotSpec>) -> Action {
+        Action::CopyGraphWithData { graph, spec }
+    }
+
+    /// #661: Ctrl+C with the object box ticked offers the drawing after the
+    /// images, whatever their order; unticked, the images alone; Copy Graph
+    /// with Data keeps the drawing last whatever the list says (witness: insert
+    /// the drawing first in `offer_figure`).
+    #[test]
+    fn the_drawing_is_offered_last() {
         let (session, mut app, graph) = bench();
         app.state.set_copy_object_only(false);
-        let offered = Arc::new(Mutex::new(Vec::new()));
-        app.set_figure_offer(Box::new(Types(Arc::clone(&offered))));
-        let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
-        let spec = Box::new(spec);
-        for action in [
-            Action::CopyGraphWithData {
-                graph,
-                spec: spec.clone(),
-            },
-            Action::CopyGraphFigure { spec },
-        ] {
-            app.state.dispatch(action);
-            app.offer_figure();
-        }
-        let images = vec![mime::SVG, mime::PNG, mime::PDF];
-        let with_drawing = [images.clone(), vec![mime::DRAWING]].concat();
-        assert_eq!(*offered.lock().unwrap(), [with_drawing, images]);
+        let on = |format| (format, true);
+        set_list(
+            &mut app,
+            &[
+                on(CopyFormat::Pdf),
+                on(CopyFormat::Svg),
+                on(CopyFormat::Png),
+                on(CopyFormat::Object),
+            ],
+        );
+        let drawing_last = [mime::PDF, mime::SVG, mime::PNG, mime::DRAWING];
+        assert_eq!(offered_for(&mut app, graph, plain), drawing_last);
+        assert_eq!(offered_for(&mut app, graph, with_data), drawing_last);
+        set_list(
+            &mut app,
+            &[
+                on(CopyFormat::Pdf),
+                on(CopyFormat::Svg),
+                on(CopyFormat::Png),
+                (CopyFormat::Object, false),
+            ],
+        );
+        assert_eq!(
+            offered_for(&mut app, graph, plain),
+            [mime::PDF, mime::SVG, mime::PNG]
+        );
         session.shutdown().unwrap();
     }
 
-    /// #579: with the Windows switch on, Copy Graph with Data offers the OLE
-    /// object and its picture and nothing else, the object naming the stream
-    /// of its picture; a plain copy is the three images, whatever the switch.
+    /// #579, #661: with the Windows switch on, the object and its picture are
+    /// offered and nothing else, for Copy Graph with Data and for Ctrl+C with
+    /// the object box ticked; unticked, Ctrl+C is the three images.
     #[test]
     fn with_the_object_switch_only_the_object_and_its_picture_are_offered() {
         use std::sync::{Arc, Mutex};
         type Offered = Vec<Vec<(&'static str, Option<&'static str>)>>;
-        struct Types(Arc<Mutex<Offered>>);
-        impl FigureOffer for Types {
+        struct Streams(Arc<Mutex<Offered>>);
+        impl FigureOffer for Streams {
             fn offer(&self, representations: &[Representation]) -> Result<(), ClipboardError> {
                 let types = representations
                     .iter()
@@ -538,22 +585,37 @@ mod tests {
         let (session, mut app, graph) = bench();
         app.state.set_copy_object_only(true);
         let offered = Arc::new(Mutex::new(Vec::new()));
-        app.set_figure_offer(Box::new(Types(Arc::clone(&offered))));
+        app.set_figure_offer(Box::new(Streams(Arc::clone(&offered))));
         let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
         let spec = Box::new(spec);
-        for action in [
-            Action::CopyGraphWithData {
-                graph,
-                spec: spec.clone(),
-            },
-            Action::CopyGraphFigure { spec },
-        ] {
+        let copy = |app: &mut StokesForgeApp, action: Action| {
             app.state.dispatch(action);
             app.offer_figure();
-        }
+        };
+        copy(&mut app, with_data(graph, spec.clone()));
+        set_list(
+            &mut app,
+            &[
+                (CopyFormat::Object, true),
+                (CopyFormat::Svg, true),
+                (CopyFormat::Png, true),
+                (CopyFormat::Pdf, true),
+            ],
+        );
+        copy(&mut app, plain(graph, spec.clone()));
+        set_list(
+            &mut app,
+            &[
+                (CopyFormat::Object, false),
+                (CopyFormat::Svg, true),
+                (CopyFormat::Png, true),
+                (CopyFormat::Pdf, true),
+            ],
+        );
+        copy(&mut app, plain(graph, spec));
         let object = vec![(mime::OLE_OBJECT, Some("Preview")), (mime::EMF, None)];
         let images = vec![(mime::SVG, None), (mime::PNG, None), (mime::PDF, None)];
-        assert_eq!(*offered.lock().unwrap(), [object, images]);
+        assert_eq!(*offered.lock().unwrap(), [object.clone(), object, images]);
         session.shutdown().unwrap();
     }
 
@@ -602,7 +664,7 @@ mod tests {
         input(&ctx, Vec::new(), |_| {});
         let (actions, _) = frame(&mut app, false);
         assert!(
-            matches!(actions[..], [Action::CopyGraphFigure { .. }]),
+            matches!(actions[..], [Action::CopyGraphFigure { graph: g, .. }] if g == graph),
             "{actions:?}"
         );
         session.shutdown().unwrap();
@@ -673,6 +735,7 @@ mod tests {
         assert_eq!(
             actions,
             vec![Action::CopyGraphFigure {
+                graph: second,
                 spec: Box::new(spec_of(&app, second))
             }]
         );

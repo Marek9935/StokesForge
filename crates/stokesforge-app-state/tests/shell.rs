@@ -13771,6 +13771,21 @@ fn deleting_a_sheet_needs_no_confirmation_and_keeps_the_last_sheet() {
 
 // -- Issue #149: copy the figure to an external application --
 
+/// Preferences › Export with the OLE object unticked (#661): the plain Ctrl+C list.
+fn untick_object(state: &mut AppState) {
+    use stokesforge_app_state::preferences::{CopyFormat, CopyFormatEntry};
+    state.dispatch(Action::SetCopyFormats(
+        [
+            (CopyFormat::Object, false),
+            (CopyFormat::Svg, true),
+            (CopyFormat::Png, true),
+            (CopyFormat::Pdf, true),
+        ]
+        .map(|(format, on)| CopyFormatEntry { format, on })
+        .to_vec(),
+    ));
+}
+
 /// The copy prepares SVG, PNG then PDF of the figure — in that order, that of
 /// the preference — without touching the model: neither the `PlotSpec` nor the revision
 /// moves, so nothing to undo. The PNG follows the magnification set for
@@ -13780,10 +13795,12 @@ fn copying_the_figure_prepares_svg_png_pdf_without_touching_the_model() {
     use stokesforge_render_svg::ExportFormat;
     let dir = tempfile::tempdir().expect("temporary folder");
     let (_session, mut state, graph) = demo_with_graph(dir.path());
+    untick_object(&mut state);
     let before = (graph_spec(&state, graph), state.snapshot().revision);
     state.dispatch(Action::SetPngExportScale(2.0));
 
     state.dispatch(Action::CopyGraphFigure {
+        graph,
         spec: Box::new(before.0.clone()),
     });
     let status = state.status().expect("a message");
@@ -13832,6 +13849,10 @@ fn copying_the_figure_follows_the_order_and_the_choice_of_the_preferences() {
     let (_session, mut state, graph) = demo_with_graph(dir.path());
     state.dispatch(Action::SetCopyFormats(vec![
         CopyFormatEntry {
+            format: CopyFormat::Object,
+            on: false,
+        },
+        CopyFormatEntry {
             format: CopyFormat::Pdf,
             on: true,
         },
@@ -13845,6 +13866,7 @@ fn copying_the_figure_follows_the_order_and_the_choice_of_the_preferences() {
         },
     ]));
     state.dispatch(Action::CopyGraphFigure {
+        graph,
         spec: Box::new(graph_spec(&state, graph)),
     });
     let status = state.status().expect("a message");
@@ -13875,6 +13897,7 @@ fn copying_a_zoomed_figure_copies_what_is_seen() {
     }
     let svg = |state: &mut AppState, spec: &stokesforge_plot::PlotSpec| {
         state.dispatch(Action::CopyGraphFigure {
+            graph,
             spec: Box::new(spec.clone()),
         });
         state.take_figure_clipboard().expect("ready")[0]
@@ -13937,10 +13960,17 @@ fn copy_with_data_carries_the_graph_in_the_svg_and_the_libreoffice_object() {
     // The picture carriers of #576 on every platform: on Windows the copy is the
     // OLE object by default (#579, `tests/copy_object.rs`).
     state.set_copy_object_only(false);
+    untick_object(&mut state);
     let spec = Box::new(graph_spec(&state, graph));
     let revision = state.snapshot().revision;
 
-    let plain = copied(&mut state, Action::CopyGraphFigure { spec: spec.clone() });
+    let plain = copied(
+        &mut state,
+        Action::CopyGraphFigure {
+            graph,
+            spec: spec.clone(),
+        },
+    );
     assert!(state.take_figure_drawing().is_none(), "no drawing");
     assert_eq!(extract(&plain[0]).expect("svg"), None);
     assert_eq!(extract(&plain[1]).expect("png"), None);
@@ -14096,7 +14126,13 @@ fn copy_with_data_over_the_cap_copies_the_plain_image() {
     // OLE object by default (#579, `tests/copy_object.rs`).
     state.set_copy_object_only(false);
     let spec = Box::new(graph_spec(&state, graph));
-    let plain = copied(&mut state, Action::CopyGraphFigure { spec: spec.clone() });
+    let plain = copied(
+        &mut state,
+        Action::CopyGraphFigure {
+            graph,
+            spec: spec.clone(),
+        },
+    );
     state.set_graph_data_limit(64);
     let figures = copied(&mut state, Action::CopyGraphWithData { graph, spec });
     assert_eq!(figures, plain);
@@ -14123,6 +14159,7 @@ fn a_clipboard_refusal_replaces_the_copied_message() {
     let dir = tempfile::tempdir().expect("temporary folder");
     let (_session, mut state, graph) = demo_with_graph(dir.path());
     state.dispatch(Action::CopyGraphFigure {
+        graph,
         spec: Box::new(graph_spec(&state, graph)),
     });
     assert!(!state.status().expect("message").is_error());

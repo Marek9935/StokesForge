@@ -149,6 +149,7 @@ fn format_name(format: CopyFormat) -> String {
         CopyFormat::Svg => tr!("preferences-copy-svg"),
         CopyFormat::Png => tr!("preferences-copy-png"),
         CopyFormat::Pdf => tr!("preferences-copy-pdf"),
+        CopyFormat::Object => tr!("preferences-copy-object"),
     }
 }
 
@@ -533,7 +534,11 @@ fn export_page(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Action>) {
     let ctx = ui.ctx().clone();
     let mut entries: Vec<CopyFormatEntry> = state.copy_formats().to_vec();
     let before = entries.clone();
-    let offered = entries.iter().filter(|entry| entry.on).count();
+    // Only the images count as "a format offered": the OLE object never does.
+    let offered = entries
+        .iter()
+        .filter(|entry| entry.on && entry.format.is_image())
+        .count();
     let mut svg_mode = state.svg_text_mode();
     let svg_before = svg_mode;
     let mut scale = state.png_export_scale();
@@ -565,7 +570,10 @@ fn export_page(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Action>) {
         rows.note(tr!("preferences-export-graph-note"));
         rows.section(tr!("preferences-copy-graph"));
         rows.note(tr!("preferences-copy-graph-note"));
-        let ids: Vec<egui::Id> = entries
+        // Only the images are rows of the list; the object checkbox stays under
+        // it (the entries are normalized with it last).
+        let images = entries.iter().filter(|e| e.format.is_image()).count();
+        let ids: Vec<egui::Id> = entries[..images]
             .iter()
             .map(|entry| egui::Id::new(("preferences_copy_format", entry.format)))
             .collect();
@@ -573,8 +581,8 @@ fn export_page(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Action>) {
         for (index, id) in ids.iter().enumerate() {
             let entry = &mut entries[index];
             let name = format_name(entry.format);
-            // The last offered format cannot be unticked: one must be offered.
-            let last_offered = entry.on && offered == 1;
+            // The last offered image cannot be unticked: one must be offered.
+            let last_offered = entry.on && entry.format.is_image() && offered == 1;
             rows.field(|ui| {
                 let hovered = reorder_row(
                     ui,
@@ -598,6 +606,13 @@ fn export_page(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Action>) {
         }
         if let Some((from, to)) = reorder_move(&ctx, &ids, over) {
             move_before(&mut entries, from, to);
+        }
+        if let Some(object) = entries.get_mut(images) {
+            rows.field(|ui| {
+                help_beside(ui, tr!("preferences-copy-object", "hint"), |ui| {
+                    ui.checkbox(&mut object.on, format_name(CopyFormat::Object));
+                });
+            });
         }
         let module = state.office_module();
         if module.shown() {
@@ -1242,9 +1257,10 @@ mod tests {
         harness.run();
     }
 
-    /// Unticking a format removes it from the offer; the last one offered stays ticked.
+    /// Unticking a format removes it from the offer; the last image offered
+    /// stays ticked, whatever the OLE object says (#661).
     #[test]
-    fn unticking_a_format_removes_it_and_the_last_one_stays() {
+    fn unticking_a_format_removes_it_and_the_last_image_stays() {
         let mut harness = bench();
         go_to_export(&mut harness);
         harness.get_by_label("PNG").click();
@@ -1256,25 +1272,57 @@ mod tests {
             [
                 (CopyFormat::Svg, true),
                 (CopyFormat::Png, false),
-                (CopyFormat::Pdf, false)
+                (CopyFormat::Pdf, false),
+                (CopyFormat::Object, false)
             ]
         );
+        harness
+            .get_by_label(&tr!("preferences-copy-object"))
+            .click();
+        harness.run();
         harness.get_by_label("SVG").click();
         harness.run();
-        assert!(harness.state().state.copy_formats()[0].on, "last offered");
+        let list = order(&harness);
+        assert!(
+            list.contains(&(CopyFormat::Svg, true)),
+            "last image: {list:?}"
+        );
+        assert!(list.contains(&(CopyFormat::Object, true)), "{list:?}");
     }
 
-    /// Dragging "3. PDF" above "1. SVG": the offered order changes.
+    /// The object checkbox sits under the list: unticked by default, tickable
+    /// and untickable, never locked (even with one image left), and the list
+    /// above stays the three images (witness: lock it like the images).
     #[test]
-    fn dragging_a_row_changes_the_offered_order() {
+    fn the_object_checkbox_ticks_and_never_locks() {
         let mut harness = bench();
         go_to_export(&mut harness);
+        assert_eq!(order(&harness)[3], (CopyFormat::Object, false));
+        let object = tr!("preferences-copy-object");
+        harness.get_by_label(&object).click();
+        harness.run();
+        assert_eq!(order(&harness)[3], (CopyFormat::Object, true));
+        harness.get_by_label(&object).click();
+        harness.run();
+        assert_eq!(order(&harness)[3], (CopyFormat::Object, false));
+        // Leave one image: the object stays tickable all the same.
+        harness.get_by_label("PNG").click();
+        harness.run();
+        harness.get_by_label("PDF").click();
+        harness.run();
+        harness.get_by_label(&object).click();
+        harness.run();
+        assert_eq!(order(&harness)[3], (CopyFormat::Object, true));
+    }
+
+    /// Drags the row named `from` onto the top of the row named `onto`.
+    fn drag_row(harness: &mut egui_kittest::Harness<'static, Bench>, from: &str, onto: &str) {
         let from = harness
-            .get_by_label(&tr!("preferences-copy-move", format = "PDF"))
+            .get_by_label(&tr!("preferences-copy-move", format = from))
             .rect()
             .center();
-        let first = harness
-            .get_by_label(&tr!("preferences-copy-move", format = "SVG"))
+        let target = harness
+            .get_by_label(&tr!("preferences-copy-move", format = onto))
             .rect();
         harness.hover_at(from);
         harness.step();
@@ -1282,13 +1330,50 @@ mod tests {
         harness.step();
         harness.hover_at(from - egui::vec2(0.0, 12.0));
         harness.step();
-        harness.hover_at(egui::pos2(first.center().x, first.top() + 2.0));
+        harness.hover_at(egui::pos2(target.center().x, target.top() + 2.0));
         harness.step();
         harness.step();
-        harness.drop_at(egui::pos2(first.center().x, first.top() + 2.0));
+        harness.drop_at(egui::pos2(target.center().x, target.top() + 2.0));
         harness.run();
+    }
+
+    /// Dragging "3. PDF" above "1. SVG": the offered order changes.
+    #[test]
+    fn dragging_a_row_changes_the_offered_order() {
+        let mut harness = bench();
+        go_to_export(&mut harness);
+        drag_row(&mut harness, "PDF", "SVG");
         let formats: Vec<CopyFormat> = order(&harness).into_iter().map(|(f, _)| f).collect();
-        assert_eq!(formats, [CopyFormat::Pdf, CopyFormat::Svg, CopyFormat::Png]);
+        assert_eq!(
+            formats,
+            [
+                CopyFormat::Pdf,
+                CopyFormat::Svg,
+                CopyFormat::Png,
+                CopyFormat::Object
+            ]
+        );
+    }
+
+    /// The object has no row to drag: it stays last when the images move.
+    #[test]
+    fn the_object_stays_last_when_the_images_are_dragged() {
+        let mut harness = bench();
+        go_to_export(&mut harness);
+        harness
+            .get_by_label(&tr!("preferences-copy-object"))
+            .click();
+        harness.run();
+        drag_row(&mut harness, "SVG", "PDF");
+        assert_eq!(
+            order(&harness),
+            [
+                (CopyFormat::Png, true),
+                (CopyFormat::Pdf, true),
+                (CopyFormat::Svg, true),
+                (CopyFormat::Object, true)
+            ]
+        );
     }
 
     /// Autosave (#317): the checkbox (ticked by default) and the period field

@@ -98,17 +98,30 @@ impl ObjectManagerSettings {
     }
 }
 
-/// A format offered to the clipboard by Copy Graph (#149).
+/// An entry of the Copy Graph preference (#149): an image format (a row of the
+/// ordered list), or `Object` (#661), the checkbox "Graph that reopens in
+/// StokesForge" under the list, always stored last: it adds the LibreOffice
+/// drawing carrying the graph's data after the images (on Windows the OLE
+/// object alone).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CopyFormat {
     Svg,
     Png,
     Pdf,
+    Object,
 }
 
 impl CopyFormat {
-    pub const ALL: [Self; 3] = [Self::Svg, Self::Png, Self::Pdf];
+    pub const ALL: [Self; 4] = [Self::Svg, Self::Png, Self::Pdf, Self::Object];
+    /// The formats that are images: the only ones that count as "a format
+    /// offered".
+    pub const IMAGES: [Self; 3] = [Self::Svg, Self::Png, Self::Pdf];
+
+    /// True for SVG, PNG and PDF.
+    pub fn is_image(self) -> bool {
+        self != Self::Object
+    }
 }
 
 /// A row of the copy formats list: the format, offered or not.
@@ -118,17 +131,35 @@ pub struct CopyFormatEntry {
     pub on: bool,
 }
 
-/// The default order and state: the three formats, offered.
+/// Where the object entry sits when it is added to a list (new users, and an
+/// old list that lacks it): its index (the end) and its state (unticked). The
+/// one place to change the default state (#661).
+pub fn default_copy_object_entry(list_len: usize) -> (usize, CopyFormatEntry) {
+    (
+        list_len,
+        CopyFormatEntry {
+            format: CopyFormat::Object,
+            on: false,
+        },
+    )
+}
+
+/// The default order and state: the three images, offered, then the OLE object,
+/// not offered.
 pub fn default_copy_formats() -> Vec<CopyFormatEntry> {
-    CopyFormat::ALL
+    let mut list: Vec<CopyFormatEntry> = CopyFormat::IMAGES
         .map(|format| CopyFormatEntry { format, on: true })
-        .to_vec()
+        .to_vec();
+    let (index, entry) = default_copy_object_entry(list.len());
+    list.insert(index, entry);
+    list
 }
 
 /// Puts a list that was read (or typed) back in order: a repeated format counts
-/// only the first time, a missing format is added at the end, offered, and at
-/// least one format stays offered (copying while offering nothing would make no
-/// sense).
+/// only the first time, a missing image is added at the end, offered, a
+/// missing OLE object at its default rank and state ([`default_copy_object_entry`]), and at
+/// least one **image** stays offered (copying while offering no picture would
+/// make no sense): if none is, the first image of the list is ticked.
 pub fn normalize_copy_formats(entries: &[CopyFormatEntry]) -> Vec<CopyFormatEntry> {
     let mut list: Vec<CopyFormatEntry> = Vec::new();
     for entry in entries {
@@ -136,13 +167,26 @@ pub fn normalize_copy_formats(entries: &[CopyFormatEntry]) -> Vec<CopyFormatEntr
             list.push(*entry);
         }
     }
-    for format in CopyFormat::ALL {
+    for format in CopyFormat::IMAGES {
         if list.iter().all(|kept| kept.format != format) {
             list.push(CopyFormatEntry { format, on: true });
         }
     }
-    if list.iter().all(|entry| !entry.on) {
-        list[0].on = true;
+    // The object checkbox is not a row of the list: it stays last, with its
+    // state (unticked when missing).
+    let object = list
+        .iter()
+        .position(|kept| kept.format == CopyFormat::Object)
+        .map(|at| list.remove(at));
+    let (index, default) = default_copy_object_entry(list.len());
+    list.insert(index, object.unwrap_or(default));
+    if list
+        .iter()
+        .all(|entry| !(entry.on && entry.format.is_image()))
+    {
+        if let Some(first) = list.iter_mut().find(|entry| entry.format.is_image()) {
+            first.on = true;
+        }
     }
     list
 }
@@ -1182,10 +1226,11 @@ fn read_extension_interpreters(value: Option<serde_json::Value>) -> BTreeMap<Pat
         .collect()
 }
 
+/// The dialog geometries read from the file: unreadable or invalid entries are
+/// dropped one by one.
 /// Reads the copy formats list entry by entry (invariant 10): an entry that does
-/// not parse (a format written by another version, such as the "data" row of a
-/// trial of #661) is skipped, the known ones keep their order and state. `None`
-/// if the value is not an array.
+/// not parse (a format written by a newer version, say) is skipped, the known
+/// ones keep their order and state. `None` if the value is not an array.
 fn read_copy_formats(value: serde_json::Value) -> Option<Vec<CopyFormatEntry>> {
     let serde_json::Value::Array(items) = value else {
         return None;
@@ -1198,8 +1243,6 @@ fn read_copy_formats(value: serde_json::Value) -> Option<Vec<CopyFormatEntry>> {
     )
 }
 
-/// The dialog geometries read from the file: unreadable or invalid entries are
-/// dropped one by one.
 fn read_dialogs(value: Option<serde_json::Value>) -> BTreeMap<String, DialogGeometry> {
     let Some(serde_json::Value::Object(map)) = value else {
         return BTreeMap::new();
@@ -2088,6 +2131,10 @@ mod object_manager_tests {
                 format: CopyFormat::Png,
                 on: true,
             },
+            CopyFormatEntry {
+                format: CopyFormat::Object,
+                on: false,
+            },
         ];
         prefs.save_copy_formats(&chosen).unwrap();
         assert_eq!(
@@ -2103,11 +2150,15 @@ mod object_manager_tests {
             on: false,
         }];
         let repaired = normalize_copy_formats(&png_only);
-        assert_eq!(repaired.len(), 3, "the missing formats come back");
+        assert_eq!(repaired.len(), 4, "the missing formats come back");
         assert_eq!(repaired[0].format, CopyFormat::Png);
-        assert!(repaired.iter().any(|e| e.on), "at least one format offered");
+        assert_eq!(repaired[3].format, CopyFormat::Object, "the object last");
+        assert!(
+            repaired.iter().any(|e| e.on && e.format.is_image()),
+            "at least one image offered"
+        );
         let duplicate = [png_only[0], png_only[0]];
-        assert_eq!(normalize_copy_formats(&duplicate).len(), 3);
+        assert_eq!(normalize_copy_formats(&duplicate).len(), 4);
 
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("preferences.json");
@@ -2120,7 +2171,8 @@ mod object_manager_tests {
 
     /// An entry this version does not know (a "data" row written during a trial
     /// of #661, or by a newer version) is skipped silently: the known ones keep
-    /// their order and state (witness: parse the list strictly again).
+    /// their order and state, and the OLE object row is appended unticked
+    /// (witness: parse the list strictly again).
     #[test]
     fn an_unknown_copy_format_entry_is_skipped() {
         let folder = tempfile::tempdir().unwrap();
@@ -2137,7 +2189,98 @@ mod object_manager_tests {
             [
                 (CopyFormat::Pdf, true),
                 (CopyFormat::Svg, false),
-                (CopyFormat::Png, true)
+                (CopyFormat::Png, true),
+                (CopyFormat::Object, false)
+            ]
+        );
+    }
+
+    /// An older preferences file (three images) gets the object appended,
+    /// unticked (witness: insert it first or ticked); the images keep their
+    /// order and state. A listed object entry is moved to the end, keeping its state
+    /// or not. A new install: the three images, then the object unticked (#661).
+    #[test]
+    fn an_old_three_format_list_gets_the_object_last_unticked() {
+        let on = |format| CopyFormatEntry { format, on: true };
+        let old = [
+            on(CopyFormat::Pdf),
+            CopyFormatEntry {
+                format: CopyFormat::Svg,
+                on: false,
+            },
+            on(CopyFormat::Png),
+        ];
+        let state: Vec<_> = normalize_copy_formats(&old)
+            .iter()
+            .map(|e| (e.format, e.on))
+            .collect();
+        assert_eq!(
+            state,
+            [
+                (CopyFormat::Pdf, true),
+                (CopyFormat::Svg, false),
+                (CopyFormat::Png, true),
+                (CopyFormat::Object, false)
+            ]
+        );
+        let placed = [
+            on(CopyFormat::Svg),
+            on(CopyFormat::Object),
+            on(CopyFormat::Png),
+            on(CopyFormat::Pdf),
+        ];
+        let moved: Vec<_> = normalize_copy_formats(&placed)
+            .iter()
+            .map(|e| (e.format, e.on))
+            .collect();
+        assert_eq!(
+            moved,
+            [
+                (CopyFormat::Svg, true),
+                (CopyFormat::Png, true),
+                (CopyFormat::Pdf, true),
+                (CopyFormat::Object, true)
+            ],
+            "the object stays last, with its state"
+        );
+        let defaults: Vec<_> = default_copy_formats()
+            .iter()
+            .map(|e| (e.format, e.on))
+            .collect();
+        assert_eq!(
+            defaults,
+            [
+                (CopyFormat::Svg, true),
+                (CopyFormat::Png, true),
+                (CopyFormat::Pdf, true),
+                (CopyFormat::Object, false)
+            ]
+        );
+    }
+
+    /// The OLE object is never "a format offered": with every image unticked
+    /// the first image of the list is ticked again, whatever the object says
+    /// (witness: count the object in the check).
+    #[test]
+    fn at_least_one_image_stays_offered_whatever_the_object_says() {
+        let entry = |format, on| CopyFormatEntry { format, on };
+        let list = [
+            entry(CopyFormat::Object, true),
+            entry(CopyFormat::Svg, false),
+            entry(CopyFormat::Png, false),
+            entry(CopyFormat::Pdf, false),
+        ];
+        let state: Vec<_> = normalize_copy_formats(&list)
+            .iter()
+            .map(|e| (e.format, e.on))
+            .collect();
+        assert_eq!(
+            state,
+            [
+                (CopyFormat::Svg, true),
+                (CopyFormat::Png, false),
+                (CopyFormat::Pdf, false),
+                (CopyFormat::Object, true)
             ]
         );
     }

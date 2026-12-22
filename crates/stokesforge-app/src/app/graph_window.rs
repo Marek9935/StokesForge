@@ -1149,6 +1149,7 @@ fn background_menu(
             {
                 if let Some(spec) = stokesforge_core::compose::current_plot_spec(tree, graph_id) {
                     actions.push(Action::CopyGraphFigure {
+                        graph: graph_id,
                         spec: Box::new(view.framed_spec(&spec)),
                     });
                 }
