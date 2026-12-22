@@ -456,7 +456,6 @@ impl From<&AxisSpec> for AxisSpecRecord {
             scale_kind: scale_kind_record(value.scale),
             scale_offset: scale_offset_record(value),
             tick_label_factor: tick_label_factor_record(value),
-            tick_label_suffix: value.tick_label_suffix.clone(),
             auto_range: value.auto_range,
             range_min: value.range_min,
             range_max: value.range_max,
@@ -545,7 +544,6 @@ impl From<AxisSpecRecord> for AxisSpec {
                 .map(|line| stokesforge_plot::ReferenceLine::new(line.value))
                 .collect(),
             tick_label_factor: tick_label_factor_from_record(value.tick_label_factor),
-            tick_label_suffix: value.tick_label_suffix,
             tick_direction: match value.tick_direction {
                 TickDirectionRecord::Out => TickDirection::Out,
                 TickDirectionRecord::In => TickDirection::In,

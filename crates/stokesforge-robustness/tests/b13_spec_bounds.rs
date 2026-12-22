@@ -872,11 +872,10 @@ fn b13_hostile_scales_offsets_and_ranges_draw_without_panic() {
     }
 }
 
-/// #676: a factor and a suffix of a file or a script are data: any factor
-/// (zero, negative, NaN, infinite, huge, tiny) and a hostile suffix (control
-/// characters, a very long text) draw on every scale without panicking.
+/// #676: a factor of a file or a script is data: any factor (zero, negative,
+/// NaN, infinite, huge, tiny) draws on every scale without panicking.
 #[test]
-fn b13_a_hostile_tick_label_factor_and_suffix_draw_without_panic() {
+fn b13_a_hostile_tick_label_factor_draws_without_panic() {
     use stokesforge_plot::{AxisScale, PanelSpec, PlotSpec};
     let measurer = stokesforge_render::TextMeasurer::default();
     let hostile = [
@@ -890,29 +889,25 @@ fn b13_a_hostile_tick_label_factor_and_suffix_draw_without_panic() {
         2.54,
         100.0,
     ];
-    let suffixes = ["", "%", "a\nb\u{0}\t", "\u{202e}rtl", &"m".repeat(500)];
     for scale in AxisScale::ALL {
         for &factor in &hostile {
-            for suffix in suffixes {
-                let mut panel = PanelSpec::at(0, 0);
-                for axis in [&mut panel.bottom, &mut panel.left] {
-                    axis.scale = scale;
-                    axis.tick_label_factor = factor;
-                    axis.tick_label_suffix = suffix.to_string();
-                    axis.minor_ticks = true;
-                    axis.grid = true;
-                    axis.auto_range = false;
-                    axis.range_min = Some(0.2);
-                    axis.range_max = Some(0.8);
-                }
-                let spec = PlotSpec::empty("T").with_panels(Panels::new(vec![panel]));
-                let plot = stokesforge_core::resolve::resolve_spec(
-                    stokesforge_core::Project::new("P").expect("project").tree(),
-                    &spec,
-                );
-                stokesforge_render_svg::render_to_string(&plot, (480, 360), &measurer)
-                    .unwrap_or_else(|e| panic!("{scale:?} {factor} {suffix:?}: {e:?}"));
+            let mut panel = PanelSpec::at(0, 0);
+            for axis in [&mut panel.bottom, &mut panel.left] {
+                axis.scale = scale;
+                axis.tick_label_factor = factor;
+                axis.minor_ticks = true;
+                axis.grid = true;
+                axis.auto_range = false;
+                axis.range_min = Some(0.2);
+                axis.range_max = Some(0.8);
             }
+            let spec = PlotSpec::empty("T").with_panels(Panels::new(vec![panel]));
+            let plot = stokesforge_core::resolve::resolve_spec(
+                stokesforge_core::Project::new("P").expect("project").tree(),
+                &spec,
+            );
+            stokesforge_render_svg::render_to_string(&plot, (480, 360), &measurer)
+                .unwrap_or_else(|e| panic!("{scale:?} {factor}: {e:?}"));
         }
     }
 }

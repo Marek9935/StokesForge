@@ -357,7 +357,6 @@ pyst.plot(y2, x, graph=g, line_style="dash", label="Blank")
 | `x_inverted`, `y_inverted` | `True` or `False`: reverses the axis |
 | `x_grid`, `y_grid`, `x_visible`, `y_visible` | `True` or `False` |
 | `x_tick_label_factor`, `y_tick_label_factor` | A number above 0: the tick labels show the values times this number (`100` shows 0.5 as 50), as **Multiply labels by** in Graph Properties › Axes. The data and the ranges you give stay as they are. Applies on the `"linear"`, `"reciprocal"`, `"offset_reciprocal"`, `"probability"` and `"logit"` scales and is ignored on the others. `y_tick_label_factor` follows `axis`. |
-| `x_tick_label_suffix`, `y_tick_label_suffix` | Text written after every tick label (`"%"`; `""` removes it), as **Suffix** in Graph Properties › Axes. |
 | `x_reference_lines`, `y_reference_lines` | A list of numbers: the values where the axis draws a reference line, as in the Reference lines section of Graph Properties › Axes. The list replaces the one the axis has; `[]` removes them all. `y_reference_lines` follows `axis` (`"left"` or `"right"`). A value the axis scale cannot show (0 on a log axis) stays in the list and is not drawn. |
 | `legend_visible` | `True` or `False` |
 | `legend_position` | `"top_left"`, `"top_right"`, `"bottom_left"`, `"bottom_right"` |

@@ -706,14 +706,6 @@ fn changes_of(options: &[(&str, &Value)], unit: LengthUnit) -> Result<Changes, H
                     changes.y.tick_label_factor = Some(factor);
                 }
             }
-            "x_tick_label_suffix" | "y_tick_label_suffix" => {
-                let suffix = string()?.to_owned();
-                if key == "x_tick_label_suffix" {
-                    changes.x.tick_label_suffix = Some(suffix);
-                } else {
-                    changes.y.tick_label_suffix = Some(suffix);
-                }
-            }
             "x_visible" => changes.x.visible = Some(boolean()?),
             "y_visible" => changes.y.visible = Some(boolean()?),
             "legend_visible" => changes.legend_visible = Some(boolean()?),

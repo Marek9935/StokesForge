@@ -58,11 +58,9 @@ pub(crate) const SET_GRAPH_OPTIONS: &[&str] = &[
     "x_reference_lines",
     "y_reference_lines",
     // The tick labels of an axis (#676): what they are multiplied by (data
-    // values stay as they are) and the text written after each.
+    // values stay as they are).
     "x_tick_label_factor",
     "y_tick_label_factor",
-    "x_tick_label_suffix",
-    "y_tick_label_suffix",
     "x_visible",
     "y_visible",
     // The targeted panel's legend.
@@ -134,8 +132,6 @@ pub(crate) struct AxisChange {
     pub(crate) reference_lines: Option<Vec<f64>>,
     /// What the tick labels are multiplied by (#676): finite and above 0.
     pub(crate) tick_label_factor: Option<f64>,
-    /// The text written after every tick label (#676).
-    pub(crate) tick_label_suffix: Option<String>,
     pub(crate) visible: Option<bool>,
 }
 
@@ -164,9 +160,6 @@ impl AxisChange {
         }
         if let Some(factor) = self.tick_label_factor {
             axis.tick_label_factor = factor;
-        }
-        if let Some(suffix) = &self.tick_label_suffix {
-            axis.tick_label_suffix.clone_from(suffix);
         }
         if let Some(visible) = self.visible {
             axis.visible = visible;

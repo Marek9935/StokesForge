@@ -401,21 +401,11 @@ pub fn tick_count(
     decimal_comma: bool,
     extent: &dyn Fn(&str) -> f64,
 ) -> usize {
-    tick_count_scaled(
-        scale,
-        range,
-        length,
-        direction,
-        decimal_comma,
-        1.0,
-        "",
-        extent,
-    )
+    tick_count_scaled(scale, range, length, direction, decimal_comma, 1.0, extent)
 }
 
-/// [`tick_count`] for labels written times `multiplier` and followed by
-/// `suffix` (#676): the collisions are measured on the displayed text.
-#[allow(clippy::too_many_arguments)]
+/// [`tick_count`] for labels written times `multiplier` (#676): the collisions
+/// are measured on the displayed text.
 pub fn tick_count_scaled(
     scale: impl Into<AxisTransform>,
     range: (f64, f64),
@@ -423,7 +413,6 @@ pub fn tick_count_scaled(
     direction: AxisDirection,
     decimal_comma: bool,
     multiplier: f64,
-    suffix: &str,
     extent: &dyn Fn(&str) -> f64,
 ) -> usize {
     let scale = scale.into();
@@ -443,9 +432,8 @@ pub fn tick_count_scaled(
         return count;
     }
     while count > 2 {
-        let format = TickFormat::scaled(scale, range, count, multiplier)
-            .with_decimal_comma(decimal_comma)
-            .with_suffix(suffix);
+        let format =
+            TickFormat::scaled(scale, range, count, multiplier).with_decimal_comma(decimal_comma);
         let mut marks: Vec<(f64, f64)> = key_points_scaled(scale, range, count, multiplier)
             .into_iter()
             .map(|t| {
@@ -1094,8 +1082,6 @@ pub struct TickFormat {
     /// The labels show the value times this (#676), finite and above 0. The one
     /// place the factor is applied. 1 on the scales that do not read it.
     multiplier: f64,
-    /// Written after every non-empty label (#676), plain text.
-    suffix: String,
 }
 
 impl TickFormat {
@@ -1175,7 +1161,6 @@ impl TickFormat {
             range,
             hidden: Vec::new(),
             multiplier,
-            suffix: String::new(),
         }
     }
 
@@ -1225,13 +1210,6 @@ impl TickFormat {
             self.origin = first;
             self.step = second - first;
         }
-        self
-    }
-
-    /// Writes `suffix` after every label that is not empty (#676), control
-    /// characters dropped (a tick label is one line of plain text).
-    pub fn with_suffix(mut self, suffix: &str) -> Self {
-        self.suffix = suffix.chars().filter(|c| !c.is_control()).collect();
         self
     }
 
@@ -1289,15 +1267,10 @@ impl TickFormat {
             // Probits are not data values: the factor is ignored (#676, card F5).
             AxisScale::Probit => probit_label(t, self.decimals),
         };
-        let text = if self.comma {
+        if self.comma {
             text.replace('.', ",")
         } else {
             text
-        };
-        if text.is_empty() || self.suffix.is_empty() {
-            text
-        } else {
-            text + &self.suffix
         }
     }
 
@@ -1397,7 +1370,6 @@ pub fn axis_ticks_scaled(
         direction,
         decimal_comma,
         multiplier,
-        "",
         extent,
     );
     let format = TickFormat::scaled(scale, transformed, count, multiplier)
@@ -2875,55 +2847,6 @@ mod tests {
             let shown = inverse(transform, t) * 2.54 * 2.0;
             assert!((shown - shown.round()).abs() < 1e-6, "{t}");
         }
-    }
-
-    /// F4: the suffix follows every label that is written, never an empty one
-    /// (a hidden label, "Label every"), after the decimal comma.
-    #[test]
-    fn the_suffix_follows_the_written_labels_only() {
-        let range = (0.0, 10.0);
-        let format = TickFormat::new(AxisScale::Linear, range, 6).with_suffix("%");
-        assert_eq!(format.format(2.0), "2%");
-        let thin = format.with_label_every(2, range, 6);
-        let written: Vec<String> = linear_key_points(range, 6)
-            .into_iter()
-            .map(|t| thin.format(t))
-            .collect();
-        assert!(written.iter().any(String::is_empty), "{written:?}");
-        assert!(
-            written.iter().all(|l| l.is_empty() || l.ends_with('%')),
-            "{written:?}"
-        );
-        let comma = TickFormat::new(AxisScale::Linear, (0.0, 1.0), 3)
-            .with_decimal_comma(true)
-            .with_suffix("a.u.");
-        assert_eq!(comma.format(0.5), "0,5a.u.");
-        // Control characters are dropped.
-        let control = TickFormat::new(AxisScale::Linear, range, 6).with_suffix("a\nb\t");
-        assert_eq!(control.format(2.0), "2ab");
-        // The suffix applies where the factor does not.
-        let log = TickFormat::new(AxisScale::Log, (0.0, 3.0), 4).with_suffix(" x");
-        assert_eq!(log.format(1.0), "10 x");
-    }
-
-    /// The count of ticks is taken on the text with its suffix. Witness: the
-    /// suffix not given to `tick_count_scaled`.
-    #[test]
-    fn the_tick_count_measures_the_suffix() {
-        let extent = |text: &str| text.len() as f64 * 8.0;
-        let count = |suffix: &str| {
-            tick_count_scaled(
-                AxisScale::Linear,
-                (0.0, 100.0),
-                300.0,
-                AxisDirection::Horizontal,
-                false,
-                1.0,
-                suffix,
-                &extent,
-            )
-        };
-        assert!(count("a very long suffix") < count(""));
     }
 
     #[test]

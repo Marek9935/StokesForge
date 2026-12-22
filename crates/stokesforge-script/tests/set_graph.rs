@@ -327,34 +327,31 @@ fn set_graph_sets_the_reference_lines_of_the_axis_asked_for() {
     assert_eq!(graph_spec(&b), after_clear);
 }
 
-/// #676: `x_tick_label_factor` / `y_tick_label_factor` and the suffixes write
+/// #676: `x_tick_label_factor` / `y_tick_label_factor` write
 /// the axis fields (Y follows `axis`), the ranges and the reference lines stay
 /// data values, and the write is one undoable entry. Witness: the factor
 /// applied to `x_from` (the range would be stored times 100) or Y written on
 /// the left axis whatever `axis`.
 #[test]
-fn set_graph_sets_the_tick_label_factor_and_suffix_of_the_axis_asked_for() {
+fn set_graph_sets_the_tick_label_factor_of_the_axis_asked_for() {
     let python = python_or_skip!();
     let b = bench(&python);
     run(&b, GRAPH);
     run(
         &b,
-        "pyst.set_graph(pyst.resolve('[G]'), axis='right', y_tick_label_factor=100, y_tick_label_suffix='%')",
+        "pyst.set_graph(pyst.resolve('[G]'), axis='right', y_tick_label_factor=100)",
     );
     let panel = graph_spec(&b).panels[0].clone();
     assert_eq!(panel.right.tick_label_factor, 100.0);
-    assert_eq!(panel.right.tick_label_suffix, "%");
     assert_eq!(panel.left.tick_label_factor, 1.0);
-    assert!(panel.left.tick_label_suffix.is_empty());
     let before = graph_spec(&b);
     run(
         &b,
-        "pyst.set_graph(pyst.resolve('[G]'), x_tick_label_factor=2.54, x_tick_label_suffix=' cm', \
+        "pyst.set_graph(pyst.resolve('[G]'), x_tick_label_factor=2.54, \
          x_from=0.25, x_to=0.75, x_reference_lines=[0.5])",
     );
     let panel = graph_spec(&b).panels[0].clone();
     assert_eq!(panel.bottom.tick_label_factor, 2.54);
-    assert_eq!(panel.bottom.tick_label_suffix, " cm");
     assert_eq!(
         (panel.bottom.range_min, panel.bottom.range_max),
         (Some(0.25), Some(0.75)),
@@ -367,14 +364,14 @@ fn set_graph_sets_the_tick_label_factor_and_suffix_of_the_axis_asked_for() {
         "pyst.set_graph(pyst.resolve('[G]'), x_scale='log', x_from=1, x_to=10)",
     );
     assert_eq!(graph_spec(&b).panels[0].bottom.tick_label_factor, 2.54);
-    // An empty suffix removes it; one undoable entry per call.
+    // One undoable entry per call.
     run(
         &b,
         "g = pyst.resolve('[G]')\n\
-         pyst.set_graph(g, x_tick_label_suffix='')\n\
+         pyst.set_graph(g, x_tick_label_factor=5)\n\
          assert pyst.undo() is True\n",
     );
-    assert_eq!(graph_spec(&b).panels[0].bottom.tick_label_suffix, " cm");
+    assert_eq!(graph_spec(&b).panels[0].bottom.tick_label_factor, 2.54);
     drop(before);
 }
 
@@ -549,7 +546,6 @@ fn set_graph_refuses_without_writing_anything() {
         "pyst.set_graph(g, y_tick_label_factor='100')",
         "pyst.set_graph(g, y_tick_label_factor=float('nan'))",
         "pyst.set_graph(g, x_tick_label_factor=float('inf'))",
-        "pyst.set_graph(g, x_tick_label_suffix=3)",
         "pyst.set_graph(g, legend_visible='yes')",
         "pyst.set_graph(g, legend_position='middle')",
         "pyst.set_graph(g, background='red')",

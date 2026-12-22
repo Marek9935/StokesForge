@@ -430,38 +430,33 @@ fn the_two_backends_agree_on_scaled_tick_labels() {
     assert_ne!(texts(1.0), texts(1000.0));
 }
 
-/// #676: the factor and the suffix are the same text on screen and in the
-/// export, and a mirror with numbers shows its source's. Witness: the suffix
-/// not given to the formats of the pipeline (no "%" text).
+/// #676: the factor is the same text on screen and in the export, and a mirror
+/// with numbers shows its source's. Witness: the factor not given to the
+/// formats of the pipeline (no wide numbers).
 #[test]
-fn the_two_backends_agree_on_the_suffix_and_a_mirror_follows_its_source() {
+fn the_two_backends_agree_on_the_factor_and_a_mirror_follows_its_source() {
     let fixture = minimal();
     let mut spec = fixture.spec.clone();
     let panel = spec.panels.get_mut(0).expect("panel");
-    for axis in [&mut panel.bottom, &mut panel.left] {
-        axis.tick_label_factor = 100.0;
-        axis.tick_label_suffix = "%".to_owned();
-    }
+    panel.bottom.tick_label_factor = 100.0;
     panel.top.mirror = true;
     panel.top.tick_labels = true;
-    let (primitives, _) = agree(fixture.project.tree(), &spec, SIZE, "suffix and mirror");
-    let percents: Vec<String> = primitives
+    let (primitives, _) = agree(fixture.project.tree(), &spec, SIZE, "factor and mirror");
+    let numbers: Vec<String> = primitives
         .into_iter()
         .filter_map(|p| match p {
-            Primitive::Text(t) if t.ends_with('%') => Some(t),
+            Primitive::Text(t) if t.parse::<f64>().is_ok() => Some(t),
             _ => None,
         })
         .collect();
-    assert!(percents.len() >= 6, "{percents:?}");
     // The bottom axis (the wide numbers here) and its top mirror write the
     // same ones.
-    let wide: Vec<&String> = percents.iter().filter(|t| t.len() >= 6).collect();
-    assert!(wide.len() >= 6, "{percents:?}");
+    let wide: Vec<&String> = numbers.iter().filter(|t| t.len() >= 5).collect();
+    assert!(wide.len() >= 6, "{numbers:?}");
     for text in &wide {
-        assert_eq!(
-            percents.iter().filter(|t| t == text).count(),
-            2,
-            "{text} in {percents:?}"
+        assert!(
+            numbers.iter().filter(|t| t == text).count() >= 2,
+            "{text} in {numbers:?}"
         );
     }
 }

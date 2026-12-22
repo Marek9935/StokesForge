@@ -64,9 +64,7 @@ fn bottom_labels(svg: &str) -> Vec<(f64, String)> {
             continue;
         };
         let text = lines.next().unwrap_or_default();
-        // A suffix (#676) follows the number.
-        let number_part = text.trim_end_matches(|c: char| !c.is_ascii_digit());
-        if y > f64::from(bottom) && number_part.parse::<f64>().is_ok() {
+        if y > f64::from(bottom) && text.parse::<f64>().is_ok() {
             out.push((x, text.to_owned()));
         }
     }
@@ -342,16 +340,4 @@ fn a_factor_puts_the_ticks_on_round_displayed_numbers() {
         };
         assert!(on_grid(5.0) || on_grid(4.0), "{minor} {majors:?}");
     }
-}
-
-/// #676 (F4): a suffix follows every written number in the export.
-#[test]
-fn the_export_writes_the_suffix_after_every_number() {
-    let labels = bottom_labels(&export(&[0.0, 1.0], (392.0, 284.0), |p| {
-        p.bottom.tick_label_factor = 100.0;
-        p.bottom.tick_label_suffix = "%".to_owned();
-    }));
-    assert!(labels.len() >= 3, "{labels:?}");
-    assert!(labels.iter().all(|l| l.1.ends_with('%')), "{labels:?}");
-    assert_no_overlap(&labels);
 }

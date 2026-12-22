@@ -106,9 +106,6 @@ struct AxisSpecRecord {
     /// What the tick labels are multiplied by (#676).
     #[serde(skip_serializing_if = "Option::is_none")]
     tick_label_factor: Option<f64>,
-    /// Text after every tick label (#676).
-    #[serde(skip_serializing_if = "String::is_empty")]
-    tick_label_suffix: String,
     /// Reference lines (#665).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     reference_lines: Vec<ReferenceLineRecord>,
@@ -768,21 +765,20 @@ fn b19_reference_lines_are_absent_or_read_back() {
 }
 
 #[test]
-// #676: an axis written without the factor and the suffix reads 1 and ""; one
-// written with them reads them back; a damaged factor (NaN, infinite, 0,
+// #676: an axis written without the factor reads 1; one
+// written with it reads it back; a damaged factor (NaN, infinite, 0,
 // negative) reads as 1 without losing the file, and the graph stays drawable.
 fn b19_the_tick_label_factor_is_absent_read_back_or_damaged() {
-    let axis = |factor: Option<f64>, suffix: &str| AxisSpecRecord {
+    let axis = |factor: Option<f64>| AxisSpecRecord {
         tick_label_factor: factor,
-        tick_label_suffix: suffix.to_string(),
         ..AxisSpecRecord::default()
     };
     let spec = PlotSpecRecord {
         panels: vec![PanelSpecRecord {
-            bottom: axis(Some(100.0), "%"),
-            left: axis(Some(f64::NAN), "a.u."),
-            right: axis(Some(-3.0), ""),
-            top: axis(None, ""),
+            bottom: axis(Some(100.0)),
+            left: axis(Some(f64::NAN)),
+            right: axis(Some(-3.0)),
+            top: axis(None),
             ..PanelSpecRecord::default()
         }],
         ..PlotSpecRecord::default()
@@ -820,12 +816,9 @@ fn b19_the_tick_label_factor_is_absent_read_back_or_damaged() {
         NodeKind::Graph { spec, .. } => {
             let panel = &spec.panels[0];
             assert_eq!(panel.bottom.tick_label_factor, 100.0);
-            assert_eq!(panel.bottom.tick_label_suffix, "%");
             assert_eq!(panel.left.tick_label_factor, 1.0);
-            assert_eq!(panel.left.tick_label_suffix, "a.u.");
             assert_eq!(panel.right.tick_label_factor, 1.0);
             assert_eq!(panel.top.tick_label_factor, 1.0);
-            assert!(panel.top.tick_label_suffix.is_empty());
             let plot = stokesforge_core::resolve::resolve_spec(project.tree(), spec);
             let measurer = stokesforge_render::TextMeasurer::default();
             stokesforge_render_svg::render_to_string(&plot, (480, 360), &measurer)

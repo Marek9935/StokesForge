@@ -1019,9 +1019,8 @@ fn a_file_written_before_the_reference_lines_reads_back_without_any() {
     };
     for panel in spec.panels.iter_mut() {
         panel.left.reference_lines.clear();
-        // The factor and suffix of #676 came after the lines.
+        // The factor of #676 came after the lines.
         panel.bottom.tick_label_factor = 1.0;
-        panel.bottom.tick_label_suffix.clear();
     }
     project.set_plot_spec(graph, spec).expect("spec set");
     let dir = tempfile::tempdir().expect("temporary directory");
@@ -1038,18 +1037,18 @@ fn a_file_written_before_the_reference_lines_reads_back_without_any() {
     assert!(lines(&reloaded).is_empty());
 }
 
-/// The V1 witness as it was before the tick label factor and suffix (#676):
-/// the keys are absent, it reads back clean with a factor of 1 and no suffix,
-/// and the current witness carries 100 and "%". The keys are additive: the
-/// current project without them writes the frozen bytes.
+/// The V1 witness as it was before the tick label factor (#676):
+/// the key is absent, it reads back clean with a factor of 1, and the current
+/// witness carries 100. The key is additive: the current project without it
+/// writes the frozen bytes.
 #[test]
-fn a_file_written_before_the_tick_label_factor_reads_back_with_neither() {
+fn a_file_written_before_the_tick_label_factor_reads_back_with_a_factor_of_one() {
     let path = witnesses_dir()
         .join("v1-before-tick-label-factor")
         .join("project.stf");
     let (read_back, _, report) = load_with_report(&path).expect("the old witness reads back");
     assert!(report.is_clean(), "{report:?}");
-    let axes = |project: &Project| -> Vec<(f64, String)> {
+    let axes = |project: &Project| -> Vec<f64> {
         project
             .tree()
             .iter()
@@ -1057,7 +1056,7 @@ fn a_file_written_before_the_tick_label_factor_reads_back_with_neither() {
                 stokesforge_core::NodeKind::Graph { spec, .. } => {
                     Some(spec.panels.iter().flat_map(|panel| {
                         [&panel.bottom, &panel.left, &panel.right, &panel.top]
-                            .map(|axis| (axis.tick_label_factor, axis.tick_label_suffix.clone()))
+                            .map(|axis| axis.tick_label_factor)
                     }))
                 }
                 _ => None,
@@ -1065,12 +1064,10 @@ fn a_file_written_before_the_tick_label_factor_reads_back_with_neither() {
             .flatten()
             .collect()
     };
-    assert!(axes(&read_back)
-        .iter()
-        .all(|(factor, suffix)| *factor == 1.0 && suffix.is_empty()));
+    assert!(axes(&read_back).iter().all(|factor| *factor == 1.0));
     let (current, _, report) = load_with_report(&v1_file()).expect("current witness");
     assert!(report.is_clean(), "{report:?}");
-    assert!(axes(&current).contains(&(100.0, "%".to_owned())));
+    assert!(axes(&current).contains(&100.0));
     let (mut project, project_views) = witness_project();
     let root = project.root();
     let graph = project
@@ -1084,7 +1081,6 @@ fn a_file_written_before_the_tick_label_factor_reads_back_with_neither() {
     };
     for panel in spec.panels.iter_mut() {
         panel.bottom.tick_label_factor = 1.0;
-        panel.bottom.tick_label_suffix.clear();
     }
     project.set_plot_spec(graph, spec).expect("spec set");
     let dir = tempfile::tempdir().expect("temporary directory");

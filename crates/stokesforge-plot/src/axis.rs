@@ -376,10 +376,6 @@ pub struct AxisSpec {
     /// [`AxisSpec::scale_offset`]; read it through
     /// [`AxisSpec::tick_label_multiplier`]. A theme never carries it (card F6).
     pub tick_label_factor: f64,
-    /// Text written after every tick label (#676, card F4), e.g. `%`: plain
-    /// text, never Typst (ticks never are, rendering rule of #32). Empty by
-    /// default; a theme never carries it, like the factor.
-    pub tick_label_suffix: String,
 }
 
 impl AxisSpec {
@@ -491,7 +487,6 @@ impl Default for AxisSpec {
             tick_label_size: None,
             reference_lines: Vec::new(),
             tick_label_factor: 1.0,
-            tick_label_suffix: String::new(),
         }
     }
 }

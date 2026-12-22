@@ -628,7 +628,6 @@ fn strip_panel(panel: &mut PanelSpec) {
         axis.reference_lines.clear();
         // The display unit of the data (#676, form 676-1 card F6): never in a theme.
         axis.tick_label_factor = 1.0;
-        axis.tick_label_suffix.clear();
     }
     if let Some(bar) = &mut panel.color_bar {
         bar.segments.clear();
@@ -1336,7 +1335,6 @@ fn every_field_has_a_family(
         tick_label_size: _,   // Axes (#545: a tick property, like its colour)
         reference_lines: _,   // never: data values (#665), like the range
         tick_label_factor: _, // never: the display unit of the data (#676 card F6)
-        tick_label_suffix: _, // never: goes with the factor (#676 card F6)
     } = axis;
     let SeriesSpec {
         y: _,              // never: data

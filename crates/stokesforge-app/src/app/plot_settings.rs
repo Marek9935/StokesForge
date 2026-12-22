@@ -2257,13 +2257,11 @@ fn label_every_row(form: &mut Form<'_>, axis: &mut AxisSpec, enabled: bool) -> b
     })
 }
 
-/// The two rows that change how the tick labels are written (#676), under
-/// "Label every": "Multiply labels by" (the numbers shown are the data times
-/// this; greyed on the scales that write powers or probits, with the tick labels
-/// off, and while an overlaid layer has no scale of its own) and "Suffix" (text
-/// after every label, greyed with the tick labels off). Neither moves a tick nor
-/// changes the data; the From / To fields and the reference lines are typed in
-/// the same numbers.
+/// The row that changes how the tick labels are written (#676), under "Label
+/// every": "Multiply labels by" (the numbers shown are the data times this;
+/// greyed on the scales that write powers or probits, with the tick labels off,
+/// and while an overlaid layer has no scale of its own). It moves no data; the
+/// From / To fields and the reference lines are typed in the same numbers.
 fn label_factor_rows(form: &mut Form<'_>, axis: &mut AxisSpec, scale_enabled: bool) -> bool {
     let takes = axis.scale.takes_label_factor();
     let labels = axis.tick_labels;
@@ -2274,7 +2272,7 @@ fn label_factor_rows(form: &mut Form<'_>, axis: &mut AxisSpec, scale_enabled: bo
     } else {
         tr!("disabled-tick-labels-off")
     };
-    let mut commit = form.row(tr!("plot-axes-label-factor"), |ui| {
+    form.row(tr!("plot-axes-label-factor"), |ui| {
         let enabled = scale_enabled && takes && labels;
         let shown = ui.add_enabled_ui(enabled, |ui| {
             let response = number_field(
@@ -2290,19 +2288,7 @@ fn label_factor_rows(form: &mut Form<'_>, axis: &mut AxisSpec, scale_enabled: bo
         }
         help_text(ui, tr!("plot-axes-label-factor", "hint"));
         shown.inner
-    });
-    commit |= form.row(tr!("plot-axes-label-suffix"), |ui| {
-        let response = ui
-            .add_enabled(
-                labels,
-                egui::TextEdit::singleline(&mut axis.tick_label_suffix)
-                    .desired_width(FieldWidth::Short.points(ui)),
-            )
-            .on_disabled_hover_text(tr!("disabled-tick-labels-off"));
-        help_text(ui, tr!("plot-axes-label-suffix", "hint"));
-        response.lost_focus()
-    });
-    commit
+    })
 }
 
 /// A "number or Auto" row of the Advanced section (#344): `None` shows
