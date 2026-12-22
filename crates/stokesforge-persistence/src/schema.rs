@@ -973,6 +973,10 @@ pub(crate) struct GraphBaseRecord {
     pub(crate) legend_row_gap: f64,
     pub(crate) legend_column_gap: f64,
     pub(crate) legend_swatch_length: f64,
+    /// Distance of the automatic legend from the plot area's edges (#663);
+    /// absent from an older file = 8, the constant it was drawn with.
+    #[serde(default = "base_legend_margin")]
+    pub(crate) legend_margin: f64,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) family: String,
     #[serde(default = "base_tick_length_share")]
@@ -999,6 +1003,9 @@ fn base_tick_length_share() -> f64 {
 }
 fn base_minor_tick_share() -> f64 {
     0.5
+}
+fn base_legend_margin() -> f64 {
+    8.0
 }
 fn base_tick_width() -> f64 {
     1.0
@@ -1682,16 +1689,32 @@ pub(crate) enum SymbolShapeRecord {
     Cross,
 }
 
+/// [`stokesforge_plot::LegendOffset`], flat (#663).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub(crate) struct LegendOffsetRecord {
+    pub(crate) corner: LegendPositionRecord,
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+}
+
 /// [`stokesforge_plot::LegendSpec`], flat.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct LegendSpecRecord {
     pub(crate) visible: bool,
     pub(crate) position: LegendPositionRecord,
-    /// Legend moved (issue #53), like `PlotSpecRecord::title_anchor`.
+    /// Legend moved (issue #53), like `PlotSpecRecord::title_anchor`: its
+    /// centre in data coordinates. Written only by a version before #663 (and
+    /// by this one for a legend not converted yet); read as
+    /// `LegendSpec::legacy_anchor`.
     #[serde(default)]
     pub(crate) anchor: Option<TextAnchorRecord>,
-    /// The anchor is the automatic place the software wrote (#634); absent =
-    /// dragged. Written only when set.
+    /// Legend dragged (#663): offset from its nearest corner of the plot
+    /// frame. Absent = not dragged, so an older file stays byte-identical; an
+    /// older version reading it ignores it (legend at its corner).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) offset: Option<LegendOffsetRecord>,
+    /// The anchor is the automatic place an older version wrote (#634); read
+    /// as no anchor (#663), never written. Absent = dragged.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) anchor_auto: bool,
     /// Font and size of the legend (issue #77).
@@ -1761,6 +1784,7 @@ impl Default for LegendSpecRecord {
             visible: true,
             position: LegendPositionRecord::default(),
             anchor: None,
+            offset: None,
             anchor_auto: false,
             font: TextFontRecord::default(),
             color: String::new(),
@@ -1835,6 +1859,7 @@ mod tests {
                 legend_row_gap: 4.0,
                 legend_column_gap: 12.0,
                 legend_swatch_length: 26.0,
+                legend_margin: 8.0,
                 family: "Noto Sans".into(),
                 tick_length: 5.0,
                 minor_tick_share: 0.5,
@@ -1857,6 +1882,43 @@ mod tests {
         assert_eq!(record.base, None);
         let back: PlotSpecRecord = rmp_serde::from_slice(&bytes).expect("decoding");
         assert_eq!(back.base.map(|base| base.title_size), Some(30.0));
+    }
+
+    /// A base record written before the legend margin (#663) reads 8, the
+    /// constant it was drawn with, not 0. Witness: a plain `#[serde(default)]`
+    /// on the field reads 0.
+    #[test]
+    fn a_base_record_without_a_legend_margin_reads_8() {
+        let base = GraphBaseRecord {
+            title_size: 24.0,
+            panel_title_size: 16.0,
+            axis_title_size: 16.0,
+            label_size: 14.0,
+            legend_frame_width: 1.0,
+            legend_row_gap: 4.0,
+            legend_column_gap: 12.0,
+            legend_swatch_length: 26.0,
+            legend_margin: 20.0,
+            family: String::new(),
+            tick_length: 5.0,
+            minor_tick_share: 0.5,
+            tick_length_share: 0.05,
+            tick_width: 1.0,
+            color_bar_thickness: 12.0,
+            ink: String::new(),
+            ink_background: String::new(),
+        };
+        let bytes = rmp_serde::to_vec_named(&base).expect("encoding");
+        let back: GraphBaseRecord = rmp_serde::from_slice(&bytes).expect("decoding");
+        assert_eq!(back.legend_margin, 20.0);
+        let mut value: rmpv::Value = rmp_serde::from_slice(&bytes).expect("value");
+        let rmpv::Value::Map(entries) = &mut value else {
+            panic!("a record is a map");
+        };
+        entries.retain(|(key, _)| key.as_str() != Some("legend_margin"));
+        let old = rmp_serde::to_vec_named(&value).expect("encoding");
+        let record: GraphBaseRecord = rmp_serde::from_slice(&old).expect("decoding");
+        assert_eq!(record.legend_margin, 8.0);
     }
 
     /// A legend written before « Text from » (#499) reads as today's text

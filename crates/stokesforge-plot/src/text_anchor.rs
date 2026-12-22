@@ -157,10 +157,9 @@ impl TextTarget {
                     .axis(side)
                     .title_anchor
             }
-            Self::Legend { .. } => {
-                let legend = &spec.panels.get(self.panel_index(spec)?)?.legend;
-                legend.anchor.filter(|_| !legend.anchor_auto)
-            }
+            // A dragged legend hangs on the frame, not on data (#663): see
+            // `is_moved` and `LegendSpec::offset`.
+            Self::Legend { .. } => None,
             Self::ColorBar { .. } => {
                 spec.panels
                     .get(self.panel_index(spec)?)?
@@ -168,6 +167,30 @@ impl TextTarget {
                     .as_ref()?
                     .anchor
             }
+        }
+    }
+
+    /// True when the text was moved from its default place: a data anchor, or
+    /// for the legend a dragged offset (#663).
+    pub fn is_moved(&self, spec: &PlotSpec) -> bool {
+        match *self {
+            Self::Legend { .. } => self
+                .panel_index(spec)
+                .and_then(|index| spec.panels.get(index))
+                .is_some_and(|panel| panel.legend.is_dragged()),
+            _ => self.anchor(spec).is_some(),
+        }
+    }
+
+    /// Puts the text back at its default place (Reset Position); true if it
+    /// was moved.
+    pub fn reset_place(&self, spec: &mut PlotSpec) -> bool {
+        match *self {
+            Self::Legend { .. } => self
+                .panel_index(spec)
+                .and_then(|index| spec.panels.get_mut(index))
+                .is_some_and(|panel| panel.legend.reset_place()),
+            _ => self.anchor(spec).is_some() && self.set_anchor(spec, None),
         }
     }
 
@@ -199,17 +222,7 @@ impl TextTarget {
                 panel.axis_mut(side).title_anchor = anchor;
                 true
             }
-            Self::Legend { .. } => {
-                let Some(panel) = self
-                    .panel_index(spec)
-                    .and_then(|index| spec.panels.get_mut(index))
-                else {
-                    return false;
-                };
-                panel.legend.anchor = anchor;
-                panel.legend.anchor_auto = false;
-                true
-            }
+            Self::Legend { .. } => false,
             Self::ColorBar { .. } => {
                 let Some(bar) = self
                     .panel_index(spec)
@@ -411,9 +424,7 @@ impl PlotSpec {
         let mut removed = usize::from(self.title_anchor.take().is_some());
         for panel in self.panels.iter_mut() {
             removed += usize::from(panel.title_anchor.take().is_some());
-            removed +=
-                usize::from(panel.legend.anchor.take().is_some() && !panel.legend.anchor_auto);
-            panel.legend.anchor_auto = false;
+            removed += usize::from(panel.legend.reset_place());
             for side in [
                 AxisSide::Bottom,
                 AxisSide::Left,
@@ -431,7 +442,7 @@ impl PlotSpec {
         self.title_anchor.is_some()
             || self.panels.iter().any(|panel| {
                 panel.title_anchor.is_some()
-                    || (panel.legend.anchor.is_some() && !panel.legend.anchor_auto)
+                    || panel.legend.is_dragged()
                     || [
                         AxisSide::Bottom,
                         AxisSide::Left,
@@ -458,7 +469,6 @@ mod tests {
                 panel: 0,
                 side: AxisSide::Left,
             },
-            TextTarget::Legend { panel: 0 },
         ];
         for target in targets {
             assert_eq!(target.anchor(&spec), None);
@@ -466,9 +476,34 @@ mod tests {
             assert_eq!(target.anchor(&spec), Some(TextAnchor::new(1.0, 2.0)));
         }
         assert!(spec.has_text_anchors());
-        assert_eq!(spec.reset_text_anchors(), 4);
+        assert_eq!(spec.reset_text_anchors(), 3);
         assert!(!spec.has_text_anchors());
         assert_eq!(spec.reset_text_anchors(), 0);
+    }
+
+    /// #663: a legend is moved by an offset from the frame, never by a data
+    /// anchor; `is_moved` / `reset_place` / the reset of every anchor cover it.
+    /// Witness: `reset_text_anchors` forgetting the offset.
+    #[test]
+    fn a_dragged_legend_is_moved_and_reset_like_an_anchor() {
+        let mut spec = PlotSpec::empty("Title");
+        let legend = TextTarget::Legend { panel: 0 };
+        assert!(!legend.is_moved(&spec));
+        assert!(!legend.set_anchor(&mut spec, Some(TextAnchor::new(1.0, 2.0))));
+        assert_eq!(legend.anchor(&spec), None);
+        spec.panels.get_mut(0).unwrap().legend.offset = Some(crate::LegendOffset {
+            corner: crate::LegendPosition::TopRight,
+            x: 5.0,
+            y: 6.0,
+        });
+        assert!(legend.is_moved(&spec) && spec.has_text_anchors());
+        assert_eq!(spec.reset_text_anchors(), 1);
+        assert!(!legend.is_moved(&spec) && !spec.has_text_anchors());
+        spec.panels.get_mut(0).unwrap().legend.legacy_anchor = Some(TextAnchor::new(1.0, 2.0));
+        assert!(legend.is_moved(&spec) && spec.has_text_anchors());
+        assert!(legend.reset_place(&mut spec));
+        assert!(!legend.is_moved(&spec));
+        assert!(!legend.reset_place(&mut spec));
     }
 
     /// #614: the bar has a font of its own, empty fields follow the legend's;

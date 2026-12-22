@@ -1,9 +1,7 @@
 //! Battery 9: the script thread under stress: corruption through a masked
 //! array, race with the interface, interruption, and assorted pressures.
 
-#[macro_use]
-mod script_bench;
-
+use crate::script_bench;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use stokesforge_commands::Command;

@@ -295,11 +295,13 @@ text. Double-click on a title or an axis title → in-place editor
 (`app::graph_text_edit::text_editor_ui`, one field; Enter or a click elsewhere confirms, Esc
 cancels); on a legend entry → renames the series (`SetLegendEntryName`,
 empty = name derived from the column); on the legend frame, nothing (it has no
-text of its own). A drag moves the text (anchored to the data: it follows
-the zoom); a right-click offers "Edit Text" and "Reset Position" (disabled while
+text of its own). A drag moves the text (a title or axis title is anchored to the
+data: it follows the zoom; the legend is attached to the plot frame from its
+nearest corner, `Action::SetLegendOffset`, and stays put when the data are
+zoomed, #663); a right-click offers "Edit Text" and "Reset Position" (disabled while
 the text is in place), and "Graph" → "Text" → "Reset Text Positions" resets everything
 at once. Each confirmed gesture is **one** `Action` (`SetTextAnchor`,
-`ResetTextAnchors`, `SetTextContent`, `SetLegendEntryName`), so one
+`SetLegendOffset`, `ResetTextAnchors`, `SetTextContent`, `SetLegendEntryName`), so one
 `SetPlotSpec`, one history entry; the position is saved in the
 `.stf` and applies on export.
 
@@ -416,7 +418,7 @@ an error, like the text of egui-winit.
 
 Verified: the composition and order of the three formats, the gesture (selection,
 focus, active tab, event consumed) and the menu entry by tests;
-X11 against a real server (`cargo test -p stokesforge-clipboard --test x11 --
+X11 against a real server (`cargo test -p stokesforge-clipboard --test it x11:: --
 --ignored`, XWayland is enough). **Not run by the CI or here**: real Wayland,
 Windows and macOS (the last two only compile,
 `cargo check -p stokesforge-clipboard --target x86_64-pc-windows-gnu` and

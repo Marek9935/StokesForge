@@ -1,7 +1,6 @@
 //! A script that writes the value of an imported column renames the "Raw Data"
 //! sheet like the interface does, inside the script group (#488).
-mod common;
-
+use crate::common;
 use std::sync::Arc;
 
 use stokesforge_commands::{HistoryLabel, MacroKind};

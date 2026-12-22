@@ -265,6 +265,15 @@ pub enum GraphEvent {
         /// Its new anchor.
         anchor: TextAnchor,
     },
+    /// The legend was dragged then released (#663): its new place, an offset
+    /// from the nearest corner of the plot frame, to commit as **one** change
+    /// of the model. The preview stays displayed until the model changes.
+    LegendMoved {
+        /// Index of the layer in `PlotSpec::panels`.
+        panel: usize,
+        /// Its new place.
+        offset: stokesforge_plot::LegendOffset,
+    },
     /// A resize handle of the colour bar was pulled then released (#499):
     /// the new strip size (and, for a dragged bar, its new anchor, so the
     /// opposite edge stays still), to commit as **one** change of the model.
@@ -379,6 +388,8 @@ struct TextDrag {
     /// The anchor at the start of the gesture (`None`: the text was at its
     /// default place).
     original: Option<TextAnchor>,
+    /// The legend's offset at the start of the gesture (#663).
+    original_offset: Option<stokesforge_plot::LegendOffset>,
     /// Drawn center of the text at the start of the gesture, in figure coordinates.
     start_center: Pos2,
     /// Press point of the gesture, in figure coordinates.
@@ -688,6 +699,8 @@ pub struct GraphView {
     /// Preview of a title or legend being dragged (issue #53), on the same
     /// principle as `annotation_preview`.
     text_preview: Option<(TextTarget, TextAnchor)>,
+    /// Preview of the legend being dragged (#663): its offset from the frame.
+    legend_preview: Option<(usize, stokesforge_plot::LegendOffset)>,
     /// Preview of the width of a title being resized (#244).
     text_width_preview: Option<(TextTarget, f64)>,
     text_drag: Option<TextDrag>,
@@ -825,6 +838,7 @@ impl GraphView {
             preview_until: None,
             annotation_drag: None,
             text_preview: None,
+            legend_preview: None,
             text_width_preview: None,
             text_drag: None,
             bar_size_preview: None,
@@ -947,6 +961,7 @@ impl GraphView {
         self.annotation_preview = None;
         self.text_drag = None;
         self.text_preview = None;
+        self.legend_preview = None;
         self.bar_drag = None;
         self.bar_size_preview = None;
         self.frame_preview = None;
@@ -1273,6 +1288,7 @@ impl GraphView {
     fn clear_previews(&mut self) {
         self.set_annotation_preview(None);
         self.set_text_preview(None);
+        self.set_legend_preview(None);
         self.set_text_width_preview(None);
         self.set_bar_size_preview(None);
         self.set_shape_preview(None);
@@ -1301,6 +1317,21 @@ impl GraphView {
         self.preview_until = None;
         if self.text_preview != preview {
             self.text_preview = preview;
+            self.preview_generation += 1;
+        }
+    }
+
+    /// The preview of a dragged legend (#663), if there is one.
+    pub fn legend_preview(&self) -> Option<&(usize, stokesforge_plot::LegendOffset)> {
+        self.legend_preview.as_ref()
+    }
+
+    /// Sets (or removes) the preview of a dragged legend: the figure shows it
+    /// at the next frame, without touching the model.
+    pub fn set_legend_preview(&mut self, preview: Option<(usize, stokesforge_plot::LegendOffset)>) {
+        self.preview_until = None;
+        if self.legend_preview != preview {
+            self.legend_preview = preview;
             self.preview_generation += 1;
         }
     }
@@ -1860,6 +1891,7 @@ impl GraphView {
         let view = &self.view;
         let preview = &self.annotation_preview;
         let text_preview = &self.text_preview;
+        let legend_preview = self.legend_preview;
         let width_preview = self.text_width_preview;
         let bar_preview = self.bar_size_preview;
         let shape_preview = &self.shape_preview;
@@ -1884,6 +1916,12 @@ impl GraphView {
             }
             if let Some((target, anchor)) = text_preview {
                 target.set_anchor(&mut framed, Some(*anchor));
+            }
+            if let Some((panel, offset)) = legend_preview {
+                if let Some(panel) = framed.panels.get_mut(panel) {
+                    panel.legend.offset = Some(offset);
+                    panel.legend.legacy_anchor = None;
+                }
             }
             if let Some(size) = bar_preview {
                 size.apply(&mut framed);
@@ -2507,6 +2545,16 @@ impl GraphView {
                     }
                     return true;
                 }
+                if let TextTarget::Legend { panel } = drag.target {
+                    match self.legend_preview {
+                        Some((_, offset)) if drag.original_offset != Some(offset) => {
+                            self.events.push(GraphEvent::LegendMoved { panel, offset });
+                            self.hold_preview();
+                        }
+                        _ => self.set_legend_preview(None),
+                    }
+                    return true;
+                }
                 match self.text_preview {
                     Some((target, anchor)) if drag.original != Some(anchor) => {
                         self.events.push(GraphEvent::TextMoved { target, anchor });
@@ -2545,6 +2593,12 @@ impl GraphView {
             self.text_drag = Some(TextDrag {
                 target,
                 original: target.anchor(spec),
+                original_offset: match target {
+                    TextTarget::Legend { panel } => {
+                        spec.panels.get(panel).and_then(|layer| layer.legend.offset)
+                    }
+                    _ => None,
+                },
                 start_center: Pos2::new(drawn.center.0 as f32, drawn.center.1 as f32),
                 press,
                 resize: handle.is_some(),
@@ -2571,6 +2625,31 @@ impl GraphView {
             return true;
         }
         let center = drag.start_center + (current - drag.press);
+        // The legend hangs on the plot frame, not on data (#663): its offset
+        // from the nearest corner of its panel's plot area.
+        if let TextTarget::Legend { panel } = drag.target {
+            let offset = self
+                .last
+                .as_ref()
+                .and_then(|last| last.panels.iter().find(|p| p.index == panel))
+                .zip(self.drawn_text(drag.target).copied())
+                .map(|(layer, drawn)| {
+                    let (w, h) = (f64::from(drawn.size.0), f64::from(drawn.size.1));
+                    stokesforge_render::legend::offset_for_box(
+                        (f64::from(center.x) - w / 2.0, f64::from(center.y) - h / 2.0),
+                        (w, h),
+                        (
+                            f64::from(layer.pixel_origin.0),
+                            f64::from(layer.pixel_origin.1),
+                        ),
+                        (f64::from(layer.pixel_size.0), f64::from(layer.pixel_size.1)),
+                    )
+                });
+            if let Some(offset) = offset {
+                self.set_legend_preview(Some((panel, offset)));
+            }
+            return true;
+        }
         // The frame of the anchor: the panel of the text, or the first drawn
         // panel for the graph title; the right ordinate if the existing
         // anchor was already on it.

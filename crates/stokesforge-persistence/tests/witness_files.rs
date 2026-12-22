@@ -13,10 +13,9 @@
 //!   the change is additive and the witness is regenerated.
 //!
 //! Regenerate (explicit gesture):
-//! `STOKESFORGE_REGENERATE_WITNESSES=1 cargo test -p stokesforge-persistence --test witness_files regenerate -- --ignored`
+//! `STOKESFORGE_REGENERATE_WITNESSES=1 cargo test -p stokesforge-persistence --test it -- witness_files::regenerate --ignored`
 
-mod common;
-
+use crate::common;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -208,6 +207,7 @@ fn witness_project() -> (Project, ViewTables) {
     all_types.base = Some(stokesforge_plot::GraphBase {
         title_size: 30.0,
         legend_swatch_length: 40.0,
+        legend_margin: 12.0,
         family: "Fira Sans".into(),
         tick_length: 7.0,
         minor_tick_share: 0.6,
@@ -885,6 +885,7 @@ fn a_file_written_before_the_graph_base_reads_back_without_one() {
         .expect("a base in the current witness");
     assert_eq!(base.title_size, 30.0);
     assert_eq!(base.legend_swatch_length, 40.0);
+    assert_eq!(base.legend_margin, 12.0);
     assert_eq!(base.family, "Fira Sans");
     assert_eq!(base.tick_length, 7.0);
     assert_eq!(base.ink_background, "#FFFFFFFF");
@@ -971,6 +972,92 @@ fn a_file_written_before_the_offset_scales_reads_back_unchanged() {
         .any(|(scale, _)| *scale == AxisScale::Probability));
 }
 
+/// The V1 witness as it was before the legend margin (#663): its base has no
+/// `legend_margin` (read as 8, the constant it was drawn with) and its legend
+/// holds a place the software wrote (`anchor_auto`), which reads as no anchor.
+/// Saving what was read writes neither again.
+#[test]
+fn a_file_written_before_the_legend_margin_reads_back_at_8_with_no_automatic_place() {
+    let path = witnesses_dir()
+        .join("v1-before-legend-margin")
+        .join("project.stf");
+    let (read_back, views, report) = load_with_report(&path).expect("the old witness reads back");
+    assert!(report.is_clean(), "{report:?}");
+    let legends = |project: &Project| -> Vec<Option<stokesforge_plot::TextAnchor>> {
+        project
+            .tree()
+            .iter()
+            .filter_map(|(_, node)| match node.kind() {
+                stokesforge_core::NodeKind::Graph { spec, .. } => {
+                    Some(spec.panels.iter().map(|panel| panel.legend.legacy_anchor))
+                }
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    };
+    assert!(
+        !legends(&read_back).is_empty() && legends(&read_back).iter().all(Option::is_none),
+        "the automatic place of the old file is not kept"
+    );
+    let margins: Vec<f64> = read_back
+        .tree()
+        .iter()
+        .filter_map(|(_, node)| match node.kind() {
+            stokesforge_core::NodeKind::Graph { spec, .. } => spec.base.as_ref(),
+            _ => None,
+        })
+        .map(|base| base.legend_margin)
+        .collect();
+    assert!(!margins.is_empty() && margins.iter().all(|m| *m == 8.0));
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let again = dir.path().join("again.stf");
+    save_with_geometries(&read_back, &views, &again).expect("re-save");
+    let (reloaded, _, report) = load_with_report(&again).expect("reload");
+    assert!(report.is_clean(), "{report:?}");
+    assert!(legends(&reloaded).iter().all(Option::is_none));
+}
+
+/// The V1 witness as it was before the legend offset (#663): no legend holds
+/// an offset, the old data anchor of panel A is read as `legacy_anchor`, and
+/// saving what was read keeps it so (the record writes no `offset` key,
+/// see `convert::tests`). The current witness carries
+/// one offset (panel B).
+#[test]
+fn a_file_written_before_the_legend_offset_reads_back_with_none() {
+    let path = witnesses_dir()
+        .join("v1-before-legend-offset")
+        .join("project.stf");
+    let (read_back, views, report) = load_with_report(&path).expect("the old witness reads back");
+    assert!(report.is_clean(), "{report:?}");
+    // The tree is walked in no fixed order: compare the legends as a sorted list.
+    let legends = |project: &Project| -> Vec<stokesforge_plot::LegendSpec> {
+        let mut found: Vec<stokesforge_plot::LegendSpec> = project
+            .tree()
+            .iter()
+            .filter_map(|(_, node)| match node.kind() {
+                stokesforge_core::NodeKind::Graph { spec, .. } => {
+                    Some(spec.panels.iter().map(|panel| panel.legend.clone()))
+                }
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        found.sort_by_key(|legend| format!("{legend:?}"));
+        found
+    };
+    let old = legends(&read_back);
+    assert!(!old.is_empty() && old.iter().all(|l| l.offset.is_none()));
+    assert!(old.iter().any(|l| l.legacy_anchor.is_some()));
+    let (current, _, _) = load_with_report(&v1_file()).expect("the current witness");
+    assert!(legends(&current).iter().any(|l| l.offset.is_some()));
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let again = dir.path().join("again.stf");
+    save_with_geometries(&read_back, &views, &again).expect("re-save");
+    let (reloaded, _, _) = load_with_report(&again).expect("reload");
+    assert_eq!(legends(&reloaded), old);
+}
+
 /// The V1 witness as it was before the reference lines (#665): the key is
 /// absent from it, it reads back clean with empty lists, and saving what was
 /// read gives its bytes again. The current witness carries one line.
@@ -1003,9 +1090,9 @@ fn a_file_written_before_the_reference_lines_reads_back_without_any() {
     let (current, _, report) = load_with_report(&v1_file()).expect("current witness");
     assert!(report.is_clean(), "{report:?}");
     assert_eq!(lines(&current), vec![100.0]);
-    // The key is additive: the current witness project without its line
-    // writes exactly the bytes of the frozen file, and what was read from the
-    // frozen file writes no line either.
+    // The key is additive: the current witness project without its line reads
+    // back without one, and what was read from the frozen file writes no line
+    // either.
     let (mut project, project_views) = witness_project();
     let root = project.root();
     let graph = project
@@ -1026,10 +1113,12 @@ fn a_file_written_before_the_reference_lines_reads_back_without_any() {
     let dir = tempfile::tempdir().expect("temporary directory");
     let without = dir.path().join("without.stf");
     save_with_geometries(&project, &project_views, &without).expect("save");
-    assert!(
-        std::fs::read(&without).expect("bytes") == std::fs::read(&path).expect("frozen bytes"),
-        "a project without reference lines no longer writes the frozen bytes"
-    );
+    // The bytes of the frozen file cannot be compared since #663: the base now
+    // writes `legend_margin`. The key stays additive: a project without a line
+    // reads back without one.
+    let (without_back, _, report) = load_with_report(&without).expect("reload");
+    assert!(report.is_clean(), "{report:?}");
+    assert!(lines(&without_back).is_empty());
     let again = dir.path().join("again.stf");
     save_with_geometries(&read_back, &views, &again).expect("re-save");
     let (reloaded, _, report) = load_with_report(&again).expect("reload");

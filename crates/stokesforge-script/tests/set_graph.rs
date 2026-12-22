@@ -1,7 +1,6 @@
 //! `pyst.set_graph` (#331, batch 2, S4): settings of an existing graph through
 //! the Graph Properties keys, in a single undoable write.
-mod common;
-
+use crate::common;
 use std::path::Path;
 use std::sync::Arc;
 

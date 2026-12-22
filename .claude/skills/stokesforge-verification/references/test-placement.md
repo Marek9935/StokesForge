@@ -13,6 +13,8 @@ Read at step 1 of `stokesforge-verification`. Families and guards: `docs/tests.m
 | a painted gesture (click, key, layout read from shapes) | the `tests` module of the surface (`src/app/<surface>.rs`), without a window |
 | orchestration (panel order, deferred application, confirmations, global shortcuts) | the `tests` module of `app.rs`, and nothing else |
 
+A new test file of a crate needs its `mod` line in that crate's `tests/it.rs` (or a `[[test]]` entry with the reason it needs its own process): `docs/tests.md` § Integration test layout.
+
 A decision that must live near the UI is extracted as a **pure function** and tested (`app::grid::column_grip_bands`, `state::active_graph`, `state::drop_payload_action`). Tests follow their code: moving a function moves its tests. A test helper shared between `app` modules is `pub(in crate::app)` in the test module that owns it. A target painted by hand also checks its name, role and state in the published AccessKit tree.
 
 ## The witness

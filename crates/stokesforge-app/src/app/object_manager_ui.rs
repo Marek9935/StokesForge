@@ -207,7 +207,7 @@ pub(super) fn object_node_menu(
         _ => None,
     };
     let text_moved = match target {
-        T::Text(text) => Some(text.anchor(spec).is_some()),
+        T::Text(text) => Some(text.is_moved(spec)),
         _ => None,
     };
     let hideable = !matches!(target, T::Annotation(_) | T::Shape(_));

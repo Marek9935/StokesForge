@@ -336,7 +336,7 @@ fn a_drag_started_on_the_legend_moves_the_legend_not_the_layer() {
         entry + egui::vec2(-30.0, 20.0),
     );
     assert!(
-        matches!(&signals[..], [GraphEvent::TextMoved { target, .. }] if *target == legend),
+        matches!(&signals[..], [GraphEvent::LegendMoved { panel: 0, .. }]),
         "{signals:?}"
     );
 }

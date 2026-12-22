@@ -3143,10 +3143,10 @@ fn legend_editor(
     })
 }
 
-/// Position: a dragged legend (its anchor wins over the corner) shows
-/// « Dragged »; choosing any corner, even the one it names, drops the anchor.
+/// Position: a dragged legend (its offset wins over the corner) shows
+/// « Dragged »; choosing any corner, even the one it names, drops the offset.
 fn legend_position_row(form: &mut Form<'_>, legend: &mut stokesforge_plot::LegendSpec) -> bool {
-    let dragged = legend.anchor.is_some() && !legend.anchor_auto;
+    let dragged = legend.is_dragged();
     let mut shown = (!dragged).then_some(legend.position);
     let mut options: Vec<ChoiceOption<Option<LegendPosition>>> = [
         LegendPosition::TopLeft,
@@ -6260,9 +6260,7 @@ mod tests {
         let mut expected = original.panels[0].clone();
         expected.bottom = after.panels[0].bottom.clone();
         expected.left = after.panels[0].left.clone();
-        // ... and the legend's place and the bars' width (#634).
-        expected.legend.anchor = after.panels[0].legend.anchor;
-        expected.legend.anchor_auto = after.panels[0].legend.anchor_auto;
+        // ... and the bars' width (#634).
         for (e, a) in expected.series.iter_mut().zip(&after.panels[0].series) {
             e.bar_width = a.bar_width;
             e.bar_width_auto = a.bar_width_auto;
@@ -8016,10 +8014,15 @@ mod tests {
     /// wins, so the legend stays where it was dragged.
     #[test]
     fn choosing_a_legend_position_drops_the_dragged_anchor() {
-        use stokesforge_plot::TextAnchor;
+        use stokesforge_plot::{LegendOffset, TextAnchor};
         let mut harness = grouped(1);
         let mut spec = harness.model();
-        first_panel(&mut spec).legend.anchor = Some(TextAnchor::new(0.3, 0.4));
+        first_panel(&mut spec).legend.legacy_anchor = Some(TextAnchor::new(0.3, 0.4));
+        first_panel(&mut spec).legend.offset = Some(LegendOffset {
+            corner: LegendPosition::TopRight,
+            x: 5.0,
+            y: 6.0,
+        });
         harness.state.dispatch(Action::SetPlotSpec {
             graph: harness.graph,
             spec,
@@ -8037,9 +8040,9 @@ mod tests {
         });
         let legend = harness.model().panels[0].legend.clone();
         assert_eq!(legend.position, LegendPosition::BottomLeft);
-        // The dragged anchor is gone; the place the corner gives is written
-        // like any other Auto value (#634).
-        assert_ne!(legend.anchor, Some(TextAnchor::new(0.3, 0.4)));
+        // The dragged place is gone, both kinds (#663).
+        assert_eq!(legend.legacy_anchor, None);
+        assert_eq!(legend.offset, None);
     }
 
     /// #507: the « Show frame » box of the Legend tab reaches the spec.

@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 description = "From the result of stokesforge-import to the model columns: worksheet plan and column construction, with no interface or commands."
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -15,3 +16,8 @@ stokesforge-core = { path = "../stokesforge-core" }
 
 [dev-dependencies]
 stokesforge-arch-guard = { path = "../stokesforge-arch-guard" }
+
+# One test binary per crate (#683); see tests/it.rs. Standalone binaries keep their own process.
+[[test]]
+name = "it"
+path = "tests/it.rs"

@@ -86,7 +86,7 @@ Both copies stay outside the workspace; a targeted `rustfmt` must complement
 Patch checks, from the root (Linux):
 
 ```sh
-cargo test -p stokesforge-app --test wayland_uri --test wayland_bridge
+cargo test -p stokesforge-app --test it -- wayland_uri:: wayland_bridge::
 cargo clippy -p winit -p smithay-clipboard --lib -- -D warnings
 rustfmt --edition 2021 --config-path /dev/null --config skip_children=true --check \
   vendor/winit/src/platform/wayland.rs \

@@ -4498,9 +4498,24 @@ fn draw_panel<DB: DrawingBackend>(
         },
         right_active,
     };
-    let legend_center = usable_anchor(spec.legend.anchor)
-        .and_then(|anchor| projection.pixel(anchor))
-        .filter(|_| spec.legend.visible);
+    // A dragged legend hangs on the plot frame (#663); a legend still
+    // anchored in data (a file not converted yet, e.g. a plain load for a
+    // CLI export) is drawn at its projected centre; else at its corner.
+    let legend_place = if !spec.legend.visible {
+        legend::LegendPlace::Corner
+    } else if let Some(offset) = spec.legend.offset.filter(|o| o.is_finite()) {
+        legend::LegendPlace::Offset {
+            corner: offset.corner,
+            dx: offset.x.round() as i32,
+            dy: offset.y.round() as i32,
+        }
+    } else if let Some(centre) =
+        usable_anchor(spec.legend.legacy_anchor).and_then(|anchor| projection.pixel(anchor))
+    {
+        legend::LegendPlace::Centre(centre)
+    } else {
+        legend::LegendPlace::Corner
+    };
     let entry_ranks: Vec<usize> = prepared
         .iter()
         .enumerate()
@@ -4571,7 +4586,8 @@ fn draw_panel<DB: DrawingBackend>(
             ink,
             frame: crate::color::rgb_or(&spec.legend.frame_color, ink),
         },
-        legend_center,
+        legend_place,
+        stokesforge_plot::LegendSpec::margin_px(graph.base),
     )?;
     drawn.legend_entries = inscribed.entries;
     if let Some(((left, top), (frame_w, frame_h))) = inscribed.frame {
@@ -4583,7 +4599,7 @@ fn draw_panel<DB: DrawingBackend>(
             ),
             size: (frame_w, frame_h),
             rotation: 0.0,
-            anchored: legend_center.is_some(),
+            anchored: legend_place != legend::LegendPlace::Corner,
         });
         drawn.legend_rows = inscribed
             .rows
