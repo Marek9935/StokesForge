@@ -661,7 +661,7 @@ fn a_right_mirror_writes_the_digits_of_the_left_axis() {
         p.left.scale = stokesforge_plot::AxisScale::Probability;
         p.left.tick_label_factor = 1e7;
         p.left.auto_range = false;
-        p.left.range_min = Some(0.5);
+        p.left.range_min = Some(0.2);
         p.left.range_max = Some(0.999);
         p.left.tick_label_digits = 5;
         p.right.mirror = true;
