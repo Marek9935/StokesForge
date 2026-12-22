@@ -398,9 +398,16 @@ class Settle(Base):
     def test_blinking_with_slow_grabs_does_not_lock_on_one_phase(self):
         blinks = [0.5 * i for i in range(1, 400)]
         w = FakeWorld(frames=blinks, changes=blinks, grab_cost=0.15)
-        pic, err = w.run(self.d, quiet=0.25)
+        pic, err = w.run(self.d, quiet=self.d.SETTLE_QUIET, gap=self.d.SETTLE_GAP)
         self.assertEqual(err, "")
         self.assertLess(w.t, 9.0)
+
+    def test_busy_loop_with_jitter_gives_the_final_picture(self):
+        # the app repaints about every 100 ms (+-40 ms) until 1 s, then its picture changes
+        ticks = [0.1, 0.2, 0.3, 0.47, 0.57, 0.7, 0.8, 0.9, 1.0]  # one late poll: a 170 ms gap
+        w = FakeWorld(frames=ticks, changes=[1.0])
+        pic, err = w.run(self.d, quiet=self.d.SETTLE_QUIET, gap=self.d.SETTLE_GAP)
+        self.assertEqual((pic, err), (b"pic1", ""))
 
     def test_endless_change_returns_at_the_cap_with_a_warning_and_the_last_picture(self):
         ticks = [0.05 * i for i in range(1, 1000)]
@@ -425,7 +432,7 @@ class Settle(Base):
         self.assertEqual((d.SETTLE_MIN_FRAMES, d.SETTLE_QUIET, d.SETTLE_CAP, d.SETTLE_GAP, d.HOLD),
                          (5, 0.2, 7.0, 0.1, 1.5))
         d = load(self.env)
-        self.assertEqual((d.SETTLE_MIN_FRAMES, d.SETTLE_QUIET, d.SETTLE_CAP, d.HOLD), (3, 0.15, 10.0, 0.6))
+        self.assertEqual((d.SETTLE_MIN_FRAMES, d.SETTLE_QUIET, d.SETTLE_CAP, d.HOLD), (3, 0.25, 10.0, 0.6))
 
 
 class Hold(Base):
@@ -472,6 +479,12 @@ class Geometry(Base):
         self.assertEqual(d.choose_geom({}, "visible"), ("1400x900", False))
         self.assertEqual(d.choose_geom({"SF_GEOMETRY": "800x600"}, "invisible"), ("800x600", False))
         self.assertEqual(d.choose_geom({"SF_GEOMETRY": "800x600"}, "visible"), ("800x600", False))
+
+    def test_stack_geometry_follows_the_mode_actually_used(self):
+        d = load(self.env)
+        self.assertEqual(d.stack_geom({}, "sf-99"), ("1920x1200", True))
+        self.assertEqual(d.stack_geom({}, None), ("1400x900", False))  # visible, or fallen back
+        self.assertEqual(d.stack_geom({"SF_GEOMETRY": "800x600"}, "sf-99"), ("800x600", False))
 
     def test_seed_main_window(self):
         d = load(self.env)

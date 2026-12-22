@@ -100,7 +100,13 @@ def choose_geom(env, mode):
     return ("1920x1200", True) if mode == "invisible" else ("1400x900", False)
 
 
-GEOM, SEED_WINDOW = choose_geom(os.environ, choose_mode())
+GEOM = choose_geom(os.environ, choose_mode())[0]
+
+
+def stack_geom(env, wl):
+    """(geometry, seed) of a stack being created: `wl` is the headless compositor's Wayland name,
+    None when the stack is visible (by choice or after the compositor failed)."""
+    return choose_geom(env, "invisible" if wl else "visible")
 
 
 def seed_main_window(path, w, h):
@@ -198,6 +204,7 @@ def start(args):
     RUN.mkdir(parents=True, exist_ok=True)
     if not APP.exists():
         sys.exit(f"{APP} missing: cargo build -p stokesforge-app")
+    seed = None  # (w, h) of the main window, only for a stack this call creates
     if not stack_usable():
         stop([])
         fd = None
@@ -212,7 +219,7 @@ def start(args):
         if choose_mode() == "invisible":
             wl = wayland_name(DISPLAY)
             sock = pathlib.Path(os.environ.get("XDG_RUNTIME_DIR", "/run/user/%d" % os.getuid())) / wl
-            spawn("compositor", compositor_argv(wl), None, fds)
+            spawn("compositor", compositor_argv(wl, stack_geom(os.environ, wl)[0]), None, fds)
             timeout = float(os.environ.get("SF_COMPOSITOR_TIMEOUT", "10"))
             if not wait_for(sock, timeout):
                 print(f"headless mutter gave no socket {sock} after {timeout:g} s "
@@ -221,7 +228,11 @@ def start(args):
                 pidfile("compositor").unlink(missing_ok=True)
                 wl = None
         xenv = xwayland_env(os.environ, wl)
-        spawn("xwayland", ["Xwayland", DISPLAY, "-geometry", GEOM, "-noreset"], xenv, fds)
+        geom, seeded = stack_geom(os.environ, wl)  # after a fallback: visible size, no seed
+        if seeded:  # the screen minus 20 px each way
+            sw, sh = parse_geom(geom)
+            seed = (sw - 20, sh - 20)
+        spawn("xwayland", ["Xwayland", DISPLAY, "-geometry", geom, "-noreset"], xenv, fds)
         if fd is not None:
             os.close(fd)
         wait_for(x_socket_dir() / f"X{DISPLAY.lstrip(':')}", 10)
@@ -229,9 +240,8 @@ def start(args):
         stop(["app"])
     # The app writes its preferences under $RUN/config, never the user's own (#332).
     (RUN / "config").mkdir(exist_ok=True)
-    if SEED_WINDOW:  # the screen minus 20 px each way
-        sw, sh = parse_geom(GEOM)
-        seed_main_window(RUN / "config" / "preferences.json", sw - 20, sh - 20)
+    if seed:
+        seed_main_window(RUN / "config" / "preferences.json", *seed)
     spawn("app", [str(APP), *args], app_env(os.environ, DISPLAY, RUN / "config"))
     time.sleep(10)  # the first wgpu/llvmpipe render is slow
     print("app:", "alive" if alive("app") else "DEAD (see app.log)")
@@ -294,7 +304,7 @@ def parse_mods(names):
 # X: DAMAGE on the root reports every frame the app draws, an Expose sent to the app
 # window forces one more repaint without touching the pointer.
 SETTLE_MIN_FRAMES = int(os.environ.get("SF_SETTLE_FRAMES", "3"))  # frames drawn after the input
-SETTLE_QUIET = float(os.environ.get("SF_SETTLE_QUIET", "0.15"))    # the app draws nothing for this long (< 0.5 s: cursor blink)
+SETTLE_QUIET = float(os.environ.get("SF_SETTLE_QUIET", "0.25"))    # the app draws nothing for this long (< 0.5 s: cursor blink)
 SETTLE_CAP = float(os.environ.get("SF_SETTLE_CAP", "10"))         # give up after this long (slow debug app under load)
 SETTLE_GAP = float(os.environ.get("SF_SETTLE_GAP", "0.06"))       # idle time between the two grabs
 HOLD = float(os.environ.get("SF_SETTLE_HOLD", "0.6"))             # `ss` never grabs sooner after the last input
