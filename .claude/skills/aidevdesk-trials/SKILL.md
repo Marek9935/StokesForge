@@ -81,8 +81,10 @@ You are woken only twice:
 
 Also:
 
-- "its branch carries #N's commits, not merged yet: it merges after #N": your branch is stacked on #N's. Nothing to
-  do: yours merges once #N is delivered, and the other merges do not wait for it.
+- "based on #N (declared), not merged into <target> yet: it merges after #N": your branch is stacked on #N's.
+  Nothing to do: yours merges once #N is delivered, and the other merges do not wait for it. "base #N finished
+  without merging": its commits go in with yours. "your branch carries #N's commits": declare the base
+  (`aidevdesk item base <item> N`) or, if it does not depend on them, `--not-stacked N --reason "..."`.
 - Going back to work after `merge prepare`: `aidevdesk merge withdraw <item>` takes your merge out of the line.
 - A commit on the branch after `merge prepare` makes the run fail ("the branch moved"): `merge prepare` again.
 - A change of a trial entry after the user's click voids the click: tell the user, in your message, that the merge

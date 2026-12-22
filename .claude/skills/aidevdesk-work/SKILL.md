@@ -15,6 +15,18 @@ aidevdesk git start <item> --title "short name"     # default flow: branch item/
 aidevdesk item claim <item> --title "short name" [--worktree DIR --branch NAME]   # after the project's own start script
 ```
 
+When your change needs another item's unmerged code, say so when you start:
+
+```sh
+aidevdesk git start <item> --title "short name" --on <other>   # branch from the other item's head; it becomes your base
+aidevdesk item base <item> <other>                              # already stacked by hand: declare it (--clear removes it)
+aidevdesk git sync <item>                                       # in your worktree: bring the base's new commits in
+```
+
+`git sync` merges the base's branch while the base is not merged, then your target once it is; a conflict is aborted
+and listed. Never `git reset --hard` onto another branch, never merge another item's branch by hand. Overlaps
+without a code dependency stay information only: no base.
+
 Use the project's `[commands] start` (`.aidevdesk.toml`) when it is not `aidevdesk git start`, then claim unless it
 claimed for you. Work in the printed worktree.
 
@@ -37,8 +49,10 @@ aidevdesk item set <item> --state code --what "rewriting the parser"
   list open trial entries or forms from memory or an earlier read: the user may have answered since.
 - Overlaps (`status` lists items touching the same files) are information, never a reason to wait: once your trial
   entries are OK, run `merge prepare` once and end your turn; the hub merges in line after the user's click (it
-  brings the target into your branch and tests again by itself). A branch stacked on another item's branch (you
-  merged it in) runs `merge prepare` too once its entries are OK: it merges after that item. Never wait by hand,
+  brings the target into your branch and tests again by itself). A branch stacked on another item's branch (its declared base) runs
+  `merge prepare` too once its entries are OK: it merges after that item. If `merge prepare` says your branch carries
+  #N's commits, declare it (`aidevdesk item base <item> N`); say `--not-stacked N --reason "..."` only when it does
+  not depend on them. Never wait by hand,
   with `--wait dependency` or otherwise, for a merge.
   A finished item holds a colour and its build folder: free them.
 
