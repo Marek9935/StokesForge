@@ -1,6 +1,9 @@
 ---
 paths:
-  - "crates/*/src/error.rs"
+  - "crates/*/src/**/error.rs"
+  - "crates/stokesforge-import/src/parse.rs"
+  - "crates/stokesforge-render-svg/src/export.rs"
+  - "crates/stokesforge-render/src/lib.rs"
   - "crates/stokesforge-app-state/src/errors.rs"
   - "crates/stokesforge-app-state/i18n/**"
 ---
@@ -29,7 +32,6 @@ through `crates/stokesforge-app-state/src/errors.rs`:
   new variant;
 - a `detail` (cause described by the originating crate) or a system message
   is taken as is, in English;
-- **never** `to_string()` nor `{err}` of an error shown to the user.
 - a `std::io::Error` goes through `errors::io::error_message(&err)` (keys
   `error-io-*`), and the context message receives it as a variable
   (`tr!("error-template-export", cause = …)`). `ErrorKind` is

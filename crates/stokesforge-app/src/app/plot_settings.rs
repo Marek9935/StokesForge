@@ -12,8 +12,8 @@
 use eframe::egui;
 use stokesforge_core::{NodeId, Tree};
 use stokesforge_plot::{
-    AxisSide, AxisSpec, LegendPosition, LineStyle, PanelSpec, PlotSpec, PlotType, SymbolShape,
-    TickDirection,
+    AxisDerivation, AxisScale, AxisSide, AxisSpec, LegendPosition, LineStyle, PanelSpec, PlotSpec,
+    PlotType, SymbolShape, TickDirection,
 };
 
 use crate::color_picker::{ColorUsage, PickerEnv, SavedColorEdit};
@@ -1761,6 +1761,8 @@ pub(super) fn axes_settings_page(
                 let Some(panel) = spec.panels.get_mut(panel_index) else {
                     return false;
                 };
+                // The unit of the top axis reads the bottom scale (#657).
+                let bottom_scale = panel.bottom.scale;
                 let decimal_comma = &mut spec.decimal_comma;
                 crate::theme::page_scroll_area()
                     .auto_shrink([false, false])
@@ -1768,7 +1770,21 @@ pub(super) fn axes_settings_page(
                         crate::field_state::for_target(ui, (panel_index, field), |ui| {
                             form(ui, "plot_axis_page", |form| {
                                 let mut commit = if side.mirror {
-                                    mirror_axis_editor(form, panel.axis_mut(field), env)
+                                    let unit = panel.top.derived;
+                                    let commit = mirror_axis_editor(
+                                        form,
+                                        panel.axis_mut(field),
+                                        env,
+                                        (field == AxisSide::Top).then_some(bottom_scale),
+                                    );
+                                    // The unit goes through the one rule of
+                                    // the panel (#657), as in pyst.
+                                    if field == AxisSide::Top && panel.top.derived != unit {
+                                        let chosen =
+                                            std::mem::replace(&mut panel.top.derived, unit);
+                                        panel.set_top_unit(chosen);
+                                    }
+                                    commit
                                 } else if side.own_scale {
                                     // An overlaid layer's top / right: the axis
                                     // fields plus the "Own scale" of the layer.
@@ -1941,7 +1957,15 @@ pub(crate) fn legend_template_issue(template: &str) -> Option<String> {
 /// its own title nor axis color; one chooses to show it, with or without
 /// tick labels, and to set its ticks (like any axis,
 /// each for itself).
-fn mirror_axis_editor(form: &mut Form<'_>, axis: &mut AxisSpec, env: &mut PickerEnv) -> bool {
+///
+/// On the top axis (`bottom_scale` is `Some`), the Advanced block also holds
+/// the unit derived from the bottom axis and its title (#657).
+fn mirror_axis_editor(
+    form: &mut Form<'_>,
+    axis: &mut AxisSpec,
+    env: &mut PickerEnv,
+    bottom_scale: Option<AxisScale>,
+) -> bool {
     form.section(tr!("plot-axes-display-section"));
     let mut commit = form.checkbox(&mut axis.mirror, tr!("plot-axes-show-mirror"), None);
     commit |= form.field(|ui| {
@@ -1953,6 +1977,15 @@ fn mirror_axis_editor(form: &mut Form<'_>, axis: &mut AxisSpec, env: &mut Picker
         .changed()
     });
     commit |= label_every_row(form, axis, axis.mirror);
+    // A derived top axis writes its own numbers (#657), so its notation and
+    // digits are its own too (#689); the bottom's factor never applies there.
+    let derived = axis.mirror
+        && axis.derived.is_some()
+        && bottom_scale.is_some_and(|scale| scale.allows_derived_top());
+    if derived {
+        commit |= label_notation_row(form, axis, true);
+        commit |= label_digits_row(form, axis, true);
+    }
     form.note(tr!("plot-axes-mirror-note"));
     form.section(tr!("plot-axes-ticks-section"));
     commit |= form.field(|ui| {
@@ -1965,7 +1998,95 @@ fn mirror_axis_editor(form: &mut Form<'_>, axis: &mut AxisSpec, env: &mut Picker
     });
     commit |= tick_direction_row(form, axis, axis.mirror, tr!("disabled-mirror-off"));
     commit |= minor_ticks_rows(form, axis, axis.mirror, tr!("disabled-mirror-off"));
-    commit |= advanced_ticks_block(form, axis, axis.mirror, tr!("disabled-mirror-off"), env);
+    commit |= advanced_ticks_block(
+        form,
+        axis,
+        axis.mirror,
+        tr!("disabled-mirror-off"),
+        env,
+        bottom_scale,
+    );
+    commit
+}
+
+/// The options of the Unit list of the top axis (#657): "Same as bottom", then
+/// the presets of [`AxisDerivation::ALL`].
+fn top_unit_options() -> Vec<ChoiceOption<Option<AxisDerivation>>> {
+    let mut options = vec![ChoiceOption::new(None, tr!("plot-axes-top-unit-same"))];
+    for derivation in AxisDerivation::ALL {
+        let (label, hint) = match derivation {
+            AxisDerivation::NmToWavenumber => (
+                tr!("plot-axes-top-unit-nm-to-wavenumber"),
+                tr!("plot-axes-top-unit-nm-to-wavenumber", "hint"),
+            ),
+            AxisDerivation::NmToEv => (
+                tr!("plot-axes-top-unit-nm-to-ev"),
+                tr!("plot-axes-top-unit-nm-to-ev", "hint"),
+            ),
+            AxisDerivation::WavenumberToNm => (
+                tr!("plot-axes-top-unit-wavenumber-to-nm"),
+                tr!("plot-axes-top-unit-wavenumber-to-nm", "hint"),
+            ),
+            AxisDerivation::WavenumberToEv => (
+                tr!("plot-axes-top-unit-wavenumber-to-ev"),
+                tr!("plot-axes-top-unit-wavenumber-to-ev", "hint"),
+            ),
+            AxisDerivation::EvToNm => (
+                tr!("plot-axes-top-unit-ev-to-nm"),
+                tr!("plot-axes-top-unit-ev-to-nm", "hint"),
+            ),
+        };
+        options.push(ChoiceOption::new(Some(derivation), label).hint(hint));
+    }
+    options
+}
+
+/// The Unit list and the title of the top axis of an ordinary layer (#657):
+/// greyed, with its reason, while the mirror is off or the bottom scale is
+/// neither Linear nor Log10. A unit left on the axis stays (kept, not read).
+fn derived_unit_rows(
+    form: &mut Form<'_>,
+    axis: &mut AxisSpec,
+    bottom_scale: AxisScale,
+    enabled: bool,
+    reason: String,
+) -> bool {
+    let scale_ok = bottom_scale.allows_derived_top();
+    let enabled = enabled && scale_ok;
+    let reason = if scale_ok {
+        reason
+    } else {
+        tr!("disabled-top-unit-scale")
+    };
+    let options = top_unit_options();
+    let mut commit = form.row(tr!("plot-axes-top-unit"), |ui| {
+        let shown = ui.add_enabled_ui(enabled, |ui| {
+            choice(ui, "plot_axis_top_unit", &mut axis.derived, &options)
+        });
+        shown.response.on_disabled_hover_text(&reason);
+        shown.inner
+    });
+    // The title is only drawn with a unit: greyed, with its reason, until one
+    // is chosen.
+    if enabled && axis.derived.is_none() {
+        let mut shown = axis.label.clone();
+        form.row(tr!("plot-axes-top-title"), |ui| {
+            ui.add_enabled(false, egui::TextEdit::singleline(&mut shown))
+                .on_disabled_hover_text(tr!("disabled-top-title-no-unit"));
+            false
+        });
+    } else {
+        commit |= form
+            .enabled(enabled, |form| {
+                formula_field(
+                    form,
+                    &tr!("plot-axes-top-title"),
+                    &tr!("plot-axes-top-title", "hint"),
+                    &mut axis.label,
+                )
+            })
+            .inner;
+    }
     commit
 }
 
@@ -2425,7 +2546,9 @@ fn advanced_ticks_block(
     enabled: bool,
     reason: String,
     env: &mut PickerEnv,
+    bottom_scale: Option<AxisScale>,
 ) -> bool {
+    let unit_reason = reason.clone();
     form.collapsible("plot_axis_advanced_ticks", tr!("common-advanced"), |form| {
         let major = enabled && axis.ticks;
         let minor = enabled && axis.minor_ticks;
@@ -2483,6 +2606,9 @@ fn advanced_ticks_block(
                 )
             })
             .inner;
+        if let Some(bottom_scale) = bottom_scale {
+            commit |= derived_unit_rows(form, axis, bottom_scale, enabled, unit_reason);
+        }
         commit
     })
     .unwrap_or(false)
@@ -2818,7 +2944,7 @@ fn axis_editor(
     commit |= form.checkbox(&mut axis.ticks, tr!("plot-axes-show-ticks"), None);
     commit |= tick_direction_row(form, axis, true, String::new());
     commit |= minor_ticks_rows(form, axis, true, String::new());
-    commit |= advanced_ticks_block(form, axis, true, String::new(), env);
+    commit |= advanced_ticks_block(form, axis, true, String::new(), env, None);
     commit
 }
 
@@ -4441,6 +4567,114 @@ mod tests {
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         assert!(is_painted(&painted, &tr!("plot-axes-title")));
         assert!(!is_painted(&painted, &tr!("plot-axes-show-mirror")));
+    }
+
+    /// #689: a derived top axis offers Notation and Significant digits (its
+    /// numbers are its own); a plain top mirror, which repeats the bottom,
+    /// does not. Witness: the rows drawn for every top mirror, or left out of
+    /// `mirror_axis_editor`.
+    #[test]
+    fn a_derived_top_axis_offers_its_own_notation_and_digits() {
+        let context = test_support::context();
+        let rows = |derived: Option<stokesforge_plot::AxisDerivation>| {
+            let mut harness = harness(|spec| {
+                let top = &mut first_panel(spec).top;
+                top.mirror = true;
+                top.derived = derived;
+            });
+            harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Top));
+            let painted = paint_window(&context, &mut harness.state, Vec::new());
+            (
+                is_painted(&painted, &tr!("plot-axes-label-notation")),
+                is_painted(&painted, &tr!("plot-axes-label-digits")),
+            )
+        };
+        assert_eq!(
+            rows(Some(stokesforge_plot::AxisDerivation::NmToWavenumber)),
+            (true, true)
+        );
+        assert_eq!(rows(None), (false, false));
+    }
+
+    /// #657: the Unit list and the title of the derived top axis sit in the
+    /// Advanced block of the Top tab of an ordinary layer (closed by default),
+    /// the list commits the preset, and an overlaid layer's own Top tab has
+    /// neither. Witness: the rows drawn for every axis, or left out of
+    /// `mirror_axis_editor`.
+    #[test]
+    fn the_top_axis_of_an_ordinary_layer_offers_a_derived_unit() {
+        let context = test_support::context();
+        let mut harness = harness(|spec| first_panel(spec).top.mirror = true);
+        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Top));
+        let painted = scroll_down(&context, &mut harness.state, &tr!("plot-axes-show-ticks"));
+        assert!(!is_painted(&painted, &tr!("plot-axes-top-unit")), "closed");
+        let pos = text_exact(&painted, &tr!("common-advanced")).center;
+        click(&context, pos, egui::PointerButton::Primary, |ui| {
+            plot_settings_window(ui.ctx(), &mut harness.state, &mut None)
+        });
+        let painted = scroll_down(&context, &mut harness.state, &tr!("plot-axes-show-ticks"));
+        assert!(is_painted(&painted, &tr!("plot-axes-top-unit")));
+        assert!(is_painted(&painted, &tr!("plot-axes-top-title")));
+        // The list opens on its current entry, then the preset is picked.
+        click_label(
+            &context,
+            &mut harness.state,
+            &tr!("plot-axes-top-unit-same"),
+        );
+        click_label(
+            &context,
+            &mut harness.state,
+            &tr!("plot-axes-top-unit-nm-to-wavenumber"),
+        );
+        assert_eq!(
+            harness.model().panels[0].top.derived,
+            Some(stokesforge_plot::AxisDerivation::NmToWavenumber)
+        );
+        click_label(
+            &context,
+            &mut harness.state,
+            &tr!("plot-axes-top-unit-nm-to-wavenumber"),
+        );
+        click_label(
+            &context,
+            &mut harness.state,
+            &tr!("plot-axes-top-unit-same"),
+        );
+        assert_eq!(harness.model().panels[0].top.derived, None);
+
+        // An overlaid layer's own Top tab: an axis of its own, no derived unit.
+        let overlay = stokesforge_plot::OverlaySpec::new(true, true);
+        let mut harness = open_with_overlay(overlay, 1, Some(PlotAxis::Top), |_| {});
+        let painted = scroll_down(&context, &mut harness.state, &tr!("plot-axes-scale"));
+        assert!(!is_painted(&painted, &tr!("plot-axes-top-unit")));
+        assert!(!is_painted(&painted, &tr!("plot-axes-top-title")));
+    }
+
+    /// #657: the top axis title is greyed while no unit is chosen (it is only
+    /// drawn with one), and editable once a unit is set. Witness: the field
+    /// enabled whatever the unit.
+    #[test]
+    fn the_top_axis_title_is_greyed_until_a_unit_is_chosen() {
+        let run = |derived: Option<stokesforge_plot::AxisDerivation>| {
+            let context = test_support::context();
+            let mut harness = harness(move |spec| {
+                let top = &mut first_panel(spec).top;
+                top.mirror = true;
+                top.label = "WN".into();
+                top.derived = derived;
+            });
+            harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Top));
+            let painted = scroll_down(&context, &mut harness.state, &tr!("plot-axes-show-ticks"));
+            let pos = text_exact(&painted, &tr!("common-advanced")).center;
+            click(&context, pos, egui::PointerButton::Primary, |ui| {
+                plot_settings_window(ui.ctx(), &mut harness.state, &mut None)
+            });
+            scroll_down(&context, &mut harness.state, &tr!("plot-axes-show-ticks"));
+            type_into(&context, &mut harness, "WN", "X");
+            harness.model().panels[0].top.label.clone()
+        };
+        assert_eq!(run(None), "WN", "greyed: nothing typed");
+        assert_eq!(run(Some(stokesforge_plot::AxisDerivation::NmToEv)), "WXN");
     }
 
     /// #344: the page of an axis no longer has "Reverse axis" or "Auto range"

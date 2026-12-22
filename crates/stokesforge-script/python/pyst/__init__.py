@@ -123,7 +123,7 @@ from ._surface import (
 
 #: Version of the ``pyst`` API (``MAJOR.MINOR``, alpha while ``0.x``); a Rust
 #: test keeps it equal to ``PYST_API_VERSION``.
-__api_version__ = "0.19"
+__api_version__ = "0.20"
 
 from . import analysis  # noqa: E402,F401  (the submodule)
 

@@ -310,6 +310,39 @@ mod tests {
         assert!(!ThemeParts::SOFTWARE.contains(ThemePart::Size));
     }
 
+    /// #657: a closed built-in theme has no derived unit and leaves the one of
+    /// the graph it is applied to, with its numbers, major and minor ticks (the
+    /// frame stays closed), while a top without a unit keeps the plain closed
+    /// look. Witness: `apply_axis` copying the field unconditionally, or no
+    /// `give_top_axis_its_numbers` call in `apply_theme_families`.
+    #[test]
+    fn applying_a_closed_theme_keeps_the_derived_top_unit() {
+        use crate::{AxisDerivation, ThemeFamilies};
+        for index in [LIGHT, DARK] {
+            let theme = original(index).expect("theme");
+            let mut graph = theme.style.clone();
+            graph.panels.get_mut(0).unwrap().top.derived = Some(AxisDerivation::NmToWavenumber);
+            graph.apply_theme_families(&theme, ThemeFamilies::all());
+            assert_eq!(
+                graph.panels[0].top.derived,
+                Some(AxisDerivation::NmToWavenumber),
+                "{index}"
+            );
+            let top = &graph.panels[0].top;
+            assert!(graph.panels[0].frame_closed(), "{index}");
+            assert!(top.tick_labels && top.ticks, "{index}: numbers and marks");
+            assert_eq!(top.minor_ticks, graph.panels[0].bottom.minor_ticks);
+            // Without a unit the closed look is the plain one.
+            let mut plain = theme.style.clone();
+            plain.apply_theme_families(&theme, ThemeFamilies::all());
+            let top = &plain.panels[0].top;
+            assert!(
+                !top.tick_labels && !top.ticks && !top.minor_ticks,
+                "{index}"
+            );
+        }
+    }
+
     /// Light and Dark are complete themes at the predefined colours, with a
     /// closed frame whose mirrors are plain lines. Witness: no
     /// `set_frame_closed` call, or the mirrors' ticks left on, fails.

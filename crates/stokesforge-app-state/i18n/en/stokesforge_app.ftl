@@ -836,10 +836,11 @@ error-graph-data-damaged = The data are damaged: { $detail }
 error-figure-newer = { $path } carries data from a newer version of StokesForge: update StokesForge to open it
 error-figure-too-large = The data in { $path } are larger than { $limit } MiB
 error-figure-damaged = The data in { $path } are damaged: { $detail }
-error-figure-no-data = { $path } is an image without data. Only an SVG or PNG saved with its data can be opened
+error-figure-no-data = { $path } is an image without data. Only an SVG saved with its data can be opened
 error-figure-drop-several = Drop an image with data on its own
 error-figure-drop-busy = Finish what is open or running, then drop the image again
 status-figure-opened = Opened the data of { $path } as a new project
+status-figure-old-png = { $path } is a PNG with data from an older version. StokesForge 2 will no longer read the data of a PNG: export it again as SVG to keep them
 error-file-changed = { $path } was modified elsewhere since it was opened or saved. Reload it before saving
 error-file-unreadable-target = Cannot save over { $path }: it is a StokesForge file that cannot be read ({ $detail }). Use Save As with another name, or move that file first
 
@@ -1151,12 +1152,27 @@ plot-axes-notation-engineering = Engineering
     .hint = A number and an SI prefix, e.g. 250k, 1.5M, 3.3µ
 plot-axes-label-digits = Significant digits
     .hint = How many significant digits a tick label has in Scientific and Engineering notation, from 1 to 10. Zeros are kept (1.0×10⁶) and the last digit is rounded
+plot-axes-top-unit = Unit
+    .hint = Writes the top numbers in a unit computed from the bottom axis, point for point: 500 nm sits under 20000 cm⁻¹. The top ticks fall on round values of that unit, so they are not evenly spaced. Direction follows the bottom axis; the top axis carries no curves
+plot-axes-top-unit-same = Same as bottom
+plot-axes-top-unit-nm-to-wavenumber = nm → cm⁻¹
+    .hint = Wavenumber = 10⁷ / wavelength (nm at the bottom, cm⁻¹ at the top)
+plot-axes-top-unit-nm-to-ev = nm → eV
+    .hint = Energy = 1239.84 / wavelength (nm at the bottom, eV at the top)
+plot-axes-top-unit-wavenumber-to-nm = cm⁻¹ → nm
+    .hint = Wavelength = 10⁷ / wavenumber (cm⁻¹ at the bottom, nm at the top)
+plot-axes-top-unit-wavenumber-to-ev = cm⁻¹ → eV
+    .hint = Energy = wavenumber × 1.23984 × 10⁻⁴ (cm⁻¹ at the bottom, eV at the top)
+plot-axes-top-unit-ev-to-nm = eV → nm
+    .hint = Wavelength = 1239.84 / energy (eV at the bottom, nm at the top)
+plot-axes-top-title = Top axis title
+    .hint = Written above the top numbers. Empty by default: write the quantity and unit yourself, e.g. Wavenumber / cm⁻¹
 plot-axes-tick-direction = Tick direction
 plot-axes-tick-out = Outward
 plot-axes-tick-in = Inward
 plot-axes-tick-both = Both sides
 plot-axes-show-mirror = Show mirror axis
-plot-axes-mirror-note = Repeats the scale of the opposite axis (bottom or left), with no title
+plot-axes-mirror-note = Repeats the scale of the opposite axis (bottom or left). It has a title only on the top axis, with a unit chosen in Advanced
 plot-axes-color = Axis color
 plot-axes-color-note = Axis line, ticks and tick labels. Gridlines use it, faded
 
@@ -1428,9 +1444,9 @@ plot-layer-choice-disabled = This page applies to the whole graph, not to a laye
 export-dialog-title = Export Graph
 export-format = Format
 export-include-data = Include data
-    .hint = The graph and the workbooks it reads travel with the file: whoever gets the file can open them
-export-data-pdf = A PDF cannot carry data. Choose SVG or PNG
-disabled-export-include-data = A PDF cannot carry data. Choose SVG or PNG
+    .hint = The graph and the workbooks it reads travel with the file: whoever gets the file can open them. A PNG with data from an older version still opens
+export-data-svg-only = Only an SVG carries the data
+disabled-export-include-data = Only an SVG carries the data
 export-choose-file = Export…
     .hint = Chooses where to write the file
 
@@ -2449,6 +2465,8 @@ disabled-tick-labels-off = Show the tick labels first
 disabled-label-factor-scale = The labels of this scale are powers or probits
 disabled-label-notation-scale = The labels of this scale are powers of e or probits
 disabled-label-digits-notation = Pick Scientific or Engineering notation first
+disabled-top-title-no-unit = Choose a unit first: the title is written only with a unit
+disabled-top-unit-scale = Needs a Linear or Log10 bottom axis
 disabled-analysis-issues = Fix the problem shown in the form first
 
 ## Help › Keyboard Shortcuts (#231, S-K5). The lists are generated from the key
@@ -2610,6 +2628,7 @@ document-graphs-select-none =
 status-document-opened = Added “{ $name }” from { $path } to the project
 status-document-opened-slide = Added “{ $name }” from slide { $slide } of { $path } to the project
 status-document-opened-several = Added { $count } graphs from { $path } to the project
+status-document-old-png = { $path } holds a PNG picture with data from an older version. StokesForge 2 will no longer read the data of a PNG: paste the graph again with Copy Graph with Data to keep them
 error-document-no-graph = { $path } holds no graph saved by StokesForge
 error-document-unreadable-parts = { $count ->
     [one] 1 part of the document could not be read

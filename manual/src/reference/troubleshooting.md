@@ -282,7 +282,7 @@ If the project engine stops, the alert **Session Stopped** says "The project eng
 
 | Message | What to do |
 |---|---|
-| "… is an image without data. Only an SVG or PNG saved with its data can be opened" | Export the graph again with **Include data** ticked. A program that converts or compresses a picture drops the data. |
+| "… is an image without data. Only an SVG saved with its data can be opened" | Export the graph again as SVG with **Include data** ticked. A program that converts or compresses a picture drops the data. |
 | "… carries data from a newer version of StokesForge: update StokesForge to open it" | Update StokesForge. |
 | "The data in … are damaged" | The file was changed or cut. Use another copy of the image. |
 | "Drop an image with data on its own" | Drop that image alone, then the other files. |

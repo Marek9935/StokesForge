@@ -1037,9 +1037,9 @@ fn edge_reserves<DB: DrawingBackend>(
             continue;
         }
         let axis = &panel.bottom;
-        if !axis.visible || !axis.tick_labels {
-            continue;
-        }
+        // The bottom numbers only reserve room when written; the guard covers
+        // them alone, the derived top numbers below have their own (#657).
+        let bottom_labels = axis.visible && axis.tick_labels;
         let Some(((low, high), reversed)) = explicit_range(axis, axis.transform()) else {
             continue;
         };
@@ -1053,32 +1053,90 @@ fn edge_reserves<DB: DrawingBackend>(
             (low, high)
         };
         let comma = spec.decimal_comma;
-        let count = scale::tick_count_scaled(
+        if bottom_labels {
+            let count = scale::tick_count_scaled(
+                axis.transform(),
+                range,
+                length,
+                scale::AxisDirection::Horizontal,
+                comma,
+                axis.tick_label_multiplier(),
+                scale::LabelForm::of(axis),
+                &width_of,
+            );
+            let format = scale::TickFormat::scaled(
+                axis.transform(),
+                range,
+                count,
+                axis.tick_label_multiplier(),
+            )
+            .with_notation(axis.tick_label_notation, axis.tick_label_digits())
+            .with_decimal_comma(comma)
+            .with_label_every(axis.label_every, range, count)
+            .with_collisions(length, &width_of);
+            for tick in scale::key_points_scaled(
+                axis.transform(),
+                range,
+                count,
+                axis.tick_label_multiplier(),
+            ) {
+                let text = format.format(tick);
+                if text.is_empty() {
+                    continue;
+                }
+                let half = width_of(&text) / 2.0;
+                let position = (tick - range.0) / (range.1 - range.0) * length;
+                // One pixel more than the text: the measure is an estimate.
+                let left = (half - position).ceil() + 1.0;
+                let right = (position + half - length).ceil() + 1.0;
+                let slot = &mut reserves[column];
+                if left > 1.0 {
+                    slot.0 = slot.0.max(left as u32);
+                }
+                if right > 1.0 {
+                    slot.1 = slot.1.max(right as u32);
+                }
+            }
+        }
+        // The numbers of a derived top axis (#657) overhang the frame edge
+        // too, measured at the size of the top axis.
+        let Some(derivation) = panel.derived_top().filter(|_| panel.top.tick_labels) else {
+            continue;
+        };
+        let top = &panel.top;
+        let top_style = tick_style(spec.graph_text(), top.tick_label_size, (0, 0, 0, 255));
+        let top_width = |text: &str| -> f64 {
+            probe
+                .estimate_text_size(text, &top_style)
+                .map_or(0.0, |size| f64::from(size.0))
+        };
+        let count = scale::derived_tick_count(
+            derivation,
             axis.transform(),
             range,
             length,
-            scale::AxisDirection::Horizontal,
             comma,
-            axis.tick_label_multiplier(),
-            scale::LabelForm::of(axis),
-            &width_of,
+            scale::LabelForm::of(top),
+            &top_width,
         );
-        let format =
-            scale::TickFormat::scaled(axis.transform(), range, count, axis.tick_label_multiplier())
-                .with_notation(axis.tick_label_notation, axis.tick_label_digits())
-                .with_decimal_comma(comma)
-                .with_label_every(axis.label_every, range, count)
-                .with_collisions(length, &width_of);
-        for tick in
-            scale::key_points_scaled(axis.transform(), range, count, axis.tick_label_multiplier())
-        {
-            let text = format.format(tick);
+        let ticks = scale::DerivedTicks::new(
+            derivation,
+            axis.transform(),
+            range,
+            count,
+            top.minor_tick_count,
+        )
+        .with_notation(top.tick_label_notation, top.tick_label_digits())
+        .with_decimal_comma(comma)
+        .with_label_every(top.label_every)
+        .with_collisions(length, &top_width);
+        for tick in ticks.majors() {
+            let text = ticks.label(tick);
             if text.is_empty() {
                 continue;
             }
-            let half = width_of(&text) / 2.0;
+            let half = top_width(&text) / 2.0;
             let position = (tick - range.0) / (range.1 - range.0) * length;
-            // One pixel more than the text: the measure is an estimate.
             let left = (half - position).ceil() + 1.0;
             let right = (position + half - length).ceil() + 1.0;
             let slot = &mut reserves[column];
@@ -3067,6 +3125,10 @@ impl CellPlan {
                     self.top = true;
                     self.top_labels |= spec.top.tick_labels;
                     self.top_marks |= marks_outside(&spec.top);
+                    // The title of a derived unit (#657) needs the full band.
+                    self.top_labels |= spec.derived_top().is_some()
+                        && spec.top.title_visible
+                        && !spec.top.display_label().is_empty();
                 }
                 if spec.mirrors_right() {
                     self.right_mirror = true;
@@ -3257,6 +3319,8 @@ fn draw_panel<DB: DrawingBackend>(
     // Mirror axes (#176), except where a superimposed layer has its own axis.
     let mirror_top = overlay.is_none() && plan.mirror_top() && spec.mirrors_top();
     let mirror_right = overlay.is_none() && plan.mirror_right() && spec.mirrors_right();
+    // The top mirror shows a unit derived from the bottom axis (#657).
+    let derived_top = spec.derived_top().filter(|_| mirror_top);
     let right_active = overlay.is_none()
         && spec.right.visible
         && prepared
@@ -3509,6 +3573,36 @@ fn draw_panel<DB: DrawingBackend>(
             &style_of(&spec.bottom),
         ),
     };
+    // The ticks of a derived top axis: round values of its own unit, placed on
+    // the bottom range, counted and measured on their own text (#657).
+    let derived_ticks = derived_top.map(|derivation| {
+        let style = style_of(&spec.top);
+        let width = |text: &str| -> f64 {
+            area.estimate_text_size(text, &style)
+                .map_or(0.0, |size| f64::from(size.0))
+        };
+        let length = f64::from(axis_width);
+        let count = scale::derived_tick_count(
+            derivation,
+            x_scale,
+            x_range,
+            length,
+            decimal_comma,
+            scale::LabelForm::of(&spec.top),
+            &width,
+        );
+        scale::DerivedTicks::new(
+            derivation,
+            x_scale,
+            x_range,
+            count,
+            spec.top.minor_tick_count,
+        )
+        .with_notation(spec.top.tick_label_notation, spec.top.tick_label_digits())
+        .with_decimal_comma(decimal_comma)
+        .with_label_every(spec.top.label_every)
+        .with_collisions(length, &width)
+    });
     let y_count = match base {
         Some(base) if !y_own => base.y_count,
         _ => count_of(
@@ -3564,13 +3658,24 @@ fn draw_panel<DB: DrawingBackend>(
         y_scale
     };
     let mut chart = chart.set_secondary_coord(
-        scale::TickedRange::new_scaled(
-            x_scale,
-            x_range,
-            x_count,
-            spec.bottom.minor_ticks || spec.top.minor_ticks,
-            x_mult,
-        ),
+        match &derived_ticks {
+            Some(ticks) => scale::TickedRange::with_points(
+                x_range,
+                ticks.majors(),
+                if spec.top.minor_ticks {
+                    ticks.minors()
+                } else {
+                    Vec::new()
+                },
+            ),
+            None => scale::TickedRange::new_scaled(
+                x_scale,
+                x_range,
+                x_count,
+                spec.bottom.minor_ticks || spec.top.minor_ticks,
+                x_mult,
+            ),
+        },
         scale::TickedRange::new_scaled(
             secondary_scale,
             secondary,
@@ -3644,15 +3749,18 @@ fn draw_panel<DB: DrawingBackend>(
         .collect();
     // The top and right axes are projected by the secondary frame, whose
     // rounding sometimes differs by a pixel from that of the main frame.
-    let x2_ticks_px: Vec<i32> = ticks_of(x_scale, x_range, x_count, x_mult)
-        .into_iter()
-        .map(|v| {
-            chart
-                .secondary_plotting_area()
-                .map_coordinate(&(v, secondary.0))
-                .0
-        })
-        .collect();
+    let x2_ticks_px: Vec<i32> = match &derived_ticks {
+        Some(ticks) => ticks.majors(),
+        None => ticks_of(x_scale, x_range, x_count, x_mult),
+    }
+    .into_iter()
+    .map(|v| {
+        chart
+            .secondary_plotting_area()
+            .map_coordinate(&(v, secondary.0))
+            .0
+    })
+    .collect();
     let y2_ticks_px: Vec<i32> = ticks_of(
         secondary_scale,
         y2_range.unwrap_or(y_range),
@@ -3690,15 +3798,19 @@ fn draw_panel<DB: DrawingBackend>(
         .into_iter()
         .map(|v| chart.plotting_area().map_coordinate(&(x_range.0, v)).1)
         .collect();
-    let x2_minor_px: Vec<i32> = minor_of(&spec.top, x_scale, x_range, x_count, x_mult)
-        .into_iter()
-        .map(|v| {
-            chart
-                .secondary_plotting_area()
-                .map_coordinate(&(v, secondary.0))
-                .0
-        })
-        .collect();
+    let x2_minor_px: Vec<i32> = match &derived_ticks {
+        Some(ticks) if spec.top.minor_ticks => ticks.minors(),
+        Some(_) => Vec::new(),
+        None => minor_of(&spec.top, x_scale, x_range, x_count, x_mult),
+    }
+    .into_iter()
+    .map(|v| {
+        chart
+            .secondary_plotting_area()
+            .map_coordinate(&(v, secondary.0))
+            .0
+    })
+    .collect();
     let y2_minor_px: Vec<i32> = minor_of(
         &spec.right,
         if y2_range.is_some() {
@@ -3802,7 +3914,15 @@ fn draw_panel<DB: DrawingBackend>(
         }
     };
     let labels_bottom = shown_x(&spec.bottom);
-    let labels_top = shown_x(&spec.top);
+    let labels_top: Box<dyn Fn(&f64) -> String> = match &derived_ticks {
+        Some(ticks) if spec.top.tick_labels => {
+            let ticks = ticks.clone();
+            Box::new(move |value| ticks.label(*value))
+        }
+        Some(_) => Box::new(|_| String::new()),
+        None => shown_x(&spec.top),
+    };
+    let top_anchor = derived_top.and_then(|_| axis_anchor(&spec.top));
     let labels_left = shown_y(&spec.left);
     let labels_right = shown_y(&spec.right);
     // A superimposed layer has neither a bottom axis nor a left axis: its axes
@@ -4327,9 +4447,15 @@ fn draw_panel<DB: DrawingBackend>(
                 size: top_area,
                 title_grow: plan.title_delta(plan.grow_top),
                 offset: if overlay.is_some() { top_offset } else { 0 },
-                titled: spec.bottom.title_visible
-                    && !spec.bottom.display_label().is_empty()
-                    && bottom_anchor.is_none(),
+                titled: if derived_top.is_some() {
+                    spec.top.title_visible
+                        && !spec.top.display_label().is_empty()
+                        && top_anchor.is_none()
+                } else {
+                    spec.bottom.title_visible
+                        && !spec.bottom.display_label().is_empty()
+                        && bottom_anchor.is_none()
+                },
             },
         },
         annotations: Vec::new(),
@@ -4441,6 +4567,39 @@ fn draw_panel<DB: DrawingBackend>(
             rotation,
             anchored: false,
         });
+    }
+
+    // The title of a derived top axis (#657), in its default place: written
+    // here, in the colours of the top axis, and listed for the pick like the
+    // others.
+    if derived_top.is_some() && top_area > 0 && top_anchor.is_none() {
+        let axis = &spec.top;
+        let label = axis.display_label();
+        if axis.title_visible && !label.is_empty() {
+            let colors = AxisColors::of(axis, ink, &graph_inks, figure_width, graph);
+            let text_size = area.estimate_text_size(&label, &colors.title_style)?;
+            let center = (
+                plot_x + plot_w / 2.0,
+                plot_y - f64::from(top_area) + text_size.1 as f64 / 2.0,
+            );
+            let measured = draw_centered_text(
+                canvas,
+                &label,
+                &colors.title_style,
+                0.0,
+                (center.0 as i32, center.1 as i32),
+            )?;
+            texts.push(DrawnText {
+                target: TextTarget::AxisTitle {
+                    panel: index,
+                    side: PlotAxisSide::Top,
+                },
+                center,
+                size: measured,
+                rotation: 0.0,
+                anchored: false,
+            });
+        }
     }
 
     // The plot rectangle, in pixels: it is against this that the segments of
@@ -4709,6 +4868,7 @@ fn draw_panel<DB: DrawingBackend>(
         (&spec.bottom, bottom_anchor, PlotAxisSide::Bottom, 0.0),
         (&spec.left, left_anchor, PlotAxisSide::Left, 90.0),
         (&spec.right, right_anchor, PlotAxisSide::Right, -90.0),
+        (&spec.top, top_anchor, PlotAxisSide::Top, 0.0),
     ] {
         let Some(anchor) = anchor else { continue };
         let pixel = centered(anchor);
@@ -4887,30 +5047,30 @@ fn paint_whiskers<DB: DrawingBackend>(
         return Ok(());
     }
     let line = series.line();
-    let segments: Vec<_> = whiskers
-        .iter()
-        .map(|(from, to)| (map(*from), map(*to)))
-        .collect();
+    // Clipped in pixels (#690): a whisker leaving the plot area is cut at the
+    // edge, and carries a cap only at an end the clip did not move.
+    let mut segments: Vec<paint::WhiskerSegment> = Vec::with_capacity(whiskers.len());
+    for (from, to) in whiskers {
+        let (a, b) = (map(*from), map(*to));
+        match bounds {
+            Some(bounds) => {
+                let (fa, fb) = ((a.0 as f64, a.1 as f64), (b.0 as f64, b.1 as f64));
+                if let Some((ca, cb)) = clip::clip_segment(bounds, fa, fb) {
+                    let round = |p: (f64, f64)| (p.0.round() as i32, p.1.round() as i32);
+                    segments.push((round(ca), round(cb), ca == fa, cb == fb));
+                }
+            }
+            None => segments.push((a, b, true, true)),
+        }
+    }
     if series.stale {
         paint::whiskers(screen, &segments, &paint::grayed(&line))?;
     } else {
         paint::whiskers(screen, &segments, &line)?;
     }
-    for (a, b) in segments {
-        match bounds {
-            Some(bounds) => {
-                if let Some((a, b)) =
-                    clip::clip_segment(bounds, (a.0 as f64, a.1 as f64), (b.0 as f64, b.1 as f64))
-                {
-                    geometry.whiskers.push((
-                        (a.0.round() as i32, a.1.round() as i32),
-                        (b.0.round() as i32, b.1.round() as i32),
-                    ));
-                }
-            }
-            None => geometry.whiskers.push((a, b)),
-        }
-    }
+    geometry
+        .whiskers
+        .extend(segments.iter().map(|&(a, b, _, _)| (a, b)));
     Ok(())
 }
 
@@ -4936,9 +5096,19 @@ fn paint_series<DB: DrawingBackend>(
             // and the bottom of the framing otherwise — on a logarithmic
             // scale, zero has no place.
             let baseline = scale_baseline(ranges.1);
+            // A bar whose whole rectangle lies outside the plot area is not
+            // painted (#690): it would otherwise flatten onto the frame.
             let rects: Vec<_> = bars
                 .iter()
                 .map(|(left, right, top)| (map((*left, *top)), map((*right, baseline))))
+                .filter(|&(a, b)| {
+                    bounds.is_none_or(|bounds| {
+                        (a.0.max(b.0) as f64) >= bounds.x_min
+                            && (a.0.min(b.0) as f64) <= bounds.x_max
+                            && (a.1.max(b.1) as f64) >= bounds.y_min
+                            && (a.1.min(b.1) as f64) <= bounds.y_max
+                    })
+                })
                 .collect();
             if series.stale {
                 paint::bars(screen, &rects, &paint::grayed(&line), ink)?;
@@ -5042,10 +5212,12 @@ fn paint_series<DB: DrawingBackend>(
                     thinned = series::thin_symbols(points, rows, every);
                     &thinned
                 };
-                let mapped: Vec<_> = symbol_points.iter().map(|point| map(*point)).collect();
-                paint::symbols(screen, &mapped, &symbol, series.stale)?;
-                geometry.points = mapped
-                    .into_iter()
+                // Symbols outside the plot area are left out (#690), in
+                // pixels after `map`: painted = selectable. Never in data
+                // space (invariant 10).
+                let mapped: Vec<_> = symbol_points
+                    .iter()
+                    .map(|point| map(*point))
                     .filter(|&(x, y)| {
                         bounds.is_none_or(|b| {
                             x as f64 >= b.x_min
@@ -5055,6 +5227,8 @@ fn paint_series<DB: DrawingBackend>(
                         })
                     })
                     .collect();
+                paint::symbols(screen, &mapped, &symbol, series.stale)?;
+                geometry.points = mapped;
             }
             if series.stale {
                 if let Some(&last) = drawn_points.last() {

@@ -5,8 +5,10 @@
 //! `cargo test -p stokesforge-render-svg --test it <file>::`. Layout and guard:
 //! `docs/tests.md` § Integration test layout.
 
+mod clip_outside;
 mod color_bar;
 mod colors;
+mod derived_top;
 mod edge_labels;
 mod emf;
 mod export;

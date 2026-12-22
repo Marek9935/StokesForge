@@ -835,10 +835,11 @@ error-graph-data-damaged = Les données sont abîmées : { $detail }
 error-figure-newer = { $path } contient des données d’une version plus récente de StokesForge : mettez StokesForge à jour pour l’ouvrir
 error-figure-too-large = Les données de { $path } dépassent { $limit } Mio
 error-figure-damaged = Les données de { $path } sont abîmées : { $detail }
-error-figure-no-data = { $path } est une image sans données. Seul un SVG ou un PNG enregistré avec ses données peut être ouvert
+error-figure-no-data = { $path } est une image sans données. Seul un SVG enregistré avec ses données peut être ouvert
 error-figure-drop-several = Déposez seule une image avec données
 error-figure-drop-busy = Terminez ce qui est ouvert ou en cours, puis déposez l’image à nouveau
 status-figure-opened = Données de { $path } ouvertes dans un nouveau projet
+status-figure-old-png = { $path } est un PNG avec des données d’une ancienne version. StokesForge 2 ne lira plus les données d’un PNG : exportez-le à nouveau en SVG pour les garder
 error-file-changed = { $path } a été modifié ailleurs depuis son ouverture ou son enregistrement. Le recharger avant d'enregistrer
 error-file-unreadable-target = Impossible d'enregistrer sur { $path } : c'est un fichier StokesForge illisible ({ $detail }). Utilisez Enregistrer sous avec un autre nom, ou déplacez d'abord ce fichier
 
@@ -1150,12 +1151,27 @@ plot-axes-notation-engineering = Ingénieur
     .hint = Un nombre et un préfixe SI, par exemple 250k, 1,5M, 3,3µ
 plot-axes-label-digits = Chiffres significatifs
     .hint = Nombre de chiffres significatifs d'une étiquette en notation scientifique et ingénieur, de 1 à 10. Les zéros sont gardés (1,0×10⁶) et le dernier chiffre est arrondi
+plot-axes-top-unit = Unité
+    .hint = Écrit les nombres du haut dans une unité calculée à partir de l'axe du bas, point par point : 500 nm se trouve sous 20000 cm⁻¹. Les graduations du haut tombent sur des valeurs rondes de cette unité, donc elles ne sont pas régulièrement espacées. Le sens suit l'axe du bas ; l'axe du haut ne porte aucune courbe
+plot-axes-top-unit-same = Comme le bas
+plot-axes-top-unit-nm-to-wavenumber = nm → cm⁻¹
+    .hint = Nombre d'onde = 10⁷ / longueur d'onde (nm en bas, cm⁻¹ en haut)
+plot-axes-top-unit-nm-to-ev = nm → eV
+    .hint = Énergie = 1239,84 / longueur d'onde (nm en bas, eV en haut)
+plot-axes-top-unit-wavenumber-to-nm = cm⁻¹ → nm
+    .hint = Longueur d'onde = 10⁷ / nombre d'onde (cm⁻¹ en bas, nm en haut)
+plot-axes-top-unit-wavenumber-to-ev = cm⁻¹ → eV
+    .hint = Énergie = nombre d'onde × 1,23984 × 10⁻⁴ (cm⁻¹ en bas, eV en haut)
+plot-axes-top-unit-ev-to-nm = eV → nm
+    .hint = Longueur d'onde = 1239,84 / énergie (eV en bas, nm en haut)
+plot-axes-top-title = Titre de l'axe du haut
+    .hint = Écrit au-dessus des nombres du haut. Vide par défaut : écrivez vous-même la grandeur et l'unité, par exemple Nombre d'onde / cm⁻¹
 plot-axes-tick-direction = Sens des graduations
 plot-axes-tick-out = Vers l'extérieur
 plot-axes-tick-in = Vers l'intérieur
 plot-axes-tick-both = Des deux côtés
 plot-axes-show-mirror = Afficher l'axe miroir
-plot-axes-mirror-note = Reprend l'échelle de l'axe opposé (bas ou gauche), sans titre
+plot-axes-mirror-note = Reprend l'échelle de l'axe opposé (bas ou gauche). Il n'a de titre que sur l'axe du haut, avec une unité choisie dans Avancé
 plot-axes-color = Couleur de l'axe
 plot-axes-color-note = Trait de l'axe, graduations et étiquettes de graduation. Le quadrillage la reprend, estompée
 
@@ -1427,9 +1443,9 @@ plot-layer-choice-disabled = Cette page vaut pour tout le graphique, pas pour un
 export-dialog-title = Exporter le graphique
 export-format = Format
 export-include-data = Inclure les données
-    .hint = Le graphique et les classeurs qu’il lit voyagent avec le fichier : qui reçoit le fichier peut les ouvrir
-export-data-pdf = Un PDF ne peut pas porter de données. Choisissez SVG ou PNG
-disabled-export-include-data = Un PDF ne peut pas porter de données. Choisissez SVG ou PNG
+    .hint = Le graphique et les classeurs qu’il lit voyagent avec le fichier : qui reçoit le fichier peut les ouvrir. Un PNG avec données d’une ancienne version s’ouvre encore
+export-data-svg-only = Seul un SVG porte les données
+disabled-export-include-data = Seul un SVG porte les données
 export-choose-file = Exporter…
     .hint = Choisit où écrire le fichier
 
@@ -2446,6 +2462,8 @@ disabled-tick-labels-off = Affichez d'abord les étiquettes de graduation
 disabled-label-factor-scale = Les étiquettes de cette échelle sont des puissances ou des probits
 disabled-label-notation-scale = Les étiquettes de cette échelle sont des puissances de e ou des probits
 disabled-label-digits-notation = Choisir d'abord la notation scientifique ou ingénieur
+disabled-top-title-no-unit = Choisissez d'abord une unité : le titre n'est écrit qu'avec une unité
+disabled-top-unit-scale = Demande un axe du bas Linéaire ou Log10
 disabled-analysis-issues = Corrigez d'abord le problème signalé dans le formulaire
 
 ## Aide › Raccourcis clavier (#231, S-K5). Les listes sont générées du registre
@@ -2609,6 +2627,7 @@ document-graphs-select-none =
 status-document-opened = « { $name } » de { $path } ajouté au projet
 status-document-opened-slide = « { $name } » de la diapositive { $slide } de { $path } ajouté au projet
 status-document-opened-several = { $count } graphiques de { $path } ajoutés au projet
+status-document-old-png = { $path } contient une image PNG avec des données d’une ancienne version. StokesForge 2 ne lira plus les données d’un PNG : collez à nouveau le graphique avec Copier le graphique avec les données pour les garder
 error-document-no-graph = { $path } ne contient aucun graphique enregistré par StokesForge
 error-document-unreadable-parts = { $count ->
     [one] 1 partie du document n'a pas pu être lue

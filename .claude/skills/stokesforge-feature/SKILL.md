@@ -11,21 +11,20 @@ A feature almost always spans several layers. This skill keeps each piece in the
 
 **Identify the work (#420).** A number (« lance #392 »): take it. None (« lance le package sur la traduction »): search the open issues (`glab issue list --per-page 100 -O json`), a package's parent first. One clear match: name it in one line and start. Several candidates, only a closed or neighbouring one, or nothing: ask with `AskUserQuestion`, the candidates as options (nothing found: offer to open it, `stokesforge-bug-report`). Never launch on a guess.
 
-**Start the item** from the main checkout, in this session: `aidevdesk git start <n> --title "<3 words>"` (`.claude/skills/aidevdesk-work/SKILL.md` § Start). A package (`lance #<parent>` with sub-issues, `gitlab-issues`): `aidevdesk item claim <parent>`, the start form, then `aidevdesk git start <sub>` for each in turn; they share the colour and merge one by one in the parent's order (independent ones may overlap). A paused item: `aidevdesk git start <n>`, merge its target into it once, re-read its open trial entries against the new head. Otherwise merge the target into the branch once, just before the merge. One orchestrator session per package (#517): never carry it into the next package; wake an idle one with `/clear` + `lance #<n>`. Before scoping, beyond `CLAUDE.md` § Delegation and model choice: `scripts/ci-status.sh` on `main` (a red `main` is reported first). Keep out of other worktrees.
+**Start the item** from the main checkout, in this session: `aidevdesk git start <n> --title "<3 words>"` (`.claude/skills/aidevdesk-work/SKILL.md` § Start). A package (`lance #<parent>` with sub-issues, `gitlab-issues`): `aidevdesk item claim <parent>`, the start form, then `aidevdesk git start <sub>` for each in turn; they share the colour and merge one by one in the parent's order (independent ones may overlap). A paused item: `aidevdesk git start <n>`, merge its target into it once, re-read its open trial entries against the new head. One orchestrator session per package (#517): never carry it into the next package; wake an idle one with `/clear` + `lance #<n>`. Keep out of other worktrees.
 
 **« reprends #N » (#678).** Read the checkpoint and scope comments (`glab issue view <n> --comments`) and `aidevdesk status <n>`, then continue in the item's worktree from the step the checkpoint names; every agent starts fresh from the scope comment ([references/agent-prompts.md](references/agent-prompts.md), step 8).
 
 1. `git status --short`, then `git diff` on the target files: preserve the user's work in progress.
 2. Read `docs/invariants.md` and the domain's `.claude/rules/<domain>.md` (`.claude/rules.md` § Routing) with the Read tool, never the whole workspace.
 3. Search what exists (`rg`): an `Action`, a `Command`, a helper that already does most of it. Reuse beats writing.
-4. A limit that looks wrong may be arbitrated: `docs/archive/rustrewrite/questions-ouvertes.md` §11.
-5. Run `perimetre` and save its answer as the scope comment; its `changes behaviour` edge cases become the cards of **one start form** ([`../stokesforge-bug-report/references/decision-form.md`](../stokesforge-bug-report/references/decision-form.md)). Interface package: the understanding line says prototype variants are possible on request; a new surface gets its sketch or mockup in the form, validated before code (W4).
-6. New window, dialog or gesture: name the existing twin you imitate (`docs/windows.md`, `docs/gestures.md`) and compare screenshots with `run-stokesforge`. Prototype variants (only on « maquettes », « plusieurs versions », « surprends-moi »), sibling issues on one mechanism, gesture feedback: [references/ui-exploration.md](references/ui-exploration.md).
-7. Announce what you reuse, the zone you change and the checks you will run, then code.
+4. Run `perimetre` and save its answer as the scope comment; its `changes behaviour` edge cases become the cards of **one start form** ([`../stokesforge-bug-report/references/decision-form.md`](../stokesforge-bug-report/references/decision-form.md)). Interface package: the understanding line says prototype variants are possible on request; a new surface gets its sketch or mockup in the form, validated before code (W4).
+5. New window, dialog or gesture: name the existing twin you imitate (`docs/windows.md`, `docs/gestures.md`) and compare screenshots with `run-stokesforge`. Prototype variants (only on « maquettes », « plusieurs versions », « surprends-moi »), sibling issues on one mechanism, gesture feedback: [references/ui-exploration.md](references/ui-exploration.md).
+6. Announce what you reuse, the zone you change and the checks you will run, then code.
 
 **Agent pipeline (#678).** Roles, loops, resuming, escalation, saturation (400k), the prompt templates and the "Bans" block: [references/agent-prompts.md](references/agent-prompts.md). Start every agent from them.
 
-**Stacked work packages.** Stack only when B really needs A's unmerged code: start B with `aidevdesk git start <B> --title "…" --on <A>` (a branch already stacked by hand: `aidevdesk item base <B> <A>`), and bring A's new commits, or `main` once A merged, with `aidevdesk git sync <B>`. Never `git reset --hard` onto another item's head, never merge its branch by hand. Do not wait for A's trial: `perimetre` and Sonnet start at once; B runs `merge prepare` as soon as its entries are OK and merges after A by itself (`.claude/skills/aidevdesk-work/SKILL.md` § While working).
+**Stacked work packages.** Stack only when B really needs A's unmerged code (`.claude/skills/aidevdesk-work/SKILL.md` § Start). Do not wait for A's trial: `perimetre` and Sonnet start at once.
 
 A work note (`docs/*-work-package.md`, `docs/work-packages/`) proves nothing: the code is the truth.
 
@@ -63,9 +62,9 @@ Texts: `stokesforge-ui-texts`. Commands, rendering, import, Python: their own sk
 
 ## 4. Test, look, document
 
-- `AppState` logic: `crates/stokesforge-app-state/tests/shell.rs`; a painted gesture: the surface module's `tests`. Placement and witnesses: `stokesforge-verification`.
+- Placement and witnesses: `stokesforge-verification`.
 - Tests cover geometry, not appearance: a visual change is **looked at** (`run-stokesforge`), before and after, also with `STOKESFORGE_LANG=en-XA`.
-- **Trial (#413, #423)**: a visible change gets trial entries (`.claude/skills/stokesforge-verification/references/trials.md` § Trial entries), never a checklist in the terminal, after the pre-trial when a gesture or a drawing changes ([references/agent-prompts.md](references/agent-prompts.md), steps 4 and 5). After a late fix, rerun the app, look again, redo the entries it touches. The merge: `stokesforge-verification` step 6.
+- **Trial**: trial entries and the merge: `stokesforge-verification` step 6. After a late fix, rerun the app, look again, redo the entries it touches.
 - **Live touch-up (#515)**, when `CLAUDE.md` § Delegation and model choice allows it: **no start form** (a question goes to the single follow-up form). Edit, rebuild (about 13 s), reopen the app with `scripts/try.sh --dir <worktree>`, run `cargo nextest run -p stokesforge-app` in the background while the user looks. Clippy, the full tests and the screenshots wait for the delivery.
 - `//!` of the module carries the *why*; the `docs/` page describes the code as it is. A new rule goes to `.claude/rules/<domain>.md` or `docs/`, in the same commit.
 

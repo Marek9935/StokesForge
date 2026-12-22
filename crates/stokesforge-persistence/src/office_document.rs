@@ -72,6 +72,10 @@ pub struct Found {
     pub entry: String,
     /// What carries it (an object wins over a picture for the same envelope).
     pub carrier: Carrier,
+    /// Every picture carrying it is a PNG (written by a version before #688;
+    /// StokesForge 2 stops reading them). `false` for an object, an SVG, or
+    /// when any copy is not a PNG.
+    pub old_png: bool,
     /// How many entries carry exactly this envelope.
     pub copies: usize,
     /// The slide it appears on in a presentation (1-based, in the order of the
@@ -200,9 +204,11 @@ pub fn scan(document: &[u8]) -> Result<Scan, GraphPayloadError> {
                 .iter()
                 .position(|r| r.payload.as_ref().is_ok_and(|p| p == payload))
         });
+        let png = carrier == Carrier::Picture && bytes.starts_with(b"\x89PNG\r\n\x1a\n");
         if let Some(at) = same {
             found[at].copies += 1;
             paths[at].push(name);
+            found[at].old_png &= png;
             if carrier == Carrier::Object && found[at].carrier == Carrier::Picture {
                 found[at].carrier = carrier;
             }
@@ -211,6 +217,7 @@ pub fn scan(document: &[u8]) -> Result<Scan, GraphPayloadError> {
             found.push(Found {
                 entry: name,
                 carrier,
+                old_png: png,
                 copies: 1,
                 slide: None,
                 payload: result,

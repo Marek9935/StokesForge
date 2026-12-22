@@ -276,6 +276,7 @@ pub fn non_trivial_spec(
             tick_label_factor: 100.0,
             tick_label_digits: 2,
             tick_label_notation: stokesforge_plot::TickNotation::Automatic,
+            derived: None,
         },
         // #656: a scale added after the first format, so the witness pins the
         // additive `scale_kind` key.

@@ -227,7 +227,8 @@ impl World {
     }
 
     /// Selects `columns` (Ctrl+click in sheet order) and opens `file` on them,
-    /// then waits for its panel.
+    /// then waits for its panel: "Ready" comes only once the panel the hello
+    /// declared is read, so its title and inputs are the extension's (#691).
     fn open(&mut self, file: &Path, columns: &[NodeId]) -> ExtensionId {
         self.state.select_column(self.sheet, columns[0]);
         for column in &columns[1..] {

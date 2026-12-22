@@ -655,7 +655,10 @@ lock or on the interface thread.
 window (`Action::AskExportGraph`, `export_window.rs`), then the system picker.
 With Include data, `Action::ExportGraph { data: Some(graph), .. }` writes the
 same payload as the copy, with the framing of the exported image. Over the cap,
-or a `.pdf` typed in the picker, writes the plain file with an orange message.
+or a `.png` or `.pdf` typed in the picker (only an SVG carries the data since
+#688, `ExportKind::carries_data`: the box is greyed for the others), writes the
+plain file with an orange message. A PNG with data from an older version is
+still opened, with an Info message (`status-figure-old-png`).
 
 **Opening an image** (`state/figure_file.rs`): `Action::OpenProject` of an
 `.svg` or `.png` checks the data before anything is asked, then goes through the

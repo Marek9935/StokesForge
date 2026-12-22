@@ -417,7 +417,7 @@ knows how to put down.
 
 **Tick label factor (#676).** `AxisSpec::tick_label_factor` multiplies the **displayed** tick values (0.1 reads 10 with 100). Only the scales whose labels are decimal data values read the factor (`AxisScale::takes_label_factor`: Linear, Reciprocal, Offset Reciprocal, Probability, Logit); it is kept but ignored on Log10, Ln, Log2 and Probit, by `AxisSpec::tick_label_multiplier` and again by `scale::effective_multiplier`. Data, framing and `AxisTransform` never read it, but the **ticks do**: they are picked among round **displayed** numbers (form 676-1 card F3), through the `_scaled` twins `key_points_scaled`, `minor_key_points_scaled`, `uneven_ticks_scaled` and `TickedRange::new_scaled` (factor 2.54 gives 0.5, 1, 1.5 on a linear axis: the interval `range * m` goes to Plotters and the points come back divided by `m`; Reciprocal takes `decade_candidates(range * m) / m`; Offset Reciprocal and the narrow fallback take Plotters' values of the displayed interval; Probability and Logit keep their fraction candidates, so with a factor that is not a power of ten the labels are products). `TickFormat::scaled(.., multiplier)` is the funnel (`new` is the factor 1): decimals come from the displayed numbers, `with_label_every` reads its own multiplier. The pipeline gives the same multiplier to the edge reserves, `count_of`, the tick marks, the minor ticks, the grid and the formats; `tick_count_scaled` and `with_collisions` measure the displayed text. A mirror axis uses its source's formatter. The analysis preview (`axis_ticks`) and the colour bar stay in data units. A product that overflows writes an empty label. Witnesses: `scale.rs` tests, `render-svg/tests/tick_density.rs` and `edge_labels.rs`, `render-egui/tests/agreement.rs`, battery `b13`.
 
-**Tick notation (#689).** `AxisSpec::tick_label_notation` (`TickNotation`: Automatic, the default, Decimal, Scientific, Engineering) chooses how an axis writes its labels; nothing is chosen from the numbers, so the fixed label bands (`Y_LABEL_AREA` 64, `X_LABEL_AREA` 52) do not grow and a wide label may overlap the axis title (accepted; "-1234567" still fits the 66 px before the image edge: `MARGIN` + `Y_LABEL_AREA` minus the label gap). **Automatic is the code of the scale as it always was** (`TickFormat::automatic_label`); the others go through `TickFormat::notated_label` and the writers `format_positional`, `format_scientific` and `format_engineering` (`scale::write_notation`), set by `TickFormat::with_notation(notation, digits)` at **every** site (edge reserves, `count_of`, `collide`, the secondary axis) and by `scale::LabelForm` in `tick_count_scaled`; the colour bar and the analysis preview (`axis_ticks`) stay Automatic. The value written is the tick times the factor, the decimal comma is applied after ("1,5M"), the minus is ASCII, a tick closer to 0 than 1e-9 of the largest is "0". Scientific: "1.5×10⁶", `AxisSpec::tick_label_digits` significant digits (1 to 10, default `DEFAULT_TICK_LABEL_DIGITS` = 2), a fixed count, zeros kept ("1.0×10⁶"), plain rounding. Engineering: the exponent a multiple of three, the SI prefixes y z a f p n µ (U+00B5) m, none, k M G T P E Z Y (kilo is a lowercase "k"), the integer part never rounded ("250k" at 2 digits, "1.50M" at 3), a carry moves to the next prefix ("1.00M"), beyond the prefixes the ×10ⁿ form. Decimal: positional, twelve significant digits, never an exponent. Per scale: Linear, Reciprocal, Offset Reciprocal, Probability, Logit and the data ticks of Log10, Log2 write the value (0.5 reads "5.0×10⁻¹" or "500m"); the Log10 decades read "10000000", "10⁶", "1M"; Log2 powers read the number in full, or rounded at the digits; **Ln** (powers of e) and **Probit** (probits) ignore the setting. A mirror axis uses its source's. Witnesses: `scale.rs` tests, `render-svg/tests/tick_notation.rs`, `tick_density.rs`, `edge_labels.rs`, `mirrors.rs`, `render-egui/tests/agreement.rs`, battery `b13`.
+**Tick notation (#689).** `AxisSpec::tick_label_notation` (`TickNotation`: Automatic, the default, Decimal, Scientific, Engineering) chooses how an axis writes its labels; nothing is chosen from the numbers, so the fixed label bands (`Y_LABEL_AREA` 64, `X_LABEL_AREA` 52) do not grow and a wide label may overlap the axis title (accepted; "-1234567" still fits the 66 px before the image edge: `MARGIN` + `Y_LABEL_AREA` minus the label gap). **Automatic is the code of the scale as it always was** (`TickFormat::automatic_label`); the others go through `TickFormat::notated_label` and the writers `format_positional`, `format_scientific` and `format_engineering` (`scale::write_notation`), set by `TickFormat::with_notation(notation, digits)` at **every** site (edge reserves, `count_of`, `collide`, the secondary axis) and by `scale::LabelForm` in `tick_count_scaled`; the colour bar and the analysis preview (`axis_ticks`) stay Automatic. The value written is the tick times the factor, the decimal comma is applied after ("1,5M"), the minus is ASCII, a tick closer to 0 than 1e-9 of the largest is "0". Scientific: "1.5×10⁶", `AxisSpec::tick_label_digits` significant digits (1 to 10, default `DEFAULT_TICK_LABEL_DIGITS` = 2), a fixed count, zeros kept ("1.0×10⁶"), plain rounding. Engineering: the exponent a multiple of three, the SI prefixes y z a f p n µ (U+00B5) m, none, k M G T P E Z Y (kilo is a lowercase "k"), the integer part never rounded ("250k" at 2 digits, "1.50M" at 3), a carry moves to the next prefix ("1.00M"), beyond the prefixes the ×10ⁿ form. Decimal: positional, twelve significant digits, never an exponent. Per scale: Linear, Reciprocal, Offset Reciprocal, Probability, Logit and the data ticks of Log10, Log2 write the value (0.5 reads "5.0×10⁻¹" or "500m"); the Log10 decades read "10000000", "10⁶", "1M"; Log2 powers read the number in full, or rounded at the digits; **Ln** (powers of e) and **Probit** (probits) ignore the setting. A mirror axis uses its source's; a **derived top axis** (#657) writes its own numbers through `DerivedTicks` with the **top** axis's notation and digits (`DerivedTicks::with_notation`, `derived_tick_count` takes the top's `LabelForm`), never the bottom's, and the bottom's factor never applies. Witnesses: `render-svg/tests/derived_top.rs`, `scale.rs` tests,  `render-svg/tests/tick_notation.rs`, `tick_density.rs`, `edge_labels.rs`, `mirrors.rs`, `render-egui/tests/agreement.rs`, battery `b13`.
 
 On a log scale, zero and negatives have no image: they are removed from the
 plot, as `NaN`s already are.
@@ -529,6 +529,15 @@ intersection is an operation on straight lines: it must be done after the projec
 
 Algorithm: Liang-Barsky on an axis-aligned rectangle (the plot
 rectangle is never tilted).
+
+Markers, whiskers and bars are clipped the same way (#690), whatever the
+scale: a symbol whose centre is outside the plot rectangle is not painted (nor
+selectable; a centre exactly on the edge stays), a whisker is cut at the edge
+and carries a cap only at an end the clip did not move, a bar entirely outside
+is not painted. Plotters' truncation onto the edge is never relied on. The
+filter works on pixels after the projection, never on data (invariant 10: a
+value beyond the range is not hidden data), and never inside `paint`, whose
+`symbol_at` also draws the legend.
 
 ### LTTB: what it fixes, and what it does not
 
@@ -878,6 +887,36 @@ secondary axis line only inside a label area that exists, so the drawn mirror
 with no band takes a one-unit area paid back by the margin (`top_hair` /
 `right_hair` in `draw_panel`'s builder): the plot area does not move and the
 line stays (`mirrors.rs::a_bare_stroke_keeps_the_line_without_tick_marks_or_numbers`). Test: `stokesforge-render-svg/tests/mirrors.rs`.
+**Derived top axis (#657).** The top mirror of an ordinary layer can show a unit
+computed point for point from the bottom axis (`AxisSpec::derived`, an
+`AxisDerivation` preset: nm to cm⁻¹ and eV, cm⁻¹ to nm and eV, eV to nm; pure
+`forward` / `inverse` in `stokesforge-plot`), read through
+`PanelSpec::derived_top` (only while the top is a mirror, over a Linear or Log10
+bottom, never on an overlaid layer). Its ticks are **not** the bottom's:
+`scale::DerivedTicks` treats the derived unit as an axis of its own (Linear for
+`k * x`, Reciprocal for `k / x` over a linear bottom, Log over a log bottom),
+takes the major and minor ticks, the round values and the collision filter of
+that scale, writes the numbers through `TickFormat` (one formatter, so a
+notation rule of `TickFormat` reaches them) and gives their **positions in the
+bottom's transformed space**, imposed on the secondary X range by
+`TickedRange::with_points`. `derived_tick_count` counts them on their own text.
+A bottom range that holds 0 under `k / x` ticks both branches by hand
+(`crossing_ticks`: negative on the left, nothing at 0 nor in a fiftieth of the
+span around it). The top follows zoom and pan (it reads the range drawn), flips
+with an inverted bottom, never applies the bottom's *Multiply labels by*, leaves
+the minor ticks unlabelled. `edge_reserves` measures the top numbers too, the
+title is `top.label` (empty by default), written by the pipeline at the outer
+edge of the top band and listed as a `TextTarget::AxisTitle` of the top side
+(pickable, draggable). An overlay with its own top hides the derivation
+(`cell_sides::switch_off_mirrors_under_overlays` clears it, Undo restores it).
+Under a closed frame the derived top keeps its numbers, major and minor ticks:
+`PanelSpec::give_top_axis_its_numbers`, the twin of `give_right_axis_its_numbers`,
+is called by `set_frame_closed`, by a theme's Axes part, by the Unit list and by
+`pyst.set_graph(x_top_unit=)`; a closed top without a unit stays the plain line.
+Over a short range the round candidates (1, 2, 5, 3...) may leave fewer than four
+majors (1.55 to 3.10 eV holds only 2 and 3): the ticks then take the nice values
+of the unit (`DERIVED_MIN_MAJORS`).
+Tests: `scale.rs`, `render-svg/tests/derived_top.rs`, `agreement.rs`.
 The Light and Dark themes (#649) are a closed frame whose mirrors have no
 tick marks either (`ticks` and `minor_ticks` false): plain lines. A series
 attached to the right axis makes that axis real: `PanelSpec::set_series_axis`

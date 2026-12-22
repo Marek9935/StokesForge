@@ -2429,6 +2429,12 @@ fn status_view(instance: &Instance, can_run: &Result<(), String>) -> StatusView 
         Status::Starting => return plain(tr!("extension-status-starting")),
         Status::Ready | Status::Busy { .. } => {}
     }
+    // The status is read live from the process, the panel only at the next
+    // poll: a hello that came in between leaves the file's name and the
+    // default Data row on screen, which is still starting, not ready (#691).
+    if matches!(instance.panel, Panel::Pending) {
+        return plain(tr!("extension-status-starting"));
+    }
     if let Some(text) = &instance.error {
         return error(text.clone());
     }

@@ -100,11 +100,12 @@ mod tests {
         text_exact(&texts(&shapes), &tr!("export-include-data")).center
     }
 
-    /// #576: the box ticks for SVG and the picker is asked for the data; for
-    /// PDF it is greyed, a click does nothing and no data are asked for.
+    /// #576, #688: the box ticks for SVG and the picker is asked for the data;
+    /// for PNG and PDF it is greyed, a click does nothing and no data are
+    /// asked for.
     /// Witness: `ui.add_enabled(true, …)`.
     #[test]
-    fn include_data_is_greyed_for_pdf() {
+    fn include_data_is_greyed_for_pdf_and_png() {
         let (session, graph) = plotted_graph();
         let mut state = AppState::new(session.handle(), String::new()).unwrap();
         let spec = stokesforge_core::compose::current_plot_spec(state.tree(), graph).unwrap();
@@ -114,7 +115,11 @@ mod tests {
         });
         let ctx = context();
         let mut actions = Vec::new();
-        for (kind, ticked) in [(ExportKind::Pdf, false), (ExportKind::Svg, true)] {
+        for (kind, ticked) in [
+            (ExportKind::Pdf, false),
+            (ExportKind::Png, false),
+            (ExportKind::Svg, true),
+        ] {
             state.export_graph_window_mut().unwrap().kind = kind;
             let at = draw(&ctx, &mut state, &mut actions);
             click(&ctx, at, egui::PointerButton::Primary, |ui| {

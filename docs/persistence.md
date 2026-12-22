@@ -1256,10 +1256,11 @@ the constants (`v1-before-graph-base` still reads back, `graph-payload-v1` too).
 
 ## Graph payload (#576)
 
-The data a copied figure carries inside its SVG or PNG bytes
+The data a copied figure carries inside its SVG bytes (a PNG only when written
+by a version before #688, read until 2.0.0)
 (`src/graph_payload.rs`). It lives in documents for years, so invariant 12
 covers it. Written by Copy Graph with Data and by Export Graph with Include
-data; read back by File ▸ Open and by a drop (`application/graph.md`).
+data, into an SVG only (#688); read back by File ▸ Open and by a drop (`application/graph.md`).
 
 ```text
 envelope  "SFGP" | PAYLOAD_VERSION u32 LE (1) | a complete .stf
@@ -1282,7 +1283,7 @@ PNG       one iTXt chunk, keyword "StokesForge Graph", uncompressed,
   stay hidden.
 - Not carried: project themes (the graph keeps its look), saved colors, view
   tables, correction traces (as for any copy).
-- `embed_svg` / `embed_png` leave the image as it is; `extract` returns the
+- `embed_svg` leaves the image as it is (`embed_png` has no writer since #688); `extract` returns the
   envelope of a file, `None` when it carries none; `decode` returns the project
   and the `LoadReport` of what was dropped (`decode_named` names the user's file
   in the errors).
@@ -1299,6 +1300,8 @@ PNG       one iTXt chunk, keyword "StokesForge Graph", uncompressed,
   `PAYLOAD_VERSION` and keeps the old reading.
 - Witnesses: `tests/witnesses/graph-payload-v1/figure.{svg,png}`, read back by
   `tests/graph_payload.rs` (which also holds the regeneration command).
+  `figure.png` is frozen since #688 (no PNG writer): `regenerate` writes the
+  SVG only.
 
 ## OLE object (#610)
 
@@ -1490,6 +1493,20 @@ carries both (like "Label every"). The witness `tests/witnesses/v1/project.stf`
 was regenerated (4 digits on the left axis, Scientific on the top one); the file
 as it was is frozen in `tests/witnesses/v1-before-tick-label-digits/`. Battery
 `b19` covers the absent, read, damaged and unknown cases, `b13` a hostile value.
+
+### Derived top axis unit (#657)
+
+`AxisSpecRecord::derived` (`Option<AxisDerivationRecord>`, skipped when `None`) is
+the unit the top axis of an ordinary layer shows, derived from the bottom axis
+(`NmToWavenumber`, `NmToEv`, `WavenumberToNm`, `WavenumberToEv`, `EvToNm`). It is
+additive: no `FORMAT_VERSION` change, and an older version that saves the file
+again loses it (announced in `CHANGELOG.md`). A name this version does not know
+reads as `Other`, which is a plain mirror (invariant 10). The graph payload of
+an embedded object carries it with the rest of the `.stf` body (no
+`PAYLOAD_VERSION` change). The unit belongs to the theme's Axes part. The
+witness `tests/witnesses/v1/project.stf` was regenerated (a unit on Fig1's top
+axis); the file as it was is frozen in `tests/witnesses/v1-before-derived-unit/`.
+Battery `b19` covers the absent, read and unknown cases.
 
 ### Reference lines (#665)
 
