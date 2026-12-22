@@ -506,7 +506,7 @@ impl Preferences {
             dialogs: read_dialogs(file.dialogs),
             copy_formats: file
                 .copy_formats
-                .and_then(|value| serde_json::from_value::<Vec<CopyFormatEntry>>(value).ok())
+                .and_then(read_copy_formats)
                 .map_or_else(default_copy_formats, |list| normalize_copy_formats(&list)),
             first_run_done: file.first_run_done.unwrap_or(false),
             confirmed_extensions: read_confirmed_extensions(file.confirmed_extensions),
@@ -1184,6 +1184,21 @@ fn read_extension_interpreters(value: Option<serde_json::Value>) -> BTreeMap<Pat
 
 /// The dialog geometries read from the file: unreadable or invalid entries are
 /// dropped one by one.
+/// Reads the copy formats list entry by entry (invariant 10): an entry that does
+/// not parse (a format written by a newer version, say) is skipped, the known
+/// ones keep their order and state. `None` if the value is not an array.
+fn read_copy_formats(value: serde_json::Value) -> Option<Vec<CopyFormatEntry>> {
+    let serde_json::Value::Array(items) = value else {
+        return None;
+    };
+    Some(
+        items
+            .into_iter()
+            .filter_map(|item| serde_json::from_value::<CopyFormatEntry>(item).ok())
+            .collect(),
+    )
+}
+
 fn read_dialogs(value: Option<serde_json::Value>) -> BTreeMap<String, DialogGeometry> {
     let Some(serde_json::Value::Object(map)) = value else {
         return BTreeMap::new();
@@ -2096,6 +2111,40 @@ mod object_manager_tests {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("preferences.json");
         std::fs::write(&path, r#"{"copy_formats":"anything"}"#).unwrap();
+        assert_eq!(
+            Preferences::load_from(Some(path)).copy_formats(),
+            default_copy_formats()
+        );
+    }
+
+    /// A format this version does not know (written by a newer one) drops only
+    /// its own entry: the known ones keep their order and state (#661).
+    #[test]
+    fn an_unknown_copy_format_drops_only_its_own_entry() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("preferences.json");
+        std::fs::write(
+            &path,
+            r#"{"copy_formats":[{"format":"pdf","on":true},{"format":"hologram","on":true},{"format":"svg","on":false}]}"#,
+        )
+        .unwrap();
+        let read = Preferences::load_from(Some(path)).copy_formats().to_vec();
+        let state: Vec<_> = read.iter().map(|e| (e.format, e.on)).collect();
+        assert_eq!(
+            state,
+            [
+                (CopyFormat::Pdf, true),
+                (CopyFormat::Svg, false),
+                (CopyFormat::Png, true)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_copy_format_list_that_is_not_an_array_gives_the_defaults() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("preferences.json");
+        std::fs::write(&path, r#"{"copy_formats":{"format":"pdf","on":true}}"#).unwrap();
         assert_eq!(
             Preferences::load_from(Some(path)).copy_formats(),
             default_copy_formats()
