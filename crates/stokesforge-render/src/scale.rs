@@ -1086,15 +1086,23 @@ pub fn minor_key_points_scaled(
 /// The smallest number of decimals that writes all the ticks of an axis
 /// without altering them: 0 when they are all integers.
 fn decimals_for(points: &[f64]) -> usize {
-    (0..=10)
+    decimals_up_to(points, 10)
+}
+
+/// [`decimals_for`] with a higher cap, for the Decimal notation (#689): a tick
+/// of 1e-12 never reads "0".
+fn decimals_up_to(points: &[f64], cap: usize) -> usize {
+    // Above the usual cap the tolerance is purely relative, so 1e-12 is not 0.
+    let floor = if cap > 10 { 0.0 } else { 1.0 };
+    (0..=cap)
         .find(|&decimals| {
             let factor = 10f64.powi(decimals as i32);
             points.iter().all(|value| {
                 let scaled = value * factor;
-                (scaled - scaled.round()).abs() <= 1e-6 * scaled.abs().max(1.0)
+                (scaled - scaled.round()).abs() <= 1e-6 * scaled.abs().max(floor)
             })
         })
-        .unwrap_or(10)
+        .unwrap_or(cap)
 }
 
 /// How to write the ticks of an axis: the same number of decimals
@@ -1133,6 +1141,9 @@ pub struct TickFormat {
     /// A displayed value this close to 0 (1e-9 of the largest tick) is the zero
     /// itself in the other notations: accumulated noise, never "1.2×10⁻¹⁷".
     zero_below: f64,
+    /// The decimals every label of a Linear axis has in the Decimal notation,
+    /// the shared count of the displayed ticks (#689).
+    decimal_places: usize,
 }
 
 impl TickFormat {
@@ -1208,6 +1219,13 @@ impl TickFormat {
                 .filter(|value| value.is_finite())
                 .fold(0.0, f64::max),
         };
+        let decimal_places = match transform.scale {
+            AxisScale::Linear => decimals_up_to(
+                &linear_key_points((range.0 * multiplier, range.1 * multiplier), labels),
+                20,
+            ),
+            _ => 0,
+        };
         Self {
             transform,
             decimals,
@@ -1223,6 +1241,7 @@ impl TickFormat {
             multiplier,
             notation: TickNotation::Automatic,
             digits: usize::from(stokesforge_plot::DEFAULT_TICK_LABEL_DIGITS),
+            decimal_places,
             zero_below: if biggest.is_finite() {
                 biggest * 1e-9
             } else {
@@ -1371,10 +1390,39 @@ impl TickFormat {
         let value = match self.transform.scale {
             // The powers are exact: written as powers, not rounded values.
             AxisScale::Log | AxisScale::Log2 if !self.data => return self.power_label(t),
-            AxisScale::Linear => t * self.multiplier,
+            AxisScale::Linear => {
+                let shown = t * self.multiplier;
+                if self.notation == TickNotation::Decimal {
+                    return self.decimal_label(shown);
+                }
+                shown
+            }
             _ => inverse(self.transform, t) * self.multiplier,
         };
         write_notation(value, self.notation, self.digits, self.zero_below)
+    }
+
+    /// A Linear tick in the Decimal notation: the axis's shared decimals, like
+    /// Automatic, never an exponent.
+    fn decimal_label(&self, shown: f64) -> String {
+        if !shown.is_finite() {
+            return String::new();
+        }
+        let shown = if shown.abs() <= self.zero_below {
+            0.0
+        } else {
+            shown
+        };
+        let text = format!("{shown:.*}", self.decimal_places);
+        if text
+            .trim_start_matches('-')
+            .chars()
+            .all(|c| c == '0' || c == '.')
+        {
+            text.trim_start_matches('-').to_owned()
+        } else {
+            text
+        }
     }
 
     /// The label of a decade (Log) or a power of two (Log2) in another
@@ -3211,6 +3259,10 @@ mod tests {
                 .with_notation(TickNotation::Decimal, 2)
                 .format(7.0),
             "10000000"
+        );
+        assert_eq!(
+            decimal(AxisScale::Linear, (0.0, 2.0), 5),
+            ["0.0", "0.5", "1.0", "1.5", "2.0"]
         );
         let tiny = decimal(AxisScale::Linear, (1e-12, 5e-12), 5);
         assert_eq!(tiny.len(), 5, "{tiny:?}");
