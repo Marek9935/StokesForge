@@ -276,6 +276,8 @@ fn a_reconvolution_on_a_huge_y_finds_the_unit_decay_time() {
             window: None,
             background: ReconvBackground::Fitted,
             rise_limit: None,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         },
         residuals: false,
     };

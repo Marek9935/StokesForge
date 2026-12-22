@@ -363,6 +363,7 @@ Book*; a dimensionless quantity (absorbance) carries no unit. Axis title:
 | Zone | Zone | Interval of abscissae chosen on the preview | Région, Plage | D |
 | Reference | Référence | Column by which a series is corrected | Témoin | D |
 | IRF (instrument response) | Réponse de l'instrument | Time response of the instrument, to be deconvolved | — | I |
+| Response floor | Plancher de la réponse | Constant level under the instrument response (dark counts, stray light), subtracted before the response is normalized (#658) | Fond de la réponse, Offset | D |
 | Reconvolution | Reconvolution | Fit a model convolved with the instrument response | — | D |
 | Deconvolution | Déconvolution | Recover the signal before the instrument response | — | D |
 | Residuals | Résidus | Difference between the data and the fit | Erreurs | I |

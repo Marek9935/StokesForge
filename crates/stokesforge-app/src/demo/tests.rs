@@ -617,6 +617,8 @@ fn the_demo_reconvolution_before_the_rise_is_not_flagged_unconverged() {
         window: None,
         background: ReconvBackground::BeforeRise,
         rise_limit: None,
+        subtract_response_floor: false,
+        response_rise_limit: None,
     };
     let r = reconvolve(
         &Series::new(d.x.clone(), d.y.clone()),

@@ -361,6 +361,8 @@ fn operation(kind: OperationKind) -> BoxedStrategy<Operation> {
                             window,
                             background: ReconvBackground::Fitted,
                             rise_limit: None,
+                            subtract_response_floor: false,
+                            response_rise_limit: None,
                         },
                         residuals,
                     }
@@ -375,7 +377,12 @@ fn operation(kind: OperationKind) -> BoxedStrategy<Operation> {
             ],
             nasty(),
         )
-            .prop_map(|(method, shift)| Operation::DirectDeconvolution { method, shift })
+            .prop_map(|(method, shift)| Operation::DirectDeconvolution {
+                method,
+                shift,
+                subtract_response_floor: false,
+                response_rise_limit: None,
+            })
             .boxed(),
         OperationKind::Combination => (any::<bool>(), opt_range(), any::<bool>())
             .prop_map(|(non_negative, range, residuals)| Operation::Combination {
