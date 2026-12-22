@@ -356,6 +356,7 @@ pyst.plot(y2, x, graph=g, line_style="dash", label="Blank")
 | `x_auto_range`, `y_auto_range` | `True` returns the axis to automatic range |
 | `x_inverted`, `y_inverted` | `True` or `False`: reverses the axis |
 | `x_grid`, `y_grid`, `x_visible`, `y_visible` | `True` or `False` |
+| `x_reference_lines`, `y_reference_lines` | A list of numbers: the values where the axis draws a reference line, as in the Reference lines section of Graph Properties › Axes. The list replaces the one the axis has; `[]` removes them all. `y_reference_lines` follows `axis` (`"left"` or `"right"`). A value the axis scale cannot show (0 on a log axis) stays in the list and is not drawn. |
 | `legend_visible` | `True` or `False` |
 | `legend_position` | `"top_left"`, `"top_right"`, `"bottom_left"`, `"bottom_right"` |
 | `legend_text_from` | Which header row gives the legend entries: `"long_name"` (default), `"comments"`, `"x_prime"`, `"units"`, `"short_name"`, `"long_name_units"`, `"long_name_comments"` or `"custom"` |

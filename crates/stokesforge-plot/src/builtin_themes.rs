@@ -363,6 +363,28 @@ mod tests {
         }
     }
 
+    /// #665: Work and the other built-ins carry no reference line. Witness: one
+    /// added to `work()`.
+    #[test]
+    fn no_built_in_has_a_reference_line() {
+        for (index, name) in NAMES.iter().enumerate() {
+            let theme = original(index).expect("theme");
+            for panel in theme.style.panels.iter() {
+                for side in [
+                    AxisSide::Bottom,
+                    AxisSide::Left,
+                    AxisSide::Right,
+                    AxisSide::Top,
+                ] {
+                    assert!(
+                        panel.axis(side).reference_lines.is_empty(),
+                        "{name} has a reference line on {side:?}"
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_built_in_holds_no_data_and_no_free_placement() {
         for (index, name) in NAMES.iter().enumerate() {

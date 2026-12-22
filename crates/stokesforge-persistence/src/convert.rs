@@ -18,16 +18,16 @@ use stokesforge_plot::{
 };
 
 use crate::schema::{
-    AnnotationSpecRecord, AxisScaleRecord, AxisSpecRecord, ColorBarRecord, ColorBarSegmentRecord,
-    ExtensionNotesRecord, FormulaPartRecord, FreeFrameRecord, FreePageRecord, GraphBaseRecord,
-    GridSlackRecord, GroupGradientRecord, GroupNameRecord, KindRecord, LayerPlacementRecord,
-    LegendPositionRecord, LegendSpecRecord, LineSpecRecord, LineStyleRecord, NodeRecord,
-    NoteValueRecord, OverlaySpecRecord, PanelSpecRecord, PlotSpecRecord, PlotTypeRecord,
-    RemoteRefRecord, RoleRecord, SavedColorsRecord, SavedGradientRecord, SeriesAxisRecord,
-    SeriesSpecRecord, ShapeKindRecord, ShapeSpecRecord, SymbolShapeRecord, SymbolSpecRecord,
-    TextAlignRecord, TextAnchorRecord, TextFontRecord, TickDirectionRecord, TypeRecord,
-    ValuesRecord, WindowGeometryRecord, WindowModeRecord, WindowViewRecord, MIXED_TAG_EMPTY,
-    MIXED_TAG_NUMBER, MIXED_TAG_TEXT,
+    AnnotationSpecRecord, AxisScaleKindRecord, AxisScaleRecord, AxisSpecRecord, ColorBarRecord,
+    ColorBarSegmentRecord, ExtensionNotesRecord, FormulaPartRecord, FreeFrameRecord,
+    FreePageRecord, GraphBaseRecord, GridSlackRecord, GroupGradientRecord, GroupNameRecord,
+    KindRecord, LayerPlacementRecord, LegendPositionRecord, LegendSpecRecord, LineSpecRecord,
+    LineStyleRecord, NodeRecord, NoteValueRecord, OverlaySpecRecord, PanelSpecRecord,
+    PlotSpecRecord, PlotTypeRecord, ReferenceLineRecord, RemoteRefRecord, RoleRecord,
+    SavedColorsRecord, SavedGradientRecord, SeriesAxisRecord, SeriesSpecRecord, ShapeKindRecord,
+    ShapeSpecRecord, SymbolShapeRecord, SymbolSpecRecord, TextAlignRecord, TextAnchorRecord,
+    TextFontRecord, TickDirectionRecord, TypeRecord, ValuesRecord, WindowGeometryRecord,
+    WindowModeRecord, WindowViewRecord, MIXED_TAG_EMPTY, MIXED_TAG_NUMBER, MIXED_TAG_TEXT,
 };
 
 /// Upper bound of a panel coordinate (`row`/`column`) read from a file
@@ -163,21 +163,68 @@ impl From<RoleRecord> for ColumnRole {
 
 // -- PlotSpec (phase R3) ------------------------------------------------
 
+/// The scale an older reader opens the axis with (#656): the nearest of the
+/// two it knows, `Log` for every logarithmic scale and `Linear` for a scale
+/// added later. The real one goes in [`scale_kind_record`].
 impl From<AxisScale> for AxisScaleRecord {
     fn from(value: AxisScale) -> Self {
         match value {
-            AxisScale::Linear => AxisScaleRecord::Linear,
-            AxisScale::Log => AxisScaleRecord::Log,
+            AxisScale::Log | AxisScale::Ln | AxisScale::Log2 => AxisScaleRecord::Log,
+            AxisScale::Linear
+            | AxisScale::Reciprocal
+            | AxisScale::OffsetReciprocal
+            | AxisScale::Probability
+            | AxisScale::Probit
+            | AxisScale::Logit => AxisScaleRecord::Linear,
         }
     }
 }
 
-impl From<AxisScaleRecord> for AxisScale {
-    fn from(value: AxisScaleRecord) -> Self {
-        match value {
+/// The additive field that says the real scale, written only when
+/// [`AxisScaleRecord`] cannot (nothing for Linear and Log: those files stay
+/// byte-identical to the earlier ones).
+fn scale_kind_record(value: AxisScale) -> Option<AxisScaleKindRecord> {
+    match value {
+        AxisScale::Linear | AxisScale::Log => None,
+        AxisScale::Ln => Some(AxisScaleKindRecord::Ln),
+        AxisScale::Log2 => Some(AxisScaleKindRecord::Log2),
+        AxisScale::Reciprocal => Some(AxisScaleKindRecord::Reciprocal),
+        AxisScale::OffsetReciprocal => Some(AxisScaleKindRecord::OffsetReciprocal),
+        AxisScale::Probability => Some(AxisScaleKindRecord::Probability),
+        AxisScale::Probit => Some(AxisScaleKindRecord::Probit),
+        AxisScale::Logit => Some(AxisScaleKindRecord::Logit),
+    }
+}
+
+/// The offset an axis writes: only a value that is not the default one, so no
+/// file of an ordinary axis carries the key (#656). Written whatever the scale,
+/// so an offset typed, then left by switching scale, comes back with the file.
+fn scale_offset_record(axis: &AxisSpec) -> Option<f64> {
+    (axis.scale_offset != stokesforge_plot::DEFAULT_SCALE_OFFSET).then_some(axis.scale_offset)
+}
+
+/// The offset of a file: absent or not finite reads as the default one.
+fn scale_offset_from_record(offset: Option<f64>) -> f64 {
+    offset
+        .filter(|value| value.is_finite())
+        .unwrap_or(stokesforge_plot::DEFAULT_SCALE_OFFSET)
+}
+
+/// The scale of a file: the kind when this version knows it, `scale`
+/// otherwise (absent kind, or a name from a later version).
+fn scale_from_records(scale: AxisScaleRecord, kind: Option<AxisScaleKindRecord>) -> AxisScale {
+    match kind {
+        Some(AxisScaleKindRecord::Ln) => AxisScale::Ln,
+        Some(AxisScaleKindRecord::Log2) => AxisScale::Log2,
+        Some(AxisScaleKindRecord::Reciprocal) => AxisScale::Reciprocal,
+        Some(AxisScaleKindRecord::OffsetReciprocal) => AxisScale::OffsetReciprocal,
+        Some(AxisScaleKindRecord::Probability) => AxisScale::Probability,
+        Some(AxisScaleKindRecord::Probit) => AxisScale::Probit,
+        Some(AxisScaleKindRecord::Logit) => AxisScale::Logit,
+        Some(AxisScaleKindRecord::Other) | None => match scale {
             AxisScaleRecord::Linear => AxisScale::Linear,
             AxisScaleRecord::Log => AxisScale::Log,
-        }
+        },
     }
 }
 
@@ -393,6 +440,8 @@ impl From<&AxisSpec> for AxisSpecRecord {
             label: value.label.clone(),
             unit: value.unit.clone(),
             scale: value.scale.into(),
+            scale_kind: scale_kind_record(value.scale),
+            scale_offset: scale_offset_record(value),
             auto_range: value.auto_range,
             range_min: value.range_min,
             range_max: value.range_max,
@@ -415,6 +464,13 @@ impl From<&AxisSpec> for AxisSpecRecord {
             tick_width: value.tick_width,
             tick_mark_color: value.tick_mark_color.clone(),
             tick_label_size: value.tick_label_size,
+            // A value that is not a number would not survive the JSON text.
+            reference_lines: value
+                .reference_lines
+                .iter()
+                .filter(|line| line.value.is_finite())
+                .map(|line| ReferenceLineRecord { value: line.value })
+                .collect(),
             tick_direction: match value.tick_direction {
                 TickDirection::Out => TickDirectionRecord::Out,
                 TickDirection::In => TickDirectionRecord::In,
@@ -444,7 +500,8 @@ impl From<AxisSpecRecord> for AxisSpec {
         Self {
             label: folded_axis_title(value.label, value.unit),
             unit: String::new(),
-            scale: value.scale.into(),
+            scale: scale_from_records(value.scale, value.scale_kind),
+            scale_offset: scale_offset_from_record(value.scale_offset),
             auto_range: value.auto_range,
             range_min: value.range_min,
             range_max: value.range_max,
@@ -467,6 +524,11 @@ impl From<AxisSpecRecord> for AxisSpec {
             tick_width: value.tick_width,
             tick_mark_color: value.tick_mark_color,
             tick_label_size: value.tick_label_size,
+            reference_lines: value
+                .reference_lines
+                .iter()
+                .map(|line| stokesforge_plot::ReferenceLine::new(line.value))
+                .collect(),
             tick_direction: match value.tick_direction {
                 TickDirectionRecord::Out => TickDirection::Out,
                 TickDirectionRecord::In => TickDirection::In,

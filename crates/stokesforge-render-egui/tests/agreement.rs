@@ -575,6 +575,171 @@ fn witness_the_bare_svgbackend_also_moves_the_realistic_graph() {
     assert_ne!(frame_of(&with), frame_of(&without));
 }
 
+/// #656 (invariant 5): the Ln and Log2 axes, with their own ticks (powers of
+/// e and of 2), are the same on screen and in the SVG; the panel keeps the
+/// positions of Log10 and only the labels change.
+#[test]
+fn the_agreement_holds_on_ln_and_log2_axes() {
+    let fixture = realistic();
+    let (_, log10) = render_egui(fixture.project.tree(), &fixture.spec, LARGE);
+    let log10_panel = log10
+        .panels
+        .iter()
+        .find(|panel| panel.y_scale == AxisScale::Log)
+        .expect("the logarithmic panel")
+        .y_range;
+    for (scale, power) in [(AxisScale::Ln, "e"), (AxisScale::Log2, "2")] {
+        let mut spec = fixture.spec.clone();
+        let index = (0..spec.panels.len())
+            .find(|&i| {
+                spec.panels
+                    .get(i)
+                    .is_some_and(|p| p.left.scale == AxisScale::Log)
+            })
+            .expect("the logarithmic panel");
+        spec.panels.get_mut(index).unwrap().left.scale = scale;
+        let (primitives, drawn) = agree(
+            fixture.project.tree(),
+            &spec,
+            LARGE,
+            &format!("realistic graph with {scale:?}"),
+        );
+        let panel = drawn
+            .panels
+            .iter()
+            .find(|panel| panel.y_scale == scale)
+            .expect("the panel keeps its scale");
+        assert!(panel.y_range.0 > 0.0, "{:?}", panel.y_range);
+        assert_ne!(
+            panel.y_range, log10_panel,
+            "{scale:?} snaps to its own unit"
+        );
+        // The ticks are the powers of the base, in both backends (`agree`
+        // compared the texts): `e⁰`, `e¹`… or 1, 2, 4, 8…
+        let has_power = primitives.iter().any(|p| match p {
+            Primitive::Text(text) if power == "e" => text.starts_with('e') && text.len() > 1,
+            Primitive::Text(text) => matches!(text.as_str(), "2" | "4" | "8" | "16"),
+            _ => false,
+        });
+        assert!(
+            has_power,
+            "{scale:?}: tick labels are the powers of {power}"
+        );
+    }
+}
+
+/// #656 (invariant 5): the scales whose ticks are not evenly spaced
+/// (reciprocal, probability, probit, logit) are drawn by one key-point
+/// function, so the screen and the SVG agree on the labels, the tick marks and
+/// the grid, and the labels are the nice data values of the scale.
+#[test]
+fn the_agreement_holds_on_the_uneven_scales() {
+    let fixture = realistic();
+    let cases: [(AxisScale, (f64, f64), &[&str]); 5] = [
+        (AxisScale::Reciprocal, (0.5, 10.0), &["1", "2", "5", "10"]),
+        (
+            AxisScale::OffsetReciprocal,
+            (-50.0, 100.0),
+            &["0", "50", "100"],
+        ),
+        (
+            AxisScale::Probability,
+            (0.001, 0.999),
+            &["0.01", "0.5", "0.99"],
+        ),
+        // Labelled in probits (5 + the normal quantile) on even ticks.
+        (AxisScale::Probit, (0.001, 0.999), &["3", "5", "7"]),
+        (AxisScale::Logit, (0.001, 0.999), &["0.01", "0.5", "0.99"]),
+    ];
+    for (scale, (from, to), wanted) in cases {
+        let mut spec = fixture.spec.clone();
+        let panel = spec.panels.get_mut(0).expect("a panel");
+        panel.left.scale = scale;
+        panel.left.auto_range = false;
+        panel.left.range_min = Some(from);
+        panel.left.range_max = Some(to);
+        panel.left.grid = true;
+        let (primitives, drawn) = agree(
+            fixture.project.tree(),
+            &spec,
+            LARGE,
+            &format!("realistic graph with {scale:?}"),
+        );
+        let shown = &drawn.panels[0];
+        assert_eq!(shown.y_scale, scale);
+        for label in wanted {
+            assert!(
+                primitives
+                    .iter()
+                    .any(|p| matches!(p, Primitive::Text(text) if text == label)),
+                "{scale:?}: no tick labelled {label}"
+            );
+        }
+    }
+}
+
+/// #665 (invariant 5): a reference line on the left axis and one on the bottom
+/// axis are the same on screen and in the SVG, and they change the figure
+/// (witness: a line drawn by one backend only, or not drawn, breaks it).
+#[test]
+fn the_agreement_holds_with_reference_lines() {
+    let fixture = realistic();
+    let mut spec = fixture.spec.clone();
+    let panel = spec.panels.get_mut(0).expect("a panel");
+    panel.left.auto_range = false;
+    panel.left.range_min = Some(-1.0);
+    panel.left.range_max = Some(1.0);
+    panel.bottom.auto_range = false;
+    panel.bottom.range_min = Some(-1.0);
+    panel.bottom.range_max = Some(1.0);
+    let (without, _) = agree(fixture.project.tree(), &spec, LARGE, "no reference line");
+    let panel = spec.panels.get_mut(0).expect("a panel");
+    panel.left.reference_lines = vec![stokesforge_plot::ReferenceLine::new(0.0)];
+    panel.bottom.reference_lines = vec![stokesforge_plot::ReferenceLine::new(0.5)];
+    let (with, _) = agree(fixture.project.tree(), &spec, LARGE, "reference lines");
+    assert_ne!(with, without, "the lines change the figure");
+    assert_eq!(with.len(), without.len() + 2, "one stroke per line");
+}
+
+/// #680 (invariant 5): a logarithmic axis over fewer than three powers writes
+/// round data values, the same on screen and in the SVG, never a raw float.
+#[test]
+fn the_agreement_holds_on_sub_decade_logarithmic_axes() {
+    let fixture = realistic();
+    for scale in [AxisScale::Log, AxisScale::Ln, AxisScale::Log2] {
+        let mut spec = fixture.spec.clone();
+        let panel = spec.panels.get_mut(0).expect("a panel");
+        panel.left.scale = scale;
+        panel.left.auto_range = false;
+        panel.left.range_min = Some(2.0);
+        panel.left.range_max = Some(7.0);
+        let (primitives, _) = agree(
+            fixture.project.tree(),
+            &spec,
+            LARGE,
+            &format!("realistic graph with {scale:?} over 2 to 7"),
+        );
+        let texts: Vec<&str> = primitives
+            .iter()
+            .filter_map(|p| match p {
+                Primitive::Text(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        for wanted in ["2", "5"] {
+            assert!(texts.contains(&wanted), "{scale:?}: no {wanted}: {texts:?}");
+        }
+        for text in texts
+            .iter()
+            .filter(|t| t.starts_with(|c: char| c.is_ascii_digit()))
+        {
+            assert!(text.chars().count() <= 12, "{scale:?}: {text}");
+            let decimals = text.split_once('.').map_or(0, |(_, rest)| rest.len());
+            assert!(decimals <= 3, "{scale:?}: {text}");
+        }
+    }
+}
+
 /// A feature of R5, and what is needed to unplug it: the name serves the
 /// failure message, the function modifies the realistic graph.
 type Variant = (&'static str, fn(&mut PlotSpec));
