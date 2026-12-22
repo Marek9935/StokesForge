@@ -224,7 +224,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (_session, mut state, graph) = bench(dir.path());
         state.dispatch(Action::CopyGraphFigure {
-            graph,
             spec: spec_of(&state, graph),
         });
         let ctx = context();

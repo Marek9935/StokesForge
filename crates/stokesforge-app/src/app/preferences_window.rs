@@ -149,7 +149,6 @@ fn format_name(format: CopyFormat) -> String {
         CopyFormat::Svg => tr!("preferences-copy-svg"),
         CopyFormat::Png => tr!("preferences-copy-png"),
         CopyFormat::Pdf => tr!("preferences-copy-pdf"),
-        CopyFormat::Data => tr!("preferences-copy-data"),
     }
 }
 
@@ -534,11 +533,7 @@ fn export_page(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Action>) {
     let ctx = ui.ctx().clone();
     let mut entries: Vec<CopyFormatEntry> = state.copy_formats().to_vec();
     let before = entries.clone();
-    // Only the images count as "a format offered": With data never does.
-    let offered = entries
-        .iter()
-        .filter(|entry| entry.on && entry.format.is_image())
-        .count();
+    let offered = entries.iter().filter(|entry| entry.on).count();
     let mut svg_mode = state.svg_text_mode();
     let svg_before = svg_mode;
     let mut scale = state.png_export_scale();
@@ -578,8 +573,8 @@ fn export_page(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Action>) {
         for (index, id) in ids.iter().enumerate() {
             let entry = &mut entries[index];
             let name = format_name(entry.format);
-            // The last offered image cannot be unticked: one must be offered.
-            let last_offered = entry.on && entry.format.is_image() && offered == 1;
+            // The last offered format cannot be unticked: one must be offered.
+            let last_offered = entry.on && offered == 1;
             rows.field(|ui| {
                 let hovered = reorder_row(
                     ui,
@@ -1247,10 +1242,9 @@ mod tests {
         harness.run();
     }
 
-    /// Unticking a format removes it from the offer; the last image offered
-    /// stays ticked, whatever With data says (#661).
+    /// Unticking a format removes it from the offer; the last one offered stays ticked.
     #[test]
-    fn unticking_a_format_removes_it_and_the_last_image_stays() {
+    fn unticking_a_format_removes_it_and_the_last_one_stays() {
         let mut harness = bench();
         go_to_export(&mut harness);
         harness.get_by_label("PNG").click();
@@ -1260,7 +1254,6 @@ mod tests {
         assert_eq!(
             order(&harness),
             [
-                (CopyFormat::Data, true),
                 (CopyFormat::Svg, true),
                 (CopyFormat::Png, false),
                 (CopyFormat::Pdf, false)
@@ -1268,46 +1261,20 @@ mod tests {
         );
         harness.get_by_label("SVG").click();
         harness.run();
-        let list = order(&harness);
-        assert!(
-            list.contains(&(CopyFormat::Svg, true)),
-            "last image: {list:?}"
-        );
-        assert!(list.contains(&(CopyFormat::Data, true)), "{list:?}");
+        assert!(harness.state().state.copy_formats()[0].on, "last offered");
     }
 
-    /// With data is a row like the others: ticked by default, never locked
-    /// (even when it is the only one ticked), and untickable then tickable.
+    /// Dragging "3. PDF" above "1. SVG": the offered order changes.
     #[test]
-    fn the_with_data_row_ticks_and_never_locks() {
+    fn dragging_a_row_changes_the_offered_order() {
         let mut harness = bench();
         go_to_export(&mut harness);
-        assert_eq!(order(&harness)[0], (CopyFormat::Data, true));
-        let data = tr!("preferences-copy-data");
-        harness.get_by_label(&data).click();
-        harness.run();
-        assert_eq!(order(&harness)[0], (CopyFormat::Data, false));
-        harness.get_by_label(&data).click();
-        harness.run();
-        assert_eq!(order(&harness)[0], (CopyFormat::Data, true));
-        // Leave one image: With data stays untickable all the same.
-        harness.get_by_label("PNG").click();
-        harness.run();
-        harness.get_by_label("PDF").click();
-        harness.run();
-        harness.get_by_label(&data).click();
-        harness.run();
-        assert_eq!(order(&harness)[0], (CopyFormat::Data, false));
-    }
-
-    /// Drags the row named `from` onto the top of the row named `onto`.
-    fn drag_row(harness: &mut egui_kittest::Harness<'static, Bench>, from: &str, onto: &str) {
         let from = harness
-            .get_by_label(&tr!("preferences-copy-move", format = from))
+            .get_by_label(&tr!("preferences-copy-move", format = "PDF"))
             .rect()
             .center();
-        let target = harness
-            .get_by_label(&tr!("preferences-copy-move", format = onto))
+        let first = harness
+            .get_by_label(&tr!("preferences-copy-move", format = "SVG"))
             .rect();
         harness.hover_at(from);
         harness.step();
@@ -1315,49 +1282,13 @@ mod tests {
         harness.step();
         harness.hover_at(from - egui::vec2(0.0, 12.0));
         harness.step();
-        harness.hover_at(egui::pos2(target.center().x, target.top() + 2.0));
+        harness.hover_at(egui::pos2(first.center().x, first.top() + 2.0));
         harness.step();
         harness.step();
-        harness.drop_at(egui::pos2(target.center().x, target.top() + 2.0));
+        harness.drop_at(egui::pos2(first.center().x, first.top() + 2.0));
         harness.run();
-    }
-
-    /// Dragging "4. PDF" above "2. SVG": the offered order changes.
-    #[test]
-    fn dragging_a_row_changes_the_offered_order() {
-        let mut harness = bench();
-        go_to_export(&mut harness);
-        drag_row(&mut harness, "PDF", "SVG");
         let formats: Vec<CopyFormat> = order(&harness).into_iter().map(|(f, _)| f).collect();
-        assert_eq!(
-            formats,
-            [
-                CopyFormat::Data,
-                CopyFormat::Pdf,
-                CopyFormat::Svg,
-                CopyFormat::Png
-            ]
-        );
-    }
-
-    /// With data is draggable like the others: dropped on "PNG" it goes after
-    /// it (a row dropped on a lower row goes after it, `reorder_move`), from
-    /// first to third place, and keeps its state.
-    #[test]
-    fn the_with_data_row_can_be_dragged() {
-        let mut harness = bench();
-        go_to_export(&mut harness);
-        drag_row(&mut harness, &tr!("preferences-copy-data"), "PNG");
-        let list = order(&harness);
-        assert_eq!(
-            list,
-            [
-                (CopyFormat::Svg, true),
-                (CopyFormat::Png, true),
-                (CopyFormat::Data, true),
-                (CopyFormat::Pdf, true)
-            ]
-        );
+        assert_eq!(formats, [CopyFormat::Pdf, CopyFormat::Svg, CopyFormat::Png]);
     }
 
     /// Autosave (#317): the checkbox (ticked by default) and the period field

@@ -43,7 +43,7 @@ use super::object_manager_ui::{
     apply_object_request, group_shortcuts, object_node_menu, select_manager_target,
     series_shortcuts, ObjectManagerRequest,
 };
-use super::shortcuts::SHORTCUT_EXPORT_GRAPH;
+use super::shortcuts::{SHORTCUT_COPY, SHORTCUT_COPY_GRAPH_WITH_DATA, SHORTCUT_EXPORT_GRAPH};
 use crate::color_picker::{saved_colors_id, SavedColorRequest};
 
 /// Wraps [`graph_contents`] in a drop zone for dragging a
@@ -1140,20 +1140,25 @@ fn background_menu(
                 ui.close();
             }
             if ui
-                .button(tr!("action-copy-graph"))
+                .add(
+                    egui::Button::new(tr!("action-copy-graph"))
+                        .shortcut_text(ui.ctx().format_shortcut(&SHORTCUT_COPY)),
+                )
                 .on_hover_text(tr!("action-copy-graph", "hint"))
                 .clicked()
             {
                 if let Some(spec) = stokesforge_core::compose::current_plot_spec(tree, graph_id) {
                     actions.push(Action::CopyGraphFigure {
-                        graph: graph_id,
                         spec: Box::new(view.framed_spec(&spec)),
                     });
                 }
                 ui.close();
             }
             if ui
-                .button(tr!("action-copy-graph-with-data"))
+                .add(
+                    egui::Button::new(tr!("action-copy-graph-with-data"))
+                        .shortcut_text(ui.ctx().format_shortcut(&SHORTCUT_COPY_GRAPH_WITH_DATA)),
+                )
                 .on_hover_text(super::figure_copy::copy_with_data_hint())
                 .clicked()
             {
@@ -2187,6 +2192,18 @@ pub(super) mod tests {
                 paint(events)
             });
             let output = paint(Vec::new());
+            // Both copy entries show their shortcut (#661; witness: drop the
+            // `shortcut_text` of the entries).
+            for shortcut in [&SHORTCUT_COPY, &SHORTCUT_COPY_GRAPH_WITH_DATA] {
+                let text = context.format_shortcut(shortcut);
+                assert!(
+                    output.shapes.iter().any(|painted| matches!(
+                        &painted.shape,
+                        egui::Shape::Text(shape) if shape.galley.job.text == text
+                    )),
+                    "{text} beside its entry"
+                );
+            }
             let at = find_text_center(&output.shapes, &tr!("action-copy-graph-with-data"));
             click_at(&context, at, egui::Modifiers::NONE, |_, events| {
                 paint(events)

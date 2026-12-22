@@ -95,7 +95,7 @@ The copy has the same content, zoom and size as an export.
 
 ### Which formats are offered
 
-StokesForge puts several versions of the same figure on the clipboard at once: **SVG**, **PNG** and **PDF**, and, with **With data** ticked, a LibreOffice object that holds the graph's data (see [Copy a graph with its data](#copy-a-graph-with-its-data)). The program you paste into chooses the one it prefers. As a rule:
+StokesForge puts several versions of the same figure on the clipboard at once: **SVG**, **PNG** and **PDF**. The program you paste into chooses the one it prefers. As a rule:
 
 | You paste into | You usually get |
 |---|---|
@@ -110,7 +110,7 @@ The SVG on the clipboard always keeps its text as text (the **Text** choice). Th
 ### Choose the formats and their order
 
 1. Choose **File ▸ Preferences…** and open the **Export** page.
-2. In the section **Copy Graph**, tick the formats to offer. At least one of **SVG**, **PNG** and **PDF** must stay ticked; **With data** is optional.
+2. In the section **Copy Graph**, tick the formats to offer. At least one format must stay ticked.
 3. Drag a row to change the order. The order tells the receiving program which format you prefer, but the program has the last word.
 
 <img src="../images/preferences-export.png" alt="The Export rubric of Preferences: SVG text, PNG resolution and the formats offered together by Copy Graph, in order." width="480">
@@ -119,9 +119,7 @@ The change applies right away.
 
 ### Copy a graph with its data
 
-With **With data** ticked in **Preferences ▸ Export** (it is, and first, by default), <kbd>Ctrl</kbd>+<kbd>C</kbd> and **Copy Graph** also offer a LibreOffice object that holds the graph and its data. The SVG, PNG and PDF stay plain pictures; the object sits at the rank of **With data** in the list. Paste into LibreOffice Impress or Draw and double-click the graph to reopen it in StokesForge. Untick **With data** and <kbd>Ctrl</kbd>+<kbd>C</kbd> copies the pictures alone.
-
-**Graph ▸ Export ▸ Copy Graph with Data** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> on a graph), also under **Export** of the plot area's right-click menu, always puts the data in, whatever the list says, and also inside the SVG and the PNG.
+**Graph ▸ Export ▸ Copy Graph with Data**, also under **Export** of the plot area's right-click menu, copies the same image and puts the data inside it. Its shortcut, shown beside it in both menus, is <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> on a graph. <kbd>Ctrl</kbd>+<kbd>C</kbd> and **Copy Graph** copy the image alone.
 
 What travels with the image:
 
@@ -133,7 +131,7 @@ Anyone who receives the document can read all of it. Use **Copy Graph** when the
 
 If you zoomed or panned, the axis limits kept with the data are those of the image; otherwise the axes stay automatic. Your project does not change.
 
-With **Copy Graph with Data**, only the **SVG** and the **PNG** carry data, never the PDF. If only PDF is ticked in the formats above, the image is copied without data, and LibreOffice still gets its object. If the data are larger than 64 MiB, the images are copied without them and an orange message says so, with <kbd>Ctrl</kbd>+<kbd>C</kbd> as well. A program that converts or compresses the picture drops the data.
+Only the **SVG** carries data, never the PNG or the PDF, which stay plain pictures. If SVG is not ticked in the formats above, no picture carries data, and LibreOffice still gets its object. If the data are larger than 64 MiB, the image is copied without them and an orange message says so. A program that converts or compresses the picture drops the data.
 
 LibreOffice Impress and Draw keep them when you paste: for them the copy also offers a LibreOffice drawing that holds a StokesForge object, shown as the picture of the graph.
 
@@ -141,7 +139,7 @@ To open such a graph again from a Word, PowerPoint or LibreOffice document witho
 
 ### Paste a graph into Word, PowerPoint or Excel (Windows)
 
-On Windows, **Copy Graph with Data**, and <kbd>Ctrl</kbd>+<kbd>C</kbd> or **Copy Graph** with **With data** ticked, do not put a picture on the clipboard: they put a StokesForge **object**, with the graph and its data inside. Paste it with <kbd>Ctrl</kbd>+<kbd>V</kbd> into Word, PowerPoint, Excel or LibreOffice and the document shows the graph as a sharp, vector picture with a transparent background. Nothing pastes into OnlyOffice, and a StokesForge object that reaches it another way does not open there: see [Graphs in OnlyOffice](#graphs-in-onlyoffice). With **With data** unticked, **Copy Graph** pastes a picture everywhere, with no data.
+On Windows, **Copy Graph with Data** does not put a picture on the clipboard: it puts a StokesForge **object**, with the graph and its data inside. Paste it with <kbd>Ctrl</kbd>+<kbd>V</kbd> into Word, PowerPoint, Excel or LibreOffice and the document shows the graph as a sharp, vector picture with a transparent background. Nothing pastes into OnlyOffice, and a StokesForge object that reaches it another way does not open there: see [Graphs in OnlyOffice](#graphs-in-onlyoffice). **Copy Graph** pastes a picture everywhere, with no data.
 
 Then **double-click the graph** in the document: StokesForge opens on the graph and its data. This needs StokesForge installed on that computer by its installer. Without it, the document still shows the picture, and a double-click says that the program cannot be found.
 
@@ -179,7 +177,7 @@ Once the module is installed, **double-click a pasted graph** in Impress or Draw
 |---|---|
 | Linux, Wayland | Copy from the StokesForge window, with the key or the menu. The desktop accepts a copy only from the window that has the focus, right after you act. |
 | Linux, X11 | The copy stays available while StokesForge is running and is lost when you close it. A very large format (about 16 MB or more) is left out; the others are still offered. |
-| Windows | With **With data** unticked, **Copy Graph** offers SVG, PNG and PDF as separate clipboard formats. **Copy Graph with Data**, and **Copy Graph** with **With data** ticked, offer only the StokesForge object; see [Paste a graph into Word, PowerPoint or Excel](#paste-a-graph-into-word-powerpoint-or-excel-windows). |
+| Windows | **Copy Graph** offers SVG, PNG and PDF as separate clipboard formats. **Copy Graph with Data** offers only the StokesForge object; see [Paste a graph into Word, PowerPoint or Excel](#paste-a-graph-into-word-powerpoint-or-excel-windows). |
 | macOS | The same, through the system pasteboard. |
 
 If your system cannot receive the copy, the status bar says so ("This display cannot receive a copied graph") or gives the cause. Export a file instead.

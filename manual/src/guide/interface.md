@@ -286,7 +286,7 @@ The rubrics (**General**, **Display**, **Export** and **Folders**) are listed ac
   - **Graphs**: the **Automatic axis range** group sets the empty space left around the data when an axis is automatic, in percent of the data extent: **Left**, **Right**, **Bottom** and **Top** (0 to 100; 0, 0, 1 and 5 by default). **Bottom** and **Top** name the edges of the frame, even on a reversed axis. These are your own preferences, not saved in the project: a new graph computes its ranges once with them and does not follow them afterwards.
 - **Export**
   - **SVG Text** and **PNG Resolution**: the same choices as in **Graph ▸ Export** (see [Export](export.md)). The resolution is remembered for the next sessions.
-  - **Copy Graph**: the formats (SVG, PNG, PDF and **With data**) offered together when you copy a graph to another application, and their order. Drag a row to reorder. At least one of SVG, PNG and PDF stays ticked; **With data** adds a LibreOffice object that holds the graph's data.
+  - **Copy Graph**: the formats (SVG, PNG, PDF) offered together when you copy a graph to another application, and their order. Drag a row to reorder.
 - **Folders**
   - **Configuration folder**: where StokesForge keeps your settings, saved colors and import templates. **Open Folder** shows it in your file manager (and creates it if it does not exist yet), and the list names the files it holds. Your projects are not stored there.
   - **Recovery copies**: the folder of the recovery copies, which is outside the configuration folder.

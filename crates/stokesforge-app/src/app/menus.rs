@@ -700,7 +700,9 @@ impl StokesForgeApp {
                         ui.close();
                     }
                     if ui
-                        .button(tr!("action-copy-graph"))
+                        .add(egui::Button::new(tr!("action-copy-graph")).shortcut_text(
+                            ui.ctx().format_shortcut(&super::shortcuts::SHORTCUT_COPY),
+                        ))
                         .on_hover_text(tr!("action-copy-graph", "hint"))
                         .clicked()
                     {
@@ -2939,13 +2941,26 @@ mod tests {
         let (ctx, menu) = open_path(&mut app, tab, &[tr!("menu-graph"), tr!("menu-export")]);
         let entry = active(&menu, &tr!("action-copy-graph"));
         assert!(entry.enabled);
+        // The entry shows its shortcut, Ctrl+C, on its own row (#661; witness:
+        // drop the `shortcut_text`). `entries` strips it from the label.
+        let (output, _) = paint_bar(&mut app, &ctx, tab, Vec::new());
+        let shortcut = ctx.format_shortcut(&super::super::shortcuts::SHORTCUT_COPY);
+        assert!(
+            output.shapes.iter().any(|painted| matches!(
+                &painted.shape,
+                egui::Shape::Text(shape)
+                    if shape.galley.job.text == shortcut
+                        && (shape.visual_bounding_rect().center().y - entry.center.y).abs() < 4.0
+            )),
+            "{shortcut} beside {}",
+            entry.label
+        );
         let expected = app
             .read_graph_view(graph, |view| view.framed_spec(&spec))
             .unwrap();
         assert_eq!(
             click_at(&mut app, &ctx, tab, entry.center),
             vec![Action::CopyGraphFigure {
-                graph,
                 spec: Box::new(expected)
             }]
         );

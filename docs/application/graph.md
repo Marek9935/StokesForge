@@ -378,9 +378,8 @@ foreground (floating or detached), **no object** is selected in it
 (series, free text, shape, title or legend: `selected_manager_target`, the
 selection of the Object Manager is that of the view) and no input field
 has focus (`keyboard_focus_outside_grid`). The clipboard receives the
-**same figure in the representations ticked in Preferences › Export**, offered
-together, in the order of that list (SVG, PNG, PDF, and With data, #661; the
-default is With data, SVG, PNG, PDF); the receiving application chooses, and
+**same figure in three representations**, offered together: SVG, PNG, PDF,
+in this order of preference; the receiving application chooses, and
 many prefer PNG. The framing is that of the displayed view (zoom and
 pan, `GraphView::framed_spec`); the size, the fonts and the background are those of
 the export to a file, and the PNG follows "PNG Resolution". Ctrl+C in a
@@ -390,9 +389,7 @@ before the panels and the contents, so that a grid visible behind the
 graph window does not receive the same event.
 
 Chain: `app::figure_copy::request_figure_copy` (the root, from `ui()`,
-or the viewport of a detached graph) pushes `Action::CopyGraphFigure { graph, spec }`
-(Ctrl+Shift+C pushes `Action::CopyGraphWithData` instead: `egui-winit` sends the
-same `Event::Copy`, the Shift is read like the grid does, `held_paste_modifiers`);
+or the viewport of a detached graph) pushes `Action::CopyGraphFigure { spec }`;
 `AppState::copy_graph_figure` composes the figure **once**
 (`stokesforge_render_svg::export_bytes_many`) and prepares the representations
 (`take_figure_clipboard`); the root window then offers them
@@ -428,30 +425,22 @@ select a graph in the foreground with nothing selected in it, Ctrl+C, then
 `wl-paste -l` must list `image/svg+xml`, `image/png` and `application/pdf`
 (`wl-paste -t image/png > figure.png` to read a representation).
 
-**With data in the list** (#661): `CopyFormat::Data`, a fourth row of the list
-(`normalize_copy_formats` inserts it first, ticked, in an older list; the default
-rank lives in `default_copy_data_entry`). It never counts as "a format
-offered": at least one image stays ticked. When it is ticked, Ctrl+C and Copy
-Graph (not Windows) offer the ticked images PLAIN plus the LibreOffice drawing
-below, placed at With data's rank among the images (`figure_drawing_rank`,
-inserted by `offer_figure`). On Windows they offer the OLE object and its EMF
-alone, like Copy Graph with Data. Data that cannot travel (over the cap, payload
-error) leave the plain ticked images and the orange
-`status-graph-copied-without-data`, on every platform: a copy never offers
-nothing because of the data. With it unticked, Ctrl+C is the plain copy.
-
 **Copy Graph with Data** (#576): "Graph" → "Export" and the right-click "Export",
-after "Copy Graph", **Ctrl+Shift+C** on a graph (#661; Ctrl+Shift+C in a grid is
-still Copy Full Columns, the figure gesture only runs for the active graph).
-Whatever the list says, the data are also inside the SVG and the PNG and the
-drawing comes last. `Action::CopyGraphWithData { graph, spec }`
+after "Copy Graph"; both entries show their shortcut (Ctrl+C, and Ctrl+Shift+C
+for this one, #661, `SHORTCUT_COPY_GRAPH_WITH_DATA`, decorative). Ctrl+Shift+C
+on a graph (docked or detached) is this copy: `egui-winit` sends the same
+`Event::Copy`, the Shift is read like the grid does (`held_paste_modifiers`);
+in a workbook it stays the grid's Copy Full Columns.
+`Action::CopyGraphWithData { graph, spec }`
 runs the same chain, including the question about an out-of-date calculation,
-so the data are taken after a recalculation. The SVG and the PNG then carry the
-graph payload (`persistence.md`, "Graph payload"); the PDF is byte for byte the
-one of "Copy Graph". The carried graph takes the framing of the image (a view
+so the data are taken after a recalculation. Only the SVG carries the
+graph payload (`persistence.md`, "Graph payload", #661: the PNG and the PDF are
+byte for byte those of "Copy Graph"; a row "With data" in the formats list was
+tried and removed, and an old `preferences.json` entry for it is skipped by
+`read_copy_formats`). Ctrl+C and Copy Graph never carry data. The carried graph takes the framing of the image (a view
 neither zoomed nor panned leaves the axes on Auto) and keeps its stale warning
 even when the image is copied without it; the project does not change. Never
-greyed out (#577): with only PDF ticked, nothing carries the data in an image,
+greyed out (#577): with only PDF or PNG ticked, nothing carries the data in an image,
 but LibreOffice still gets its object (below). Data over 64 MiB, or that cannot
 be built, leave the plain image and an orange message.
 
