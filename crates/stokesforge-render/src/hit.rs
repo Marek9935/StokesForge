@@ -360,6 +360,7 @@ mod tests {
                 unknown_series: 0,
                 legend_entries: 0,
                 decimated_points: 0,
+                hidden_points: crate::HiddenPoints::default(),
                 axis_areas: AxisAreas {
                     bottom: area(52),
                     left: area(64),
@@ -377,6 +378,7 @@ mod tests {
             broken_series: 0,
             unknown_series: 0,
             decimated_points: 0,
+            hidden_points: 0,
             title_height: 40,
             title: None,
         }

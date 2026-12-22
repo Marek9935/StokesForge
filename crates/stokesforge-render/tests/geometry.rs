@@ -1729,3 +1729,150 @@ fn a_reference_line_is_drawn_before_the_series() {
         .expect("the series polyline");
     assert!(line[0].0 < series, "{} vs {series}", line[0].0);
 }
+
+/// #684: a finite value the scale cannot place is counted as hidden, per
+/// panel and in the total. Witness: counting the accepted values instead, or
+/// the `NaN` too.
+#[test]
+fn the_points_a_scale_refuses_are_counted() {
+    use stokesforge_plot::AxisScale;
+    let drawn = geometry(
+        &[("X", vec![0.5, 2.0, 20.0]), ("Y", vec![1.0, 2.0, 3.0])],
+        |ids| {
+            one_panel(SeriesSpec::new_xy(ids[0], ids[1]), |panel| {
+                panel.bottom.scale = AxisScale::Probit;
+            })
+        },
+    );
+    let hidden = drawn.panels[0].hidden_points;
+    assert_eq!(hidden.total, 2);
+    assert_eq!((hidden.bottom, hidden.left), (2, 0));
+    assert_eq!(drawn.hidden_points, 2);
+    // The "of M": every point had a finite value to place on each axis.
+    assert_eq!((hidden.of_bottom, hidden.of_left), (3, 3));
+}
+
+/// Witness: counting a `NaN` as hidden (the point is no value, not out of the
+/// domain).
+#[test]
+fn a_missing_value_is_not_a_hidden_point() {
+    use stokesforge_plot::AxisScale;
+    let drawn = geometry(
+        &[("X", vec![f64::NAN, 0.5]), ("Y", vec![1.0, 2.0])],
+        |ids| {
+            one_panel(SeriesSpec::new_xy(ids[0], ids[1]), |panel| {
+                panel.bottom.scale = AxisScale::Probit;
+            })
+        },
+    );
+    assert_eq!(drawn.hidden_points, 0);
+    assert_eq!(drawn.panels[0].hidden_points.total, 0);
+}
+
+/// A point refused by both axes is one hidden point, and each axis sees it.
+/// Witness: adding the X and Y counts into the total.
+#[test]
+fn a_point_hidden_by_both_axes_counts_once() {
+    use stokesforge_plot::AxisScale;
+    let drawn = geometry(
+        &[("X", vec![-1.0, 1.0, 2.0]), ("Y", vec![-1.0, 1.0, 2.0])],
+        |ids| {
+            one_panel(SeriesSpec::new_xy(ids[0], ids[1]), |panel| {
+                panel.bottom.scale = AxisScale::Log;
+                panel.left.scale = AxisScale::Log;
+            })
+        },
+    );
+    let hidden = drawn.panels[0].hidden_points;
+    assert_eq!(hidden.total, 1);
+    assert_eq!((hidden.bottom, hidden.left), (1, 1));
+}
+
+/// A superimposed layer whose X axis is linked to the covered layer's is
+/// counted on the covered layer's scale. Witness: preparing it on the base's
+/// own scale (here linear: nothing hidden).
+#[test]
+fn an_overlaid_layer_is_counted_on_the_scale_it_is_drawn_on() {
+    use stokesforge_plot::{AxisScale, OverlaySpec, Panels};
+    let drawn = geometry(
+        &[
+            ("X", vec![0.2, 0.5]),
+            ("Y", vec![1.0, 2.0]),
+            ("X2", vec![0.3, 5.0, 9.0]),
+            ("Y2", vec![1.0, 2.0, 3.0]),
+        ],
+        |ids| {
+            let mut base = PanelSpec::at(0, 0);
+            base.series.push(SeriesSpec::new_xy(ids[0], ids[1]));
+            base.bottom.scale = AxisScale::Probit;
+            // Neither axis of the layer is its own: it follows the base.
+            let mut top = PanelSpec::overlay_on(&base, OverlaySpec::new(false, false));
+            top.series.push(SeriesSpec::new_xy(ids[2], ids[3]));
+            top.bottom.scale = AxisScale::Linear;
+            PlotSpec::empty("Test").with_panels(Panels::new(vec![base, top]))
+        },
+    );
+    assert_eq!(drawn.panels[0].hidden_points.total, 0);
+    assert_eq!(drawn.panels[1].hidden_points.total, 2);
+    assert_eq!(drawn.hidden_points, 2);
+}
+
+/// A histogram counts its values, not its bins. Witness: counting the bins
+/// dropped.
+#[test]
+fn a_histogram_counts_the_values_a_log_axis_refuses() {
+    use stokesforge_plot::{AxisScale, PlotType};
+    let drawn = geometry(&[("Y", vec![-2.0, -1.0, 0.0, 1.0, 10.0, 100.0])], |ids| {
+        let mut series = SeriesSpec::new(ids[0]);
+        series.plot_type = PlotType::Histogram;
+        one_panel(series, |panel| {
+            panel.bottom.scale = AxisScale::Log;
+        })
+    });
+    assert_eq!(drawn.panels[0].hidden_points.total, 3);
+    assert_eq!(drawn.panels[0].hidden_points.bottom, 3);
+}
+
+/// #684: on a reciprocal axis the side of the pole that is not shown is hidden
+/// too, whether the range is Auto, frozen or typed (a range lies on one side of
+/// the pole); a point beyond a typed range on the shown side is not. Witness:
+/// not counting the far side (0 instead of 2), counting the point beyond the
+/// typed range (3 instead of 2), or reading the side from the data when the
+/// range is typed.
+#[test]
+fn the_far_side_of_a_reciprocal_pole_is_counted_whatever_the_range() {
+    use stokesforge_plot::AxisScale;
+    let columns = [
+        ("X", vec![-5.0, -1.0, 1.0, 5.0, 50.0]),
+        ("Y", vec![1.0, 2.0, 3.0, 4.0, 5.0]),
+    ];
+    let auto = geometry(&columns, |ids| {
+        one_panel(SeriesSpec::new_xy(ids[0], ids[1]), |panel| {
+            panel.bottom.scale = AxisScale::Reciprocal;
+        })
+    });
+    let hidden = auto.panels[0].hidden_points;
+    assert_eq!((hidden.total, hidden.bottom, hidden.left), (2, 2, 0));
+
+    // Typed on the positive side, with 50 beyond it: only the pole counts.
+    let typed = geometry(&columns, |ids| {
+        one_panel(SeriesSpec::new_xy(ids[0], ids[1]), |panel| {
+            panel.bottom.scale = AxisScale::Reciprocal;
+            panel.bottom.auto_range = false;
+            panel.bottom.range_min = Some(0.5);
+            panel.bottom.range_max = Some(10.0);
+        })
+    });
+    assert_eq!(typed.hidden_points, 2);
+
+    // Typed on the negative side: the positive points are across the pole.
+    let negative = geometry(&columns, |ids| {
+        one_panel(SeriesSpec::new_xy(ids[0], ids[1]), |panel| {
+            panel.bottom.scale = AxisScale::Reciprocal;
+            panel.bottom.auto_range = false;
+            panel.bottom.range_min = Some(-10.0);
+            panel.bottom.range_max = Some(-0.5);
+        })
+    });
+    assert_eq!(negative.hidden_points, 3);
+}

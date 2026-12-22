@@ -30,6 +30,7 @@ pub(crate) fn panel(index: usize, row: usize, column: usize) -> DrawnPanel {
         unknown_series: 0,
         legend_entries: 0,
         decimated_points: 0,
+        hidden_points: crate::HiddenPoints::default(),
         axis_areas: AxisAreas::default(),
         annotations: Vec::new(),
         shapes: Vec::new(),
