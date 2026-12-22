@@ -210,6 +210,19 @@ fn scale_offset_from_record(offset: Option<f64>) -> f64 {
         .unwrap_or(stokesforge_plot::DEFAULT_SCALE_OFFSET)
 }
 
+/// The factor an axis writes: only a value that is not 1 (#676), whatever the
+/// scale, so a factor left by switching scale comes back with the file.
+fn tick_label_factor_record(axis: &AxisSpec) -> Option<f64> {
+    (axis.tick_label_factor != 1.0).then_some(axis.tick_label_factor)
+}
+
+/// The factor of a file: absent, not finite or not above 0 reads as 1.
+fn tick_label_factor_from_record(factor: Option<f64>) -> f64 {
+    factor
+        .filter(|value| value.is_finite() && *value > 0.0)
+        .unwrap_or(1.0)
+}
+
 /// The scale of a file: the kind when this version knows it, `scale`
 /// otherwise (absent kind, or a name from a later version).
 fn scale_from_records(scale: AxisScaleRecord, kind: Option<AxisScaleKindRecord>) -> AxisScale {
@@ -442,6 +455,8 @@ impl From<&AxisSpec> for AxisSpecRecord {
             scale: value.scale.into(),
             scale_kind: scale_kind_record(value.scale),
             scale_offset: scale_offset_record(value),
+            tick_label_factor: tick_label_factor_record(value),
+            tick_label_suffix: value.tick_label_suffix.clone(),
             auto_range: value.auto_range,
             range_min: value.range_min,
             range_max: value.range_max,
@@ -529,9 +544,8 @@ impl From<AxisSpecRecord> for AxisSpec {
                 .iter()
                 .map(|line| stokesforge_plot::ReferenceLine::new(line.value))
                 .collect(),
-            // #676: not persisted yet (a later lot of the issue).
-            tick_label_factor: 1.0,
-            tick_label_suffix: String::new(),
+            tick_label_factor: tick_label_factor_from_record(value.tick_label_factor),
+            tick_label_suffix: value.tick_label_suffix,
             tick_direction: match value.tick_direction {
                 TickDirectionRecord::Out => TickDirection::Out,
                 TickDirectionRecord::In => TickDirection::In,

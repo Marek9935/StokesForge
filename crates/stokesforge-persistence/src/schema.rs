@@ -1356,6 +1356,15 @@ pub(crate) struct AxisSpecRecord {
     /// well.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) scale_offset: Option<f64>,
+    /// What the tick labels are multiplied by (#676). Additive, written only
+    /// when it is not 1; absent, not finite or not above 0 reads as 1. Written
+    /// whatever the scale, so a factor left by switching scale comes back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) tick_label_factor: Option<f64>,
+    /// Text after every tick label (#676). Additive, written only when not
+    /// empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) tick_label_suffix: String,
     pub(crate) auto_range: bool,
     pub(crate) range_min: Option<f64>,
     pub(crate) range_max: Option<f64>,
@@ -1443,6 +1452,8 @@ impl Default for AxisSpecRecord {
             scale: AxisScaleRecord::Linear,
             scale_kind: None,
             scale_offset: None,
+            tick_label_factor: None,
+            tick_label_suffix: String::new(),
             auto_range: true,
             range_min: None,
             range_max: None,
@@ -2137,6 +2148,56 @@ mod tests {
             let spec = stokesforge_plot::AxisSpec::from(back);
             assert_eq!(spec.scale, AxisScale::OffsetReciprocal);
             assert_eq!(spec.scale_offset, DEFAULT_SCALE_OFFSET, "{damaged}");
+        }
+    }
+
+    /// #676: the factor and the suffix round-trip; the defaults write no key; a
+    /// damaged factor reads as 1. Witness: `skip_serializing_if` dropped, or
+    /// the reading filter removed.
+    #[test]
+    fn a_tick_label_factor_and_suffix_round_trip_and_the_defaults_write_no_key() {
+        let plain =
+            rmp_serde::to_vec_named(&AxisSpecRecord::from(&stokesforge_plot::AxisSpec::default()))
+                .unwrap();
+        let text = String::from_utf8_lossy(&plain);
+        assert!(!text.contains("tick_label_factor") && !text.contains("tick_label_suffix"));
+        let spec = stokesforge_plot::AxisSpec {
+            tick_label_factor: 100.0,
+            tick_label_suffix: "%".to_owned(),
+            ..stokesforge_plot::AxisSpec::default()
+        };
+        let bytes = rmp_serde::to_vec_named(&AxisSpecRecord::from(&spec)).unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.contains("tick_label_factor") && text.contains("tick_label_suffix"));
+        let back: AxisSpecRecord = rmp_serde::from_slice(&bytes).unwrap();
+        let back = stokesforge_plot::AxisSpec::from(back);
+        assert_eq!(
+            (back.tick_label_factor, back.tick_label_suffix),
+            (100.0, "%".to_owned())
+        );
+        // A factor of 1 writes nothing; an older file reads as 1 and "".
+        let one = stokesforge_plot::AxisSpec {
+            tick_label_factor: 1.0,
+            ..spec.clone()
+        };
+        let bytes = rmp_serde::to_vec_named(&AxisSpecRecord::from(&one)).unwrap();
+        assert!(!String::from_utf8_lossy(&bytes).contains("tick_label_factor"));
+        let old: AxisSpecRecord = rmp_serde::from_slice(&plain).unwrap();
+        let old = stokesforge_plot::AxisSpec::from(old);
+        assert_eq!(
+            (old.tick_label_factor, old.tick_label_suffix),
+            (1.0, String::new())
+        );
+        for damaged in [f64::NAN, f64::INFINITY, 0.0, -2.0] {
+            let mut record = AxisSpecRecord::from(&spec);
+            record.tick_label_factor = Some(damaged);
+            let bytes = rmp_serde::to_vec_named(&record).unwrap();
+            let back: AxisSpecRecord = rmp_serde::from_slice(&bytes).unwrap();
+            assert_eq!(
+                stokesforge_plot::AxisSpec::from(back).tick_label_factor,
+                1.0,
+                "{damaged}"
+            );
         }
     }
 
