@@ -61,7 +61,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 libwayland-dev
       # The depth-cap tests, release mode. Each filter matches at least one test:
       # core lib `deep`/`depth` (5), formula_evaluation `deeply_nested` (1),
-      # recalc_targeted `too_deep` (2), formula_roundtrip `deeper_than_the_cap` (1).
+      # recalc_targeted `a_too_deep` + `undoing_one_by_one_crosses_a_formula_column_made_mixed_by_a_too_deep` (3 together),
+      # formula_roundtrip `a_formula_deeper_than_the_cap` (1).
       - name: Depth caps in release mode
         run: |
           set +e

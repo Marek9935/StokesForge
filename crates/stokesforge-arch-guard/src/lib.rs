@@ -253,7 +253,8 @@ fn reached_files(root: &str, files: &std::collections::BTreeMap<String, String>)
 /// `[[test]]` binaries. Refused: a `tests/*.rs` that is neither a target
 /// nor a module of exactly one root; a file that is both; a standalone
 /// target whose name is not its file stem; a global mutation in a file
-/// reached from `it`. A crate without `autotests = false` is not checked.
+/// reached from `it`. A crate with a single test file and no `autotests = false`
+/// is not checked; with two or more it is refused.
 pub fn test_binary_errors(
     manifest: &str,
     files: &std::collections::BTreeMap<String, String>,
@@ -600,11 +601,98 @@ mod tests {
     }
 
     #[test]
-    fn a_crate_without_autotests_false_is_not_checked() {
+    fn a_crate_with_a_single_test_file_and_no_autotests_false_is_not_checked() {
         let errors = layout(
             "[package]\nname = \"x\"\n",
             &[("tests/a.rs", "fn f() { set_var(); }")],
         );
         assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    #[test]
+    fn a_support_file_reached_through_a_path_attribute_is_scanned() {
+        let errors = layout(
+            IT_MANIFEST,
+            &[
+                ("tests/it.rs", "mod a;\n"),
+                ("tests/a.rs", "#[path = \"support/x.rs\"]\nmod x;\n"),
+                (
+                    "tests/support/x.rs",
+                    "fn f() { std::env::set_var(\"A\", \"1\"); }\n",
+                ),
+            ],
+        );
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].contains("tests/support/x.rs"), "{errors:?}");
+    }
+
+    #[test]
+    fn test_language_is_accepted_for_english_only() {
+        let english = "let _l = i18n::test_language(i18n::Language::English);\n";
+        let ok = layout(
+            IT_MANIFEST,
+            &[("tests/it.rs", "mod a;\n"), ("tests/a.rs", english)],
+        );
+        assert!(ok.is_empty(), "{ok:?}");
+        let french = "let _l = i18n::test_language(Language::French);\n";
+        let errors = layout(
+            IT_MANIFEST,
+            &[("tests/it.rs", "mod a;\n"), ("tests/a.rs", french)],
+        );
+        assert_eq!(errors.len(), 1, "{errors:?}");
+    }
+
+    #[test]
+    fn a_double_slash_in_a_string_does_not_hide_a_later_token() {
+        let body = "let u = \"https://a\"; std::env::set_var(\"A\", \"1\");\n";
+        let errors = layout(
+            IT_MANIFEST,
+            &[("tests/it.rs", "mod a;\n"), ("tests/a.rs", body)],
+        );
+        assert_eq!(errors.len(), 1, "{errors:?}");
+    }
+
+    #[test]
+    fn a_crate_with_two_test_files_needs_autotests_false() {
+        let errors = layout(
+            "[package]\nname = \"x\"\n",
+            &[("tests/a.rs", ""), ("tests/b.rs", "")],
+        );
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].contains("autotests = false"), "{errors:?}");
+    }
+
+    #[test]
+    fn a_path_attribute_on_an_inline_module_does_not_leak() {
+        // `#[path]` belongs to the inline `mod x { }`: `mod y;` is tests/y.rs,
+        // so tests/support/z.rs (with a forbidden token) is never reached.
+        let errors = layout(
+            IT_MANIFEST,
+            &[
+                (
+                    "tests/it.rs",
+                    "#[path = \"support/z.rs\"]\nmod x {\n}\nmod y;\n",
+                ),
+                ("tests/y.rs", "fn clean() {}\n"),
+                ("tests/support/z.rs", "set_var("),
+            ],
+        );
+        assert!(errors.is_empty(), "{errors:?}");
+        // And `y.rs` is really reached: a token there is seen.
+        let errors = layout(
+            IT_MANIFEST,
+            &[
+                ("tests/it.rs", "#[path = \"a.rs\"] mod x { }\nmod y;\n"),
+                (
+                    "tests/y.rs",
+                    "fn f() { std::env::set_var(\"A\", \"1\"); }\n",
+                ),
+                ("tests/a.rs", ""),
+            ],
+        );
+        assert!(
+            errors.iter().any(|e| e.contains("tests/y.rs")),
+            "{errors:?}"
+        );
     }
 }
