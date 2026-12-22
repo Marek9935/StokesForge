@@ -273,3 +273,71 @@ fn a_short_axis_writes_fewer_numbers_one_text_height_apart() {
         short.len()
     );
 }
+
+/// #676: the numbers of the export are the data times the factor.
+#[test]
+fn the_export_writes_the_tick_values_times_the_factor() {
+    let plain = bottom_labels(&export(&[0.0, 1.0], (392.0, 284.0), |_| {}));
+    let scaled = bottom_labels(&export(&[0.0, 1.0], (392.0, 284.0), |p| {
+        p.bottom.tick_label_factor = 100.0;
+    }));
+    let values = |labels: &[(f64, String)]| -> Vec<f64> {
+        labels.iter().map(|l| l.1.parse().unwrap()).collect()
+    };
+    // Same ticks at the same places, numbers a hundred times larger.
+    assert_eq!(
+        plain.iter().map(|l| l.0).collect::<Vec<_>>(),
+        scaled.iter().map(|l| l.0).collect::<Vec<_>>()
+    );
+    let (plain, scaled) = (values(&plain), values(&scaled));
+    assert!(scaled.iter().any(|v| *v >= 100.0), "{scaled:?}");
+    for (a, b) in plain.iter().zip(&scaled) {
+        assert!((a * 100.0 - b).abs() < 1e-6, "{plain:?} vs {scaled:?}");
+    }
+}
+
+/// #676: wide numbers thin the ticks out like any wide number: the count is
+/// taken on the displayed text. Witness: factor not passed to `tick_count`.
+#[test]
+fn a_large_factor_thins_the_labels_so_they_do_not_touch() {
+    let labels = bottom_labels(&export(&RANGE, (120.0, 200.0), |p| {
+        p.bottom.tick_label_factor = 1000.0;
+    }));
+    assert!(labels.len() >= 2, "{labels:?}");
+    assert_no_overlap(&labels);
+}
+
+/// #676 (F3): with a factor the ticks fall on round displayed numbers, and the
+/// tick marks and the minor ticks stay on the labels. Witness: the majors taken
+/// in data (0.508, 1.016...: the labels would not be multiples of 0.5).
+#[test]
+fn a_factor_puts_the_ticks_on_round_displayed_numbers() {
+    let svg = export(&[0.0, 1.0], (392.0, 284.0), |p| {
+        p.bottom.tick_label_factor = 2.54;
+        p.bottom.tick_direction = TickDirection::Both;
+        p.bottom.minor_ticks = true;
+    });
+    let labels = bottom_labels(&svg);
+    assert!(labels.len() >= 3, "{labels:?}");
+    for (_, text) in &labels {
+        let value: f64 = text.parse().unwrap();
+        assert!((value * 2.0 - (value * 2.0).round()).abs() < 1e-9, "{text}");
+    }
+    let (majors, minors) = bottom_marks(&svg);
+    assert_eq!(majors.len(), labels.len(), "{majors:?} {labels:?}");
+    for ((x, _), mark) in labels.iter().zip(&majors) {
+        assert!((x - mark).abs() <= 1.5, "label at {x}, tick mark at {mark}");
+    }
+    assert!(!minors.is_empty());
+    // Every minor tick is a round displayed number too: it sits on a whole
+    // number of minor steps (a fifth of the major step, a quarter at 0.2) from
+    // the first major, to the pixel.
+    let major_step = (majors[majors.len() - 1] - majors[0]) / (majors.len() - 1) as f64;
+    for minor in &minors {
+        let on_grid = |divisions: f64| {
+            let k = (minor - majors[0]) / (major_step / divisions);
+            (k - k.round()).abs() * major_step / divisions < 2.0
+        };
+        assert!(on_grid(5.0) || on_grid(4.0), "{minor} {majors:?}");
+    }
+}

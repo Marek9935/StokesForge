@@ -1137,6 +1137,8 @@ plot-axes-tick-mark-color = Tick color
     .auto = Auto (axis color)
 plot-axes-label-every = Label every
     .hint = Write only one tick label out of this many, starting with the first. 1 writes them all
+plot-axes-label-factor = Multiply labels by
+    .hint = Writes each tick label times this number, e.g. 100 shows 0.5 as 50. The data and the range stay as they are. Used on Linear, Reciprocal, Offset Reciprocal, Probability and Logit axes
 plot-axes-tick-direction = Tick direction
 plot-axes-tick-out = Outward
 plot-axes-tick-in = Inward
@@ -2372,6 +2374,9 @@ field-refused-number = Enter a number
 field-refused-domain-positive = On a log axis, enter a number above 0
 field-refused-domain-nonzero = On a reciprocal axis, enter a number other than 0
 field-refused-domain-fraction = On this axis, enter a number between 0 and 1, both excluded
+field-refused-domain-fraction-scaled = On this axis, enter a number between 0 and { $top }, both excluded
+field-refused-above-zero = Enter a number above 0
+field-refused-out-of-range = Enter a number between { $min } and { $max }
 field-refused-offset-pole = Enter a number other than { $pole }
 field-refused-range-pole = The range crosses 0: keep both bounds on the same side
 field-refused-range-offset-pole = The range crosses { $pole }: keep both bounds on the same side
@@ -2428,6 +2433,8 @@ disabled-mirror-off = Turn on the mirror axis first
 disabled-ticks-off = Show the ticks first
 disabled-legend-frame-off = Show the frame first
 disabled-minor-ticks-off = Show the minor ticks first
+disabled-tick-labels-off = Show the tick labels first
+disabled-label-factor-scale = The labels of this scale are powers or probits
 disabled-analysis-issues = Fix the problem shown in the form first
 
 ## Help › Keyboard Shortcuts (#231, S-K5). The lists are generated from the key
