@@ -678,6 +678,29 @@ fn the_agreement_holds_on_the_uneven_scales() {
     }
 }
 
+/// #665 (invariant 5): a reference line on the left axis and one on the bottom
+/// axis are the same on screen and in the SVG, and they change the figure
+/// (witness: a line drawn by one backend only, or not drawn, breaks it).
+#[test]
+fn the_agreement_holds_with_reference_lines() {
+    let fixture = realistic();
+    let mut spec = fixture.spec.clone();
+    let panel = spec.panels.get_mut(0).expect("a panel");
+    panel.left.auto_range = false;
+    panel.left.range_min = Some(-1.0);
+    panel.left.range_max = Some(1.0);
+    panel.bottom.auto_range = false;
+    panel.bottom.range_min = Some(-1.0);
+    panel.bottom.range_max = Some(1.0);
+    let (without, _) = agree(fixture.project.tree(), &spec, LARGE, "no reference line");
+    let panel = spec.panels.get_mut(0).expect("a panel");
+    panel.left.reference_lines = vec![stokesforge_plot::ReferenceLine::new(0.0)];
+    panel.bottom.reference_lines = vec![stokesforge_plot::ReferenceLine::new(0.5)];
+    let (with, _) = agree(fixture.project.tree(), &spec, LARGE, "reference lines");
+    assert_ne!(with, without, "the lines change the figure");
+    assert_eq!(with.len(), without.len() + 2, "one stroke per line");
+}
+
 /// #680 (invariant 5): a logarithmic axis over fewer than three powers writes
 /// round data values, the same on screen and in the SVG, never a raw float.
 #[test]

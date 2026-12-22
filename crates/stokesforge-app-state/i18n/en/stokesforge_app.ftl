@@ -1115,6 +1115,14 @@ plot-axes-show-minor-ticks = Show minor ticks
 plot-axes-minor-tick-count = Minor ticks per interval
     .auto = Auto
     .hint = Number of small ticks between two main ticks. Leave empty for Auto.
+plot-axes-reference-section = Reference lines
+plot-axes-reference-line = Line { $number }
+plot-axes-reference-add =
+    Add Line
+    .hint = Draws a line across the plot at a value of this axis, starting at 0
+plot-axes-reference-remove =
+    Remove
+    .hint = Takes this line out of the list
 plot-axes-ticks-section = Ticks
 
 plot-axes-tick-length = Major tick length (px)
@@ -2375,6 +2383,7 @@ disabled-visibility-empty = Nothing to show or hide
 disabled-axis-blocked = A layer above already draws this axis
 disabled-axis-on-overlay = Not available on a layer drawn on top
 disabled-axis-own-scale-off = Tick Own scale to give this layer its own scale
+disabled-reference-line-off-scale = This value is not on the axis scale
 disabled-symbol-every-no-shape = Choose a shape first: with no shape, no symbol is drawn
 disabled-axis-side-base-x = The X axis of Layer { $layer } is drawn here. This layer's X axis is on the { $tab } tab
 disabled-axis-side-base-y = The Y axis of Layer { $layer } is drawn here. This layer's Y axis is on the { $tab } tab

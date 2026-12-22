@@ -450,6 +450,29 @@ unlabelled. Labels: fractions for Probability and Logit, probits for Probit
 edge across it; a fraction axis never frames 0 or 1 (`scale::confine` caps the
 transformed bounds). Zoom and pan stop at the pole and at 0 and 1.
 
+### Reference lines (#665)
+
+`AxisSpec::reference_lines` (`Vec<ReferenceLine>`, a struct so a style can be
+added later) holds straight lines at data values, drawn across the plot area
+**without the grid** (Origin's Reference Lines). `pipeline` draws them in **one**
+place for both backends (invariant 5), after the axes and the grid Plotters
+drew in the same mesh pass and **before the series**, so they are under the
+curves. Look: the scale colour (`AxisSpec::tick_color`, or the graph's axes
+colour) at 50 % opacity (`REFERENCE_LINE_OPACITY`: more than the grid's 20 % and
+10 %, less than the axis line), one pixel, solid. A line is drawn only when the
+axis scale accepts the value (`scale::forward` gives an image: `AxisTransform::accepts`,
+so 0 is drawn on Linear and on Offset Reciprocal, not on Log, Ln, Log2,
+Reciprocal, Probability, Probit, Logit) **and** its image lies strictly inside
+the visible range, whichever order the bounds are in (an inverted axis draws
+it); nothing is drawn on the frame's edge, nothing is ever drawn outside the
+frame, never a panic on a non-finite value. A reference line never takes part in
+the automatic framing (0 does not stretch a 1..5 axis). Which axes: bottom and
+left of an ordinary layer, the **active** right Y (a series attached to it),
+mapped through the secondary plot area with y2's range, and the own axes of an
+overlaid layer (its top and right). A mirror axis (top, inactive right) has no
+list and draws nothing. Themes never set them (`theme_family`: `never`, data
+values like the range) and `GraphTheme::capture` leaves them behind.
+
 ### Clipping: in pixels, not in data
 
 A logarithmic axis is linear only in the transformed space; a straight line

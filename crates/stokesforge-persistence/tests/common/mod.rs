@@ -271,11 +271,14 @@ pub fn non_trivial_spec(
             tick_mark_color: "#cc3300".to_string(),
             // #545: tick numbers set by hand.
             tick_label_size: Some(9.5),
+            reference_lines: Vec::new(),
         },
         // #656: a scale added after the first format, so the witness pins the
         // additive `scale_kind` key.
         left: AxisSpec {
             scale: AxisScale::Ln,
+            // #665: a reference line, so the witness pins the additive key.
+            reference_lines: vec![stokesforge_plot::ReferenceLine::new(100.0)],
             ..AxisSpec::default()
         },
         // #656: the scales that carry a parameter or a different domain: the
