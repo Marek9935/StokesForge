@@ -74,7 +74,7 @@ fn a_theme_copies_the_tick_label_digits_with_the_axes() {
     let mut target = PlotSpec::empty("Target");
     target.apply_theme_families(&theme, ThemeFamilies::all());
     assert_eq!(
-        target.panels.get(0).expect("panel").left.tick_label_digits,
+        target.panels.first().expect("panel").left.tick_label_digits,
         5
     );
 }

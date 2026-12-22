@@ -415,6 +415,7 @@ pub fn tick_count(
 
 /// [`tick_count`] for labels written times `multiplier` (#676): the collisions
 /// are measured on the displayed text.
+#[allow(clippy::too_many_arguments)]
 pub fn tick_count_scaled(
     scale: impl Into<AxisTransform>,
     range: (f64, f64),
