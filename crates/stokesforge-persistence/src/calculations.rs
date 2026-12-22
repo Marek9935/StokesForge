@@ -206,6 +206,10 @@ fn warning_to_record(w: &Warning) -> WarningRecord {
             kind: "no_point_before_rise".into(),
             count: 0,
         },
+        Warning::NoResponsePointBeforeRise => WarningRecord {
+            kind: "no_response_point_before_rise".into(),
+            count: 0,
+        },
     }
 }
 
@@ -223,6 +227,7 @@ fn record_to_warning(r: &WarningRecord) -> Option<Warning> {
         "signal_rescaled" => Some(Warning::SignalRescaled),
         "reduced_chi2_too_large" => Some(Warning::ReducedChi2TooLarge),
         "no_point_before_rise" => Some(Warning::NoPointBeforeRise),
+        "no_response_point_before_rise" => Some(Warning::NoResponsePointBeforeRise),
         _ => None,
     }
 }
@@ -1076,6 +1081,7 @@ mod tests {
             Warning::SignalRescaled => 9,
             Warning::ReducedChi2TooLarge => 10,
             Warning::NoPointBeforeRise => 11,
+            Warning::NoResponsePointBeforeRise => 12,
         }
     }
 
@@ -1089,6 +1095,7 @@ mod tests {
             Warning::SignalRescaled,
             Warning::ReducedChi2TooLarge,
             Warning::NoPointBeforeRise,
+            Warning::NoResponsePointBeforeRise,
         ];
         for n in [0, 1, 2, 3, 17, u32::MAX as usize, usize::MAX] {
             all.push(Warning::NegativeClipped(n));
@@ -1103,7 +1110,7 @@ mod tests {
     fn every_warning_round_trips_through_the_records() {
         let all = all_warnings();
         let ranks: std::collections::BTreeSet<usize> = all.iter().map(rank).collect();
-        assert_eq!(ranks.len(), 12, "all the variants are exercised");
+        assert_eq!(ranks.len(), 13, "all the variants are exercised");
         for w in &all {
             assert_eq!(record_to_warning(&warning_to_record(w)).as_ref(), Some(w));
         }
@@ -1125,6 +1132,11 @@ mod tests {
             (Warning::SignalRescaled, "signal_rescaled", 0),
             (Warning::ReducedChi2TooLarge, "reduced_chi2_too_large", 0),
             (Warning::NoPointBeforeRise, "no_point_before_rise", 0),
+            (
+                Warning::NoResponsePointBeforeRise,
+                "no_response_point_before_rise",
+                0,
+            ),
         ];
         for (w, kind, count) in expected {
             let r = warning_to_record(&w);

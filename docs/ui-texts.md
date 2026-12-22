@@ -218,6 +218,7 @@ Before proposing a synonym or a new term, reread § 4 Decisions: a term already 
 | Tick | Graduation | Mark on the axis | Repère, Coche | I |
 | Tick label | Étiquette de graduation | Value written next to a tick | Libellé de graduation | G (Q11) |
 | Gridlines | Quadrillage | Lines that extend the ticks | Grille | G (Q12) |
+| Reference line | Ligne de référence | A straight line across the plot area at a value of an axis typed by the user (« Add Line » proposes 0), drawn without the gridlines, under the curves (#665; section « Reference lines » of Graph Properties › Axes, keys `plot-axes-reference-*`; Origin's Reference Lines) | Additional line, Ligne de zéro, Repère | G |
 | Scale | Échelle | Law of distribution of values on the axis | Mode | O |
 | Type (scale list) | Type | Row of the Scale section of Graph Properties › Axes (#656, key `plot-axes-scale`), a list (S-C1) of Linear / Log10 / Ln / Log2 / Reciprocal / Offset Reciprocal / Probability / Probit / Logit (`plot-axes-scale-*`, labels as in Origin; fr « Linéaire / Log10 / Ln / Log2 / Inverse / Inverse décalé / Probabilité / Probit / Logit »); Ln and Log2 are the base-e and base-2 logarithms |
 | Probit (scale) | Probit | Scale of the Type list (#656): the positions of Probability, labelled in probits (5 + the normal quantile: 3 to 7), not in fractions | Probits | O |
@@ -363,6 +364,7 @@ Book*; a dimensionless quantity (absorbance) carries no unit. Axis title:
 | Zone | Zone | Interval of abscissae chosen on the preview | Région, Plage | D |
 | Reference | Référence | Column by which a series is corrected | Témoin | D |
 | IRF (instrument response) | Réponse de l'instrument | Time response of the instrument, to be deconvolved | — | I |
+| Response floor | Plancher de la réponse | Constant level under the instrument response (dark counts, stray light), subtracted before the response is normalized (#658) | Fond de la réponse, Offset | D |
 | Reconvolution | Reconvolution | Fit a model convolved with the instrument response | — | D |
 | Deconvolution | Déconvolution | Recover the signal before the instrument response | — | D |
 | Residuals | Résidus | Difference between the data and the fit | Erreurs | I |

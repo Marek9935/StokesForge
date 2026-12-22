@@ -69,7 +69,7 @@ use plotters::prelude::*;
 use stokesforge_core::resolve::{ResolvedPanel, ResolvedPlot};
 use stokesforge_plot::{
     AxisSide as PlotAxisSide, AxisSpec, AxisTransform, FreeFrame, FreePage, LayerPlacement,
-    PanelSpec, PlotSpec, SeriesAxis, TextAnchor, TextTarget, TickDirection,
+    PanelSpec, PlotSpec, ReferenceLine, SeriesAxis, TextAnchor, TextTarget, TickDirection,
 };
 
 use crate::clip::{self, PixelBounds};
@@ -4087,6 +4087,69 @@ fn draw_panel<DB: DrawingBackend>(
         }
     }
 
+    // The reference lines (#665): under the series, over the grid and the axes
+    // Plotters drew above. Each active axis has its own list: the bottom and
+    // left axes of a layer, the right Y when a series is attached to it, and
+    // the own axes of a superimposed layer; a mirror axis has none. Positions
+    // are projected like the minor ticks, by the plot area of the axis.
+    {
+        let ink_of = |axis: &AxisSpec| graph_inks.axes(&axis.tick_color, ink);
+        let (do_x, do_y) = match overlay {
+            Some(o) => (
+                o.x_top && x_own && spec.bottom.visible,
+                o.y_right && y_own && spec.left.visible,
+            ),
+            None => (true, true),
+        };
+        if do_x {
+            let pixels: Vec<i32> =
+                reference_positions(&spec.bottom.reference_lines, x_scale, x_range)
+                    .into_iter()
+                    .map(|t| chart.plotting_area().map_coordinate(&(t, y_range.0)).0)
+                    .collect();
+            draw_reference_lines(
+                canvas,
+                PlotAxisSide::Bottom,
+                &pixels,
+                frame,
+                ink_of(&spec.bottom),
+            )?;
+        }
+        if do_y {
+            let pixels: Vec<i32> =
+                reference_positions(&spec.left.reference_lines, y_scale, y_range)
+                    .into_iter()
+                    .map(|t| chart.plotting_area().map_coordinate(&(x_range.0, t)).1)
+                    .collect();
+            draw_reference_lines(
+                canvas,
+                PlotAxisSide::Left,
+                &pixels,
+                frame,
+                ink_of(&spec.left),
+            )?;
+        }
+        if let (true, Some(range)) = (right_active, y2_range) {
+            let pixels: Vec<i32> =
+                reference_positions(&spec.right.reference_lines, y2_scale, range)
+                    .into_iter()
+                    .map(|t| {
+                        chart
+                            .secondary_plotting_area()
+                            .map_coordinate(&(x_range.0, t))
+                            .1
+                    })
+                    .collect();
+            draw_reference_lines(
+                canvas,
+                PlotAxisSide::Right,
+                &pixels,
+                frame,
+                ink_of(&spec.right),
+            )?;
+        }
+    }
+
     // 5 — the series, in pixels.
     let plotting = chart.plotting_area();
     let origin = plotting.get_base_pixel();
@@ -5201,6 +5264,9 @@ fn font_style(
 const GRID_BOLD_OPACITY: f64 = 0.2;
 /// Opacity of the secondary grid lines.
 const GRID_LIGHT_OPACITY: f64 = 0.1;
+/// Opacity of a reference line (#665): the colour of the scale, more present
+/// than the grid (0.2 and 0.1) and fainter than the axis line itself.
+const REFERENCE_LINE_OPACITY: f64 = 0.5;
 
 /// A tint with no effect: Plotters skips drawings of zero alpha (egui and SVG alike).
 const NO_INK: RGBAColor = RGBAColor(0, 0, 0, 0.0);
@@ -5360,6 +5426,46 @@ impl MarkStyle {
             color: rgba_or(&axis.tick_mark_color, ink),
         }
     }
+}
+
+/// Where the reference lines of an axis fall, in the transformed space of the
+/// axis: only a value the scale accepts (`forward` gives an image) and that
+/// lies strictly inside the visible range, in either order of its bounds
+/// (#665). Never moves the framing; a value off the scale is not drawn.
+fn reference_positions(
+    lines: &[ReferenceLine],
+    scale: AxisTransform,
+    range: (f64, f64),
+) -> Vec<f64> {
+    let (low, high) = (range.0.min(range.1), range.0.max(range.1));
+    lines
+        .iter()
+        .filter_map(|line| scale::forward(scale, line.value))
+        .filter(|t| *t > low && *t < high)
+        .collect()
+}
+
+/// Draws reference lines across the plot area: a thin solid line per pixel
+/// position, vertical for the bottom axis, horizontal for the left and right
+/// ones, in the colour of the scale at [`REFERENCE_LINE_OPACITY`].
+fn draw_reference_lines<DB: DrawingBackend>(
+    canvas: &DrawingArea<DB, Shift>,
+    side: PlotAxisSide,
+    positions: &[i32],
+    frame: ((i32, i32), (u32, u32)),
+    ink: (u8, u8, u8, u8),
+) -> Result<(), DrawingAreaErrorKind<DB::ErrorType>> {
+    let ((x0, y0), size) = frame;
+    let (w, h) = (size.0 as i32, size.1 as i32);
+    let style = rgba(ink).mix(REFERENCE_LINE_OPACITY).stroke_width(1);
+    for &position in positions {
+        let points = match side {
+            PlotAxisSide::Bottom | PlotAxisSide::Top => vec![(position, y0), (position, y0 + h)],
+            PlotAxisSide::Left | PlotAxisSide::Right => vec![(x0, position), (x0 + w, position)],
+        };
+        canvas.draw(&PathElement::new(points, style))?;
+    }
+    Ok(())
 }
 
 /// Draws the tick marks of one side: one segment per tick, on either side of the

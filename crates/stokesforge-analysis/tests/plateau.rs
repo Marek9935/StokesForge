@@ -227,6 +227,8 @@ fn reconvolution_zero_amplitude() -> Operation {
             window: None,
             background: ReconvBackground::Fitted,
             rise_limit: None,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         },
         residuals: false,
     }
@@ -244,6 +246,8 @@ fn a_sound_reconvolution_does_not_warn() {
             window: None,
             background: ReconvBackground::Fitted,
             rise_limit: None,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         },
         residuals: false,
     };
@@ -300,6 +304,8 @@ fn reconvolution_second_zero_amplitude() -> Operation {
             window: None,
             background: ReconvBackground::Fitted,
             rise_limit: None,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         },
         residuals: false,
     }
@@ -335,6 +341,8 @@ fn direct_deconvolution_does_not_use_the_solver_and_does_not_warn_of_non_converg
     let op = Operation::DirectDeconvolution {
         method: DirectMethod::RichardsonLucy { iterations: 20 },
         shift: 0.0,
+        subtract_response_floor: false,
+        response_rise_limit: None,
     };
     let o = run_one(&op, sig, Some(&aux));
     assert!(!o.warnings.contains(&Warning::NotConverged));

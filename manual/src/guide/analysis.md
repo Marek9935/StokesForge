@@ -80,6 +80,7 @@ Warnings appear above the values. The warnings you may meet are:
 | N parameter(s) are not determined by the data | Those parameters get no uncertainty. |
 | N negative points were set to zero | Richardson-Lucy deconvolution needs non-negative data. |
 | The response is cut off above 1% of its peak | The lifetimes of a reconvolution may be biased. |
+| No response point before its rise: no floor was subtracted | **Subtract the response floor** is ticked but the response has no point before its rise (or is flat): the response is used as it is. |
 | The response has a different X step than the data | Check that the signal and the response use the same scale. |
 | N point(s) were interpolated across an empty cell of the reference column | A hole in the reference was bridged. |
 | N division(s) by zero were left empty | The corresponding cells stay empty. |
@@ -365,7 +366,9 @@ The **Background** choice says where `bkg` comes from. A lifetime decay normally
 | **Before the rise** (default) | fixed at the mean of the signal before the rise of the response, over the whole curve |
 | **Fitted** | fitted, or set by its row of the table |
 
-With **Before the rise**, the rise is the point where the response reaches 1% of its height, moved by the **Response shift**. Type an X value in **Rise at** to set it by hand; leave it empty for the automatic one. The zone read is shaded in blue on the preview, and the results give the **Points read for the background**. If no point of the signal lies before the rise, the background is 0 and a warning says so. The **bkg** row of the table can be edited only with **Fitted**; leaving **Fitted** keeps what you typed there. With **None**, the **Background** column is not offered.
+With **Before the rise**, the rise is found by reading the response back from its peak: the median of the points before the peak is its floor, and the rise is the point after the last one at or below that floor plus 1% of the height; it is then moved by the **Response shift**. A noisy floor therefore does not fool it. Type an X value in **Rise at** (in the **Advanced** block at the bottom of the settings) to set it by hand; leave it empty for the automatic one. The zone read is shaded in blue on the preview, and the results give the **Points read for the background**. If no point of the signal lies before the rise, the background is 0 and a warning says so. The **bkg** row of the table can be edited only with **Fitted**; leaving **Fitted** keeps what you typed there. With **None**, the **Background** column is not offered.
+
+The measured response can carry its own constant floor (dark counts, stray light), which the fit would read as a slow decay. Tick **Subtract the response floor** to remove it: the floor is the mean of the response points before its own rise (found as above, with no shift), subtracted before the response is normalized. A negative floor is subtracted too. What then falls below 0 is kept, so that the noise of the floor cancels out, except in the Richardson-Lucy deconvolution, which sets it to 0. The rise of the response can be typed in **Response rise at**, in the response's own X, in the **Advanced** block (it appears when the box is ticked); leave it empty for the automatic one. The results give the **Response floor subtracted** and the **Response points read for the floor**. If no point of the response lies before its rise (or the response is flat), nothing is subtracted and a warning says so. The box is ticked by default for a new calculation (a calculation saved earlier keeps its own choice), and the **Background** choice is independent of it: the signal's own background is still read as described above.
 
 By default the output is the fit. In the **Result columns** list of the Output block, **Exponentials** also writes one column per exponential, `Aᵢ e^(−t/τᵢ)` convolved with the shifted response and named `Exponential N of <column>`, and **Background** writes the constant `bkg`. The background plus the exponentials add up to the fit. Both are unticked by default, and the preview draws them when they are ticked.
 
@@ -380,7 +383,7 @@ Beyond the usual statistics, the window gives **τ (amplitude-weighted)** and **
 | **Richardson-Lucy** | **Iterations**, 1 to 5000 (50 by default). It keeps the signal positive. |
 | **Wiener** | **Noise ratio**. Leave it empty (`auto`) to estimate it from the spectrum of the signal. The value used is reported as **Noise ratio**. |
 
-Set the **Response shift** if the response and the signal are offset. The output is one column, `<name> (deconvolved)`. The method refuses a signal whose mean is not positive or whose X steps are too uneven.
+Set the **Response shift** if the response and the signal are offset. Tick **Subtract the response floor** to remove the constant floor of the response first, as in [Reconvolution](#reconvolution); the results then give the **Response floor subtracted** and the **Response points read for the floor**, and **Response rise at** sits in the **Advanced** block. The output is one column, `<name> (deconvolved)`. The method refuses a signal whose mean is not positive or whose X steps are too uneven.
 
 ### Linear combination fit
 

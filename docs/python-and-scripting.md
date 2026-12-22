@@ -321,7 +321,12 @@ background is fixed at the mean of the signal before the rise of the response,
 over the whole curve; `rise=` types that limit in X, `None` finds it from the
 response), `"none"` (fixed at 0) or `"fitted"` (fitted, as before 0.13); with no
 signal point before the rise the background is 0 and `warnings` says so
-(#645).
+(#645). `reconvolve` and `deconvolve` also take `subtract_response_floor=True`
+(API 0.15, #658): `True` subtracts the constant floor of the response (the mean of
+its points before its own rise, found by reading back from its peak to where it leaves its floor by 1 % of its height, or at
+`response_rise=` typed in the response's X) before it is normalized; the values
+`stat.response_floor` and `count.response_floor_points` report it. With no
+response point before its rise nothing is subtracted and `warnings` says so.
 **Limits**: one series per call (no batch, no global fit).
 Contract: `stokesforge-script/tests/analysis.rs`. The dependency of `script` on
 `stokesforge-analysis` is declared in its allowlist (`no_ui_dependency.rs`).
@@ -534,6 +539,7 @@ test will read. The Y keys target the `axis` axis (`left` by default, `right`).
 | `x_scale_offset`, `y_scale_offset` | finite number, the offset of `offset_reciprocal` (273.15 by default; no effect on another scale, but kept). Refused if the written bounds then lie on both sides of `-offset` |
 | `x_from`/`x_to`, `y_from`/`y_to` | both together, finite and different, positive on a log axis; `from > to` draws the axis reversed (and marks the axis as inverted, #344); switch the framing to manual |
 | `x_auto_range`, `y_auto_range` | `True` computes the automatic range **once**, with the default margins (a script has no preferences), and writes it as From/To (#529): the axis does not follow the data afterwards (contradictory with bounds given in the same call). Like every graph written by a script (`plot`, `set_graph`, series groups), a new axis range is frozen at the write; a surface of keys unchanged, so `__api_version__` does not move |
+| `x_reference_lines`, `y_reference_lines` | list of finite numbers (#665): the data values of the axis's reference lines, **replacing** the list (`[]` clears it). Y follows `axis` (left or right, like the grid keys); a mirror axis has none. A value the axis scale cannot place (0 on a log axis) is kept and not drawn. A non-list or a non-number is refused with `InvalidValue`; nothing is changed. Added to `PYST_API_VERSION` 0.16 |
 | `x_inverted`, `y_inverted`, `x_grid`, `y_grid`, `x_visible`, `y_visible` | booleans; `x_inverted=True` on increasing bounds swaps them (the direction is read from their order, `AxisSpec::orient`, #344); the surface itself does not change |
 | `legend_visible`, `legend_position` | boolean; `top_left`, `top_right`, `bottom_left`, `bottom_right` (legend of the `panel` panel) |
 | `legend_text_from`, `legend_template` | the header row the legend entries read (`long_name`, `comments`, `x_prime`, `units`, `short_name`, `long_name_units`, `long_name_comments`, `custom`); the Typst template of `custom`, which reads the string variables `long-name`/`ln`, `short-name`/`sn`, `units`/`u`, `comments`/`c`, `x-prime`/`xp` (#499) |
@@ -953,7 +959,7 @@ difference with the module actually built, saying which one.
 ### API version (#356)
 
 `pyst.__api_version__` is a string `"MAJOR.MINOR"`, the constant
-`PYST_API_VERSION` of `stokesforge-script/src/host/ops/surface.rs` (currently `"0.15"`).
+`PYST_API_VERSION` of `stokesforge-script/src/host/ops/surface.rs` (currently `"0.17"`).
 It is independent of the software version.
 
 - **Alpha, `0.x`**: any change of the list (addition or break) raises the minor
@@ -1059,12 +1065,12 @@ integer): `dir(pyst.Handle)` without the `_` names is empty. `UnknownThemeError`
 function baseline(y, x=None, *, method='anchors', points=None, zones=None, degree=1, interpolation='segments', op='subtract', keep_baseline=False, keep_results=False, auto_recalc=True, replace_original=False)
 function combination(y, references, x=None, reference_x=None, *, non_negative=False, fit_range=None, residuals=False, reference_columns=False, sigma=None, keep_results=False, auto_recalc=True)
 function correct(y, reference, x=None, reference_x=None, *, op='divide', keep_results=False, auto_recalc=True, replace_original=False)
-function deconvolve(y, response, x=None, response_x=None, *, method='richardson-lucy', iterations=50, noise=None, shift=0.0, keep_results=False, auto_recalc=False)
+function deconvolve(y, response, x=None, response_x=None, *, method='richardson-lucy', iterations=50, noise=None, shift=0.0, subtract_response_floor=True, response_rise=None, keep_results=False, auto_recalc=False)
 function fit(y, x=None, *, model='linear', degree=3, initial=None, bounds=None, fixed=None, shared=None, fit_range=None, residuals=False, sigma=None, keep_results=False, auto_recalc=True)
 function integrate(y, x=None, *, ranges=None, under='zero', cumulative=False, normalize=False, keep_results=False, auto_recalc=True)
 function peaks(y, x=None, *, shape='gaussian', background='constant', centers=None, link_widths=False, center_window=None, prominence=0.05, max_peaks=6, fit_range=None, residuals=False, peak_columns=True, sum_column=True, keep_results=False, auto_recalc=True)
 function readiness(kind, **options)
-function reconvolve(y, response, x=None, response_x=None, *, components=1, shift=0.0, fit_shift=True, window=None, background='before_rise', rise=None, residuals=False, keep_results=False, auto_recalc=False)
+function reconvolve(y, response, x=None, response_x=None, *, components=1, shift=0.0, fit_shift=True, window=None, background='before_rise', rise=None, subtract_response_floor=True, response_rise=None, residuals=False, keep_results=False, auto_recalc=False)
 function smooth(y, x=None, *, method='adjacent', window=5.0, window_unit='points', order=2, keep_results=False, auto_recalc=True, replace_original=False)
 ```
 
@@ -1125,6 +1131,8 @@ x_inverted
 y_inverted
 x_grid
 y_grid
+x_reference_lines
+y_reference_lines
 x_visible
 y_visible
 legend_visible

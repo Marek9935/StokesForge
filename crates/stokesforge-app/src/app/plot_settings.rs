@@ -2101,6 +2101,72 @@ fn scale_offset_row(form: &mut Form<'_>, axis: &mut AxisSpec) -> bool {
     })
 }
 
+/// The reference lines of an axis (#665): a row per line (its value and a
+/// Remove button) and an Add Line button that appends 0. A value the scale
+/// cannot place (0 on a logarithmic axis) stays in the list, greyed, with the
+/// reason on hover: it is not drawn, and it draws again under a scale that
+/// holds it.
+fn reference_lines_rows(form: &mut Form<'_>, axis: &mut AxisSpec) -> bool {
+    let transform = axis.transform();
+    let mut commit = false;
+    let mut remove = None;
+    for (index, line) in axis.reference_lines.iter_mut().enumerate() {
+        let off_scale = !transform.accepts(line.value);
+        let label = tr!("plot-axes-reference-line", number = (index + 1));
+        let label: egui::WidgetText = if off_scale {
+            crate::theme::dimmed_text(label).into()
+        } else {
+            label.into()
+        };
+        form.row(label, |ui| {
+            // The row wraps (#525): where the labels column leaves too little
+            // room (a long translation), Remove goes under the field instead
+            // of past the dialog edge.
+            ui.horizontal_wrapped(|ui| {
+                ui.set_max_width(ui.available_width() + 1.0);
+                if off_scale {
+                    let dim = ui.visuals().weak_text_color();
+                    ui.visuals_mut().override_text_color = Some(dim);
+                }
+                let response = number_field(
+                    ui,
+                    ("axis_reference_line", index),
+                    &mut line.value,
+                    &quantities::REFERENCE_LINE,
+                );
+                commit |= response.changed;
+                if off_scale {
+                    response
+                        .response
+                        .on_hover_text(tr!("disabled-reference-line-off-scale"));
+                }
+                if ui
+                    .button(tr!("plot-axes-reference-remove"))
+                    .on_hover_text(tr!("plot-axes-reference-remove", "hint"))
+                    .clicked()
+                {
+                    remove = Some(index);
+                }
+            });
+        });
+    }
+    if let Some(index) = remove {
+        axis.reference_lines.remove(index);
+        commit = true;
+    }
+    let add = form.field(|ui| {
+        ui.button(tr!("plot-axes-reference-add"))
+            .on_hover_text(tr!("plot-axes-reference-add", "hint"))
+            .clicked()
+    });
+    if add {
+        axis.reference_lines
+            .push(stokesforge_plot::ReferenceLine::new(0.0));
+        commit = true;
+    }
+    commit
+}
+
 /// "Label every" (#344): grayed out when the labels are hidden.
 fn label_every_row(form: &mut Form<'_>, axis: &mut AxisSpec, enabled: bool) -> bool {
     form.row(tr!("plot-axes-label-every"), |ui| {
@@ -2502,6 +2568,20 @@ fn axis_editor(
         env,
     );
     form.note(tr!("plot-axes-color-note"));
+
+    // Reference lines (#665): lines at data values, drawn without the
+    // gridlines. They live here, next to the grid, for now; as this tab grows
+    // they may move to a Graph Properties tab of their own one day, with a
+    // colour and a dash per line (#686, not planned). Never on a mirror axis
+    // (`mirror_axis_editor`), which has none.
+    form.section(tr!("plot-axes-reference-section"));
+    let reference_rows = form.enabled(scale_enabled, |form| reference_lines_rows(form, axis));
+    if !scale_enabled {
+        reference_rows
+            .response
+            .on_disabled_hover_text(tr!("disabled-axis-own-scale-off"));
+    }
+    commit |= reference_rows.inner;
 
     form.section(tr!("plot-axes-ticks-section"));
     commit |= form.checkbox(&mut axis.ticks, tr!("plot-axes-show-ticks"), None);
@@ -3856,6 +3936,137 @@ mod tests {
         assert_eq!(harness.state.plot_settings().unwrap().axis, PlotAxis::Top);
     }
 
+    /// #665: an active axis lists its reference lines; a mirror axis has no
+    /// list. Witness: the section drawn by `mirror_axis_editor`, or missing
+    /// from `axis_editor`.
+    #[test]
+    fn reference_lines_are_on_the_active_axes_and_never_on_a_mirror() {
+        let section = tr!("plot-axes-reference-section");
+        let add = tr!("plot-axes-reference-add");
+        for (axis, listed) in [
+            (PlotAxis::Bottom, true),
+            (PlotAxis::Left, true),
+            (PlotAxis::Top, false),
+            (PlotAxis::Right, false),
+        ] {
+            let mut harness = harness(|_| {});
+            harness.open(PlotSettingsTab::Axes, Some(axis));
+            let context = test_support::context();
+            let painted = scroll_down(
+                &context,
+                &mut harness.state,
+                &if listed {
+                    tr!("plot-axes-show-gridlines")
+                } else {
+                    tr!("plot-axes-show-ticks")
+                },
+            );
+            assert_eq!(is_painted(&painted, &section), listed, "{axis:?}");
+            assert_eq!(is_painted(&painted, &add), listed, "{axis:?}: Add Line");
+        }
+    }
+
+    /// #665: "Add Line" appends a line at 0 and commits it; Remove takes it
+    /// out; both are undoable. Witness: the added value not 0.
+    #[test]
+    fn add_line_appends_zero_and_remove_takes_it_out() {
+        let mut harness = harness(|_| {});
+        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Left));
+        let context = test_support::context();
+        scroll_down(
+            &context,
+            &mut harness.state,
+            &tr!("plot-axes-show-gridlines"),
+        );
+        click_label(
+            &context,
+            &mut harness.state,
+            &tr!("plot-axes-reference-add"),
+        );
+        let lines = |spec: &PlotSpec| {
+            spec.panels
+                .first()
+                .unwrap()
+                .left
+                .reference_lines
+                .iter()
+                .map(|line| line.value)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(lines(&harness.draft()), vec![0.0]);
+        assert_eq!(lines(&harness.model()), vec![0.0], "committed");
+        assert!(harness
+            .model()
+            .panels
+            .first()
+            .unwrap()
+            .bottom
+            .reference_lines
+            .is_empty());
+        click_label(
+            &context,
+            &mut harness.state,
+            &tr!("plot-axes-reference-remove"),
+        );
+        assert!(lines(&harness.draft()).is_empty());
+        assert!(lines(&harness.model()).is_empty());
+        click_label(
+            &context,
+            &mut harness.state,
+            &tr!("plot-axes-reference-add"),
+        );
+        harness.state.close_plot_settings();
+        assert_eq!(lines(&harness.model()), vec![0.0]);
+        harness.state.dispatch(Action::Undo);
+        assert!(lines(&harness.model()).is_empty(), "Ctrl+Z restores");
+    }
+
+    /// #665: a value the scale cannot place stays in the list, greyed, with
+    /// the reason on hover; a value it holds is not. Witness: the greying
+    /// dropped, or the row removed with the scale.
+    #[test]
+    fn a_line_off_the_scale_stays_listed_greyed_with_its_reason() {
+        let mut harness = harness(|spec| {
+            let bottom = &mut first_panel(spec).bottom;
+            bottom.scale = stokesforge_plot::AxisScale::Log;
+            bottom.auto_range = false;
+            bottom.range_min = Some(1.0);
+            bottom.range_max = Some(1000.0);
+            bottom.reference_lines = vec![
+                stokesforge_plot::ReferenceLine::new(10.0),
+                stokesforge_plot::ReferenceLine::new(0.0),
+            ];
+        });
+        harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
+        let context = test_support::context();
+        scroll_down(
+            &context,
+            &mut harness.state,
+            &tr!("plot-axes-show-gridlines"),
+        );
+        let painted = paint_window(&context, &mut harness.state, Vec::new());
+        let on = text_exact(&painted, &tr!("plot-axes-reference-line", number = 1));
+        let off = text_exact(&painted, &tr!("plot-axes-reference-line", number = 2));
+        assert_ne!(on.color, off.color, "the off-scale row is greyed");
+        let reason = tr!("disabled-reference-line-off-scale");
+        let hovered = hover_label(&context, &mut harness.state, "0");
+        assert!(is_painted(&hovered, &reason), "{reason:?}");
+        let hovered = hover_label(&context, &mut harness.state, "10");
+        assert!(!is_painted(&hovered, &reason), "10 is on the scale");
+        assert_eq!(
+            harness
+                .draft()
+                .panels
+                .first()
+                .unwrap()
+                .bottom
+                .reference_lines
+                .len(),
+            2,
+            "still listed"
+        );
+    }
+
     /// S-L9 (#393): the axis strip stays fixed, only the page scrolls.
     #[test]
     fn the_axis_strip_does_not_scroll_with_the_page() {
@@ -4027,22 +4238,14 @@ mod tests {
         }
         let click_advanced = |harness: &mut Harness| {
             let pos = text_exact(
-                &scroll_down(
-                    &context,
-                    &mut harness.state,
-                    &tr!("plot-axes-show-gridlines"),
-                ),
+                &scroll_down(&context, &mut harness.state, &tr!("plot-axes-show-ticks")),
                 &tr!("common-advanced"),
             )
             .center;
             click(&context, pos, egui::PointerButton::Primary, |ui| {
                 plot_settings_window(ui.ctx(), &mut harness.state, &mut None)
             });
-            scroll_down(
-                &context,
-                &mut harness.state,
-                &tr!("plot-axes-show-gridlines"),
-            )
+            scroll_down(&context, &mut harness.state, &tr!("plot-axes-show-ticks"))
         };
         let painted = click_advanced(&mut harness);
         for label in &advanced_labels {

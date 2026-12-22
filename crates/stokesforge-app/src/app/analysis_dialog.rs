@@ -93,6 +93,7 @@ pub(super) fn warning_text(warning: &Warning) -> String {
         Warning::SignalRescaled => tr!("analysis-warning-signal-rescaled"),
         Warning::ReducedChi2TooLarge => tr!("analysis-warning-reduced-chi2-too-large"),
         Warning::NoPointBeforeRise => tr!("analysis-warning-no-point-before-rise"),
+        Warning::NoResponsePointBeforeRise => tr!("analysis-warning-no-response-point-before-rise"),
     }
 }
 
@@ -486,6 +487,10 @@ mod tests {
             (
                 Warning::NoPointBeforeRise,
                 tr!(in &loader; "analysis-warning-no-point-before-rise"),
+            ),
+            (
+                Warning::NoResponsePointBeforeRise,
+                tr!(in &loader; "analysis-warning-no-response-point-before-rise"),
             ),
         ];
         for (warning, text) in &expected {

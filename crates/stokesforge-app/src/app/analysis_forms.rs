@@ -1083,6 +1083,11 @@ fn reconv_form(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree:
         ui.checkbox(&mut r.spec.fit_shift, tr!("analysis-reconv-fit-shift"));
     });
     r.resize_params();
+    rows.checkbox(
+        &mut r.spec.subtract_response_floor,
+        tr!("analysis-reconv-subtract-floor"),
+        Some(tr!("analysis-reconv-subtract-floor", "hint")),
+    );
     rows.row(tr!("analysis-reconv-background"), |ui| {
         let mut mode = r.spec.background;
         choice(
@@ -1105,13 +1110,6 @@ fn reconv_form(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree:
             ui.ctx().request_repaint();
         }
     });
-    if r.spec.background == ReconvBackground::BeforeRise {
-        rows.row(tr!("analysis-reconv-rise-limit"), |ui| {
-            help_beside(ui, tr!("analysis-reconv-rise-limit", "hint"), |ui| {
-                optional_number(ui, id.with("reconv-rise-limit"), &mut r.spec.rise_limit)
-            });
-        });
-    }
     let names = r.param_names();
     let locked = r
         .background_row_locked()
@@ -1126,6 +1124,50 @@ fn reconv_form(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm, tree:
     );
     rows.row(tr!("analysis-field-range"), |ui| {
         optional_range(ui, id.with("reconv-window"), &mut r.spec.window, extent);
+    });
+    // Advanced (S-L8): the settings that have an automatic value. Shown only
+    // when one of them applies, open when one holds a value (#658).
+    let rise_applies = r.spec.background == ReconvBackground::BeforeRise;
+    let response_applies = r.spec.subtract_response_floor;
+    if rise_applies || response_applies {
+        let holds_value = (rise_applies && r.spec.rise_limit.is_some())
+            || (response_applies && r.spec.response_rise_limit.is_some());
+        rows.collapsible_open(
+            "reconv_advanced",
+            tr!("common-advanced"),
+            holds_value,
+            |rows| {
+                if rise_applies {
+                    rows.row(tr!("analysis-reconv-rise-limit"), |ui| {
+                        help_beside(ui, tr!("analysis-reconv-rise-limit", "hint"), |ui| {
+                            optional_number(
+                                ui,
+                                id.with("reconv-rise-limit"),
+                                &mut r.spec.rise_limit,
+                            )
+                        });
+                    });
+                }
+                if response_applies {
+                    response_rise_row(
+                        rows,
+                        id.with("reconv-response-rise"),
+                        &mut r.spec.response_rise_limit,
+                    );
+                }
+            },
+        );
+    }
+}
+
+/// The "Response rise at" row of the Advanced block (#658).
+fn response_rise_row(rows: &mut Form<'_>, id: egui::Id, limit: &mut Option<f64>) {
+    rows.row(tr!("analysis-reconv-response-rise-limit"), |ui| {
+        help_beside(
+            ui,
+            tr!("analysis-reconv-response-rise-limit", "hint"),
+            |ui| optional_number(ui, id, limit),
+        );
     });
 }
 
@@ -1160,6 +1202,25 @@ fn direct_form(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm) {
         }
     }
     rows.row(tr!("analysis-reconv-shift"), |ui| number(ui, &mut d.shift));
+    rows.checkbox(
+        &mut d.subtract_response_floor,
+        tr!("analysis-reconv-subtract-floor"),
+        Some(tr!("analysis-reconv-subtract-floor", "hint")),
+    );
+    if d.subtract_response_floor {
+        rows.collapsible_open(
+            "direct_advanced",
+            tr!("common-advanced"),
+            d.response_rise_limit.is_some(),
+            |rows| {
+                response_rise_row(
+                    rows,
+                    id.with("direct-response-rise"),
+                    &mut d.response_rise_limit,
+                )
+            },
+        );
+    }
 }
 
 fn smooth_form(rows: &mut Form<'_>, id: egui::Id, form: &mut AnalysisForm) {

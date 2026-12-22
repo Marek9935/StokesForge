@@ -69,6 +69,8 @@ fn reconvolution(components: usize) -> Operation {
             window: None,
             background: ReconvBackground::Fitted,
             rise_limit: None,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         },
         residuals: false,
     }
@@ -124,6 +126,8 @@ fn validate_accepts_the_cap_and_refuses_beyond() {
     let richardson = |iterations| Operation::DirectDeconvolution {
         method: DirectMethod::RichardsonLucy { iterations },
         shift: 0.0,
+        subtract_response_floor: false,
+        response_rise_limit: None,
     };
     assert_eq!(richardson(MAX_ITERATIONS).validate(), Ok(()));
     assert_eq!(
@@ -188,6 +192,8 @@ fn validate_refuses_a_non_finite_initial_shift() {
             window: None,
             background: ReconvBackground::Fitted,
             rise_limit: None,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         },
         residuals: false,
     };
@@ -289,6 +295,8 @@ fn validate_refuses_a_non_finite_shift_or_window() {
     let direct = |shift| Operation::DirectDeconvolution {
         method: DirectMethod::RichardsonLucy { iterations: 5 },
         shift,
+        subtract_response_floor: false,
+        response_rise_limit: None,
     };
     assert_eq!(direct(0.5).validate(), Ok(()));
     assert_eq!(direct(f64::NAN).validate(), invalid("shift"));
@@ -301,6 +309,8 @@ fn validate_refuses_a_non_finite_shift_or_window() {
             window,
             background: ReconvBackground::Fitted,
             rise_limit: None,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         },
         residuals: false,
     };
@@ -363,6 +373,8 @@ fn numeric_fields() -> Vec<Field> {
             window,
             background: ReconvBackground::Fitted,
             rise_limit: None,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         },
         residuals: false,
     };
@@ -455,6 +467,8 @@ fn numeric_fields() -> Vec<Field> {
         Box::new(|x| Operation::DirectDeconvolution {
             method: DirectMethod::RichardsonLucy { iterations: 5 },
             shift: x,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         }),
     ));
     v
@@ -718,6 +732,8 @@ fn the_other_operations_are_always_ready() {
         Operation::DirectDeconvolution {
             method: DirectMethod::Wiener { noise: None },
             shift: 0.0,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         },
     ] {
         assert_eq!(op.readiness(), Readiness::Ready, "{op:?}");
@@ -816,6 +832,8 @@ fn forget_positions_clears_the_ranges_and_the_per_parameter_settings() {
             window: Some((1.0, 2.0)),
             background: ReconvBackground::Fitted,
             rise_limit: None,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         },
         residuals: false,
     };
@@ -831,6 +849,8 @@ fn forget_positions_clears_the_ranges_and_the_per_parameter_settings() {
                 window: None,
                 background: ReconvBackground::Fitted,
                 rise_limit: None,
+                subtract_response_floor: false,
+                response_rise_limit: None,
             },
             residuals: false,
         }
@@ -1120,6 +1140,8 @@ fn forget_positions_keeps_the_background_choice_and_clears_the_rise_limit() {
             window: Some((1.0, 2.0)),
             background,
             rise_limit: Some(0.7),
+            subtract_response_floor: false,
+            response_rise_limit: None,
         },
         residuals: false,
     };

@@ -1412,6 +1412,16 @@ pub(crate) struct AxisSpecRecord {
     /// Size of the tick numbers (#545); absent = Auto. Additive.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) tick_label_size: Option<f64>,
+    /// Reference lines (#665); absent = none. Additive.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) reference_lines: Vec<ReferenceLineRecord>,
+}
+
+/// [`stokesforge_plot::ReferenceLine`], flat: a struct so a style can be added
+/// later as additive fields (#665).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub(crate) struct ReferenceLineRecord {
+    pub(crate) value: f64,
 }
 
 impl AxisSpecRecord {
@@ -1458,6 +1468,7 @@ impl Default for AxisSpecRecord {
             tick_width: None,
             tick_mark_color: String::new(),
             tick_label_size: None,
+            reference_lines: Vec::new(),
         }
     }
 }
@@ -2074,6 +2085,35 @@ mod tests {
             let back: AxisSpecRecord = rmp_serde::from_slice(&bytes).expect("decoding");
             assert_eq!(stokesforge_plot::AxisSpec::from(back).scale, scale);
         }
+    }
+
+    /// #665: reference lines round-trip; an axis without any writes no key.
+    /// Witness: `skip_serializing_if` dropped, or the field renamed.
+    #[test]
+    fn reference_lines_round_trip_and_an_empty_list_writes_no_key() {
+        let plain =
+            rmp_serde::to_vec_named(&AxisSpecRecord::from(&stokesforge_plot::AxisSpec::default()))
+                .unwrap();
+        assert!(!String::from_utf8_lossy(&plain).contains("reference_lines"));
+        let spec = stokesforge_plot::AxisSpec {
+            reference_lines: vec![
+                stokesforge_plot::ReferenceLine::new(0.0),
+                stokesforge_plot::ReferenceLine::new(-2.5),
+            ],
+            ..stokesforge_plot::AxisSpec::default()
+        };
+        let bytes = rmp_serde::to_vec_named(&AxisSpecRecord::from(&spec)).unwrap();
+        assert!(String::from_utf8_lossy(&bytes).contains("reference_lines"));
+        let back: AxisSpecRecord = rmp_serde::from_slice(&bytes).unwrap();
+        assert_eq!(
+            stokesforge_plot::AxisSpec::from(back).reference_lines,
+            spec.reference_lines
+        );
+        // A record written without the key (an older file) reads as empty.
+        let old: AxisSpecRecord = rmp_serde::from_slice(&plain).unwrap();
+        assert!(stokesforge_plot::AxisSpec::from(old)
+            .reference_lines
+            .is_empty());
     }
 
     /// #656: the offset of an Offset Reciprocal axis comes back; the default

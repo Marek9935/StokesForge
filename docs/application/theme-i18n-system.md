@@ -100,8 +100,15 @@ are redrawn at the next frame) and writes it to `preferences.json`;
 **Development variable `STOKESFORGE_DEMO=1`** (#333): opens the in-memory
 demonstration at every launch, instead of only at the first opening (see
 `state-and-console.md`, "Binary"). Set by the `run-stokesforge` driver. Closing
-then does **not** ask to save (`set_quit_without_prompt`); New and Open… still ask, and an
-existing project passed as an argument keeps the question.
+then does **not** ask to save (`set_quit_without_prompt`), and an existing project passed as an
+argument keeps the question.
+
+**Development variable `STOKESFORGE_SAVE_PROMPT`** (#682): decides whether closing asks to save
+(`startup::quit_without_prompt`, pure). `0`: closing never asks, for any project (even one opened
+later with Open). `1`: closing always asks, even the forced demo. Unset, empty, any other value or
+non-Unicode: the default rule above. Only Quit is affected: New and Open… always ask under every
+value. `scripts/try.sh` exports `0` (`--ask-save` exports `1`); the `run-stokesforge` driver does
+not set it.
 
 **Configuration folder** (#332): the `STOKESFORGE_CONFIG_DIR` variable,
 if set and non-empty, designates the folder as is (no suffix);

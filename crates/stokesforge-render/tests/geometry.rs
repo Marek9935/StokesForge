@@ -5,6 +5,9 @@
 //! producing a single pixel. The mute backend below is also, incidentally,
 //! the proof that the genericity is not decorative.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use plotters_backend::{
     BackendColor, BackendCoord, BackendStyle, BackendTextStyle, DrawingBackend, DrawingErrorKind,
 };
@@ -24,6 +27,17 @@ use stokesforge_render::{pipeline, DrawnPlot};
 struct Mute {
     size: (u32, u32),
     measurer: TextMeasurer,
+    /// Every path drawn, in order, when a test asks for them (#665).
+    strokes: Option<Rc<RefCell<Vec<Stroke>>>>,
+}
+
+/// A path as the backend received it.
+#[derive(Debug, Clone)]
+struct Stroke {
+    points: Vec<(i32, i32)>,
+    /// Red, green, blue and alpha.
+    color: (u8, u8, u8, f64),
+    width: u32,
 }
 
 #[derive(Debug)]
@@ -56,9 +70,17 @@ impl DrawingBackend for Mute {
     // marked width of sub-pixel paths as a real width.
     fn draw_path<S: BackendStyle, I: IntoIterator<Item = BackendCoord>>(
         &mut self,
-        _path: I,
-        _style: &S,
+        path: I,
+        style: &S,
     ) -> Result<(), DrawingErrorKind<Never>> {
+        if let Some(strokes) = &self.strokes {
+            let color = style.color();
+            strokes.borrow_mut().push(Stroke {
+                points: path.into_iter().collect(),
+                color: (color.rgb.0, color.rgb.1, color.rgb.2, color.alpha),
+                width: style.stroke_width(),
+            });
+        }
         Ok(())
     }
 
@@ -143,8 +165,45 @@ fn geometry_from_columns(
     let backend = Mute {
         size: (640, 480),
         measurer: TextMeasurer::default(),
+        strokes: None,
     };
     pipeline::draw(backend, &plot).expect("drawing")
+}
+
+/// Draws a spec on columns and returns the geometry and every path drawn.
+fn geometry_with_strokes(
+    columns: &[(&str, Vec<f64>)],
+    build: impl Fn(&[NodeId]) -> PlotSpec,
+) -> (DrawnPlot, Vec<Stroke>) {
+    let mut project = Project::new("Geometry").expect("project");
+    let root = project.root();
+    let book = project.add_empty_workbook(root, None).expect("workbook");
+    let sheet = project.add_worksheet(book, None).expect("worksheet");
+    let ids: Vec<NodeId> = columns
+        .iter()
+        .map(|(name, values)| {
+            let column = Column::from_block(
+                ColumnType::Numeric,
+                ValueBlock::Float(values.clone()),
+                ColumnMeta::default(),
+            )
+            .expect("column");
+            project
+                .add_column(sheet, None, Some(name), column)
+                .expect("added")
+        })
+        .collect();
+    let spec = build(&ids);
+    let plot = resolve_spec(project.tree(), &spec);
+    let strokes = Rc::new(RefCell::new(Vec::new()));
+    let backend = Mute {
+        size: (640, 480),
+        measurer: TextMeasurer::default(),
+        strokes: Some(Rc::clone(&strokes)),
+    };
+    let drawn = pipeline::draw(backend, &plot).expect("drawing");
+    let all = strokes.borrow().clone();
+    (drawn, all)
 }
 
 fn one_panel(series: SeriesSpec, axis: impl FnOnce(&mut PanelSpec)) -> PlotSpec {
@@ -1396,6 +1455,279 @@ fn values_outside_the_fraction_domain_do_not_frame_the_axis() {
         low > 0.0 && low <= 0.2 && (0.4..1.0).contains(&high),
         "{low}..{high}"
     );
+}
+
+// -- reference lines (#665) ---------------------------------------------------
+
+/// The reference lines among the strokes: two points, one coordinate shared
+/// (horizontal or vertical), the half-faded ink of the scale. The series is a
+/// longer polyline and the mesh and ticks are opaque or much fainter.
+fn reference_strokes(strokes: &[Stroke]) -> Vec<(usize, Stroke)> {
+    strokes
+        .iter()
+        .cloned()
+        .enumerate()
+        .filter(|(_, s)| (s.color.3 - 0.5).abs() < 1e-9 && s.points.len() == 2 && s.width == 1)
+        .collect()
+}
+
+/// A Y-axis figure: three points so the data frames -0.x..x, with `axis`
+/// applied to the left axis and the lines set on it.
+fn with_left_lines(ys: Vec<f64>, edit: impl Fn(&mut AxisSpec)) -> (DrawnPlot, Vec<Stroke>) {
+    geometry_with_strokes(&[("X", vec![0.0, 1.0, 2.0]), ("Y", ys)], move |ids| {
+        let mut panel = PanelSpec::at(0, 0);
+        panel.series.push(SeriesSpec::new_xy(ids[0], ids[1]));
+        edit(&mut panel.left);
+        PlotSpec::empty("Test").with_panels(panel)
+    })
+}
+
+fn lines(values: &[f64]) -> Vec<stokesforge_plot::ReferenceLine> {
+    values
+        .iter()
+        .map(|&v| stokesforge_plot::ReferenceLine::new(v))
+        .collect()
+}
+
+/// Y -1..1 and a line at 0: one horizontal stroke across the frame, at the
+/// pixel of 0. Witness: the draw skipped.
+#[test]
+fn a_reference_line_at_zero_crosses_the_plot_area_at_its_pixel() {
+    let (drawn, strokes) = with_left_lines(vec![-1.0, 0.0, 1.0], |axis| {
+        axis.auto_range = false;
+        axis.range_min = Some(-1.0);
+        axis.range_max = Some(1.0);
+        axis.reference_lines = lines(&[0.0]);
+    });
+    let found = reference_strokes(&strokes);
+    assert_eq!(found.len(), 1, "{strokes:#?}");
+    let stroke = &found[0].1;
+    let (x0, y0) = drawn.panels[0].pixel_origin;
+    let (w, h) = drawn.panels[0].pixel_size;
+    assert_eq!(stroke.points[0].1, stroke.points[1].1, "horizontal");
+    assert_eq!(stroke.points[0].0, x0);
+    assert_eq!(stroke.points[1].0, x0 + w as i32);
+    let middle = y0 + h as i32 / 2;
+    assert!(
+        (stroke.points[0].1 - middle).abs() <= 1,
+        "{stroke:?} {middle}"
+    );
+}
+
+/// A non-zero value works: 2.5 on 0..10 sits a quarter of the way up.
+/// Witness: the value ignored (always 0).
+#[test]
+fn a_reference_line_at_a_value_sits_at_that_value() {
+    let (drawn, strokes) = with_left_lines(vec![0.0, 5.0, 10.0], |axis| {
+        axis.auto_range = false;
+        axis.range_min = Some(0.0);
+        axis.range_max = Some(10.0);
+        axis.reference_lines = lines(&[2.5]);
+    });
+    let found = reference_strokes(&strokes);
+    assert_eq!(found.len(), 1);
+    let (_, y0) = drawn.panels[0].pixel_origin;
+    let h = drawn.panels[0].pixel_size.1 as f64;
+    let expected = y0 as f64 + h * 0.75;
+    assert!((found[0].1.points[0].1 as f64 - expected).abs() <= 1.0);
+}
+
+/// A line outside the visible range, or on its edge, is not drawn. Witness:
+/// the in-range check dropped.
+#[test]
+fn a_reference_line_outside_the_visible_range_is_not_drawn() {
+    for value in [0.0, 5.0, 1.0] {
+        let (_, strokes) = with_left_lines(vec![1.0, 3.0, 5.0], |axis| {
+            axis.auto_range = false;
+            axis.range_min = Some(1.0);
+            axis.range_max = Some(5.0);
+            axis.reference_lines = lines(&[value]);
+        });
+        assert!(reference_strokes(&strokes).is_empty(), "{value}");
+    }
+    // Zero never stretches the automatic framing.
+    let (drawn, strokes) = with_left_lines(vec![1.0, 3.0, 5.0], |axis| {
+        axis.reference_lines = lines(&[0.0]);
+    });
+    assert!(drawn.y_range().0 > 0.0, "{:?}", drawn.y_range());
+    assert!(reference_strokes(&strokes).is_empty());
+}
+
+/// Non-finite values never panic and are not drawn.
+#[test]
+fn a_non_finite_reference_line_is_not_drawn() {
+    let (_, strokes) = with_left_lines(vec![-1.0, 0.0, 1.0], |axis| {
+        axis.reference_lines = lines(&[f64::NAN, f64::INFINITY, f64::NEG_INFINITY]);
+    });
+    assert!(reference_strokes(&strokes).is_empty());
+}
+
+/// A value off the scale is not drawn; Offset Reciprocal places 0 (0 degrees C
+/// on a 1/(T + 273.15) axis). Witness: the domain ignored.
+#[test]
+fn a_reference_line_follows_the_domain_of_the_scale() {
+    use stokesforge_plot::AxisScale;
+    for scale in [
+        AxisScale::Log,
+        AxisScale::Ln,
+        AxisScale::Log2,
+        AxisScale::Reciprocal,
+        AxisScale::Probability,
+        AxisScale::Probit,
+        AxisScale::Logit,
+    ] {
+        let (_, strokes) = with_left_lines(vec![0.2, 0.5, 0.8], |axis| {
+            axis.scale = scale;
+            axis.reference_lines = lines(&[0.0]);
+        });
+        assert!(reference_strokes(&strokes).is_empty(), "{scale:?}");
+    }
+    let (_, strokes) = with_left_lines(vec![-20.0, 25.0, 100.0], |axis| {
+        axis.scale = AxisScale::OffsetReciprocal;
+        axis.scale_offset = 273.15;
+        axis.reference_lines = lines(&[0.0]);
+    });
+    assert_eq!(reference_strokes(&strokes).len(), 1);
+    // A value the scale accepts is drawn on a log axis.
+    let (_, strokes) = with_left_lines(vec![1.0, 10.0, 100.0], |axis| {
+        axis.scale = AxisScale::Log;
+        axis.reference_lines = lines(&[10.0]);
+    });
+    assert_eq!(reference_strokes(&strokes).len(), 1);
+}
+
+/// An inverted axis still draws the line. Witness: the bounds used unordered.
+#[test]
+fn a_reference_line_on_an_inverted_axis_is_drawn() {
+    let (_, strokes) = with_left_lines(vec![-1.0, 0.0, 1.0], |axis| {
+        axis.auto_range = false;
+        axis.range_min = Some(1.0);
+        axis.range_max = Some(-1.0);
+        axis.reference_lines = lines(&[0.0]);
+    });
+    assert_eq!(reference_strokes(&strokes).len(), 1, "{strokes:#?}");
+}
+
+/// The bottom axis draws a vertical line.
+#[test]
+fn a_bottom_reference_line_is_vertical() {
+    let (drawn, strokes) = geometry_with_strokes(
+        &[("X", vec![0.0, 5.0, 10.0]), ("Y", vec![0.0, 1.0, 2.0])],
+        |ids| {
+            let mut panel = PanelSpec::at(0, 0);
+            panel.series.push(SeriesSpec::new_xy(ids[0], ids[1]));
+            panel.bottom.auto_range = false;
+            panel.bottom.range_min = Some(0.0);
+            panel.bottom.range_max = Some(10.0);
+            panel.bottom.reference_lines = lines(&[5.0]);
+            PlotSpec::empty("Test").with_panels(panel)
+        },
+    );
+    let found = reference_strokes(&strokes);
+    assert_eq!(found.len(), 1);
+    let s = &found[0].1;
+    assert_eq!(s.points[0].0, s.points[1].0);
+    let (x0, _) = drawn.panels[0].pixel_origin;
+    let w = drawn.panels[0].pixel_size.0 as i32;
+    assert!((s.points[0].0 - (x0 + w / 2)).abs() <= 1);
+}
+
+/// The active right Y maps through its own range, not the left one's.
+/// Witness: mapped through the primary area.
+#[test]
+fn a_right_reference_line_uses_the_right_range() {
+    let (drawn, strokes) = geometry_with_strokes(
+        &[
+            ("X", vec![0.0, 1.0, 2.0]),
+            ("Y", vec![0.0, 5.0, 10.0]),
+            ("Y2", vec![-100.0, 0.0, 300.0]),
+        ],
+        |ids| {
+            let mut panel = PanelSpec::at(0, 0);
+            panel.series.push(SeriesSpec::new_xy(ids[0], ids[1]));
+            let mut second = SeriesSpec::new_xy(ids[0], ids[2]);
+            second.axis = stokesforge_plot::SeriesAxis::Right;
+            panel.series.push(second);
+            panel.left.auto_range = false;
+            panel.left.range_min = Some(0.0);
+            panel.left.range_max = Some(10.0);
+            panel.right.auto_range = false;
+            panel.right.range_min = Some(-100.0);
+            panel.right.range_max = Some(300.0);
+            panel.right.reference_lines = lines(&[0.0]);
+            PlotSpec::empty("Test").with_panels(panel)
+        },
+    );
+    let found = reference_strokes(&strokes);
+    assert_eq!(found.len(), 1, "{strokes:#?}");
+    let (_, y0) = drawn.panels[0].pixel_origin;
+    let h = drawn.panels[0].pixel_size.1 as f64;
+    // 0 is a quarter of the way up the right range -100..300.
+    let expected = y0 as f64 + h * 0.75;
+    assert!((found[0].1.points[0].1 as f64 - expected).abs() <= 1.0);
+}
+
+/// Mirror axes and an inactive right axis have no list and draw nothing.
+#[test]
+fn a_mirror_or_an_inactive_axis_draws_no_reference_line() {
+    let (_, strokes) = with_left_lines(vec![-1.0, 0.0, 1.0], |_| {});
+    assert!(reference_strokes(&strokes).is_empty());
+    let (_, strokes) = geometry_with_strokes(
+        &[("X", vec![0.0, 1.0, 2.0]), ("Y", vec![-1.0, 0.0, 1.0])],
+        |ids| {
+            let mut panel = PanelSpec::at(0, 0);
+            panel.series.push(SeriesSpec::new_xy(ids[0], ids[1]));
+            panel.top.reference_lines = lines(&[0.0]);
+            panel.right.reference_lines = lines(&[0.0]);
+            PlotSpec::empty("Test").with_panels(panel)
+        },
+    );
+    assert!(reference_strokes(&strokes).is_empty());
+}
+
+/// An added layer with its own axes draws its lines at its own ranges.
+#[test]
+fn an_overlaid_layers_own_axes_draw_their_reference_lines() {
+    use stokesforge_plot::{OverlaySpec, Panels};
+    let (drawn, strokes) = geometry_with_strokes(
+        &[
+            ("X", vec![0.0, 1.0, 2.0]),
+            ("Y", vec![4.0, 5.0, 6.0]),
+            ("Y2", vec![0.0, 0.5, 1.0]),
+        ],
+        |ids| {
+            let mut base = PanelSpec::at(0, 0);
+            base.series.push(SeriesSpec::new_xy(ids[0], ids[1]));
+            let mut top = PanelSpec::overlay_on(&base, OverlaySpec::new(false, true));
+            top.series.push(SeriesSpec::new_xy(ids[0], ids[2]));
+            top.left.auto_range = false;
+            top.left.range_min = Some(-1.0);
+            top.left.range_max = Some(1.0);
+            top.left.reference_lines = lines(&[0.0]);
+            PlotSpec::empty("Test").with_panels(Panels::new(vec![base, top]))
+        },
+    );
+    let found = reference_strokes(&strokes);
+    assert_eq!(found.len(), 1, "{strokes:#?}");
+    let (_, y0) = drawn.panels[0].pixel_origin;
+    let h = drawn.panels[0].pixel_size.1 as i32;
+    assert!((found[0].1.points[0].1 - (y0 + h / 2)).abs() <= 1);
+}
+
+/// The line is drawn before the series (under the curves).
+/// Witness: the draw moved after the series.
+#[test]
+fn a_reference_line_is_drawn_before_the_series() {
+    let (_, strokes) = with_left_lines(vec![-1.0, 1.0, -1.0], |axis| {
+        axis.reference_lines = lines(&[0.0]);
+    });
+    let line = reference_strokes(&strokes);
+    assert_eq!(line.len(), 1);
+    let series = strokes
+        .iter()
+        .position(|s| s.points.len() >= 3 && s.color.3 > 0.9 && s.color.3 <= 1.0)
+        .expect("the series polyline");
+    assert!(line[0].0 < series, "{} vs {series}", line[0].0);
 }
 
 /// #684: a finite value the scale cannot place is counted as hidden, per

@@ -54,6 +54,9 @@ pub(crate) const SET_GRAPH_OPTIONS: &[&str] = &[
     "y_inverted",
     "x_grid",
     "y_grid",
+    // Reference lines (#665): a list of data values per axis, replacing the list.
+    "x_reference_lines",
+    "y_reference_lines",
     "x_visible",
     "y_visible",
     // The targeted panel's legend.
@@ -120,6 +123,9 @@ pub(crate) struct AxisChange {
     pub(crate) auto_range: Option<bool>,
     pub(crate) inverted: Option<bool>,
     pub(crate) grid: Option<bool>,
+    /// The data values of the reference lines (#665); replaces the whole list,
+    /// an empty one clears it.
+    pub(crate) reference_lines: Option<Vec<f64>>,
     pub(crate) visible: Option<bool>,
 }
 
@@ -139,6 +145,12 @@ impl AxisChange {
         }
         if let Some(grid) = self.grid {
             axis.grid = grid;
+        }
+        if let Some(lines) = &self.reference_lines {
+            axis.reference_lines = lines
+                .iter()
+                .map(|&value| stokesforge_plot::ReferenceLine::new(value))
+                .collect();
         }
         if let Some(visible) = self.visible {
             axis.visible = visible;

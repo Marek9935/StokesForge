@@ -197,11 +197,20 @@ def deconvolve(
     iterations=50,
     noise=None,
     shift=0.0,
+    subtract_response_floor=True,
+    response_rise=None,
     keep_results=False,
     auto_recalc=False,
 ):
     """Direct deconvolution: ``method`` = ``"richardson-lucy"`` (``iterations``) or
-    ``"wiener"`` (``noise``, estimated if absent)."""
+    ``"wiener"`` (``noise``, estimated if absent).
+
+    ``subtract_response_floor=True`` subtracts the constant floor of the response
+    (the mean of its points before its own rise, found by reading back from its peak to where
+    it leaves its floor by 1 % of its height, or at ``response_rise`` typed in the response's X) before it is
+    normalized; the values ``stat.response_floor`` and ``count.response_floor_points``
+    report it. With no response point before its rise, nothing is subtracted and
+    the result carries a warning."""
     return _run(
         "deconvolve",
         {
@@ -213,6 +222,8 @@ def deconvolve(
             "iterations": iterations,
             "noise": noise,
             "shift": shift,
+            "subtract_response_floor": subtract_response_floor,
+            "response_rise": response_rise,
             "auto_recalc": auto_recalc,
         },
     )
@@ -364,6 +375,8 @@ def reconvolve(
     window=None,
     background="before_rise",
     rise=None,
+    subtract_response_floor=True,
+    response_rise=None,
     residuals=False,
     keep_results=False,
     auto_recalc=False,
@@ -375,7 +388,14 @@ def reconvolve(
     of the signal before the rise of the response (over the whole curve; ``rise``
     types that limit in X, ``None`` finds it from the response); ``"none"`` fixes
     it at 0; ``"fitted"`` fits it. With no signal point before the rise, the
-    background is 0 and the result carries a warning."""
+    background is 0 and the result carries a warning.
+
+    ``subtract_response_floor=True`` subtracts the constant floor of the response
+    (the mean of its points before its own rise, found by reading back from its peak to where
+    it leaves its floor by 1 % of its height, or at ``response_rise`` typed in the response's X) before it is
+    normalized; ``stat.response_floor`` and ``count.response_floor_points`` report
+    it. With no response point before its rise, nothing is subtracted and the
+    result carries a warning."""
     return _run(
         "reconvolve",
         {
@@ -389,6 +409,8 @@ def reconvolve(
             "window": window,
             "background": background,
             "rise": rise,
+            "subtract_response_floor": subtract_response_floor,
+            "response_rise": response_rise,
             "residuals": residuals,
             "auto_recalc": auto_recalc,
         },

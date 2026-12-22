@@ -622,7 +622,10 @@ fn strip_panel(panel: &mut PanelSpec) {
     panel.legend.anchor = None;
     panel.legend.text.row_column = None;
     for side in SIDES {
-        panel.axis_mut(side).title_anchor = None;
+        let axis = panel.axis_mut(side);
+        axis.title_anchor = None;
+        // Data values, like the range: a theme never carries them (#665).
+        axis.reference_lines.clear();
     }
     if let Some(bar) = &mut panel.color_bar {
         bar.segments.clear();
@@ -1328,6 +1331,7 @@ fn every_field_has_a_family(
         tick_width: _,        // Axes
         tick_mark_color: _,   // Colours (Axes)
         tick_label_size: _,   // Axes (#545: a tick property, like its colour)
+        reference_lines: _,   // never: data values (#665), like the range
     } = axis;
     let SeriesSpec {
         y: _,              // never: data
@@ -1520,6 +1524,51 @@ mod tests {
         let plain = theme_of(&styled());
         target.apply_theme_families(&plain, ThemeFamilies::only(ThemeFamily::Axes));
         assert_eq!(panel(&target, 0).left.tick_label_size, None);
+    }
+
+    /// #665: reference lines are data values, like the range: no family of a
+    /// theme copies them, and a theme carrying some changes nothing in the
+    /// target. Witness: the field copied in `apply_axis`.
+    #[test]
+    fn no_theme_family_touches_the_reference_lines() {
+        let mut source = styled();
+        for side in [AxisSide::Bottom, AxisSide::Left, AxisSide::Right] {
+            source
+                .panels
+                .get_mut(0)
+                .unwrap()
+                .axis_mut(side)
+                .reference_lines = vec![crate::ReferenceLine::new(7.0)];
+        }
+        let theme = theme_of(&source);
+        // Capturing a graph's theme leaves its lines behind.
+        assert!(theme
+            .style
+            .panels
+            .iter()
+            .all(|p| p.bottom.reference_lines.is_empty() && p.left.reference_lines.is_empty()));
+        // A theme that did carry some (an edited record) still changes nothing.
+        let mut theme = theme;
+        for side in [AxisSide::Bottom, AxisSide::Left, AxisSide::Right] {
+            theme
+                .style
+                .panels
+                .get_mut(0)
+                .unwrap()
+                .axis_mut(side)
+                .reference_lines = vec![crate::ReferenceLine::new(7.0)];
+        }
+        let mut target = graph(&[&["#aaaaaa"]]);
+        target.panels.get_mut(0).unwrap().left.reference_lines =
+            vec![crate::ReferenceLine::new(0.0)];
+        target.apply_theme_families(&theme, ThemeFamilies::all());
+        let panel = panel(&target, 0);
+        assert!(panel.bottom.reference_lines.is_empty());
+        assert!(panel.right.reference_lines.is_empty());
+        assert_eq!(
+            panel.left.reference_lines,
+            vec![crate::ReferenceLine::new(0.0)]
+        );
     }
 
     #[test]

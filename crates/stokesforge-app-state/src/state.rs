@@ -4309,7 +4309,8 @@ pub struct AppState {
     /// can be saved or opened any more; one can only close.
     session_lost: bool,
     /// Close without asking "Discard Changes · Cancel · Save": the demo
-    /// forced by `STOKESFORGE_DEMO=1` (development, captures) is disposable.
+    /// forced by `STOKESFORGE_DEMO=1` is disposable, and
+    /// `STOKESFORGE_SAVE_PROMPT=0` turns it on for any project (#682).
     /// Applies to Quit only; New and Open… always ask.
     quit_without_prompt: bool,
     /// Where to write the backup copy when the actor dies; `None`: none
@@ -9900,8 +9901,9 @@ impl AppState {
         self.recovery_dir = dir;
     }
 
-    /// Quit without asking to save (demo forced by `STOKESFORGE_DEMO=1`, see
-    /// [`crate::startup`]): the binary turns it on, nothing else. The backup
+    /// Quit without asking to save (forced demo or `STOKESFORGE_SAVE_PROMPT=0`,
+    /// see [`crate::startup::quit_without_prompt`]): the binary turns it on,
+    /// nothing else. The backup
     /// copy goes away as for a Discard.
     pub fn set_quit_without_prompt(&mut self, on: bool) {
         self.quit_without_prompt = on;

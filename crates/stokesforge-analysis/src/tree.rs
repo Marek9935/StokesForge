@@ -270,6 +270,8 @@ impl Operation {
                     },
                 )
                 .opt("rise_limit", spec.rise_limit)
+                .bool("subtract_response_floor", spec.subtract_response_floor)
+                .opt("response_rise_limit", spec.response_rise_limit)
                 .bool("residuals", *residuals)
                 .done(),
             Operation::Combination {
@@ -281,7 +283,12 @@ impl Operation {
                 .put("range", range_tree(*range))
                 .bool("residuals", *residuals)
                 .done(),
-            Operation::DirectDeconvolution { method, shift } => {
+            Operation::DirectDeconvolution {
+                method,
+                shift,
+                subtract_response_floor,
+                response_rise_limit,
+            } => {
                 let m = match method {
                     DirectMethod::RichardsonLucy { iterations } => W::kind("richardson_lucy")
                         .num("iterations", *iterations as f64)
@@ -291,6 +298,8 @@ impl Operation {
                 W::kind("direct_deconvolution")
                     .put("method", m)
                     .num("shift", *shift)
+                    .bool("subtract_response_floor", *subtract_response_floor)
+                    .opt("response_rise_limit", *response_rise_limit)
                     .done()
             }
             Operation::Smooth { spec } => {
@@ -580,6 +589,9 @@ impl Operation {
                         _ => return Err(bad("background")),
                     },
                     rise_limit: r.opt_num("rise_limit")?,
+                    // Absent keys (a file written before #658): not subtracted.
+                    subtract_response_floor: r.bool("subtract_response_floor", false)?,
+                    response_rise_limit: r.opt_num("response_rise_limit")?,
                 },
                 residuals: r.bool("residuals", false)?,
             },
@@ -596,6 +608,8 @@ impl Operation {
                         _ => return Err(bad("method")),
                     },
                     shift: r.num("shift")?,
+                    subtract_response_floor: r.bool("subtract_response_floor", false)?,
+                    response_rise_limit: r.opt_num("response_rise_limit")?,
                 }
             }
             "combination" => Operation::Combination {
@@ -739,20 +753,28 @@ mod tests {
                     window: Some((1.0, 9.0)),
                     background: ReconvBackground::Fitted,
                     rise_limit: None,
+                    subtract_response_floor: false,
+                    response_rise_limit: None,
                 },
                 residuals: true,
             },
             Operation::DirectDeconvolution {
                 method: DirectMethod::RichardsonLucy { iterations: 30 },
                 shift: 0.1,
+                subtract_response_floor: false,
+                response_rise_limit: None,
             },
             Operation::DirectDeconvolution {
                 method: DirectMethod::Wiener { noise: Some(1e-3) },
                 shift: 0.0,
+                subtract_response_floor: false,
+                response_rise_limit: None,
             },
             Operation::DirectDeconvolution {
                 method: DirectMethod::Wiener { noise: None },
                 shift: 0.0,
+                subtract_response_floor: false,
+                response_rise_limit: None,
             },
         ];
         v.push(Operation::Combination {
@@ -857,6 +879,8 @@ mod tests {
                 window: None,
                 background,
                 rise_limit,
+                subtract_response_floor: false,
+                response_rise_limit: None,
             },
             residuals: false,
         }
@@ -899,6 +923,49 @@ mod tests {
             })
             .collect();
         assert!(Operation::from_tree(&Tree::Map(odd)).is_err());
+    }
+
+    fn floored(subtract: bool, limit: Option<f64>) -> [Operation; 2] {
+        let mut reconv = reconvolution(ReconvBackground::None, None);
+        if let Operation::Reconvolution { spec, .. } = &mut reconv {
+            spec.subtract_response_floor = subtract;
+            spec.response_rise_limit = limit;
+        }
+        let direct = Operation::DirectDeconvolution {
+            method: DirectMethod::Wiener { noise: None },
+            shift: 0.0,
+            subtract_response_floor: subtract,
+            response_rise_limit: limit,
+        };
+        [reconv, direct]
+    }
+
+    #[test]
+    fn the_response_floor_setting_round_trips() {
+        for (subtract, limit) in [(false, None), (true, None), (true, Some(0.75))] {
+            for op in floored(subtract, limit) {
+                let tree = op.to_tree();
+                assert_eq!(Operation::from_tree(&tree).unwrap(), op, "{tree:?}");
+            }
+        }
+    }
+
+    /// #658, invariant 12: a file written before the setting has no key and
+    /// reads unticked, so its calculations recompute unchanged.
+    #[test]
+    fn a_calculation_without_the_response_floor_keys_reads_unticked() {
+        for op in floored(true, Some(0.5)) {
+            let Tree::Map(entries) = op.to_tree() else {
+                panic!("a map");
+            };
+            let old: Vec<_> = entries
+                .into_iter()
+                .filter(|(k, _)| k != "subtract_response_floor" && k != "response_rise_limit")
+                .collect();
+            let read = Operation::from_tree(&Tree::Map(old)).unwrap();
+            let [want_reconv, want_direct] = floored(false, None);
+            assert!(read == want_reconv || read == want_direct, "{read:?}");
+        }
     }
 
     #[test]

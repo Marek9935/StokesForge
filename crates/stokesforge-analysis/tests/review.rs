@@ -80,10 +80,14 @@ fn every_operation() -> Vec<Operation> {
         Operation::DirectDeconvolution {
             method: DirectMethod::RichardsonLucy { iterations: 5 },
             shift: 0.0,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         },
         Operation::DirectDeconvolution {
             method: DirectMethod::Wiener { noise: None },
             shift: 0.0,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         },
     ]
 }
@@ -111,6 +115,8 @@ fn an_empty_or_tiny_series_never_panics() {
                     window: None,
                     background: ReconvBackground::Fitted,
                     rise_limit: None,
+                    subtract_response_floor: false,
+                    response_rise_limit: None,
                 },
                 residuals: false,
             },
@@ -210,7 +216,12 @@ fn settings_beyond_the_cap_are_refused_by_run() {
         DirectMethod::Wiener { noise: Some(0.0) },
         DirectMethod::Wiener { noise: Some(-1.0) },
     ] {
-        let op = Operation::DirectDeconvolution { method, shift: 0.0 };
+        let op = Operation::DirectDeconvolution {
+            method,
+            shift: 0.0,
+            subtract_response_floor: false,
+            response_rise_limit: None,
+        };
         assert!(matches!(
             run(&op, std::slice::from_ref(&series), Some(&aux), &[]),
             Err(AnalysisError::InvalidParameter { .. })

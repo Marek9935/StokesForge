@@ -398,6 +398,8 @@ fn reconvolution_and_direct_deconvolution_end_to_end() {
             window: None,
             background: ReconvBackground::Fitted,
             rise_limit: None,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         },
         residuals: true,
     };
@@ -410,6 +412,8 @@ fn reconvolution_and_direct_deconvolution_end_to_end() {
     let dir = Operation::DirectDeconvolution {
         method: DirectMethod::RichardsonLucy { iterations: 50 },
         shift: 0.0,
+        subtract_response_floor: false,
+        response_rise_limit: None,
     };
     let mut clean_inp = inp;
     clean_inp.y[10] = 0.5 * (clean_inp.y[9] + clean_inp.y[11]);
@@ -453,6 +457,8 @@ fn families_and_automatic_recalculation_by_default() {
             window: None,
             background: ReconvBackground::Fitted,
             rise_limit: None,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         },
         residuals: false,
     };
@@ -528,6 +534,8 @@ fn deconvolution_of_a_non_uniform_signal_raises_the_warning_and_covers_the_last_
     let dir = Operation::DirectDeconvolution {
         method: DirectMethod::Wiener { noise: Some(0.01) },
         shift: 0.0,
+        subtract_response_floor: false,
+        response_rise_limit: None,
     };
     let irregular = SeriesInput {
         x: vec![0.0, 1.0, 2.0, 3.0, 4.4],
@@ -797,6 +805,8 @@ fn two_exponential_outcome(keep_a_gap: bool) -> Outcome {
             window: None,
             background: ReconvBackground::Fitted,
             rise_limit: None,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         },
         residuals: false,
     };
@@ -1027,6 +1037,8 @@ fn a_reconvolution_before_the_rise_reports_the_points_read_and_the_missing_ones(
             window: None,
             background,
             rise_limit,
+            subtract_response_floor: false,
+            response_rise_limit: None,
         },
         residuals: false,
     };
@@ -1059,4 +1071,77 @@ fn a_reconvolution_before_the_rise_reports_the_points_read_and_the_missing_ones(
         .values
         .iter()
         .all(|v| v.key != "count.background_points"));
+}
+
+#[test]
+fn the_response_floor_is_reported_and_a_missing_rise_warns() {
+    let x: Vec<f64> = (0..400).map(|i| i as f64 * 0.05).collect();
+    let clean: Vec<f64> = x
+        .iter()
+        .map(|t| libm::exp(-(t - 2.0).powi(2) / (2.0 * 0.15 * 0.15)))
+        .collect();
+    let y: Vec<f64> = x
+        .iter()
+        .map(|t| {
+            if *t > 2.0 {
+                100.0 * libm::exp(-(t - 2.0) / 1.5)
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    let input = SeriesInput {
+        x: x.clone(),
+        y,
+        sigma: None,
+    };
+    let aux = AuxInput {
+        x: x.clone(),
+        y: clean.iter().map(|v| v + 0.05).collect(),
+    };
+    let reconv = |subtract| Operation::Reconvolution {
+        spec: ReconvSpec {
+            components: 1,
+            params: vec![ParamSetting::default(); 4],
+            shift_initial: 0.0,
+            fit_shift: false,
+            window: None,
+            background: ReconvBackground::None,
+            rise_limit: None,
+            subtract_response_floor: subtract,
+            response_rise_limit: None,
+        },
+        residuals: false,
+    };
+    let direct = |subtract| Operation::DirectDeconvolution {
+        method: DirectMethod::Wiener { noise: Some(1e-3) },
+        shift: 0.0,
+        subtract_response_floor: subtract,
+        response_rise_limit: None,
+    };
+    let inputs = std::slice::from_ref(&input);
+    for op in [reconv(true), direct(true)] {
+        let o = &run(&op, inputs, Some(&aux), &[]).unwrap()[0];
+        assert!((val(o, "stat.response_floor").value - 0.05).abs() < 1e-3);
+        assert!(val(o, "count.response_floor_points").value > 20.0);
+        assert!(!o.warnings.contains(&Warning::NoResponsePointBeforeRise));
+    }
+    for op in [reconv(false), direct(false)] {
+        let o = &run(&op, inputs, Some(&aux), &[]).unwrap()[0];
+        assert!(o.values.iter().all(|v| !v.key.contains("response_floor")));
+    }
+    // A response that starts at its peak: nothing before the rise.
+    let at_peak = AuxInput {
+        x: x.clone(),
+        y: x.iter().map(|t| libm::exp(-t / 0.3)).collect(),
+    };
+    for op in [reconv(true), direct(true)] {
+        let o = &run(&op, inputs, Some(&at_peak), &[]).unwrap()[0];
+        assert!(o.warnings.contains(&Warning::NoResponsePointBeforeRise));
+        assert_eq!(val(o, "count.response_floor_points").value, 0.0);
+    }
+    for op in [reconv(false), direct(false)] {
+        let o = &run(&op, inputs, Some(&at_peak), &[]).unwrap()[0];
+        assert!(!o.warnings.contains(&Warning::NoResponsePointBeforeRise));
+    }
 }

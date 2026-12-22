@@ -1119,6 +1119,14 @@ plot-axes-show-minor-ticks = Afficher les sous-graduations
 plot-axes-minor-tick-count = Sous-graduations
     .auto = Auto
     .hint = Nombre de petits tirets entre deux graduations principales. Vide = Auto.
+plot-axes-reference-section = Lignes de référence
+plot-axes-reference-line = Ligne { $number }
+plot-axes-reference-add =
+    Ajouter une ligne
+    .hint = Trace une ligne à travers le graphique à une valeur de cet axe, à 0 au départ
+plot-axes-reference-remove =
+    Retirer
+    .hint = Retire cette ligne de la liste
 plot-axes-ticks-section = Graduations
 
 plot-axes-tick-length = Grands tirets (px)
@@ -2102,7 +2110,11 @@ analysis-reconv-bg-none = Aucun
 analysis-reconv-bg-before-rise = Avant la montée
 analysis-reconv-bg-fitted = Ajusté
 analysis-reconv-rise-limit = Montée à
-    .hint = Là où le signal commence à monter. Laissez vide pour la trouver à partir de la réponse : le point où elle atteint 1 % de sa hauteur, déplacé du décalage. Le fond est la moyenne du signal avant ce point.
+    .hint = Là où le signal commence à monter. Laissez vide pour la trouver à partir de la réponse : en remontant depuis son pic, le point où elle quitte son plancher de 1 % de sa hauteur, déplacé du décalage. Le fond est la moyenne du signal avant ce point.
+analysis-reconv-subtract-floor = Soustraire le plancher de la réponse
+    .hint = Retire le niveau constant sous la réponse instrumentale (coups d'obscurité, lumière parasite) avant de la normaliser : la moyenne de ses points avant sa propre montée. Les valeurs qui passent sous 0 sont gardées, sauf en Richardson-Lucy. Sans cela, ce niveau est lu comme une décroissance lente.
+analysis-reconv-response-rise-limit = Montée de la réponse à
+    .hint = Là où la réponse commence à monter, dans son propre X. Laissez vide pour la trouver : en remontant depuis son pic, le point où elle quitte son plancher de 1 % de sa hauteur. Le plancher est la moyenne de la réponse avant ce point.
 analysis-reconv-bkg-locked = Le choix du fond fixe cette valeur. Choisissez Ajusté pour la modifier.
 analysis-direct-hint = Retrouve le signal avant la réponse instrumentale, sans modèle
 analysis-direct-richardson-lucy = Richardson-Lucy
@@ -2132,6 +2144,7 @@ analysis-warning-bridged-reference-gap = { $count } point(s) ont été interpol�
 analysis-warning-division-by-zero = { $count } division(s) par zéro ont été laissées vides
 analysis-warning-signal-rescaled = Valeurs de Y très grandes : calcul fait à une autre échelle, résultat exact
 analysis-warning-reduced-chi2-too-large = χ² réduit trop grand pour être enregistré : case laissée vide
+analysis-warning-no-response-point-before-rise = Aucun point de la réponse avant sa montée : aucun plancher n'a été soustrait
 analysis-warning-no-point-before-rise = Aucun point du signal avant la montée de la réponse : le fond vaut 0
 analysis-warning-shifted-x = Le polynôme contraint a été ajusté sur des X loin de 0 : la précision peut être faible. Soustrayez d'abord la moyenne de X
 stale-series-hint = Pas à jour : son calcul doit être refait
@@ -2379,6 +2392,7 @@ disabled-visibility-empty = Rien à afficher ou masquer
 disabled-axis-blocked = Un calque au-dessus dessine déjà cet axe
 disabled-axis-on-overlay = Indisponible sur un calque superposé
 disabled-axis-own-scale-off = Cochez Échelle propre pour donner à ce calque sa propre échelle
+disabled-reference-line-off-scale = Cette valeur n'est pas sur l'échelle de l'axe
 disabled-symbol-every-no-shape = Choisissez d'abord une forme : sans forme, aucun symbole n'est dessiné
 disabled-axis-side-base-x = L'axe X du calque { $layer } est tracé ici. L'axe X de ce calque est dans l'onglet { $tab }
 disabled-axis-side-base-y = L'axe Y du calque { $layer } est tracé ici. L'axe Y de ce calque est dans l'onglet { $tab }
@@ -2771,6 +2785,8 @@ low-r2-count-smooth =
     }
 analysis-value-window = Largeur utilisée (points)
 analysis-value-background-points = Points lus pour le fond
+analysis-value-response-floor = Plancher de la réponse soustrait
+analysis-value-response-floor-points = Points de la réponse lus pour le plancher
 analysis-smooth-adjacent = Moyenne adjacente…
     .hint = Remplace chaque point par la moyenne de ses voisins
 analysis-smooth-savitzky-golay = Savitzky-Golay…
