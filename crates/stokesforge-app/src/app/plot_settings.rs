@@ -2041,6 +2041,7 @@ fn derived_unit_rows(
         tr!("disabled-top-unit-scale")
     };
     let options = top_unit_options();
+    let had_unit = axis.derived.is_some();
     let mut commit = form.row(tr!("plot-axes-top-unit"), |ui| {
         let shown = ui.add_enabled_ui(enabled, |ui| {
             choice(ui, "plot_axis_top_unit", &mut axis.derived, &options)
@@ -2048,6 +2049,12 @@ fn derived_unit_rows(
         shown.response.on_disabled_hover_text(&reason);
         shown.inner
     });
+    // A unit chosen on a top that shows no numbers (a closed frame) brings its
+    // numbers and marks with it (#657, as `give_top_axis_its_numbers`).
+    if commit && !had_unit && axis.derived.is_some() {
+        axis.tick_labels = true;
+        axis.ticks = true;
+    }
     // The title is only drawn with a unit: greyed, with its reason, until one
     // is chosen.
     if enabled && axis.derived.is_none() {

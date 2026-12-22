@@ -346,6 +346,20 @@ impl PanelSpec {
         }
     }
 
+    /// A top axis that shows a unit derived from the bottom one carries its
+    /// own numbers (#657, form 657-2 card R5b): a closed frame that would
+    /// strip them gives its numbers and tick marks back, as for a right axis
+    /// that carries a curve ([`Self::give_right_axis_its_numbers`]). The line
+    /// still closes the frame. A top axis without a unit is left as it is.
+    pub fn give_top_axis_its_numbers(&mut self) {
+        if self.derived_top().is_some() {
+            self.top.tick_labels = true;
+            self.top.ticks = true;
+            self.top.minor_ticks = self.bottom.minor_ticks;
+            self.top.minor_tick_count = self.bottom.minor_tick_count;
+        }
+    }
+
     /// The top axis is a mirror of the bottom one (#176).
     pub fn mirrors_top(&self) -> bool {
         self.overlay.is_none() && self.top.mirror
@@ -401,6 +415,9 @@ impl PanelSpec {
         set(&mut self.top, &bottom);
         if with_right {
             set(&mut self.right, &left);
+        }
+        if closed {
+            self.give_top_axis_its_numbers();
         }
     }
 

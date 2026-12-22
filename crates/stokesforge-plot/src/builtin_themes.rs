@@ -311,8 +311,10 @@ mod tests {
     }
 
     /// #657: a closed built-in theme has no derived unit and leaves the one of
-    /// the graph it is applied to (what a closed frame does to a derived top is
-    /// still undecided). Witness: `apply_axis` copying the field unconditionally.
+    /// the graph it is applied to, with its numbers, major and minor ticks (the
+    /// frame stays closed), while a top without a unit keeps the plain closed
+    /// look. Witness: `apply_axis` copying the field unconditionally, or no
+    /// `give_top_axis_its_numbers` call in `apply_theme_families`.
     #[test]
     fn applying_a_closed_theme_keeps_the_derived_top_unit() {
         use crate::{AxisDerivation, ThemeFamilies};
@@ -324,6 +326,18 @@ mod tests {
             assert_eq!(
                 graph.panels[0].top.derived,
                 Some(AxisDerivation::NmToWavenumber),
+                "{index}"
+            );
+            let top = &graph.panels[0].top;
+            assert!(graph.panels[0].frame_closed(), "{index}");
+            assert!(top.tick_labels && top.ticks, "{index}: numbers and marks");
+            assert_eq!(top.minor_ticks, graph.panels[0].bottom.minor_ticks);
+            // Without a unit the closed look is the plain one.
+            let mut plain = theme.style.clone();
+            plain.apply_theme_families(&theme, ThemeFamilies::all());
+            let top = &plain.panels[0].top;
+            assert!(
+                !top.tick_labels && !top.ticks && !top.minor_ticks,
                 "{index}"
             );
         }

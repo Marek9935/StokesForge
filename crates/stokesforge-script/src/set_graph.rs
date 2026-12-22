@@ -405,6 +405,7 @@ impl Changes {
                 panel.top.mirror = true;
             }
             panel.top.derived = unit;
+            panel.give_top_axis_its_numbers();
         }
         if let Some(title) = &self.top_title {
             panel.top.label.clone_from(title);

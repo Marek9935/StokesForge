@@ -742,8 +742,8 @@ fn apply_axis(target: &mut AxisSpec, theme: &AxisSpec, families: ThemeFamilies, 
         // The unit derived from the bottom axis (#657, form 657-1 card R6) is
         // part of the axes: carried with them when the theme has one, kept on
         // the graph otherwise (a theme without a unit, such as a closed one,
-        // leaves it: what a closed frame does to a derived top is still open,
-        // form 657-2 card R5b).
+        // leaves it; a closed frame keeps the numbers of a derived top, form
+        // 657-2 card R5b: `PanelSpec::give_top_axis_its_numbers`).
         if theme.derived.is_some() {
             target.derived = theme.derived;
         }
@@ -848,6 +848,8 @@ fn apply_panel(
     if families.contains(ThemeFamily::Axes) {
         // A closed theme's mirror must not strip a real right axis (#649).
         target.give_right_axis_its_numbers();
+        // ... nor the numbers of a top axis in a derived unit (#657).
+        target.give_top_axis_its_numbers();
     }
     // The legend text colour is a colour of the Legend family; under the
     // Colours part it travels with the colours even when the legend look is

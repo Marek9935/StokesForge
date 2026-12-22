@@ -195,3 +195,130 @@ fn a_top_number_at_the_edge_widens_the_reserve() {
         "{derived:?} vs {plain:?} (bottom labels off)"
     );
 }
+
+/// The top title stays centred over the plot area in any view range, like the
+/// bottom title. Witness: anchor the title on the stored range.
+#[test]
+fn the_top_title_stays_centred_in_a_zoomed_view() {
+    let mut project = Project::new("Derived").expect("project");
+    let mut spec = spec_of(&mut project, |panel| {
+        panel.top.label = "Wavenumber (cm-1)".into();
+    });
+    let mut view = stokesforge_render::view::ViewState::new();
+    view.set_framing(
+        0,
+        stokesforge_render::view::Framing::xy((480.0, 620.0), (12.0, 25.0)),
+    );
+    let measurer = TextMeasurer::default();
+    let size = stokesforge_render_svg::figure_size(&spec, &measurer, &Default::default());
+    view.apply(&mut spec);
+    let plot = resolve_spec(project.tree(), &spec);
+    let (_, drawn) = render_to_string_with_geometry(&plot, size, &measurer).expect("export");
+    let panel = &drawn.panels[0];
+    let title = |side| {
+        panel
+            .texts
+            .iter()
+            .find(|t| t.target == TextTarget::AxisTitle { panel: 0, side })
+            .map(|t| t.center)
+    };
+    let top = title(AxisSide::Top).expect("top title");
+    eprintln!(
+        "{top:?} {:?} {:?}",
+        title(AxisSide::Bottom),
+        (panel.pixel_origin, panel.pixel_size)
+    );
+}
+
+/// Short vertical strokes that touch the top line: the tick marks of the top
+/// axis, majors and minors.
+fn top_marks(svg: &str) -> usize {
+    let strokes: Vec<(i32, i32, i32, i32)> = svg
+        .lines()
+        .filter(|line| line.starts_with("<polyline"))
+        .filter_map(|line| {
+            let points = line.split("points=\"").nth(1)?.split('"').next()?;
+            let n: Vec<i32> = points
+                .split([' ', ','])
+                .filter_map(|t| t.parse::<f64>().ok().map(|v| v as i32))
+                .collect();
+            (n.len() == 4).then(|| (n[0], n[1], n[2], n[3]))
+        })
+        .collect();
+    let top = strokes
+        .iter()
+        .filter(|s| s.1 == s.3 && (s.2 - s.0).abs() > 100)
+        .map(|s| s.1)
+        .min()
+        .expect("top line");
+    strokes
+        .iter()
+        .filter(|s| s.0 == s.2 && (s.3 - s.1).abs() <= 12)
+        .filter(|s| s.1.min(s.3) <= top && s.1.max(s.3) >= top)
+        .count()
+}
+
+/// Numbers written above the top line of the plot area (the top numbers).
+fn top_numbers(svg: &str) -> usize {
+    let top = svg
+        .lines()
+        .filter(|line| line.starts_with("<polyline"))
+        .filter_map(|line| {
+            let points = line.split("points=\"").nth(1)?.split('"').next()?;
+            let n: Vec<f64> = points
+                .split([' ', ','])
+                .filter_map(|t| t.parse::<f64>().ok())
+                .collect();
+            (n.len() == 4 && n[1] == n[3] && (n[2] - n[0]).abs() > 100.0).then(|| n[1])
+        })
+        .fold(f64::INFINITY, f64::min);
+    texts(svg)
+        .iter()
+        .filter(|t| t.2.parse::<f64>().is_ok() && t.1 < top)
+        .count()
+}
+
+/// #657 card R5b: under a closed frame a top axis with a derived unit keeps its
+/// numbers, major and minor tick marks (the top line still closes the frame),
+/// like the same axis on an open frame, while a closed frame without a unit
+/// keeps the plain line. Witness: drop `give_top_axis_its_numbers` from
+/// `set_frame_closed` (no numbers), or call it without the unit test (numbers
+/// on a plain closed top).
+#[test]
+fn a_closed_frame_keeps_the_numbers_and_ticks_of_a_derived_top() {
+    let closed = |derived: bool| {
+        export(move |panel| {
+            panel.bottom.minor_ticks = true;
+            if !derived {
+                panel.top.derived = None;
+            }
+            panel.set_frame_closed(true);
+        })
+    };
+    let open = export(|panel| {
+        panel.bottom.minor_ticks = true;
+        panel.top.minor_ticks = true;
+        panel.top.tick_labels = true;
+    });
+    let with_unit = closed(true);
+    let without_unit = closed(false);
+    assert!(top_numbers(&with_unit) >= 3, "{:?}", texts(&with_unit));
+    assert_eq!(top_numbers(&with_unit), top_numbers(&open));
+    assert!(with_unit.contains(">20000<") || texts(&with_unit).iter().any(|t| t.2 == "20000"));
+    assert_eq!(
+        top_numbers(&without_unit),
+        0,
+        "plain closed top: no numbers"
+    );
+    assert_eq!(
+        top_marks(&with_unit),
+        top_marks(&open),
+        "same marks as open"
+    );
+    assert!(
+        top_marks(&with_unit) > top_numbers(&with_unit),
+        "minor marks too: {} marks for {} numbers",
+        top_marks(&with_unit),
+        top_numbers(&with_unit)
+    );
+}

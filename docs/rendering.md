@@ -898,6 +898,13 @@ title is `top.label` (empty by default), written by the pipeline at the outer
 edge of the top band and listed as a `TextTarget::AxisTitle` of the top side
 (pickable, draggable). An overlay with its own top hides the derivation
 (`cell_sides::switch_off_mirrors_under_overlays` clears it, Undo restores it).
+Under a closed frame the derived top keeps its numbers, major and minor ticks:
+`PanelSpec::give_top_axis_its_numbers`, the twin of `give_right_axis_its_numbers`,
+is called by `set_frame_closed`, by a theme's Axes part, by the Unit list and by
+`pyst.set_graph(x_top_unit=)`; a closed top without a unit stays the plain line.
+Over a short range the round candidates (1, 2, 5, 3...) may leave fewer than four
+majors (1.55 to 3.10 eV holds only 2 and 3): the ticks then take the nice values
+of the unit (`DERIVED_MIN_MAJORS`).
 Tests: `scale.rs`, `render-svg/tests/derived_top.rs`, `agreement.rs`.
 The Light and Dark themes (#649) are a closed frame whose mirrors have no
 tick marks either (`ticks` and `minor_ticks` false): plain lines. A series
