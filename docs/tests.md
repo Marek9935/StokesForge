@@ -132,6 +132,7 @@ ones to understand before changing them.
 | `stokesforge-app-state/tests/shell.rs` (figure copy) and `stokesforge-app/src/app/figure_copy.rs` (tests), #149/#263 | the state prepares neutral bytes (`FigureBytes`) in the order of the preferences (SVG, PNG, PDF by default; order and unchecked boxes followed), without touching the model; the window translates each `ExportFormat` into its MIME type (`mime_of`, witness: two swapped types fail the test) and each `ClipboardError` into a sentence that repeats the detail (`clipboard_error_message`); the system's refusal replaces the "copied" message |
 | `stokesforge-app-state/src/i18n.rs` (tests) | every key of `fr` exists in `en` with the same arguments; the pseudo-language surrounds and lengthens every message; blocking completeness (every key of `en` exists in `fr`); French plurals and typography; an `fr` preference opens the interface in French; language choice without panic; `tests/language_switch.rs`: the language changes without restarting |
 | `stokesforge-commands/tests/memory_pinning.rs` | the history does not pin big buffers indefinitely |
+| `stokesforge-arch-guard/tests/test_binaries.rs` (#683) | integration test layout: every `tests/*.rs` of a crate with `autotests = false` is run by exactly one binary, and no file merged into `it` mutates the environment, the working directory, the allocator or the language (§ Integration test layout) |
 
 ### The witness, without which an equality test proves nothing
 
@@ -632,14 +633,27 @@ weekly workflow runs all of it at scale 8 with a new seed each week. `B23_CASES`
 is gone: the scale replaces it. The parsing is tested in `b14_sweep.rs`; the
 helpers are in `stokesforge-robustness/tests/common/mod.rs`.
 
+## Integration test layout (#683)
+
+Each integration test file used to be its own test binary: about 280 files, each linked on its own at several hundred MB. Every crate with files in `tests/` now has `autotests = false` in its `Cargo.toml` and **one** test binary, `it` (`tests/it.rs`), whose `mod <file>;` lines are the former test files. A few files keep their own process as a `[[test]]` target (name = file stem), with the reason as a comment in `Cargo.toml`:
+
+- it sets or removes an environment variable, changes the working directory, or defines a `#[global_allocator]` (a counting allocator): in `it` every test is a thread of one process under plain `cargo test` (the CI Linux run), so the change would leak into the other tests. (Under nextest each test is its own process, which hides the problem; do not rely on it.);
+- it switches the process-wide language (`i18n::set_language`): the five such files of `stokesforge-app-state` form the second binary `language` (`tests/language.rs`); `test_language(Language::English)` only pins English under a lock and is fine in `it`;
+- a script or a test run selects it by name (`scripts/test-all.sh`: `guards`, `frozen_api`, `manual_labels`; `scripts/extension-bench.sh`: `extension_bench`, `extension_roundtrip`) or it re-executes itself (`python_lifetime`).
+
+Files do not move: `crates/<crate>/tests/<file>.rs` stays the path. To add a test file, create it and add its `mod` line to `tests/it.rs` (a support module such as `common` is declared once in `it.rs`, and the merged files say `use crate::common;`); a file that needs its own process gets a `[[test]]` entry instead. To run one file: `cargo test -p <crate> --test it <file>::` (the filter is a substring of the test path, which starts with the file stem). Inner attributes such as `#![cfg(unix)]` stay at the top of the file and apply to its module; a support module used only by such files carries the same `#[cfg]` in `it.rs`.
+
+The guard `stokesforge-arch-guard/tests/test_binaries.rs` (rules in `stokesforge_arch_guard::test_binary_errors`) refuses, for every crate with `autotests = false`: a `tests/*.rs` that no binary runs (forgotten `mod` line), one that is both a `[[test]]` and a `mod`, one that is the `mod` of two roots, a `[[test]]` whose name is not its file stem, and `set_var(`, `remove_var(`, `set_current_dir(`, `#[global_allocator]` or `set_language(` outside a `//` comment in a file reached from `it`.
+
 ## Running
 
 ```sh
 scripts/test-all.sh                           # everything, except #[ignore]: nextest + doc tests if cargo-nextest is installed, else cargo test --workspace (no argument)
 cargo test --workspace                        # everything, except #[ignore]
-cargo test -p <crate> --test <file>          # one test file
+cargo test -p <crate> --test it <file>::     # one integration test file of a crate (its module in the `it` binary, see § Integration test layout)
+cargo test -p <crate> --test <name>          # a standalone binary (its own process), e.g. `--test shell` of stokesforge-app-state
 cargo test -p stokesforge-robustness -- --ignored  # reproductions and costly benches
-SF_PROPTEST_SEED=7 SF_PROPTEST_SCALE=8 cargo test -p stokesforge-robustness --test b24_analysis_sweep  # randomised sweeps, see below
+SF_PROPTEST_SEED=7 SF_PROPTEST_SCALE=8 cargo test -p stokesforge-robustness --test it b24_analysis_sweep::  # randomised sweeps, see below
 # (Typst is compiled and tested by `cargo test --workspace`; there is no optional feature)
 scripts/python-test.sh                        # the Python tests (scripts, robustness, application, CLI) on the test interpreter
 scripts/python-test.sh -- --ignored           # + the reproductions of the Python boundary

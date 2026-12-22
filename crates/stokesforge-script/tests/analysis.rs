@@ -4,8 +4,7 @@
 //! Runs on the out-of-process engine (#639, lot L3b): the real runner and a real
 //! session actor; skipped without an interpreter (see `common`).
 
-mod common;
-
+use crate::common;
 use std::sync::Arc;
 
 use stokesforge_analysis::ops::OperationKind;

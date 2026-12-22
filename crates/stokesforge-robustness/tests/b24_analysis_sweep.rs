@@ -19,8 +19,7 @@
 //! The draw is deterministic like `b14`; `SF_PROPTEST_SEED` and
 //! `SF_PROPTEST_SCALE` replace the seed and multiply the cases.
 
-mod common;
-
+use crate::common;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use proptest::prelude::*;

@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-mod common;
+use crate::common;
 use common::{fixture_project, non_trivial_spec};
 
 use stokesforge_core::{Column, ColumnMeta, ColumnType, MixedCell, NodeKind, Project, ValueBlock};

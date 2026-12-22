@@ -1,6 +1,5 @@
 //! Script Settings from `pyst` (#548, lot L4): `settings` and `set_settings`.
-mod common;
-
+use crate::common;
 use std::sync::Arc;
 
 use stokesforge_core::{NodeKind, Project};

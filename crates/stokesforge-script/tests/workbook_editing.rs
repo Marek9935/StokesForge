@@ -2,8 +2,7 @@
 //! `delete_rows`, `set_column_type`, `move`, `duplicate`, `set_note`. Each
 //! call goes through an undoable command; `pyst.undo()` restores the earlier
 //! state.
-mod common;
-
+use crate::common;
 use std::sync::Arc;
 
 use stokesforge_core::{Column, MixedCell, Project};

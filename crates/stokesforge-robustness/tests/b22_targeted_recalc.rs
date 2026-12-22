@@ -53,8 +53,7 @@
 //! hash table with a random seed): worksheets are taken in the order of the
 //! walk from the root.
 
-mod common;
-
+use crate::common;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 

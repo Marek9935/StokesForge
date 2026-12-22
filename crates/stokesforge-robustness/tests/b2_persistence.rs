@@ -8,8 +8,7 @@ use stokesforge_core::{
 use stokesforge_persistence::{load, save};
 use tempfile::TempDir;
 
-mod common;
-
+use crate::common;
 const MAGIC: &[u8; 4] = b"STKF";
 
 fn write_file(dir: &TempDir, name: &str, body: &[u8], version: u32) -> PathBuf {

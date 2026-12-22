@@ -1,6 +1,5 @@
 //! Native graphs built by Python: same identities, spec and export.
-mod common;
-
+use crate::common;
 use std::path::Path;
 use stokesforge_core::{Column, NodeId, NodeKind, Project};
 use stokesforge_plot::{

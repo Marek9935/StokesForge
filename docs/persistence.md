@@ -211,7 +211,7 @@ non-default values everywhere. Two guards: the file reads back as exactly the
 project (tree, view tables, clean report); saving this project gives back
 exactly the bytes of the file (drift of the written format requires a
 decision). Explicit regeneration: `STOKESFORGE_REGENERATE_WITNESSES=1 cargo
-test -p stokesforge-persistence --test witness_files regenerate -- --ignored`.
+test -p stokesforge-persistence --test it witness_files::regenerate -- --ignored`.
 
 **Stable order**: the view tables are `BTreeMap`s in the body
 (`window_geometries`, `column_widths`); two saves of the same project

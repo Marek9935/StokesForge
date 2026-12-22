@@ -57,7 +57,7 @@ measurements and agreement of the screen/SVG vertices. To look at the same
 figures:
 
 ```sh
-STOKESFORGE_JASCO_CAPTURE=/tmp/jasco150 cargo test -p stokesforge-render-egui --test jasco_zoom_out
+STOKESFORGE_JASCO_CAPTURE=/tmp/jasco150 cargo test -p stokesforge-render-egui --test it jasco_zoom_out::
 ```
 
 The titles of `sample::minimal()` and `sample::realistic()` are kept
@@ -518,7 +518,7 @@ replayed by this command. The existing screen/SVG agreement tests cover
 production decimation. The bench is `#[ignore]`, outside ordinary CI.
 
 ```sh
-cargo test -p stokesforge-render-egui --release --test curve_bench curve_bench_large_volumes -- --ignored --nocapture --test-threads=1
+cargo test -p stokesforge-render-egui --release --test it curve_bench::curve_bench_large_volumes -- --ignored --nocapture --test-threads=1
 ```
 
 `STOKESFORGE_BENCH_POINTS=100000,1000000` limits the volumes;

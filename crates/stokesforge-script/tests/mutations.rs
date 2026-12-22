@@ -1,7 +1,6 @@
 //! Contract of Python writes (#67): existing commands, one group per run, and
 //! rollback after an error or an interruption.
-mod common;
-
+use crate::common;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 

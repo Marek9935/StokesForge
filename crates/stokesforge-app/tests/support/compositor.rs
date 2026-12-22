@@ -1,7 +1,7 @@
 //! The headless compositor of the manual Wayland tests (#457, #475): `mutter
 //! --headless` under `dbus-run-session`, on its own socket, killed by process
 //! group on drop (also when an assertion fails). Shared by
-//! `wayland_covered_root.rs` and `server_bench.rs` through `#[path]`.
+//! `wayland_covered_root.rs` and `server_bench.rs` (both modules of `it.rs`, which declares this file once).
 
 #![allow(dead_code)]
 

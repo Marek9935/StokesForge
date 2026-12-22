@@ -67,9 +67,9 @@ jobs:
           set +e
           {
             cargo test --release -p stokesforge-core --lib -- deep depth &&
-            cargo test --release -p stokesforge-core --test formula_evaluation -- deeply_nested &&
-            cargo test --release -p stokesforge-session --test recalc_targeted -- too_deep &&
-            cargo test --release -p stokesforge-persistence --test formula_roundtrip -- deeper_than_the_cap
+            cargo test --release -p stokesforge-core --test it -- formula_evaluation::deeply_nested &&
+            cargo test --release -p stokesforge-session --test it -- recalc_targeted::too_deep &&
+            cargo test --release -p stokesforge-persistence --test it -- formula_roundtrip::deeper_than_the_cap
           } > depth.log 2>&1
           code=$?
           if [ "$code" -ne 0 ]; then
@@ -119,8 +119,8 @@ jobs:
           set +e
           echo "SF_PROPTEST_SEED=$SF_PROPTEST_SEED SF_PROPTEST_SCALE=$SF_PROPTEST_SCALE"
           {
-            cargo test -p stokesforge-robustness --test b14_sweep --test b22_targeted_recalc --test b23_formula_structure_oracle --test b2_persistence --test b24_analysis_sweep &&
-            cargo test -p stokesforge-commands --test undo_random
+            cargo test -p stokesforge-robustness --test it -- b14_sweep:: b22_targeted_recalc:: b23_formula_structure_oracle:: b2_persistence:: b24_analysis_sweep:: &&
+            cargo test -p stokesforge-commands --test it -- undo_random::
           } > sweeps.log 2>&1
           code=$?
           if [ "$code" -ne 0 ]; then
@@ -134,7 +134,7 @@ jobs:
           set +e
           {
             cargo test --release -p stokesforge-commands --test memory_pinning -- --ignored &&
-            cargo test --release -p stokesforge-app-state --test perf_write_under_snapshot -- --ignored
+            cargo test --release -p stokesforge-app-state --test it -- perf_write_under_snapshot:: --ignored
           } > ignored.log 2>&1
           code=$?
           if [ "$code" -ne 0 ]; then
