@@ -171,7 +171,7 @@ two rules above:
 | guard: no free size without justification (`no_free_size_without_justification`, witness `the_sizes_guard_sees_a_bare_free_size`) | `InteractiveSize::Free` refused without the marker `// FREE-SIZE(#300): <justification>` (S-F11) | **in place** (#300) |
 | guard: the window catalog and the code agree (`the_window_catalog_and_the_code_agree`, witness `the_catalog_guard_sees_a_deviation`) | every `stokesforge_…` identifier passed to a `modal_*` is in [`windows.md`](windows.md), and every catalog row has its call; does not read sizes (S-F11) | **in place** (#300) |
 | confirmations and serious failure (`modal_confirm`, `modal_save_changes`, `modal_alert`; `app/confirmations.rs`) | Cancel by default, trio Discard Changes · Cancel · Save, S-M8 | **in place** (#229) |
-| key registry of `keys.rs`, `HELP`, Help › Keyboard Shortcuts | S-K1, S-K5 | **in place** (#231) |
+| key registry `keys.rs`, `HELP` table (in `app/shortcuts.rs`), Help › Keyboard Shortcuts | S-K1, S-K5 | **in place** (#231) |
 | guard: no `consume_key` outside `keys.rs` (`no_consume_key_outside_the_registry`) | | **in place** (#231) |
 | cursors (`cursors.rs`) and guard `no_cursor_outside_the_cursors_module` | S-X2 | **in place** (#231) |
 | guard: no tool selector outside the Tools bar (`no_tool_picker_outside_the_tools_bar`, witness `the_tools_guard_sees_a_bare_tool_picker`) | exclusive choice whose arguments name a tool, refused outside `toolbar.rs` without the marker `// TOOL-IN-WINDOW(#299): <justification>` (S-K7) | **in place** (#299) |
@@ -843,7 +843,7 @@ History: #227, #237 (width "a few digits"), #241 (Results panel).
   collapses on the triangle, the double-click (exactly one toggle), Enter and
   → / ←; the double-click is the gesture to open a window, with Enter and the
   menu's Open. These rules hold for every tree, not only the Project Manager.
-- **Help › Keyboard Shortcuts**, generated from `shortcuts.rs` (S-K5).
+- **Help › Keyboard Shortcuts**, generated from `HELP` in `app/shortcuts.rs` (S-K5).
 - **Ctrl+wheel = zoom**, everywhere (S-X1 → S-R1, S-R7).
 - **Cursors** (S-X2): open then closed hand for dragging, resize
   arrow on a handle, finger on a clickable element that is

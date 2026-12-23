@@ -3126,6 +3126,27 @@ const ROOT_NOT_KIT: [&str; 6] = [
     "toolbar.rs",
 ];
 
+/// `position` is a segment of a `crate::{…}` or `super::{…}` group: the nearest
+/// unclosed `{` before it follows `crate::` or `super::`, so `app` there is a
+/// path (`use crate::{theme, app as s};`), not a local name.
+fn in_crate_group(mask: &[char], position: usize) -> bool {
+    let mut depth = 0usize;
+    for j in (0..position).rev() {
+        match mask[j] {
+            '}' => depth += 1,
+            '{' if depth > 0 => depth -= 1,
+            '{' => {
+                let before: String = mask[..j].iter().collect();
+                let before = before.trim_end();
+                return before.ends_with("crate::") || before.ends_with("super::");
+            }
+            ';' => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
 /// `(missing, unclassified, offenders)`: the listed files that match no source
 /// (moved or renamed: the list is stale), the root files that are in none of
 /// the two lists or in both, and `path:line` of each production use of the
@@ -3163,7 +3184,10 @@ fn kit_reaches_into_shell(sources: &[SourceFile]) -> (Vec<String>, Vec<String>, 
                 continue;
             }
             let after_crate = i >= 7 && starts_with_at(&source.mask, i - 7, "crate::");
-            if after_crate || starts_with_at(&source.mask, i + 3, "::") {
+            if after_crate
+                || starts_with_at(&source.mask, i + 3, "::")
+                || in_crate_group(&source.mask, i)
+            {
                 offenders.push(format!(
                     "src/{}:{}",
                     file.path,
@@ -3218,6 +3242,8 @@ fn the_kit_guard_sees_a_kit_file_reaching_into_the_shell() {
         "use crate::{app::x, theme};",
         "use crate::app as s;",
         "use crate::app;",
+        "use crate::{theme, app as s};",
+        "use super::{icons, app::x};",
     ] {
         let mut all = kit_sources();
         all.retain(|f| f.path != "state_toggle.rs");
@@ -3234,6 +3260,8 @@ fn the_kit_guard_sees_a_kit_file_reaching_into_the_shell() {
         "fn f() { let s = \"crate::app::x\"; }",
         "fn f() {}\n#[cfg(test)]\nmod tests { use crate::app::test_support::context; }",
         "use crate::keys::KEY_ESCAPE;",
+        "fn f() { let s = S { x, app }; }",
+        "use crate::{theme, app_logo::x};",
     ] {
         let mut all = kit_sources();
         all.retain(|f| f.path != "state_toggle.rs");

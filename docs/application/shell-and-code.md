@@ -1,6 +1,6 @@
 # Application: the shell and the code split
 
-Continuation of the contents page [`README.md`](README.md). Contents: the bench principle, the two crates (`stokesforge-app-state` / `stokesforge-app`) and the **widget kit** at the crate root (#668) and the module → role table of `src/app/`.
+Continuation of the contents page [`README.md`](README.md). Contents: the bench principle, the two crates (`stokesforge-app-state` / `stokesforge-app`), the **widget kit** at the crate root (#668) and the module → role table of `src/app/`.
 
 ## `stokesforge-app` — the UI shell
 

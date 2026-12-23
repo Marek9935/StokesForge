@@ -51,7 +51,7 @@ pub(crate) fn frame_of(
 /// [`frame_of`] as seen by the viewport `viewport` (a detached window), the frame
 /// at the absolute `time` in seconds (`None`: egui's default, 1/60 s after the
 /// previous frame of that viewport); a drag that scrolls with time needs real steps.
-pub(crate) fn frame_in_after(
+pub(super) fn frame_in_after(
     context: &egui::Context,
     viewport: egui::ViewportId,
     size: egui::Vec2,
@@ -120,7 +120,7 @@ pub(crate) fn click(
 }
 
 /// Was a text containing `needle` painted?
-pub(crate) fn painted(output: &egui::FullOutput, needle: &str) -> bool {
+pub(super) fn painted(output: &egui::FullOutput, needle: &str) -> bool {
     output.shapes.iter().any(|painted| {
         matches!(&painted.shape,
             egui::Shape::Text(shape) if shape.galley.job.text.contains(needle))
@@ -176,7 +176,7 @@ pub(crate) fn texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<Text> {
 }
 
 /// The painted text exactly equal to `wanted`, if there is exactly one.
-pub(crate) fn text_exact<'a>(texts: &'a [Text], wanted: &str) -> &'a Text {
+pub(super) fn text_exact<'a>(texts: &'a [Text], wanted: &str) -> &'a Text {
     let found: Vec<&Text> = texts.iter().filter(|t| t.text == wanted).collect();
     assert_eq!(
         found.len(),
@@ -190,7 +190,7 @@ pub(crate) fn text_exact<'a>(texts: &'a [Text], wanted: &str) -> &'a Text {
 /// The labels of a list rendered by `label`, all distinct and non-empty: two
 /// choices of one drop-down list that display the same can no longer be told
 /// apart.
-pub(crate) fn distinct<T: std::fmt::Debug>(choices: &[T], label: impl Fn(&T) -> String) {
+pub(super) fn distinct<T: std::fmt::Debug>(choices: &[T], label: impl Fn(&T) -> String) {
     let labels: Vec<String> = choices.iter().map(&label).collect();
     for (i, a) in labels.iter().enumerate() {
         assert!(!a.trim().is_empty(), "{:?} has no label", choices[i]);
@@ -206,7 +206,7 @@ pub(crate) fn distinct<T: std::fmt::Debug>(choices: &[T], label: impl Fn(&T) -> 
 
 /// A workbook with one sheet of two columns `[0, 1]` under the root: returns
 /// the nodes of these columns (x, y), enough to plot a curve.
-pub(crate) fn xy_columns(project: &mut Project) -> (NodeId, NodeId) {
+pub(super) fn xy_columns(project: &mut Project) -> (NodeId, NodeId) {
     let root = project.root();
     let book = project.add_empty_workbook(root, None).unwrap();
     let sheet = project.add_worksheet(book, None).unwrap();
@@ -223,7 +223,7 @@ pub(crate) fn xy_columns(project: &mut Project) -> (NodeId, NodeId) {
 /// root passes through [`eframe::App::ui`], window passes through the callback
 /// the root published. A pass is fed its own focus, size and events, which is
 /// what the rules about dialogs, bands and keys depend on (#472).
-pub(crate) mod bench {
+pub(super) mod bench {
     use std::collections::HashMap;
     use std::sync::Arc;
     use std::time::Duration;
@@ -703,7 +703,7 @@ pub(crate) mod bench {
 /// `STOKESFORGE_SCRIPT_PYTHON` (no uv, no network), its runtime files and logs
 /// under a scratch profile. `false`: there is none, the test returns, unless
 /// `STOKESFORGE_REQUIRE_PYTHON=1` (CI), where it fails.
-pub(crate) fn script_python() -> bool {
+pub(super) fn script_python() -> bool {
     use std::sync::OnceLock;
     static PROFILE: OnceLock<tempfile::TempDir> = OnceLock::new();
     let found = std::env::var_os("STOKESFORGE_SCRIPT_PYTHON")
@@ -729,7 +729,7 @@ pub(crate) fn script_python() -> bool {
 /// The painted row holding the char `typed` (a marker the test typed at the
 /// caret), as (top, bottom) on the screen: where the caret is, to tell whether
 /// a scroll area brought it into view with the smallest scroll (#675).
-pub(crate) fn caret_row(output: &egui::FullOutput, typed: char) -> (f32, f32) {
+pub(super) fn caret_row(output: &egui::FullOutput, typed: char) -> (f32, f32) {
     output
         .shapes
         .iter()

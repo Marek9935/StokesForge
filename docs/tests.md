@@ -1317,7 +1317,7 @@ and contradictory corrections on a shared Y. `persistence/tests/calculations.rs`
 guards the successive traces and the allocator after reload.
 `session/tests/analysis.rs` checks that dependent calculations follow the
 replacement and its undo. `stokesforge-app-state/tests/analysis_state.rs` exercises the
-confirmation of shared sources; `app::form::tests` refuses the disabled
+confirmation of shared sources; `form::tests` refuses the disabled
 options in radios and lists. `script/tests/analysis.rs` checks the
 return of the original handle and the Script macro with `replace_original=True`.
 
