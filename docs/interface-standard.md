@@ -186,8 +186,8 @@ Already in place and reused by this standard: `modal_dialog_with`
 
 ## Numeric fields
 
-Building block: `stokesforge_app::number_field::number_field(ui, sel, &mut valeur,
-&quantities::GRANDEUR)` (`src/number_field.rs`), table: `src/quantities.rs`
+Building block: `stokesforge_widgets::number_field::number_field(ui, sel, &mut valeur,
+&quantities::GRANDEUR)` (`stokesforge-widgets/src/number_field.rs`), table: `src/quantities.rs`
 (`Quantity`: bounds, step, large step, decimals, integer or not, offered
 values). A new quantity is added to the table, never to the call; the 28
 `DragValue` and the opacity `Slider` are migrated, the object format bar
@@ -214,7 +214,7 @@ entry) too (S-N9).
 - **Look of a list field** (S-N1, S-N9; in place, #234): a single frame,
   solid arrow inside on the right, like the drop-down list; **white
   background** if the field is editable by keyboard, **grey background** if only the list
-  chooses. Fills taken from the theme (`list_frame::editable_fill` / `list_only_fill`).
+  chooses. Fills taken from the theme.
   The number field applies it, including the editable text size list of
   the format bar.
 - **Application** (S-N3): on Enter or when leaving the field; Esc gives back
@@ -304,7 +304,7 @@ History: #221.
 
 ## Input refused or brought back
 
-Building block: `stokesforge_app::field_state` (`src/field_state.rs`, public module
+Building block: `stokesforge_widgets::field_state` (`stokesforge-widgets/src/field_state.rs`, public module
 like `color_picker`), three stages that the "number" (#220) and
 "text" (#224) building blocks reuse instead of repainting a frame:
 

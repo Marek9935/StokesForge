@@ -84,7 +84,7 @@ const CALLS: &[&str] = &[
 /// `theme::section_title(ui, "…")`, the three text levels
 /// (`section_heading`, `table_header`, `secondary_text`, `dimmed_text`, #170, #392), `theme::bold("…")`,
 /// the list row.
-/// Seen called alone or through a path (`crate::theme::bold(`), never
+/// Seen called alone or through a path (`stokesforge_widgets::theme::bold(`), never
 /// as a method.
 const FREE_FUNCTIONS: &[&str] = &[
     "section_title",
@@ -563,7 +563,7 @@ fn find_violations(code: &str) -> Vec<Violation> {
 fn the_guard_sees_the_labels_of_the_free_theme_functions() {
     for code in [
         r#"fn f(ui: &mut Ui) { section_title(ui, "Échelle"); }"#,
-        r#"fn f(ui: &mut Ui) { crate::theme::section_title(ui, "Échelle"); }"#,
+        r#"fn f(ui: &mut Ui) { stokesforge_widgets::theme::section_title(ui, "Échelle"); }"#,
         r#"fn f(ui: &mut Ui) { ui.label(theme::bold("Title")); }"#,
         r#"fn f(ui: &mut Ui) { ui.label(theme::section_heading("Title")); }"#,
         r#"fn f(ui: &mut Ui) { ui.label(theme::table_header("Value")); }"#,
@@ -775,7 +775,12 @@ fn translation_dependencies_stay_in_stokesforge_app() {
             continue;
         };
         seen += 1;
-        if name == "stokesforge-app" || name == "stokesforge-app-state" {
+        // The widget kit draws texts the shell hands it, and its `tr!` calls
+        // expand to `fl!` (#669).
+        if name == "stokesforge-app"
+            || name == "stokesforge-app-state"
+            || name == "stokesforge-widgets"
+        {
             continue;
         }
         for line in content.lines() {

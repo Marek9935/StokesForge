@@ -20,8 +20,8 @@ use stokesforge_app_state::result_table::{Cell, CellKind, ResultTable};
 use stokesforge_app_state::state::Action;
 use stokesforge_app_state::tr;
 
-use crate::icons::{icon_button, Icon, IconRole};
-use crate::theme;
+use stokesforge_widgets::icons::{icon_button, Icon, IconRole};
+use stokesforge_widgets::theme;
 
 /// Draws `table` as a grid and answers its copy gestures. The copy icons have
 /// their own column right of each value column, so they line up (trial 564-1).

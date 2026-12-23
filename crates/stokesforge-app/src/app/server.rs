@@ -1077,7 +1077,7 @@ mod tests {
             app.detach_tab(Tab::Graph(graph));
             let ctx = egui::Context::default();
             ctx.set_fonts(stokesforge_render_egui::font_definitions());
-            crate::theme::install(&ctx);
+            stokesforge_widgets::theme::install(&ctx);
             (Box::new(session), app, ctx)
         });
     }

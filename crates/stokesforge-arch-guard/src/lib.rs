@@ -1,5 +1,6 @@
 //! **Shared** reading of manifests for the dependency guards
-//! (`tests/no_ui_dependency.rs` of the foundation crates, of `stokesforge-import`…).
+//! (`tests/no_ui_dependency.rs` of the foundation crates, of `stokesforge-import`…,
+//! `tests/dependencies.rs` of `stokesforge-widgets`).
 //! Each crate keeps its own allowlist — that is a per-crate decision —
 //! but the way to read a `Cargo.toml` is written here once, so as not to
 //! repeat the same blind spot six times (issue #24).

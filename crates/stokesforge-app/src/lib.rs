@@ -23,8 +23,10 @@
 //!   (`stokesforge-app-state/tests/shell.rs`);
 //! - [`app`]: the `eframe` glue, which translates keyboard and mouse into
 //!   actions and paints the state. Nothing it contains is a product decision;
-//! - [`theme`]: the house visual palette, set once on the `Context` at startup
-//!   (`main.rs`) — the app does not follow the system light/dark theme.
+//! - `stokesforge_widgets::theme` (neighboring crate, #669): the house visual
+//!   palette, set once on the `Context` at startup (`main.rs`) — the app does
+//!   not follow the system light/dark theme; the rest of the widget kit lives
+//!   there too.
 //!
 //! # What Qt gave and has to be written here
 //!
@@ -41,32 +43,4 @@
 
 pub mod app;
 pub mod app_logo;
-pub(crate) mod busy;
-pub mod color_picker;
-pub(crate) mod cursors;
-pub(crate) mod empty_state;
-pub mod field_state;
-pub mod font_list;
-pub(crate) mod form;
-pub(crate) mod hover_help;
-pub mod icons;
-pub(crate) mod inplace_edit;
-pub(crate) mod keys;
-pub mod list_frame;
-pub(crate) mod list_row;
-pub(crate) mod menu_sections;
-pub mod number_field;
-pub(crate) mod reorder_list;
-pub mod slider_field;
-pub(crate) mod state_toggle;
-pub(crate) mod tab_strip;
-pub mod theme;
 pub mod toolbar;
-pub mod tree_lines;
-
-/// The source reader shared by all the guards that read the code (#116): those
-/// of `icons` and `theme` here, those of `tests/` through the same file. Since
-/// #263 it also reads `stokesforge-app-state/src/`.
-#[cfg(test)]
-#[path = "../tests/support/sources.rs"]
-mod sources;

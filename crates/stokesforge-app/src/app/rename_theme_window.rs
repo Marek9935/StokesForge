@@ -12,8 +12,8 @@ use stokesforge_app_state::tr;
 use super::dialogs::{
     modal_dialog_with, DialogFooter, DialogNature, DialogOutcome, InteractiveSize, SizeClass,
 };
-use crate::form::form;
-use crate::theme;
+use stokesforge_widgets::form::form;
+use stokesforge_widgets::theme;
 
 /// Paints the window while it is open.
 pub(super) fn rename_theme_window(

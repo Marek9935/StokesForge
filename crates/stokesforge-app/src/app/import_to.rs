@@ -13,10 +13,10 @@ use stokesforge_app_state::state::{ImportFolder, ImportFolderChoice};
 use stokesforge_app_state::tr;
 use stokesforge_import::FilesLayout;
 
-use crate::cursors;
-use crate::icons::{icon_image, Icon, IconRole};
-use crate::menu_sections::{menu_choice, MenuSections};
-use crate::theme;
+use stokesforge_widgets::cursors;
+use stokesforge_widgets::icons::{icon_image, Icon, IconRole};
+use stokesforge_widgets::menu_sections::{menu_choice, MenuSections};
+use stokesforge_widgets::theme;
 
 /// One choice of "Where": a destination of the new workbooks.
 pub(super) struct WhereOption<W> {
@@ -53,7 +53,7 @@ pub(super) enum ToPick<W> {
 pub(super) fn menu_button(ui: &mut egui::Ui, text: String, caret: Icon) -> egui::Response {
     // The caret is an icon at the right of the label; the label leaves room for it.
     let response = ui.add(egui::Button::new(format!("{text}\u{2003}\u{2002}")));
-    let size = crate::icons::ICON_SIZE;
+    let size = stokesforge_widgets::icons::ICON_SIZE;
     let rect = egui::Rect::from_center_size(
         egui::pos2(response.rect.right() - size, response.rect.center().y),
         egui::vec2(size, size),

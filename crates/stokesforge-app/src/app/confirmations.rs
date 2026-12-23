@@ -137,7 +137,7 @@ pub(super) fn show(ctx: &egui::Context, state: &AppState, actions: &mut Vec<Acti
             PlainSize::Class(SizeClass::Small),
             |ui| {
                 ui.label(tr!("alert-session-lost"));
-                ui.label(crate::theme::secondary_text(&alert.message));
+                ui.label(stokesforge_widgets::theme::secondary_text(&alert.message));
             },
         );
         if outcome != DialogOutcome::Open {
@@ -173,7 +173,7 @@ pub(super) fn show(ctx: &egui::Context, state: &AppState, actions: &mut Vec<Acti
             (&action.0, &action.1),
             |ui| {
                 ui.label(intro);
-                ui.label(crate::theme::secondary_text(&alert.message));
+                ui.label(stokesforge_widgets::theme::secondary_text(&alert.message));
             },
         ) {
             AlertOutcome::Open => {}
@@ -275,7 +275,7 @@ fn extension_trust_dialog(
         |ui| {
             ui.label(&question.message);
             if let Some(installs) = &question.installs {
-                ui.add_space(crate::theme::SPACE_ITEM);
+                ui.add_space(stokesforge_widgets::theme::SPACE_ITEM);
                 ui.label(installs);
             }
         },
@@ -345,7 +345,9 @@ fn script_drop_dialog(ctx: &egui::Context, path: &std::path::Path, actions: &mut
                 name = name.as_str(),
                 folder = folder.as_str()
             ));
-            ui.label(crate::theme::secondary_text(tr!("script-drop-warning")));
+            ui.label(stokesforge_widgets::theme::secondary_text(tr!(
+                "script-drop-warning"
+            )));
         },
     ) {
         ConfirmOutcome::Open => {}
@@ -479,7 +481,7 @@ mod tests {
         harness
             .ctx
             .set_fonts(stokesforge_render_egui::font_definitions());
-        crate::theme::install(&harness.ctx);
+        stokesforge_widgets::theme::install(&harness.ctx);
         harness.run();
         harness
     }

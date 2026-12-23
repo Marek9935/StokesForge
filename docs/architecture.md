@@ -1,6 +1,6 @@
 # Architecture
 
-Twenty-one crates, one direction of dependency, and no optional feature
+Twenty-four crates, one direction of dependency, and no optional feature
 (since #639 there is no `python` feature and no Python in the application
 process). This page gives the map; the detail of each tier is in
 its own page.
@@ -50,7 +50,12 @@ stokesforge-app-state (analysis, commands, core, import, importer, persistence, 
                render, render-svg, session, script) — the state of
                the application WITHOUT an interface: AppState, selection, preferences,
                analysis forms, texts (Fluent) and errors put into sentences
-stokesforge-app    (app-state, analysis, clipboard, commands, core, extensions, import,
+stokesforge-widgets (app-state, core, plot, render-egui; egui, no eframe/winit; dev: session,
+               analysis, render, ui-testkit) — the widget kit (#669): theme, fields,
+               lists, tabs, icons, the registry of keys; never the shell
+stokesforge-ui-testkit (core, render-egui, widgets) — test helpers, a
+               dev-dependency only (egui and core types in and out)
+stokesforge-app    (app-state, widgets, analysis, clipboard, commands, core, extensions, import,
                plot, render, render-egui, render-svg, session) — the
                eframe shell: paints the state, turns keyboard and mouse into actions
 stokesforge-logo-gen (no stokesforge dependency; resvg, image) — release tool:
@@ -82,7 +87,9 @@ guards.
 | `stokesforge-extensions` | runs a Python extension as a **separate process** (#616): framed protocol (`frame`, `message`, `handshake`) over the child's stdin and stdout, `launch` (the one place a process starts), `environment` (the uv-managed Python, shared by extensions and scripts), `host` (reader and writer threads, mailbox, status, stop), `child` (the Rust half of the child), `client` (a result becomes one `apply_extension_write`, with the retry rules); no Python, no UI, nothing on the wire names a project node. Guarded by `tests/no_ui_dependency.rs` | [python](python-and-scripting.md) |
 | `stokesforge-script` | the host side of the script runner (#639): the engine thread, the Rust logic of every `pyst` operation, the messages (`wire`), and the Python half (`python/pyst/`, embedded and written to disk); no Python in the process | [python](python-and-scripting.md) |
 | `stokesforge-app-state` | the application state **without egui** (#263): `AppState` and its `Action`s, selection, preferences, analysis forms, Object Manager, interface text (`tr!`, Fluent catalogs `en`/`fr`) and errors turned into sentences; testable without a window (`tests/shell.rs`). No `egui`, no `eframe`, no `winit`, no `wgpu`: the compiler holds the boundary | [application](application/state-and-console.md) |
-| `stokesforge-app` | the eframe UI shell (test bench): windows, grid, menus, theme, icons, copy of the figure to the clipboard; paints the state of `stokesforge-app-state`. Together with it, the **only** crates that translate the interface (Fluent: `i18n-embed`, `i18n-embed-fl`, `rust-embed`, `fluent-syntax`) | [application](application/shell-and-code.md) |
+| `stokesforge-widgets` | the widget kit (#668, #669): `theme`, `icons` (with `assets/icons/`), `keys` (registry of keys), `cursors`, `form`, `number_field`, `slider_field`, `font_list`, `color_picker`, `field_state`, `tab_strip`, `list_row`, `reorder_list`, `inplace_edit`, `menu_sections`…; egui only (no eframe, no winit), never `stokesforge-app`: Cargo refuses the cycle. Guarded by `tests/dependencies.rs` (allow list) and by the cap A5 on its `pub` items (`stokesforge-app/tests/guards.rs`) | [application](application/shell-and-code.md) |
+| `stokesforge-ui-testkit` | test helpers shared by the UI crates (`context`, `frame_of`, `image`, `texts`, `click`…): dev-dependency only, egui and core types in and out, never a kit type | [tests](tests.md) |
+| `stokesforge-app` | the eframe UI shell (test bench): windows, grid, menus, copy of the figure to the clipboard; paints the state of `stokesforge-app-state` with the kit. Together with the state and the kit, the **only** crates that translate the interface (Fluent: `i18n-embed`, `i18n-embed-fl`, `rust-embed`, `fluent-syntax`) | [application](application/shell-and-code.md) |
 | `stokesforge-cli` | import and Python scripts without an interface (the script runner, like the console) | [application](application/state-and-console.md) |
 | `stokesforge-importer` | from the result of `stokesforge-import` to the columns of the model (sheet plan, column construction) — no commands, no interface, shared by the application, the CLI and the scripts | [application](application/project-and-import.md) |
 | `stokesforge-clipboard` | offers the same content to the system clipboard under several MIME types (the figure of a graph: SVG, PNG, PDF); Wayland, X11, Windows, macOS; independent of the rest of the workspace | [application](application/graph.md) |

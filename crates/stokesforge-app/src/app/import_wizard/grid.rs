@@ -31,8 +31,8 @@ use super::{
     column_letters, encoding_label, import_result_table, prop_color, prop_field_label,
     prop_target_label, refused_card, role_color, same_variant, PILL_WIDTH,
 };
-use crate::cursors;
-use crate::theme::{import_color, ImportColor};
+use stokesforge_widgets::cursors;
+use stokesforge_widgets::theme::{import_color, ImportColor};
 
 mod check;
 mod guide;
@@ -214,7 +214,7 @@ pub(super) fn grid_escape(ctx: &egui::Context) {
     if gs.sel != Sel::None
         && !ctx.text_edit_focused()
         && !egui::Popup::is_any_open(ctx)
-        && ctx.input_mut(|i| i.consume_shortcut(&crate::keys::KEY_ESCAPE))
+        && ctx.input_mut(|i| i.consume_shortcut(&stokesforge_widgets::keys::KEY_ESCAPE))
     {
         gs.sel = Sel::None;
         gs.note.clear();
@@ -1058,7 +1058,7 @@ fn file_grid(ui: &mut egui::Ui, body: Rect, v: &View<'_>, gs: &mut GridUi, out: 
             painter.rect_stroke(
                 rect,
                 5.0,
-                Stroke::new(1.0, crate::theme::accent()),
+                Stroke::new(1.0, stokesforge_widgets::theme::accent()),
                 StrokeKind::Inside,
             );
             painter.galley(rect.min + vec2(7.0, 4.0), galley, ui.visuals().text_color());
@@ -1189,7 +1189,7 @@ fn paint_grid(
     let weak = visuals.weak_text_color();
     let text_color = visuals.text_color();
     let sel_fill = visuals.selection.bg_fill;
-    let accent = crate::theme::accent();
+    let accent = stokesforge_widgets::theme::accent();
     let panel = visuals.panel_fill;
     let sx = gs.pan.x;
     let ncols = v.metrics.widths.len();
@@ -1770,7 +1770,7 @@ fn paint_grid(
                 let cx = h.center().x + k as f32 * 6.0;
                 painter.with_clip_rect(g.body).line_segment(
                     [pos2(cx - 2.0, h.center().y), pos2(cx + 2.0, h.center().y)],
-                    Stroke::new(1.5, crate::theme::text_on_accent()),
+                    Stroke::new(1.5, stokesforge_widgets::theme::text_on_accent()),
                 );
             }
         }
@@ -1910,10 +1910,14 @@ fn paint_minimap(ui: &mut egui::Ui, g: &Geom, v: &View<'_>, gs: &GridUi, marker:
     mp.rect_stroke(
         win,
         2.0,
-        Stroke::new(1.6, crate::theme::accent()),
+        Stroke::new(1.6, stokesforge_widgets::theme::accent()),
         StrokeKind::Inside,
     );
-    mp.rect_filled(win, 2.0, crate::theme::accent().gamma_multiply(0.12));
+    mp.rect_filled(
+        win,
+        2.0,
+        stokesforge_widgets::theme::accent().gamma_multiply(0.12),
+    );
     painter.text(
         pos2(m.center().x, m.bottom() - 11.0),
         Align2::CENTER_CENTER,
@@ -2112,7 +2116,7 @@ fn selection_buttons(
                     ),
                     PropChoice::SheetName => (
                         tr!("import-auto-prop-sheet-name"),
-                        Some(crate::theme::accent()),
+                        Some(stokesforge_widgets::theme::accent()),
                     ),
                     PropChoice::Nothing => (tr!("import-auto-prop-nothing"), None),
                 };
@@ -2220,9 +2224,11 @@ fn auto_why_popup(ui: &mut egui::Ui, v: &View<'_>, gs: &mut GridUi, out: &mut Gr
         .show(&ctx, |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.set_max_width(320.0);
-                ui.label(crate::theme::bold(tr!("import-auto-pick-why-title")));
+                ui.label(stokesforge_widgets::theme::bold(tr!(
+                    "import-auto-pick-why-title"
+                )));
                 ui.add(egui::Label::new(open.why.clone()).wrap());
-                ui.add_space(crate::theme::SPACE_SECTION);
+                ui.add_space(stokesforge_widgets::theme::SPACE_SECTION);
                 ui.horizontal(|ui| {
                     let keep = egui::Button::new(tr!("import-auto-pick-keep"))
                         .fill(ui.visuals().selection.bg_fill);
@@ -2402,7 +2408,7 @@ fn context_menu(resp: &egui::Response, v: &View<'_>, gs: &mut GridUi, out: &mut 
         .collect();
     resp.context_menu(|ui| {
         ui.set_min_width(220.0);
-        let mut sections = crate::menu_sections::MenuSections::new();
+        let mut sections = stokesforge_widgets::menu_sections::MenuSections::new();
         sections.section(ui, true, |ui| {
             ui.label(egui::RichText::new(selection_title(&sel)).size(13.5));
         });
@@ -2437,7 +2443,7 @@ mod tests {
 
     use super::super::test_bench::{bench, escape, paint, settle, SURE};
     use super::{load_gs, store_gs, visible_columns, visible_rows, Sel, ROW_H};
-    use crate::app::test_support::context;
+    use stokesforge_ui_testkit::context;
 
     /// The rows laid out are those that intersect the view, never the whole
     /// file.

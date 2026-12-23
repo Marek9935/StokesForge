@@ -56,9 +56,10 @@
 //!   `docs/windows.md`, and conversely; does not check the sizes.
 //! - `no_panel_names_the_central_app` (#667): a panel file never names
 //!   `StokesForgeApp` nor a handle to it, no exemption;
-//! - `the_widget_kit_never_reaches_into_the_shell` (#668): no production code of
-//!   a kit file (widgets, keys, cursors, theme, icons) names `app::`; every file
-//!   at the root of `src/` is classified, kit or not;
+//! - `pub_items_stay_capped` (A5, #669): the number of `pub` items of each UI
+//!   crate (the shell, `stokesforge-widgets`, `stokesforge-ui-testkit`) is fixed
+//!   in `PUB_CAPS`; going over, or under, means changing the number, visibly in
+//!   review. Cargo itself refuses a widget kit that names the shell;
 //!
 //! The old guard "the state modules do not name egui" (#255) is gone: since
 //! #263 these modules live in `stokesforge-app-state`, which depends on no
@@ -66,8 +67,10 @@
 //! `crate::app` — #128 — in the state).
 //!
 //! The sources read are those of both crates: `stokesforge-app` (`app.rs`,
-//! `app/menus.rs`) and `stokesforge-app-state` (prefix `app-state/`:
-//! `app-state/state.rs`).
+//! `app/menus.rs`), `stokesforge-app-state` (prefix `app-state/`:
+//! `app-state/state.rs`), `stokesforge-widgets` (prefix `widgets/`:
+//! `widgets/theme.rs`) and `stokesforge-ui-testkit` (prefix `ui-testkit/`, test
+//! code).
 //!
 //! Each guard has its **witness**: the forbidden pattern, placed in a file
 //! other than `app.rs`, is indeed refused — without it, a guard that sees
@@ -457,6 +460,8 @@ fn real_reading_sees_the_src_subdirectories() {
         // The state, in its neighbor crate (#263): prefix `app-state/`.
         "app-state/state.rs",
         "app-state/i18n/pseudo.rs",
+        // The widget kit (#669): production code, prefix `widgets/`.
+        "widgets/theme.rs",
     ] {
         let file = sources
             .iter()
@@ -464,6 +469,12 @@ fn real_reading_sees_the_src_subdirectories() {
             .unwrap_or_else(|| panic!("{expected} not read"));
         assert!(!file.is_test, "{expected} taken for test code");
     }
+    // The test helpers (#669) are test code, never read as production.
+    let helpers = sources
+        .iter()
+        .find(|f| f.path == "ui-testkit/lib.rs")
+        .expect("ui-testkit/lib.rs not read");
+    assert!(helpers.is_test, "the test helpers are test code");
 }
 
 /// A test module written in its own file (`#[cfg(test)] mod x;`,
@@ -794,7 +805,7 @@ const NEUTRAL_COLORS: [&str; 4] = ["WHITE", "BLACK", "TRANSPARENT", "PLACEHOLDER
 /// The files that make colors for a living: the palette
 /// (`theme.rs`) and the color picker, which paints the colors chosen
 /// by the user (gradient, wheel, opacity checkerboard).
-const COLOR_FACTORIES: [&str; 2] = ["theme.rs", "color_picker.rs"];
+const COLOR_FACTORIES: [&str; 2] = ["widgets/theme.rs", "widgets/color_picker.rs"];
 
 /// The colors hardcoded outside the palette, `path:line`:
 /// `Color32::from_…(` and every named `Color32` constant other than
@@ -901,7 +912,7 @@ fn separators_before_title(sources: &[SourceFile]) -> Vec<String> {
             while k < mask.len() && mask[k].is_whitespace() {
                 k += 1;
             }
-            // The possible path (`crate::theme::`, `theme::`) before the name.
+            // The possible path (`stokesforge_widgets::theme::`, `theme::`) before the name.
             let mut name_start = k;
             while name_start < mask.len() && (is_ident(mask[name_start]) || mask[name_start] == ':')
             {
@@ -913,13 +924,15 @@ fn separators_before_title(sources: &[SourceFile]) -> Vec<String> {
                     .iter()
                     .any(|level| {
                         starts_with_at(mask, k, "ui.label(")
-                            && ["crate::theme::", "theme::", ""].iter().any(|path| {
-                                starts_with_at(
-                                    mask,
-                                    k + "ui.label(".len(),
-                                    &format!("{path}{level}"),
-                                )
-                            })
+                            && ["stokesforge_widgets::theme::", "theme::", ""]
+                                .iter()
+                                .any(|path| {
+                                    starts_with_at(
+                                        mask,
+                                        k + "ui.label(".len(),
+                                        &format!("{path}{level}"),
+                                    )
+                                })
                     });
             if title {
                 found.push(format!(
@@ -957,11 +970,11 @@ fn no_separator_before_a_section_title() {
 fn the_titles_guard_sees_a_rule_before_a_title() {
     for code in [
         "fn f(ui: &mut Ui) { ui.separator();\n    section_title(ui, t); }",
-        "fn f(ui: &mut Ui) { ui.separator(); crate::theme::section_title(ui, t); }",
-        "fn f(ui: &mut Ui) { ui.separator(); ui.label(crate::theme::bold(t)); }",
+        "fn f(ui: &mut Ui) { ui.separator(); stokesforge_widgets::theme::section_title(ui, t); }",
+        "fn f(ui: &mut Ui) { ui.separator(); ui.label(stokesforge_widgets::theme::bold(t)); }",
         "fn f(ui: &mut Ui) { ui.separator(); ui.label(theme::bold(t)); }",
         "fn f(ui: &mut Ui) { ui.separator(); ui.label(theme::section_heading(t)); }",
-        "fn f(ui: &mut Ui) { ui.separator(); ui.label(crate::theme::table_header(t)); }",
+        "fn f(ui: &mut Ui) { ui.separator(); ui.label(stokesforge_widgets::theme::table_header(t)); }",
     ] {
         assert_eq!(
             separators_before_title(&[file("app/s.rs", code)]).len(),
@@ -990,7 +1003,7 @@ fn the_titles_guard_sees_a_rule_before_a_title() {
 fn bold_in_small_text(sources: &[SourceFile]) -> Vec<String> {
     let mut found = Vec::new();
     for file in sources {
-        if file.path == "theme.rs" {
+        if file.path == "widgets/theme.rs" {
             continue;
         }
         let source = file.production();
@@ -1058,7 +1071,7 @@ fn no_small_bold_outside_the_theme() {
 #[test]
 fn the_small_bold_guard_sees_a_bold_small() {
     for code in [
-        "fn f(ui: &mut Ui) { ui.label(crate::theme::bold(t).small()); }",
+        "fn f(ui: &mut Ui) { ui.label(stokesforge_widgets::theme::bold(t).small()); }",
         "fn f(ui: &mut Ui) { ui.label(theme::bold(t).color(c).small()); }",
         "fn f(ui: &mut Ui) { ui.label(bold(format!(\"{}\", (a))).small()); }",
     ] {
@@ -1083,7 +1096,7 @@ mod tests { fn g() { bold(t).small(); } }",
         );
     }
     assert!(bold_in_small_text(&[file(
-        "theme.rs",
+        "widgets/theme.rs",
         "fn table_header(t: &str) -> RichText { bold(t).small() }"
     )])
     .is_empty());
@@ -1094,7 +1107,7 @@ mod tests { fn g() { bold(t).small(); } }",
 // ---------------------------------------------------------------------------
 
 /// The only file allowed to name the egui `Slider` (#617, exception to S-N12).
-const SLIDER_BLOCK: &str = "slider_field.rs";
+const SLIDER_BLOCK: &str = "widgets/slider_field.rs";
 
 /// The egui numeric fields (`DragValue`, `Slider`) written in the production
 /// code, `path:line`. The building block (`number_field.rs`) is itself a text
@@ -1189,7 +1202,7 @@ fn every_font_list_goes_through_the_font_field_block() {
         "`font_options` cloned every family every frame: the block reads them itself"
     );
     for file in &sources {
-        if file.path == "font_list.rs" {
+        if file.path == "widgets/font_list.rs" {
             continue;
         }
         let production = file.production().code_as_text();
@@ -1463,7 +1476,7 @@ fn the_disabling_guard_sees_an_add_enabled_without_reason() {
 fn literal_add_space(sources: &[SourceFile]) -> Vec<String> {
     let mut found = Vec::new();
     for file in sources {
-        if file.path == "theme.rs" {
+        if file.path == "widgets/theme.rs" {
             continue;
         }
         let source = file.production();
@@ -1496,7 +1509,7 @@ fn literal_add_space(sources: &[SourceFile]) -> Vec<String> {
 fn keys_outside_registry(sources: &[SourceFile]) -> Vec<String> {
     let mut found = Vec::new();
     for file in sources {
-        if file.path == "keys.rs" {
+        if file.path == "widgets/keys.rs" {
             continue;
         }
         let source = file.production();
@@ -1553,7 +1566,7 @@ fn the_key_registry_guard_sees_a_key_written_in_place() {
         );
     }
     assert!(keys_outside_registry(&[file(
-        "keys.rs",
+        "widgets/keys.rs",
         "const S: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F5);"
     )])
     .is_empty());
@@ -1564,7 +1577,7 @@ fn the_key_registry_guard_sees_a_key_written_in_place() {
 fn cursors_outside_module(sources: &[SourceFile]) -> Vec<String> {
     let mut found = Vec::new();
     for file in sources {
-        if file.path == "cursors.rs" {
+        if file.path == "widgets/cursors.rs" {
             continue;
         }
         let source = file.production();
@@ -1616,7 +1629,7 @@ fn the_cursors_guard_sees_a_cursor_written_in_place() {
         );
     }
     assert!(cursors_outside_module(&[file(
-        "cursors.rs",
+        "widgets/cursors.rs",
         "const R: egui::CursorIcon = egui::CursorIcon::ResizeNorth;"
     )])
     .is_empty());
@@ -1731,10 +1744,11 @@ fn the_spacing_guard_sees_a_number_written_in_place() {
             "false positive: {code}"
         );
     }
-    assert!(
-        literal_add_space(&[file("theme.rs", "fn f(ui: &mut Ui) { ui.add_space(6.0); }")])
-            .is_empty()
-    );
+    assert!(literal_add_space(&[file(
+        "widgets/theme.rs",
+        "fn f(ui: &mut Ui) { ui.add_space(6.0); }"
+    )])
+    .is_empty());
 }
 
 /// The `.weak()` method calls of the production code outside `theme.rs`,
@@ -1743,7 +1757,7 @@ fn the_spacing_guard_sees_a_number_written_in_place() {
 fn weak_outside_theme(sources: &[SourceFile]) -> Vec<String> {
     let mut found = Vec::new();
     for file in sources {
-        if file.path == "theme.rs" {
+        if file.path == "widgets/theme.rs" {
             continue;
         }
         let source = file.production();
@@ -1808,9 +1822,11 @@ fn the_weak_guard_sees_a_weak_written_in_place() {
             "false positive: {code}"
         );
     }
-    assert!(
-        weak_outside_theme(&[file("theme.rs", "fn f() { RichText::new(t).weak(); }")]).is_empty()
-    );
+    assert!(weak_outside_theme(&[file(
+        "widgets/theme.rs",
+        "fn f() { RichText::new(t).weak(); }"
+    )])
+    .is_empty());
 }
 
 // ---------------------------------------------------------------------------
@@ -2347,7 +2363,7 @@ const RAW_SCROLL_CALLS: [&str; 2] = ["ScrollArea::vertical(", "ScrollArea::both(
 fn raw_scroll_areas_without_justification(sources: &[SourceFile]) -> Vec<String> {
     let mut found = Vec::new();
     for file in sources {
-        if file.path == "theme.rs" {
+        if file.path == "widgets/theme.rs" {
             continue;
         }
         let source = file.production();
@@ -2380,7 +2396,7 @@ fn raw_scroll_areas_without_justification(sources: &[SourceFile]) -> Vec<String>
 fn no_raw_scroll_area_without_justification() {
     let sources = sources::sources();
     assert!(
-        sources.iter().any(|f| f.path == "theme.rs"),
+        sources.iter().any(|f| f.path == "widgets/theme.rs"),
         "theme.rs not read: the guard would no longer see the page_scroll_area helper"
     );
     let offenders = raw_scroll_areas_without_justification(&sources);
@@ -2434,7 +2450,9 @@ fn the_scroll_area_guard_sees_a_bare_area() {
         );
     }
     let in_theme = "fn page_scroll_area() { egui::ScrollArea::vertical(); }";
-    assert!(raw_scroll_areas_without_justification(&[file("theme.rs", in_theme)]).is_empty());
+    assert!(
+        raw_scroll_areas_without_justification(&[file("widgets/theme.rs", in_theme)]).is_empty()
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -2945,8 +2963,8 @@ fn the_panel_guard_sees_every_name_of_the_queue() {
 
 /// The panel files of `stokesforge-app` (paths relative to `src/`). Each takes
 /// `&mut AppState` and what the shell passes, never the central struct. The
-/// widget kit is covered by the stronger guard
-/// `the_widget_kit_never_reaches_into_the_shell` (#668).
+/// widget kit is covered by Cargo: `stokesforge-widgets` cannot depend on the
+/// shell (#669).
 const PANEL_FILES: [&str; 6] = [
     "app/plot_settings.rs",
     "app/curve_settings.rs",
@@ -3084,111 +3102,176 @@ fn the_central_app_guard_reports_a_stale_list() {
 }
 
 // ---------------------------------------------------------------------------
-// The widget kit never reaches into the shell (#668)
+// Standards moved from the widget kit's own tests (#669)
 // ---------------------------------------------------------------------------
 
-/// The widget kit: the generic building blocks at the root of `src/` (paths
-/// relative to `src/`). None of them names `crate::app` in production code: the
-/// kit is below the shell, so that it can leave the crate as is (#660).
-const KIT_FILES: [&str; 21] = [
-    "busy.rs",
-    "color_picker.rs",
-    "cursors.rs",
-    "empty_state.rs",
-    "field_state.rs",
-    "font_list.rs",
-    "form.rs",
-    "hover_help.rs",
-    "icons.rs",
-    "inplace_edit.rs",
-    "keys.rs",
-    "list_frame.rs",
-    "list_row.rs",
-    "menu_sections.rs",
-    "number_field.rs",
-    "reorder_list.rs",
-    "slider_field.rs",
-    "state_toggle.rs",
-    "tab_strip.rs",
-    "theme.rs",
-    "tree_lines.rs",
-];
-
-/// The other files at the root of `src/`: the shell, the entry points, the
-/// window identity and a panel (`toolbar.rs`, domain types). Every root `*.rs`
-/// file is in exactly one of the two lists, so a new file is a decision.
-const ROOT_NOT_KIT: [&str; 6] = [
-    "app.rs",
-    "app_logo.rs",
-    "console_windows.rs",
-    "lib.rs",
-    "main.rs",
-    "toolbar.rs",
-];
-
-/// `position` is a segment of a `crate::{…}` or `super::{…}` group: the nearest
-/// unclosed `{` before it follows `crate::` or `super::`, so `app` there is a
-/// path (`use crate::{theme, app as s};`), not a local name.
-fn in_crate_group(mask: &[char], position: usize) -> bool {
-    let mut depth = 0usize;
-    for j in (0..position).rev() {
-        match mask[j] {
-            '}' => depth += 1,
-            '{' if depth > 0 => depth -= 1,
-            '{' => {
-                let before: String = mask[..j].iter().collect();
-                let before = before.trim_end();
-                return before.ends_with("crate::") || before.ends_with("super::");
-            }
-            ';' => return false,
-            _ => {}
-        }
-    }
-    false
-}
-
-/// `(missing, unclassified, offenders)`: the listed files that match no source
-/// (moved or renamed: the list is stale), the root files that are in none of
-/// the two lists or in both, and `path:line` of each production use of the
-/// shell (`app::`, or `crate::app` alone) in a kit file.
-fn kit_reaches_into_shell(sources: &[SourceFile]) -> (Vec<String>, Vec<String>, Vec<String>) {
-    let sources: Vec<&SourceFile> = sources
-        .iter()
-        .filter(|f| !f.path.starts_with("app-state/"))
-        .collect();
-    let mut missing = Vec::new();
-    for path in KIT_FILES.iter().chain(ROOT_NOT_KIT.iter()) {
-        if !sources.iter().any(|f| f.path == *path) {
-            missing.push(path.to_string());
-        }
-    }
-    let mut unclassified = Vec::new();
-    for file in &sources {
-        if file.path.contains('/') {
-            continue;
-        }
-        let lists = usize::from(KIT_FILES.contains(&file.path.as_str()))
-            + usize::from(ROOT_NOT_KIT.contains(&file.path.as_str()));
-        if lists != 1 {
-            unclassified.push(file.path.clone());
-        }
-    }
+/// The lines that load an icon outside `widgets/icons.rs`, `src/path:line`
+/// (comments excluded, tests included). `app/manual_pages.rs` is the one other
+/// file allowed to name the icon folder: the test that keeps the manual's
+/// copies identical (#367) reads the files themselves, it loads no icon.
+fn icons_outside_component(sources: &[SourceFile]) -> Vec<String> {
     let mut offenders = Vec::new();
     for file in sources {
-        if !KIT_FILES.contains(&file.path.as_str()) {
+        if file.path == "widgets/icons.rs" || file.path == "app/manual_pages.rs" {
             continue;
         }
+        for (index, line) in file.code().lines().enumerate() {
+            if line.contains("assets/icons") || line.contains("stokesforge-icons") {
+                offenders.push(format!("src/{}:{}", file.path, index + 1));
+            }
+        }
+    }
+    offenders
+}
+
+/// Guard of the standard: no icon is loaded outside the `icons` module of the
+/// widget kit. All the sources are read, subdirectories included (#116).
+#[test]
+fn no_icon_outside_the_component() {
+    let offenders = icons_outside_component(&sources::sources());
+    assert!(
+        offenders.is_empty(),
+        "icon loaded outside icons.rs — use icons::icon_image / \
+         icons::icon_button: {offenders:?}"
+    );
+}
+
+/// The witness: an icon loaded in a module of `src/app/` is seen; a comment,
+/// `icons.rs` itself and the exempt `manual_pages.rs` pass.
+#[test]
+fn the_icons_guard_sees_a_load_outside_the_component() {
+    let sources = [
+        file(
+            "app/bar.rs",
+            "// assets/icons\nconst X: &[u8] = include_bytes!(\"../../assets/icons/x.svg\");",
+        ),
+        file(
+            "app/other.rs",
+            "fn f() { image(\"stokesforge-icons://x\"); }",
+        ),
+        file("widgets/icons.rs", "const Y: &str = \"assets/icons\";"),
+        file(
+            "app/manual_pages.rs",
+            "fn f() { let _ = \"../stokesforge-widgets/assets/icons\"; }",
+        ),
+    ];
+    assert_eq!(
+        icons_outside_component(&sources),
+        ["src/app/bar.rs:2", "src/app/other.rs:1"]
+    );
+}
+
+/// The lines that touch a `ScrollStyle` outside `widgets/theme.rs`,
+/// `src/path:line` (comments excluded, tests included).
+fn scroll_styles_outside_the_theme(sources: &[SourceFile]) -> Vec<String> {
+    let mut offenders = Vec::new();
+    for file in sources {
+        if file.path == "widgets/theme.rs" {
+            continue;
+        }
+        for (index, line) in file.code().lines().enumerate() {
+            if line.contains("ScrollStyle") || line.contains(".scroll =") {
+                offenders.push(format!("src/{}:{}", file.path, index + 1));
+            }
+        }
+    }
+    offenders
+}
+
+/// Guard of the standard: no file outside the theme builds or modifies a
+/// `ScrollStyle`. A bar with a local style would escape the single setting of
+/// the `SCROLL_BAR_*` constants.
+#[test]
+fn no_scroll_style_outside_the_theme() {
+    let offenders = scroll_styles_outside_the_theme(&sources::sources());
+    assert!(
+        offenders.is_empty(),
+        "scroll bar style built outside theme.rs — use \
+         theme::scroll_style / theme::scroll_bar_allocated_width: {offenders:?}"
+    );
+}
+
+/// The witness: a scroll style placed in a module of `src/app/` is seen; a
+/// comment and `theme.rs` itself pass.
+#[test]
+fn the_scroll_guard_sees_a_style_outside_the_theme() {
+    let sources = [
+        file(
+            "app/grid.rs",
+            "// ScrollStyle\nfn f(s: &mut Style) {\n    s.spacing.scroll = ScrollStyle::thin();\n}",
+        ),
+        file("app/notes.rs", "fn f(s: &mut Spacing) { s.scroll = x; }"),
+        file(
+            "widgets/theme.rs",
+            "fn scroll_style() -> ScrollStyle { todo!() }",
+        ),
+    ];
+    assert_eq!(
+        scroll_styles_outside_the_theme(&sources),
+        ["src/app/grid.rs:3", "src/app/notes.rs:1"]
+    );
+}
+
+/// The lines that call `.strong()` outside `widgets/theme.rs`.
+fn egui_strong(sources: &[SourceFile]) -> Vec<String> {
+    let mut offenders = Vec::new();
+    for file in sources {
+        if file.path == "widgets/theme.rs" {
+            continue;
+        }
+        for (index, line) in file.code().lines().enumerate() {
+            if line.contains(".strong()") || line.contains("ui.strong(") {
+                offenders.push(format!("src/{}:{}", file.path, index + 1));
+            }
+        }
+    }
+    offenders
+}
+
+/// Guard of the bold: egui's `RichText::strong` / `Ui::strong` embolden
+/// nothing (another color only); every bold goes through `theme::bold`.
+#[test]
+fn no_egui_strong_outside_the_theme() {
+    let offenders = egui_strong(&sources::sources());
+    assert!(
+        offenders.is_empty(),
+        "egui's `strong()` does not embolden — use theme::bold: {offenders:?}"
+    );
+}
+
+/// The witness: a `.strong()` outside `theme.rs` is seen, `bold` is not.
+#[test]
+fn the_bold_guard_sees_a_strong() {
+    let code = |code: &str| file("app/x.rs", code);
+    assert_eq!(
+        egui_strong(&[code("let t = RichText::new(a).strong();")]),
+        ["src/app/x.rs:1"]
+    );
+    assert_eq!(egui_strong(&[code("ui.strong(a);")]), ["src/app/x.rs:1"]);
+    assert!(egui_strong(&[code("ui.label(theme::bold(a));")]).is_empty());
+}
+
+/// #614: every text size field passes the size Auto stands for, so its list
+/// opens on it. The calls of `auto_number_field` that name `TEXT_FORMAT_SIZE`
+/// (production code), `src/path:line`; the import and `auto_number_field_effective`
+/// are not calls.
+fn text_size_fields_without_effective_size(sources: &[SourceFile]) -> Vec<String> {
+    const NAME: &str = "auto_number_field";
+    let mut found = Vec::new();
+    for file in sources {
         let source = file.production();
-        for i in 0..source.mask.len() {
-            if !word_at(&source.mask, i, "app") {
+        let mask = &source.mask;
+        for i in 0..mask.len() {
+            if !starts_with_at(mask, i, NAME) || (i > 0 && is_ident(mask[i - 1])) {
                 continue;
             }
-            let after_crate = i >= 7 && starts_with_at(&source.mask, i - 7, "crate::");
-            if after_crate
-                || starts_with_at(&source.mask, i + 3, "::")
-                || in_crate_group(&source.mask, i)
-            {
-                offenders.push(format!(
+            let call: String = mask[i..].iter().take_while(|c| **c != ';').collect();
+            let is_import = call.starts_with("auto_number_field,")
+                || call.starts_with("auto_number_field}")
+                || call.starts_with("auto_number_field_effective");
+            let end = call.find(");").unwrap_or(call.len());
+            if !is_import && call[..end].contains("TEXT_FORMAT_SIZE") {
+                found.push(format!(
                     "src/{}:{}",
                     file.path,
                     line_of(&source.original, i)
@@ -3196,107 +3279,143 @@ fn kit_reaches_into_shell(sources: &[SourceFile]) -> (Vec<String>, Vec<String>, 
             }
         }
     }
-    (missing, unclassified, offenders)
+    found
 }
 
+/// #614: a text size field without its effective size is refused, wherever it
+/// is written. Witness: a field going back to `auto_number_field`.
 #[test]
-fn the_widget_kit_never_reaches_into_the_shell() {
-    let (missing, unclassified, offenders) = kit_reaches_into_shell(&sources::sources());
-    assert!(
-        missing.is_empty(),
-        "listed kit or root files match no source (moved or renamed? update \
-         `KIT_FILES` / `ROOT_NOT_KIT`): {missing:?}"
-    );
-    assert!(
-        unclassified.is_empty(),
-        "root files of `src/` in none (or both) of `KIT_FILES` and `ROOT_NOT_KIT`: \
-         decide whether the file is a generic widget (kit) or not: {unclassified:?}"
-    );
+fn every_text_size_field_knows_its_effective_size() {
+    let offenders = text_size_fields_without_effective_size(&sources::sources());
     assert!(
         offenders.is_empty(),
-        "a widget kit file reaches into the shell (`app::`): the kit is below the \
-         shell, pass what it needs as an argument or move the piece into the \
-         kit (#668): {offenders:?}"
+        "a text size field without its effective size \
+         (use `auto_number_field_effective`): {offenders:?}"
     );
 }
 
-/// All the listed files, each an empty function: the base of the cases below.
-fn kit_sources() -> Vec<SourceFile> {
-    KIT_FILES
+#[test]
+fn the_text_size_guard_sees_a_field_without_its_effective_size() {
+    let sources = [
+        file(
+            "app/x.rs",
+            "fn f() { auto_number_field(ui, id, &quantities::TEXT_FORMAT_SIZE, &mut v); }",
+        ),
+        file(
+            "app/y.rs",
+            "use number_field::{auto_number_field, quantities::TEXT_FORMAT_SIZE};\n\
+             fn f() { auto_number_field_effective(ui, id, &quantities::TEXT_FORMAT_SIZE, 11.0); }\n\
+             fn g() { auto_number_field(ui, id, &quantities::LINE_WIDTH, &mut v); }\n\
+             #[cfg(test)]\nmod tests { fn h() { auto_number_field(ui, &quantities::TEXT_FORMAT_SIZE); } }",
+        ),
+    ];
+    assert_eq!(
+        text_size_fields_without_effective_size(&sources),
+        ["src/app/x.rs:1"]
+    );
+}
+
+// ---------------------------------------------------------------------------
+// A5: the `pub` items of each UI crate stay capped (#669)
+// ---------------------------------------------------------------------------
+
+/// The maximum number of `pub` items of each UI crate, by source prefix: the
+/// shell (no prefix), the widget kit and the test helpers. An exact number, so a
+/// crate that grows **or shrinks** changes it, visibly in review: going over
+/// means a new door into the crate. A later UI crate adds its line here.
+const PUB_CAPS: [(&str, usize); 3] = [("", 177), ("widgets/", 294), ("ui-testkit/", 18)];
+
+/// The number of `pub` items (a `pub` not followed by `(`: `pub(crate)`,
+/// `pub(super)` and `pub(in …)` do not count) of the production code of each
+/// prefix of [`PUB_CAPS`]. The test helpers are test code by nature: they are
+/// read whole, only their comments blanked.
+fn pub_items_by_prefix(sources: &[SourceFile]) -> Vec<(&'static str, usize)> {
+    let mut counts: Vec<(&'static str, usize)> = PUB_CAPS.iter().map(|(p, _)| (*p, 0)).collect();
+    for file in sources {
+        if file.path.starts_with(sources::STATE_PREFIX) {
+            continue;
+        }
+        let source = if file.path.starts_with(sources::TESTKIT_PREFIX) {
+            mask_source(&file.text)
+        } else {
+            file.production()
+        };
+        let mask = &source.mask;
+        let found = (0..mask.len())
+            .filter(|i| word_at(mask, *i, "pub"))
+            .filter(|i| {
+                let mut j = i + 3;
+                while mask.get(j).is_some_and(|c| c.is_whitespace()) {
+                    j += 1;
+                }
+                mask.get(j) != Some(&'(')
+            })
+            .count();
+        // The longest prefix that matches; the shell has none.
+        let owner = counts
+            .iter()
+            .enumerate()
+            .filter(|(_, (prefix, _))| file.path.starts_with(prefix))
+            .max_by_key(|(_, (prefix, _))| prefix.len())
+            .map(|(index, _)| index)
+            .expect("the shell prefix matches everything");
+        counts[owner].1 += found;
+    }
+    counts
+}
+
+/// A5 (#660, #669): the `pub` surface of each UI crate is fixed. A new `pub`
+/// item raises the number in `PUB_CAPS`, which a reviewer sees; a kit item that
+/// only a test needs stays `pub(crate)` and its assertion moves into its own
+/// crate.
+#[test]
+fn pub_items_stay_capped() {
+    let counts = pub_items_by_prefix(&sources::sources());
+    let wrong: Vec<String> = counts
         .iter()
-        .chain(ROOT_NOT_KIT.iter())
-        .map(|p| file(p, "fn f() {}"))
-        .collect()
+        .zip(PUB_CAPS)
+        .filter(|((_, count), (_, cap))| count != cap)
+        .map(|((prefix, count), (_, cap))| format!("`{prefix}`: {count} `pub` items, cap {cap}"))
+        .collect();
+    assert!(
+        wrong.is_empty(),
+        "the number of `pub` items changed: set the new number in PUB_CAPS, \
+         and say in review why the crate opens (or closes) a door: {wrong:?}"
+    );
 }
 
-/// The witness: every form of reaching into the shell is seen in a kit file;
-/// code that only looks like it, a comment, test code and a file outside the kit
-/// pass.
+/// The witnesses of A5: a `pub fn` counts, `pub(crate)` does not, a `pub` under
+/// `#[cfg(test)]` does not, and the test helpers are counted whole.
 #[test]
-fn the_kit_guard_sees_a_kit_file_reaching_into_the_shell() {
-    for code in [
-        "use crate::app::StokesForgeApp;",
-        "fn w(_: &crate::app::StokesForgeApp) {}",
-        "use super::app::x;",
-        "use super::super::app::x;",
-        "use crate::{app::x, theme};",
-        "use crate::app as s;",
-        "use crate::app;",
-        "use crate::{theme, app as s};",
-        "use super::{icons, app::x};",
-    ] {
-        let mut all = kit_sources();
-        all.retain(|f| f.path != "state_toggle.rs");
-        all.push(file("state_toggle.rs", code));
-        let (missing, unclassified, offenders) = kit_reaches_into_shell(&all);
-        assert!(missing.is_empty() && unclassified.is_empty());
-        assert_eq!(offenders.len(), 1, "not seen: {code}");
-        assert!(offenders[0].starts_with("src/state_toggle.rs:1"));
-    }
-    for code in [
-        "use stokesforge_app_state::tr;",
-        "use crate::app_logo::x;",
-        "// use crate::app::StokesForgeApp;\nfn f() {}",
-        "fn f() { let s = \"crate::app::x\"; }",
-        "fn f() {}\n#[cfg(test)]\nmod tests { use crate::app::test_support::context; }",
-        "use crate::keys::KEY_ESCAPE;",
-        "fn f() { let s = S { x, app }; }",
-        "use crate::{theme, app_logo::x};",
-    ] {
-        let mut all = kit_sources();
-        all.retain(|f| f.path != "state_toggle.rs");
-        all.push(file("state_toggle.rs", code));
-        let (_, _, offenders) = kit_reaches_into_shell(&all);
-        assert!(offenders.is_empty(), "false positive: {code}");
-    }
-    // The shell and the panels name `crate::app` freely, and so does a file
-    // of `src/app/` or of the state crate.
-    let mut all = kit_sources();
-    all.push(file("app/x.rs", "use crate::app::StokesForgeApp;"));
-    all.push(file("app-state/x.rs", "use crate::app::StokesForgeApp;"));
-    all.retain(|f| f.path != "toolbar.rs");
-    all.push(file("toolbar.rs", "use crate::app::StokesForgeApp;"));
-    assert!(kit_reaches_into_shell(&all).2.is_empty());
-}
-
-/// A stale list fails the guard (`missing`), and a root file in neither list
-/// (or in both) is `unclassified`.
-#[test]
-fn the_kit_guard_reports_a_stale_list_and_an_unclassified_file() {
-    let (missing, unclassified, offenders) = kit_reaches_into_shell(&kit_sources());
-    assert!(missing.is_empty() && unclassified.is_empty() && offenders.is_empty());
-    let mut all = kit_sources();
-    all.retain(|f| f.path != "list_row.rs");
-    let (missing, _, _) = kit_reaches_into_shell(&all);
-    assert_eq!(missing, vec!["list_row.rs".to_string()]);
-    let mut all = kit_sources();
-    all.push(file("zz_witness.rs", "fn f() {}"));
-    let (_, unclassified, _) = kit_reaches_into_shell(&all);
-    assert_eq!(unclassified, vec!["zz_witness.rs".to_string()]);
-    // A file in a subfolder is not a root file.
-    let mut all = kit_sources();
-    all.push(file("demo/zz.rs", "fn f() {}"));
-    assert!(kit_reaches_into_shell(&all).1.is_empty());
+fn the_pub_cap_counts_pub_items_only() {
+    let counts = |files: &[SourceFile]| {
+        pub_items_by_prefix(files)
+            .into_iter()
+            .map(|(_, n)| n)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(counts(&[file("app/a.rs", "pub fn f() {}")]), [1, 0, 0]);
+    assert_eq!(
+        counts(&[file(
+            "app/a.rs",
+            "pub(crate) fn f() {}\npub(super) fn g() {}\npub(in crate::app) struct S;\n// pub fn h()\nconst T: &str = \"pub fn\";"
+        )]),
+        [0, 0, 0]
+    );
+    assert_eq!(
+        counts(&[file(
+            "widgets/a.rs",
+            "#[cfg(test)]\nmod tests { pub fn f() {} }\npub struct S { pub x: u8, y: u8 }"
+        )]),
+        [0, 2, 0]
+    );
+    assert_eq!(
+        counts(&[
+            file("ui-testkit/lib.rs", "pub fn context() {}"),
+            file("app-state/state.rs", "pub fn not_a_ui_crate() {}"),
+        ]),
+        [0, 0, 1]
+    );
 }
 
 /// The names of the fork of the application state that a detached workbook once

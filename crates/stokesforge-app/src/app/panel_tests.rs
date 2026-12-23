@@ -1,8 +1,8 @@
 //! Guards #100: the panels keep their view state while changing
 //! presentation; the deferred callbacks read the root's publications.
 
-use crate::theme;
 use std::cell::RefCell;
+use stokesforge_widgets::theme;
 
 use super::project_manager::tests::click_at;
 use super::window_chrome::tests::find_icon_centers;
@@ -110,7 +110,7 @@ fn collapsed_strips_center_the_icons_and_the_title_in_their_thickness() {
             .unwrap()
             .outer_rect;
         let axis = if matches!(panel, Panel::Script) { 1 } else { 0 };
-        assert_eq!(strip.size()[axis], crate::icons::ICON_SIZE);
+        assert_eq!(strip.size()[axis], stokesforge_widgets::icons::ICON_SIZE);
         let icons = find_icon_centers(&output.shapes);
         assert_eq!(icons.len(), 1);
         for icon in icons {
@@ -130,11 +130,11 @@ fn collapsed_strips_center_the_icons_and_the_title_in_their_thickness() {
         let center = title.pos
             + egui::emath::Rot2::from_angle(title.angle) * title.galley.rect.center().to_vec2();
         let expected = if matches!(panel, Panel::Script) {
-            strip.center() + egui::vec2(crate::icons::ICON_SIZE / 2.0, 0.0)
+            strip.center() + egui::vec2(stokesforge_widgets::icons::ICON_SIZE / 2.0, 0.0)
         } else {
             egui::pos2(
                 strip.center().x,
-                strip.center().y + crate::icons::ICON_SIZE / 2.0,
+                strip.center().y + stokesforge_widgets::icons::ICON_SIZE / 2.0,
             )
         };
         assert!(
@@ -176,7 +176,7 @@ fn the_console_groups_its_handles_on_the_left_and_delimits_the_top_of_its_strip(
             let icons = find_icon_centers(&output.shapes);
             assert_eq!(icons.len(), if collapsed { 1 } else { 2 });
             let cell = if collapsed {
-                crate::icons::ICON_SIZE
+                stokesforge_widgets::icons::ICON_SIZE
             } else {
                 super::window_chrome::HEADER_ACTION_WIDTH
             };
@@ -346,9 +346,11 @@ fn panel_headers_have_only_collapse_and_detach_or_reattach() {
             // The former Detach cell is now title: a
             // click here must trigger neither detaching nor expanding.
             let hidden = if placement == PanelPlacement::Bottom {
-                find_icon_centers(&output.shapes)[0] + egui::vec2(crate::icons::ICON_SIZE, 0.0)
+                find_icon_centers(&output.shapes)[0]
+                    + egui::vec2(stokesforge_widgets::icons::ICON_SIZE, 0.0)
             } else {
-                find_icon_centers(&output.shapes)[0] + egui::vec2(0.0, crate::icons::ICON_SIZE)
+                find_icon_centers(&output.shapes)[0]
+                    + egui::vec2(0.0, stokesforge_widgets::icons::ICON_SIZE)
             };
             let before = actions.borrow().len();
             click_at(&ctx, hidden, egui::Modifiers::NONE, paint);

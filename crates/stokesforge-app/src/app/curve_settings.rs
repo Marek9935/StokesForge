@@ -27,23 +27,25 @@ use stokesforge_plot::{
     gradient_colors, PanelSpec, SavedColors, SeriesSlot, SeriesSpec, GRADIENT_PRESETS,
 };
 
-use crate::color_picker::{color_field, gradient_strip, gradient_swatch, ColorUsage, PickerEnv};
-use crate::theme;
 use stokesforge_app_state::object_drag::{step_panel, DragItem, DropOver};
 use stokesforge_app_state::object_manager::group_title;
 use stokesforge_app_state::state::{series_list_entry, Action, SaveTarget};
 use stokesforge_app_state::tr;
+use stokesforge_widgets::color_picker::{
+    color_field, gradient_strip, gradient_swatch, ColorUsage, PickerEnv,
+};
+use stokesforge_widgets::theme;
 
 use super::object_dnd::{self, Hover};
 use super::plot_settings::{series_curve_editor, series_group_editor, series_style_editor};
-use crate::empty_state::empty_state;
-use crate::form::{form, ChoiceOption, Form};
-use crate::hover_help::help_text;
-use crate::list_row::{
+use stokesforge_widgets::empty_state::empty_state;
+use stokesforge_widgets::form::{form, ChoiceOption, Form};
+use stokesforge_widgets::hover_help::help_text;
+use stokesforge_widgets::list_row::{
     list_row_draggable, list_row_draggable_dimmed, raise_to_list_row_height, restore_row_height,
     with_list_row_height,
 };
-use crate::reorder_list::reorder_row_with;
+use stokesforge_widgets::reorder_list::reorder_row_with;
 
 /// Width of the series list, on the left.
 const LIST_WIDTH: f32 = 190.0;
@@ -132,7 +134,7 @@ pub(super) fn curve_settings_page(
         });
     });
     if let Some(pick) = pick {
-        if crate::field_state::pick_allowed(ui.ctx()) {
+        if stokesforge_widgets::field_state::pick_allowed(ui.ctx()) {
             match pick {
                 PagePick::Curve(index) => {
                     *selected = index;
@@ -270,7 +272,7 @@ fn series_row(
     let (outcome, clicked) = row.inner;
     if clicked {
         if !highlighted {
-            crate::field_state::pick_pending(ui.ctx());
+            stokesforge_widgets::field_state::pick_pending(ui.ctx());
         }
         *pick = Some(PagePick::Curve(index));
     }
@@ -323,7 +325,7 @@ fn series_list(
         .auto_shrink([false, false])
         .max_height((ui.available_height() - LIST_FOOTER).max(60.0))
         .show(ui, |ui| {
-            crate::tree_lines::begin_tree(ui);
+            stokesforge_widgets::tree_lines::begin_tree(ui);
             // #169: a list, so list rows (`list_row`).
             for slot in panel.slots() {
                 match slot {
@@ -378,7 +380,7 @@ fn series_list(
                                     *selected_group = Some(id);
                                 } else if clicked {
                                     if !on_group {
-                                        crate::field_state::pick_pending(ui.ctx());
+                                        stokesforge_widgets::field_state::pick_pending(ui.ctx());
                                     }
                                     *pick = Some(PagePick::Group(id));
                                 }
@@ -401,7 +403,7 @@ fn series_list(
                                 }
                             })
                             .body(|ui| {
-                                crate::tree_lines::tree_children(ui, |ui, branch| {
+                                stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
                                     for &member in &members {
                                         let y = series_row(
                                             ui,
@@ -515,7 +517,7 @@ fn curve_page(
     };
     let has_overlay = panel.overlay.is_some();
     // The key tells a curve page from a group page: group ids can equal ranks.
-    commit |= crate::field_state::for_target(ui, (layer, false, *index), |ui| {
+    commit |= stokesforge_widgets::field_state::for_target(ui, (layer, false, *index), |ui| {
         series_curve_editor(
             ui,
             &mut panel.series[*index],
@@ -542,7 +544,7 @@ fn curve_page(
         })
         .map(|_| tr!("curve-color-by-bar"));
     let symbols = panel.series[*index].plot_type.draws_symbols();
-    commit |= crate::field_state::for_target(ui, (layer, false, *index), |ui| {
+    commit |= stokesforge_widgets::field_state::for_target(ui, (layer, false, *index), |ui| {
         // A color set here overrides the gradient of the group (#510 D4).
         let hint = (color_reason.is_none()
             && group.is_some_and(|group| panel.group_gradient(group).is_some()))
@@ -617,7 +619,7 @@ fn group_page(
         panel.series[first].symbol = panel.series[source].symbol.clone();
     }
     let before = panel.series[first].clone();
-    commit |= crate::field_state::for_target(ui, (layer, true, group), |ui| {
+    commit |= stokesforge_widgets::field_state::for_target(ui, (layer, true, group), |ui| {
         series_group_editor(
             ui,
             &mut panel.series[first],
@@ -633,7 +635,7 @@ fn group_page(
             panel.set_series_axis(member, axis);
         }
     }
-    commit |= crate::field_state::for_target(ui, (layer, true, group), |ui| {
+    commit |= stokesforge_widgets::field_state::for_target(ui, (layer, true, group), |ui| {
         series_style_editor(
             ui,
             &mut panel.series[first],
@@ -1019,7 +1021,7 @@ fn gradient_editor(
                             .hint_text(tr!("curve-gradient-name-field", "hint"))
                             .desired_width(theme::FieldWidth::Short.points(ui)),
                     );
-                    crate::form::choice(
+                    stokesforge_widgets::form::choice(
                         ui,
                         "curve_gradient_target",
                         &mut target,
@@ -1173,14 +1175,14 @@ mod tests {
     /// changes the symbol of a member that draws none.
     #[test]
     fn the_group_page_shows_the_symbol_section_when_one_member_draws_symbols() {
-        let ctx = super::super::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let section = tr!("plot-series-symbol-section");
         let painted = |panel: &mut PanelSpec| {
             let mut selected = 1;
             let mut group: Option<u32> = Some(1);
             page(&ctx, panel, (&mut selected, &mut group), Vec::new());
             let (output, _) = page(&ctx, panel, (&mut selected, &mut group), Vec::new());
-            super::super::test_support::texts(&output.shapes)
+            stokesforge_ui_testkit::texts(&output.shapes)
                 .iter()
                 .any(|t| t.text == section)
         };
@@ -1228,7 +1230,7 @@ mod tests {
         let mut actions = Vec::new();
         let mut commit = false;
         let output =
-            super::super::test_support::frame_of(ctx, egui::vec2(900.0, 700.0), events, |ui| {
+            stokesforge_ui_testkit::frame_of(ctx, egui::vec2(900.0, 700.0), events, |ui| {
                 commit |= curve_settings_page(
                     ui,
                     panel,
@@ -1244,7 +1246,7 @@ mod tests {
     }
 
     fn center_of(output: &egui::FullOutput, text: &str) -> egui::Pos2 {
-        super::super::test_support::texts(&output.shapes)
+        stokesforge_ui_testkit::texts(&output.shapes)
             .into_iter()
             .find(|t| t.text == text)
             .unwrap_or_else(|| panic!("text absent: {text}"))
@@ -1301,7 +1303,7 @@ mod tests {
     /// longer shows it as a suffix on each row.
     #[test]
     fn the_list_arranges_a_group_under_its_named_header() {
-        let ctx = super::super::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let mut panel = layer_with_group();
         let mut selected = 0;
         let mut group: Option<u32> = None;
@@ -1318,7 +1320,7 @@ mod tests {
             "members are indented relative to a single series"
         );
         assert!(
-            super::super::test_support::texts(&output.shapes)
+            stokesforge_ui_testkit::texts(&output.shapes)
                 .iter()
                 .all(|t| !t.text.contains('·')),
             "no group as a suffix any more"
@@ -1332,8 +1334,8 @@ mod tests {
     /// the imposed height, the box falls back to 18 px.
     #[test]
     fn the_series_row_has_the_single_height_with_its_checkbox() {
-        use crate::list_row::LIST_ROW_HEIGHT;
-        let ctx = super::super::test_support::context();
+        use stokesforge_widgets::list_row::LIST_ROW_HEIGHT;
+        let ctx = stokesforge_ui_testkit::context();
         let mut panel = layer_with_group();
         let mut selected = 0;
         let mut group: Option<u32> = None;
@@ -1376,7 +1378,7 @@ mod tests {
     /// removes them; both ask for validation of the draft.
     #[test]
     fn ungroup_and_delete_a_group_from_the_window() {
-        let ctx = super::super::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let mut panel = layer_with_group();
         panel.series[1].line.width = 4.5;
         let mut selected = 1;
@@ -1412,7 +1414,7 @@ mod tests {
     /// untouched (#498). Witness: `*selected = index` applied before the page.
     #[test]
     fn a_width_typed_for_one_series_stays_on_it_when_another_row_is_clicked() {
-        let ctx = super::super::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let mut panel = layer_with_group();
         let mut selected = 0; // "A", outside a group
         let mut group: Option<u32> = None;
@@ -1442,7 +1444,7 @@ mod tests {
     /// the page.
     #[test]
     fn a_group_name_typed_for_one_group_is_kept_when_another_group_is_clicked() {
-        let ctx = super::super::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let mut panel = layer_with_group();
         for (n, name) in [(5, "E"), (6, "F")] {
             let mut series = SeriesSpec::new(NodeId::from_raw(n));
@@ -1456,7 +1458,7 @@ mod tests {
         page(&ctx, &mut panel, (&mut selected, &mut group), Vec::new());
         let (output, _) = page(&ctx, &mut panel, (&mut selected, &mut group), Vec::new());
         // "Batch" is painted twice: the list header (left) and the name field.
-        let field = super::super::test_support::texts(&output.shapes)
+        let field = stokesforge_ui_testkit::texts(&output.shapes)
             .into_iter()
             .filter(|t| t.text == "Batch")
             .max_by(|a, b| a.center.x.total_cmp(&b.center.x))
@@ -1496,7 +1498,7 @@ mod tests {
         let mut panel = layer_with_group();
         let mut ui_selected = 0;
         let mut group: Option<u32> = None;
-        let ctx = super::super::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         // "A" (rank 0) joins group 1 by the same path as the dropdown.
         let moved = panel.set_series_group(ui_selected, Some(1)).unwrap();
         ui_selected = moved;
@@ -1520,7 +1522,7 @@ mod tests {
     /// at rank 0, which it leaves.
     #[test]
     fn the_dropdown_joins_a_group_and_the_editor_follows_the_series() {
-        let ctx = super::super::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let mut panel = layer_with_group();
         let mut selected = 0; // "A", outside a group
         let mut group: Option<u32> = None;
@@ -1528,7 +1530,7 @@ mod tests {
         let (output, _) = page(&ctx, &mut panel, (&mut selected, &mut group), Vec::new());
         // Other rows of the page also read "None": the one of the Group row.
         let row_y = center_of(&output, &tr!("curve-group-field")).y;
-        let list = super::super::test_support::texts(&output.shapes)
+        let list = stokesforge_ui_testkit::texts(&output.shapes)
             .into_iter()
             .find(|t| t.text == tr!("curve-group-none") && (t.center.y - row_y).abs() < 4.0)
             .expect("the Group dropdown")
@@ -1556,7 +1558,7 @@ mod tests {
         );
         let (output, _) = page(&ctx, &mut panel, (&mut selected, &mut group), Vec::new());
         assert!(
-            super::super::test_support::texts(&output.shapes)
+            stokesforge_ui_testkit::texts(&output.shapes)
                 .iter()
                 .any(|t| t.text == tr!("curve-group-entry", group = "Batch", count = 4)),
             "the list now shows the series' group"
@@ -1565,7 +1567,7 @@ mod tests {
 
     /// The texts painted at the left of the list (its header and rows).
     fn bold_in_the_list(output: &egui::FullOutput, text: &str) -> Option<bool> {
-        super::super::test_support::texts(&output.shapes)
+        stokesforge_ui_testkit::texts(&output.shapes)
             .into_iter()
             .filter(|t| t.text == text)
             .min_by(|a, b| a.center.x.total_cmp(&b.center.x))
@@ -1578,7 +1580,7 @@ mod tests {
     /// Witness: a header pick that sets only the series leaves the curve page.
     #[test]
     fn the_list_selection_chooses_the_group_page_or_the_curve_page() {
-        let ctx = super::super::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let mut panel = layer_with_group();
         let mut selected = 0;
         let mut group: Option<u32> = None;
@@ -1590,7 +1592,7 @@ mod tests {
         let (output, _) = page(&ctx, &mut panel, (&mut selected, &mut group), Vec::new());
         assert_eq!(group, Some(1));
         let shown = |output: &egui::FullOutput, key: String| {
-            super::super::test_support::texts(&output.shapes)
+            stokesforge_ui_testkit::texts(&output.shapes)
                 .iter()
                 .any(|t| t.text == key)
         };
@@ -1627,7 +1629,7 @@ mod tests {
     /// unvalidated when the click moves on.
     #[test]
     fn a_width_typed_on_the_group_page_reaches_every_member_and_not_the_reverse() {
-        let ctx = super::super::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         // Group page, then the first member.
         let mut panel = layer_with_group();
         let mut selected = 1;
@@ -1701,7 +1703,7 @@ mod tests {
         page(&ctx, &mut panel, (&mut selected, &mut group), Vec::new());
         let (output, _) = page(&ctx, &mut panel, (&mut selected, &mut group), Vec::new());
         assert!(
-            super::super::test_support::texts(&output.shapes)
+            stokesforge_ui_testkit::texts(&output.shapes)
                 .iter()
                 .any(|t| t.text == width),
             "the member page shows its own width"
@@ -1713,7 +1715,7 @@ mod tests {
     /// on a curve page. Witness: `move_series` whatever the page.
     #[test]
     fn the_list_buttons_move_the_selected_group_or_the_selected_series() {
-        let ctx = super::super::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let mut panel = layer_with_group();
         let mut extra = SeriesSpec::new(NodeId::from_raw(5));
         extra.name = "E".into();
@@ -1759,7 +1761,7 @@ mod tests {
     /// holds them. Witness: the box (or any bar row) drawn again fails.
     #[test]
     fn the_group_page_has_no_color_bar_rows() {
-        let ctx = super::super::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let mut panel = layer_with_group();
         for (n, name) in [(5, "E"), (6, "F")] {
             let mut series = SeriesSpec::new(NodeId::from_raw(n));
@@ -1773,7 +1775,7 @@ mod tests {
         let mut group: Option<u32> = Some(1);
         page(&ctx, &mut panel, (&mut selected, &mut group), Vec::new());
         let (output, _) = page(&ctx, &mut panel, (&mut selected, &mut group), Vec::new());
-        let painted = super::super::test_support::texts(&output.shapes);
+        let painted = stokesforge_ui_testkit::texts(&output.shapes);
         let shown = |key: String| painted.iter().any(|t| t.text == key);
         assert!(shown(tr!("curve-gradient-field")), "the page is drawn");
         for key in [
@@ -1791,7 +1793,7 @@ mod tests {
     /// Witness: a stale `selected_group` keeps drawing a page of nothing.
     #[test]
     fn a_group_removed_under_the_draft_gives_the_page_back_to_a_curve() {
-        let ctx = super::super::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let mut panel = layer_with_group();
         let mut selected = 1;
         let mut group: Option<u32> = Some(1);
@@ -1800,7 +1802,7 @@ mod tests {
         let (output, _) = page(&ctx, &mut panel, (&mut selected, &mut group), Vec::new());
         assert_eq!(group, None);
         assert!(selected < panel.series.len());
-        assert!(super::super::test_support::texts(&output.shapes)
+        assert!(stokesforge_ui_testkit::texts(&output.shapes)
             .iter()
             .any(|t| t.text == tr!("plot-series-plot-type")));
     }
@@ -1808,7 +1810,7 @@ mod tests {
     /// Opens the color picker of the line color on the curve page of series
     /// `selected`: true if the picker (its « Custom color » box) appears.
     fn line_color_opens(panel: &mut PanelSpec, selected: usize) -> bool {
-        let ctx = super::super::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let mut selected = selected;
         let mut group: Option<u32> = None;
         page(&ctx, panel, (&mut selected, &mut group), Vec::new());
@@ -1832,7 +1834,7 @@ mod tests {
         click_at(&ctx, panel, (&mut selected, &mut group), swatch);
         page(&ctx, panel, (&mut selected, &mut group), Vec::new());
         let (output, _) = page(&ctx, panel, (&mut selected, &mut group), Vec::new());
-        super::super::test_support::texts(&output.shapes)
+        stokesforge_ui_testkit::texts(&output.shapes)
             .iter()
             .any(|t| t.text == tr!("color-custom"))
     }
@@ -1889,7 +1891,7 @@ mod tests {
         harness
             .ctx
             .set_fonts(stokesforge_render_egui::font_definitions());
-        crate::theme::install(&harness.ctx);
+        stokesforge_widgets::theme::install(&harness.ctx);
         harness.run();
         harness
     }

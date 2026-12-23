@@ -46,7 +46,7 @@ for notice in vendor/fonts/*/OFL.txt; do
     mkdir -p "$PACKAGE_DIR/licenses/fonts/$family"
     cp "$notice" "$PACKAGE_DIR/licenses/fonts/$family/OFL.txt"
 done
-cp crates/stokesforge-app/assets/icons/LICENSE "$PACKAGE_DIR/licenses/phosphor/LICENSE"
+cp crates/stokesforge-widgets/assets/icons/LICENSE "$PACKAGE_DIR/licenses/phosphor/LICENSE"
 cp -a vendor/epaint-default-fonts/. "$PACKAGE_DIR/licenses/epaint-default-fonts/"
 cp vendor/winit/LICENSE vendor/winit/STOKESFORGE.md "$PACKAGE_DIR/licenses/winit/"
 cp vendor/smithay-clipboard/LICENSE "$PACKAGE_DIR/licenses/smithay-clipboard/"

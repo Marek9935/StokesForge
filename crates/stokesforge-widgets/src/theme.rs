@@ -15,8 +15,8 @@
 //!   the application identical on every machine.
 //!
 //! [`install`] sets this palette once, when the window is built
-//! (`main.rs`, before [`crate::app::StokesForgeApp::new`]) — never from
-//! [`crate::app::StokesForgeApp::ui`](eframe::App::ui), which would otherwise run on every frame
+//! (`main.rs`, before `StokesForgeApp::new`) — never from
+//! `StokesForgeApp::ui`, which would otherwise run on every frame
 //! for nothing.
 //!
 //! # Scroll bars: a single standard
@@ -36,7 +36,7 @@
 //! [`scroll_bar_allocated_width`]. The test
 //! `no_scroll_style_outside_the_theme` locks it.
 
-use eframe::egui::{self, Color32, Context, CornerRadius, Theme};
+use egui::{self, Color32, Context, CornerRadius, Theme};
 
 /// Accent tint of the StokesForge brand: a forest green rather than egui's
 /// default blue, used for selection, links and active elements — dark
@@ -96,11 +96,11 @@ pub const SPACE_SECTION: f32 = 6.0;
 /// Width of a field **of a few digits** (S-L2, #237): an integer whose bound
 /// is known and fits in three digits (color channel, percent, degree…),
 /// without a value list (~38 px).
-pub const FIELD_WIDTH_DIGITS: f32 = 38.0;
+pub(crate) const FIELD_WIDTH_DIGITS: f32 = 38.0;
 
 /// Width of a signed real field with three digits and one decimal, without a
 /// list (rotation, "-180.5", #246).
-pub const FIELD_WIDTH_SIGNED_DIGITS: f32 = 54.0;
+pub(crate) const FIELD_WIDTH_SIGNED_DIGITS: f32 = 54.0;
 
 /// Width of a field that shows **six significant digits** ("705.556",
 /// "16.9333"): the size of a graph in any unit (~104 px).
@@ -166,7 +166,7 @@ pub const SECONDARY_TEXT_SIZE: f32 = 11.0;
 
 /// Size of the value shown in a format chip (delimiter, decimal, thousands,
 /// encoding): a little above the body text (half the step it had at 17 pt).
-pub const FORMAT_CHIP_TEXT_SIZE: f32 = 14.5;
+pub(crate) const FORMAT_CHIP_TEXT_SIZE: f32 = 14.5;
 
 /// The value of a format chip: bold, a little larger than the body.
 pub fn format_chip_text(text: impl Into<String>) -> egui::RichText {
@@ -237,7 +237,7 @@ pub fn text_on_accent() -> Color32 {
 }
 
 /// Rule that separates a tab band from its content (#169).
-pub fn tab_rule_color() -> Color32 {
+pub(crate) fn tab_rule_color() -> Color32 {
     Color32::from_gray(0xD6)
 }
 
@@ -248,14 +248,14 @@ pub fn help_icon_tint() -> Color32 {
 }
 
 /// Stroke of a hovered tab, in place of that of the active tab (#169).
-pub fn tab_hover_mark_color() -> Color32 {
+pub(crate) fn tab_hover_mark_color() -> Color32 {
     Color32::from_gray(0xC4)
 }
 
 /// Background of the selected row of a list (Project Manager, #169): paler
 /// than `selection.bg_fill`, the [`ACCENT`] rule on the left carries the
 /// selection.
-pub fn list_row_selected_fill() -> Color32 {
+pub(crate) fn list_row_selected_fill() -> Color32 {
     ACCENT.gamma_multiply(0.14)
 }
 
@@ -268,7 +268,7 @@ pub fn results_pane_fill(ui: &egui::Ui) -> Color32 {
 }
 
 /// Background of the hovered row of a list (#169).
-pub fn list_row_hover_fill() -> Color32 {
+pub(crate) fn list_row_hover_fill() -> Color32 {
     Color32::from_gray(0xEC)
 }
 
@@ -308,17 +308,6 @@ pub fn drop_edge_band_stroke() -> egui::Stroke {
 /// Fill of the edge band under the pointer, see [`drop_edge_band_stroke`].
 pub fn drop_edge_band_fill() -> Color32 {
     stokesforge_render_egui::edge_band::edge_band_fill()
-}
-
-/// Import preview: recognized header line (name, sub-header, unit),
-/// in the spirit of the color code of OriginLab's ASCII wizard.
-pub fn import_header_line_color() -> Color32 {
-    Color32::from_rgb(80, 140, 220)
-}
-
-/// Import preview: comment or x' sub-header.
-pub fn import_comment_line_color() -> Color32 {
-    Color32::from_rgb(200, 80, 200)
 }
 
 /// Import wizard palette (#488 mockup): one colour per role, readable on the
@@ -366,12 +355,6 @@ pub fn import_sure_color(dark: bool) -> Color32 {
 /// the [`warning_color`] border.
 pub fn import_warning_fill(dark: bool) -> Color32 {
     warning_color(dark).gamma_multiply(if dark { 0.16 } else { 0.10 })
-}
-
-/// Import window (#488): the focus of the left panel on the grid (the line
-/// or the cell a sentence comes from): a see-through tint of the accent.
-pub fn import_focus_fill() -> Color32 {
-    accent().gamma_multiply(0.20)
 }
 
 /// Tint of a computed column that is no longer up to date (header letter and
@@ -476,7 +459,7 @@ pub fn r_squared_color(
 
 /// Frame of a field whose value was **clamped** to a bound (#219): warning
 /// tint, distinct from the refusal red.
-pub fn field_clamped_color() -> Color32 {
+pub(crate) fn field_clamped_color() -> Color32 {
     Color32::from_rgb(220, 120, 0)
 }
 
@@ -498,7 +481,7 @@ pub fn field_clamped_fill() -> Color32 {
 }
 
 /// Dark and discreet red of the outline of a modal dialog that has just
-/// refused a click ([`crate::app`], `modal_dialog`).
+/// refused a click (`app`, `modal_dialog`).
 pub fn blocked_flash_color() -> Color32 {
     Color32::from_rgb(150, 28, 28)
 }
@@ -591,7 +574,7 @@ pub fn page_scroll_area() -> egui::ScrollArea {
 /// lets one set the handle opacity; in "solid" mode, it is
 /// always opaque and of the buttons' background color, which cannot be
 /// darkened without darkening all the buttons too.
-pub fn scroll_style() -> egui::style::ScrollStyle {
+pub(crate) fn scroll_style() -> egui::style::ScrollStyle {
     egui::style::ScrollStyle {
         floating: true,
         bar_width: SCROLL_BAR_WIDTH,
@@ -813,81 +796,6 @@ mod tests {
         );
     }
 
-    /// Guard of the standard: no file of `stokesforge-app` outside this
-    /// module builds or modifies a `ScrollStyle`. A bar with a local style
-    /// would escape the single setting of the `SCROLL_BAR_*` constants.
-    #[test]
-    fn no_scroll_style_outside_the_theme() {
-        let offenders = scroll_styles_outside_the_theme(&crate::sources::sources());
-        assert!(
-            offenders.is_empty(),
-            "scroll bar style built outside theme.rs — use \
-             theme::scroll_style / theme::scroll_bar_allocated_width: {offenders:?}"
-        );
-    }
-
-    /// The lines that touch a `ScrollStyle` outside `theme.rs`,
-    /// `src/path:line` (comments excluded, tests included). All the
-    /// sources of `src/`, subdirectories included (#116).
-    fn scroll_styles_outside_the_theme(sources: &[crate::sources::SourceFile]) -> Vec<String> {
-        let mut offenders = Vec::new();
-        for file in sources {
-            if file.path == "theme.rs" {
-                continue;
-            }
-            for (index, line) in file.code().lines().enumerate() {
-                if line.contains("ScrollStyle") || line.contains(".scroll =") {
-                    offenders.push(format!("src/{}:{}", file.path, index + 1));
-                }
-            }
-        }
-        offenders
-    }
-
-    /// Guard of the bold: egui's `RichText::strong` / `Ui::strong` embolden
-    /// nothing (another color only); every bold goes through
-    /// [`bold`]. All the sources of `src/`, comments excluded.
-    #[test]
-    fn no_egui_strong_outside_the_theme() {
-        let offenders = egui_strong(&crate::sources::sources());
-        assert!(
-            offenders.is_empty(),
-            "egui's `strong()` does not embolden — use theme::bold: {offenders:?}"
-        );
-    }
-
-    /// The lines that call `.strong()` outside `theme.rs`.
-    fn egui_strong(sources: &[crate::sources::SourceFile]) -> Vec<String> {
-        let mut offenders = Vec::new();
-        for file in sources {
-            if file.path == "theme.rs" {
-                continue;
-            }
-            for (index, line) in file.code().lines().enumerate() {
-                if line.contains(".strong()") || line.contains("ui.strong(") {
-                    offenders.push(format!("src/{}:{}", file.path, index + 1));
-                }
-            }
-        }
-        offenders
-    }
-
-    /// The witness: a `.strong()` outside `theme.rs` is seen, [`bold`] is not.
-    #[test]
-    fn the_bold_guard_sees_a_strong() {
-        let file = |code: &str| crate::sources::SourceFile {
-            path: "app/x.rs".to_string(),
-            text: code.to_string(),
-            is_test: false,
-        };
-        assert_eq!(
-            egui_strong(&[file("let t = RichText::new(a).strong();")]),
-            ["src/app/x.rs:1"]
-        );
-        assert_eq!(egui_strong(&[file("ui.strong(a);")]), ["src/app/x.rs:1"]);
-        assert!(egui_strong(&[file("ui.label(theme::bold(a));")]).is_empty());
-    }
-
     /// [`bold`] sets the weight on the text, and nothing else does.
     #[test]
     fn bold_sets_the_weight() {
@@ -993,29 +901,6 @@ mod tests {
             "bold {} versus normal {}",
             widths.1,
             widths.0
-        );
-    }
-
-    /// The witness: a scroll style placed in a module of `src/app/` is
-    /// seen; a comment and `theme.rs` itself pass.
-    #[test]
-    fn the_scroll_guard_sees_a_style_outside_app_rs() {
-        let file = |path: &str, text: &str| crate::sources::SourceFile {
-            path: path.to_string(),
-            text: text.to_string(),
-            is_test: false,
-        };
-        let sources = [
-            file(
-                "app/grid.rs",
-                "// ScrollStyle\nfn f(s: &mut Style) {\n    s.spacing.scroll = ScrollStyle::thin();\n}",
-            ),
-            file("app/notes.rs", "fn f(s: &mut Spacing) { s.scroll = x; }"),
-            file("theme.rs", "fn scroll_style() -> ScrollStyle { todo!() }"),
-        ];
-        assert_eq!(
-            scroll_styles_outside_the_theme(&sources),
-            ["src/app/grid.rs:3", "src/app/notes.rs:1"]
         );
     }
 }

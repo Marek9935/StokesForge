@@ -16,8 +16,8 @@ use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_app_state::tr;
 
 use super::dialogs::{modal_read_only, DialogOutcome, PlainSize};
-use crate::tab_strip::{tab_strip, TabStripSide};
-use crate::theme;
+use stokesforge_widgets::tab_strip::{tab_strip, TabStripSide};
+use stokesforge_widgets::theme;
 
 /// Paints the window while it is open.
 pub(super) fn formula_functions_window(
@@ -104,7 +104,7 @@ mod tests {
             state.dispatch(Action::SelectFormulaFunctionsFamily(family));
         }
         let ctx = egui::Context::default();
-        crate::theme::install(&ctx);
+        stokesforge_widgets::theme::install(&ctx);
         let mut actions = Vec::new();
         let mut output = egui::FullOutput::default();
         for _ in 0..2 {

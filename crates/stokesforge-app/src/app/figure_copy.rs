@@ -293,12 +293,12 @@ pub(super) fn clipboard_error_message(error: &ClipboardError) -> String {
 #[cfg(test)]
 mod tests {
     use super::super::graph_window::{graph_view_contents, tests::plotted_graph};
-    use super::super::test_support::{click, context, frame_of, image};
     use super::*;
     use stokesforge_app_state::errors::tests_support::check;
     use stokesforge_app_state::preferences::{CopyFormat, CopyFormatEntry};
     use stokesforge_app_state::state::AppState;
     use stokesforge_session::Session;
+    use stokesforge_ui_testkit::{click, context, frame_of, image};
 
     /// Each offered export format has its MIME type, distinct from the others
     /// (witness: two formats sharing a type would be indistinguishable

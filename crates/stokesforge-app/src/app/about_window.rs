@@ -10,10 +10,10 @@ use eframe::egui;
 
 use super::dialogs::{modal_read_only, DialogOutcome, PlainSize};
 use crate::app_logo::ABOUT_LOGO_SIZE;
-use crate::theme;
 use stokesforge_app_state::startup::{LICENSE, REPOSITORY_URL, VERSION};
 use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_app_state::tr;
+use stokesforge_widgets::theme;
 
 /// Height of the window without logo: the title, the four rows and the footer.
 /// A window too short hides the Copy button under the footer.
@@ -104,7 +104,7 @@ mod tests {
             state.dispatch(Action::OpenAbout);
         }
         let ctx = egui::Context::default();
-        crate::theme::install(&ctx);
+        stokesforge_widgets::theme::install(&ctx);
         let screen = Some(egui::Rect::from_min_size(
             egui::Pos2::ZERO,
             egui::vec2(900.0, 700.0),

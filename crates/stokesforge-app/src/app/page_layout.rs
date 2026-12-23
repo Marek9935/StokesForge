@@ -25,9 +25,9 @@ use stokesforge_render_egui::{GraphEvent, GraphView};
 
 use super::grid::keyboard_focus_outside_grid;
 use super::StokesForgeApp;
-use crate::icons::{icon_button, Icon, IconRole};
-use crate::number_field::number_field;
-use crate::state_toggle::{paint_hover_outline, state_toggle, state_toggle_width};
+use stokesforge_widgets::icons::{icon_button, Icon, IconRole};
+use stokesforge_widgets::number_field::number_field;
+use stokesforge_widgets::state_toggle::{paint_hover_outline, state_toggle, state_toggle_width};
 
 /// Width of the rulers, in screen points.
 pub(super) const RULER_WIDTH: f32 = 18.0;
@@ -278,7 +278,7 @@ pub(super) fn handle_keys(
     {
         return false;
     }
-    use crate::keys::{
+    use stokesforge_widgets::keys::{
         KEY_ARROW_DOWN, KEY_ARROW_LEFT, KEY_ARROW_RIGHT, KEY_ARROW_UP, KEY_ESCAPE, KEY_LAYOUT_SNAP,
         KEY_SHIFT_ARROW_DOWN, KEY_SHIFT_ARROW_LEFT, KEY_SHIFT_ARROW_RIGHT, KEY_SHIFT_ARROW_UP,
     };
@@ -395,14 +395,18 @@ pub(super) fn paint_rulers(ui: &egui::Ui, strips: &Strips, view: &GraphView, uni
     painter.rect_filled(
         strips.corner,
         0.0,
-        crate::theme::darker(visuals.window_fill()),
+        stokesforge_widgets::theme::darker(visuals.window_fill()),
     );
     let (Some(page), Some(scale)) = (view.layout_image(), view.screen_scale()) else {
-        painter.rect_filled(strips.top, 0.0, crate::theme::darker(visuals.window_fill()));
+        painter.rect_filled(
+            strips.top,
+            0.0,
+            stokesforge_widgets::theme::darker(visuals.window_fill()),
+        );
         painter.rect_filled(
             strips.left,
             0.0,
-            crate::theme::darker(visuals.window_fill()),
+            stokesforge_widgets::theme::darker(visuals.window_fill()),
         );
         return;
     };
@@ -470,7 +474,7 @@ fn paint_ruler(
             )
         }
     };
-    painter.rect_filled(strip, 0.0, crate::theme::darker(inside));
+    painter.rect_filled(strip, 0.0, stokesforge_widgets::theme::darker(inside));
     painter.rect_filled(span(zero, end), 0.0, inside);
     if let Some((from, to)) = band {
         let (from, to) = (from.min(to), from.max(to));
@@ -724,7 +728,7 @@ fn keep_together(ui: &mut egui::Ui, texts: &[&str], fields: usize, extra: f32) {
         })
         .sum();
     let needed = text_width
-        + fields as f32 * crate::number_field::FIELD_WIDTH
+        + fields as f32 * stokesforge_widgets::number_field::FIELD_WIDTH
         + extra
         + (texts.len() + fields) as f32 * spacing;
     let at_line_start = ui.cursor().left() <= ui.min_rect().left() + 1.0;
@@ -762,7 +766,7 @@ fn measures_row(
     ui.separator();
     if let Some(selected) = selected {
         // The box is the target of the number fields (#498).
-        crate::field_state::for_target(ui, (graph, selected.base), |ui| {
+        stokesforge_widgets::field_state::for_target(ui, (graph, selected.base), |ui| {
             box_controls(ui, spec, layout, graph, image, &selected, unit, model);
         });
     }
@@ -987,7 +991,7 @@ fn box_controls(
             });
         }
     }
-    ui.label(crate::theme::dimmed_text(tr!(
+    ui.label(stokesforge_widgets::theme::dimmed_text(tr!(
         "layout-mode-plot-area",
         width = format!(
             "{:.*}",
@@ -1145,10 +1149,10 @@ fn arrange_row(
 #[cfg(test)]
 mod tests {
     use super::super::project_manager::tests::{click_at, find_text_center};
-    use super::super::test_support::painted;
     use super::*;
     use stokesforge_core::compose::CellSide;
     use stokesforge_session::Session;
+    use stokesforge_ui_testkit::painted;
 
     #[test]
     fn grid_steps_follow_the_unit() {
@@ -1457,7 +1461,7 @@ mod tests {
                 .filter(|r| r.fill == fill)
                 .map(|r| r.rect)
                 .collect();
-            super::super::test_support::texts(&output.shapes)
+            stokesforge_ui_testkit::texts(&output.shapes)
                 .into_iter()
                 .filter(|t| filled.iter().any(|r| r.contains(t.center)))
                 .map(|t| t.text)
@@ -1658,7 +1662,7 @@ mod tests {
         .unwrap();
         let image = bench.view.layout_image().expect("image");
         let unit = bench.state.length_unit();
-        let value = crate::number_field::format_value(
+        let value = stokesforge_widgets::number_field::format_value(
             shown(unit.from_points(image.width), unit),
             unit.decimals(),
         );
@@ -1797,13 +1801,13 @@ mod tests {
             .expect("a second box");
         let image = bench.view.layout_image().expect("the page");
         let unit = bench.state.length_unit();
-        let left_text = crate::number_field::format_value(
+        let left_text = stokesforge_widgets::number_field::format_value(
             shown(unit.from_points(selected.outer.left - image.left), unit),
             unit.decimals(),
         );
         let (output, _) = bench.frame(Vec::new());
         // "0" is also a ruler mark: the field is the one on the row of its label.
-        let texts = super::super::test_support::texts(&output.shapes);
+        let texts = stokesforge_ui_testkit::texts(&output.shapes);
         let label = texts
             .iter()
             .find(|t| t.text == tr!("layout-mode-left"))
@@ -1846,11 +1850,11 @@ mod tests {
         let mut bench = Bench::new(2, false);
         let (output, _) = bench.frame(Vec::new());
         // A greyed field paints its value in another colour than a live one.
-        let texts = super::super::test_support::texts(&output.shapes);
+        let texts = stokesforge_ui_testkit::texts(&output.shapes);
         let selected = bench.view.selected_box().expect("selected");
         let unit = bench.state.length_unit();
         let shown_text = |points: f64| {
-            crate::number_field::format_value(
+            stokesforge_widgets::number_field::format_value(
                 shown(unit.from_points(points), unit),
                 unit.decimals(),
             )
@@ -1881,7 +1885,7 @@ mod tests {
                 bench.frame(Vec::new());
             }
             let (output, _) = bench.frame(Vec::new());
-            let texts = super::super::test_support::texts(&output.shapes);
+            let texts = stokesforge_ui_testkit::texts(&output.shapes);
             for (first, second) in [
                 (tr!("layout-mode-snap"), tr!("layout-mode-step-coarse")),
                 (
@@ -2013,7 +2017,7 @@ mod tests {
         let before = bench.spec();
         let image = bench.view.layout_image().expect("image");
         let unit = bench.state.length_unit();
-        let value = crate::number_field::format_value(
+        let value = stokesforge_widgets::number_field::format_value(
             shown(unit.from_points(image.width), unit),
             unit.decimals(),
         );

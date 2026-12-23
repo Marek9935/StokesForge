@@ -10,8 +10,8 @@ use stokesforge_app_state::state::Action;
 use stokesforge_app_state::tr;
 
 use super::test_support::bench::{delay, Bench, Pass};
-use super::test_support::{painted, text_exact, texts};
 use super::window_band;
+use stokesforge_ui_testkit::{painted, text_exact, texts};
 
 fn ok() -> String {
     tr!("dialog-ok")
@@ -367,9 +367,9 @@ fn a_dialog_in_the_main_window_stops_the_mode_keys_of_a_detached_graph() {
     // The root then sleeps: no further root pass until the end of the dialog.
     let shift = egui::Modifiers::SHIFT;
     let keys = vec![
-        super::test_support::key(egui::Key::Escape),
-        super::test_support::key(egui::Key::G),
-        super::test_support::key(egui::Key::ArrowLeft),
+        stokesforge_ui_testkit::key(egui::Key::Escape),
+        stokesforge_ui_testkit::key(egui::Key::G),
+        stokesforge_ui_testkit::key(egui::Key::ArrowLeft),
         egui::Event::Key {
             key: egui::Key::ArrowDown,
             physical_key: None,
@@ -424,7 +424,7 @@ fn a_dialog_in_the_main_window_stops_the_mode_keys_of_a_detached_graph() {
     bench.app.state.dispatch(Action::CloseAbout);
     bench.root(Pass::root());
     bench.child(Pass::child());
-    bench.child(Pass::child().events(vec![super::test_support::key(egui::Key::Escape)]));
+    bench.child(Pass::child().events(vec![stokesforge_ui_testkit::key(egui::Key::Escape)]));
     bench.root(Pass::root());
     assert!(!in_mode(&bench), "Esc leaves the mode once it is closed");
     bench.finish();

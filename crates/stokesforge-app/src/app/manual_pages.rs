@@ -19,7 +19,7 @@
 //! The manual shows an icon inline with
 //! `<img class="icon" src="../images/icons/FILE.svg" alt="">`. The files of
 //! `manual/src/images/icons/` are byte-identical copies of
-//! `crates/stokesforge-app/assets/icons/FILE` (plus the `LICENSE` of the icons,
+//! `crates/stokesforge-widgets/assets/icons/FILE` (plus the `LICENSE` of the icons,
 //! which the MIT license requires next to the copies). The test
 //! `the_manual_icons_are_copies_of_the_application_icons` scans
 //! `manual/src/**/*.md` for `images/icons/<file>` and fails when a referenced
@@ -254,7 +254,9 @@ fn manual_src() -> PathBuf {
 }
 
 fn app_icons() -> PathBuf {
-    crate::icons::source_folder()
+    // The icons live in the widget kit (#669), so the path is rebuilt here
+    // (the test that keeps the manual's copies identical, #367).
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../stokesforge-widgets/assets/icons")
 }
 
 fn markdown_files(dir: &Path, out: &mut Vec<PathBuf>) {

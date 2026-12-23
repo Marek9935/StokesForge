@@ -20,9 +20,11 @@ use eframe::egui;
 use super::dialogs::{
     modal_dialog_with, DialogFooter, DialogNature, DialogOutcome, PlainSize, SizeClass,
 };
-use crate::list_row::{list_row_text, list_row_text_color, paint_focus_outline, paint_row_look};
 use stokesforge_app_state::state::{Action, AppState, DocumentGraphsView, DocumentRowView};
 use stokesforge_app_state::tr;
+use stokesforge_widgets::list_row::{
+    list_row_text, list_row_text_color, paint_focus_outline, paint_row_look,
+};
 
 /// Height of a row: the thumbnail box and its margins.
 const ROW_HEIGHT: f32 = 76.0;
@@ -70,11 +72,12 @@ pub(super) fn document_graphs_window(
         .filter_map(|(index, row)| row.unreadable.is_none().then_some(index))
         .collect();
     if let Some(step) = read_step(ctx) {
-        if let Some(next) = crate::list_row::neighbour(&selectable, view.focus, step) {
+        if let Some(next) = stokesforge_widgets::list_row::neighbour(&selectable, view.focus, step)
+        {
             actions.push(Action::SelectDocumentGraph(next));
         }
     }
-    if ctx.input_mut(|input| input.consume_shortcut(&crate::keys::KEY_SPACE)) {
+    if ctx.input_mut(|input| input.consume_shortcut(&stokesforge_widgets::keys::KEY_SPACE)) {
         if let Some(focus) = view.focus {
             actions.push(Action::ToggleDocumentGraph(focus));
         }
@@ -116,8 +119,8 @@ pub(super) fn document_graphs_window(
                 file = view.file_name.as_str(),
                 count = i64::try_from(view.rows.len()).unwrap_or(i64::MAX)
             ));
-            ui.add_space(crate::theme::SPACE_ITEM);
-            crate::theme::page_scroll_area()
+            ui.add_space(stokesforge_widgets::theme::SPACE_ITEM);
+            stokesforge_widgets::theme::page_scroll_area()
                 .id_salt("stokesforge_document_graphs_list")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
@@ -150,7 +153,7 @@ pub(super) fn document_graphs_window(
 
 /// ↑ (-1) or ↓ (+1), consumed; the Shift and Alt variants do nothing here.
 fn read_step(ctx: &egui::Context) -> Option<i32> {
-    use crate::keys::{
+    use stokesforge_widgets::keys::{
         KEY_ALT_ARROW_DOWN, KEY_ARROW_DOWN, KEY_ARROW_UP, KEY_SHIFT_ARROW_DOWN, KEY_SHIFT_ARROW_UP,
     };
     ctx.input_mut(|input| {
@@ -334,15 +337,15 @@ fn fit(size: egui::Vec2, bound: egui::Vec2) -> egui::Vec2 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_support::{context, frame_of, key, painted, text_exact, texts};
     use super::*;
     use std::io::{Cursor, Write};
     use std::path::Path;
+    use stokesforge_ui_testkit::{context, frame_of, key, painted, text_exact, texts};
 
     /// The envelope of a graph called `name`.
     fn envelope(name: &str) -> Vec<u8> {
         let mut project = stokesforge_core::Project::new("Source").unwrap();
-        let (x, y) = super::super::test_support::xy_columns(&mut project);
+        let (x, y) = stokesforge_ui_testkit::xy_columns(&mut project);
         let mut panel = stokesforge_plot::PanelSpec::at(0, 0);
         panel
             .series

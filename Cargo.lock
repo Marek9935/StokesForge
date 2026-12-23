@@ -5095,6 +5095,8 @@ dependencies = [
  "stokesforge-render-egui",
  "stokesforge-render-svg",
  "stokesforge-session",
+ "stokesforge-ui-testkit",
+ "stokesforge-widgets",
  "tempfile",
  "url",
  "winit",
@@ -5401,6 +5403,35 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.20",
  "toml 0.8.23",
+]
+
+[[package]]
+name = "stokesforge-ui-testkit"
+version = "1.2.0"
+dependencies = [
+ "egui",
+ "stokesforge-core",
+ "stokesforge-render-egui",
+ "stokesforge-widgets",
+]
+
+[[package]]
+name = "stokesforge-widgets"
+version = "1.2.0"
+dependencies = [
+ "egui",
+ "egui_extras",
+ "i18n-embed-fl",
+ "stokesforge-analysis",
+ "stokesforge-app-state",
+ "stokesforge-arch-guard",
+ "stokesforge-core",
+ "stokesforge-plot",
+ "stokesforge-render",
+ "stokesforge-render-egui",
+ "stokesforge-session",
+ "stokesforge-ui-testkit",
+ "tempfile",
 ]
 
 [[package]]

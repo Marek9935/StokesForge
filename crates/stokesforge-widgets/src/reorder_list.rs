@@ -17,8 +17,6 @@
 //! whether a dragged row hovers it; [`reorder_move`] turns that into a move;
 //! the caller applies it with [`move_before`].
 
-use eframe::egui;
-
 use crate::cursors::grab_handle;
 use crate::icons::{icon_image, Icon, IconRole};
 
@@ -35,7 +33,7 @@ const GRAB: &str = "reorder_row_grab";
 const FLOATING: &str = "reorder_row_floating";
 
 /// What one frame of a row saw.
-pub(crate) struct RowOutcome {
+pub struct RowOutcome {
     /// The row that a dragged row hovers: its frame.
     pub hover: Option<egui::Rect>,
     /// The handle was just grabbed.
@@ -44,14 +42,14 @@ pub(crate) struct RowOutcome {
 
 /// A row drag is in progress (or was just released, on the frame of the
 /// release).
-pub(crate) fn dragging(ctx: &egui::Context) -> bool {
+pub fn dragging(ctx: &egui::Context) -> bool {
     egui::DragAndDrop::has_payload_of_type::<RowDrag>(ctx)
 }
 
 /// Paints a row: the handle (`grip_alt` for accessibility, `grip_tip` as a
 /// tooltip) then `body`. Returns `true` if another, dragged row hovers this
 /// one: the caller remembers its index for [`reorder_move`].
-pub(crate) fn reorder_row(
+pub fn reorder_row(
     ui: &mut egui::Ui,
     id: egui::Id,
     grip_alt: String,
@@ -79,7 +77,7 @@ pub(crate) fn reorder_row(
 /// The caller says whether the row is the one being dragged: when the list
 /// reorders during the gesture and a row's identifier follows its rank,
 /// the payload no longer recognizes it.
-pub(crate) fn reorder_row_with(
+pub fn reorder_row_with(
     ui: &mut egui::Ui,
     id: egui::Id,
     dragged: bool,
@@ -131,7 +129,7 @@ pub(crate) fn reorder_row_with(
 /// The move to make this frame: `ids` are the identifiers of the rows in
 /// displayed order, `over` the index of the row hovered by the dragged row.
 /// Returns `(from, to)` for [`move_before`], or `None`.
-pub(crate) fn reorder_move(
+pub fn reorder_move(
     ctx: &egui::Context,
     ids: &[egui::Id],
     over: Option<usize>,
@@ -144,7 +142,7 @@ pub(crate) fn reorder_move(
 
 /// Moves the item `from` so that it ends up before the item `to` of the
 /// original list (`to == len`: at the very end). Pure, to be testable.
-pub(crate) fn move_before<T>(list: &mut Vec<T>, from: usize, to: usize) {
+pub fn move_before<T>(list: &mut Vec<T>, from: usize, to: usize) {
     if from >= list.len() || to > list.len() || to == from || to == from + 1 {
         return;
     }

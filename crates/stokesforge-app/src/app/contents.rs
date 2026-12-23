@@ -19,7 +19,7 @@ use super::graph_window::graph_drop_target;
 use super::settings_contents::settings_contents;
 use super::tab::Tab;
 use super::workbook::book_contents;
-use crate::theme;
+use stokesforge_widgets::theme;
 
 /// Paints the contents of tab `tab`, whatever its origin — the floating
 /// windows loop and the maximize area
@@ -218,9 +218,10 @@ pub(super) fn keeps_edit_on_scroll_bar_press<R>(
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_support::{caret_row, painted};
+    use super::super::test_support::caret_row;
     use super::*;
     use std::cell::RefCell;
+    use stokesforge_ui_testkit::painted;
 
     use stokesforge_core::Project;
     use stokesforge_session::Session;
@@ -429,7 +430,7 @@ mod tests {
         fn new(text: &str, size: egui::Vec2) -> Self {
             let (session, state, note, _) = project_with(text);
             let bench = Self {
-                context: super::super::test_support::context(),
+                context: stokesforge_ui_testkit::context(),
                 state: RefCell::new(state),
                 actions: RefCell::new(Vec::new()),
                 note,

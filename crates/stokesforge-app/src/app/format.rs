@@ -758,7 +758,6 @@ mod tests {
     use super::super::object_manager_ui::{selected_manager_target, ObjectManagerRequest};
     use super::super::project_manager::tests::{click_at, find_text_center};
     use super::*;
-    use crate::theme;
     use crate::toolbar::{BarEnv, FormatTarget, ToolbarId, ToolsContext};
     use stokesforge_app_state::object_format::ObjectFormat;
     use stokesforge_app_state::state::AppState;
@@ -770,6 +769,7 @@ mod tests {
     };
     use stokesforge_render_egui::GraphTool;
     use stokesforge_session::Session;
+    use stokesforge_widgets::theme;
 
     /// The free text of the graph from [`setup`].
     const FREE_TEXT: AnnotationRef = AnnotationRef { panel: 0, index: 0 };
@@ -1333,13 +1333,13 @@ mod tests {
                     screen.paint(&mut app, vec![button(true)]);
                 }
             }
-            let asked = crate::font_list::take_return_focus(&ctx, field);
+            let asked = stokesforge_widgets::font_list::take_return_focus(&ctx, field);
             assert_eq!(asked, route == "Escape", "{route}");
             for _ in 0..8 {
                 screen.paint(&mut app, Vec::new());
             }
             assert!(
-                !crate::font_list::take_return_focus(&ctx, field),
+                !stokesforge_widgets::font_list::take_return_focus(&ctx, field),
                 "{route}: nothing asked, or the ask expired"
             );
             session.shutdown().unwrap();

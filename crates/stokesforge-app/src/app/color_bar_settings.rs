@@ -20,13 +20,13 @@ use stokesforge_plot::{
     ColorBarTicks, ColorBarValue, PanelSpec, GRADIENT_PRESETS,
 };
 
-use crate::number_field::{auto_number_field, auto_number_field_effective};
 use stokesforge_app_state::object_manager::group_title;
 use stokesforge_app_state::quantities;
 use stokesforge_app_state::tr;
+use stokesforge_widgets::number_field::{auto_number_field, auto_number_field_effective};
 
 use super::plot_settings::formula_field;
-use crate::form::{choice, form, ChoiceOption, Form};
+use stokesforge_widgets::form::{choice, form, ChoiceOption, Form};
 
 /// What the page asks of the panel once the form is painted.
 #[derive(Default)]
@@ -282,7 +282,7 @@ fn color_bar_preview(
             egui::vec2(*len as f32, PREVIEW_STRIP),
         );
         let colors = stokesforge_plot::gradient_colors(&segment.stops, PREVIEW_SLICES);
-        crate::color_picker::paint_gradient_at(&painter, strip, &colors);
+        stokesforge_widgets::color_picker::paint_gradient_at(&painter, strip, &colors);
         if let Some((_, title)) = groups.iter().find(|(id, _)| *id == segment.group) {
             // Centred on the segment, kept inside the preview.
             let galley = painter.layout_no_wrap(title.clone(), small.clone(), dim);
@@ -383,14 +383,18 @@ fn groups_block(
                 // The column heads of the two range fields, once.
                 ui.label("");
                 ui.label("");
-                ui.label(crate::theme::secondary_text(tr!("plot-axes-from")));
-                ui.label(crate::theme::secondary_text(tr!("analysis-field-to")));
+                ui.label(stokesforge_widgets::theme::secondary_text(tr!(
+                    "plot-axes-from"
+                )));
+                ui.label(stokesforge_widgets::theme::secondary_text(tr!(
+                    "analysis-field-to"
+                )));
                 ui.end_row();
                 for ((group, title), swatch) in groups.iter().zip(colors) {
                     let group = *group;
                     let on_bar = bar.segment_of(group).is_some();
                     let mut ticked = on_bar;
-                    let tick = crate::hover_help::help_beside(
+                    let tick = stokesforge_widgets::hover_help::help_beside(
                         ui,
                         tr!("plot-color-bar-group-on", "hint"),
                         |ui| ui.checkbox(&mut ticked, title.as_str()).changed(),
@@ -398,7 +402,7 @@ fn groups_block(
                     if tick {
                         intent.toggle = Some((group, ticked));
                     }
-                    crate::color_picker::gradient_swatch(ui, swatch);
+                    stokesforge_widgets::color_picker::gradient_swatch(ui, swatch);
                     let mut none = (None, None);
                     let range = match bar.segments.iter_mut().find(|s| s.group == group) {
                         Some(segment) => (&mut segment.from, &mut segment.to),
@@ -462,7 +466,7 @@ fn breaks_block(
             left = title_of(*left),
             right = title_of(*right)
         );
-        form.ui().label(crate::theme::bold(name));
+        form.ui().label(stokesforge_widgets::theme::bold(name));
         if let Some(segment) = bar.segments.iter_mut().find(|s| s.group == *left) {
             *commit |= formula_field(
                 form,
@@ -499,7 +503,7 @@ fn value_section(
             value_label,
             unknown.as_ref(),
         );
-        crate::hover_help::help_text(ui, tr!("plot-color-bar-value-from", "hint"));
+        stokesforge_widgets::hover_help::help_text(ui, tr!("plot-color-bar-value-from", "hint"));
         changed
     });
     if !row_columns.is_empty() {
@@ -563,7 +567,7 @@ fn value_section(
             },
             unknown.as_ref(),
         );
-        crate::hover_help::help_text(ui, tr!("plot-color-bar-scale-log", "hint"));
+        stokesforge_widgets::hover_help::help_text(ui, tr!("plot-color-bar-scale-log", "hint"));
         changed
     });
     if missing > 0 {
@@ -680,7 +684,7 @@ fn layout_section(
             &quantities::TEXT_FORMAT_SIZE,
             &tr!(
                 "common-value-auto",
-                value = crate::number_field::format_value(
+                value = stokesforge_widgets::number_field::format_value(
                     auto_size,
                     quantities::TEXT_FORMAT_SIZE.decimals
                 )

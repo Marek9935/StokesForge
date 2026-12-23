@@ -43,10 +43,10 @@ use super::window_placement::{
     clamp_to_workspace, drag_by_title, resize_by_handles, workspace_to_screen,
 };
 use super::StokesForgeApp;
-use crate::form::{choice, form, ChoiceOption};
-use crate::icons::Icon;
-use crate::slider_field::{number_events, slider_field, SliderEvent};
-use crate::theme;
+use stokesforge_widgets::form::{choice, form, ChoiceOption};
+use stokesforge_widgets::icons::Icon;
+use stokesforge_widgets::slider_field::{number_events, slider_field, SliderEvent};
+use stokesforge_widgets::theme;
 
 /// Width of a band, in points.
 pub(super) const BAND_WIDTH: f32 = 300.0;
@@ -162,7 +162,7 @@ pub(super) fn panel_contents(
 /// The Data row(s): the columns as text and "Use Selection" for a free panel;
 /// the curves of the graph as a list for an attached one that has several.
 fn data_rows(
-    form: &mut crate::form::Form<'_>,
+    form: &mut stokesforge_widgets::form::Form<'_>,
     view: &ExtensionView,
     env: &PanelEnv<'_>,
     attached: bool,
@@ -226,7 +226,7 @@ fn data_rows(
 /// One control of the extension, as a row of the form. Buttons are not rows:
 /// they go to the footer.
 fn widget_row(
-    form: &mut crate::form::Form<'_>,
+    form: &mut stokesforge_widgets::form::Form<'_>,
     id: ExtensionId,
     widget: &WidgetView,
     actions: &mut Vec<Action>,
@@ -702,8 +702,8 @@ mod tests {
 
     use super::super::graph_window::tests::plotted_graph;
     use super::super::test_support::bench::{delay, Bench, Pass};
-    use super::super::test_support::{context, frame_of};
     use super::*;
+    use stokesforge_ui_testkit::{context, frame_of};
 
     /// A "gain" extension: a slider, a button, `y2 = y * gain` replacing `y`.
     fn gain_ui() -> UiDescription {

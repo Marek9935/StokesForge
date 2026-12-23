@@ -8,10 +8,10 @@ use eframe::egui;
 use stokesforge_core::NodeId;
 
 use super::dialogs::{modal_confirm, ConfirmOutcome, PlainSize};
-use crate::tab_strip::TAB_STRIP_HEIGHT;
-use crate::theme;
 use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_app_state::tr;
+use stokesforge_widgets::tab_strip::TAB_STRIP_HEIGHT;
+use stokesforge_widgets::theme;
 
 /// Height of the banner, the same as the sheet tabs.
 pub(super) const BANNER_HEIGHT: f32 = TAB_STRIP_HEIGHT;
@@ -217,10 +217,10 @@ pub(super) fn transpose_relink_window(
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_support::{click, context, frame_of, image, painted, text_exact, texts};
     use super::*;
     use stokesforge_core::{Column, ColumnMeta, Project, ValueBlock, TRANSPOSE_MARK};
     use stokesforge_session::Session;
+    use stokesforge_ui_testkit::{click, context, frame_of, image, painted, text_exact, texts};
 
     /// The name "Sheet1ᵀ" is written with a character the embedded font must
     /// carry: otherwise an empty square appears in the middle of the interface.

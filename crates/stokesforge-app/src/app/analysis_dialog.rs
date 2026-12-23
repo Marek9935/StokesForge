@@ -20,14 +20,14 @@ use super::dialogs::{
     InteractiveSize, PlainSize,
 };
 use super::result_table::{result_table, table_title_row};
-use crate::form::{toggle_texts, ChoiceOption};
-use crate::theme;
 use stokesforge_app_state::analysis::{
     issue_message, kind_title, reference_names, AnalysisForm, Category, PreviewTool,
 };
 use stokesforge_app_state::result_table::{input_lines, shows_values, values_table, SeriesValues};
 use stokesforge_app_state::state::{Action, AppState, CalculationDelete};
 use stokesforge_app_state::tr;
+use stokesforge_widgets::form::{toggle_texts, ChoiceOption};
+use stokesforge_widgets::theme;
 
 /// Width of the settings column. It holds the widest form (Peak
 /// Decomposition: the labels column, then "Range" with its two fields, #384);
@@ -261,7 +261,7 @@ pub(super) fn analysis_window(
                     |ui| {
                         // The preview gestures: the analysis decides its own; only
                         // peak detection offers two, as a toggle (#270, #299).
-                        crate::form::form(ui, id.with("tools"), |rows| {
+                        stokesforge_widgets::form::form(ui, id.with("tools"), |rows| {
                             if form.tool_choices().len() > 1 {
                                 rows.field(|ui| {
                                     // TOOL-IN-WINDOW(#299): exception to D1/D2 for the analysis
@@ -373,7 +373,7 @@ pub(super) fn calculation_delete_window(
         },
         |ui| {
             ui.label(tr!("analysis-delete-confirm", name = name.as_str()));
-            ui.add_space(crate::theme::SPACE_ITEM);
+            ui.add_space(stokesforge_widgets::theme::SPACE_ITEM);
             ui.label(theme::secondary_text(tr!(
                 "analysis-delete-columns",
                 count = i64::try_from(columns).unwrap_or(i64::MAX)
@@ -428,12 +428,12 @@ pub(super) fn analysis_replace_window(
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_support::{click, context, frame_of, image, painted, text_exact, texts};
     use super::*;
     use stokesforge_analysis::model::Model;
     use stokesforge_app_state::analysis::Preset;
     use stokesforge_core::{Column, ColumnMeta, ColumnRole, NodeId, Project};
     use stokesforge_session::Session;
+    use stokesforge_ui_testkit::{click, context, frame_of, image, painted, text_exact, texts};
 
     #[test]
     fn each_warning_has_its_own_sentence_in_the_current_language() {

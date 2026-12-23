@@ -53,7 +53,7 @@ use super::server::lock_app_from_viewport;
 use super::tab::{active_tab_kind, Tab};
 use super::window_detach::{detached_panel_contents, panel_viewport, publish_viewports};
 use super::StokesForgeApp;
-use crate::keys::SHORTCUT_RUN_SCRIPT;
+use stokesforge_widgets::keys::SHORTCUT_RUN_SCRIPT;
 
 /// What a detached panel window keeps for itself.
 #[derive(Default)]
@@ -382,12 +382,12 @@ mod tests {
     use super::super::project_manager;
     use super::super::tab::Tab;
     use super::super::test_support::bench::{delay, Bench, Pass, Window};
-    use super::super::test_support::{key, text_exact, texts};
     use super::super::window_band;
     use super::*;
     use eframe::egui;
     use stokesforge_app_state::panel_layout::PanelKind;
     use stokesforge_app_state::state::Action;
+    use stokesforge_ui_testkit::{key, text_exact, texts};
 
     const PANELS: [(PanelKind, Window); 3] = [
         (PanelKind::Project, Window::ProjectManager),
@@ -730,14 +730,7 @@ mod tests {
         let om = bench.id_of(Window::ObjectManager);
         let selected = |bench: &mut Bench| {
             let output = bench.child_in(bench.id_of(Window::ObjectManager), Pass::child());
-            output
-                .shapes
-                .iter()
-                .filter(|shape| {
-                    matches!(&shape.shape,
-                        egui::Shape::Rect(rect) if rect.fill == crate::theme::list_row_selected_fill())
-                })
-                .count()
+            stokesforge_ui_testkit::selected_row_marks(&output.shapes).len()
         };
         // The graph is in front: bring it to the main window's side by reading
         // the Object Manager's own active tab.
@@ -955,7 +948,7 @@ mod tests {
         bench.root(Pass::root());
         let output = bench.child_in(console, Pass::child());
         assert!(
-            super::super::test_support::painted(&output, "console_out"),
+            stokesforge_ui_testkit::painted(&output, "console_out"),
             "the output shows in the detached console"
         );
         // With a macro of the main window open, a script that writes is refused.
@@ -1011,7 +1004,7 @@ mod tests {
         bench.root(Pass::root());
         let output = bench.child_in(console, Pass::child());
         assert!(
-            super::super::test_support::painted(&output, "file_out"),
+            stokesforge_ui_testkit::painted(&output, "file_out"),
             "the output shows in the detached console"
         );
         assert_eq!(bench.app.state.script_source(), "keep = 1");

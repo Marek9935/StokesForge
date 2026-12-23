@@ -17,13 +17,6 @@ use stokesforge_analysis::ops::OperationKind;
 use stokesforge_analysis::peaks::{PeakBackground, PeakShape};
 use stokesforge_core::{NodeId, Tree};
 
-use crate::field_state::{self, FieldIssue};
-use crate::form::{choice, choice_by, ChoiceOption, Form};
-use crate::hover_help::{help_beside, help_text};
-use crate::icons::{icon_button, Icon, IconRole};
-use crate::number_field::{number_field, NumberResponse};
-use crate::theme;
-use crate::theme::FieldWidth;
 use stokesforge_app_state::analysis::{
     aux_by_path, aux_candidates, aux_field_text, aux_for, aux_refusal_text, column_label,
     kind_title, series_label, AnalysisForm, BaselineShape, Category, DirectAlgorithm, InputKind,
@@ -32,6 +25,13 @@ use stokesforge_app_state::analysis::{
 use stokesforge_app_state::quantities;
 use stokesforge_app_state::state::Action;
 use stokesforge_app_state::tr;
+use stokesforge_widgets::field_state::{self, FieldIssue};
+use stokesforge_widgets::form::{choice, choice_by, ChoiceOption, Form};
+use stokesforge_widgets::hover_help::{help_beside, help_text};
+use stokesforge_widgets::icons::{icon_button, Icon, IconRole};
+use stokesforge_widgets::number_field::{number_field, NumberResponse};
+use stokesforge_widgets::theme;
+use stokesforge_widgets::theme::FieldWidth;
 
 /// An editable real number, without bounds but **finite** (the building block
 /// refuses "inf" and "nan": they would become `null` in the file and lose the
@@ -48,7 +48,7 @@ fn number_response(ui: &mut egui::Ui, value: &mut f64) -> NumberResponse {
 }
 
 /// An integer bounded by its magnitude; same identifier as [`number`].
-fn whole<T: crate::number_field::Number>(
+fn whole<T: stokesforge_widgets::number_field::Number>(
     ui: &mut egui::Ui,
     value: &mut T,
     quantity: &quantities::Quantity,
@@ -295,7 +295,7 @@ fn optional_range(
 }
 
 fn caption(ui: &mut egui::Ui, text: String) {
-    ui.label(crate::theme::secondary_text(text));
+    ui.label(stokesforge_widgets::theme::secondary_text(text));
 }
 
 /// The whole form: input, family, output, in a two-column grid (#227) whose
@@ -307,7 +307,7 @@ pub(super) fn form_body(
     tree: &Tree,
     graphs: &[(NodeId, String)],
 ) {
-    crate::form::form(ui, id.with("rows"), |rows| {
+    stokesforge_widgets::form::form(ui, id.with("rows"), |rows| {
         input_block(rows, form, tree);
         family_chooser(rows, id, form);
         family_block(rows, id, form, tree);
@@ -1487,8 +1487,8 @@ mod tests {
 
     use eframe::egui;
 
-    use super::super::test_support::{click, context, image, key, text_exact, texts};
     use super::{parse_optional, range_rows};
+    use stokesforge_ui_testkit::{click, context, image, key, text_exact, texts};
 
     #[test]
     fn an_optional_number_reads_auto_like_the_number_field() {
@@ -1501,7 +1501,7 @@ mod tests {
     }
 
     fn red_frames(shapes: &[egui::epaint::ClippedShape]) -> usize {
-        let red = crate::theme::field_refused_color();
+        let red = stokesforge_widgets::theme::field_refused_color();
         shapes
             .iter()
             .filter(|painted_shape| {
@@ -1623,7 +1623,7 @@ mod tests {
         ] {
             form.setup.baseline.shape = shape;
             image(&context, vec![], |ui| {
-                crate::form::form(ui, "constant", |rows| {
+                stokesforge_widgets::form::form(ui, "constant", |rows| {
                     super::baseline_form(rows, egui::Id::new("constant"), &mut form, None);
                 });
             });
@@ -1696,7 +1696,7 @@ mod tests {
         events: Vec<egui::Event>,
     ) -> Vec<egui::epaint::ClippedShape> {
         image(context, events, |ui| {
-            crate::form::form(ui, "aux", |rows| {
+            stokesforge_widgets::form::form(ui, "aux", |rows| {
                 super::aux_block(rows, egui::Id::new("aux"), form, tree);
             });
         })
@@ -1731,7 +1731,7 @@ mod tests {
         let hint = stokesforge_app_state::tr!("analysis-field-path-hint");
         let field = text_exact(&texts(&shapes), &hint).center;
         click(&context, field, egui::PointerButton::Primary, |ui| {
-            crate::form::form(ui, "aux", |rows| {
+            stokesforge_widgets::form::form(ui, "aux", |rows| {
                 super::aux_block(rows, egui::Id::new("aux"), &mut form, &tree);
             });
         });

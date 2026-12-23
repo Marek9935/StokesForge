@@ -3,12 +3,10 @@
 //! this sheet. Use Workbook › Add Column"). An empty surface is never silent
 //! and never places its own `ui.weak`.
 
-use eframe::egui;
-
 use crate::theme;
 
 /// Paints the sentence `text` at the center of the available space.
-pub(crate) fn empty_state(ui: &mut egui::Ui, text: impl Into<String>) {
+pub fn empty_state(ui: &mut egui::Ui, text: impl Into<String>) {
     let text = text.into();
     ui.vertical_centered(|ui| {
         ui.add_space(theme::SPACE_SECTION);

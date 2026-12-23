@@ -13,7 +13,7 @@ use stokesforge_app_state::tr;
 use super::dialogs::{
     modal_dialog_with, DialogFooter, DialogNature, DialogOutcome, InteractiveSize, SizeClass,
 };
-use crate::form::form;
+use stokesforge_widgets::form::form;
 
 /// Paints the window while it is open.
 pub(super) fn export_graph_window(
@@ -87,8 +87,8 @@ pub(super) fn export_graph_window(
 #[cfg(test)]
 mod tests {
     use super::super::graph_window::tests::plotted_graph;
-    use super::super::test_support::{click, context, image, text_exact, texts};
     use super::*;
+    use stokesforge_ui_testkit::{click, context, image, text_exact, texts};
 
     fn draw(ctx: &egui::Context, state: &mut AppState, actions: &mut Vec<Action>) -> egui::Pos2 {
         let mut shapes = Vec::new();

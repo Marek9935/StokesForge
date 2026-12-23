@@ -17,8 +17,10 @@ use stokesforge_app_state::state::{
 use stokesforge_app_state::tr;
 
 use super::{fit_text, hatch, row_y, Geom, GridOut, GridUi, View, LETTER_H, ROW_H};
-use crate::keys::{KEY_ANSWER_1, KEY_ANSWER_2, KEY_ANSWER_3, KEY_BACKSPACE, KEY_ENTER, KEY_ESCAPE};
-use crate::theme;
+use stokesforge_widgets::keys::{
+    KEY_ANSWER_1, KEY_ANSWER_2, KEY_ANSWER_3, KEY_BACKSPACE, KEY_ENTER, KEY_ESCAPE,
+};
+use stokesforge_widgets::theme;
 
 /// What the left panel asks the grid to show: set each frame by the row, the
 /// popup item or the review step under the pointer.
@@ -157,14 +159,14 @@ pub(super) fn chip_popup(
                     let (mut a, mut b) = (first, last);
                     ui.horizontal(|ui| {
                         ui.label(tr!("import-check-data-first"));
-                        crate::number_field::number_field(
+                        stokesforge_widgets::number_field::number_field(
                             ui,
                             "import_data_first",
                             &mut a,
                             &stokesforge_app_state::quantities::COUNT,
                         );
                         ui.label(tr!("import-check-data-last"));
-                        crate::number_field::number_field(
+                        stokesforge_widgets::number_field::number_field(
                             ui,
                             "import_data_last",
                             &mut b,
@@ -210,7 +212,9 @@ pub(super) fn chip_popup(
                                     fit_text(&entry.value, 18),
                                     tr!("import-chip-line", line = entry.line.to_string())
                                 );
-                                let r = crate::menu_sections::menu_choice(ui, same, label);
+                                let r = stokesforge_widgets::menu_sections::menu_choice(
+                                    ui, same, label,
+                                );
                                 if r.hovered() {
                                     gs.focus_next = Some(Focus {
                                         ev: vec![Evidence {
@@ -226,9 +230,12 @@ pub(super) fn chip_popup(
                                 }
                             }
                         });
-                    let nothing =
-                        crate::menu_sections::menu_choice(ui, false, tr!("import-chip-nothing"))
-                            .clicked();
+                    let nothing = stokesforge_widgets::menu_sections::menu_choice(
+                        ui,
+                        false,
+                        tr!("import-chip-nothing"),
+                    )
+                    .clicked();
                     if let Some(key) = chosen {
                         state.import_set_prop_choice(&key, choice);
                         state.check_touch(which);
@@ -389,7 +396,7 @@ pub(super) fn review_panel(
         if resp.clicked() {
             out.check.push(CheckCmd::Answer(i));
         }
-        let _ = super::cursors::clickable(resp);
+        let _ = stokesforge_widgets::cursors::clickable(resp);
     }
     ui.add_space(theme::SPACE_SECTION);
     ui.horizontal(|ui| {
@@ -417,9 +424,9 @@ pub(super) fn recognition_line(ui: &mut egui::Ui, view: &CheckView, gs: &mut Gri
     ui.horizontal(|ui| {
         if fp.recognised {
             ui.add(
-                crate::icons::icon_image(
-                    crate::icons::Icon::Check,
-                    crate::icons::IconRole::Neutral,
+                stokesforge_widgets::icons::icon_image(
+                    stokesforge_widgets::icons::Icon::Check,
+                    stokesforge_widgets::icons::IconRole::Neutral,
                 )
                 .tint(theme::help_icon_tint()),
             );

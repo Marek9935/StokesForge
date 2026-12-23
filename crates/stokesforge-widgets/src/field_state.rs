@@ -37,8 +37,6 @@
 //! Red and orange come from `theme.rs` (`field_refused_color`,
 //! `field_clamped_color`); the messages are `tr!` keys of the catalog.
 
-use eframe::egui;
-
 use crate::theme;
 use stokesforge_app_state::tr;
 
@@ -78,7 +76,7 @@ impl FieldIssue {
 
     /// A value brought back to `bound`, whose displayed value is `limit`
     /// ("20" in "Set to the maximum, 20").
-    pub fn clamped(bound: Bound, limit: &str) -> Self {
+    pub(crate) fn clamped(bound: Bound, limit: &str) -> Self {
         let message = match bound {
             Bound::Min => tr!("field-clamped-min", limit = limit),
             Bound::Max => tr!("field-clamped-max", limit = limit),
@@ -87,14 +85,14 @@ impl FieldIssue {
     }
 
     /// The sentence of the bubble.
-    pub fn message(&self) -> &str {
+    pub(crate) fn message(&self) -> &str {
         match self {
             Self::Refused { message } | Self::Clamped { message } => message,
         }
     }
 
     /// The color of the frame: red for a refusal, orange for a brought-back value.
-    pub fn color(&self) -> egui::Color32 {
+    pub(crate) fn color(&self) -> egui::Color32 {
         match self {
             Self::Refused { .. } => theme::field_refused_color(),
             Self::Clamped { .. } => theme::field_clamped_color(),
@@ -129,7 +127,7 @@ pub fn show_bubble(response: &egui::Response, issue: &FieldIssue, shown: Option<
 }
 
 /// The text of the bubble: the message, under the full field text if elided.
-pub fn bubble_text(issue: &FieldIssue, shown: Option<&str>) -> String {
+pub(crate) fn bubble_text(issue: &FieldIssue, shown: Option<&str>) -> String {
     match shown {
         Some(text) => format!("{text}\n{}", issue.message()),
         None => issue.message().to_string(),
@@ -196,7 +194,7 @@ pub enum Verdict<T> {
 
 /// What a field's cycle does with a frame.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Step<T> {
+pub(crate) enum Step<T> {
     /// Nothing to validate: the input continues, or the text did not change.
     Keep,
     /// Escape, or focus loss with no change: the old value comes back.
@@ -213,7 +211,7 @@ pub enum Step<T> {
 /// The cycle of a field, without egui: `draft` is the entered text, `current` the
 /// value displayed before the input, `lost_focus` leaving the field (Enter
 /// included, `enter` tells it from a click elsewhere), `escape` Escape.
-pub fn decide<T>(
+pub(crate) fn decide<T>(
     draft: &str,
     current: &str,
     enter: bool,
@@ -357,7 +355,7 @@ fn refuse_pick(ctx: &egui::Context) {
 /// Abandons the draft of field `id` and the state it showed: the displayed
 /// value starts again from the caller's. For a change that does not come
 /// from typing (arrows, wheel, choice in a list).
-pub fn discard_draft(ctx: &egui::Context, id: egui::Id) {
+pub(crate) fn discard_draft(ctx: &egui::Context, id: egui::Id) {
     ctx.data_mut(|data| data.remove::<Draft>(id));
     clear(ctx, id);
     ctx.request_repaint();
@@ -411,7 +409,7 @@ pub fn edit_text_hinted<T>(
 /// number shown rounded when closed and whole when open: the draft made on
 /// the frame the focus arrives must hold the whole text, or leaving without
 /// typing would write the rounded one back.
-pub fn edit_text_with_arrow<T>(
+pub(crate) fn edit_text_with_arrow<T>(
     ui: &mut egui::Ui,
     id_salt: impl std::hash::Hash + std::fmt::Debug,
     width: f32,
@@ -876,5 +874,18 @@ mod tests {
         let after = image(&ctx, 0.4, vec![], &mut out);
         assert!(!painted(&after, "abc"));
         assert_eq!(frames(&after, theme::field_refused_color()), 0);
+    }
+
+    /// #433: one bubble only. The text of an elided formula goes on the first
+    /// line of the reason's bubble (egui's own tooltip of an elided label is
+    /// off). Only the text is tested here: the bench does not see tooltips.
+    #[test]
+    fn the_bubble_of_an_elided_formula_carries_the_text_then_the_reason() {
+        let issue = FieldIssue::refused("Reason");
+        assert_eq!(
+            bubble_text(&issue, Some("max(A, 1, 5)")),
+            "max(A, 1, 5)\nReason"
+        );
+        assert_eq!(bubble_text(&issue, None), "Reason");
     }
 }

@@ -314,7 +314,7 @@ impl Workspace<'_> {
             ui.painter().rect_stroke(
                 ui.max_rect(),
                 0.0,
-                crate::theme::drop_target_stroke(),
+                stokesforge_widgets::theme::drop_target_stroke(),
                 egui::StrokeKind::Inside,
             );
         }
@@ -827,7 +827,7 @@ mod tests {
             app.pm_selection = windows([tab, book]);
             let context = egui::Context::default();
             context.set_fonts(stokesforge_render_egui::font_definitions());
-            crate::theme::install(&context);
+            stokesforge_widgets::theme::install(&context);
             egui_extras::install_image_loaders(&context);
             let mut paint = |events| {
                 context
@@ -932,7 +932,7 @@ mod tests {
         let mut app = StokesForgeApp::new(state);
         app.floating_tabs = vec![tab];
         app.maximized_tab = Some(tab);
-        let context = super::super::test_support::context();
+        let context = stokesforge_ui_testkit::context();
         egui_extras::install_image_loaders(&context);
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0));
         let mut drops = Vec::new();
@@ -960,7 +960,9 @@ mod tests {
                 .shapes
                 .iter()
                 .filter_map(|p| match &p.shape {
-                    egui::Shape::Rect(r) if r.stroke == crate::theme::drop_target_stroke() => {
+                    egui::Shape::Rect(r)
+                        if r.stroke == stokesforge_widgets::theme::drop_target_stroke() =>
+                    {
                         Some(r.rect)
                     }
                     _ => None,
@@ -1002,13 +1004,13 @@ mod tests {
         let tab = Tab::Book(book);
         let mut app = StokesForgeApp::new(state);
         app.floating_tabs = vec![tab];
-        let context = super::super::test_support::context();
+        let context = stokesforge_ui_testkit::context();
         egui_extras::install_image_loaders(&context);
         // Gap between the centers of the column letters "A(Y)", "B(Y)"…
         let step = |app: &mut StokesForgeApp| {
             let mut output = None;
             for _ in 0..6 {
-                output = Some(super::super::test_support::frame_of(
+                output = Some(stokesforge_ui_testkit::frame_of(
                     &context,
                     egui::vec2(1400.0, 900.0),
                     Vec::new(),
@@ -1412,7 +1414,7 @@ mod tests {
             app.floating_tabs = vec![tab];
             app.window_positions.insert(tab, position);
             app.window_sizes.insert(tab, size);
-            let context = super::super::test_support::context();
+            let context = stokesforge_ui_testkit::context();
             egui_extras::install_image_loaders(&context);
             let mut bench = Self {
                 app,
@@ -2032,7 +2034,7 @@ mod tests {
         let mut bench = FollowBench {
             app,
             context: {
-                let context = super::super::test_support::context();
+                let context = stokesforge_ui_testkit::context();
                 egui_extras::install_image_loaders(&context);
                 context
             },

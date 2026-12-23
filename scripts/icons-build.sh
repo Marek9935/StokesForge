@@ -13,7 +13,7 @@ set -euo pipefail
 # shellcheck source=buildq.sh
 . "$(dirname "${BASH_SOURCE[0]}")/buildq.sh"
 cd "$(dirname "$0")/.."
-dir=crates/stokesforge-app/assets/icons
+dir=crates/stokesforge-widgets/assets/icons
 out=${ICON_SHEET_DIR:-target/icons}
 
 if [[ ${1:-} == --add ]]; then

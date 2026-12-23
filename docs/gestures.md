@@ -4,7 +4,7 @@ The mouse equivalent of [`menus.md`](menus.md): **what each gesture does on
 each surface**. A new surface, or a new gesture on an existing surface, is
 filed here; a gesture that differs from the same action elsewhere is
 reported against this page. Keyboard shortcuts are in
-`keys.rs` (registry) and `docs/application/README.md`, not here.
+`widgets/keys.rs` (registry) and `docs/application/README.md`, not here.
 
 This page describes the **real state of the code** (surveyed on 2026-10-20, then replayed
 in the real application: see "Verification"). The analysis preview is
@@ -112,7 +112,7 @@ graph (X and Y greyed on the grid; W and H trade with the right neighbour, the l
 with its left), Align / Same Size / Distribute (greyed with a reason on the grid), Snap
 and a two-state toggle Coarse | Fine (view state, never in the spec, greyed with a reason while Snap is off), the **Grid mode:** toggle Regular | Free
 (`SetLayerPlacement`, one undo step), and *When axes are added* (Grows with the axes | Fixed). A two-state toggle
-shows both states at once with the current one highlighted; it is ONE button: a click anywhere on it, on either part, switches to the other state, and hovering outlines the whole button in green (`state_toggle.rs`). A pending nudge is committed before any of them reaches the model.
+shows both states at once with the current one highlighted; it is ONE button: a click anywhere on it, on either part, switches to the other state, and hovering outlines the whole button in green (`widgets/state_toggle.rs`). A pending nudge is committed before any of them reaches the model.
 
 ## The analysis window preview
 
@@ -188,7 +188,7 @@ row, a damaged row is never selected (Ctrl, Shift and Select All skip it).
 
 ## The trees: Object Manager and Project Manager
 
-Sources: `app/object_manager_ui.rs`, `list_row.rs`, `reorder_list.rs`,
+Sources: `app/object_manager_ui.rs`, `widgets/list_row.rs`, `widgets/reorder_list.rs`,
 `app/project_manager.rs`. The whole row responds, except the visibility box.
 
 | Gesture | On | Effect |
@@ -220,7 +220,7 @@ Sources: `app/object_manager_ui.rs`, `list_row.rs`, `reorder_list.rs`,
 
 ## Tabs (tab strips)
 
-Source: `tab_strip.rs`.
+Source: `widgets/tab_strip.rs`.
 
 | Gesture | On | Effect |
 |---|---|---|
@@ -252,16 +252,16 @@ Sources: `app/window_chrome.rs`, `app/dialogs.rs`, `app/window_detach.rs`,
 
 | Gesture | On | Effect |
 |---|---|---|
-| Wheel | hovered number field (`number_field.rs`) | changes the value by one step, or by one entry of the proposed list; the wheel is consumed (the window does not scroll) |
+| Wheel | hovered number field (`widgets/number_field.rs`) | changes the value by one step, or by one entry of the proposed list; the wheel is consumed (the window does not scroll) |
 | Ctrl + wheel | number field | not taken (reserved for zoom) |
 | Click | field arrow | opens the list |
-| Click | name of a font field (`font_list.rs`: Format bar, General and Legend of Graph Properties) | selects the whole name; the list stays closed |
+| Click | name of a font field (`widgets/font_list.rs`: Format bar, General and Legend of Graph Properties) | selects the whole name; the list stays closed |
 | Typing | font field | the list opens below, filtered by the typed words (any order, case ignored); Enter picks the highlighted row or the first match |
 | Click, Alt + ↓ | `▼` of a font field | the whole list, on the current font, name selected |
 | ↑ / ↓ | open font list | highlights the previous / next font (no wrap, titles skipped); on the closed field and with the wheel: nothing |
 | Esc | open font list | one press closes it and gives the old name back; it never reaches the canvas text editor nor the dialog |
 | Tab, click elsewhere | open font list | closes, the old name comes back, nothing is picked |
-| Click, drag | square, wheel, bar of the color picker (`color_picker.rs`) | chooses the color |
+| Click, drag | square, wheel, bar of the color picker (`widgets/color_picker.rs`) | chooses the color |
 | Right-click | swatch of a saved color | removes it |
 | Wheel | file grid of the import (`app/import_wizard/grid.rs`) | scrolls the grid; Shift + wheel scrolls sideways; a role bar or menu open on a selection closes |
 | Click, drag | line numbers and cells of the file grid | selects lines, cells or columns; the role bar opens beside the selection |
@@ -285,16 +285,17 @@ Two guards of `crates/stokesforge-app/tests/guards.rs` hold this page.
   forces it to be filed in the matrix.
 
 Surfaces read (paths relative to `src/`; `render-egui/` for
-`stokesforge-render-egui`, `app-state/` for `stokesforge-app-state`):
+`stokesforge-render-egui`, `app-state/` for `stokesforge-app-state`, `widgets/` for
+`stokesforge-widgets`):
 
 - `render-egui/lib.rs`, `render-egui/shape_tools.rs`: the graph;
 - `app/analysis_preview.rs`, `app/analysis_handles.rs`: the analysis preview;
 - `app/result_table.rs`: the values of the analysis window and of the Results pane;
 - `app/grid.rs`: the grid;
 - `app/object_manager_ui.rs`, `app/project_manager.rs`: the trees;
-- `tab_strip.rs`: the tabs;
+- `widgets/tab_strip.rs`: the tabs;
 - `app/window_chrome.rs`: the windows;
-- `number_field.rs`, `font_list.rs`, `color_picker.rs`: the fields (`font_list.rs` reads no wheel);
+- `widgets/number_field.rs`, `widgets/font_list.rs`, `widgets/color_picker.rs`: the fields (`widgets/font_list.rs` reads no wheel);
 - `app/import_wizard/grid.rs`: the file grid of the import;
 - `app/import_wizard.rs`: the import screen, which hides the wheel from itself under its template windows.
 
@@ -355,7 +356,7 @@ the double-click of a legend entry edits that series name in place
 without an event. The Object Manager rows match the code: click and
 right-click select, double-click and Enter open the properties
 (`app/object_manager_ui.rs`), arrows move the selection and Shift+arrows and
-Alt+Down are swallowed (`list_row.rs` `read_navigation`), the background
+Alt+Down are swallowed (`widgets/list_row.rs` `read_navigation`), the background
 right-click opens the settings. Not confirmed: an actual drag-and-drop
 reorder of OM rows with the mouse (read only through the unit tests), the
 Ctrl + wheel of the grid, and the right-click menu of the import preview row

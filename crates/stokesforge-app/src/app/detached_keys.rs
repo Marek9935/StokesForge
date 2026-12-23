@@ -14,8 +14,8 @@ use stokesforge_app_state::tr;
 use super::project_manager;
 use super::tab::Tab;
 use super::test_support::bench::{Bench, Pass, Window};
-use super::test_support::{key, text_exact, texts};
 use super::window_band;
+use stokesforge_ui_testkit::{key, text_exact, texts};
 
 fn chord(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
     egui::Event::Key {

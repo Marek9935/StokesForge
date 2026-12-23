@@ -4,7 +4,7 @@ Read when the feature touches a graph (continuous gesture, free text, adding ser
 
 ## Where the rule lives
 
-- State / shell split: `docs/application/shell-and-code.md` § Two crates: the state and the shell ; `.claude/rules/app.md` § Application (`stokesforge-app` and `stokesforge-app-state`): building blocks and guards.
+- State / shell split: `docs/application/shell-and-code.md` § Three crates: the state, the widget kit and the shell ; `.claude/rules/app.md` § Application (`stokesforge-app` and `stokesforge-app-state`): building blocks and guards.
 - Action that needs the view state (zoom): `docs/application/graph.md` § Graph properties (`GraphView::framed_spec`, `Action::ExportGraph`).
 - Continuous gesture, in-place text editing: `docs/application/graph.md` § Graph properties (`annotation_interactions`) ; `docs/rendering.md` § Text and scale colors: automatic ink.
 - Layer by index, active layer, adding series: `.claude/rules/windows.md` § Interface: wiring not to forget (detached window, layer, dialog) ; `docs/application/graph.md` § Dragging a column selection to a graph.

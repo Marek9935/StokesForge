@@ -27,12 +27,6 @@ use eframe::egui;
 use super::dialogs::{modal_live_settings, DialogOutcome, InteractiveSize, SizeClass};
 use super::object_manager_ui::object_manager_group_label;
 use super::plot_settings::legend_template_field;
-use crate::form::{choice, form, ChoiceOption};
-use crate::hover_help::help_beside;
-use crate::number_field::number_field;
-use crate::reorder_list::{move_before, reorder_move, reorder_row};
-use crate::tab_strip::{tab_strip, TabStripSide};
-use crate::theme;
 use stokesforge_app_state::default_folders::FolderKind;
 use stokesforge_app_state::figure_texts::legend_text_from_label;
 use stokesforge_app_state::file_picker::PickRequest;
@@ -48,6 +42,12 @@ use stokesforge_app_state::state::{Action, AppState, PNG_EXPORT_SCALES};
 use stokesforge_app_state::tr;
 use stokesforge_plot::LegendTextFrom;
 use stokesforge_render_svg::SvgTextMode;
+use stokesforge_widgets::form::{choice, form, ChoiceOption};
+use stokesforge_widgets::hover_help::help_beside;
+use stokesforge_widgets::number_field::number_field;
+use stokesforge_widgets::reorder_list::{move_before, reorder_move, reorder_row};
+use stokesforge_widgets::tab_strip::{tab_strip, TabStripSide};
+use stokesforge_widgets::theme;
 
 /// The rubrics, in the order of #148, already delivered.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -1065,7 +1065,7 @@ mod tests {
             state.dispatch(Action::OpenPreferences);
         }
         let ctx = egui::Context::default();
-        crate::theme::install(&ctx);
+        stokesforge_widgets::theme::install(&ctx);
         let mut actions = Vec::new();
         let mut output = ctx.run_ui(
             egui::RawInput {
@@ -1158,7 +1158,7 @@ mod tests {
         harness
             .ctx
             .set_fonts(stokesforge_render_egui::font_definitions());
-        crate::theme::install(&harness.ctx);
+        stokesforge_widgets::theme::install(&harness.ctx);
         harness.run();
         harness
     }

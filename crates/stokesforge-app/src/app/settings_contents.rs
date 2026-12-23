@@ -37,13 +37,13 @@ use stokesforge_core::NodeId;
 use stokesforge_app_state::state::{Action, AppState, SettingsChange, SettingsView};
 use stokesforge_app_state::{errors, tr};
 
-use crate::field_state::{self, Bound, FieldIssue, Verdict};
-use crate::icons::{icon_button, Icon, IconRole};
-use crate::theme::{self, FieldWidth};
+use stokesforge_widgets::field_state::{self, Bound, FieldIssue, Verdict};
+use stokesforge_widgets::icons::{icon_button, Icon, IconRole};
+use stokesforge_widgets::theme::{self, FieldWidth};
 
 use super::contents::{keeps_edit_on_scroll_bar_press, multiline_edit_in_scroll_area};
-use crate::form::{form, Form};
-use crate::tab_strip::{tab_strip, TabStripSide};
+use stokesforge_widgets::form::{form, Form};
+use stokesforge_widgets::tab_strip::{tab_strip, TabStripSide};
 
 /// The two pages of the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -574,7 +574,8 @@ mod tests {
     use stokesforge_session::Session;
 
     use super::super::project_manager::tests::find_text_center;
-    use super::super::test_support::{caret_row, painted};
+    use super::super::test_support::caret_row;
+    use stokesforge_ui_testkit::painted;
 
     /// A project holding Script Settings "Cfg" with `text`.
     fn project_with(text: &str) -> (Session, AppState, NodeId) {
@@ -850,7 +851,7 @@ mod tests {
         fn new(text: &str) -> Self {
             let (session, state, settings) = project_with(text);
             let bench = Self {
-                context: super::super::test_support::context(),
+                context: stokesforge_ui_testkit::context(),
                 state: RefCell::new(state),
                 settings,
                 offset: std::cell::Cell::new(0.0),

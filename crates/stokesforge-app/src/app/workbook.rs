@@ -13,9 +13,9 @@
 use eframe::egui;
 use stokesforge_core::NodeId;
 
-use crate::theme;
 use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_app_state::tr;
+use stokesforge_widgets::theme;
 
 use super::file_drop::claim_file_drop;
 use super::graph_targets::{send_rows_to_graph_menu, send_to_graph_menu};
@@ -25,10 +25,10 @@ use super::grid::{
     show_horizontally_scrollable_grid, take_follow_scroll, toggle_header_row_menu,
 };
 use super::results_pane;
-use crate::empty_state::empty_state;
-use crate::keys::SHORTCUT_DUPLICATE_SHEET;
-use crate::menu_sections::MenuSections;
-use crate::tab_strip::{
+use stokesforge_widgets::empty_state::empty_state;
+use stokesforge_widgets::keys::SHORTCUT_DUPLICATE_SHEET;
+use stokesforge_widgets::menu_sections::MenuSections;
+use stokesforge_widgets::tab_strip::{
     tab_strip_with, TabEvent, TabOps, TabStripOutput, TabStripSide, TAB_STRIP_HEIGHT,
 };
 
@@ -124,7 +124,7 @@ fn sheet_menu(
     });
 }
 
-/// Strip of a workbook's sheet tabs: [`tab_strip`](crate::tab_strip::tab_strip)
+/// Strip of a workbook's sheet tabs: [`tab_strip`](stokesforge_widgets::tab_strip::tab_strip)
 /// with, in addition, "Add Worksheet" on right-click.
 fn sheet_tabs(
     ui: &mut egui::Ui,

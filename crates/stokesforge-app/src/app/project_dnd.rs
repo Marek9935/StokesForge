@@ -161,17 +161,21 @@ pub(super) fn paint_feedback(
             painter.rect_stroke(
                 area.shrink(1.0),
                 2.0,
-                crate::theme::drop_edge_band_stroke(),
+                stokesforge_widgets::theme::drop_edge_band_stroke(),
                 egui::StrokeKind::Inside,
             );
             return;
         }
         if let Some(rect) = rects.get(&folder) {
-            painter.rect_filled(*rect, 2.0, crate::theme::drop_edge_band_fill());
+            painter.rect_filled(
+                *rect,
+                2.0,
+                stokesforge_widgets::theme::drop_edge_band_fill(),
+            );
             painter.rect_stroke(
                 *rect,
                 2.0,
-                crate::theme::drop_edge_band_stroke(),
+                stokesforge_widgets::theme::drop_edge_band_stroke(),
                 egui::StrokeKind::Inside,
             );
         }
@@ -194,7 +198,7 @@ pub(super) fn paint_feedback(
         MovePlace::Inside => None,
     };
     if let Some((left, right, y)) = line {
-        let stroke = egui::Stroke::new(2.0, crate::theme::drop_target_stroke().color);
+        let stroke = egui::Stroke::new(2.0, stokesforge_widgets::theme::drop_target_stroke().color);
         painter.hline(left..=right, y, stroke);
     }
 }

@@ -941,7 +941,7 @@ mod tests {
             last = paint_child(&mut bench, Vec::new());
         }
         let find = |output: &egui::FullOutput, needle: &str| {
-            super::super::test_support::texts(&output.shapes)
+            stokesforge_ui_testkit::texts(&output.shapes)
                 .into_iter()
                 .find(|t| t.text == needle)
                 .map(|t| t.center)
@@ -1322,7 +1322,7 @@ mod tests {
         let size = egui::vec2(700., 500.);
         let content_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
         let selection = egui::Style::default().visuals.selection.stroke.color;
-        let drop_color = crate::theme::drop_target_stroke().color;
+        let drop_color = stokesforge_widgets::theme::drop_target_stroke().color;
         let mut strokes = Vec::new();
         for _ in 0..3 {
             let output = bench.child_in(

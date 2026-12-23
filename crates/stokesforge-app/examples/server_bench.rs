@@ -249,7 +249,7 @@ fn main() -> eframe::Result {
         Box::new(move |cc| {
             cc.egui_ctx
                 .set_fonts(stokesforge_render_egui::font_definitions());
-            stokesforge_app::theme::install(&cc.egui_ctx);
+            stokesforge_widgets::theme::install(&cc.egui_ctx);
             let mut app = stokesforge_app::app::StokesForgeApp::new(state);
             if let Some(graph) = graph {
                 app.bench_detach_graph(graph);

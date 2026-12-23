@@ -17,7 +17,7 @@
 //! application is light and fixed (`theme.rs`): the role colors are
 //! therefore constant, with no dark variant.
 
-use eframe::egui::{self, Response, Ui, WidgetText};
+use egui::{self, Response, Ui, WidgetText};
 
 /// Side of an icon, in points. Unique: an icon bigger or smaller
 /// than its neighbors is a defect, not a local choice.
@@ -410,72 +410,10 @@ pub fn icon_button(
         .on_hover_text(tooltip)
 }
 
-/// The folder of the icon files, for the test that keeps the manual's copies
-/// identical (`app::manual_pages`, #367): only this module names it.
-#[cfg(test)]
-pub(crate) fn source_folder() -> std::path::PathBuf {
-    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/icons")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
-
-    /// The lines that load an icon outside `icons.rs`, `src/path:line`
-    /// (comments excluded, tests included).
-    fn icons_outside_component(sources: &[crate::sources::SourceFile]) -> Vec<String> {
-        let mut offenders = Vec::new();
-        for file in sources {
-            if file.path == "icons.rs" {
-                continue;
-            }
-            for (index, line) in file.code().lines().enumerate() {
-                if line.contains("assets/icons") || line.contains("stokesforge-icons") {
-                    offenders.push(format!("src/{}:{}", file.path, index + 1));
-                }
-            }
-        }
-        offenders
-    }
-
-    /// Guard of the standard: no icon is loaded outside this module.
-    /// All the sources of `src/` are read, subdirectories included (#116).
-    #[test]
-    fn no_icon_outside_the_component() {
-        let offenders = icons_outside_component(&crate::sources::sources());
-        assert!(
-            offenders.is_empty(),
-            "icon loaded outside icons.rs — use icons::icon_image / \
-             icons::icon_button: {offenders:?}"
-        );
-    }
-
-    /// The witness: an icon loaded in a module of `src/app/` is seen;
-    /// a comment and `icons.rs` itself pass.
-    #[test]
-    fn the_icons_guard_sees_a_load_outside_app_rs() {
-        let file = |path: &str, text: &str| crate::sources::SourceFile {
-            path: path.to_string(),
-            text: text.to_string(),
-            is_test: false,
-        };
-        let sources = [
-            file(
-                "app/bar.rs",
-                "// assets/icons\nconst X: &[u8] = include_bytes!(\"../../assets/icons/x.svg\");",
-            ),
-            file(
-                "app/other.rs",
-                "fn f() { image(\"stokesforge-icons://x\"); }",
-            ),
-            file("icons.rs", "const Y: &str = \"assets/icons\";"),
-        ];
-        assert_eq!(
-            icons_outside_component(&sources),
-            ["src/app/bar.rs:2", "src/app/other.rs:1"]
-        );
-    }
 
     /// `icons.tsv` (what the script produces) and `VARIANTS` (what the code
     /// uses) say the same thing, every icon has its source and every baked file is an SVG.

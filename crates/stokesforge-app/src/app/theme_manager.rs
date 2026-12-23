@@ -14,8 +14,8 @@ use stokesforge_core::NodeId;
 use stokesforge_plot::{ThemePart, ThemeParts};
 
 use super::theme_picker::{curve_swatches, theme_picker, Drawings, PickerData, ThemePicker};
-use crate::cursors;
-use crate::theme;
+use stokesforge_widgets::cursors;
+use stokesforge_widgets::theme;
 
 /// What the page needs from the state, read before the draft is borrowed.
 pub(super) struct ThemeTab {

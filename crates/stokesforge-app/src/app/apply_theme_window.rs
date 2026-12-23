@@ -16,7 +16,7 @@ use stokesforge_plot::{ThemePart, ThemeParts};
 use super::theme_picker::{
     curve_swatches, theme_picker, DrawKey, Drawings, PickerData, ThemePicker,
 };
-use crate::theme;
+use stokesforge_widgets::theme;
 
 const COL_MAX: f32 = 300.0;
 const LEFT_MIN: f32 = 190.0;

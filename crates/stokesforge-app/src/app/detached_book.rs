@@ -607,7 +607,7 @@ fn apply_window_actions(ui: &mut egui::Ui, window: &mut DetachedBook, frame: Fra
             .rect_stroke(
                 content_rect,
                 egui::CornerRadius::ZERO,
-                crate::theme::drop_target_stroke(),
+                stokesforge_widgets::theme::drop_target_stroke(),
                 egui::StrokeKind::Inside,
             );
     } else if is_active {
@@ -670,9 +670,9 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::super::test_support::bench::{delay, Bench, Pass};
-    use super::super::test_support::texts;
     use super::super::window_band;
     use super::*;
+    use stokesforge_ui_testkit::texts;
 
     fn key(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
         egui::Event::Key {

@@ -251,7 +251,7 @@ pub(super) fn paint_at(ctx: &egui::Context, now: Instant) {
     let screen = ctx.input(|input| input.content_rect());
     let dark = ctx.global_style().visuals.dark_mode;
     let colour = match band.level {
-        BandLevel::Warning => crate::theme::warning_color(dark),
+        BandLevel::Warning => stokesforge_widgets::theme::warning_color(dark),
         BandLevel::Error => ctx.global_style().visuals.error_fg_color,
     };
     let margin = 12.0;
@@ -525,7 +525,9 @@ mod overlay_tests {
         let ctx = egui::Context::default();
         let dark = ctx.global_style().visuals.dark_mode;
         let red = ctx.global_style().visuals.error_fg_color;
-        assert!(outline(BandLevel::Warning).contains(&crate::theme::warning_color(dark)));
+        assert!(
+            outline(BandLevel::Warning).contains(&stokesforge_widgets::theme::warning_color(dark))
+        );
         assert!(outline(BandLevel::Error).contains(&red));
     }
 }

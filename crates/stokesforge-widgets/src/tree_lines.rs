@@ -11,7 +11,7 @@
 //! Everything is painted with the `Painter` (no glyph), using the theme's
 //! outline stroke.
 
-use eframe::egui::{Pos2, Ui};
+use egui::{Pos2, Ui};
 
 /// Call once at the root of a tree: turns off egui's indent line, replaced by
 /// [`tree_children`].
@@ -35,7 +35,7 @@ impl TreeBranch {
 
 /// Segments of one level: the vertical from `top` to the last child, then one
 /// horizontal from `x` to `stub_end` per child. Empty without children.
-pub fn connector_segments(top: f32, x: f32, stub_end: f32, ys: &[f32]) -> Vec<[Pos2; 2]> {
+pub(crate) fn connector_segments(top: f32, x: f32, stub_end: f32, ys: &[f32]) -> Vec<[Pos2; 2]> {
     let Some(last) = ys.iter().copied().reduce(f32::max) else {
         return Vec::new();
     };

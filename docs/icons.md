@@ -1,8 +1,8 @@
 # Interface icons
 
-The icons of `stokesforge-app` are **Phosphor Icons, duotone variant**
-(MIT license, copied to `crates/stokesforge-app/assets/icons/LICENSE`). The code
-that displays them is `crates/stokesforge-app/src/icons.rs`; its `//!` says
+The icons of the interface (`stokesforge-widgets`, #669) are **Phosphor Icons, duotone variant**
+(MIT license, copied to `crates/stokesforge-widgets/assets/icons/LICENSE`). The code
+that displays them is `crates/stokesforge-widgets/src/icons.rs`; its `//!` says
 *why*, this page says *what* and *how to add one*.
 
 ## When to put an icon — and when not
@@ -75,7 +75,8 @@ separately: **each variant (icon, role) is baked into the SVG** by
 1. Search on <https://phosphoricons.com/?weight=duotone>; the file name
    is that of `vendor/phosphor-icons/SVGs/duotone/<nom>-duotone.svg`
    (`vendor/` is **not** versioned).
-2. `scripts/icons-build.sh --add <nom>` copies the SVG into `assets/icons/src/`.
+2. `scripts/icons-build.sh --add <nom>` copies the SVG into
+   `crates/stokesforge-widgets/assets/icons/src/` (the folders `assets/icons/…` below are in that crate).
 3. Add a line to `assets/icons/icons.tsv` (`nom<TAB>rôle[,rôle]`); a new
    role goes into `palette.tsv` (stroke, background), after the user's
    agreement.
@@ -92,8 +93,9 @@ separately: **each variant (icon, role) is baked into the SVG** by
 
 ## Guards
 
-- `no_icon_outside_the_component`: no module outside `icons.rs` cites
-  `assets/icons` or an icon URI.
+- `no_icon_outside_the_component` (`stokesforge-app/tests/guards.rs`): no module
+  outside `widgets/icons.rs` cites `assets/icons` or an icon URI; `app/manual_pages.rs`
+  alone is exempt (its test reads the icon files themselves, #367).
 - `every_icon_loads`: every variant rasterizes with the real loader.
 - Width: `ICON_SIZE` (16 pt) is the only size; the strip of a window
   header icon is `HEADER_ACTION_WIDTH` (`app/window_chrome.rs`, #50).

@@ -238,11 +238,6 @@ pub use server::{
 #[doc(hidden)]
 pub use server_stats::{bench_flush_stats, bench_write_in_flight};
 
-use crate::keys::{
-    SHORTCUT_DUPLICATE_SHEET, SHORTCUT_EXPORT_GRAPH, SHORTCUT_IMPORT, SHORTCUT_IMPORT_QWERTY,
-    SHORTCUT_IMPORT_TEXT, SHORTCUT_NEW_PROJECT, SHORTCUT_OPEN, SHORTCUT_REDO_Y,
-    SHORTCUT_RUN_SCRIPT, SHORTCUT_SAVE, SHORTCUT_SAVE_AS, SHORTCUT_UNDO,
-};
 use about_window::about_window;
 use analysis_dialog::{analysis_replace_window, analysis_window, calculation_delete_window};
 use column_use::{column_use_window, full_copy_window};
@@ -269,6 +264,11 @@ use shortcuts::collect_undo_redo_shortcuts;
 use stale_export::stale_export_window;
 use status_history::{low_r2_list_window, status_history_window};
 use stokesforge_app_state::file_picker::{FilePicker, PickRequest};
+use stokesforge_widgets::keys::{
+    SHORTCUT_DUPLICATE_SHEET, SHORTCUT_EXPORT_GRAPH, SHORTCUT_IMPORT, SHORTCUT_IMPORT_QWERTY,
+    SHORTCUT_IMPORT_TEXT, SHORTCUT_NEW_PROJECT, SHORTCUT_OPEN, SHORTCUT_REDO_Y,
+    SHORTCUT_RUN_SCRIPT, SHORTCUT_SAVE, SHORTCUT_SAVE_AS, SHORTCUT_UNDO,
+};
 use tab::{active_tab_kind, tab_for_window, tab_node, Tab};
 use transpose_ui::transpose_relink_window;
 use window_detach::snapshot_stamp;
@@ -280,7 +280,6 @@ use stokesforge_core::{Node, NodeId};
 use stokesforge_render_egui::GraphView;
 use stokesforge_session::WindowGeometry;
 
-use crate::color_picker::publish_saved_colors;
 use crate::toolbar::{BarEnv, ToolbarLayout, ToolbarState};
 use stokesforge_app_state::errors;
 use stokesforge_app_state::i18n;
@@ -289,6 +288,7 @@ use stokesforge_app_state::state::{
     active_graph, Action, AppState, ImportDestination, StatusLevel, UnsavedChoice,
 };
 use stokesforge_app_state::tr;
+use stokesforge_widgets::color_picker::publish_saved_colors;
 
 /// Environment variable of the auto-close mechanism (see
 /// [`StokesForgeApp::new`]).
@@ -2556,11 +2556,11 @@ mod tests {
     use super::graph_window::tests::{plotted_graph, plotted_graph_written};
     use super::grid::{header_rows, set_header_rows, HeaderRows};
     use super::*;
-    use crate::theme;
     use stokesforge_app_state::state::RowAxis;
     use stokesforge_core::{Column, Project};
     use stokesforge_plot::{PanelSpec, PlotSpec, SeriesSpec};
     use stokesforge_session::Session;
+    use stokesforge_widgets::theme;
 
     /// The Project Manager follows the window that is pressed from the
     /// press on, mouse held, and highlights its row in the frame requested
@@ -2641,15 +2641,9 @@ mod tests {
         }
         assert_eq!(app.pm_selection, project_manager::tests::windows([book]));
         let row = title(&output, "Book1", true).expect("workbook row").y;
-        let highlighted: Vec<f32> = output
-            .shapes
+        let highlighted: Vec<f32> = stokesforge_ui_testkit::selected_row_marks(&output.shapes)
             .iter()
-            .filter_map(|sh| match &sh.shape {
-                egui::Shape::Rect(r) if r.fill == theme::list_row_selected_fill() => {
-                    Some(r.rect.center().y)
-                }
-                _ => None,
-            })
+            .map(|mark| mark.center().y)
             .collect();
         assert!(
             matches!(highlighted.as_slice(), [y] if (y - row).abs() < 15.0),
@@ -2725,15 +2719,9 @@ mod tests {
         // A single click only selects (#423): the active window stays the graph.
         assert_eq!(app.floating_tabs.last(), Some(&tab));
         assert_eq!(app.pm_selection, project_manager::tests::windows([book]));
-        let highlighted: Vec<f32> = output
-            .shapes
+        let highlighted: Vec<f32> = stokesforge_ui_testkit::selected_row_marks(&output.shapes)
             .iter()
-            .filter_map(|sh| match &sh.shape {
-                egui::Shape::Rect(r) if r.fill == theme::list_row_selected_fill() => {
-                    Some(r.rect.center().y)
-                }
-                _ => None,
-            })
+            .map(|mark| mark.center().y)
             .collect();
         assert!(
             matches!(highlighted.as_slice(), [y] if (y - row.y).abs() < 15.0),
@@ -2889,8 +2877,8 @@ mod tests {
     /// actions of the frame; without a question, nothing is painted.
     #[test]
     fn dropping_rows_on_a_graph_with_x_opens_the_axis_dialog() {
-        use super::test_support::painted;
         use eframe::App as _;
+        use stokesforge_ui_testkit::painted;
         let (session, graph) = plotted_graph();
         let state = AppState::new(session.handle(), String::new()).unwrap();
         let mut app = StokesForgeApp::new(state);
@@ -2953,7 +2941,10 @@ mod tests {
         }
 
         // Enter = default button: "Create Axis".
-        paint(&mut app, vec![super::test_support::key(egui::Key::Enter)]);
+        paint(
+            &mut app,
+            vec![stokesforge_ui_testkit::key(egui::Key::Enter)],
+        );
         assert_eq!(app.state.pending_row_drop(), None);
         let spec = app.state.plot_spec(graph).unwrap();
         assert_eq!(spec.panels.len(), 2, "new layer with its own X axis");
@@ -3521,7 +3512,7 @@ mod tests {
         app.detach_tab(Tab::Graph(shown));
         let context = egui::Context::default();
         let mut actions = Vec::new();
-        test_support::frame_of(
+        stokesforge_ui_testkit::frame_of(
             &context,
             egui::vec2(900.0, 700.0),
             vec![Event::Key {
@@ -3923,7 +3914,7 @@ mod tests {
         // look in it for Discard Changes.
         paint(&mut app, Vec::new());
         let output = paint(&mut app, Vec::new());
-        let discard = super::test_support::texts(&output.shapes)
+        let discard = stokesforge_ui_testkit::texts(&output.shapes)
             .into_iter()
             .find(|text| text.text == tr!("unsaved-discard"))
             .expect("Discard Changes painted")
@@ -4371,7 +4362,7 @@ mod tests {
         let context = egui::Context::default();
         context.set_fonts(stokesforge_render_egui::font_definitions());
         egui_extras::install_image_loaders(&context);
-        crate::theme::install(&context);
+        stokesforge_widgets::theme::install(&context);
         let mut frame = eframe::Frame::_new_kittest();
         let mut events: Vec<egui::Event> = Vec::new();
         let mut now = 0.0;
