@@ -1,5 +1,6 @@
-//! Reading the sources of `stokesforge-app` **and `stokesforge-app-state`**
-//! for the guards that read the code (#116, work package #115; #263).
+//! Reading the sources of `stokesforge-app`, `stokesforge-app-state`,
+//! `stokesforge-widgets` **and `stokesforge-ui-testkit`** for the guards that
+//! read the code (#116, work package #115; #263; #669).
 //!
 //! # A single list of files
 //!
@@ -88,20 +89,54 @@ pub fn state_src_dir() -> PathBuf {
         .join("src")
 }
 
+/// The `src/` directory of `stokesforge-widgets`, the widget kit (#669).
+pub fn widgets_src_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("stokesforge-widgets")
+        .join("src")
+}
+
+/// The `src/` directory of `stokesforge-ui-testkit`, the test helpers (#669).
+pub fn testkit_src_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("stokesforge-ui-testkit")
+        .join("src")
+}
+
+/// The prefix of the `stokesforge-widgets` source paths in the list of
+/// [`sources`]: `widgets/theme.rs`, `widgets/keys.rs`.
+pub const WIDGETS_PREFIX: &str = "widgets/";
+
+/// The prefix of the `stokesforge-ui-testkit` source paths: `ui-testkit/lib.rs`.
+/// The whole crate is test code (a dev-dependency only), so those files are
+/// read as such: [`SourceFile::is_test`] is set after the marking of the others.
+pub const TESTKIT_PREFIX: &str = "ui-testkit/";
+
 /// The prefix of the `stokesforge-app-state` source paths in the list of
 /// [`sources`]: `app-state/state.rs`, `app-state/i18n/pseudo.rs`. The sources
 /// of `stokesforge-app` have none (`app.rs`, `app/menus.rs`).
 pub const STATE_PREFIX: &str = "app-state/";
 
 /// All the application sources, subdirectories included, sorted by path:
-/// those of `stokesforge-app` (path relative to its `src/`) **and** those of
-/// `stokesforge-app-state` (same path, prefixed with [`STATE_PREFIX`]). The
-/// interface text lives in both.
+/// those of `stokesforge-app` (path relative to its `src/`), those of
+/// `stokesforge-app-state` ([`STATE_PREFIX`]), those of the widget kit
+/// ([`WIDGETS_PREFIX`]) and those of the test helpers ([`TESTKIT_PREFIX`], all
+/// test code). The interface text lives in the first three.
 pub fn sources() -> Vec<SourceFile> {
-    read_dirs(&[
+    let mut files = read_dirs(&[
         (src_dir().as_path(), ""),
         (state_src_dir().as_path(), STATE_PREFIX),
-    ])
+        (widgets_src_dir().as_path(), WIDGETS_PREFIX),
+        (testkit_src_dir().as_path(), TESTKIT_PREFIX),
+    ]);
+    for file in &mut files {
+        if file.path.starts_with(TESTKIT_PREFIX) {
+            file.is_test = true;
+        }
+    }
+    files
 }
 
 /// All the `.rs` sources under `root`, subdirectories included, sorted by
