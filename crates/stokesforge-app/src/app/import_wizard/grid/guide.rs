@@ -57,13 +57,19 @@ pub(super) fn line_targets(
 /// Paints the card of the current step and its pointer, and handles its keys.
 /// Whether the guide is open, and what « Don't show again » keeps, is in the
 /// state.
-pub(super) fn show(ctx: &egui::Context, state: &mut AppState, gs: &mut GridUi, targets: &Targets) {
+pub(super) fn show(
+    ctx: &egui::Context,
+    state: &mut AppState,
+    gs: &mut GridUi,
+    targets: &Targets,
+    covered: bool,
+) {
     if !state.import_guide_open() {
         restart(gs);
         return;
     }
     // A template window is a modal over the screen: the guide waits behind it.
-    if super::super::templates::window_open(state) {
+    if covered {
         return;
     }
     let step = gs.guide_step;

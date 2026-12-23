@@ -212,12 +212,10 @@ fn refused_card(ui: &mut egui::Ui, refusal: SniffRefusal) {
     });
 }
 
-/// What the window asks of the application after a frame, once the borrow of
+/// What the body asks of the application after a frame, once the borrow of
 /// the state is released.
 #[derive(Default)]
-struct ImportWizardRequests {
-    cancel: bool,
-    import: bool,
+struct ImportRequests {
     /// File pickers requested (#192), pushed as actions.
     picks: Vec<Action>,
     /// Automatic choices taken back by their pill in the grid .
@@ -226,6 +224,68 @@ struct ImportWizardRequests {
     grid: Vec<GridCmd>,
     /// Clicks of the left panel (review, templates).
     checks: Vec<grid::CheckCmd>,
+}
+
+/// How the window ended: the footer button or Enter (`Import`), the cross or
+/// Escape (`Cancel`).
+#[derive(Clone, Copy)]
+enum ImportClose {
+    Import,
+    Cancel,
+}
+
+/// Escape clears the selection of the grid first, before the dialog sees the
+/// key.
+fn escape_first(ctx: &egui::Context) {
+    grid::escape_first(ctx);
+}
+
+/// The body of the window: the whole one screen (tabs, left panel, grid,
+/// result line). `covered` is true while a template window is modal over it:
+/// the guide waits behind it.
+fn import_contents(
+    ui: &mut egui::Ui,
+    state: &mut AppState,
+    requests: &mut ImportRequests,
+    covered: bool,
+) {
+    grid::import_screen(ui, state, requests, covered);
+}
+
+/// The footer buttons of the window (`To:`, `Folder:`, `Template:`).
+fn import_footer_buttons(ui: &mut egui::Ui, state: &mut AppState, requests: &mut ImportRequests) {
+    grid::footer_buttons(ui, state, requests);
+}
+
+/// Everything that needs the whole state, applied once the window is painted:
+/// the file pickers, the automatic choices taken back, the grid commands, the
+/// clicks of the left panel, then the import or the cancel.
+fn apply_requests(
+    state: &mut AppState,
+    mut requests: ImportRequests,
+    close: Option<ImportClose>,
+    actions: &mut Vec<Action>,
+) {
+    actions.append(&mut requests.picks);
+    // The pills of the grid take an automatic choice back.
+    for what in std::mem::take(&mut requests.auto) {
+        state.import_auto_undo(&what);
+    }
+    for cmd in std::mem::take(&mut requests.grid) {
+        state.import_grid_cmd(cmd);
+    }
+    for cmd in std::mem::take(&mut requests.checks) {
+        grid::apply_check(state, cmd);
+    }
+    match close {
+        Some(ImportClose::Import) => {
+            if let Some(action) = state.import_finish() {
+                actions.push(action);
+            }
+        }
+        Some(ImportClose::Cancel) => state.cancel_import(),
+        None => {}
+    }
 }
 
 /// Runs `paint` with the pointer hidden from the input (`hidden`), then gives
@@ -269,9 +329,9 @@ pub(super) fn import_window(ctx: &egui::Context, state: &mut AppState, actions: 
         .is_some_and(|import| !import.paths.is_empty());
     // The two closures of the building block (content, footer buttons) write
     // into the same requests, one after the other: `RefCell`.
-    let requests = std::cell::RefCell::new(ImportWizardRequests::default());
+    let requests = std::cell::RefCell::new(ImportRequests::default());
     // Escape clears the selection of the grid first.
-    grid::grid_escape(ctx);
+    escape_first(ctx);
     // Doubts left do not block the import: the footer says so.
     let doubts = state.to_check_count();
     let reviewing = state.check_review_kind().is_some();
@@ -301,7 +361,7 @@ pub(super) fn import_window(ctx: &egui::Context, state: &mut AppState, actions: 
             let mut guard = state_cell.borrow_mut();
             let state: &mut AppState = &mut guard;
             let mut requests = requests.borrow_mut();
-            grid::footer_buttons(footer, state, &mut requests);
+            import_footer_buttons(footer, state, &mut requests);
         },
         |ui| {
             let mut requests = requests.borrow_mut();
@@ -311,7 +371,7 @@ pub(super) fn import_window(ctx: &egui::Context, state: &mut AppState, actions: 
             // screen below ignores the pointer (no hover, no scroll, no click).
             let covered = templates::window_open(state);
             without_pointer(&ui.ctx().clone(), covered, |_| {
-                grid::import_screen(ui, state, &mut requests);
+                import_contents(ui, state, &mut requests, covered);
             });
             templates::windows(ui.ctx(), state);
         },
@@ -324,33 +384,14 @@ pub(super) fn import_window(ctx: &egui::Context, state: &mut AppState, actions: 
     {
         ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait + 0.01));
     }
-    let mut requests = requests.into_inner();
-    match outcome {
-        DialogOutcome::Open => {}
-        DialogOutcome::Accept => requests.import = true,
-        DialogOutcome::Cancel => requests.cancel = true,
-    }
-
+    let close = match outcome {
+        DialogOutcome::Open => None,
+        DialogOutcome::Accept => Some(ImportClose::Import),
+        DialogOutcome::Cancel => Some(ImportClose::Cancel),
+    };
     // Everything that needs the whole state is applied here, once the window
     // is painted.
-    actions.append(&mut requests.picks);
-    // The pills of the grid take an automatic choice back.
-    for what in std::mem::take(&mut requests.auto) {
-        state.import_auto_undo(&what);
-    }
-    for cmd in std::mem::take(&mut requests.grid) {
-        state.import_grid_cmd(cmd);
-    }
-    for cmd in std::mem::take(&mut requests.checks) {
-        grid::apply_check(state, cmd);
-    }
-    if requests.import {
-        if let Some(action) = state.import_finish() {
-            actions.push(action);
-        }
-    } else if requests.cancel {
-        state.cancel_import();
-    }
+    apply_requests(state, requests.into_inner(), close, actions);
 }
 
 #[cfg(test)]

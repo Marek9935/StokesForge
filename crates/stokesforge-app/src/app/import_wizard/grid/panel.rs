@@ -19,7 +19,6 @@ use stokesforge_import::{BlockSplit, DateOrder, DecimalStyle, Encoding, Separato
 
 use super::check::{self, CheckCmd};
 use super::{encoding_label, same_variant, GridOut, GridUi};
-use crate::app::dialogs;
 use stokesforge_widgets::cursors;
 use stokesforge_widgets::form::{choice as form_choice, choice_by, form, ChoiceOption};
 use stokesforge_widgets::hover_help::{help_text, hover_help};
@@ -534,7 +533,10 @@ fn warnings_block(
             ui.add_space(theme::SPACE_SECTION);
             let button = egui::Button::new(theme::bold(tr!("import-check-warn-check-now")))
                 .fill(ui.visuals().selection.bg_fill)
-                .min_size(vec2(dialogs::FOOTER_BUTTON_SIZE.x + 24.0, 28.0));
+                .min_size(vec2(
+                    stokesforge_widgets::theme::FOOTER_BUTTON_SIZE.x + 24.0,
+                    28.0,
+                ));
             if cursors::clickable(ui.add(button)).clicked() {
                 out.check.push(CheckCmd::ReviewStart(None));
             }

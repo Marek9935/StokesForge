@@ -17,11 +17,11 @@ use super::{
     action_bar, build_bands, build_rows, file_grid, fold_range, import_result_table, load_gs,
     make_geom, metrics, refused_card, store_gs, GridOut, GridUi, Sel, View, LETTER_H, SB,
 };
-use crate::app::import_to::{self, menu_button, to_menu, LayoutOptions, ToPick, WhereOption};
-use crate::app::import_wizard::ImportWizardRequests;
+use crate::app::import_to::{self, to_menu, LayoutOptions, ToPick, WhereOption};
+use crate::app::import_wizard::ImportRequests;
 use stokesforge_widgets::cursors;
 use stokesforge_widgets::icons::{icon_button, icon_image, Icon, IconRole};
-use stokesforge_widgets::menu_sections::{menu_choice, MenuSections};
+use stokesforge_widgets::menu_sections::{caret_button, menu_choice, MenuSections};
 use stokesforge_widgets::tab_strip::{tab_strip, TabStripSide, TAB_STRIP_HEIGHT};
 use stokesforge_widgets::theme;
 
@@ -36,7 +36,7 @@ const RECEIPT_H: f32 = 22.0;
 
 /// The tabs of the files (one `tab_strip`), the state of the file shown, and
 /// the « Add Files… » button.
-fn file_row(ui: &mut egui::Ui, state: &mut AppState, requests: &mut ImportWizardRequests) {
+fn file_row(ui: &mut egui::Ui, state: &mut AppState, requests: &mut ImportRequests) {
     let Some(import) = state.import_state() else {
         return;
     };
@@ -174,7 +174,7 @@ fn file_row(ui: &mut egui::Ui, state: &mut AppState, requests: &mut ImportWizard
             },
         );
         if overflow {
-            let more = crate::app::import_wizard::templates::caret_button(
+            let more = caret_button(
                 ui,
                 tr!("import-files-more", count = hidden),
                 Icon::CaretDown,
@@ -382,15 +382,17 @@ fn grid_tab_row(
 pub(in crate::app::import_wizard) fn import_screen(
     ui: &mut egui::Ui,
     state: &mut AppState,
-    requests: &mut ImportWizardRequests,
+    requests: &mut ImportRequests,
+    covered: bool,
 ) {
-    import_screen_inner(ui, state, requests);
+    import_screen_inner(ui, state, requests, covered);
 }
 
 fn import_screen_inner(
     ui: &mut egui::Ui,
     state: &mut AppState,
-    requests: &mut ImportWizardRequests,
+    requests: &mut ImportRequests,
+    covered: bool,
 ) {
     let ctx = ui.ctx().clone();
     let mut gs = load_gs(&ctx);
@@ -571,7 +573,7 @@ fn import_screen_inner(
         check::receipt_line(&mut child, view);
     }
     ui.allocate_rect(avail, Sense::hover());
-    guide::show(&ctx, state, &mut gs, &guide_targets);
+    guide::show(&ctx, state, &mut gs, &guide_targets, covered);
 
     requests.grid.append(&mut out.cmds);
     requests.checks.append(&mut out.check);
@@ -586,7 +588,7 @@ fn import_screen_inner(
 pub(in crate::app::import_wizard) fn footer_buttons(
     ui: &mut egui::Ui,
     state: &mut AppState,
-    requests: &mut ImportWizardRequests,
+    requests: &mut ImportRequests,
 ) {
     let destination = match state.import_state().map(|i| i.destination) {
         Some(ImportDestination::ActiveBook(_)) => tr!("import-destination-active"),
@@ -601,7 +603,7 @@ pub(in crate::app::import_wizard) fn footer_buttons(
         ),
         _ => tr!("common-auto"),
     };
-    let button = menu_button(
+    let button = caret_button(
         ui,
         tr!("import-footer-to", value = destination),
         Icon::CaretUp,
@@ -623,7 +625,7 @@ pub(in crate::app::import_wizard) fn footer_buttons(
             value = import_to::folder_label(&choices, &folder)
         );
         let shown = ui.add_enabled_ui(!into_active, |ui| {
-            let button = menu_button(ui, label, Icon::CaretUp);
+            let button = caret_button(ui, label, Icon::CaretUp);
             egui::Popup::from_toggle_button_response(&button)
                 .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                 .show(|ui| import_to::folder_menu(ui, &choices, &folder))
@@ -637,7 +639,7 @@ pub(in crate::app::import_wizard) fn footer_buttons(
             state.dispatch(Action::SetImportFolder(picked));
         }
     }
-    let button = menu_button(
+    let button = caret_button(
         ui,
         tr!("import-footer-template", value = template),
         Icon::CaretUp,
@@ -714,7 +716,7 @@ fn destination_menu(ui: &mut egui::Ui, state: &mut AppState) {
     }
 }
 
-fn template_menu(ui: &mut egui::Ui, state: &mut AppState, requests: &mut ImportWizardRequests) {
+fn template_menu(ui: &mut egui::Ui, state: &mut AppState, requests: &mut ImportRequests) {
     let rows = state.template_rows();
     let in_use = state.template_in_use();
     let mut sections = MenuSections::new();

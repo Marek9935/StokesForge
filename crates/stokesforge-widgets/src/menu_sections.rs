@@ -122,6 +122,20 @@ pub fn menu_choice(
     response
 }
 
+/// A standard button whose label ends with a small caret icon: it opens a menu.
+/// The caret is an icon at the right of the label, which leaves room for it:
+/// down in the body of a window, up in a footer whose menus open upward.
+pub fn caret_button(ui: &mut egui::Ui, text: String, caret: crate::icons::Icon) -> egui::Response {
+    let response = ui.add(egui::Button::new(format!("{text}\u{2003}\u{2002}")));
+    let size = crate::icons::ICON_SIZE;
+    let rect = egui::Rect::from_center_size(
+        egui::pos2(response.rect.right() - size, response.rect.center().y),
+        egui::vec2(size, size),
+    );
+    crate::icons::icon_image(caret, crate::icons::IconRole::Neutral).paint_at(ui, rect);
+    crate::cursors::clickable(response)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

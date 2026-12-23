@@ -32,9 +32,7 @@ use eframe::egui;
 use super::dialogs::{
     modal_dialog_with, DialogFooter, DialogNature, DialogOutcome, InteractiveSize, SizeClass,
 };
-use super::import_to::{
-    folder_label, folder_menu, menu_button, to_menu, LayoutOptions, ToPick, WhereOption,
-};
+use super::import_to::{folder_label, folder_menu, to_menu, LayoutOptions, ToPick, WhereOption};
 use stokesforge_app_state::state::{
     Action, AppState, OriginBookView, OriginColumnView, OriginFileView, OriginGraphView,
     OriginSheetView, OriginShow, OriginTick, OriginWhere,
@@ -42,6 +40,7 @@ use stokesforge_app_state::state::{
 use stokesforge_app_state::tr;
 use stokesforge_import::origin::OriginDesignation;
 use stokesforge_widgets::icons::Icon;
+use stokesforge_widgets::menu_sections::caret_button;
 use stokesforge_widgets::tab_strip::{tab_strip, TabStripSide};
 use stokesforge_widgets::theme;
 
@@ -65,14 +64,7 @@ pub(super) fn origin_import_window(
     if !state.origin_import_open() {
         return;
     }
-    let files = state.origin_import_files();
-    let summary = state.origin_import_summary();
     let blocker = state.origin_import_blocker();
-    let own_x = state.origin_import_x_warning();
-    let reads_warning = state.origin_import_reads_warning();
-    let show = state.origin_import_show();
-    let include_reads = state.origin_import_include_reads();
-    let include_reads_blocker = state.origin_import_include_reads_blocker();
     let accept_label = tr!("origin-import-accept");
     let accept_hint = tr!("origin-import-accept", "hint");
     let reason = blocker.clone().unwrap_or_default();
@@ -100,76 +92,7 @@ pub(super) fn origin_import_window(
                 footer_requested.push(Action::CheckNoOriginSheets);
             }
         },
-        |ui| {
-            // The two menus of the Import window, above the tree: their labels
-            // are too long for the footer.
-            ui.horizontal(|ui| to_and_folder(ui, state, &mut requested));
-            ui.horizontal(|ui| show_buttons(ui, show, &mut requested));
-            ui.add_space(theme::SPACE_ITEM);
-            let reserved = 52.0
-                + if own_x.is_some() { 44.0 } else { 0.0 }
-                + if reads_warning.is_some() { 44.0 } else { 0.0 };
-            let list_height = (ui.available_height() - reserved).max(80.0);
-            theme::page_scroll_area()
-                .id_salt("stokesforge_origin_import_list")
-                .max_height(list_height)
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    for (file_index, file) in files.iter().enumerate() {
-                        let partial_note = |ui: &mut egui::Ui| {
-                            if file.partial {
-                                ui.label(
-                                    egui::RichText::new(tr!("origin-import-partial"))
-                                        .color(theme::warning_color(ui.visuals().dark_mode)),
-                                );
-                            }
-                        };
-                        if files.len() == 1 {
-                            ui.label(theme::bold(&file.file_name))
-                                .on_hover_text(file.path.display().to_string());
-                            partial_note(ui);
-                            file_body(ui, file_index, file, show, files.len() > 1, &mut requested);
-                        } else {
-                            egui::CollapsingHeader::new(theme::bold(&file.file_name))
-                                .id_salt(("stokesforge_origin_file", file_index))
-                                .default_open(true)
-                                .show(ui, |ui| {
-                                    partial_note(ui);
-                                    file_body(
-                                        ui,
-                                        file_index,
-                                        file,
-                                        show,
-                                        files.len() > 1,
-                                        &mut requested,
-                                    );
-                                })
-                                .header_response
-                                .on_hover_text(file.path.display().to_string());
-                        }
-                    }
-                });
-            ui.add_space(theme::SPACE_ITEM);
-            include_reads_box(
-                ui,
-                include_reads,
-                include_reads_blocker.as_deref(),
-                &mut requested,
-            );
-            if let Some(line) = &reads_warning {
-                ui.label(
-                    egui::RichText::new(line).color(theme::warning_color(ui.visuals().dark_mode)),
-                );
-            }
-            if let Some(line) = &own_x {
-                ui.label(
-                    egui::RichText::new(line).color(theme::warning_color(ui.visuals().dark_mode)),
-                );
-            }
-            if let Some(summary) = &summary {
-                ui.label(theme::dimmed_text(summary));
-            }
-        },
+        |ui| origin_import_contents(ui, state, &mut requested),
     );
     actions.extend(footer_requested);
     actions.extend(requested);
@@ -177,6 +100,76 @@ pub(super) fn origin_import_window(
         DialogOutcome::Accept => actions.push(Action::ImportOrigin),
         DialogOutcome::Cancel => actions.push(Action::CancelOriginImport),
         DialogOutcome::Open => {}
+    }
+}
+
+/// The body of the chooser: the `To:` and `Folder:` line, the `Show` tabs, the
+/// scrolling tree of the files, the options and the warnings under it. It only
+/// reads the state and pushes actions.
+fn origin_import_contents(ui: &mut egui::Ui, state: &AppState, requested: &mut Vec<Action>) {
+    let files = state.origin_import_files();
+    let summary = state.origin_import_summary();
+    let own_x = state.origin_import_x_warning();
+    let reads_warning = state.origin_import_reads_warning();
+    let show = state.origin_import_show();
+    let include_reads = state.origin_import_include_reads();
+    let include_reads_blocker = state.origin_import_include_reads_blocker();
+    // The two menus of the Import window, above the tree: their labels
+    // are too long for the footer.
+    ui.horizontal(|ui| to_and_folder(ui, state, requested));
+    ui.horizontal(|ui| show_buttons(ui, show, requested));
+    ui.add_space(theme::SPACE_ITEM);
+    let reserved = 52.0
+        + if own_x.is_some() { 44.0 } else { 0.0 }
+        + if reads_warning.is_some() { 44.0 } else { 0.0 };
+    let list_height = (ui.available_height() - reserved).max(80.0);
+    theme::page_scroll_area()
+        .id_salt("stokesforge_origin_import_list")
+        .max_height(list_height)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            for (file_index, file) in files.iter().enumerate() {
+                let partial_note = |ui: &mut egui::Ui| {
+                    if file.partial {
+                        ui.label(
+                            egui::RichText::new(tr!("origin-import-partial"))
+                                .color(theme::warning_color(ui.visuals().dark_mode)),
+                        );
+                    }
+                };
+                if files.len() == 1 {
+                    ui.label(theme::bold(&file.file_name))
+                        .on_hover_text(file.path.display().to_string());
+                    partial_note(ui);
+                    file_body(ui, file_index, file, show, files.len() > 1, requested);
+                } else {
+                    egui::CollapsingHeader::new(theme::bold(&file.file_name))
+                        .id_salt(("stokesforge_origin_file", file_index))
+                        .default_open(true)
+                        .show(ui, |ui| {
+                            partial_note(ui);
+                            file_body(ui, file_index, file, show, files.len() > 1, requested);
+                        })
+                        .header_response
+                        .on_hover_text(file.path.display().to_string());
+                }
+            }
+        });
+    ui.add_space(theme::SPACE_ITEM);
+    include_reads_box(
+        ui,
+        include_reads,
+        include_reads_blocker.as_deref(),
+        requested,
+    );
+    if let Some(line) = &reads_warning {
+        ui.label(egui::RichText::new(line).color(theme::warning_color(ui.visuals().dark_mode)));
+    }
+    if let Some(line) = &own_x {
+        ui.label(egui::RichText::new(line).color(theme::warning_color(ui.visuals().dark_mode)));
+    }
+    if let Some(summary) = &summary {
+        ui.label(theme::dimmed_text(summary));
     }
 }
 
@@ -214,7 +207,7 @@ fn to_and_folder(ui: &mut egui::Ui, state: &AppState, requested: &mut Vec<Action
         .find(|option| option.selected)
         .map(|option| option.label.clone())
         .unwrap_or_default();
-    let button = menu_button(ui, tr!("import-footer-to", value = shown), Icon::CaretDown);
+    let button = caret_button(ui, tr!("import-footer-to", value = shown), Icon::CaretDown);
     let pick = egui::Popup::from_toggle_button_response(&button)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| to_menu(ui, &wheres, None, Some(&layouts)))
@@ -226,7 +219,7 @@ fn to_and_folder(ui: &mut egui::Ui, state: &AppState, requested: &mut Vec<Action
     }
     if let Some(folder) = state.import_folder() {
         let choices = state.import_folder_choices();
-        let button = menu_button(
+        let button = caret_button(
             ui,
             tr!(
                 "import-footer-folder",

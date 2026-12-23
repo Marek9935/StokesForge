@@ -84,9 +84,6 @@ pub(super) enum DialogOutcome {
 /// Height of the strip of the "Accept" / "Cancel" buttons.
 const DIALOG_FOOTER_HEIGHT: f32 = 38.0;
 
-/// Minimum size of a footer button.
-pub(super) const FOOTER_BUTTON_SIZE: egui::Vec2 = egui::vec2(84.0, 24.0);
-
 /// Duration of a blocked-click alert ([`modal_dialog`]): two pulses.
 const MODAL_FLASH_SECONDS: f64 = 0.6;
 
@@ -765,7 +762,7 @@ pub(super) fn modal_alert(
         DialogFooter::always(&label, &hint),
         |ui| {
             acted = ui
-                .add(egui::Button::new(action.0).min_size(FOOTER_BUTTON_SIZE))
+                .add(egui::Button::new(action.0).min_size(theme::FOOTER_BUTTON_SIZE))
                 .on_hover_text(action.1)
                 .clicked();
         },
@@ -1258,7 +1255,8 @@ fn paint_footer(
     let confirm = nature.cancel_is_default();
     let response = footer
         .scope(|ui| {
-            let mut accept = egui::Button::new(spec.accept_label).min_size(FOOTER_BUTTON_SIZE);
+            let mut accept =
+                egui::Button::new(spec.accept_label).min_size(theme::FOOTER_BUTTON_SIZE);
             if confirm {
                 theme::destructive_button_visuals(ui.visuals_mut());
             } else {
@@ -1277,7 +1275,8 @@ fn paint_footer(
     clicks.ids.push(response.id);
     clicks.accept = response.clicked();
     let cancel = |ui: &mut egui::Ui, clicks: &mut FooterClicks| {
-        let mut button = egui::Button::new(tr!("dialog-cancel")).min_size(FOOTER_BUTTON_SIZE);
+        let mut button =
+            egui::Button::new(tr!("dialog-cancel")).min_size(theme::FOOTER_BUTTON_SIZE);
         if confirm {
             button = button.fill(default_fill);
         }
@@ -1309,7 +1308,8 @@ fn paint_footer(
                     .scope(|ui| {
                         theme::destructive_button_visuals(ui.visuals_mut());
                         ui.add(
-                            egui::Button::new(tr!("unsaved-discard")).min_size(FOOTER_BUTTON_SIZE),
+                            egui::Button::new(tr!("unsaved-discard"))
+                                .min_size(theme::FOOTER_BUTTON_SIZE),
                         )
                     })
                     .inner

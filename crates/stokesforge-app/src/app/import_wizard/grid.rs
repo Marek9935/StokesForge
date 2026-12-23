@@ -209,7 +209,7 @@ fn store_gs(ctx: &egui::Context, gs: GridUi) {
 }
 
 /// Escape clears the selection first (before the dialog sees the key).
-pub(super) fn grid_escape(ctx: &egui::Context) {
+pub(super) fn escape_first(ctx: &egui::Context) {
     let mut gs = load_gs(ctx);
     if gs.sel != Sel::None
         && !ctx.text_edit_focused()

@@ -447,7 +447,11 @@ fn conditions_editor(
     }
     let mut added: Option<Condition> = None;
     f.field(|ui| {
-        let button = caret_button(ui, tr!("import-condition-add"), Icon::CaretDown);
+        let button = stokesforge_widgets::menu_sections::caret_button(
+            ui,
+            tr!("import-condition-add"),
+            Icon::CaretDown,
+        );
         egui::Popup::from_toggle_button_response(&button)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
@@ -612,16 +616,4 @@ fn condition_row(ui: &mut egui::Ui, index: usize, cond: &mut Condition) -> bool 
         }
     }
     changed
-}
-
-/// A standard button whose label ends with a small caret icon: it opens a menu.
-pub(super) fn caret_button(ui: &mut egui::Ui, text: String, caret: Icon) -> egui::Response {
-    let response = ui.add(egui::Button::new(format!("{text}\u{2003}\u{2002}")));
-    let size = stokesforge_widgets::icons::ICON_SIZE;
-    let rect = egui::Rect::from_center_size(
-        egui::pos2(response.rect.right() - size, response.rect.center().y),
-        egui::vec2(size, size),
-    );
-    stokesforge_widgets::icons::icon_image(caret, IconRole::Neutral).paint_at(ui, rect);
-    stokesforge_widgets::cursors::clickable(response)
 }

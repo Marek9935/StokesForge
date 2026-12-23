@@ -13,8 +13,6 @@ use stokesforge_app_state::state::{ImportFolder, ImportFolderChoice};
 use stokesforge_app_state::tr;
 use stokesforge_import::FilesLayout;
 
-use stokesforge_widgets::cursors;
-use stokesforge_widgets::icons::{icon_image, Icon, IconRole};
 use stokesforge_widgets::menu_sections::{menu_choice, MenuSections};
 use stokesforge_widgets::theme;
 
@@ -46,20 +44,6 @@ pub(super) enum ToPick<W> {
     Where(W),
     /// A sheet layout.
     Layout(FilesLayout),
-}
-
-/// A button that opens a menu, with its caret: up in a footer, whose menus open
-/// upward, down in the body of a window.
-pub(super) fn menu_button(ui: &mut egui::Ui, text: String, caret: Icon) -> egui::Response {
-    // The caret is an icon at the right of the label; the label leaves room for it.
-    let response = ui.add(egui::Button::new(format!("{text}\u{2003}\u{2002}")));
-    let size = stokesforge_widgets::icons::ICON_SIZE;
-    let rect = egui::Rect::from_center_size(
-        egui::pos2(response.rect.right() - size, response.rect.center().y),
-        egui::vec2(size, size),
-    );
-    icon_image(caret, IconRole::Neutral).paint_at(ui, rect);
-    cursors::clickable(response)
 }
 
 /// The "To:" menu: the destinations, then `between` (a section of the classic
