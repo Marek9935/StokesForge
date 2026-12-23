@@ -19,6 +19,8 @@ members = [
     "crates/stokesforge-cli",
     "crates/stokesforge-app-state",
     "crates/stokesforge-widgets",
+    "crates/stokesforge-shared-pieces",
+    "crates/stokesforge-graph-properties",
     "crates/stokesforge-ui-testkit",
     "crates/stokesforge-app",
     "crates/stokesforge-extensions",

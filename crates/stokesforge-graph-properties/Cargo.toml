@@ -1,0 +1,45 @@
+[package]
+name = "stokesforge-graph-properties"
+version = "1.2.0"
+edition.workspace = true
+license.workspace = true
+description = "The Graph Properties panel (#670): the tab strip, the pages and editors of the properties of a graph, and the body of the column note window. Depends on egui, never on eframe or winit, and on no other panel."
+autotests = false
+
+[lints]
+workspace = true
+
+[features]
+default = []
+
+[dependencies]
+stokesforge-app-state = { path = "../stokesforge-app-state" }
+stokesforge-widgets = { path = "../stokesforge-widgets" }
+stokesforge-shared-pieces = { path = "../stokesforge-shared-pieces" }
+stokesforge-core = { path = "../stokesforge-core" }
+stokesforge-plot = { path = "../stokesforge-plot" }
+stokesforge-render = { path = "../stokesforge-render" }
+stokesforge-render-egui = { path = "../stokesforge-render-egui" }
+# `Revision` only (the memo of `dialog_layout`, which re-measures the page when
+# the model moves); never re-exported.
+stokesforge-session = { path = "../stokesforge-session" }
+# Same version as eframe (the shell's), which re-exports egui.
+egui = "0.36.2"
+# `tr!` of `stokesforge-app-state` expands to `i18n_embed_fl::fl!`, which reads
+# the `i18n.toml` of the calling crate (the catalog stays in app-state).
+i18n-embed-fl = "0.10.1"
+
+[dev-dependencies]
+stokesforge-app-state = { path = "../stokesforge-app-state", features = ["test-support"] }
+# Test helpers (#669): takes and returns only egui and core types.
+stokesforge-ui-testkit = { path = "../stokesforge-ui-testkit" }
+stokesforge-arch-guard = { path = "../stokesforge-arch-guard" }
+# The drag of a series row in the Series list is driven through AccessKit.
+egui_kittest = "0.36.2"
+# The icon loaders: a reminder icon only paints once its SVG is loaded.
+egui_extras = { version = "0.36.2", features = ["svg"] }
+
+# One test file, its own binary (#683).
+[[test]]
+name = "dependencies"
+path = "tests/dependencies.rs"

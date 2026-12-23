@@ -776,10 +776,13 @@ fn translation_dependencies_stay_in_stokesforge_app() {
         };
         seen += 1;
         // The widget kit draws texts the shell hands it, and its `tr!` calls
-        // expand to `fl!` (#669).
+        // expand to `fl!` (#669); so do the shared pieces and the Graph
+        // Properties panel (#670).
         if name == "stokesforge-app"
             || name == "stokesforge-app-state"
             || name == "stokesforge-widgets"
+            || name == "stokesforge-shared-pieces"
+            || name == "stokesforge-graph-properties"
         {
             continue;
         }

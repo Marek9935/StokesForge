@@ -12,7 +12,6 @@
 //! `AppState::commit_plot_edit`). A layer with no bar shows the page with
 //! « Show color bar » unticked and the other rows greyed with their reason.
 
-use eframe::egui;
 use stokesforge_core::resolve::resolve_panel;
 use stokesforge_core::{NodeId, Tree};
 use stokesforge_plot::{

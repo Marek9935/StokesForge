@@ -26,7 +26,7 @@ use eframe::egui;
 
 use super::dialogs::{modal_live_settings, DialogOutcome, InteractiveSize, SizeClass};
 use super::object_manager_ui::object_manager_group_label;
-use super::plot_settings::legend_template_field;
+use super::plot_settings::formula_help_hidden;
 use stokesforge_app_state::default_folders::FolderKind;
 use stokesforge_app_state::figure_texts::legend_text_from_label;
 use stokesforge_app_state::file_picker::PickRequest;
@@ -42,6 +42,7 @@ use stokesforge_app_state::state::{Action, AppState, PNG_EXPORT_SCALES};
 use stokesforge_app_state::tr;
 use stokesforge_plot::LegendTextFrom;
 use stokesforge_render_svg::SvgTextMode;
+use stokesforge_shared_pieces::legend_template::legend_template_field;
 use stokesforge_widgets::form::{choice, form, ChoiceOption};
 use stokesforge_widgets::hover_help::help_beside;
 use stokesforge_widgets::number_field::number_field;
@@ -435,8 +436,14 @@ fn new_tab(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Action>) {
             );
         });
         if legend_text.from == LegendTextFrom::Custom {
-            template_commit =
-                legend_template_field(rows, "preferences_legend_template", &legend_text.template);
+            // What Graph Properties last left (#148).
+            let help_hidden = formula_help_hidden(rows.ui().ctx());
+            template_commit = legend_template_field(
+                rows,
+                "preferences_legend_template",
+                &legend_text.template,
+                help_hidden,
+            );
         }
         rows.note(tr!("preferences-new-graph-legend-text", "hint"));
     });
@@ -1712,6 +1719,74 @@ mod tests {
         );
     }
 
+    /// Is the formula reminder in the bubble of the "?" right of the Template
+    /// field? The pointer is moved along the row until a bubble opens.
+    fn memo_beside_the_template_field(harness: &mut egui_kittest::Harness<'static, Bench>) -> bool {
+        let field = template_field(harness).rect();
+        for step in 0..12 {
+            let at = egui::pos2(field.right() + 4.0 + 6.0 * step as f32, field.center().y);
+            harness.hover_at(at);
+            harness.run();
+            harness.run();
+            if harness
+                .query_by_label(&tr!("plot-math-memo-header"))
+                .is_some()
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Decision (c) of #670: the "?" of the Template row follows what Graph
+    /// Properties last left in the egui memory (#148), as it did before the
+    /// panel became a crate. Another state opens Graph Properties with the
+    /// preference off, in the same context: the reminder is gone from the row.
+    /// Witness: the Preferences handing a constant `false` keep the reminder
+    /// after the preference is off.
+    #[test]
+    fn the_template_row_follows_the_preference_graph_properties_left() {
+        let mut harness = custom_bench();
+        harness
+            .ctx
+            .all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
+        assert!(
+            memo_beside_the_template_field(&mut harness),
+            "nothing left yet: the reminder"
+        );
+        let mut project = stokesforge_core::Project::new("Graph").unwrap();
+        let root = project.root();
+        let graph = project
+            .add_graph(root, None, stokesforge_plot::PlotSpec::default())
+            .unwrap();
+        let session = stokesforge_session::Session::spawn(project, None).unwrap();
+        let mut other = AppState::new_with_preferences(
+            session.handle(),
+            "other.stf".to_string(),
+            stokesforge_app_state::preferences::Preferences::load_from(None),
+        )
+        .unwrap();
+        other.dispatch(Action::SetShowFormulaHelp(false));
+        other.dispatch(Action::OpenPlotSettings {
+            graph,
+            tab: stokesforge_app_state::state::PlotSettingsTab::Graph,
+            axis: None,
+        });
+        let ctx = harness.ctx.clone();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |_| {
+            super::super::plot_settings::plot_settings_window(&ctx, &mut other, &mut None);
+        });
+        output.textures_delta.clear();
+        harness.run();
+        harness.hover_at(egui::pos2(0.0, 0.0));
+        harness.run();
+        assert!(
+            !memo_beside_the_template_field(&mut harness),
+            "Graph Properties left the preference off: no reminder"
+        );
+        session.shutdown().unwrap();
+    }
+
     /// Typing pushes nothing; leaving the field pushes exactly one action.
     /// Witness: committing on change pushes one action per keystroke.
     #[test]
@@ -1761,7 +1836,13 @@ mod tests {
         let shown = |message: Option<String>| {
             message.is_some_and(|message| harness.query_by_label(&message).is_some())
         };
-        let red = shown(crate::app::plot_settings::legend_template_issue(typed));
+        // The shared validation: an empty template is reported, else Typst's diagnosis.
+        let issue = if typed.is_empty() {
+            Some(stokesforge_app_state::tr!("plot-legend-template-empty"))
+        } else {
+            stokesforge_render::variables::diagnose_text(typed)
+        };
+        let red = shown(issue);
         // What the field would say if it forgot the variables.
         let without_preamble = stokesforge_render_egui::formula::diagnose(typed);
         let wrong_red = shown(without_preamble.clone().filter(|_| typed.contains("#ln")));

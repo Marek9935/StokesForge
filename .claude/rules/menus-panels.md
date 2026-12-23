@@ -2,6 +2,8 @@
 paths:
   - "crates/stokesforge-app/src/**"
   - "crates/stokesforge-widgets/src/**"
+  - "crates/stokesforge-shared-pieces/src/**"
+  - "crates/stokesforge-graph-properties/src/**"
   - "crates/stokesforge-app-state/src/object_manager.rs"
   - "crates/stokesforge-app-state/src/panel_layout.rs"
   - "docs/menus.md"

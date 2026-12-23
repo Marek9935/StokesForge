@@ -20,7 +20,6 @@
 
 use std::cell::RefCell;
 
-use eframe::egui;
 use stokesforge_core::NodeId;
 use stokesforge_plot::PlotSpec;
 
@@ -32,7 +31,7 @@ const LIVE: &str = "object_dnd_live";
 
 /// The drag in progress.
 #[derive(Clone)]
-pub(super) struct Live {
+pub struct Live {
     /// The Object Manager's graph; `None` for the series window.
     pub graph: Option<NodeId>,
     /// The grabbed item, at its current place.
@@ -43,7 +42,7 @@ pub(super) struct Live {
 }
 
 /// The handle has just been grabbed.
-pub(super) fn begin(ctx: &egui::Context, graph: Option<NodeId>, item: DragItem) {
+pub fn begin(ctx: &egui::Context, graph: Option<NodeId>, item: DragItem) {
     store(
         ctx,
         Live {
@@ -59,7 +58,7 @@ fn store(ctx: &egui::Context, live: Live) {
 }
 
 /// The drag in progress, if any.
-pub(super) fn live(ctx: &egui::Context) -> Option<Live> {
+pub fn live(ctx: &egui::Context) -> Option<Live> {
     if !dragging(ctx) {
         return None;
     }
@@ -67,7 +66,7 @@ pub(super) fn live(ctx: &egui::Context) -> Option<Live> {
 }
 
 /// The dragged item changes place (series window).
-pub(super) fn set_item(ctx: &egui::Context, item: DragItem) {
+pub fn set_item(ctx: &egui::Context, item: DragItem) {
     if let Some(live) = live(ctx) {
         store(ctx, Live { item, ..live });
     }
@@ -79,7 +78,7 @@ fn released(ctx: &egui::Context) -> bool {
 }
 
 /// The pointer is in the lower half of `rect`.
-pub(super) fn pointer_after(ui: &egui::Ui, rect: egui::Rect) -> bool {
+pub fn pointer_after(ui: &egui::Ui, rect: egui::Rect) -> bool {
     ui.input(|input| input.pointer.interact_pos())
         .is_some_and(|pos| pos.y > rect.center().y)
 }
@@ -87,7 +86,7 @@ pub(super) fn pointer_after(ui: &egui::Ui, rect: egui::Rect) -> bool {
 /// The first row hovered in the frame: the one that decides the move, as in
 /// the copy formats list.
 #[derive(Default)]
-pub(super) struct Hover(RefCell<Option<DropOver>>);
+pub struct Hover(RefCell<Option<DropOver>>);
 
 impl Hover {
     pub fn offer(&self, over: DropOver) {
@@ -104,7 +103,7 @@ impl Hover {
 
 /// End of the Object Manager's frame: applies the hover to the preview, and on
 /// release returns the gesture's single action. `base` is the real spec.
-pub(super) fn end_of_frame(
+pub fn end_of_frame(
     ctx: &egui::Context,
     graph: NodeId,
     base: &PlotSpec,
