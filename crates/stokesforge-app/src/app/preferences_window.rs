@@ -26,7 +26,7 @@ use eframe::egui;
 
 use super::dialogs::{modal_live_settings, DialogOutcome, InteractiveSize, SizeClass};
 use super::object_manager_ui::object_manager_group_label;
-use super::plot_settings::legend_template_field;
+use super::plot_settings::{formula_help_hidden, legend_template_field};
 use stokesforge_app_state::default_folders::FolderKind;
 use stokesforge_app_state::figure_texts::legend_text_from_label;
 use stokesforge_app_state::file_picker::PickRequest;
@@ -435,8 +435,14 @@ fn new_tab(ui: &mut egui::Ui, state: &AppState, actions: &mut Vec<Action>) {
             );
         });
         if legend_text.from == LegendTextFrom::Custom {
-            template_commit =
-                legend_template_field(rows, "preferences_legend_template", &legend_text.template);
+            // What Graph Properties last left (#148).
+            let help_hidden = formula_help_hidden(rows.ui().ctx());
+            template_commit = legend_template_field(
+                rows,
+                "preferences_legend_template",
+                &legend_text.template,
+                help_hidden,
+            );
         }
         rows.note(tr!("preferences-new-graph-legend-text", "hint"));
     });

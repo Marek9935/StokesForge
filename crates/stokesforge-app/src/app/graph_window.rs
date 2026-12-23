@@ -42,6 +42,7 @@ use super::object_manager_ui::{
     apply_object_request, group_shortcuts, object_node_menu, select_manager_target,
     series_shortcuts, ObjectManagerRequest,
 };
+use super::plot_settings::PanelBounds;
 use stokesforge_widgets::color_picker::{saved_colors_id, SavedColorRequest};
 use stokesforge_widgets::keys::{
     SHORTCUT_COPY, SHORTCUT_COPY_GRAPH_WITH_DATA, SHORTCUT_EXPORT_GRAPH,
@@ -609,21 +610,6 @@ fn graph_figure_contents(
     }
 }
 
-/// The bounds that the last draw kept for the axes of a layer, in
-/// data values and in ascending order (#221). Computed by
-/// `stokesforge-render` (`DrawnPanel`), never redone here.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(super) struct PanelBounds {
-    /// Index of the layer in `PlotSpec::panels`.
-    pub index: usize,
-    pub bottom: Option<(f64, f64)>,
-    pub left: Option<(f64, f64)>,
-    pub right: Option<(f64, f64)>,
-    /// The points each axis scale hides because they are outside its domain
-    /// (#684): the note under the Type row of the properties window.
-    pub hidden: stokesforge_render::HiddenPoints,
-}
-
 fn axis_bounds_id(graph: NodeId) -> egui::Id {
     egui::Id::new(("stokesforge_axis_bounds", graph))
 }
@@ -663,8 +649,16 @@ pub(super) fn set_published_axis_bounds(
     ctx.data_mut(|data| data.insert_temp(axis_bounds_id(graph), bounds));
 }
 
+/// The bounds published for every layer of `graph`; empty for lack of a
+/// painted view. The properties window reads them and hands them to its body.
+pub(super) fn published_all_axis_bounds(ctx: &egui::Context, graph: NodeId) -> Vec<PanelBounds> {
+    ctx.data(|data| data.get_temp::<Vec<PanelBounds>>(axis_bounds_id(graph)))
+        .unwrap_or_default()
+}
+
 /// The bounds published for the layer `panel` of `graph`; `None` for lack of a
 /// painted view.
+#[cfg(test)]
 pub(super) fn published_axis_bounds(
     ctx: &egui::Context,
     graph: NodeId,

@@ -45,15 +45,33 @@ use super::curve_settings::curve_settings_page;
 use super::dialogs::{
     modal_dialog, modal_live_settings, DialogOutcome, InteractiveSize, SizeClass,
 };
-use super::graph_window::{published_axis_bounds, PanelBounds};
 use super::theme_manager::{theme_manager, ThemeTab};
 use super::theme_picker::Drawings;
 use stokesforge_widgets::form::{choice, form, ChoiceOption, Form};
 use stokesforge_widgets::hover_help::{help_text, hover_help};
 use stokesforge_widgets::tab_strip::{tab_strip, tab_strip_left_with_reasons, TabStripSide};
 
-/// Key, in the egui context, of "the formula help icon is hidden" (#148).
+/// Key, in the egui context, of "the formula help icon is hidden" (#148), kept
+/// by the window: the Preferences read it (`formula_help_hidden`).
 const FORMULA_HELP_HIDDEN: &str = "stokesforge_formula_help_hidden";
+
+/// Key, in the egui context, of the same preference as the panel body paints
+/// it: written at the head of [`plot_settings_contents`] from the value the
+/// window hands in, read by [`formula_field`].
+const FORMULA_HELP_HIDDEN_IN_BODY: &str = "stokesforge_formula_help_hidden_in_body";
+
+/// The preference the body of the window handed in this frame.
+fn formula_help_hidden_in_body(ctx: &egui::Context) -> bool {
+    ctx.data(|data| data.get_temp::<bool>(egui::Id::new(FORMULA_HELP_HIDDEN_IN_BODY)))
+        .unwrap_or(false)
+}
+
+/// Is the formula help icon hidden, as Graph Properties last left it? The
+/// Preferences hand it to the legend Template field (#148).
+pub(super) fn formula_help_hidden(ctx: &egui::Context) -> bool {
+    ctx.data(|data| data.get_temp::<bool>(egui::Id::new(FORMULA_HELP_HIDDEN)))
+        .unwrap_or(false)
+}
 
 /// The row of the Series list, as a selection of its graph (#510).
 type ListSelection = (
@@ -61,52 +79,68 @@ type ListSelection = (
     stokesforge_app_state::object_manager::VisibilityTarget,
 );
 
-/// Hands the row chosen in the Series list to the app, once per change, so
-/// the graph selects it as the Object Manager does (#510). `None` (window
+/// What the window hands back to the app each frame (#670).
+#[derive(Default)]
+pub(super) struct WindowOutcome {
+    /// The row the Series list chose, once per change, to select on its graph (#510).
+    pub(super) list_selection: Option<ListSelection>,
+    /// The range written in the Axes page this frame (#583).
+    pub(super) range_write: Option<RangeWrite>,
+}
+
+/// What the window reads and hands to its body (#670): the layout and the
+/// axis bounds the graph last published, and the formula help preference.
+struct Published<'a> {
+    layout: Option<FigureLayout>,
+    bounds: &'a [PanelBounds],
+    formula_help_hidden: bool,
+}
+
+/// What the body hands back to the window each frame.
+#[derive(Default)]
+pub(super) struct BodyOutcome {
+    /// The target of the row the Series list shows, while that page is drawn.
+    pub(super) list_target: Option<stokesforge_app_state::object_manager::VisibilityTarget>,
+    /// The layer and the field whose range was typed or asked for this frame.
+    pub(super) range_write: Option<(usize, AxisSide)>,
+}
+
+/// Lets the row chosen in the Series list through once per change, so the
+/// graph selects it as the Object Manager does (#510). `None` (window
 /// closed) forgets it: reopening selects the row again.
-fn publish_list_selection(ctx: &egui::Context, selection: Option<ListSelection>) {
+fn dedup_list_selection(
+    ctx: &egui::Context,
+    selection: Option<ListSelection>,
+) -> Option<ListSelection> {
     let last = egui::Id::new("series_list_selection_last");
     if ctx
         .data(|d| d.get_temp::<Option<ListSelection>>(last))
         .flatten()
         == selection
     {
-        return;
+        return None;
     }
-    ctx.data_mut(|d| {
-        d.insert_temp(last, selection);
-        if let Some(selection) = selection {
-            d.insert_temp(egui::Id::new("series_list_selection"), Some(selection));
-        }
-    });
-}
-
-/// The row the Series list chose since the last call, to select on its graph.
-pub(super) fn take_list_selection(ctx: &egui::Context) -> Option<ListSelection> {
-    ctx.data_mut(|d| d.remove_temp::<Option<ListSelection>>(egui::Id::new("series_list_selection")))
-        .flatten()
+    ctx.data_mut(|d| d.insert_temp(last, selection));
+    selection
 }
 
 /// A range written in the Axes page: the graph, the layer and the field of
 /// that layer whose zoom the app removes (#583).
 pub(super) type RangeWrite = (NodeId, usize, AxisSide);
 
-pub(super) fn publish_range_write(ctx: &egui::Context, write: RangeWrite) {
-    ctx.data_mut(|d| {
-        let id = egui::Id::new("axis_range_writes");
-        let mut list = d.get_temp::<Vec<RangeWrite>>(id).unwrap_or_default();
-        if !list.contains(&write) {
-            list.push(write);
-        }
-        d.insert_temp(id, list);
-    });
-}
-
-/// The ranges written in the Axes page since the last call. Their zoom is
-/// removed so the range shows at once (#583).
-pub(super) fn take_range_writes(ctx: &egui::Context) -> Vec<RangeWrite> {
-    ctx.data_mut(|d| d.remove_temp::<Vec<RangeWrite>>(egui::Id::new("axis_range_writes")))
-        .unwrap_or_default()
+/// The bounds that the last draw kept for the axes of a layer, in
+/// data values and in ascending order (#221). Computed by
+/// `stokesforge-render` (`DrawnPanel`), never redone here.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct PanelBounds {
+    /// Index of the layer in `PlotSpec::panels`.
+    pub index: usize,
+    pub bottom: Option<(f64, f64)>,
+    pub left: Option<(f64, f64)>,
+    pub right: Option<(f64, f64)>,
+    /// The points each axis scale hides because they are outside its domain
+    /// (#684): the note under the Type row of the properties window.
+    pub hidden: stokesforge_render::HiddenPoints,
 }
 
 fn range_touched_id() -> egui::Id {
@@ -149,17 +183,20 @@ fn take_range_touched(ctx: &egui::Context) -> bool {
 /// **A single panel, no multi-panel**: only `PlotSpec::panels[0]`
 /// is editable here. Editing the first panel amounts, for now, to
 /// editing *the* graph.
+///
+/// Returns what the app acts on: the row chosen in the Series list and the
+/// range written in the Axes page (#670).
 pub(super) fn plot_settings_window(
     ctx: &egui::Context,
     state: &mut AppState,
     drawings: &mut Option<Drawings>,
-) {
+) -> WindowOutcome {
     let Some(settings) = state.plot_settings() else {
-        publish_list_selection(ctx, None);
-        return;
+        dedup_list_selection(ctx, None);
+        return WindowOutcome::default();
     };
-    // The preference of the formula help icon, read by `formula_help` (the fields
-    // are painted far from the state).
+    // The preference of the formula help icon, kept for the Preferences
+    // (`formula_help_hidden`) and handed to the body below.
     ctx.data_mut(|data| {
         data.insert_temp(
             egui::Id::new(FORMULA_HELP_HIDDEN),
@@ -171,7 +208,7 @@ pub(super) fn plot_settings_window(
     let tree = state.tree().clone();
     let Some(node) = tree.node(settings.graph) else {
         state.cancel_plot_settings();
-        return;
+        return WindowOutcome::default();
     };
     // The series have their own window (#179): same draft, other title,
     // other size, other identity (hence its own place on screen).
@@ -198,13 +235,39 @@ pub(super) fn plot_settings_window(
         settings.graph,
         super::graph_window::published_active_panel(ctx, settings.graph),
     );
+    // What the graph published, read here and handed to the body.
+    let published_layout = super::graph_window::published_figure_layout(ctx, settings.graph);
+    let bounds = super::graph_window::published_all_axis_bounds(ctx, settings.graph);
+    let help_hidden = !state.show_formula_help();
+    let graph = settings.graph;
+    let mut body = BodyOutcome::default();
     let outcome = modal_dialog(ctx, egui::Id::new(id), &title, size, |ui| {
-        plot_settings_contents(ui, state, &tree, settings, drawings)
+        body = plot_settings_contents(
+            ui,
+            state,
+            &tree,
+            settings,
+            drawings,
+            Published {
+                layout: published_layout,
+                bounds: &bounds,
+                formula_help_hidden: help_hidden,
+            },
+        );
     });
     match outcome {
         DialogOutcome::Open => {}
         DialogOutcome::Accept => state.close_plot_settings(),
         DialogOutcome::Cancel => state.cancel_plot_settings(),
+    }
+    // The row of the Series list is handed back once per change.
+    let list_selection = match body.list_target {
+        Some(target) => dedup_list_selection(ctx, Some((graph, target))),
+        None => None,
+    };
+    WindowOutcome {
+        list_selection,
+        range_write: body.range_write.map(|(layer, field)| (graph, layer, field)),
     }
 }
 
@@ -242,6 +305,56 @@ pub(super) fn column_metadata_window(
         return;
     };
     let meta = state.column_meta(column);
+    let title = if meta.long_name.is_empty() {
+        tr!("workbook-metadata-title")
+    } else {
+        tr!(
+            "workbook-metadata-title-named",
+            name = meta.long_name.as_str()
+        )
+    };
+    // The note being typed lives in the egui memory, kept here (not by the
+    // body), until the field loses the focus.
+    let draft_id = egui::Id::new(("stokesforge_column_note_draft", column.raw()));
+    let mut draft: Option<String> = ctx.data(|data| data.get_temp::<String>(draft_id));
+    let outcome = modal_live_settings(
+        ctx,
+        egui::Id::new("stokesforge_column_metadata"),
+        &title,
+        InteractiveSize::Class(SizeClass::Medium),
+        |ui| column_metadata_contents(ui, state, column, &mut draft, actions),
+    );
+    ctx.data_mut(|data| {
+        if let Some(text) = &draft {
+            data.insert_temp(draft_id, text.clone());
+        } else {
+            data.remove_temp::<String>(draft_id);
+        }
+    });
+    if outcome != DialogOutcome::Open {
+        // A note still being typed is written when the window closes.
+        if let Some(draft) = draft.take() {
+            ctx.data_mut(|data| data.remove_temp::<String>(draft_id));
+            actions.push(Action::SetColumnNote {
+                column,
+                note: draft,
+            });
+        }
+        actions.push(Action::CloseColumnMetadata);
+    }
+}
+
+/// Body of [`column_metadata_window`]: the metadata, then the note. `draft` is
+/// the note being typed (`None`: the field shows the stored note); it is
+/// written as an action when the field loses the focus.
+fn column_metadata_contents(
+    ui: &mut egui::Ui,
+    state: &AppState,
+    column: NodeId,
+    draft: &mut Option<String>,
+    actions: &mut Vec<Action>,
+) {
+    let meta = state.column_meta(column);
     let lines: Vec<stokesforge_core::MetaLine> = meta
         .original_header
         .iter()
@@ -253,126 +366,97 @@ pub(super) fn column_metadata_window(
     let line_is_original: Vec<bool> = (0..lines.len())
         .map(|index| index < meta.original_header.len())
         .collect();
-    let title = if meta.long_name.is_empty() {
-        tr!("workbook-metadata-title")
-    } else {
-        tr!(
-            "workbook-metadata-title-named",
-            name = meta.long_name.as_str()
-        )
-    };
-    let draft_id = egui::Id::new(("stokesforge_column_note_draft", column.raw()));
-    let outcome = modal_live_settings(
-        ctx,
-        egui::Id::new("stokesforge_column_metadata"),
-        &title,
-        InteractiveSize::Class(SizeClass::Medium),
-        |ui| {
-            ui.horizontal(|ui| {
-                ui.add(
-                    egui::Label::new(stokesforge_widgets::theme::table_header(tr!(
-                        "common-metadata"
-                    )))
-                    .selectable(false),
-                );
-                if ui
-                    .small_button(tr!("workbook-metadata-copy"))
-                    .on_hover_text(tr!("workbook-metadata-copy", "hint"))
-                    .clicked()
-                {
-                    ui.ctx().copy_text(metadata_text(&lines));
-                }
-            });
-            if lines.is_empty() {
-                ui.weak(tr!("workbook-metadata-none"));
-            }
-            // One read-only text field instead of a grid of labels: egui drops
-            // a label selection as soon as one of its ends scrolls out of
-            // view, so a long drag selection could not keep going (#565).
-            let shown: Vec<stokesforge_core::MetaLine> = lines
-                .iter()
-                .zip(&line_is_original)
-                .map(|(line, original)| {
-                    let mut line = line.clone();
-                    if *original && !line.is_section() {
-                        line.key = original_header_label(&line.key);
-                    }
-                    line
-                })
-                .collect();
-            let mut text: &str = &aligned_metadata_text(&shown);
-            stokesforge_widgets::theme::page_scroll_area()
-                .max_height(ui.available_height() * 0.6)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    scroll_while_selecting(ui);
-                    // SCROLL-BAR-EDIT(#675): read-only metadata text, there is no edit to keep.
-                    ui.add(
-                        egui::TextEdit::multiline(&mut text)
-                            .font(egui::TextStyle::Monospace)
-                            .desired_width(f32::INFINITY)
-                            .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(6, 2))),
-                    );
-                    // Mini import picker (#164): a numeric value from the
-                    // file can feed the x' row.
-                    for line in &lines {
-                        if !line.key.is_empty()
-                            && matches!(parse_x_prime(&line.value), Ok(Some(_)))
-                            && ui
-                                .small_button(format!(
-                                    "{} — {}",
-                                    tr!("workbook-metadata-use-as-x-prime"),
-                                    line.key
-                                ))
-                                .on_hover_text(tr!("workbook-metadata-use-as-x-prime", "hint"))
-                                .clicked()
-                        {
-                            actions.push(Action::SetColumnXPrime {
-                                column,
-                                text: line.value.clone(),
-                            });
-                        }
-                    }
-                });
-            ui.add_space(ui.spacing().item_spacing.y);
-            ui.add(
-                egui::Label::new(stokesforge_widgets::theme::table_header(tr!(
-                    "workbook-note-label"
-                )))
-                .selectable(false),
-            );
-            // The text being typed lives in the egui memory until the field
-            // loses the focus; only then is it written (one history entry).
-            let mut draft: String = ui
-                .data(|data| data.get_temp(draft_id))
-                .unwrap_or_else(|| meta.note.clone());
-            // SCROLL-BAR-EDIT(#675): fixed 80 pt field with no scroll area of its own;
-            // a press on the page bar applies it like any form field (S-N3).
-            let response = ui.add_sized(
-                [ui.available_width(), 80.0],
-                egui::TextEdit::multiline(&mut draft),
-            );
-            if response.changed() {
-                ui.data_mut(|data| data.insert_temp(draft_id, draft.clone()));
-            }
-            if response.lost_focus() {
-                actions.push(Action::SetColumnNote {
-                    column,
-                    note: draft.clone(),
-                });
-                ui.data_mut(|data| data.remove_temp::<String>(draft_id));
-            }
-        },
-    );
-    if outcome != DialogOutcome::Open {
-        // A note still being typed is written when the window closes.
-        if let Some(draft) = ctx.data_mut(|data| data.remove_temp::<String>(draft_id)) {
-            actions.push(Action::SetColumnNote {
-                column,
-                note: draft,
-            });
+    ui.horizontal(|ui| {
+        ui.add(
+            egui::Label::new(stokesforge_widgets::theme::table_header(tr!(
+                "common-metadata"
+            )))
+            .selectable(false),
+        );
+        if ui
+            .small_button(tr!("workbook-metadata-copy"))
+            .on_hover_text(tr!("workbook-metadata-copy", "hint"))
+            .clicked()
+        {
+            ui.ctx().copy_text(metadata_text(&lines));
         }
-        actions.push(Action::CloseColumnMetadata);
+    });
+    if lines.is_empty() {
+        ui.weak(tr!("workbook-metadata-none"));
+    }
+    // One read-only text field instead of a grid of labels: egui drops
+    // a label selection as soon as one of its ends scrolls out of
+    // view, so a long drag selection could not keep going (#565).
+    let shown: Vec<stokesforge_core::MetaLine> = lines
+        .iter()
+        .zip(&line_is_original)
+        .map(|(line, original)| {
+            let mut line = line.clone();
+            if *original && !line.is_section() {
+                line.key = original_header_label(&line.key);
+            }
+            line
+        })
+        .collect();
+    let mut text: &str = &aligned_metadata_text(&shown);
+    stokesforge_widgets::theme::page_scroll_area()
+        .max_height(ui.available_height() * 0.6)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            scroll_while_selecting(ui);
+            // SCROLL-BAR-EDIT(#675): read-only metadata text, there is no edit to keep.
+            ui.add(
+                egui::TextEdit::multiline(&mut text)
+                    .font(egui::TextStyle::Monospace)
+                    .desired_width(f32::INFINITY)
+                    .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(6, 2))),
+            );
+            // Mini import picker (#164): a numeric value from the
+            // file can feed the x' row.
+            for line in &lines {
+                if !line.key.is_empty()
+                    && matches!(parse_x_prime(&line.value), Ok(Some(_)))
+                    && ui
+                        .small_button(format!(
+                            "{} — {}",
+                            tr!("workbook-metadata-use-as-x-prime"),
+                            line.key
+                        ))
+                        .on_hover_text(tr!("workbook-metadata-use-as-x-prime", "hint"))
+                        .clicked()
+                {
+                    actions.push(Action::SetColumnXPrime {
+                        column,
+                        text: line.value.clone(),
+                    });
+                }
+            }
+        });
+    ui.add_space(ui.spacing().item_spacing.y);
+    ui.add(
+        egui::Label::new(stokesforge_widgets::theme::table_header(tr!(
+            "workbook-note-label"
+        )))
+        .selectable(false),
+    );
+    // The text being typed lives in `draft` (kept by the window) until the field
+    // loses the focus; only then is it written (one history entry).
+    let mut text_draft: String = draft.clone().unwrap_or_else(|| meta.note.clone());
+    // SCROLL-BAR-EDIT(#675): fixed 80 pt field with no scroll area of its own;
+    // a press on the page bar applies it like any form field (S-N3).
+    let response = ui.add_sized(
+        [ui.available_width(), 80.0],
+        egui::TextEdit::multiline(&mut text_draft),
+    );
+    if response.changed() {
+        *draft = Some(text_draft.clone());
+    }
+    if response.lost_focus() {
+        actions.push(Action::SetColumnNote {
+            column,
+            note: text_draft.clone(),
+        });
+        *draft = None;
     }
 }
 
@@ -449,14 +533,30 @@ fn metadata_text(lines: &[stokesforge_core::MetaLine]) -> String {
 }
 
 /// Body of [`plot_settings_window`]: the tab strip, then the page of the
-/// chosen tab.
+/// chosen tab. What the graph published (`published` layout, `bounds` of its
+/// layers) and the formula help preference come in as arguments; the Series
+/// list row and the written range go out in the returned [`BodyOutcome`].
 fn plot_settings_contents(
     ui: &mut egui::Ui,
     state: &mut AppState,
     tree: &Tree,
     settings: PlotSettings,
     drawings: &mut Option<Drawings>,
-) {
+    Published {
+        layout: published,
+        bounds,
+        formula_help_hidden,
+    }: Published<'_>,
+) -> BodyOutcome {
+    // The preference of the formula help icon, read by `formula_field` (the
+    // fields are painted far from this function's arguments).
+    ui.ctx().data_mut(|data| {
+        data.insert_temp(
+            egui::Id::new(FORMULA_HELP_HIDDEN_IN_BODY),
+            formula_help_hidden,
+        );
+    });
+    let mut outcome = BodyOutcome::default();
     let mut chosen_tab = settings.tab;
     let mut chosen_axis = settings.axis;
     // A tab click is applied after the page it leaves is drawn (#498): the
@@ -498,7 +598,6 @@ fn plot_settings_contents(
     // the Page Layout Mode (#426): the page edits a copy and hands it back.
     let mut size_lock = state.size_lock(settings.graph);
     let size_lock_before = size_lock;
-    let published = super::graph_window::published_figure_layout(ui.ctx(), settings.graph);
     // #501: the draft's size is measured on the texts as drawn, variables bound.
     let (bind_tree, revision) = (state.tree().clone(), state.revision());
     let mut gradient_actions: Vec<Action> = Vec::new();
@@ -587,7 +686,7 @@ fn plot_settings_contents(
                     index: edit.selected_series,
                 }),
             };
-            publish_list_selection(ui.ctx(), Some((settings.graph, target)));
+            outcome.list_target = Some(target);
         } else if chosen_tab == PlotSettingsTab::Theme {
             // The picker scrolls and the controls stay in view at the foot of
             // the page (#542): no common scrolling.
@@ -608,7 +707,10 @@ fn plot_settings_contents(
                 spec,
                 edit.selected_panel,
                 &mut chosen_axis,
-                published_axis_bounds(ui.ctx(), settings.graph, edit.selected_panel),
+                bounds
+                    .iter()
+                    .find(|bounds| bounds.index == edit.selected_panel)
+                    .copied(),
                 &mut env,
             );
             // A range typed or asked for removes the zoom of that axis (#583),
@@ -617,7 +719,7 @@ fn plot_settings_contents(
                 && stokesforge_widgets::field_state::pick_allowed(ui.ctx())
             {
                 if let Some(field) = range_field(spec, edit.selected_panel, chosen_axis) {
-                    publish_range_write(ui.ctx(), (settings.graph, edit.selected_panel, field));
+                    outcome.range_write = Some((edit.selected_panel, field));
                 }
             }
             // The Auto button computes once and writes (#529).
@@ -727,6 +829,7 @@ fn plot_settings_contents(
         current.tab = chosen_tab;
         current.axis = chosen_axis;
     }
+    outcome
 }
 
 fn auto_asked_id() -> egui::Id {
@@ -1860,15 +1963,10 @@ pub(super) fn axes_settings_page(
 /// collapsible memo below: the link with the field is visible, and the help no longer takes
 /// height in the window (see [`stokesforge_widgets::hover_help`]).
 ///
-/// The Preferences can hide it (Display › Interface, #148): the window then
-/// leaves [`FORMULA_HELP_HIDDEN`] in the context for the fields it paints.
+/// The Preferences can hide it (Display › Interface, #148): `hidden` says so.
 /// Hidden, the icon disappears; if it also carried the field's own `hint`, that
 /// hint stays reachable as a plain "?".
-fn formula_help(ui: &mut egui::Ui, hint: &str) {
-    let hidden = ui
-        .ctx()
-        .data(|data| data.get_temp::<bool>(egui::Id::new(FORMULA_HELP_HIDDEN)))
-        .unwrap_or(false);
+fn formula_help(ui: &mut egui::Ui, hint: &str, hidden: bool) {
     if hidden {
         if !hint.is_empty() {
             help_text(ui, hint);
@@ -1949,7 +2047,7 @@ pub(super) fn formula_field(
                 field_state::show_issue(ui, &response, &FieldIssue::refused(error));
             }
         }
-        formula_help(ui, hint);
+        formula_help(ui, hint, formula_help_hidden_in_body(ui.ctx()));
         response.lost_focus()
     })
 }
@@ -3607,7 +3705,9 @@ fn legend_text_editor(
         text.choose_custom();
     }
     if text.from == LegendTextFrom::Custom {
-        if let Some(template) = legend_template_field(form, "plot_legend_template", &text.template)
+        let help_hidden = formula_help_hidden_in_body(form.ui().ctx());
+        if let Some(template) =
+            legend_template_field(form, "plot_legend_template", &text.template, help_hidden)
         {
             text.template = template;
             commit = true;
@@ -3674,6 +3774,7 @@ pub(super) fn legend_template_field(
     form: &mut Form<'_>,
     id_salt: &str,
     current: &str,
+    help_hidden: bool,
 ) -> Option<String> {
     form.row(tr!("plot-legend-template"), |ui| {
         let width = FieldWidth::Full.points(ui) - ICON_SIZE - ui.spacing().item_spacing.x;
@@ -3686,7 +3787,7 @@ pub(super) fn legend_template_field(
                 field_state::show_issue(ui, &edited.response, &FieldIssue::refused(error));
             }
         }
-        formula_help(ui, &tr!("plot-legend-template", "hint"));
+        formula_help(ui, &tr!("plot-legend-template", "hint"), help_hidden);
         edited.value
     })
 }
@@ -3755,7 +3856,7 @@ mod tests {
     use super::{
         column_metadata_window, form, format_value, formula_field, formula_help, formula_memo_rows,
         global_color_rows, legend_position_label, line_style_label, plot_settings_window,
-        plot_type_label, symbol_shape_label, TickDirection, FORMULA_HELP_HIDDEN,
+        plot_type_label, symbol_shape_label, Drawings, TickDirection, FORMULA_HELP_HIDDEN,
     };
     use stokesforge_app_state::i18n::{self, pseudo, Language, LANGUAGE_VARIABLE};
     use stokesforge_app_state::state::{
@@ -3769,6 +3870,44 @@ mod tests {
     };
 
     // -- Tooling ----------------------------------------------------------
+
+    /// What the window handed back since the test last took it (#670): the
+    /// frames of a test run in one thread, so the sink is per test.
+    #[derive(Default)]
+    struct Seen {
+        range_writes: Vec<super::RangeWrite>,
+        list_selection: Option<super::ListSelection>,
+    }
+
+    thread_local! {
+        static SEEN: std::cell::RefCell<Seen> = std::cell::RefCell::default();
+    }
+
+    /// One frame of the window; its returned outcome goes to the sink.
+    fn run_window(ctx: &egui::Context, state: &mut AppState, drawings: &mut Option<Drawings>) {
+        let outcome = plot_settings_window(ctx, state, drawings);
+        SEEN.with(|seen| {
+            let mut seen = seen.borrow_mut();
+            if let Some(write) = outcome.range_write {
+                if !seen.range_writes.contains(&write) {
+                    seen.range_writes.push(write);
+                }
+            }
+            if outcome.list_selection.is_some() {
+                seen.list_selection = outcome.list_selection;
+            }
+        });
+    }
+
+    /// The ranges the window returned since the last call.
+    fn take_range_writes() -> Vec<super::RangeWrite> {
+        SEEN.with(|seen| std::mem::take(&mut seen.borrow_mut().range_writes))
+    }
+
+    /// The Series list row the window returned since the last call.
+    fn take_list_selection() -> Option<super::ListSelection> {
+        SEEN.with(|seen| seen.borrow_mut().list_selection.take())
+    }
 
     fn is_painted(texts: &[Text], wanted: &str) -> bool {
         texts.iter().any(|t| t.text == wanted)
@@ -3848,11 +3987,11 @@ mod tests {
     ) -> Vec<Text> {
         for _ in 0..3 {
             image(context, Vec::new(), |ui| {
-                plot_settings_window(ui.ctx(), state, &mut None)
+                run_window(ui.ctx(), state, &mut None)
             });
         }
         texts(&image(context, events, |ui| {
-            plot_settings_window(ui.ctx(), state, &mut None)
+            run_window(ui.ctx(), state, &mut None)
         }))
     }
 
@@ -3862,7 +4001,7 @@ mod tests {
         let painted = paint_window(context, state, Vec::new());
         let pos = text_exact(&painted, label).center;
         click(context, pos, egui::PointerButton::Primary, |ui| {
-            plot_settings_window(ui.ctx(), state, &mut None)
+            run_window(ui.ctx(), state, &mut None)
         });
         paint_window(context, state, Vec::new())
     }
@@ -4626,7 +4765,7 @@ mod tests {
         assert!(!is_painted(&painted, &tr!("plot-axes-top-unit")), "closed");
         let pos = text_exact(&painted, &tr!("common-advanced")).center;
         click(&context, pos, egui::PointerButton::Primary, |ui| {
-            plot_settings_window(ui.ctx(), &mut harness.state, &mut None)
+            run_window(ui.ctx(), &mut harness.state, &mut None)
         });
         let painted = scroll_down(&context, &mut harness.state, &tr!("plot-axes-show-ticks"));
         assert!(is_painted(&painted, &tr!("plot-axes-top-unit")));
@@ -4683,7 +4822,7 @@ mod tests {
             let painted = scroll_down(&context, &mut harness.state, &tr!("plot-axes-show-ticks"));
             let pos = text_exact(&painted, &tr!("common-advanced")).center;
             click(&context, pos, egui::PointerButton::Primary, |ui| {
-                plot_settings_window(ui.ctx(), &mut harness.state, &mut None)
+                run_window(ui.ctx(), &mut harness.state, &mut None)
             });
             scroll_down(&context, &mut harness.state, &tr!("plot-axes-show-ticks"));
             type_into(&context, &mut harness, "WN", "X");
@@ -4735,7 +4874,7 @@ mod tests {
             )
             .center;
             click(&context, pos, egui::PointerButton::Primary, |ui| {
-                plot_settings_window(ui.ctx(), &mut harness.state, &mut None)
+                run_window(ui.ctx(), &mut harness.state, &mut None)
             });
             scroll_down(&context, &mut harness.state, &tr!("plot-axes-show-ticks"))
         };
@@ -4783,7 +4922,7 @@ mod tests {
             // Left of the title's edge: the arrow, then the space that separates them.
             let point = egui::pos2(title.x - width / 2.0 - offset, title.y);
             click(&context, point, egui::PointerButton::Primary, |ui| {
-                plot_settings_window(ui.ctx(), &mut harness.state, &mut None)
+                run_window(ui.ctx(), &mut harness.state, &mut None)
             });
             let painted = scroll_down(
                 &context,
@@ -4802,7 +4941,7 @@ mod tests {
         super::super::graph_window::set_published_axis_bounds(
             context,
             harness.graph,
-            vec![super::super::graph_window::PanelBounds {
+            vec![super::PanelBounds {
                 index: 0,
                 bottom: Some(bounds),
                 ..Default::default()
@@ -4844,7 +4983,7 @@ mod tests {
         redo: bool,
     ) {
         let draw = |ui: &mut egui::Ui, state: &mut AppState| {
-            plot_settings_window(ui.ctx(), state, &mut None);
+            run_window(ui.ctx(), state, &mut None);
             if redo && ui.ctx().current_pass_index() == 0 {
                 ui.ctx().request_discard("test: a second pass");
             }
@@ -4882,7 +5021,7 @@ mod tests {
         let painted = paint_window(context, &mut harness.state, Vec::new());
         let pos = text_exact(&painted, &tr!("common-advanced")).center;
         click(context, pos, egui::PointerButton::Primary, |ui| {
-            plot_settings_window(ui.ctx(), &mut harness.state, &mut None)
+            run_window(ui.ctx(), &mut harness.state, &mut None)
         });
         scroll_page(context, harness, -1000.0);
     }
@@ -5173,7 +5312,7 @@ mod tests {
         .center
         .y;
         let output = image(context, Vec::new(), |ui| {
-            plot_settings_window(ui.ctx(), &mut harness.state, &mut None)
+            run_window(ui.ctx(), &mut harness.state, &mut None)
         });
         let lock = super::super::window_chrome::tests::find_icon_centers(&output)
             .into_iter()
@@ -5182,7 +5321,7 @@ mod tests {
         // The test window is narrow: the icon is half clipped, press its visible part.
         let lock = egui::pos2(lock.x - 4.0, lock.y);
         click(context, lock, egui::PointerButton::Primary, |ui| {
-            plot_settings_window(ui.ctx(), &mut harness.state, &mut None)
+            run_window(ui.ctx(), &mut harness.state, &mut None)
         });
         paint_window(context, &mut harness.state, Vec::new());
     }
@@ -5476,7 +5615,7 @@ mod tests {
         let painted = scroll_down(&context, &mut harness.state, &tr!("plot-size"));
         let pos = text_exact(&painted, &tr!("common-advanced")).center;
         click(&context, pos, egui::PointerButton::Primary, |ui| {
-            plot_settings_window(ui.ctx(), &mut harness.state, &mut None)
+            run_window(ui.ctx(), &mut harness.state, &mut None)
         });
         // The page is taller than the window: "Size" is already scrolled out.
         scroll_page(&context, &mut harness, -1000.0);
@@ -5489,7 +5628,7 @@ mod tests {
         let history = harness.state.undo_label();
         let pos = text_exact(&painted, &tr!("plot-figure-size-fixed")).center;
         click(&context, pos, egui::PointerButton::Primary, |ui| {
-            plot_settings_window(ui.ctx(), &mut harness.state, &mut None)
+            run_window(ui.ctx(), &mut harness.state, &mut None)
         });
         let model = harness.model();
         assert!(model.fixed_figure, "committed with the click");
@@ -6404,7 +6543,7 @@ mod tests {
         };
         let at = button(&mut harness);
         click(&context, at, egui::PointerButton::Primary, |ui| {
-            plot_settings_window(ui.ctx(), &mut harness.state, &mut None)
+            run_window(ui.ctx(), &mut harness.state, &mut None)
         });
         let axis = harness.model().panels[0].bottom.clone();
         assert!(!axis.auto_range, "written, not tracking");
@@ -6417,7 +6556,7 @@ mod tests {
         // Same range computed again: no new entry.
         let at = button(&mut harness);
         click(&context, at, egui::PointerButton::Primary, |ui| {
-            plot_settings_window(ui.ctx(), &mut harness.state, &mut None)
+            run_window(ui.ctx(), &mut harness.state, &mut None)
         });
         harness.state.close_plot_settings();
         harness.state.dispatch(Action::Undo);
@@ -6434,7 +6573,7 @@ mod tests {
         )
         .center;
         click(context, at, egui::PointerButton::Primary, |ui| {
-            plot_settings_window(ui.ctx(), &mut harness.state, &mut None)
+            run_window(ui.ctx(), &mut harness.state, &mut None)
         });
     }
 
@@ -6447,13 +6586,10 @@ mod tests {
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
         publish_bottom_bounds(&context, &harness, (5.0, 20.0));
         paint_window(&context, &mut harness.state, Vec::new());
-        assert!(
-            super::take_range_writes(&context).is_empty(),
-            "nothing typed yet"
-        );
+        assert!(take_range_writes().is_empty(), "nothing typed yet");
         type_into(&context, &mut harness, "5", "3");
         assert_eq!(
-            super::take_range_writes(&context),
+            take_range_writes(),
             vec![(harness.graph, 0, stokesforge_plot::AxisSide::Bottom)]
         );
         harness.state.close_plot_settings();
@@ -6515,12 +6651,12 @@ mod tests {
         let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
         click_auto(&context, &mut harness);
-        assert_eq!(super::take_range_writes(&context).len(), 1, "first click");
+        assert_eq!(take_range_writes().len(), 1, "first click");
         let before = harness.model();
         click_auto(&context, &mut harness);
         assert_eq!(harness.model(), before, "witness: nothing changed");
         assert_eq!(
-            super::take_range_writes(&context),
+            take_range_writes(),
             vec![(harness.graph, 0, stokesforge_plot::AxisSide::Bottom)]
         );
         harness.state.close_plot_settings();
@@ -6535,7 +6671,7 @@ mod tests {
         let before = harness.model();
         click_label(&context, &mut harness.state, &tr!("plot-axes-show-axis"));
         assert_ne!(harness.model(), before, "witness: the setting committed");
-        assert!(super::take_range_writes(&context).is_empty());
+        assert!(take_range_writes().is_empty());
         harness.state.close_plot_settings();
     }
 
@@ -6548,7 +6684,7 @@ mod tests {
         let mut harness = open_with_overlay(overlay, 1, Some(PlotAxis::Top), |_| {});
         click_auto(&context, &mut harness);
         assert_eq!(
-            super::take_range_writes(&context),
+            take_range_writes(),
             vec![(harness.graph, 1, stokesforge_plot::AxisSide::Bottom)]
         );
         harness.state.close_plot_settings();
@@ -6569,7 +6705,7 @@ mod tests {
         );
         let pos = text_exact(&open, &tr!("common-advanced")).center;
         click(&context, pos, egui::PointerButton::Primary, |ui| {
-            plot_settings_window(ui.ctx(), &mut harness.state, &mut None)
+            run_window(ui.ctx(), &mut harness.state, &mut None)
         });
         let painted = scroll_down(
             &context,
@@ -6578,7 +6714,7 @@ mod tests {
         );
         let field = in_the_row(&painted, &tr!("plot-axes-tick-length"), &tr!("common-auto")).center;
         click(&context, field, egui::PointerButton::Primary, |ui| {
-            plot_settings_window(ui.ctx(), &mut harness.state, &mut None)
+            run_window(ui.ctx(), &mut harness.state, &mut None)
         });
         one_frame(
             &context,
@@ -6852,16 +6988,9 @@ mod tests {
         }
         paint_window(&context, &mut harness.state, Vec::new());
         let group = stokesforge_plot::SeriesGroupRef { panel: 0, group: 1 };
-        assert_eq!(
-            super::take_list_selection(&context),
-            Some((graph, T::SeriesGroup(group)))
-        );
+        assert_eq!(take_list_selection(), Some((graph, T::SeriesGroup(group))));
         paint_window(&context, &mut harness.state, Vec::new());
-        assert_eq!(
-            super::take_list_selection(&context),
-            None,
-            "once per change"
-        );
+        assert_eq!(take_list_selection(), None, "once per change");
         {
             let edit = harness.state.plot_edit_mut().unwrap();
             edit.selected_series = 1;
@@ -6869,10 +6998,7 @@ mod tests {
         }
         paint_window(&context, &mut harness.state, Vec::new());
         let curve = stokesforge_plot::SeriesRef { panel: 0, index: 1 };
-        assert_eq!(
-            super::take_list_selection(&context),
-            Some((graph, T::Series(curve)))
-        );
+        assert_eq!(take_list_selection(), Some((graph, T::Series(curve))));
         harness.state.close_plot_settings();
         paint_window(&context, &mut harness.state, Vec::new());
         harness.open(PlotSettingsTab::Series, None);
@@ -6883,7 +7009,7 @@ mod tests {
         }
         paint_window(&context, &mut harness.state, Vec::new());
         assert_eq!(
-            super::take_list_selection(&context),
+            take_list_selection(),
             Some((graph, T::Series(curve))),
             "reopening selects the row again"
         );
@@ -6941,7 +7067,7 @@ mod tests {
                 context,
                 pos - egui::vec2(70.0, 0.0),
                 egui::PointerButton::Primary,
-                |ui| plot_settings_window(ui.ctx(), state, &mut None),
+                |ui| run_window(ui.ctx(), state, &mut None),
             );
         };
         open(&context, &mut harness.state);
@@ -6986,7 +7112,7 @@ mod tests {
             &context,
             name - egui::vec2(80.0, 0.0),
             egui::PointerButton::Primary,
-            |ui| plot_settings_window(ui.ctx(), &mut harness.state, &mut None),
+            |ui| run_window(ui.ctx(), &mut harness.state, &mut None),
         );
         let colors: Vec<String> = harness.model().panels[0]
             .series
@@ -7024,7 +7150,7 @@ mod tests {
         let context = stokesforge_ui_testkit::context();
         click_label(&context, &mut harness.state, "Initial title");
         image(&context, vec![egui::Event::Text("Z".into())], |ui| {
-            plot_settings_window(ui.ctx(), &mut harness.state, &mut None);
+            run_window(ui.ctx(), &mut harness.state, &mut None);
         });
         let typed = harness.draft().title;
         assert!(typed.contains('Z'), "the keystroke reached the draft");
@@ -7048,15 +7174,13 @@ mod tests {
         let painted = paint_window(context, state, Vec::new());
         let center = text_exact(&painted, value).center;
         click(context, center, egui::PointerButton::Primary, |ui| {
-            plot_settings_window(ui.ctx(), state, &mut None)
+            run_window(ui.ctx(), state, &mut None)
         });
         center
     }
 
     fn one_frame(context: &egui::Context, state: &mut AppState, events: Vec<egui::Event>) {
-        image(context, events, |ui| {
-            plot_settings_window(ui.ctx(), state, &mut None)
-        });
+        image(context, events, |ui| run_window(ui.ctx(), state, &mut None));
     }
 
     /// A typed number commits the draft only on Enter (S-N3) — as long as the
@@ -7432,7 +7556,7 @@ mod tests {
     fn bins_refuse_a_fraction_and_clamp_to_the_bounds() {
         let frames = |context: &egui::Context, harness: &mut Harness, color| {
             let shapes = image(context, Vec::new(), |ui| {
-                plot_settings_window(ui.ctx(), &mut harness.state, &mut None)
+                run_window(ui.ctx(), &mut harness.state, &mut None)
             });
             shapes
                 .iter()
@@ -7663,7 +7787,7 @@ mod tests {
             seen = texts(&image(
                 &context,
                 vec![egui::Event::PointerMoved(pos)],
-                |ui| plot_settings_window(ui.ctx(), &mut harness.state, &mut None),
+                |ui| run_window(ui.ctx(), &mut harness.state, &mut None),
             ));
         }
         assert!(is_painted(&seen, &reason), "hovering says why");
@@ -8085,7 +8209,7 @@ mod tests {
         elsewhere: Option<egui::Pos2>,
     ) {
         click(context, pos, egui::PointerButton::Primary, |ui| {
-            plot_settings_window(ui.ctx(), &mut harness.state, &mut None)
+            run_window(ui.ctx(), &mut harness.state, &mut None)
         });
         one_frame(
             context,
@@ -8095,7 +8219,7 @@ mod tests {
         match elsewhere {
             None => one_frame(context, &mut harness.state, vec![key(egui::Key::Enter)]),
             Some(away) => click(context, away, egui::PointerButton::Primary, |ui| {
-                plot_settings_window(ui.ctx(), &mut harness.state, &mut None)
+                run_window(ui.ctx(), &mut harness.state, &mut None)
             }),
         }
         one_frame(context, &mut harness.state, Vec::new());
@@ -8149,7 +8273,7 @@ mod tests {
         assert_eq!(hints.len(), 4, "From and to of two rows");
         // Row 2 is not on the bar: typing there goes nowhere.
         click(&context, hints[2], egui::PointerButton::Primary, |ui| {
-            plot_settings_window(ui.ctx(), &mut harness.state, &mut None)
+            run_window(ui.ctx(), &mut harness.state, &mut None)
         });
         one_frame(
             &context,
@@ -8465,7 +8589,7 @@ mod tests {
         );
         let pos = text_exact(&painted, &tr!("plot-legend-top-left")).center;
         click(&context, pos, egui::PointerButton::Primary, |ui| {
-            plot_settings_window(ui.ctx(), &mut harness.state, &mut None)
+            run_window(ui.ctx(), &mut harness.state, &mut None)
         });
         let model = harness.model();
         let bar = model.panels[0].color_bar.as_ref().unwrap();
@@ -8501,7 +8625,7 @@ mod tests {
         );
         let pos = text_exact(&painted, &tr!("plot-legend-bottom-left")).center;
         click(&context, pos, egui::PointerButton::Primary, |ui| {
-            plot_settings_window(ui.ctx(), &mut harness.state, &mut None)
+            run_window(ui.ctx(), &mut harness.state, &mut None)
         });
         let legend = harness.model().panels[0].legend.clone();
         assert_eq!(legend.position, LegendPosition::BottomLeft);
@@ -8552,7 +8676,7 @@ mod tests {
         );
         let pos = text_exact(&painted, &tr!("plot-color-bar-position-below")).center;
         click(&context, pos, egui::PointerButton::Primary, |ui| {
-            plot_settings_window(ui.ctx(), &mut harness.state, &mut None)
+            run_window(ui.ctx(), &mut harness.state, &mut None)
         });
         let model = harness.model();
         let bar = model.panels[0].color_bar.as_ref().unwrap();
@@ -8758,7 +8882,7 @@ mod tests {
         let painted = paint_window(context, state, Vec::new());
         let button = text_exact(&painted, displayed).center;
         click(context, button, egui::PointerButton::Primary, |ui| {
-            plot_settings_window(ui.ctx(), state, &mut None)
+            run_window(ui.ctx(), state, &mut None)
         });
         (paint_window(context, state, Vec::new()), button)
     }
@@ -8828,7 +8952,7 @@ mod tests {
             assert_ne!(read(&harness.model()), expected, "witness: not chosen yet");
             let pos = text_exact(&painted, &choice).center;
             click(&context, pos, egui::PointerButton::Primary, |ui| {
-                plot_settings_window(ui.ctx(), &mut harness.state, &mut None)
+                run_window(ui.ctx(), &mut harness.state, &mut None)
             });
             assert_eq!(
                 read(&harness.model()),
@@ -9091,7 +9215,7 @@ mod tests {
     /// Paints the formula help icon and returns its rectangle.
     fn hover_help_for_test(ui: &mut egui::Ui) -> egui::Rect {
         let before = ui.cursor().min;
-        formula_help(ui, "");
+        formula_help(ui, "", false);
         egui::Rect::from_min_max(before, ui.min_rect().max)
     }
 
@@ -9099,14 +9223,11 @@ mod tests {
     /// state of the preference and with a given `hint` of the field.
     fn formula_help_width(hidden: bool, hint: &str) -> f32 {
         let context = stokesforge_ui_testkit::context();
-        context.data_mut(|data| {
-            data.insert_temp(egui::Id::new(FORMULA_HELP_HIDDEN), hidden);
-        });
         let mut width = 0.0;
         image(&context, Vec::new(), |ui| {
             ui.horizontal(|ui| {
                 let before = ui.cursor().min.x;
-                formula_help(ui, hint);
+                formula_help(ui, hint, hidden);
                 width = ui.cursor().min.x - before;
             });
         });
@@ -9394,6 +9515,39 @@ mod tests {
         assert!(is_painted(&painted, &tr!("workbook-metadata-title")));
     }
 
+    /// #670: a note still being typed when the window closes is written, then
+    /// the window closes; the window keeps nothing of it afterwards. The
+    /// draft sits in the window's own memory, lent to the body.
+    #[test]
+    fn closing_the_note_window_writes_the_note_being_typed() {
+        let context = stokesforge_ui_testkit::context();
+        let (_session, mut state, column) = harness_with_metadata("Absorbance");
+        let mut actions = Vec::new();
+        state.dispatch(Action::ViewColumnMetadata { column });
+        paint_metadata(&context, &state, &mut actions, Vec::new());
+        // The first Escape leaves the focused Note field.
+        paint_metadata(&context, &state, &mut actions, vec![key(egui::Key::Escape)]);
+        let draft_id = egui::Id::new(("stokesforge_column_note_draft", column.raw()));
+        context.data_mut(|data| data.insert_temp(draft_id, "typed note".to_string()));
+        actions.clear();
+        paint_metadata(&context, &state, &mut actions, vec![key(egui::Key::Escape)]);
+        assert_eq!(
+            actions,
+            vec![
+                Action::SetColumnNote {
+                    column,
+                    note: "typed note".into()
+                },
+                Action::CloseColumnMetadata
+            ]
+        );
+        assert_eq!(
+            context.data(|data| data.get_temp::<String>(draft_id)),
+            None,
+            "nothing left in memory"
+        );
+    }
+
     // -- Error columns of a series (#360) ----------------------------------
 
     /// Like [`harness`], with a third column "C" in the sheet of the series;
@@ -9435,7 +9589,7 @@ mod tests {
             context,
             text_exact(&painted, row).center,
             egui::PointerButton::Primary,
-            |ui| plot_settings_window(ui.ctx(), state, &mut None),
+            |ui| run_window(ui.ctx(), state, &mut None),
         );
         let painted = paint_window(context, state, Vec::new());
         let top = text_exact(&painted, row).center.y;
@@ -9446,7 +9600,7 @@ mod tests {
             .unwrap_or_else(|| panic!("{label} not painted below {row}"))
             .center;
         click(context, pos, egui::PointerButton::Primary, |ui| {
-            plot_settings_window(ui.ctx(), state, &mut None)
+            run_window(ui.ctx(), state, &mut None)
         });
         paint_window(context, state, Vec::new());
     }
