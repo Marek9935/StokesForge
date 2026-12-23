@@ -21,10 +21,10 @@ use eframe::egui;
 use stokesforge_analysis::model::Model;
 use stokesforge_core::NodeId;
 
-use crate::menu_sections::MenuSections;
 use stokesforge_app_state::analysis::{Category, Preset, RecentTarget};
 use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_app_state::tr;
+use stokesforge_widgets::menu_sections::MenuSections;
 
 /// The menu target: columns of the workbook, or exact series of the selected
 /// graph and description framed by its view (#210).

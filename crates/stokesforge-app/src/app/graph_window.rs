@@ -18,8 +18,6 @@ use stokesforge_render_egui::{
 };
 use stokesforge_session::Snapshot;
 
-use crate::color_picker::{color_field, ColorUsage, PickerEnv};
-use crate::number_field::number_field;
 use stokesforge_app_state::cell_sides;
 use stokesforge_app_state::object_manager::{AxisRef, VisibilityTarget};
 use stokesforge_app_state::quantities;
@@ -29,6 +27,8 @@ use stokesforge_app_state::state::{
     PlotSettingsTab, PlotTarget, RowDragPayload,
 };
 use stokesforge_app_state::tr;
+use stokesforge_widgets::color_picker::{color_field, ColorUsage, PickerEnv};
+use stokesforge_widgets::number_field::number_field;
 
 use super::analysis_handles::calculation_handles;
 use super::dialogs::{modal_dialog, DialogOutcome, InteractiveSize};
@@ -42,9 +42,11 @@ use super::object_manager_ui::{
     apply_object_request, group_shortcuts, object_node_menu, select_manager_target,
     series_shortcuts, ObjectManagerRequest,
 };
-use crate::color_picker::{saved_colors_id, SavedColorRequest};
-use crate::keys::{SHORTCUT_COPY, SHORTCUT_COPY_GRAPH_WITH_DATA, SHORTCUT_EXPORT_GRAPH};
-use crate::menu_sections::MenuSections;
+use stokesforge_widgets::color_picker::{saved_colors_id, SavedColorRequest};
+use stokesforge_widgets::keys::{
+    SHORTCUT_COPY, SHORTCUT_COPY_GRAPH_WITH_DATA, SHORTCUT_EXPORT_GRAPH,
+};
+use stokesforge_widgets::menu_sections::MenuSections;
 
 /// Wraps [`graph_contents`] in a drop zone for dragging a
 /// selection of workbook columns — the counterpart, on the target side, of the
@@ -527,7 +529,9 @@ fn graph_figure_contents(
                                 open_group_name_editor_in_graph(ui.ctx(), view, &spec, group);
                             }
                         }
-                        if ui.input_mut(|i| i.consume_shortcut(&crate::keys::KEY_DELETE)) {
+                        if ui.input_mut(|i| {
+                            i.consume_shortcut(&stokesforge_widgets::keys::KEY_DELETE)
+                        }) {
                             actions.push(Action::RemovePlotObject {
                                 graph: graph_id,
                                 target: stokesforge_app_state::object_manager::VisibilityTarget::SeriesGroup(group),
@@ -547,7 +551,9 @@ fn graph_figure_contents(
                                 );
                             }
                         }
-                        if ui.input_mut(|i| i.consume_shortcut(&crate::keys::KEY_DELETE)) {
+                        if ui.input_mut(|i| {
+                            i.consume_shortcut(&stokesforge_widgets::keys::KEY_DELETE)
+                        }) {
                             actions.push(Action::RemovePlotObject {
                                 graph: graph_id,
                                 target:
@@ -869,7 +875,7 @@ fn layer_badges(
 /// transparent background is thus seen composed over white, as the automatic ink
 /// judges it (`stokesforge_render::color::over_white`).
 fn display_backdrop(background: &str) -> Option<egui::Color32> {
-    crate::color_picker::parse_hex(background)
+    stokesforge_widgets::color_picker::parse_hex(background)
         .is_some_and(|[_, _, _, alpha]| alpha < 255)
         .then_some(egui::Color32::WHITE)
 }
@@ -1385,9 +1391,9 @@ fn annotation_interactions(
                 || super::project_manager::owns_keyboard(ui.ctx());
             if let Some(target) = view.selected_annotation() {
                 if !typing
-                    && ui
-                        .ctx()
-                        .input_mut(|input| input.consume_shortcut(&crate::keys::KEY_DELETE))
+                    && ui.ctx().input_mut(|input| {
+                        input.consume_shortcut(&stokesforge_widgets::keys::KEY_DELETE)
+                    })
                 {
                     actions.push(Action::RemoveAnnotation { graph, target });
                     view.clear_annotation_selection();
@@ -1395,9 +1401,9 @@ fn annotation_interactions(
             } else if let Some(target) = view.selected_shape() {
                 // Graphic objects (issue #76): same gesture.
                 if !typing
-                    && ui
-                        .ctx()
-                        .input_mut(|input| input.consume_shortcut(&crate::keys::KEY_DELETE))
+                    && ui.ctx().input_mut(|input| {
+                        input.consume_shortcut(&stokesforge_widgets::keys::KEY_DELETE)
+                    })
                 {
                     actions.push(Action::RemoveShape { graph, target });
                     view.select_shape(None);
@@ -1491,8 +1497,8 @@ fn plot_target(
 
 #[cfg(test)]
 pub(super) mod tests {
-    use super::super::test_support::xy_columns;
     use super::*;
+    use stokesforge_ui_testkit::xy_columns;
 
     use stokesforge_app_state::state::ShapeOrder;
     use stokesforge_core::Project;
@@ -2060,7 +2066,7 @@ pub(super) mod tests {
     /// under the click. Witness: keeping the flat stacking section.
     #[test]
     fn right_click_offers_the_layout_menu_one_level_down() {
-        use super::super::test_support::{context as new_context, frame_of};
+        use stokesforge_ui_testkit::{context as new_context, frame_of};
         let (session, graph) = plotted_graph();
         let mut state = AppState::new(session.handle(), "test.stf".into()).unwrap();
         state.dispatch(Action::AddCell {
@@ -2152,7 +2158,7 @@ pub(super) mod tests {
     /// of the window, whatever the formats ticked (#577).
     #[test]
     fn right_click_export_copies_the_graph_with_data() {
-        use super::super::test_support::{context as new_context, frame_of};
+        use stokesforge_ui_testkit::{context as new_context, frame_of};
         {
             let (session, graph) = plotted_graph();
             let state = AppState::new(session.handle(), "test.stf".into()).unwrap();
@@ -2571,7 +2577,7 @@ pub(super) mod tests {
         let outline = |output: &egui::FullOutput| {
             output.shapes.iter().any(|painted| {
                 matches!(&painted.shape,
-                    egui::Shape::Rect(rect) if rect.rect == contents && rect.stroke == crate::theme::drop_target_stroke())
+                    egui::Shape::Rect(rect) if rect.rect == contents && rect.stroke == stokesforge_widgets::theme::drop_target_stroke())
             })
         };
         // No drop-coloured stroke anywhere else (nothing inside the content).
@@ -2581,7 +2587,7 @@ pub(super) mod tests {
                 .iter()
                 .filter(|painted| {
                     matches!(&painted.shape,
-                    egui::Shape::Rect(rect) if rect.stroke == crate::theme::drop_target_stroke())
+                    egui::Shape::Rect(rect) if rect.stroke == stokesforge_widgets::theme::drop_target_stroke())
                 })
                 .count()
         };
@@ -2919,12 +2925,12 @@ pub(super) mod tests {
         let object = ShapeRef { panel: 0, index: 0 };
         let other = ShapeRef { index: 1, ..object };
         for properties in [true, false] {
-            let context = super::super::test_support::context();
+            let context = stokesforge_ui_testkit::context();
             context.all_styles_mut(|style| style.animation_time = 0.0);
             let view = std::cell::RefCell::new(GraphView::new());
             let actions = std::cell::RefCell::new(Vec::new());
             let paint = |events| {
-                super::super::test_support::frame_of(
+                stokesforge_ui_testkit::frame_of(
                     &context,
                     egui::vec2(1200.0, 900.0),
                     events,
@@ -3061,7 +3067,7 @@ pub(super) mod tests {
     /// Reset Zoom is painted nowhere (#666): neither in the menu nor under the figure.
     #[test]
     fn right_click_on_the_figure_opens_the_curve_menu_or_the_background_menu() {
-        use super::super::test_support::{context as new_context, frame_of};
+        use stokesforge_ui_testkit::{context as new_context, frame_of};
         let (session, graph) = plotted_graph();
         let state = AppState::new(session.handle(), "test.stf".into()).unwrap();
         let spec = stokesforge_core::compose::current_plot_spec(state.tree(), graph).unwrap();
@@ -3747,7 +3753,7 @@ pub(super) mod tests {
         panel: &mut PanelSpec,
         pointer: Option<egui::Pos2>,
     ) -> Vec<egui::epaint::ClippedShape> {
-        let mut env = crate::color_picker::PickerEnv {
+        let mut env = stokesforge_widgets::color_picker::PickerEnv {
             project: Default::default(),
             user: Default::default(),
             requests: Vec::new(),
@@ -3756,7 +3762,7 @@ pub(super) mod tests {
         let mut spec = PlotSpec::empty("Figure")
             .with_panels(stokesforge_plot::Panels::new(vec![panel.clone()]));
         let events = pointer.map(egui::Event::PointerMoved).into_iter().collect();
-        let shapes = super::super::test_support::image(context, events, |ui| {
+        let shapes = stokesforge_ui_testkit::image(context, events, |ui| {
             super::super::plot_settings::axes_settings_page(
                 ui,
                 &mut spec,
@@ -3778,13 +3784,13 @@ pub(super) mod tests {
     /// hovering it says why.
     #[test]
     fn bound_fields_show_the_bounds_and_the_grayed_auto_button_says_why() {
-        use super::super::test_support::texts;
+        use stokesforge_ui_testkit::texts;
         let (session, graph, drawn_context, _view) = painted_graph(&[1.0, 10.0, 1000.0], |panel| {
             panel.bottom.scale = stokesforge_plot::AxisScale::Log;
         });
         // The page context is the draw's: the bounds are published there.
         let context = drawn_context;
-        crate::theme::install(&context);
+        stokesforge_widgets::theme::install(&context);
         context.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
         let mut panel = PanelSpec::at(0, 0);
         panel.bottom.scale = stokesforge_plot::AxisScale::Log;

@@ -16,12 +16,12 @@ use eframe::egui;
 use super::dialogs::{
     modal_dialog_with, DialogFooter, DialogNature, DialogOutcome, InteractiveSize,
 };
-use crate::form::{choice, form, ChoiceOption};
-use crate::hover_help::help_beside;
-use crate::number_field::number_field;
-use crate::reorder_list::{move_before, reorder_move, reorder_row};
-use crate::tab_strip::{tab_strip, TabStripSide};
 use stokesforge_app_state::quantities::Quantity;
+use stokesforge_widgets::form::{choice, form, ChoiceOption};
+use stokesforge_widgets::hover_help::help_beside;
+use stokesforge_widgets::number_field::number_field;
+use stokesforge_widgets::reorder_list::{move_before, reorder_move, reorder_row};
+use stokesforge_widgets::tab_strip::{tab_strip, TabStripSide};
 
 /// The sections, in the order of #148 (+ Analysis, decision M5 of #181).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -251,7 +251,7 @@ pub(super) fn preferences_proto(ctx: &egui::Context, bench: &mut Bench) {
                 || {},
             );
             let current = *page;
-            crate::theme::page_scroll_area().show(ui, |ui| match current {
+            stokesforge_widgets::theme::page_scroll_area().show(ui, |ui| match current {
                 Page::General => general_page(ui, draft),
                 Page::Display => display_page(ui, draft),
                 Page::Export => export_page(ui, draft),
@@ -468,7 +468,7 @@ fn folders_page(ui: &mut egui::Ui, p: &mut Proto) {
             ("Import recipes", "~/.config/stokesforge/recipes/"),
         ] {
             rows.row(label, |ui| {
-                ui.label(crate::theme::dimmed_text(path));
+                ui.label(stokesforge_widgets::theme::dimmed_text(path));
                 ui.button("Open Folder").clicked()
             });
         }
@@ -545,7 +545,7 @@ impl eframe::App for Demo {
             if self.bench.closed && ui.button("Reopen Preferences").clicked() {
                 self.bench.closed = false;
             }
-            ui.add_space(crate::theme::SPACE_ITEM);
+            ui.add_space(stokesforge_widgets::theme::SPACE_ITEM);
             match &self.bench.applied {
                 Some(applied) => ui.monospace(format!("Applied:\n{applied:#?}")),
                 None => ui.label("Nothing applied yet."),
@@ -586,7 +586,7 @@ fn run() -> eframe::Result {
         Box::new(|cc| {
             cc.egui_ctx
                 .set_fonts(stokesforge_render_egui::font_definitions());
-            crate::theme::install(&cc.egui_ctx);
+            stokesforge_widgets::theme::install(&cc.egui_ctx);
             egui_extras::install_image_loaders(&cc.egui_ctx);
             Ok(Box::new(Demo {
                 bench: Bench::new(),
@@ -623,7 +623,7 @@ mod tests {
         harness
             .ctx
             .set_fonts(stokesforge_render_egui::font_definitions());
-        crate::theme::install(&harness.ctx);
+        stokesforge_widgets::theme::install(&harness.ctx);
         harness.run();
         harness
     }

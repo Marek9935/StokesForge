@@ -31,8 +31,8 @@ use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_core::NodeId;
 
 use super::{dialogs, StokesForgeApp};
-use crate::theme;
 use stokesforge_app_state::tr;
+use stokesforge_widgets::theme;
 
 /// What a viewport knows of the mode: it is on, and how many gestures it has
 /// refused (the frame flashes when this moves).
@@ -83,7 +83,7 @@ pub(super) fn take_escape(ctx: &egui::Context) -> Option<Action> {
     if !active(ctx) {
         return None;
     }
-    ctx.input_mut(|input| input.consume_shortcut(&crate::keys::KEY_ESCAPE))
+    ctx.input_mut(|input| input.consume_shortcut(&stokesforge_widgets::keys::KEY_ESCAPE))
         .then_some(Action::CancelPick)
 }
 
@@ -344,10 +344,10 @@ mod tests {
 
     use super::super::tab::Tab;
     use super::super::test_support::bench::{Bench, Pass};
-    use super::super::test_support::key;
     use super::super::window_band;
     use super::*;
     use stokesforge_app_state::analysis::Preset;
+    use stokesforge_ui_testkit::key;
 
     /// The detached workbook of the bench with a correction of its second column
     /// open and the pick mode on; returns the first column, an acceptable

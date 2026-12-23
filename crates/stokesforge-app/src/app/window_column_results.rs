@@ -17,7 +17,7 @@ use stokesforge_app_state::tr;
 
 use super::dialogs::{floating_read_only_with, DialogOutcome, PlainSize, SizeClass};
 use super::result_table::result_table;
-use crate::theme;
+use stokesforge_widgets::theme;
 
 /// The Copy All action of a window: every block with values, headers
 /// included, as text and HTML. `None` when no block has values.
@@ -121,11 +121,11 @@ fn block_contents(ui: &mut egui::Ui, id: egui::Id, block: &ResultBlock, actions:
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_support::{click, context, frame_of, painted, text_exact, texts};
     use super::*;
     use stokesforge_analysis::ops::Operation;
     use stokesforge_core::{CalculationDraft, Column, ColumnMeta, ColumnRole, Project, SeriesRef};
     use stokesforge_session::Session;
+    use stokesforge_ui_testkit::{click, context, frame_of, painted, text_exact, texts};
 
     /// One column Y with two calculations that produce values (an integral and a
     /// linear fit, kept by `ApplyAnalysis`).

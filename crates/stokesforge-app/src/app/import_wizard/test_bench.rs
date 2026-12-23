@@ -12,7 +12,7 @@ use stokesforge_session::Session;
 use super::import_window;
 use stokesforge_app_state::state::{Action, AppState};
 
-use crate::app::test_support::{click, image, key, text_exact, texts, Text};
+use stokesforge_ui_testkit::{click, image, key, text_exact, texts, Text};
 
 /// Serializes the tests that open the import: the configuration folder is
 /// *process* state, and `cargo test` runs the tests in parallel.

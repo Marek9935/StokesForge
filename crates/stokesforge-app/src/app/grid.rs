@@ -22,7 +22,6 @@ use egui_extras::{Column as TableColumn, TableBuilder};
 use stokesforge_core::{ColumnRole, ColumnType, NodeId};
 use stokesforge_plot::PlotType;
 
-use crate::icons;
 use stokesforge_app_state::column_move::{target_order, ColumnMove};
 use stokesforge_app_state::grid_autoscroll::{push_past, scroll_step};
 use stokesforge_app_state::selection::{GridCursor, Selection};
@@ -31,16 +30,17 @@ use stokesforge_app_state::state::{
     MoveDirection, RowDragPayload,
 };
 use stokesforge_app_state::tr;
+use stokesforge_widgets::icons;
 
 use super::graph_targets::{send_rows_to_graph_menu, send_to_graph_menu};
 use super::shortcuts::{shortcut_text_backspace, shortcut_text_delete};
-use crate::empty_state::empty_state;
-use crate::inplace_edit;
-use crate::keys::{
+use stokesforge_widgets::empty_state::empty_state;
+use stokesforge_widgets::inplace_edit;
+use stokesforge_widgets::keys::{
     SHORTCUT_COPY, SHORTCUT_COPY_FULL_COLUMNS, SHORTCUT_CUT, SHORTCUT_EDIT_CELL, SHORTCUT_PASTE,
     SHORTCUT_PASTE_ABSOLUTE, SHORTCUT_PASTE_TRANSPOSED, SHORTCUT_SELECT_ALL,
 };
-use crate::menu_sections::{menu_choice, MenuSections};
+use stokesforge_widgets::menu_sections::{menu_choice, MenuSections};
 
 /// Height of a grid row, in points.
 const ROW_HEIGHT: f32 = 20.0;
@@ -671,7 +671,7 @@ fn grid_erase_section(
 /// in the UI. Each toggles display/edit on double-click, like [`cell_widget`].
 ///
 /// The letter row has a distinct background
-/// ([`crate::theme::header_letter_row_fill`]) — it alone selects the column on
+/// ([`stokesforge_widgets::theme::header_letter_row_fill`]) — it alone selects the column on
 /// click; the four field rows that follow show only a grayed label repeated per
 /// column (their field name lives once in the row-number gutter, see
 /// [`row_number_header_widget`]): they show only the field **value**, empty if
@@ -793,9 +793,9 @@ fn column_letter_widget(
         // in the tooltip.
         let stale_text = state.column_stale_text(column);
         let letter_color = if stale_text.is_some() {
-            crate::theme::stale_color(ui.visuals().dark_mode)
+            stokesforge_widgets::theme::stale_color(ui.visuals().dark_mode)
         } else {
-            crate::theme::gutter_text_color()
+            stokesforge_widgets::theme::gutter_text_color()
         };
         ui.put(
             rect,
@@ -810,15 +810,15 @@ fn column_letter_widget(
         // A single marker in the margin: the out-of-date calculation warning keeps
         // priority, the trace of the corrections stays in the bubble.
         if corrected {
-            if stale_text.is_none() && rect.width() >= 3.0 * crate::icons::ICON_SIZE {
-                let size = egui::Vec2::splat(crate::icons::ICON_SIZE);
+            if stale_text.is_none() && rect.width() >= 3.0 * stokesforge_widgets::icons::ICON_SIZE {
+                let size = egui::Vec2::splat(stokesforge_widgets::icons::ICON_SIZE);
                 let at = egui::Rect::from_min_size(
                     egui::pos2(rect.left() + 2.0, rect.center().y - size.y / 2.0),
                     size,
                 );
-                crate::icons::icon_image(
-                    crate::icons::Icon::ModifiedData,
-                    crate::icons::IconRole::Neutral,
+                stokesforge_widgets::icons::icon_image(
+                    stokesforge_widgets::icons::Icon::ModifiedData,
+                    stokesforge_widgets::icons::IconRole::Neutral,
                 )
                 .paint_at(ui, at);
             }
@@ -827,15 +827,15 @@ fn column_letter_widget(
         if let Some(text) = stale_text {
             // The warning icon to the left of the letter (#200), if the column is wide
             // enough not to bite into it.
-            if rect.width() >= 3.0 * crate::icons::ICON_SIZE {
-                let size = egui::Vec2::splat(crate::icons::ICON_SIZE);
+            if rect.width() >= 3.0 * stokesforge_widgets::icons::ICON_SIZE {
+                let size = egui::Vec2::splat(stokesforge_widgets::icons::ICON_SIZE);
                 let at = egui::Rect::from_min_size(
                     egui::pos2(rect.left() + 2.0, rect.center().y - size.y / 2.0),
                     size,
                 );
-                crate::icons::icon_image(
-                    crate::icons::Icon::Stale,
-                    crate::icons::IconRole::Neutral,
+                stokesforge_widgets::icons::icon_image(
+                    stokesforge_widgets::icons::Icon::Stale,
+                    stokesforge_widgets::icons::IconRole::Neutral,
                 )
                 .paint_at(ui, at);
             }
@@ -1333,7 +1333,7 @@ fn metadata_cell_widget(
             rect,
             egui::Label::new(
                 egui::RichText::new(icon_label("📋", &summary))
-                    .color(crate::theme::gutter_text_color()),
+                    .color(stokesforge_widgets::theme::gutter_text_color()),
             )
             .selectable(false)
             .truncate(),
@@ -1372,7 +1372,8 @@ fn results_cell_widget(
         ui.put(
             rect,
             egui::Label::new(
-                egui::RichText::new(summary.as_str()).color(crate::theme::gutter_text_color()),
+                egui::RichText::new(summary.as_str())
+                    .color(stokesforge_widgets::theme::gutter_text_color()),
             )
             .selectable(false)
             .truncate(),
@@ -1407,13 +1408,13 @@ fn paint_refusal_tint(ui: &egui::Ui, cell: egui::Rect) {
     ui.painter().rect_filled(
         refusal_tint_rect(ui, cell),
         0.0,
-        crate::theme::field_refused_fill(),
+        stokesforge_widgets::theme::field_refused_fill(),
     );
 }
 
 /// The orange state of a formula the field just rewrote (a range written with a
 /// comma, #433, S-R17): the app state hands the sentence over once, the cell
-/// stays orange with a bubble for [`crate::field_state::REWRITTEN_SECONDS`].
+/// stays orange with a bubble for [`stokesforge_widgets::field_state::REWRITTEN_SECONDS`].
 fn rewritten_formula_state(
     ui: &egui::Ui,
     state: &mut AppState,
@@ -1427,26 +1428,26 @@ fn rewritten_formula_state(
     // The orange lives only while the column holds the rewritten formula: red,
     // undone, replaced or removed, a running flag and a pending sentence go.
     if !state.formula_rewrite_holds(column) {
-        crate::field_state::clear(ui.ctx(), id);
+        stokesforge_widgets::field_state::clear(ui.ctx(), id);
         state.forget_formula_rewrite(column);
         return;
     }
     if let Some(message) = state.take_formula_warning(column) {
-        crate::field_state::flag(
+        stokesforge_widgets::field_state::flag(
             ui.ctx(),
             id,
-            crate::field_state::FieldIssue::Clamped { message },
+            stokesforge_widgets::field_state::FieldIssue::Clamped { message },
             now,
-            crate::field_state::REWRITTEN_SECONDS,
+            stokesforge_widgets::field_state::REWRITTEN_SECONDS,
         );
     }
-    if let Some(issue) = crate::field_state::active(ui.ctx(), id, now) {
+    if let Some(issue) = stokesforge_widgets::field_state::active(ui.ctx(), id, now) {
         ui.painter().rect_filled(
             refusal_tint_rect(ui, rect),
             0.0,
-            crate::theme::field_clamped_fill(),
+            stokesforge_widgets::theme::field_clamped_fill(),
         );
-        crate::field_state::show_bubble(response, &issue, shown);
+        stokesforge_widgets::field_state::show_bubble(response, &issue, shown);
     }
 }
 
@@ -1466,8 +1467,8 @@ fn refusal_tint_rect(ui: &egui::Ui, cell: egui::Rect) -> egui::Rect {
 }
 
 /// Background of a gutter box of the grid, in three levels — see
-/// [`crate::theme::header_letter_row_fill`]/[`crate::theme::
-/// header_letter_row_touched_fill`]/[`crate::theme::
+/// [`stokesforge_widgets::theme::header_letter_row_fill`]/[`stokesforge_widgets::theme::
+/// header_letter_row_touched_fill`]/[`stokesforge_widgets::theme::
 /// header_letter_row_selected_fill`]: rest, concerned by the current selection
 /// without being so directly, or selected itself (the strongest level wins).
 /// Shared by [`column_header_widget`], [`row_number_
@@ -1475,16 +1476,16 @@ fn refusal_tint_rect(ui: &egui::Ui, cell: egui::Rect) -> egui::Rect {
 /// widget`].
 fn gutter_fill(selected: bool, touched: bool) -> egui::Color32 {
     if selected {
-        crate::theme::header_letter_row_selected_fill()
+        stokesforge_widgets::theme::header_letter_row_selected_fill()
     } else if touched {
-        crate::theme::header_letter_row_touched_fill()
+        stokesforge_widgets::theme::header_letter_row_touched_fill()
     } else {
-        crate::theme::header_letter_row_fill()
+        stokesforge_widgets::theme::header_letter_row_fill()
     }
 }
 
 /// [`gutter_fill`] of a column letter: the column the pick mode selected (#630)
-/// is painted like a selected one, in [`crate::theme::pick_mode_color`] instead
+/// is painted like a selected one, in [`stokesforge_widgets::theme::pick_mode_color`] instead
 /// of the accent. Only that column: a selection made before the pick keeps its
 /// own colours (#644, trial 644-1), so do the row and header-row gutters, which
 /// call [`gutter_fill`] directly.
@@ -1495,7 +1496,7 @@ fn column_gutter_fill(
     touched: bool,
 ) -> egui::Color32 {
     if state.pick_selects(column) {
-        crate::theme::pick_mode_color().gamma_multiply(0.42)
+        stokesforge_widgets::theme::pick_mode_color().gamma_multiply(0.42)
     } else {
         gutter_fill(selected, touched)
     }
@@ -1507,7 +1508,7 @@ fn column_gutter_fill(
 /// colour (#644, trial 644-1).
 fn selection_fill(ui: &egui::Ui, state: &AppState, column: NodeId) -> egui::Color32 {
     let base = if state.pick_selects(column) {
-        crate::theme::pick_mode_color()
+        stokesforge_widgets::theme::pick_mode_color()
     } else {
         ui.visuals().selection.bg_fill
     };
@@ -1591,9 +1592,9 @@ fn header_field_widget(
             }
             let shown = paint(ui, f32::INFINITY);
             if let Some(message) = refusal.as_deref().filter(|_| visible) {
-                crate::field_state::show_bubble(
+                stokesforge_widgets::field_state::show_bubble(
                     &shown.response,
-                    &crate::field_state::FieldIssue::refused(message),
+                    &stokesforge_widgets::field_state::FieldIssue::refused(message),
                     None,
                 );
             }
@@ -1677,9 +1678,9 @@ fn header_field_widget(
         if field == HeaderField::Formula {
             let shown = elided.then_some(text.as_str());
             if let Some(message) = issue {
-                crate::field_state::show_bubble(
+                stokesforge_widgets::field_state::show_bubble(
                     &response,
-                    &crate::field_state::FieldIssue::refused(message),
+                    &stokesforge_widgets::field_state::FieldIssue::refused(message),
                     shown,
                 );
             } else {
@@ -1759,14 +1760,16 @@ fn row_number_header_widget(
                 .rect_filled(rect, 0.0, gutter_fill(selected, false));
             header_row_separator(ui, rect);
             let id = ui.id().with("stokesforge_select_all");
-            let response = crate::cursors::clickable(
+            let response = stokesforge_widgets::cursors::clickable(
                 ui.interact(rect, id, egui::Sense::click())
                     .on_hover_text(tr!("action-select-all")),
             );
             ui.put(
                 rect,
-                egui::Label::new(egui::RichText::new("#").color(crate::theme::gutter_text_color()))
-                    .selectable(false),
+                egui::Label::new(
+                    egui::RichText::new("#").color(stokesforge_widgets::theme::gutter_text_color()),
+                )
+                .selectable(false),
             );
             if response.clicked() && selected {
                 // A second click deselects (#159).
@@ -1890,10 +1893,12 @@ fn static_row_label(ui: &mut egui::Ui, label: &str, hide: &str, on_hide: impl Fn
         header_row_separator(ui, rect);
         let response = ui.put(
             rect,
-            egui::Label::new(egui::RichText::new(label).color(crate::theme::gutter_text_color()))
-                .selectable(false)
-                .truncate()
-                .sense(egui::Sense::click()),
+            egui::Label::new(
+                egui::RichText::new(label).color(stokesforge_widgets::theme::gutter_text_color()),
+            )
+            .selectable(false)
+            .truncate()
+            .sense(egui::Sense::click()),
         );
         // Mirror of the Workbook menu: nothing is reachable by right-click alone.
         response.context_menu(|ui| {
@@ -1934,9 +1939,11 @@ fn header_row_label_widget(
         let response = ui.interact(rect, id, egui::Sense::click_and_drag());
         ui.put(
             rect,
-            egui::Label::new(egui::RichText::new(label).color(crate::theme::gutter_text_color()))
-                .selectable(false)
-                .truncate(),
+            egui::Label::new(
+                egui::RichText::new(label).color(stokesforge_widgets::theme::gutter_text_color()),
+            )
+            .selectable(false)
+            .truncate(),
         );
         let shift = ui.input(|i| i.modifiers.shift);
         if response.drag_started() || (response.clicked() && !shift) {
@@ -3146,7 +3153,7 @@ fn grid_column_drag_source(
         if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
             egui::DragAndDrop::clear_payload(&ctx);
         } else {
-            crate::cursors::grabbing(&ctx);
+            stokesforge_widgets::cursors::grabbing(&ctx);
             column_drag_marker(&ctx, sheet, payload.columns.len());
         }
         return;
@@ -3178,7 +3185,7 @@ fn grid_column_drag_source(
             egui::Sense::drag(),
         );
         if response.hovered() {
-            crate::cursors::grab(&ctx);
+            stokesforge_widgets::cursors::grab(&ctx);
         }
         if response.drag_started() {
             response.dnd_set_drag_payload(payload.clone());
@@ -3208,7 +3215,7 @@ fn grid_row_drag_source(
         if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
             egui::DragAndDrop::clear_payload(&ctx);
         } else {
-            crate::cursors::grabbing(&ctx);
+            stokesforge_widgets::cursors::grabbing(&ctx);
             row_drag_marker(&ctx, sheet, payload.rows.len());
         }
         return;
@@ -3229,7 +3236,7 @@ fn grid_row_drag_source(
             egui::Sense::drag(),
         );
         if response.hovered() {
-            crate::cursors::grab(&ctx);
+            stokesforge_widgets::cursors::grab(&ctx);
         }
         if response.drag_started() {
             response.dnd_set_drag_payload(payload.clone());
@@ -3382,7 +3389,9 @@ fn grid_keyboard(
         // like a second click on the corner box.
         if ui.input_mut(|input| input.consume_shortcut(&SHORTCUT_SELECT_ALL)) {
             actions.push(Action::SelectAll { sheet });
-        } else if ui.input_mut(|input| input.consume_shortcut(&crate::keys::KEY_ESCAPE)) {
+        } else if ui
+            .input_mut(|input| input.consume_shortcut(&stokesforge_widgets::keys::KEY_ESCAPE))
+        {
             state.deselect_all(sheet);
         }
         if start_grid_typing(ui, state, sheet) {
@@ -3613,8 +3622,8 @@ fn grid_clipboard_shortcuts(
     });
     let (delete, backspace) = ui.input_mut(|input| {
         (
-            input.consume_shortcut(&crate::keys::KEY_DELETE),
-            input.consume_shortcut(&crate::keys::KEY_BACKSPACE),
+            input.consume_shortcut(&stokesforge_widgets::keys::KEY_DELETE),
+            input.consume_shortcut(&stokesforge_widgets::keys::KEY_BACKSPACE),
         )
     });
     // The whole behavior matrix (a single copied box becomes plain text, a
@@ -3688,11 +3697,16 @@ fn row_number_widget(
     ui.painter()
         .rect_filled(rect, 0.0, gutter_fill(selected, touched));
     let id = ui.id().with(("stokesforge_row_number", row));
-    let response = crate::cursors::clickable(ui.interact(rect, id, egui::Sense::click_and_drag()));
+    let response = stokesforge_widgets::cursors::clickable(ui.interact(
+        rect,
+        id,
+        egui::Sense::click_and_drag(),
+    ));
     ui.put(
         rect,
         egui::Label::new(
-            egui::RichText::new(format!("{}", row + 1)).color(crate::theme::gutter_text_color()),
+            egui::RichText::new(format!("{}", row + 1))
+                .color(stokesforge_widgets::theme::gutter_text_color()),
         )
         .selectable(false),
     );
@@ -3747,7 +3761,7 @@ fn entry_row_number_widget(ui: &mut egui::Ui) {
         rect,
         egui::Label::new(
             egui::RichText::new(tr!("grid-entry-row-marker"))
-                .color(crate::theme::gutter_dim_text_color()),
+                .color(stokesforge_widgets::theme::gutter_dim_text_color()),
         )
         .selectable(false),
     );
@@ -3845,9 +3859,9 @@ fn edit_cell_widget(
         None,
     );
     if let Some(message) = refusal.as_deref().filter(|_| visible) {
-        crate::field_state::show_bubble(
+        stokesforge_widgets::field_state::show_bubble(
             &shown.response,
-            &crate::field_state::FieldIssue::refused(message),
+            &stokesforge_widgets::field_state::FieldIssue::refused(message),
             None,
         );
     }
@@ -4056,13 +4070,13 @@ mod tests {
     //! The bench paints the whole workbook ([`book_contents`]) rather than the grid
     //! alone: it is the content shared by the floating workbook and the detached
     //! workbook, hence the path the user takes in both windows.
-    use super::super::test_support::frame_in_after;
+    use stokesforge_ui_testkit::frame_in_after;
 
     use super::super::workbook::book_contents;
     use super::*;
-    use crate::theme;
     use stokesforge_core::{Column, Project};
     use stokesforge_session::Session;
+    use stokesforge_widgets::theme;
 
     /// The grip bands border the **block** of selected columns — one on each side
     /// —, and only it: a block that is not contiguous has two pairs, the
@@ -7345,7 +7359,7 @@ mod tests {
         for widths in [[-10.0, 0.0], [20.0, 0.0], [0.0, 25.0], [30.0, -15.0]] {
             let (bench, icon, field) = formula_edit_with_widths(widths);
             let next = letter_fill(&bench, 1);
-            let left = icon.x - crate::icons::ICON_SIZE / 2.0;
+            let left = icon.x - stokesforge_widgets::icons::ICON_SIZE / 2.0;
             assert!(
                 (left - (next.left() + super::super::column_formula_help::GAP)).abs() < 1.0,
                 "{widths:?}: icon left {left}, next cell {next:?}"
@@ -7383,7 +7397,7 @@ mod tests {
             .into_iter()
             .find(|c| c.x > cell.right() && (c.y - field.center().y).abs() < 6.0)
             .expect("the icon past the last column");
-        let left = icon.x - crate::icons::ICON_SIZE / 2.0;
+        let left = icon.x - stokesforge_widgets::icons::ICON_SIZE / 2.0;
         let spacing = bench.context.global_style().spacing.item_spacing.x;
         assert!(
             (left - (cell.right() + spacing + super::super::column_formula_help::GAP)).abs() < 1.0,
@@ -7591,12 +7605,15 @@ mod tests {
     /// that no second bubble opens is not covered by a test.
     #[test]
     fn the_bubble_of_an_elided_formula_carries_the_text_then_the_reason() {
-        let issue = crate::field_state::FieldIssue::refused("Reason");
+        let issue = stokesforge_widgets::field_state::FieldIssue::refused("Reason");
         assert_eq!(
-            crate::field_state::bubble_text(&issue, Some("max(A, 1, 5)")),
+            stokesforge_widgets::field_state::bubble_text(&issue, Some("max(A, 1, 5)")),
             "max(A, 1, 5)\nReason"
         );
-        assert_eq!(crate::field_state::bubble_text(&issue, None), "Reason");
+        assert_eq!(
+            stokesforge_widgets::field_state::bubble_text(&issue, None),
+            "Reason"
+        );
     }
 
     /// #429: a number an f64 cannot hold, typed in a data cell (or in the entry

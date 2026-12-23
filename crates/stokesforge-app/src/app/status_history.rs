@@ -8,9 +8,9 @@ use eframe::egui;
 
 use super::dialogs::{modal_read_only, DialogOutcome, PlainSize, SizeClass};
 use super::menus::status_line_text;
-use crate::empty_state::empty_state;
 use stokesforge_app_state::state::{Action, AppState, StatusMessage};
 use stokesforge_app_state::tr;
+use stokesforge_widgets::empty_state::empty_state;
 
 /// "HH:MM:SS" (UTC) of a point in time.
 fn clock(at: std::time::SystemTime) -> String {
@@ -70,7 +70,7 @@ pub(super) fn status_history_window(
                 empty_state(ui, tr!("status-history-empty"));
                 return;
             }
-            crate::theme::page_scroll_area().show(ui, |ui| {
+            stokesforge_widgets::theme::page_scroll_area().show(ui, |ui| {
                 for message in state.status_history().collect::<Vec<_>>().into_iter().rev() {
                     history_row(ui, message);
                 }

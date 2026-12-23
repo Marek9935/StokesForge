@@ -230,7 +230,7 @@ pub(super) fn finish_file_drop(ctx: &egui::Context) -> Option<Action> {
         .rect_stroke(
             ctx.content_rect(),
             0.0,
-            crate::theme::drop_target_stroke(),
+            stokesforge_widgets::theme::drop_target_stroke(),
             egui::StrokeKind::Inside,
         );
     }
@@ -426,7 +426,7 @@ mod tests {
                     .collect()
             };
             found = (
-                rects(crate::theme::drop_target_stroke().color),
+                rects(stokesforge_widgets::theme::drop_target_stroke().color),
                 rects(selection),
             );
         }
@@ -718,7 +718,9 @@ mod tests {
                 .shapes
                 .iter()
                 .filter_map(|p| match &p.shape {
-                    egui::Shape::Rect(r) if r.stroke == crate::theme::drop_target_stroke() => {
+                    egui::Shape::Rect(r)
+                        if r.stroke == stokesforge_widgets::theme::drop_target_stroke() =>
+                    {
                         Some(r.rect)
                     }
                     _ => None,

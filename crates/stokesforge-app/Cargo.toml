@@ -14,6 +14,8 @@ default = []
 
 [dependencies]
 stokesforge-app-state = { path = "../stokesforge-app-state" }
+# The widget kit (#669): theme, fields, lists, icons, shortcuts.
+stokesforge-widgets = { path = "../stokesforge-widgets" }
 stokesforge-analysis = { path = "../stokesforge-analysis" }
 stokesforge-core = { path = "../stokesforge-core" }
 stokesforge-commands = { path = "../stokesforge-commands" }
@@ -33,12 +35,12 @@ stokesforge-render-svg = { path = "../stokesforge-render-svg" }
 # `arboard` can do.
 stokesforge-clipboard = { path = "../stokesforge-clipboard" }
 eframe = "0.36.2"
+# The tables of the grid (`app/grid.rs`); `svg` is the icon loader of the
+# widget kit, already in the tree (resvg), no new dependency.
+egui_extras = { version = "0.36.2", features = ["svg"] }
 # Same version as eframe. The winit/smithay-clipboard patches share the
 # Wayland receiver (#72); main.rs allows STOKESFORGE_X11=1 as a fallback.
 winit = { version = "0.30", default-features = false, features = ["x11", "wayland"] }
-# `svg`: loader of the embedded icons (`icons.rs`); resvg is already in the
-# tree (stokesforge-render-svg), no new dependency.
-egui_extras = { version = "0.36.2", features = ["svg"] }
 # Reading the system clipboard for "Paste" taken from a context menu: egui
 # only exposes writing (`Context::copy_text`), and Ctrl+V only works because
 # `egui-winit` reads the clipboard itself before pushing the `Event::Paste`.
@@ -69,6 +71,8 @@ stokesforge-app-state = { path = "../stokesforge-app-state", features = ["test-s
 # The in-memory extension process of the panel tests (#617). Never in a normal build.
 stokesforge-extensions = { path = "../stokesforge-extensions", features = ["test-support"] }
 tempfile = "3"
+# Test helpers shared with the widget kit (#669).
+stokesforge-ui-testkit = { path = "../stokesforge-ui-testkit" }
 # The documents of the tests of the list of graphs of an Office document (#578).
 stokesforge-persistence = { path = "../stokesforge-persistence" }
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }

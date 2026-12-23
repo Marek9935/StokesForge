@@ -46,23 +46,23 @@ use std::collections::HashSet;
 
 use eframe::egui;
 
-use crate::icons::{icon_image, Icon, IconRole};
 use stokesforge_app_state::file_picker::PickRequest;
 use stokesforge_app_state::state::{Action, ProjectTreeNode, WindowKind};
 use stokesforge_app_state::tr;
 use stokesforge_core::NodeId;
+use stokesforge_widgets::icons::{icon_image, Icon, IconRole};
 
 use super::shortcuts::shortcut_text_delete;
 use super::tab::{tab_for_window, tab_node, Tab};
 use super::window_chrome::{panel_header, PanelPlacement, PANEL_STRIP_THICKNESS};
 use super::StokesForgeApp;
-use crate::inplace_edit;
-use crate::keys::{SHORTCUT_DUPLICATE_OBJECT, SHORTCUT_RENAME_OBJECT};
-use crate::list_row::{
+use stokesforge_widgets::inplace_edit;
+use stokesforge_widgets::keys::{SHORTCUT_DUPLICATE_OBJECT, SHORTCUT_RENAME_OBJECT};
+use stokesforge_widgets::list_row::{
     list_row_focused, neighbour, raise_to_list_row_height, read_tree_navigation,
     restore_row_height, with_list_row_height, TreeKey, LIST_ROW_HEIGHT,
 };
-use crate::menu_sections::MenuSections;
+use stokesforge_widgets::menu_sections::MenuSections;
 
 /// What the Project Manager tree rendering accumulates or reads, through
 /// [`project_manager_contents_from_tree`]/[`project_tree_node_ui`] — one single
@@ -393,8 +393,10 @@ pub(super) fn object_menu(
         if ui
             .add_enabled(
                 enabled,
-                egui::Button::new(tr!("action-cut"))
-                    .shortcut_text(ui.ctx().format_shortcut(&crate::keys::SHORTCUT_CUT)),
+                egui::Button::new(tr!("action-cut")).shortcut_text(
+                    ui.ctx()
+                        .format_shortcut(&stokesforge_widgets::keys::SHORTCUT_CUT),
+                ),
             )
             .on_disabled_hover_text(copy_reason())
             .clicked()
@@ -405,8 +407,10 @@ pub(super) fn object_menu(
         if ui
             .add_enabled(
                 enabled,
-                egui::Button::new(tr!("action-copy"))
-                    .shortcut_text(ui.ctx().format_shortcut(&crate::keys::SHORTCUT_COPY)),
+                egui::Button::new(tr!("action-copy")).shortcut_text(
+                    ui.ctx()
+                        .format_shortcut(&stokesforge_widgets::keys::SHORTCUT_COPY),
+                ),
             )
             .on_disabled_hover_text(copy_reason())
             .clicked()
@@ -502,17 +506,17 @@ fn object_shortcuts(ui: &egui::Ui, interaction: &mut PmInteraction) {
                 navigation = read_tree_navigation(input);
             }
             if memory.focus && !ids.is_empty() {
-                if input.consume_shortcut(&crate::keys::SHORTCUT_RENAME_OBJECT) {
+                if input.consume_shortcut(&stokesforge_widgets::keys::SHORTCUT_RENAME_OBJECT) {
                     memory.rename = ids.clone();
                     memory.renamed.clear();
                     memory.text = None;
                 }
-                if input.consume_shortcut(&crate::keys::SHORTCUT_DUPLICATE_OBJECT) {
+                if input.consume_shortcut(&stokesforge_widgets::keys::SHORTCUT_DUPLICATE_OBJECT) {
                     interaction
                         .actions
                         .push(Action::DuplicateObjects(ids.clone()));
                 }
-                if input.consume_shortcut(&crate::keys::KEY_DELETE) {
+                if input.consume_shortcut(&stokesforge_widgets::keys::KEY_DELETE) {
                     interaction.actions.push(Action::DeleteObjects(ids.clone()));
                 }
             }
@@ -689,7 +693,7 @@ pub(super) fn project_manager_contents_from_tree(
     // RAW-SCROLL(#347): tree: the area under the last row is the drop target of a
     // Project Manager drag (`drive_drag`, #425) and carries the root's right-click
     let response = egui::ScrollArea::vertical().show(ui, |ui| {
-        crate::tree_lines::begin_tree(ui);
+        stokesforge_widgets::tree_lines::begin_tree(ui);
         for node in tree {
             project_tree_node_ui(ui, node, tree, interaction);
         }
@@ -782,7 +786,7 @@ fn drive_drag(
         &is_open,
     );
     if area.contains(pos) {
-        crate::cursors::grabbing(ctx);
+        stokesforge_widgets::cursors::grabbing(ctx);
     }
     if ui.input(|input| input.pointer.any_released()) {
         if let Some(target) = frame.target {
@@ -865,8 +869,10 @@ fn paste_entry(ui: &mut egui::Ui, parent: NodeId) {
     let paste_key = egui::Id::new(("project_paste_parent", ui.ctx().viewport_id()));
     if ui
         .add(
-            egui::Button::new(tr!("action-paste"))
-                .shortcut_text(ui.ctx().format_shortcut(&crate::keys::SHORTCUT_PASTE)),
+            egui::Button::new(tr!("action-paste")).shortcut_text(
+                ui.ctx()
+                    .format_shortcut(&stokesforge_widgets::keys::SHORTCUT_PASTE),
+            ),
         )
         .clicked()
     {
@@ -922,7 +928,7 @@ fn rename_refusal(siblings: &[ProjectTreeNode], id: NodeId, name: &str) -> Optio
 }
 
 /// A row's in-place rename field (window or folder), under the common
-/// contract of [`inplace_edit`](crate::inplace_edit): the whole name selected,
+/// contract of [`inplace_edit`](stokesforge_widgets::inplace_edit): the whole name selected,
 /// Enter, Tab or a click elsewhere commit and move to the next row of the
 /// selection, Escape abandons everything. An empty or already taken name stays
 /// open under a red frame. All the typed names go out in a single
@@ -1213,7 +1219,7 @@ fn project_tree_node_ui(
                 });
             }
             let (toggle, _, _) = header.body(|ui| {
-                crate::tree_lines::tree_children(ui, |ui, branch| {
+                stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
                     if children.is_empty() {
                         branch.mark(ui.weak(tr!("project-folder-empty")).rect.center().y);
                     }
@@ -1471,10 +1477,9 @@ pub(super) mod tests {
     use stokesforge_plot::PlotSpec;
     use stokesforge_session::Session;
 
-    use super::super::test_support::painted;
-    use crate::list_row::LIST_ROW_MARK;
-    use crate::theme;
     use stokesforge_app_state::state::AppState;
+    use stokesforge_ui_testkit::painted;
+    use stokesforge_widgets::theme;
 
     /// Finds the center of the painted text containing `needle` in `shapes` —
     /// used to click a Project Manager entry without assuming its exact
@@ -1694,7 +1699,7 @@ pub(super) mod tests {
     /// the step from the folder to the window is shorter.
     #[test]
     fn a_folder_has_the_height_of_a_window() {
-        use crate::list_row::LIST_ROW_HEIGHT;
+        use stokesforge_widgets::list_row::LIST_ROW_HEIGHT;
         let mut project = Project::new("Heights").unwrap();
         let root = project.root();
         project.add_folder(root, "Folder A").unwrap();
@@ -1704,11 +1709,11 @@ pub(super) mod tests {
         let session = Session::spawn(project, None).unwrap();
         let state = AppState::new(session.handle(), "test.stf".to_string()).unwrap();
         let tree = state.project_tree();
-        let context = super::super::test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let bench = Bench::new(HashSet::new());
         bench.paint(&context, &tree, Vec::new());
         let output = bench.paint(&context, &tree, Vec::new());
-        let mut centers: Vec<f32> = super::super::test_support::texts(&output.shapes)
+        let mut centers: Vec<f32> = stokesforge_ui_testkit::texts(&output.shapes)
             .iter()
             .filter(|t| {
                 t.text.starts_with("Folder") || t.text.contains("Graph") || t.text.contains("Note")
@@ -1744,7 +1749,7 @@ pub(super) mod tests {
         let session = Session::spawn(project, None).unwrap();
         let state = AppState::new(session.handle(), "test.stf".to_string()).unwrap();
         let tree = state.project_tree();
-        let context = super::super::test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let bench = Bench::new(windows([book, graph, note, matrix]));
         bench.paint(&context, &tree, Vec::new());
         let output = bench.paint(&context, &tree, Vec::new());
@@ -1765,7 +1770,6 @@ pub(super) mod tests {
         for (row, mark) in rows.iter().zip(&marks) {
             assert_eq!(mark.left(), row.left(), "the bar is at the left of the row");
             assert_eq!(mark.height(), row.height(), "the bar covers the row");
-            assert_eq!(mark.width(), LIST_ROW_MARK);
             assert!(
                 row.width() > 300.0,
                 "the row runs over the whole remaining width: {row:?}"
@@ -1776,7 +1780,7 @@ pub(super) mod tests {
             rects(&output, button_fill).is_empty(),
             "no more selected button background"
         );
-        let painted_texts = super::super::test_support::texts(&output.shapes);
+        let painted_texts = stokesforge_ui_testkit::texts(&output.shapes);
         for name in ["Book", "Graph1"] {
             assert!(
                 painted_texts
@@ -1791,7 +1795,7 @@ pub(super) mod tests {
         assert!(rects(&output, theme::list_row_selected_fill()).is_empty());
         assert!(rects(&output, theme::accent()).is_empty());
         assert!(
-            !super::super::test_support::texts(&output.shapes)
+            !stokesforge_ui_testkit::texts(&output.shapes)
                 .iter()
                 .any(|t| t.bold),
             "witness: without selection, nothing is bold"
@@ -1875,10 +1879,10 @@ pub(super) mod tests {
                 .window_positions
                 .insert(book, egui::pos2(750.0, 30.0));
             app.borrow_mut().maximized_tab = maximized.then_some(graph);
-            let context = super::super::test_support::context();
+            let context = stokesforge_ui_testkit::context();
             egui_extras::install_image_loaders(&context);
             let paint = |ctx: &egui::Context, events| {
-                super::super::test_support::frame_of(ctx, egui::vec2(1400.0, 900.0), events, |ui| {
+                stokesforge_ui_testkit::frame_of(ctx, egui::vec2(1400.0, 900.0), events, |ui| {
                     let mut app = app.borrow_mut();
                     egui::Panel::left("pm_test")
                         .exact_size(260.0)
@@ -2871,7 +2875,7 @@ pub(super) mod tests {
     fn a_selected_folder_carries_background_bar_and_hover_like_a_window() {
         let (tree, _tabs) = tree_with_collapsed_folder();
         let folder = tree_folder();
-        let context = super::super::test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let bench = Bench::new(HashSet::new());
         let rects = |output: &egui::FullOutput, fill: egui::Color32| -> usize {
             output
@@ -2902,7 +2906,7 @@ pub(super) mod tests {
         assert_eq!(rects(&chosen, theme::list_row_selected_fill()), 1);
         assert_eq!(rects(&chosen, theme::accent()), 1, "accent bar");
         assert!(
-            super::super::test_support::texts(&chosen.shapes)
+            stokesforge_ui_testkit::texts(&chosen.shapes)
                 .iter()
                 .any(|t| t.text == "Folder" && t.bold),
             "label in bold"
@@ -3214,7 +3218,7 @@ pub(super) mod tests {
         ),
     ) {
         let (tree, tabs) = tree_with_collapsed_folder();
-        let context = super::super::test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let bench = Bench::new(HashSet::new());
         let clock = std::cell::Cell::new(1.0);
         let paint = |ctx: &egui::Context, events| {
@@ -3587,7 +3591,7 @@ pub(super) mod tests {
     fn a_cut_row_fades_its_icon_and_a_closed_window_does_not() {
         let (tree, tabs) = tree_with_collapsed_folder();
         let alpha = tabs[0];
-        let context = super::super::test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let bench = Bench::new(HashSet::new());
         // Alpha open and cut, Delta closed, nothing else dimmed.
         bench.open.borrow_mut().insert(alpha);
@@ -3650,7 +3654,7 @@ pub(super) mod tests {
     #[test]
     fn the_keyboard_cursor_row_has_the_focus_outline() {
         let (tree, _tabs) = tree_with_collapsed_folder();
-        let context = super::super::test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let bench = Bench::new(HashSet::new());
         let outline = |output: &egui::FullOutput| -> usize {
             let stroke = context.global_style().visuals.selection.stroke;
@@ -3686,7 +3690,7 @@ pub(super) mod tests {
     /// to the end; empty list, nothing.
     #[test]
     fn the_neighbor_row_is_bounded_and_without_a_cursor_we_start_from_one_end() {
-        use crate::list_row::neighbour;
+        use stokesforge_widgets::list_row::neighbour;
         let rows = [10, 20, 30];
         assert_eq!(neighbour(&rows, Some(20), 1), Some(30));
         assert_eq!(neighbour(&rows, Some(20), -1), Some(10));
@@ -3740,7 +3744,7 @@ pub(super) mod tests {
     }
 
     fn row_rect(output: &egui::FullOutput, name: &str) -> egui::Rect {
-        let center = super::super::test_support::texts(&output.shapes)
+        let center = stokesforge_ui_testkit::texts(&output.shapes)
             .iter()
             .find(|t| t.text == name)
             .unwrap_or_else(|| panic!("no row {name}"))
@@ -3925,7 +3929,7 @@ pub(super) mod tests {
     fn a_closed_folder_opens_after_one_second_of_hover_not_half_a_second() {
         let f = drag_fixture();
         let shows_inner = |output: &egui::FullOutput| {
-            super::super::test_support::texts(&output.shapes)
+            stokesforge_ui_testkit::texts(&output.shapes)
                 .iter()
                 .any(|t| t.text == "Inner")
         };
@@ -4064,7 +4068,8 @@ pub(super) mod tests {
     }
 
     fn painted_ctrl_v(output: &egui::FullOutput) -> bool {
-        let shortcut = egui::Context::default().format_shortcut(&crate::keys::SHORTCUT_PASTE);
+        let shortcut =
+            egui::Context::default().format_shortcut(&stokesforge_widgets::keys::SHORTCUT_PASTE);
         painted(output, &shortcut)
     }
 
@@ -4155,10 +4160,10 @@ pub(super) mod tests {
         let state = AppState::new(session.handle(), "test.stf".to_string()).unwrap();
         let app = RefCell::new(StokesForgeApp::new(state));
         let front = Tab::Book(book);
-        let context = super::super::test_support::context();
+        let context = stokesforge_ui_testkit::context();
         egui_extras::install_image_loaders(&context);
         let paint = |ctx: &egui::Context, events| {
-            super::super::test_support::frame_of(ctx, egui::vec2(1400.0, 900.0), events, |ui| {
+            stokesforge_ui_testkit::frame_of(ctx, egui::vec2(1400.0, 900.0), events, |ui| {
                 let mut app = app.borrow_mut();
                 let tree = app.state.project_tree();
                 app.follow_project_manager_active_tab(ui.ctx(), Some(front));

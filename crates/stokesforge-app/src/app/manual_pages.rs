@@ -254,7 +254,9 @@ fn manual_src() -> PathBuf {
 }
 
 fn app_icons() -> PathBuf {
-    crate::icons::source_folder()
+    // The icons live in the widget kit (#669), so the path is rebuilt here
+    // (the test that keeps the manual's copies identical, #367).
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../stokesforge-widgets/assets/icons")
 }
 
 fn markdown_files(dir: &Path, out: &mut Vec<PathBuf>) {

@@ -11,7 +11,7 @@
 //! The `ComboBox` keeps its own drawing (egui); this module takes over its
 //! arrow and fills so that `number_field` no longer diverges from it.
 
-use eframe::egui;
+use egui;
 
 /// Room reserved to the right of the text for the arrow, in points.
 pub const ARROW_ROOM: f32 = 18.0;

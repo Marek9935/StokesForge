@@ -26,9 +26,9 @@ use super::dialogs::{
 
 /// Colour of a role (its button, its text in the grid and in the role popup).
 fn role_color(role: LineRoleCmd, dark: bool) -> Option<egui::Color32> {
-    use crate::theme::{import_color, ImportColor};
+    use stokesforge_widgets::theme::{import_color, ImportColor};
     Some(match role {
-        LineRoleCmd::DataStart => crate::theme::accent(),
+        LineRoleCmd::DataStart => stokesforge_widgets::theme::accent(),
         LineRoleCmd::LongName => import_color(dark, ImportColor::LongName),
         LineRoleCmd::Units => import_color(dark, ImportColor::Units),
         LineRoleCmd::Comments => import_color(dark, ImportColor::Comments),
@@ -126,7 +126,7 @@ fn import_result_table(ui: &mut egui::Ui, state: &AppState) {
                         tr!("column-role"),
                         tr!("import-columns-values"),
                     ] {
-                        ui.label(crate::theme::table_header(title));
+                        ui.label(stokesforge_widgets::theme::table_header(title));
                     }
                     ui.end_row();
                     for (index, column) in table.columns.iter().enumerate() {
@@ -168,7 +168,7 @@ fn prop_target_label(target: PropTarget) -> String {
 }
 
 fn prop_color(dark: bool, field: PropField) -> egui::Color32 {
-    use crate::theme::{import_color, ImportColor};
+    use stokesforge_widgets::theme::{import_color, ImportColor};
     import_color(
         dark,
         match field {
@@ -198,7 +198,7 @@ fn refused_card(ui: &mut egui::Ui, refusal: SniffRefusal) {
     };
     let red = ui.visuals().error_fg_color;
     ui.vertical_centered(|ui| {
-        ui.add_space(crate::theme::SPACE_SECTION * 12.0);
+        ui.add_space(stokesforge_widgets::theme::SPACE_SECTION * 12.0);
         egui::Frame::new()
             .fill(red.gamma_multiply(0.08))
             .stroke(egui::Stroke::new(1.0, red))
@@ -206,7 +206,7 @@ fn refused_card(ui: &mut egui::Ui, refusal: SniffRefusal) {
             .inner_margin(egui::Margin::same(16))
             .show(ui, |ui| {
                 ui.set_max_width(420.0);
-                ui.colored_label(red, crate::theme::bold(title));
+                ui.colored_label(red, stokesforge_widgets::theme::bold(title));
                 ui.label(text);
             });
     });
@@ -369,7 +369,7 @@ mod tests {
         ctx: &egui::Context,
         state: &mut stokesforge_app_state::state::AppState,
         actions: &mut Vec<Action>,
-    ) -> Vec<crate::app::test_support::Text> {
+    ) -> Vec<stokesforge_ui_testkit::Text> {
         for _ in 0..3 {
             paint(ctx, state, actions, Vec::new());
         }
@@ -389,7 +389,7 @@ mod tests {
         let mut bench = bench(SURE);
         let root = bench.state.tree().root();
         bench.state.dispatch(Action::AddFolder { parent: root });
-        let ctx = crate::app::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let mut actions = Vec::new();
         without_guide(&ctx, &mut bench.state, &mut actions);
         let button = |folder: &str| {
@@ -425,7 +425,7 @@ mod tests {
             stokesforge_app_state::i18n::Language::English,
         );
         let mut bench = bench(SURE);
-        let ctx = crate::app::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let mut actions = Vec::new();
         let painted = settle(&ctx, &mut bench.state, &mut actions);
         for wanted in [
@@ -460,7 +460,7 @@ mod tests {
             stokesforge_app_state::i18n::Language::English,
         );
         let mut complete = bench(SURE);
-        let ctx = crate::app::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let mut actions = Vec::new();
         without_guide(&ctx, &mut complete.state, &mut actions);
         let (each, skipped) = complete.state.import_each_recipe();
@@ -479,7 +479,7 @@ mod tests {
         drop(complete);
 
         let mut empty = bench("");
-        let ctx = crate::app::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let mut actions = Vec::new();
         paint(&ctx, &mut empty.state, &mut actions, vec![enter()]);
         assert!(actions.is_empty(), "without a file, nothing to import");
@@ -487,7 +487,7 @@ mod tests {
         drop(empty);
 
         let mut cancelled = bench(SURE);
-        let ctx = crate::app::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let mut actions = Vec::new();
         for _ in 0..3 {
             paint(&ctx, &mut cancelled.state, &mut actions, Vec::new());
@@ -512,7 +512,7 @@ mod tests {
             stokesforge_app_state::i18n::Language::English,
         );
         let mut bench = bench(SURE);
-        let ctx = crate::app::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let mut actions = Vec::new();
         let step = |n: &str| tr!("import-guide-step", n = n, total = "3");
         let painted = settle(&ctx, &mut bench.state, &mut actions);
@@ -576,7 +576,7 @@ mod tests {
         use stokesforge_app_state::i18n::{self, Language};
         let _language = i18n::test_language(Language::English);
         let mut bench = bench(SURE);
-        let ctx = crate::app::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let mut actions = Vec::new();
         let step = tr!("import-guide-step", n = "1", total = "3");
         let painted = settle(&ctx, &mut bench.state, &mut actions);
@@ -605,7 +605,7 @@ mod tests {
             stokesforge_app_state::i18n::Language::English,
         );
         let mut bench = bench(SURE);
-        let ctx = crate::app::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let mut actions = Vec::new();
         let painted = without_guide(&ctx, &mut bench.state, &mut actions);
         let label = tr!("import-advanced-skip-chars");
@@ -659,14 +659,14 @@ mod tests {
             stokesforge_app_state::i18n::Language::English,
         );
         let mut bench = bench(SURE);
-        let ctx = crate::app::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let mut actions = Vec::new();
         without_guide(&ctx, &mut bench.state, &mut actions);
         let title = tr!("import-advanced-title");
         click_text(&ctx, &mut bench.state, &mut actions, &title);
         let file = tr!("import-advanced-sheet-name-file");
         let from_title = tr!("import-advanced-sheet-name-title");
-        let y = |p: &[crate::app::test_support::Text], label: &str| {
+        let y = |p: &[stokesforge_ui_testkit::Text], label: &str| {
             p.iter()
                 .find(|t| t.text == label)
                 .map(|t| t.center.y)
@@ -723,7 +723,7 @@ mod tests {
         let _language = stokesforge_app_state::i18n::test_language(
             stokesforge_app_state::i18n::Language::English,
         );
-        let ctx = crate::app::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let mut actions = Vec::new();
         let mut doubts = bench(DOUBTS);
         without_guide(&ctx, &mut doubts.state, &mut actions);
@@ -749,7 +749,7 @@ mod tests {
             stokesforge_app_state::i18n::Language::English,
         );
         let mut bench = bench(SURE);
-        let ctx = crate::app::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let mut actions = Vec::new();
         without_guide(&ctx, &mut bench.state, &mut actions);
         bench.state.template_save_open();
@@ -813,7 +813,7 @@ mod tests {
             stokesforge_app_state::i18n::Language::English,
         );
         let mut bench = bench(SURE);
-        let ctx = crate::app::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let mut actions = Vec::new();
         let painted = without_guide(&ctx, &mut bench.state, &mut actions);
         let pills = bench.state.import_auto_info().unwrap().pills.len();
@@ -856,7 +856,7 @@ mod tests {
             stokesforge_app_state::i18n::Language::English,
         );
         let mut bench = bench(DOUBTS);
-        let ctx = crate::app::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let mut actions = Vec::new();
         let painted = without_guide(&ctx, &mut bench.state, &mut actions);
         let points = bench.state.to_check();
@@ -903,11 +903,11 @@ mod tests {
         assert_eq!(i18n::language(), Language::PseudoEnglish);
         println!("left panel checked in {}", i18n::language().tag());
         let mut bench = bench(DOUBTS);
-        let ctx = crate::app::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let mut actions = Vec::new();
         // The default window of the application, 1100 x 700.
         let mut frame = |events: Vec<egui::Event>| {
-            crate::app::test_support::frame_of(&ctx, egui::vec2(1100.0, 700.0), events, |ui| {
+            stokesforge_ui_testkit::frame_of(&ctx, egui::vec2(1100.0, 700.0), events, |ui| {
                 super::import_window(ui.ctx(), &mut bench.state, &mut actions)
             })
         };
@@ -1028,7 +1028,7 @@ mod tests {
             stokesforge_app_state::i18n::Language::English,
         );
         let mut bench = bench(SURE);
-        let ctx = crate::app::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let mut actions = Vec::new();
         without_guide(&ctx, &mut bench.state, &mut actions);
         for name in ["Alpha", "Beta"] {
@@ -1066,7 +1066,7 @@ mod tests {
             stokesforge_app_state::i18n::Language::English,
         );
         let mut bench = bench(DOUBTS);
-        let ctx = crate::app::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let mut actions = Vec::new();
         without_guide(&ctx, &mut bench.state, &mut actions);
         let before = bench.state.to_check_count();
@@ -1114,13 +1114,13 @@ mod tests {
         ];
         let moved = |open_manage: bool| {
             let mut bench = bench(&super::test_bench::kinetic_630_by_241());
-            let ctx = crate::app::test_support::context();
+            let ctx = stokesforge_ui_testkit::context();
             let mut actions = Vec::new();
             without_guide(&ctx, &mut bench.state, &mut actions);
             if open_manage {
                 bench.state.template_manage_open();
             }
-            let shot = |painted: Vec<crate::app::test_support::Text>| -> Vec<(String, i32, i32)> {
+            let shot = |painted: Vec<stokesforge_ui_testkit::Text>| -> Vec<(String, i32, i32)> {
                 painted
                     .into_iter()
                     .map(|t| (t.text, t.center.x as i32, t.center.y as i32))
@@ -1149,7 +1149,7 @@ mod tests {
             stokesforge_app_state::i18n::Language::English,
         );
         let mut bench = bench(SURE);
-        let ctx = crate::app::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let mut actions = Vec::new();
         without_guide(&ctx, &mut bench.state, &mut actions);
         bench.state.template_save_open();
@@ -1169,7 +1169,7 @@ mod tests {
             .expect("the footer of Save as Template")
             .center
             .y;
-        let at = |p: &[crate::app::test_support::Text]| {
+        let at = |p: &[stokesforge_ui_testkit::Text]| {
             p.iter().find(|t| t.text == last).map(|t| t.center.y)
         };
         assert!(at(&painted).is_none_or(|y| y > cancel), "hidden at first");

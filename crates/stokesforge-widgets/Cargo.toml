@@ -1,0 +1,42 @@
+[package]
+name = "stokesforge-widgets"
+version = "1.2.0"
+edition.workspace = true
+license.workspace = true
+description = "The widget kit of StokesForge (#669): theme, fields, lists, tabs, icons, shortcuts. Reads no application state of the shell; depends on egui, never on eframe or winit."
+autotests = false
+
+[lints]
+workspace = true
+
+[features]
+default = []
+
+[dependencies]
+stokesforge-app-state = { path = "../stokesforge-app-state" }
+stokesforge-core = { path = "../stokesforge-core" }
+stokesforge-plot = { path = "../stokesforge-plot" }
+stokesforge-render-egui = { path = "../stokesforge-render-egui" }
+# Same version as eframe (the shell's), which re-exports egui.
+egui = "0.36.2"
+# `svg`: loader of the embedded icons (`icons.rs`); resvg is already in the
+# tree (stokesforge-render-svg), no new dependency.
+egui_extras = { version = "0.36.2", features = ["svg"] }
+# `tr!` of `stokesforge-app-state` expands to `i18n_embed_fl::fl!`, which reads
+# the `i18n.toml` of the calling crate (the catalog stays in app-state).
+i18n-embed-fl = "0.10.1"
+
+[dev-dependencies]
+stokesforge-app-state = { path = "../stokesforge-app-state", features = ["test-support"] }
+stokesforge-analysis = { path = "../stokesforge-analysis" }
+stokesforge-render = { path = "../stokesforge-render" }
+stokesforge-session = { path = "../stokesforge-session" }
+# Test helpers (#669): takes and returns only egui and core types.
+stokesforge-ui-testkit = { path = "../stokesforge-ui-testkit" }
+stokesforge-arch-guard = { path = "../stokesforge-arch-guard" }
+tempfile = "3"
+
+# One test file, its own binary (#683).
+[[test]]
+name = "dependencies"
+path = "tests/dependencies.rs"

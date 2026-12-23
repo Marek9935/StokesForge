@@ -12,144 +12,144 @@
 //! (the shell): a new shortcut is added there, otherwise it stays invisible to
 //! the user.
 
-use eframe::egui;
+use egui;
 
 /// Escape — cancels the current input, closes the list or the dialog.
-pub(crate) const KEY_ESCAPE: egui::KeyboardShortcut =
+pub const KEY_ESCAPE: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::Escape);
 /// Enter — confirms the current input or the dialog; in a list (Project
 /// Manager, Object Manager), opens the selected row (S-K9).
-pub(crate) const KEY_ENTER: egui::KeyboardShortcut =
+pub const KEY_ENTER: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::Enter);
 /// Space — selects or unselects the focused row of a multi-select list (Open
 /// from Document, #623).
-pub(crate) const KEY_SPACE: egui::KeyboardShortcut =
+pub const KEY_SPACE: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::Space);
 /// Tab — confirms the input and moves to the next field.
 pub(crate) const KEY_TAB: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::Tab);
 /// Delete — deletes the selection (the grid first clears it, S-K2).
-pub(crate) const KEY_DELETE: egui::KeyboardShortcut =
+pub const KEY_DELETE: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::Delete);
 /// Backspace — clears the grid selection.
-pub(crate) const KEY_BACKSPACE: egui::KeyboardShortcut =
+pub const KEY_BACKSPACE: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::Backspace);
 /// ↑ — neighboring value of a number field or a list; previous row of a
 /// manager (Project Manager, Object Manager, S-K9).
-pub(crate) const KEY_ARROW_UP: egui::KeyboardShortcut =
+pub const KEY_ARROW_UP: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::ArrowUp);
 /// ↓ — neighboring value of a number field or a list; next row of a manager
 /// (S-K9).
-pub(crate) const KEY_ARROW_DOWN: egui::KeyboardShortcut =
+pub const KEY_ARROW_DOWN: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::ArrowDown);
 /// ← — collapses the open folder, or goes to the parent folder (Project
 /// Manager, #423).
-pub(crate) const KEY_ARROW_LEFT: egui::KeyboardShortcut =
+pub const KEY_ARROW_LEFT: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::ArrowLeft);
 /// → — expands the closed folder, or goes to its first child (Project
 /// Manager, #423).
-pub(crate) const KEY_ARROW_RIGHT: egui::KeyboardShortcut =
+pub const KEY_ARROW_RIGHT: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::ArrowRight);
 /// Shift+↑ — ten steps up in a number field; extends the selection one row
 /// up in the Project Manager (#423).
-pub(crate) const KEY_SHIFT_ARROW_UP: egui::KeyboardShortcut =
+pub const KEY_SHIFT_ARROW_UP: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::ArrowUp);
 /// Shift+↓ — ten steps down in a number field; extends the selection one row
 /// down in the Project Manager (#423).
-pub(crate) const KEY_SHIFT_ARROW_DOWN: egui::KeyboardShortcut =
+pub const KEY_SHIFT_ARROW_DOWN: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::ArrowDown);
 /// Shift+← — ten nudge steps left in the Page Layout Mode (#426).
-pub(crate) const KEY_SHIFT_ARROW_LEFT: egui::KeyboardShortcut =
+pub const KEY_SHIFT_ARROW_LEFT: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::ArrowLeft);
 /// Shift+→ — ten nudge steps right in the Page Layout Mode (#426).
-pub(crate) const KEY_SHIFT_ARROW_RIGHT: egui::KeyboardShortcut =
+pub const KEY_SHIFT_ARROW_RIGHT: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::ArrowRight);
 /// G — turns Snap on or off in the Page Layout Mode (#426).
-pub(crate) const KEY_LAYOUT_SNAP: egui::KeyboardShortcut =
+pub const KEY_LAYOUT_SNAP: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::G);
 /// Alt+↓ — opens the list of suggested values of a number field.
-pub(crate) const KEY_ALT_ARROW_DOWN: egui::KeyboardShortcut =
+pub const KEY_ALT_ARROW_DOWN: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::ALT, egui::Key::ArrowDown);
 
 /// 1, 2, 3 — the first, second and third answer of a question of the Import
 /// Wizard review (Enter takes the first).
-pub(crate) const KEY_ANSWER_1: egui::KeyboardShortcut =
+pub const KEY_ANSWER_1: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::Num1);
-pub(crate) const KEY_ANSWER_2: egui::KeyboardShortcut =
+pub const KEY_ANSWER_2: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::Num2);
-pub(crate) const KEY_ANSWER_3: egui::KeyboardShortcut =
+pub const KEY_ANSWER_3: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::Num3);
 
 /// Ctrl+Z — undo.
-pub(crate) const SHORTCUT_UNDO: egui::KeyboardShortcut =
+pub const SHORTCUT_UNDO: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Z);
 /// Ctrl+Y — redo (Windows convention).
-pub(crate) const SHORTCUT_REDO_Y: egui::KeyboardShortcut =
+pub const SHORTCUT_REDO_Y: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Y);
 /// Ctrl+Shift+Z — redo (Unix / macOS convention). Both are accepted.
-pub(crate) const SHORTCUT_REDO_Z: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
+pub const SHORTCUT_REDO_Z: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
     egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT),
     egui::Key::Z,
 );
 
 /// Ctrl+S — save (into the already known file, with no dialog).
-pub(crate) const SHORTCUT_SAVE: egui::KeyboardShortcut =
+pub const SHORTCUT_SAVE: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::S);
 /// Ctrl+Shift+S — choose a destination and save there.
-pub(crate) const SHORTCUT_SAVE_AS: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
+pub const SHORTCUT_SAVE_AS: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
     egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT),
     egui::Key::S,
 );
 
 /// Ctrl+O — choose a project to open.
-pub(crate) const SHORTCUT_OPEN: egui::KeyboardShortcut =
+pub const SHORTCUT_OPEN: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::O);
 /// Ctrl+N — new project (confirmation if changes would be lost).
-pub(crate) const SHORTCUT_NEW_PROJECT: egui::KeyboardShortcut =
+pub const SHORTCUT_NEW_PROJECT: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::N);
 /// Ctrl+E — export the active graph as SVG, PDF or PNG (issue #34). No effect
 /// when the active tab is not a graph.
-pub(crate) const SHORTCUT_EXPORT_GRAPH: egui::KeyboardShortcut =
+pub const SHORTCUT_EXPORT_GRAPH: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::E);
 /// Ctrl+" — open the import window. On an AZERTY keyboard, `"` is the digit 3
 /// key **without** Shift: egui has no `"` key and falls back to the physical
 /// key, so the shortcut is consumed as Ctrl+3. On a QWERTY keyboard, `"` is
 /// Shift+apostrophe ([`SHORTCUT_IMPORT_QWERTY`]).
-pub(crate) const SHORTCUT_IMPORT: egui::KeyboardShortcut =
+pub const SHORTCUT_IMPORT: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Num3);
 /// Ctrl+Shift+' — the same import shortcut on a QWERTY keyboard, where `"` is
 /// typed with Shift.
-pub(crate) const SHORTCUT_IMPORT_QWERTY: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
+pub const SHORTCUT_IMPORT_QWERTY: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
     egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT),
     egui::Key::Quote,
 );
 /// Reminder shown in the menu: the character, not the name of the physical
 /// key.
-pub(crate) const SHORTCUT_IMPORT_TEXT: &str = "Ctrl+\"";
+pub const SHORTCUT_IMPORT_TEXT: &str = "Ctrl+\"";
 /// Ctrl+Enter — run the console script.
-pub(crate) const SHORTCUT_RUN_SCRIPT: egui::KeyboardShortcut =
+pub const SHORTCUT_RUN_SCRIPT: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Enter);
 
 /// F2 — rename the selection of the Project Manager or the Object Manager.
-pub(crate) const SHORTCUT_RENAME_OBJECT: egui::KeyboardShortcut =
+pub const SHORTCUT_RENAME_OBJECT: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::F2);
 /// Ctrl+↑ — move the selected series up one rank (Object Manager and
 /// figure; consumed by `series_shortcuts`).
-pub(crate) const SHORTCUT_MOVE_SERIES_UP: egui::KeyboardShortcut =
+pub const SHORTCUT_MOVE_SERIES_UP: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::CTRL, egui::Key::ArrowUp);
 /// Ctrl+↓ — move the selected series down one rank.
-pub(crate) const SHORTCUT_MOVE_SERIES_DOWN: egui::KeyboardShortcut =
+pub const SHORTCUT_MOVE_SERIES_DOWN: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::CTRL, egui::Key::ArrowDown);
 /// F2 — edit a cell or a header field in the focused grid (#143).
-pub(crate) const SHORTCUT_EDIT_CELL: egui::KeyboardShortcut =
+pub const SHORTCUT_EDIT_CELL: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::F2);
 /// Ctrl+D — duplicate the displayed sheet of the active workbook. No Delete
 /// to delete a sheet: too many false positives, the menu alone is enough.
-pub(crate) const SHORTCUT_DUPLICATE_SHEET: egui::KeyboardShortcut =
+pub const SHORTCUT_DUPLICATE_SHEET: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::D);
 
 /// Ctrl+D — duplicate the selected objects of the Project Manager.
-pub(crate) const SHORTCUT_DUPLICATE_OBJECT: egui::KeyboardShortcut =
+pub const SHORTCUT_DUPLICATE_OBJECT: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::D);
 
 /// Ctrl+C — copy the grid selection.
@@ -164,14 +164,14 @@ pub(crate) const SHORTCUT_DUPLICATE_OBJECT: egui::KeyboardShortcut =
 /// intercepts Ctrl+C/X/V when translating the window events and never lets an
 /// `Event::Key` through — an earlier attempt, based on the opposite
 /// assumption, produced shortcuts that never fired. The keyboard block of
-/// [`grid_contents`](crate::app::grid::grid_contents) reads the matching
+/// `grid_contents` (`app/grid.rs`) reads the matching
 /// `Event::Copy`/`Event::Cut`/`Event::Paste`, and that is where the real logic
 /// lives.
-pub(crate) const SHORTCUT_COPY: egui::KeyboardShortcut =
+pub const SHORTCUT_COPY: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::C);
 /// Ctrl+Shift+C — copy the touched columns in full (decorative, see
 /// [`SHORTCUT_COPY`]).
-pub(crate) const SHORTCUT_COPY_FULL_COLUMNS: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
+pub const SHORTCUT_COPY_FULL_COLUMNS: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
     egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT),
     egui::Key::C,
 );
@@ -179,24 +179,24 @@ pub(crate) const SHORTCUT_COPY_FULL_COLUMNS: egui::KeyboardShortcut = egui::Keyb
 /// [`SHORTCUT_COPY_FULL_COLUMNS`] (the grid's, when a workbook is in the
 /// foreground); decorative too: `figure_copy.rs` reads the `Event::Copy` with
 /// Shift held.
-pub(crate) const SHORTCUT_COPY_GRAPH_WITH_DATA: egui::KeyboardShortcut = SHORTCUT_COPY_FULL_COLUMNS;
+pub const SHORTCUT_COPY_GRAPH_WITH_DATA: egui::KeyboardShortcut = SHORTCUT_COPY_FULL_COLUMNS;
 /// Ctrl+A — select all in the grid and in Edit (#159), same effect as the
 /// corner box.
-pub(crate) const SHORTCUT_SELECT_ALL: egui::KeyboardShortcut =
+pub const SHORTCUT_SELECT_ALL: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::A);
 /// Ctrl+X — cut (decorative, see [`SHORTCUT_COPY`]).
-pub(crate) const SHORTCUT_CUT: egui::KeyboardShortcut =
+pub const SHORTCUT_CUT: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::X);
 /// Ctrl+V — paste from the anchor (decorative, see [`SHORTCUT_COPY`]).
-pub(crate) const SHORTCUT_PASTE: egui::KeyboardShortcut =
+pub const SHORTCUT_PASTE: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::V);
 /// Ctrl+Shift+V — paste in place (decorative, see [`SHORTCUT_COPY`]).
-pub(crate) const SHORTCUT_PASTE_ABSOLUTE: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
+pub const SHORTCUT_PASTE_ABSOLUTE: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
     egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT),
     egui::Key::V,
 );
 /// Ctrl+Alt+V — paste transposed (decorative, see [`SHORTCUT_COPY`]).
-pub(crate) const SHORTCUT_PASTE_TRANSPOSED: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
+pub const SHORTCUT_PASTE_TRANSPOSED: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
     egui::Modifiers::COMMAND.plus(egui::Modifiers::ALT),
     egui::Key::V,
 );

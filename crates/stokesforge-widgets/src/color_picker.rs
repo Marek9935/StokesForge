@@ -46,12 +46,12 @@
 //! graph), and [`color_button`] returns `true` when the interaction is over:
 //! click on a swatch, end of a drag in the color area, field
 //! committed, popup closed. Same history anti-inflation rule as the rest
-//! of the properties window (`crate::app::plot_settings`).
+//! of the properties window (`app/plot_settings.rs`).
 //!
 //! The conversions (hexadecimal, RGB ↔ HSL, RGB ↔ HSV) and the palettes are
 //! pure functions, tested without a window.
 
-use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
+use egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
 pub use stokesforge_plot::ColorUsage;
 use stokesforge_plot::{SavedColors, CURVE_PALETTES};
 
@@ -322,11 +322,11 @@ impl SavedColorRequest {
 /// The saved colors, published every frame by the root so that
 /// the color picker of the in-place editor also offers them from
 /// a detached window (which has no `AppState`).
-pub(crate) fn saved_colors_id() -> egui::Id {
+pub fn saved_colors_id() -> egui::Id {
     egui::Id::new("stokesforge_saved_colors_for_graphs")
 }
 
-pub(crate) fn publish_saved_colors(ctx: &egui::Context, state: &AppState) {
+pub fn publish_saved_colors(ctx: &egui::Context, state: &AppState) {
     let colors = (
         state.saved_colors(SaveTarget::Project),
         state.saved_colors(SaveTarget::User),
@@ -409,14 +409,14 @@ const GRADIENT_SWATCH_WIDTH: f32 = 64.0;
 /// `#RRGGBB` color of `colors`, over the whole available width. An unreadable
 /// color leaves its slice empty; with no color (#213), the strip is a
 /// grayed background.
-pub(crate) fn gradient_strip(ui: &mut egui::Ui, colors: &[String]) {
+pub fn gradient_strip(ui: &mut egui::Ui, colors: &[String]) {
     let width = ui.available_width();
     paint_gradient(ui, colors, width, egui::Sense::hover());
 }
 
 /// The same strip as a fixed-width swatch, for a list entry (#213);
 /// it receives the click, like the name that follows it.
-pub(crate) fn gradient_swatch(ui: &mut egui::Ui, colors: &[String]) -> egui::Response {
+pub fn gradient_swatch(ui: &mut egui::Ui, colors: &[String]) -> egui::Response {
     paint_gradient(ui, colors, GRADIENT_SWATCH_WIDTH, egui::Sense::click())
 }
 
@@ -439,7 +439,7 @@ fn paint_gradient(
 /// The slices of `colors` painted left to right in `rect` (the body of a
 /// gradient strip, also used by the colour bar preview of the graph
 /// properties, #510).
-pub(crate) fn paint_gradient_at(painter: &egui::Painter, rect: Rect, colors: &[String]) {
+pub fn paint_gradient_at(painter: &egui::Painter, rect: Rect, colors: &[String]) {
     let step = rect.width() / colors.len() as f32;
     for (index, color) in colors.iter().enumerate() {
         if let Some(rgba) = parse_hex(color) {

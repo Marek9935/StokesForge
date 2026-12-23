@@ -22,8 +22,8 @@ use eframe::egui;
 use stokesforge_app_state::state::Action;
 use stokesforge_app_state::tr;
 
-use crate::icons::{icon_image, Icon, IconRole, ICON_SIZE};
-use crate::theme;
+use stokesforge_widgets::icons::{icon_image, Icon, IconRole, ICON_SIZE};
+use stokesforge_widgets::theme;
 
 /// Gap between the left edge of the neighbouring cell and the icon.
 pub(super) const GAP: f32 = 3.0;

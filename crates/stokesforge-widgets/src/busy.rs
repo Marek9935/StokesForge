@@ -14,7 +14,7 @@
 
 use std::time::Duration;
 
-use eframe::egui;
+use egui;
 
 use stokesforge_app_state::state::Action;
 use stokesforge_app_state::tr;
@@ -25,27 +25,27 @@ pub(crate) const SHOW_AFTER: Duration = Duration::from_millis(500);
 pub(crate) const STOP_AFTER: Duration = Duration::from_secs(3);
 
 /// A task in progress, as the building block paints it.
-pub(crate) struct Work {
+pub struct Work {
     /// The word: "Importing…".
-    pub(crate) label: String,
+    pub label: String,
     /// How long it has been running.
-    pub(crate) elapsed: Duration,
+    pub elapsed: Duration,
     /// `(done, total)` when the number of steps is known.
-    pub(crate) progress: Option<(usize, usize)>,
+    pub progress: Option<(usize, usize)>,
     /// What Stop pushes; `None` if the task cannot be interrupted.
-    pub(crate) stop: Option<Action>,
+    pub stop: Option<Action>,
 }
 
 /// The indicator alone: spinner and word. For the surfaces that already have
 /// their own Stop (the script console).
-pub(crate) fn indicator(ui: &mut egui::Ui, label: &str) {
+pub fn indicator(ui: &mut egui::Ui, label: &str) {
     ui.spinner();
     ui.weak(label);
 }
 
 /// Paints the task if it has been running long enough; returns true if
 /// something was painted.
-pub(crate) fn work_in_progress(ui: &mut egui::Ui, work: &Work, actions: &mut Vec<Action>) -> bool {
+pub fn work_in_progress(ui: &mut egui::Ui, work: &Work, actions: &mut Vec<Action>) -> bool {
     if work.elapsed < SHOW_AFTER {
         // Nothing to see yet, but the frame where it will appear must come.
         ui.ctx().request_repaint_after(SHOW_AFTER - work.elapsed);

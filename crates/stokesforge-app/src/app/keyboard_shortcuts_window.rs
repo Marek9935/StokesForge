@@ -6,9 +6,9 @@ use eframe::egui;
 
 use super::dialogs::{modal_read_only, DialogOutcome, PlainSize};
 use super::shortcuts::{HelpArea, HELP};
-use crate::theme;
 use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_app_state::tr;
+use stokesforge_widgets::theme;
 
 /// Paints the window while it is open.
 pub(super) fn keyboard_shortcuts_window(
@@ -65,7 +65,7 @@ mod tests {
             state.dispatch(Action::OpenKeyboardShortcuts);
         }
         let ctx = egui::Context::default();
-        crate::theme::install(&ctx);
+        stokesforge_widgets::theme::install(&ctx);
         let mut actions = Vec::new();
         // Two frames: a window is painted on the second (the first one
         // measures it); a read-only window no longer has a discarded initial

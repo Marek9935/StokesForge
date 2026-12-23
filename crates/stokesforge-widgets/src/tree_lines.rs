@@ -11,7 +11,7 @@
 //! Everything is painted with the `Painter` (no glyph), using the theme's
 //! outline stroke.
 
-use eframe::egui::{Pos2, Ui};
+use egui::{Pos2, Ui};
 
 /// Call once at the root of a tree: turns off egui's indent line, replaced by
 /// [`tree_children`].

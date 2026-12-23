@@ -28,7 +28,7 @@ pub(super) fn recovery_window(ctx: &egui::Context, state: &AppState, actions: &m
         PlainSize::Content(egui::vec2(560.0, 230.0)),
         |ui| {
             ui.label(tr!("recovery-message"));
-            crate::theme::page_scroll_area()
+            stokesforge_widgets::theme::page_scroll_area()
                 .max_height(260.0)
                 .show(ui, |ui| {
                     for row in &rows {
@@ -126,7 +126,7 @@ mod tests {
         harness
             .ctx
             .set_fonts(stokesforge_render_egui::font_definitions());
-        crate::theme::install(&harness.ctx);
+        stokesforge_widgets::theme::install(&harness.ctx);
         harness.run();
         harness
     }

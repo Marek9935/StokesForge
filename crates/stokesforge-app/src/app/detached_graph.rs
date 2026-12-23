@@ -539,7 +539,7 @@ fn apply_window_actions(
             .rect_stroke(
                 content_rect,
                 egui::CornerRadius::ZERO,
-                crate::theme::drop_target_stroke(),
+                stokesforge_widgets::theme::drop_target_stroke(),
                 egui::StrokeKind::Inside,
             );
     } else if is_active {

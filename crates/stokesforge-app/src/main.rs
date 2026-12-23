@@ -172,10 +172,10 @@ fn run_window(
             cc.egui_ctx
                 .set_fonts(stokesforge_render_egui::font_definitions());
             // House theme, light, independent of the system theme (see the top
-            // doc of `stokesforge_app::theme`) — set here, once, next to the
+            // doc of `stokesforge_widgets::theme`) — set here, once, next to the
             // fonts: both belong to the same gesture ("what the app imposes on
             // the `Context` before the first rendering").
-            stokesforge_app::theme::install(&cc.egui_ctx);
+            stokesforge_widgets::theme::install(&cc.egui_ctx);
             let mut app = if from_file {
                 StokesForgeApp::new_from_file(state)
             } else {
@@ -320,7 +320,7 @@ fn unreadable(message: &str) -> anyhow::Result<()> {
         "stokesforge-app",
         options,
         Box::new(move |cc| {
-            stokesforge_app::theme::install(&cc.egui_ctx);
+            stokesforge_widgets::theme::install(&cc.egui_ctx);
             Ok(Box::new(MessageWindow { text }))
         }),
     );
@@ -335,7 +335,7 @@ struct MessageWindow {
 impl eframe::App for MessageWindow {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         ui.label(&self.text);
-        ui.add_space(stokesforge_app::theme::SPACE_SECTION);
+        ui.add_space(stokesforge_widgets::theme::SPACE_SECTION);
         if ui
             .button(stokesforge_app_state::tr!("object-unreadable-ok"))
             .clicked()

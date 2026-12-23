@@ -11,17 +11,14 @@
 //! properties window is a modal dialog where egui keeps only one popup window
 //! at a time (#9), whereas a tooltip lives in its own layer.
 
-use eframe::egui;
+use egui;
 
 use crate::icons::{icon_image, Icon, IconRole};
 use crate::theme;
 
 /// Places the help icon at the end of the current row; `contents` paints the
 /// bubble shown on hover. Returns the icon's response.
-pub(crate) fn hover_help(
-    ui: &mut egui::Ui,
-    contents: impl FnOnce(&mut egui::Ui),
-) -> egui::Response {
+pub fn hover_help(ui: &mut egui::Ui, contents: impl FnOnce(&mut egui::Ui)) -> egui::Response {
     ui.add(
         icon_image(Icon::Help, IconRole::Neutral)
             .tint(theme::help_icon_tint())
@@ -32,7 +29,7 @@ pub(crate) fn hover_help(
 
 /// A field's reminder in one sentence (#225, S-M1): the "?" icon whose bubble
 /// is only `text`.
-pub(crate) fn help_text(ui: &mut egui::Ui, text: impl Into<String>) -> egui::Response {
+pub fn help_text(ui: &mut egui::Ui, text: impl Into<String>) -> egui::Response {
     let text = text.into();
     hover_help(ui, |ui| {
         ui.label(text);
@@ -42,7 +39,7 @@ pub(crate) fn help_text(ui: &mut egui::Ui, text: impl Into<String>) -> egui::Res
 /// Paints a field (`add`) and places the "?" icon of its reminder right after,
 /// on the same row (#225, S-M2: never a bare bubble on a field). Returns what
 /// `add` returns, so that `.changed()` stays readable at the call site.
-pub(crate) fn help_beside<R>(
+pub fn help_beside<R>(
     ui: &mut egui::Ui,
     text: impl Into<String>,
     add: impl FnOnce(&mut egui::Ui) -> R,

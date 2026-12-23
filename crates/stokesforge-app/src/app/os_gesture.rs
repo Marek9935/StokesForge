@@ -112,10 +112,10 @@ fn release_events(
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_support::context;
     use super::super::window_chrome::detached_resize_handles;
     use super::*;
     use std::cell::Cell;
+    use stokesforge_ui_testkit::context;
 
     const P: egui::Pos2 = egui::pos2(100.0, 15.0);
     const SIZE: egui::Vec2 = egui::vec2(400.0, 300.0);

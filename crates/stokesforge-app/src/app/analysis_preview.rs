@@ -58,11 +58,11 @@ use stokesforge_render::{
     axis_frame, fit_range, snap_to_curve, snap_to_curve_zone, AxisRole, Gesture, PanelTransform,
 };
 
-use crate::theme;
 use stokesforge_app_state::analysis::{
     issue_message, series_points, series_rows, AnalysisForm, Issue, PreviewTool, AVERAGE_RANGE,
 };
 use stokesforge_app_state::tr;
+use stokesforge_widgets::theme;
 
 /// The visible data frame: the bounds of X then of Y, **in display order**
 /// (a reversed axis has its high bound first), as [`PanelTransform::new`]
@@ -1386,10 +1386,10 @@ mod tests {
 /// egui has already cleared `press_origin` on that frame.
 #[cfg(test)]
 mod zone_tests {
-    use super::super::test_support::{context, image, xy_columns};
     use super::*;
     use stokesforge_app_state::analysis::{BaselineShape, Preset};
     use stokesforge_core::SeriesRef;
+    use stokesforge_ui_testkit::{context, image, xy_columns};
 
     /// Drags on the preview from left to right, at mid height.
     fn drag(shape: Option<BaselineShape>, preset: Preset) -> AnalysisForm {

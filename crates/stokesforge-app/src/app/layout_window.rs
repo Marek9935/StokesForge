@@ -189,8 +189,8 @@ mod tests {
     use stokesforge_session::Session;
 
     use super::super::tab::Tab;
-    use super::super::test_support::key;
     use super::super::StokesForgeApp;
+    use stokesforge_ui_testkit::key;
 
     /// The real application with a workbook painted behind the graph window,
     /// both floating, nothing maximised.
@@ -221,7 +221,7 @@ mod tests {
                 .insert(Tab::Book(book), egui::pos2(20.0, 20.0));
             app.window_positions
                 .insert(Tab::Graph(graph), egui::pos2(60.0, 60.0));
-            let ctx = super::super::test_support::context();
+            let ctx = stokesforge_ui_testkit::context();
             egui_extras::install_image_loaders(&ctx);
             let mut root = Self {
                 session,
@@ -372,7 +372,7 @@ mod tests {
                     &mut Vec::new(),
                 );
             }));
-            let pos = super::super::test_support::texts(&output.unwrap().shapes)
+            let pos = stokesforge_ui_testkit::texts(&output.unwrap().shapes)
                 .into_iter()
                 .find(|text| text.text.contains(needle))
                 .map(|text| text.center)

@@ -1,0 +1,20 @@
+[package]
+name = "stokesforge-ui-testkit"
+version = "1.2.0"
+edition.workspace = true
+license.workspace = true
+description = "Test helpers of the UI crates (#669): frames, clicks, painted texts. Dev-dependency only; takes and returns egui and core types, never a widget-kit type."
+autotests = false
+
+[lints]
+workspace = true
+
+[features]
+default = []
+
+[dependencies]
+stokesforge-core = { path = "../stokesforge-core" }
+stokesforge-render-egui = { path = "../stokesforge-render-egui" }
+# `theme::install` and `bold_variations` only: the helpers hand back egui types.
+stokesforge-widgets = { path = "../stokesforge-widgets" }
+egui = "0.36.2"

@@ -14,7 +14,7 @@ use stokesforge_plot::ThemePart;
 use super::dialogs::{
     modal_dialog_with, DialogFooter, DialogNature, DialogOutcome, InteractiveSize, SizeClass,
 };
-use crate::theme;
+use stokesforge_widgets::theme;
 
 /// Paints the window while it is open.
 pub(super) fn save_theme_window(

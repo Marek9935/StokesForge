@@ -20,7 +20,7 @@
 //! roles, one look. Ruled out: option B, rectangular tabs in the Origin/Excel
 //! style, busier with many sheets.
 
-use eframe::egui;
+use egui;
 
 use crate::icons::{icon_button, Icon, IconRole};
 use crate::theme;
@@ -35,7 +35,7 @@ use crate::menu_sections::MenuSections;
 /// longer push the tabs out of the window. Just the height of a tab and a
 /// rule: the strip has no scroll bar left to house ("<" ">" buttons, see
 /// `sheet_tabs`), and the grid's horizontal bar is below.
-pub(crate) const TAB_STRIP_HEIGHT: f32 = 24.0;
+pub const TAB_STRIP_HEIGHT: f32 = 24.0;
 
 /// Horizontal margin of a tab label, on each side.
 const TAB_PADDING_X: f32 = 10.0;
@@ -46,7 +46,7 @@ const TAB_MARK: f32 = 2.0;
 /// Position of the strip relative to its content: the mark of the active tab
 /// and the separator rule go on the content side (#169).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum TabStripSide {
+pub enum TabStripSide {
     /// Strip above the content (graph properties pages).
     Top,
     /// Strip below the content (a workbook's sheets).
@@ -75,7 +75,7 @@ pub(crate) struct TabStripOverflow {
 /// tests read it; the interface does not need it.
 #[cfg_attr(not(test), allow(dead_code))]
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct TabStripOutput {
+pub struct TabStripOutput {
     pub(crate) offset: f32,
     pub(crate) overflow: TabStripOverflow,
     pub(crate) arrows: Option<[egui::Rect; 2]>,
@@ -93,7 +93,7 @@ pub(crate) struct TabStripOutput {
 /// that side — and appear only if tabs are hidden. Changing the selected
 /// sheet (by keyboard, script, or click) scrolls the strip just enough to
 /// show the active tab and its neighbors ([`scroll_tab_strip_to_selected`]).
-pub(crate) fn tab_strip<
+pub fn tab_strip<
     K: Copy + std::hash::Hash + std::fmt::Debug + PartialEq + Send + Sync + 'static,
 >(
     ui: &mut egui::Ui,
@@ -121,7 +121,7 @@ pub(crate) fn tab_strip<
 /// **unavailable** (S-G1, S-G2): `reason` gives, for a tab, the sentence that
 /// greys it out and says why and what to do (the `.disabled` bubble of the tab
 /// itself); `None` leaves it selectable. A greyed tab never selects.
-pub(crate) fn tab_strip_left_with_reasons<K: Copy + PartialEq>(
+pub fn tab_strip_left_with_reasons<K: Copy + PartialEq>(
     ui: &mut egui::Ui,
     tabs: &[(K, String)],
     selected: K,
@@ -136,7 +136,7 @@ pub(crate) fn tab_strip_left_with_reasons<K: Copy + PartialEq>(
 /// Escape), context menu Rename / Duplicate / Delete. Requests go up through
 /// `on_event`; the strip never touches the model.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn tab_strip_with<
+pub fn tab_strip_with<
     K: Copy + std::hash::Hash + std::fmt::Debug + PartialEq + Send + Sync + 'static,
 >(
     ui: &mut egui::Ui,
@@ -723,7 +723,7 @@ fn tab_strip_contents<K: Copy + std::hash::Hash + std::fmt::Debug + PartialEq>(
 /// What the tab strip asks for on a sheet; the caller turns it into
 /// [`Action`](stokesforge_app_state::state::Action)s.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum TabEvent<K> {
+pub enum TabEvent<K> {
     BeginRename(K),
     CommitRename(K, String),
     CancelRename,
@@ -734,14 +734,14 @@ pub(crate) enum TabEvent<K> {
 }
 
 /// Rename, duplicate and delete gestures of a sheet tab strip.
-pub(crate) struct TabOps<K> {
+pub struct TabOps<K> {
     /// Tab whose name is being edited.
-    pub(crate) renaming: Option<K>,
+    pub renaming: Option<K>,
     /// False on the last sheet of a workbook: "Delete" greyed out.
-    pub(crate) can_delete: bool,
+    pub can_delete: bool,
     /// Tabs with at least one column that has a stored width (#330): for the
     /// others, "Reset Column Widths" is greyed out.
-    pub(crate) resettable: Vec<K>,
+    pub resettable: Vec<K>,
 }
 
 /// Automatic scrolling of the tab strip when the selected sheet changes:
@@ -776,7 +776,7 @@ fn scroll_tab_strip_to_selected(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::test_support::{context, key};
+    use stokesforge_ui_testkit::{context, key};
 
     /// Ten tabs "Sheet N", with keys `0..10`.
     fn ten_tabs() -> Vec<(u32, String)> {
@@ -960,7 +960,7 @@ mod tests {
             let (inactive, inactive_color) = text("Graph");
             assert_eq!(active_color, theme::accent());
             let bold = |needle: &str| {
-                crate::app::test_support::texts(&output.shapes)
+                stokesforge_ui_testkit::texts(&output.shapes)
                     .into_iter()
                     .find(|t| t.text == needle)
                     .unwrap()

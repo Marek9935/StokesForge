@@ -18,9 +18,9 @@ use stokesforge_core::{NodeId, Tree};
 use stokesforge_plot::PlotSpec;
 use stokesforge_render_egui::GraphView;
 
-use crate::theme;
 use stokesforge_app_state::analysis::{series_rows, AnalysisForm, Edge, Handle, HandleSlot};
 use stokesforge_app_state::state::Action;
+use stokesforge_widgets::theme;
 
 /// Grab radius of a handle, in egui points.
 const GRAB_RADIUS: f32 = 7.0;
@@ -185,7 +185,7 @@ pub(super) fn calculation_handles(
             egui::Sense::drag()
         };
         let response = ui.interact(hit, handle_id(graph, handle.slot), sense);
-        let response = crate::cursors::grab_handle(response);
+        let response = stokesforge_widgets::cursors::grab_handle(response);
         let hot = response.hovered() || response.dragged();
         painter.circle(
             at,

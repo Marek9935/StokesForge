@@ -68,13 +68,13 @@ pub(super) fn stale_export_window(
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_support::{click, context, frame_of, painted, text_exact, texts};
     use super::*;
     use stokesforge_analysis::model::Model;
     use stokesforge_app_state::analysis::Preset;
     use stokesforge_core::{Column, ColumnMeta, ColumnRole, NodeId, Project};
     use stokesforge_plot::PlotType;
     use stokesforge_session::Session;
+    use stokesforge_ui_testkit::{click, context, frame_of, painted, text_exact, texts};
 
     /// A graph that plots B and a manual fit of B, made out of date by typing
     /// into a cell of B.

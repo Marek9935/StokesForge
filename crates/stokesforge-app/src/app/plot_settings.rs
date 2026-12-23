@@ -16,14 +16,6 @@ use stokesforge_plot::{
     PlotType, SymbolShape, TickDirection,
 };
 
-use crate::color_picker::{ColorUsage, PickerEnv, SavedColorEdit};
-use crate::field_state::{self, FieldIssue};
-use crate::icons::{icon_button, Icon, IconRole, ICON_SIZE};
-use crate::number_field::{
-    auto_number_field, auto_number_field_effective, format_value, number_field,
-    number_field_checked,
-};
-use crate::theme::{table_header, FieldWidth};
 use stokesforge_app_state::cell_sides::{self, PLACES};
 use stokesforge_app_state::figure_texts::legend_text_from_label;
 use stokesforge_app_state::frame_sizes::{
@@ -40,6 +32,14 @@ use stokesforge_core::compose::{FigureOffset, FrameAxis, FreeField};
 use stokesforge_plot::{LayerPlacement, FALLBACK_FRAME};
 use stokesforge_render::pipeline::SizeAxis;
 use stokesforge_render_egui::FigureLayout;
+use stokesforge_widgets::color_picker::{ColorUsage, PickerEnv, SavedColorEdit};
+use stokesforge_widgets::field_state::{self, FieldIssue};
+use stokesforge_widgets::icons::{icon_button, Icon, IconRole, ICON_SIZE};
+use stokesforge_widgets::number_field::{
+    auto_number_field, auto_number_field_effective, format_value, number_field,
+    number_field_checked,
+};
+use stokesforge_widgets::theme::{table_header, FieldWidth};
 
 use super::curve_settings::curve_settings_page;
 use super::dialogs::{
@@ -48,9 +48,9 @@ use super::dialogs::{
 use super::graph_window::{published_axis_bounds, PanelBounds};
 use super::theme_manager::{theme_manager, ThemeTab};
 use super::theme_picker::Drawings;
-use crate::form::{choice, form, ChoiceOption, Form};
-use crate::hover_help::{help_text, hover_help};
-use crate::tab_strip::{tab_strip, tab_strip_left_with_reasons, TabStripSide};
+use stokesforge_widgets::form::{choice, form, ChoiceOption, Form};
+use stokesforge_widgets::hover_help::{help_text, hover_help};
+use stokesforge_widgets::tab_strip::{tab_strip, tab_strip_left_with_reasons, TabStripSide};
 
 /// Key, in the egui context, of "the formula help icon is hidden" (#148).
 const FORMULA_HELP_HIDDEN: &str = "stokesforge_formula_help_hidden";
@@ -138,7 +138,7 @@ fn take_range_touched(ctx: &egui::Context) -> bool {
 /// - **text** (titles, labels): `lost_focus()`,
 ///   like `note_contents`/`cell_widget` — never on each keystroke;
 /// - **number** (line width, marker size, axis bounds, building block
-///   [`crate::number_field`]): `NumberResponse::changed` — Enter, leaving the
+///   [`stokesforge_widgets::number_field`]): `NumberResponse::changed` — Enter, leaving the
 ///   field, arrow, wheel notch or choice in the list;
 /// - **checkbox / dropdown menu**: a single discrete event per
 ///   click, committed right away.
@@ -270,8 +270,10 @@ pub(super) fn column_metadata_window(
         |ui| {
             ui.horizontal(|ui| {
                 ui.add(
-                    egui::Label::new(crate::theme::table_header(tr!("common-metadata")))
-                        .selectable(false),
+                    egui::Label::new(stokesforge_widgets::theme::table_header(tr!(
+                        "common-metadata"
+                    )))
+                    .selectable(false),
                 );
                 if ui
                     .small_button(tr!("workbook-metadata-copy"))
@@ -299,7 +301,7 @@ pub(super) fn column_metadata_window(
                 })
                 .collect();
             let mut text: &str = &aligned_metadata_text(&shown);
-            crate::theme::page_scroll_area()
+            stokesforge_widgets::theme::page_scroll_area()
                 .max_height(ui.available_height() * 0.6)
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
@@ -334,8 +336,10 @@ pub(super) fn column_metadata_window(
                 });
             ui.add_space(ui.spacing().item_spacing.y);
             ui.add(
-                egui::Label::new(crate::theme::table_header(tr!("workbook-note-label")))
-                    .selectable(false),
+                egui::Label::new(stokesforge_widgets::theme::table_header(tr!(
+                    "workbook-note-label"
+                )))
+                .selectable(false),
             );
             // The text being typed lives in the egui memory until the field
             // loses the focus; only then is it written (one history entry).
@@ -475,7 +479,7 @@ fn plot_settings_contents(
             settings.tab,
             |tab| {
                 if tab != settings.tab {
-                    crate::field_state::pick_pending(ui_ctx);
+                    stokesforge_widgets::field_state::pick_pending(ui_ctx);
                     picked_tab = Some(tab);
                 }
             },
@@ -609,7 +613,9 @@ fn plot_settings_contents(
             );
             // A range typed or asked for removes the zoom of that axis (#583),
             // unless a field refused its draft this pass (#498).
-            if take_range_touched(ui.ctx()) && crate::field_state::pick_allowed(ui.ctx()) {
+            if take_range_touched(ui.ctx())
+                && stokesforge_widgets::field_state::pick_allowed(ui.ctx())
+            {
                 if let Some(field) = range_field(spec, edit.selected_panel, chosen_axis) {
                     publish_range_write(ui.ctx(), (settings.graph, edit.selected_panel, field));
                 }
@@ -628,7 +634,7 @@ fn plot_settings_contents(
                 }
             }
         } else {
-            crate::theme::page_scroll_area()
+            stokesforge_widgets::theme::page_scroll_area()
                 .auto_shrink([false, false])
                 .show(ui, |ui| match chosen_tab {
                     PlotSettingsTab::Graph => {
@@ -689,7 +695,7 @@ fn plot_settings_contents(
         state.commit_plot_edit();
     }
     if let Some(tab) = picked_tab {
-        if crate::field_state::pick_allowed(ui.ctx()) {
+        if stokesforge_widgets::field_state::pick_allowed(ui.ctx()) {
             chosen_tab = tab;
             ui.ctx().request_repaint();
         }
@@ -901,10 +907,10 @@ fn reset_parts_button(form: &mut Form<'_>, spec: &mut PlotSpec) -> bool {
 /// font ». Returns whether a font was picked. No tooltip: the row has its label
 /// (S-M2).
 pub(super) fn font_row(ui: &mut egui::Ui, id_salt: &'static str, font: &mut String) -> bool {
-    let field = crate::font_list::font_field(
+    let field = stokesforge_widgets::font_list::font_field(
         ui,
         id_salt,
-        crate::theme::FIELD_WIDTH_MEDIUM,
+        stokesforge_widgets::theme::FIELD_WIDTH_MEDIUM,
         Some(font.as_str()),
         None,
     );
@@ -999,7 +1005,10 @@ fn text_size_row(
     let effective = scale.auto_size(role);
     let auto = tr!(
         "common-value-auto",
-        value = crate::number_field::format_value(effective, quantities::TEXT_FORMAT_SIZE.decimals)
+        value = stokesforge_widgets::number_field::format_value(
+            effective,
+            quantities::TEXT_FORMAT_SIZE.decimals
+        )
     );
     form.row(label, |ui| {
         ui.add_enabled_ui(enabled, |ui| {
@@ -1725,7 +1734,7 @@ pub(super) fn axes_settings_page(
                 &|axis| side_of(axis).and_then(|side| side.reason()),
                 |axis| {
                     if axis != *chosen_axis {
-                        crate::field_state::pick_pending(ui_ctx);
+                        stokesforge_widgets::field_state::pick_pending(ui_ctx);
                         picked = Some(axis);
                     }
                 },
@@ -1764,64 +1773,68 @@ pub(super) fn axes_settings_page(
                 // The unit of the top axis reads the bottom scale (#657).
                 let bottom_scale = panel.bottom.scale;
                 let decimal_comma = &mut spec.decimal_comma;
-                crate::theme::page_scroll_area()
+                stokesforge_widgets::theme::page_scroll_area()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        crate::field_state::for_target(ui, (panel_index, field), |ui| {
-                            form(ui, "plot_axis_page", |form| {
-                                let mut commit = if side.mirror {
-                                    let unit = panel.top.derived;
-                                    let commit = mirror_axis_editor(
-                                        form,
-                                        panel.axis_mut(field),
-                                        env,
-                                        (field == AxisSide::Top).then_some(bottom_scale),
-                                    );
-                                    // The unit goes through the one rule of
-                                    // the panel (#657), as in pyst.
-                                    if field == AxisSide::Top && panel.top.derived != unit {
-                                        let chosen =
-                                            std::mem::replace(&mut panel.top.derived, unit);
-                                        panel.set_top_unit(chosen);
-                                    }
-                                    commit
-                                } else if side.own_scale {
-                                    // An overlaid layer's top / right: the axis
-                                    // fields plus the "Own scale" of the layer.
-                                    let own = panel.overlay.as_mut().map(|overlay| {
-                                        if field == AxisSide::Bottom {
-                                            &mut overlay.x_top
-                                        } else {
-                                            &mut overlay.y_right
+                        stokesforge_widgets::field_state::for_target(
+                            ui,
+                            (panel_index, field),
+                            |ui| {
+                                form(ui, "plot_axis_page", |form| {
+                                    let mut commit = if side.mirror {
+                                        let unit = panel.top.derived;
+                                        let commit = mirror_axis_editor(
+                                            form,
+                                            panel.axis_mut(field),
+                                            env,
+                                            (field == AxisSide::Top).then_some(bottom_scale),
+                                        );
+                                        // The unit goes through the one rule of
+                                        // the panel (#657), as in pyst.
+                                        if field == AxisSide::Top && panel.top.derived != unit {
+                                            let chosen =
+                                                std::mem::replace(&mut panel.top.derived, unit);
+                                            panel.set_top_unit(chosen);
                                         }
-                                    });
-                                    let axis = if field == AxisSide::Bottom {
-                                        &mut panel.bottom
+                                        commit
+                                    } else if side.own_scale {
+                                        // An overlaid layer's top / right: the axis
+                                        // fields plus the "Own scale" of the layer.
+                                        let own = panel.overlay.as_mut().map(|overlay| {
+                                            if field == AxisSide::Bottom {
+                                                &mut overlay.x_top
+                                            } else {
+                                                &mut overlay.y_right
+                                            }
+                                        });
+                                        let axis = if field == AxisSide::Bottom {
+                                            &mut panel.bottom
+                                        } else {
+                                            &mut panel.left
+                                        };
+                                        axis_editor(form, axis, computed, hidden, own, scale, env)
                                     } else {
-                                        &mut panel.left
+                                        axis_editor(
+                                            form,
+                                            panel.axis_mut(field),
+                                            computed,
+                                            hidden,
+                                            None,
+                                            scale,
+                                            env,
+                                        )
                                     };
-                                    axis_editor(form, axis, computed, hidden, own, scale, env)
-                                } else {
-                                    axis_editor(
-                                        form,
-                                        panel.axis_mut(field),
-                                        computed,
-                                        hidden,
-                                        None,
-                                        scale,
-                                        env,
-                                    )
-                                };
-                                // Setting of the whole graph (#223), put under the
-                                // axes display.
-                                commit |= form.checkbox(
-                                    decimal_comma,
-                                    tr!("plot-axes-decimal-comma"),
-                                    Some(tr!("plot-axes-decimal-comma", "hint")),
-                                );
-                                commit
-                            })
-                        })
+                                    // Setting of the whole graph (#223), put under the
+                                    // axes display.
+                                    commit |= form.checkbox(
+                                        decimal_comma,
+                                        tr!("plot-axes-decimal-comma"),
+                                        Some(tr!("plot-axes-decimal-comma", "hint")),
+                                    );
+                                    commit
+                                })
+                            },
+                        )
                     })
                     .inner
             })
@@ -1829,7 +1842,7 @@ pub(super) fn axes_settings_page(
         })
         .inner;
     if let Some(axis) = picked {
-        if crate::field_state::pick_allowed(ui_ctx) {
+        if stokesforge_widgets::field_state::pick_allowed(ui_ctx) {
             *chosen_axis = axis;
             ui_ctx.request_repaint();
         }
@@ -1845,7 +1858,7 @@ pub(super) fn axes_settings_page(
 /// or `$` changes the rendering without warning. The reminder names Typst and
 /// gives the reference page. An icon at the end of the field rather than a
 /// collapsible memo below: the link with the field is visible, and the help no longer takes
-/// height in the window (see [`crate::hover_help`]).
+/// height in the window (see [`stokesforge_widgets::hover_help`]).
 ///
 /// The Preferences can hide it (Display › Interface, #148): the window then
 /// leaves [`FORMULA_HELP_HIDDEN`] in the context for the fields it paints.
@@ -1882,7 +1895,7 @@ fn formula_help(ui: &mut egui::Ui, hint: &str) {
             url = "typst.app/docs/reference/math"
         ));
         // The variables of the graph texts (#501), built from the one table.
-        ui.add_space(crate::theme::SPACE_ITEM);
+        ui.add_space(stokesforge_widgets::theme::SPACE_ITEM);
         ui.label(table_header(tr!("plot-variables-memo-header")));
         egui::Grid::new("plot_variable_help")
             .num_columns(2)
@@ -2305,7 +2318,7 @@ fn reference_lines_rows(form: &mut Form<'_>, axis: &mut AxisSpec) -> bool {
         let off_scale = !transform.accepts(line.value);
         let label = tr!("plot-axes-reference-line", number = (index + 1));
         let label: egui::WidgetText = if off_scale {
-            crate::theme::dimmed_text(label).into()
+            stokesforge_widgets::theme::dimmed_text(label).into()
         } else {
             label.into()
         };
@@ -3079,7 +3092,7 @@ pub(super) fn series_style_editor(
             let out = form.enabled(color_reason.is_none(), |form| {
                 let label = tr!("plot-series-line-color");
                 form.row(&label, |ui| {
-                    let changed = crate::color_picker::color_button(
+                    let changed = stokesforge_widgets::color_picker::color_button(
                         ui,
                         &label,
                         &mut series.line.color,
@@ -3094,7 +3107,7 @@ pub(super) fn series_style_editor(
                     // A "?" beside the swatch: the swatch's own tooltip (its
                     // hex) would hide a bubble on the whole row (#510 D4).
                     if let Some(hint) = &color_hint {
-                        crate::hover_help::help_text(ui, hint.clone());
+                        stokesforge_widgets::hover_help::help_text(ui, hint.clone());
                     }
                     changed
                 })
@@ -3241,7 +3254,10 @@ fn width_row(
 ) -> bool {
     let hint = tr!(
         "common-value-auto",
-        value = crate::number_field::format_value(auto_bar_width, quantities::BAR_WIDTH.decimals)
+        value = stokesforge_widgets::number_field::format_value(
+            auto_bar_width,
+            quantities::BAR_WIDTH.decimals
+        )
     );
     // A width the software wrote (#634) is shown as Auto; typing one, even
     // equal to it, makes it a hand value for good (the flag, never a number
@@ -3741,15 +3757,15 @@ mod tests {
         global_color_rows, legend_position_label, line_style_label, plot_settings_window,
         plot_type_label, symbol_shape_label, TickDirection, FORMULA_HELP_HIDDEN,
     };
-    use crate::color_picker::PickerEnv;
     use stokesforge_app_state::i18n::{self, pseudo, Language, LANGUAGE_VARIABLE};
     use stokesforge_app_state::state::{
         series_list_label, Action, AppState, PlotAxis, PlotSettingsTab,
     };
     use stokesforge_app_state::tr;
+    use stokesforge_widgets::color_picker::PickerEnv;
 
-    use super::super::test_support::{
-        self, click, distinct, image, key, text_exact, texts, xy_columns, Text,
+    use stokesforge_ui_testkit::{
+        click, distinct, image, key, text_exact, texts, xy_columns, Text,
     };
 
     // -- Tooling ----------------------------------------------------------
@@ -3903,7 +3919,7 @@ mod tests {
     fn a_click_on_a_theme_tile_shows_it_on_the_draft_and_cancel_gives_it_back() {
         let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Theme, None);
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let before = harness.model();
         click_label(&context, &mut harness.state, &tr!("plot-theme-dark"));
         assert_eq!(harness.draft().background, "#1e1e1e");
@@ -3969,7 +3985,7 @@ mod tests {
             let history = harness.state.undo_label();
             harness.open(tab, None);
             let original = harness.model();
-            let context = test_support::context();
+            let context = stokesforge_ui_testkit::context();
             let painted = paint_window(&context, &mut harness.state, Vec::new());
 
             // The strip scrolls when it does not fit (#19): in English, the
@@ -4080,7 +4096,7 @@ mod tests {
     fn a_click_on_a_properties_tab_changes_the_page() {
         let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Graph, None);
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let axes = tr!("plot-axes-scale-section");
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         assert!(!is_painted(&painted, &axes));
@@ -4104,7 +4120,7 @@ mod tests {
     fn the_axes_tab_chooses_the_axis_and_offers_the_mirrors() {
         let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Axes, None);
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         assert!(is_painted(&painted, &PlotAxis::Bottom.label()));
         assert!(is_painted(&painted, &PlotAxis::Left.label()));
@@ -4132,7 +4148,7 @@ mod tests {
     fn the_axis_tabs_are_a_column_at_the_left_of_the_page() {
         let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Axes, None);
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         let at = |axis: PlotAxis| text_exact(&painted, &axis.label()).center;
         let (bottom, left, right, top) = (
@@ -4189,7 +4205,7 @@ mod tests {
     fn the_tabs_of_an_overlaid_layer_are_four_and_the_covered_sides_are_greyed() {
         let overlay = stokesforge_plot::OverlaySpec::new(true, true);
         let mut harness = open_with_overlay(overlay, 1, Some(PlotAxis::Right), |_| {});
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         for axis in [
             PlotAxis::Bottom,
@@ -4223,7 +4239,7 @@ mod tests {
     fn a_greyed_chosen_tab_falls_back_to_the_other_side_of_the_axis() {
         let overlay = stokesforge_plot::OverlaySpec::new(true, true);
         let mut harness = open_with_overlay(overlay, 1, Some(PlotAxis::Left), |_| {});
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         paint_window(&context, &mut harness.state, Vec::new());
         assert_eq!(harness.state.plot_settings().unwrap().axis, PlotAxis::Right);
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
@@ -4238,7 +4254,7 @@ mod tests {
     fn the_top_tab_of_an_overlaid_layer_edits_its_x_axis() {
         let overlay = stokesforge_plot::OverlaySpec::new(true, true);
         let mut harness = open_with_overlay(overlay, 1, Some(PlotAxis::Top), |_| {});
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let before = harness.draft();
         click_label(&context, &mut harness.state, &tr!("plot-axes-show-axis"));
         let after = harness.draft();
@@ -4255,7 +4271,7 @@ mod tests {
     fn own_scale_unticked_greys_the_scale_fields_and_says_how_to_tick_it() {
         let overlay = stokesforge_plot::OverlaySpec::new(true, true);
         let mut harness = open_with_overlay(overlay, 1, Some(PlotAxis::Top), |_| {});
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         click_label(&context, &mut harness.state, &tr!("plot-axes-own-scale"));
         let layer = harness.draft().panels.get(1).unwrap().clone();
         assert_eq!(layer.overlay.map(|o| o.x_top), Some(false));
@@ -4275,7 +4291,7 @@ mod tests {
     fn the_top_of_the_covered_layer_is_greyed_while_an_overlay_draws_there() {
         let overlay = stokesforge_plot::OverlaySpec::new(true, false);
         let mut harness = open_with_overlay(overlay, 0, Some(PlotAxis::Top), |_| {});
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         paint_window(&context, &mut harness.state, Vec::new());
         assert_eq!(
             harness.state.plot_settings().unwrap().axis,
@@ -4319,7 +4335,7 @@ mod tests {
         ] {
             let mut harness = harness(|_| {});
             harness.open(PlotSettingsTab::Axes, Some(axis));
-            let context = test_support::context();
+            let context = stokesforge_ui_testkit::context();
             let painted = scroll_down(
                 &context,
                 &mut harness.state,
@@ -4340,7 +4356,7 @@ mod tests {
     fn add_line_appends_zero_and_remove_takes_it_out() {
         let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Left));
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         scroll_down(
             &context,
             &mut harness.state,
@@ -4406,7 +4422,7 @@ mod tests {
             ];
         });
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         scroll_down(
             &context,
             &mut harness.state,
@@ -4440,7 +4456,7 @@ mod tests {
     fn the_axis_strip_does_not_scroll_with_the_page() {
         let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let before = paint_window(&context, &mut harness.state, Vec::new());
         let tab = text_exact(&before, &PlotAxis::Bottom.label()).center;
         let first_row = tr!("plot-axes-scale-section");
@@ -4460,7 +4476,7 @@ mod tests {
     fn the_axes_page_fills_the_height_of_the_window() {
         let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         let scale = text_exact(&painted, &tr!("plot-axes-scale-section"))
             .center
@@ -4480,7 +4496,7 @@ mod tests {
     #[test]
     fn every_text_size_has_its_row_in_its_tab_and_auto_shows_the_drawn_size() {
         let mut harness = harness(|spec| spec.text_scale = Some(1.5));
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let rows = [
             (
                 PlotSettingsTab::Graph,
@@ -4531,7 +4547,7 @@ mod tests {
     fn a_typed_axis_title_size_is_kept_under_a_scale_and_shown_as_typed() {
         let mut harness = harness(|spec| spec.text_scale = Some(1.5));
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Left));
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         type_into(&context, &mut harness, "24 (auto)", "10");
         let model = harness.model();
         let axis = &model.panels[0].left;
@@ -4556,7 +4572,7 @@ mod tests {
     fn the_tab_of_a_mirror_axis_offers_only_display() {
         let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Top));
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         assert!(is_painted(&painted, &tr!("plot-axes-show-mirror")));
         assert!(is_painted(&painted, &tr!("plot-axes-show-tick-labels")));
@@ -4575,7 +4591,7 @@ mod tests {
     /// `mirror_axis_editor`.
     #[test]
     fn a_derived_top_axis_offers_its_own_notation_and_digits() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let rows = |derived: Option<stokesforge_plot::AxisDerivation>| {
             let mut harness = harness(|spec| {
                 let top = &mut first_panel(spec).top;
@@ -4603,7 +4619,7 @@ mod tests {
     /// `mirror_axis_editor`.
     #[test]
     fn the_top_axis_of_an_ordinary_layer_offers_a_derived_unit() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|spec| first_panel(spec).top.mirror = true);
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Top));
         let painted = scroll_down(&context, &mut harness.state, &tr!("plot-axes-show-ticks"));
@@ -4656,7 +4672,7 @@ mod tests {
     #[test]
     fn the_top_axis_title_is_greyed_until_a_unit_is_chosen() {
         let run = |derived: Option<stokesforge_plot::AxisDerivation>| {
-            let context = test_support::context();
+            let context = stokesforge_ui_testkit::context();
             let mut harness = harness(move |spec| {
                 let top = &mut first_panel(spec).top;
                 top.mirror = true;
@@ -4685,7 +4701,7 @@ mod tests {
     fn an_axis_page_has_its_ticks_and_a_folded_advanced_block() {
         let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         assert!(is_painted(&painted, &tr!("plot-axes-from")));
         assert!(is_painted(&painted, &tr!("plot-axes-from-auto")));
@@ -4744,7 +4760,7 @@ mod tests {
         for offset in [10.0, 2.0] {
             let mut harness = harness(|_| {});
             harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
-            let context = test_support::context();
+            let context = stokesforge_ui_testkit::context();
             let title = text_exact(
                 &scroll_down(
                     &context,
@@ -4901,7 +4917,7 @@ mod tests {
     /// and "When axes are added" sits below them. Witness: the rows back in Size.
     #[test]
     fn the_figure_size_comes_first_and_the_plot_area_waits_in_advanced() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|spec| {
             spec.frame_widths = vec![392.0];
             spec.frame_heights = vec![284.0];
@@ -4952,7 +4968,7 @@ mod tests {
     /// the one step of the window.
     #[test]
     fn the_size_fields_show_the_unit_and_store_points() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|spec| {
             spec.frame_widths = vec![392.0];
             spec.frame_heights = vec![284.0];
@@ -4997,7 +5013,7 @@ mod tests {
     /// size.
     #[test]
     fn editing_a_size_of_a_legacy_graph_keeps_the_other_axis() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Graph, None);
         assert!(harness.model().frame_widths.is_empty());
@@ -5045,7 +5061,7 @@ mod tests {
         for (tab, read) in font_pages() {
             let mut harness = harness(|_| {});
             harness.open(tab, None);
-            let context = test_support::context();
+            let context = stokesforge_ui_testkit::context();
             let default = tr!("format-font-default");
             focus_field(&context, &mut harness.state, &default);
             one_frame(
@@ -5084,7 +5100,7 @@ mod tests {
         for (tab, read) in font_pages() {
             let mut harness = harness(|_| {});
             harness.open(tab, None);
-            let context = test_support::context();
+            let context = stokesforge_ui_testkit::context();
             focus_field(&context, &mut harness.state, &tr!("format-font-default"));
             one_frame(
                 &context,
@@ -5177,7 +5193,7 @@ mod tests {
     /// keeps its old value.
     #[test]
     fn typing_a_graph_width_resizes_the_plot_areas_in_one_undo_step() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = sized_harness();
         harness.open(PlotSettingsTab::Graph, None);
         let original = harness.model();
@@ -5205,7 +5221,7 @@ mod tests {
     /// greyed when only a size is set, or a second Ctrl+Z needed.
     #[test]
     fn the_reset_button_puts_sizes_and_fonts_back_to_auto_in_one_undo_step() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|spec| {
             spec.text_font = "Fira Sans".into();
             spec.text_scale = Some(1.5);
@@ -5250,7 +5266,7 @@ mod tests {
     /// bubble, or a minimum rounded down (orange on its own value).
     #[test]
     fn a_graph_width_below_the_minimum_is_raised_with_its_reason() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = sized_harness();
         harness.open(PlotSettingsTab::Graph, None);
         let minimum = minimum_width(&harness.model());
@@ -5290,7 +5306,7 @@ mod tests {
     /// `size` (10 cm reads 9.98).
     #[test]
     fn a_total_typed_and_reached_reads_back_as_typed() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         for locked in [false, true] {
             let mut harness = sized_harness();
             harness.open(PlotSettingsTab::Graph, None);
@@ -5316,7 +5332,7 @@ mod tests {
     /// opens it. Witness: the lock stored in the spec or kept in the draft.
     #[test]
     fn the_lock_changes_no_spec_and_belongs_to_the_graph() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = sized_harness();
         let graph = harness.graph;
         harness.open(PlotSettingsTab::Graph, None);
@@ -5344,7 +5360,7 @@ mod tests {
     /// height stays 360).
     #[test]
     fn with_the_lock_closed_the_height_follows_the_width() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = sized_harness();
         harness.open(PlotSettingsTab::Graph, None);
         click_lock(&context, &mut harness);
@@ -5359,7 +5375,7 @@ mod tests {
     /// follows the old 0.75).
     #[test]
     fn a_frame_field_changed_under_the_lock_takes_the_ratio_again() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = sized_harness();
         harness.open(PlotSettingsTab::Graph, None);
         click_lock(&context, &mut harness);
@@ -5386,7 +5402,7 @@ mod tests {
     /// (the height follows the raised image's ratio).
     #[test]
     fn a_raise_under_the_lock_does_not_make_the_ratio_drift() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = sized_harness();
         harness.open(PlotSettingsTab::Graph, None);
         click_lock(&context, &mut harness);
@@ -5415,7 +5431,7 @@ mod tests {
     /// positions (the gap between the layers unchanged).
     #[test]
     fn typing_a_graph_width_scales_a_free_graph() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|spec| two_layers(spec, true));
         harness.open(PlotSettingsTab::Graph, None);
         let before = harness.model();
@@ -5444,7 +5460,7 @@ mod tests {
     /// in the same edit.
     #[test]
     fn the_figure_size_choice_is_in_a_folded_advanced_block_and_commits_the_draft() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Graph, None);
         assert!(harness.model().frame_widths.is_empty(), "an old graph");
@@ -5487,7 +5503,7 @@ mod tests {
     /// is what the field shows when empty.
     #[test]
     fn left_and_top_store_points_and_are_raised_to_the_minimum() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|spec| {
             spec.frame_widths = vec![392.0];
             spec.frame_heights = vec![284.0];
@@ -5519,7 +5535,7 @@ mod tests {
     /// and keeps the user's choice afterwards.
     #[test]
     fn the_window_opens_on_the_active_layer() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         for tab in [PlotSettingsTab::Graph, PlotSettingsTab::Legend] {
             let mut harness = harness(|spec| {
                 let first = first_panel(spec).clone();
@@ -5590,7 +5606,7 @@ mod tests {
     /// rules.
     #[test]
     fn the_placement_choice_switches_without_moving_anything_and_back_to_the_grid() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|spec| two_layers(spec, false));
         harness.open(PlotSettingsTab::Graph, None);
         let grid =
@@ -5661,7 +5677,7 @@ mod tests {
     /// coordinate, read back as typed, and the other layer keeps its numbers.
     #[test]
     fn the_free_fields_are_those_of_the_selected_layer_in_the_unit_of_the_preferences() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|spec| two_layers(spec, true));
         harness.open(PlotSettingsTab::Graph, None);
         harness.state.plot_edit_mut().unwrap().selected_panel = 1;
@@ -5735,7 +5751,7 @@ mod tests {
     /// entry, and the direction follows the order: From > To inverts the axis.
     #[test]
     fn typing_a_bound_under_auto_freezes_both_and_the_direction_follows_the_order() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         for (value, typed, bounds, inverted) in [
             ("5", "3", (3.0, 20.0), false),
             ("20", "1", (5.0, 1.0), true),
@@ -5771,7 +5787,7 @@ mod tests {
     /// committed, the field keeps the typed text); on a linear axis it is kept.
     #[test]
     fn a_log_axis_refuses_a_bound_under_zero_and_a_linear_one_keeps_it() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         for (scale, typed) in [
             (stokesforge_plot::AxisScale::Log, "-5"),
             (stokesforge_plot::AxisScale::Log, "0"),
@@ -5801,7 +5817,7 @@ mod tests {
                 );
                 // Enter keeps the refused text in the field, as any refusal.
                 harness.state.close_plot_settings();
-                let context = test_support::context();
+                let context = stokesforge_ui_testkit::context();
                 harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
                 publish_bottom_bounds(&context, &harness, (5.0, 20.0));
                 type_into(&context, &mut harness, "5", typed);
@@ -5828,7 +5844,7 @@ mod tests {
     /// #656: the Scale row is a list of nine options (S-C1), in this order.
     #[test]
     fn the_scale_list_offers_the_nine_scales_of_origin() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
         click_label(&context, &mut harness.state, &tr!("plot-axes-scale-linear"));
@@ -5846,13 +5862,8 @@ mod tests {
             assert!(is_painted(&painted, &label), "{label} is offered");
         }
         let options = super::scale_options();
+        // Nine options: a list from four on (S-C1, tested in `stokesforge-widgets`).
         assert_eq!(options.len(), 9);
-        assert_eq!(
-            crate::form::choice_layout(
-                &options.iter().map(|o| o.label.as_str()).collect::<Vec<_>>()
-            ),
-            crate::form::ChoiceLayout::List
-        );
         harness.state.close_plot_settings();
     }
 
@@ -5861,7 +5872,7 @@ mod tests {
     /// Witness: the row drawn whatever the scale.
     #[test]
     fn the_offset_row_is_shown_only_on_offset_reciprocal() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         for scale in stokesforge_plot::AxisScale::ALL {
             let mut harness = harness(|spec| first_panel(spec).bottom.scale = scale);
             harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
@@ -5882,7 +5893,7 @@ mod tests {
     /// (The range starts at 3: the digits row shows a 2 of its own, #689.)
     #[test]
     fn a_range_across_zero_on_a_reciprocal_axis_refuses_the_field_just_left() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         for (typed, committed) in [("-1", false), ("1", true)] {
             let mut harness = harness(|spec| {
                 let axis = &mut first_panel(spec).bottom;
@@ -5907,7 +5918,7 @@ mod tests {
                 );
                 // Enter keeps the refused text in the field, as any refusal.
                 harness.state.close_plot_settings();
-                let context = test_support::context();
+                let context = stokesforge_ui_testkit::context();
                 harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
                 publish_bottom_bounds(&context, &harness, (3.0, 5.0));
                 type_into(&context, &mut harness, "3", typed);
@@ -5947,7 +5958,7 @@ mod tests {
     /// field is written. Witness: the field showing or storing data values.
     #[test]
     fn from_and_to_are_shown_and_typed_in_displayed_numbers() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|spec| {
             let axis = &mut first_panel(spec).bottom;
             axis.auto_range = false;
@@ -5977,7 +5988,7 @@ mod tests {
             axis.range_max = Some(0.8);
             axis.tick_label_factor = 100.0;
         };
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = harness(spec_of);
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
         publish_bottom_bounds(&context, &harness, (0.2, 0.8));
@@ -5986,7 +5997,7 @@ mod tests {
         assert_eq!(axis.tick_label_factor, 10.0);
         assert_eq!((axis.range_min, axis.range_max), (Some(0.2), Some(0.8)));
         // A fresh window: the refused text of a field stays in its memory.
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = self::harness(spec_of);
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
         publish_bottom_bounds(&context, &harness, (0.2, 0.8));
@@ -6000,7 +6011,7 @@ mod tests {
     /// probits: nothing typed there changes it. Witness: the row enabled.
     #[test]
     fn the_factor_row_is_greyed_on_a_logarithmic_scale() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|spec| {
             let axis = &mut first_panel(spec).bottom;
             axis.scale = stokesforge_plot::AxisScale::Log;
@@ -6011,7 +6022,7 @@ mod tests {
         type_into(&context, &mut harness, "100", "5");
         assert_eq!(harness.model().panels[0].bottom.tick_label_factor, 100.0);
         // The same field is live on Linear.
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = self::harness(|spec| {
             first_panel(spec).bottom.tick_label_factor = 40.0;
         });
@@ -6028,7 +6039,7 @@ mod tests {
     fn the_digits_row_writes_the_axis_and_is_greyed_without_a_notation() {
         use stokesforge_plot::TickNotation;
         let typed = |notation: TickNotation, labels: bool| {
-            let context = test_support::context();
+            let context = stokesforge_ui_testkit::context();
             let mut harness = harness(|spec| {
                 let axis = &mut first_panel(spec).bottom;
                 axis.tick_label_digits = 5;
@@ -6054,16 +6065,10 @@ mod tests {
     fn the_notation_list_offers_four_notations_and_writes_the_axis() {
         use stokesforge_plot::TickNotation;
         let options = super::notation_options();
-        assert_eq!(
-            options.iter().map(|o| o.value).collect::<Vec<_>>(),
-            [
-                TickNotation::Automatic,
-                TickNotation::Decimal,
-                TickNotation::Scientific,
-                TickNotation::Engineering,
-            ]
-        );
-        let context = test_support::context();
+        // Four notations; their order and values are checked by the picks below,
+        // which write each one into the axis.
+        assert_eq!(options.len(), 4);
+        let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
         publish_bottom_bounds(&context, &harness, (0.0, 2.0));
@@ -6092,7 +6097,7 @@ mod tests {
     /// keeps the data value.
     #[test]
     fn a_reference_line_is_shown_and_typed_in_displayed_numbers() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|spec| {
             let axis = &mut first_panel(spec).left;
             axis.tick_label_factor = 100.0;
@@ -6150,7 +6155,7 @@ mod tests {
     #[test]
     fn picking_any_scale_puts_the_axis_back_to_auto() {
         use stokesforge_plot::AxisScale;
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let cases: [(AxisScale, (f64, f64), bool); 8] = [
             (AxisScale::Reciprocal, (-1.0, 5.0), true),
             (AxisScale::Reciprocal, (1.0, 5.0), true),
@@ -6162,11 +6167,14 @@ mod tests {
             (AxisScale::Logit, (0.1, 0.9), true),
         ];
         for (scale, (low, high), back_to_auto) in cases {
-            let label = super::scale_options()
-                .into_iter()
-                .find(|option| option.value == scale)
-                .expect("offered")
-                .label;
+            let label = match scale {
+                AxisScale::Reciprocal => tr!("plot-axes-scale-reciprocal"),
+                AxisScale::OffsetReciprocal => tr!("plot-axes-scale-offset-reciprocal"),
+                AxisScale::Probability => tr!("plot-axes-scale-probability"),
+                AxisScale::Probit => tr!("plot-axes-scale-probit"),
+                AxisScale::Logit => tr!("plot-axes-scale-logit"),
+                other => panic!("not a case of this test: {other:?}"),
+            };
             let mut harness = harness(|spec| {
                 let axis = &mut first_panel(spec).bottom;
                 axis.auto_range = false;
@@ -6211,7 +6219,7 @@ mod tests {
     /// Witness: `set_scale` testing the domain of `Log` alone.
     #[test]
     fn picking_a_log_scale_puts_the_axis_back_to_auto() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         for scale in [
             stokesforge_plot::AxisScale::Log,
             stokesforge_plot::AxisScale::Ln,
@@ -6278,7 +6286,7 @@ mod tests {
     #[test]
     fn probit_then_linear_frames_the_data_again() {
         use stokesforge_plot::AxisScale;
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut project = Project::new("Properties").unwrap();
         let root = project.root();
         let book = project.add_empty_workbook(root, None).unwrap();
@@ -6342,7 +6350,7 @@ mod tests {
     /// a second click that computes the same range adds none.
     #[test]
     fn the_auto_button_writes_the_computed_range_once_keeping_the_direction() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|spec| {
             let axis = &mut first_panel(spec).bottom;
             axis.auto_range = false;
@@ -6410,7 +6418,7 @@ mod tests {
     /// of that layer, for the app to drop its zoom.
     #[test]
     fn a_typed_bound_publishes_a_range_write_on_its_axis() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
         publish_bottom_bounds(&context, &harness, (5.0, 20.0));
@@ -6433,7 +6441,7 @@ mod tests {
     /// Witness: the draft resync of `begin_plot_edit` (`state.rs`).
     #[test]
     fn leaving_a_typed_bound_keeps_it() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         for (leave, redo) in [
             (Leave::Tab, false),
             (Leave::EmptyArea, false),
@@ -6479,7 +6487,7 @@ mod tests {
     /// the one already stored (no history entry, but the zoom goes).
     #[test]
     fn the_auto_button_publishes_even_when_nothing_changes() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
         click_auto(&context, &mut harness);
@@ -6497,7 +6505,7 @@ mod tests {
     /// #583: any other setting of the page keeps the zoom.
     #[test]
     fn another_axis_setting_publishes_no_range_write() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
         let before = harness.model();
@@ -6511,7 +6519,7 @@ mod tests {
     /// is that layer's bottom one, whose zoom is the one to drop.
     #[test]
     fn the_range_of_an_overlaid_layers_top_page_is_its_own_bottom() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let overlay = stokesforge_plot::OverlaySpec::new(true, true);
         let mut harness = open_with_overlay(overlay, 1, Some(PlotAxis::Top), |_| {});
         click_auto(&context, &mut harness);
@@ -6527,7 +6535,7 @@ mod tests {
     /// chosen axis.
     #[test]
     fn advanced_tick_settings_are_written_per_axis() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
         let open = scroll_down(
@@ -6569,7 +6577,7 @@ mod tests {
     /// a mirror turned off or ticks turned off gray out the direction choice.
     #[test]
     fn ticks_and_their_direction_are_set_per_axis() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         // The full editor (bottom, left, real right axis).
         let mut axis = stokesforge_plot::AxisSpec::default();
         let (_, painted) = paint_axis(&context, &mut axis, None);
@@ -6650,7 +6658,7 @@ mod tests {
         harness.open(PlotSettingsTab::PlotArea, None);
         harness.state.plot_edit_mut().unwrap().selected_panel = usize::MAX;
         let original = harness.model();
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         assert!(is_painted(&painted, "Chosen layer"));
         assert_eq!(harness.state.plot_edit().unwrap().selected_panel, 1);
@@ -6703,15 +6711,19 @@ mod tests {
             second.name = "Second".into();
             panel.series.push(second);
         });
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Left));
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         let left = text_exact(&painted, &PlotAxis::Left.label());
         assert!(left.bold, "the chosen axis is bold");
-        assert_eq!(left.color, crate::theme::accent(), "and in the accent");
+        assert_eq!(
+            left.color,
+            stokesforge_widgets::theme::accent(),
+            "and in the accent"
+        );
         let bottom = text_exact(&painted, &PlotAxis::Bottom.label());
         assert!(!bottom.bold, "witness: the unchosen axis");
-        assert_ne!(bottom.color, crate::theme::accent());
+        assert_ne!(bottom.color, stokesforge_widgets::theme::accent());
 
         harness.open(PlotSettingsTab::Series, None);
         harness.state.plot_edit_mut().unwrap().selected_series = 1;
@@ -6757,7 +6769,11 @@ mod tests {
         empty.open(PlotSettingsTab::Series, None);
         empty.state.plot_edit_mut().unwrap().selected_series = usize::MAX;
         let original = empty.model();
-        let painted = paint_window(&test_support::context(), &mut empty.state, Vec::new());
+        let painted = paint_window(
+            &stokesforge_ui_testkit::context(),
+            &mut empty.state,
+            Vec::new(),
+        );
         assert!(is_painted(&painted, &tr!("plot-series-empty")));
         assert!(!is_painted(&painted, &tr!("plot-series-show")));
         assert_eq!(empty.model(), original);
@@ -6774,7 +6790,7 @@ mod tests {
         harness.open(PlotSettingsTab::Series, None);
         harness.state.plot_edit_mut().unwrap().selected_series = usize::MAX;
         let original = harness.model();
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         paint_window(&context, &mut harness.state, Vec::new());
         assert_eq!(harness.state.plot_edit().unwrap().selected_series, 1);
         assert_eq!(harness.model(), original);
@@ -6802,7 +6818,7 @@ mod tests {
             panel.series.clear();
             panel.push_series_batch(vec![model.clone(), model]);
         });
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let graph = harness.graph;
         harness.open(PlotSettingsTab::Series, None);
         {
@@ -6863,7 +6879,7 @@ mod tests {
             panel.push_series_batch(vec![model.clone(), model.clone()]);
             panel.push_series_batch(vec![model]);
         });
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
 
         harness.open(PlotSettingsTab::Graph, None);
         let painted = paint_window(&context, &mut harness.state, Vec::new());
@@ -6981,7 +6997,7 @@ mod tests {
         let mut harness = harness(|spec| spec.title = "Initial title".into());
         harness.open(PlotSettingsTab::Graph, None);
         let original = harness.model();
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         click_label(&context, &mut harness.state, "Initial title");
         image(&context, vec![egui::Event::Text("Z".into())], |ui| {
             plot_settings_window(ui.ctx(), &mut harness.state, &mut None);
@@ -7070,7 +7086,7 @@ mod tests {
             harness.open(tab, axis);
             let before = read(&harness.model());
             assert_eq!(Ok(before), value.parse(), "{tab:?}: the displayed value");
-            let context = test_support::context();
+            let context = stokesforge_ui_testkit::context();
             focus_field(&context, &mut harness.state, value);
             one_frame(
                 &context,
@@ -7098,7 +7114,7 @@ mod tests {
     fn wheel_notches_make_only_one_history_entry() {
         let mut harness = harness(|spec| first_panel(spec).series[0].line.width = 2.5);
         harness.open(PlotSettingsTab::Series, None);
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let original = harness.model();
         focus_field(&context, &mut harness.state, "2.5");
         let notch = || {
@@ -7143,7 +7159,7 @@ mod tests {
     fn a_number_typed_on_one_axis_is_applied_there_when_another_axis_is_clicked() {
         let mut harness = two_fixed_axes();
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let original = harness.model();
         focus_field(&context, &mut harness.state, "-3.5");
         one_frame(
@@ -7177,7 +7193,7 @@ mod tests {
     fn an_unreadable_draft_blocks_the_switch_to_another_axis() {
         let mut harness = two_fixed_axes();
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let original = harness.model();
         focus_field(&context, &mut harness.state, "-3.5");
         one_frame(
@@ -7209,7 +7225,7 @@ mod tests {
     fn a_number_typed_on_the_axes_page_is_applied_when_another_main_tab_is_clicked() {
         let mut harness = two_fixed_axes();
         harness.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         focus_field(&context, &mut harness.state, "-3.5");
         one_frame(
             &context,
@@ -7240,7 +7256,7 @@ mod tests {
             first_panel(spec).legend.frame_width = Some(1.75);
         });
         harness.open(PlotSettingsTab::Legend, None);
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let original = harness.model();
         focus_field(&context, &mut harness.state, "1.75");
         one_frame(
@@ -7300,7 +7316,7 @@ mod tests {
     /// symbols, and its "Symbol every" row is greyed with Shape None.
     #[test]
     fn the_symbol_section_follows_the_plot_type() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let section = tr!("plot-series-symbol-section");
         let every = tr!("plot-series-symbol-every");
         for plot_type in [
@@ -7322,7 +7338,7 @@ mod tests {
     /// Bins (Histogram only) and Width (Bar only): a Line series has neither.
     #[test]
     fn bins_and_width_follow_the_plot_type() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let bins = tr!("plot-series-bins");
         let width = tr!("plot-series-bar-width");
         for (plot_type, has_bins, has_width) in [
@@ -7351,7 +7367,7 @@ mod tests {
             let mut harness = typed_harness(plot_type.clone());
             let history = harness.state.undo_label();
             let original = harness.model();
-            let context = test_support::context();
+            let context = stokesforge_ui_testkit::context();
             let painted = paint_window(&context, &mut harness.state, Vec::new());
             if plot_type == PlotType::Bar {
                 assert!(auto_width_text(&painted).is_some(), "Auto (...) painted");
@@ -7371,7 +7387,7 @@ mod tests {
     #[test]
     fn typed_bins_reach_the_model_in_one_history_entry() {
         let mut harness = typed_harness(PlotType::Histogram);
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let original = harness.model();
         let default = original.panels[0].series[0]
             .histogram_bins
@@ -7400,7 +7416,7 @@ mod tests {
                 .count()
         };
         // A fresh context per case: the field keeps its text in it.
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = typed_harness(PlotType::Histogram);
         let original = harness.model();
         let default = original.panels[0].series[0]
@@ -7410,26 +7426,38 @@ mod tests {
         type_in(&mut harness, &context, &default, "2.5");
         assert_eq!(harness.model(), original, "2.5 writes nothing");
         assert_eq!(
-            frames(&context, &mut harness, crate::theme::field_refused_color()),
+            frames(
+                &context,
+                &mut harness,
+                stokesforge_widgets::theme::field_refused_color()
+            ),
             1
         );
 
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = typed_harness(PlotType::Histogram);
         type_in(&mut harness, &context, &default, "0");
         let bins = |harness: &Harness| harness.model().panels[0].series[0].histogram_bins.get();
         assert_eq!(bins(&harness), 1);
         assert_eq!(
-            frames(&context, &mut harness, crate::theme::field_clamped_color()),
+            frames(
+                &context,
+                &mut harness,
+                stokesforge_widgets::theme::field_clamped_color()
+            ),
             1
         );
 
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = typed_harness(PlotType::Histogram);
         type_in(&mut harness, &context, &default, "65537");
         assert_eq!(bins(&harness), stokesforge_plot::MAX_HISTOGRAM_BINS);
         assert_eq!(
-            frames(&context, &mut harness, crate::theme::field_clamped_color()),
+            frames(
+                &context,
+                &mut harness,
+                stokesforge_widgets::theme::field_clamped_color()
+            ),
             1
         );
     }
@@ -7439,7 +7467,7 @@ mod tests {
     #[test]
     fn the_bar_width_goes_from_auto_to_a_value_and_back() {
         let mut harness = typed_harness(PlotType::Bar);
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let width = |spec: &PlotSpec| spec.panels[0].series[0].bar_width;
         assert_eq!(width(&harness.model()), None);
         let painted = paint_window(&context, &mut harness.state, Vec::new());
@@ -7500,7 +7528,7 @@ mod tests {
             edit.selected_series = 0;
             edit.selected_group = Some(1);
         };
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
 
         let mut histogram = make(PlotType::Histogram, false);
         group_page(&mut histogram);
@@ -7551,7 +7579,7 @@ mod tests {
     fn choosing_the_right_axis_shows_it_in_one_history_entry() {
         let mut harness = harness(hidden_right);
         harness.open(PlotSettingsTab::Series, None);
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let original = harness.model();
         assert!(!right_visible(&original));
         assert_eq!(original.panels[0].series[0].axis, SeriesAxis::Left);
@@ -7573,7 +7601,7 @@ mod tests {
             first_panel(spec).set_series_axis(0, SeriesAxis::Right);
         });
         harness.open(PlotSettingsTab::Series, None);
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         click_label(&context, &mut harness.state, &tr!("plot-axis-left"));
         let after = harness.model();
         assert_eq!(after.panels[0].series[0].axis, SeriesAxis::Left);
@@ -7593,7 +7621,7 @@ mod tests {
         });
         harness.open(PlotSettingsTab::Series, None);
         harness.state.plot_edit_mut().unwrap().selected_panel = 1;
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         context.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
         let original = harness.model();
         let reason = tr!("plot-series-axis", "disabled");
@@ -7635,7 +7663,7 @@ mod tests {
             edit.selected_series = 0;
             edit.selected_group = Some(1);
         }
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         click_label(&context, &mut harness.state, &tr!("plot-axis-right"));
         let after = harness.model();
         assert!(after.panels[0]
@@ -7651,7 +7679,7 @@ mod tests {
     fn escape_gives_back_the_value_then_cancels_the_dialog() {
         let mut harness = harness(|spec| first_panel(spec).series[0].line.width = 2.5);
         harness.open(PlotSettingsTab::Series, None);
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         focus_field(&context, &mut harness.state, "2.5");
         one_frame(
             &context,
@@ -7695,7 +7723,7 @@ mod tests {
     #[test]
     fn escape_gives_back_the_legend_template() {
         let mut harness = custom_template_harness();
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         focus_field(&context, &mut harness.state, "#ln");
         one_frame(
             &context,
@@ -7713,7 +7741,7 @@ mod tests {
     #[test]
     fn enter_in_the_legend_template_commits_and_keeps_the_window_open() {
         let mut harness = custom_template_harness();
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         focus_field(&context, &mut harness.state, "#ln");
         one_frame(
             &context,
@@ -7735,7 +7763,7 @@ mod tests {
     #[test]
     fn a_broken_legend_template_is_red_once_left() {
         let mut harness = custom_template_harness();
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let center = focus_field(&context, &mut harness.state, "#ln");
         one_frame(
             &context,
@@ -7779,7 +7807,7 @@ mod tests {
     /// is the dialog's OK and keeps the change.
     #[test]
     fn enter_in_a_number_field_commits_and_keeps_the_window_open() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|spec| {
             spec.frame_widths = vec![392.0];
             spec.frame_heights = vec![284.0];
@@ -7806,7 +7834,7 @@ mod tests {
     fn the_wheel_on_hover_without_focus_follows_the_list() {
         let mut harness = harness(|spec| first_panel(spec).series[0].line.width = 2.5);
         harness.open(PlotSettingsTab::Series, None);
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         let center = text_exact(&painted, "2.5").center;
         one_frame(
@@ -7832,7 +7860,7 @@ mod tests {
     fn a_checkbox_commits_on_click() {
         let mut harness = harness(|_| {});
         harness.open(PlotSettingsTab::Legend, None);
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let before = harness.model().panels[0].legend.visible;
         paint_window(&context, &mut harness.state, Vec::new());
         assert_eq!(harness.model().panels[0].legend.visible, before);
@@ -7883,7 +7911,7 @@ mod tests {
     /// the bottom the Look block is in view, 100 points up the Groups table
     /// (the Look block then leaves).
     fn bar_page(on_bar: &[u32], up: f32) -> (egui::Context, Harness, Vec<Text>) {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = with_bar(on_bar);
         harness.open(PlotSettingsTab::Legend, None);
         scroll_page(&context, &mut harness, -1000.0);
@@ -7913,7 +7941,7 @@ mod tests {
         ranges: &[(u32, f64, f64)],
     ) -> Vec<Text> {
         use stokesforge_plot::{ColorBarSegment, ColorBarSpec};
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = grouped(2);
         let mut spec = harness.model();
         first_panel(&mut spec).color_bar = Some(ColorBarSpec {
@@ -8186,7 +8214,7 @@ mod tests {
     /// Witness: a row writing the legend font changes the legend's 18.
     #[test]
     fn a_typed_color_bar_size_writes_the_bar_font_only() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|spec| {
             let panel = first_panel(spec);
             panel.legend.font.size = Some(18.0);
@@ -8208,7 +8236,7 @@ mod tests {
     /// #510: no group in the layer: one dimmed line says so.
     #[test]
     fn a_layer_without_groups_says_so_in_the_color_bar_section() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = harness_without_groups_on_a_bar();
         harness.open(PlotSettingsTab::Legend, None);
         scroll_page(&context, &mut harness, -1000.0);
@@ -8262,7 +8290,7 @@ mod tests {
     #[test]
     fn the_color_bar_section_opens_when_the_bar_is_shown() {
         use stokesforge_plot::{ColorBarSegment, ColorBarSpec};
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut harness = grouped(1);
         let mut spec = harness.model();
         first_panel(&mut spec).color_bar = Some(ColorBarSpec {
@@ -8285,7 +8313,7 @@ mod tests {
     /// language asks for. Witness: counting nothing hides the line.
     #[test]
     fn the_color_bar_tab_counts_the_curves_without_a_value() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let line = tr!("plot-color-bar-no-value", count = 2);
         for (on_bar, reported) in [(true, true), (false, false)] {
             let mut harness = grouped(1);
@@ -8345,7 +8373,7 @@ mod tests {
             "a dragged bar has its own place"
         );
 
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         for (position, free) in [
             (ColorBarPosition::Below, false),
             (ColorBarPosition::TopLeft, true),
@@ -8402,7 +8430,7 @@ mod tests {
             spec,
         });
         harness.open(PlotSettingsTab::Legend, None);
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         scroll_page(&context, &mut harness, -1000.0);
         let (painted, _) = open_list(
             &context,
@@ -8439,7 +8467,7 @@ mod tests {
             spec,
         });
         harness.open(PlotSettingsTab::Legend, None);
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let (painted, _) = open_list(
             &context,
             &mut harness.state,
@@ -8463,7 +8491,7 @@ mod tests {
         let mut harness = grouped(1);
         assert!(harness.model().panels[0].legend.frame);
         harness.open(PlotSettingsTab::Legend, None);
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let painted = click_label(&context, &mut harness.state, &tr!("plot-legend-frame-show"));
         assert!(is_painted(&painted, &tr!("plot-legend-frame-width")));
         harness.state.close_plot_settings();
@@ -8489,7 +8517,7 @@ mod tests {
             spec,
         });
         harness.open(PlotSettingsTab::Legend, None);
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         scroll_page(&context, &mut harness, -1000.0);
         let (painted, _) = open_list(
             &context,
@@ -8531,7 +8559,7 @@ mod tests {
 
     /// Number of red frames ("refused") painted in `shapes`.
     fn red_frames(shapes: &[egui::epaint::ClippedShape]) -> usize {
-        let red = crate::theme::field_refused_color();
+        let red = stokesforge_widgets::theme::field_refused_color();
         shapes
             .iter()
             .filter(|painted| match &painted.shape {
@@ -8545,7 +8573,7 @@ mod tests {
     /// flagged by the red frame of a refusal; a valid text is not.
     #[test]
     fn a_typst_error_paints_the_fields_red_frame() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let paint = |value: &mut String| {
             image(&context, vec![], |ui| {
                 form(ui, "trial", |form| {
@@ -8568,7 +8596,7 @@ mod tests {
     /// text finds no `ln` and turns the valid variable red.
     #[test]
     fn a_variable_is_valid_in_a_text_field_and_an_unknown_name_is_red() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let paint = |value: &mut String| {
             image(&context, vec![], |ui| {
                 form(ui, "trial", |form| {
@@ -8593,7 +8621,7 @@ mod tests {
     /// red frame appears.
     #[test]
     fn a_typed_then_committed_typst_error_turns_red() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut value = String::from("abc");
         let paint = |value: &mut String, events: Vec<egui::Event>| {
             image(&context, events, |ui| {
@@ -8621,7 +8649,7 @@ mod tests {
     /// (preview) without asking for a commit.
     #[test]
     fn a_text_field_commits_only_on_focus_loss() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut value = String::from("abc");
         let (results, painted) = field(&context, &mut value, vec![vec![], vec![]]);
         assert_eq!(results, [false, false]);
@@ -8760,7 +8788,7 @@ mod tests {
                 panel.legend.position = LegendPosition::TopRight;
             });
             harness.open(tab, None);
-            let context = test_support::context();
+            let context = stokesforge_ui_testkit::context();
             let (painted, button) = open_list(&context, &mut harness.state, &displayed);
             for offer in &offered {
                 assert!(
@@ -8792,7 +8820,7 @@ mod tests {
     fn an_unknown_plot_type_is_shown_read_only() {
         let mut harness = harness(|spec| first_panel(spec).series[0].plot_type = unknown());
         harness.open(PlotSettingsTab::Series, None);
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         assert!(is_painted(&painted, &tr!("plot-series-type-unknown")));
         assert!(!is_painted(&painted, &plot_type_label(&unknown())));
@@ -8861,7 +8889,7 @@ mod tests {
     /// bounds and not the computed ones.
     #[test]
     fn under_auto_from_and_to_show_the_computed_bounds_in_display_order() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut axis = stokesforge_plot::AxisSpec::default();
         assert!(axis.auto_range);
         let (commit, painted) = paint_axis(&context, &mut axis, Some((7.0, 4000.0)));
@@ -8902,7 +8930,7 @@ mod tests {
         first_panel(&mut spec).left.title_color = "#aa0000".into();
         first_panel(&mut spec).left.tick_color = "#00aa00".into();
         let before = spec.clone();
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut env = PickerEnv {
             project: Default::default(),
             user: Default::default(),
@@ -8991,7 +9019,7 @@ mod tests {
     /// that names Typst.
     #[test]
     fn the_formula_reminder_shows_on_icon_hover() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         context.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
         let icon = std::cell::Cell::new(egui::Rect::NOTHING);
         let field = std::cell::Cell::new(egui::Rect::NOTHING);
@@ -9044,7 +9072,7 @@ mod tests {
     /// W6 (#148): width taken by the formula help next to a field, in a given
     /// state of the preference and with a given `hint` of the field.
     fn formula_help_width(hidden: bool, hint: &str) -> f32 {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         context.data_mut(|data| {
             data.insert_temp(egui::Id::new(FORMULA_HELP_HIDDEN), hidden);
         });
@@ -9074,7 +9102,7 @@ mod tests {
     /// The window hands the preference to the fields it paints.
     #[test]
     fn the_window_publishes_the_formula_help_preference() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let mut h = harness(|_| {});
         h.open(PlotSettingsTab::Graph, None);
         let hidden = |context: &egui::Context| {
@@ -9263,7 +9291,7 @@ mod tests {
     /// so it does not close). Closed, it paints nothing.
     #[test]
     fn the_metadata_window_shows_the_rows_and_closes() {
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         for end_key in [egui::Key::Escape] {
             let (_session, mut state, column) = harness_with_metadata("Absorbance");
             let mut actions = Vec::new();
@@ -9332,7 +9360,7 @@ mod tests {
         let (_session, mut state, column) = harness_with_metadata("");
         state.dispatch(Action::ViewColumnMetadata { column });
         let painted = paint_metadata(
-            &test_support::context(),
+            &stokesforge_ui_testkit::context(),
             &state,
             &mut Vec::new(),
             Vec::new(),
@@ -9401,7 +9429,7 @@ mod tests {
     #[test]
     fn choosing_a_y_error_column_sets_it_in_one_history_entry() {
         let (mut harness, extra) = error_harness(|_, _| {});
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let original = harness.model();
         assert_eq!(original.panels[0].series[0].y_error, None);
         let painted = paint_window(&context, &mut harness.state, Vec::new());
@@ -9425,7 +9453,7 @@ mod tests {
     #[test]
     fn choosing_none_removes_the_y_error_column() {
         let (mut harness, _) = error_harness(|series, extra| series.y_error = Some(extra));
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         assert!(harness.model().panels[0].series[0].y_error.is_some());
         click_below(
             &context,
@@ -9440,7 +9468,7 @@ mod tests {
     #[test]
     fn a_row_series_has_no_error_fields() {
         let (mut harness, _) = error_harness(|series, _| series.row = Some(0));
-        let context = test_support::context();
+        let context = stokesforge_ui_testkit::context();
         let painted = paint_window(&context, &mut harness.state, Vec::new());
         assert!(!is_painted(&painted, &tr!("plot-series-y-error")));
         assert!(!is_painted(&painted, &tr!("plot-series-x-error")));

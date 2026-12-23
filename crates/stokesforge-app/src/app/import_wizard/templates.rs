@@ -17,12 +17,12 @@ use crate::app::dialogs::{
     modal_confirm, modal_dialog_with, modal_live_settings, ConfirmOutcome, DialogFooter,
     DialogNature, DialogOutcome, InteractiveSize, PlainSize,
 };
-use crate::empty_state::empty_state;
-use crate::form::{form, Form};
-use crate::icons::{icon_button, Icon, IconRole};
-use crate::list_row::{with_list_row_height, ListRowBackground};
-use crate::menu_sections::menu_choice;
-use crate::theme;
+use stokesforge_widgets::empty_state::empty_state;
+use stokesforge_widgets::form::{form, Form};
+use stokesforge_widgets::icons::{icon_button, Icon, IconRole};
+use stokesforge_widgets::list_row::{with_list_row_height, ListRowBackground};
+use stokesforge_widgets::menu_sections::menu_choice;
+use stokesforge_widgets::theme;
 
 /// Whether a template window is open over the import screen.
 pub(super) fn window_open(state: &AppState) -> bool {
@@ -200,7 +200,7 @@ fn manage_window(ctx: &egui::Context, state: &mut AppState) {
                                         egui::Sense::click(),
                                     );
                                     background.paint(ui, rect, is_selected, response.has_focus());
-                                    if crate::cursors::clickable(response).clicked() {
+                                    if stokesforge_widgets::cursors::clickable(response).clicked() {
                                         pick = Some(row.name.clone());
                                     }
                                 }
@@ -225,7 +225,9 @@ fn manage_window(ctx: &egui::Context, state: &mut AppState) {
                                         // Enter renames and does not close the window.
                                         if r.lost_focus()
                                             && ui.input_mut(|i| {
-                                                i.consume_shortcut(&crate::keys::KEY_ENTER)
+                                                i.consume_shortcut(
+                                                    &stokesforge_widgets::keys::KEY_ENTER,
+                                                )
                                             })
                                         {
                                             commit_rename = true;
@@ -543,7 +545,7 @@ fn condition_row(ui: &mut egui::Ui, index: usize, cond: &mut Condition) -> bool 
                         .changed();
                 });
             let before = *n;
-            crate::number_field::number_field(
+            stokesforge_widgets::number_field::number_field(
                 ui,
                 ("stokesforge_cond_columns", index),
                 n,
@@ -615,11 +617,11 @@ fn condition_row(ui: &mut egui::Ui, index: usize, cond: &mut Condition) -> bool 
 /// A standard button whose label ends with a small caret icon: it opens a menu.
 pub(super) fn caret_button(ui: &mut egui::Ui, text: String, caret: Icon) -> egui::Response {
     let response = ui.add(egui::Button::new(format!("{text}\u{2003}\u{2002}")));
-    let size = crate::icons::ICON_SIZE;
+    let size = stokesforge_widgets::icons::ICON_SIZE;
     let rect = egui::Rect::from_center_size(
         egui::pos2(response.rect.right() - size, response.rect.center().y),
         egui::vec2(size, size),
     );
-    crate::icons::icon_image(caret, IconRole::Neutral).paint_at(ui, rect);
-    crate::cursors::clickable(response)
+    stokesforge_widgets::icons::icon_image(caret, IconRole::Neutral).paint_at(ui, rect);
+    stokesforge_widgets::cursors::clickable(response)
 }

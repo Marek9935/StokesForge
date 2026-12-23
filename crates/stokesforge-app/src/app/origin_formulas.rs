@@ -15,9 +15,9 @@ use eframe::egui;
 use super::dialogs::{
     modal_dialog_with, DialogFooter, DialogNature, DialogOutcome, InteractiveSize, SizeClass,
 };
-use crate::theme;
 use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_app_state::tr;
+use stokesforge_widgets::theme;
 
 /// Paints the window while it is open and pushes the answer.
 pub(super) fn origin_formulas_window(
@@ -169,7 +169,7 @@ mod tests {
         harness
             .ctx
             .set_fonts(stokesforge_render_egui::font_definitions());
-        crate::theme::install(&harness.ctx);
+        stokesforge_widgets::theme::install(&harness.ctx);
         harness.run();
         harness
     }

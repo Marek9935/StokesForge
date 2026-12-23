@@ -486,7 +486,7 @@ mod tests {
         app.state.set_object_manager_open_for_test(true);
         let ctx = egui::Context::default();
         ctx.set_fonts(stokesforge_render_egui::font_definitions());
-        crate::theme::install(&ctx);
+        stokesforge_widgets::theme::install(&ctx);
         egui_extras::install_image_loaders(&ctx);
         let mut frame = eframe::Frame::_new_kittest();
         let mut run = |app: &mut StokesForgeApp| {

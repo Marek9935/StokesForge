@@ -19,7 +19,7 @@
 //!   commit **once, when the focus leaves**, like the wheel of a number field
 //!   (`number_field.rs`, § History).
 
-use eframe::egui;
+use egui;
 
 use crate::keys;
 use crate::number_field::number_field;

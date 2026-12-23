@@ -15,15 +15,15 @@ use stokesforge_core::NodeId;
 use super::analysis_dialog::format_value;
 use super::analysis_handles::select_calculation;
 use super::result_table::{result_table, table_title_row};
-use crate::empty_state::empty_state;
-use crate::form::{choice, ChoiceOption};
-use crate::icons::{icon_button, Icon, IconRole};
-use crate::list_row::list_row;
-use crate::theme;
 use stokesforge_app_state::analysis::{kind_title, reference_label, reference_names, series_label};
 use stokesforge_app_state::result_table::{brief_series_table, series_table};
 use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_app_state::tr;
+use stokesforge_widgets::empty_state::empty_state;
+use stokesforge_widgets::form::{choice, ChoiceOption};
+use stokesforge_widgets::icons::{icon_button, Icon, IconRole};
+use stokesforge_widgets::list_row::list_row;
+use stokesforge_widgets::theme;
 
 /// Height of the collapsed banner.
 pub(super) const COLLAPSED_HEIGHT: f32 = 22.0;
@@ -290,7 +290,9 @@ fn detail(
         ));
     }
     if calc.results.iter().all(|r| r.values.is_empty()) {
-        ui.label(crate::theme::dimmed_text(tr!("results-no-values")));
+        ui.label(stokesforge_widgets::theme::dimmed_text(tr!(
+            "results-no-values"
+        )));
         return;
     }
     // Brief by default; Details shows every value (form 564-6). Copy All copies
@@ -307,7 +309,7 @@ fn detail(
         &calc.references,
         &calc.series,
     ));
-    if crate::hover_help::help_beside(ui, tr!("results-details", "hint"), |ui| {
+    if stokesforge_widgets::hover_help::help_beside(ui, tr!("results-details", "hint"), |ui| {
         ui.checkbox(&mut details, tr!("results-details")).changed()
     }) {
         ui.data_mut(|d| d.insert_temp(details_id, details));
@@ -384,11 +386,11 @@ fn correction_settings(ui: &mut egui::Ui, operation: &stokesforge_analysis::ops:
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_support::{click, context, frame_of, image, painted, text_exact, texts};
     use super::*;
     use stokesforge_app_state::analysis::{value_label, Preset};
     use stokesforge_core::{Column, ColumnMeta, ColumnRole, Project};
     use stokesforge_session::Session;
+    use stokesforge_ui_testkit::{click, context, frame_of, image, painted, text_exact, texts};
 
     /// A workbook with an integral kept in the results.
     fn bench() -> (Session, AppState, NodeId, NodeId) {

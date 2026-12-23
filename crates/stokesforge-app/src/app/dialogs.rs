@@ -58,10 +58,10 @@ use std::collections::BTreeMap;
 
 use eframe::egui;
 
-use crate::theme;
 use stokesforge_app_state::preferences::DialogGeometry as SavedGeometry;
 use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_app_state::tr;
+use stokesforge_widgets::theme;
 
 use super::grid::keyboard_focus_outside_grid;
 use super::window_chrome::{
@@ -1185,12 +1185,12 @@ fn dialog_frame(
     // confirmation (S-R4). A footer button with keyboard focus receives Enter
     // itself: its click takes precedence.
     let escape = !popup_open
-        && ctx.input_mut(|input| input.consume_shortcut(&crate::keys::KEY_ESCAPE))
+        && ctx.input_mut(|input| input.consume_shortcut(&stokesforge_widgets::keys::KEY_ESCAPE))
         && !editing_before;
     let enter = !popup_open
         && blocking
         && !keyboard_focus_outside_grid(ctx)
-        && ctx.input_mut(|input| input.consume_shortcut(&crate::keys::KEY_ENTER));
+        && ctx.input_mut(|input| input.consume_shortcut(&stokesforge_widgets::keys::KEY_ENTER));
     let outcome = if header_actions.close || escape {
         FrameOutcome::Cancel
     } else if clicks.accept {
@@ -1349,7 +1349,7 @@ fn paint_footer_message(ui: &mut egui::Ui, message: Option<FooterMessage<'_>>) {
             let mut job = egui::text::LayoutJob::single_section(
                 reason.to_owned(),
                 egui::TextFormat::simple(
-                    egui::FontId::proportional(crate::theme::SECONDARY_TEXT_SIZE),
+                    egui::FontId::proportional(stokesforge_widgets::theme::SECONDARY_TEXT_SIZE),
                     ui.visuals().weak_text_color(),
                 ),
             );
@@ -1357,9 +1357,9 @@ fn paint_footer_message(ui: &mut egui::Ui, message: Option<FooterMessage<'_>>) {
             ui.add(egui::Label::new(job).wrap());
             return;
         }
-        Some(FooterMessage::Warning(warning)) => {
-            egui::RichText::new(warning).color(crate::theme::warning_color(ui.visuals().dark_mode))
-        }
+        Some(FooterMessage::Warning(warning)) => egui::RichText::new(warning).color(
+            stokesforge_widgets::theme::warning_color(ui.visuals().dark_mode),
+        ),
         None => return,
     };
     ui.add(egui::Label::new(text).truncate());
@@ -1412,8 +1412,8 @@ fn advance_initial_focus(
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_support::{frame_of, key, texts, Text};
     use super::*;
+    use stokesforge_ui_testkit::{frame_of, key, texts, Text};
 
     /// The center of the painted text `wanted`.
     fn center(painted: &[Text], wanted: &str) -> egui::Pos2 {

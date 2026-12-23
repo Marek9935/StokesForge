@@ -24,9 +24,9 @@ use eframe::egui;
 use stokesforge_core::NodeId;
 use stokesforge_plot::PlotSpec;
 
-use crate::reorder_list::dragging;
 use stokesforge_app_state::object_drag::{self, DragItem, Drop, DropOver};
 use stokesforge_app_state::state::Action;
+use stokesforge_widgets::reorder_list::dragging;
 
 const LIVE: &str = "object_dnd_live";
 

@@ -19,7 +19,7 @@ use eframe::egui;
 use stokesforge_app_state::state::Action;
 use stokesforge_app_state::tr;
 
-use crate::keys::{
+use stokesforge_widgets::keys::{
     KEY_ALT_ARROW_DOWN, KEY_LAYOUT_SNAP, SHORTCUT_COPY, SHORTCUT_COPY_FULL_COLUMNS,
     SHORTCUT_COPY_GRAPH_WITH_DATA, SHORTCUT_CUT, SHORTCUT_DUPLICATE_OBJECT,
     SHORTCUT_DUPLICATE_SHEET, SHORTCUT_EDIT_CELL, SHORTCUT_EXPORT_GRAPH, SHORTCUT_IMPORT_TEXT,

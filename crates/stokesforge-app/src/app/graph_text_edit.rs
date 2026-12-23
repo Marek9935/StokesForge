@@ -17,14 +17,14 @@ use eframe::egui;
 use stokesforge_core::{NodeId, Tree};
 use stokesforge_render_egui::{GraphView, TextTarget};
 
-use crate::color_picker::{ColorUsage, PickerEnv};
-use crate::number_field::number_field;
 use stokesforge_app_state::quantities;
 use stokesforge_app_state::state::{series_legend_label, Action};
 use stokesforge_app_state::tr;
+use stokesforge_widgets::color_picker::{ColorUsage, PickerEnv};
+use stokesforge_widgets::number_field::number_field;
 
-use crate::color_picker::{saved_colors_id, SavedColorRequest};
-use crate::inplace_edit;
+use stokesforge_widgets::color_picker::{saved_colors_id, SavedColorRequest};
+use stokesforge_widgets::inplace_edit;
 
 /// The in-place editor of a free text, open on a view.
 #[derive(Debug, Clone)]
@@ -141,7 +141,7 @@ fn apply_pending_format(ctx: &egui::Context, field: egui::Id, buffer: &mut Strin
     let again = ctx
         .data_mut(|data| data.remove_temp::<Refocus>(field.with("refocus")))
         .is_some();
-    if crate::font_list::take_return_focus(ctx, field) || again {
+    if stokesforge_widgets::font_list::take_return_focus(ctx, field) || again {
         let kept = ctx.data(|data| data.get_temp::<SelectionKept>(field.with("selection_kept")));
         if let Some(SelectionKept(range)) = kept {
             let length = buffer.chars().count();
@@ -443,8 +443,8 @@ pub(super) fn text_editor_ui(
                 }
             });
         });
-    let cancel =
-        cancelled || ctx.input_mut(|input| input.consume_shortcut(&crate::keys::KEY_ESCAPE));
+    let cancel = cancelled
+        || ctx.input_mut(|input| input.consume_shortcut(&stokesforge_widgets::keys::KEY_ESCAPE));
     let outside = ctx
         .input(|input| {
             input
@@ -592,9 +592,12 @@ pub(super) fn annotation_editor_ui(
         .show(ctx, |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    crate::color_picker::color_icon_button(
+                    stokesforge_widgets::color_picker::color_icon_button(
                         ui,
-                        (crate::icons::Icon::TextColor, &tr!("format-color")),
+                        (
+                            stokesforge_widgets::icons::Icon::TextColor,
+                            &tr!("format-color"),
+                        ),
                         ("annotation_color", id),
                         &mut editor.draft.color,
                         ColorUsage::Text,
@@ -606,7 +609,7 @@ pub(super) fn annotation_editor_ui(
                     // drawn (#545) while the text follows the graph.
                     let mut size = (!editor.draft.follows_graph_size).then_some(editor.draft.size);
                     let hint = size_hint(&editor.draft, text_scale);
-                    let response = crate::number_field::auto_number_field_effective(
+                    let response = stokesforge_widgets::number_field::auto_number_field_effective(
                         ui,
                         ("annotation_size", id),
                         &mut size,
@@ -724,8 +727,8 @@ pub(super) fn annotation_editor_ui(
     actions.extend(env.requests.into_iter().map(SavedColorRequest::into_action));
 
     // Escape: the open color picker consumes it first for itself.
-    let cancel =
-        cancelled || ctx.input_mut(|input| input.consume_shortcut(&crate::keys::KEY_ESCAPE));
+    let cancel = cancelled
+        || ctx.input_mut(|input| input.consume_shortcut(&stokesforge_widgets::keys::KEY_ESCAPE));
     // A click outside the editor (and outside any popup layer, such as
     // the color picker) validates.
     let pressed_at = ctx.input(|input| {
@@ -770,7 +773,10 @@ fn size_hint(draft: &stokesforge_plot::AnnotationSpec, text_scale: f64) -> Strin
     format!(
         "{} ({})",
         tr!("common-auto"),
-        crate::number_field::format_value(drawn, quantities::TEXT_FORMAT_SIZE.decimals)
+        stokesforge_widgets::number_field::format_value(
+            drawn,
+            quantities::TEXT_FORMAT_SIZE.decimals
+        )
     )
 }
 
@@ -1267,7 +1273,7 @@ mod selection_between_two_formats {
     use stokesforge_app_state::text_format::TextFormat;
 
     fn image(ctx: &egui::Context, field: egui::Id, buffer: &mut String, blur: bool) {
-        let _ = crate::app::test_support::image(ctx, vec![], |ui| {
+        let _ = stokesforge_ui_testkit::image(ctx, vec![], |ui| {
             if blur {
                 ui.ctx().memory_mut(|m| m.surrender_focus(field));
             }
@@ -1288,7 +1294,7 @@ mod selection_between_two_formats {
     /// painted without focus, so the field retains it itself.
     #[test]
     fn the_selection_survives_two_formats() {
-        let ctx = crate::app::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let field = egui::Id::new("field");
         let mut buffer = "λ (nm)".to_owned();
         for _ in 0..3 {

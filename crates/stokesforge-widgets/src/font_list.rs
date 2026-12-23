@@ -46,7 +46,7 @@
 //! what it kept. Without an editor, the field keeps the focus, so that Delete
 //! or a letter never reaches the graph or the grid.
 
-use eframe::egui;
+use egui;
 use stokesforge_app_state::font_search::{self, Direction, Row, Section};
 use stokesforge_app_state::tr;
 use stokesforge_render_egui::FamilyEntry;

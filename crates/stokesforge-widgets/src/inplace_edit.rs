@@ -23,14 +23,14 @@
 //! the old value" is tested without a window; [`show`] is only the reading of
 //! keys and focus.
 
-use eframe::egui;
+use egui;
 
 use crate::field_state::{show_issue, FieldIssue};
 
 /// The keys the field keeps for itself: Tab must not make the focus leave for
 /// the rest of the interface (the field reads it, #38). Escape stays with egui,
 /// which gives the focus back: [`show`] reads it first.
-pub(crate) const KEYS: egui::EventFilter = egui::EventFilter {
+pub const KEYS: egui::EventFilter = egui::EventFilter {
     tab: true,
     horizontal_arrows: true,
     vertical_arrows: true,
@@ -39,7 +39,7 @@ pub(crate) const KEYS: egui::EventFilter = egui::EventFilter {
 
 /// How the field opens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Opening {
+pub enum Opening {
     /// All the text is selected: typing replaces it.
     SelectAll,
     /// The cursor stays where egui put it (at the end): the text has just been
@@ -49,7 +49,7 @@ pub(crate) enum Opening {
 
 /// What losing the focus does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum FocusLoss {
+pub enum FocusLoss {
     /// A click elsewhere ends the entry ([`EditEnd::Elsewhere`]): the general
     /// case.
     Ends,
@@ -62,7 +62,7 @@ pub(crate) enum FocusLoss {
 
 /// What ended the entry this frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum EditEnd {
+pub enum EditEnd {
     /// Enter; `shift` if Shift was held (the grid goes up one row).
     Enter { shift: bool },
     /// Tab; `shift` for Shift+Tab (the previous field).
@@ -75,7 +75,7 @@ pub(crate) enum EditEnd {
 
 /// What the caller does with the end of the entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Resolution {
+pub enum Resolution {
     /// The field stays open with its text (Enter or Tab on a refused
     /// entry).
     Stay,
@@ -87,7 +87,7 @@ pub(crate) enum Resolution {
 
 /// The cycle's decision, without egui. `unchanged`: the text still equals the
 /// original; `refused`: the caller refuses the text (empty name, already taken…).
-pub(crate) fn resolve(end: EditEnd, unchanged: bool, refused: bool) -> Resolution {
+pub fn resolve(end: EditEnd, unchanged: bool, refused: bool) -> Resolution {
     match end {
         EditEnd::Cancel => Resolution::Close { write: false, end },
         EditEnd::Enter { .. } | EditEnd::Tab { .. } if refused => Resolution::Stay,
@@ -100,10 +100,10 @@ pub(crate) fn resolve(end: EditEnd, unchanged: bool, refused: bool) -> Resolutio
 }
 
 /// What [`show`] returns.
-pub(crate) struct Shown {
-    pub(crate) response: egui::Response,
+pub struct Shown {
+    pub response: egui::Response,
     /// The end of the entry of this frame, if there is one.
-    pub(crate) end: Option<EditEnd>,
+    pub end: Option<EditEnd>,
 }
 
 /// Last frame in which the field `id` was painted: a way to recognize its
@@ -114,7 +114,7 @@ struct Seen(u64);
 
 /// Is the opening of the field `id` this frame? To be called **before**
 /// painting the `TextEdit`, once per frame and per field.
-pub(crate) fn begin(ctx: &egui::Context, id: egui::Id) -> bool {
+pub fn begin(ctx: &egui::Context, id: egui::Id) -> bool {
     let pass = ctx.cumulative_pass_nr();
     let seen_id = id.with("inplace_seen");
     let fresh = ctx
@@ -129,7 +129,7 @@ pub(crate) fn begin(ctx: &egui::Context, id: egui::Id) -> bool {
 /// field as already seen, so that the next frame does not read it as a new
 /// opening. Without it a `SelectAll` field would select all its text again and
 /// the next keystroke would replace it.
-pub(crate) fn keep_open(ctx: &egui::Context, id: egui::Id) {
+pub fn keep_open(ctx: &egui::Context, id: egui::Id) {
     let pass = ctx.cumulative_pass_nr();
     ctx.data_mut(|data| data.insert_temp(id.with("inplace_seen"), Seen(pass)));
 }
@@ -141,7 +141,7 @@ struct Deferred(EditEnd, u64);
 
 /// Remembers `end` for the field that typing has just opened (see
 /// [`Deferred`]); [`finish`] applies it on the field's opening frame.
-pub(crate) fn defer_end(ctx: &egui::Context, end: EditEnd) {
+pub fn defer_end(ctx: &egui::Context, end: EditEnd) {
     let pass = ctx.cumulative_pass_nr();
     ctx.data_mut(|data| data.insert_temp(egui::Id::new("inplace_deferred"), Deferred(end, pass)));
 }
@@ -160,7 +160,7 @@ fn take_deferred(ctx: &egui::Context) -> Option<EditEnd> {
 /// from [`begin`], the `TextEdit` carried [`KEYS`] and the identifier
 /// `response.id`. `refusal`: the sentence that says why the current text is
 /// refused, painted as a red frame.
-pub(crate) fn finish(
+pub fn finish(
     ui: &egui::Ui,
     response: &egui::Response,
     fresh: bool,
@@ -256,7 +256,7 @@ struct TextLen(usize);
 
 /// Records the text length of a field placed outside [`show`] (before
 /// [`finish`], which selects everything on opening).
-pub(crate) fn measured(ctx: &egui::Context, id: egui::Id, text: &str) {
+pub fn measured(ctx: &egui::Context, id: egui::Id, text: &str) {
     ctx.data_mut(|data| data.insert_temp(id.with("inplace_len"), TextLen(text.chars().count())));
 }
 
@@ -264,7 +264,7 @@ pub(crate) fn measured(ctx: &egui::Context, id: egui::Id, text: &str) {
 /// `TextEdit` (width, font, frame, hint text): the block only sets its
 /// identifier and the key filter on it. For a field placed by `ui.put` or in a
 /// particular layout: [`begin`] then [`finish`].
-pub(crate) fn show(
+pub fn show(
     ui: &mut egui::Ui,
     id: egui::Id,
     edit: egui::TextEdit<'_>,
@@ -283,7 +283,7 @@ pub(crate) fn show(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::test_support::{context, image, key};
+    use stokesforge_ui_testkit::{context, image, key};
 
     const ENTER: EditEnd = EditEnd::Enter { shift: false };
     const TAB: EditEnd = EditEnd::Tab { shift: false };

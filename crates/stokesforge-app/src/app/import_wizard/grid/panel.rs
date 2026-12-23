@@ -20,13 +20,13 @@ use stokesforge_import::{BlockSplit, DateOrder, DecimalStyle, Encoding, Separato
 use super::check::{self, CheckCmd};
 use super::{encoding_label, same_variant, GridOut, GridUi};
 use crate::app::dialogs;
-use crate::cursors;
-use crate::form::{choice as form_choice, choice_by, form, ChoiceOption};
-use crate::hover_help::{help_text, hover_help};
-use crate::icons::{icon_image, Icon, IconRole};
-use crate::list_row::{with_list_row_height, ListRowBackground, LIST_ROW_HEIGHT};
-use crate::menu_sections::{menu_choice, MenuSections};
-use crate::theme::{self, import_color, ImportColor};
+use stokesforge_widgets::cursors;
+use stokesforge_widgets::form::{choice as form_choice, choice_by, form, ChoiceOption};
+use stokesforge_widgets::hover_help::{help_text, hover_help};
+use stokesforge_widgets::icons::{icon_image, Icon, IconRole};
+use stokesforge_widgets::list_row::{with_list_row_height, ListRowBackground, LIST_ROW_HEIGHT};
+use stokesforge_widgets::menu_sections::{menu_choice, MenuSections};
+use stokesforge_widgets::theme::{self, import_color, ImportColor};
 
 /// What the left panel needs to paint one frame.
 pub(super) struct Left<'a> {
@@ -896,7 +896,7 @@ fn found_row(
                             let now = ui.input(|i| i.time);
                             gs.pinned = Some((row.evidence.clone(), now));
                         }
-                        if crate::icons::icon_button(
+                        if stokesforge_widgets::icons::icon_button(
                             ui,
                             Icon::Check,
                             IconRole::Neutral,
@@ -1024,7 +1024,7 @@ fn advanced_fold(ui: &mut egui::Ui, state: &mut AppState) {
                         }
                         AdvancedSetting::SkipChars => {
                             let mut count = recipe.skip_chars;
-                            if crate::number_field::number_field(
+                            if stokesforge_widgets::number_field::number_field(
                                 ui,
                                 "stokesforge_import_advanced_skip_chars",
                                 &mut count,
@@ -1088,7 +1088,7 @@ fn advanced_fold(ui: &mut egui::Ui, state: &mut AppState) {
                         }
                         AdvancedSetting::SkipLines => {
                             let mut count = recipe.skip_data_rows;
-                            if crate::number_field::number_field(
+                            if stokesforge_widgets::number_field::number_field(
                                 ui,
                                 "stokesforge_import_advanced_skip_lines",
                                 &mut count,

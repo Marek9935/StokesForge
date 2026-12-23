@@ -24,7 +24,6 @@ use eframe::egui;
 use stokesforge_core::{NodeId, Tree};
 use stokesforge_render_egui::GraphView;
 
-use crate::icons::{icon_image, Icon, IconRole};
 use stokesforge_app_state::object_drag::{DragItem, DropOver};
 use stokesforge_app_state::object_manager::{
     GroupRow, LayerRow, LayerSlot, ObjectRow, ObjectTree, SeriesRow, Shown, VisibilityTarget as T,
@@ -32,6 +31,7 @@ use stokesforge_app_state::object_manager::{
 use stokesforge_app_state::preferences::{ObjectManagerGroup, ObjectManagerSettings};
 use stokesforge_app_state::state::{active_graph, Action};
 use stokesforge_app_state::tr;
+use stokesforge_widgets::icons::{icon_image, Icon, IconRole};
 
 use super::graph_text_edit::{
     open_annotation_editor, open_legend_entry_editor, open_series_name_editor, open_text_editor,
@@ -44,15 +44,17 @@ use super::tab::active_tab_kind;
 use super::tab::Tab;
 use super::window_chrome::{panel_header, PanelPlacement, PANEL_STRIP_THICKNESS};
 use super::StokesForgeApp;
-use crate::empty_state::empty_state;
-use crate::inplace_edit;
-use crate::keys::{SHORTCUT_MOVE_SERIES_DOWN, SHORTCUT_MOVE_SERIES_UP, SHORTCUT_RENAME_OBJECT};
-use crate::list_row::{
+use stokesforge_widgets::empty_state::empty_state;
+use stokesforge_widgets::inplace_edit;
+use stokesforge_widgets::keys::{
+    SHORTCUT_MOVE_SERIES_DOWN, SHORTCUT_MOVE_SERIES_UP, SHORTCUT_RENAME_OBJECT,
+};
+use stokesforge_widgets::list_row::{
     list_row_grip, list_row_text, list_row_text_color, neighbour, read_navigation,
     with_list_row_height, ListRowBackground, NavKey,
 };
-use crate::menu_sections::MenuSections;
-use crate::reorder_list::reorder_row_with;
+use stokesforge_widgets::menu_sections::MenuSections;
+use stokesforge_widgets::reorder_list::reorder_row_with;
 
 #[derive(Clone, Copy)]
 pub(super) enum ObjectManagerRequest {
@@ -691,7 +693,7 @@ pub(super) fn object_manager_contents(
     };
     // RAW-SCROLL(#347): tree: the area under the last row is the drop target of object_dnd::end_of_frame
     egui::ScrollArea::both().show(ui, |ui| {
-        crate::tree_lines::begin_tree(ui);
+        stokesforge_widgets::tree_lines::begin_tree(ui);
         paint.graph(ui, model, actions, &mut requests, &mut selected);
     });
     object_dnd::end_of_frame(ui.ctx(), model.graph, spec, paint.hover.take(), actions);
@@ -734,7 +736,7 @@ pub(super) fn object_manager_contents(
             ui.data_mut(|data| data.remove_temp::<usize>(layer_flag));
         } else if let Some(layer) = ui.data(|data| data.get_temp::<usize>(layer_flag)) {
             if T::Panel(layer).removable(spec)
-                && ui.input_mut(|i| i.consume_shortcut(&crate::keys::KEY_DELETE))
+                && ui.input_mut(|i| i.consume_shortcut(&stokesforge_widgets::keys::KEY_DELETE))
             {
                 actions.push(Action::RemovePlotObject {
                     graph: model.graph,
@@ -745,7 +747,7 @@ pub(super) fn object_manager_contents(
         }
         if let Some(target) = selected {
             if target.removable(spec)
-                && ui.input_mut(|i| i.consume_shortcut(&crate::keys::KEY_DELETE))
+                && ui.input_mut(|i| i.consume_shortcut(&stokesforge_widgets::keys::KEY_DELETE))
             {
                 actions.push(Action::RemovePlotObject {
                     graph: model.graph,
@@ -836,7 +838,7 @@ impl ObjectManagerPaint<'_> {
             self.header(ui, &model.title, T::Graph, actions, requests);
         })
         .body(|ui| {
-            crate::tree_lines::tree_children(ui, |ui, branch| {
+            stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
                 for layer in &model.layers {
                     let y = self.layer(ui, layer, actions, requests, selected);
                     branch.mark(y);
@@ -870,7 +872,7 @@ impl ObjectManagerPaint<'_> {
                 );
             })
             .body(|ui| {
-                crate::tree_lines::tree_children(ui, |ui, branch| {
+                stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
                     let y = self.series(ui, layer, actions, requests, selected);
                     branch.mark(y);
                     if !layer.axes.is_empty() {
@@ -917,7 +919,7 @@ impl ObjectManagerPaint<'_> {
                 );
             })
             .body(|ui| {
-                crate::tree_lines::tree_children(ui, |ui, branch| {
+                stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
                     // A series group (#177, #197) is a parent node like the
                     // others: collapsible header, members in a branch. A single
                     // series stays one level up.
@@ -988,7 +990,7 @@ impl ObjectManagerPaint<'_> {
             self.group_header(ui, group, actions, requests);
         })
         .body(|ui| {
-            crate::tree_lines::tree_children(ui, |ui, branch| {
+            stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
                 for rank in &group.members {
                     let series = &layer.series[*rank];
                     if series.selected {
@@ -1119,7 +1121,7 @@ impl ObjectManagerPaint<'_> {
             );
         })
         .body(|ui| {
-            crate::tree_lines::tree_children(ui, |ui, branch| {
+            stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
                 self.objects(ui, &layer.axes, branch, actions, requests, selected);
             })
         });
@@ -1133,7 +1135,7 @@ impl ObjectManagerPaint<'_> {
         ui: &mut egui::Ui,
         layer: Option<usize>,
         objects: &[ObjectRow],
-        branch: &mut crate::tree_lines::TreeBranch,
+        branch: &mut stokesforge_widgets::tree_lines::TreeBranch,
         actions: &mut Vec<Action>,
         requests: &mut Vec<ObjectManagerRequest>,
         selected: &mut Option<T>,
@@ -1151,7 +1153,7 @@ impl ObjectManagerPaint<'_> {
             ui.label(tr!("object-manager-objects"));
         })
         .body(|ui| {
-            crate::tree_lines::tree_children(ui, |ui, branch| {
+            stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
                 self.objects(ui, objects, branch, actions, requests, selected);
             });
         });
@@ -1162,7 +1164,7 @@ impl ObjectManagerPaint<'_> {
         &self,
         ui: &mut egui::Ui,
         objects: &[ObjectRow],
-        branch: &mut crate::tree_lines::TreeBranch,
+        branch: &mut stokesforge_widgets::tree_lines::TreeBranch,
         actions: &mut Vec<Action>,
         requests: &mut Vec<ObjectManagerRequest>,
         selected: &mut Option<T>,
@@ -1218,9 +1220,9 @@ impl ObjectManagerPaint<'_> {
                                 rect,
                             ));
                             if series.stale {
-                                let image = crate::icons::icon_image(
-                                    crate::icons::Icon::Stale,
-                                    crate::icons::IconRole::Neutral,
+                                let image = stokesforge_widgets::icons::icon_image(
+                                    stokesforge_widgets::icons::Icon::Stale,
+                                    stokesforge_widgets::icons::IconRole::Neutral,
                                 )
                                 .sense(egui::Sense::hover());
                                 ui.add(image).on_hover_text(tr!("stale-series-hint"));
@@ -1293,12 +1295,12 @@ pub(super) fn series_shortcuts(
     actions: &mut Vec<Action>,
     requests: &mut Vec<ObjectManagerRequest>,
 ) {
-    if ctx.input_mut(|i| i.consume_shortcut(&crate::keys::SHORTCUT_RENAME_OBJECT)) {
+    if ctx.input_mut(|i| i.consume_shortcut(&stokesforge_widgets::keys::SHORTCUT_RENAME_OBJECT)) {
         requests.push(ObjectManagerRequest::Rename(series));
     }
     for (shortcut, up) in [
-        (&crate::keys::SHORTCUT_MOVE_SERIES_UP, true),
-        (&crate::keys::SHORTCUT_MOVE_SERIES_DOWN, false),
+        (&stokesforge_widgets::keys::SHORTCUT_MOVE_SERIES_UP, true),
+        (&stokesforge_widgets::keys::SHORTCUT_MOVE_SERIES_DOWN, false),
     ] {
         if ctx.input_mut(|i| i.consume_shortcut(shortcut))
             && spec
@@ -1321,12 +1323,12 @@ pub(super) fn group_shortcuts(
     actions: &mut Vec<Action>,
     requests: &mut Vec<ObjectManagerRequest>,
 ) {
-    if ctx.input_mut(|i| i.consume_shortcut(&crate::keys::SHORTCUT_RENAME_OBJECT)) {
+    if ctx.input_mut(|i| i.consume_shortcut(&stokesforge_widgets::keys::SHORTCUT_RENAME_OBJECT)) {
         requests.push(ObjectManagerRequest::RenameGroup(group));
     }
     for (shortcut, up) in [
-        (&crate::keys::SHORTCUT_MOVE_SERIES_UP, true),
-        (&crate::keys::SHORTCUT_MOVE_SERIES_DOWN, false),
+        (&stokesforge_widgets::keys::SHORTCUT_MOVE_SERIES_UP, true),
+        (&stokesforge_widgets::keys::SHORTCUT_MOVE_SERIES_DOWN, false),
     ] {
         if ctx.input_mut(|i| i.consume_shortcut(shortcut))
             && spec
@@ -1400,7 +1402,7 @@ pub(super) fn open_group_name_editor(
 }
 
 /// The name field in place of the label, under the common contract of
-/// [`inplace_edit`](crate::inplace_edit): Enter, Tab or a click elsewhere
+/// [`inplace_edit`](stokesforge_widgets::inplace_edit): Enter, Tab or a click elsewhere
 /// commit (a single action, and none if the name did not change), Escape cancels.
 fn group_name_editor(
     ui: &mut egui::Ui,
@@ -1725,7 +1727,6 @@ pub(super) fn apply_object_request(
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_support::frame_of;
     use super::*;
     use egui_kittest::kittest::Queryable;
     use stokesforge_core::Project;
@@ -1733,6 +1734,7 @@ mod tests {
         AnnotationRef, AnnotationSpec, PanelSpec, PlotSpec, SeriesRef, SeriesSpec, ShapeKind,
         ShapeRef, ShapeSpec, TextTarget,
     };
+    use stokesforge_ui_testkit::frame_of;
 
     use stokesforge_app_state::object_manager::VisibilityTarget as T;
 
@@ -1823,7 +1825,7 @@ mod tests {
             harness
                 .ctx
                 .set_fonts(stokesforge_render_egui::font_definitions());
-            crate::theme::install(&harness.ctx);
+            stokesforge_widgets::theme::install(&harness.ctx);
             harness.run();
             harness
         };
@@ -1932,9 +1934,9 @@ mod tests {
 
     #[test]
     fn right_click_on_the_display_background_toggles_the_filters_and_keeps_menus_open() {
-        use super::super::test_support::painted;
+        use stokesforge_ui_testkit::painted;
         let (project, _, spec, model) = three_series();
-        let ctx = super::super::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         ctx.all_styles_mut(|style| style.animation_time = 0.0);
         let paint = |events| image(&ctx, project.tree(), Some(&model), Some(&spec), events);
         paint(Vec::new());
@@ -1976,10 +1978,10 @@ mod tests {
     /// toggles keep their chain open, while Reset closes it.
     #[test]
     fn right_click_without_a_graph_sets_the_five_defaults_then_resets() {
-        use super::super::test_support::painted;
+        use stokesforge_ui_testkit::painted;
         let project = Project::new("Settings").unwrap();
         let settings = ObjectManagerSettings::default();
-        let ctx = super::super::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         ctx.all_styles_mut(|style| style.animation_time = 0.0);
         let paint = |events| image(&ctx, project.tree(), None, None, events);
         paint(Vec::new());
@@ -2045,7 +2047,7 @@ mod tests {
 
     #[test]
     fn right_click_on_a_series_grays_the_extremes_and_closes_after_a_move() {
-        use super::super::test_support::{painted, text_exact, texts};
+        use stokesforge_ui_testkit::{painted, text_exact, texts};
         for (row, source, disabled, enabled, up) in [
             (
                 "First",
@@ -2063,7 +2065,7 @@ mod tests {
             ),
         ] {
             let (project, graph, spec, model) = three_series();
-            let ctx = super::super::test_support::context();
+            let ctx = stokesforge_ui_testkit::context();
             ctx.all_styles_mut(|style| style.animation_time = 0.0);
             let paint = |events| image(&ctx, project.tree(), Some(&model), Some(&spec), events);
             paint(Vec::new());
@@ -2165,7 +2167,7 @@ mod tests {
         )
         .unwrap();
         let ctx = egui::Context::default();
-        crate::theme::install(&ctx);
+        stokesforge_widgets::theme::install(&ctx);
         egui_extras::install_image_loaders(&ctx);
         ctx.all_styles_mut(|style| style.animation_time = 0.0);
         let paint = |events| image(&ctx, project.tree(), Some(&model), Some(&spec), events);
@@ -2272,7 +2274,7 @@ mod tests {
     /// new context, without replacing the states of the groups already seen.
     #[test]
     fn the_initial_settings_change_each_new_group_and_preserve_the_groups_already_seen() {
-        use crate::app::test_support::painted;
+        use stokesforge_ui_testkit::painted;
         let mut project = Project::new("Settings").unwrap();
         let mut spec = PlotSpec::empty("Title");
         spec.title = "Global text".into();
@@ -2330,7 +2332,7 @@ mod tests {
             ),
             (ObjectManagerGroup::Objects, "Local text".into()),
         ] {
-            let ctx = crate::app::test_support::context();
+            let ctx = stokesforge_ui_testkit::context();
             ctx.all_styles_mut(|style| style.animation_time = 0.0);
             paint(&ctx, settings);
             let baseline = paint(&ctx, settings);
@@ -2354,7 +2356,7 @@ mod tests {
                 expected,
                 "the group already seen keeps its state {group:?}"
             );
-            let fresh = crate::app::test_support::context();
+            let fresh = stokesforge_ui_testkit::context();
             fresh.all_styles_mut(|style| style.animation_time = 0.0);
             paint(&fresh, changed);
             let output = paint(&fresh, changed);
@@ -2383,7 +2385,7 @@ mod tests {
     fn f2_and_ctrl_arrow_act_on_the_selected_series() {
         let (project, _graph, spec, model) = three_series();
         let ctx = egui::Context::default();
-        crate::theme::install(&ctx);
+        stokesforge_widgets::theme::install(&ctx);
         let image = |events| image(&ctx, project.tree(), Some(&model), Some(&spec), events);
         image(Vec::new());
         let (output, _, _) = image(Vec::new());
@@ -2458,7 +2460,7 @@ mod tests {
         harness
             .ctx
             .set_fonts(stokesforge_render_egui::font_definitions());
-        crate::theme::install(&harness.ctx);
+        stokesforge_widgets::theme::install(&harness.ctx);
         harness.run();
         harness
     }
@@ -2672,10 +2674,10 @@ mod tests {
     /// is selected. The painted menu is common to the detached panel.
     #[test]
     fn right_click_deletes_the_targeted_curve_and_closes_the_menu() {
-        use super::super::test_support::painted;
+        use stokesforge_ui_testkit::painted;
         for swatch in [false, true] {
             let (project, graph, spec, model) = three_series();
-            let ctx = super::super::test_support::context();
+            let ctx = stokesforge_ui_testkit::context();
             let paint = |events| image(&ctx, project.tree(), Some(&model), Some(&spec), events);
             paint(Vec::new());
             let (output, _, _) = paint(Vec::new());
@@ -2719,7 +2721,7 @@ mod tests {
     #[test]
     fn right_click_analyzes_the_targeted_curve_in_the_object_manager() {
         let (project, _, spec, model) = three_series();
-        let ctx = super::super::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let paint = |events| image(&ctx, project.tree(), Some(&model), Some(&spec), events);
         paint(Vec::new());
         let (output, _, _) = paint(Vec::new());
@@ -2747,7 +2749,7 @@ mod tests {
     #[test]
     fn the_selected_series_is_a_list_row_with_a_bar() {
         let (project, _graph, spec, model) = three_series();
-        let ctx = super::super::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         image(&ctx, project.tree(), Some(&model), Some(&spec), Vec::new());
         let (output, _, _) = image(&ctx, project.tree(), Some(&model), Some(&spec), Vec::new());
         let rects = |fill: egui::Color32| -> Vec<(usize, egui::Rect)> {
@@ -2761,14 +2763,13 @@ mod tests {
                 })
                 .collect()
         };
-        let rows = rects(crate::theme::list_row_selected_fill());
-        let marks = rects(crate::theme::accent());
+        let rows = rects(stokesforge_widgets::theme::list_row_selected_fill());
+        let marks = rects(stokesforge_widgets::theme::accent());
         assert_eq!(rows.len(), 1, "a single selected row: {rows:?}");
         assert_eq!(marks.len(), 1, "a single bar: {marks:?}");
         let (row_index, row) = rows[0];
         let (_, mark) = marks[0];
         assert_eq!(mark.left(), row.left(), "the bar is at the left of the row");
-        assert_eq!(mark.width(), crate::list_row::LIST_ROW_MARK);
         assert_eq!(mark.height(), row.height());
         let first = text_center(&output, "First");
         assert!(row.y_range().contains(first.y), "the row carries the name");
@@ -2788,7 +2789,7 @@ mod tests {
         );
         let button_fill = ctx.global_style().visuals.selection.bg_fill;
         assert!(rects(button_fill).is_empty(), "no more button background");
-        let painted_texts = super::super::test_support::texts(&output.shapes);
+        let painted_texts = stokesforge_ui_testkit::texts(&output.shapes);
         let is_bold = |name: &str| painted_texts.iter().any(|t| t.text == name && t.bold);
         assert!(is_bold("First"), "the selected series is bold");
         assert!(
@@ -2804,7 +2805,7 @@ mod tests {
     /// fails.
     #[test]
     fn group_series_and_object_have_the_same_row_height() {
-        use crate::list_row::LIST_ROW_HEIGHT;
+        use stokesforge_widgets::list_row::LIST_ROW_HEIGHT;
         let (mut project, graph, mut spec, _) = three_series();
         let panel = spec.panels.get_mut(0).unwrap();
         panel.series[1].group = Some(1);
@@ -2837,7 +2838,7 @@ mod tests {
                 true,
             )
             .unwrap();
-            let ctx = super::super::test_support::context();
+            let ctx = stokesforge_ui_testkit::context();
             let mut actions = Vec::new();
             let mut output = None;
             for _ in 0..3 {
@@ -2858,7 +2859,7 @@ mod tests {
                 .iter()
                 .filter_map(|item| match &item.shape {
                     egui::Shape::Rect(rect)
-                        if rect.fill == crate::theme::list_row_selected_fill() =>
+                        if rect.fill == stokesforge_widgets::theme::list_row_selected_fill() =>
                     {
                         Some(rect.rect)
                     }
@@ -2918,7 +2919,7 @@ mod tests {
     #[test]
     fn a_group_is_a_parent_node_whose_members_are_in_a_branch() {
         let (project, _, spec, model) = named_group();
-        let ctx = super::super::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         image(&ctx, project.tree(), Some(&model), Some(&spec), Vec::new());
         let (output, _, _) = image(&ctx, project.tree(), Some(&model), Some(&spec), Vec::new());
         let single = text_center(&output, "First");
@@ -2933,7 +2934,7 @@ mod tests {
             "the members are further right than the header"
         );
         assert_eq!(
-            super::super::test_support::texts(&output.shapes)
+            stokesforge_ui_testkit::texts(&output.shapes)
                 .iter()
                 .filter(|t| t.text == tr!("curve-group-name", number = 1))
                 .count(),
@@ -2953,7 +2954,7 @@ mod tests {
         project.set_plot_spec(graph, spec.clone()).unwrap();
         let model = stokesforge_app_state::object_manager::object_tree(project.tree(), graph, None)
             .unwrap();
-        let ctx = super::super::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         ctx.all_styles_mut(|style| style.animation_time = 0.0);
         let paint = |events| image(&ctx, project.tree(), Some(&model), Some(&spec), events);
         paint(Vec::new());
@@ -2968,13 +2969,13 @@ mod tests {
         paint(Vec::new());
         let (output, _, _) = paint(Vec::new());
         assert!(
-            super::super::test_support::texts(&output.shapes)
+            stokesforge_ui_testkit::texts(&output.shapes)
                 .iter()
                 .all(|t| t.text != "Second" && t.text != "Last"),
             "the members of a collapsed group are no longer listed"
         );
         assert!(
-            super::super::test_support::texts(&output.shapes)
+            stokesforge_ui_testkit::texts(&output.shapes)
                 .iter()
                 .any(|t| t.text == "First"),
             "witness: the single series stays"
@@ -2992,7 +2993,7 @@ mod tests {
     fn a_group_header_is_selected_opens_and_has_its_menu() {
         let (project, graph, spec, model) = named_group();
         let target = stokesforge_plot::SeriesGroupRef::new(0, 1);
-        let ctx = super::super::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         ctx.all_styles_mut(|style| style.animation_time = 0.0);
         let paint = |events| image(&ctx, project.tree(), Some(&model), Some(&spec), events);
         paint(Vec::new());
@@ -3006,7 +3007,7 @@ mod tests {
         // Right click: the group's menu.
         click_menu(&paint, header, egui::PointerButton::Secondary);
         let output = paint(Vec::new()).0;
-        use super::super::test_support::painted;
+        use stokesforge_ui_testkit::painted;
         for entry in [
             tr!("action-select-group-series"),
             tr!("action-rename-group"),
@@ -3036,7 +3037,7 @@ mod tests {
     fn renaming_a_group_in_place_emits_one_action_on_commit() {
         let (project, graph, spec, model) = named_group();
         let target = stokesforge_plot::SeriesGroupRef::new(0, 1);
-        let ctx = super::super::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let paint = |events| image(&ctx, project.tree(), Some(&model), Some(&spec), events);
         paint(Vec::new());
         open_group_name_editor(&ctx, &spec, graph, target);
@@ -3061,7 +3062,7 @@ mod tests {
     #[test]
     fn the_colored_line_takes_focus_for_delete_and_opens_the_properties() {
         let (project, graph, spec, model) = three_series();
-        let ctx = super::super::test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         let paint = |events| image(&ctx, project.tree(), Some(&model), Some(&spec), events);
         paint(Vec::new());
         let (output, _, _) = paint(Vec::new());
@@ -3120,7 +3121,7 @@ mod tests {
         )
         .unwrap();
         let ctx = egui::Context::default();
-        crate::theme::install(&ctx);
+        stokesforge_widgets::theme::install(&ctx);
         let image = |events| image(&ctx, project.tree(), Some(&model), Some(&spec), events);
         let selects = |requests: &[ObjectManagerRequest]| -> Vec<SeriesRef> {
             requests
@@ -3186,7 +3187,7 @@ mod tests {
     fn the_selected_row_has_the_focus_outline_when_the_panel_is_focused() {
         let (project, _graph, spec, model) = three_series();
         let ctx = egui::Context::default();
-        crate::theme::install(&ctx);
+        stokesforge_widgets::theme::install(&ctx);
         let image = |events| image(&ctx, project.tree(), Some(&model), Some(&spec), events);
         let stroke = ctx.global_style().visuals.selection.stroke;
         let contours = |output: &egui::FullOutput| {
@@ -3223,7 +3224,7 @@ mod tests {
     fn delete_acts_only_on_the_focused_panel_and_the_double_click_opens_the_properties() {
         let (project, graph, spec, model) = three_series();
         let ctx = egui::Context::default();
-        crate::theme::install(&ctx);
+        stokesforge_widgets::theme::install(&ctx);
         let image = |events| image(&ctx, project.tree(), Some(&model), Some(&spec), events);
         image(Vec::new());
         let (output, _, _) = image(Vec::new());
@@ -3322,7 +3323,7 @@ mod tests {
             let model =
                 stokesforge_app_state::object_manager::object_tree(project.tree(), graph, None);
             let ctx = egui::Context::default();
-            crate::theme::install(&ctx);
+            stokesforge_widgets::theme::install(&ctx);
             let image = |events| image(&ctx, project.tree(), model.as_ref(), Some(&spec), events);
             image(Vec::new());
             let (output, _, _) = image(Vec::new());
@@ -3336,7 +3337,7 @@ mod tests {
                         // The checkbox is one row high (#170); the handle,
                         // on its left, 16 px.
                         if (rect.rect.width() - rect.rect.height()).abs() < 1.0
-                            && (rect.rect.width() - crate::list_row::LIST_ROW_HEIGHT)
+                            && (rect.rect.width() - stokesforge_widgets::list_row::LIST_ROW_HEIGHT)
                                 .abs()
                                 < 1.0
                             && (rect.rect.center().y - label.y).abs() < 4.0

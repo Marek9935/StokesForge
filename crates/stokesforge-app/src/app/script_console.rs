@@ -20,8 +20,8 @@ use super::window_chrome::{
     panel_header, show_window_contents_bounded, PanelPlacement, WindowHeaderActions,
 };
 use super::StokesForgeApp;
-use crate::empty_state::empty_state;
-use crate::keys::SHORTCUT_RUN_SCRIPT;
+use stokesforge_widgets::empty_state::empty_state;
+use stokesforge_widgets::keys::SHORTCUT_RUN_SCRIPT;
 
 /// Height of the script output area, in points.
 const SCRIPT_OUTPUT_HEIGHT: f32 = 140.0;
@@ -141,7 +141,7 @@ fn script_fields_contents(
             actions.push(Action::InterruptScript);
         }
         if running {
-            crate::busy::indicator(ui, &tr!("script-running"));
+            stokesforge_widgets::busy::indicator(ui, &tr!("script-running"));
         }
     });
 
@@ -260,8 +260,8 @@ mod tests {
     use stokesforge_session::Session;
 
     use super::super::project_manager::tests::{click_at, find_text_center};
-    use super::super::test_support::painted;
     use super::super::window_chrome::tests::find_icon_centers;
+    use stokesforge_ui_testkit::painted;
 
     fn state() -> (Session, AppState) {
         let project = Project::new("Console").unwrap();

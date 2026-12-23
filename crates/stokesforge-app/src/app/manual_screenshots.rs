@@ -1218,7 +1218,7 @@ fn harness(spectrum_noise: f64) -> Harness<'static, Bench> {
         .ctx
         .set_fonts(stokesforge_render_egui::font_definitions());
     egui_extras::install_image_loaders(&harness.ctx);
-    crate::theme::install(&harness.ctx);
+    stokesforge_widgets::theme::install(&harness.ctx);
     settle(&mut harness);
     harness
 }

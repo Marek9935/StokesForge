@@ -10,8 +10,8 @@ use stokesforge_app_state::state::{AppState, KeyEntry};
 use stokesforge_app_state::tr;
 
 use super::{row_of_line, row_y, Geom, GridUi, View, ROW_H};
-use crate::keys::KEY_ESCAPE;
-use crate::theme;
+use stokesforge_widgets::keys::KEY_ESCAPE;
+use stokesforge_widgets::theme;
 
 const STEPS: u8 = 3;
 const CARD_W: f32 = 300.0;

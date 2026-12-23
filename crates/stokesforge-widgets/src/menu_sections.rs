@@ -20,29 +20,24 @@
 //! painted by [`menu_choice`]: a **lone check mark** in front of the current
 //! option, with no radio and no selection background (S-C3, #227).
 
-use eframe::egui;
+use egui;
 
 /// Counts the sections already painted in a menu to separate the next one.
 #[derive(Debug, Default)]
-pub(crate) struct MenuSections {
+pub struct MenuSections {
     painted: usize,
     separators: usize,
 }
 
 impl MenuSections {
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self::default()
     }
 
     /// Paints a section if it is `present` for the target, preceded by a thin
     /// line when a section has already been painted. `paint` is not called for
     /// an absent section.
-    pub(crate) fn section(
-        &mut self,
-        ui: &mut egui::Ui,
-        present: bool,
-        paint: impl FnOnce(&mut egui::Ui),
-    ) {
+    pub fn section(&mut self, ui: &mut egui::Ui, present: bool, paint: impl FnOnce(&mut egui::Ui)) {
         if !present {
             return;
         }
@@ -66,7 +61,7 @@ fn section_separator(ui: &mut egui::Ui) {
 /// margin is reserved for all options, which stay aligned. On hover, the
 /// background of a menu entry. Accessibility describes it as a radio button,
 /// checked or not.
-pub(crate) fn menu_choice(
+pub fn menu_choice(
     ui: &mut egui::Ui,
     selected: bool,
     text: impl Into<egui::WidgetText>,
@@ -132,7 +127,7 @@ pub(crate) fn menu_choice(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::test_support::{context, frame_of, image, texts};
+    use stokesforge_ui_testkit::{context, frame_of, image, texts};
 
     /// S-C3: a check mark (a three-point line) in front of the current option
     /// only, no radio circle or selection background, and the option labels

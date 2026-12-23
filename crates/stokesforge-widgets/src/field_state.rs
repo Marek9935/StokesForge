@@ -37,7 +37,7 @@
 //! Red and orange come from `theme.rs` (`field_refused_color`,
 //! `field_clamped_color`); the messages are `tr!` keys of the catalog.
 
-use eframe::egui;
+use egui;
 
 use crate::theme;
 use stokesforge_app_state::tr;

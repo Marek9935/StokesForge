@@ -48,12 +48,12 @@ use super::tab::Tab;
 use super::tab::{active_tab_kind, tab_title};
 use super::workbook::workbook_menu;
 use super::StokesForgeApp;
-use crate::busy::{work_in_progress, Work};
-use crate::keys::{
+use stokesforge_widgets::busy::{work_in_progress, Work};
+use stokesforge_widgets::keys::{
     SHORTCUT_EXPORT_GRAPH, SHORTCUT_IMPORT_TEXT, SHORTCUT_NEW_PROJECT, SHORTCUT_OPEN,
     SHORTCUT_REDO_Y, SHORTCUT_SAVE, SHORTCUT_SAVE_AS, SHORTCUT_SELECT_ALL, SHORTCUT_UNDO,
 };
-use crate::menu_sections::{menu_choice, MenuSections};
+use stokesforge_widgets::menu_sections::{menu_choice, MenuSections};
 
 impl StokesForgeApp {
     /// Menu bar: "File", "Edit", "Workbook" (only when a workbook is in the
@@ -702,7 +702,8 @@ impl StokesForgeApp {
                     if ui
                         .add(
                             egui::Button::new(tr!("action-copy-graph")).shortcut_text(
-                                ui.ctx().format_shortcut(&crate::keys::SHORTCUT_COPY),
+                                ui.ctx()
+                                    .format_shortcut(&stokesforge_widgets::keys::SHORTCUT_COPY),
                             ),
                         )
                         .on_hover_text(tr!("action-copy-graph", "hint"))
@@ -714,8 +715,9 @@ impl StokesForgeApp {
                     if ui
                         .add(
                             egui::Button::new(tr!("action-copy-graph-with-data")).shortcut_text(
-                                ui.ctx()
-                                    .format_shortcut(&crate::keys::SHORTCUT_COPY_GRAPH_WITH_DATA),
+                                ui.ctx().format_shortcut(
+                                    &stokesforge_widgets::keys::SHORTCUT_COPY_GRAPH_WITH_DATA,
+                                ),
                             ),
                         )
                         .on_hover_text(super::figure_copy::copy_with_data_hint())
@@ -1016,7 +1018,7 @@ impl StokesForgeApp {
                     // button, which then opened the history (Windows trial of #628,
                     // the same for the Stop of the import and the recalculation).
                     if !line.inner {
-                        let response = crate::cursors::clickable(
+                        let response = stokesforge_widgets::cursors::clickable(
                             ui.interact(
                                 line.response.rect,
                                 egui::Id::new("stokesforge_status_history_click"),
@@ -1049,7 +1051,7 @@ fn low_r2_badge_content(total: usize, dark_mode: bool) -> Option<(String, egui::
     (total > 0).then(|| {
         (
             badge_text(total),
-            crate::theme::r_squared_color(RSquaredLevel::Dialog, dark_mode),
+            stokesforge_widgets::theme::r_squared_color(RSquaredLevel::Dialog, dark_mode),
         )
     })
 }
@@ -1058,17 +1060,17 @@ fn low_r2_badge_content(total: usize, dark_mode: bool) -> Option<(String, egui::
 /// the red tint of R² (`theme::r_squared_color`); a click opens the list by
 /// type, the tooltip says so.
 fn low_r2_badge(ui: &mut egui::Ui, total: usize, actions: &mut Vec<Action>) {
-    use crate::icons::{icon_image, Icon, IconRole};
+    use stokesforge_widgets::icons::{icon_image, Icon, IconRole};
     let Some((text, color)) = low_r2_badge_content(total, ui.visuals().dark_mode) else {
         return;
     };
     let response = ui
         .scope(|ui| {
             ui.add(icon_image(Icon::Stale, IconRole::Neutral));
-            ui.label(crate::theme::bold(text).color(color));
+            ui.label(stokesforge_widgets::theme::bold(text).color(color));
         })
         .response;
-    let response = crate::cursors::clickable(
+    let response = stokesforge_widgets::cursors::clickable(
         ui.interact(
             response.rect,
             egui::Id::new("stokesforge_low_r2_badge"),
@@ -1098,8 +1100,8 @@ pub(super) fn status_line_text(
     text: &str,
     wrap: bool,
 ) {
-    use crate::icons::{icon_image, Icon, IconRole};
     use stokesforge_app_state::state::StatusLevel;
+    use stokesforge_widgets::icons::{icon_image, Icon, IconRole};
     let label = |text: egui::RichText| {
         let label = egui::Label::new(text);
         if wrap {
@@ -1541,12 +1543,12 @@ pub(super) fn distribute_items(
 mod tests {
     use super::super::project_manager::tests::find_text_center;
     use super::super::shortcuts::shortcut_text_delete;
-    use super::super::test_support::{self, xy_columns};
     use super::*;
     use stokesforge_app_state::state::AppState;
     use stokesforge_core::{NodeId, Project};
     use stokesforge_plot::{AnnotationRef, AnnotationSpec, PanelSpec, PlotSpec, SeriesSpec};
     use stokesforge_session::Session;
+    use stokesforge_ui_testkit::xy_columns;
 
     #[test]
     fn the_weak_r2_badge_exists_only_if_there_are_any() {
@@ -1572,7 +1574,10 @@ mod tests {
         let mut tints = Vec::new();
         for (dark, background) in [(false, (255, 255, 255)), (true, (27, 27, 27))] {
             let (_, color) = low_r2_badge_content(3, dark).unwrap();
-            assert_eq!(color, crate::theme::r_squared_color(Dialog, dark));
+            assert_eq!(
+                color,
+                stokesforge_widgets::theme::r_squared_color(Dialog, dark)
+            );
             let ratio = contrast_ratio(rgb(color), background);
             assert!(ratio >= 3.0, "dark = {dark}: contrast {ratio:.2} < 3");
             tints.push(color);
@@ -1758,7 +1763,7 @@ mod tests {
     /// animations and AccessKit (menu entries are read through the
     /// accessibility tree).
     fn context() -> egui::Context {
-        let ctx = test_support::context();
+        let ctx = stokesforge_ui_testkit::context();
         egui_extras::install_image_loaders(&ctx);
         ctx.all_styles_mut(|style| style.animation_time = 0.0);
         ctx.enable_accesskit();
@@ -2226,7 +2231,7 @@ mod tests {
                 &format!(
                     "{} {}",
                     tr!("action-paste"),
-                    ctx.format_shortcut(&crate::keys::SHORTCUT_PASTE)
+                    ctx.format_shortcut(&stokesforge_widgets::keys::SHORTCUT_PASTE)
                 )
             )
             .enabled,
@@ -2945,7 +2950,7 @@ mod tests {
         // The entry shows its shortcut, Ctrl+C, on its own row (#661; witness:
         // drop the `shortcut_text`). `entries` strips it from the label.
         let (output, _) = paint_bar(&mut app, &ctx, tab, Vec::new());
-        let shortcut = ctx.format_shortcut(&crate::keys::SHORTCUT_COPY);
+        let shortcut = ctx.format_shortcut(&stokesforge_widgets::keys::SHORTCUT_COPY);
         assert!(
             output.shapes.iter().any(|painted| matches!(
                 &painted.shape,
@@ -2988,7 +2993,7 @@ mod tests {
         let label = format!(
             "{} {}",
             tr!("action-copy-graph-with-data"),
-            ctx.format_shortcut(&crate::keys::SHORTCUT_COPY_GRAPH_WITH_DATA)
+            ctx.format_shortcut(&stokesforge_widgets::keys::SHORTCUT_COPY_GRAPH_WITH_DATA)
         );
         let entry = active(&menu, &label);
         assert!(entry.enabled);
@@ -4003,7 +4008,7 @@ mod tests {
         app.state
             .age_object_send_for_tests(std::time::Duration::from_secs(4));
         let context = egui::Context::default();
-        crate::theme::install(&context);
+        stokesforge_widgets::theme::install(&context);
         let mut actions = Vec::new();
         let mut paint = |events| {
             let mut output = context.run_ui(
@@ -4041,7 +4046,7 @@ mod tests {
         let (session, mut app, _) = bench();
         app.state.notice("Message".into());
         let context = egui::Context::default();
-        crate::theme::install(&context);
+        stokesforge_widgets::theme::install(&context);
         let mut actions = Vec::new();
         let mut paint = |events| {
             let mut output = context.run_ui(

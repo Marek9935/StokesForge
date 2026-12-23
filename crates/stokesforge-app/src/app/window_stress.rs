@@ -698,7 +698,7 @@ impl Rig {
             self.root_pass(
                 Pass::root()
                     .focused(true)
-                    .events(vec![super::test_support::key(egui::Key::Escape)]),
+                    .events(vec![stokesforge_ui_testkit::key(egui::Key::Escape)]),
             );
         }
         if let Some(before) = self.baseline.take() {
@@ -985,7 +985,7 @@ impl Rig {
                 if !self.bench.has_window(book_viewport(self.book2)) {
                     return;
                 }
-                let cells: Vec<egui::Pos2> = super::test_support::texts(&output.shapes)
+                let cells: Vec<egui::Pos2> = stokesforge_ui_testkit::texts(&output.shapes)
                     .into_iter()
                     .filter(|text| text.text.chars().all(|c| c.is_ascii_digit()))
                     .map(|text| text.center)
@@ -1062,7 +1062,7 @@ impl Rig {
         let output = self
             .bench
             .child_in(book_viewport(self.book2), Pass::child());
-        let others: Vec<egui::Pos2> = super::test_support::texts(&output.shapes)
+        let others: Vec<egui::Pos2> = stokesforge_ui_testkit::texts(&output.shapes)
             .into_iter()
             .filter(|t| t.text.chars().all(|c| c.is_ascii_digit()) && t.text != "42")
             .map(|t| t.center)
@@ -1266,7 +1266,7 @@ impl Rig {
             let Some(output) = self.panel_pass(PanelKind::Project, Pass::child()) else {
                 return;
             };
-            let rows: Vec<egui::Pos2> = super::test_support::texts(&output.shapes)
+            let rows: Vec<egui::Pos2> = stokesforge_ui_testkit::texts(&output.shapes)
                 .into_iter()
                 .filter(|text| text.text == name)
                 .map(|text| text.center)
@@ -1332,7 +1332,7 @@ impl Rig {
         // The panel shows the folder the action just made.
         if let Some(output) = self.panel_pass(PanelKind::Project, Pass::child()) {
             assert!(
-                super::test_support::texts(&output.shapes)
+                stokesforge_ui_testkit::texts(&output.shapes)
                     .iter()
                     .any(|text| text.text.contains(&name)),
                 "the Project Manager does not show the folder made by its own action \
@@ -1392,7 +1392,7 @@ impl Rig {
             .iter()
             .filter(|shape| {
                 matches!(&shape.shape,
-                    egui::Shape::Rect(rect) if rect.fill == crate::theme::list_row_selected_fill())
+                    egui::Shape::Rect(rect) if rect.fill == stokesforge_widgets::theme::list_row_selected_fill())
             })
             .count();
         let active = self.bench.app.current_content_tab_for_test();

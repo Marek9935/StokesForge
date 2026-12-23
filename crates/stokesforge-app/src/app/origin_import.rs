@@ -35,15 +35,15 @@ use super::dialogs::{
 use super::import_to::{
     folder_label, folder_menu, menu_button, to_menu, LayoutOptions, ToPick, WhereOption,
 };
-use crate::icons::Icon;
-use crate::tab_strip::{tab_strip, TabStripSide};
-use crate::theme;
 use stokesforge_app_state::state::{
     Action, AppState, OriginBookView, OriginColumnView, OriginFileView, OriginGraphView,
     OriginSheetView, OriginShow, OriginTick, OriginWhere,
 };
 use stokesforge_app_state::tr;
 use stokesforge_import::origin::OriginDesignation;
+use stokesforge_widgets::icons::Icon;
+use stokesforge_widgets::tab_strip::{tab_strip, TabStripSide};
+use stokesforge_widgets::theme;
 
 /// Beyond this many characters a name may be cut: it then gets a tooltip.
 const LONG_NAME: usize = 36;
@@ -858,7 +858,7 @@ mod tests {
         harness
             .ctx
             .set_fonts(stokesforge_render_egui::font_definitions());
-        crate::theme::install(&harness.ctx);
+        stokesforge_widgets::theme::install(&harness.ctx);
         harness.run();
         harness
     }
@@ -1789,7 +1789,7 @@ mod tests {
             .ctx
             .set_fonts(stokesforge_render_egui::font_definitions());
         egui_extras::install_image_loaders(&harness.ctx);
-        crate::theme::install(&harness.ctx);
+        stokesforge_widgets::theme::install(&harness.ctx);
         let frame_line = |harness: &mut egui_kittest::Harness<'static, TimedApp>, label: &str| {
             let started = std::time::Instant::now();
             harness.step();

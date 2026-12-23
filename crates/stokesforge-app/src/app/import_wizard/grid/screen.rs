@@ -19,11 +19,11 @@ use super::{
 };
 use crate::app::import_to::{self, menu_button, to_menu, LayoutOptions, ToPick, WhereOption};
 use crate::app::import_wizard::ImportWizardRequests;
-use crate::cursors;
-use crate::icons::{icon_button, icon_image, Icon, IconRole};
-use crate::menu_sections::{menu_choice, MenuSections};
-use crate::tab_strip::{tab_strip, TabStripSide, TAB_STRIP_HEIGHT};
-use crate::theme;
+use stokesforge_widgets::cursors;
+use stokesforge_widgets::icons::{icon_button, icon_image, Icon, IconRole};
+use stokesforge_widgets::menu_sections::{menu_choice, MenuSections};
+use stokesforge_widgets::tab_strip::{tab_strip, TabStripSide, TAB_STRIP_HEIGHT};
+use stokesforge_widgets::theme;
 
 /// The left panel takes 35 % of the width, but never less than this.
 const LEFT_MIN_W: f32 = 380.0;
@@ -296,8 +296,12 @@ fn file_list(
                             IconRole::Neutral
                         };
                         ui.add(icon_image(icon, role));
-                        if crate::menu_sections::menu_choice(ui, *i == current, name.clone())
-                            .clicked()
+                        if stokesforge_widgets::menu_sections::menu_choice(
+                            ui,
+                            *i == current,
+                            name.clone(),
+                        )
+                        .clicked()
                         {
                             picked = Some(*i);
                         }

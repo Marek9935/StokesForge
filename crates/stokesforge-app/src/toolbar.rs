@@ -32,18 +32,18 @@
 use eframe::egui::{self, Pos2, Rect};
 use serde::{Deserialize, Serialize};
 
-use crate::icons::{icon_image, Icon, IconRole};
 use stokesforge_app_state::state::Action;
 use stokesforge_app_state::tr;
 use stokesforge_core::NodeId;
 use stokesforge_plot::{PlotType, TextAlign};
 use stokesforge_render_egui::GraphTool;
+use stokesforge_widgets::icons::{icon_image, Icon, IconRole};
 
-use crate::color_picker::{ColorUsage, PickerEnv};
-use crate::number_field::{auto_number_field_effective, number_field};
 use stokesforge_app_state::object_format::ObjectFormat;
 use stokesforge_app_state::quantities;
 use stokesforge_app_state::text_format::TextFormat;
+use stokesforge_widgets::color_picker::{ColorUsage, PickerEnv};
+use stokesforge_widgets::number_field::{auto_number_field_effective, number_field};
 
 /// The existing bars — a closed enum: adding a bar means adding a
 /// variant, its name (`toolbar-*`) and its content in [`bar_contents`].
@@ -827,7 +827,7 @@ fn object_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<To
             response.on_hover_text(tooltip)
         };
         let (project, user) = ctx
-            .data(|data| data.get_temp(crate::color_picker::saved_colors_id()))
+            .data(|data| data.get_temp(stokesforge_widgets::color_picker::saved_colors_id()))
             .unwrap_or_default();
         let mut picker = PickerEnv {
             project,
@@ -838,7 +838,7 @@ fn object_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<To
         // Stroke.
         let mut line_color = state.line_color.clone();
         ui.scope(|ui| {
-            crate::color_picker::color_icon_button(
+            stokesforge_widgets::color_picker::color_icon_button(
                 ui,
                 (Icon::LineColor, &tr!("format-object-line-color")),
                 "stokesforge_object_line_color_button",
@@ -864,7 +864,7 @@ fn object_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<To
         let mut fill_color = state.fill_color.clone();
         ui.add_enabled_ui(state.closed || !enabled, |ui| {
             ui.scope(|ui| {
-                crate::color_picker::color_icon_button(
+                stokesforge_widgets::color_picker::color_icon_button(
                     ui,
                     (Icon::FillColor, &tr!("format-object-fill-color")),
                     "stokesforge_object_fill_color_button",
@@ -893,7 +893,7 @@ fn object_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<To
         // Thickness: an editable numeric field with its current values
         // (pick 3 or type 2.5), S-N9.
         let mut width = state.line_width;
-        let field = crate::field_state::for_target(ui, state.target, |ui| {
+        let field = stokesforge_widgets::field_state::for_target(ui, state.target, |ui| {
             number_field(
                 ui,
                 "stokesforge_object_line_width",
@@ -999,8 +999,8 @@ fn text_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<Tool
         } else {
             env.text_style.family.as_deref()
         };
-        let font = crate::field_state::for_target(ui, env.text_style.source, |ui| {
-            crate::font_list::font_field(
+        let font = stokesforge_widgets::field_state::for_target(ui, env.text_style.source, |ui| {
+            stokesforge_widgets::font_list::font_field(
                 ui,
                 "stokesforge_format_font",
                 110.0,
@@ -1033,7 +1033,7 @@ fn text_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<Tool
                 Some(effective) => format!(
                     "{} ({})",
                     tr!("common-auto"),
-                    crate::number_field::format_value(
+                    stokesforge_widgets::number_field::format_value(
                         effective,
                         quantities::TEXT_FORMAT_SIZE.decimals
                     )
@@ -1043,7 +1043,7 @@ fn text_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<Tool
         } else {
             tr!("format-size")
         };
-        let field = crate::field_state::for_target(ui, env.text_style.source, |ui| {
+        let field = stokesforge_widgets::field_state::for_target(ui, env.text_style.source, |ui| {
             auto_number_field_effective(
                 ui,
                 "stokesforge_format_size",
@@ -1086,7 +1086,7 @@ fn text_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<Tool
         }
         let before = color.clone();
         let (project, user) = ctx
-            .data(|data| data.get_temp(crate::color_picker::saved_colors_id()))
+            .data(|data| data.get_temp(stokesforge_widgets::color_picker::saved_colors_id()))
             .unwrap_or_default();
         let mut picker = PickerEnv {
             project,
@@ -1096,7 +1096,7 @@ fn text_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<Tool
         // Also on a selected area (title, axis, legend): its whole color,
         // not a passage (#90).
         let chosen = ui.add_enabled_ui(enabled, |ui| {
-            crate::color_picker::color_icon_button(
+            stokesforge_widgets::color_picker::color_icon_button(
                 ui,
                 (Icon::TextColor, &tr!("format-color")),
                 "stokesforge_format_color_button",

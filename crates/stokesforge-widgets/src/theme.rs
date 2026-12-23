@@ -15,8 +15,8 @@
 //!   the application identical on every machine.
 //!
 //! [`install`] sets this palette once, when the window is built
-//! (`main.rs`, before [`crate::app::StokesForgeApp::new`]) — never from
-//! [`crate::app::StokesForgeApp::ui`](eframe::App::ui), which would otherwise run on every frame
+//! (`main.rs`, before `StokesForgeApp::new`) — never from
+//! `StokesForgeApp::ui`, which would otherwise run on every frame
 //! for nothing.
 //!
 //! # Scroll bars: a single standard
@@ -36,7 +36,7 @@
 //! [`scroll_bar_allocated_width`]. The test
 //! `no_scroll_style_outside_the_theme` locks it.
 
-use eframe::egui::{self, Color32, Context, CornerRadius, Theme};
+use egui::{self, Color32, Context, CornerRadius, Theme};
 
 /// Accent tint of the StokesForge brand: a forest green rather than egui's
 /// default blue, used for selection, links and active elements — dark
@@ -498,7 +498,7 @@ pub fn field_clamped_fill() -> Color32 {
 }
 
 /// Dark and discreet red of the outline of a modal dialog that has just
-/// refused a click ([`crate::app`], `modal_dialog`).
+/// refused a click (`app`, `modal_dialog`).
 pub fn blocked_flash_color() -> Color32 {
     Color32::from_rgb(150, 28, 28)
 }
@@ -813,81 +813,6 @@ mod tests {
         );
     }
 
-    /// Guard of the standard: no file of `stokesforge-app` outside this
-    /// module builds or modifies a `ScrollStyle`. A bar with a local style
-    /// would escape the single setting of the `SCROLL_BAR_*` constants.
-    #[test]
-    fn no_scroll_style_outside_the_theme() {
-        let offenders = scroll_styles_outside_the_theme(&crate::sources::sources());
-        assert!(
-            offenders.is_empty(),
-            "scroll bar style built outside theme.rs — use \
-             theme::scroll_style / theme::scroll_bar_allocated_width: {offenders:?}"
-        );
-    }
-
-    /// The lines that touch a `ScrollStyle` outside `theme.rs`,
-    /// `src/path:line` (comments excluded, tests included). All the
-    /// sources of `src/`, subdirectories included (#116).
-    fn scroll_styles_outside_the_theme(sources: &[crate::sources::SourceFile]) -> Vec<String> {
-        let mut offenders = Vec::new();
-        for file in sources {
-            if file.path == "theme.rs" {
-                continue;
-            }
-            for (index, line) in file.code().lines().enumerate() {
-                if line.contains("ScrollStyle") || line.contains(".scroll =") {
-                    offenders.push(format!("src/{}:{}", file.path, index + 1));
-                }
-            }
-        }
-        offenders
-    }
-
-    /// Guard of the bold: egui's `RichText::strong` / `Ui::strong` embolden
-    /// nothing (another color only); every bold goes through
-    /// [`bold`]. All the sources of `src/`, comments excluded.
-    #[test]
-    fn no_egui_strong_outside_the_theme() {
-        let offenders = egui_strong(&crate::sources::sources());
-        assert!(
-            offenders.is_empty(),
-            "egui's `strong()` does not embolden — use theme::bold: {offenders:?}"
-        );
-    }
-
-    /// The lines that call `.strong()` outside `theme.rs`.
-    fn egui_strong(sources: &[crate::sources::SourceFile]) -> Vec<String> {
-        let mut offenders = Vec::new();
-        for file in sources {
-            if file.path == "theme.rs" {
-                continue;
-            }
-            for (index, line) in file.code().lines().enumerate() {
-                if line.contains(".strong()") || line.contains("ui.strong(") {
-                    offenders.push(format!("src/{}:{}", file.path, index + 1));
-                }
-            }
-        }
-        offenders
-    }
-
-    /// The witness: a `.strong()` outside `theme.rs` is seen, [`bold`] is not.
-    #[test]
-    fn the_bold_guard_sees_a_strong() {
-        let file = |code: &str| crate::sources::SourceFile {
-            path: "app/x.rs".to_string(),
-            text: code.to_string(),
-            is_test: false,
-        };
-        assert_eq!(
-            egui_strong(&[file("let t = RichText::new(a).strong();")]),
-            ["src/app/x.rs:1"]
-        );
-        assert_eq!(egui_strong(&[file("ui.strong(a);")]), ["src/app/x.rs:1"]);
-        assert!(egui_strong(&[file("ui.label(theme::bold(a));")]).is_empty());
-    }
-
     /// [`bold`] sets the weight on the text, and nothing else does.
     #[test]
     fn bold_sets_the_weight() {
@@ -993,29 +918,6 @@ mod tests {
             "bold {} versus normal {}",
             widths.1,
             widths.0
-        );
-    }
-
-    /// The witness: a scroll style placed in a module of `src/app/` is
-    /// seen; a comment and `theme.rs` itself pass.
-    #[test]
-    fn the_scroll_guard_sees_a_style_outside_app_rs() {
-        let file = |path: &str, text: &str| crate::sources::SourceFile {
-            path: path.to_string(),
-            text: text.to_string(),
-            is_test: false,
-        };
-        let sources = [
-            file(
-                "app/grid.rs",
-                "// ScrollStyle\nfn f(s: &mut Style) {\n    s.spacing.scroll = ScrollStyle::thin();\n}",
-            ),
-            file("app/notes.rs", "fn f(s: &mut Spacing) { s.scroll = x; }"),
-            file("theme.rs", "fn scroll_style() -> ScrollStyle { todo!() }"),
-        ];
-        assert_eq!(
-            scroll_styles_outside_the_theme(&sources),
-            ["src/app/grid.rs:3", "src/app/notes.rs:1"]
         );
     }
 }

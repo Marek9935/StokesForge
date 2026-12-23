@@ -19,7 +19,7 @@
 //! `Visuals`; egui's selected button is not used, so the guard
 //! `no_selectable_button_outside_a_menu` stays as it is.
 
-use eframe::egui;
+use egui;
 
 /// Width one label takes: its text and the padding of a button.
 fn part_width(ui: &egui::Ui, label: &str, font: &egui::FontId) -> f32 {
@@ -31,7 +31,7 @@ fn part_width(ui: &egui::Ui, label: &str, font: &egui::FontId) -> f32 {
 }
 
 /// Width the whole toggle takes, for `keep_together`.
-pub(crate) fn state_toggle_width(ui: &egui::Ui, labels: [&str; 2]) -> f32 {
+pub fn state_toggle_width(ui: &egui::Ui, labels: [&str; 2]) -> f32 {
     let font = egui::TextStyle::Button.resolve(ui.style());
     labels
         .iter()
@@ -42,7 +42,7 @@ pub(crate) fn state_toggle_width(ui: &egui::Ui, labels: [&str; 2]) -> f32 {
 /// The outline of a hovered button: the stroke of the theme, around the whole
 /// `rect`. Shared by the toggle and by the on/off buttons beside it, whose
 /// selected look otherwise hides egui's own hover outline.
-pub(crate) fn paint_hover_outline(ui: &egui::Ui, rect: egui::Rect) {
+pub fn paint_hover_outline(ui: &egui::Ui, rect: egui::Rect) {
     let visuals = ui.visuals();
     ui.painter().rect_stroke(
         rect,
@@ -56,7 +56,7 @@ pub(crate) fn paint_hover_outline(ui: &egui::Ui, rect: egui::Rect) {
 /// Space or Enter): the caller then switches to the other state. `selected` is
 /// the index of the current state (0 or 1), `hint` the one tooltip, `disabled`
 /// the reason when the setting has no effect now.
-pub(crate) fn state_toggle(
+pub fn state_toggle(
     ui: &mut egui::Ui,
     labels: [&str; 2],
     selected: usize,
