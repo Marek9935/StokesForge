@@ -1774,7 +1774,9 @@ mod tests {
         });
         let ctx = harness.ctx.clone();
         let mut output = ctx.run_ui(egui::RawInput::default(), |_| {
-            super::super::plot_settings::plot_settings_window(&ctx, &mut other, &mut None);
+            super::super::plot_settings::plot_settings_window(
+                &ctx, &mut other, &mut None, &mut None,
+            );
         });
         output.textures_delta.clear();
         harness.run();

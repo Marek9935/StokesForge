@@ -48,6 +48,7 @@ use stokesforge_widgets::theme::FieldWidth;
 use super::curve_settings::curve_settings_page;
 use super::theme_manager::{theme_manager, ThemeTab};
 use stokesforge_shared_pieces::legend_template::{formula_help, legend_template_field};
+use stokesforge_shared_pieces::object_dnd::Live;
 use stokesforge_shared_pieces::theme_picker::Drawings;
 use stokesforge_widgets::form::{choice, form, ChoiceOption, Form};
 use stokesforge_widgets::hover_help::help_text;
@@ -321,6 +322,7 @@ pub fn plot_settings_contents(
     tree: &Tree,
     settings: PlotSettings,
     drawings: &mut Option<Drawings>,
+    drag: &mut Option<Live>,
     Published {
         layout: published,
         bounds,
@@ -449,6 +451,7 @@ pub fn plot_settings_contents(
                     &mut edit.selected_series,
                     &mut edit.selected_group,
                     &mut env,
+                    drag,
                     &mut gradient_actions,
                 );
             }
@@ -4135,6 +4138,7 @@ mod tests {
                 &tree,
                 settings,
                 &mut None,
+                &mut None,
                 Published {
                     layout: None,
                     bounds,
@@ -4201,6 +4205,7 @@ mod tests {
                     &mut harness.state,
                     &tree,
                     settings,
+                    &mut None,
                     &mut None,
                     Published {
                         layout: None,

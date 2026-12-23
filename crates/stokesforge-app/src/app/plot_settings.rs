@@ -17,6 +17,7 @@ use stokesforge_graph_properties::plot_settings::{
     column_metadata_contents, plot_settings_contents, BodyOutcome, Published,
 };
 use stokesforge_plot::AxisSide;
+use stokesforge_shared_pieces::object_dnd::Live;
 use stokesforge_shared_pieces::theme_picker::Drawings;
 
 use super::dialogs::{
@@ -109,6 +110,7 @@ pub(super) fn plot_settings_window(
     ctx: &egui::Context,
     state: &mut AppState,
     drawings: &mut Option<Drawings>,
+    drag: &mut Option<Live>,
 ) -> WindowOutcome {
     let Some(settings) = state.plot_settings() else {
         dedup_list_selection(ctx, None);
@@ -167,6 +169,7 @@ pub(super) fn plot_settings_window(
             &tree,
             settings,
             drawings,
+            drag,
             Published {
                 layout: published_layout,
                 bounds: &bounds,
@@ -283,7 +286,7 @@ mod tests {
 
     /// One frame of the window; its returned outcome goes to the sink.
     fn run_window(ctx: &egui::Context, state: &mut AppState, drawings: &mut Option<Drawings>) {
-        let outcome = plot_settings_window(ctx, state, drawings);
+        let outcome = plot_settings_window(ctx, state, drawings, &mut None);
         SEEN.with(|seen| {
             let mut seen = seen.borrow_mut();
             if let Some(write) = outcome.range_write {

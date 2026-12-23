@@ -634,6 +634,7 @@ pub(super) fn object_manager_contents(
     model: Option<&stokesforge_app_state::object_manager::ObjectTree>,
     spec: Option<&stokesforge_plot::PlotSpec>,
     settings: ObjectManagerSettings,
+    drag: &mut Option<object_dnd::Live>,
     actions: &mut Vec<Action>,
 ) -> Vec<ObjectManagerRequest> {
     use stokesforge_app_state::object_manager::VisibilityTarget as T;
@@ -652,7 +653,7 @@ pub(super) fn object_manager_contents(
     };
     // During a drag, the list is painted from the gesture's preview (the real
     // spec only changes on release).
-    let live = object_dnd::live(ui.ctx()).filter(|live| live.graph == Some(model.graph));
+    let live = object_dnd::live(ui.ctx(), drag).filter(|live| live.graph == Some(model.graph));
     let item = live.as_ref().map(|live| live.item);
     let preview_model;
     let (model, shown_spec) = match live.as_ref().and_then(|live| live.preview.as_ref()) {
@@ -689,6 +690,7 @@ pub(super) fn object_manager_contents(
         settings,
         item,
         hover: Hover::default(),
+        grabbed: std::cell::Cell::new(None),
         visible: std::cell::RefCell::new(Vec::new()),
         has_focus: ui.memory(|m| m.focused()) == Some(focus),
     };
@@ -697,7 +699,19 @@ pub(super) fn object_manager_contents(
         stokesforge_widgets::tree_lines::begin_tree(ui);
         paint.graph(ui, model, actions, &mut requests, &mut selected);
     });
-    object_dnd::end_of_frame(ui.ctx(), model.graph, spec, paint.hover.take(), actions);
+    // A grab made while painting the rows takes effect before the end of this
+    // frame, as when it was written at once.
+    if let Some(item) = paint.grabbed.take() {
+        object_dnd::begin(drag, Some(model.graph), item);
+    }
+    object_dnd::end_of_frame(
+        ui.ctx(),
+        drag,
+        model.graph,
+        spec,
+        paint.hover.take(),
+        actions,
+    );
     // The layer node last chosen (#357), the target of Delete.
     let layer_flag = ui.id().with(("om_layer_chosen", model.graph));
     for request in &requests {
@@ -782,6 +796,9 @@ struct ObjectManagerPaint<'a> {
     item: Option<DragItem>,
     /// The row the dragged item hovers, seen during painting.
     hover: Hover,
+    /// The item grabbed this frame, recorded while painting (`&self`) and
+    /// applied to the drag slot before the end of the frame.
+    grabbed: std::cell::Cell<Option<DragItem>>,
     /// The selectable rows **painted** this frame, in reading order: what ↑ and
     /// ↓ walk through (#170, point 6); a collapsed section is not in it.
     visible: std::cell::RefCell<Vec<T>>,
@@ -1072,14 +1089,10 @@ impl ObjectManagerPaint<'_> {
                     },
                 );
                 if outcome.grabbed {
-                    object_dnd::begin(
-                        ui.ctx(),
-                        Some(self.graph),
-                        DragItem::Group {
-                            panel: group.target.panel,
-                            group: group.target.group,
-                        },
-                    );
+                    self.grabbed.set(Some(DragItem::Group {
+                        panel: group.target.panel,
+                        group: group.target.group,
+                    }));
                     requests.push(ObjectManagerRequest::Select(target));
                     ui.memory_mut(|memory| memory.request_focus(self.focus));
                 }
@@ -1258,15 +1271,11 @@ impl ObjectManagerPaint<'_> {
                         },
                     );
                     if outcome.grabbed {
-                        object_dnd::begin(
-                            ui.ctx(),
-                            Some(self.graph),
-                            DragItem::Series {
-                                panel: target.panel,
-                                origin: target.index,
-                                current: target.index,
-                            },
-                        );
+                        self.grabbed.set(Some(DragItem::Series {
+                            panel: target.panel,
+                            origin: target.index,
+                            current: target.index,
+                        }));
                         requests.push(ObjectManagerRequest::Select(T::Series(target)));
                         ui.memory_mut(|memory| memory.request_focus(self.focus));
                     }
@@ -1540,7 +1549,7 @@ fn object_manager_object_row(
                     |ui| Some(body(ui)),
                 );
                 if outcome.grabbed {
-                    object_dnd::begin(ui.ctx(), Some(graph), item);
+                    dnd.grabbed.set(Some(item));
                     requests.push(ObjectManagerRequest::Select(object.target));
                     ui.memory_mut(|m| m.request_focus(focus));
                 }
@@ -1631,8 +1640,15 @@ impl StokesForgeApp {
                 settings.show_objects,
             )
         });
-        let requests =
-            object_manager_contents(ui, &tree, model.as_ref(), spec.as_ref(), settings, actions);
+        let requests = object_manager_contents(
+            ui,
+            &tree,
+            model.as_ref(),
+            spec.as_ref(),
+            settings,
+            &mut self.drag_live,
+            actions,
+        );
         if let Some(graph) = graph {
             self.run_object_manager_requests(ctx, graph, requests, actions, window);
         }
@@ -1883,6 +1899,7 @@ mod tests {
                 model,
                 spec,
                 ObjectManagerSettings::default(),
+                &mut None,
                 &mut actions,
             );
         });
@@ -2310,6 +2327,7 @@ mod tests {
                     Some(&model),
                     Some(&spec),
                     settings,
+                    &mut None,
                     &mut actions,
                 );
                 assert!(requests.is_empty());
@@ -2419,6 +2437,7 @@ mod tests {
         model: stokesforge_app_state::object_manager::ObjectTree,
         spec: PlotSpec,
         settings: ObjectManagerSettings,
+        drag: Option<object_dnd::Live>,
         actions: Vec<Action>,
     }
 
@@ -2447,6 +2466,7 @@ mod tests {
                         Some(&bench.model),
                         Some(&bench.spec),
                         bench.settings,
+                        &mut bench.drag,
                         &mut bench.actions,
                     );
                 },
@@ -2455,6 +2475,7 @@ mod tests {
                     model,
                     spec,
                     settings,
+                    drag: None,
                     actions: Vec::new(),
                 },
             );
@@ -2508,6 +2529,70 @@ mod tests {
             let rect = handle(harness, name);
             egui::pos2(rect.center().x, rect.top() + 1.0)
         }
+    }
+
+    /// The first frames of a grab on the handle of `name`: hover, press, move.
+    fn grab(harness: &mut egui_kittest::Harness<'static, Bench>, name: &str) {
+        let from = handle(harness, name).center();
+        harness.hover_at(from);
+        harness.step();
+        harness.drag_at(from);
+        harness.step();
+        harness.hover_at(from + egui::vec2(14.0, 0.0));
+        harness.step();
+    }
+
+    /// A grab and a hovered row in the same frame: the preview exists at the
+    /// end of that frame, the grab being applied before the end of the frame.
+    #[test]
+    fn a_grab_is_seen_by_the_end_of_its_own_frame() {
+        let mut harness = bench(three_series());
+        let from = handle(&harness, "First").center();
+        harness.hover_at(from);
+        harness.step();
+        harness.drag_at(from);
+        harness.step();
+        assert!(harness.state().drag.is_none(), "nothing grabbed yet");
+        harness.hover_at(top_of("Last")(&harness));
+        harness.step();
+        let live = harness.state().drag.as_ref().expect("the grab is recorded");
+        assert!(
+            live.preview.is_some(),
+            "the hovered row moved the preview on the grab frame"
+        );
+    }
+
+    /// A state of the series window (no graph) is not the Object Manager's:
+    /// the real spec is painted, no end zone, and nothing is pushed on release.
+    #[test]
+    fn a_series_window_drag_state_does_not_drive_the_object_manager() {
+        let mut harness = bench(three_series());
+        grab(&mut harness, "First");
+        harness.state_mut().drag = Some(object_dnd::Live {
+            graph: None,
+            item: DragItem::Series {
+                panel: 0,
+                origin: 0,
+                current: 0,
+            },
+            preview: None,
+        });
+        let to = handle(&harness, "Last").center();
+        for _ in 0..3 {
+            harness.hover_at(to);
+            harness.step();
+        }
+        assert!(
+            harness.query_by_label(&tr!("object-drag-end")).is_none(),
+            "no end zone for another state"
+        );
+        assert!(
+            handle(&harness, "First").top() < handle(&harness, "Last").top(),
+            "the real spec is painted"
+        );
+        harness.drop_at(to);
+        harness.run();
+        assert!(harness.state().actions.is_empty());
     }
 
     /// Drag "First" onto "Last": a single action, on release, with the final
@@ -2850,6 +2935,7 @@ mod tests {
                         Some(&model),
                         Some(&spec),
                         settings,
+                        &mut None,
                         &mut actions,
                     );
                 }));
