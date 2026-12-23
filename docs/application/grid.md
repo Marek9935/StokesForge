@@ -76,8 +76,10 @@ at six places), the per-workbook header-row choice (`header_rows` /
 (`horizontal_bar_reserved`) and the held paste modifiers (`held_paste_modifiers`, in the widget kit's `keys.rs`
 since #700, with its key).
 Column and row drag to a graph goes through egui drag and drop
-(`ColumnDragPayload` / `RowDragPayload`, taken by `graph_window.rs`): no key,
-so the guards cannot see it. Locked by Cargo (the allow list of
+(`ColumnDragPayload` / `RowDragPayload`, taken by `graph_window.rs`): no key, so
+`every_drag_payload_of_a_panel_crate_is_listed` (`PANEL_DRAG_PAYLOADS`) names it,
+and `every_memory_door_of_a_panel_crate_is_listed` (`MEMORY_DOORS`) lists the
+functions above and the grid's drawing entry. Locked by Cargo (the allow list of
 `stokesforge-grid/tests/dependencies.rs`: no shell module, no `arboard`) and by
 `no_egui_memory_key_is_shared_with_a_panel_crate` (`tests/guards.rs`, the grid is
 in `PANEL_PREFIXES`), which replaced the two shell-side guards of lot 1.

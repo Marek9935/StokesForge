@@ -20,10 +20,12 @@
 //! the grid's own, written by the grid alone and reached by the shell through
 //! counted `pub` functions of this crate (the focus owner, the gutter width, the
 //! per-workbook header-row choice, the "horizontal bar reserved" flag), and a column or row dragged to a graph
-//! travels through egui drag and drop: `docs/application/grid.md`. Depends on
+//! travels through egui drag and drop: `docs/application/grid.md`. Those
+//! functions and that payload are named in `MEMORY_DOORS` and
+//! `PANEL_DRAG_PAYLOADS`, the allow lists of two guards (#698). Depends on
 //! `egui`, never on `eframe`, `winit` or the system clipboard, nor on another
 //! panel crate. The guards that read the sources (the cap on the `pub` items
-//! `A5`, the egui memory keys, the panel dependencies) live in
+//! `A5`, the egui memory keys and doors, the drag payloads, the panel dependencies) live in
 //! `stokesforge-app/tests/guards.rs`; the allow list of dependencies in
 //! `tests/dependencies.rs`.
 
