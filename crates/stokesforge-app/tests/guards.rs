@@ -3833,13 +3833,11 @@ fn the_shared_piece_key_guard_sees_a_key_and_a_stale_entry() {
 
 /// The source prefixes the door guards cover (#698, D3): the panel crates and
 /// the shared pieces. The widget kit is not covered (#702).
-const DOOR_PREFIXES: [&str; 5] = [
-    "graph-properties/",
-    "analysis-forms/",
-    "import-wizard/",
-    "grid/",
-    sources::SHARED_PIECES_PREFIX,
-];
+fn door_prefixes() -> Vec<&'static str> {
+    let mut prefixes = PANEL_PREFIXES.to_vec();
+    prefixes.push(sources::SHARED_PIECES_PREFIX);
+    prefixes
+}
 
 /// What a listed door is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -3856,7 +3854,7 @@ enum DoorKind {
 }
 
 /// The egui-memory calls the door guard looks for in a function body.
-const MEMORY_MARKERS: [&str; 7] = [
+const MEMORY_MARKERS: [&str; 9] = [
     "get_temp",
     "insert_temp",
     "remove_temp",
@@ -3864,6 +3862,8 @@ const MEMORY_MARKERS: [&str; 7] = [
     "insert_persisted",
     "data_mut(",
     ".data(",
+    ".data.",
+    "remove::<",
 ];
 
 /// A function of a covered crate, merged by name within the crate.
@@ -4014,8 +4014,8 @@ const MEMORY_DOORS: [(&str, &str, DoorKind, &str); 15] = [
     (
         "import-wizard/",
         "escape_first",
-        DoorKind::Entry,
-        "the panel's own state, never read elsewhere: asks the import body whether an open popup takes the Escape first",
+        DoorKind::Write,
+        "the shell triggers it before the dialog sees Escape; it clears the body's own selection, which nothing else reads",
     ),
     (
         "import-wizard/",
@@ -4096,11 +4096,11 @@ const MEMORY_DOORS: [(&str, &str, DoorKind, &str); 15] = [
 /// and a reason; an unlisted door and a listed function that is no longer a door
 /// both fail.
 ///
-/// What it reads: the production functions of [`DOOR_PREFIXES`] (the widget kit
+/// What it reads: the production functions of [`door_prefixes`] (the widget kit
 /// is #702), each by its short name; a function reaches memory when its body, or
 /// the body of a same-crate function it mentions, holds `get_temp`,
 /// `insert_temp`, `remove_temp`, `get_persisted`, `insert_persisted`,
-/// `data_mut(` or `.data(`.
+/// `data_mut(` or `.data(`, `memory.data.`, `remove::<`.
 ///
 /// Its limits, on purpose: the closure goes by name, so two same-name functions
 /// of one crate (two `new`, a method and a free function) merge; a call through
@@ -4109,7 +4109,7 @@ const MEMORY_DOORS: [(&str, &str, DoorKind, &str); 15] = [
 #[test]
 fn every_memory_door_of_a_panel_crate_is_listed() {
     let allowed: Vec<(&str, &str)> = MEMORY_DOORS.iter().map(|(p, n, _, _)| (*p, *n)).collect();
-    let (offenders, stale) = door_offenders(&sources::sources(), &DOOR_PREFIXES, &allowed);
+    let (offenders, stale) = door_offenders(&sources::sources(), &door_prefixes(), &allowed);
     assert!(
         offenders.is_empty(),
         "a `pub fn` of a panel crate or a shared piece reaches egui memory and is not in \
@@ -4134,7 +4134,7 @@ fn the_memory_door_guard_sees_a_door_and_a_stale_entry() {
     const HOP: &str = "pub fn open(ctx: &Context) { hop(ctx); }\n\
                        fn hop(ctx: &Context) { ctx.data_mut(|d| d.insert_temp(Id::NULL, 1u8)); }";
     let grid = |code: &str| file("grid/a.rs", code);
-    let doors = |sources: &[SourceFile]| door_offenders(sources, &DOOR_PREFIXES, &[]).0;
+    let doors = |sources: &[SourceFile]| door_offenders(sources, &door_prefixes(), &[]).0;
     let offenders = doors(&[grid(HOP)]);
     assert_eq!(offenders.len(), 1, "{offenders:?}");
     assert!(offenders[0].contains("`open`") && offenders[0].starts_with("src/grid/a.rs:"));
@@ -4147,12 +4147,20 @@ fn the_memory_door_guard_sees_a_door_and_a_stale_entry() {
         .len(),
         1
     );
+    // A removal through the memory's data field is a door too.
+    assert_eq!(
+        doors(&[grid(
+            "pub fn forget(ctx: &Context) { ctx.memory_mut(|memory| memory.data.remove::<u8>(Id::NULL)); }"
+        )])
+        .len(),
+        1
+    );
     // Allowed, and stale.
-    let (offenders, stale) = door_offenders(&[grid(HOP)], &DOOR_PREFIXES, &[("grid/", "open")]);
+    let (offenders, stale) = door_offenders(&[grid(HOP)], &door_prefixes(), &[("grid/", "open")]);
     assert!(offenders.is_empty() && stale.is_empty());
     let (offenders, stale) = door_offenders(
         &[grid("pub fn open() {}")],
-        &DOOR_PREFIXES,
+        &door_prefixes(),
         &[("grid/", "open")],
     );
     assert!(offenders.is_empty());
@@ -4197,7 +4205,7 @@ const PAYLOAD_SETTERS: [(&str, usize); 3] = [
 /// `dnd_drag_source(id, x, …)` or `set_payload(ctx, x)`, the head of `x` when it
 /// is a struct literal or a path (`T { … }`, `T::new(…)`). A bare variable
 /// (`payload.clone()`) is not readable: the set site is then counted, and the
-/// file must hold a turbofish read of its payload for the guard to pass it.
+/// file's count must equal its entry in `UNREADABLE_PAYLOAD_SETS`.
 fn drag_payload_types(file: &SourceFile) -> (Vec<(String, usize)>, Vec<usize>) {
     let source = file.production();
     let mask = &source.mask;
@@ -4276,16 +4284,19 @@ fn drag_payload_types(file: &SourceFile) -> (Vec<(String, usize)>, Vec<usize>) {
 }
 
 /// `(offenders, stale)`: the payload types of the covered production sources
-/// that `allowed` does not list (`path:line (type)`, plus a set site whose type
-/// is unreadable in a file that reads none), and the listed types no covered
-/// source names.
+/// that `allowed` does not list (`path:line (type)`), the files whose number of
+/// set sites with an unreadable type differs from `unreadable` (`(path, count)`,
+/// 0 when not listed), and, as stale, the listed types no covered source names
+/// and the listed files with no unreadable set site left.
 fn drag_payload_offenders(
     sources: &[SourceFile],
     prefixes: &[&str],
     allowed: &[&str],
+    unreadable: &[(&str, usize)],
 ) -> (Vec<String>, Vec<String>) {
     let mut offenders = Vec::new();
     let mut seen: Vec<String> = Vec::new();
+    let mut counted: Vec<&str> = Vec::new();
     for file in sources
         .iter()
         .filter(|f| prefixes.iter().any(|p| f.path.starts_with(p)))
@@ -4298,25 +4309,49 @@ fn drag_payload_offenders(
                 offenders.push(format!("src/{}:{line} ({ty})", file.path));
             }
         }
-        if types.is_empty() {
-            for line in opaque {
-                offenders.push(format!(
-                    "src/{}:{line} (payload type not readable)",
-                    file.path
-                ));
-            }
+        let expected = unreadable
+            .iter()
+            .find(|(path, _)| *path == file.path)
+            .map_or(0, |(_, n)| *n);
+        if !opaque.is_empty() {
+            counted.push(file.path.as_str());
+        }
+        if opaque.len() != expected && !opaque.is_empty() {
+            offenders.push(format!(
+                "src/{}: {} payload set site(s) of unreadable type at lines {opaque:?}, \
+                 UNREADABLE_PAYLOAD_SETS says {expected}",
+                file.path,
+                opaque.len()
+            ));
         }
     }
-    let stale = allowed
+    let mut stale: Vec<String> = allowed
         .iter()
         .filter(|ty| !seen.iter().any(|s| s == *ty))
         .map(|ty| ty.to_string())
         .collect();
+    stale.extend(
+        unreadable
+            .iter()
+            .filter(|(path, _)| !counted.contains(path))
+            .map(|(path, _)| path.to_string()),
+    );
     (offenders, stale)
 }
 
-/// The drag-and-drop payloads a panel crate or a shared piece sets, which the
-/// shell takes (#698): `(type, reason)`. A drag payload is an exchange through
+/// The files that set a drag payload whose type the guard cannot read (a bare
+/// variable, `payload.clone()`), with the exact number of such set sites: the
+/// type is then only named by a turbofish read elsewhere, and a new unreadable
+/// site must be seen. `(path, count, reason)`.
+const UNREADABLE_PAYLOAD_SETS: [(&str, usize, &str); 1] = [(
+    "grid/grid.rs",
+    2,
+    "S5: the column grips and the row grips (`dnd_set_drag_payload(payload.clone())`) set \
+     the payload the state built, a `ColumnDragPayload` and a `RowDragPayload`",
+)];
+
+/// The drag-and-drop payloads a panel crate or a shared piece sets or reads,
+/// which cross to the shell (#698): `(type, reason)`. A drag payload is an exchange through
 /// egui's own memory, with no key for the A3 guards to read.
 const PANEL_DRAG_PAYLOADS: [(&str, &str); 2] = [
     (
@@ -4340,7 +4375,12 @@ const PANEL_DRAG_PAYLOADS: [(&str, &str); 2] = [
 #[test]
 fn every_drag_payload_of_a_panel_crate_is_listed() {
     let allowed: Vec<&str> = PANEL_DRAG_PAYLOADS.iter().map(|(t, _)| *t).collect();
-    let (offenders, stale) = drag_payload_offenders(&sources::sources(), &DOOR_PREFIXES, &allowed);
+    let unreadable: Vec<(&str, usize)> = UNREADABLE_PAYLOAD_SETS
+        .iter()
+        .map(|(path, n, _)| (*path, *n))
+        .collect();
+    let (offenders, stale) =
+        drag_payload_offenders(&sources::sources(), &door_prefixes(), &allowed, &unreadable);
     assert!(
         offenders.is_empty(),
         "a panel crate or a shared piece uses a drag payload not in PANEL_DRAG_PAYLOADS: \
@@ -4348,8 +4388,8 @@ fn every_drag_payload_of_a_panel_crate_is_listed() {
     );
     assert!(
         stale.is_empty(),
-        "PANEL_DRAG_PAYLOADS lists a type no covered source names any more (remove the \
-         entry): {stale:?}"
+        "PANEL_DRAG_PAYLOADS lists a type, or UNREADABLE_PAYLOAD_SETS a file, that no \
+         covered source has any more (remove the entry): {stale:?}"
     );
     for (_, reason) in PANEL_DRAG_PAYLOADS {
         assert!(!reason.trim().is_empty(), "a payload needs its reason");
@@ -4364,7 +4404,7 @@ fn every_drag_payload_of_a_panel_crate_is_listed() {
 fn the_drag_payload_guard_sees_a_payload_and_a_stale_entry() {
     let grid = |code: &str| file("grid/a.rs", code);
     let check = |files: &[SourceFile], allowed: &[&str]| {
-        drag_payload_offenders(files, &DOOR_PREFIXES, allowed)
+        drag_payload_offenders(files, &door_prefixes(), allowed, &[])
     };
     let (offenders, stale) = check(
         &[grid(
@@ -4396,11 +4436,29 @@ fn the_drag_payload_guard_sees_a_payload_and_a_stale_entry() {
     let (offenders, stale) = check(&[grid("fn f() {}")], &["Foo"]);
     assert!(offenders.is_empty());
     assert_eq!(stale, ["Foo"]);
-    // An unreadable set site is fine next to a readable read, not alone.
-    let opaque = "fn f(r: Response, p: Foo) { r.dnd_set_drag_payload(p.clone()); }";
-    assert_eq!(check(&[grid(opaque)], &["Foo"]).0.len(), 1);
-    let both = format!("{opaque}\nfn g(c: &Context) {{ egui::DragAndDrop::payload::<Foo>(c); }}");
-    assert!(check(&[grid(&both)], &["Foo"]).0.is_empty());
+    // Unreadable set sites are counted per file, exactly.
+    let site = "fn f(r: Response, p: Foo) { r.dnd_set_drag_payload(p.clone()); }\n";
+    let read = "fn g(c: &Context) { egui::DragAndDrop::payload::<Foo>(c); }\n";
+    let counted = |text: &str, n: usize| {
+        drag_payload_offenders(
+            &[grid(text)],
+            &door_prefixes(),
+            &["Foo"],
+            &[("grid/a.rs", n)],
+        )
+    };
+    let two = format!("{site}{read}{}", site.replace("fn f", "fn h"));
+    let (offenders, stale) = counted(&two, 2);
+    assert!(offenders.is_empty() && stale.is_empty(), "{offenders:?}");
+    let three = format!("{two}{}", site.replace("fn f", "fn i"));
+    assert_eq!(counted(&three, 2).0.len(), 1, "a third site goes unseen");
+    assert_eq!(counted(&two, 3).0.len(), 1, "a missing site goes unseen");
+    assert_eq!(
+        check(&[grid(&format!("{site}{read}"))], &["Foo"]).0.len(),
+        1
+    );
+    let (_, stale) = counted(read, 2);
+    assert_eq!(stale, ["grid/a.rs"]);
     // Not this guard's business.
     for text in [
         "#[cfg(test)]\nmod t { fn f(c: &Context) { egui::DragAndDrop::payload::<Foo>(c); } }",
