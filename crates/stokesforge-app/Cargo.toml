@@ -20,6 +20,8 @@ stokesforge-widgets = { path = "../stokesforge-widgets" }
 stokesforge-shared-pieces = { path = "../stokesforge-shared-pieces" }
 # The Graph Properties panel (#670).
 stokesforge-graph-properties = { path = "../stokesforge-graph-properties" }
+# The body of the Analysis window (#672).
+stokesforge-analysis-forms = { path = "../stokesforge-analysis-forms" }
 stokesforge-analysis = { path = "../stokesforge-analysis" }
 stokesforge-core = { path = "../stokesforge-core" }
 stokesforge-commands = { path = "../stokesforge-commands" }

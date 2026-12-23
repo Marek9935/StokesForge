@@ -1,6 +1,6 @@
 //! Reading the sources of `stokesforge-app`, `stokesforge-app-state`,
-//! `stokesforge-widgets`, `stokesforge-shared-pieces`, `stokesforge-graph-properties` **and `stokesforge-ui-testkit`** for the guards that
-//! read the code (#116, work package #115; #263; #669).
+//! `stokesforge-widgets`, `stokesforge-shared-pieces`, `stokesforge-graph-properties`, `stokesforge-analysis-forms` **and `stokesforge-ui-testkit`** for the guards that
+//! read the code (#116, work package #115; #263; #669; #672).
 //!
 //! # A single list of files
 //!
@@ -115,6 +115,15 @@ pub fn graph_properties_src_dir() -> PathBuf {
         .join("src")
 }
 
+/// The `src/` directory of `stokesforge-analysis-forms`, the body of the
+/// Analysis window (#672).
+pub fn analysis_forms_src_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("stokesforge-analysis-forms")
+        .join("src")
+}
+
 /// The `src/` directory of `stokesforge-ui-testkit`, the test helpers (#669).
 pub fn testkit_src_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -135,6 +144,10 @@ pub const SHARED_PIECES_PREFIX: &str = "shared-pieces/";
 /// `graph-properties/plot_settings.rs`.
 pub const GRAPH_PROPERTIES_PREFIX: &str = "graph-properties/";
 
+/// The prefix of the `stokesforge-analysis-forms` source paths:
+/// `analysis-forms/analysis_forms.rs`.
+pub const ANALYSIS_FORMS_PREFIX: &str = "analysis-forms/";
+
 /// The prefix of the `stokesforge-ui-testkit` source paths: `ui-testkit/lib.rs`.
 /// The whole crate is test code (a dev-dependency only), so those files are
 /// read as such: [`SourceFile::is_test`] is set after the marking of the others.
@@ -149,7 +162,7 @@ pub const STATE_PREFIX: &str = "app-state/";
 /// those of `stokesforge-app` (path relative to its `src/`), those of
 /// `stokesforge-app-state` ([`STATE_PREFIX`]), those of the widget kit
 /// ([`WIDGETS_PREFIX`]), those of the shared pieces ([`SHARED_PIECES_PREFIX`]), those of the Graph Properties panel
-/// ([`GRAPH_PROPERTIES_PREFIX`]) and those of the test helpers ([`TESTKIT_PREFIX`], all
+/// ([`GRAPH_PROPERTIES_PREFIX`]), those of the Analysis body ([`ANALYSIS_FORMS_PREFIX`]) and those of the test helpers ([`TESTKIT_PREFIX`], all
 /// test code). The interface text lives in the first three.
 pub fn sources() -> Vec<SourceFile> {
     let mut files = read_dirs(&[
@@ -161,6 +174,7 @@ pub fn sources() -> Vec<SourceFile> {
             graph_properties_src_dir().as_path(),
             GRAPH_PROPERTIES_PREFIX,
         ),
+        (analysis_forms_src_dir().as_path(), ANALYSIS_FORMS_PREFIX),
         (testkit_src_dir().as_path(), TESTKIT_PREFIX),
     ]);
     for file in &mut files {

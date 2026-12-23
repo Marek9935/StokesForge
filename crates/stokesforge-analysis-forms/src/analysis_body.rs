@@ -9,7 +9,6 @@
 
 use std::sync::Arc;
 
-use eframe::egui;
 use stokesforge_analysis::ops::Warning;
 use stokesforge_app_state::analysis::{reference_names, AnalysisForm, PreviewTool};
 use stokesforge_app_state::result_table::{input_lines, shows_values, values_table, SeriesValues};
@@ -20,9 +19,9 @@ use stokesforge_render::AutoMargins;
 use stokesforge_widgets::form::{toggle_texts, ChoiceOption};
 use stokesforge_widgets::theme;
 
-use super::analysis_forms::{form_body, take_pick_request};
-use super::analysis_preview::{preview, PreviewOutcome, Slot};
-use super::result_table::{result_table, table_title_row};
+use crate::analysis_forms::{form_body, take_pick_request};
+use crate::analysis_preview::{preview, PreviewOutcome, Slot};
+use stokesforge_shared_pieces::result_table::{result_table, table_title_row};
 
 /// Width of the settings column. It holds the widest form (Peak
 /// Decomposition: the labels column, then "Range" with its two fields, #384);
@@ -32,30 +31,30 @@ const FORM_WIDTH: f32 = 400.0;
 /// Test seam of #384: the content rect of the body and the rect given to the
 /// preview, in ctx data under `id.with(LAYOUT_PROBE)`.
 #[cfg(test)]
-pub(super) const LAYOUT_PROBE: &str = "layout-probe";
+const LAYOUT_PROBE: &str = "layout-probe";
 
 /// What the body reads from the shell.
-pub(super) struct BodyInputs<'a> {
-    pub(super) tree: &'a Arc<Tree>,
-    pub(super) revision: u64,
+pub struct BodyInputs<'a> {
+    pub tree: &'a Arc<Tree>,
+    pub revision: u64,
     /// The graphs that plot the series (the "Show" choice of the output block).
-    pub(super) graphs: &'a [(NodeId, String)],
+    pub graphs: &'a [(NodeId, String)],
     /// The user's margins, as the graph draws them (#529).
-    pub(super) margins: AutoMargins,
+    pub margins: AutoMargins,
     /// Height reserved for the computed values below the preview.
-    pub(super) values_height: f32,
+    pub values_height: f32,
 }
 
 /// What the body hands back to the shell.
-pub(super) struct BodyOutcome {
+pub struct BodyOutcome {
     /// The preview computation fails: the window cannot be accepted.
-    pub(super) failed: bool,
+    pub failed: bool,
     /// The "Pick in Workbook" button asked for the pick mode.
-    pub(super) pick: Option<Action>,
+    pub pick: Option<Action>,
 }
 
 /// The sentence of a calculation warning.
-pub(super) fn warning_text(warning: &Warning) -> String {
+fn warning_text(warning: &Warning) -> String {
     match warning {
         Warning::SignalStepNotUniform => tr!("analysis-warning-step-not-uniform"),
         Warning::IrfStepMismatch => tr!("analysis-warning-irf-step"),
@@ -89,7 +88,7 @@ pub(super) fn warning_text(warning: &Warning) -> String {
 /// family that produces values, one line per value (name, value, ± in its own
 /// column) for every series, and the inputs used as copyable text lines. A
 /// correction, a baseline or a smoothing shows no zone, only its warnings.
-pub(super) fn values_panel(
+fn values_panel(
     ui: &mut egui::Ui,
     id: egui::Id,
     form: &AnalysisForm,
@@ -152,7 +151,7 @@ pub(super) fn values_panel(
 
 /// The two columns of the window: settings, then preview with its tools and
 /// results. Draws into the whole space of `ui`.
-pub(super) fn analysis_contents(
+pub fn analysis_contents(
     ui: &mut egui::Ui,
     id: egui::Id,
     form: &mut AnalysisForm,

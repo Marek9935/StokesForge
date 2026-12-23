@@ -468,6 +468,12 @@ fn real_reading_sees_the_src_subdirectories() {
         // The Graph Properties panel (#670): production code, prefix `graph-properties/`.
         "graph-properties/plot_settings.rs",
         "graph-properties/curve_settings.rs",
+        // The result table, moved to the shared pieces (#672), and the Analysis
+        // body panel: production code, prefix `analysis-forms/`.
+        "shared-pieces/result_table.rs",
+        "analysis-forms/analysis_body.rs",
+        "analysis-forms/analysis_forms.rs",
+        "analysis-forms/analysis_preview.rs",
     ] {
         let file = sources
             .iter()
@@ -2970,14 +2976,15 @@ fn the_panel_guard_sees_every_name_of_the_queue() {
 /// The panel files of `stokesforge-app` (paths relative to `src/`). Each takes
 /// `&mut AppState` and what the shell passes, never the central struct. The
 /// widget kit and the panel crates are covered by Cargo: `stokesforge-widgets`
-/// (#669) and `stokesforge-graph-properties` (#670, `curve_settings.rs`,
+/// (#669), `stokesforge-graph-properties` (#670, `curve_settings.rs`,
 /// `color_bar_settings.rs` and the body of `plot_settings.rs` left this list
-/// with it) cannot depend on the shell. `app/plot_settings.rs` stays: it is the
-/// window around the panel.
+/// with it) and `stokesforge-analysis-forms` (#672, `analysis_forms.rs` left
+/// this list) cannot depend on the shell. `app/plot_settings.rs` and
+/// `app/analysis_dialog.rs` stay: they are the windows around the panels.
 const PANEL_FILES: [&str; 4] = [
     "app/plot_settings.rs",
     "app/import_wizard.rs",
-    "app/analysis_forms.rs",
+    "app/analysis_dialog.rs",
     "toolbar.rs",
 ];
 
@@ -3097,12 +3104,12 @@ fn the_central_app_guard_sees_a_panel_naming_it() {
 fn the_central_app_guard_reports_a_stale_list() {
     let sources: Vec<SourceFile> = PANEL_FILES
         .iter()
-        .filter(|p| **p != "app/analysis_forms.rs")
+        .filter(|p| **p != "app/analysis_dialog.rs")
         .map(|p| file(p, "fn f() {}"))
         .chain([file("app/import_wizard/a.rs", "fn f() {}")])
         .collect();
     let (missing, _) = central_app_in_panels(&sources);
-    assert_eq!(missing, vec!["app/analysis_forms.rs".to_string()]);
+    assert_eq!(missing, vec!["app/analysis_dialog.rs".to_string()]);
     let sources: Vec<SourceFile> = PANEL_FILES.iter().map(|p| file(p, "fn f() {}")).collect();
     let (missing, _) = central_app_in_panels(&sources);
     assert_eq!(missing, vec!["app/import_wizard/".to_string()]);
@@ -3328,14 +3335,15 @@ fn the_text_size_guard_sees_a_field_without_its_effective_size() {
 
 /// The maximum number of `pub` items of each UI crate, by source prefix: the
 /// shell (no prefix), the widget kit, the shared pieces, the Graph Properties
-/// panel and the test helpers. An exact number, so a
+/// panel, the Analysis body panel and the test helpers. An exact number, so a
 /// crate that grows **or shrinks** changes it, visibly in review: going over
 /// means a new door into the crate. A later UI crate adds its line here.
-const PUB_CAPS: [(&str, usize); 5] = [
-    ("", 159),
+const PUB_CAPS: [(&str, usize); 6] = [
+    ("", 154),
     ("widgets/", 294),
-    ("shared-pieces/", 33),
+    ("shared-pieces/", 36),
     ("graph-properties/", 16),
+    ("analysis-forms/", 11),
     ("ui-testkit/", 18),
 ];
 
@@ -3410,42 +3418,49 @@ fn the_pub_cap_counts_pub_items_only() {
     };
     assert_eq!(
         counts(&[file("app/a.rs", "pub fn f() {}")]),
-        [1, 0, 0, 0, 0]
+        [1, 0, 0, 0, 0, 0]
     );
     assert_eq!(
         counts(&[file(
             "app/a.rs",
             "pub(crate) fn f() {}\npub(super) fn g() {}\npub(in crate::app) struct S;\n// pub fn h()\nconst T: &str = \"pub fn\";"
         )]),
-        [0, 0, 0, 0, 0]
+        [0, 0, 0, 0, 0, 0]
     );
     assert_eq!(
         counts(&[file(
             "widgets/a.rs",
             "#[cfg(test)]\nmod tests { pub fn f() {} }\npub struct S { pub x: u8, y: u8 }"
         )]),
-        [0, 2, 0, 0, 0]
+        [0, 2, 0, 0, 0, 0]
     );
     assert_eq!(
         counts(&[file(
             "shared-pieces/a.rs",
             "pub struct S { pub x: u8 }\npub(super) fn f() {}"
         )]),
-        [0, 0, 2, 0, 0]
+        [0, 0, 2, 0, 0, 0]
     );
     assert_eq!(
         counts(&[file(
             "graph-properties/a.rs",
             "pub fn f() {}\nfn g() {}\npub(super) fn h() {}"
         )]),
-        [0, 0, 0, 1, 0]
+        [0, 0, 0, 1, 0, 0]
+    );
+    assert_eq!(
+        counts(&[file(
+            "analysis-forms/a.rs",
+            "pub fn f() {}\npub(crate) struct S { pub(crate) x: u8 }\nfn g() {}"
+        )]),
+        [0, 0, 0, 0, 1, 0]
     );
     assert_eq!(
         counts(&[
             file("ui-testkit/lib.rs", "pub fn context() {}"),
             file("app-state/state.rs", "pub fn not_a_ui_crate() {}"),
         ]),
-        [0, 0, 0, 0, 1]
+        [0, 0, 0, 0, 0, 1]
     );
 }
 
@@ -3456,11 +3471,11 @@ fn the_pub_cap_counts_pub_items_only() {
 
 /// The source prefixes of the panel crates (as in [`PUB_CAPS`]): their code
 /// exchanges nothing with the rest of the application through egui memory.
-const PANEL_PREFIXES: [&str; 1] = ["graph-properties/"];
+const PANEL_PREFIXES: [&str; 2] = ["graph-properties/", "analysis-forms/"];
 
 /// The panel crates, by package name. A new panel crate is added here (and its
 /// prefix to [`PANEL_PREFIXES`] and [`PUB_CAPS`]).
-const PANEL_CRATES: [&str; 1] = ["stokesforge-graph-properties"];
+const PANEL_CRATES: [&str; 2] = ["stokesforge-graph-properties", "stokesforge-analysis-forms"];
 
 /// The crates below the panels that never name one: the widget kit and the
 /// shared pieces (a piece two surfaces draw belongs to none of them).
@@ -3610,12 +3625,14 @@ fn no_egui_memory_key_is_shared_with_a_panel_crate() {
         "a panel crate and another source write the same egui memory key: pass it \
          as a parameter or a return value instead (#670): {offenders:?}"
     );
-    assert!(
-        sources::sources()
-            .iter()
-            .any(|f| f.path.starts_with("graph-properties/") && !id_new_keys(f).is_empty()),
-        "the panel crate has no `Id::new` key: the reader sees nothing"
-    );
+    for prefix in PANEL_PREFIXES {
+        assert!(
+            sources::sources()
+                .iter()
+                .any(|f| f.path.starts_with(prefix) && !id_new_keys(f).is_empty()),
+            "the panel crate `{prefix}` has no `Id::new` key: the reader sees nothing"
+        );
+    }
 }
 
 /// The witness: the same literal in `Id::new` in a panel file and in a shell
@@ -3666,6 +3683,12 @@ fn the_memory_key_guard_sees_a_key_shared_with_a_panel_crate() {
             "false positive: {panel_code} / {shell_code}"
         );
     }
+    // Two panel crates sharing a key are offenders too, one per side.
+    let offenders = shared_memory_keys(&[
+        file("graph-properties/a.rs", "fn f() { Id::new(\"k\"); }"),
+        file("analysis-forms/b.rs", "fn g() { Id::new(\"k\"); }"),
+    ]);
+    assert_eq!(offenders.len(), 2, "{offenders:?}");
     // Two shell files sharing a key is the shell's own business.
     assert!(shared_memory_keys(&[
         file("app/a.rs", "fn f() { Id::new(\"k\"); }"),

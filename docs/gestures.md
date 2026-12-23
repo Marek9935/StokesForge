@@ -116,7 +116,7 @@ shows both states at once with the current one highlighted; it is ONE button: a 
 
 ## The analysis window preview
 
-Source: `app/analysis_preview.rs` (preview), `app/analysis_handles.rs`
+Source: `analysis-forms/analysis_preview.rs` (preview), `app/analysis_handles.rs`
 (handles on the graph). The gesture of a plain click and drag comes from the
 analysis: the window shows a **Point / Zone** selector (two outlined texts
 that toggle, a justified exception of #299) only for peak
@@ -128,7 +128,7 @@ no longer a Zoom tool or a reframe button.
 | Click | preview, Point gesture | adds a point, a peak seed or a bound depending on the analysis (Shift: snapped to the curve) |
 | Drag | preview, Zone gesture | draws a zone or a range |
 | Double-click | preview | reframes (original frame) |
-| Double-click | a value of the results zone, the Results pane (`app/result_table.rs`, #564) | copies the bare exact number (a dot, no unit, no uncertainty); the copy icon beside it does the same; a mouse drag selects text, tabs kept between cells |
+| Double-click | a value of the results zone, the Results pane (`shared-pieces/result_table.rs`, #564) | copies the bare exact number (a dot, no unit, no uncertainty); the copy icon beside it does the same; a mouse drag selects text, tabs kept between cells |
 | Wheel | — | — (the wheel alone no longer zooms) |
 | Ctrl + wheel (or pinch) | plot | zoom anchored under the pointer, same factor as the graph |
 | Ctrl + wheel | an axis (X ticks under the plot, Y ticks on the left) | zoom of this scale only |
@@ -286,11 +286,12 @@ Two guards of `crates/stokesforge-app/tests/guards.rs` hold this page.
 
 Surfaces read (paths relative to `src/`; `render-egui/` for
 `stokesforge-render-egui`, `app-state/` for `stokesforge-app-state`, `widgets/` for
-`stokesforge-widgets`):
+`stokesforge-widgets`, `shared-pieces/` for `stokesforge-shared-pieces`, `analysis-forms/` for
+`stokesforge-analysis-forms`):
 
 - `render-egui/lib.rs`, `render-egui/shape_tools.rs`: the graph;
-- `app/analysis_preview.rs`, `app/analysis_handles.rs`: the analysis preview;
-- `app/result_table.rs`: the values of the analysis window and of the Results pane;
+- `analysis-forms/analysis_preview.rs`, `app/analysis_handles.rs`: the analysis preview;
+- `shared-pieces/result_table.rs`: the values of the analysis window and of the Results pane;
 - `app/grid.rs`: the grid;
 - `app/object_manager_ui.rs`, `app/project_manager.rs`: the trees;
 - `widgets/tab_strip.rs`: the tabs;
@@ -315,7 +316,7 @@ matrix; "read in the code" = not replayed.
 **Analysis preview**: the lines below that concern it (wheel = zoom,
 Zoom tool, Ctrl + drag = zone) describe the behavior **from before #270**;
 the preview table above is today's, covered by the tests
-of `app/analysis_preview.rs` (`zone_tests`) and verified in the application after
+of `analysis-forms/analysis_preview.rs` (`zone_tests`) and verified in the application after
 #270. Shift + wheel: egui files the wheel under Shift in the horizontal axis
 (`smooth_scroll_delta.x`); the preview reads both axes of the raw events (one per notch; `smooth_scroll_delta` spread one notch over several frames), otherwise the average
 never changed for real.

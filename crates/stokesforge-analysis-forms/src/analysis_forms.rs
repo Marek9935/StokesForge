@@ -6,7 +6,6 @@
 //! computes (`analysis.rs`), and nothing sends an action: the window
 //! validates everything at once.
 
-use eframe::egui;
 use stokesforge_analysis::baseline::{BaselineOp, Interpolation};
 use stokesforge_analysis::correct::CorrectOp;
 use stokesforge_analysis::deconv::ReconvBackground;
@@ -300,7 +299,7 @@ fn caption(ui: &mut egui::Ui, text: String) {
 
 /// The whole form: input, family, output, in a two-column grid (#227) whose
 /// fields align from one block to the next.
-pub(super) fn form_body(
+pub(crate) fn form_body(
     ui: &mut egui::Ui,
     id: egui::Id,
     form: &mut AnalysisForm,
@@ -385,7 +384,7 @@ fn request_pick(ctx: &egui::Context, row: Option<usize>) {
 }
 
 /// Takes the request of [`request_pick`], once, as the action it stands for.
-pub(super) fn take_pick_request(ctx: &egui::Context) -> Option<Action> {
+pub(crate) fn take_pick_request(ctx: &egui::Context) -> Option<Action> {
     ctx.data_mut(|data| data.remove_temp::<PickRequest>(pick_request_id()))
         .map(|PickRequest(row)| row.map_or(Action::StartAuxPick, Action::StartReferencePick))
 }
@@ -1484,8 +1483,6 @@ fn graph_target(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    use eframe::egui;
 
     use super::{parse_optional, range_rows};
     use stokesforge_ui_testkit::{click, context, image, key, text_exact, texts};

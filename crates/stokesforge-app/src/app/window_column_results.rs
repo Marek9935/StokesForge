@@ -16,7 +16,7 @@ use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_app_state::tr;
 
 use super::dialogs::{floating_read_only_with, DialogOutcome, PlainSize, SizeClass};
-use super::result_table::result_table;
+use stokesforge_shared_pieces::result_table::result_table;
 use stokesforge_widgets::theme;
 
 /// The Copy All action of a window: every block with values, headers

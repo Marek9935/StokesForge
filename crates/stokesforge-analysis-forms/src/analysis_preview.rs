@@ -50,7 +50,6 @@
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use eframe::egui;
 use stokesforge_core::{Computed, Tree};
 use stokesforge_plot::{AxisScale, AxisSpec, AxisTransform};
 use stokesforge_render::scale::{axis_ticks, AxisDirection};
@@ -132,20 +131,20 @@ fn to_data(transform: &PanelTransform, pos: egui::Pos2) -> Option<(f64, f64)> {
 /// What the preview returns to the window: the values of the series shown, or
 /// what prevents computing.
 #[derive(Debug, Clone, Default)]
-pub(super) struct PreviewOutcome {
-    pub warnings: Vec<stokesforge_analysis::ops::Warning>,
-    pub skipped: usize,
-    pub issue: Option<Issue>,
+pub(crate) struct PreviewOutcome {
+    pub(crate) warnings: Vec<stokesforge_analysis::ops::Warning>,
+    pub(crate) skipped: usize,
+    pub(crate) issue: Option<Issue>,
     /// The calculation is in progress: the values shown are those from before.
-    pub pending: bool,
+    pub(crate) pending: bool,
     /// The values of **every** series, computed in the background (#564): a
     /// series that is not ready yet is [`Slot::Calculating`].
-    pub series: Vec<Slot>,
+    pub(crate) series: Vec<Slot>,
 }
 
 /// The values of one series in the results zone of the window.
 #[derive(Debug, Clone, Default)]
-pub(super) enum Slot {
+pub(crate) enum Slot {
     #[default]
     Calculating,
     Ready(stokesforge_core::SeriesResult),
@@ -505,7 +504,7 @@ fn navigate(
 /// The typing pause after which a preview is recomputed (S-T1, #224), in
 /// seconds. Text **and** numbers: each keystroke in a field does not restart
 /// the calculation.
-pub(super) const PREVIEW_PAUSE: f64 = 0.3;
+const PREVIEW_PAUSE: f64 = 0.3;
 
 /// Beyond this time without a painted frame, the window was closed then
 /// reopened: the form is not being typed in.
@@ -572,7 +571,7 @@ fn wheel_notches(ui: &egui::Ui) -> i32 {
 
 // Paints the preview in the remaining space of `ui` and applies its gestures to the
 /// form.
-pub(super) fn preview(
+pub(crate) fn preview(
     ui: &mut egui::Ui,
     id: egui::Id,
     form: &mut AnalysisForm,

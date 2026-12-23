@@ -14,11 +14,11 @@ use stokesforge_core::NodeId;
 
 use super::analysis_dialog::format_value;
 use super::analysis_handles::select_calculation;
-use super::result_table::{result_table, table_title_row};
 use stokesforge_app_state::analysis::{kind_title, reference_label, reference_names, series_label};
 use stokesforge_app_state::result_table::{brief_series_table, series_table};
 use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_app_state::tr;
+use stokesforge_shared_pieces::result_table::{result_table, table_title_row};
 use stokesforge_widgets::empty_state::empty_state;
 use stokesforge_widgets::form::{choice, ChoiceOption};
 use stokesforge_widgets::icons::{icon_button, Icon, IconRole};

@@ -5066,6 +5066,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "stokesforge-analysis-forms"
+version = "1.2.0"
+dependencies = [
+ "egui",
+ "i18n-embed-fl",
+ "stokesforge-analysis",
+ "stokesforge-app-state",
+ "stokesforge-arch-guard",
+ "stokesforge-core",
+ "stokesforge-plot",
+ "stokesforge-render",
+ "stokesforge-render-egui",
+ "stokesforge-shared-pieces",
+ "stokesforge-ui-testkit",
+ "stokesforge-widgets",
+]
+
+[[package]]
 name = "stokesforge-app"
 version = "1.2.0"
 dependencies = [
@@ -5083,6 +5101,7 @@ dependencies = [
  "serde",
  "serde_json",
  "stokesforge-analysis",
+ "stokesforge-analysis-forms",
  "stokesforge-app-state",
  "stokesforge-clipboard",
  "stokesforge-commands",

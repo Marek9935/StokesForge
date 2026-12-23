@@ -5,6 +5,8 @@
 //!   and by the Apply Theme window;
 //! - `object_dnd`: the drag of series, groups and objects, used by the Object
 //!   Manager and by the series window;
+//! - `result_table`: the table of computed values, drawn by the analysis window,
+//!   the Results pane and the column results window (#672);
 //! - `legend_template`: the legend template field (Graph Properties and the
 //!   Preferences) and the Typst formula help.
 //!
@@ -22,4 +24,5 @@
 
 pub mod legend_template;
 pub mod object_dnd;
+pub mod result_table;
 pub mod theme_picker;
