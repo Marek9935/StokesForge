@@ -263,7 +263,7 @@ Sources: `app/window_chrome.rs`, `app/dialogs.rs`, `app/window_detach.rs`,
 | Tab, click elsewhere | open font list | closes, the old name comes back, nothing is picked |
 | Click, drag | square, wheel, bar of the color picker (`widgets/color_picker.rs`) | chooses the color |
 | Right-click | swatch of a saved color | removes it |
-| Wheel | file grid of the import (`app/import_wizard/grid.rs`) | scrolls the grid; Shift + wheel scrolls sideways; a role bar or menu open on a selection closes |
+| Wheel | file grid of the import (`import-wizard/import_body/grid.rs`) | scrolls the grid; Shift + wheel scrolls sideways; a role bar or menu open on a selection closes |
 | Click, drag | line numbers and cells of the file grid | selects lines, cells or columns; the role bar opens beside the selection |
 | Right-click | selection of the file grid | the same roles as a menu |
 | Wheel, hover | import screen under Save as Template, Manage Templates or Forget Template (`app/import_wizard.rs`) | not taken: the screen below is painted with the pointer and the wheel hidden, only the open window reacts |
@@ -287,7 +287,7 @@ Two guards of `crates/stokesforge-app/tests/guards.rs` hold this page.
 Surfaces read (paths relative to `src/`; `render-egui/` for
 `stokesforge-render-egui`, `app-state/` for `stokesforge-app-state`, `widgets/` for
 `stokesforge-widgets`, `shared-pieces/` for `stokesforge-shared-pieces`, `analysis-forms/` for
-`stokesforge-analysis-forms`):
+`stokesforge-analysis-forms`, `import-wizard/` for `stokesforge-import-wizard`):
 
 - `render-egui/lib.rs`, `render-egui/shape_tools.rs`: the graph;
 - `analysis-forms/analysis_preview.rs`, `app/analysis_handles.rs`: the analysis preview;
@@ -297,7 +297,7 @@ Surfaces read (paths relative to `src/`; `render-egui/` for
 - `widgets/tab_strip.rs`: the tabs;
 - `app/window_chrome.rs`: the windows;
 - `widgets/number_field.rs`, `widgets/font_list.rs`, `widgets/color_picker.rs`: the fields (`widgets/font_list.rs` reads no wheel);
-- `app/import_wizard/grid.rs`: the file grid of the import;
+- `import-wizard/import_body/grid.rs`: the file grid of the import;
 - `app/import_wizard.rs`: the import screen, which hides the wheel from itself under its template windows.
 
 ## Verification (2026-10-20)
@@ -361,5 +361,5 @@ Alt+Down are swallowed (`widgets/list_row.rs` `read_navigation`), the background
 right-click opens the settings. Not confirmed: an actual drag-and-drop
 reorder of OM rows with the mouse (read only through the unit tests), the
 Ctrl + wheel of the grid, and the right-click menu of the import preview row
-number (the code attaches a context menu to the selection, `app/import_wizard/grid.rs`,
+number (the code attaches a context menu to the selection, `import-wizard/import_body/grid.rs`,
 but its content was not read).

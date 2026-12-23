@@ -228,7 +228,7 @@ through `plan_origin_import_formulas`: a formula is set only when it gives Origi
 others keep their values and the note, and they never ask.
 
 Interface (#537): the two windows paint their `To:` and `Folder:` menus with one
-module, `stokesforge-app/src/app/import_to.rs`
+module, `stokesforge-import-wizard/src/import_to.rs`
 (destinations, the three sheet layouts, the folder list with "New Folder…" and
 its name field); each window applies the pick to its own state (the Import
 window writes its import state and dispatches `SetImportFolder`, the chooser
@@ -255,7 +255,8 @@ validated manually.
 ### Import wizard
 
 "Import…" opens **one screen that creates** (`import_window`, module
-`src/app/import_wizard.rs`, the only entry point called by `app.rs`; window
+`src/app/import_wizard.rs`, the only entry point called by `app.rs`; its body is
+in `stokesforge-import-wizard`, #671; window
 title "Import window"), a **modal dialog of the common building block**
 (`modal_dialog_with`, `Draft`, free size 1320 x 840 shrunk to the screen). It
 replaced the six-step wizard (files, format, header and end of data, columns,

@@ -784,6 +784,7 @@ fn translation_dependencies_stay_in_stokesforge_app() {
             || name == "stokesforge-shared-pieces"
             || name == "stokesforge-graph-properties"
             || name == "stokesforge-analysis-forms"
+            || name == "stokesforge-import-wizard"
         {
             continue;
         }

@@ -5109,6 +5109,7 @@ dependencies = [
  "stokesforge-extensions",
  "stokesforge-graph-properties",
  "stokesforge-import",
+ "stokesforge-import-wizard",
  "stokesforge-persistence",
  "stokesforge-plot",
  "stokesforge-render",
@@ -5270,6 +5271,22 @@ dependencies = [
  "stokesforge-arch-guard",
  "tempfile",
  "thiserror 2.0.20",
+]
+
+[[package]]
+name = "stokesforge-import-wizard"
+version = "1.2.0"
+dependencies = [
+ "egui",
+ "i18n-embed-fl",
+ "stokesforge-app-state",
+ "stokesforge-arch-guard",
+ "stokesforge-core",
+ "stokesforge-import",
+ "stokesforge-session",
+ "stokesforge-ui-testkit",
+ "stokesforge-widgets",
+ "tempfile",
 ]
 
 [[package]]

@@ -22,6 +22,8 @@ stokesforge-shared-pieces = { path = "../stokesforge-shared-pieces" }
 stokesforge-graph-properties = { path = "../stokesforge-graph-properties" }
 # The body of the Analysis window (#672).
 stokesforge-analysis-forms = { path = "../stokesforge-analysis-forms" }
+# The body of the Import window and of the Origin chooser (#671).
+stokesforge-import-wizard = { path = "../stokesforge-import-wizard" }
 stokesforge-analysis = { path = "../stokesforge-analysis" }
 stokesforge-core = { path = "../stokesforge-core" }
 stokesforge-commands = { path = "../stokesforge-commands" }

@@ -14,7 +14,6 @@
 
 use std::collections::BTreeSet;
 
-use eframe::egui;
 use egui::{pos2, vec2, Align2, Color32, FontId, Rect, Sense, Stroke, StrokeKind};
 use stokesforge_app_state::state::{
     boundary_line, build_rows, fold_range, kv_of, prop_choices_on, row_of_line, zones_in, zones_of,
@@ -209,7 +208,7 @@ fn store_gs(ctx: &egui::Context, gs: GridUi) {
 }
 
 /// Escape clears the selection first (before the dialog sees the key).
-pub(super) fn grid_escape(ctx: &egui::Context) {
+pub(super) fn escape_first(ctx: &egui::Context) {
     let mut gs = load_gs(ctx);
     if gs.sel != Sel::None
         && !ctx.text_edit_focused()
@@ -2438,10 +2437,9 @@ fn context_menu(resp: &egui::Response, v: &View<'_>, gs: &mut GridUi, out: &mut 
 
 #[cfg(test)]
 mod tests {
-    use eframe::egui;
     use egui::pos2;
 
-    use super::super::test_bench::{bench, escape, paint, settle, SURE};
+    use super::super::test_bench::{bench, escape, paint, paint_covered, settle, SURE};
     use super::{load_gs, store_gs, visible_columns, visible_rows, Sel, ROW_H};
     use stokesforge_ui_testkit::context;
 
@@ -2569,5 +2567,72 @@ mod tests {
             paint(&ctx, &mut scrolled.state, &mut actions, Vec::new());
         }
         assert_eq!(load_gs(&ctx).sel, Sel::None, "the grid scrolled: closed");
+    }
+
+    /// The guide waits behind a template window: with `covered` it paints no
+    /// card, without it the card of the first step is there. Witness: a guide
+    /// that ignores `covered` paints its card under the template window too.
+    #[test]
+    fn the_guide_waits_behind_a_covering_window() {
+        let _language = stokesforge_app_state::i18n::test_language(
+            stokesforge_app_state::i18n::Language::English,
+        );
+        let step_one = stokesforge_app_state::tr!("import-guide-step", n = "1", total = "3");
+        let mut bench = bench(SURE);
+        let ctx = context();
+        let mut actions = Vec::new();
+        // The guide is open at every first paint.
+        for _ in 0..3 {
+            paint(&ctx, &mut bench.state, &mut actions, Vec::new());
+        }
+        let shown = paint(&ctx, &mut bench.state, &mut actions, Vec::new());
+        assert!(shown.iter().any(|t| t.text == step_one), "the guide card");
+        assert!(bench.state.import_guide_open(), "still open");
+        let hidden = paint_covered(&ctx, &mut bench.state, &mut actions, Vec::new(), true);
+        assert!(
+            !hidden.iter().any(|t| t.text == step_one),
+            "a covering window: no guide card"
+        );
+        assert!(bench.state.import_guide_open(), "waiting, not closed");
+        // Escape under the covering window does not close the guide either.
+        paint_covered(&ctx, &mut bench.state, &mut actions, vec![escape()], true);
+        assert!(bench.state.import_guide_open(), "Escape is not taken");
+    }
+
+    /// Escape clears the selection of the grid first and takes the key, so the
+    /// dialog does not see it; without Escape the selection stays. Witness:
+    /// without `consume_shortcut` the key is still there for the dialog.
+    #[test]
+    fn escape_first_clears_the_selection_and_consumes_the_key() {
+        use stokesforge_widgets::keys::KEY_ESCAPE;
+        let mut bench = bench(SURE);
+        let ctx = context();
+        let mut actions = Vec::new();
+        // The guide is closed first: one Escape closes it.
+        for _ in 0..3 {
+            paint(&ctx, &mut bench.state, &mut actions, Vec::new());
+        }
+        paint(&ctx, &mut bench.state, &mut actions, vec![escape()]);
+        settle(&ctx, &mut bench.state, &mut actions);
+        let mut gs = load_gs(&ctx);
+        gs.sel = Sel::Lines([5usize].into());
+        store_gs(&ctx, gs);
+        // No Escape: nothing happens.
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            super::escape_first(ui.ctx())
+        });
+        assert_eq!(load_gs(&ctx).sel, Sel::Lines([5usize].into()), "kept");
+        // Escape: cleared, and the key is gone for whoever reads it after.
+        let mut left_for_the_dialog = true;
+        let raw = egui::RawInput {
+            events: vec![escape()],
+            ..Default::default()
+        };
+        let _ = ctx.run_ui(raw, |ui| {
+            super::escape_first(ui.ctx());
+            left_for_the_dialog = ui.ctx().input_mut(|i| i.consume_shortcut(&KEY_ESCAPE));
+        });
+        assert_eq!(load_gs(&ctx).sel, Sel::None, "cleared");
+        assert!(!left_for_the_dialog, "the key was consumed");
     }
 }

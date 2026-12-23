@@ -93,6 +93,9 @@ pub const SPACE_ITEM: f32 = 4.0;
 /// The section gap: see [`SPACE_ITEM`].
 pub const SPACE_SECTION: f32 = 6.0;
 
+/// Minimum size of a footer button of a dialog.
+pub const FOOTER_BUTTON_SIZE: egui::Vec2 = egui::vec2(84.0, 24.0);
+
 /// Width of a field **of a few digits** (S-L2, #237): an integer whose bound
 /// is known and fits in three digits (color channel, percent, degree…),
 /// without a value list (~38 px).

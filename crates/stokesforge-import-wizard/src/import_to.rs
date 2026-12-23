@@ -8,36 +8,33 @@
 //! data and answer with a pick; each window applies the pick to its own state
 //! (the classic window writes its import state, Origin pushes an action).
 
-use eframe::egui;
 use stokesforge_app_state::state::{ImportFolder, ImportFolderChoice};
 use stokesforge_app_state::tr;
 use stokesforge_import::FilesLayout;
 
-use stokesforge_widgets::cursors;
-use stokesforge_widgets::icons::{icon_image, Icon, IconRole};
 use stokesforge_widgets::menu_sections::{menu_choice, MenuSections};
 use stokesforge_widgets::theme;
 
 /// One choice of "Where": a destination of the new workbooks.
 pub(super) struct WhereOption<W> {
     /// What the window stores when it is picked.
-    pub value: W,
+    pub(crate) value: W,
     /// Its text.
-    pub label: String,
+    pub(crate) label: String,
     /// It is the current one.
-    pub selected: bool,
+    pub(crate) selected: bool,
     /// Greyed out, with this reason (the tooltip of a greyed entry).
-    pub unavailable: Option<String>,
+    pub(crate) unavailable: Option<String>,
 }
 
 /// The sheet layouts of a window: a heading and the three classic choices.
 pub(super) struct LayoutOptions {
     /// The heading of the section ("Multiple files", "Origin sheets").
-    pub heading: String,
+    pub(crate) heading: String,
     /// Per file/sheet, side by side, shared X: in this order.
-    pub labels: [String; 3],
+    pub(crate) labels: [String; 3],
     /// The current layout.
-    pub current: FilesLayout,
+    pub(crate) current: FilesLayout,
 }
 
 /// What the "To:" menu answers.
@@ -46,20 +43,6 @@ pub(super) enum ToPick<W> {
     Where(W),
     /// A sheet layout.
     Layout(FilesLayout),
-}
-
-/// A button that opens a menu, with its caret: up in a footer, whose menus open
-/// upward, down in the body of a window.
-pub(super) fn menu_button(ui: &mut egui::Ui, text: String, caret: Icon) -> egui::Response {
-    // The caret is an icon at the right of the label; the label leaves room for it.
-    let response = ui.add(egui::Button::new(format!("{text}\u{2003}\u{2002}")));
-    let size = stokesforge_widgets::icons::ICON_SIZE;
-    let rect = egui::Rect::from_center_size(
-        egui::pos2(response.rect.right() - size, response.rect.center().y),
-        egui::vec2(size, size),
-    );
-    icon_image(caret, IconRole::Neutral).paint_at(ui, rect);
-    cursors::clickable(response)
 }
 
 /// The "To:" menu: the destinations, then `between` (a section of the classic
