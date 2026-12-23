@@ -22,7 +22,9 @@ The mathematical processing interface is split as follows:
   Apply goes through `AddCalculation`/`UpdateCalculation` and keeps the window
   open on error.
 - The surfaces of `src/app/`: `analysis_menu`, `analysis_dialog`,
-  `analysis_forms`, `analysis_preview`, `results_pane` (module table above).
+  `results_pane`; the body of the window (`analysis_body`, `analysis_forms`,
+  `analysis_preview`) is the crate `stokesforge-analysis-forms` (#672), the
+  result table `shared-pieces/result_table.rs` (module table above).
 - Handles on the graph (#199): `AnalysisForm::handles` / `move_handle` (model,
   no egui) list and move anchor points, bounds of zones/ranges and
   peak positions; `app/analysis_handles.rs` paints them over the figure
@@ -54,7 +56,7 @@ The mathematical processing interface is split as follows:
   peak detection offers the choice (`tool_choices`), in two boxed texts with a
   toggle (`form::toggle_texts`). Matrix: `docs/gestures.md`. It is
   **computed on a worker
-  thread** (#201, `analysis_preview.rs`, `PreviewJobs`): only one thread at a
+  thread** (#201, `analysis-forms/analysis_preview.rs`, `PreviewJobs`): only one thread at a
   time, the most recent request replaces the one that waits, the frame waits
   40 ms at most then shows the old result marked "Calculating…"; the thread
   wakes the viewport once at its end, never a periodic wake-up. A
@@ -95,7 +97,7 @@ The mathematical processing interface is split as follows:
   The Custom model field is framed in red, with the reason in its bubble, for
   every model error, only while it does not have focus (S-T3: shown once the
   field is left; footer, preview and table stay live) (`AnalysisForm::model_field_issue`, painted by
-  `show_issue` in `analysis_forms.rs`; an empty field has no frame). A stored
+  `show_issue` in `analysis-forms/analysis_forms.rs`; an empty field has no frame). A stored
   calculation holding such a number still loads and recalculates, but Edit
   Calculation (Update greyed) and a range-handle drag (`move_calculation_handle`:
   status-bar sentence, no history step) are refused until the number is fixed.
@@ -127,9 +129,9 @@ The mathematical processing interface is split as follows:
   Show calculation (empty `results`) is filled at its next recalculation, or by
   Recalculate, which is offered while `results` is empty. The old preferences
   `analysis_keep_results` and `analysis_keep_by_operation` are ignored on load. The
-  window's live results zone is `app/result_table.rs` (shared with the Results pane,
+  window's live results zone is `shared-pieces/result_table.rs` (shared with the Results pane,
   text built in `app-state/src/result_table.rs`): all series computed one after the
-  other in a background thread (`ValueJobs`, `analysis_preview.rs`), a series not ready
+  other in a background thread (`ValueJobs`, `analysis-forms/analysis_preview.rs`), a series not ready
   shows « Calculating… »; a correction, a baseline and a smoothing show no zone
   (`shows_values`) and are not listed in the Results pane (their trace, with
   Restore Original Data, is). The header of a column not up to

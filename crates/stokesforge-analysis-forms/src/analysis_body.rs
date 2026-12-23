@@ -401,7 +401,7 @@ mod tests {
                 egui::Id::new("zone-test"),
                 form,
                 outcome,
-                &tree,
+                tree,
                 VALUES_HEIGHT,
                 &mut actions,
             );

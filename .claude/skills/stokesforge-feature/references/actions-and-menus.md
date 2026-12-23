@@ -21,6 +21,7 @@ Read for every feature before coding (decide where the user finds it), and whene
 - [ ] test in the `mod tests` of `app/menus.rs` (greying read through the accessibility tree); toggles: two clicks in the same menu
 - [ ] grid menu: decision in `AppState::grid_menu`, tested in `stokesforge-app-state/tests/shell.rs`
 - [ ] a new generic widget goes in `crates/stokesforge-widgets` (never in the shell); an item the shell names becomes `pub`, which raises the cap A5 of `PUB_CAPS` (`tests/guards.rs`): the new number shows in review
+- [ ] an Analysis form, preview, values zone or warning goes in `crates/stokesforge-analysis-forms` (the shell window `app/analysis_dialog.rs` reads the published margins, hands them in through `BodyInputs` and takes back `BodyOutcome`); the result table is `crates/stokesforge-shared-pieces/src/result_table.rs`; no egui memory shared with the shell
 - [ ] a Graph Properties page, field or editor goes in `crates/stokesforge-graph-properties` (the shell window `app/plot_settings.rs` only reads and hands in what the graph published, and takes back `BodyOutcome`); what two surfaces draw goes in `crates/stokesforge-shared-pieces`; no egui memory shared with the shell
 - [ ] shortcut collisions: `rg "SHORTCUT_" crates/stokesforge-widgets/src/keys.rs`; shortcut in the registry, a `HELP` row and `help-*` keys in en/fr
 - [ ] menu entry with its `shortcut_text`; greying computed from `AppState`
