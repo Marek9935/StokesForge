@@ -21,9 +21,9 @@ use std::path::{Path, PathBuf};
 
 /// Size of `CLAUDE.md` (bytes) when #699 slimmed it (14,336 before: its
 /// duplicates removed, procedures moved to skills, always-true rules turned
-/// into `scripts/hooks/bash-guard.py` and permissions), and of `.claude/rules/`
-/// when #516 landed.
+/// into `scripts/hooks/bash-guard.py` and permissions).
 const LANDED_CLAUDE_BYTES: usize = 5_500;
+/// Size of `.claude/rules/` (bytes) when #516 landed.
 const LANDED_RULES_BYTES: usize = 70_000;
 const MAX_CLAUDE_LINES: usize = 200;
 

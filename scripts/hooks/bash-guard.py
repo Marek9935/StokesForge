@@ -25,9 +25,20 @@ import sys
 
 SEPARATORS = {";", "&&", "||", "|", "&", "(", ")", "\n", "|&", ";;"}
 # Words that run the next word as a command.
-WRAPPERS = {"time", "nice", "nohup", "env", "command", "exec", "builtin", "sudo", "then", "do",
-            "else", "{", "!"}
-HEAVY_CARGO = {"build", "test", "nextest", "clippy"}
+WRAPPERS = {"command", "exec", "builtin", "then", "do", "else", "{", "!"}
+# Words that run a later word as a command, with their options that take a value; `timeout` also
+# takes a duration.
+WRAPPER_OPTIONS = {
+    "time": set(),
+    "nohup": set(),
+    "nice": {"-n", "--adjustment"},
+    "env": {"-u", "--unset", "-C", "--chdir"},
+    "sudo": {"-u", "-g", "--user", "--group"},
+    "timeout": {"-s", "--signal", "-k", "--kill-after"},
+}
+HEAVY_CARGO = {"build", "b", "test", "t", "nextest", "clippy"}
+# Cargo options placed before the subcommand that take a value.
+CARGO_VALUE_OPTIONS = {"--manifest-path", "--config", "-Z", "--color", "-C", "--target-dir"}
 
 BACKGROUND = (
     "Run it with the Bash tool's run_in_background, with the log in a file "
@@ -93,15 +104,21 @@ def commands(words):
         current.append(word)
 
 
+def skip_options(words, with_value):
+    """Drops the leading options (and the values of those in `with_value`) and assignments."""
+    while words and (words[0].startswith("-") or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0])):
+        words = words[2:] if words[0] in with_value else words[1:]
+    return words
+
+
 def unwrap(cmd):
-    """`timeout 600 X`, `aidevdesk run [--heavy] X`, `bash X` -> X."""
+    """`timeout -s KILL 600 X`, `nice -n 5 X`, `aidevdesk run [--heavy] X`, `bash X` -> X."""
     while cmd:
         head = cmd[0]
-        if head == "timeout":
-            rest = cmd[1:]
-            while rest and rest[0].startswith("-"):
-                rest = rest[1:]
-            cmd = rest[1:]
+        if head in WRAPPER_OPTIONS:
+            cmd = skip_options(cmd[1:], WRAPPER_OPTIONS[head])
+            if head == "timeout":
+                cmd = cmd[1:]
         elif head == "aidevdesk" and len(cmd) > 1 and cmd[1] == "run":
             rest = cmd[2:]
             while rest and rest[0].startswith("-"):
@@ -117,7 +134,9 @@ def unwrap(cmd):
 def is_heavy(cmd):
     head = cmd[0]
     if head == "cargo":
-        rest = [w for w in cmd[1:] if not w.startswith(("+", "-"))]
+        rest = cmd[1:]
+        while rest and rest[0].startswith(("+", "-")):
+            rest = rest[2:] if rest[0] in CARGO_VALUE_OPTIONS else rest[1:]
         return bool(rest) and rest[0] in HEAVY_CARGO and "--help" not in cmd
     if head.endswith("scripts/test-all.sh"):
         return True
@@ -146,6 +165,10 @@ def verdict(tool_input):
     simple = [unwrap(c) for c in commands(words)]
     simple = [c for c in simple if c]
     for cmd in simple:
+        if cmd[0] in ("bash", "sh") and "-c" in cmd[1:-1]:
+            inner = verdict({"command": cmd[cmd.index("-c") + 1], "run_in_background": background})
+            if inner:
+                return inner
         if is_self_matching(cmd):
             return POLLING
         if is_all_screenshots(cmd):

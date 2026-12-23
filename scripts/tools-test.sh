@@ -235,8 +235,9 @@ ta_ran=0
 # Sandbox copy whose list entries are stubs: every one logs its name, the sixth is red.
 sb="$tmp/stsb"; mkdir -p "$sb/scripts"; cp "$here/script-tests.sh" "$sb/scripts/"
 n=0
-for name in $(grep -oE 'scripts/[a-z0-9-]+-test\.(sh|py)' "$here/script-tests.sh"); do
+for name in $(grep -oE 'scripts/[a-z0-9/-]+-test\.(sh|py)' "$here/script-tests.sh"); do
     n=$((n + 1)); red=0; [ "$n" = 6 ] && red=1
+    mkdir -p "$(dirname "$sb/$name")"   # scripts/hooks/ (#699)
     case "$name" in
         *.py) printf 'import sys\nopen(%s, "a").write(%s)\nsys.exit(%s)\n' "'$tmp/st.log'" "'$name\\n'" "$red" > "$sb/$name" ;;
         *) printf '#!/usr/bin/env bash\necho %s >> "%s"\nexit %s\n' "$name" "$tmp/st.log" "$red" > "$sb/$name"; chmod +x "$sb/$name" ;;
