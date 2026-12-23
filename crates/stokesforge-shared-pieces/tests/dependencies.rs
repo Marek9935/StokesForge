@@ -8,6 +8,7 @@ const ALLOWED_DEPENDENCIES: &[&str] = &[
     "stokesforge-app-state",   // texts, theme specimens, drag decisions
     "stokesforge-widgets",     // the kit the pieces are drawn with
     "stokesforge-core",        // model types (ids, tree)
+    "stokesforge-analysis",    // the fit models of the Analysis menu
     "stokesforge-plot",        // plot specs the drag moves
     "stokesforge-render",      // the diagnosis of a typed legend template
     "stokesforge-render-egui", // the drawings of the theme thumbnails

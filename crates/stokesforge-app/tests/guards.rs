@@ -479,6 +479,10 @@ fn real_reading_sees_the_src_subdirectories() {
         "import-wizard/import_body.rs",
         "import-wizard/import_body/grid.rs",
         "import-wizard/origin_body.rs",
+        // The worksheet grid (#700): production code, prefix `grid/`.
+        "grid/grid.rs",
+        "grid/send_to_graph.rs",
+        "grid/pick_overlay.rs",
     ] {
         let file = sources
             .iter()
@@ -2989,10 +2993,11 @@ fn the_panel_guard_sees_every_name_of_the_queue() {
 /// on the shell. `app/plot_settings.rs`, `app/analysis_dialog.rs`,
 /// `app/import_wizard.rs` and `app/origin_import.rs` stay: they are the windows
 /// around the panels (`app/import_wizard/` holds their template windows).
-/// `app/grid.rs` and its only caller `app/workbook.rs` (#700) are listed too: the
-/// worksheet grid gets what it needs through its inputs record.
-const PANEL_FILES: [&str; 7] = [
-    "app/grid.rs",
+/// `stokesforge-grid` (#700: the worksheet grid, its pick layer and its "Send to
+/// Graph" entries left this list) is covered by Cargo too. Its only caller
+/// `app/workbook.rs` is listed: it fills the grid's inputs record and names no
+/// central struct.
+const PANEL_FILES: [&str; 6] = [
     "app/workbook.rs",
     "app/plot_settings.rs",
     "app/import_wizard.rs",
@@ -3348,16 +3353,17 @@ fn the_text_size_guard_sees_a_field_without_its_effective_size() {
 
 /// The maximum number of `pub` items of each UI crate, by source prefix: the
 /// shell (no prefix), the widget kit, the shared pieces, the Graph Properties
-/// panel, the Analysis body panel, the Import wizard panel and the test helpers. An exact number, so a
+/// panel, the Analysis body panel, the Import wizard panel, the worksheet grid and the test helpers. An exact number, so a
 /// crate that grows **or shrinks** changes it, visibly in review: going over
 /// means a new door into the crate. A later UI crate adds its line here.
-const PUB_CAPS: [(&str, usize); 7] = [
+const PUB_CAPS: [(&str, usize); 8] = [
     ("", 136),
-    ("widgets/", 296),
-    ("shared-pieces/", 36),
+    ("widgets/", 299),
+    ("shared-pieces/", 43),
     ("graph-properties/", 16),
     ("analysis-forms/", 11),
     ("import-wizard/", 9),
+    ("grid/", 26),
     ("ui-testkit/", 18),
 ];
 
@@ -3432,56 +3438,63 @@ fn the_pub_cap_counts_pub_items_only() {
     };
     assert_eq!(
         counts(&[file("app/a.rs", "pub fn f() {}")]),
-        [1, 0, 0, 0, 0, 0, 0]
+        [1, 0, 0, 0, 0, 0, 0, 0]
     );
     assert_eq!(
         counts(&[file(
             "app/a.rs",
             "pub(crate) fn f() {}\npub(super) fn g() {}\npub(in crate::app) struct S;\n// pub fn h()\nconst T: &str = \"pub fn\";"
         )]),
-        [0, 0, 0, 0, 0, 0, 0]
+        [0, 0, 0, 0, 0, 0, 0, 0]
     );
     assert_eq!(
         counts(&[file(
             "widgets/a.rs",
             "#[cfg(test)]\nmod tests { pub fn f() {} }\npub struct S { pub x: u8, y: u8 }"
         )]),
-        [0, 2, 0, 0, 0, 0, 0]
+        [0, 2, 0, 0, 0, 0, 0, 0]
     );
     assert_eq!(
         counts(&[file(
             "shared-pieces/a.rs",
             "pub struct S { pub x: u8 }\npub(super) fn f() {}"
         )]),
-        [0, 0, 2, 0, 0, 0, 0]
+        [0, 0, 2, 0, 0, 0, 0, 0]
     );
     assert_eq!(
         counts(&[file(
             "graph-properties/a.rs",
             "pub fn f() {}\nfn g() {}\npub(super) fn h() {}"
         )]),
-        [0, 0, 0, 1, 0, 0, 0]
+        [0, 0, 0, 1, 0, 0, 0, 0]
     );
     assert_eq!(
         counts(&[file(
             "analysis-forms/a.rs",
             "pub fn f() {}\npub(crate) struct S { pub(crate) x: u8 }\nfn g() {}"
         )]),
-        [0, 0, 0, 0, 1, 0, 0]
+        [0, 0, 0, 0, 1, 0, 0, 0]
     );
     assert_eq!(
         counts(&[file(
             "import-wizard/a.rs",
             "pub fn f() {}\npub(crate) struct S { pub(crate) x: u8 }\nfn g() {}"
         )]),
-        [0, 0, 0, 0, 0, 1, 0]
+        [0, 0, 0, 0, 0, 1, 0, 0]
+    );
+    assert_eq!(
+        counts(&[file(
+            "grid/a.rs",
+            "pub struct S { pub x: u8 }\npub(super) fn f() {}\nfn g() {}"
+        )]),
+        [0, 0, 0, 0, 0, 0, 2, 0]
     );
     assert_eq!(
         counts(&[
             file("ui-testkit/lib.rs", "pub fn context() {}"),
             file("app-state/state.rs", "pub fn not_a_ui_crate() {}"),
         ]),
-        [0, 0, 0, 0, 0, 0, 1]
+        [0, 0, 0, 0, 0, 0, 0, 1]
     );
 }
 
@@ -3492,14 +3505,20 @@ fn the_pub_cap_counts_pub_items_only() {
 
 /// The source prefixes of the panel crates (as in [`PUB_CAPS`]): their code
 /// exchanges nothing with the rest of the application through egui memory.
-const PANEL_PREFIXES: [&str; 3] = ["graph-properties/", "analysis-forms/", "import-wizard/"];
+const PANEL_PREFIXES: [&str; 4] = [
+    "graph-properties/",
+    "analysis-forms/",
+    "import-wizard/",
+    "grid/",
+];
 
 /// The panel crates, by package name. A new panel crate is added here (and its
 /// prefix to [`PANEL_PREFIXES`] and [`PUB_CAPS`]).
-const PANEL_CRATES: [&str; 3] = [
+const PANEL_CRATES: [&str; 4] = [
     "stokesforge-graph-properties",
     "stokesforge-analysis-forms",
     "stokesforge-import-wizard",
+    "stokesforge-grid",
 ];
 
 /// The crates below the panels that never name one: the widget kit and the
@@ -3728,240 +3747,6 @@ fn the_memory_key_guard_sees_a_key_shared_with_a_panel_crate() {
             ("B".to_string(), "b".to_string())
         ]
     );
-}
-
-// ---------------------------------------------------------------------------
-// The worksheet grid and the shell (#700)
-// ---------------------------------------------------------------------------
-
-/// The worksheet grid, inside the shell until it moves into its own crate.
-const GRID_FILE: &str = "app/grid.rs";
-
-/// The shell modules the grid may call: the pieces it shares with other
-/// surfaces or owns the other half of. What else it needs (a modal on screen, the
-/// Project Manager's focus, a dialog open in the main window, the open graphs,
-/// the clipboard) comes in through `GridInputs`.
-const GRID_SHELL_MODULES: [&str; 5] = [
-    "analysis_menu",
-    "graph_targets",
-    "shortcuts",
-    "pick_mode",
-    "column_formula_help",
-];
-
-/// `(module, line)` of every `super::<module>` and `crate::app::<module>` path
-/// of a production source, in a `use` (also inside braces) or in code.
-fn shell_modules_named(file: &SourceFile) -> Vec<(String, usize)> {
-    let source = file.production();
-    let mask = &source.mask;
-    let mut found = Vec::new();
-    for i in 0..mask.len() {
-        if i > 0 && (is_ident(mask[i - 1]) || mask[i - 1] == ':') {
-            continue;
-        }
-        let after = if starts_with_at(mask, i, "super::") {
-            i + "super::".len()
-        } else if starts_with_at(mask, i, "crate::app::") {
-            i + "crate::app::".len()
-        } else {
-            continue;
-        };
-        if mask.get(after) == Some(&'{') {
-            let Some(close) = closing(mask, after) else {
-                continue;
-            };
-            let mut depth = 0usize;
-            let mut item_start = false;
-            for j in after..=close {
-                match mask[j] {
-                    '{' => {
-                        depth += 1;
-                        item_start = depth == 1;
-                    }
-                    '}' => depth = depth.saturating_sub(1),
-                    ',' => item_start = depth == 1,
-                    c if c.is_whitespace() => {}
-                    c => {
-                        if item_start && is_ident(c) {
-                            found.push((ident_at(mask, j), line_of(&source.original, j)));
-                        }
-                        item_start = false;
-                    }
-                }
-            }
-        } else {
-            found.push((ident_at(mask, after), line_of(&source.original, after)));
-        }
-    }
-    found
-}
-
-/// `path:line` of every shell module the grid names outside `allowed`.
-fn grid_unlisted_shell_modules(sources: &[SourceFile], allowed: &[&str]) -> Vec<String> {
-    sources
-        .iter()
-        .filter(|f| f.path == GRID_FILE)
-        .flat_map(|f| {
-            shell_modules_named(f)
-                .into_iter()
-                .filter(|(module, _)| !allowed.contains(&module.as_str()))
-                .map(|(module, line)| format!("src/{GRID_FILE}:{line} ({module})"))
-                .collect::<Vec<_>>()
-        })
-        .collect()
-}
-
-/// The grid reaches the rest of the shell through its inputs record, not through
-/// a function that reads egui memory another surface writes (#700): a new shell
-/// module in its production code is a new hidden channel. Not seen: a function
-/// of a listed module that itself reads such a memory.
-#[test]
-fn the_grid_calls_only_listed_shell_modules() {
-    let sources = sources::sources();
-    assert!(
-        sources.iter().any(|f| f.path == GRID_FILE),
-        "{GRID_FILE} matches no source (moved or renamed? update GRID_FILE)"
-    );
-    let offenders = grid_unlisted_shell_modules(&sources, &GRID_SHELL_MODULES);
-    assert!(
-        offenders.is_empty(),
-        "the grid names a shell module outside GRID_SHELL_MODULES: add a field to \
-         `GridInputs` (filled in `workbook::grid_inputs`) instead (#700): {offenders:?}"
-    );
-}
-
-/// The witness: a call to a module outside the list is seen, as a path, in a
-/// `use` with braces or as `crate::app::…`; a listed module, test code, a
-/// comment, a string and another file pass.
-#[test]
-fn the_grid_guard_sees_an_unlisted_shell_module() {
-    let grid = |code: &str| file(GRID_FILE, code);
-    for code in [
-        "fn f(ctx: &Ctx) { super::dialogs::modal_shown(ctx); }",
-        "use super::{analysis_menu, dialogs};",
-        "use super::dialogs::modal_shown;",
-        "fn f(ctx: &Ctx) { crate::app::project_manager::has_focus(ctx); }",
-        "use super::{graph_targets::{a, b}, window_band::{c}};",
-    ] {
-        let offenders = grid_unlisted_shell_modules(&[grid(code)], &GRID_SHELL_MODULES);
-        assert_eq!(offenders.len(), 1, "not seen: {code}: {offenders:?}");
-        assert!(offenders[0].starts_with("src/app/grid.rs:1"));
-    }
-    for code in [
-        "use super::graph_targets::{a, b};\nfn f() { super::analysis_menu::g(); }",
-        "use super::{shortcuts::x, pick_mode, column_formula_help};",
-        "#[cfg(test)] mod tests { use super::super::dialogs::modal_shown; }",
-        "// super::dialogs::modal_shown(ctx)\nfn f() {}",
-        "fn f() { let s = \"super::dialogs::x\"; }",
-        "fn f() { stokesforge_widgets::super_dialogs::x(); }",
-    ] {
-        let offenders = grid_unlisted_shell_modules(&[grid(code)], &GRID_SHELL_MODULES);
-        assert!(
-            offenders.is_empty(),
-            "false positive: {code}: {offenders:?}"
-        );
-    }
-    let elsewhere = file(
-        "app/menus.rs",
-        "fn f(ctx: &Ctx) { super::dialogs::x(ctx); }",
-    );
-    assert!(grid_unlisted_shell_modules(&[elsewhere], &GRID_SHELL_MODULES).is_empty());
-}
-
-/// `path:line` of every egui memory key `app/grid.rs` writes in an `Id::new(…)`
-/// that another source also writes: the grid and that source would exchange
-/// through egui memory. A key only the grid writes, read by the shell through a
-/// grid function, is not seen (the focus owner, the gutter width, the header-row
-/// choice and the held paste modifiers: `docs/application/grid.md`).
-fn grid_keys_written_elsewhere(sources: &[SourceFile]) -> Vec<String> {
-    let mut written: Vec<(&str, String, usize)> = Vec::new();
-    for file in sources {
-        if file.path.starts_with(sources::STATE_PREFIX)
-            || file.path.starts_with(sources::TESTKIT_PREFIX)
-        {
-            continue;
-        }
-        for (key, line) in id_new_keys(file) {
-            written.push((file.path.as_str(), key, line));
-        }
-    }
-    let mut offenders = Vec::new();
-    for (path, key, line) in &written {
-        if *path != GRID_FILE {
-            continue;
-        }
-        if let Some((other_path, _, other_line)) = written
-            .iter()
-            .find(|(other_path, other_key, _)| *other_path != GRID_FILE && other_key == key)
-        {
-            offenders.push(format!(
-                "src/{path}:{line} (\"{key}\", also in src/{other_path}:{other_line})"
-            ));
-        }
-    }
-    offenders
-}
-
-/// The grid's own memory stays its own (#700): its keys are not written by any
-/// other source, so the shell and the grid exchange through `GridInputs` and
-/// `GridReply` only.
-#[test]
-fn no_grid_memory_key_is_written_elsewhere() {
-    let sources = sources::sources();
-    let offenders = grid_keys_written_elsewhere(&sources);
-    assert!(
-        offenders.is_empty(),
-        "an egui memory key of the grid is also written by another source: pass it \
-         through `GridInputs` / `GridReply` instead (#700): {offenders:?}"
-    );
-    assert!(
-        sources
-            .iter()
-            .any(|f| f.path == GRID_FILE && !id_new_keys(f).is_empty()),
-        "{GRID_FILE} has no `Id::new` key: the reader sees nothing"
-    );
-}
-
-/// The witness: the grid's literal written in `Id::new` in another source is one
-/// offender, as a literal, inside a tuple or through a constant; another key, the
-/// same key in two other files, test code and a comment are not.
-#[test]
-fn the_grid_key_guard_sees_a_key_written_elsewhere() {
-    let grid = |code: &str| file(GRID_FILE, code);
-    let other = |code: &str| file("app/b.rs", code);
-    for (grid_code, other_code) in [
-        (
-            "fn f() { Id::new(\"k\"); }",
-            "fn g() { egui::Id::new(\"k\"); }",
-        ),
-        (
-            "fn f() { Id::new((\"k\", 1)); }",
-            "fn g() { Id::new(\"k\"); }",
-        ),
-        (
-            "const KEY: &str = \"k\";\nfn f() { Id::new(KEY); }",
-            "fn g() { Id::new(\"k\"); }",
-        ),
-    ] {
-        let offenders = grid_keys_written_elsewhere(&[grid(grid_code), other(other_code)]);
-        assert_eq!(offenders.len(), 1, "not seen: {grid_code} / {other_code}");
-        assert!(offenders[0].starts_with("src/app/grid.rs:"));
-    }
-    for other_code in [
-        "fn g() { Id::new(\"other\"); }",
-        "#[cfg(test)]\nmod tests { fn g() { Id::new(\"k\"); } }",
-        "// Id::new(\"k\")\nfn g() {}",
-    ] {
-        let offenders =
-            grid_keys_written_elsewhere(&[grid("fn f() { Id::new(\"k\"); }"), other(other_code)]);
-        assert!(offenders.is_empty(), "false positive: {other_code}");
-    }
-    // Two other files sharing a key is not the grid's business.
-    assert!(grid_keys_written_elsewhere(&[
-        file("app/a.rs", "fn f() { Id::new(\"k\"); }"),
-        other("fn g() { Id::new(\"k\"); }"),
-    ])
-    .is_empty());
 }
 
 /// The egui memory keys the shared pieces may hold. `object_dnd_live` is the

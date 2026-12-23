@@ -52,11 +52,11 @@ use stokesforge_app_state::tr;
 use stokesforge_core::NodeId;
 use stokesforge_widgets::icons::{icon_image, Icon, IconRole};
 
-use super::shortcuts::shortcut_text_delete;
 use super::tab::{tab_for_window, tab_node, Tab};
 use super::window_chrome::{panel_header, PanelPlacement, PANEL_STRIP_THICKNESS};
 use super::StokesForgeApp;
 use stokesforge_widgets::inplace_edit;
+use stokesforge_widgets::keys::shortcut_text_delete;
 use stokesforge_widgets::keys::{SHORTCUT_DUPLICATE_OBJECT, SHORTCUT_RENAME_OBJECT};
 use stokesforge_widgets::list_row::{
     list_row_focused, neighbour, raise_to_list_row_height, read_tree_navigation,

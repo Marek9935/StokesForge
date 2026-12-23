@@ -585,7 +585,6 @@ mod tests {
 
     use super::super::file_drop::{begin_file_drop, finish_file_drop};
     use super::super::graph_window::tests::plotted_graph;
-    use super::super::grid::role_label;
     use super::super::test_support::bench::delay;
     use super::super::test_support::bench::{Bench, Pass, Window};
     use super::super::window_chrome::tests::find_icon_centers;
@@ -603,7 +602,7 @@ mod tests {
         let builder = panel_viewport("Panel".to_string(), [300.0, 200.0], [100.0, 100.0], None);
         assert_eq!(builder.app_id.as_deref(), Some("stokesforge"));
     }
-    use stokesforge_core::{Column, ColumnRole, Project};
+    use stokesforge_core::{Column, Project};
     use stokesforge_render_egui::DEFAULT_FIGURE_SIZE;
     use stokesforge_session::Session;
 
@@ -1487,7 +1486,7 @@ mod tests {
         // has its own witness, with no content that clips itself:
         // `the_bounded_content_is_clipped_under_the_header_and_does_not_push_the_frame`
         // (`window_chrome.rs`).
-        let letter_label = format!("A({})", role_label(ColumnRole::Y));
+        let letter_label = format!("A({})", tr!("workbook-role-y"));
         let content_labels = [
             "#".to_string(),
             tr!("column-long-name"),

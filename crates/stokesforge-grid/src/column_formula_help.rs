@@ -3,12 +3,12 @@
 //! While the cell is edited, a "?" icon is painted on the **neighbouring** cell,
 //! just after its left edge, so the text field keeps the whole width of the cell
 //! (#410); a press on it opens
-//! the **Formula Functions** window ([`super::formula_functions_window`], #402),
+//! the **Formula Functions** window (`formula_functions_window` of the shell, #402),
 //! which lists the callable functions one family at a time. The list comes from
 //! `stokesforge_app_state::formula_help`, itself built from the callees of the
 //! formula parser: nothing is copied here.
 //!
-//! Not [`super::plot_settings`]'s `formula_help`, which is the Typst syntax
+//! Not the shell's `plot_settings` `formula_help`, which is the Typst syntax
 //! reminder of the title fields: another content, another preference
 //! ([`AppState::show_column_formula_help`]).
 //!
@@ -18,7 +18,6 @@
 //!
 //! [`AppState::show_column_formula_help`]: stokesforge_app_state::state::AppState::show_column_formula_help
 
-use eframe::egui;
 use stokesforge_app_state::state::Action;
 use stokesforge_app_state::tr;
 

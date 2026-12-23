@@ -38,14 +38,15 @@ use super::graph_text_edit::{
     ContextText,
 };
 use super::graph_window::open_shape_properties;
-use super::shortcuts::shortcut_text_delete;
 use super::tab::active_tab_kind;
 use super::tab::Tab;
 use super::window_chrome::{panel_header, PanelPlacement, PANEL_STRIP_THICKNESS};
 use super::StokesForgeApp;
+use stokesforge_shared_pieces::analysis_menu::analysis_open_menu;
 use stokesforge_shared_pieces::object_dnd::{self, Hover};
 use stokesforge_widgets::empty_state::empty_state;
 use stokesforge_widgets::inplace_edit;
+use stokesforge_widgets::keys::shortcut_text_delete;
 use stokesforge_widgets::keys::{
     SHORTCUT_MOVE_SERIES_DOWN, SHORTCUT_MOVE_SERIES_UP, SHORTCUT_RENAME_OBJECT,
 };
@@ -240,7 +241,7 @@ pub(super) fn object_node_menu(
                 }
             }
             if matches!(target, T::Series(_) | T::SeriesGroup(_)) {
-                super::analysis_menu::analysis_open_menu(
+                analysis_open_menu(
                     ui,
                     !analysis_sources(spec, target).is_empty(),
                     tr!("analysis-needs-same-curves"),

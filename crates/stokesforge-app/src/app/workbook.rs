@@ -18,13 +18,14 @@ use stokesforge_app_state::tr;
 use stokesforge_widgets::theme;
 
 use super::file_drop::claim_file_drop;
-use super::graph_targets::{send_rows_to_graph_menu, send_to_graph_menu, targets};
-use super::grid::{
+use super::graph_targets::targets;
+use super::results_pane;
+use stokesforge_grid::grid::{
     columns_menu_contents, forget_gutter_width, grid_area, horizontal_bar_reserved, plot_menu,
     plot_rows_menu, reset_sheet_widths_entry, toggle_header_row_menu, GraphTarget, GridInputs,
     GridStrips,
 };
-use super::results_pane;
+use stokesforge_grid::send_to_graph::{send_rows_to_graph_menu, send_to_graph_menu};
 use stokesforge_widgets::empty_state::empty_state;
 use stokesforge_widgets::keys::SHORTCUT_DUPLICATE_SHEET;
 use stokesforge_widgets::menu_sections::MenuSections;

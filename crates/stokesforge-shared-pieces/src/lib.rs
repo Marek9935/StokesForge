@@ -1,6 +1,8 @@
 //! The pieces of the interface that two surfaces draw (#670): each is used by
 //! the shell and by a panel, so it belongs to neither.
 //!
+//! - `analysis_menu`: the Analysis menu, drawn by the menu bar, the right-click
+//!   of a column and the right-click of a curve (#700);
 //! - `theme_picker`: the picker of themes, used by Graph Properties (Theme tab)
 //!   and by the Apply Theme window;
 //! - `object_dnd`: the drag of series, groups and objects, used by the Object
@@ -22,6 +24,7 @@
     warn(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
+pub mod analysis_menu;
 pub mod legend_template;
 pub mod object_dnd;
 pub mod result_table;

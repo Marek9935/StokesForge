@@ -23,8 +23,8 @@ use stokesforge_render::pipeline::{FigureLayout, SizeAxis};
 use stokesforge_render::{scaled_to_page, GraphBox, MIN_PAGE_EXTENT};
 use stokesforge_render_egui::{GraphEvent, GraphView};
 
-use super::grid::keyboard_focus_outside_grid;
 use super::StokesForgeApp;
+use stokesforge_grid::grid::keyboard_focus_outside_grid;
 use stokesforge_widgets::icons::{icon_button, Icon, IconRole};
 use stokesforge_widgets::number_field::number_field;
 use stokesforge_widgets::state_toggle::{paint_hover_outline, state_toggle, state_toggle_width};

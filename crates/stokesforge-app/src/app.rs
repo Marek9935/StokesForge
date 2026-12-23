@@ -143,7 +143,6 @@ mod analysis_dialog;
 mod analysis_handles;
 mod analysis_menu;
 mod apply_theme_window;
-mod column_formula_help;
 mod column_use;
 mod confirmations;
 mod contents;
@@ -163,7 +162,6 @@ mod formula_functions_window;
 mod graph_targets;
 mod graph_text_edit;
 mod graph_window;
-mod grid;
 mod import_wizard;
 mod keyboard_shortcuts_window;
 #[cfg(test)]
@@ -218,6 +216,8 @@ mod window_stack;
 #[cfg(test)]
 mod window_stress;
 mod workbook;
+#[cfg(test)]
+mod workbook_grid_tests;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -243,7 +243,6 @@ use graph_text_edit::{
     AnnotationEditor, TextEditor,
 };
 use graph_window::request_graph_export;
-use grid::keyboard_focus_outside_grid;
 use import_wizard::import_window;
 use keyboard_shortcuts_window::keyboard_shortcuts_window;
 use object_manager_ui::{select_manager_target, selected_manager_target};
@@ -256,6 +255,7 @@ use shortcuts::collect_undo_redo_shortcuts;
 use stale_export::stale_export_window;
 use status_history::{low_r2_list_window, status_history_window};
 use stokesforge_app_state::file_picker::{FilePicker, PickRequest};
+use stokesforge_grid::grid::keyboard_focus_outside_grid;
 use stokesforge_widgets::keys::{
     SHORTCUT_DUPLICATE_SHEET, SHORTCUT_EXPORT_GRAPH, SHORTCUT_IMPORT, SHORTCUT_IMPORT_QWERTY,
     SHORTCUT_IMPORT_TEXT, SHORTCUT_NEW_PROJECT, SHORTCUT_OPEN, SHORTCUT_REDO_Y,
@@ -2539,7 +2539,6 @@ mod tests {
     //! frame. Detaching is tested in `window_detach.rs`, each
     //! surface in its module.
     use super::graph_window::tests::{plotted_graph, plotted_graph_written};
-    use super::grid::{header_rows, set_header_rows, HeaderRows};
     use super::*;
     use stokesforge_app_state::state::RowAxis;
     use stokesforge_core::{Column, Project};
@@ -3857,15 +3856,13 @@ mod tests {
         let book = app.state.books()[0].0;
         app.detach_tab(Tab::Book(book));
         let context = egui::Context::default();
-        set_header_rows(
-            &context,
-            book,
-            HeaderRows {
-                metadata: false,
-                results: false,
-                x_prime: false,
-            },
-        );
+        // The bare layout: no optional header row (the defaults new workbooks follow).
+        app.state.dispatch(Action::SetWorkbookHeaderDefaults {
+            metadata: false,
+            x_prime: false,
+        });
+        app.state
+            .dispatch(Action::SetWorkbookResultsRowDefault(false));
         context.set_embed_viewports(false);
         theme::install(&context);
         egui_extras::install_image_loaders(&context);
@@ -3930,7 +3927,6 @@ mod tests {
         assert!(app.detached_books.is_empty());
         assert!(app.graph_views.is_empty());
         assert!(app.floating_rects.is_empty());
-        assert!(!header_rows(&context, &app.state, Some(book)).metadata);
         assert!(
             output.viewport_output[&egui::ViewportId::from_hash_of(Tab::Book(book))]
                 .commands

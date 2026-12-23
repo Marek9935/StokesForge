@@ -1040,9 +1040,10 @@ mod tests {
             assert_eq!(centers.len(), 3, "three column letters: {centers:?}");
             centers[1] - centers[0]
         };
-        let expected = super::super::grid::DEFAULT_COLUMN_WIDTH
-            + context.global_style().spacing.item_spacing.x;
+        // The width of a column is the grid's own (`DEFAULT_COLUMN_WIDTH`, proved on
+        // its crate bench): what holds here is that maximizing and restoring keep it.
         let floating = step(&mut app);
+        let expected = floating;
         app.maximized_tab = Some(tab);
         let maximized = step(&mut app);
         app.maximized_tab = None;

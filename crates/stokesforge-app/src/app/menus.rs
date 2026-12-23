@@ -48,6 +48,7 @@ use super::tab::Tab;
 use super::tab::{active_tab_kind, tab_title};
 use super::workbook::workbook_menu;
 use super::StokesForgeApp;
+use stokesforge_shared_pieces::analysis_menu::{analysis_menu_contents, AnalysisTarget};
 use stokesforge_widgets::busy::{work_in_progress, Work};
 use stokesforge_widgets::keys::{
     SHORTCUT_EXPORT_GRAPH, SHORTCUT_IMPORT_TEXT, SHORTCUT_NEW_PROJECT, SHORTCUT_OPEN,
@@ -460,7 +461,7 @@ impl StokesForgeApp {
         });
         ui.menu_button(tr!("menu-analysis"), |ui| {
             let target = match graph_target.as_ref() {
-                Some((graph, series, spec)) => Some(super::analysis_menu::AnalysisTarget::Graph {
+                Some((graph, series, spec)) => Some(AnalysisTarget::Graph {
                     graph: *graph,
                     series,
                     spec,
@@ -468,15 +469,13 @@ impl StokesForgeApp {
                 None if graph.is_some() => None,
                 // Whole rows of a sheet (#253, #493: x' or not): we
                 // analyze rows, not the columns they cross.
-                None if !row_pairs.is_empty() => {
-                    Some(super::analysis_menu::AnalysisTarget::Rows { rows: &row_pairs })
-                }
-                None => sheet.map(|sheet| super::analysis_menu::AnalysisTarget::Columns {
+                None if !row_pairs.is_empty() => Some(AnalysisTarget::Rows { rows: &row_pairs }),
+                None => sheet.map(|sheet| AnalysisTarget::Columns {
                     sheet,
                     columns: &columns,
                 }),
             };
-            super::analysis_menu::analysis_menu_contents(ui, &self.state, actions, target);
+            analysis_menu_contents(ui, &self.state, actions, target);
         })
         .response
     }
@@ -1542,13 +1541,13 @@ pub(super) fn distribute_items(
 #[cfg(test)]
 mod tests {
     use super::super::project_manager::tests::find_text_center;
-    use super::super::shortcuts::shortcut_text_delete;
     use super::*;
     use stokesforge_app_state::state::AppState;
     use stokesforge_core::{NodeId, Project};
     use stokesforge_plot::{AnnotationRef, AnnotationSpec, PanelSpec, PlotSpec, SeriesSpec};
     use stokesforge_session::Session;
     use stokesforge_ui_testkit::xy_columns;
+    use stokesforge_widgets::keys::shortcut_text_delete;
 
     #[test]
     fn the_weak_r2_badge_exists_only_if_there_are_any() {

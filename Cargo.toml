@@ -23,6 +23,7 @@ members = [
     "crates/stokesforge-graph-properties",
     "crates/stokesforge-analysis-forms",
     "crates/stokesforge-import-wizard",
+    "crates/stokesforge-grid",
     "crates/stokesforge-ui-testkit",
     "crates/stokesforge-app",
     "crates/stokesforge-extensions",

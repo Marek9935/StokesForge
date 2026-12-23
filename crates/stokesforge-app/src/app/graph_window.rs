@@ -37,12 +37,12 @@ use super::graph_text_edit::{
     open_group_name_editor_in_graph, open_legend_entry_editor, open_series_name_editor,
     open_text_editor, text_editor_id, text_editor_ui, AnnotationEditor, ContextText, TextEditor,
 };
-use super::grid::keyboard_focus_outside_grid;
 use super::object_manager_ui::{
     apply_object_request, group_shortcuts, object_node_menu, select_manager_target,
     series_shortcuts, ObjectManagerRequest,
 };
 use stokesforge_graph_properties::plot_settings::PanelBounds;
+use stokesforge_grid::grid::keyboard_focus_outside_grid;
 use stokesforge_widgets::color_picker::{saved_colors_id, SavedColorRequest};
 use stokesforge_widgets::keys::{
     SHORTCUT_COPY, SHORTCUT_COPY_GRAPH_WITH_DATA, SHORTCUT_EXPORT_GRAPH,
@@ -51,7 +51,7 @@ use stokesforge_widgets::menu_sections::MenuSections;
 
 /// Wraps [`graph_contents`] in a drop zone for dragging a
 /// selection of workbook columns — the counterpart, on the target side, of the
-/// grab zone placed by [`grid_contents`](crate::app::grid::grid_contents) at the edge of the grid. Called by
+/// grab zone placed by `grid_contents` of the grid crate at the edge of the grid. Called by
 /// [`tab_contents`](crate::app::contents::tab_contents), hence identically for a tab in a floating window
 /// and for a detached tab (`detached_graph.rs`): it is the
 /// only
@@ -348,7 +348,7 @@ pub(super) fn published_auto_margins(ctx: &egui::Context) -> stokesforge_render:
 /// **exactly** this function — no degraded version. `GraphView` does not have the global lock problem of
 /// `AppState` that the cell/note input buffers have (its cache and its
 /// navigation are already scoped per graph): no need for a separate
-/// "detached" variant, unlike [`grid_contents`](crate::app::grid::grid_contents)/
+/// "detached" variant, unlike `grid_contents` of the grid crate/
 /// [`note_contents`](crate::app::contents::note_contents).
 pub(super) fn graph_view_contents(
     ui: &mut egui::Ui,

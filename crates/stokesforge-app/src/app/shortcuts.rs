@@ -20,13 +20,13 @@ use stokesforge_app_state::state::Action;
 use stokesforge_app_state::tr;
 
 use stokesforge_widgets::keys::{
-    KEY_ALT_ARROW_DOWN, KEY_LAYOUT_SNAP, SHORTCUT_COPY, SHORTCUT_COPY_FULL_COLUMNS,
-    SHORTCUT_COPY_GRAPH_WITH_DATA, SHORTCUT_CUT, SHORTCUT_DUPLICATE_OBJECT,
-    SHORTCUT_DUPLICATE_SHEET, SHORTCUT_EDIT_CELL, SHORTCUT_EXPORT_GRAPH, SHORTCUT_IMPORT_TEXT,
-    SHORTCUT_MOVE_SERIES_DOWN, SHORTCUT_MOVE_SERIES_UP, SHORTCUT_NEW_PROJECT, SHORTCUT_OPEN,
-    SHORTCUT_PASTE, SHORTCUT_PASTE_ABSOLUTE, SHORTCUT_PASTE_TRANSPOSED, SHORTCUT_REDO_Y,
-    SHORTCUT_REDO_Z, SHORTCUT_RENAME_OBJECT, SHORTCUT_RUN_SCRIPT, SHORTCUT_SAVE, SHORTCUT_SAVE_AS,
-    SHORTCUT_SELECT_ALL, SHORTCUT_UNDO,
+    shortcut_text_delete, KEY_ALT_ARROW_DOWN, KEY_LAYOUT_SNAP, SHORTCUT_COPY,
+    SHORTCUT_COPY_FULL_COLUMNS, SHORTCUT_COPY_GRAPH_WITH_DATA, SHORTCUT_CUT,
+    SHORTCUT_DUPLICATE_OBJECT, SHORTCUT_DUPLICATE_SHEET, SHORTCUT_EDIT_CELL, SHORTCUT_EXPORT_GRAPH,
+    SHORTCUT_IMPORT_TEXT, SHORTCUT_MOVE_SERIES_DOWN, SHORTCUT_MOVE_SERIES_UP, SHORTCUT_NEW_PROJECT,
+    SHORTCUT_OPEN, SHORTCUT_PASTE, SHORTCUT_PASTE_ABSOLUTE, SHORTCUT_PASTE_TRANSPOSED,
+    SHORTCUT_REDO_Y, SHORTCUT_REDO_Z, SHORTCUT_RENAME_OBJECT, SHORTCUT_RUN_SCRIPT, SHORTCUT_SAVE,
+    SHORTCUT_SAVE_AS, SHORTCUT_SELECT_ALL, SHORTCUT_UNDO,
 };
 
 /// Undo/redo in the active viewport, root or detached workbook.
@@ -95,23 +95,6 @@ pub(super) fn refuse_quit_in_detached(ctx: &egui::Context) {
         );
     }
 }
-/// Shortcut reminder for Backspace, spelled out in full rather than through
-/// `Context::format_shortcut`.
-///
-/// egui names its keys in English ("Backspace", "Delete"): passing them
-/// through `format_shortcut` would put two English words in the middle of a
-/// fully French menu. Shortcuts with a modifier, on the other hand, render
-/// identically in all languages ("Ctrl+C") and are better off going through
-/// `format_shortcut`, which knows how to adapt them to macOS.
-pub(super) fn shortcut_text_backspace() -> String {
-    tr!("shortcut-backspace")
-}
-
-/// Counterpart of [`shortcut_text_backspace`] for Delete.
-pub(super) fn shortcut_text_delete() -> String {
-    tr!("shortcut-delete")
-}
-
 /// Where a shortcut applies: the sections of Help › Keyboard Shortcuts.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum HelpArea {

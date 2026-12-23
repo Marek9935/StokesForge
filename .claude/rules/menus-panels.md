@@ -6,6 +6,7 @@ paths:
   - "crates/stokesforge-graph-properties/src/**"
   - "crates/stokesforge-analysis-forms/src/**"
   - "crates/stokesforge-import-wizard/src/**"
+  - "crates/stokesforge-grid/src/**"
   - "crates/stokesforge-app-state/src/object_manager.rs"
   - "crates/stokesforge-app-state/src/panel_layout.rs"
   - "docs/menus.md"
