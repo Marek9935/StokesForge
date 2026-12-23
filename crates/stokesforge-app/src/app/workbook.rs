@@ -27,10 +27,10 @@ use super::grid::{
 };
 use super::menu_sections::MenuSections;
 use super::results_pane;
-use super::shortcuts::SHORTCUT_DUPLICATE_SHEET;
 use super::tab_strip::{
     tab_strip_with, TabEvent, TabOps, TabStripOutput, TabStripSide, TAB_STRIP_HEIGHT,
 };
+use crate::keys::SHORTCUT_DUPLICATE_SHEET;
 
 /// "Workbook" menu: the gestures on the displayed sheet, mirror of the tabs'
 /// context menu and of the Ctrl+D shortcut (F2 edits the cells, never the name

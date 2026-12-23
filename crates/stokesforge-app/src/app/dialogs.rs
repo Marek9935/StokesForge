@@ -1185,12 +1185,12 @@ fn dialog_frame(
     // confirmation (S-R4). A footer button with keyboard focus receives Enter
     // itself: its click takes precedence.
     let escape = !popup_open
-        && ctx.input_mut(|input| input.consume_shortcut(&super::shortcuts::KEY_ESCAPE))
+        && ctx.input_mut(|input| input.consume_shortcut(&crate::keys::KEY_ESCAPE))
         && !editing_before;
     let enter = !popup_open
         && blocking
         && !keyboard_focus_outside_grid(ctx)
-        && ctx.input_mut(|input| input.consume_shortcut(&super::shortcuts::KEY_ENTER));
+        && ctx.input_mut(|input| input.consume_shortcut(&crate::keys::KEY_ENTER));
     let outcome = if header_actions.close || escape {
         FrameOutcome::Cancel
     } else if clicks.accept {

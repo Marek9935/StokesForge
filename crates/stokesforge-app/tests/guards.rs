@@ -32,7 +32,7 @@
 //! - `no_weak_outside_the_theme` (#392): a dimmed text is `theme::secondary_text`
 //!   or `theme::dimmed_text`, never a `.weak()` written elsewhere, no exemption;
 //! - `no_consume_key_outside_the_registry` (#231, S-K1): every consumed key is
-//!   a constant of `app/shortcuts.rs`, never a `consume_key` nor a
+//!   a constant of `keys.rs`, never a `consume_key` nor a
 //!   `KeyboardShortcut::new` written elsewhere, no exemption;
 //! - `no_cursor_outside_the_cursors_module` (#231, S-X2): a
 //!   `CursorIcon::…` is written only in `app/cursors.rs`, no exemption;
@@ -1489,11 +1489,11 @@ fn literal_add_space(sources: &[SourceFile]) -> Vec<String> {
 }
 
 /// The `consume_key(` and `KeyboardShortcut::new(` of the production code outside
-/// `app/shortcuts.rs`, `path:line` (S-K1, #231).
+/// `keys.rs`, `path:line` (S-K1, #231).
 fn keys_outside_registry(sources: &[SourceFile]) -> Vec<String> {
     let mut found = Vec::new();
     for file in sources {
-        if file.path == "app/shortcuts.rs" {
+        if file.path == "keys.rs" {
             continue;
         }
         let source = file.production();
@@ -1513,14 +1513,14 @@ fn keys_outside_registry(sources: &[SourceFile]) -> Vec<String> {
 }
 
 /// Rule #231 (`docs/interface-standard.md`, § Keyboard and mouse, S-K1): a
-/// single registry of keys, `app/shortcuts.rs`.
+/// single registry of keys, `keys.rs`.
 #[test]
 fn no_consume_key_outside_the_registry() {
     let sources = sources::sources();
     let offenders = keys_outside_registry(&sources);
     assert!(
         offenders.is_empty(),
-        "every consumed key is a constant of `app/shortcuts.rs` \
+        "every consumed key is a constant of `keys.rs` \
          (`input.consume_shortcut(&KEY_…)`): {offenders:?}"
     );
 }
@@ -1550,7 +1550,7 @@ fn the_key_registry_guard_sees_a_key_written_in_place() {
         );
     }
     assert!(keys_outside_registry(&[file(
-        "app/shortcuts.rs",
+        "keys.rs",
         "const S: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F5);"
     )])
     .is_empty());

@@ -74,7 +74,7 @@ pub(super) fn document_graphs_window(
             actions.push(Action::SelectDocumentGraph(next));
         }
     }
-    if ctx.input_mut(|input| input.consume_shortcut(&super::shortcuts::KEY_SPACE)) {
+    if ctx.input_mut(|input| input.consume_shortcut(&crate::keys::KEY_SPACE)) {
         if let Some(focus) = view.focus {
             actions.push(Action::ToggleDocumentGraph(focus));
         }
@@ -150,7 +150,7 @@ pub(super) fn document_graphs_window(
 
 /// ↑ (-1) or ↓ (+1), consumed; the Shift and Alt variants do nothing here.
 fn read_step(ctx: &egui::Context) -> Option<i32> {
-    use super::shortcuts::{
+    use crate::keys::{
         KEY_ALT_ARROW_DOWN, KEY_ARROW_DOWN, KEY_ARROW_UP, KEY_SHIFT_ARROW_DOWN, KEY_SHIFT_ARROW_UP,
     };
     ctx.input_mut(|input| {

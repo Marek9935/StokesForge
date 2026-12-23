@@ -215,7 +215,7 @@ mod script_console;
 mod server;
 mod server_stats;
 mod settings_contents;
-pub(crate) mod shortcuts;
+mod shortcuts;
 mod stale_export;
 mod state_toggle;
 mod status_history;
@@ -249,6 +249,11 @@ pub use server::{
 #[doc(hidden)]
 pub use server_stats::{bench_flush_stats, bench_write_in_flight};
 
+use crate::keys::{
+    SHORTCUT_DUPLICATE_SHEET, SHORTCUT_EXPORT_GRAPH, SHORTCUT_IMPORT, SHORTCUT_IMPORT_QWERTY,
+    SHORTCUT_IMPORT_TEXT, SHORTCUT_NEW_PROJECT, SHORTCUT_OPEN, SHORTCUT_REDO_Y,
+    SHORTCUT_RUN_SCRIPT, SHORTCUT_SAVE, SHORTCUT_SAVE_AS, SHORTCUT_UNDO,
+};
 use about_window::about_window;
 use analysis_dialog::{analysis_replace_window, analysis_window, calculation_delete_window};
 use column_use::{column_use_window, full_copy_window};
@@ -271,11 +276,7 @@ use origin_import::origin_import_window;
 use plot_settings::{column_metadata_window, plot_settings_window};
 use preferences_window::preferences_window;
 use recovery::recovery_window;
-use shortcuts::{
-    collect_undo_redo_shortcuts, SHORTCUT_DUPLICATE_SHEET, SHORTCUT_EXPORT_GRAPH, SHORTCUT_IMPORT,
-    SHORTCUT_IMPORT_QWERTY, SHORTCUT_IMPORT_TEXT, SHORTCUT_NEW_PROJECT, SHORTCUT_OPEN,
-    SHORTCUT_REDO_Y, SHORTCUT_RUN_SCRIPT, SHORTCUT_SAVE, SHORTCUT_SAVE_AS, SHORTCUT_UNDO,
-};
+use shortcuts::collect_undo_redo_shortcuts;
 use stale_export::stale_export_window;
 use status_history::{low_r2_list_window, status_history_window};
 use stokesforge_app_state::file_picker::{FilePicker, PickRequest};

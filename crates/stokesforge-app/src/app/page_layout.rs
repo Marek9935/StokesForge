@@ -278,7 +278,7 @@ pub(super) fn handle_keys(
     {
         return false;
     }
-    use super::shortcuts::{
+    use crate::keys::{
         KEY_ARROW_DOWN, KEY_ARROW_LEFT, KEY_ARROW_RIGHT, KEY_ARROW_UP, KEY_ESCAPE, KEY_LAYOUT_SNAP,
         KEY_SHIFT_ARROW_DOWN, KEY_SHIFT_ARROW_LEFT, KEY_SHIFT_ARROW_RIGHT, KEY_SHIFT_ARROW_UP,
     };

@@ -36,10 +36,10 @@ use super::empty_state::empty_state;
 use super::graph_targets::{send_rows_to_graph_menu, send_to_graph_menu};
 use super::inplace_edit;
 use super::menu_sections::{menu_choice, MenuSections};
-use super::shortcuts::{
-    shortcut_text_backspace, shortcut_text_delete, SHORTCUT_COPY, SHORTCUT_COPY_FULL_COLUMNS,
-    SHORTCUT_CUT, SHORTCUT_EDIT_CELL, SHORTCUT_PASTE, SHORTCUT_PASTE_ABSOLUTE,
-    SHORTCUT_PASTE_TRANSPOSED, SHORTCUT_SELECT_ALL,
+use super::shortcuts::{shortcut_text_backspace, shortcut_text_delete};
+use crate::keys::{
+    SHORTCUT_COPY, SHORTCUT_COPY_FULL_COLUMNS, SHORTCUT_CUT, SHORTCUT_EDIT_CELL, SHORTCUT_PASTE,
+    SHORTCUT_PASTE_ABSOLUTE, SHORTCUT_PASTE_TRANSPOSED, SHORTCUT_SELECT_ALL,
 };
 
 /// Height of a grid row, in points.
@@ -3382,7 +3382,7 @@ fn grid_keyboard(
         // like a second click on the corner box.
         if ui.input_mut(|input| input.consume_shortcut(&SHORTCUT_SELECT_ALL)) {
             actions.push(Action::SelectAll { sheet });
-        } else if ui.input_mut(|input| input.consume_shortcut(&super::shortcuts::KEY_ESCAPE)) {
+        } else if ui.input_mut(|input| input.consume_shortcut(&crate::keys::KEY_ESCAPE)) {
             state.deselect_all(sheet);
         }
         if start_grid_typing(ui, state, sheet) {
@@ -3613,8 +3613,8 @@ fn grid_clipboard_shortcuts(
     });
     let (delete, backspace) = ui.input_mut(|input| {
         (
-            input.consume_shortcut(&super::shortcuts::KEY_DELETE),
-            input.consume_shortcut(&super::shortcuts::KEY_BACKSPACE),
+            input.consume_shortcut(&crate::keys::KEY_DELETE),
+            input.consume_shortcut(&crate::keys::KEY_BACKSPACE),
         )
     });
     // The whole behavior matrix (a single copied box becomes plain text, a

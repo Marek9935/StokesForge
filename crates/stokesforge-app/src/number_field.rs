@@ -47,8 +47,8 @@
 use eframe::egui;
 use stokesforge_core::number_format::{format_exact, format_grid};
 
-use crate::app::shortcuts;
 use crate::field_state::{self, Bound, Verdict};
+use crate::keys;
 use crate::list_frame;
 use stokesforge_app_state::quantities::{AutoKind, Quantity};
 use stokesforge_app_state::tr;
@@ -223,28 +223,28 @@ fn number_field_core<T: Number>(
     // removes the focus at the start of the frame where Escape is pressed: the
     // open list, not the focus, says that the Escape is for it, and the field
     // takes the focus back.
-    let close_list = presets.open && key(ui, &shortcuts::KEY_ESCAPE);
+    let close_list = presets.open && key(ui, &keys::KEY_ESCAPE);
     if close_list {
         presets.open = false;
     }
     if focused && !close_list {
         // Alt+↓ is always taken: a step must not read it (egui matches "no
         // modifier" with any combination).
-        let alt_down = key(ui, &shortcuts::KEY_ALT_ARROW_DOWN);
+        let alt_down = key(ui, &keys::KEY_ALT_ARROW_DOWN);
         if alt_down && has_presets && !presets.open {
             presets.open = true;
             presets.reveal = true;
             presets.highlighted =
                 opening_highlight(quantity, auto_hint.is_some(), auto_effective, current);
         } else if presets.open {
-            if key(ui, &shortcuts::KEY_ARROW_DOWN) {
+            if key(ui, &keys::KEY_ARROW_DOWN) {
                 presets.highlighted =
                     (presets.highlighted + 1).min(quantity.presets.len() - 1 + offset);
             }
-            if key(ui, &shortcuts::KEY_ARROW_UP) {
+            if key(ui, &keys::KEY_ARROW_UP) {
                 presets.highlighted = presets.highlighted.saturating_sub(1);
             }
-            if key(ui, &shortcuts::KEY_ENTER) {
+            if key(ui, &keys::KEY_ENTER) {
                 if presets.highlighted < offset {
                     auto = true;
                 } else {
@@ -254,10 +254,10 @@ fn number_field_core<T: Number>(
                 presets.open = false;
             }
         } else {
-            let steps = i32::from(key(ui, &shortcuts::KEY_SHIFT_ARROW_UP)) * 10
-                - i32::from(key(ui, &shortcuts::KEY_SHIFT_ARROW_DOWN)) * 10
-                + i32::from(key(ui, &shortcuts::KEY_ARROW_UP))
-                - i32::from(key(ui, &shortcuts::KEY_ARROW_DOWN));
+            let steps = i32::from(key(ui, &keys::KEY_SHIFT_ARROW_UP)) * 10
+                - i32::from(key(ui, &keys::KEY_SHIFT_ARROW_DOWN)) * 10
+                + i32::from(key(ui, &keys::KEY_ARROW_UP))
+                - i32::from(key(ui, &keys::KEY_ARROW_DOWN));
             if steps != 0 {
                 current = step_value(quantity, current, steps);
                 changed = true;

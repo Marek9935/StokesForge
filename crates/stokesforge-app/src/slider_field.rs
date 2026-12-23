@@ -21,7 +21,7 @@
 
 use eframe::egui;
 
-use crate::app::shortcuts;
+use crate::keys;
 use crate::number_field::number_field;
 use stokesforge_app_state::quantities::Quantity;
 
@@ -90,7 +90,7 @@ pub fn slider_field(
         gesture.cancelled = false;
     }
     if (slider.dragged() || gesture.was_dragging)
-        && ui.input_mut(|input| input.consume_shortcut(&shortcuts::KEY_ESCAPE))
+        && ui.input_mut(|input| input.consume_shortcut(&keys::KEY_ESCAPE))
     {
         ctx.stop_dragging();
         gesture.cancelled = true;

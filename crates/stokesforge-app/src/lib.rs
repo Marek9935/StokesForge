@@ -45,6 +45,7 @@ pub mod color_picker;
 pub mod field_state;
 pub mod font_list;
 pub mod icons;
+pub(crate) mod keys;
 pub mod list_frame;
 pub mod number_field;
 pub mod slider_field;

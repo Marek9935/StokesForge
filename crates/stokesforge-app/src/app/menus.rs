@@ -46,14 +46,14 @@ use super::menu_sections::{menu_choice, MenuSections};
 use super::object_manager_ui::{
     object_manager_settings_menu, object_node_menu, selected_manager_target, ObjectManagerRequest,
 };
-use super::shortcuts::{
-    SHORTCUT_EXPORT_GRAPH, SHORTCUT_IMPORT_TEXT, SHORTCUT_NEW_PROJECT, SHORTCUT_OPEN,
-    SHORTCUT_REDO_Y, SHORTCUT_SAVE, SHORTCUT_SAVE_AS, SHORTCUT_SELECT_ALL, SHORTCUT_UNDO,
-};
 use super::tab::Tab;
 use super::tab::{active_tab_kind, tab_title};
 use super::workbook::workbook_menu;
 use super::StokesForgeApp;
+use crate::keys::{
+    SHORTCUT_EXPORT_GRAPH, SHORTCUT_IMPORT_TEXT, SHORTCUT_NEW_PROJECT, SHORTCUT_OPEN,
+    SHORTCUT_REDO_Y, SHORTCUT_SAVE, SHORTCUT_SAVE_AS, SHORTCUT_SELECT_ALL, SHORTCUT_UNDO,
+};
 
 impl StokesForgeApp {
     /// Menu bar: "File", "Edit", "Workbook" (only when a workbook is in the
@@ -700,9 +700,11 @@ impl StokesForgeApp {
                         ui.close();
                     }
                     if ui
-                        .add(egui::Button::new(tr!("action-copy-graph")).shortcut_text(
-                            ui.ctx().format_shortcut(&super::shortcuts::SHORTCUT_COPY),
-                        ))
+                        .add(
+                            egui::Button::new(tr!("action-copy-graph")).shortcut_text(
+                                ui.ctx().format_shortcut(&crate::keys::SHORTCUT_COPY),
+                            ),
+                        )
                         .on_hover_text(tr!("action-copy-graph", "hint"))
                         .clicked()
                     {
@@ -712,9 +714,8 @@ impl StokesForgeApp {
                     if ui
                         .add(
                             egui::Button::new(tr!("action-copy-graph-with-data")).shortcut_text(
-                                ui.ctx().format_shortcut(
-                                    &super::shortcuts::SHORTCUT_COPY_GRAPH_WITH_DATA,
-                                ),
+                                ui.ctx()
+                                    .format_shortcut(&crate::keys::SHORTCUT_COPY_GRAPH_WITH_DATA),
                             ),
                         )
                         .on_hover_text(super::figure_copy::copy_with_data_hint())
@@ -2225,7 +2226,7 @@ mod tests {
                 &format!(
                     "{} {}",
                     tr!("action-paste"),
-                    ctx.format_shortcut(&crate::app::shortcuts::SHORTCUT_PASTE)
+                    ctx.format_shortcut(&crate::keys::SHORTCUT_PASTE)
                 )
             )
             .enabled,
@@ -2944,7 +2945,7 @@ mod tests {
         // The entry shows its shortcut, Ctrl+C, on its own row (#661; witness:
         // drop the `shortcut_text`). `entries` strips it from the label.
         let (output, _) = paint_bar(&mut app, &ctx, tab, Vec::new());
-        let shortcut = ctx.format_shortcut(&super::super::shortcuts::SHORTCUT_COPY);
+        let shortcut = ctx.format_shortcut(&crate::keys::SHORTCUT_COPY);
         assert!(
             output.shapes.iter().any(|painted| matches!(
                 &painted.shape,
@@ -2987,7 +2988,7 @@ mod tests {
         let label = format!(
             "{} {}",
             tr!("action-copy-graph-with-data"),
-            ctx.format_shortcut(&super::super::shortcuts::SHORTCUT_COPY_GRAPH_WITH_DATA)
+            ctx.format_shortcut(&crate::keys::SHORTCUT_COPY_GRAPH_WITH_DATA)
         );
         let entry = active(&menu, &label);
         assert!(entry.enabled);

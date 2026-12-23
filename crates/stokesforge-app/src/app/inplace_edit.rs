@@ -212,18 +212,18 @@ pub(super) fn finish(
     let deferred = if fresh { take_deferred(&ctx) } else { None };
     let end = if let Some(end) = deferred {
         if end == EditEnd::Cancel {
-            consume(&super::shortcuts::KEY_ESCAPE);
+            consume(&crate::keys::KEY_ESCAPE);
         }
         Some(end)
     } else if armed && (focused || lost || fresh) && escape {
-        consume(&super::shortcuts::KEY_ESCAPE);
+        consume(&crate::keys::KEY_ESCAPE);
         Some(EditEnd::Cancel)
     } else if armed && (focused || fresh) && tab {
-        consume(&super::shortcuts::KEY_TAB);
+        consume(&crate::keys::KEY_TAB);
         Some(EditEnd::Tab { shift })
     } else if armed && (lost || (fresh && enter)) && (enter || loss == FocusLoss::Ends) {
         if enter {
-            consume(&super::shortcuts::KEY_ENTER);
+            consume(&crate::keys::KEY_ENTER);
             Some(EditEnd::Enter { shift })
         } else {
             Some(EditEnd::Elsewhere)

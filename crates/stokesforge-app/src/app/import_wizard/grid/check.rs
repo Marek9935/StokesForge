@@ -17,9 +17,7 @@ use stokesforge_app_state::state::{
 use stokesforge_app_state::tr;
 
 use super::{fit_text, hatch, row_y, Geom, GridOut, GridUi, View, LETTER_H, ROW_H};
-use crate::app::shortcuts::{
-    KEY_ANSWER_1, KEY_ANSWER_2, KEY_ANSWER_3, KEY_BACKSPACE, KEY_ENTER, KEY_ESCAPE,
-};
+use crate::keys::{KEY_ANSWER_1, KEY_ANSWER_2, KEY_ANSWER_3, KEY_BACKSPACE, KEY_ENTER, KEY_ESCAPE};
 use crate::theme;
 
 /// What the left panel asks the grid to show: set each frame by the row, the

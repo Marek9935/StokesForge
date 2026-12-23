@@ -28,7 +28,7 @@ use stokesforge_app_state::tr;
 
 use super::inplace_edit;
 use super::menu_sections::MenuSections;
-use super::shortcuts::SHORTCUT_DUPLICATE_SHEET;
+use crate::keys::SHORTCUT_DUPLICATE_SHEET;
 
 /// Fixed height of the sheet tabs panel under the grid. `book_contents`
 /// reserves it before building the table: the table's intrinsic height can no

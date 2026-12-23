@@ -532,8 +532,7 @@ pub fn color_button(
             });
         // Escape is consumed: the dialog that contains the picker must not
         // close with it.
-        let escape =
-            ui.input_mut(|input| input.consume_shortcut(&crate::app::shortcuts::KEY_ESCAPE));
+        let escape = ui.input_mut(|input| input.consume_shortcut(&crate::keys::KEY_ESCAPE));
         let pressed_at = ui.input(|input| {
             input
                 .pointer

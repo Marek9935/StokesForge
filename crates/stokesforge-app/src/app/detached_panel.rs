@@ -50,10 +50,10 @@ use super::panel_memory::panel_index;
 use super::project_manager::{PmEntry, PROJECT_MANAGER_WIDTH};
 use super::script_console::script_contents;
 use super::server::lock_app_from_viewport;
-use super::shortcuts::SHORTCUT_RUN_SCRIPT;
 use super::tab::{active_tab_kind, Tab};
 use super::window_detach::{detached_panel_contents, panel_viewport, publish_viewports};
 use super::StokesForgeApp;
+use crate::keys::SHORTCUT_RUN_SCRIPT;
 
 /// What a detached panel window keeps for itself.
 #[derive(Default)]

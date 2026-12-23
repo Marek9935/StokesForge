@@ -225,9 +225,7 @@ fn manage_window(ctx: &egui::Context, state: &mut AppState) {
                                         // Enter renames and does not close the window.
                                         if r.lost_focus()
                                             && ui.input_mut(|i| {
-                                                i.consume_shortcut(
-                                                    &crate::app::shortcuts::KEY_ENTER,
-                                                )
+                                                i.consume_shortcut(&crate::keys::KEY_ENTER)
                                             })
                                         {
                                             commit_rename = true;

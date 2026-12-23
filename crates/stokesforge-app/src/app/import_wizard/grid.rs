@@ -214,7 +214,7 @@ pub(super) fn grid_escape(ctx: &egui::Context) {
     if gs.sel != Sel::None
         && !ctx.text_edit_focused()
         && !egui::Popup::is_any_open(ctx)
-        && ctx.input_mut(|i| i.consume_shortcut(&crate::app::shortcuts::KEY_ESCAPE))
+        && ctx.input_mut(|i| i.consume_shortcut(&crate::keys::KEY_ESCAPE))
     {
         gs.sel = Sel::None;
         gs.note.clear();

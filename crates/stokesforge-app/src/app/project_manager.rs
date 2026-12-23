@@ -58,10 +58,11 @@ use super::list_row::{
     restore_row_height, with_list_row_height, TreeKey, LIST_ROW_HEIGHT,
 };
 use super::menu_sections::MenuSections;
-use super::shortcuts::{shortcut_text_delete, SHORTCUT_DUPLICATE_OBJECT, SHORTCUT_RENAME_OBJECT};
+use super::shortcuts::shortcut_text_delete;
 use super::tab::{tab_for_window, tab_node, Tab};
 use super::window_chrome::{panel_header, PanelPlacement, PANEL_STRIP_THICKNESS};
 use super::StokesForgeApp;
+use crate::keys::{SHORTCUT_DUPLICATE_OBJECT, SHORTCUT_RENAME_OBJECT};
 
 /// What the Project Manager tree rendering accumulates or reads, through
 /// [`project_manager_contents_from_tree`]/[`project_tree_node_ui`] — one single
@@ -393,7 +394,7 @@ pub(super) fn object_menu(
             .add_enabled(
                 enabled,
                 egui::Button::new(tr!("action-cut"))
-                    .shortcut_text(ui.ctx().format_shortcut(&super::shortcuts::SHORTCUT_CUT)),
+                    .shortcut_text(ui.ctx().format_shortcut(&crate::keys::SHORTCUT_CUT)),
             )
             .on_disabled_hover_text(copy_reason())
             .clicked()
@@ -405,7 +406,7 @@ pub(super) fn object_menu(
             .add_enabled(
                 enabled,
                 egui::Button::new(tr!("action-copy"))
-                    .shortcut_text(ui.ctx().format_shortcut(&super::shortcuts::SHORTCUT_COPY)),
+                    .shortcut_text(ui.ctx().format_shortcut(&crate::keys::SHORTCUT_COPY)),
             )
             .on_disabled_hover_text(copy_reason())
             .clicked()
@@ -501,17 +502,17 @@ fn object_shortcuts(ui: &egui::Ui, interaction: &mut PmInteraction) {
                 navigation = read_tree_navigation(input);
             }
             if memory.focus && !ids.is_empty() {
-                if input.consume_shortcut(&super::shortcuts::SHORTCUT_RENAME_OBJECT) {
+                if input.consume_shortcut(&crate::keys::SHORTCUT_RENAME_OBJECT) {
                     memory.rename = ids.clone();
                     memory.renamed.clear();
                     memory.text = None;
                 }
-                if input.consume_shortcut(&super::shortcuts::SHORTCUT_DUPLICATE_OBJECT) {
+                if input.consume_shortcut(&crate::keys::SHORTCUT_DUPLICATE_OBJECT) {
                     interaction
                         .actions
                         .push(Action::DuplicateObjects(ids.clone()));
                 }
-                if input.consume_shortcut(&super::shortcuts::KEY_DELETE) {
+                if input.consume_shortcut(&crate::keys::KEY_DELETE) {
                     interaction.actions.push(Action::DeleteObjects(ids.clone()));
                 }
             }
@@ -865,7 +866,7 @@ fn paste_entry(ui: &mut egui::Ui, parent: NodeId) {
     if ui
         .add(
             egui::Button::new(tr!("action-paste"))
-                .shortcut_text(ui.ctx().format_shortcut(&super::shortcuts::SHORTCUT_PASTE)),
+                .shortcut_text(ui.ctx().format_shortcut(&crate::keys::SHORTCUT_PASTE)),
         )
         .clicked()
     {
@@ -4063,8 +4064,7 @@ pub(super) mod tests {
     }
 
     fn painted_ctrl_v(output: &egui::FullOutput) -> bool {
-        let shortcut =
-            egui::Context::default().format_shortcut(&super::super::shortcuts::SHORTCUT_PASTE);
+        let shortcut = egui::Context::default().format_shortcut(&crate::keys::SHORTCUT_PASTE);
         painted(output, &shortcut)
     }
 

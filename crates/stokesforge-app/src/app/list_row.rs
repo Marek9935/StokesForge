@@ -197,7 +197,7 @@ pub(super) enum NavKey {
 /// Ctrl+↓ (move a series) do not match: the Ctrl modifier, for its part,
 /// must be exact.
 pub(super) fn read_navigation(input: &mut egui::InputState) -> Option<NavKey> {
-    use super::shortcuts::{
+    use crate::keys::{
         KEY_ALT_ARROW_DOWN, KEY_ARROW_DOWN, KEY_ARROW_UP, KEY_ENTER, KEY_SHIFT_ARROW_DOWN,
         KEY_SHIFT_ARROW_UP,
     };
@@ -441,7 +441,7 @@ pub(super) enum TreeKey {
 /// would otherwise take for plain ↑ and ↓. ← and → are consumed: a workbook's
 /// grid, painted after the panel, reads them without consuming.
 pub(super) fn read_tree_navigation(input: &mut egui::InputState) -> Option<TreeKey> {
-    use super::shortcuts::{
+    use crate::keys::{
         KEY_ALT_ARROW_DOWN, KEY_ARROW_DOWN, KEY_ARROW_LEFT, KEY_ARROW_RIGHT, KEY_ARROW_UP,
         KEY_ENTER, KEY_SHIFT_ARROW_DOWN, KEY_SHIFT_ARROW_UP,
     };
