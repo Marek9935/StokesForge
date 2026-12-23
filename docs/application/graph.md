@@ -186,7 +186,7 @@ Wayland the source window keeps the pointer while the button is held, the
 graph of the other window sees neither hover nor release, and a real
 `wl_data_device` drag and drop would cost several days. Decision: no
 cross-window drag, replaced by **"Send to <graph>"**
-(`app/graph_targets.rs`), the same `Action::AddSeriesToGraph` as the drop, to
+(`grid/send_to_graph.rs`, fed by `app/graph_targets.rs`), the same `Action::AddSeriesToGraph` as the drop, to
 **every open graph**, attached or detached. It sits next to "Plot",
 in the right-click of the column letters, in that of any cell of a
 selection of **whole columns or rows** (cell, row number,

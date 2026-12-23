@@ -518,7 +518,7 @@ History: #224.
   on the bar keeps the edit (caret and draft stay, nothing applied), through
   `keeps_edit_on_scroll_bar_press`; Esc abandons, a click elsewhere applies.
   Formula field (S-T6): the "?" icon alone. The `F(x)=` cell of
-  the grid has no empty-field text: its "?" (`app/column_formula_help.rs`,
+  the grid has no empty-field text: its "?" (`grid/column_formula_help.rs`,
   shown only while the cell is edited, own preference "Show F(x)= help", #404)
   lists the callable functions by family; it is painted on the neighbouring
   cell, just after its left edge (#410), so the field keeps the whole cell width;

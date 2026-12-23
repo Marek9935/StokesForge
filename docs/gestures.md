@@ -30,7 +30,7 @@ gesture does nothing on this surface.
 
 ## The pick mode (#630)
 
-Source: `app/pick_mode.rs`, `app/grid.rs` (`grid_overlay`). Started by **Pick in Workbook** in the analysis window, which hides while it lasts. A violet frame surrounds every window (the grid itself has no violet); a refused action makes it flash.
+Source: `app/pick_mode.rs`, `grid/pick_overlay.rs`. Started by **Pick in Workbook** in the analysis window, which hides while it lasts. A violet frame surrounds every window (the grid itself has no violet); a refused action makes it flash.
 
 | Gesture | On | Effect |
 |---|---|---|
@@ -141,7 +141,7 @@ no longer a Zoom tool or a reframe button.
 
 ## The grid (workbook)
 
-Source: `app/grid.rs`. The wheel scrolls the sheet (egui bars);
+Source: `grid/grid.rs`. The wheel scrolls the sheet (egui bars);
 Ctrl + wheel is not taken.
 
 | Gesture | On | Effect |
@@ -287,12 +287,12 @@ Two guards of `crates/stokesforge-app/tests/guards.rs` hold this page.
 Surfaces read (paths relative to `src/`; `render-egui/` for
 `stokesforge-render-egui`, `app-state/` for `stokesforge-app-state`, `widgets/` for
 `stokesforge-widgets`, `shared-pieces/` for `stokesforge-shared-pieces`, `analysis-forms/` for
-`stokesforge-analysis-forms`, `import-wizard/` for `stokesforge-import-wizard`):
+`stokesforge-analysis-forms`, `import-wizard/` for `stokesforge-import-wizard`, `grid/` for `stokesforge-grid`):
 
 - `render-egui/lib.rs`, `render-egui/shape_tools.rs`: the graph;
 - `analysis-forms/analysis_preview.rs`, `app/analysis_handles.rs`: the analysis preview;
 - `shared-pieces/result_table.rs`: the values of the analysis window and of the Results pane;
-- `app/grid.rs`: the grid;
+- `grid/grid.rs`, `grid/pick_overlay.rs`: the grid;
 - `app/object_manager_ui.rs`, `app/project_manager.rs`: the trees;
 - `widgets/tab_strip.rs`: the tabs;
 - `app/window_chrome.rs`: the windows;

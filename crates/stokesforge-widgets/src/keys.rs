@@ -12,6 +12,8 @@
 //! (the shell): a new shortcut is added there, otherwise it stays invisible to
 //! the user.
 
+use stokesforge_app_state::tr;
+
 /// Escape — cancels the current input, closes the list or the dialog.
 pub const KEY_ESCAPE: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::Escape);
@@ -198,3 +200,54 @@ pub const SHORTCUT_PASTE_TRANSPOSED: egui::KeyboardShortcut = egui::KeyboardShor
     egui::Modifiers::COMMAND.plus(egui::Modifiers::ALT),
     egui::Key::V,
 );
+
+/// Shortcut reminder for Backspace, spelled out in full rather than through
+/// `Context::format_shortcut`.
+///
+/// egui names its keys in English ("Backspace", "Delete"): passing them
+/// through `format_shortcut` would put two English words in the middle of a
+/// fully French menu. Shortcuts with a modifier, on the other hand, render
+/// identically in all languages ("Ctrl+C") and are better off going through
+/// `format_shortcut`, which knows how to adapt them to macOS.
+pub fn shortcut_text_backspace() -> String {
+    tr!("shortcut-backspace")
+}
+
+/// Counterpart of [`shortcut_text_backspace`] for Delete.
+pub fn shortcut_text_delete() -> String {
+    tr!("shortcut-delete")
+}
+
+/// Shift and Alt held for a paste of this pass: held now **or** at the end of
+/// the previous pass of this viewport (#495). `Event::Paste` carries no
+/// modifiers, and `egui-winit` reads the clipboard while handling the V key: a
+/// slow clipboard owner (LibreOffice) blocks it long enough for the key
+/// releases to land in the same pass, so the end-of-pass modifiers alone would
+/// turn Ctrl+Alt+V into a plain paste. The value is remembered once per pass,
+/// so a second grid painted in the same pass reads the same answer.
+pub fn held_paste_modifiers(ctx: &egui::Context) -> egui::Modifiers {
+    #[derive(Clone, Copy, Default)]
+    struct Held {
+        pass: u64,
+        now: egui::Modifiers,
+        before: egui::Modifiers,
+    }
+    let id = egui::Id::new(("grid_paste_modifiers", ctx.viewport_id()));
+    let (pass, now) = (ctx.cumulative_pass_nr(), ctx.input(|i| i.modifiers));
+    let stored: Held = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
+    // Only the pass just before counts: a value read many passes ago (the grid
+    // was not focused meanwhile) says nothing about the keys held now.
+    let before = if stored.pass == pass {
+        stored.before
+    } else if stored.pass + 1 == pass {
+        stored.now
+    } else {
+        egui::Modifiers::NONE
+    };
+    ctx.data_mut(|d| d.insert_temp(id, Held { pass, now, before }));
+    egui::Modifiers {
+        shift: now.shift || before.shift,
+        alt: now.alt || before.alt,
+        ..now
+    }
+}

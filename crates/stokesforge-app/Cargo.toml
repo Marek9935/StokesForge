@@ -24,6 +24,8 @@ stokesforge-graph-properties = { path = "../stokesforge-graph-properties" }
 stokesforge-analysis-forms = { path = "../stokesforge-analysis-forms" }
 # The body of the Import window and of the Origin chooser (#671).
 stokesforge-import-wizard = { path = "../stokesforge-import-wizard" }
+# The worksheet grid (#700).
+stokesforge-grid = { path = "../stokesforge-grid" }
 stokesforge-analysis = { path = "../stokesforge-analysis" }
 stokesforge-core = { path = "../stokesforge-core" }
 stokesforge-commands = { path = "../stokesforge-commands" }

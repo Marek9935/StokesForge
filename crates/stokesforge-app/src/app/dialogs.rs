@@ -63,11 +63,11 @@ use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_app_state::tr;
 use stokesforge_widgets::theme;
 
-use super::grid::keyboard_focus_outside_grid;
 use super::window_chrome::{
     floating_resize_handles, show_window_contents_bounded, show_window_in_layer, window_header,
     HeaderPlacement, WindowHeaderActions, MIN_CONTENT_WINDOW_SIZE,
 };
+use stokesforge_grid::grid::keyboard_focus_outside_grid;
 
 /// Outcome of one frame of [`modal_dialog`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

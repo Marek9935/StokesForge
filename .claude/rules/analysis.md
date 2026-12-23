@@ -8,6 +8,7 @@ paths:
   - "crates/stokesforge-app/src/app/analysis_*.rs"
   - "crates/stokesforge-analysis-forms/**"
   - "crates/stokesforge-shared-pieces/src/result_table.rs"
+  - "crates/stokesforge-shared-pieces/src/analysis_menu.rs"
   - "crates/stokesforge-persistence/**"
 ---
 

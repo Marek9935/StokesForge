@@ -5108,6 +5108,7 @@ dependencies = [
  "stokesforge-core",
  "stokesforge-extensions",
  "stokesforge-graph-properties",
+ "stokesforge-grid",
  "stokesforge-import",
  "stokesforge-import-wizard",
  "stokesforge-persistence",
@@ -5255,6 +5256,25 @@ dependencies = [
  "stokesforge-shared-pieces",
  "stokesforge-ui-testkit",
  "stokesforge-widgets",
+]
+
+[[package]]
+name = "stokesforge-grid"
+version = "1.2.0"
+dependencies = [
+ "egui",
+ "egui_extras",
+ "i18n-embed-fl",
+ "stokesforge-app-state",
+ "stokesforge-arch-guard",
+ "stokesforge-core",
+ "stokesforge-plot",
+ "stokesforge-render-egui",
+ "stokesforge-session",
+ "stokesforge-shared-pieces",
+ "stokesforge-ui-testkit",
+ "stokesforge-widgets",
+ "tempfile",
 ]
 
 [[package]]
@@ -5469,6 +5489,7 @@ version = "1.2.0"
 dependencies = [
  "egui",
  "i18n-embed-fl",
+ "stokesforge-analysis",
  "stokesforge-app-state",
  "stokesforge-arch-guard",
  "stokesforge-core",

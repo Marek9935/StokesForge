@@ -479,6 +479,10 @@ fn real_reading_sees_the_src_subdirectories() {
         "import-wizard/import_body.rs",
         "import-wizard/import_body/grid.rs",
         "import-wizard/origin_body.rs",
+        // The worksheet grid (#700): production code, prefix `grid/`.
+        "grid/grid.rs",
+        "grid/send_to_graph.rs",
+        "grid/pick_overlay.rs",
     ] {
         let file = sources
             .iter()
@@ -2989,7 +2993,12 @@ fn the_panel_guard_sees_every_name_of_the_queue() {
 /// on the shell. `app/plot_settings.rs`, `app/analysis_dialog.rs`,
 /// `app/import_wizard.rs` and `app/origin_import.rs` stay: they are the windows
 /// around the panels (`app/import_wizard/` holds their template windows).
-const PANEL_FILES: [&str; 5] = [
+/// `stokesforge-grid` (#700: the worksheet grid, its pick layer and its "Send to
+/// Graph" entries left this list) is covered by Cargo too. Its only caller
+/// `app/workbook.rs` is listed: it fills the grid's inputs record and names no
+/// central struct.
+const PANEL_FILES: [&str; 6] = [
+    "app/workbook.rs",
     "app/plot_settings.rs",
     "app/import_wizard.rs",
     "app/origin_import.rs",
@@ -3087,7 +3096,7 @@ fn the_central_app_guard_sees_a_panel_naming_it() {
         assert!(offenders[0].starts_with(&format!("src/{path}:1")));
     }
     for (path, code) in [
-        ("app/grid.rs", "fn f(a: &mut StokesForgeApp) {}"),
+        ("app/menus.rs", "fn f(a: &mut StokesForgeApp) {}"),
         (
             "toolbar.rs",
             "#[cfg(test)] mod tests { use super::StokesForgeApp; }",
@@ -3344,16 +3353,17 @@ fn the_text_size_guard_sees_a_field_without_its_effective_size() {
 
 /// The maximum number of `pub` items of each UI crate, by source prefix: the
 /// shell (no prefix), the widget kit, the shared pieces, the Graph Properties
-/// panel, the Analysis body panel, the Import wizard panel and the test helpers. An exact number, so a
+/// panel, the Analysis body panel, the Import wizard panel, the worksheet grid and the test helpers. An exact number, so a
 /// crate that grows **or shrinks** changes it, visibly in review: going over
 /// means a new door into the crate. A later UI crate adds its line here.
-const PUB_CAPS: [(&str, usize); 7] = [
+const PUB_CAPS: [(&str, usize); 8] = [
     ("", 136),
-    ("widgets/", 296),
-    ("shared-pieces/", 36),
+    ("widgets/", 299),
+    ("shared-pieces/", 43),
     ("graph-properties/", 16),
     ("analysis-forms/", 11),
     ("import-wizard/", 9),
+    ("grid/", 25),
     ("ui-testkit/", 18),
 ];
 
@@ -3428,56 +3438,63 @@ fn the_pub_cap_counts_pub_items_only() {
     };
     assert_eq!(
         counts(&[file("app/a.rs", "pub fn f() {}")]),
-        [1, 0, 0, 0, 0, 0, 0]
+        [1, 0, 0, 0, 0, 0, 0, 0]
     );
     assert_eq!(
         counts(&[file(
             "app/a.rs",
             "pub(crate) fn f() {}\npub(super) fn g() {}\npub(in crate::app) struct S;\n// pub fn h()\nconst T: &str = \"pub fn\";"
         )]),
-        [0, 0, 0, 0, 0, 0, 0]
+        [0, 0, 0, 0, 0, 0, 0, 0]
     );
     assert_eq!(
         counts(&[file(
             "widgets/a.rs",
             "#[cfg(test)]\nmod tests { pub fn f() {} }\npub struct S { pub x: u8, y: u8 }"
         )]),
-        [0, 2, 0, 0, 0, 0, 0]
+        [0, 2, 0, 0, 0, 0, 0, 0]
     );
     assert_eq!(
         counts(&[file(
             "shared-pieces/a.rs",
             "pub struct S { pub x: u8 }\npub(super) fn f() {}"
         )]),
-        [0, 0, 2, 0, 0, 0, 0]
+        [0, 0, 2, 0, 0, 0, 0, 0]
     );
     assert_eq!(
         counts(&[file(
             "graph-properties/a.rs",
             "pub fn f() {}\nfn g() {}\npub(super) fn h() {}"
         )]),
-        [0, 0, 0, 1, 0, 0, 0]
+        [0, 0, 0, 1, 0, 0, 0, 0]
     );
     assert_eq!(
         counts(&[file(
             "analysis-forms/a.rs",
             "pub fn f() {}\npub(crate) struct S { pub(crate) x: u8 }\nfn g() {}"
         )]),
-        [0, 0, 0, 0, 1, 0, 0]
+        [0, 0, 0, 0, 1, 0, 0, 0]
     );
     assert_eq!(
         counts(&[file(
             "import-wizard/a.rs",
             "pub fn f() {}\npub(crate) struct S { pub(crate) x: u8 }\nfn g() {}"
         )]),
-        [0, 0, 0, 0, 0, 1, 0]
+        [0, 0, 0, 0, 0, 1, 0, 0]
+    );
+    assert_eq!(
+        counts(&[file(
+            "grid/a.rs",
+            "pub struct S { pub x: u8 }\npub(super) fn f() {}\nfn g() {}"
+        )]),
+        [0, 0, 0, 0, 0, 0, 2, 0]
     );
     assert_eq!(
         counts(&[
             file("ui-testkit/lib.rs", "pub fn context() {}"),
             file("app-state/state.rs", "pub fn not_a_ui_crate() {}"),
         ]),
-        [0, 0, 0, 0, 0, 0, 1]
+        [0, 0, 0, 0, 0, 0, 0, 1]
     );
 }
 
@@ -3488,14 +3505,20 @@ fn the_pub_cap_counts_pub_items_only() {
 
 /// The source prefixes of the panel crates (as in [`PUB_CAPS`]): their code
 /// exchanges nothing with the rest of the application through egui memory.
-const PANEL_PREFIXES: [&str; 3] = ["graph-properties/", "analysis-forms/", "import-wizard/"];
+const PANEL_PREFIXES: [&str; 4] = [
+    "graph-properties/",
+    "analysis-forms/",
+    "import-wizard/",
+    "grid/",
+];
 
 /// The panel crates, by package name. A new panel crate is added here (and its
 /// prefix to [`PANEL_PREFIXES`] and [`PUB_CAPS`]).
-const PANEL_CRATES: [&str; 3] = [
+const PANEL_CRATES: [&str; 4] = [
     "stokesforge-graph-properties",
     "stokesforge-analysis-forms",
     "stokesforge-import-wizard",
+    "stokesforge-grid",
 ];
 
 /// The crates below the panels that never name one: the widget kit and the

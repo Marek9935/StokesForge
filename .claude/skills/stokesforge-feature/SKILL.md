@@ -33,7 +33,7 @@ A work note (`docs/*-work-package.md`, `docs/work-packages/`) proves nothing: th
 | The feature… | Lives in | Trap |
 |---|---|---|
 | changes the model | a `Command` (`stokesforge-command`) | never a `core` primitive directly (invariant 1) |
-| is a per-document view setting | egui memory under the node id; default for new documents in preferences (`grid::header_rows`) | never a global flag; nothing in the `.stf` |
+| is a per-document view setting | egui memory under the node id; default for new documents in preferences (`header_rows` of the grid crate) | never a global flag; nothing in the `.stf` |
 | is a per-node view setting that survives the file (#325) | a `NodeId -> value` table beside `window_geometries` (`ViewTables`, `geometry_revision`) | no command; never purged on mutation (invariant 7); pushed at gesture end; reset = remove the key |
 | analyses a row (#253) | a linked transposed sheet (`Command::TransposeRows`), then the existing tool | never a "by rows" tool; `MacroKind::AnalyzeRows` |
 | reorders columns (#319) | `stokesforge-app-state::column_move` + `Action::MoveColumns` | `Move` index counted after removal; one macro |

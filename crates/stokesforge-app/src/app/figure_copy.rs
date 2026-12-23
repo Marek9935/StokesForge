@@ -40,10 +40,11 @@ use stokesforge_render_svg::ExportFormat;
 use stokesforge_app_state::state::Action;
 use stokesforge_app_state::tr;
 
-use super::grid::{held_paste_modifiers, keyboard_focus_outside_grid};
 use super::object_manager_ui::selected_manager_target;
 use super::tab::Tab;
 use super::StokesForgeApp;
+use stokesforge_grid::grid::keyboard_focus_outside_grid;
+use stokesforge_widgets::keys::held_paste_modifiers;
 
 /// What the Copy Graph with Data entry does here: a picture that carries its
 /// data, or on Windows (#579) an object Word and PowerPoint reopen.

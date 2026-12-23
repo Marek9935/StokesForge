@@ -1040,8 +1040,10 @@ mod tests {
             assert_eq!(centers.len(), 3, "three column letters: {centers:?}");
             centers[1] - centers[0]
         };
-        let expected = super::super::grid::DEFAULT_COLUMN_WIDTH
-            + context.global_style().spacing.item_spacing.x;
+        // The default width of a column (54 points, `DEFAULT_COLUMN_WIDTH` of the grid
+        // crate) plus the item spacing: the floating window keeps it after its
+        // measuring pass (#337), and so do maximizing and restoring.
+        let expected = 54.0 + context.global_style().spacing.item_spacing.x;
         let floating = step(&mut app);
         app.maximized_tab = Some(tab);
         let maximized = step(&mut app);
