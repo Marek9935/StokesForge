@@ -578,6 +578,7 @@ pub(super) fn preview(
     form: &mut AnalysisForm,
     tree: &Arc<Tree>,
     revision: u64,
+    margins: stokesforge_render::AutoMargins,
 ) -> PreviewOutcome {
     form.clamp_current();
     let jobs_id = id.with("jobs");
@@ -693,7 +694,6 @@ pub(super) fn preview(
                 }
             }
             // The user's margins (#529), as the graph draws them.
-            let margins = super::graph_window::published_auto_margins(ui.ctx());
             match axes {
                 Some((x, y)) => (
                     axis_frame(&xs, x, AxisRole::Horizontal, margins),
@@ -1431,7 +1431,7 @@ mod zone_tests {
             vec![],
         ] {
             image(&context, events, |ui| {
-                preview(ui, id, &mut form, &tree, 0);
+                preview(ui, id, &mut form, &tree, 0, Default::default());
             });
         }
         form
@@ -1470,17 +1470,14 @@ mod zone_tests {
             }];
             let mut form = AnalysisForm::new(&Preset::BaselineConstant, series);
             let context = context();
-            super::super::graph_window::publish_auto_margins(
-                &context,
-                stokesforge_render::AutoMargins {
-                    left,
-                    ..Default::default()
-                },
-            );
+            let margins = stokesforge_render::AutoMargins {
+                left,
+                ..Default::default()
+            };
             let id = egui::Id::new("margins");
             for _ in 0..3 {
                 image(&context, vec![], |ui| {
-                    preview(ui, id, &mut form, &tree, 0);
+                    preview(ui, id, &mut form, &tree, 0, margins);
                 });
             }
             context
@@ -1541,7 +1538,7 @@ mod zone_tests {
         ];
         for (rank, events) in steps.into_iter().enumerate() {
             image(&context, events, |ui| {
-                preview(ui, id, &mut form, &tree, 0);
+                preview(ui, id, &mut form, &tree, 0, Default::default());
             });
             if rank == 4 {
                 after_left = form.setup.baseline.constant_point;
@@ -1655,7 +1652,7 @@ mod zone_tests {
             all.append(&mut events);
             let (id, form, tree) = (self.id, &mut self.form, &self.tree);
             image(&self.context, all, |ui| {
-                preview(ui, id, form, tree, 0);
+                preview(ui, id, form, tree, 0, Default::default());
             })
         }
 

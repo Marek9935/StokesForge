@@ -138,6 +138,7 @@
 //! script would appear only at the next mouse movement.
 
 mod about_window;
+mod analysis_body;
 mod analysis_dialog;
 mod analysis_forms;
 mod analysis_handles;

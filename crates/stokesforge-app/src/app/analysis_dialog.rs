@@ -1,43 +1,30 @@
 //! The analysis window (#181, mockups M3 to M5) and the confirmation to
 //! delete a calculation (M8).
 //!
-//! A **modal** window (`modal_dialog_with`) with two columns: the settings on
-//! the left (`analysis_forms.rs`), the clickable preview on the right
-//! (`analysis_preview.rs`), its tools and the computed values. The form lives
+//! A **modal** window (`modal_dialog_with`) whose body (`analysis_body.rs`) has
+//! two columns: the settings on the left (`analysis_forms.rs`), the clickable
+//! preview on the right (`analysis_preview.rs`), its tools and the computed
+//! values. The window reads the published margins and hands them in; the body
+//! hands back whether the preview failed and the pick request. The form lives
 //! in `AppState` (`analysis_form_mut`); the window pushes only two actions,
 //! `ApplyAnalysis` and `CloseAnalysis`. "Create" (or "Update" when editing)
 //! is grayed out while a setting is missing or the preview computation
 //! fails; the reason is written in the preview.
 
 use eframe::egui;
-use stokesforge_analysis::ops::Warning;
 use stokesforge_core::number_format::format_with_uncertainty;
 
-use super::analysis_forms::form_body;
-use super::analysis_preview::{preview, PreviewOutcome, Slot};
+use super::analysis_body::{analysis_contents, BodyInputs};
 use super::dialogs::{
     modal_confirm, modal_dialog_with, ConfirmOutcome, DialogFooter, DialogNature, DialogOutcome,
     InteractiveSize, PlainSize,
 };
-use super::result_table::{result_table, table_title_row};
-use stokesforge_app_state::analysis::{
-    issue_message, kind_title, reference_names, AnalysisForm, Category, PreviewTool,
-};
-use stokesforge_app_state::result_table::{input_lines, shows_values, values_table, SeriesValues};
+use super::graph_window::published_auto_margins;
+use stokesforge_app_state::analysis::{issue_message, kind_title, Category};
 use stokesforge_app_state::state::{Action, AppState, CalculationDelete};
 use stokesforge_app_state::tr;
-use stokesforge_widgets::form::{toggle_texts, ChoiceOption};
 use stokesforge_widgets::theme;
 
-/// Width of the settings column. It holds the widest form (Peak
-/// Decomposition: the labels column, then "Range" with its two fields, #384);
-/// a form that still exceeds it widens its column, and the preview takes only
-/// what remains (see `analysis_window`).
-const FORM_WIDTH: f32 = 400.0;
-/// Test seam of #384: the content rect of the window and the rect given to the
-/// preview, in ctx data under `id.with(LAYOUT_PROBE)`.
-#[cfg(test)]
-const LAYOUT_PROBE: &str = "layout-probe";
 /// Height reserved for the computed values below the preview.
 const VALUES_HEIGHT: f32 = 170.0;
 
@@ -64,101 +51,6 @@ fn values_height() -> f32 {
 /// `12.346 ± 0.052`.
 pub(super) fn format_value(value: f64, error: Option<f64>) -> String {
     format_with_uncertainty(value, error)
-}
-
-/// The sentence of a calculation warning.
-pub(super) fn warning_text(warning: &Warning) -> String {
-    match warning {
-        Warning::SignalStepNotUniform => tr!("analysis-warning-step-not-uniform"),
-        Warning::IrfStepMismatch => tr!("analysis-warning-irf-step"),
-        Warning::NegativeClipped(count) => tr!(
-            "analysis-warning-negative-clipped",
-            count = i64::try_from(*count).unwrap_or(i64::MAX)
-        ),
-        Warning::NotConverged => tr!("analysis-warning-not-converged"),
-        Warning::Undetermined(count) => tr!(
-            "analysis-warning-undetermined",
-            count = i64::try_from(*count).unwrap_or(i64::MAX)
-        ),
-        Warning::IrfTruncated => tr!("analysis-warning-irf-truncated"),
-        Warning::BridgedReferenceGap(count) => tr!(
-            "analysis-warning-bridged-reference-gap",
-            count = i64::try_from(*count).unwrap_or(i64::MAX)
-        ),
-        Warning::DivisionByZero(count) => tr!(
-            "analysis-warning-division-by-zero",
-            count = i64::try_from(*count).unwrap_or(i64::MAX)
-        ),
-        Warning::ShiftedX => tr!("analysis-warning-shifted-x"),
-        Warning::SignalRescaled => tr!("analysis-warning-signal-rescaled"),
-        Warning::ReducedChi2TooLarge => tr!("analysis-warning-reduced-chi2-too-large"),
-        Warning::NoPointBeforeRise => tr!("analysis-warning-no-point-before-rise"),
-        Warning::NoResponsePointBeforeRise => tr!("analysis-warning-no-response-point-before-rise"),
-    }
-}
-
-/// The live results zone, below the preview (#564): the warnings, then, for a
-/// family that produces values, one line per value (name, value, ± in its own
-/// column) for every series, and the inputs used as copyable text lines. A
-/// correction, a baseline or a smoothing shows no zone, only its warnings.
-fn values_panel(
-    ui: &mut egui::Ui,
-    id: egui::Id,
-    form: &AnalysisForm,
-    outcome: &PreviewOutcome,
-    tree: &stokesforge_core::Tree,
-    actions: &mut Vec<Action>,
-) {
-    // RAW-SCROLL(#347): results zone of fixed height (VALUES_HEIGHT); both ways,
-    // a long reference label would push the ± column out of the pane (#644)
-    egui::ScrollArea::both()
-        .id_salt("stokesforge_analysis_values")
-        .max_height(values_height())
-        .auto_shrink([false, true])
-        .show(ui, |ui| {
-            for warning in &outcome.warnings {
-                ui.label(
-                    egui::RichText::new(warning_text(warning))
-                        .color(theme::preview_result_color(ui.visuals().dark_mode)),
-                );
-            }
-            if outcome.skipped > 0 && !outcome.pending {
-                ui.label(theme::secondary_text(tr!(
-                    "analysis-skipped-rows",
-                    count = i64::try_from(outcome.skipped).unwrap_or(i64::MAX)
-                )));
-            }
-            if !shows_values(form.kind) || outcome.issue.is_some() {
-                return;
-            }
-            let values: Vec<SeriesValues<'_>> = outcome
-                .series
-                .iter()
-                .map(|slot| match slot {
-                    Slot::Ready(result) => SeriesValues::Ready(result),
-                    Slot::Calculating => SeriesValues::Calculating,
-                    Slot::Failed => SeriesValues::Failed,
-                })
-                .collect();
-            if values.is_empty() {
-                ui.label(theme::dimmed_text(tr!("analysis-calculating")));
-                return;
-            }
-            let table = values_table(tree, &form.series, &values)
-                .naming_references(&reference_names(tree, &form.reference_refs(), &form.series));
-            table_title_row(
-                ui,
-                id.with("zone"),
-                Some(theme::bold(tr!("analysis-results-zone"))),
-                &table,
-                actions,
-            );
-            result_table(ui, id.with("zone"), &table);
-            ui.add_space(theme::SPACE_ITEM);
-            for line in input_lines(form, tree) {
-                ui.label(line);
-            }
-        });
 }
 
 /// The analysis window, while the form is open.
@@ -214,6 +106,7 @@ pub(super) fn analysis_window(
         None => tr!("disabled-analysis-issues"),
     };
 
+    let mut pick = None;
     let outcome = modal_dialog_with(
         ctx,
         id,
@@ -228,105 +121,24 @@ pub(super) fn analysis_window(
         ),
         |_| {},
         |ui| {
-            let full = ui.available_size();
-            let content_rect = ui.max_rect();
-            let line_stroke = ui.visuals().widgets.noninteractive.bg_stroke;
-            ui.horizontal_top(|ui| {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(FORM_WIDTH, full.y),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        theme::page_scroll_area()
-                            .id_salt("stokesforge_analysis_form")
-                            .auto_shrink([false, false])
-                            .show(ui, |ui| form_body(ui, id, form, &tree, &graphs));
-                    },
-                );
-                // The vertical line runs the whole height of the body, from the
-                // top of the window content down to the footer line it meets,
-                // and sits in the middle of the gap between the two columns.
-                // (The layout already puts one item spacing on each side.)
-                let (gap_rect, _) =
-                    ui.allocate_exact_size(egui::vec2(0.0, full.y), egui::Sense::hover());
-                ui.painter()
-                    .vline(gap_rect.center().x, content_rect.y_range(), line_stroke);
-                // The width that really remains after the form, which can be
-                // wider than `FORM_WIDTH` (#384): not a width computed as if it
-                // had exactly that size, which pushed the preview out of the
-                // window.
-                let preview_width = ui.available_width().max(200.0);
-                let _preview = ui.allocate_ui_with_layout(
-                    egui::vec2(preview_width, full.y),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        // The preview gestures: the analysis decides its own; only
-                        // peak detection offers two, as a toggle (#270, #299).
-                        stokesforge_widgets::form::form(ui, id.with("tools"), |rows| {
-                            if form.tool_choices().len() > 1 {
-                                rows.field(|ui| {
-                                    // TOOL-IN-WINDOW(#299): exception to D1/D2 for the analysis
-                                    // tools; peaks need a click (position) and a drag
-                                    // (range), specific to the preview, outside the Tools bar.
-                                    toggle_texts(
-                                        ui,
-                                        id.with("tool"),
-                                        &mut form.tool,
-                                        &[
-                                            ChoiceOption::new(
-                                                PreviewTool::Points,
-                                                tr!("analysis-tool-points"),
-                                            )
-                                            .hint(tr!("analysis-tool-points", "hint")),
-                                            ChoiceOption::new(
-                                                PreviewTool::Zone,
-                                                tr!("analysis-tool-zone"),
-                                            )
-                                            .hint(tr!("analysis-tool-zone", "hint")),
-                                        ],
-                                    );
-                                });
-                            }
-                            // The analysis gesture, then the navigation, in plain words (S-M1).
-                            rows.note(match form.tool {
-                                PreviewTool::Points => tr!("analysis-tool-points", "hint"),
-                                PreviewTool::Zone => tr!("analysis-tool-zone", "hint"),
-                            });
-                            rows.note(tr!("analysis-preview-navigation"));
-                        });
-                        let plot_height =
-                            (ui.available_height() - values_height() - 8.0).max(160.0);
-                        let result = ui
-                            .allocate_ui_with_layout(
-                                egui::vec2(ui.available_width(), plot_height),
-                                egui::Layout::top_down(egui::Align::Min),
-                                |ui| preview(ui, id, form, &tree, revision),
-                            )
-                            .inner;
-                        ui.data_mut(|data| data.insert_temp(failed_id, result.issue.is_some()));
-                        // A line between the preview and the results (trial 564-4),
-                        // from the vertical line to the right edge of the window
-                        // content, like the footer line.
-                        let line_y = ui.cursor().top() + ui.spacing().item_spacing.y;
-                        ui.painter().hline(
-                            (gap_rect.center().x)..=content_rect.right(),
-                            line_y,
-                            line_stroke,
-                        );
-                        ui.add_space(ui.spacing().item_spacing.y * 2.0);
-                        values_panel(ui, id, form, &result, &tree, actions);
-                    },
-                );
-                #[cfg(test)]
-                ui.ctx().data_mut(|data| {
-                    data.insert_temp(
-                        id.with(LAYOUT_PROBE),
-                        (content_rect, _preview.response.rect),
-                    );
-                });
-            });
+            let body = analysis_contents(
+                ui,
+                id,
+                form,
+                &BodyInputs {
+                    tree: &tree,
+                    revision,
+                    graphs: &graphs,
+                    margins: published_auto_margins(ui.ctx()),
+                    values_height: values_height(),
+                },
+                actions,
+            );
+            ui.data_mut(|data| data.insert_temp(failed_id, body.failed));
+            pick = body.pick;
         },
     );
-    if let Some(start) = super::analysis_forms::take_pick_request(ctx) {
+    if let Some(start) = pick {
         actions.push(start);
         return;
     }
@@ -428,8 +240,12 @@ pub(super) fn analysis_replace_window(
 
 #[cfg(test)]
 mod tests {
+    use super::super::analysis_body::{values_panel, warning_text, LAYOUT_PROBE};
+    use super::super::analysis_preview::{PreviewOutcome, Slot};
     use super::*;
     use stokesforge_analysis::model::Model;
+    use stokesforge_analysis::ops::Warning;
+    use stokesforge_app_state::analysis::AnalysisForm;
     use stokesforge_app_state::analysis::Preset;
     use stokesforge_core::{Column, ColumnMeta, ColumnRole, NodeId, Project};
     use stokesforge_session::Session;
@@ -576,6 +392,7 @@ mod tests {
                 form,
                 outcome,
                 &tree,
+                values_height(),
                 &mut actions,
             );
         });
@@ -736,6 +553,7 @@ mod tests {
                     &fit,
                     &result,
                     &tree,
+                    values_height(),
                     &mut Vec::new(),
                 );
             });
@@ -752,6 +570,7 @@ mod tests {
                 &fit,
                 &result,
                 &tree,
+                values_height(),
                 &mut actions,
             );
         });
