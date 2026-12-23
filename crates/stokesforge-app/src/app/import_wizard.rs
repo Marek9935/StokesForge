@@ -5,7 +5,9 @@
 //! of it; every decision (what is a doubt, what a role does to the recipe,
 //! which template fits) lives in `stokesforge-app-state`.
 //! A single entry point for `app.rs`: [`import_window`], a `modal_dialog_with`
-//! (never a raw `egui::Window`).
+//! (never a raw `egui::Window`). The body of the window (the screen, the footer
+//! buttons) is in the crate `stokesforge-import-wizard` (#671); this module owns
+//! the frame, the footer and the outcome, and the windows of the templates.
 
 use eframe::egui;
 

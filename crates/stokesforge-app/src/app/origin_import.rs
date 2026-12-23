@@ -1,10 +1,12 @@
 //! The Origin chooser (#490, #537): the window that lists the workbooks, sheets
 //! and columns of one or several Origin projects and creates the ticked ones.
+//! This file is the window (modal frame, footer, outcome); the body (the tree and
+//! its menus) is `origin_body.rs` of `stokesforge-import-wizard`, described below.
 //!
 //! A **modal** `Draft` window (`modal_dialog_with`, Large class): a scrolling
 //! tree, file then workbooks then sheets then columns, a line `[To: …] [Folder: …]`
 //! above it and the footer `[Check All] [Check None] [Cancel] [Import]`. The To:
-//! and Folder: menus are the ones of the Import window (`import_to.rs`, one
+//! and Folder: menus are the ones of the Import window (`import_to.rs` of the crate, one
 //! painter): where the workbooks go (one per Origin workbook, or a new one),
 //! how the Origin sheets share worksheets, and the project folder. A workbook
 //! and a sheet are collapsible rows with a three-state check box (all, none,

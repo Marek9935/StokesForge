@@ -73,8 +73,9 @@
 //!   `graph_window.rs`, `graph_text_edit.rs`, `file_drop.rs`; placement,
 //!   stack, maximization and frame: `window_placement.rs`, `window_stack.rs`,
 //!   `window_chrome.rs`; detaching into OS windows: `window_detach.rs`;
-//! - dialogs: `dialogs.rs` (common building block), `import_wizard.rs`,
-//!   `plot_settings.rs`; declared shortcuts: `keys.rs`, consumed in `shortcuts.rs`.
+//! - dialogs: `dialogs.rs` (common building block), `import_wizard.rs` and
+//!   `origin_import.rs` (the windows; their bodies are in
+//!   `stokesforge-import-wizard`), `plot_settings.rs`; declared shortcuts: `keys.rs`, consumed in `shortcuts.rs`.
 //!
 //! [`StokesForgeApp::open_tab`] (`window_stack.rs`) is the only place that
 //! decides "open" vs "focus" a tab, whatever its kind.

@@ -12,8 +12,8 @@
 //! Select None sit in the footer. Open stays greyed, with its reason, while
 //! nothing is selected. A graph that cannot be read is greyed with its reason
 //! and cannot be selected. The list comes from `AppState::document_graphs`; the
-//! window decides nothing. Reference twin: the tree of `origin_import.rs`
-//! (Check All) and `stale_export.rs` (nature).
+//! window decides nothing. Reference twin: the tree of `origin_body.rs`
+//! of `stokesforge-import-wizard` (Check All) and `stale_export.rs` (nature).
 
 use eframe::egui;
 
