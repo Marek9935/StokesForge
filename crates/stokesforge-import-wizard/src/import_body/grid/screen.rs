@@ -3,7 +3,6 @@
 //! least 380 pt), the grid with its File | Result tabs, the « You get » line,
 //! and the two footer buttons (Destination, Template).
 
-use eframe::egui;
 use egui::{pos2, vec2, Align2, Color32, FontId, Rect, Sense};
 use stokesforge_app_state::errors;
 use stokesforge_app_state::state::{Action, AppState, ImportDestination, ShownFileStatus};
@@ -17,8 +16,8 @@ use super::{
     action_bar, build_bands, build_rows, file_grid, fold_range, import_result_table, load_gs,
     make_geom, metrics, refused_card, store_gs, GridOut, GridUi, Sel, View, LETTER_H, SB,
 };
-use crate::app::import_to::{self, to_menu, LayoutOptions, ToPick, WhereOption};
-use crate::app::import_wizard::ImportRequests;
+use crate::import_body::ImportRequests;
+use crate::import_to::{self, to_menu, LayoutOptions, ToPick, WhereOption};
 use stokesforge_widgets::cursors;
 use stokesforge_widgets::icons::{icon_button, icon_image, Icon, IconRole};
 use stokesforge_widgets::menu_sections::{caret_button, menu_choice, MenuSections};
@@ -379,7 +378,7 @@ fn grid_tab_row(
 
 // -- The screen ----------------------------------------------------------------------------
 
-pub(in crate::app::import_wizard) fn import_screen(
+pub(crate) fn import_screen(
     ui: &mut egui::Ui,
     state: &mut AppState,
     requests: &mut ImportRequests,
@@ -585,7 +584,7 @@ fn import_screen_inner(
 
 /// `To: New Workbook` and `Template: Auto · JASCO V-770`, each with its menu
 /// (S-F6: the secondary buttons of a draft sit on the left of the footer).
-pub(in crate::app::import_wizard) fn footer_buttons(
+pub(crate) fn footer_buttons(
     ui: &mut egui::Ui,
     state: &mut AppState,
     requests: &mut ImportRequests,

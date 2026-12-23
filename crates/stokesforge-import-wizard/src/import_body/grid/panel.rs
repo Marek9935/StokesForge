@@ -7,7 +7,6 @@
 
 use std::sync::Arc;
 
-use eframe::egui;
 use egui::{vec2, Rect, Sense, Stroke};
 use stokesforge_app_state::state::{
     AdvancedChange, AdvancedSetting, AppState, CheckFinding, CheckKind, CheckView, Confidence,
@@ -29,10 +28,10 @@ use stokesforge_widgets::theme::{self, import_color, ImportColor};
 
 /// What the left panel needs to paint one frame.
 pub(super) struct Left<'a> {
-    pub state: &'a mut AppState,
-    pub view: Arc<CheckView>,
-    pub gs: &'a mut GridUi,
-    pub out: &'a mut GridOut,
+    pub(crate) state: &'a mut AppState,
+    pub(crate) view: Arc<CheckView>,
+    pub(crate) gs: &'a mut GridUi,
+    pub(crate) out: &'a mut GridOut,
 }
 
 /// Paints the left panel in `rect`: one scroll area, the format sentence

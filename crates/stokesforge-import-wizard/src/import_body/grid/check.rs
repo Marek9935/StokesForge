@@ -8,7 +8,6 @@
 //! `stokesforge_app_state::state::import_check`; the panel itself is
 //! `panel.rs`.
 
-use eframe::egui;
 use egui::{pos2, vec2, Align2, Color32, FontId, Rect, Sense, Stroke, StrokeKind};
 use stokesforge_app_state::state::{
     fold_range, kv_of, row_of_line, AppState, CheckKind, CheckView, ChipId, Evidence, GridCmd,
@@ -26,15 +25,15 @@ use stokesforge_widgets::theme;
 /// popup item or the review step under the pointer.
 #[derive(Clone, Debug)]
 pub(super) struct Focus {
-    pub ev: Vec<Evidence>,
-    pub color: Color32,
+    pub(crate) ev: Vec<Evidence>,
+    pub(crate) color: Color32,
     /// During the review: spotlight and loupe.
-    pub review: bool,
+    pub(crate) review: bool,
 }
 
 /// A click of the left panel, applied once the frame is painted.
 #[derive(Clone, Debug)]
-pub(in crate::app::import_wizard) enum CheckCmd {
+pub(crate) enum CheckCmd {
     ReviewStart(Option<CheckKind>),
     Answer(usize),
     Skip,
@@ -107,7 +106,7 @@ pub(super) fn review_keys(ctx: &egui::Context, state: &AppState) -> Option<Check
 // -- Applying ------------------------------------------------------------------------
 
 /// Applies a click of the left panel (state released by the painting).
-pub(in crate::app::import_wizard) fn apply(state: &mut AppState, cmd: CheckCmd) {
+pub(crate) fn apply(state: &mut AppState, cmd: CheckCmd) {
     match cmd {
         CheckCmd::ReviewStart(kind) => match kind {
             Some(k) => state.check_review_start_at(k),

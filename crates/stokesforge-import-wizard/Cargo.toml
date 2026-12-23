@@ -1,0 +1,37 @@
+[package]
+name = "stokesforge-import-wizard"
+version = "1.2.0"
+edition.workspace = true
+license.workspace = true
+description = "The body of the Import window and of the Origin chooser (#671): the one-screen import grid, its panels and footer buttons, and the To: / Folder: menus both screens share. Depends on egui, never on eframe or winit, and on no other panel."
+autotests = false
+
+[lints]
+workspace = true
+
+[features]
+default = []
+
+[dependencies]
+stokesforge-app-state = { path = "../stokesforge-app-state" }
+stokesforge-widgets = { path = "../stokesforge-widgets" }
+stokesforge-import = { path = "../stokesforge-import" }
+# Same version as eframe (the shell's), which re-exports egui.
+egui = "0.36.2"
+# `tr!` of `stokesforge-app-state` expands to `i18n_embed_fl::fl!`, which reads
+# the `i18n.toml` of the calling crate (the catalog stays in app-state).
+i18n-embed-fl = "0.10.1"
+
+[dev-dependencies]
+stokesforge-app-state = { path = "../stokesforge-app-state", features = ["test-support"] }
+stokesforge-core = { path = "../stokesforge-core" }
+stokesforge-session = { path = "../stokesforge-session" }
+# Test helpers (#669): takes and returns only egui and core types.
+stokesforge-ui-testkit = { path = "../stokesforge-ui-testkit" }
+stokesforge-arch-guard = { path = "../stokesforge-arch-guard" }
+tempfile = "3"
+
+# One test file, its own binary (#683).
+[[test]]
+name = "dependencies"
+path = "tests/dependencies.rs"

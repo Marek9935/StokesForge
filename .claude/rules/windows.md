@@ -3,6 +3,7 @@ paths:
   - "crates/stokesforge-app/src/**"
   - "crates/stokesforge-graph-properties/src/**"
   - "crates/stokesforge-analysis-forms/src/**"
+  - "crates/stokesforge-import-wizard/src/**"
   - "crates/stokesforge-app-state/src/**"
   - "crates/stokesforge-core/src/compose.rs"
   - "docs/windows.md"

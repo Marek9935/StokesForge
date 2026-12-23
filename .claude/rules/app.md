@@ -5,6 +5,7 @@ paths:
   - "crates/stokesforge-shared-pieces/**"
   - "crates/stokesforge-graph-properties/**"
   - "crates/stokesforge-analysis-forms/**"
+  - "crates/stokesforge-import-wizard/**"
   - "crates/stokesforge-ui-testkit/**"
   - "crates/stokesforge-app-state/**"
   - "vendor/winit/**"

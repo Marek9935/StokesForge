@@ -8,7 +8,6 @@
 //! data and answer with a pick; each window applies the pick to its own state
 //! (the classic window writes its import state, Origin pushes an action).
 
-use eframe::egui;
 use stokesforge_app_state::state::{ImportFolder, ImportFolderChoice};
 use stokesforge_app_state::tr;
 use stokesforge_import::FilesLayout;
@@ -19,23 +18,23 @@ use stokesforge_widgets::theme;
 /// One choice of "Where": a destination of the new workbooks.
 pub(super) struct WhereOption<W> {
     /// What the window stores when it is picked.
-    pub value: W,
+    pub(crate) value: W,
     /// Its text.
-    pub label: String,
+    pub(crate) label: String,
     /// It is the current one.
-    pub selected: bool,
+    pub(crate) selected: bool,
     /// Greyed out, with this reason (the tooltip of a greyed entry).
-    pub unavailable: Option<String>,
+    pub(crate) unavailable: Option<String>,
 }
 
 /// The sheet layouts of a window: a heading and the three classic choices.
 pub(super) struct LayoutOptions {
     /// The heading of the section ("Multiple files", "Origin sheets").
-    pub heading: String,
+    pub(crate) heading: String,
     /// Per file/sheet, side by side, shared X: in this order.
-    pub labels: [String; 3],
+    pub(crate) labels: [String; 3],
     /// The current layout.
-    pub current: FilesLayout,
+    pub(crate) current: FilesLayout,
 }
 
 /// What the "To:" menu answers.

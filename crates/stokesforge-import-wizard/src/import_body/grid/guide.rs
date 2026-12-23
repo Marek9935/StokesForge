@@ -4,7 +4,6 @@
 //! « Don't show again » is ticked; the « Show Guide » button of the grid tabs
 //! brings it back.
 
-use eframe::egui;
 use egui::{pos2, Pos2, Rect};
 use stokesforge_app_state::state::{AppState, KeyEntry};
 use stokesforge_app_state::tr;
@@ -18,10 +17,10 @@ const CARD_W: f32 = 300.0;
 
 /// Where the guide points, in screen coordinates.
 pub(super) struct Targets {
-    pub grid: Rect,
-    pub panel: Rect,
-    pub line_number: Option<Pos2>,
-    pub value: Option<Pos2>,
+    pub(crate) grid: Rect,
+    pub(crate) panel: Rect,
+    pub(crate) line_number: Option<Pos2>,
+    pub(crate) value: Option<Pos2>,
 }
 
 /// « Show Guide »: starts again at the first step, with the box as the
