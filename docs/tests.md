@@ -1037,6 +1037,8 @@ On the development PC, builds and heavy scripts go through AIDevDesk's machine-w
 
 `scripts/wait-for.sh [--pid PID] [--lines N] <log> <regex> [timeout_s]` waits for a log marker without polling (`tail -n +1 -F` piped to `grep -E -m1`, no `pgrep`, no `sleep`): exit 0 match, 1 timeout (default 540 s, clamped to 590 s), 2 usage or bad regex, 3 the `--pid` process ended; it prints the match or the timeout and the last lines of the log. Tested by `bash scripts/wait-for-test.sh` (`fmt` job).
 
+`scripts/hooks/bash-guard.py` (#699) is the PreToolUse hook of the Bash tool, wired in `.claude/settings.json`: it refuses `cargo build|test|nextest|clippy`, `scripts/test-all.sh` and `aidevdesk test` run in the foreground (the build queue holds them and a foreground command is cut at 10 minutes), `pgrep -f` / `pkill -f` and `while`/`until` loops that `sleep`, and regenerating every manual screenshot (`aidevdesk stokesforge screenshots`, `scripts/manual-screenshots.sh` without a name: the merge does it). Only words in command position count (quoted text and heredoc bodies never do); a bad input lets the call go on. Tested by `python3 scripts/hooks/bash-guard-test.py` (`scripts/script-tests.sh`). The same settings deny `git worktree add` and the `EnterWorktree` tool (a worktree comes from `aidevdesk git start`) and ask before an edit under `assets/logo/`.
+
 What it changes for tests and for reading times:
 
 - **Time-sensitive tests** (those that measure a duration, #447, #469) may fail while the PC is busy or the mode is `background`. Read the failure first (its message gives the measure); do not loosen a test up front.

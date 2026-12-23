@@ -544,7 +544,7 @@ themselves never normalise.
 ## What to know before modifying
 
 - Data read by an analysis calculation enters the recalculation fingerprint,
-  as for formulas: see « Recalcul des formules » in `CLAUDE.md`.
+  as for formulas: see `.claude/rules/formulas.md` (invariant 11).
 - Adding a mutating `pub` method to `Project` without a matching command
   in `stokesforge-commands` opens a non-undoable write path
   (invariant 1).

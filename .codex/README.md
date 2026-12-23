@@ -292,4 +292,4 @@ The workflow (items, decision forms, trial entries, merge button, build queue) i
 worktree and its merged local branch, following
 [the cleanup in the verification skill](../.agents/skills/stokesforge-verification/SKILL.md#clean-up-after-a-merge-on-main).
 An item on an integration line (`aidevdesk git start <n> --base <line>`) merges into that line, not `main`;
-its commits say `Refs #<n>` (see `CLAUDE.md`, Conventions).
+its commits say `Refs #<n>` (`docs/v1-criteria.md`).

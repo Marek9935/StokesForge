@@ -9,7 +9,9 @@
       "Bash(git push --force*)",
       "Bash(git push -f *)",
       "Bash(git push * --force*)",
-      "Bash(git push * -f*)"
+      "Bash(git push * -f*)",
+      "Edit(/assets/logo/**)",
+      "Edit(//**/assets/logo/**)"
     ],
     "deny": [
       "Bash(git stash)",
@@ -19,7 +21,10 @@
       "Bash(git add --all)",
       "Bash(git add --all *)",
       "Bash(git add .)",
-      "Bash(git add . *)"
+      "Bash(git add . *)",
+      "Bash(git worktree add)",
+      "Bash(git worktree add *)",
+      "EnterWorktree"
     ]
   },
   "hooks": {
@@ -41,6 +46,18 @@
             "type": "command",
             "command": "\"$HOME/.local/bin/aidevdesk\" hook news || true",
             "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR/scripts/hooks/bash-guard.py\"; [ -f \"$f\" ] && python3 -I \"$f\" || true",
+            "timeout": 10
           }
         ]
       }
