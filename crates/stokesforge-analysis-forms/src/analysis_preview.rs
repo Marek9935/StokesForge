@@ -50,7 +50,6 @@
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use eframe::egui;
 use stokesforge_core::{Computed, Tree};
 use stokesforge_plot::{AxisScale, AxisSpec, AxisTransform};
 use stokesforge_render::scale::{axis_ticks, AxisDirection};
@@ -132,20 +131,20 @@ fn to_data(transform: &PanelTransform, pos: egui::Pos2) -> Option<(f64, f64)> {
 /// What the preview returns to the window: the values of the series shown, or
 /// what prevents computing.
 #[derive(Debug, Clone, Default)]
-pub(super) struct PreviewOutcome {
-    pub warnings: Vec<stokesforge_analysis::ops::Warning>,
-    pub skipped: usize,
-    pub issue: Option<Issue>,
+pub(crate) struct PreviewOutcome {
+    pub(crate) warnings: Vec<stokesforge_analysis::ops::Warning>,
+    pub(crate) skipped: usize,
+    pub(crate) issue: Option<Issue>,
     /// The calculation is in progress: the values shown are those from before.
-    pub pending: bool,
+    pub(crate) pending: bool,
     /// The values of **every** series, computed in the background (#564): a
     /// series that is not ready yet is [`Slot::Calculating`].
-    pub series: Vec<Slot>,
+    pub(crate) series: Vec<Slot>,
 }
 
 /// The values of one series in the results zone of the window.
 #[derive(Debug, Clone, Default)]
-pub(super) enum Slot {
+pub(crate) enum Slot {
     #[default]
     Calculating,
     Ready(stokesforge_core::SeriesResult),
@@ -505,7 +504,7 @@ fn navigate(
 /// The typing pause after which a preview is recomputed (S-T1, #224), in
 /// seconds. Text **and** numbers: each keystroke in a field does not restart
 /// the calculation.
-pub(super) const PREVIEW_PAUSE: f64 = 0.3;
+const PREVIEW_PAUSE: f64 = 0.3;
 
 /// Beyond this time without a painted frame, the window was closed then
 /// reopened: the form is not being typed in.
@@ -572,12 +571,13 @@ fn wheel_notches(ui: &egui::Ui) -> i32 {
 
 // Paints the preview in the remaining space of `ui` and applies its gestures to the
 /// form.
-pub(super) fn preview(
+pub(crate) fn preview(
     ui: &mut egui::Ui,
     id: egui::Id,
     form: &mut AnalysisForm,
     tree: &Arc<Tree>,
     revision: u64,
+    margins: stokesforge_render::AutoMargins,
 ) -> PreviewOutcome {
     form.clamp_current();
     let jobs_id = id.with("jobs");
@@ -693,7 +693,6 @@ pub(super) fn preview(
                 }
             }
             // The user's margins (#529), as the graph draws them.
-            let margins = super::graph_window::published_auto_margins(ui.ctx());
             match axes {
                 Some((x, y)) => (
                     axis_frame(&xs, x, AxisRole::Horizontal, margins),
@@ -1431,7 +1430,7 @@ mod zone_tests {
             vec![],
         ] {
             image(&context, events, |ui| {
-                preview(ui, id, &mut form, &tree, 0);
+                preview(ui, id, &mut form, &tree, 0, Default::default());
             });
         }
         form
@@ -1470,17 +1469,14 @@ mod zone_tests {
             }];
             let mut form = AnalysisForm::new(&Preset::BaselineConstant, series);
             let context = context();
-            super::super::graph_window::publish_auto_margins(
-                &context,
-                stokesforge_render::AutoMargins {
-                    left,
-                    ..Default::default()
-                },
-            );
+            let margins = stokesforge_render::AutoMargins {
+                left,
+                ..Default::default()
+            };
             let id = egui::Id::new("margins");
             for _ in 0..3 {
                 image(&context, vec![], |ui| {
-                    preview(ui, id, &mut form, &tree, 0);
+                    preview(ui, id, &mut form, &tree, 0, margins);
                 });
             }
             context
@@ -1541,7 +1537,7 @@ mod zone_tests {
         ];
         for (rank, events) in steps.into_iter().enumerate() {
             image(&context, events, |ui| {
-                preview(ui, id, &mut form, &tree, 0);
+                preview(ui, id, &mut form, &tree, 0, Default::default());
             });
             if rank == 4 {
                 after_left = form.setup.baseline.constant_point;
@@ -1655,7 +1651,7 @@ mod zone_tests {
             all.append(&mut events);
             let (id, form, tree) = (self.id, &mut self.form, &self.tree);
             image(&self.context, all, |ui| {
-                preview(ui, id, form, tree, 0);
+                preview(ui, id, form, tree, 0, Default::default());
             })
         }
 

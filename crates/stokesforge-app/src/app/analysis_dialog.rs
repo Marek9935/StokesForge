@@ -1,43 +1,30 @@
 //! The analysis window (#181, mockups M3 to M5) and the confirmation to
 //! delete a calculation (M8).
 //!
-//! A **modal** window (`modal_dialog_with`) with two columns: the settings on
-//! the left (`analysis_forms.rs`), the clickable preview on the right
-//! (`analysis_preview.rs`), its tools and the computed values. The form lives
+//! A **modal** window (`modal_dialog_with`) whose body (`analysis_body.rs`) has
+//! two columns: the settings on the left (`analysis_forms.rs`), the clickable
+//! preview on the right (`analysis_preview.rs`), its tools and the computed
+//! values. The window reads the published margins and hands them in; the body
+//! hands back whether the preview failed and the pick request. The form lives
 //! in `AppState` (`analysis_form_mut`); the window pushes only two actions,
 //! `ApplyAnalysis` and `CloseAnalysis`. "Create" (or "Update" when editing)
 //! is grayed out while a setting is missing or the preview computation
 //! fails; the reason is written in the preview.
 
 use eframe::egui;
-use stokesforge_analysis::ops::Warning;
 use stokesforge_core::number_format::format_with_uncertainty;
 
-use super::analysis_forms::form_body;
-use super::analysis_preview::{preview, PreviewOutcome, Slot};
 use super::dialogs::{
     modal_confirm, modal_dialog_with, ConfirmOutcome, DialogFooter, DialogNature, DialogOutcome,
     InteractiveSize, PlainSize,
 };
-use super::result_table::{result_table, table_title_row};
-use stokesforge_app_state::analysis::{
-    issue_message, kind_title, reference_names, AnalysisForm, Category, PreviewTool,
-};
-use stokesforge_app_state::result_table::{input_lines, shows_values, values_table, SeriesValues};
+use super::graph_window::published_auto_margins;
+use stokesforge_analysis_forms::analysis_body::{analysis_contents, BodyInputs};
+use stokesforge_app_state::analysis::{issue_message, kind_title, Category};
 use stokesforge_app_state::state::{Action, AppState, CalculationDelete};
 use stokesforge_app_state::tr;
-use stokesforge_widgets::form::{toggle_texts, ChoiceOption};
 use stokesforge_widgets::theme;
 
-/// Width of the settings column. It holds the widest form (Peak
-/// Decomposition: the labels column, then "Range" with its two fields, #384);
-/// a form that still exceeds it widens its column, and the preview takes only
-/// what remains (see `analysis_window`).
-const FORM_WIDTH: f32 = 400.0;
-/// Test seam of #384: the content rect of the window and the rect given to the
-/// preview, in ctx data under `id.with(LAYOUT_PROBE)`.
-#[cfg(test)]
-const LAYOUT_PROBE: &str = "layout-probe";
 /// Height reserved for the computed values below the preview.
 const VALUES_HEIGHT: f32 = 170.0;
 
@@ -64,101 +51,6 @@ fn values_height() -> f32 {
 /// `12.346 ± 0.052`.
 pub(super) fn format_value(value: f64, error: Option<f64>) -> String {
     format_with_uncertainty(value, error)
-}
-
-/// The sentence of a calculation warning.
-pub(super) fn warning_text(warning: &Warning) -> String {
-    match warning {
-        Warning::SignalStepNotUniform => tr!("analysis-warning-step-not-uniform"),
-        Warning::IrfStepMismatch => tr!("analysis-warning-irf-step"),
-        Warning::NegativeClipped(count) => tr!(
-            "analysis-warning-negative-clipped",
-            count = i64::try_from(*count).unwrap_or(i64::MAX)
-        ),
-        Warning::NotConverged => tr!("analysis-warning-not-converged"),
-        Warning::Undetermined(count) => tr!(
-            "analysis-warning-undetermined",
-            count = i64::try_from(*count).unwrap_or(i64::MAX)
-        ),
-        Warning::IrfTruncated => tr!("analysis-warning-irf-truncated"),
-        Warning::BridgedReferenceGap(count) => tr!(
-            "analysis-warning-bridged-reference-gap",
-            count = i64::try_from(*count).unwrap_or(i64::MAX)
-        ),
-        Warning::DivisionByZero(count) => tr!(
-            "analysis-warning-division-by-zero",
-            count = i64::try_from(*count).unwrap_or(i64::MAX)
-        ),
-        Warning::ShiftedX => tr!("analysis-warning-shifted-x"),
-        Warning::SignalRescaled => tr!("analysis-warning-signal-rescaled"),
-        Warning::ReducedChi2TooLarge => tr!("analysis-warning-reduced-chi2-too-large"),
-        Warning::NoPointBeforeRise => tr!("analysis-warning-no-point-before-rise"),
-        Warning::NoResponsePointBeforeRise => tr!("analysis-warning-no-response-point-before-rise"),
-    }
-}
-
-/// The live results zone, below the preview (#564): the warnings, then, for a
-/// family that produces values, one line per value (name, value, ± in its own
-/// column) for every series, and the inputs used as copyable text lines. A
-/// correction, a baseline or a smoothing shows no zone, only its warnings.
-fn values_panel(
-    ui: &mut egui::Ui,
-    id: egui::Id,
-    form: &AnalysisForm,
-    outcome: &PreviewOutcome,
-    tree: &stokesforge_core::Tree,
-    actions: &mut Vec<Action>,
-) {
-    // RAW-SCROLL(#347): results zone of fixed height (VALUES_HEIGHT); both ways,
-    // a long reference label would push the ± column out of the pane (#644)
-    egui::ScrollArea::both()
-        .id_salt("stokesforge_analysis_values")
-        .max_height(values_height())
-        .auto_shrink([false, true])
-        .show(ui, |ui| {
-            for warning in &outcome.warnings {
-                ui.label(
-                    egui::RichText::new(warning_text(warning))
-                        .color(theme::preview_result_color(ui.visuals().dark_mode)),
-                );
-            }
-            if outcome.skipped > 0 && !outcome.pending {
-                ui.label(theme::secondary_text(tr!(
-                    "analysis-skipped-rows",
-                    count = i64::try_from(outcome.skipped).unwrap_or(i64::MAX)
-                )));
-            }
-            if !shows_values(form.kind) || outcome.issue.is_some() {
-                return;
-            }
-            let values: Vec<SeriesValues<'_>> = outcome
-                .series
-                .iter()
-                .map(|slot| match slot {
-                    Slot::Ready(result) => SeriesValues::Ready(result),
-                    Slot::Calculating => SeriesValues::Calculating,
-                    Slot::Failed => SeriesValues::Failed,
-                })
-                .collect();
-            if values.is_empty() {
-                ui.label(theme::dimmed_text(tr!("analysis-calculating")));
-                return;
-            }
-            let table = values_table(tree, &form.series, &values)
-                .naming_references(&reference_names(tree, &form.reference_refs(), &form.series));
-            table_title_row(
-                ui,
-                id.with("zone"),
-                Some(theme::bold(tr!("analysis-results-zone"))),
-                &table,
-                actions,
-            );
-            result_table(ui, id.with("zone"), &table);
-            ui.add_space(theme::SPACE_ITEM);
-            for line in input_lines(form, tree) {
-                ui.label(line);
-            }
-        });
 }
 
 /// The analysis window, while the form is open.
@@ -214,6 +106,7 @@ pub(super) fn analysis_window(
         None => tr!("disabled-analysis-issues"),
     };
 
+    let mut pick = None;
     let outcome = modal_dialog_with(
         ctx,
         id,
@@ -228,105 +121,24 @@ pub(super) fn analysis_window(
         ),
         |_| {},
         |ui| {
-            let full = ui.available_size();
-            let content_rect = ui.max_rect();
-            let line_stroke = ui.visuals().widgets.noninteractive.bg_stroke;
-            ui.horizontal_top(|ui| {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(FORM_WIDTH, full.y),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        theme::page_scroll_area()
-                            .id_salt("stokesforge_analysis_form")
-                            .auto_shrink([false, false])
-                            .show(ui, |ui| form_body(ui, id, form, &tree, &graphs));
-                    },
-                );
-                // The vertical line runs the whole height of the body, from the
-                // top of the window content down to the footer line it meets,
-                // and sits in the middle of the gap between the two columns.
-                // (The layout already puts one item spacing on each side.)
-                let (gap_rect, _) =
-                    ui.allocate_exact_size(egui::vec2(0.0, full.y), egui::Sense::hover());
-                ui.painter()
-                    .vline(gap_rect.center().x, content_rect.y_range(), line_stroke);
-                // The width that really remains after the form, which can be
-                // wider than `FORM_WIDTH` (#384): not a width computed as if it
-                // had exactly that size, which pushed the preview out of the
-                // window.
-                let preview_width = ui.available_width().max(200.0);
-                let _preview = ui.allocate_ui_with_layout(
-                    egui::vec2(preview_width, full.y),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        // The preview gestures: the analysis decides its own; only
-                        // peak detection offers two, as a toggle (#270, #299).
-                        stokesforge_widgets::form::form(ui, id.with("tools"), |rows| {
-                            if form.tool_choices().len() > 1 {
-                                rows.field(|ui| {
-                                    // TOOL-IN-WINDOW(#299): exception to D1/D2 for the analysis
-                                    // tools; peaks need a click (position) and a drag
-                                    // (range), specific to the preview, outside the Tools bar.
-                                    toggle_texts(
-                                        ui,
-                                        id.with("tool"),
-                                        &mut form.tool,
-                                        &[
-                                            ChoiceOption::new(
-                                                PreviewTool::Points,
-                                                tr!("analysis-tool-points"),
-                                            )
-                                            .hint(tr!("analysis-tool-points", "hint")),
-                                            ChoiceOption::new(
-                                                PreviewTool::Zone,
-                                                tr!("analysis-tool-zone"),
-                                            )
-                                            .hint(tr!("analysis-tool-zone", "hint")),
-                                        ],
-                                    );
-                                });
-                            }
-                            // The analysis gesture, then the navigation, in plain words (S-M1).
-                            rows.note(match form.tool {
-                                PreviewTool::Points => tr!("analysis-tool-points", "hint"),
-                                PreviewTool::Zone => tr!("analysis-tool-zone", "hint"),
-                            });
-                            rows.note(tr!("analysis-preview-navigation"));
-                        });
-                        let plot_height =
-                            (ui.available_height() - values_height() - 8.0).max(160.0);
-                        let result = ui
-                            .allocate_ui_with_layout(
-                                egui::vec2(ui.available_width(), plot_height),
-                                egui::Layout::top_down(egui::Align::Min),
-                                |ui| preview(ui, id, form, &tree, revision),
-                            )
-                            .inner;
-                        ui.data_mut(|data| data.insert_temp(failed_id, result.issue.is_some()));
-                        // A line between the preview and the results (trial 564-4),
-                        // from the vertical line to the right edge of the window
-                        // content, like the footer line.
-                        let line_y = ui.cursor().top() + ui.spacing().item_spacing.y;
-                        ui.painter().hline(
-                            (gap_rect.center().x)..=content_rect.right(),
-                            line_y,
-                            line_stroke,
-                        );
-                        ui.add_space(ui.spacing().item_spacing.y * 2.0);
-                        values_panel(ui, id, form, &result, &tree, actions);
-                    },
-                );
-                #[cfg(test)]
-                ui.ctx().data_mut(|data| {
-                    data.insert_temp(
-                        id.with(LAYOUT_PROBE),
-                        (content_rect, _preview.response.rect),
-                    );
-                });
-            });
+            let body = analysis_contents(
+                ui,
+                id,
+                form,
+                &BodyInputs {
+                    tree: &tree,
+                    revision,
+                    graphs: &graphs,
+                    margins: published_auto_margins(ui.ctx()),
+                    values_height: values_height(),
+                },
+                actions,
+            );
+            ui.data_mut(|data| data.insert_temp(failed_id, body.failed));
+            pick = body.pick;
         },
     );
-    if let Some(start) = super::analysis_forms::take_pick_request(ctx) {
+    if let Some(start) = pick {
         actions.push(start);
         return;
     }
@@ -433,88 +245,7 @@ mod tests {
     use stokesforge_app_state::analysis::Preset;
     use stokesforge_core::{Column, ColumnMeta, ColumnRole, NodeId, Project};
     use stokesforge_session::Session;
-    use stokesforge_ui_testkit::{click, context, frame_of, image, painted, text_exact, texts};
-
-    #[test]
-    fn each_warning_has_its_own_sentence_in_the_current_language() {
-        use stokesforge_app_state::i18n::{build_loader, language};
-        let loader = build_loader(language());
-        let expected = [
-            (
-                Warning::SignalStepNotUniform,
-                tr!(in &loader; "analysis-warning-step-not-uniform"),
-            ),
-            (
-                Warning::IrfStepMismatch,
-                tr!(in &loader; "analysis-warning-irf-step"),
-            ),
-            (
-                Warning::NegativeClipped(4),
-                tr!(in &loader; "analysis-warning-negative-clipped", count = 4_i64),
-            ),
-            (
-                Warning::NotConverged,
-                tr!(in &loader; "analysis-warning-not-converged"),
-            ),
-            (
-                Warning::Undetermined(3),
-                tr!(in &loader; "analysis-warning-undetermined", count = 3_i64),
-            ),
-            (
-                Warning::IrfTruncated,
-                tr!(in &loader; "analysis-warning-irf-truncated"),
-            ),
-            (
-                Warning::BridgedReferenceGap(3),
-                tr!(in &loader; "analysis-warning-bridged-reference-gap", count = 3_i64),
-            ),
-            (
-                Warning::DivisionByZero(2),
-                tr!(in &loader; "analysis-warning-division-by-zero", count = 2_i64),
-            ),
-            (
-                Warning::ShiftedX,
-                tr!(in &loader; "analysis-warning-shifted-x"),
-            ),
-            (
-                Warning::SignalRescaled,
-                tr!(in &loader; "analysis-warning-signal-rescaled"),
-            ),
-            (
-                Warning::ReducedChi2TooLarge,
-                tr!(in &loader; "analysis-warning-reduced-chi2-too-large"),
-            ),
-            (
-                Warning::NoPointBeforeRise,
-                tr!(in &loader; "analysis-warning-no-point-before-rise"),
-            ),
-            (
-                Warning::NoResponsePointBeforeRise,
-                tr!(in &loader; "analysis-warning-no-response-point-before-rise"),
-            ),
-        ];
-        for (warning, text) in &expected {
-            assert_eq!(&warning_text(warning), text, "{warning:?}");
-            assert!(!text.is_empty());
-        }
-        // The number is the one of the warning.
-        assert_ne!(
-            warning_text(&Warning::Undetermined(3)),
-            warning_text(&Warning::Undetermined(4))
-        );
-        assert_ne!(
-            warning_text(&Warning::NegativeClipped(3)),
-            warning_text(&Warning::NegativeClipped(4))
-        );
-        assert_ne!(
-            warning_text(&Warning::BridgedReferenceGap(3)),
-            warning_text(&Warning::BridgedReferenceGap(4))
-        );
-        assert_ne!(
-            warning_text(&Warning::DivisionByZero(1)),
-            warning_text(&Warning::DivisionByZero(2))
-        );
-    }
+    use stokesforge_ui_testkit::{click, context, frame_of, painted, text_exact, texts};
 
     #[test]
     fn results_have_three_digits_and_the_uncertainty_two() {
@@ -522,251 +253,6 @@ mod tests {
         assert_eq!(format_value(12.3456, Some(0.0523)), "12.346 ± 0.052");
         assert_eq!(format_value(12.5, Some(f64::NAN)), "12.5");
         assert_eq!(format_value(0.000_012_3, None), "1.23e-5");
-    }
-
-    // -- The results zone (#564) --
-
-    fn copied(output: &egui::FullOutput) -> Vec<String> {
-        output
-            .platform_output
-            .commands
-            .iter()
-            .filter_map(|command| match command {
-                egui::OutputCommand::CopyText(text) => Some(text.clone()),
-                _ => None,
-            })
-            .collect()
-    }
-
-    fn outcome(warnings: Vec<Warning>, values: Vec<(&str, f64, Option<f64>)>) -> PreviewOutcome {
-        let result = stokesforge_core::SeriesResult {
-            values: values
-                .into_iter()
-                .map(|(key, value, error)| stokesforge_core::ResultValue {
-                    key: key.to_string(),
-                    index: None,
-                    value,
-                    error,
-                })
-                .collect(),
-            skipped: 0,
-            warnings: warnings.clone(),
-        };
-        PreviewOutcome {
-            warnings,
-            series: vec![Slot::Ready(result)],
-            ..PreviewOutcome::default()
-        }
-    }
-
-    /// One frame of the zone for `form`, with `events`.
-    fn zone(
-        ctx: &egui::Context,
-        state: &AppState,
-        form: &AnalysisForm,
-        outcome: &PreviewOutcome,
-        events: Vec<egui::Event>,
-    ) -> (egui::FullOutput, Vec<Action>) {
-        let mut actions = Vec::new();
-        let tree = state.tree().clone();
-        let output = frame_of(ctx, egui::vec2(900.0, 400.0), events, |ui| {
-            values_panel(
-                ui,
-                egui::Id::new("zone-test"),
-                form,
-                outcome,
-                &tree,
-                &mut actions,
-            );
-        });
-        (output, actions)
-    }
-
-    fn form_of(ids: &[NodeId], preset: &Preset) -> AnalysisForm {
-        AnalysisForm::new(
-            preset,
-            vec![stokesforge_core::SeriesRef {
-                x: Some(ids[0]),
-                y: ids[1],
-                sigma: None,
-            }],
-        )
-    }
-
-    /// A baseline shows no results zone, but its warnings still show; a fit
-    /// shows the table. Witness: drawing the zone for every kind.
-    #[test]
-    fn a_baseline_shows_no_zone_but_its_warning_and_a_fit_shows_the_table() {
-        let ctx = context();
-        let (session, state, _sheet, ids) = bench();
-        let warning = Warning::NegativeClipped(2);
-        let result = outcome(vec![warning.clone()], vec![("area.total", 21.5, None)]);
-        let baseline = form_of(&ids, &Preset::BaselineLine);
-        let (shown, _) = zone(&ctx, &state, &baseline, &result, Vec::new());
-        assert!(painted(&shown, &warning_text(&warning)));
-        assert!(!painted(&shown, &tr!("results-header-name")), "no zone");
-        let fit = form_of(&ids, &Preset::Fit(Model::Linear));
-        let (shown, _) = zone(&ctx, &state, &fit, &result, Vec::new());
-        assert!(painted(&shown, &tr!("results-header-name")));
-        assert!(painted(&shown, &warning_text(&warning)));
-        session.shutdown().unwrap();
-    }
-
-    /// A series that is not ready says so in place of its values.
-    #[test]
-    fn a_series_not_ready_shows_calculating() {
-        let ctx = context();
-        let (session, state, _sheet, ids) = bench();
-        let fit = form_of(&ids, &Preset::Integrate);
-        let waiting = PreviewOutcome {
-            series: vec![Slot::Calculating],
-            ..PreviewOutcome::default()
-        };
-        let (shown, _) = zone(&ctx, &state, &fit, &waiting, Vec::new());
-        assert!(painted(&shown, &tr!("analysis-calculating")));
-        session.shutdown().unwrap();
-    }
-
-    fn double_click(
-        ctx: &egui::Context,
-        at: egui::Pos2,
-        mut draw: impl FnMut(Vec<egui::Event>) -> egui::FullOutput,
-    ) -> Vec<String> {
-        let button = |pressed| egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::default(),
-        };
-        draw(vec![egui::Event::PointerMoved(at)]);
-        let mut all = Vec::new();
-        for event in [button(true), button(false), button(true), button(false)] {
-            all.extend(copied(&draw(vec![event])));
-        }
-        let _ = ctx;
-        all
-    }
-
-    /// A double-click on a value copies the bare exact number: a dot, no
-    /// uncertainty, no unit. Witness: copying the rounded text.
-    #[test]
-    fn a_double_click_on_a_value_copies_the_exact_number() {
-        let ctx = context();
-        let (session, state, _sheet, ids) = bench();
-        let fit = form_of(&ids, &Preset::Integrate);
-        let result = outcome(vec![], vec![("area.total", 0.1 + 0.2, Some(0.0123))]);
-        zone(&ctx, &state, &fit, &result, Vec::new());
-        let (shown, _) = zone(&ctx, &state, &fit, &result, Vec::new());
-        let rounded =
-            stokesforge_core::number_format::format_value_and_uncertainty(0.1 + 0.2, Some(0.0123))
-                .0;
-        let cell = texts(&shown.shapes)
-            .into_iter()
-            .find(|t| t.text.trim_end_matches('\t') == rounded)
-            .expect("the value is painted");
-        let copies = double_click(&ctx, cell.center, |events| {
-            zone(&ctx, &state, &fit, &result, events).0
-        });
-        assert_eq!(
-            copies.last().map(String::as_str),
-            Some("0.30000000000000004")
-        );
-        assert!(!copies.iter().any(|c| c.contains('±')));
-        session.shutdown().unwrap();
-    }
-
-    /// A selection across a row keeps a tab between the cells, so that it pastes
-    /// as a table. Witness: egui's default join (a space).
-    #[test]
-    fn a_selection_across_a_row_keeps_tabs() {
-        let ctx = context();
-        let (session, state, _sheet, ids) = bench();
-        let fit = form_of(&ids, &Preset::Integrate);
-        let result = outcome(vec![], vec![("area.total", 21.5, Some(0.5))]);
-        zone(&ctx, &state, &fit, &result, Vec::new());
-        let (shown, _) = zone(&ctx, &state, &fit, &result, Vec::new());
-        let all = texts(&shown.shapes);
-        let first = all
-            .iter()
-            .find(|t| t.text.trim_end_matches('\t') == tr!("results-header-name"))
-            .expect("header painted");
-        let last = all
-            .iter()
-            .rfind(|t| t.text.trim_end_matches('\t') == "0.50")
-            .or_else(|| all.iter().find(|t| t.text.contains("0.5")))
-            .expect("uncertainty painted");
-        let (from, to) = (
-            egui::pos2(first.center.x - 10.0, first.center.y),
-            egui::pos2(last.center.x + 30.0, last.center.y + 22.0),
-        );
-        let draw = |events: Vec<egui::Event>| zone(&ctx, &state, &fit, &result, events).0;
-        draw(vec![egui::Event::PointerMoved(from)]);
-        let button = |pos, pressed| egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::default(),
-        };
-        draw(vec![button(from, true)]);
-        draw(vec![egui::Event::PointerMoved(to)]);
-        draw(vec![egui::Event::PointerMoved(to)]);
-        draw(vec![button(to, false)]);
-        let text = copied(&draw(vec![egui::Event::Copy])).concat();
-        assert!(text.contains('\t'), "{text:?}");
-        assert!(text.contains('\n'), "{text:?}");
-        session.shutdown().unwrap();
-    }
-
-    /// Copy All pushes the table text and its HTML.
-    #[test]
-    fn copy_all_offers_the_tsv_and_the_html_table() {
-        let ctx = context();
-        let (session, state, _sheet, ids) = bench();
-        let fit = form_of(&ids, &Preset::Integrate);
-        let result = outcome(vec![], vec![("area.total", 21.5, Some(0.5))]);
-        let mut actions = Vec::new();
-        let tree = state.tree().clone();
-        // Same frame size as `click`: Copy All sits at the right edge.
-        let mut shapes = Vec::new();
-        for _ in 0..2 {
-            shapes = image(&ctx, Vec::new(), |ui| {
-                values_panel(
-                    ui,
-                    egui::Id::new("zone-test"),
-                    &fit,
-                    &result,
-                    &tree,
-                    &mut Vec::new(),
-                );
-            });
-        }
-        let shown = egui::FullOutput {
-            shapes,
-            ..Default::default()
-        };
-        let button = text_exact(&texts(&shown.shapes), &tr!("results-copy-all")).center;
-        click(&ctx, button, egui::PointerButton::Primary, |ui| {
-            values_panel(
-                ui,
-                egui::Id::new("zone-test"),
-                &fit,
-                &result,
-                &tree,
-                &mut actions,
-            );
-        });
-        let Some(Action::CopyResultTable { text, html }) = actions.first() else {
-            panic!("{actions:?}");
-        };
-        assert!(text.starts_with(&format!(
-            "{}\t{}\t{}\n",
-            tr!("results-header-name"),
-            tr!("results-header-value"),
-            tr!("results-header-uncertainty")
-        )));
-        assert!(text.contains("21.5\t0.5"), "{text:?}");
-        assert!(html.starts_with("<table>") && html.contains("<td>21.5</td>"));
-        session.shutdown().unwrap();
     }
 
     /// A sheet X, Y, Y': `y = 2x + 1` and a constant reference.
@@ -1026,59 +512,6 @@ mod tests {
             "{many:?}"
         );
         session.shutdown().unwrap();
-    }
-
-    /// #384: the preview stays inside the window for every analysis, and the
-    /// settings of Peak Decomposition (the widest form) fit their column:
-    /// "Recalculate automatically" is painted on one line, the last tick is complete.
-    #[test]
-    fn the_preview_stays_inside_the_window_and_the_widest_form_fits() {
-        for preset in [
-            Preset::Peaks,
-            Preset::Fit(Model::Linear),
-            Preset::Integrate,
-            Preset::Correct,
-            Preset::DirectDeconvolution,
-        ] {
-            let ctx = context();
-            let (session, mut state, sheet, ids) = bench();
-            state.dispatch(Action::OpenAnalysis {
-                preset: preset.clone(),
-                sheet,
-                columns: vec![ids[0], ids[1]],
-            });
-            frame(&ctx, &mut state);
-            let (output, _) = frame(&ctx, &mut state);
-            let (content, preview): (egui::Rect, egui::Rect) = ctx
-                .data(|data| {
-                    data.get_temp(egui::Id::new("stokesforge_analysis").with(LAYOUT_PROBE))
-                })
-                .expect("the dialog records its layout");
-            assert!(
-                preview.right() <= content.right() + 0.5,
-                "{preset:?}: preview right edge {} beyond the window content {}",
-                preview.right(),
-                content.right()
-            );
-            if matches!(preset, Preset::Peaks) {
-                let keep = tr!("analysis-output-auto");
-                let rows = output
-                    .shapes
-                    .iter()
-                    .find_map(|painted| match &painted.shape {
-                        egui::Shape::Text(shape) if shape.galley.job.text == keep => {
-                            Some(shape.galley.rows.len())
-                        }
-                        _ => None,
-                    })
-                    .expect("\"Recalculate automatically\" is painted");
-                assert_eq!(
-                    rows, 1,
-                    "\"Recalculate automatically\" wrapped onto several lines"
-                );
-            }
-            session.shutdown().unwrap();
-        }
     }
 
     #[test]

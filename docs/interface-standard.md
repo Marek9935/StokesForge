@@ -660,8 +660,8 @@ of their nature (`InteractiveSize`: default, class, free;
   wide (400 pt, sized for Peak Decomposition, the widest form) and the preview
   takes the width that **really remains** after the column, never a width
   computed as if the column had exactly `FORM_WIDTH`. Witness:
-  `analysis_dialog::tests::the_preview_stays_inside_the_window_and_the_widest_form_fits`
-  (preview inside the window for five analyses; "Recalculate automatically" on one line).
+  `analysis_body::tests::the_preview_stays_inside_the_body_and_the_widest_form_fits` (`stokesforge-analysis-forms`)
+  (preview inside the body (the window's content rect) for five analyses; "Recalculate automatically" on one line).
 - **`the_window_catalog_and_the_code_agree`**: every literal
   `"stokesforge_…"` passed as an argument of a `modal_*` function (before its
   closures) appears in backticks in `docs/windows.md`, and every
@@ -897,7 +897,7 @@ its preview, a gesture selector: **Point** (a click places an anchor point,
 a peak seed, a bound) and **Zone** (a drag draws a zone or a
 range), as two **framed texts** with toggle (`toggle_texts`, `form.rs`:
 rounded frame, active in solid accent fill, inactive in outline only),
-marker `TOOL-IN-WINDOW(#299)` in `app/analysis_dialog.rs`. Justification:
+marker `TOOL-IN-WINDOW(#299)` in `analysis-forms/analysis_body.rs`. Justification:
 these gestures need actions specific to the preview (adding a point, drawing
 a zone, snapping to the curve); putting them in the Tools bar of the graph
 would mix these gestures with those of the figure. The exception is as narrow

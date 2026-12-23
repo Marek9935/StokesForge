@@ -139,10 +139,8 @@
 
 mod about_window;
 mod analysis_dialog;
-mod analysis_forms;
 mod analysis_handles;
 mod analysis_menu;
-mod analysis_preview;
 mod apply_theme_window;
 mod column_formula_help;
 mod column_use;
@@ -196,7 +194,6 @@ mod project_dnd;
 mod project_manager;
 mod recovery;
 mod rename_theme_window;
-mod result_table;
 mod results_pane;
 mod save_theme_window;
 mod script_console;

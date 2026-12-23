@@ -14,7 +14,6 @@
 //!   together to the system clipboard ([`Action::CopyResultTable`], then
 //!   `figure_copy.rs::offer_figure`).
 
-use eframe::egui;
 use stokesforge_app_state::r_squared::RSquaredLevel;
 use stokesforge_app_state::result_table::{Cell, CellKind, ResultTable};
 use stokesforge_app_state::state::Action;
@@ -25,7 +24,7 @@ use stokesforge_widgets::theme;
 
 /// Draws `table` as a grid and answers its copy gestures. The copy icons have
 /// their own column right of each value column, so they line up (trial 564-1).
-pub(super) fn result_table(ui: &mut egui::Ui, id: egui::Id, table: &ResultTable) {
+pub fn result_table(ui: &mut egui::Ui, id: egui::Id, table: &ResultTable) {
     let width = table.headers.len();
     // A value column (not a name, not an uncertainty) carries copy icons.
     let has_icons: Vec<bool> = (0..width)
@@ -78,7 +77,7 @@ fn grid_width_id(id: egui::Id) -> egui::Id {
 
 /// The title of a table at the left and its "Copy All" button at the right
 /// (trial 564-1: above the table, not under it).
-pub(super) fn table_title_row(
+pub fn table_title_row(
     ui: &mut egui::Ui,
     id: egui::Id,
     title: Option<egui::RichText>,
