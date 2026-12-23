@@ -3658,7 +3658,9 @@ fn shared_memory_keys(sources: &[SourceFile]) -> Vec<String> {
 /// A3 (#670): what a panel crate keeps in egui memory is its own. A key that
 /// the shell, the kit or another panel also writes is a channel between the two
 /// sides, and a panel and the shell exchange through parameters and returns
-/// only. Not seen: a key reached through a function of a shared piece.
+/// only. Not seen here: a key reached through a function (`MEMORY_DOORS`,
+/// `every_memory_door_of_a_panel_crate_is_listed`) or a drag payload
+/// (`PANEL_DRAG_PAYLOADS`).
 #[test]
 fn no_egui_memory_key_is_shared_with_a_panel_crate() {
     let offenders = shared_memory_keys(&sources::sources());
@@ -3823,6 +3825,601 @@ fn the_shared_piece_key_guard_sees_a_key_and_a_stale_entry() {
         &[],
     );
     assert!(offenders.is_empty());
+}
+
+// ---------------------------------------------------------------------------
+// The doors of a panel crate into egui memory, the drag payloads it sets (#698)
+// ---------------------------------------------------------------------------
+
+/// The source prefixes the door guards cover (#698, D3): the panel crates and
+/// the shared pieces. The widget kit is not covered (#702).
+const DOOR_PREFIXES: [&str; 5] = [
+    "graph-properties/",
+    "analysis-forms/",
+    "import-wizard/",
+    "grid/",
+    sources::SHARED_PIECES_PREFIX,
+];
+
+/// What a listed door is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DoorKind {
+    /// A drawing entry or body of the panel: reaches the panel's own private
+    /// keys, which nothing else reads.
+    Entry,
+    /// Reads a key the panel owns, for the shell.
+    Read,
+    /// Writes a key the panel owns, for the shell.
+    Write,
+    /// Removes a key the panel owns, for the shell.
+    Clear,
+}
+
+/// The egui-memory calls the door guard looks for in a function body.
+const MEMORY_MARKERS: [&str; 7] = [
+    "get_temp",
+    "insert_temp",
+    "remove_temp",
+    "get_persisted",
+    "insert_persisted",
+    "data_mut(",
+    ".data(",
+];
+
+/// A function of a covered crate, merged by name within the crate.
+#[derive(Default)]
+struct DoorFunction {
+    is_pub: bool,
+    memory: bool,
+    mentions: std::collections::BTreeSet<String>,
+    at: String,
+}
+
+/// Is the `fn` at `position` a bare `pub fn` (`pub const fn`, `pub async fn`,
+/// `pub unsafe fn` too), not `pub(crate)` nor private?
+fn is_bare_pub_fn(mask: &[char], position: usize) -> bool {
+    let before: String = mask[position.saturating_sub(40)..position].iter().collect();
+    let mut rest = before.trim_end();
+    loop {
+        let mut stripped = false;
+        for word in ["const", "async", "unsafe"] {
+            if let Some(head) = rest.strip_suffix(word) {
+                if !head.ends_with(is_ident) {
+                    rest = head.trim_end();
+                    stripped = true;
+                }
+            }
+        }
+        if !stripped {
+            break;
+        }
+    }
+    rest.strip_suffix("pub")
+        .is_some_and(|head| !head.ends_with(is_ident))
+}
+
+/// `(crate prefix, function, line)` of every bare `pub fn` of a covered crate
+/// (`prefixes`, production code only) whose same-crate call closure reaches
+/// egui memory. A function is its short name: a method counts under its own
+/// name, and two functions of one crate with the same name merge (a mention of
+/// one is a mention of both, and either being `pub` makes both a door); a
+/// function passed as a value counts as called. Sorted, one per name.
+fn memory_doors(
+    sources: &[SourceFile],
+    prefixes: &[&'static str],
+) -> Vec<(&'static str, String, String)> {
+    let mut doors = Vec::new();
+    for prefix in prefixes {
+        let mut table: std::collections::BTreeMap<String, DoorFunction> = Default::default();
+        let mut bodies: Vec<(String, String)> = Vec::new();
+        for file in sources.iter().filter(|f| f.path.starts_with(prefix)) {
+            let source = file.production();
+            for (position, qualified) in functions(&source.mask) {
+                let Some((start, end)) = body(&source.mask, position) else {
+                    continue;
+                };
+                let name = short_name(&qualified).to_string();
+                let text: String = source.mask[start..=end].iter().collect();
+                let entry = table.entry(name.clone()).or_default();
+                if entry.at.is_empty() {
+                    entry.at = format!("src/{}:{}", file.path, line_of(&source.original, position));
+                }
+                entry.is_pub |= is_bare_pub_fn(&source.mask, position);
+                entry.memory |= MEMORY_MARKERS.iter().any(|m| text.contains(m));
+                bodies.push((name, text));
+            }
+        }
+        let names: std::collections::BTreeSet<String> = table.keys().cloned().collect();
+        for (name, text) in &bodies {
+            let mentions: Vec<String> = text
+                .split(|c: char| !is_ident(c))
+                .filter(|word| *word != name && names.contains(*word))
+                .map(str::to_string)
+                .collect();
+            if let Some(entry) = table.get_mut(name) {
+                entry.mentions.extend(mentions);
+            }
+        }
+        for (name, function) in &table {
+            if !function.is_pub {
+                continue;
+            }
+            let mut seen = std::collections::BTreeSet::from([name.clone()]);
+            let mut todo = vec![name.clone()];
+            let mut reaches = false;
+            while let Some(current) = todo.pop() {
+                let Some(current) = table.get(&current) else {
+                    continue;
+                };
+                reaches |= current.memory;
+                for next in &current.mentions {
+                    if seen.insert(next.clone()) {
+                        todo.push(next.clone());
+                    }
+                }
+            }
+            if reaches {
+                doors.push((*prefix, name.clone(), function.at.clone()));
+            }
+        }
+    }
+    doors
+}
+
+/// `(offenders, stale)`: the doors of `prefixes` that `allowed` (crate prefix,
+/// function) does not list, as `src/path:line (fn name)`, and the listed ones no
+/// covered source has as a door any more.
+fn door_offenders(
+    sources: &[SourceFile],
+    prefixes: &[&'static str],
+    allowed: &[(&str, &str)],
+) -> (Vec<String>, Vec<String>) {
+    let doors = memory_doors(sources, prefixes);
+    let offenders = doors
+        .iter()
+        .filter(|(prefix, name, _)| !allowed.contains(&(*prefix, name.as_str())))
+        .map(|(_, name, at)| format!("{at} (`{name}`)"))
+        .collect();
+    let stale = allowed
+        .iter()
+        .filter(|(prefix, name)| {
+            !doors
+                .iter()
+                .any(|(p, n, _)| p == prefix && n.as_str() == *name)
+        })
+        .map(|(prefix, name)| format!("{prefix}{name}"))
+        .collect();
+    (offenders, stale)
+}
+
+/// The doors of the covered crates into egui memory (#698): `(crate prefix,
+/// function, kind, reason)`. A door is a bare `pub fn` of a panel crate or of
+/// the shared pieces whose call closure reaches egui memory. The A3 guards read
+/// the keys (`Id::new`); this one sees a key reached through a function another
+/// crate can call. An `Entry` reaches its own keys only; the others are
+/// exchanges the shell makes through a counted function, each named here.
+const MEMORY_DOORS: [(&str, &str, DoorKind, &str); 15] = [
+    (
+        "graph-properties/",
+        "plot_settings_contents",
+        DoorKind::Entry,
+        "the panel's own state, never read elsewhere: tab, page and editor state under keys private to the crate",
+    ),
+    (
+        "analysis-forms/",
+        "analysis_contents",
+        DoorKind::Entry,
+        "the panel's own state, never read elsewhere: form, preview and values-zone state under keys private to the crate",
+    ),
+    (
+        "import-wizard/",
+        "escape_first",
+        DoorKind::Entry,
+        "the panel's own state, never read elsewhere: asks the import body whether an open popup takes the Escape first",
+    ),
+    (
+        "import-wizard/",
+        "import_contents",
+        DoorKind::Entry,
+        "the panel's own state, never read elsewhere: grid, panels and screen state under keys private to the crate",
+    ),
+    (
+        "import-wizard/",
+        "import_footer_buttons",
+        DoorKind::Entry,
+        "the panel's own state, never read elsewhere: the footer reads the body's private state",
+    ),
+    (
+        "import-wizard/",
+        "origin_import_contents",
+        DoorKind::Entry,
+        "the panel's own state, never read elsewhere: tree and chooser state under keys private to the crate",
+    ),
+    (
+        "grid/",
+        "grid_area",
+        DoorKind::Entry,
+        "the panel's own state, never read elsewhere: scroll, selection follow, entry row and mirrored bars under keys private to the crate",
+    ),
+    (
+        "grid/",
+        "keyboard_focus_outside_grid",
+        DoorKind::Read,
+        "focus owner (S1): written by the grid alone, read by the shell at six places to know whether a text field outside the grid owns the keyboard",
+    ),
+    (
+        "grid/",
+        "forget_gutter_width",
+        DoorKind::Clear,
+        "gutter width (S3): written by the grid alone; the shell removes it when it closes or resets a workbook (workbook.rs)",
+    ),
+    (
+        "grid/",
+        "reset_sheet_widths_entry",
+        DoorKind::Clear,
+        "the Reset Column Widths menu entry: it calls `forget_gutter_width` for its own sheet, the shell only draws the entry and pushes nothing through memory",
+    ),
+    (
+        "grid/",
+        "toggle_header_row_menu",
+        DoorKind::Write,
+        "per-workbook header-row choice: the grid reads and writes it (`header_rows` / `set_header_rows`); the shell only draws the menu entry for a workbook",
+    ),
+    (
+        "grid/",
+        "horizontal_bar_reserved",
+        DoorKind::Read,
+        "\"horizontal bar reserved\" flag: written by the grid, read by the workbook to size the strip of the bar",
+    ),
+    (
+        "shared-pieces/",
+        "theme_picker",
+        DoorKind::Entry,
+        "the piece's own state, never read elsewhere: the fold state of a group (`theme_group_open`)",
+    ),
+    (
+        "shared-pieces/",
+        "result_table",
+        DoorKind::Write,
+        "writes the width of the grid under a key derived from the id the caller gives; `table_title_row` reads it, and the caller hands both the same id",
+    ),
+    (
+        "shared-pieces/",
+        "table_title_row",
+        DoorKind::Read,
+        "reads the grid width `result_table` wrote under the id the caller gives, to size the title row above the table",
+    ),
+];
+
+/// A3, the doors (#698): every bare `pub fn` of a panel crate or of the shared
+/// pieces that reaches egui memory is listed in [`MEMORY_DOORS`] with a kind
+/// and a reason; an unlisted door and a listed function that is no longer a door
+/// both fail.
+///
+/// What it reads: the production functions of [`DOOR_PREFIXES`] (the widget kit
+/// is #702), each by its short name; a function reaches memory when its body, or
+/// the body of a same-crate function it mentions, holds `get_temp`,
+/// `insert_temp`, `remove_temp`, `get_persisted`, `insert_persisted`,
+/// `data_mut(` or `.data(`.
+///
+/// Its limits, on purpose: the closure goes by name, so two same-name functions
+/// of one crate (two `new`, a method and a free function) merge; a call through
+/// a trait object or a closure stored in a field is not followed; and it is a
+/// named allow list, not a proof that an `Entry` reaches nothing the shell reads.
+#[test]
+fn every_memory_door_of_a_panel_crate_is_listed() {
+    let allowed: Vec<(&str, &str)> = MEMORY_DOORS.iter().map(|(p, n, _, _)| (*p, *n)).collect();
+    let (offenders, stale) = door_offenders(&sources::sources(), &DOOR_PREFIXES, &allowed);
+    assert!(
+        offenders.is_empty(),
+        "a `pub fn` of a panel crate or a shared piece reaches egui memory and is not in \
+         MEMORY_DOORS: list it with its kind and reason, or pass the state as a parameter \
+         or a return value: {offenders:?}"
+    );
+    assert!(
+        stale.is_empty(),
+        "MEMORY_DOORS lists a function that is no longer a door (remove the entry): {stale:?}"
+    );
+    for (_, _, _, reason) in MEMORY_DOORS {
+        assert!(!reason.trim().is_empty(), "a door needs its reason");
+    }
+}
+
+/// The witness: a `pub fn` reaching `insert_temp` through one private hop is an
+/// offender, an allowed one is not, a listed function no source has is stale; a
+/// `pub(crate)` or private function, test code, a comment and a function of an
+/// uncovered crate are not doors.
+#[test]
+fn the_memory_door_guard_sees_a_door_and_a_stale_entry() {
+    const HOP: &str = "pub fn open(ctx: &Context) { hop(ctx); }\n\
+                       fn hop(ctx: &Context) { ctx.data_mut(|d| d.insert_temp(Id::NULL, 1u8)); }";
+    let grid = |code: &str| file("grid/a.rs", code);
+    let doors = |sources: &[SourceFile]| door_offenders(sources, &DOOR_PREFIXES, &[]).0;
+    let offenders = doors(&[grid(HOP)]);
+    assert_eq!(offenders.len(), 1, "{offenders:?}");
+    assert!(offenders[0].contains("`open`") && offenders[0].starts_with("src/grid/a.rs:"));
+    // A direct read is a door too, in a shared piece as well.
+    assert_eq!(
+        doors(&[file(
+            "shared-pieces/b.rs",
+            "pub fn peek(ctx: &Context) -> Option<u8> { ctx.data(|d| d.get_temp(Id::NULL)) }"
+        )])
+        .len(),
+        1
+    );
+    // Allowed, and stale.
+    let (offenders, stale) = door_offenders(&[grid(HOP)], &DOOR_PREFIXES, &[("grid/", "open")]);
+    assert!(offenders.is_empty() && stale.is_empty());
+    let (offenders, stale) = door_offenders(
+        &[grid("pub fn open() {}")],
+        &DOOR_PREFIXES,
+        &[("grid/", "open")],
+    );
+    assert!(offenders.is_empty());
+    assert_eq!(stale, ["grid/open"]);
+    // Not doors.
+    for code in [
+        "pub(crate) fn open(ctx: &Context) { ctx.data_mut(|d| d.insert_temp(Id::NULL, 1u8)); }",
+        "fn open(ctx: &Context) { ctx.data_mut(|d| d.insert_temp(Id::NULL, 1u8)); }",
+        "pub fn open() { hop(); }\nfn hop() {}\nfn unrelated(ctx: &Context) { ctx.data(|d| d.get_temp::<u8>(Id::NULL)); }",
+        "pub fn open() { /* ctx.data_mut(|d| d.insert_temp(Id::NULL, 1u8)); */ }",
+        "// pub fn open(ctx: &Context) { ctx.data(|d| d.get_temp::<u8>(Id::NULL)); }\nfn x() {}",
+        "#[cfg(test)]\nmod tests { pub fn open(ctx: &Context) { ctx.data_mut(|d| d.insert_temp(Id::NULL, 1u8)); } }",
+    ] {
+        assert!(doors(&[grid(code)]).is_empty(), "false positive: {code}");
+    }
+    assert!(doors(&[file("widgets/a.rs", HOP)]).is_empty());
+    assert!(doors(&[file("app/a.rs", HOP)]).is_empty());
+    // The same name in two crates is two functions.
+    assert!(doors(&[
+        file("grid/a.rs", "pub fn f() { g(); }\nfn g() {}"),
+        file(
+            "shared-pieces/a.rs",
+            "fn g(ctx: &Context) { ctx.data(|d| d.get_temp::<u8>(Id::NULL)); }"
+        ),
+    ])
+    .is_empty());
+}
+
+/// The egui drag-and-drop calls the payload guard reads, with the position of
+/// the payload argument when it has one (`None`: the type is in the turbofish).
+const PAYLOAD_SETTERS: [(&str, usize); 3] = [
+    ("dnd_set_drag_payload", 0),
+    ("dnd_drag_source", 1),
+    ("set_payload", 1),
+];
+
+/// The payload types of the drag-and-drop calls of one production source, and
+/// the number of set sites whose type is not readable. A type is read from:
+/// the turbofish of `DragAndDrop::payload::<T>` (and `take_payload`,
+/// `has_payload_of_type`, `set_payload`), of `dnd_hover_payload::<T>` and
+/// `dnd_release_payload::<T>`; and, at a `dnd_set_drag_payload(x)`,
+/// `dnd_drag_source(id, x, …)` or `set_payload(ctx, x)`, the head of `x` when it
+/// is a struct literal or a path (`T { … }`, `T::new(…)`). A bare variable
+/// (`payload.clone()`) is not readable: the set site is then counted, and the
+/// file must hold a turbofish read of its payload for the guard to pass it.
+fn drag_payload_types(file: &SourceFile) -> (Vec<(String, usize)>, Vec<usize>) {
+    let source = file.production();
+    let mask = &source.mask;
+    let mut types = Vec::new();
+    let mut opaque = Vec::new();
+    for i in 0..mask.len() {
+        if i > 0 && is_ident(mask[i - 1]) {
+            continue;
+        }
+        let name = ident_at(mask, i);
+        let reads_turbofish = (name.starts_with("dnd_") && name.ends_with("_payload"))
+            || (name.ends_with("payload")
+                || name == "has_payload_of_type"
+                || name == "take_payload")
+                && i >= "DragAndDrop::".len()
+                && starts_with_at(mask, i - "DragAndDrop::".len(), "DragAndDrop::");
+        let after = i + name.chars().count();
+        if reads_turbofish && starts_with_at(mask, after, "::<") {
+            let tail: String = mask[after + 3..]
+                .iter()
+                .take_while(|c| **c != '>')
+                .collect();
+            let ty: String = tail
+                .rsplit("::")
+                .next()
+                .unwrap_or("")
+                .chars()
+                .filter(|c| is_ident(*c))
+                .collect();
+            if !ty.is_empty() {
+                types.push((ty, line_of(&source.original, i)));
+            }
+        }
+        let Some((_, index)) = PAYLOAD_SETTERS.iter().find(|(n, _)| *n == name) else {
+            continue;
+        };
+        if !mask.get(after).is_some_and(|c| *c == '(') {
+            continue;
+        }
+        let Some(close) = closing(mask, after) else {
+            continue;
+        };
+        let args: String = mask[after + 1..close].iter().collect();
+        let mut depth = 0i32;
+        let mut parts = vec![String::new()];
+        for c in args.chars() {
+            match c {
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' => depth -= 1,
+                ',' if depth == 0 => {
+                    parts.push(String::new());
+                    continue;
+                }
+                _ => {}
+            }
+            parts.last_mut().expect("one part").push(c);
+        }
+        let line = line_of(&source.original, i);
+        let arg = parts
+            .get(*index)
+            .map_or("", |a| a.trim())
+            .trim_start_matches('&');
+        let path: String = arg
+            .chars()
+            .take_while(|c| is_ident(*c) || *c == ':')
+            .collect();
+        let head = path
+            .split("::")
+            .find(|s| s.starts_with(|c: char| c.is_uppercase()));
+        match head {
+            Some(ty) => types.push((ty.to_string(), line)),
+            None => opaque.push(line),
+        }
+    }
+    (types, opaque)
+}
+
+/// `(offenders, stale)`: the payload types of the covered production sources
+/// that `allowed` does not list (`path:line (type)`, plus a set site whose type
+/// is unreadable in a file that reads none), and the listed types no covered
+/// source names.
+fn drag_payload_offenders(
+    sources: &[SourceFile],
+    prefixes: &[&str],
+    allowed: &[&str],
+) -> (Vec<String>, Vec<String>) {
+    let mut offenders = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    for file in sources
+        .iter()
+        .filter(|f| prefixes.iter().any(|p| f.path.starts_with(p)))
+    {
+        let (types, opaque) = drag_payload_types(file);
+        for (ty, line) in &types {
+            if allowed.contains(&ty.as_str()) {
+                seen.push(ty.clone());
+            } else {
+                offenders.push(format!("src/{}:{line} ({ty})", file.path));
+            }
+        }
+        if types.is_empty() {
+            for line in opaque {
+                offenders.push(format!(
+                    "src/{}:{line} (payload type not readable)",
+                    file.path
+                ));
+            }
+        }
+    }
+    let stale = allowed
+        .iter()
+        .filter(|ty| !seen.iter().any(|s| s == *ty))
+        .map(|ty| ty.to_string())
+        .collect();
+    (offenders, stale)
+}
+
+/// The drag-and-drop payloads a panel crate or a shared piece sets, which the
+/// shell takes (#698): `(type, reason)`. A drag payload is an exchange through
+/// egui's own memory, with no key for the A3 guards to read.
+const PANEL_DRAG_PAYLOADS: [(&str, &str); 2] = [
+    (
+        "ColumnDragPayload",
+        "S5: the grid sets it on the column grips; the shell takes it on a graph window \
+         (app/graph_window.rs) to plot the dragged columns",
+    ),
+    (
+        "RowDragPayload",
+        "S5: the grid sets it on the row grips; the shell takes it on a graph window \
+         (app/graph_window.rs) to plot the dragged rows",
+    ),
+];
+
+/// A3, the drag payloads (#698): every egui drag-and-drop payload type a panel
+/// crate or a shared piece sets or reads is listed in [`PANEL_DRAG_PAYLOADS`]
+/// with the reason it crosses a crate boundary; an unlisted type and a listed
+/// type no covered source names both fail. How the type is read: see
+/// [`drag_payload_types`]. The widget kit's own payloads (`reorder_list`) are
+/// #702's.
+#[test]
+fn every_drag_payload_of_a_panel_crate_is_listed() {
+    let allowed: Vec<&str> = PANEL_DRAG_PAYLOADS.iter().map(|(t, _)| *t).collect();
+    let (offenders, stale) = drag_payload_offenders(&sources::sources(), &DOOR_PREFIXES, &allowed);
+    assert!(
+        offenders.is_empty(),
+        "a panel crate or a shared piece uses a drag payload not in PANEL_DRAG_PAYLOADS: \
+         list it with its reason, or keep the drag inside the crate: {offenders:?}"
+    );
+    assert!(
+        stale.is_empty(),
+        "PANEL_DRAG_PAYLOADS lists a type no covered source names any more (remove the \
+         entry): {stale:?}"
+    );
+    for (_, reason) in PANEL_DRAG_PAYLOADS {
+        assert!(!reason.trim().is_empty(), "a payload needs its reason");
+    }
+}
+
+/// The witness: an unlisted payload type in a planted `grid/` file is an
+/// offender, whether read from a turbofish or from a struct literal at a set
+/// site; a listed one is not, a listed one nobody names is stale; test code, a
+/// comment and an uncovered crate are not this guard's business.
+#[test]
+fn the_drag_payload_guard_sees_a_payload_and_a_stale_entry() {
+    let grid = |code: &str| file("grid/a.rs", code);
+    let check = |files: &[SourceFile], allowed: &[&str]| {
+        drag_payload_offenders(files, &DOOR_PREFIXES, allowed)
+    };
+    let (offenders, stale) = check(
+        &[grid(
+            "fn f(c: &Context) { egui::DragAndDrop::payload::<Foo>(c); }",
+        )],
+        &[],
+    );
+    assert_eq!(offenders.len(), 1, "{offenders:?}");
+    assert!(offenders[0].starts_with("src/grid/a.rs:") && offenders[0].contains("(Foo)"));
+    assert!(stale.is_empty());
+    for code in [
+        "fn f(r: Response) { r.dnd_set_drag_payload(Foo { a: 1 }); }",
+        "fn f(r: Response) { r.dnd_set_drag_payload(Foo::new(1)); }",
+        "fn f(ui: &mut Ui) { ui.dnd_drag_source(id, Foo { a: 1 }, |ui| {}); }",
+        "fn f(ui: &mut Ui) { ui.dnd_hover_payload::<Foo>(); }",
+        "fn f(c: &Context) { egui::DragAndDrop::has_payload_of_type::<crate::Foo>(c); }",
+    ] {
+        let (offenders, _) = check(&[grid(code)], &[]);
+        assert_eq!(offenders.len(), 1, "not seen: {code}");
+    }
+    // Listed, stale.
+    let (offenders, stale) = check(
+        &[grid(
+            "fn f(c: &Context) { egui::DragAndDrop::payload::<Foo>(c); }",
+        )],
+        &["Foo"],
+    );
+    assert!(offenders.is_empty() && stale.is_empty());
+    let (offenders, stale) = check(&[grid("fn f() {}")], &["Foo"]);
+    assert!(offenders.is_empty());
+    assert_eq!(stale, ["Foo"]);
+    // An unreadable set site is fine next to a readable read, not alone.
+    let opaque = "fn f(r: Response, p: Foo) { r.dnd_set_drag_payload(p.clone()); }";
+    assert_eq!(check(&[grid(opaque)], &["Foo"]).0.len(), 1);
+    let both = format!("{opaque}\nfn g(c: &Context) {{ egui::DragAndDrop::payload::<Foo>(c); }}");
+    assert!(check(&[grid(&both)], &["Foo"]).0.is_empty());
+    // Not this guard's business.
+    for text in [
+        "#[cfg(test)]\nmod t { fn f(c: &Context) { egui::DragAndDrop::payload::<Foo>(c); } }",
+        "// egui::DragAndDrop::payload::<Foo>(c)\nfn f() {}",
+    ] {
+        assert!(
+            check(&[grid(text)], &[]).0.is_empty(),
+            "false positive: {text}"
+        );
+    }
+    assert!(check(
+        &[file(
+            "widgets/a.rs",
+            "fn f(c: &Context) { egui::DragAndDrop::payload::<Foo>(c); }"
+        )],
+        &[]
+    )
+    .0
+    .is_empty());
 }
 
 /// `crate -> dependency` of every manifest in `manifests` (name, text) that
