@@ -23,8 +23,8 @@ use stokesforge_app_state::themes::{ThemeGroup, ThemeItem, ThemeKey};
 use stokesforge_app_state::tr;
 use stokesforge_render_egui::drawings::ScaledDrawings;
 
-use super::list_row::{list_row_text, list_row_text_color, paint_focus_outline, paint_row_look};
 use crate::cursors;
+use crate::list_row::{list_row_text, list_row_text_color, paint_focus_outline, paint_row_look};
 use crate::theme;
 
 /// What a cached drawing of the application's set stands for.

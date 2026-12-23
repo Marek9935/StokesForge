@@ -52,16 +52,16 @@ use stokesforge_app_state::state::{Action, ProjectTreeNode, WindowKind};
 use stokesforge_app_state::tr;
 use stokesforge_core::NodeId;
 
-use super::inplace_edit;
-use super::list_row::{
-    list_row_focused, neighbour, raise_to_list_row_height, read_tree_navigation,
-    restore_row_height, with_list_row_height, TreeKey, LIST_ROW_HEIGHT,
-};
 use super::shortcuts::shortcut_text_delete;
 use super::tab::{tab_for_window, tab_node, Tab};
 use super::window_chrome::{panel_header, PanelPlacement, PANEL_STRIP_THICKNESS};
 use super::StokesForgeApp;
+use crate::inplace_edit;
 use crate::keys::{SHORTCUT_DUPLICATE_OBJECT, SHORTCUT_RENAME_OBJECT};
+use crate::list_row::{
+    list_row_focused, neighbour, raise_to_list_row_height, read_tree_navigation,
+    restore_row_height, with_list_row_height, TreeKey, LIST_ROW_HEIGHT,
+};
 use crate::menu_sections::MenuSections;
 
 /// What the Project Manager tree rendering accumulates or reads, through
@@ -922,7 +922,7 @@ fn rename_refusal(siblings: &[ProjectTreeNode], id: NodeId, name: &str) -> Optio
 }
 
 /// A row's in-place rename field (window or folder), under the common
-/// contract of [`inplace_edit`](super::inplace_edit): the whole name selected,
+/// contract of [`inplace_edit`](crate::inplace_edit): the whole name selected,
 /// Enter, Tab or a click elsewhere commit and move to the next row of the
 /// selection, Escape abandons everything. An empty or already taken name stays
 /// open under a red frame. All the typed names go out in a single
@@ -1471,8 +1471,8 @@ pub(super) mod tests {
     use stokesforge_plot::PlotSpec;
     use stokesforge_session::Session;
 
-    use super::super::list_row::LIST_ROW_MARK;
     use super::super::test_support::painted;
+    use crate::list_row::LIST_ROW_MARK;
     use crate::theme;
     use stokesforge_app_state::state::AppState;
 
@@ -1694,7 +1694,7 @@ pub(super) mod tests {
     /// the step from the folder to the window is shorter.
     #[test]
     fn a_folder_has_the_height_of_a_window() {
-        use super::super::list_row::LIST_ROW_HEIGHT;
+        use crate::list_row::LIST_ROW_HEIGHT;
         let mut project = Project::new("Heights").unwrap();
         let root = project.root();
         project.add_folder(root, "Folder A").unwrap();
@@ -3686,7 +3686,7 @@ pub(super) mod tests {
     /// to the end; empty list, nothing.
     #[test]
     fn the_neighbor_row_is_bounded_and_without_a_cursor_we_start_from_one_end() {
-        use super::super::list_row::neighbour;
+        use crate::list_row::neighbour;
         let rows = [10, 20, 30];
         assert_eq!(neighbour(&rows, Some(20), 1), Some(30));
         assert_eq!(neighbour(&rows, Some(20), -1), Some(10));

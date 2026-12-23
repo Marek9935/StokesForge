@@ -19,10 +19,10 @@ use super::{
 };
 use crate::app::import_to::{self, menu_button, to_menu, LayoutOptions, ToPick, WhereOption};
 use crate::app::import_wizard::ImportWizardRequests;
-use crate::app::tab_strip::{tab_strip, TabStripSide, TAB_STRIP_HEIGHT};
 use crate::cursors;
 use crate::icons::{icon_button, icon_image, Icon, IconRole};
 use crate::menu_sections::{menu_choice, MenuSections};
+use crate::tab_strip::{tab_strip, TabStripSide, TAB_STRIP_HEIGHT};
 use crate::theme;
 
 /// The left panel takes 35 % of the width, but never less than this.

@@ -19,8 +19,8 @@ use super::dialogs::{
     modal_confirm, modal_dialog_with, ConfirmOutcome, DialogFooter, DialogNature, DialogOutcome,
     InteractiveSize, PlainSize,
 };
-use super::form::{toggle_texts, ChoiceOption};
 use super::result_table::{result_table, table_title_row};
+use crate::form::{toggle_texts, ChoiceOption};
 use crate::theme;
 use stokesforge_app_state::analysis::{
     issue_message, kind_title, reference_names, AnalysisForm, Category, PreviewTool,
@@ -261,7 +261,7 @@ pub(super) fn analysis_window(
                     |ui| {
                         // The preview gestures: the analysis decides its own; only
                         // peak detection offers two, as a toggle (#270, #299).
-                        super::form::form(ui, id.with("tools"), |rows| {
+                        crate::form::form(ui, id.with("tools"), |rows| {
                             if form.tool_choices().len() > 1 {
                                 rows.field(|ui| {
                                     // TOOL-IN-WINDOW(#299): exception to D1/D2 for the analysis

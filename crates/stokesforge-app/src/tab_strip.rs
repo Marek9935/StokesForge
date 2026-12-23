@@ -26,7 +26,7 @@ use crate::icons::{icon_button, Icon, IconRole};
 use crate::theme;
 use stokesforge_app_state::tr;
 
-use super::inplace_edit;
+use crate::inplace_edit;
 use crate::keys::SHORTCUT_DUPLICATE_SHEET;
 use crate::menu_sections::MenuSections;
 
@@ -35,7 +35,7 @@ use crate::menu_sections::MenuSections;
 /// longer push the tabs out of the window. Just the height of a tab and a
 /// rule: the strip has no scroll bar left to house ("<" ">" buttons, see
 /// `sheet_tabs`), and the grid's horizontal bar is below.
-pub(super) const TAB_STRIP_HEIGHT: f32 = 24.0;
+pub(crate) const TAB_STRIP_HEIGHT: f32 = 24.0;
 
 /// Horizontal margin of a tab label, on each side.
 const TAB_PADDING_X: f32 = 10.0;
@@ -65,9 +65,9 @@ pub(crate) enum TabStripSide {
 /// buttons), whether tabs are hidden on the left or right — which can only be
 /// seen by drawing the tabs.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(super) struct TabStripOverflow {
-    pub(super) hidden_left: bool,
-    pub(super) hidden_right: bool,
+pub(crate) struct TabStripOverflow {
+    pub(crate) hidden_left: bool,
+    pub(crate) hidden_right: bool,
 }
 
 /// What `sheet_tabs` (`workbook.rs`) drew: offset of the strip, hidden tabs,
@@ -76,11 +76,11 @@ pub(super) struct TabStripOverflow {
 #[cfg_attr(not(test), allow(dead_code))]
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct TabStripOutput {
-    pub(super) offset: f32,
-    pub(super) overflow: TabStripOverflow,
-    pub(super) arrows: Option<[egui::Rect; 2]>,
+    pub(crate) offset: f32,
+    pub(crate) overflow: TabStripOverflow,
+    pub(crate) arrows: Option<[egui::Rect; 2]>,
     /// Indices of the first and last fully visible tabs.
-    pub(super) fully_visible: Option<(usize, usize)>,
+    pub(crate) fully_visible: Option<(usize, usize)>,
 }
 
 /// **The** application's tab strip (project standard, issue #19): every set
@@ -121,7 +121,7 @@ pub(crate) fn tab_strip<
 /// **unavailable** (S-G1, S-G2): `reason` gives, for a tab, the sentence that
 /// greys it out and says why and what to do (the `.disabled` bubble of the tab
 /// itself); `None` leaves it selectable. A greyed tab never selects.
-pub(super) fn tab_strip_left_with_reasons<K: Copy + PartialEq>(
+pub(crate) fn tab_strip_left_with_reasons<K: Copy + PartialEq>(
     ui: &mut egui::Ui,
     tabs: &[(K, String)],
     selected: K,
@@ -136,7 +136,7 @@ pub(super) fn tab_strip_left_with_reasons<K: Copy + PartialEq>(
 /// Escape), context menu Rename / Duplicate / Delete. Requests go up through
 /// `on_event`; the strip never touches the model.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn tab_strip_with<
+pub(crate) fn tab_strip_with<
     K: Copy + std::hash::Hash + std::fmt::Debug + PartialEq + Send + Sync + 'static,
 >(
     ui: &mut egui::Ui,
@@ -476,7 +476,7 @@ fn tab_name_refusal<K: PartialEq>(tabs: &[(K, String)], id: &K, name: &str) -> O
 }
 
 /// The in-place rename of a tab: the common contract of
-/// [`inplace_edit`](super::inplace_edit) (whole name selected, Enter or a click
+/// [`inplace_edit`](crate::inplace_edit) (whole name selected, Enter or a click
 /// elsewhere validate, Escape cancels, Tab validates); an empty or already
 /// taken name keeps the field open under a red frame.
 fn tab_strip_rename<K: Copy + std::hash::Hash + std::fmt::Debug + PartialEq>(
@@ -723,7 +723,7 @@ fn tab_strip_contents<K: Copy + std::hash::Hash + std::fmt::Debug + PartialEq>(
 /// What the tab strip asks for on a sheet; the caller turns it into
 /// [`Action`](stokesforge_app_state::state::Action)s.
 #[derive(Debug, Clone, PartialEq)]
-pub(super) enum TabEvent<K> {
+pub(crate) enum TabEvent<K> {
     BeginRename(K),
     CommitRename(K, String),
     CancelRename,
@@ -734,14 +734,14 @@ pub(super) enum TabEvent<K> {
 }
 
 /// Rename, duplicate and delete gestures of a sheet tab strip.
-pub(super) struct TabOps<K> {
+pub(crate) struct TabOps<K> {
     /// Tab whose name is being edited.
-    pub(super) renaming: Option<K>,
+    pub(crate) renaming: Option<K>,
     /// False on the last sheet of a workbook: "Delete" greyed out.
-    pub(super) can_delete: bool,
+    pub(crate) can_delete: bool,
     /// Tabs with at least one column that has a stored width (#330): for the
     /// others, "Reset Column Widths" is greyed out.
-    pub(super) resettable: Vec<K>,
+    pub(crate) resettable: Vec<K>,
 }
 
 /// Automatic scrolling of the tab strip when the selected sheet changes:
@@ -775,8 +775,8 @@ fn scroll_tab_strip_to_selected(
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_support::{context, key};
     use super::*;
+    use crate::app::test_support::{context, key};
 
     /// Ten tabs "Sheet N", with keys `0..10`.
     fn ten_tabs() -> Vec<(u32, String)> {
@@ -960,7 +960,7 @@ mod tests {
             let (inactive, inactive_color) = text("Graph");
             assert_eq!(active_color, theme::accent());
             let bold = |needle: &str| {
-                super::super::test_support::texts(&output.shapes)
+                crate::app::test_support::texts(&output.shapes)
                     .into_iter()
                     .find(|t| t.text == needle)
                     .unwrap()

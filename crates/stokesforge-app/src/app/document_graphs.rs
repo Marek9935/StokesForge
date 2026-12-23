@@ -20,7 +20,7 @@ use eframe::egui;
 use super::dialogs::{
     modal_dialog_with, DialogFooter, DialogNature, DialogOutcome, PlainSize, SizeClass,
 };
-use super::list_row::{list_row_text, list_row_text_color, paint_focus_outline, paint_row_look};
+use crate::list_row::{list_row_text, list_row_text_color, paint_focus_outline, paint_row_look};
 use stokesforge_app_state::state::{Action, AppState, DocumentGraphsView, DocumentRowView};
 use stokesforge_app_state::tr;
 
@@ -70,7 +70,7 @@ pub(super) fn document_graphs_window(
         .filter_map(|(index, row)| row.unreadable.is_none().then_some(index))
         .collect();
     if let Some(step) = read_step(ctx) {
-        if let Some(next) = super::list_row::neighbour(&selectable, view.focus, step) {
+        if let Some(next) = crate::list_row::neighbour(&selectable, view.focus, step) {
             actions.push(Action::SelectDocumentGraph(next));
         }
     }

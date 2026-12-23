@@ -23,8 +23,8 @@ use stokesforge_app_state::quantities;
 use stokesforge_app_state::state::{series_legend_label, Action};
 use stokesforge_app_state::tr;
 
-use super::inplace_edit;
 use crate::color_picker::{saved_colors_id, SavedColorRequest};
+use crate::inplace_edit;
 
 /// The in-place editor of a free text, open on a view.
 #[derive(Debug, Clone)]

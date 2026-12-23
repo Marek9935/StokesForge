@@ -24,7 +24,7 @@ use eframe::egui;
 use stokesforge_core::NodeId;
 use stokesforge_plot::PlotSpec;
 
-use super::reorder_list::dragging;
+use crate::reorder_list::dragging;
 use stokesforge_app_state::object_drag::{self, DragItem, Drop, DropOver};
 use stokesforge_app_state::state::Action;
 

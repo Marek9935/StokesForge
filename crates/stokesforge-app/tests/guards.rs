@@ -738,7 +738,7 @@ fn no_selectable_button_outside_a_menu() {
     assert!(
         offenders.is_empty(),
         "selectable button outside a menu or a combo box: a list \
-         goes through `list_row` (`app/list_row.rs`), a set of tabs through `tab_strip`: \
+         goes through `list_row` (`list_row.rs`), a set of tabs through `tab_strip`: \
          {offenders:?}"
     );
     // The building blocks exist.

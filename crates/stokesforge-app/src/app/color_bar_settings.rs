@@ -25,8 +25,8 @@ use stokesforge_app_state::object_manager::group_title;
 use stokesforge_app_state::quantities;
 use stokesforge_app_state::tr;
 
-use super::form::{choice, form, ChoiceOption, Form};
 use super::plot_settings::formula_field;
+use crate::form::{choice, form, ChoiceOption, Form};
 
 /// What the page asks of the panel once the form is painted.
 #[derive(Default)]

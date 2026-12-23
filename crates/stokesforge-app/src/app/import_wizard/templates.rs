@@ -17,10 +17,10 @@ use crate::app::dialogs::{
     modal_confirm, modal_dialog_with, modal_live_settings, ConfirmOutcome, DialogFooter,
     DialogNature, DialogOutcome, InteractiveSize, PlainSize,
 };
-use crate::app::form::{form, Form};
-use crate::app::list_row::{with_list_row_height, ListRowBackground};
 use crate::empty_state::empty_state;
+use crate::form::{form, Form};
 use crate::icons::{icon_button, Icon, IconRole};
+use crate::list_row::{with_list_row_height, ListRowBackground};
 use crate::menu_sections::menu_choice;
 use crate::theme;
 

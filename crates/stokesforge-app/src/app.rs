@@ -161,7 +161,6 @@ mod export_graph_window;
 mod extension_panel;
 mod figure_copy;
 mod file_drop;
-mod form;
 mod format;
 mod formula_functions_window;
 mod graph_targets;
@@ -170,12 +169,10 @@ mod graph_window;
 mod grid;
 mod import_to;
 mod import_wizard;
-mod inplace_edit;
 mod keyboard_shortcuts_window;
 #[cfg(test)]
 mod layout_sweep;
 mod layout_window;
-mod list_row;
 #[cfg(test)]
 mod main_dialogs;
 mod main_window_memory;
@@ -202,7 +199,6 @@ mod project_dnd;
 mod project_manager;
 mod recovery;
 mod rename_theme_window;
-mod reorder_list;
 mod result_table;
 mod results_pane;
 mod save_theme_window;
@@ -214,7 +210,6 @@ mod shortcuts;
 mod stale_export;
 mod status_history;
 mod tab;
-pub(crate) mod tab_strip;
 #[cfg(test)]
 pub(crate) mod test_support;
 mod theme_manager;

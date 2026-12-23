@@ -37,7 +37,7 @@ use crate::theme;
 use crate::hover_help::help_beside;
 
 /// A form being painted: see [`form`].
-pub(super) struct Form<'a> {
+pub(crate) struct Form<'a> {
     ui: &'a mut egui::Ui,
     /// Width of the labels column kept for this frame (the widest of the
     /// previous frame).
@@ -49,7 +49,7 @@ pub(super) struct Form<'a> {
 /// Paints a form as a two-column grid (S-L1): `add` places its
 /// rows through [`Form::row`], [`Form::field`], [`Form::note`] and
 /// [`Form::section`]. `id_salt` tells two forms of the same `Ui` apart.
-pub(super) fn form<R>(
+pub(crate) fn form<R>(
     ui: &mut egui::Ui,
     id_salt: impl Hash + std::fmt::Debug,
     add: impl FnOnce(&mut Form<'_>) -> R,
@@ -75,18 +75,18 @@ pub(super) fn form<R>(
 impl Form<'_> {
     /// The form's `Ui`, for what spans the whole width (a
     /// table, a preview, a list of rows).
-    pub(super) fn ui(&mut self) -> &mut egui::Ui {
+    pub(crate) fn ui(&mut self) -> &mut egui::Ui {
         self.ui
     }
 
     /// A section title (S-L3), over the whole width: [`theme::section_title`].
-    pub(super) fn section(&mut self, title: impl Into<String>) -> egui::Response {
+    pub(crate) fn section(&mut self, title: impl Into<String>) -> egui::Response {
         theme::section_title(self.ui, title)
     }
 
     /// A row: `label` in the labels column, `field` in the fields column
     /// (the field, then if applicable its "?" icon).
-    pub(super) fn row<R>(
+    pub(crate) fn row<R>(
         &mut self,
         label: impl Into<egui::WidgetText>,
         field: impl FnOnce(&mut egui::Ui) -> R,
@@ -111,7 +111,7 @@ impl Form<'_> {
     /// them by default, and a long checkbox label (the French tick labels
     /// checkbox of the Axes page) then ran past the dialog edge and widened
     /// the `Ui`, so that the notes below wrapped past it too.
-    pub(super) fn field<R>(&mut self, field: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    pub(crate) fn field<R>(&mut self, field: impl FnOnce(&mut egui::Ui) -> R) -> R {
         let indent = self.indent();
         self.ui
             .horizontal(|ui| {
@@ -124,7 +124,7 @@ impl Form<'_> {
 
     /// A checkbox in the fields column, its reminder as a "?" icon
     /// on the right if `hint` is given. Returns `true` if it changed.
-    pub(super) fn checkbox(
+    pub(crate) fn checkbox(
         &mut self,
         value: &mut bool,
         text: impl Into<egui::WidgetText>,
@@ -140,7 +140,7 @@ impl Form<'_> {
     /// ([`color_button`], identified by its label like
     /// `color_field`) in the fields column. Returns `true` when a gesture
     /// has just ended.
-    pub(super) fn color(
+    pub(crate) fn color(
         &mut self,
         label: &str,
         value: &mut String,
@@ -155,7 +155,7 @@ impl Form<'_> {
 
     /// A faded plain text (side effect, scope: S-M1) in the fields column,
     /// which wraps within its column.
-    pub(super) fn note(&mut self, text: impl Into<String>) {
+    pub(crate) fn note(&mut self, text: impl Into<String>) {
         let text = text.into();
         let indent = self.indent();
         self.ui.horizontal_top(|ui| {
@@ -168,7 +168,7 @@ impl Form<'_> {
 
     /// Like [`Form::note`], but at body size ([`theme::dimmed_text`]): for an
     /// empty state or a warning in the fields column rather than a help.
-    pub(super) fn note_dimmed(&mut self, text: impl Into<String>) {
+    pub(crate) fn note_dimmed(&mut self, text: impl Into<String>) {
         let text = text.into();
         let indent = self.indent();
         self.ui.horizontal_top(|ui| {
@@ -181,7 +181,7 @@ impl Form<'_> {
 
     /// The rows of `add`, greyed out if `enabled` is false (S-G4: values
     /// visible and kept). Returns the group's response, for its reason.
-    pub(super) fn enabled<R>(
+    pub(crate) fn enabled<R>(
         &mut self,
         enabled: bool,
         add: impl FnOnce(&mut Form<'_>) -> R,
@@ -209,7 +209,7 @@ impl Form<'_> {
     /// `id_salt`: it is kept for the session, never in the file.
     /// Reserved for "Advanced" settings whose defaults are all Auto; a
     /// form that is too long always goes into tabs (S-L5).
-    pub(super) fn collapsible<R>(
+    pub(crate) fn collapsible<R>(
         &mut self,
         id_salt: impl Hash + std::fmt::Debug,
         title: impl Into<String>,
@@ -221,7 +221,7 @@ impl Form<'_> {
     /// [`Self::collapsible`] that is **open the first time** it is painted
     /// when `default_open` (a block that holds a value already set); after
     /// that, egui's memory keeps what the user chose.
-    pub(super) fn collapsible_open<R>(
+    pub(crate) fn collapsible_open<R>(
         &mut self,
         id_salt: impl Hash + std::fmt::Debug,
         title: impl Into<String>,
@@ -304,7 +304,7 @@ impl Form<'_> {
 
 /// How an exclusive choice is painted (S-C1, S-C2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ChoiceLayout {
+pub(crate) enum ChoiceLayout {
     /// 2 or 3 options with labels of at most 3 words: radios side by side.
     RadiosRow,
     /// 2 or 3 options of which a label exceeds 3 words: radios one under
@@ -315,13 +315,13 @@ pub(super) enum ChoiceLayout {
 }
 
 /// The number of options from which a choice becomes a list (S-C1).
-pub(super) const LIST_FROM: usize = 4;
+pub(crate) const LIST_FROM: usize = 4;
 
 /// The number of words beyond which the radios go one under the other (S-C2).
 const RADIO_ROW_WORDS: usize = 3;
 
 /// The decision of S-C1 and S-C2, pure: the shape of a choice from its labels.
-pub(super) fn choice_layout<S: AsRef<str>>(labels: &[S]) -> ChoiceLayout {
+pub(crate) fn choice_layout<S: AsRef<str>>(labels: &[S]) -> ChoiceLayout {
     if labels.len() >= LIST_FROM {
         ChoiceLayout::List
     } else if labels
@@ -337,16 +337,16 @@ pub(super) fn choice_layout<S: AsRef<str>>(labels: &[S]) -> ChoiceLayout {
 /// An option of a [`choice`]: its value, its label, and the optional
 /// reminder placed as a "?" icon next to its radio (or as a bubble on its
 /// list entry).
-pub(super) struct ChoiceOption<T> {
-    pub(super) value: T,
-    pub(super) label: String,
-    pub(super) hint: Option<String>,
-    pub(super) disabled: Option<String>,
+pub(crate) struct ChoiceOption<T> {
+    pub(crate) value: T,
+    pub(crate) label: String,
+    pub(crate) hint: Option<String>,
+    pub(crate) disabled: Option<String>,
 }
 
 impl<T> ChoiceOption<T> {
     /// An option without a reminder.
-    pub(super) fn new(value: T, label: impl Into<String>) -> Self {
+    pub(crate) fn new(value: T, label: impl Into<String>) -> Self {
         Self {
             value,
             label: label.into(),
@@ -356,13 +356,13 @@ impl<T> ChoiceOption<T> {
     }
 
     /// Greys out an option with the reason for the refusal shown on hover.
-    pub(super) fn disabled(mut self, reason: Option<String>) -> Self {
+    pub(crate) fn disabled(mut self, reason: Option<String>) -> Self {
         self.disabled = reason;
         self
     }
 
     /// The same option, with its reminder.
-    pub(super) fn hint(mut self, hint: impl Into<String>) -> Self {
+    pub(crate) fn hint(mut self, hint: impl Into<String>) -> Self {
         self.hint = Some(hint.into());
         self
     }
@@ -373,7 +373,7 @@ impl<T> ChoiceOption<T> {
 /// value is the current option (equality, or same variant when the option
 /// carries a parameter). Returns `true` if the user picked a **different**
 /// option, written into `value`.
-pub(super) fn choice_by<T: Clone>(
+pub(crate) fn choice_by<T: Clone>(
     ui: &mut egui::Ui,
     id_salt: impl Hash + std::fmt::Debug,
     value: &mut T,
@@ -470,7 +470,7 @@ pub(super) fn choice_by<T: Clone>(
 }
 
 /// [`choice_by`] for values comparable by equality.
-pub(super) fn choice<T: Clone + PartialEq>(
+pub(crate) fn choice<T: Clone + PartialEq>(
     ui: &mut egui::Ui,
     id_salt: impl Hash + std::fmt::Debug,
     value: &mut T,
@@ -490,7 +490,7 @@ const TOGGLE_TEXT_RADIUS: u8 = 6;
 /// preview, where radios would weigh down a bar that changes with the analysis;
 /// everywhere else, [`choice`]. Painted by hand: egui's selected background
 /// is reserved for menus (`no_selectable_button_outside_a_menu`).
-pub(super) fn toggle_texts<T: Clone + PartialEq>(
+pub(crate) fn toggle_texts<T: Clone + PartialEq>(
     ui: &mut egui::Ui,
     id_salt: impl Hash + std::fmt::Debug,
     value: &mut T,
@@ -560,8 +560,8 @@ pub(super) fn toggle_texts<T: Clone + PartialEq>(
 mod tests {
     use eframe::egui;
 
-    use super::super::test_support::{click, context, image, texts};
     use super::{choice, choice_layout, form, toggle_texts, ChoiceLayout, ChoiceOption};
+    use crate::app::test_support::{click, context, image, texts};
     use crate::theme;
 
     /// S-C1, S-C2: 2–3 options as radios, side by side as long as each label
@@ -767,7 +767,7 @@ mod tests {
     /// The same refusal must hold in radios and in a dropdown list.
     #[test]
     fn a_greyed_out_option_cannot_be_picked_in_radios_or_in_a_list() {
-        use super::super::test_support::click;
+        use crate::app::test_support::click;
         for count in [2, 4] {
             let context = context();
             let mut value = 1;

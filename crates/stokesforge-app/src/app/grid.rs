@@ -33,9 +33,9 @@ use stokesforge_app_state::state::{
 use stokesforge_app_state::tr;
 
 use super::graph_targets::{send_rows_to_graph_menu, send_to_graph_menu};
-use super::inplace_edit;
 use super::shortcuts::{shortcut_text_backspace, shortcut_text_delete};
 use crate::empty_state::empty_state;
+use crate::inplace_edit;
 use crate::keys::{
     SHORTCUT_COPY, SHORTCUT_COPY_FULL_COLUMNS, SHORTCUT_CUT, SHORTCUT_EDIT_CELL, SHORTCUT_PASTE,
     SHORTCUT_PASTE_ABSOLUTE, SHORTCUT_PASTE_TRANSPOSED, SHORTCUT_SELECT_ALL,

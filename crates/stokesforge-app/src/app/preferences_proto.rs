@@ -16,11 +16,11 @@ use eframe::egui;
 use super::dialogs::{
     modal_dialog_with, DialogFooter, DialogNature, DialogOutcome, InteractiveSize,
 };
-use super::form::{choice, form, ChoiceOption};
-use super::reorder_list::{move_before, reorder_move, reorder_row};
-use super::tab_strip::{tab_strip, TabStripSide};
+use crate::form::{choice, form, ChoiceOption};
 use crate::hover_help::help_beside;
 use crate::number_field::number_field;
+use crate::reorder_list::{move_before, reorder_move, reorder_row};
+use crate::tab_strip::{tab_strip, TabStripSide};
 use stokesforge_app_state::quantities::Quantity;
 
 /// The sections, in the order of #148 (+ Analysis, decision M5 of #181).

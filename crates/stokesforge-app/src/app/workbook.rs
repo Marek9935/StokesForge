@@ -25,12 +25,12 @@ use super::grid::{
     show_horizontally_scrollable_grid, take_follow_scroll, toggle_header_row_menu,
 };
 use super::results_pane;
-use super::tab_strip::{
-    tab_strip_with, TabEvent, TabOps, TabStripOutput, TabStripSide, TAB_STRIP_HEIGHT,
-};
 use crate::empty_state::empty_state;
 use crate::keys::SHORTCUT_DUPLICATE_SHEET;
 use crate::menu_sections::MenuSections;
+use crate::tab_strip::{
+    tab_strip_with, TabEvent, TabOps, TabStripOutput, TabStripSide, TAB_STRIP_HEIGHT,
+};
 
 /// "Workbook" menu: the gestures on the displayed sheet, mirror of the tabs'
 /// context menu and of the Ctrl+D shortcut (F2 edits the cells, never the name
@@ -124,7 +124,7 @@ fn sheet_menu(
     });
 }
 
-/// Strip of a workbook's sheet tabs: [`tab_strip`](crate::app::tab_strip::tab_strip)
+/// Strip of a workbook's sheet tabs: [`tab_strip`](crate::tab_strip::tab_strip)
 /// with, in addition, "Add Worksheet" on right-click.
 fn sheet_tabs(
     ui: &mut egui::Ui,
