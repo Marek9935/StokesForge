@@ -2763,14 +2763,30 @@ mod tests {
                 })
                 .collect()
         };
-        // The row background belongs to the kit (`list_row` tests: under the
-        // widgets, to the right edge); the surface is checked through the bar.
         let marks = stokesforge_ui_testkit::selected_row_marks(&output.shapes);
+        let rows = stokesforge_ui_testkit::selected_row_backgrounds(&output.shapes);
+        assert_eq!(rows.len(), 1, "a single selected row: {rows:?}");
         assert_eq!(marks.len(), 1, "a single bar: {marks:?}");
+        let (row_index, row) = rows[0];
         let mark = marks[0];
+        assert_eq!(mark.left(), row.left(), "the bar is at the left of the row");
+        assert_eq!(mark.height(), row.height());
         let first = text_center(&output, "First");
-        assert!(mark.y_range().contains(first.y), "the row carries the name");
-        assert!(mark.left() < first.x - 30.0, "and the checkbox, the swatch");
+        assert!(row.y_range().contains(first.y), "the row carries the name");
+        assert!(row.left() < first.x - 30.0, "and the checkbox, the swatch");
+        assert!(
+            row.right() > 400.0,
+            "over the whole remaining width: {row:?}"
+        );
+        let first_index = output
+            .shapes
+            .iter()
+            .position(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == "First"))
+            .unwrap();
+        assert!(
+            row_index < first_index,
+            "the background goes under the name"
+        );
         let button_fill = ctx.global_style().visuals.selection.bg_fill;
         assert!(rects(button_fill).is_empty(), "no more button background");
         let painted_texts = stokesforge_ui_testkit::texts(&output.shapes);

@@ -3323,7 +3323,7 @@ fn the_text_size_guard_sees_a_field_without_its_effective_size() {
 /// shell (no prefix), the widget kit and the test helpers. An exact number, so a
 /// crate that grows **or shrinks** changes it, visibly in review: going over
 /// means a new door into the crate. A later UI crate adds its line here.
-const PUB_CAPS: [(&str, usize); 3] = [("", 177), ("widgets/", 294), ("ui-testkit/", 17)];
+const PUB_CAPS: [(&str, usize); 3] = [("", 177), ("widgets/", 294), ("ui-testkit/", 18)];
 
 /// The number of `pub` items (a `pub` not followed by `(`: `pub(crate)`,
 /// `pub(super)` and `pub(in …)` do not count) of the production code of each

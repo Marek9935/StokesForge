@@ -41,10 +41,10 @@ pub struct SliderFieldResponse {
     /// What happened this frame, in order.
     pub events: Vec<SliderEvent>,
     /// The slider itself (read by the tests).
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub(crate) slider: egui::Response,
     /// The text field of the number (read by the tests).
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub(crate) field: egui::Response,
 }
 
@@ -143,9 +143,14 @@ pub fn slider_field(
     }
 
     ctx.data_mut(|data| data.insert_temp(state_id, gesture));
+    // Only the tests read the two responses.
+    #[cfg(not(test))]
+    let _ = &field;
     SliderFieldResponse {
         events,
+        #[cfg(test)]
         slider,
+        #[cfg(test)]
         field,
     }
 }

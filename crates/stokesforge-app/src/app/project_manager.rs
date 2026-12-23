@@ -1763,10 +1763,18 @@ pub(super) mod tests {
                 })
                 .collect()
         };
-        // The background (whole width, under the widgets) is the kit's, tested
-        // in `list_row`; the surface is checked through the bar of each row.
         let marks = stokesforge_ui_testkit::selected_row_marks(&output.shapes);
+        let rows = stokesforge_ui_testkit::selected_row_backgrounds(&output.shapes);
+        assert_eq!(rows.len(), 4, "a single background per selected entry");
         assert_eq!(marks.len(), 4, "a bar per selected entry");
+        for ((_, row), mark) in rows.iter().zip(&marks) {
+            assert_eq!(mark.left(), row.left(), "the bar is at the left of the row");
+            assert_eq!(mark.height(), row.height(), "the bar covers the row");
+            assert!(
+                row.width() > 300.0,
+                "the row runs over the whole remaining width: {row:?}"
+            );
+        }
         let button_fill = context.global_style().visuals.selection.bg_fill;
         assert!(
             rects(&output, button_fill).is_empty(),

@@ -242,3 +242,24 @@ pub fn selected_row_marks(shapes: &[egui::epaint::ClippedShape]) -> Vec<egui::Re
         })
         .collect()
 }
+
+/// For each accent bar of [`selected_row_marks`], the shape painted just before
+/// it, when it is a rectangle (whatever its fill): the background of the selected
+/// row, with its index among `shapes` (to check it is painted under the widgets
+/// of the row). The kit paints the background, then the bar, back to back.
+pub fn selected_row_backgrounds(shapes: &[egui::epaint::ClippedShape]) -> Vec<(usize, egui::Rect)> {
+    let accent = stokesforge_widgets::theme::accent();
+    let mut found = Vec::new();
+    for (index, painted) in shapes.iter().enumerate().skip(1) {
+        let egui::Shape::Rect(bar) = &painted.shape else {
+            continue;
+        };
+        if bar.fill != accent || bar.rect.width() != 3.0 {
+            continue;
+        }
+        if let egui::Shape::Rect(background) = &shapes[index - 1].shape {
+            found.push((index - 1, background.rect));
+        }
+    }
+    found
+}
