@@ -2,7 +2,7 @@
 //! application is named in the user manual (`manual/src/`).
 //!
 //! The rule it serves: a user-visible feature updates the manual in the same
-//! commit (see `CLAUDE.md`, "Conventions"). This test is the safety net for the
+//! commit (`stokesforge-verification`, step 5). This test is the safety net for the
 //! menus, the one place where a new feature always shows up.
 //!
 //! # What is checked

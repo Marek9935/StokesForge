@@ -65,7 +65,7 @@ Texts: `stokesforge-ui-texts`. Commands, rendering, import, Python: their own sk
 - Placement and witnesses: `stokesforge-verification`.
 - Tests cover geometry, not appearance: a visual change is **looked at** (`run-stokesforge`), before and after, also with `STOKESFORGE_LANG=en-XA`.
 - **Trial**: trial entries and the merge: `stokesforge-verification` step 6. After a late fix, rerun the app, look again, redo the entries it touches.
-- **Live touch-up (#515)**, when `CLAUDE.md` § Delegation and model choice allows it: **no start form** (a question goes to the single follow-up form). Edit, rebuild (about 13 s), reopen the app with `scripts/try.sh --dir <worktree>`, run `cargo nextest run -p stokesforge-app` in the background while the user looks. Clippy, the full tests and the screenshots wait for the delivery.
+- **Live touch-up (#515)**, while the user is at the screen and the change is about 30 changed lines at most, opens no new window and adds no text (Fluent key) or command (more lines with the reason in the report): the orchestrator edits itself, no Sonnet agent, **no start form** (a question goes to the single follow-up form). Edit, rebuild (about 13 s), reopen the app with `scripts/try.sh --dir <worktree>`, run `cargo nextest run -p stokesforge-app` in the background while the user looks. Clippy, the full tests and the screenshots wait for the delivery.
 - `//!` of the module carries the *why*; the `docs/` page describes the code as it is. A new rule goes to `.claude/rules/<domain>.md` or `docs/`, in the same commit.
 
 Finish with `stokesforge-verification`. Done when every touched topic sheet is ticked, the place in the menus is stated in the report, and verification is green.

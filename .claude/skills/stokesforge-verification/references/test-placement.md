@@ -21,7 +21,7 @@ A decision that must live near the UI is extracted as a **pure function** and te
 
 ## The witness
 
-A test comparing two paths can pass because both are right — or because **both are wrong the same way**. It needs a case that must stay **different**: `docs/tests.md` § The witness, without which an equality test proves nothing. Under `CLAUDE.md` § Delegation and model choice, each witness is checked by mutation (break the code, see the test fail, restore).
+A test comparing two paths can pass because both are right — or because **both are wrong the same way**. It needs a case that must stay **different**: `docs/tests.md` § The witness, without which an equality test proves nothing. In the agent pipeline (`.claude/skills/stokesforge-feature/references/agent-prompts.md` § Steps), each witness is checked by mutation (break the code, see the test fail, restore).
 
 ## Reproduction vs guard
 

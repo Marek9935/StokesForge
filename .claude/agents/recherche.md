@@ -1,6 +1,6 @@
 ---
 name: recherche
-description: Read-only search in the StokesForge repository when the answer needs reading many files (more than ten, or without knowing where to look) — "where does X live", "who calls Y", "which modules do Z", "list all uses of…". Returns a short summary with `file:line`, so the main session does not have to read everything. Do not use it for a known file, a single `rg` search, nor to design, judge, write or change code.
+description: Read-only search in the StokesForge repository when the answer needs reading many files (more than ten, or without knowing where to look) — "where does X live", "who calls Y", "which modules do Z", "list all uses of…". Returns a short summary with `file:line`, so the main session does not have to read everything. Do not use it for a known file, a single `rg` search, nor to design, judge, write or change code; never for the data model, commands, invariants, tests, interface texts or a choice to decide.
 model: haiku
 tools: Read, Bash
 ---

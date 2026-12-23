@@ -11,6 +11,8 @@ The one home of a work package's agent pipeline: who runs, in which order, when 
 | Implementer | `model: "sonnet"`, **effort not set** (the model's default, whatever the Sonnet version) | one per lot; every fix of that lot goes to it |
 | Pre-trial tester | `model: "sonnet"`, **`effort: "low"`** passed to the Agent tool (this skill asks for it) | fresh once per work package, then resumed |
 
+A subagent may spawn one more level of subagents, not two.
+
 **Resume** = `SendMessage` to the finished agent's id (given by its Agent result): it continues with its whole context. `SendMessage` may be a deferred tool: load it with `ToolSearch` `select:SendMessage`.
 
 **Scope kept in the issue.** The orchestrator saves `perimetre`'s answer as one issue comment per lot, titled `Scope (perimetre), lot <k>`: `glab issue note <n> < scope.md` prints the comment's URL, whose `#note_<id>` is its id. When a start-form answer or a review changes the scope, update it in place: `glab issue note update <n> <id> < scope.md` (experimental in glab; if it fails, post a new comment that names the one it replaces). Every fresh replacement starts from this comment.

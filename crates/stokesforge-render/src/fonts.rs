@@ -54,7 +54,7 @@
 //! has no font field today (verified in
 //! `crates/stokesforge-plot/src/{spec,series,axis,panel,legend,style}.rs`),
 //! and adding one would touch the persisted `.stf` format — a decision outside
-//! the scope of this task (`CLAUDE.md`, pitfall "`.stf` format").
+//! the scope of this task (`docs/persistence.md`).
 //! [`resolve`] is written so that a future field only has to pass it a
 //! [`FontChoice`], with no rework.
 //!
