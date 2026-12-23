@@ -3717,13 +3717,13 @@ fn shared_pieces_keys(sources: &[SourceFile], allowed: &[&str]) -> (Vec<String>,
 
 /// A3, the blind spot (#670): a shared piece keeps no egui memory key, because
 /// the A3 guard cannot see who else writes it through the piece's functions.
-/// The one tracked exception is [`SHARED_PIECES_KEYS`] (#698).
+/// The listed exceptions are [`SHARED_PIECES_KEYS`].
 #[test]
 fn no_egui_memory_key_lives_in_a_shared_piece() {
     let (offenders, stale) = shared_pieces_keys(&sources::sources(), &SHARED_PIECES_KEYS);
     assert!(
         offenders.is_empty(),
-        "a shared piece keeps an egui memory key (only #698's is allowed): pass the \
+        "a shared piece keeps an egui memory key not in SHARED_PIECES_KEYS: pass the \
          state as a parameter or a return value: {offenders:?}"
     );
     assert!(
