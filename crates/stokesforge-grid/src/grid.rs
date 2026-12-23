@@ -1,4 +1,4 @@
-//! The grid of a worksheet: virtualized table ([`grid_contents`]), stacked
+//! The grid of a worksheet: virtualized table ([`grid_contents`], inside [`grid_area`]), stacked
 //! header (letter, long name, unit, comment, formula, metadata), row-number
 //! gutter, cells, edit menu shared by all its zones ([`grid_edit_menu`]),
 //! keyboard focus (Tab, Shift+Tab and the arrows belong to the grid, #38:
@@ -7,26 +7,25 @@
 //! #160).
 //!
 //! Moved out of `app.rs` as is (#120). The workbook around it (sheet tabs,
-//! Workbook menu) lives in `workbook.rs`. The other modules read only
-//! [`keyboard_focus_outside_grid`] from here (`app.rs` for the global shortcuts,
-//! `dialogs.rs`, `graph_window.rs`) and the visibility of the "Metadata" row
-//! (`workbook.rs`); [`role_label`] also serves the detached workbook test
-//! (`window_detach.rs`).
+//! Workbook menu) lives in the shell's `workbook.rs`, which calls [`grid_area`].
+//! The shell reads from here [`keyboard_focus_outside_grid`] (`app.rs` for the
+//! global shortcuts, `dialogs.rs`, `graph_window.rs`), the menus the Workbook menu
+//! wraps, [`forget_gutter_width`] and [`horizontal_bar_reserved`].
 //!
 //! **Contract with the shell (#700).** The grid reads and writes no egui memory
-//! the shell shares with it. [`grid_contents`] takes a [`GridInputs`] (another
+//! the shell shares with it. [`grid_area`] takes a [`GridInputs`] (another
 //! surface owns the keyboard, a dialog blocks the main window, the open graphs as
 //! [`GraphTarget`]s, the system clipboard as a closure), filled by
-//! `workbook::grid_inputs` right before the call, and returns a [`GridReply`]
-//! (table output, follow scroll, entry refused: the shell notes the refusal).
-//! Kept as grid-owned keys behind grid functions, written by the grid alone: the
-//! focus owner ([`keyboard_focus_outside_grid`]), the per-workbook header-row
-//! choice ([`header_rows`], [`set_header_rows`]), the gutter width
-//! ([`forget_gutter_width`]) and the held paste modifiers
-//! ([`held_paste_modifiers`]). Column and row drag to a graph goes through egui
+//! `workbook::grid_inputs` right before the call, and returns whether an entry was
+//! refused (the shell notes the refusal); the table output and the follow scroll
+//! of the private `GridReply` stay inside. Kept as grid-owned keys behind grid
+//! functions, written by the grid alone: the focus owner
+//! ([`keyboard_focus_outside_grid`]), the per-workbook header-row choice
+//! (`header_rows`, `set_header_rows`), the gutter width ([`forget_gutter_width`]),
+//! the "horizontal bar reserved" flag ([`horizontal_bar_reserved`]) and the held
+//! paste modifiers (`held_paste_modifiers`, in the widget kit). Column and row drag to a graph goes through egui
 //! drag and drop (`ColumnDragPayload`, `RowDragPayload`), which no key guard
-//! sees. Guards: `the_grid_calls_only_listed_shell_modules`,
-//! `no_grid_memory_key_is_written_elsewhere`.
+//! sees. Guards: Cargo and `no_egui_memory_key_is_shared_with_a_panel_crate`.
 //!
 //! The tests are at the end of the file: they paint the workbook without a
 //! window, inject keyboard and mouse, and read what is painted (texts,
@@ -66,7 +65,7 @@ const ROW_HEIGHT: f32 = 20.0;
 /// Default width of a data column in the docked grid. 54px (rather than the
 /// historical 110px): explicit request, to fit more columns on screen — the user
 /// can still resize with the mouse (`.resizable(true)`).
-pub(super) const DEFAULT_COLUMN_WIDTH: f32 = 54.0;
+const DEFAULT_COLUMN_WIDTH: f32 = 54.0;
 /// Minimum width of a data column after a manual resize. Lower than the old
 /// floor (56px) so as not to prevent a return to [`DEFAULT_COLUMN_WIDTH`] once it
 /// has been widened then narrowed.
@@ -91,10 +90,10 @@ const HEADER_HEIGHT_STACKED: f32 = HEADER_LONGNAME_HEIGHT + 7.0 * HEADER_SUBROW_
 /// `results` is what the user asked for; the row is painted only when the sheet
 /// also has a result ([`painted_header_rows`], #564).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct HeaderRows {
-    pub(super) metadata: bool,
-    pub(super) results: bool,
-    pub(super) x_prime: bool,
+struct HeaderRows {
+    metadata: bool,
+    results: bool,
+    x_prime: bool,
 }
 
 /// What the grid receives from the shell for one pass, filled by
@@ -162,11 +161,7 @@ fn stacked_header_height(rows: HeaderRows) -> f32 {
 
 /// The rows a sheet really paints: the workbook's setting, except that the
 /// Results row exists only while a column of the sheet has a result (#564).
-pub(super) fn painted_header_rows(
-    ctx: &egui::Context,
-    state: &AppState,
-    sheet: NodeId,
-) -> HeaderRows {
+fn painted_header_rows(ctx: &egui::Context, state: &AppState, sheet: NodeId) -> HeaderRows {
     let mut rows = header_rows(ctx, state, book_of(state.tree(), sheet));
     rows.results = rows.results && state.sheet_has_results(sheet);
     rows
@@ -178,11 +173,7 @@ pub(super) fn painted_header_rows(
 /// the user has not touched it, it is the preferences setting at the moment they
 /// look: the default is read from the state's preferences, never from a channel
 /// the shell fills.
-pub(super) fn header_rows(
-    ctx: &egui::Context,
-    state: &AppState,
-    book: Option<NodeId>,
-) -> HeaderRows {
+fn header_rows(ctx: &egui::Context, state: &AppState, book: Option<NodeId>) -> HeaderRows {
     book.and_then(|book| ctx.data(|data| data.get_temp::<HeaderRows>(header_rows_id(book))))
         .unwrap_or_else(|| {
             let (metadata, x_prime) = state.workbook_header_defaults();
@@ -198,12 +189,12 @@ fn header_rows_id(book: NodeId) -> egui::Id {
     egui::Id::new(("stokesforge_header_rows", book.raw()))
 }
 
-pub(super) fn set_header_rows(ctx: &egui::Context, book: NodeId, rows: HeaderRows) {
+fn set_header_rows(ctx: &egui::Context, book: NodeId, rows: HeaderRows) {
     ctx.data_mut(|data| data.insert_temp(header_rows_id(book), rows));
 }
 
 /// The workbook of a worksheet.
-pub(super) fn book_of(tree: &stokesforge_core::Tree, sheet: NodeId) -> Option<NodeId> {
+fn book_of(tree: &stokesforge_core::Tree, sheet: NodeId) -> Option<NodeId> {
     tree.node(sheet).and_then(|node| node.parent())
 }
 
@@ -543,7 +534,7 @@ fn type_label(column_type: ColumnType) -> String {
 /// `stokesforge_core::resolve`, which determines X/Y otherwise) — showing it
 /// and making it editable here therefore has, for now, only informative value,
 /// ahead of its wiring to rendering.
-pub(super) fn role_label(role: ColumnRole) -> String {
+fn role_label(role: ColumnRole) -> String {
     match role {
         ColumnRole::X => tr!("workbook-role-x"),
         ColumnRole::Y => tr!("workbook-role-y"),
@@ -1250,7 +1241,7 @@ fn move_columns_menu(
 
 /// Type and role of the targeted columns: same target and same actions in the
 /// Workbook menu and on right-click. A heterogeneous selection ticks no choice.
-pub(super) fn column_type_role_menus(
+fn column_type_role_menus(
     ui: &mut egui::Ui,
     state: &AppState,
     actions: &mut Vec<Action>,

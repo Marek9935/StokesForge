@@ -16,10 +16,10 @@
 //! The grid reads and writes no egui memory the shell shares with it: what it
 //! needs comes in through [`grid::GridInputs`] (keyboard taken elsewhere, a
 //! dialog blocking the main window, the open graphs, the system clipboard as a
-//! closure), what it asks comes back from [`grid::grid_area`]. A few keys stay
+//! closure), what it asks comes back from [`grid::grid_area`] (whether an entry was refused). A few keys stay
 //! the grid's own, written by the grid alone and reached by the shell through
 //! counted `pub` functions of this crate (the focus owner, the gutter width, the
-//! per-workbook header-row choice), and a column or row dragged to a graph
+//! per-workbook header-row choice, the "horizontal bar reserved" flag), and a column or row dragged to a graph
 //! travels through egui drag and drop: `docs/application/grid.md`. Depends on
 //! `egui`, never on `eframe`, `winit` or the system clipboard, nor on another
 //! panel crate. The guards that read the sources (the cap on the `pub` items

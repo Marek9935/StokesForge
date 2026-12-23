@@ -1040,10 +1040,11 @@ mod tests {
             assert_eq!(centers.len(), 3, "three column letters: {centers:?}");
             centers[1] - centers[0]
         };
-        // The width of a column is the grid's own (`DEFAULT_COLUMN_WIDTH`, proved on
-        // its crate bench): what holds here is that maximizing and restoring keep it.
+        // The default width of a column (54 points, `DEFAULT_COLUMN_WIDTH` of the grid
+        // crate) plus the item spacing: the floating window keeps it after its
+        // measuring pass (#337), and so do maximizing and restoring.
+        let expected = 54.0 + context.global_style().spacing.item_spacing.x;
         let floating = step(&mut app);
-        let expected = floating;
         app.maximized_tab = Some(tab);
         let maximized = step(&mut app);
         app.maximized_tab = None;

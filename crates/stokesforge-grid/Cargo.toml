@@ -3,7 +3,7 @@ name = "stokesforge-grid"
 version = "1.2.0"
 edition.workspace = true
 license.workspace = true
-description = "The worksheet grid (#700): the virtualized table with its stacked header, cells, selection, entry row, menus, mirrored scroll bars and column pick layer. Receives a GridInputs record and returns a GridReply. Depends on egui, never on eframe, winit or the system clipboard, and on no other panel."
+description = "The worksheet grid (#700): the virtualized table with its stacked header, cells, selection, entry row, menus, mirrored scroll bars and column pick layer. Receives a GridInputs record and returns whether an entry was refused. Depends on egui, never on eframe, winit or the system clipboard, and on no other panel."
 autotests = false
 
 [lints]

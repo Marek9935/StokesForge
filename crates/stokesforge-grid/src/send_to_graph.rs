@@ -102,7 +102,7 @@ pub fn send_rows_to_graph_menu(
 /// `Send to Graph` of a selection of rows that cannot be plotted (#493: no x'):
 /// the entry stays, grayed out, with its reason on hover. Nothing when there is
 /// no graph to send to, like [`send_rows_to_graph_menu`].
-pub fn send_rows_to_graph_disabled(ui: &mut egui::Ui, targets: &[GraphTarget]) {
+pub(crate) fn send_rows_to_graph_disabled(ui: &mut egui::Ui, targets: &[GraphTarget]) {
     if targets.is_empty() {
         return;
     }

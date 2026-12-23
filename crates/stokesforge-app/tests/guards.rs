@@ -3363,7 +3363,7 @@ const PUB_CAPS: [(&str, usize); 8] = [
     ("graph-properties/", 16),
     ("analysis-forms/", 11),
     ("import-wizard/", 9),
-    ("grid/", 26),
+    ("grid/", 25),
     ("ui-testkit/", 18),
 ];
 

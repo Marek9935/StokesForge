@@ -72,7 +72,8 @@ Left as **grid-owned keys behind grid functions**, written by the grid alone
 (the drawer rule): the keyboard focus owner (`keyboard_focus_outside_grid`, read
 at six places), the per-workbook header-row choice (`header_rows` /
 `set_header_rows`, `insert_temp`, lost at restart), the gutter width
-(`forget_gutter_width`) and the held paste modifiers (`held_paste_modifiers`, in the widget kit's `keys.rs`
+(`forget_gutter_width`), the "horizontal bar reserved" flag read by the workbook to size the bar's strip
+(`horizontal_bar_reserved`) and the held paste modifiers (`held_paste_modifiers`, in the widget kit's `keys.rs`
 since #700, with its key).
 Column and row drag to a graph goes through egui drag and drop
 (`ColumnDragPayload` / `RowDragPayload`, taken by `graph_window.rs`): no key,
