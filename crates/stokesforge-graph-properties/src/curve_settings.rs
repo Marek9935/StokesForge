@@ -21,7 +21,6 @@
 //!
 //! [`PlotSettingsTab::Series`]: stokesforge_app_state::state::PlotSettingsTab::Series
 
-use eframe::egui;
 use stokesforge_core::Tree;
 use stokesforge_plot::{
     gradient_colors, PanelSpec, SavedColors, SeriesSlot, SeriesSpec, GRADIENT_PRESETS,

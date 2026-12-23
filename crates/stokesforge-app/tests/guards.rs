@@ -465,6 +465,9 @@ fn real_reading_sees_the_src_subdirectories() {
         // The shared pieces (#670): production code, prefix `shared-pieces/`.
         "shared-pieces/theme_picker.rs",
         "shared-pieces/legend_template.rs",
+        // The Graph Properties panel (#670): production code, prefix `graph-properties/`.
+        "graph-properties/plot_settings.rs",
+        "graph-properties/curve_settings.rs",
     ] {
         let file = sources
             .iter()
@@ -2966,12 +2969,13 @@ fn the_panel_guard_sees_every_name_of_the_queue() {
 
 /// The panel files of `stokesforge-app` (paths relative to `src/`). Each takes
 /// `&mut AppState` and what the shell passes, never the central struct. The
-/// widget kit is covered by Cargo: `stokesforge-widgets` cannot depend on the
-/// shell (#669).
-const PANEL_FILES: [&str; 6] = [
+/// widget kit and the panel crates are covered by Cargo: `stokesforge-widgets`
+/// (#669) and `stokesforge-graph-properties` (#670, `curve_settings.rs`,
+/// `color_bar_settings.rs` and the body of `plot_settings.rs` left this list
+/// with it) cannot depend on the shell. `app/plot_settings.rs` stays: it is the
+/// window around the panel.
+const PANEL_FILES: [&str; 4] = [
     "app/plot_settings.rs",
-    "app/curve_settings.rs",
-    "app/color_bar_settings.rs",
     "app/import_wizard.rs",
     "app/analysis_forms.rs",
     "toolbar.rs",
@@ -3093,12 +3097,12 @@ fn the_central_app_guard_sees_a_panel_naming_it() {
 fn the_central_app_guard_reports_a_stale_list() {
     let sources: Vec<SourceFile> = PANEL_FILES
         .iter()
-        .filter(|p| **p != "app/curve_settings.rs")
+        .filter(|p| **p != "app/analysis_forms.rs")
         .map(|p| file(p, "fn f() {}"))
         .chain([file("app/import_wizard/a.rs", "fn f() {}")])
         .collect();
     let (missing, _) = central_app_in_panels(&sources);
-    assert_eq!(missing, vec!["app/curve_settings.rs".to_string()]);
+    assert_eq!(missing, vec!["app/analysis_forms.rs".to_string()]);
     let sources: Vec<SourceFile> = PANEL_FILES.iter().map(|p| file(p, "fn f() {}")).collect();
     let (missing, _) = central_app_in_panels(&sources);
     assert_eq!(missing, vec!["app/import_wizard/".to_string()]);
@@ -3323,13 +3327,15 @@ fn the_text_size_guard_sees_a_field_without_its_effective_size() {
 // ---------------------------------------------------------------------------
 
 /// The maximum number of `pub` items of each UI crate, by source prefix: the
-/// shell (no prefix), the widget kit, the shared pieces and the test helpers. An exact number, so a
+/// shell (no prefix), the widget kit, the shared pieces, the Graph Properties
+/// panel and the test helpers. An exact number, so a
 /// crate that grows **or shrinks** changes it, visibly in review: going over
 /// means a new door into the crate. A later UI crate adds its line here.
-const PUB_CAPS: [(&str, usize); 4] = [
-    ("", 164),
+const PUB_CAPS: [(&str, usize); 5] = [
+    ("", 159),
     ("widgets/", 294),
     ("shared-pieces/", 33),
+    ("graph-properties/", 16),
     ("ui-testkit/", 18),
 ];
 
@@ -3402,35 +3408,380 @@ fn the_pub_cap_counts_pub_items_only() {
             .map(|(_, n)| n)
             .collect::<Vec<_>>()
     };
-    assert_eq!(counts(&[file("app/a.rs", "pub fn f() {}")]), [1, 0, 0, 0]);
+    assert_eq!(
+        counts(&[file("app/a.rs", "pub fn f() {}")]),
+        [1, 0, 0, 0, 0]
+    );
     assert_eq!(
         counts(&[file(
             "app/a.rs",
             "pub(crate) fn f() {}\npub(super) fn g() {}\npub(in crate::app) struct S;\n// pub fn h()\nconst T: &str = \"pub fn\";"
         )]),
-        [0, 0, 0, 0]
+        [0, 0, 0, 0, 0]
     );
     assert_eq!(
         counts(&[file(
             "widgets/a.rs",
             "#[cfg(test)]\nmod tests { pub fn f() {} }\npub struct S { pub x: u8, y: u8 }"
         )]),
-        [0, 2, 0, 0]
+        [0, 2, 0, 0, 0]
     );
     assert_eq!(
         counts(&[file(
             "shared-pieces/a.rs",
             "pub struct S { pub x: u8 }\npub(super) fn f() {}"
         )]),
-        [0, 0, 2, 0]
+        [0, 0, 2, 0, 0]
+    );
+    assert_eq!(
+        counts(&[file(
+            "graph-properties/a.rs",
+            "pub fn f() {}\nfn g() {}\npub(super) fn h() {}"
+        )]),
+        [0, 0, 0, 1, 0]
     );
     assert_eq!(
         counts(&[
             file("ui-testkit/lib.rs", "pub fn context() {}"),
             file("app-state/state.rs", "pub fn not_a_ui_crate() {}"),
         ]),
-        [0, 0, 0, 1]
+        [0, 0, 0, 0, 1]
     );
+}
+
+// ---------------------------------------------------------------------------
+// A panel crate and the shell share no egui memory key, no panel crate names
+// another (#670)
+// ---------------------------------------------------------------------------
+
+/// The source prefixes of the panel crates (as in [`PUB_CAPS`]): their code
+/// exchanges nothing with the rest of the application through egui memory.
+const PANEL_PREFIXES: [&str; 1] = ["graph-properties/"];
+
+/// The panel crates, by package name. A new panel crate is added here (and its
+/// prefix to [`PANEL_PREFIXES`] and [`PUB_CAPS`]).
+const PANEL_CRATES: [&str; 1] = ["stokesforge-graph-properties"];
+
+/// The crates below the panels that never name one: the widget kit and the
+/// shared pieces (a piece two surfaces draw belongs to none of them).
+const BELOW_PANEL_CRATES: [&str; 2] = ["stokesforge-widgets", "stokesforge-shared-pieces"];
+
+/// The string a `const NAME: &str = "…";` of `code` holds, by name.
+fn str_consts(code: &str) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    for line in code.lines() {
+        let line = line.trim_start();
+        let line = line.strip_prefix("pub(super) ").unwrap_or(line);
+        let line = line.strip_prefix("pub(crate) ").unwrap_or(line);
+        let Some(rest) = line.strip_prefix("const ") else {
+            continue;
+        };
+        let Some((name, value)) = rest.split_once(": &str =") else {
+            continue;
+        };
+        let value = value.trim();
+        if let Some(inner) = value.strip_prefix('"').and_then(|v| v.strip_suffix("\";")) {
+            found.push((name.trim().to_string(), inner.to_string()));
+        }
+    }
+    found
+}
+
+/// The keys written in the `Id::new(…)` calls of one production source: the
+/// string literals inside the parentheses, and the value of a `&str` constant
+/// of the same file named there. `(key, line)`.
+fn id_new_keys(file: &SourceFile) -> Vec<(String, usize)> {
+    let source = file.production();
+    let code: String = source.code.iter().collect();
+    let consts = str_consts(&code);
+    let mut keys = Vec::new();
+    for i in 0..source.mask.len() {
+        if !starts_with_at(&source.mask, i, "Id::new(") || (i > 0 && is_ident(source.mask[i - 1])) {
+            continue;
+        }
+        let open = i + "Id::new".len();
+        let Some(close) = closing(&source.mask, open) else {
+            continue;
+        };
+        let line = line_of(&source.original, i);
+        let span: String = source.code[open..=close].iter().collect();
+        // The literals, then the names of the constants.
+        let mut rest = span.as_str();
+        while let Some(start) = rest.find('"') {
+            let tail = &rest[start + 1..];
+            let mut end = None;
+            let mut escaped = false;
+            for (offset, c) in tail.char_indices() {
+                if escaped {
+                    escaped = false;
+                } else if c == '\\' {
+                    escaped = true;
+                } else if c == '"' {
+                    end = Some(offset);
+                    break;
+                }
+            }
+            let Some(end) = end else { break };
+            keys.push((tail[..end].to_string(), line));
+            rest = &tail[end + 1..];
+        }
+        let outside: String = {
+            // The span without its literals, to read the identifiers.
+            let mut out = String::new();
+            let mut in_string = false;
+            let mut escaped = false;
+            for c in span.chars() {
+                if in_string {
+                    if escaped {
+                        escaped = false;
+                    } else if c == '\\' {
+                        escaped = true;
+                    } else if c == '"' {
+                        in_string = false;
+                    }
+                } else if c == '"' {
+                    in_string = true;
+                } else {
+                    out.push(c);
+                }
+            }
+            out
+        };
+        for word in outside
+            .split(|c: char| !is_ident(c))
+            .filter(|w| !w.is_empty())
+        {
+            if let Some((_, value)) = consts.iter().find(|(name, _)| name == word) {
+                keys.push((value.clone(), line));
+            }
+        }
+    }
+    keys
+}
+
+/// `path:line` of every key of an `Id::new(…)` of a panel crate that another
+/// source (the shell, the kit, a shared piece, another panel) also writes in an
+/// `Id::new(…)`: the two sides would exchange through egui memory.
+fn shared_memory_keys(sources: &[SourceFile]) -> Vec<String> {
+    let is_panel = |path: &str| PANEL_PREFIXES.iter().any(|prefix| path.starts_with(prefix));
+    let mut written: Vec<(&str, String, usize)> = Vec::new();
+    for file in sources {
+        if file.path.starts_with(sources::STATE_PREFIX)
+            || file.path.starts_with(sources::TESTKIT_PREFIX)
+        {
+            continue;
+        }
+        for (key, line) in id_new_keys(file) {
+            written.push((file.path.as_str(), key, line));
+        }
+    }
+    let mut offenders = Vec::new();
+    for (path, key, line) in &written {
+        if !is_panel(path) {
+            continue;
+        }
+        let other = written.iter().find(|(other_path, other_key, _)| {
+            other_key == key
+                && (!is_panel(other_path)
+                    || PANEL_PREFIXES
+                        .iter()
+                        .any(|prefix| other_path.starts_with(prefix) != path.starts_with(prefix)))
+        });
+        if let Some((other_path, _, other_line)) = other {
+            offenders.push(format!(
+                "src/{path}:{line} (\"{key}\", also in src/{other_path}:{other_line})"
+            ));
+        }
+    }
+    offenders
+}
+
+/// A3 (#670): what a panel crate keeps in egui memory is its own. A key that
+/// the shell, the kit or another panel also writes is a channel between the two
+/// sides, and a panel and the shell exchange through parameters and returns
+/// only. Not seen: a key reached through a function of a shared piece (the one
+/// of `shared-pieces/object_dnd.rs` is written by the Object Manager and the
+/// Series list through its functions).
+#[test]
+fn no_egui_memory_key_is_shared_with_a_panel_crate() {
+    let offenders = shared_memory_keys(&sources::sources());
+    assert!(
+        offenders.is_empty(),
+        "a panel crate and another source write the same egui memory key: pass it \
+         as a parameter or a return value instead (#670): {offenders:?}"
+    );
+    assert!(
+        sources::sources()
+            .iter()
+            .any(|f| f.path.starts_with("graph-properties/") && !id_new_keys(f).is_empty()),
+        "the panel crate has no `Id::new` key: the reader sees nothing"
+    );
+}
+
+/// The witness: the same literal in `Id::new` in a panel file and in a shell
+/// file is one offender, whether written as a literal, inside a tuple or through
+/// a constant; the same key in two shell files, a different key, test code and
+/// a comment are not.
+#[test]
+fn the_memory_key_guard_sees_a_key_shared_with_a_panel_crate() {
+    let panel = |code: &str| file("graph-properties/a.rs", code);
+    let shell = |code: &str| file("app/b.rs", code);
+    for (panel_code, shell_code) in [
+        (
+            "fn f() { Id::new(\"k\"); }",
+            "fn g() { egui::Id::new(\"k\"); }",
+        ),
+        (
+            "fn f() { Id::new(\"k\"); }",
+            "fn g() { egui::Id::new((\"k\", 1)); }",
+        ),
+        (
+            "const KEY: &str = \"k\";\nfn f() { Id::new(KEY); }",
+            "fn g() { Id::new(\"k\"); }",
+        ),
+    ] {
+        let offenders = shared_memory_keys(&[panel(panel_code), shell(shell_code)]);
+        assert_eq!(offenders.len(), 1, "not seen: {panel_code} / {shell_code}");
+        assert!(offenders[0].starts_with("src/graph-properties/a.rs:"));
+    }
+    for (panel_code, shell_code) in [
+        (
+            "fn f() { Id::new(\"k\"); }",
+            "fn g() { Id::new(\"other\"); }",
+        ),
+        (
+            "fn f() { Id::new(\"k\"); }",
+            "#[cfg(test)]\nmod tests { fn g() { Id::new(\"k\"); } }",
+        ),
+        ("fn f() { Id::new(\"k\"); }", "// Id::new(\"k\")\nfn g() {}"),
+        (
+            "fn f() { Id::new(\"k\"); }",
+            "fn g() { let s = \"Id::new(k)\"; }",
+        ),
+        ("fn f() { MyId::new(\"k\"); }", "fn g() { Id::new(\"k\"); }"),
+    ] {
+        let offenders = shared_memory_keys(&[panel(panel_code), shell(shell_code)]);
+        assert!(
+            offenders.is_empty(),
+            "false positive: {panel_code} / {shell_code}"
+        );
+    }
+    // Two shell files sharing a key is the shell's own business.
+    assert!(shared_memory_keys(&[
+        file("app/a.rs", "fn f() { Id::new(\"k\"); }"),
+        file("app/b.rs", "fn g() { Id::new(\"k\"); }"),
+    ])
+    .is_empty());
+    // The string a constant holds, whatever its visibility.
+    assert_eq!(
+        str_consts("pub(super) const A: &str = \"a\";\nconst B: &str = \"b\";\nconst C: u8 = 1;"),
+        [
+            ("A".to_string(), "a".to_string()),
+            ("B".to_string(), "b".to_string())
+        ]
+    );
+}
+
+/// `crate -> dependency` of every manifest in `manifests` (name, text) that
+/// names a panel crate other than itself, when the crate is a panel or sits
+/// below the panels. The key of a `[dependencies]`-style line is read, comments
+/// and values are not.
+fn panel_dependency_offenders(
+    manifests: &[(String, String)],
+    panels: &[&str],
+    below: &[&str],
+) -> Vec<String> {
+    let mut offenders = Vec::new();
+    for (name, text) in manifests {
+        if !panels.contains(&name.as_str()) && !below.contains(&name.as_str()) {
+            continue;
+        }
+        for line in text.lines() {
+            let line = line.trim();
+            if line.starts_with('#') {
+                continue;
+            }
+            let Some((key, _)) = line.split_once('=') else {
+                continue;
+            };
+            let key = key.trim().trim_matches('"');
+            if panels.contains(&key) && key != name {
+                offenders.push(format!("{name} -> {key}"));
+            }
+        }
+    }
+    offenders
+}
+
+/// A3 (#670): a panel crate depends on no other panel crate, and neither the
+/// widget kit nor the shared pieces depend on a panel (they are below the
+/// panels: what two panels draw goes in a shared piece, never in one of them).
+#[test]
+fn no_panel_crate_depends_on_another_panel() {
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let manifests: Vec<(String, String)> = PANEL_CRATES
+        .iter()
+        .chain(BELOW_PANEL_CRATES.iter())
+        .map(|name| {
+            let manifest = crates.join(name).join("Cargo.toml");
+            let text = std::fs::read_to_string(&manifest)
+                .unwrap_or_else(|e| panic!("manifest of {name}: {e}"));
+            (name.to_string(), text)
+        })
+        .collect();
+    let offenders = panel_dependency_offenders(&manifests, &PANEL_CRATES, &BELOW_PANEL_CRATES);
+    assert!(
+        offenders.is_empty(),
+        "a panel crate depends on another panel, or a crate below the panels on one: \
+         move what they share into `stokesforge-shared-pieces` (#670): {offenders:?}"
+    );
+}
+
+/// The witness: two planted manifests, one naming the other, are one offender;
+/// a panel naming itself in its own `[[test]]`, a comment, a value and a crate
+/// that is neither a panel nor below the panels are not.
+#[test]
+fn the_panel_dependency_guard_sees_a_panel_naming_another() {
+    let manifest = |name: &str, text: &str| (name.to_string(), text.to_string());
+    let panels = ["panel-a", "panel-b"];
+    let below = ["kit"];
+    let offenders = panel_dependency_offenders(
+        &[
+            manifest(
+                "panel-a",
+                "[dependencies]\npanel-b = { path = \"../panel-b\" }\n",
+            ),
+            manifest("panel-b", "[dependencies]\nserde = \"1\"\n"),
+        ],
+        &panels,
+        &below,
+    );
+    assert_eq!(offenders, ["panel-a -> panel-b"]);
+    let offenders = panel_dependency_offenders(
+        &[manifest(
+            "kit",
+            "[dev-dependencies]\npanel-a = { path = \"../panel-a\" }\n",
+        )],
+        &panels,
+        &below,
+    );
+    assert_eq!(offenders, ["kit -> panel-a"]);
+    for text in [
+        "[dependencies]\n# panel-b = { path = \"../panel-b\" }\npanel-a = \"x\"\n",
+        "[package]\ndescription = \"panel-b\"\n",
+    ] {
+        assert!(
+            panel_dependency_offenders(&[manifest("panel-a", text)], &panels, &below).is_empty(),
+            "false positive: {text}"
+        );
+    }
+    // The shell is not below the panels: it depends on them.
+    assert!(panel_dependency_offenders(
+        &[manifest("shell", "[dependencies]\npanel-a = \"x\"\n")],
+        &panels,
+        &below
+    )
+    .is_empty());
 }
 
 /// The names of the fork of the application state that a detached workbook once

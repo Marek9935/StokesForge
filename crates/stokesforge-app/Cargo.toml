@@ -18,6 +18,8 @@ stokesforge-app-state = { path = "../stokesforge-app-state" }
 stokesforge-widgets = { path = "../stokesforge-widgets" }
 # The pieces two surfaces draw (#670): theme picker, object drag, legend template.
 stokesforge-shared-pieces = { path = "../stokesforge-shared-pieces" }
+# The Graph Properties panel (#670).
+stokesforge-graph-properties = { path = "../stokesforge-graph-properties" }
 stokesforge-analysis = { path = "../stokesforge-analysis" }
 stokesforge-core = { path = "../stokesforge-core" }
 stokesforge-commands = { path = "../stokesforge-commands" }

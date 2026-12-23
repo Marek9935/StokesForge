@@ -5088,6 +5088,7 @@ dependencies = [
  "stokesforge-commands",
  "stokesforge-core",
  "stokesforge-extensions",
+ "stokesforge-graph-properties",
  "stokesforge-import",
  "stokesforge-persistence",
  "stokesforge-plot",
@@ -5214,6 +5215,25 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.20",
  "toml 0.8.23",
+]
+
+[[package]]
+name = "stokesforge-graph-properties"
+version = "1.2.0"
+dependencies = [
+ "egui",
+ "egui_kittest",
+ "i18n-embed-fl",
+ "stokesforge-app-state",
+ "stokesforge-arch-guard",
+ "stokesforge-core",
+ "stokesforge-plot",
+ "stokesforge-render",
+ "stokesforge-render-egui",
+ "stokesforge-session",
+ "stokesforge-shared-pieces",
+ "stokesforge-ui-testkit",
+ "stokesforge-widgets",
 ]
 
 [[package]]

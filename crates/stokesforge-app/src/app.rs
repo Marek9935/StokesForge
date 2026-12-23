@@ -144,12 +144,10 @@ mod analysis_handles;
 mod analysis_menu;
 mod analysis_preview;
 mod apply_theme_window;
-mod color_bar_settings;
 mod column_formula_help;
 mod column_use;
 mod confirmations;
 mod contents;
-mod curve_settings;
 mod detached_book;
 mod detached_graph;
 #[cfg(test)]
@@ -211,7 +209,6 @@ mod status_history;
 mod tab;
 #[cfg(test)]
 pub(crate) mod test_support;
-mod theme_manager;
 mod theme_menu;
 mod transpose_ui;
 mod viewport_ghosts;
