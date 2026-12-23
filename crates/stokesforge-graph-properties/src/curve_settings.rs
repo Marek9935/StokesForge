@@ -21,7 +21,6 @@
 //!
 //! [`PlotSettingsTab::Series`]: stokesforge_app_state::state::PlotSettingsTab::Series
 
-use eframe::egui;
 use stokesforge_core::Tree;
 use stokesforge_plot::{
     gradient_colors, PanelSpec, SavedColors, SeriesSlot, SeriesSpec, GRADIENT_PRESETS,
@@ -36,8 +35,8 @@ use stokesforge_widgets::color_picker::{
 };
 use stokesforge_widgets::theme;
 
-use super::object_dnd::{self, Hover};
 use super::plot_settings::{series_curve_editor, series_group_editor, series_style_editor};
+use stokesforge_shared_pieces::object_dnd::{self, Hover};
 use stokesforge_widgets::empty_state::empty_state;
 use stokesforge_widgets::form::{form, ChoiceOption, Form};
 use stokesforge_widgets::hover_help::help_text;

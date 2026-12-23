@@ -53,9 +53,16 @@ stokesforge-app-state (analysis, commands, core, import, importer, persistence, 
 stokesforge-widgets (app-state, core, plot, render-egui; egui, no eframe/winit; dev: session,
                analysis, render, ui-testkit) — the widget kit (#669): theme, fields,
                lists, tabs, icons, the registry of keys; never the shell
+stokesforge-shared-pieces (app-state, widgets, core, plot, render, render-egui; egui, no
+               eframe/winit; dev: ui-testkit) — the pieces two surfaces draw (#670): the
+               theme picker, the object drag, the legend template field, the formula help
+stokesforge-graph-properties (app-state, widgets, shared-pieces, core, plot, render,
+               render-egui, session for `Revision` only; egui, no eframe/winit; dev:
+               ui-testkit, egui_kittest) — the Graph Properties panel (#670): its tabs,
+               pages and editors, the body of the column note window
 stokesforge-ui-testkit (core, render-egui, widgets) — test helpers, a
                dev-dependency only (egui and core types in and out)
-stokesforge-app    (app-state, widgets, analysis, clipboard, commands, core, extensions, import,
+stokesforge-app    (app-state, widgets, shared-pieces, graph-properties, analysis, clipboard, commands, core, extensions, import,
                plot, render, render-egui, render-svg, session) — the
                eframe shell: paints the state, turns keyboard and mouse into actions
 stokesforge-logo-gen (no stokesforge dependency; resvg, image) — release tool:
@@ -88,6 +95,8 @@ guards.
 | `stokesforge-script` | the host side of the script runner (#639): the engine thread, the Rust logic of every `pyst` operation, the messages (`wire`), and the Python half (`python/pyst/`, embedded and written to disk); no Python in the process | [python](python-and-scripting.md) |
 | `stokesforge-app-state` | the application state **without egui** (#263): `AppState` and its `Action`s, selection, preferences, analysis forms, Object Manager, interface text (`tr!`, Fluent catalogs `en`/`fr`) and errors turned into sentences; testable without a window (`tests/shell.rs`). No `egui`, no `eframe`, no `winit`, no `wgpu`: the compiler holds the boundary | [application](application/state-and-console.md) |
 | `stokesforge-widgets` | the widget kit (#668, #669): `theme`, `icons` (with `assets/icons/`), `keys` (registry of keys), `cursors`, `form`, `number_field`, `slider_field`, `font_list`, `color_picker`, `field_state`, `tab_strip`, `list_row`, `reorder_list`, `inplace_edit`, `menu_sections`…; egui only (no eframe, no winit), never `stokesforge-app`: Cargo refuses the cycle. Guarded by `tests/dependencies.rs` (allow list) and by the cap A5 on its `pub` items (`stokesforge-app/tests/guards.rs`) | [application](application/shell-and-code.md) |
+| `stokesforge-shared-pieces` | the pieces two surfaces draw (#670): `theme_picker` (Graph Properties' Theme tab and the Apply Theme window), `object_dnd` (Object Manager and series window), `legend_template` (legend Template field of Graph Properties and the Preferences, the Typst formula help); egui only, between the widget kit and the shell, never `stokesforge-app`. Reads no egui memory of another side, and keeps no egui-memory key except the `object_dnd` one (#698; guard `no_egui_memory_key_lives_in_a_shared_piece`). Guarded by `tests/dependencies.rs` (allow list) and by the cap A5 on its `pub` items | [application](application/shell-and-code.md) |
+| `stokesforge-graph-properties` | the Graph Properties panel (#670): `plot_settings` (the tab strip, the pages and editors per family, the formula fields, the body of the column note window), `curve_settings` (Series page), `color_bar_settings` (color bar section), `theme_manager` (Theme tab). Public surface: the two entry functions `plot_settings_contents` and `column_metadata_contents` and the types they take and return (`Published`, `PanelBounds`, `BodyOutcome`). The shell owns the modal window and exchanges with the panel through parameters and returns only; no egui memory key is shared with it (`no_egui_memory_key_is_shared_with_a_panel_crate`), and no panel crate depends on another (`no_panel_crate_depends_on_another_panel`). Guarded by `tests/dependencies.rs` (allow list) and by the cap A5 | [application](application/shell-and-code.md) |
 | `stokesforge-ui-testkit` | test helpers shared by the UI crates (`context`, `frame_of`, `image`, `texts`, `click`…): dev-dependency only, egui and core types in and out, never a kit type | [tests](tests.md) |
 | `stokesforge-app` | the eframe UI shell (test bench): windows, grid, menus, copy of the figure to the clipboard; paints the state of `stokesforge-app-state` with the kit. Together with the state and the kit, the **only** crates that translate the interface (Fluent: `i18n-embed`, `i18n-embed-fl`, `rust-embed`, `fluent-syntax`) | [application](application/shell-and-code.md) |
 | `stokesforge-cli` | import and Python scripts without an interface (the script runner, like the console) | [application](application/state-and-console.md) |

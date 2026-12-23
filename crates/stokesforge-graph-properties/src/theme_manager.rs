@@ -6,14 +6,15 @@
 //! theme on the graph at once**, in the draft of the window: OK keeps it,
 //! Cancel gives the graph (and the copy of the theme made in the file) back.
 
-use eframe::egui;
 use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_app_state::themes::{part_name, parts_list, ThemeKey};
 use stokesforge_app_state::tr;
 use stokesforge_core::NodeId;
 use stokesforge_plot::{ThemePart, ThemeParts};
 
-use super::theme_picker::{curve_swatches, theme_picker, Drawings, PickerData, ThemePicker};
+use stokesforge_shared_pieces::theme_picker::{
+    curve_swatches, theme_picker, Drawings, PickerData, ThemePicker,
+};
 use stokesforge_widgets::cursors;
 use stokesforge_widgets::theme;
 

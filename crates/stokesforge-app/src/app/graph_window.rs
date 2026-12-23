@@ -42,6 +42,7 @@ use super::object_manager_ui::{
     apply_object_request, group_shortcuts, object_node_menu, select_manager_target,
     series_shortcuts, ObjectManagerRequest,
 };
+use stokesforge_graph_properties::plot_settings::PanelBounds;
 use stokesforge_widgets::color_picker::{saved_colors_id, SavedColorRequest};
 use stokesforge_widgets::keys::{
     SHORTCUT_COPY, SHORTCUT_COPY_GRAPH_WITH_DATA, SHORTCUT_EXPORT_GRAPH,
@@ -609,21 +610,6 @@ fn graph_figure_contents(
     }
 }
 
-/// The bounds that the last draw kept for the axes of a layer, in
-/// data values and in ascending order (#221). Computed by
-/// `stokesforge-render` (`DrawnPanel`), never redone here.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(super) struct PanelBounds {
-    /// Index of the layer in `PlotSpec::panels`.
-    pub index: usize,
-    pub bottom: Option<(f64, f64)>,
-    pub left: Option<(f64, f64)>,
-    pub right: Option<(f64, f64)>,
-    /// The points each axis scale hides because they are outside its domain
-    /// (#684): the note under the Type row of the properties window.
-    pub hidden: stokesforge_render::HiddenPoints,
-}
-
 fn axis_bounds_id(graph: NodeId) -> egui::Id {
     egui::Id::new(("stokesforge_axis_bounds", graph))
 }
@@ -663,8 +649,16 @@ pub(super) fn set_published_axis_bounds(
     ctx.data_mut(|data| data.insert_temp(axis_bounds_id(graph), bounds));
 }
 
+/// The bounds published for every layer of `graph`; empty for lack of a
+/// painted view. The properties window reads them and hands them to its body.
+pub(super) fn published_all_axis_bounds(ctx: &egui::Context, graph: NodeId) -> Vec<PanelBounds> {
+    ctx.data(|data| data.get_temp::<Vec<PanelBounds>>(axis_bounds_id(graph)))
+        .unwrap_or_default()
+}
+
 /// The bounds published for the layer `panel` of `graph`; `None` for lack of a
 /// painted view.
+#[cfg(test)]
 pub(super) fn published_axis_bounds(
     ctx: &egui::Context,
     graph: NodeId,
@@ -3745,88 +3739,23 @@ pub(super) mod tests {
         session.shutdown().unwrap();
     }
 
-    /// Paints the axes page (bottom axis) with the bounds published for
-    /// `graph`, after moving the pointer to `pointer`.
-    fn paint_axes(
-        context: &egui::Context,
-        graph: NodeId,
-        panel: &mut PanelSpec,
-        pointer: Option<egui::Pos2>,
-    ) -> Vec<egui::epaint::ClippedShape> {
-        let mut env = stokesforge_widgets::color_picker::PickerEnv {
-            project: Default::default(),
-            user: Default::default(),
-            requests: Vec::new(),
-        };
-        let mut axis = stokesforge_app_state::state::PlotAxis::Bottom;
-        let mut spec = PlotSpec::empty("Figure")
-            .with_panels(stokesforge_plot::Panels::new(vec![panel.clone()]));
-        let events = pointer.map(egui::Event::PointerMoved).into_iter().collect();
-        let shapes = stokesforge_ui_testkit::image(context, events, |ui| {
-            super::super::plot_settings::axes_settings_page(
-                ui,
-                &mut spec,
-                0,
-                &mut axis,
-                published_axis_bounds(ui.ctx(), graph, 0),
-                &mut env,
-            );
-        });
-        if let Some(edited) = spec.panels.first() {
-            *panel = edited.clone();
-        }
-        shapes
-    }
-
-    /// #170, point 1 (#344): under Auto, the bound fields show the
-    /// computed bounds — for a logarithmic axis from 1 to 1000, the values and
-    /// not their logarithms — and the Auto button, already active, is grayed out:
-    /// hovering it says why.
+    /// #170, point 1 (#344): the bounds a logarithmic axis from 1 to 1000
+    /// publishes for the properties window are the values, not their
+    /// logarithms. The fields that show them under Auto, and the grayed Auto
+    /// button, are tested in `stokesforge-graph-properties`, from a literal
+    /// `PanelBounds`.
     #[test]
-    fn bound_fields_show_the_bounds_and_the_grayed_auto_button_says_why() {
-        use stokesforge_ui_testkit::texts;
-        let (session, graph, drawn_context, _view) = painted_graph(&[1.0, 10.0, 1000.0], |panel| {
+    fn a_logarithmic_axis_publishes_its_bounds_as_values_not_logarithms() {
+        let (session, graph, context, _view) = painted_graph(&[1.0, 10.0, 1000.0], |panel| {
             panel.bottom.scale = stokesforge_plot::AxisScale::Log;
         });
-        // The page context is the draw's: the bounds are published there.
-        let context = drawn_context;
-        stokesforge_widgets::theme::install(&context);
-        context.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
-        let mut panel = PanelSpec::at(0, 0);
-        panel.bottom.scale = stokesforge_plot::AxisScale::Log;
-        assert!(panel.bottom.auto_range, "precondition: automatic scale");
-        // The form grid is measured on the first frame.
-        paint_axes(&context, graph, &mut panel, None);
-        let painted = texts(&paint_axes(&context, graph, &mut panel, None));
+        let published = published_axis_bounds(&context, graph, 0).expect("published for layer 0");
+        let (low, high) = published.bottom.expect("the bottom axis has bounds");
         assert!(
-            painted.iter().any(|t| t.text == "1000"),
-            "the computed upper bound is displayed: {:?}",
-            painted.iter().map(|t| &t.text).collect::<Vec<_>>()
+            (high - 1000.0).abs() < 1.0,
+            "the upper bound is 1000, not its logarithm: {high}"
         );
-        // The Auto button stays enabled (#529) and hovering says what it does.
-        let reason = tr!("plot-axes-from-auto", "hint");
-        assert!(
-            !painted.iter().any(|t| t.text == reason),
-            "witness: without hovering, no explanation"
-        );
-        let button = painted
-            .iter()
-            .find(|t| t.text == tr!("plot-axes-from-auto"))
-            .unwrap()
-            .center;
-        let mut seen = Vec::new();
-        for _ in 0..4 {
-            seen = texts(&paint_axes(&context, graph, &mut panel, Some(button)));
-        }
-        assert!(
-            seen.iter().any(|t| t.text == reason),
-            "hovering the Auto button says what it does: {:?}",
-            seen.iter().map(|t| &t.text).collect::<Vec<_>>()
-        );
-        assert_eq!(
-            panel.bottom.range_max, None,
-            "nothing is written without a gesture"
-        );
+        assert!(low > 0.0 && low <= 1.0, "the lower bound is a value: {low}");
         session.shutdown().unwrap();
     }
 }

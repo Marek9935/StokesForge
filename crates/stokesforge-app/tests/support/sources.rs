@@ -1,5 +1,5 @@
 //! Reading the sources of `stokesforge-app`, `stokesforge-app-state`,
-//! `stokesforge-widgets` **and `stokesforge-ui-testkit`** for the guards that
+//! `stokesforge-widgets`, `stokesforge-shared-pieces`, `stokesforge-graph-properties` **and `stokesforge-ui-testkit`** for the guards that
 //! read the code (#116, work package #115; #263; #669).
 //!
 //! # A single list of files
@@ -97,6 +97,24 @@ pub fn widgets_src_dir() -> PathBuf {
         .join("src")
 }
 
+/// The `src/` directory of `stokesforge-shared-pieces`, the pieces two surfaces
+/// draw (#670).
+pub fn shared_pieces_src_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("stokesforge-shared-pieces")
+        .join("src")
+}
+
+/// The `src/` directory of `stokesforge-graph-properties`, the Graph Properties
+/// panel (#670).
+pub fn graph_properties_src_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("stokesforge-graph-properties")
+        .join("src")
+}
+
 /// The `src/` directory of `stokesforge-ui-testkit`, the test helpers (#669).
 pub fn testkit_src_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -108,6 +126,14 @@ pub fn testkit_src_dir() -> PathBuf {
 /// The prefix of the `stokesforge-widgets` source paths in the list of
 /// [`sources`]: `widgets/theme.rs`, `widgets/keys.rs`.
 pub const WIDGETS_PREFIX: &str = "widgets/";
+
+/// The prefix of the `stokesforge-shared-pieces` source paths:
+/// `shared-pieces/theme_picker.rs`.
+pub const SHARED_PIECES_PREFIX: &str = "shared-pieces/";
+
+/// The prefix of the `stokesforge-graph-properties` source paths:
+/// `graph-properties/plot_settings.rs`.
+pub const GRAPH_PROPERTIES_PREFIX: &str = "graph-properties/";
 
 /// The prefix of the `stokesforge-ui-testkit` source paths: `ui-testkit/lib.rs`.
 /// The whole crate is test code (a dev-dependency only), so those files are
@@ -122,13 +148,19 @@ pub const STATE_PREFIX: &str = "app-state/";
 /// All the application sources, subdirectories included, sorted by path:
 /// those of `stokesforge-app` (path relative to its `src/`), those of
 /// `stokesforge-app-state` ([`STATE_PREFIX`]), those of the widget kit
-/// ([`WIDGETS_PREFIX`]) and those of the test helpers ([`TESTKIT_PREFIX`], all
+/// ([`WIDGETS_PREFIX`]), those of the shared pieces ([`SHARED_PIECES_PREFIX`]), those of the Graph Properties panel
+/// ([`GRAPH_PROPERTIES_PREFIX`]) and those of the test helpers ([`TESTKIT_PREFIX`], all
 /// test code). The interface text lives in the first three.
 pub fn sources() -> Vec<SourceFile> {
     let mut files = read_dirs(&[
         (src_dir().as_path(), ""),
         (state_src_dir().as_path(), STATE_PREFIX),
         (widgets_src_dir().as_path(), WIDGETS_PREFIX),
+        (shared_pieces_src_dir().as_path(), SHARED_PIECES_PREFIX),
+        (
+            graph_properties_src_dir().as_path(),
+            GRAPH_PROPERTIES_PREFIX,
+        ),
         (testkit_src_dir().as_path(), TESTKIT_PREFIX),
     ]);
     for file in &mut files {

@@ -16,7 +16,6 @@
 //! theme new graphs start with. Two copies of the file that bear one name say
 //! their origin (Default, User) next to the count under the name (#649).
 
-use eframe::egui;
 use stokesforge_app_state::figure_texts::figure_texts;
 use stokesforge_app_state::theme_specimen::{reference_tree, specimen};
 use stokesforge_app_state::themes::{ThemeGroup, ThemeItem, ThemeKey};
@@ -31,7 +30,7 @@ use stokesforge_widgets::theme;
 
 /// What a cached drawing of the application's set stands for.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(super) enum DrawKey {
+pub enum DrawKey {
     /// The specimen of a theme, tile size.
     Tile(ThemeKey),
     /// The same specimen for the large view (its own entry: the tile and the
@@ -42,7 +41,7 @@ pub(super) enum DrawKey {
 }
 
 /// The set of cached drawings the application holds once.
-pub(super) type Drawings = ScaledDrawings<DrawKey>;
+pub type Drawings = ScaledDrawings<DrawKey>;
 
 /// Height of a tile: the specimen, the name, the count.
 const TILE_HEIGHT: f32 = 100.0;
@@ -56,7 +55,7 @@ const LARGE_WIDTH: f32 = 480.0;
 const LARGE_HEIGHT: f32 = 360.0;
 
 /// What the groups show.
-pub(super) struct ThemePicker<'a> {
+pub struct ThemePicker<'a> {
     /// The themes, in list order.
     pub items: &'a [ThemeItem],
     /// Graphs following each item (same order).
@@ -69,7 +68,7 @@ pub(super) struct ThemePicker<'a> {
 
 /// What the user did in one frame.
 #[derive(Default)]
-pub(super) struct PickerClicks {
+pub struct PickerClicks {
     pub clicked: Option<ThemeKey>,
 }
 
@@ -82,7 +81,7 @@ fn retain_listed(drawings: &mut Drawings, items: &[ThemeItem]) {
 }
 
 /// The three groups of tiles.
-pub(super) fn theme_picker(
+pub fn theme_picker(
     ui: &mut egui::Ui,
     salt: &str,
     drawings: &mut Drawings,
@@ -367,7 +366,7 @@ fn curve_colors(theme: &stokesforge_plot::GraphTheme, count: usize) -> Vec<Strin
 }
 
 /// A row of `count` small dots, one per curve colour a theme with Curves sets.
-pub(super) fn curve_swatches(
+pub fn curve_swatches(
     ui: &mut egui::Ui,
     theme: &stokesforge_plot::GraphTheme,
     count: usize,
@@ -396,14 +395,14 @@ pub(super) fn curve_swatches(
 
 /// The lists the picker reads from the state for the graph `own` (the graph
 /// whose theme is marked green), computed once per frame.
-pub(super) struct PickerData {
+pub struct PickerData {
     pub items: Vec<ThemeItem>,
     pub counts: Vec<usize>,
     pub own: Vec<bool>,
 }
 
 impl PickerData {
-    pub(super) fn read(
+    pub fn read(
         state: &stokesforge_app_state::state::AppState,
         own: Option<stokesforge_core::NodeId>,
     ) -> Self {

@@ -144,12 +144,10 @@ mod analysis_handles;
 mod analysis_menu;
 mod analysis_preview;
 mod apply_theme_window;
-mod color_bar_settings;
 mod column_formula_help;
 mod column_use;
 mod confirmations;
 mod contents;
-mod curve_settings;
 mod detached_book;
 mod detached_graph;
 #[cfg(test)]
@@ -181,7 +179,6 @@ mod manual_pages;
 #[cfg(test)]
 mod manual_screenshots;
 mod menus;
-mod object_dnd;
 mod object_manager_ui;
 mod origin_formulas;
 mod origin_import;
@@ -212,9 +209,7 @@ mod status_history;
 mod tab;
 #[cfg(test)]
 pub(crate) mod test_support;
-mod theme_manager;
 mod theme_menu;
-mod theme_picker;
 mod transpose_ui;
 mod viewport_ghosts;
 mod window_band;
@@ -385,7 +380,7 @@ pub struct StokesForgeApp {
     /// The cached drawings of the theme tiles and of the Apply Theme preview
     /// (#543), built at the first use and held once for the application: its
     /// text measurer and fonts are the ones of a graph window.
-    theme_drawings: Option<theme_picker::Drawings>,
+    theme_drawings: Option<stokesforge_shared_pieces::theme_picker::Drawings>,
     /// Tabs (`Graph` or `Book`, B5 — `retours-2026-09-23-bugs.md`)
     /// whose content alone is collapsed. This presentation state stays local
     /// to the application: it modifies neither the node, nor its saved
@@ -1087,8 +1082,8 @@ impl StokesForgeApp {
     /// A range written in the Axes page, or by a script, replaces the zoom of
     /// that axis only (#583), so it shows at once. Not a model change: the
     /// zoom stays out of the history. Same path for docked and detached views.
-    fn drop_zoom_of_written_ranges(&mut self, ctx: &egui::Context) {
-        let writes = plot_settings::take_range_writes(ctx)
+    fn drop_zoom_of_written_ranges(&mut self, window_write: Option<plot_settings::RangeWrite>) {
+        let writes = window_write
             .into_iter()
             .chain(self.state.take_script_range_writes())
             .collect::<Vec<_>>();
@@ -1713,10 +1708,10 @@ impl StokesForgeApp {
         // Graph properties window: same family of transient
         // dialog as the import window, painted as long as
         // `self.state.plot_settings()` is `Some`.
-        plot_settings_window(ctx, &mut self.state, &mut self.theme_drawings);
-        self.drop_zoom_of_written_ranges(ctx);
+        let window = plot_settings_window(ctx, &mut self.state, &mut self.theme_drawings);
+        self.drop_zoom_of_written_ranges(window.range_write);
         // A row chosen in the Series list selects it on the graph (#510).
-        if let Some((graph, target)) = plot_settings::take_list_selection(ctx) {
+        if let Some((graph, target)) = window.list_selection {
             if let Some(spec) =
                 stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
             {
@@ -3687,9 +3682,7 @@ mod tests {
             app.with_graph_view(graph, |view| {
                 view.set_framing(0, Framing::xy((2.0, 3.0), (-1.0, 1.0)))
             });
-            let context = egui::Context::default();
-            plot_settings::publish_range_write(&context, (graph, 0, AxisSide::Bottom));
-            app.drop_zoom_of_written_ranges(&context);
+            app.drop_zoom_of_written_ranges(Some((graph, 0, AxisSide::Bottom)));
             let framed = app
                 .with_graph_view(graph, |view| view.framed_spec(&spec))
                 .unwrap();
