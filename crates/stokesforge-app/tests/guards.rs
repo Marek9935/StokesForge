@@ -3682,6 +3682,85 @@ fn the_memory_key_guard_sees_a_key_shared_with_a_panel_crate() {
     );
 }
 
+/// The egui memory keys the shared pieces may hold. `object_dnd_live` is the
+/// drag state of `object_dnd`, written by the Object Manager and the Series
+/// list: it leaves egui memory with #698, and the entry goes with it.
+/// `theme_group_open` is the fold state of a group in the theme picker, read
+/// and written by the picker alone (found by this guard, not tracked by #698).
+const SHARED_PIECES_KEYS: [&str; 2] = ["object_dnd_live", "theme_group_open"];
+
+/// `(offenders, stale)`: `path:line` of every egui memory key (as the A3 guard
+/// reads them) in a `shared-pieces/` production source that `allowed` does not
+/// list, and the allowed keys no source holds any more.
+fn shared_pieces_keys(sources: &[SourceFile], allowed: &[&str]) -> (Vec<String>, Vec<String>) {
+    let mut offenders = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    for file in sources {
+        if !file.path.starts_with(sources::SHARED_PIECES_PREFIX) {
+            continue;
+        }
+        for (key, line) in id_new_keys(file) {
+            if allowed.contains(&key.as_str()) {
+                seen.push(key);
+            } else {
+                offenders.push(format!("src/{}:{line} (\"{key}\")", file.path));
+            }
+        }
+    }
+    let stale = allowed
+        .iter()
+        .filter(|key| !seen.iter().any(|s| s == *key))
+        .map(|key| key.to_string())
+        .collect();
+    (offenders, stale)
+}
+
+/// A3, the blind spot (#670): a shared piece keeps no egui memory key, because
+/// the A3 guard cannot see who else writes it through the piece's functions.
+/// The one tracked exception is [`SHARED_PIECES_KEYS`] (#698).
+#[test]
+fn no_egui_memory_key_lives_in_a_shared_piece() {
+    let (offenders, stale) = shared_pieces_keys(&sources::sources(), &SHARED_PIECES_KEYS);
+    assert!(
+        offenders.is_empty(),
+        "a shared piece keeps an egui memory key (only #698's is allowed): pass the \
+         state as a parameter or a return value: {offenders:?}"
+    );
+    assert!(
+        stale.is_empty(),
+        "SHARED_PIECES_KEYS lists a key no shared piece holds any more (#698 done? \
+         remove the entry): {stale:?}"
+    );
+}
+
+/// The witness: a key in a planted shared-pieces file is an offender, an allowed
+/// one is not, an allowed key nobody holds is stale; keys elsewhere, in test
+/// code and in comments are not this guard's business.
+#[test]
+fn the_shared_piece_key_guard_sees_a_key_and_a_stale_entry() {
+    let piece = |code: &str| file("shared-pieces/a.rs", code);
+    let (offenders, stale) = shared_pieces_keys(&[piece("fn f() { Id::new(\"x\"); }")], &[]);
+    assert_eq!(offenders.len(), 1);
+    assert!(stale.is_empty());
+    let allowed = ["x"];
+    let (offenders, stale) = shared_pieces_keys(
+        &[piece("const K: &str = \"x\";\nfn f() { Id::new(K); }")],
+        &allowed,
+    );
+    assert!(offenders.is_empty() && stale.is_empty());
+    let (offenders, stale) = shared_pieces_keys(&[piece("fn f() {}")], &allowed);
+    assert!(offenders.is_empty());
+    assert_eq!(stale, ["x"]);
+    let (offenders, _) = shared_pieces_keys(
+        &[
+            file("app/a.rs", "fn f() { Id::new(\"x\"); }"),
+            piece("#[cfg(test)]\nmod t { fn f() { Id::new(\"y\"); } }\n// Id::new(\"z\")"),
+        ],
+        &[],
+    );
+    assert!(offenders.is_empty());
+}
+
 /// `crate -> dependency` of every manifest in `manifests` (name, text) that
 /// names a panel crate other than itself, when the crate is a panel or sits
 /// below the panels. The key of a `[dependencies]`-style line is read, comments
