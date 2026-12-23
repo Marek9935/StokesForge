@@ -42,11 +42,16 @@ unchanged.
 
 ### Contract with the shell (#700)
 
+The grid is the crate `stokesforge-grid` (a panel crate: Cargo refuses it any shell
+module, so nothing can read the shell's memory by name). The workbook around it
+stays in `app/workbook.rs`, its only caller.
+
 The grid reads and writes no egui memory that the shell shares with it. Per
-pass it **receives** `grid::GridInputs`, filled by `workbook::grid_inputs` in
-`book_contents` right before the grid is painted (a value filled at the start of
-the frame would lag one frame behind the Project Manager), and **returns**
-`grid::GridReply`:
+pass it **receives** `grid::GridInputs` and the two strips (`grid::GridStrips`)
+the workbook reserved for the mirrored bars, filled by `workbook::grid_inputs`
+in `book_contents` right before `grid::grid_area` is called (a value filled at the
+start of the frame would lag one frame behind the Project Manager), and
+**returns** whether an entry was refused:
 
 - in: `keyboard_elsewhere` (a modal on screen, the Project Manager has the
   keyboard, a content-window field had it a frame ago: the shell's
@@ -56,22 +61,25 @@ the frame would lag one frame behind the Project Manager), and **returns**
   graphs with title and active layer, for Send to Graph, #165), `clipboard_text`
   (the system clipboard, read on demand by the menu Paste; the `arboard` call
   lives in `workbook.rs`);
-- out: `table` (the scroll area output), `follow_scroll` (the offsets the grid
-  asks the mirrored bars to take, #534) and `entry_refused` (an entry was
-  refused because of `main_window_blocked`: the shell calls
-  `window_band::note_refusal` once the grid returned, in the same pass);
+- out: `grid_area` takes the scroll area, the follow of the keyboard cursor
+  (#534) and both bars into its own pass, and returns `entry_refused` (an entry
+  was refused because of `main_window_blocked`: the shell calls
+  `window_band::note_refusal` once it returned, in the same pass);
 - from the state, not a record: the Analysis menu's last method of a category
-  (`analysis_menu::category_preset`) and the default header rows.
+  (`shared_pieces::analysis_menu::category_preset`) and the default header rows.
 
 Left as **grid-owned keys behind grid functions**, written by the grid alone
 (the drawer rule): the keyboard focus owner (`keyboard_focus_outside_grid`, read
 at six places), the per-workbook header-row choice (`header_rows` /
 `set_header_rows`, `insert_temp`, lost at restart), the gutter width
-(`forget_gutter_width`) and the held paste modifiers (`held_paste_modifiers`).
+(`forget_gutter_width`) and the held paste modifiers (`held_paste_modifiers`, in the widget kit's `keys.rs`
+since #700, with its key).
 Column and row drag to a graph goes through egui drag and drop
 (`ColumnDragPayload` / `RowDragPayload`, taken by `graph_window.rs`): no key,
-so the guards cannot see it. Locked by `the_grid_calls_only_listed_shell_modules`
-and `no_grid_memory_key_is_written_elsewhere` (`tests/guards.rs`).
+so the guards cannot see it. Locked by Cargo (the allow list of
+`stokesforge-grid/tests/dependencies.rs`: no shell module, no `arboard`) and by
+`no_egui_memory_key_is_shared_with_a_panel_crate` (`tests/guards.rs`, the grid is
+in `PANEL_PREFIXES`), which replaced the two shell-side guards of lot 1.
 
 ### Grid context menus
 
@@ -441,7 +449,7 @@ silently extending with no effect, and conversely.
 ### The "?" help of the F(x)= cell (#404)
 
 While the `F(x)=` cell is edited (`header_field_widget`, `HeaderField::Formula`),
-a "?" icon sits at its right (`app::column_formula_help`), shown only when the
+a "?" icon sits at its right (`column_formula_help` of the grid crate), shown only when the
 preference `show_column_formula_help` is on. The text field gives up the icon's
 width (`reserved_width`) so that a narrow column does not clip it. The icon
 never takes the keyboard focus; a **press** on it (the press already ends the
@@ -639,7 +647,7 @@ Renaming with F2 stays specific to the focused managers.
 Limit: the filter applies only to the frame that follows the focus being taken
 (`set_focus_lock_filter` requires `had_focus_last_frame`) — a key falling
 in the very frame of the click is not a realistic keystroke. Locked by
-the tests of `app/grid.rs` (`app::grid::tests`). egui's focus does not show in a capture
+the tests of `stokesforge-grid/src/grid/tests.rs` (`grid::tests`) and of `app/workbook_grid_tests.rs`. egui's focus does not show in a capture
 (`STOKESFORGE_APP_SCREENSHOT`): to be confirmed on a real window
 (`run-stokesforge` on X11 helps, without being worth native Wayland).
 

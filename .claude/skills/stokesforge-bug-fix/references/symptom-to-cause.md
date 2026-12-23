@@ -4,9 +4,9 @@ Read at step 3 of `stokesforge-bug-fix`. The costly reflex is repairing where th
 
 | Symptom | Cause usually in |
 |---|---|
-| wrong value in the grid | `stokesforge-core` (columns, conversion) or the `Command` that wrote it, not `app/grid.rs` |
-| Tab or an arrow leaves the grid, or the grid steals a key from a text field | keyboard focus of `app/grid.rs` (#38): `GRID_KEYS`, `claim_grid_focus`, `focus_free`; elsewhere `keyboard_focus_outside_grid`. Tests: `app::grid::tests` |
-| grid, sheet tabs or bars misplaced in a workbook | `book_contents` (`app/workbook.rs`), shared floating/detached. Tests: `app::workbook::tests` |
+| wrong value in the grid | `stokesforge-core` (columns, conversion) or the `Command` that wrote it, not `stokesforge-grid/src/grid.rs` |
+| Tab or an arrow leaves the grid, or the grid steals a key from a text field | keyboard focus of `stokesforge-grid/src/grid.rs` (#38): `GRID_KEYS`, `claim_grid_focus`, `focus_free`; elsewhere `keyboard_focus_outside_grid`. Tests: `grid::tests` (crate `stokesforge-grid`) and `app::workbook_grid_tests` |
+| grid, sheet tabs or bars misplaced in a workbook | `book_contents` (`app/workbook.rs`), shared floating/detached. Tests: `app::workbook::tests`; the grid itself is `stokesforge-grid` (`grid_area`, the strips) |
 | undo does not restore the previous state | `stokesforge-commands`: the delta computed at apply time, or the structural/data nature of the command |
 | state lost after save + reload | `stokesforge-persistence` (`convert.rs`, `schema.rs`): a model field without transport |
 | screen ≠ SVG/PDF/PNG export | text measurement (invariant 4) or a feature written in one backend (invariant 5): `stokesforge-rendering` |
