@@ -10,6 +10,9 @@ Refused:
   the build queue can hold them for minutes and a foreground command is cut at 10 minutes;
 - `pgrep -f` / `pkill -f` (they match their own command line: #471 blocked for hours) and
   `while`/`until` loops that `sleep` (polling);
+- `git worktree add` of a folder outside the worktrees folder (`_<project>/` beside the main
+  checkout, where `aidevdesk git start` puts them; R7 of form 699-2): never `StokesForge-<n>` beside
+  the repository, never `.claude/worktrees/`;
 - regenerating every manual screenshot: `aidevdesk stokesforge screenshots` (the merge runs it) and
   `scripts/manual-screenshots.sh` without a shot name.
 
@@ -19,8 +22,10 @@ pattern, or a heredoc body, is never refused.
 Tested by `scripts/hooks/bash-guard-test.py` (in `scripts/script-tests.sh`).
 """
 import json
+import os
 import re
 import shlex
+import subprocess
 import sys
 
 SEPARATORS = {";", "&&", "||", "|", "&", "(", ")", "\n", "|&", ";;"}
@@ -58,6 +63,13 @@ SCREENSHOTS = (
 
 # A redirection (`>`, `2>>`, `<`, `>file`): it and its target are not arguments.
 REDIRECT = re.compile(r"\d*(>>?|<<?<?|>&|<&)(.*)")
+WORKTREE = (
+    "A worktree comes from aidevdesk git start <n>. One made by hand (a temporary worktree during a "
+    "trial, a prototype variant) goes only in the worktrees folder beside the main checkout: {root}/."
+)
+GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree"}
+WORKTREE_ADD_VALUE_OPTIONS = {"-b", "-B", "--reason"}
+
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
 
 
@@ -157,8 +169,45 @@ def is_all_screenshots(cmd):
     return False
 
 
-def verdict(tool_input):
+def worktree_root(cwd):
+    """The worktrees folder: `_<name>` beside the main checkout of the repository of `cwd`."""
+    try:
+        common = subprocess.run(
+            ["git", "-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+            capture_output=True, text=True, timeout=5, check=True,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    main = os.path.dirname(os.path.realpath(common))
+    return os.path.join(os.path.dirname(main), "_" + os.path.basename(main).lower())
+
+
+def worktree_outside(cmd, cwd):
+    """The worktrees folder when `cmd` is a `git worktree add` of a folder outside it, else None."""
+    if cmd[0] != "git":
+        return None
+    rest = cmd[1:]
+    while rest and rest[0].startswith("-"):
+        if rest[0] == "-C" and len(rest) > 1:
+            cwd = os.path.join(cwd, rest[1])
+        rest = rest[2:] if rest[0] in GIT_VALUE_OPTIONS else rest[1:]
+    if rest[:2] != ["worktree", "add"]:
+        return None
+    args = rest[2:]
+    while args and args[0].startswith("-"):
+        args = args[2:] if args[0] in WORKTREE_ADD_VALUE_OPTIONS else args[1:]
+    root = worktree_root(cwd) if args else None
+    if not root:
+        return None
+    path = os.path.realpath(os.path.join(cwd, os.path.expanduser(args[0])))
+    real_root = os.path.realpath(root)
+    inside = path.startswith(real_root + os.sep)
+    return None if inside else root
+
+
+def verdict(tool_input, cwd=None):
     """The reason to refuse this Bash call, or None."""
+    cwd = cwd or os.getcwd()
     command = tool_input.get("command") or ""
     background = tool_input.get("run_in_background") is True
     words = tokens(command)
@@ -166,7 +215,7 @@ def verdict(tool_input):
     simple = [c for c in simple if c]
     for cmd in simple:
         if cmd[0] in ("bash", "sh") and "-c" in cmd[1:-1]:
-            inner = verdict({"command": cmd[cmd.index("-c") + 1], "run_in_background": background})
+            inner = verdict({"command": cmd[cmd.index("-c") + 1], "run_in_background": background}, cwd)
             if inner:
                 return inner
         if is_self_matching(cmd):
@@ -175,6 +224,9 @@ def verdict(tool_input):
             return SCREENSHOTS
         if is_heavy(cmd) and not background:
             return BACKGROUND
+        root = worktree_outside(cmd, cwd)
+        if root:
+            return WORKTREE.format(root=root)
     heads = {c[0] for c in simple}
     if heads & {"while", "until"} and "sleep" in {w for c in simple for w in c}:
         return POLLING
@@ -184,7 +236,7 @@ def verdict(tool_input):
 def main():
     try:
         event = json.load(sys.stdin)
-        reason = verdict(event.get("tool_input") or {})
+        reason = verdict(event.get("tool_input") or {}, event.get("cwd"))
     except (ValueError, AttributeError, TypeError):
         return 0
     if reason:

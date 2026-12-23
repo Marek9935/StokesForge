@@ -42,7 +42,7 @@ Rules by domain: routing (what to load, what not to open) in `.claude/rules.md`;
 - Decisions for the user are **always** an AIDevDesk decision form, never questions in the terminal (`.claude/skills/stokesforge-bug-report/references/decision-form.md`).
 - Bugs and changes are GitLab issues (`glab`), never `.md` files; an AIDevDesk item's id is its issue number.
 - **Never create or push a tag without an explicit order from the user**: a tag starts the release (`docs/v1-criteria.md`; `git tag` asks for approval).
-- A worktree comes only from `aidevdesk git start <n>` (`git worktree add` is denied).
+- A worktree comes from `aidevdesk git start <n>`; one made by hand goes only in `_stokesforge/` (a hook refuses elsewhere).
 - Every model mutation goes through an undoable command of `stokesforge-commands`, never through a direct `core` primitive.
 
 ## Delegation

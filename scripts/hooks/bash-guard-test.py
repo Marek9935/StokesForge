@@ -7,15 +7,19 @@ import json
 import pathlib
 import subprocess
 import sys
+import tempfile
 
 GUARD = pathlib.Path(__file__).with_name("bash-guard.py")
 
 
-def decide(command, background=None, raw=None):
+def decide(command, background=None, raw=None, cwd=None):
     tool_input = {"command": command}
     if background is not None:
         tool_input["run_in_background"] = background
-    payload = raw if raw is not None else json.dumps({"tool_name": "Bash", "tool_input": tool_input})
+    event = {"tool_name": "Bash", "tool_input": tool_input}
+    if cwd:
+        event["cwd"] = cwd
+    payload = raw if raw is not None else json.dumps(event)
     done = subprocess.run(
         [sys.executable, str(GUARD)], input=payload, capture_output=True, text=True, check=False
     )
@@ -105,7 +109,36 @@ def main():
         if decide("", raw=raw) is not None:
             print(f"FAIL a bad input must let the call go on: {raw!r}")
             fails += 1
-    total = len(DENIED) + len(ALLOWED) + 4
+    # worktrees (R7 of form 699-2): only inside `_<project>/` beside the main checkout
+    with tempfile.TemporaryDirectory() as tmp:
+        main_checkout = pathlib.Path(tmp, "Proj")
+        main_checkout.mkdir()
+        subprocess.run(["git", "init", "-q", str(main_checkout)], check=True)
+        inside = pathlib.Path(tmp, "_proj")
+        cases = [
+            ("git worktree add ../Proj-5 -b item/5", True),
+            ("git worktree add .claude/worktrees/x", True),
+            ("git worktree add -b tmp/5-x /elsewhere/5-x", True),
+            ("git worktree add ../_proj/5-x -b tmp/5-x", False),
+            (f"git worktree add -b proto/5-b {inside}/5-b", False),
+            ("git worktree add --lock --reason trial ../_proj/5-y", False),
+            ("git worktree list", False),
+        ]
+        for command, denied in cases:
+            reason = decide(command, cwd=str(main_checkout))
+            if denied != (reason is not None and "_proj" in reason):
+                print(f"FAIL worktree {command!r}: denied expected {denied}, got {reason!r}")
+                fails += 1
+        # -C names the repository: from a folder that is not one, it still counts
+        through_c = decide("git -C Proj worktree add ../Proj-6", cwd=tmp)
+        if through_c is None or "_proj" not in through_c:
+            print(f"FAIL git -C must name the repository: {through_c!r}")
+            fails += 1
+        outside_repo = decide("git worktree add ../Proj-5", cwd=tmp)
+        if outside_repo is not None:
+            print(f"FAIL outside a repository the call must go on: {outside_repo!r}")
+            fails += 1
+    total = len(DENIED) + len(ALLOWED) + 4 + 9
     if fails:
         print(f"bash-guard-test: {fails} of {total} failed")
         return 1
