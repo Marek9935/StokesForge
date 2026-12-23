@@ -5079,20 +5079,56 @@ mod tests {
         assert!(is_painted(&painted, &tr!("plot-series-type-unknown")));
     }
 
-    /// The window hands the preference to the fields it paints.
+    /// Does the bubble of a "?" icon on the row of the axis title carry the
+    /// formula syntax reminder? The pointer is moved along the row.
+    fn memo_on_the_axis_title_row(harness: &mut Harness, context: &egui::Context) -> bool {
+        let painted = paint_window(context, &mut harness.state, Vec::new());
+        let at = text_exact(&painted, &tr!("plot-axes-title")).center;
+        let memo = tr!("plot-math-memo-header");
+        (0..150).any(|step| {
+            let pointer = egui::pos2(at.x + 8.0 * step as f32, at.y);
+            paint_window(
+                context,
+                &mut harness.state,
+                vec![egui::Event::PointerMoved(pointer)],
+            );
+            let painted = paint_window(
+                context,
+                &mut harness.state,
+                vec![egui::Event::PointerMoved(pointer)],
+            );
+            is_painted(&painted, &memo)
+        })
+    }
+
+    /// The window hands the preference to the fields it paints: it keeps the
+    /// key the Preferences read, and the icon of a formula field loses its
+    /// reminder once the preference is off. Witness: handing the body `false`
+    /// whatever the preference leaves the reminder in the second case.
     #[test]
     fn the_window_publishes_the_formula_help_preference() {
         let context = stokesforge_ui_testkit::context();
+        egui_extras::install_image_loaders(&context);
+        stokesforge_widgets::theme::install(&context);
+        context.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
         let mut h = harness(|_| {});
-        h.open(PlotSettingsTab::Graph, None);
+        h.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
         let hidden = |context: &egui::Context| {
             context.data(|data| data.get_temp::<bool>(egui::Id::new(FORMULA_HELP_HIDDEN)))
         };
         paint_window(&context, &mut h.state, Vec::new());
         assert_eq!(hidden(&context), Some(false));
+        assert!(
+            memo_on_the_axis_title_row(&mut h, &context),
+            "shown: the reminder"
+        );
         h.state.dispatch(Action::SetShowFormulaHelp(false));
         paint_window(&context, &mut h.state, Vec::new());
         assert_eq!(hidden(&context), Some(true));
+        assert!(
+            !memo_on_the_axis_title_row(&mut h, &context),
+            "hidden: no reminder"
+        );
     }
 
     // -- The choice labels ----------------------------------------------------

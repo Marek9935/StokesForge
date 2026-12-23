@@ -3701,12 +3701,36 @@ fn panel_dependency_offenders(
             if line.starts_with('#') {
                 continue;
             }
-            let Some((key, _)) = line.split_once('=') else {
-                continue;
-            };
-            let key = key.trim().trim_matches('"');
-            if panels.contains(&key) && key != name {
-                offenders.push(format!("{name} -> {key}"));
+            // The dependency a line names: a `[dependencies.<crate>]` header,
+            // the key of an entry, or the `package = "<crate>"` of a renamed one
+            // (inline or on its own line).
+            let mut named: Vec<String> = Vec::new();
+            if let Some(header) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+                if let Some((table, dependency)) = header.rsplit_once('.') {
+                    if table.trim_start_matches('[').ends_with("dependencies") {
+                        named.push(dependency.trim().trim_matches('"').to_string());
+                    }
+                }
+            } else if let Some((key, value)) = line.split_once('=') {
+                named.push(key.trim().trim_matches('"').to_string());
+                if let Some(at) = value.find("package") {
+                    let rest = &value[at + "package".len()..];
+                    if let Some(rest) = rest.trim_start().strip_prefix('=') {
+                        if let Some(quoted) = rest.trim_start().strip_prefix('"') {
+                            if let Some((package, _)) = quoted.split_once('"') {
+                                named.push(package.to_string());
+                            }
+                        }
+                    }
+                }
+                if key.trim() == "package" {
+                    named.push(value.trim().trim_matches('"').to_string());
+                }
+            }
+            for key in named {
+                if panels.contains(&key.as_str()) && key != *name {
+                    offenders.push(format!("{name} -> {key}"));
+                }
             }
         }
     }
@@ -3773,6 +3797,36 @@ fn the_panel_dependency_guard_sees_a_panel_naming_another() {
         assert!(
             panel_dependency_offenders(&[manifest("panel-a", text)], &panels, &below).is_empty(),
             "false positive: {text}"
+        );
+    }
+    // A table header, a renamed dependency (inline or in a table) and a
+    // dev-dependency are all read.
+    for (text, expected) in [
+        (
+            "[dependencies.panel-b]\npath = \"../panel-b\"\n",
+            "panel-a -> panel-b",
+        ),
+        (
+            "[dev-dependencies.panel-b]\nversion = \"1\"\n",
+            "panel-a -> panel-b",
+        ),
+        (
+            "[dependencies]\nx = { package = \"panel-b\", path = \"../b\" }\n",
+            "panel-a -> panel-b",
+        ),
+        (
+            "[dependencies.x]\npackage = \"panel-b\"\n",
+            "panel-a -> panel-b",
+        ),
+        (
+            "[dev-dependencies]\npanel-b = { path = \"../b\" }\n",
+            "panel-a -> panel-b",
+        ),
+    ] {
+        assert_eq!(
+            panel_dependency_offenders(&[manifest("panel-a", text)], &panels, &below),
+            [expected],
+            "not seen: {text}"
         );
     }
     // The shell is not below the panels: it depends on them.

@@ -4094,12 +4094,17 @@ mod tests {
     }
 
     fn harness() -> Harness {
+        harness_with(|_| {})
+    }
+
+    fn harness_with(adjust: impl FnOnce(&mut PlotSpec)) -> Harness {
         let mut project = Project::new("Properties").unwrap();
         let root = project.root();
         let (x, y) = xy_columns(&mut project);
         let mut panel = PanelSpec::at(0, 0);
         panel.series.push(SeriesSpec::new_xy(x, y));
-        let spec = PlotSpec::default().with_panels(panel);
+        let mut spec = PlotSpec::default().with_panels(panel);
+        adjust(&mut spec);
         let graph = project.add_graph(root, None, spec).unwrap();
         let session = Session::spawn(project, None).unwrap();
         let state = AppState::new(session.handle(), "test.stf".to_string()).unwrap();
@@ -4116,7 +4121,8 @@ mod tests {
         context: &egui::Context,
         harness: &mut Harness,
         bounds: &[PanelBounds],
-    ) -> (BodyOutcome, Vec<Text>) {
+        formula_help_hidden: bool,
+    ) -> (BodyOutcome, Vec<egui::epaint::ClippedShape>) {
         let settings = harness.state.plot_settings().expect("the window is open");
         harness.state.begin_plot_edit(settings.graph);
         harness.state.init_plot_edit_panel(settings.graph, 0);
@@ -4132,11 +4138,101 @@ mod tests {
                 Published {
                     layout: None,
                     bounds,
-                    formula_help_hidden: false,
+                    formula_help_hidden,
                 },
             );
         });
-        (outcome, texts(&shapes))
+        (outcome, shapes)
+    }
+
+    /// Does the bubble of the "?" icon on the row labelled `row` of `tab` carry
+    /// the formula syntax reminder, with the preference `hidden` handed to the
+    /// body? The pointer is moved along the row until a bubble opens.
+    fn memo_on_row(tab: PlotSettingsTab, row: &str, hidden: bool) -> bool {
+        let context = stokesforge_ui_testkit::context();
+        egui_extras::install_image_loaders(&context);
+        stokesforge_widgets::theme::install(&context);
+        context.all_styles_mut(|style| style.interaction.tooltip_delay = 0.0);
+        let mut harness = harness_with(|spec| {
+            let text = &mut spec.panels.get_mut(0).unwrap().legend.text;
+            text.from = stokesforge_plot::LegendTextFrom::Custom;
+            text.template = "#ln".to_owned();
+        });
+        harness.state.dispatch(Action::OpenPlotSettings {
+            graph: harness.graph,
+            tab,
+            axis: None,
+        });
+        let mut painted = Vec::new();
+        for _ in 0..4 {
+            painted = texts(&paint_body(&context, &mut harness, &[], hidden).1);
+        }
+        let at = text_exact(&painted, row).center;
+        let memo = tr!("plot-math-memo-header");
+        for step in 0..120 {
+            let pointer = egui::pos2(at.x + 20.0 * step as f32, at.y);
+            paint_body_with(&context, &mut harness, hidden, pointer);
+            if is_painted(
+                &paint_body_with(&context, &mut harness, hidden, pointer),
+                &memo,
+            ) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// One frame of the body with the pointer at `pointer`; the texts painted.
+    fn paint_body_with(
+        context: &egui::Context,
+        harness: &mut Harness,
+        hidden: bool,
+        pointer: egui::Pos2,
+    ) -> Vec<Text> {
+        let settings = harness.state.plot_settings().expect("the window is open");
+        harness.state.begin_plot_edit(settings.graph);
+        let tree = harness.state.tree().clone();
+        texts(&image(
+            context,
+            vec![egui::Event::PointerMoved(pointer)],
+            |ui| {
+                plot_settings_contents(
+                    ui,
+                    &mut harness.state,
+                    &tree,
+                    settings,
+                    &mut None,
+                    Published {
+                        layout: None,
+                        bounds: &[],
+                        formula_help_hidden: hidden,
+                    },
+                );
+            },
+        ))
+    }
+
+    /// W6 (#148): the preference the shell hands in reaches the formula fields
+    /// (an axis title) and the legend Template row: shown, the bubble of the
+    /// "?" holds the syntax reminder; hidden, the icon stays as a plain "?"
+    /// with the field's own hint and no reminder. Witness: dropping the write
+    /// of the preference at the head of the body, or either read, leaves the
+    /// reminder in the hidden case.
+    #[test]
+    fn the_formula_help_preference_handed_in_reaches_every_formula_field() {
+        for (tab, row) in [
+            (PlotSettingsTab::Axes, tr!("plot-axes-title")),
+            (PlotSettingsTab::Legend, tr!("plot-legend-template")),
+        ] {
+            assert!(
+                memo_on_row(tab, &row, false),
+                "{tab:?}: shown, the reminder"
+            );
+            assert!(
+                !memo_on_row(tab, &row, true),
+                "{tab:?}: hidden, no reminder"
+            );
+        }
     }
 
     /// The body draws each tab from literal inputs, with the shell nowhere in
@@ -4166,8 +4262,9 @@ mod tests {
                 bottom: Some((0.0, 2.0)),
                 ..Default::default()
             }];
-            paint_body(&context, &mut harness, &bounds);
-            let (outcome, painted) = paint_body(&context, &mut harness, &bounds);
+            paint_body(&context, &mut harness, &bounds, false);
+            let (outcome, shapes) = paint_body(&context, &mut harness, &bounds, false);
+            let painted = texts(&shapes);
             assert!(is_painted(&painted, &own), "{tab:?}: {own:?} not painted");
             assert!(
                 outcome.range_write.is_none(),

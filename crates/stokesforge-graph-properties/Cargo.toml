@@ -20,7 +20,8 @@ stokesforge-core = { path = "../stokesforge-core" }
 stokesforge-plot = { path = "../stokesforge-plot" }
 stokesforge-render = { path = "../stokesforge-render" }
 stokesforge-render-egui = { path = "../stokesforge-render-egui" }
-# `Revision` only (the freshness of a colour gradient draft); never re-exported.
+# `Revision` only (the memo of `dialog_layout`, which re-measures the page when
+# the model moves); never re-exported.
 stokesforge-session = { path = "../stokesforge-session" }
 # Same version as eframe (the shell's), which re-exports egui.
 egui = "0.36.2"
@@ -35,6 +36,8 @@ stokesforge-ui-testkit = { path = "../stokesforge-ui-testkit" }
 stokesforge-arch-guard = { path = "../stokesforge-arch-guard" }
 # The drag of a series row in the Series list is driven through AccessKit.
 egui_kittest = "0.36.2"
+# The icon loaders: a reminder icon only paints once its SVG is loaded.
+egui_extras = { version = "0.36.2", features = ["svg"] }
 
 # One test file, its own binary (#683).
 [[test]]

@@ -5222,6 +5222,7 @@ name = "stokesforge-graph-properties"
 version = "1.2.0"
 dependencies = [
  "egui",
+ "egui_extras",
  "egui_kittest",
  "i18n-embed-fl",
  "stokesforge-app-state",
