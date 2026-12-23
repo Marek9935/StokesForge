@@ -74,7 +74,7 @@
 //!   stack, maximization and frame: `window_placement.rs`, `window_stack.rs`,
 //!   `window_chrome.rs`; detaching into OS windows: `window_detach.rs`;
 //! - dialogs: `dialogs.rs` (common building block), `import_wizard.rs`,
-//!   `plot_settings.rs`; declared shortcuts: `shortcuts.rs`.
+//!   `plot_settings.rs`; declared shortcuts: `keys.rs`, consumed in `shortcuts.rs`.
 //!
 //! [`StokesForgeApp::open_tab`] (`window_stack.rs`) is the only place that
 //! decides "open" vs "focus" a tab, whatever its kind.
@@ -83,7 +83,7 @@
 //!
 //! A `QAction` linked to a `QUndoStack` carried at once the keyboard shortcut,
 //! the menu entry, its graying and its label ("Undo *Rename*"). Here the four
-//! are separate: the shortcut is declared (`shortcuts.rs`) and consumed by
+//! are separate: the shortcut is declared (`keys.rs`) and consumed by
 //! hand ([`StokesForgeApp::collect_shortcuts`]), the entry and its graying
 //! (`add_enabled`) are in `menus.rs`, the label comes from
 //! [`AppState::undo_label`], and nothing guarantees their consistency except
@@ -144,13 +144,11 @@ mod analysis_handles;
 mod analysis_menu;
 mod analysis_preview;
 mod apply_theme_window;
-mod busy;
 mod color_bar_settings;
 mod column_formula_help;
 mod column_use;
 mod confirmations;
 mod contents;
-pub(crate) mod cursors;
 mod curve_settings;
 mod detached_book;
 mod detached_graph;
@@ -159,27 +157,22 @@ mod detached_keys;
 mod detached_panel;
 mod dialogs;
 mod document_graphs;
-pub(crate) mod empty_state;
 mod export_graph_window;
 mod extension_panel;
 mod figure_copy;
 mod file_drop;
-mod form;
 mod format;
 mod formula_functions_window;
 mod graph_targets;
 mod graph_text_edit;
 mod graph_window;
 mod grid;
-pub(crate) mod hover_help;
 mod import_to;
 mod import_wizard;
-mod inplace_edit;
 mod keyboard_shortcuts_window;
 #[cfg(test)]
 mod layout_sweep;
 mod layout_window;
-mod list_row;
 #[cfg(test)]
 mod main_dialogs;
 mod main_window_memory;
@@ -187,7 +180,6 @@ mod main_window_memory;
 mod manual_pages;
 #[cfg(test)]
 mod manual_screenshots;
-mod menu_sections;
 mod menus;
 mod object_dnd;
 mod object_manager_ui;
@@ -207,7 +199,6 @@ mod project_dnd;
 mod project_manager;
 mod recovery;
 mod rename_theme_window;
-mod reorder_list;
 mod result_table;
 mod results_pane;
 mod save_theme_window;
@@ -215,14 +206,12 @@ mod script_console;
 mod server;
 mod server_stats;
 mod settings_contents;
-pub(crate) mod shortcuts;
+mod shortcuts;
 mod stale_export;
-mod state_toggle;
 mod status_history;
 mod tab;
-pub(crate) mod tab_strip;
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
 mod theme_manager;
 mod theme_menu;
 mod theme_picker;
@@ -249,6 +238,11 @@ pub use server::{
 #[doc(hidden)]
 pub use server_stats::{bench_flush_stats, bench_write_in_flight};
 
+use crate::keys::{
+    SHORTCUT_DUPLICATE_SHEET, SHORTCUT_EXPORT_GRAPH, SHORTCUT_IMPORT, SHORTCUT_IMPORT_QWERTY,
+    SHORTCUT_IMPORT_TEXT, SHORTCUT_NEW_PROJECT, SHORTCUT_OPEN, SHORTCUT_REDO_Y,
+    SHORTCUT_RUN_SCRIPT, SHORTCUT_SAVE, SHORTCUT_SAVE_AS, SHORTCUT_UNDO,
+};
 use about_window::about_window;
 use analysis_dialog::{analysis_replace_window, analysis_window, calculation_delete_window};
 use column_use::{column_use_window, full_copy_window};
@@ -271,11 +265,7 @@ use origin_import::origin_import_window;
 use plot_settings::{column_metadata_window, plot_settings_window};
 use preferences_window::preferences_window;
 use recovery::recovery_window;
-use shortcuts::{
-    collect_undo_redo_shortcuts, SHORTCUT_DUPLICATE_SHEET, SHORTCUT_EXPORT_GRAPH, SHORTCUT_IMPORT,
-    SHORTCUT_IMPORT_QWERTY, SHORTCUT_IMPORT_TEXT, SHORTCUT_NEW_PROJECT, SHORTCUT_OPEN,
-    SHORTCUT_REDO_Y, SHORTCUT_RUN_SCRIPT, SHORTCUT_SAVE, SHORTCUT_SAVE_AS, SHORTCUT_UNDO,
-};
+use shortcuts::collect_undo_redo_shortcuts;
 use stale_export::stale_export_window;
 use status_history::{low_r2_list_window, status_history_window};
 use stokesforge_app_state::file_picker::{FilePicker, PickRequest};

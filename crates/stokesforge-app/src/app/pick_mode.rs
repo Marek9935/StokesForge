@@ -83,7 +83,7 @@ pub(super) fn take_escape(ctx: &egui::Context) -> Option<Action> {
     if !active(ctx) {
         return None;
     }
-    ctx.input_mut(|input| input.consume_shortcut(&super::shortcuts::KEY_ESCAPE))
+    ctx.input_mut(|input| input.consume_shortcut(&crate::keys::KEY_ESCAPE))
         .then_some(Action::CancelPick)
 }
 

@@ -32,10 +32,10 @@
 //! - `no_weak_outside_the_theme` (#392): a dimmed text is `theme::secondary_text`
 //!   or `theme::dimmed_text`, never a `.weak()` written elsewhere, no exemption;
 //! - `no_consume_key_outside_the_registry` (#231, S-K1): every consumed key is
-//!   a constant of `app/shortcuts.rs`, never a `consume_key` nor a
+//!   a constant of `keys.rs`, never a `consume_key` nor a
 //!   `KeyboardShortcut::new` written elsewhere, no exemption;
 //! - `no_cursor_outside_the_cursors_module` (#231, S-X2): a
-//!   `CursorIcon::…` is written only in `app/cursors.rs`, no exemption;
+//!   `CursorIcon::…` is written only in `cursors.rs`, no exemption;
 //! - `no_rfd_picker_outside_the_module` (#192): an `rfd::…` is written only
 //!   in `file_picker.rs`, which lives in `stokesforge-app-state` (#263);
 //! - `no_tool_picker_outside_the_tools_bar` (#299, D1, D5): a choice
@@ -54,8 +54,11 @@
 //! - `the_window_catalog_and_the_code_agree` (#300, S-F11): every
 //!   `stokesforge_…` identifier passed to a `modal_*` function appears in
 //!   `docs/windows.md`, and conversely; does not check the sizes.
-//! - `no_panel_names_the_central_app` (#667): a panel or widget file never names
+//! - `no_panel_names_the_central_app` (#667): a panel file never names
 //!   `StokesForgeApp` nor a handle to it, no exemption;
+//! - `the_widget_kit_never_reaches_into_the_shell` (#668): no production code of
+//!   a kit file (widgets, keys, cursors, theme, icons) names `app::`; every file
+//!   at the root of `src/` is classified, kit or not;
 //!
 //! The old guard "the state modules do not name egui" (#255) is gone: since
 //! #263 these modules live in `stokesforge-app-state`, which depends on no
@@ -632,7 +635,7 @@ fn no_raw_separator_in_a_menu() {
     assert!(
         offenders.is_empty(),
         "a menu places a separator by hand: go through `MenuSections::section` \
-         (`app/menu_sections.rs`, `docs/menus.md`): {offenders:?}"
+         (`menu_sections.rs`, `docs/menus.md`): {offenders:?}"
     );
     // The building block exists, and it is what draws the rule.
     let building_block = unique_function(&sources, "section_separator");
@@ -738,7 +741,7 @@ fn no_selectable_button_outside_a_menu() {
     assert!(
         offenders.is_empty(),
         "selectable button outside a menu or a combo box: a list \
-         goes through `list_row` (`app/list_row.rs`), a set of tabs through `tab_strip`: \
+         goes through `list_row` (`list_row.rs`), a set of tabs through `tab_strip`: \
          {offenders:?}"
     );
     // The building blocks exist.
@@ -1308,7 +1311,7 @@ fn tooltips_on_field(sources: &[SourceFile]) -> Vec<String> {
 
 /// Rule #225 (`docs/interface-standard.md`, § Messages and help, S-M2): a
 /// form field never has a bare tooltip; its reminder is the "?" icon
-/// (`app/hover_help.rs`), its effect or scope a plain text.
+/// (`hover_help.rs`), its effect or scope a plain text.
 #[test]
 fn no_bare_tooltip_on_a_form_field() {
     let sources = sources::sources();
@@ -1489,11 +1492,11 @@ fn literal_add_space(sources: &[SourceFile]) -> Vec<String> {
 }
 
 /// The `consume_key(` and `KeyboardShortcut::new(` of the production code outside
-/// `app/shortcuts.rs`, `path:line` (S-K1, #231).
+/// `keys.rs`, `path:line` (S-K1, #231).
 fn keys_outside_registry(sources: &[SourceFile]) -> Vec<String> {
     let mut found = Vec::new();
     for file in sources {
-        if file.path == "app/shortcuts.rs" {
+        if file.path == "keys.rs" {
             continue;
         }
         let source = file.production();
@@ -1513,14 +1516,14 @@ fn keys_outside_registry(sources: &[SourceFile]) -> Vec<String> {
 }
 
 /// Rule #231 (`docs/interface-standard.md`, § Keyboard and mouse, S-K1): a
-/// single registry of keys, `app/shortcuts.rs`.
+/// single registry of keys, `keys.rs`.
 #[test]
 fn no_consume_key_outside_the_registry() {
     let sources = sources::sources();
     let offenders = keys_outside_registry(&sources);
     assert!(
         offenders.is_empty(),
-        "every consumed key is a constant of `app/shortcuts.rs` \
+        "every consumed key is a constant of `keys.rs` \
          (`input.consume_shortcut(&KEY_…)`): {offenders:?}"
     );
 }
@@ -1550,18 +1553,18 @@ fn the_key_registry_guard_sees_a_key_written_in_place() {
         );
     }
     assert!(keys_outside_registry(&[file(
-        "app/shortcuts.rs",
+        "keys.rs",
         "const S: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F5);"
     )])
     .is_empty());
 }
 
-/// The `CursorIcon::` of the production code outside `app/cursors.rs`,
+/// The `CursorIcon::` of the production code outside `cursors.rs`,
 /// `path:line` (S-X2, #231). The type alone (`egui::CursorIcon,`) passes.
 fn cursors_outside_module(sources: &[SourceFile]) -> Vec<String> {
     let mut found = Vec::new();
     for file in sources {
-        if file.path == "app/cursors.rs" {
+        if file.path == "cursors.rs" {
             continue;
         }
         let source = file.production();
@@ -1586,7 +1589,7 @@ fn no_cursor_outside_the_cursors_module() {
     let offenders = cursors_outside_module(&sources);
     assert!(
         offenders.is_empty(),
-        "a cursor is chosen through `app/cursors.rs` (`grab`, `clickable`, `RESIZE_*`): {offenders:?}"
+        "a cursor is chosen through `cursors.rs` (`grab`, `clickable`, `RESIZE_*`): {offenders:?}"
     );
 }
 
@@ -1613,7 +1616,7 @@ fn the_cursors_guard_sees_a_cursor_written_in_place() {
         );
     }
     assert!(cursors_outside_module(&[file(
-        "app/cursors.rs",
+        "cursors.rs",
         "const R: egui::CursorIcon = egui::CursorIcon::ResizeNorth;"
     )])
     .is_empty());
@@ -2940,23 +2943,17 @@ fn the_panel_guard_sees_every_name_of_the_queue() {
 // A panel or widget never names the central application (#667)
 // ---------------------------------------------------------------------------
 
-/// The panel and widget files of `stokesforge-app` (paths relative to `src/`).
-/// Each takes `&mut AppState` and what the shell passes, never the central
-/// struct.
-const PANEL_FILES: [&str; 13] = [
+/// The panel files of `stokesforge-app` (paths relative to `src/`). Each takes
+/// `&mut AppState` and what the shell passes, never the central struct. The
+/// widget kit is covered by the stronger guard
+/// `the_widget_kit_never_reaches_into_the_shell` (#668).
+const PANEL_FILES: [&str; 6] = [
     "app/plot_settings.rs",
     "app/curve_settings.rs",
     "app/color_bar_settings.rs",
     "app/import_wizard.rs",
     "app/analysis_forms.rs",
-    "color_picker.rs",
-    "number_field.rs",
-    "font_list.rs",
-    "field_state.rs",
-    "slider_field.rs",
     "toolbar.rs",
-    "theme.rs",
-    "icons.rs",
 ];
 
 /// Folders whose every file is a panel file (prefixes).
@@ -3041,7 +3038,7 @@ fn the_central_app_guard_sees_a_panel_naming_it() {
             "app/import_wizard/grid/panel.rs",
             "impl StokesForgeApp { fn f(&self) {} }",
         ),
-        ("theme.rs", "use crate::app::StokesForgeApp;"),
+        ("toolbar.rs", "use crate::app::StokesForgeApp;"),
         ("toolbar.rs", "fn f(s: &SharedApp) {}"),
     ] {
         let (_, offenders) = central_app_in_panels(&[file(path, code)]);
@@ -3051,19 +3048,19 @@ fn the_central_app_guard_sees_a_panel_naming_it() {
     for (path, code) in [
         ("app/grid.rs", "fn f(a: &mut StokesForgeApp) {}"),
         (
-            "theme.rs",
+            "toolbar.rs",
             "#[cfg(test)] mod tests { use super::StokesForgeApp; }",
         ),
-        ("theme.rs", "/// [`StokesForgeApp::ui`]\nfn f() {}"),
-        ("theme.rs", "fn f() { let s = \"StokesForgeApp\"; }"),
-        ("theme.rs", "fn f(a: StokesForgeAppState) {}"),
-        ("app-state/theme.rs", "fn f(a: &StokesForgeApp) {}"),
+        ("toolbar.rs", "/// [`StokesForgeApp::ui`]\nfn f() {}"),
+        ("toolbar.rs", "fn f() { let s = \"StokesForgeApp\"; }"),
+        ("toolbar.rs", "fn f(a: StokesForgeAppState) {}"),
+        ("app-state/toolbar.rs", "fn f(a: &StokesForgeApp) {}"),
     ] {
         let (_, offenders) = central_app_in_panels(&[file(path, code)]);
         assert!(offenders.is_empty(), "false positive: {path}: {code}");
     }
     let test_file = SourceFile {
-        path: "theme.rs".to_string(),
+        path: "toolbar.rs".to_string(),
         text: "fn f(a: &StokesForgeApp) {}".to_string(),
         is_test: true,
     };
@@ -3084,6 +3081,222 @@ fn the_central_app_guard_reports_a_stale_list() {
     let sources: Vec<SourceFile> = PANEL_FILES.iter().map(|p| file(p, "fn f() {}")).collect();
     let (missing, _) = central_app_in_panels(&sources);
     assert_eq!(missing, vec!["app/import_wizard/".to_string()]);
+}
+
+// ---------------------------------------------------------------------------
+// The widget kit never reaches into the shell (#668)
+// ---------------------------------------------------------------------------
+
+/// The widget kit: the generic building blocks at the root of `src/` (paths
+/// relative to `src/`). None of them names `crate::app` in production code: the
+/// kit is below the shell, so that it can leave the crate as is (#660).
+const KIT_FILES: [&str; 21] = [
+    "busy.rs",
+    "color_picker.rs",
+    "cursors.rs",
+    "empty_state.rs",
+    "field_state.rs",
+    "font_list.rs",
+    "form.rs",
+    "hover_help.rs",
+    "icons.rs",
+    "inplace_edit.rs",
+    "keys.rs",
+    "list_frame.rs",
+    "list_row.rs",
+    "menu_sections.rs",
+    "number_field.rs",
+    "reorder_list.rs",
+    "slider_field.rs",
+    "state_toggle.rs",
+    "tab_strip.rs",
+    "theme.rs",
+    "tree_lines.rs",
+];
+
+/// The other files at the root of `src/`: the shell, the entry points, the
+/// window identity and a panel (`toolbar.rs`, domain types). Every root `*.rs`
+/// file is in exactly one of the two lists, so a new file is a decision.
+const ROOT_NOT_KIT: [&str; 6] = [
+    "app.rs",
+    "app_logo.rs",
+    "console_windows.rs",
+    "lib.rs",
+    "main.rs",
+    "toolbar.rs",
+];
+
+/// `position` is a segment of a `crate::{…}` or `super::{…}` group: the nearest
+/// unclosed `{` before it follows `crate::` or `super::`, so `app` there is a
+/// path (`use crate::{theme, app as s};`), not a local name.
+fn in_crate_group(mask: &[char], position: usize) -> bool {
+    let mut depth = 0usize;
+    for j in (0..position).rev() {
+        match mask[j] {
+            '}' => depth += 1,
+            '{' if depth > 0 => depth -= 1,
+            '{' => {
+                let before: String = mask[..j].iter().collect();
+                let before = before.trim_end();
+                return before.ends_with("crate::") || before.ends_with("super::");
+            }
+            ';' => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// `(missing, unclassified, offenders)`: the listed files that match no source
+/// (moved or renamed: the list is stale), the root files that are in none of
+/// the two lists or in both, and `path:line` of each production use of the
+/// shell (`app::`, or `crate::app` alone) in a kit file.
+fn kit_reaches_into_shell(sources: &[SourceFile]) -> (Vec<String>, Vec<String>, Vec<String>) {
+    let sources: Vec<&SourceFile> = sources
+        .iter()
+        .filter(|f| !f.path.starts_with("app-state/"))
+        .collect();
+    let mut missing = Vec::new();
+    for path in KIT_FILES.iter().chain(ROOT_NOT_KIT.iter()) {
+        if !sources.iter().any(|f| f.path == *path) {
+            missing.push(path.to_string());
+        }
+    }
+    let mut unclassified = Vec::new();
+    for file in &sources {
+        if file.path.contains('/') {
+            continue;
+        }
+        let lists = usize::from(KIT_FILES.contains(&file.path.as_str()))
+            + usize::from(ROOT_NOT_KIT.contains(&file.path.as_str()));
+        if lists != 1 {
+            unclassified.push(file.path.clone());
+        }
+    }
+    let mut offenders = Vec::new();
+    for file in sources {
+        if !KIT_FILES.contains(&file.path.as_str()) {
+            continue;
+        }
+        let source = file.production();
+        for i in 0..source.mask.len() {
+            if !word_at(&source.mask, i, "app") {
+                continue;
+            }
+            let after_crate = i >= 7 && starts_with_at(&source.mask, i - 7, "crate::");
+            if after_crate
+                || starts_with_at(&source.mask, i + 3, "::")
+                || in_crate_group(&source.mask, i)
+            {
+                offenders.push(format!(
+                    "src/{}:{}",
+                    file.path,
+                    line_of(&source.original, i)
+                ));
+            }
+        }
+    }
+    (missing, unclassified, offenders)
+}
+
+#[test]
+fn the_widget_kit_never_reaches_into_the_shell() {
+    let (missing, unclassified, offenders) = kit_reaches_into_shell(&sources::sources());
+    assert!(
+        missing.is_empty(),
+        "listed kit or root files match no source (moved or renamed? update \
+         `KIT_FILES` / `ROOT_NOT_KIT`): {missing:?}"
+    );
+    assert!(
+        unclassified.is_empty(),
+        "root files of `src/` in none (or both) of `KIT_FILES` and `ROOT_NOT_KIT`: \
+         decide whether the file is a generic widget (kit) or not: {unclassified:?}"
+    );
+    assert!(
+        offenders.is_empty(),
+        "a widget kit file reaches into the shell (`app::`): the kit is below the \
+         shell, pass what it needs as an argument or move the piece into the \
+         kit (#668): {offenders:?}"
+    );
+}
+
+/// All the listed files, each an empty function: the base of the cases below.
+fn kit_sources() -> Vec<SourceFile> {
+    KIT_FILES
+        .iter()
+        .chain(ROOT_NOT_KIT.iter())
+        .map(|p| file(p, "fn f() {}"))
+        .collect()
+}
+
+/// The witness: every form of reaching into the shell is seen in a kit file;
+/// code that only looks like it, a comment, test code and a file outside the kit
+/// pass.
+#[test]
+fn the_kit_guard_sees_a_kit_file_reaching_into_the_shell() {
+    for code in [
+        "use crate::app::StokesForgeApp;",
+        "fn w(_: &crate::app::StokesForgeApp) {}",
+        "use super::app::x;",
+        "use super::super::app::x;",
+        "use crate::{app::x, theme};",
+        "use crate::app as s;",
+        "use crate::app;",
+        "use crate::{theme, app as s};",
+        "use super::{icons, app::x};",
+    ] {
+        let mut all = kit_sources();
+        all.retain(|f| f.path != "state_toggle.rs");
+        all.push(file("state_toggle.rs", code));
+        let (missing, unclassified, offenders) = kit_reaches_into_shell(&all);
+        assert!(missing.is_empty() && unclassified.is_empty());
+        assert_eq!(offenders.len(), 1, "not seen: {code}");
+        assert!(offenders[0].starts_with("src/state_toggle.rs:1"));
+    }
+    for code in [
+        "use stokesforge_app_state::tr;",
+        "use crate::app_logo::x;",
+        "// use crate::app::StokesForgeApp;\nfn f() {}",
+        "fn f() { let s = \"crate::app::x\"; }",
+        "fn f() {}\n#[cfg(test)]\nmod tests { use crate::app::test_support::context; }",
+        "use crate::keys::KEY_ESCAPE;",
+        "fn f() { let s = S { x, app }; }",
+        "use crate::{theme, app_logo::x};",
+    ] {
+        let mut all = kit_sources();
+        all.retain(|f| f.path != "state_toggle.rs");
+        all.push(file("state_toggle.rs", code));
+        let (_, _, offenders) = kit_reaches_into_shell(&all);
+        assert!(offenders.is_empty(), "false positive: {code}");
+    }
+    // The shell and the panels name `crate::app` freely, and so does a file
+    // of `src/app/` or of the state crate.
+    let mut all = kit_sources();
+    all.push(file("app/x.rs", "use crate::app::StokesForgeApp;"));
+    all.push(file("app-state/x.rs", "use crate::app::StokesForgeApp;"));
+    all.retain(|f| f.path != "toolbar.rs");
+    all.push(file("toolbar.rs", "use crate::app::StokesForgeApp;"));
+    assert!(kit_reaches_into_shell(&all).2.is_empty());
+}
+
+/// A stale list fails the guard (`missing`), and a root file in neither list
+/// (or in both) is `unclassified`.
+#[test]
+fn the_kit_guard_reports_a_stale_list_and_an_unclassified_file() {
+    let (missing, unclassified, offenders) = kit_reaches_into_shell(&kit_sources());
+    assert!(missing.is_empty() && unclassified.is_empty() && offenders.is_empty());
+    let mut all = kit_sources();
+    all.retain(|f| f.path != "list_row.rs");
+    let (missing, _, _) = kit_reaches_into_shell(&all);
+    assert_eq!(missing, vec!["list_row.rs".to_string()]);
+    let mut all = kit_sources();
+    all.push(file("zz_witness.rs", "fn f() {}"));
+    let (_, unclassified, _) = kit_reaches_into_shell(&all);
+    assert_eq!(unclassified, vec!["zz_witness.rs".to_string()]);
+    // A file in a subfolder is not a root file.
+    let mut all = kit_sources();
+    all.push(file("demo/zz.rs", "fn f() {}"));
+    assert!(kit_reaches_into_shell(&all).1.is_empty());
 }
 
 /// The names of the fork of the application state that a detached workbook once

@@ -24,20 +24,20 @@ use eframe::egui;
 
 /// Counts the sections already painted in a menu to separate the next one.
 #[derive(Debug, Default)]
-pub(super) struct MenuSections {
+pub(crate) struct MenuSections {
     painted: usize,
     separators: usize,
 }
 
 impl MenuSections {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
     /// Paints a section if it is `present` for the target, preceded by a thin
     /// line when a section has already been painted. `paint` is not called for
     /// an absent section.
-    pub(super) fn section(
+    pub(crate) fn section(
         &mut self,
         ui: &mut egui::Ui,
         present: bool,
@@ -66,7 +66,7 @@ fn section_separator(ui: &mut egui::Ui) {
 /// margin is reserved for all options, which stay aligned. On hover, the
 /// background of a menu entry. Accessibility describes it as a radio button,
 /// checked or not.
-pub(super) fn menu_choice(
+pub(crate) fn menu_choice(
     ui: &mut egui::Ui,
     selected: bool,
     text: impl Into<egui::WidgetText>,
@@ -131,8 +131,8 @@ pub(super) fn menu_choice(
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_support::{context, frame_of, image, texts};
     use super::*;
+    use crate::app::test_support::{context, frame_of, image, texts};
 
     /// S-C3: a check mark (a three-point line) in front of the current option
     /// only, no radio circle or selection background, and the option labels

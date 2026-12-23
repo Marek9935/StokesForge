@@ -465,11 +465,11 @@ pub fn edit_text_with_arrow<T>(
     // when it has just lost it.
     let escape = editing
         && (focused || response.lost_focus())
-        && ui.input_mut(|i| i.consume_shortcut(&crate::app::shortcuts::KEY_ESCAPE));
+        && ui.input_mut(|i| i.consume_shortcut(&crate::keys::KEY_ESCAPE));
     let left = response.lost_focus() && editing;
     // Enter is consumed: a dialog that validates on Enter must not close
     // with the input (it looks at the focus, which the field has just lost).
-    let enter = left && ui.input_mut(|i| i.consume_shortcut(&crate::app::shortcuts::KEY_ENTER));
+    let enter = left && ui.input_mut(|i| i.consume_shortcut(&crate::keys::KEY_ENTER));
     let mut pick_blocked = false;
     let mut step = decide(&buffer, opened, enter, escape, left || escape, &parse);
     // A target pick is waiting (#498): an unreadable draft left by that click

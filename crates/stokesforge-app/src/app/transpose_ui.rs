@@ -8,7 +8,7 @@ use eframe::egui;
 use stokesforge_core::NodeId;
 
 use super::dialogs::{modal_confirm, ConfirmOutcome, PlainSize};
-use super::tab_strip::TAB_STRIP_HEIGHT;
+use crate::tab_strip::TAB_STRIP_HEIGHT;
 use crate::theme;
 use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_app_state::tr;

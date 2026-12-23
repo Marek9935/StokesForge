@@ -2470,7 +2470,7 @@ disabled-top-unit-scale = Needs a Linear or Log10 bottom axis
 disabled-analysis-issues = Fix the problem shown in the form first
 
 ## Help › Keyboard Shortcuts (#231, S-K5). The lists are generated from the key
-## registry (`app/shortcuts.rs`, `HELP`).
+## registry (`keys.rs`; the `HELP` table is in `app/shortcuts.rs`).
 
 menu-help = Help
 action-keyboard-shortcuts = Keyboard Shortcuts…

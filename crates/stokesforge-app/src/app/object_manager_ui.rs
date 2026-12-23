@@ -33,28 +33,26 @@ use stokesforge_app_state::preferences::{ObjectManagerGroup, ObjectManagerSettin
 use stokesforge_app_state::state::{active_graph, Action};
 use stokesforge_app_state::tr;
 
-use super::empty_state::empty_state;
 use super::graph_text_edit::{
     open_annotation_editor, open_legend_entry_editor, open_series_name_editor, open_text_editor,
     ContextText,
 };
 use super::graph_window::open_shape_properties;
-use super::inplace_edit;
-use super::list_row::{
-    list_row_grip, list_row_text, list_row_text_color, neighbour, read_navigation,
-    with_list_row_height, ListRowBackground, NavKey,
-};
-use super::menu_sections::MenuSections;
 use super::object_dnd::{self, Hover};
-use super::reorder_list::reorder_row_with;
-use super::shortcuts::{
-    shortcut_text_delete, SHORTCUT_MOVE_SERIES_DOWN, SHORTCUT_MOVE_SERIES_UP,
-    SHORTCUT_RENAME_OBJECT,
-};
+use super::shortcuts::shortcut_text_delete;
 use super::tab::active_tab_kind;
 use super::tab::Tab;
 use super::window_chrome::{panel_header, PanelPlacement, PANEL_STRIP_THICKNESS};
 use super::StokesForgeApp;
+use crate::empty_state::empty_state;
+use crate::inplace_edit;
+use crate::keys::{SHORTCUT_MOVE_SERIES_DOWN, SHORTCUT_MOVE_SERIES_UP, SHORTCUT_RENAME_OBJECT};
+use crate::list_row::{
+    list_row_grip, list_row_text, list_row_text_color, neighbour, read_navigation,
+    with_list_row_height, ListRowBackground, NavKey,
+};
+use crate::menu_sections::MenuSections;
+use crate::reorder_list::reorder_row_with;
 
 #[derive(Clone, Copy)]
 pub(super) enum ObjectManagerRequest {
@@ -736,7 +734,7 @@ pub(super) fn object_manager_contents(
             ui.data_mut(|data| data.remove_temp::<usize>(layer_flag));
         } else if let Some(layer) = ui.data(|data| data.get_temp::<usize>(layer_flag)) {
             if T::Panel(layer).removable(spec)
-                && ui.input_mut(|i| i.consume_shortcut(&super::shortcuts::KEY_DELETE))
+                && ui.input_mut(|i| i.consume_shortcut(&crate::keys::KEY_DELETE))
             {
                 actions.push(Action::RemovePlotObject {
                     graph: model.graph,
@@ -747,7 +745,7 @@ pub(super) fn object_manager_contents(
         }
         if let Some(target) = selected {
             if target.removable(spec)
-                && ui.input_mut(|i| i.consume_shortcut(&super::shortcuts::KEY_DELETE))
+                && ui.input_mut(|i| i.consume_shortcut(&crate::keys::KEY_DELETE))
             {
                 actions.push(Action::RemovePlotObject {
                     graph: model.graph,
@@ -1295,12 +1293,12 @@ pub(super) fn series_shortcuts(
     actions: &mut Vec<Action>,
     requests: &mut Vec<ObjectManagerRequest>,
 ) {
-    if ctx.input_mut(|i| i.consume_shortcut(&super::shortcuts::SHORTCUT_RENAME_OBJECT)) {
+    if ctx.input_mut(|i| i.consume_shortcut(&crate::keys::SHORTCUT_RENAME_OBJECT)) {
         requests.push(ObjectManagerRequest::Rename(series));
     }
     for (shortcut, up) in [
-        (&super::shortcuts::SHORTCUT_MOVE_SERIES_UP, true),
-        (&super::shortcuts::SHORTCUT_MOVE_SERIES_DOWN, false),
+        (&crate::keys::SHORTCUT_MOVE_SERIES_UP, true),
+        (&crate::keys::SHORTCUT_MOVE_SERIES_DOWN, false),
     ] {
         if ctx.input_mut(|i| i.consume_shortcut(shortcut))
             && spec
@@ -1323,12 +1321,12 @@ pub(super) fn group_shortcuts(
     actions: &mut Vec<Action>,
     requests: &mut Vec<ObjectManagerRequest>,
 ) {
-    if ctx.input_mut(|i| i.consume_shortcut(&super::shortcuts::SHORTCUT_RENAME_OBJECT)) {
+    if ctx.input_mut(|i| i.consume_shortcut(&crate::keys::SHORTCUT_RENAME_OBJECT)) {
         requests.push(ObjectManagerRequest::RenameGroup(group));
     }
     for (shortcut, up) in [
-        (&super::shortcuts::SHORTCUT_MOVE_SERIES_UP, true),
-        (&super::shortcuts::SHORTCUT_MOVE_SERIES_DOWN, false),
+        (&crate::keys::SHORTCUT_MOVE_SERIES_UP, true),
+        (&crate::keys::SHORTCUT_MOVE_SERIES_DOWN, false),
     ] {
         if ctx.input_mut(|i| i.consume_shortcut(shortcut))
             && spec
@@ -1402,7 +1400,7 @@ pub(super) fn open_group_name_editor(
 }
 
 /// The name field in place of the label, under the common contract of
-/// [`inplace_edit`](super::inplace_edit): Enter, Tab or a click elsewhere
+/// [`inplace_edit`](crate::inplace_edit): Enter, Tab or a click elsewhere
 /// commit (a single action, and none if the name did not change), Escape cancels.
 fn group_name_editor(
     ui: &mut egui::Ui,
@@ -2770,7 +2768,7 @@ mod tests {
         let (row_index, row) = rows[0];
         let (_, mark) = marks[0];
         assert_eq!(mark.left(), row.left(), "the bar is at the left of the row");
-        assert_eq!(mark.width(), super::super::list_row::LIST_ROW_MARK);
+        assert_eq!(mark.width(), crate::list_row::LIST_ROW_MARK);
         assert_eq!(mark.height(), row.height());
         let first = text_center(&output, "First");
         assert!(row.y_range().contains(first.y), "the row carries the name");
@@ -2806,7 +2804,7 @@ mod tests {
     /// fails.
     #[test]
     fn group_series_and_object_have_the_same_row_height() {
-        use super::super::list_row::LIST_ROW_HEIGHT;
+        use crate::list_row::LIST_ROW_HEIGHT;
         let (mut project, graph, mut spec, _) = three_series();
         let panel = spec.panels.get_mut(0).unwrap();
         panel.series[1].group = Some(1);
@@ -3338,7 +3336,7 @@ mod tests {
                         // The checkbox is one row high (#170); the handle,
                         // on its left, 16 px.
                         if (rect.rect.width() - rect.rect.height()).abs() < 1.0
-                            && (rect.rect.width() - super::super::list_row::LIST_ROW_HEIGHT)
+                            && (rect.rect.width() - crate::list_row::LIST_ROW_HEIGHT)
                                 .abs()
                                 < 1.0
                             && (rect.rect.center().y - label.y).abs() < 4.0

@@ -13,8 +13,8 @@ use stokesforge_app_state::tr;
 use stokesforge_core::NodeId;
 use stokesforge_plot::{ThemePart, ThemeParts};
 
-use super::cursors;
 use super::theme_picker::{curve_swatches, theme_picker, Drawings, PickerData, ThemePicker};
+use crate::cursors;
 use crate::theme;
 
 /// What the page needs from the state, read before the draft is borrowed.

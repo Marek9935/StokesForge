@@ -1,7 +1,7 @@
 //! The pure decisions of drag and drop for series, groups and free objects
 //! (Object Manager, series window).
 //!
-//! Same gesture as the list of copy formats (`app/reorder_list.rs`): the row
+//! Same gesture as the list of copy formats (`reorder_list.rs`): the row
 //! grabbed by its handle **changes place immediately** when the pointer hovers
 //! another, with no guide line; on release, the list is already in its new
 //! order. This module only says *where* the dragged element goes according to

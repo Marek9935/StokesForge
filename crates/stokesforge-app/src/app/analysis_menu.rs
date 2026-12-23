@@ -21,7 +21,7 @@ use eframe::egui;
 use stokesforge_analysis::model::Model;
 use stokesforge_core::NodeId;
 
-use super::menu_sections::MenuSections;
+use crate::menu_sections::MenuSections;
 use stokesforge_app_state::analysis::{Category, Preset, RecentTarget};
 use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_app_state::tr;

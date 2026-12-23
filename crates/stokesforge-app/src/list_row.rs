@@ -52,7 +52,7 @@ impl RowFade {
 const CUT_ICON_OPACITY: f32 = 0.4;
 
 /// Width of the accent strip on the left of a selected row.
-pub(super) const LIST_ROW_MARK: f32 = 3.0;
+pub(crate) const LIST_ROW_MARK: f32 = 3.0;
 
 /// **Single** height of a list row (#170, point 5): the same for a
 /// [`list_row`] row with or without an icon, selected or not, and for a
@@ -76,7 +76,7 @@ const LIST_ROW_GAP: f32 = 5.0;
 /// in a row of [`LIST_ROW_HEIGHT`], without a new sub-`Ui` (egui ids and
 /// drag and drop do not change). The setting is handed back to the caller
 /// as soon as `add` is done.
-pub(super) fn with_list_row_height<R>(
+pub(crate) fn with_list_row_height<R>(
     ui: &mut egui::Ui,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
@@ -90,19 +90,19 @@ pub(super) fn with_list_row_height<R>(
 /// whose response (`HeaderResponse`) borrows the `Ui` until its `.body(…)`:
 /// sets [`LIST_ROW_HEIGHT`] and returns the previous height, to be handed
 /// back by [`restore_row_height`] once the header and its body are painted.
-pub(super) fn raise_to_list_row_height(ui: &mut egui::Ui) -> f32 {
+pub(crate) fn raise_to_list_row_height(ui: &mut egui::Ui) -> f32 {
     let before = ui.spacing().interact_size.y;
     ui.spacing_mut().interact_size.y = LIST_ROW_HEIGHT;
     before
 }
 
 /// The "restore" half: see [`raise_to_list_row_height`].
-pub(super) fn restore_row_height(ui: &mut egui::Ui, before: f32) {
+pub(crate) fn restore_row_height(ui: &mut egui::Ui, before: f32) {
     ui.spacing_mut().interact_size.y = before;
 }
 
 /// The label of a row: bold if it is selected.
-pub(super) fn list_row_text(text: &str, selected: bool) -> egui::RichText {
+pub(crate) fn list_row_text(text: &str, selected: bool) -> egui::RichText {
     if selected {
         theme::bold(text)
     } else {
@@ -112,7 +112,7 @@ pub(super) fn list_row_text(text: &str, selected: bool) -> egui::RichText {
 
 /// Label color: faded for a hidden entry (`dimmed`), otherwise
 /// ordinary text, a notch darker when the row is selected.
-pub(super) fn list_row_text_color(ui: &egui::Ui, selected: bool, dimmed: bool) -> egui::Color32 {
+pub(crate) fn list_row_text_color(ui: &egui::Ui, selected: bool, dimmed: bool) -> egui::Color32 {
     if dimmed {
         ui.visuals().weak_text_color()
     } else if selected {
@@ -125,7 +125,7 @@ pub(super) fn list_row_text_color(ui: &egui::Ui, selected: bool, dimmed: bool) -
 /// The clickable label of a composed row ([`ListRowBackground`]): a
 /// **frameless** button — neither selection background nor hover
 /// background, which the whole row carries —, marked selected for the accessibility tree.
-pub(super) fn list_row_label(text: egui::RichText, selected: bool) -> egui::Button<'static> {
+pub(crate) fn list_row_label(text: egui::RichText, selected: bool) -> egui::Button<'static> {
     egui::Button::new(text).frame(false).selected(selected)
 }
 
@@ -133,7 +133,7 @@ pub(super) fn list_row_label(text: egui::RichText, selected: bool) -> egui::Butt
 /// both clickable and draggable: click, double-click and
 /// drag and drop apply to the whole row, outside the visibility checkbox. The
 /// label keeps its place on the left (a widened button would center it).
-pub(super) fn list_row_grip(
+pub(crate) fn list_row_grip(
     ui: &mut egui::Ui,
     text: egui::RichText,
     selected: bool,
@@ -152,7 +152,7 @@ pub(super) fn list_row_grip(
 /// Manager keyboard cursor (which follows its own focus, not egui's)
 /// and that of the Object Manager (a focus anchor for the whole
 /// panel).
-pub(super) fn paint_focus_outline(ui: &egui::Ui, rect: egui::Rect) {
+pub(crate) fn paint_focus_outline(ui: &egui::Ui, rect: egui::Rect) {
     ui.painter().rect_stroke(
         rect.shrink(1.0),
         0.0,
@@ -167,7 +167,7 @@ pub(super) fn paint_focus_outline(ui: &egui::Ui, rect: egui::Rect) {
 /// is not visible), ↓ goes to the first row and ↑ to the last. `None` if
 /// nothing is visible. Shared by the Project Manager and the Object Manager
 /// (#170, point 6).
-pub(super) fn neighbour<T: Copy + PartialEq>(
+pub(crate) fn neighbour<T: Copy + PartialEq>(
     visible: &[T],
     cursor: Option<T>,
     step: i32,
@@ -185,7 +185,7 @@ pub(super) fn neighbour<T: Copy + PartialEq>(
 /// The navigation keys of a list, read (and consumed) once per
 /// frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum NavKey {
+pub(crate) enum NavKey {
     Up,
     Down,
     Enter,
@@ -196,8 +196,8 @@ pub(super) enum NavKey {
 /// ignores extra Shift and Alt and would take them for plain ↑ or ↓. Ctrl+↑ and
 /// Ctrl+↓ (move a series) do not match: the Ctrl modifier, for its part,
 /// must be exact.
-pub(super) fn read_navigation(input: &mut egui::InputState) -> Option<NavKey> {
-    use super::shortcuts::{
+pub(crate) fn read_navigation(input: &mut egui::InputState) -> Option<NavKey> {
+    use crate::keys::{
         KEY_ALT_ARROW_DOWN, KEY_ARROW_DOWN, KEY_ARROW_UP, KEY_ENTER, KEY_SHIFT_ARROW_DOWN,
         KEY_SHIFT_ARROW_UP,
     };
@@ -245,7 +245,7 @@ fn list_row_background(rect: egui::Rect, selected: bool, hovered: bool) -> [egui
 /// The look of a row (selected: pale background and accent strip; hovered:
 /// light grey) painted behind any rectangle that is not a full-width row, such
 /// as a tile of the theme picker (#541): the same two shapes as a list row.
-pub(super) fn paint_row_look(ui: &egui::Ui, rect: egui::Rect, selected: bool, hovered: bool) {
+pub(crate) fn paint_row_look(ui: &egui::Ui, rect: egui::Rect, selected: bool, hovered: bool) {
     for shape in list_row_background(rect, selected, hovered) {
         ui.painter().add(shape);
     }
@@ -253,11 +253,11 @@ pub(super) fn paint_row_look(ui: &egui::Ui, rect: egui::Rect, selected: bool, ho
 
 /// Background of a row made of several widgets: reserved before them, laid
 /// down after (see the module head doc).
-pub(super) struct ListRowBackground([egui::layers::ShapeIdx; 2]);
+pub(crate) struct ListRowBackground([egui::layers::ShapeIdx; 2]);
 
 impl ListRowBackground {
     /// Reserves the background's place in the shape list, under what follows.
-    pub(super) fn reserve(ui: &egui::Ui) -> Self {
+    pub(crate) fn reserve(ui: &egui::Ui) -> Self {
         let painter = ui.painter();
         Self([
             painter.add(egui::Shape::Noop),
@@ -268,7 +268,7 @@ impl ListRowBackground {
     /// Lays the background under row `row`, extended to the right edge of
     /// the `Ui` (the row runs across the whole remaining width), and the keyboard
     /// focus outline when it carries the cursor (`focused`, #170 point 6).
-    pub(super) fn paint(self, ui: &egui::Ui, row: egui::Rect, selected: bool, focused: bool) {
+    pub(crate) fn paint(self, ui: &egui::Ui, row: egui::Rect, selected: bool, focused: bool) {
         let rect = egui::Rect::from_min_max(
             row.min,
             egui::pos2(
@@ -294,7 +294,7 @@ impl ListRowBackground {
 /// remaining since its indent. `dimmed` fades the label (hidden
 /// window of the Project Manager). The response is a click; the accessibility
 /// tree sees it as a selected or unselected button.
-pub(super) fn list_row(
+pub(crate) fn list_row(
     ui: &mut egui::Ui,
     icon: Option<egui::Image<'static>>,
     text: &str,
@@ -318,7 +318,7 @@ pub(super) fn list_row(
 /// label **and** icon faded, unlike `dimmed` (closed window), which fades the
 /// label only. The row also senses a drag (the Project Manager's drag and
 /// drop, #425); the other lists keep a click-only row.
-pub(super) fn list_row_focused(
+pub(crate) fn list_row_focused(
     ui: &mut egui::Ui,
     icon: Option<egui::Image<'static>>,
     text: &str,
@@ -344,13 +344,13 @@ pub(super) fn list_row_focused(
 
 /// [`list_row`] that can also be dragged: the whole row grabs (drag and drop
 /// of series, `object_dnd.rs`).
-pub(super) fn list_row_draggable(ui: &mut egui::Ui, text: &str, selected: bool) -> egui::Response {
+pub(crate) fn list_row_draggable(ui: &mut egui::Ui, text: &str, selected: bool) -> egui::Response {
     list_row_draggable_dimmed(ui, text, selected, false)
 }
 
 /// [`list_row_draggable`] whose label is muted when `dimmed` (the grey fallback
 /// of a series with an empty legend text, #499).
-pub(super) fn list_row_draggable_dimmed(
+pub(crate) fn list_row_draggable_dimmed(
     ui: &mut egui::Ui,
     text: &str,
     selected: bool,
@@ -390,7 +390,7 @@ fn list_row_sensed(
     let natural = 2.0 * LIST_ROW_PADDING.x + icon_width + galley.size().x;
     let size = egui::vec2(ui.available_width().max(natural), LIST_ROW_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, sense);
-    let response = super::cursors::clickable(response);
+    let response = crate::cursors::clickable(response);
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::Button, ui.is_enabled(), selected, text)
     });
@@ -426,7 +426,7 @@ fn list_row_sensed(
 /// Shift+↑ / Shift+↓ (extend the selection) and ← / → (fold, unfold, go to the
 /// parent or the first child).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum TreeKey {
+pub(crate) enum TreeKey {
     Up,
     Down,
     ShiftUp,
@@ -440,8 +440,8 @@ pub(super) enum TreeKey {
 /// does nothing here), then the Shift variants, which `consume_shortcut`
 /// would otherwise take for plain ↑ and ↓. ← and → are consumed: a workbook's
 /// grid, painted after the panel, reads them without consuming.
-pub(super) fn read_tree_navigation(input: &mut egui::InputState) -> Option<TreeKey> {
-    use super::shortcuts::{
+pub(crate) fn read_tree_navigation(input: &mut egui::InputState) -> Option<TreeKey> {
+    use crate::keys::{
         KEY_ALT_ARROW_DOWN, KEY_ARROW_DOWN, KEY_ARROW_LEFT, KEY_ARROW_RIGHT, KEY_ARROW_UP,
         KEY_ENTER, KEY_SHIFT_ARROW_DOWN, KEY_SHIFT_ARROW_UP,
     };
@@ -471,7 +471,7 @@ pub(super) fn read_tree_navigation(input: &mut egui::InputState) -> Option<TreeK
 mod tests {
     use super::*;
 
-    use super::super::test_support::{context, texts};
+    use crate::app::test_support::{context, texts};
 
     fn rects(output: &egui::FullOutput, fill: egui::Color32) -> Vec<egui::Rect> {
         output

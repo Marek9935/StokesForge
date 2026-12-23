@@ -51,7 +51,7 @@ of `window_detach.rs`; the Python engine stays in the main AppState.
 - Menus (#114, #152): the grammar of `docs/menus.md` is the single source
   — sections in canonical order (main, create, clipboard,
   organize, delete, exit, `Properties…` last), separators placed
-  **only** by `MenuSections::section` (`app/menu_sections.rs`, guard
+  **only** by `MenuSections::section` (`menu_sections.rs`, guard
   `no_raw_separator_in_a_menu`, no exemption), submenu
   only for an exclusive choice or ≥ 3 entries (never for 1 entry; 2 entries stay flat),
   depth 2, entry *absent* (not applicable) or *disabled with `.disabled`*,

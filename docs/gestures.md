@@ -4,7 +4,7 @@ The mouse equivalent of [`menus.md`](menus.md): **what each gesture does on
 each surface**. A new surface, or a new gesture on an existing surface, is
 filed here; a gesture that differs from the same action elsewhere is
 reported against this page. Keyboard shortcuts are in
-`app/shortcuts.rs` (registry) and `docs/application/README.md`, not here.
+`keys.rs` (registry) and `docs/application/README.md`, not here.
 
 This page describes the **real state of the code** (surveyed on 2026-10-20, then replayed
 in the real application: see "Verification"). The analysis preview is
@@ -112,7 +112,7 @@ graph (X and Y greyed on the grid; W and H trade with the right neighbour, the l
 with its left), Align / Same Size / Distribute (greyed with a reason on the grid), Snap
 and a two-state toggle Coarse | Fine (view state, never in the spec, greyed with a reason while Snap is off), the **Grid mode:** toggle Regular | Free
 (`SetLayerPlacement`, one undo step), and *When axes are added* (Grows with the axes | Fixed). A two-state toggle
-shows both states at once with the current one highlighted; it is ONE button: a click anywhere on it, on either part, switches to the other state, and hovering outlines the whole button in green (`app/state_toggle.rs`). A pending nudge is committed before any of them reaches the model.
+shows both states at once with the current one highlighted; it is ONE button: a click anywhere on it, on either part, switches to the other state, and hovering outlines the whole button in green (`state_toggle.rs`). A pending nudge is committed before any of them reaches the model.
 
 ## The analysis window preview
 
@@ -188,7 +188,7 @@ row, a damaged row is never selected (Ctrl, Shift and Select All skip it).
 
 ## The trees: Object Manager and Project Manager
 
-Sources: `app/object_manager_ui.rs`, `app/list_row.rs`, `app/reorder_list.rs`,
+Sources: `app/object_manager_ui.rs`, `list_row.rs`, `reorder_list.rs`,
 `app/project_manager.rs`. The whole row responds, except the visibility box.
 
 | Gesture | On | Effect |
@@ -220,7 +220,7 @@ Sources: `app/object_manager_ui.rs`, `app/list_row.rs`, `app/reorder_list.rs`,
 
 ## Tabs (tab strips)
 
-Source: `app/tab_strip.rs`.
+Source: `tab_strip.rs`.
 
 | Gesture | On | Effect |
 |---|---|---|
@@ -292,7 +292,7 @@ Surfaces read (paths relative to `src/`; `render-egui/` for
 - `app/result_table.rs`: the values of the analysis window and of the Results pane;
 - `app/grid.rs`: the grid;
 - `app/object_manager_ui.rs`, `app/project_manager.rs`: the trees;
-- `app/tab_strip.rs`: the tabs;
+- `tab_strip.rs`: the tabs;
 - `app/window_chrome.rs`: the windows;
 - `number_field.rs`, `font_list.rs`, `color_picker.rs`: the fields (`font_list.rs` reads no wheel);
 - `app/import_wizard/grid.rs`: the file grid of the import;
@@ -355,7 +355,7 @@ the double-click of a legend entry edits that series name in place
 without an event. The Object Manager rows match the code: click and
 right-click select, double-click and Enter open the properties
 (`app/object_manager_ui.rs`), arrows move the selection and Shift+arrows and
-Alt+Down are swallowed (`app/list_row.rs` `read_navigation`), the background
+Alt+Down are swallowed (`list_row.rs` `read_navigation`), the background
 right-click opens the settings. Not confirmed: an actual drag-and-drop
 reorder of OM rows with the mouse (read only through the unit tests), the
 Ctrl + wheel of the grid, and the right-click menu of the import preview row

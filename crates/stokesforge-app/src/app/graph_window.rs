@@ -38,13 +38,13 @@ use super::graph_text_edit::{
     open_text_editor, text_editor_id, text_editor_ui, AnnotationEditor, ContextText, TextEditor,
 };
 use super::grid::keyboard_focus_outside_grid;
-use super::menu_sections::MenuSections;
 use super::object_manager_ui::{
     apply_object_request, group_shortcuts, object_node_menu, select_manager_target,
     series_shortcuts, ObjectManagerRequest,
 };
-use super::shortcuts::{SHORTCUT_COPY, SHORTCUT_COPY_GRAPH_WITH_DATA, SHORTCUT_EXPORT_GRAPH};
 use crate::color_picker::{saved_colors_id, SavedColorRequest};
+use crate::keys::{SHORTCUT_COPY, SHORTCUT_COPY_GRAPH_WITH_DATA, SHORTCUT_EXPORT_GRAPH};
+use crate::menu_sections::MenuSections;
 
 /// Wraps [`graph_contents`] in a drop zone for dragging a
 /// selection of workbook columns — the counterpart, on the target side, of the
@@ -527,7 +527,7 @@ fn graph_figure_contents(
                                 open_group_name_editor_in_graph(ui.ctx(), view, &spec, group);
                             }
                         }
-                        if ui.input_mut(|i| i.consume_shortcut(&super::shortcuts::KEY_DELETE)) {
+                        if ui.input_mut(|i| i.consume_shortcut(&crate::keys::KEY_DELETE)) {
                             actions.push(Action::RemovePlotObject {
                                 graph: graph_id,
                                 target: stokesforge_app_state::object_manager::VisibilityTarget::SeriesGroup(group),
@@ -547,7 +547,7 @@ fn graph_figure_contents(
                                 );
                             }
                         }
-                        if ui.input_mut(|i| i.consume_shortcut(&super::shortcuts::KEY_DELETE)) {
+                        if ui.input_mut(|i| i.consume_shortcut(&crate::keys::KEY_DELETE)) {
                             actions.push(Action::RemovePlotObject {
                                 graph: graph_id,
                                 target:
@@ -1387,7 +1387,7 @@ fn annotation_interactions(
                 if !typing
                     && ui
                         .ctx()
-                        .input_mut(|input| input.consume_shortcut(&super::shortcuts::KEY_DELETE))
+                        .input_mut(|input| input.consume_shortcut(&crate::keys::KEY_DELETE))
                 {
                     actions.push(Action::RemoveAnnotation { graph, target });
                     view.clear_annotation_selection();
@@ -1397,7 +1397,7 @@ fn annotation_interactions(
                 if !typing
                     && ui
                         .ctx()
-                        .input_mut(|input| input.consume_shortcut(&super::shortcuts::KEY_DELETE))
+                        .input_mut(|input| input.consume_shortcut(&crate::keys::KEY_DELETE))
                 {
                     actions.push(Action::RemoveShape { graph, target });
                     view.select_shape(None);

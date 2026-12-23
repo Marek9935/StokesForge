@@ -7,8 +7,8 @@
 use eframe::egui;
 
 use super::dialogs::{modal_read_only, DialogOutcome, PlainSize, SizeClass};
-use super::empty_state::empty_state;
 use super::menus::status_line_text;
+use crate::empty_state::empty_state;
 use stokesforge_app_state::state::{Action, AppState, StatusMessage};
 use stokesforge_app_state::tr;
 

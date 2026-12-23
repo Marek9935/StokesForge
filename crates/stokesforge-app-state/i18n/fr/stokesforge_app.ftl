@@ -2467,7 +2467,7 @@ disabled-top-unit-scale = Demande un axe du bas Linéaire ou Log10
 disabled-analysis-issues = Corrigez d'abord le problème signalé dans le formulaire
 
 ## Aide › Raccourcis clavier (#231, S-K5). Les listes sont générées du registre
-## des touches (`app/shortcuts.rs`, `HELP`).
+## des touches (`keys.rs` ; la table `HELP` est dans `app/shortcuts.rs`).
 
 menu-help = Aide
 action-keyboard-shortcuts = Raccourcis clavier…

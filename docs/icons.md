@@ -125,7 +125,7 @@ button: its tooltip carries the panel name. The fixed panels (#100) reuse `Detac
 The arrow of a list field (#234) is **not** an icon: a filled triangle painted by `list_frame::paint_arrow`, like that of the `ComboBox`.
 Their headers offer neither `Close` nor `Maximize`.
 
-The hover help of a field (#197, `app/hover_help.rs`) uses `question`
+The hover help of a field (#197, `hover_help.rs`) uses `question`
 (`Icon::Help`, neutral role) faded by `theme::help_icon_tint`: the
 question mark does not distinguish an object type, it says "a reminder exists here".
 

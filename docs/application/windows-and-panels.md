@@ -134,7 +134,7 @@ properties are also a set of tabs (`tab_strip`, `Top`).
 | Role | Building block | Look |
 |---|---|---|
 | set of tabs (sheets, pages, axes) | `tab_strip` / `tab_strip_with` + `TabStripSide` | flat, active in bold and accent, line on the content side |
-| list or tree entry (Project Manager, Object Manager, series list of the properties) | `app/list_row.rs`: `list_row`, or `ListRowBackground` + `list_row_label` for a composed row | full-width row of `LIST_ROW_HEIGHT` (24 pt, the same for all, #170), pale accent background, accent rule on the left, bold |
+| list or tree entry (Project Manager, Object Manager, series list of the properties) | `list_row.rs`: `list_row`, or `ListRowBackground` + `list_row_label` for a composed row | full-width row of `LIST_ROW_HEIGHT` (24 pt, the same for all, #170), pale accent background, accent rule on the left, bold |
 | exclusive choice in a menu, a drop-down list or the color picker (its "Square | Wheel" views are `tab_strip` tabs, not buttons) | egui's `selectable_label` / `selectable_value` | selected-button background |
 | toolbar tool toggle | `Button::selected` (`toolbar::tool_button`) | pressed button |
 

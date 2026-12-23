@@ -724,7 +724,7 @@ catalog keys (`plot-theme-*`, `graph-series-*`, `graph-legend-more`, `graph-row-
 **Graph texts**: title, panel title, axis label and unit, series name
 are composed by Typst and read as **markup** (`docs/rendering.md`
 § Typst (R8)). Each of these fields (`formula_field`) carries on its right a small
-greyed help icon (#197, `app/hover_help.rs`) whose bubble, on hover, recalls
+greyed help icon (#197, `hover_help.rs`) whose bubble, on hover, recalls
 the syntax (`formula_help`, issue #33): `$lambda$`, `$x_2$`, `$"cm"^(-1)$`,
 `*bold*`, `\$` for a dollar, and names Typst with the address of its reference.
 It replaces the collapsible "Math syntax" memo: the link with the field is

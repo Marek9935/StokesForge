@@ -13,7 +13,7 @@ use stokesforge_app_state::tr;
 use super::dialogs::{
     modal_dialog_with, DialogFooter, DialogNature, DialogOutcome, InteractiveSize, SizeClass,
 };
-use super::form::form;
+use crate::form::form;
 
 /// Paints the window while it is open.
 pub(super) fn export_graph_window(

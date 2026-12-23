@@ -45,12 +45,12 @@ use super::curve_settings::curve_settings_page;
 use super::dialogs::{
     modal_dialog, modal_live_settings, DialogOutcome, InteractiveSize, SizeClass,
 };
-use super::form::{choice, form, ChoiceOption, Form};
 use super::graph_window::{published_axis_bounds, PanelBounds};
-use super::hover_help::{help_text, hover_help};
-use super::tab_strip::{tab_strip, tab_strip_left_with_reasons, TabStripSide};
 use super::theme_manager::{theme_manager, ThemeTab};
 use super::theme_picker::Drawings;
+use crate::form::{choice, form, ChoiceOption, Form};
+use crate::hover_help::{help_text, hover_help};
+use crate::tab_strip::{tab_strip, tab_strip_left_with_reasons, TabStripSide};
 
 /// Key, in the egui context, of "the formula help icon is hidden" (#148).
 const FORMULA_HELP_HIDDEN: &str = "stokesforge_formula_help_hidden";
@@ -1845,7 +1845,7 @@ pub(super) fn axes_settings_page(
 /// or `$` changes the rendering without warning. The reminder names Typst and
 /// gives the reference page. An icon at the end of the field rather than a
 /// collapsible memo below: the link with the field is visible, and the help no longer takes
-/// height in the window (see [`super::hover_help`]).
+/// height in the window (see [`crate::hover_help`]).
 ///
 /// The Preferences can hide it (Display › Interface, #148): the window then
 /// leaves [`FORMULA_HELP_HIDDEN`] in the context for the fields it paints.
@@ -3094,7 +3094,7 @@ pub(super) fn series_style_editor(
                     // A "?" beside the swatch: the swatch's own tooltip (its
                     // hex) would hide a bubble on the whole row (#510 D4).
                     if let Some(hint) = &color_hint {
-                        super::hover_help::help_text(ui, hint.clone());
+                        crate::hover_help::help_text(ui, hint.clone());
                     }
                     changed
                 })
@@ -5848,10 +5848,10 @@ mod tests {
         let options = super::scale_options();
         assert_eq!(options.len(), 9);
         assert_eq!(
-            super::super::form::choice_layout(
+            crate::form::choice_layout(
                 &options.iter().map(|o| o.label.as_str()).collect::<Vec<_>>()
             ),
-            super::super::form::ChoiceLayout::List
+            crate::form::ChoiceLayout::List
         );
         harness.state.close_plot_settings();
     }

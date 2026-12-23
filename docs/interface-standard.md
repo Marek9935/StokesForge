@@ -105,7 +105,7 @@ mechanics.
 | S-L7 | `hauteur-de-ligne-unique` | A list or tree row has a single height, `LIST_ROW_HEIGHT`, composed or not. |
 | S-L8 | `bloc-avance-replie` | Settings that are almost never touched, all Auto by default, go in a collapsible "Advanced" block, closed by default, at the bottom of their section; never a common setting nor one without Auto. One written exception (#426): in Graph Properties › General the **plot area rows** (the width of each column, the height of each row, Left and Top; in Free, the four fields of the chosen layer) sit in Advanced although they have no Auto, because the Figure size must come first in Size and these rows are the ones the Page Layout Mode edits with the mouse. Nothing else may use it. |
 | S-L9 | `onglets-secondaires-a-gauche` | One level of tabs: the strip is on top. Two levels: the primary tabs are horizontal on top, the secondary tabs vertical at the left of the content; the secondary strip stays fixed, only the content scrolls. |
-| S-K1 | `registre-des-touches` | All keys are in the registry of `app/shortcuts.rs`; no `consume_key` elsewhere. |
+| S-K1 | `registre-des-touches` | All keys are in the registry of `keys.rs`; no `consume_key` elsewhere. |
 | S-K2 | `suppr-immediat-annulable` | Del deletes the selection right away, undoable, everywhere (the grid empties first). |
 | S-K3 | `double-clic-par-sorte` | Double-click: text or name → in-place editing; object → Properties; empty background of a graph → view reset; in a tree (Project Manager) → activates the window, never closes it, and toggles a folder once. A single click in a tree only selects. |
 | S-K4 | `renommer-f2-ou-menu` | Rename in a tree (Project Manager): F2 or the context menu's Rename; never a slow click on an already selected name. |
@@ -155,13 +155,13 @@ two rules above:
 | "number" building block (`number_field`) + quantities table (`quantities`) | the only numeric field | **in place** (#220) |
 | guard: no `DragValue` nor `Slider` (`no_numeric_field_outside_the_building_block`), `slider_field.rs` alone exempt for the `Slider` (#617, witness `the_slider_guard_sees_a_slider_outside_the_block`) | | **in place** (#220) |
 | number formatter (`stokesforge_core::number_format`) | the only displayed formatting | **in place** (#222) |
-| in-place editing building block (`app/inplace_edit.rs`) | a single S-T4 contract; previews with a 0.3 s pause | **in place** (#224) |
-| "?" icon (`app/hover_help.rs`: `hover_help`, `help_text`, `help_beside`) | reminder of a field, placed on the right (S-M1, S-T6) | **in place** (#225) |
+| in-place editing building block (`inplace_edit.rs`) | a single S-T4 contract; previews with a 0.3 s pause | **in place** (#224) |
+| "?" icon (`hover_help.rs`: `hover_help`, `help_text`, `help_beside`) | reminder of a field, placed on the right (S-M1, S-T6) | **in place** (#225) |
 | guard: no bare tooltip on a form field (`no_bare_tooltip_on_a_form_field`) | checkbox, radio, text/number field, field label; menus and `…_contents` exempt | **in place** (#225) |
 | guard: no `add_enabled` without a reason (`no_disabled_element_without_its_reason`) | call chain read up to `.on_disabled_hover_text`; `add_enabled_ui` (group) exempt | **in place** (#226) |
-| "form" building block (`app/form.rs`: `form`, `Form`, `choice`), widths and spacings of `theme.rs` | two-column grid, radio/list choice (S-C1, S-C2) | **in place** (#227) |
+| "form" building block (`form.rs`: `form`, `Form`, `choice`), widths and spacings of `theme.rs` | two-column grid, radio/list choice (S-C1, S-C2) | **in place** (#227) |
 | exclusive choice in a menu (`menu_sections::menu_choice`) | check mark alone (S-C3) | **in place** (#227) |
-| "framed texts" building block (`app/form.rs`: `toggle_texts`) | toggle exclusive choice, rounded frame around each label (active: solid accent fill; inactive: outline only); reserved for the gesture row of the analysis preview (exception S-K7) | **in place** (#270) |
+| "framed texts" building block (`form.rs`: `toggle_texts`) | toggle exclusive choice, rounded frame around each label (active: solid accent fill; inactive: outline only); reserved for the gesture row of the analysis preview (exception S-K7) | **in place** (#270) |
 | page scroll area (`theme::page_scroll_area`) + guard: no raw scroll area without justification (`no_raw_scroll_area_without_justification`, witness `the_scroll_area_guard_sees_a_bare_area`) | end margin `SPACE_SECTION` under the last control of a scrolling page; trees, tables, canvas: `// RAW-SCROLL(#347)` | **in place** (#347) |
 | `keeps_edit_on_scroll_bar_press` and `multiline_edit_in_scroll_area` (`app/contents.rs`) + guard: a multi-line edit in a scroll area calls both (`multiline_edit_in_a_scroll_area_keeps_its_edit_on_the_bar`, witness `the_scroll_bar_edit_guard_sees_a_missing_helper`) | a `TextEdit::multiline` whose `fn` holds a scroll area and `lost_focus` must call both helpers (the edit is added through the second) or carry `// SCROLL-BAR-EDIT(#675): <justification>` (S-T7) | **in place** (#675) |
 | guard: no literal `add_space` outside `theme.rs` (`no_literal_add_space_outside_the_theme`) | | **in place** (#227) |
@@ -171,17 +171,17 @@ two rules above:
 | guard: no free size without justification (`no_free_size_without_justification`, witness `the_sizes_guard_sees_a_bare_free_size`) | `InteractiveSize::Free` refused without the marker `// FREE-SIZE(#300): <justification>` (S-F11) | **in place** (#300) |
 | guard: the window catalog and the code agree (`the_window_catalog_and_the_code_agree`, witness `the_catalog_guard_sees_a_deviation`) | every `stokesforge_…` identifier passed to a `modal_*` is in [`windows.md`](windows.md), and every catalog row has its call; does not read sizes (S-F11) | **in place** (#300) |
 | confirmations and serious failure (`modal_confirm`, `modal_save_changes`, `modal_alert`; `app/confirmations.rs`) | Cancel by default, trio Discard Changes · Cancel · Save, S-M8 | **in place** (#229) |
-| key registry of `app/shortcuts.rs`, `HELP`, Help › Keyboard Shortcuts | S-K1, S-K5 | **in place** (#231) |
-| guard: no `consume_key` outside `app/shortcuts.rs` (`no_consume_key_outside_the_registry`) | | **in place** (#231) |
-| cursors (`app/cursors.rs`) and guard `no_cursor_outside_the_cursors_module` | S-X2 | **in place** (#231) |
+| key registry `keys.rs`, `HELP` table (in `app/shortcuts.rs`), Help › Keyboard Shortcuts | S-K1, S-K5 | **in place** (#231) |
+| guard: no `consume_key` outside `keys.rs` (`no_consume_key_outside_the_registry`) | | **in place** (#231) |
+| cursors (`cursors.rs`) and guard `no_cursor_outside_the_cursors_module` | S-X2 | **in place** (#231) |
 | guard: no tool selector outside the Tools bar (`no_tool_picker_outside_the_tools_bar`, witness `the_tools_guard_sees_a_bare_tool_picker`) | exclusive choice whose arguments name a tool, refused outside `toolbar.rs` without the marker `// TOOL-IN-WINDOW(#299): <justification>` (S-K7) | **in place** (#299) |
 | guard: no gesture outside the matrix (`no_gesture_outside_the_matrix`, witness `the_gestures_guard_sees_a_gesture_outside_the_matrix`) | every file that reads a mouse wheel or a double-click is cited by [`gestures.md`](gestures.md) (S-K8) | **in place** (#299) |
-| "work in progress" building block (`app/busy.rs`: `work_in_progress`, `indicator`) | S-P1, S-P2 | **in place** (#232); wired to the background import and the script console |
-| "empty state" building block (`app/empty_state.rs`: `empty_state`) | S-P3 | **in place** (#232) |
+| "work in progress" building block (`busy.rs`: `work_in_progress`, `indicator`) | S-P1, S-P2 | **in place** (#232); wired to the background import and the script console |
+| "empty state" building block (`empty_state.rs`: `empty_state`) | S-P3 | **in place** (#232) |
 | "font" building block (`font_list.rs`: `font_field`; the filter lives in `stokesforge-app-state/src/font_search.rs`) + guard `every_font_list_goes_through_the_font_field_block` | S-N13, S-F7 (exception) | **in place** (#554) |
 
 Already in place and reused by this standard: `modal_dialog_with`
-(`app/dialogs.rs`), `hover_help` (`app/hover_help.rs`), `theme::section_title`,
+(`app/dialogs.rs`), `hover_help` (`hover_help.rs`), `theme::section_title`,
 `MenuSections::section`, `color_field`.
 
 ## Numeric fields
@@ -321,7 +321,7 @@ like `color_picker`), three stages that the "number" (#220) and
 A new form field that reads an input goes through `edit_text`; an already
 known error goes through `show_issue`. The tints are `theme::field_refused_color`
 and `theme::field_clamped_color`. Wired: the "number" building block (#220) and the
-renames (#224, `app/inplace_edit.rs`). Also wired (#240): the
+renames (#224, `inplace_edit.rs`). Also wired (#240): the
 constraint between fields (S-N11) and the Typst error of rich texts (S-T3).
 
 - **Unreadable** (`abc`, `1..2`): **red** frame, tooltip that states the rule,
@@ -485,7 +485,7 @@ History: #222, #218 (dates).
 
 How it is held:
 
-- **`app/inplace_edit.rs`** (`begin` / `show` / `finish`, `resolve`) reads the
+- **`inplace_edit.rs`** (`begin` / `show` / `finish`, `resolve`) reads the
   focus and the keys of a field placed by the caller and returns its end
   (`EditEnd`: Enter, Tab, elsewhere, Esc); it consumes Enter, Tab and Esc
   (never reread further down). `resolve` is the pure decision: refused input →
@@ -787,7 +787,7 @@ History: #226.
 
 How it is held:
 
-- **`app/form.rs`**: `form(ui, sel, |rows| …)` opens the grid; `Form::row`
+- **`form.rs`**: `form(ui, sel, |rows| …)` opens the grid; `Form::row`
   (label + field, the "?" icon after the field), `Form::field` (field column
   without a label), `Form::checkbox`, `Form::color`, `Form::note` (help,
   `secondary_text`: slightly smaller than body, 11 pt), `Form::note_dimmed` (`dimmed_text`: normal
@@ -829,12 +829,12 @@ History: #227, #237 (width "a few digits"), #241 (Results panel).
   layer badge announces its number and its selection; a window handle announces
   the resize direction. The name comes from the catalog and the accessible
   state follows the same state as the drawing (`Response::widget_info`).
-- **Single key registry** in `app/shortcuts.rs` (S-K1: F2, Del,
+- **Single key registry** in `keys.rs` (S-K1: F2, Del,
   Esc, Enter…); no `consume_key` elsewhere.
 - **Del** deletes the selection right away, undoable, everywhere (S-K2):
   Project Manager, Object Manager, figure. The grid keeps its exception
   (empty first); sheet tabs have no Del (the menu is enough,
-  `shortcuts.rs`).
+  `keys.rs`).
 - **Double-click** (S-K3 → S-R7): text or name (cell, tab, title) → in-place
   editing; object (series, axis) → Properties; empty background of a graph → view
   reset; Project Manager → activates or restores the window, **never
@@ -843,13 +843,13 @@ History: #227, #237 (width "a few digits"), #241 (Results panel).
   collapses on the triangle, the double-click (exactly one toggle), Enter and
   → / ←; the double-click is the gesture to open a window, with Enter and the
   menu's Open. These rules hold for every tree, not only the Project Manager.
-- **Help › Keyboard Shortcuts**, generated from `shortcuts.rs` (S-K5).
+- **Help › Keyboard Shortcuts**, generated from `HELP` in `app/shortcuts.rs` (S-K5).
 - **Ctrl+wheel = zoom**, everywhere (S-X1 → S-R1, S-R7).
 - **Cursors** (S-X2): open then closed hand for dragging, resize
   arrow on a handle, finger on a clickable element that is
   not a button.
 - **Single drop stroke** (S-X5, #170): hovering a workbook or the workspace with a file from the system, a graph with columns or rows, lights up the **border of the target window** with the same light blue stroke, `theme::drop_target_stroke` (never red, which is for errors; nothing is painted inside the content, #386). One window at a time: over a workbook only its border, over the workspace (destination "new workbook") only the application's outline; a maximized target gets the stroke around the area it fills. The stroke replaces the active outline. Tests: `file_drop::tests`, `graph_window::tests`, `window_detach::tests`, `window_stack::tests`, `theme::tests`.
-- **Arrows and Enter in the managers** (S-K9, #170): the Project Manager and the Object Manager can be walked by keyboard when they have the focus (a click in them gives it). ↑ and ↓ select the neighboring **visible** row (the children of a collapsed folder or section are skipped), bounded at both ends; they open nothing and write nothing to the history. Enter opens: a window opens (like the double-click), a folder expands or collapses, a series or an object of the Object Manager opens its Properties. The row that carries the cursor has the focus outline of `selection.stroke` (`list_row::paint_focus_outline`). In the Object Manager, Shift+↑/↓ and Alt+↓ are consumed without effect and Ctrl+↑/↓ keeps "move the series". **In a tree** (Project Manager, #423): Shift+↑/↓ extend the selection from the anchor with the rule of the Shift-click (the full order, collapsed folders included); → expands a closed folder, then goes to its first child; ← collapses an open folder, otherwise goes to the parent folder; nothing at the root level; Alt+↓ is still consumed without effect. **Cut** (Ctrl+X, context menu, first of the clipboard section) copies and marks the rows (dimmed); Paste of that same copy **moves** them (`Action::MoveObjects`, one history entry), into the selected folder, which expands to show what arrived. Provisional edge cases, see `PmInteraction::cut` and `AppState::paste_cut_objects`: the cut folder itself selected moves nothing; a paste into a cut folder's own subfolder, or onto a name already taken, is refused whole with a message; a paste into another project copies; a cut pastes once (a second paste of the same text does nothing); a cut row fades its label and its icon, a closed window its label only. **Drag and drop (#425)**: a row of the Project Manager is dragged with the primary button (a selected row takes the whole selection, an unselected row goes alone and becomes the selection); the drag always moves (no Ctrl copy) and stays in the panel. Folder row: top quarter inserts before it, middle drops **inside** (the folder is highlighted), bottom quarter inserts after it (before its first child when it is open with children); window row: upper half before, lower half after; the empty area under the last row drops inside the root; a dragged row and its subtree are not targets. A closed folder hovered for one second opens (`tree_drop::OPEN_AFTER_SECS`). Escape cancels (egui drops the payload), one release is one history entry, and the refusals are those of Cut + Paste (`AppState::check_move_into`, shared). **Order**: every folder, the root included, is shown **sorted** by default (folders first, then natural name order, Fit2 before Fit10); a drop between two rows switches that folder to **manual order** (the model order is shown, a new object arrives last); the folder's right-click › Sort, or the empty area's, puts it back to automatic order. The keyboard walks the rows as shown. The keys are consumed before the grid of a workbook, which reads the arrows without consuming them. Keys: `KEY_ARROW_UP`, `KEY_ARROW_DOWN`, `KEY_ARROW_LEFT`, `KEY_ARROW_RIGHT`, `KEY_ENTER` of `app/shortcuts.rs`, help lines `help-select-neighbour`, `help-extend-selection`, `help-fold-with-arrows` and `help-open-entry`.
+- **Arrows and Enter in the managers** (S-K9, #170): the Project Manager and the Object Manager can be walked by keyboard when they have the focus (a click in them gives it). ↑ and ↓ select the neighboring **visible** row (the children of a collapsed folder or section are skipped), bounded at both ends; they open nothing and write nothing to the history. Enter opens: a window opens (like the double-click), a folder expands or collapses, a series or an object of the Object Manager opens its Properties. The row that carries the cursor has the focus outline of `selection.stroke` (`list_row::paint_focus_outline`). In the Object Manager, Shift+↑/↓ and Alt+↓ are consumed without effect and Ctrl+↑/↓ keeps "move the series". **In a tree** (Project Manager, #423): Shift+↑/↓ extend the selection from the anchor with the rule of the Shift-click (the full order, collapsed folders included); → expands a closed folder, then goes to its first child; ← collapses an open folder, otherwise goes to the parent folder; nothing at the root level; Alt+↓ is still consumed without effect. **Cut** (Ctrl+X, context menu, first of the clipboard section) copies and marks the rows (dimmed); Paste of that same copy **moves** them (`Action::MoveObjects`, one history entry), into the selected folder, which expands to show what arrived. Provisional edge cases, see `PmInteraction::cut` and `AppState::paste_cut_objects`: the cut folder itself selected moves nothing; a paste into a cut folder's own subfolder, or onto a name already taken, is refused whole with a message; a paste into another project copies; a cut pastes once (a second paste of the same text does nothing); a cut row fades its label and its icon, a closed window its label only. **Drag and drop (#425)**: a row of the Project Manager is dragged with the primary button (a selected row takes the whole selection, an unselected row goes alone and becomes the selection); the drag always moves (no Ctrl copy) and stays in the panel. Folder row: top quarter inserts before it, middle drops **inside** (the folder is highlighted), bottom quarter inserts after it (before its first child when it is open with children); window row: upper half before, lower half after; the empty area under the last row drops inside the root; a dragged row and its subtree are not targets. A closed folder hovered for one second opens (`tree_drop::OPEN_AFTER_SECS`). Escape cancels (egui drops the payload), one release is one history entry, and the refusals are those of Cut + Paste (`AppState::check_move_into`, shared). **Order**: every folder, the root included, is shown **sorted** by default (folders first, then natural name order, Fit2 before Fit10); a drop between two rows switches that folder to **manual order** (the model order is shown, a new object arrives last); the folder's right-click › Sort, or the empty area's, puts it back to automatic order. The keyboard walks the rows as shown. The keys are consumed before the grid of a workbook, which reads the arrows without consuming them. Keys: `KEY_ARROW_UP`, `KEY_ARROW_DOWN`, `KEY_ARROW_LEFT`, `KEY_ARROW_RIGHT`, `KEY_ENTER` of `keys.rs`, help lines `help-select-neighbour`, `help-extend-selection`, `help-fold-with-arrows` and `help-open-entry`.
 - **No tool selector in a window** (S-K7, #299). The object first:
   one clicks or drags the object itself (a curve, a handle, a
   cell); the tools (Pointer, Text, Zoom, shapes) live in the Tools
@@ -895,7 +895,7 @@ How it is held (S-K7, S-K8):
 **Exception: analysis gestures** (S-K7). The analysis window keeps, in
 its preview, a gesture selector: **Point** (a click places an anchor point,
 a peak seed, a bound) and **Zone** (a drag draws a zone or a
-range), as two **framed texts** with toggle (`toggle_texts`, `app/form.rs`:
+range), as two **framed texts** with toggle (`toggle_texts`, `form.rs`:
 rounded frame, active in solid accent fill, inactive in outline only),
 marker `TOOL-IN-WINDOW(#299)` in `app/analysis_dialog.rs`. Justification:
 these gestures need actions specific to the preview (adding a point, drawing

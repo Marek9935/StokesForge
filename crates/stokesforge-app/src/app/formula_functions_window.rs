@@ -16,7 +16,7 @@ use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_app_state::tr;
 
 use super::dialogs::{modal_read_only, DialogOutcome, PlainSize};
-use super::tab_strip::{tab_strip, TabStripSide};
+use crate::tab_strip::{tab_strip, TabStripSide};
 use crate::theme;
 
 /// Paints the window while it is open.

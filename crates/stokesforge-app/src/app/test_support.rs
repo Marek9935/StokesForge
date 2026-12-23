@@ -18,7 +18,7 @@ use stokesforge_core::{Column, NodeId, Project};
 
 /// A context with the application's fonts and theme: the width of tabs,
 /// labels and menus depends on them.
-pub(super) fn context() -> egui::Context {
+pub(crate) fn context() -> egui::Context {
     let context = egui::Context::default();
     context.set_fonts(stokesforge_render_egui::font_definitions());
     crate::theme::install(&context);
@@ -37,7 +37,7 @@ fn raw_input(size: egui::Vec2, events: Vec<egui::Event>) -> egui::RawInput {
 /// A frame of `size` with `events`, where `content` draws; returns the full
 /// output, textures dropped. Time advances only 1/60 s per frame: see
 /// [`image`] for the surfaces whose animations must run to the end.
-pub(super) fn frame_of(
+pub(crate) fn frame_of(
     context: &egui::Context,
     size: egui::Vec2,
     events: Vec<egui::Event>,
@@ -73,7 +73,7 @@ pub(super) fn frame_in_after(
 /// what was painted. Time advances so that animated scrolling runs to the end
 /// (the tab strip shows the tab chosen by `scroll_to_rect`, spread over 0.3 s
 /// at most).
-pub(super) fn image(
+pub(crate) fn image(
     context: &egui::Context,
     events: Vec<egui::Event>,
     content: impl FnMut(&mut egui::Ui),
@@ -86,7 +86,7 @@ pub(super) fn image(
 }
 
 /// A key pressed, without modifier.
-pub(super) fn key(key: egui::Key) -> egui::Event {
+pub(crate) fn key(key: egui::Key) -> egui::Event {
     egui::Event::Key {
         key,
         physical_key: None,
@@ -98,7 +98,7 @@ pub(super) fn key(key: egui::Key) -> egui::Event {
 
 /// A click of `button` at `pos`, spread over three frames (hover, press,
 /// release) as egui's click detection requires.
-pub(super) fn click(
+pub(crate) fn click(
     context: &egui::Context,
     pos: egui::Pos2,
     button: egui::PointerButton,
@@ -129,17 +129,17 @@ pub(super) fn painted(output: &egui::FullOutput, needle: &str) -> bool {
 
 /// A painted text: its content, its effective color and its center.
 #[derive(Debug)]
-pub(super) struct Text {
-    pub(super) text: String,
-    pub(super) color: egui::Color32,
-    pub(super) center: egui::Pos2,
+pub(crate) struct Text {
+    pub(crate) text: String,
+    pub(crate) color: egui::Color32,
+    pub(crate) center: egui::Pos2,
     /// Written in bold (`theme::bold`): the weight is a font variation, not a
     /// color.
-    pub(super) bold: bool,
+    pub(crate) bold: bool,
 }
 
 /// All the texts painted in `shapes`, with their effective color.
-pub(super) fn texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<Text> {
+pub(crate) fn texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<Text> {
     shapes
         .iter()
         .filter_map(|painted| match &painted.shape {

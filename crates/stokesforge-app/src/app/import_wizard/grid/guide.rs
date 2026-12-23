@@ -10,7 +10,7 @@ use stokesforge_app_state::state::{AppState, KeyEntry};
 use stokesforge_app_state::tr;
 
 use super::{row_of_line, row_y, Geom, GridUi, View, ROW_H};
-use crate::app::shortcuts::KEY_ESCAPE;
+use crate::keys::KEY_ESCAPE;
 use crate::theme;
 
 const STEPS: u8 = 3;

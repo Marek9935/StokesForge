@@ -17,9 +17,9 @@ use stokesforge_analysis::ops::OperationKind;
 use stokesforge_analysis::peaks::{PeakBackground, PeakShape};
 use stokesforge_core::{NodeId, Tree};
 
-use super::form::{choice, choice_by, ChoiceOption, Form};
-use super::hover_help::{help_beside, help_text};
 use crate::field_state::{self, FieldIssue};
+use crate::form::{choice, choice_by, ChoiceOption, Form};
+use crate::hover_help::{help_beside, help_text};
 use crate::icons::{icon_button, Icon, IconRole};
 use crate::number_field::{number_field, NumberResponse};
 use crate::theme;
@@ -307,7 +307,7 @@ pub(super) fn form_body(
     tree: &Tree,
     graphs: &[(NodeId, String)],
 ) {
-    super::form::form(ui, id.with("rows"), |rows| {
+    crate::form::form(ui, id.with("rows"), |rows| {
         input_block(rows, form, tree);
         family_chooser(rows, id, form);
         family_block(rows, id, form, tree);
@@ -1623,7 +1623,7 @@ mod tests {
         ] {
             form.setup.baseline.shape = shape;
             image(&context, vec![], |ui| {
-                super::super::form::form(ui, "constant", |rows| {
+                crate::form::form(ui, "constant", |rows| {
                     super::baseline_form(rows, egui::Id::new("constant"), &mut form, None);
                 });
             });
@@ -1696,7 +1696,7 @@ mod tests {
         events: Vec<egui::Event>,
     ) -> Vec<egui::epaint::ClippedShape> {
         image(context, events, |ui| {
-            super::super::form::form(ui, "aux", |rows| {
+            crate::form::form(ui, "aux", |rows| {
                 super::aux_block(rows, egui::Id::new("aux"), form, tree);
             });
         })
@@ -1731,7 +1731,7 @@ mod tests {
         let hint = stokesforge_app_state::tr!("analysis-field-path-hint");
         let field = text_exact(&texts(&shapes), &hint).center;
         click(&context, field, egui::PointerButton::Primary, |ui| {
-            super::super::form::form(ui, "aux", |rows| {
+            crate::form::form(ui, "aux", |rows| {
                 super::aux_block(rows, egui::Id::new("aux"), &mut form, &tree);
             });
         });

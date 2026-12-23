@@ -42,8 +42,8 @@ use crate::icons::{icon_button, Icon, IconRole};
 use crate::theme::{self, FieldWidth};
 
 use super::contents::{keeps_edit_on_scroll_bar_press, multiline_edit_in_scroll_area};
-use super::form::{form, Form};
-use super::tab_strip::{tab_strip, TabStripSide};
+use crate::form::{form, Form};
+use crate::tab_strip::{tab_strip, TabStripSide};
 
 /// The two pages of the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

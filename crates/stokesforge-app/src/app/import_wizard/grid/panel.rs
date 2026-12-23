@@ -19,12 +19,13 @@ use stokesforge_import::{BlockSplit, DateOrder, DecimalStyle, Encoding, Separato
 
 use super::check::{self, CheckCmd};
 use super::{encoding_label, same_variant, GridOut, GridUi};
-use crate::app::form::{choice as form_choice, choice_by, form, ChoiceOption};
-use crate::app::hover_help::{help_text, hover_help};
-use crate::app::list_row::{with_list_row_height, ListRowBackground, LIST_ROW_HEIGHT};
-use crate::app::menu_sections::{menu_choice, MenuSections};
-use crate::app::{cursors, dialogs};
+use crate::app::dialogs;
+use crate::cursors;
+use crate::form::{choice as form_choice, choice_by, form, ChoiceOption};
+use crate::hover_help::{help_text, hover_help};
 use crate::icons::{icon_image, Icon, IconRole};
+use crate::list_row::{with_list_row_height, ListRowBackground, LIST_ROW_HEIGHT};
+use crate::menu_sections::{menu_choice, MenuSections};
 use crate::theme::{self, import_color, ImportColor};
 
 /// What the left panel needs to paint one frame.

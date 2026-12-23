@@ -15,7 +15,7 @@ Read at step 3 of `stokesforge-bug-fix`. The costly reflex is repairing where th
 | action wrongly greyed, wrong label, inconsistent menu | `AppState` (`grid_menu`, `undo_label`…), never the egui code |
 | fixed panel misplaced | panel order in `StokesForgeApp::ui` (`app.rs`, the only place that decides it); test `fixed_panels_are_placed_in_the_order_of_ui`. Panel contents live in their module (`app/menus.rs`, `app/script_console.rs`, `app/project_manager.rs`, `app/object_manager_ui.rs`) |
 | floating window: frame, clipping, handles, z-order | `app/window_chrome.rs`, `app/window_placement.rs`, `app/window_stack.rs`; tests in their module |
-| global shortcut without effect, or stealing a key | `collect_shortcuts` (`app.rs`, consumed before widgets) and `app/shortcuts.rs`; in a detached window: `.claude/rules/windows.md` § Interface: wiring not to forget (detached window, layer, dialog) |
+| global shortcut without effect, or stealing a key | `collect_shortcuts` (`app.rs`, consumed before widgets) and `app/shortcuts.rs` (constants: `keys.rs`); in a detached window: `.claude/rules/windows.md` § Interface: wiring not to forget (detached window, layer, dialog) |
 | gesture on a figure, in-place editor, columns dropped on a graph | `app/graph_window.rs` (`graph_view_contents`, `graph_drop_target`, `annotation_interactions`), `app/graph_text_edit.rs`; the decision in `AppState` or `stokesforge-render-egui` |
 | series on the wrong layer, « Send to » aims at the wrong graph | the layer rule of `.claude/rules/windows.md` § Interface: wiring not to forget (detached window, layer, dialog) ; then `app/graph_targets.rs` |
 | dialog painted or validated wrongly | `app/plot_settings.rs`, `app/import_wizard.rs`; shared frame and blocking in `app/dialogs.rs` |

@@ -51,8 +51,8 @@ use stokesforge_app_state::font_search::{self, Direction, Row, Section};
 use stokesforge_app_state::tr;
 use stokesforge_render_egui::FamilyEntry;
 
-use crate::app::shortcuts;
 use crate::field_state;
+use crate::keys;
 use crate::list_frame;
 
 /// Height of the open list, in points (fixed: it never shrinks, S-N1).
@@ -183,18 +183,15 @@ pub fn font_field_in(
     // and the editor of the canvas or the dialog would take Escape. egui drops
     // the focus at the start of the pass of an Escape: the open list (or the
     // editor to give the focus back to), not the focus, says the key is ours. —
-    if enabled
-        && (state.open || (had_focus && return_to.is_some()))
-        && key(ui, &shortcuts::KEY_ESCAPE)
-    {
+    if enabled && (state.open || (had_focus && return_to.is_some())) && key(ui, &keys::KEY_ESCAPE) {
         exit = Some(Exit::Close);
     } else if enabled && focused {
         // Alt+↓ first: a plain ↓ would read it (egui matches "no modifier"
         // with any combination).
-        let alt_down = key(ui, &shortcuts::KEY_ALT_ARROW_DOWN);
-        let down = !alt_down && key(ui, &shortcuts::KEY_ARROW_DOWN);
-        let up = !alt_down && key(ui, &shortcuts::KEY_ARROW_UP);
-        let enter = key(ui, &shortcuts::KEY_ENTER);
+        let alt_down = key(ui, &keys::KEY_ALT_ARROW_DOWN);
+        let down = !alt_down && key(ui, &keys::KEY_ARROW_DOWN);
+        let up = !alt_down && key(ui, &keys::KEY_ARROW_UP);
+        let enter = key(ui, &keys::KEY_ENTER);
         if alt_down && !state.open {
             open_whole(&mut state, &rows_for(&State::default()), current);
         } else if state.open {
@@ -296,7 +293,7 @@ pub fn font_field_in(
     let arrow = list_frame::arrow_rect(response.rect);
     let button = ui.interact(arrow, id.with("arrow"), egui::Sense::click());
     // The arrow is a button, not text (#553).
-    crate::app::cursors::button_in_field(&button);
+    crate::cursors::button_in_field(&button);
     list_frame::paint_arrow(ui, arrow, &button);
     if enabled && button.clicked() && exit.is_none() {
         if state.open {
@@ -546,7 +543,7 @@ fn font_popup_contents(
     ui.set_width(size.x);
     ui.set_height(size.y);
     if rows.is_empty() {
-        crate::app::empty_state::empty_state(ui, tr!("font-list-no-match", text = query.trim()));
+        crate::empty_state::empty_state(ui, tr!("font-list-no-match", text = query.trim()));
         return None;
     }
     // The height a `selectable_label` really takes, so that the rows the

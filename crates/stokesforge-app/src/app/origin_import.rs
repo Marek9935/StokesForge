@@ -35,8 +35,8 @@ use super::dialogs::{
 use super::import_to::{
     folder_label, folder_menu, menu_button, to_menu, LayoutOptions, ToPick, WhereOption,
 };
-use super::tab_strip::{tab_strip, TabStripSide};
 use crate::icons::Icon;
+use crate::tab_strip::{tab_strip, TabStripSide};
 use crate::theme;
 use stokesforge_app_state::state::{
     Action, AppState, OriginBookView, OriginColumnView, OriginFileView, OriginGraphView,

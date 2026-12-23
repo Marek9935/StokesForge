@@ -23,8 +23,8 @@ use stokesforge_app_state::quantities;
 use stokesforge_app_state::state::{series_legend_label, Action};
 use stokesforge_app_state::tr;
 
-use super::inplace_edit;
 use crate::color_picker::{saved_colors_id, SavedColorRequest};
+use crate::inplace_edit;
 
 /// The in-place editor of a free text, open on a view.
 #[derive(Debug, Clone)]
@@ -444,7 +444,7 @@ pub(super) fn text_editor_ui(
             });
         });
     let cancel =
-        cancelled || ctx.input_mut(|input| input.consume_shortcut(&super::shortcuts::KEY_ESCAPE));
+        cancelled || ctx.input_mut(|input| input.consume_shortcut(&crate::keys::KEY_ESCAPE));
     let outside = ctx
         .input(|input| {
             input
@@ -725,7 +725,7 @@ pub(super) fn annotation_editor_ui(
 
     // Escape: the open color picker consumes it first for itself.
     let cancel =
-        cancelled || ctx.input_mut(|input| input.consume_shortcut(&super::shortcuts::KEY_ESCAPE));
+        cancelled || ctx.input_mut(|input| input.consume_shortcut(&crate::keys::KEY_ESCAPE));
     // A click outside the editor (and outside any popup layer, such as
     // the color picker) validates.
     let pressed_at = ctx.input(|input| {

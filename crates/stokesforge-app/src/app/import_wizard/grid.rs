@@ -31,7 +31,7 @@ use super::{
     column_letters, encoding_label, import_result_table, prop_color, prop_field_label,
     prop_target_label, refused_card, role_color, same_variant, PILL_WIDTH,
 };
-use crate::app::cursors;
+use crate::cursors;
 use crate::theme::{import_color, ImportColor};
 
 mod check;
@@ -214,7 +214,7 @@ pub(super) fn grid_escape(ctx: &egui::Context) {
     if gs.sel != Sel::None
         && !ctx.text_edit_focused()
         && !egui::Popup::is_any_open(ctx)
-        && ctx.input_mut(|i| i.consume_shortcut(&crate::app::shortcuts::KEY_ESCAPE))
+        && ctx.input_mut(|i| i.consume_shortcut(&crate::keys::KEY_ESCAPE))
     {
         gs.sel = Sel::None;
         gs.note.clear();
@@ -2402,7 +2402,7 @@ fn context_menu(resp: &egui::Response, v: &View<'_>, gs: &mut GridUi, out: &mut 
         .collect();
     resp.context_menu(|ui| {
         ui.set_min_width(220.0);
-        let mut sections = crate::app::menu_sections::MenuSections::new();
+        let mut sections = crate::menu_sections::MenuSections::new();
         sections.section(ui, true, |ui| {
             ui.label(egui::RichText::new(selection_title(&sel)).size(13.5));
         });
