@@ -24,7 +24,7 @@ through `Ui::close`, whose request egui propagates to the parent menus.
 
 The grammar of sections, separators and submenus is in
 [`docs/menus.md`](../menus.md) (#152); each menu files its entries through
-`MenuSections::section` (`app/menu_sections.rs`), which draws a line
+`MenuSections::section` (`menu_sections.rs`), which draws a line
 only between two present sections. The shared paintings paint the
 **content**; the top menu wraps it in a submenu that names the
 target, the right-click displays it flat.

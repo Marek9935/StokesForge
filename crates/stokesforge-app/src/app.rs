@@ -74,7 +74,7 @@
 //!   stack, maximization and frame: `window_placement.rs`, `window_stack.rs`,
 //!   `window_chrome.rs`; detaching into OS windows: `window_detach.rs`;
 //! - dialogs: `dialogs.rs` (common building block), `import_wizard.rs`,
-//!   `plot_settings.rs`; declared shortcuts: `shortcuts.rs`.
+//!   `plot_settings.rs`; declared shortcuts: `keys.rs`, consumed in `shortcuts.rs`.
 //!
 //! [`StokesForgeApp::open_tab`] (`window_stack.rs`) is the only place that
 //! decides "open" vs "focus" a tab, whatever its kind.
@@ -83,7 +83,7 @@
 //!
 //! A `QAction` linked to a `QUndoStack` carried at once the keyboard shortcut,
 //! the menu entry, its graying and its label ("Undo *Rename*"). Here the four
-//! are separate: the shortcut is declared (`shortcuts.rs`) and consumed by
+//! are separate: the shortcut is declared (`keys.rs`) and consumed by
 //! hand ([`StokesForgeApp::collect_shortcuts`]), the entry and its graying
 //! (`add_enabled`) are in `menus.rs`, the label comes from
 //! [`AppState::undo_label`], and nothing guarantees their consistency except

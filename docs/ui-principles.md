@@ -13,7 +13,7 @@ Each interface element has **one** building block; it is not redone by hand.
 - A typed number: `number_field` and the table of quantities (`quantities`),
   never a `DragValue` nor a `Slider`. The one exception to S-N12 is the range of an
   extension (#617): `slider_field`, a slider always beside its number field.
-- A form: `form` / `choice` (`app/form.rs`); tabs:
+- A form: `form` / `choice` (`form.rs`); tabs:
   `tab_strip` (one level on top; two levels: primary on top, secondary
   vertical at the left, S-L9); a list: `list_row`; an empty state: `empty_state`; a field
   help: `hover_help`; a long job: `busy`.
@@ -23,7 +23,7 @@ Each interface element has **one** building block; it is not redone by hand.
   `theme::page_scroll_area()`, which keeps `SPACE_SECTION` under the last
   control (#347; seen on the Axes tab, #344). A tree, table, canvas or
   computed-height list stays raw with `// RAW-SCROLL(#347): <why>`.
-- A key: the `app/shortcuts.rs` registry. A cursor: `app/cursors.rs`.
+- A key: the `keys.rs` registry. A cursor: `cursors.rs`.
   A file picker: `file_picker.rs`.
 
 These rules do not rest on everyone's memory: guards in
