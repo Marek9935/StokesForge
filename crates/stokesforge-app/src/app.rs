@@ -181,7 +181,6 @@ mod manual_pages;
 #[cfg(test)]
 mod manual_screenshots;
 mod menus;
-mod object_dnd;
 mod object_manager_ui;
 mod origin_formulas;
 mod origin_import;
@@ -214,7 +213,6 @@ mod tab;
 pub(crate) mod test_support;
 mod theme_manager;
 mod theme_menu;
-mod theme_picker;
 mod transpose_ui;
 mod viewport_ghosts;
 mod window_band;
@@ -385,7 +383,7 @@ pub struct StokesForgeApp {
     /// The cached drawings of the theme tiles and of the Apply Theme preview
     /// (#543), built at the first use and held once for the application: its
     /// text measurer and fonts are the ones of a graph window.
-    theme_drawings: Option<theme_picker::Drawings>,
+    theme_drawings: Option<stokesforge_shared_pieces::theme_picker::Drawings>,
     /// Tabs (`Graph` or `Book`, B5 — `retours-2026-09-23-bugs.md`)
     /// whose content alone is collapsed. This presentation state stays local
     /// to the application: it modifies neither the node, nor its saved

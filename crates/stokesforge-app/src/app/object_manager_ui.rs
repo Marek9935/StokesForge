@@ -38,12 +38,12 @@ use super::graph_text_edit::{
     ContextText,
 };
 use super::graph_window::open_shape_properties;
-use super::object_dnd::{self, Hover};
 use super::shortcuts::shortcut_text_delete;
 use super::tab::active_tab_kind;
 use super::tab::Tab;
 use super::window_chrome::{panel_header, PanelPlacement, PANEL_STRIP_THICKNESS};
 use super::StokesForgeApp;
+use stokesforge_shared_pieces::object_dnd::{self, Hover};
 use stokesforge_widgets::empty_state::empty_state;
 use stokesforge_widgets::inplace_edit;
 use stokesforge_widgets::keys::{

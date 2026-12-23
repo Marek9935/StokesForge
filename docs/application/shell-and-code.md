@@ -1,6 +1,6 @@
 # Application: the shell and the code split
 
-Continuation of the contents page [`README.md`](README.md). Contents: the bench principle, the crates (`stokesforge-app-state`, `stokesforge-widgets` / `stokesforge-app`), the **widget kit** (#668, #669) and the module → role table of `src/app/`.
+Continuation of the contents page [`README.md`](README.md). Contents: the bench principle, the crates (`stokesforge-app-state`, `stokesforge-widgets`, `stokesforge-shared-pieces` / `stokesforge-app`), the **widget kit** (#668, #669) and the module → role table of `src/app/`.
 
 ## `stokesforge-app` — the UI shell
 
@@ -35,13 +35,14 @@ application decides without drawing it: `state.rs` + `state/` (`AppState`,
 `number_field.rs`, `slider_field.rs`, `font_list.rs`, `color_picker.rs`,
 `form.rs`, `tab_strip.rs`, `list_row.rs`, `list_frame.rs`, `tree_lines.rs`,
 `reorder_list.rs`, `inplace_edit.rs`, `menu_sections.rs`, `state_toggle.rs`,
-`hover_help.rs`, `empty_state.rs` and `busy.rs`. **`stokesforge-app`** keeps
+`hover_help.rs`, `empty_state.rs` and `busy.rs`. **`stokesforge-shared-pieces`** (#670; egui, no eframe, no winit; above the kit, below the shell) holds the pieces that two surfaces draw: `theme_picker.rs`, `object_dnd.rs` and `legend_template.rs`. **`stokesforge-app`** keeps
 `main.rs`, `app.rs`, `app/`, `app_logo.rs` and `toolbar.rs`: the windows and the
 offer of the figure to the clipboard (`stokesforge-clipboard` pulls in winit, so
 it cannot move down). In the paths of this document, a module without a prefix
 is in `stokesforge-app/src/` if it is under `app/`, `toolbar` or `app_logo`, in
 `stokesforge-widgets/src/` if it is a kit file (listed above, written
-`widgets/<file>.rs` in the tables), and in `stokesforge-app-state/src/`
+`widgets/<file>.rs` in the tables), in `stokesforge-shared-pieces/src/` if it is
+one of its three files (written `shared-pieces/<file>.rs`), and in `stokesforge-app-state/src/`
 otherwise.
 
 The kit is generic widgets only (no legend, graph or column knowledge) and sits
@@ -74,7 +75,7 @@ subfolders included, and look for their functions by name (#116): see
 | `app/menus.rs` | menu bar (`menu_bar` calls `file_menu`, `edit_menu`, `workbook_menu`, `graph_menu`, `view_menu`, `window_menu`) and status bar (`status_bar`, `status_line`) |
 | `app/status_history.rs` | read-only window of the last 50 status bar messages, timestamped in UTC (#230) |
 | `app/analysis_menu.rs` | Analysis menu (#181): `analysis_menu_contents` (menu bar), `analysis_open_menu` / `analysis_entry` (right-click: `Analysis ▸` submenu, one entry per category, #248), `recent_entries` (last three analyses, #249; state in `analysis_recent.rs`), `calculation_section` (Edit / Recalculate / Detach / Delete on a calculated column) |
-| `app/apply_theme_window.rs`, `app/save_theme_window.rs`, `app/theme_picker.rs`, `app/theme_menu.rs` | graph themes (#541, #543): the Apply Theme window, the Save Theme As window, the shared tile picker with its cached specimen drawings, and the theme entries of the menus |
+| `app/apply_theme_window.rs`, `app/save_theme_window.rs`, `shared-pieces/theme_picker.rs`, `app/theme_menu.rs` | graph themes (#541, #543): the Apply Theme window, the Save Theme As window, the shared tile picker with its cached specimen drawings, and the theme entries of the menus |
 | `app/transpose_ui.rs` | linked transposed sheet (#253): the band at the top of the grid (origin, state, Recalculate / Relink) and the confirmation before overwriting edited values |
 | `app/export_graph_window.rs` | the Export Graph window: format and Include data, before the system picker (#576) |
 | `state/object_edit.rs`, `object_files.rs` | the "edit this object" mode (#577, shared with #579; no egui): `object_edit.rs` is neutral (open from bytes, `take_object_update`, `object_delivered` / `object_failed`, `object_caller_gone`, `object_finish`, `object_raise`, `ObjectWire` channels pumped by the server tick); `object_files.rs` is the file transport on its own thread (`update-N/`, `update.txt`, `done.txt`, `raise`, `gone`, `finish`), `startup::edit_object_request` the flags |
@@ -103,7 +104,7 @@ subfolders included, and look for their functions by name (#116): see
 | `app/file_drop.rs` | file drop: `begin_file_drop`, `claim_file_drop`, `finish_file_drop` (one slot per viewport), `open_project_in_new_window` |
 | `widgets/inplace_edit.rs` | **the** contract of in-place editing (#224): opening selected, Enter/Tab/click elsewhere confirm, Escape cancels; pure decision `resolve` |
 | `app/import_wizard.rs` | the one-screen import (#488): `import_window`; `import_wizard/grid.rs` (the file as a grid marked directly), `grid/panel.rs` (left panel: To check, What was found, Advanced), `grid/screen.rs` (file tabs, footer menus), `grid/guide.rs` (first-use guide), `import_wizard/templates.rs` (Save as Template, Manage Templates, Forget); `app/import_to.rs` (the To: and Folder: menus, shared with the Import from Origin window, #537); every decision lives in `stokesforge-app-state` (`state/import_*.rs`) |
-| `app/plot_settings.rs` | graph properties: `plot_settings_window`, its tabs, one editor per page, the formula syntax help (`formula_field`, `formula_help`); `column_metadata_window` |
+| `app/plot_settings.rs` | graph properties: `plot_settings_window`, its tabs, one editor per page, the formula fields (`formula_field`; the help icon `formula_help` and the legend Template field are in `shared-pieces/legend_template.rs`); `column_metadata_window` |
 | `widgets/hover_help.rs` | shared building block of the hover help of a field (#197): `hover_help`, the greyed icon to the right of the field whose bubble shows the reminder |
 | `widgets/field_state.rs` | shared building block of the state of a field (#219): `FieldIssue` (refused red / brought back orange), `show_issue`, 2 s memory (`flag`, `active`), cycle of a validated text field (`edit_text`, `decide`, `Verdict`) |
 | `widgets/font_list.rs` and `font_search.rs` (in `stokesforge-app-state`) | "font" building block (#554): `font_field` (typed field with a searchable list, same frame and arrow as the number list, list in an `egui::Area`, rows by `show_rows`, hand-back of the focus to the canvas text editor through `take_return_focus`), used by the Format bar and the General and Legend tabs of Graph Properties; `font_search` is the pure filter (`rows`, `step`, `first_selectable`, `current_index`) |
@@ -120,7 +121,7 @@ subfolders included, and look for their functions by name (#116): see
 | `widgets/keys.rs` | **single registry of keys** (#231, #668): every `SHORTCUT_*` and `KEY_*` constant; the guard `no_consume_key_outside_the_registry` exempts only this file |
 | `app/shortcuts.rs` | the global handling of the keys (#231): their reminders spelled out (`shortcut_text_*`), the `HELP` table that generates Help › Keyboard Shortcuts, consumption of undo/redo in the active viewport (`collect_undo_redo_shortcuts`), the keys of a detached window |
 | `app/preferences_window.rs` | File › Preferences (#148): General (language), Display (Metadata and x' rows of new workbooks, `Action::SetWorkbookHeaderDefaults`) and Export (Copy Graph formats: drag order, checkboxes, `Action::SetCopyFormats`, `copy_formats` preference) sections, applied immediately, `modal_read_only` |
-| `app/object_dnd.rs` | drag state of series, groups and free objects, shared by the Object Manager (preview, one action on release) and the series window (draft modified live); pure decisions in `stokesforge_app_state::object_drag` (`step`, `finish`): enter a group, leave it, swap single series, move a group as a block, reorder text or shape within its category; "end of list" zone during the drag |
+| `shared-pieces/object_dnd.rs` | drag state of series, groups and free objects, shared by the Object Manager (preview, one action on release) and the series window (draft modified live); pure decisions in `stokesforge_app_state::object_drag` (`step`, `finish`): enter a group, leave it, swap single series, move a group as a block, reorder text or shape within its category; "end of list" zone during the drag |
 | `widgets/reorder_list.rs` | shared building block of a list reordered by dragging: `Grip` handle, row that follows the pointer, rows that move apart live (`reorder_row`, `reorder_move`, `move_before`); only the handle can be grabbed, so as not to steal the click of the checkboxes |
 | `app/keyboard_shortcuts_window.rs` | Help › Keyboard Shortcuts (#231, S-K5): read-only window, generated from `HELP` |
 | `widgets/busy.rs`, `widgets/empty_state.rs` | "work in progress" building blocks (indicator after 0.5 s, progress, Stop after 3 s; #232; background import and formula recalculation #239) and "empty state" (centered greyed sentence that says the gesture) |

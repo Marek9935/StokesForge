@@ -775,7 +775,7 @@ colors of the two first built-in themes (`builtin_themes`); the old two-button
 list of the Theme tab and `figure_texts::theme_name` are gone.
 
 **"Theme" tab: the theme manager (#542, S5 of #514)**. The shared picker
-(`app/theme_picker.rs`: rows Project and Mine, specimen tiles, More themes)
+(`shared-pieces/theme_picker.rs`: rows Project and Mine, specimen tiles, More themes)
 chooses a theme (`AppState::theme_selection`, session state; a theme that goes
 falls back to Work). The picker scrolls; the controls stay at the foot of the
 page (`app/theme_manager.rs`, their height measured the frame before because
@@ -940,7 +940,7 @@ user library of #539: not undoable, survives a restart) or in the **Project**
 footer and keeps the window open, and Mine is forced to Project while the
 themes file is read-only. Errors go through `errors::theme::error_message`.
 
-The **picker** (`app/theme_picker.rs`, one component, #542 reuses it) draws the
+The **picker** (`shared-pieces/theme_picker.rs`, one component, #542 reuses it) draws the
 rows Project then Mine, two columns by three rows per row group, the last cell
 of a full group being the drop-down More themes; the copied theme comes first,
 in italics. Each tile draws the

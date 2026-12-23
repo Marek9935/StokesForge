@@ -13,7 +13,7 @@ use stokesforge_app_state::tr;
 use stokesforge_core::NodeId;
 use stokesforge_plot::{ThemePart, ThemeParts};
 
-use super::theme_picker::{
+use stokesforge_shared_pieces::theme_picker::{
     curve_swatches, theme_picker, DrawKey, Drawings, PickerData, ThemePicker,
 };
 use stokesforge_widgets::theme;

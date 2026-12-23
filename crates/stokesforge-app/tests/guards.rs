@@ -462,6 +462,9 @@ fn real_reading_sees_the_src_subdirectories() {
         "app-state/i18n/pseudo.rs",
         // The widget kit (#669): production code, prefix `widgets/`.
         "widgets/theme.rs",
+        // The shared pieces (#670): production code, prefix `shared-pieces/`.
+        "shared-pieces/theme_picker.rs",
+        "shared-pieces/legend_template.rs",
     ] {
         let file = sources
             .iter()
@@ -3320,10 +3323,15 @@ fn the_text_size_guard_sees_a_field_without_its_effective_size() {
 // ---------------------------------------------------------------------------
 
 /// The maximum number of `pub` items of each UI crate, by source prefix: the
-/// shell (no prefix), the widget kit and the test helpers. An exact number, so a
+/// shell (no prefix), the widget kit, the shared pieces and the test helpers. An exact number, so a
 /// crate that grows **or shrinks** changes it, visibly in review: going over
 /// means a new door into the crate. A later UI crate adds its line here.
-const PUB_CAPS: [(&str, usize); 3] = [("", 177), ("widgets/", 294), ("ui-testkit/", 18)];
+const PUB_CAPS: [(&str, usize); 4] = [
+    ("", 164),
+    ("widgets/", 294),
+    ("shared-pieces/", 33),
+    ("ui-testkit/", 18),
+];
 
 /// The number of `pub` items (a `pub` not followed by `(`: `pub(crate)`,
 /// `pub(super)` and `pub(in …)` do not count) of the production code of each
@@ -3394,27 +3402,34 @@ fn the_pub_cap_counts_pub_items_only() {
             .map(|(_, n)| n)
             .collect::<Vec<_>>()
     };
-    assert_eq!(counts(&[file("app/a.rs", "pub fn f() {}")]), [1, 0, 0]);
+    assert_eq!(counts(&[file("app/a.rs", "pub fn f() {}")]), [1, 0, 0, 0]);
     assert_eq!(
         counts(&[file(
             "app/a.rs",
             "pub(crate) fn f() {}\npub(super) fn g() {}\npub(in crate::app) struct S;\n// pub fn h()\nconst T: &str = \"pub fn\";"
         )]),
-        [0, 0, 0]
+        [0, 0, 0, 0]
     );
     assert_eq!(
         counts(&[file(
             "widgets/a.rs",
             "#[cfg(test)]\nmod tests { pub fn f() {} }\npub struct S { pub x: u8, y: u8 }"
         )]),
-        [0, 2, 0]
+        [0, 2, 0, 0]
+    );
+    assert_eq!(
+        counts(&[file(
+            "shared-pieces/a.rs",
+            "pub struct S { pub x: u8 }\npub(super) fn f() {}"
+        )]),
+        [0, 0, 2, 0]
     );
     assert_eq!(
         counts(&[
             file("ui-testkit/lib.rs", "pub fn context() {}"),
             file("app-state/state.rs", "pub fn not_a_ui_crate() {}"),
         ]),
-        [0, 0, 1]
+        [0, 0, 0, 1]
     );
 }
 

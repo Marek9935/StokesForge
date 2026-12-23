@@ -26,7 +26,7 @@ use eframe::egui;
 
 use super::dialogs::{modal_live_settings, DialogOutcome, InteractiveSize, SizeClass};
 use super::object_manager_ui::object_manager_group_label;
-use super::plot_settings::{formula_help_hidden, legend_template_field};
+use super::plot_settings::formula_help_hidden;
 use stokesforge_app_state::default_folders::FolderKind;
 use stokesforge_app_state::figure_texts::legend_text_from_label;
 use stokesforge_app_state::file_picker::PickRequest;
@@ -42,6 +42,7 @@ use stokesforge_app_state::state::{Action, AppState, PNG_EXPORT_SCALES};
 use stokesforge_app_state::tr;
 use stokesforge_plot::LegendTextFrom;
 use stokesforge_render_svg::SvgTextMode;
+use stokesforge_shared_pieces::legend_template::legend_template_field;
 use stokesforge_widgets::form::{choice, form, ChoiceOption};
 use stokesforge_widgets::hover_help::help_beside;
 use stokesforge_widgets::number_field::number_field;
@@ -1767,7 +1768,13 @@ mod tests {
         let shown = |message: Option<String>| {
             message.is_some_and(|message| harness.query_by_label(&message).is_some())
         };
-        let red = shown(crate::app::plot_settings::legend_template_issue(typed));
+        // The shared validation: an empty template is reported, else Typst's diagnosis.
+        let issue = if typed.is_empty() {
+            Some(stokesforge_app_state::tr!("plot-legend-template-empty"))
+        } else {
+            stokesforge_render::variables::diagnose_text(typed)
+        };
+        let red = shown(issue);
         // What the field would say if it forgot the variables.
         let without_preamble = stokesforge_render_egui::formula::diagnose(typed);
         let wrong_red = shown(without_preamble.clone().filter(|_| typed.contains("#ln")));
