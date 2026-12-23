@@ -734,7 +734,7 @@ The test `each_reminder_example_compiles` checks that each example compiles. A
 series name left empty takes that of the column, displayed as is.
 
 **Graph font and Text scale (General tab, #545)**: two rows under the global
-colour rows (`global_text_rows` in `plot_settings.rs`), stored on the graph
+colour rows (`global_text_rows` in `graph-properties/plot_settings.rs`), stored on the graph
 (`PlotSpec::text_font`, `text_scale`) and **read by rendering**, not written into
 the local fields. **Font** is the same list as the format toolbar (« Graph font »
 = the embedded default); **Text scale (%)** takes 25 to 400, Auto = 100 %. Every
@@ -763,7 +763,7 @@ fields; the window stays one history step.
 **Global colors (General tab, #542)**: Text color and Axes color
 (`plot-general-text-color`, `plot-general-axes-color`; the background is the row
 above them; they were on the Theme tab, form 514-4 V5) are laid out with the
-other rows of the General form (`global_color_rows` in `plot_settings.rs`, no
+other rows of the General form (`global_color_rows` in `graph-properties/plot_settings.rs`, no
 collapsible section, S-L5). A global color is **written into the graph-level
 field only** (`PlotSpec::text_color` / `axes_color`, through
 `set_text_color`/`set_axes_color`, #550): a part with its own colour keeps it,
@@ -778,7 +778,7 @@ list of the Theme tab and `figure_texts::theme_name` are gone.
 (`shared-pieces/theme_picker.rs`: rows Project and Mine, specimen tiles, More themes)
 chooses a theme (`AppState::theme_selection`, session state; a theme that goes
 falls back to Work). The picker scrolls; the controls stay at the foot of the
-page (`app/theme_manager.rs`, their height measured the frame before because
+page (`graph-properties/theme_manager.rs`, their height measured the frame before because
 they wrap): in one wrapping row **Save Theme As…** (the #541 window, from this
 graph as the Properties draft holds it: `AppState::spec_for_theme`, never the
 model alone), **Rename…** (the Rename Theme window, `rename_theme_window.rs`),
@@ -1065,7 +1065,7 @@ keystroke/pixel:
   confirmed at once. There is nothing to debounce, since by construction there is never
   a burst of `changed()` events for these widgets.
 
-Each widget of `app::plot_settings::plot_settings_contents` (and of its helper functions
+Each widget of `graph_properties::plot_settings::plot_settings_contents` (and of its helper functions
 `axis_editor`/`series_editor`/`legend_editor`) accumulates into a simple
 local boolean `commit`, set to `true` by any widget that has just
 finished an interaction; `commit_plot_edit` is called only once, at the
@@ -1088,9 +1088,9 @@ in `stokesforge-plot` (read before writing, as requested):
   the direction), then the "Ticks" section (tick marks, direction, minor ticks)
   and its collapsible "Advanced" block (`tick_length`, `minor_tick_length`,
   `tick_width`, `tick_mark_color`, closed by default, `Form::collapsible`);
-  `app/plot_settings.rs`, `axis_editor` and `mirror_axis_editor` (same
+  `graph-properties/plot_settings.rs`, `axis_editor` and `mirror_axis_editor` (same
   sections, each for itself);
-- **Series** (#179: separate window, `app/curve_settings.rs`; `PlotSettingsTab::Series`
+- **Series** (#179: separate window, `graph-properties/curve_settings.rs`; `PlotSettingsTab::Series`
   is no longer in `PlotSettingsTab::ALL` but selects this page in
   `plot_settings_window`: same draft, another title `curve-window-title`, another
   egui identity and another size; opened by the double-click on a curve of the
@@ -1273,7 +1273,7 @@ image, never the frame; see `docs/rendering.md`, "Figure size, frames and bands"
   size. The fields are `quantities::frame_size` (36 to 2000 pt, wide enough for
   six digits).
 - **Total size (#407).** **Figure size** is two editable fields `[width] × [height]`
-  and a padlock (`total_row`, `type_total` in `plot_settings.rs`;
+  and a padlock (`total_row`, `type_total` in `graph-properties/plot_settings.rs`;
   `quantities::figure_total`). Typing one calls `frame_sizes::set_total_in_draft`
   (`stokesforge_render::pipeline::fit_figure_size`: every frame in proportion,
   bands untouched; a Free graph scales frames and positions about the corner of

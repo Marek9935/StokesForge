@@ -12,6 +12,7 @@ Read at step 1 of `stokesforge-verification`. Families and guards: `docs/tests.m
 | an `AppState` decision | `crates/stokesforge-app-state/tests/shell.rs` (`cargo test -p stokesforge-app-state`, no egui to compile) |
 | a painted gesture (click, key, layout read from shapes) | the `tests` module of the surface (`src/app/<surface>.rs`), without a window |
 | a painted widget of the kit (field, list, tabs, theme) | the `tests` module of its file in `crates/stokesforge-widgets/src/`, with the helpers of `stokesforge-ui-testkit`; never make an item `pub` for a test: the pub caps (A5) refuse it in review |
+| a painted page or field of Graph Properties (an editor, a check, a label) | the `tests` module of its file in `crates/stokesforge-graph-properties/src/`, from literal inputs (`paint_body`); what needs the modal window (OK, Cancel, Escape) is driven from `app/plot_settings.rs`; never `pub` for a test |
 | orchestration (panel order, deferred application, confirmations, global shortcuts) | the `tests` module of `app.rs`, and nothing else |
 
 A new test file of a crate needs its `mod` line in that crate's `tests/it.rs` (or a `[[test]]` entry with the reason it needs its own process): `docs/tests.md` § Integration test layout.

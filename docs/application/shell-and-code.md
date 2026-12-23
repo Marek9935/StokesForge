@@ -1,6 +1,6 @@
 # Application: the shell and the code split
 
-Continuation of the contents page [`README.md`](README.md). Contents: the bench principle, the crates (`stokesforge-app-state`, `stokesforge-widgets`, `stokesforge-shared-pieces` / `stokesforge-app`), the **widget kit** (#668, #669) and the module → role table of `src/app/`.
+Continuation of the contents page [`README.md`](README.md). Contents: the bench principle, the crates (`stokesforge-app-state`, `stokesforge-widgets`, `stokesforge-shared-pieces`, `stokesforge-graph-properties` / `stokesforge-app`), the **widget kit** (#668, #669) and the module → role table of `src/app/`.
 
 ## `stokesforge-app` — the UI shell
 
@@ -35,14 +35,16 @@ application decides without drawing it: `state.rs` + `state/` (`AppState`,
 `number_field.rs`, `slider_field.rs`, `font_list.rs`, `color_picker.rs`,
 `form.rs`, `tab_strip.rs`, `list_row.rs`, `list_frame.rs`, `tree_lines.rs`,
 `reorder_list.rs`, `inplace_edit.rs`, `menu_sections.rs`, `state_toggle.rs`,
-`hover_help.rs`, `empty_state.rs` and `busy.rs`. **`stokesforge-shared-pieces`** (#670; egui, no eframe, no winit; above the kit, below the shell) holds the pieces that two surfaces draw: `theme_picker.rs`, `object_dnd.rs` and `legend_template.rs`. **`stokesforge-app`** keeps
+`hover_help.rs`, `empty_state.rs` and `busy.rs`. **`stokesforge-shared-pieces`** (#670; egui, no eframe, no winit; above the kit, below the shell) holds the pieces that two surfaces draw: `theme_picker.rs`, `object_dnd.rs` and `legend_template.rs`. **`stokesforge-graph-properties`** (#670; egui, no eframe, no winit; above the shared pieces, below the shell) is the Graph Properties panel: `plot_settings.rs` (body), `curve_settings.rs`, `color_bar_settings.rs` and `theme_manager.rs`; the window around it stays in the shell. **`stokesforge-app`** keeps
 `main.rs`, `app.rs`, `app/`, `app_logo.rs` and `toolbar.rs`: the windows and the
 offer of the figure to the clipboard (`stokesforge-clipboard` pulls in winit, so
 it cannot move down). In the paths of this document, a module without a prefix
 is in `stokesforge-app/src/` if it is under `app/`, `toolbar` or `app_logo`, in
 `stokesforge-widgets/src/` if it is a kit file (listed above, written
 `widgets/<file>.rs` in the tables), in `stokesforge-shared-pieces/src/` if it is
-one of its three files (written `shared-pieces/<file>.rs`), and in `stokesforge-app-state/src/`
+one of its three files (written `shared-pieces/<file>.rs`), in
+`stokesforge-graph-properties/src/` if it is one of its four files (written
+`graph-properties/<file>.rs`), and in `stokesforge-app-state/src/`
 otherwise.
 
 The kit is generic widgets only (no legend, graph or column knowledge) and sits
@@ -88,7 +90,7 @@ subfolders included, and look for their functions by name (#116): see
 | `app/results_pane.rs` | Results pane under the grid of a workbook: counter, Sheet / Workbook scope, list and series × value table |
 | `app/format.rs` | text and object format bars, contextual bar: `format_target`, `text_format_state`, `object_format_state`, `tools_context`, `format_zone`, `format_text`, `format_object`, `run_toolbar_request` (the bars themselves: `crate::toolbar`) |
 | `app/project_manager.rs` | Project Manager: `project_manager_panel` (fixed panel) and the tree `project_manager_contents_from_tree`, shared by the panel and the detached window |
-| `app/curve_settings.rs` | series properties window (#177–#179): list, group page and curve page chosen by the selection (#510), color gradients, the bar rows of a group (`curve_settings_page`); opened as the `PlotSettingsTab::Series` tab of `plot_settings_window` |
+| `graph-properties/curve_settings.rs` | series properties window (#177–#179): list, group page and curve page chosen by the selection (#510), color gradients, the bar rows of a group (`curve_settings_page`); opened as the `PlotSettingsTab::Series` tab of `plot_settings_window` |
 | `app/object_manager_ui.rs` | painted Object Manager: `object_manager_panel`, `run_object_manager_request`, rows, checkboxes, menus, dragging of series, groups and free objects by the handle (the model: `crate::object_manager`) |
 | `app/server.rs` | the server thread (#475): `AppSlot` (owned guard of the shared `StokesForgeApp`: the lock covers the whole application since #475 step 2, the thread touches only `.state`; `Deref` to the app), `lock_app_from_viewport` (the one blocking door for a window closure, panics with a clear message if its own thread holds the UI guard), `ServedApp` (the `eframe::App` the binary runs: takes the lock at the start of `logic`/`ui`/`on_exit`, gives it back at their end; `ui` collects the detached windows into `pending_viewports` and publishes them with `window_detach::publish_viewports` AFTER releasing the guard, the only `show_viewport_deferred` call), `serve_once` / `ServerThread` (try_lock only, autosave write without the lock, `wake()` the single wake rule, exit = release then join). `logic` keeps only the close request; the autosave, script and recalculation polls are the thread's tick, and the paint pass polls them itself only when no thread runs (`poll_*_without_server`). L6: Quit waits for an autosave write in flight (`take_quit_ready` returns false, status message `status-quit-waiting-autosave`, the window keeps painting every 50 ms, the end of the write wakes it); a thread that died of a panic is replaced by the paint pass with one warning (`status-server-stopped`, `tell_server_stopped`); a finished import is applied by the thread (`state/import_apply.rs`: begin under the lock, the commands on a scratch `AppState` over a handle with its own sender identity (a UI write meanwhile is refused with MacroOpen) with the lock released, finish under the lock; the paint pass only opens the windows of `take_books_to_open`; the recent files are recorded after the lock is released); a finished script calls the waker (`AppState::set_waker`, a plain closure that unparks the thread; the 50 ms look stays as the fallback) |
 | `app/script_console.rs` | script console: `script_panel`, `script_contents` (the one content, docked and detached, read from the shared state), input, Run/Stop, output |
@@ -104,7 +106,9 @@ subfolders included, and look for their functions by name (#116): see
 | `app/file_drop.rs` | file drop: `begin_file_drop`, `claim_file_drop`, `finish_file_drop` (one slot per viewport), `open_project_in_new_window` |
 | `widgets/inplace_edit.rs` | **the** contract of in-place editing (#224): opening selected, Enter/Tab/click elsewhere confirm, Escape cancels; pure decision `resolve` |
 | `app/import_wizard.rs` | the one-screen import (#488): `import_window`; `import_wizard/grid.rs` (the file as a grid marked directly), `grid/panel.rs` (left panel: To check, What was found, Advanced), `grid/screen.rs` (file tabs, footer menus), `grid/guide.rs` (first-use guide), `import_wizard/templates.rs` (Save as Template, Manage Templates, Forget); `app/import_to.rs` (the To: and Folder: menus, shared with the Import from Origin window, #537); every decision lives in `stokesforge-app-state` (`state/import_*.rs`) |
-| `app/plot_settings.rs` | graph properties: `plot_settings_window`, its tabs, one editor per page, the formula fields (`formula_field`; the help icon `formula_help` and the legend Template field are in `shared-pieces/legend_template.rs`); `column_metadata_window` |
+| `app/plot_settings.rs` | graph properties, the window: `plot_settings_window` (the modal dialog, what the graph published read and handed in, the Series list row handed back once per change, the formula help preference kept for the Preferences); `column_metadata_window` (the modal dialog and the note draft) |
+| `graph-properties/plot_settings.rs` | graph properties, the body: `plot_settings_contents` (its tabs, one editor per page, the formula fields `formula_field`; the help icon `formula_help` and the legend Template field are in `shared-pieces/legend_template.rs`), `column_metadata_contents`; the types the shell hands in and takes back (`Published`, `PanelBounds`, `BodyOutcome`) |
+| `graph-properties/color_bar_settings.rs`, `graph-properties/theme_manager.rs` | the color bar section of the Legend tab (#499) and the Theme tab (#635) of graph properties |
 | `widgets/hover_help.rs` | shared building block of the hover help of a field (#197): `hover_help`, the greyed icon to the right of the field whose bubble shows the reminder |
 | `widgets/field_state.rs` | shared building block of the state of a field (#219): `FieldIssue` (refused red / brought back orange), `show_issue`, 2 s memory (`flag`, `active`), cycle of a validated text field (`edit_text`, `decide`, `Verdict`) |
 | `widgets/font_list.rs` and `font_search.rs` (in `stokesforge-app-state`) | "font" building block (#554): `font_field` (typed field with a searchable list, same frame and arrow as the number list, list in an `egui::Area`, rows by `show_rows`, hand-back of the focus to the canvas text editor through `take_return_focus`), used by the Format bar and the General and Legend tabs of Graph Properties; `font_search` is the pure filter (`rows`, `step`, `first_selectable`, `current_index`) |

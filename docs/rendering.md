@@ -233,7 +233,7 @@ typed source, never the value. A field diagnoses `variables::diagnose_text`
 (the text bound to empty values): `#ln` is valid, `#nope` is red. Tests:
 `variables.rs` (binder, `bind_spec` by text kind, broken reference, `col`), `resolve.rs`
 (`text_context`), `frame_sizes` in `shell.rs`, `agreement.rs` (legend template,
-typed name, variable title on screen and in the SVG, `col` in an axis title and a typed name), `plot_settings.rs`
+typed name, variable title on screen and in the SVG, `col` in an axis title and a typed name), `graph-properties/plot_settings.rs`
 (`a_variable_is_valid_in_a_text_field_and_an_unknown_name_is_red`).
 
 Legend box (#507): `LegendSpec` carries the frame (shown, colour, thickness in
@@ -799,7 +799,7 @@ button, or a range written by a script would stay invisible until Reset Zoom.
 keep theirs; the panel entry goes when none is left, the generation moves only
 if something was removed) through `GraphView::clear_axis_framing`. The Axes
 page publishes `(graph, layer, field)` for a typed From / To or an Auto click,
-even when the model does not change (`plot_settings::take_range_writes`;
+even when the model does not change (`BodyOutcome::range_write` of `graph-properties/plot_settings.rs`, handed back by `plot_settings_window`;
 an overlaid layer with its own scale writes its own bottom / left), and
 `AppState::take_script_range_writes` reports the ranges a script run changed
 (compared before and after the run). `StokesForgeApp::drop_zoom_of_written_ranges`
