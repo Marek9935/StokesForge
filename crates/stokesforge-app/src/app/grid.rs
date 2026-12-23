@@ -319,12 +319,104 @@ fn column_grip_bands(
     bands
 }
 
+/// The two strips the workbook reserves for the grid's mirrored scroll bars: the
+/// vertical one stuck to the window's right edge, the horizontal one under the
+/// sheet tabs.
+pub(super) struct GridStrips {
+    pub(super) vertical_bar: egui::Rect,
+    pub(super) horizontal_bar: egui::Rect,
+}
+
+/// Whether the horizontal bar's strip is reserved: the grid overflowed in width
+/// last frame (#51). The state comes from the previous frame, because the
+/// strip's height does not change the content's width (no oscillation). `ui` is
+/// the workbook's parent `Ui`, the one [`grid_area`] receives.
+pub(super) fn horizontal_bar_reserved(ui: &egui::Ui) -> bool {
+    let id = ui.id().with("grid_horizontal_bar_present");
+    ui.memory(|memory| memory.data.get_temp::<bool>(id))
+        .unwrap_or(false)
+}
+
+/// The grid and its mirrored bars (#700): the horizontal scroll area with its
+/// hidden bar, the grid inside it, the scroll the grid asks for to follow its
+/// keyboard cursor (#534), then the two visible bars in their `strips`. `ui` is
+/// the workbook's `Ui` (the bars' children are cut from it), `grid_ui` the one
+/// bounded to the grid's rectangle. Returns whether an entry was refused because a
+/// dialog is open in the main window ([`GridReply::entry_refused`]): the shell
+/// notes it once, in the same pass.
+pub(super) fn grid_area(
+    ui: &mut egui::Ui,
+    grid_ui: &mut egui::Ui,
+    strips: GridStrips,
+    state: &mut AppState,
+    actions: &mut Vec<Action>,
+    sheet: NodeId,
+    inputs: &GridInputs,
+) -> bool {
+    let horizontal_bar_present = horizontal_bar_reserved(ui);
+    let horizontal_bar_present_id = ui.id().with("grid_horizontal_bar_present");
+    let mut bounded = |rect: egui::Rect| {
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        child.set_clip_rect(ui.clip_rect().intersect(rect));
+        child
+    };
+    let vertical_bar_id = grid_ui.id().with("grid_vertical_bar");
+    let horizontal_bar_id = grid_ui.id().with("grid_horizontal_bar");
+    let pending_offset: Option<f32> =
+        grid_ui.memory_mut(|memory| memory.data.remove_temp(vertical_bar_id));
+    let pending_horizontal_offset: Option<f32> =
+        grid_ui.memory_mut(|memory| memory.data.remove_temp(horizontal_bar_id));
+    let mut reply = None;
+    let scroll = show_horizontally_scrollable_grid(grid_ui, pending_horizontal_offset, |ui| {
+        let grid = grid_contents(ui, state, actions, sheet, pending_offset, inputs);
+        let table = grid.table;
+        reply = Some((grid.follow_scroll, grid.entry_refused));
+        table
+    });
+    let ((follow_horizontal, follow_vertical), entry_refused) = reply.unwrap_or_default();
+    // #534: the grid asked to follow its keyboard cursor: the offsets go through
+    // the on-hold slots of the mirrored bars, applied by the next frame.
+    grid_ui.memory_mut(|memory| {
+        if let Some(offset) = follow_horizontal {
+            memory.data.insert_temp(horizontal_bar_id, offset);
+        }
+        if let Some(offset) = follow_vertical {
+            memory.data.insert_temp(vertical_bar_id, offset);
+        }
+    });
+    let overflows = scroll.content_size.x > scroll.inner_rect.width() + 0.5;
+    if overflows != horizontal_bar_present {
+        grid_ui.memory_mut(|memory| {
+            memory
+                .data
+                .insert_temp(horizontal_bar_present_id, overflows)
+        });
+        grid_ui.ctx().request_repaint();
+    }
+    let mut horizontal_bar_ui = bounded(strips.horizontal_bar);
+    show_grid_horizontal_bar(
+        &mut horizontal_bar_ui,
+        horizontal_bar_id,
+        strips.horizontal_bar,
+        &scroll,
+    );
+    if let Some(table) = scroll.inner {
+        let mut bar_ui = bounded(strips.vertical_bar);
+        show_grid_vertical_bar(&mut bar_ui, vertical_bar_id, strips.vertical_bar, &table);
+    }
+    entry_refused
+}
+
 /// Horizontal scroll area of the grid. Its own bar is hidden: the visible bar is
 /// moved **under the sheet tabs** ([`show_grid_horizontal_bar`]), as in a
 /// spreadsheet. Scrolling (wheel with Shift, drag) stays active; an offset
 /// requested by the moved bar in the previous frame (`pending_offset`) is
 /// applied here.
-pub(super) fn show_horizontally_scrollable_grid<R>(
+fn show_horizontally_scrollable_grid<R>(
     ui: &mut egui::Ui,
     pending_offset: Option<f32>,
     add_grid: impl FnOnce(&mut egui::Ui) -> R,
@@ -344,7 +436,7 @@ pub(super) fn show_horizontally_scrollable_grid<R>(
 /// its offset; a drag on this bar is put on hold (`pending_id`) and applied to
 /// the grid in the next frame ([`show_horizontally_scrollable_grid`]). The strip
 /// has the grid's width: no scaling.
-pub(super) fn show_grid_horizontal_bar<R>(
+fn show_grid_horizontal_bar<R>(
     ui: &mut egui::Ui,
     pending_id: egui::Id,
     strip: egui::Rect,
@@ -396,7 +488,7 @@ fn grid_vertical_bar_scale(bar_height: f32, body_height: f32) -> f32 {
 /// the table); conversely, a drag on this bar is put on hold in memory
 /// (`pending_id`), scaled back to the table, and applied to it in the next frame
 /// (`grid_contents`, `pending_vertical_offset`).
-pub(super) fn show_grid_vertical_bar(
+fn show_grid_vertical_bar(
     ui: &mut egui::Ui,
     pending_id: egui::Id,
     strip: egui::Rect,

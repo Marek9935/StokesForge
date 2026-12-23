@@ -20,9 +20,9 @@ use stokesforge_widgets::theme;
 use super::file_drop::claim_file_drop;
 use super::graph_targets::{send_rows_to_graph_menu, send_to_graph_menu, targets};
 use super::grid::{
-    columns_menu_contents, forget_gutter_width, grid_contents, plot_menu, plot_rows_menu,
-    reset_sheet_widths_entry, show_grid_horizontal_bar, show_grid_vertical_bar,
-    show_horizontally_scrollable_grid, toggle_header_row_menu, GraphTarget, GridInputs,
+    columns_menu_contents, forget_gutter_width, grid_area, horizontal_bar_reserved, plot_menu,
+    plot_rows_menu, reset_sheet_widths_entry, toggle_header_row_menu, GraphTarget, GridInputs,
+    GridStrips,
 };
 use super::results_pane;
 use stokesforge_widgets::empty_state::empty_state;
@@ -243,10 +243,7 @@ pub(super) fn book_contents(
     // #51: the horizontal bar's strip is reserved only if the grid overflows in
     // width — the state comes from the previous frame (the strip's height does not
     // change the content's width: no oscillation).
-    let horizontal_bar_present_id = ui.id().with("grid_horizontal_bar_present");
-    let horizontal_bar_present = ui
-        .memory(|memory| memory.data.get_temp::<bool>(horizontal_bar_present_id))
-        .unwrap_or(false);
+    let horizontal_bar_present = horizontal_bar_reserved(ui);
     let horizontal_bar_height = if horizontal_bar_present {
         bar_width
     } else {
@@ -334,61 +331,28 @@ pub(super) fn book_contents(
     if sheets.is_empty() {
         empty_state(&mut grid_ui, tr!("workbook-no-worksheets"));
     } else {
-        let vertical_bar_id = grid_ui.id().with("grid_vertical_bar");
-        let horizontal_bar_id = grid_ui.id().with("grid_horizontal_bar");
-        let pending_offset: Option<f32> =
-            grid_ui.memory_mut(|memory| memory.data.remove_temp(vertical_bar_id));
-        let pending_horizontal_offset: Option<f32> =
-            grid_ui.memory_mut(|memory| memory.data.remove_temp(horizontal_bar_id));
         // The shell's side of the grid's contract (#700): the record is filled here,
         // right before the grid is painted, so that nothing it carries lags a frame
         // behind (the Project Manager, painted earlier in this pass, has already
         // taken the keyboard if it did).
         let open_graphs = targets(&ctx, state.tree());
         let inputs = grid_inputs(&ctx, &open_graphs);
-        let mut reply = None;
-        let scroll =
-            show_horizontally_scrollable_grid(&mut grid_ui, pending_horizontal_offset, |ui| {
-                let grid = grid_contents(ui, state, actions, selected, pending_offset, &inputs);
-                let table = grid.table;
-                reply = Some((grid.follow_scroll, grid.entry_refused));
-                table
-            });
-        let ((follow_horizontal, follow_vertical), entry_refused) = reply.unwrap_or_default();
+        let entry_refused = grid_area(
+            ui,
+            &mut grid_ui,
+            GridStrips {
+                vertical_bar: vertical_bar_strip,
+                horizontal_bar: horizontal_bar_strip,
+            },
+            state,
+            actions,
+            selected,
+            &inputs,
+        );
         // The refusal the grid reports is noted once, in this same pass: only the
         // root reads the list, at the start of its own pass.
         if entry_refused {
             super::window_band::note_refusal(&ctx);
-        }
-        // #534: the grid asked to follow its keyboard cursor: the offsets go through
-        // the on-hold slots of the mirrored bars, applied by the next frame.
-        grid_ui.memory_mut(|memory| {
-            if let Some(offset) = follow_horizontal {
-                memory.data.insert_temp(horizontal_bar_id, offset);
-            }
-            if let Some(offset) = follow_vertical {
-                memory.data.insert_temp(vertical_bar_id, offset);
-            }
-        });
-        let overflows = scroll.content_size.x > scroll.inner_rect.width() + 0.5;
-        if overflows != horizontal_bar_present {
-            grid_ui.memory_mut(|memory| {
-                memory
-                    .data
-                    .insert_temp(horizontal_bar_present_id, overflows)
-            });
-            grid_ui.ctx().request_repaint();
-        }
-        let mut horizontal_bar_ui = bounded(horizontal_bar_strip);
-        show_grid_horizontal_bar(
-            &mut horizontal_bar_ui,
-            horizontal_bar_id,
-            horizontal_bar_strip,
-            &scroll,
-        );
-        if let Some(table) = scroll.inner {
-            let mut bar_ui = bounded(vertical_bar_strip);
-            show_grid_vertical_bar(&mut bar_ui, vertical_bar_id, vertical_bar_strip, &table);
         }
     }
     ui.advance_cursor_after_rect(area);
