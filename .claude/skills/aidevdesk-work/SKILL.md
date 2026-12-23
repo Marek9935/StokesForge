@@ -23,15 +23,44 @@ aidevdesk item base <item> <other>                              # already stacke
 aidevdesk git sync <item>                                       # in your worktree: bring the base's new commits in
 ```
 
-`git sync` merges the base's branch while the base is not merged, then your target once it is; a conflict is aborted
-and listed. Never `git reset --hard` onto another branch, never merge another item's branch by hand. Overlaps
-without a code dependency stay information only: no base.
+`git sync` merges the base's branch while the base is not merged; otherwise, and for an item without a base, your
+target. Bring the target in once, just before the merge (or when the hub's merge failed on a conflict), not at
+every step; a paused item you resume: sync once, then re-read its open trial entries. On a conflict the merge stays
+open and the files are listed: resolve each one, then `aidevdesk git sync <item> --continue` commits the merge
+(`--abort` gives up). Fixes beyond the conflicts go in a commit after it. Never commit a merge by hand, never merge
+in a temporary clone, never `git reset --hard` onto another branch, never merge another item's branch by hand.
+Overlaps without a code dependency stay information only: no base.
 
 Use the project's `[commands] start` (`.aidevdesk.toml`) when it is not `aidevdesk git start`, then claim unless it
 claimed for you. Work in the printed worktree.
 
 The command prints your colour. Start every message about the item with its tag: `🟦 #<item> short name`. All colours
 taken: the claim fails; tell the user, never pause someone else's item.
+
+### A piece of work made of steps: an umbrella
+
+A ticket that frames several steps (each its own branch and merge, often stacked: #668 -> #669 -> #670) is an
+**umbrella**: one colour and one card for the whole piece of work, its documents (the map, the plan), and it never
+codes or merges.
+
+```sh
+aidevdesk item claim 660 --title "Latency work"        # the orchestrator: owns the umbrella (optional)
+aidevdesk git start 668 --title "step 1" --umbrella 660
+aidevdesk git start 669 --title "step 2" --umbrella 660 --on 668   # stacked on the previous step
+aidevdesk item umbrella 669 660                         # after the fact (--clear removes it)
+```
+
+Each step is an item like any other: its own trial entries, `merge prepare`, `git finish`. Never `git start` the
+umbrella, never stack a step on it. Projects with the gitlab-issues module frame sub-issues by themselves (its
+skill). Once every step is done: `aidevdesk item done 660`.
+
+**A step that needs the previous one merged** (not only its branch): a session started early, for instance by the
+user before the night, gates itself on that merge before it claims anything. Run in the background, it ends when the
+merge is delivered (or the item finished); a failed merge does not end it:
+
+```sh
+aidevdesk wait 699 --delivered        # background; then: aidevdesk git start 672 --title "..." --umbrella 660
+```
 
 ## While working
 
@@ -61,7 +90,9 @@ aidevdesk item set <item> --state code --what "rewriting the parser"
 Anything you write for the user to read, keep or come back to — a report, an analysis, a comparison, a design or
 spec, a diagram, an explainer, a dashboard or interactive page, a progress map, the questions still open — is an
 item document on the hub, never a claude.ai artifact or a page elsewhere. It belongs to the item (the ticket) it is
-about; a piece of work spanning sub-items keeps its overview on the parent. Decisions still go in forms, things to
+about; a piece of work made of steps keeps its overview (the map, the plan) on its umbrella, where the steps'
+documents show too. A document tied to no ticket (an explanation or a diagram asked outside any work item) belongs
+to the project: `aidevdesk doc publish @project file.md`. Decisions still go in forms, things to
 try in trial entries.
 
 ```sh

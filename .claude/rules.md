@@ -32,7 +32,7 @@ read it before touching rendering, history or the actor.
 
 ## AIDevDesk skills
 
-`aidevdesk-builds`, `aidevdesk-forms`, `aidevdesk-trials`, `aidevdesk-work`, `gitlab-issues` and `release-wait` (the folders of `.claude/skills/` holding an `.aidevdesk-stamp`) are synced from AIDevDesk: never edited here, a sync overwrites them. Boundary (#678): a StokesForge skill, rule or `CLAUDE.md` line may **specify** how one of them applies here (which command, file, setting or project rule) and point to it, never copy, correct or work around it. A problem in one of them (a contradiction, a stale rule, a missing behaviour) is reported on the AIDevDesk project (`glab issue create -R askrzypczak/aidevdesk`); when AIDevDesk offers no place for a project behaviour, that report asks for one (a setting, a hook, a project section) instead of a twisted rule here.
+`aidevdesk-builds`, `aidevdesk-forms`, `aidevdesk-trials`, `aidevdesk-work`, `gitlab-issues` and `release-wait` (the folders of `.claude/skills/` holding an `.aidevdesk-stamp`) are synced from AIDevDesk: never edited here, a sync overwrites them. Boundary (#678): a StokesForge skill, rule or `CLAUDE.md` line may **specify** how one of them applies here (which command, file, setting or project rule) and point to it, never copy, correct or work around it. A problem in one of them (a contradiction, a stale rule, a missing behaviour) is reported on the AIDevDesk project (`aidevdesk ticket new --project aidevdesk --title "…" --body-file body.md`, not a GitLab issue); when AIDevDesk offers no place for a project behaviour, that report asks for one (a setting, a hook, a project section) instead of a twisted rule here.
 
 ## `docs/archive/`
 

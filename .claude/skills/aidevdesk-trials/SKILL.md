@@ -48,8 +48,11 @@ aidevdesk trial list --item <item>          # status, comments, ideas, screensho
 
 ## Merge
 
-Once every entry is OK (returned ones settled) and everything is committed on the item's branch. The branch must be
-on record: `aidevdesk git start` records it; otherwise `aidevdesk item claim <item> --branch <name>`.
+Once your entries are posted and everything is committed on the item's branch: you need not wait for the user's
+OK. Stored while entries are still to validate, the merge becomes ready by itself at the last OK, and the user
+validates and merges in one click ("Validate and merge"); a returned entry drops it: fix, settle, `merge prepare`
+again. Refused while a returned entry is not settled. The branch must be on record: `aidevdesk git start` records
+it; otherwise `aidevdesk item claim <item> --branch <name>`.
 
 The message's first line is `Merge #<item>: <what the change does>` (for a group, the group's item); the rest
 says what changed and why. If the project requires tested commits, run its tests on the final commit first.
@@ -69,13 +72,15 @@ aidevdesk item set <item> --state merge --what "waiting for the merge click"
 # end your turn
 ```
 
-**Prepare once, then end your turn.** The user clicks Merge, maybe for several items in one visit; the hub then
+**Prepare once, then end your turn**, also at night before the user has looked. The user clicks Merge, maybe for several items in one visit; the hub then
 merges them one after the other, in order, per target branch: it brings the target into your branch and tests again
 by itself when the target moved. You wait for nothing and do nothing meanwhile: never merge by hand, never poll.
 You are woken only twice:
 
 - **Failed** (conflict, red tests, the branch moved...): read the reason and the log path given, fix it, run
-  `aidevdesk test <item>`, then `merge prepare` again. The user's click is kept when no trial entry changed since;
+  `aidevdesk test <item>`, then `merge prepare` again. A conflict with the target: `aidevdesk git sync <item>`,
+  resolve the listed files, `aidevdesk git sync <item> --continue`, then test and `merge prepare` again; never merge
+  the target by hand or in a temporary clone. The user's click is kept when no trial entry changed since;
   if one did, the line says "approval void" and the user must click again.
 - **Delivered**: finish the item (`aidevdesk git finish <item>` in the default flow) and report.
 
