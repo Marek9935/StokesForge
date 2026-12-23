@@ -2434,3 +2434,205 @@ fn context_menu(resp: &egui::Response, v: &View<'_>, gs: &mut GridUi, out: &mut 
         });
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use egui::pos2;
+
+    use super::super::test_bench::{bench, escape, paint, paint_covered, settle, SURE};
+    use super::{load_gs, store_gs, visible_columns, visible_rows, Sel, ROW_H};
+    use stokesforge_ui_testkit::context;
+
+    /// The rows laid out are those that intersect the view, never the whole
+    /// file.
+    #[test]
+    fn only_the_visible_rows_are_laid_out() {
+        // 630 lines, a view of 20 rows.
+        let view = 20.0 * ROW_H;
+        assert_eq!(visible_rows(0.0, view, 630), 0..20);
+        assert_eq!(visible_rows(100.0 * ROW_H, view, 630), 100..120);
+        // At the end the range stops with the file.
+        assert_eq!(visible_rows(620.0 * ROW_H, view, 630), 620..630);
+        // 241 columns of 50 pt: a view of 400 pt sees about nine of them.
+        let colx: Vec<f32> = (0..=241).map(|c| c as f32 * 50.0).collect();
+        let (first, last) = visible_columns(&colx, 0.0, 400.0, 241);
+        assert_eq!((first, last), (0, 8));
+        let (first, last) = visible_columns(&colx, 5000.0, 400.0, 241);
+        assert!(last - first <= 10, "{first}..{last}");
+        assert!(first >= 99, "the columns before the view are skipped");
+    }
+
+    /// A kinetic of 630 lines and 241 columns, unfolded, paints only what is
+    /// in view: the texts of the whole file would be about 150 000.
+    #[test]
+    fn the_grid_paints_only_the_visible_rows_and_columns() {
+        let mut bench = bench(&super::super::test_bench::kinetic_630_by_241());
+        let ctx = context();
+        let mut actions = Vec::new();
+        for _ in 0..3 {
+            paint(&ctx, &mut bench.state, &mut actions, Vec::new());
+        }
+        paint(&ctx, &mut bench.state, &mut actions, vec![escape()]);
+        let mut gs = load_gs(&ctx);
+        gs.unfolded = true;
+        store_gs(&ctx, gs);
+        let painted = settle(&ctx, &mut bench.state, &mut actions);
+        assert!(
+            painted.len() > 100,
+            "the grid is painted: {}",
+            painted.len()
+        );
+        assert!(
+            painted.len() < 2500,
+            "{} texts: rows or columns out of view are laid out",
+            painted.len()
+        );
+    }
+
+    /// Selected lines open the role bar beside them. It closes by itself when
+    /// the pointer stays away from it, and when the grid is scrolled; a mouse
+    /// user does not have to find Escape.
+    #[test]
+    fn the_role_bar_closes_when_the_pointer_leaves_and_when_the_grid_scrolls() {
+        let open_bar = |ctx: &egui::Context,
+                        state: &mut stokesforge_app_state::state::AppState,
+                        actions: &mut Vec<stokesforge_app_state::state::Action>|
+         -> egui::Rect {
+            // The guide is open first: one Escape closes it.
+            for _ in 0..3 {
+                paint(ctx, state, actions, Vec::new());
+            }
+            paint(ctx, state, actions, vec![escape()]);
+            settle(ctx, state, actions);
+            let mut gs = load_gs(ctx);
+            gs.sel = Sel::Lines([5usize].into());
+            // The whole file, so that there is something to scroll.
+            gs.unfolded = true;
+            store_gs(ctx, gs);
+            paint(ctx, state, actions, Vec::new());
+            paint(ctx, state, actions, Vec::new());
+            let gs = load_gs(ctx);
+            assert_eq!(gs.sel, Sel::Lines([5usize].into()), "the bar is open");
+            assert_ne!(gs.bar_rect, egui::Rect::NOTHING);
+            gs.bar_rect
+        };
+
+        // The pointer leaves: after the grace period the bar is gone.
+        let mut left = bench(SURE);
+        let ctx = context();
+        let mut actions = Vec::new();
+        let bar = open_bar(&ctx, &mut left.state, &mut actions);
+        paint(
+            &ctx,
+            &mut left.state,
+            &mut actions,
+            vec![egui::Event::PointerMoved(bar.center())],
+        );
+        assert_eq!(
+            load_gs(&ctx).sel,
+            Sel::Lines([5usize].into()),
+            "kept while over it"
+        );
+        for _ in 0..8 {
+            paint(
+                &ctx,
+                &mut left.state,
+                &mut actions,
+                vec![egui::Event::PointerMoved(pos2(4.0, 4.0))],
+            );
+        }
+        assert_eq!(load_gs(&ctx).sel, Sel::None, "the pointer left: closed");
+
+        // The bench holds the configuration lock: release it for the next.
+        drop(left);
+
+        // The grid scrolls: closed at once, the pointer still over the grid.
+        let mut scrolled = bench(&super::super::test_bench::kinetic_630_by_241());
+        let ctx = context();
+        let mut actions = Vec::new();
+        let bar = open_bar(&ctx, &mut scrolled.state, &mut actions);
+        let over_grid = pos2(bar.left() - 3.0, bar.center().y);
+        paint(
+            &ctx,
+            &mut scrolled.state,
+            &mut actions,
+            vec![egui::Event::PointerMoved(over_grid)],
+        );
+        assert_eq!(load_gs(&ctx).sel, Sel::Lines([5usize].into()));
+        // The wheel of the grid moves its pan (`gs.pan`); move it as it does.
+        let mut gs = load_gs(&ctx);
+        gs.pan.y += 80.0;
+        store_gs(&ctx, gs);
+        for _ in 0..2 {
+            paint(&ctx, &mut scrolled.state, &mut actions, Vec::new());
+        }
+        assert_eq!(load_gs(&ctx).sel, Sel::None, "the grid scrolled: closed");
+    }
+
+    /// The guide waits behind a template window: with `covered` it paints no
+    /// card, without it the card of the first step is there. Witness: a guide
+    /// that ignores `covered` paints its card under the template window too.
+    #[test]
+    fn the_guide_waits_behind_a_covering_window() {
+        let _language = stokesforge_app_state::i18n::test_language(
+            stokesforge_app_state::i18n::Language::English,
+        );
+        let step_one = stokesforge_app_state::tr!("import-guide-step", n = "1", total = "3");
+        let mut bench = bench(SURE);
+        let ctx = context();
+        let mut actions = Vec::new();
+        // The guide is open at every first paint.
+        for _ in 0..3 {
+            paint(&ctx, &mut bench.state, &mut actions, Vec::new());
+        }
+        let shown = paint(&ctx, &mut bench.state, &mut actions, Vec::new());
+        assert!(shown.iter().any(|t| t.text == step_one), "the guide card");
+        assert!(bench.state.import_guide_open(), "still open");
+        let hidden = paint_covered(&ctx, &mut bench.state, &mut actions, Vec::new(), true);
+        assert!(
+            !hidden.iter().any(|t| t.text == step_one),
+            "a covering window: no guide card"
+        );
+        assert!(bench.state.import_guide_open(), "waiting, not closed");
+        // Escape under the covering window does not close the guide either.
+        paint_covered(&ctx, &mut bench.state, &mut actions, vec![escape()], true);
+        assert!(bench.state.import_guide_open(), "Escape is not taken");
+    }
+
+    /// Escape clears the selection of the grid first and takes the key, so the
+    /// dialog does not see it; without Escape the selection stays. Witness:
+    /// without `consume_shortcut` the key is still there for the dialog.
+    #[test]
+    fn escape_first_clears_the_selection_and_consumes_the_key() {
+        use stokesforge_widgets::keys::KEY_ESCAPE;
+        let mut bench = bench(SURE);
+        let ctx = context();
+        let mut actions = Vec::new();
+        // The guide is closed first: one Escape closes it.
+        for _ in 0..3 {
+            paint(&ctx, &mut bench.state, &mut actions, Vec::new());
+        }
+        paint(&ctx, &mut bench.state, &mut actions, vec![escape()]);
+        settle(&ctx, &mut bench.state, &mut actions);
+        let mut gs = load_gs(&ctx);
+        gs.sel = Sel::Lines([5usize].into());
+        store_gs(&ctx, gs);
+        // No Escape: nothing happens.
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            super::escape_first(ui.ctx())
+        });
+        assert_eq!(load_gs(&ctx).sel, Sel::Lines([5usize].into()), "kept");
+        // Escape: cleared, and the key is gone for whoever reads it after.
+        let mut left_for_the_dialog = true;
+        let raw = egui::RawInput {
+            events: vec![escape()],
+            ..Default::default()
+        };
+        let _ = ctx.run_ui(raw, |ui| {
+            super::escape_first(ui.ctx());
+            left_for_the_dialog = ui.ctx().input_mut(|i| i.consume_shortcut(&KEY_ESCAPE));
+        });
+        assert_eq!(load_gs(&ctx).sel, Sel::None, "cleared");
+        assert!(!left_for_the_dialog, "the key was consumed");
+    }
+}

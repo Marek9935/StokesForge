@@ -10,6 +10,8 @@
 //! through [`import_contents`], then [`apply_requests`] with how the window ended.
 
 mod grid;
+#[cfg(test)]
+mod test_bench;
 
 use stokesforge_app_state::errors;
 use stokesforge_app_state::state::{Action, AppState, GridCmd, LineRoleCmd};
