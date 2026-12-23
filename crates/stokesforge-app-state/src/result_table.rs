@@ -6,7 +6,7 @@
 //! numbers, [`ResultTable::tsv`] and [`ResultTable::html`] write them with a
 //! dot and **no rounding**, the uncertainty in its own column. The app puts the
 //! two texts on the clipboard together (`text/plain` and `text/html`), so that
-//! a paste in Excel or Word is a real table (`app/result_table.rs`).
+//! a paste in Excel or Word is a real table (`stokesforge-shared-pieces/src/result_table.rs`).
 
 use stokesforge_analysis::ops::OperationKind;
 use stokesforge_core::number_format::{format_exact, format_results, format_value_and_uncertainty};

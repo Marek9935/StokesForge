@@ -730,6 +730,12 @@ mod tests {
             let ctx = context();
             let mut form = form_of(&ids, &preset);
             let id = egui::Id::new("stokesforge_analysis");
+            // The content rect of the free 1000 x 660 modal (`DialogNature::Draft`
+            // in the shell's `analysis_window`): the window size less its frame,
+            // title and footer. These 960 x 560 are an estimate, not a measure:
+            // this test proves the real window only while that size matches, and
+            // the shell's window tests are the proof for the whole window. The
+            // shell's size is not shared, so nothing is made `pub` for a test.
             let rect = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(960.0, 560.0));
             let mut output = None;
             for _ in 0..2 {

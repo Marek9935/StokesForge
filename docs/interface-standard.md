@@ -661,7 +661,7 @@ of their nature (`InteractiveSize`: default, class, free;
   takes the width that **really remains** after the column, never a width
   computed as if the column had exactly `FORM_WIDTH`. Witness:
   `analysis_body::tests::the_preview_stays_inside_the_body_and_the_widest_form_fits` (`stokesforge-analysis-forms`)
-  (preview inside the window for five analyses; "Recalculate automatically" on one line).
+  (preview inside the body (the window's content rect) for five analyses; "Recalculate automatically" on one line).
 - **`the_window_catalog_and_the_code_agree`**: every literal
   `"stokesforge_…"` passed as an argument of a `modal_*` function (before its
   closures) appears in backticks in `docs/windows.md`, and every
