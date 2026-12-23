@@ -627,12 +627,23 @@ fn column_row(
 mod tests {
     use super::*;
 
-    /// The role badge of a column is wide enough for the longest role name
-    /// (the block moved here from the window test of the shell, which could not
-    /// reach these private functions once the body left it). Witness: a badge
-    /// narrower than the longest name makes `{text} is cut`.
+    /// The role badge of a column is wide enough for the longest role name, in
+    /// English and in the `en-XA` pseudo-locale (accented, +30 %, framed in
+    /// `[[ ]]`: the #556 check, moved here from the shell's window test, which
+    /// ran it in a child process forced to the pseudo-locale and could not reach
+    /// these private functions once the body left it). Witness: a badge that
+    /// ignores the width of the names makes `{text} is cut`.
     #[test]
     fn the_role_badge_is_wide_enough_for_the_longest_role_name() {
+        use stokesforge_app_state::i18n::{set_language, test_language, Language};
+        let _language = test_language(Language::English);
+        for language in [Language::English, Language::PseudoEnglish] {
+            set_language(language);
+            role_names_fit_the_badge();
+        }
+    }
+
+    fn role_names_fit_the_badge() {
         let designations = [
             OriginDesignation::X,
             OriginDesignation::Y,
