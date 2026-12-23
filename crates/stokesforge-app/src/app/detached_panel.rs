@@ -730,14 +730,7 @@ mod tests {
         let om = bench.id_of(Window::ObjectManager);
         let selected = |bench: &mut Bench| {
             let output = bench.child_in(bench.id_of(Window::ObjectManager), Pass::child());
-            output
-                .shapes
-                .iter()
-                .filter(|shape| {
-                    matches!(&shape.shape,
-                        egui::Shape::Rect(rect) if rect.fill == stokesforge_widgets::theme::list_row_selected_fill())
-                })
-                .count()
+            stokesforge_ui_testkit::selected_row_marks(&output.shapes).len()
         };
         // The graph is in front: bring it to the main window's side by reading
         // the Object Manager's own active tab.

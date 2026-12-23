@@ -11,8 +11,6 @@
 //! properties window is a modal dialog where egui keeps only one popup window
 //! at a time (#9), whereas a tooltip lives in its own layer.
 
-use egui;
-
 use crate::icons::{icon_image, Icon, IconRole};
 use crate::theme;
 

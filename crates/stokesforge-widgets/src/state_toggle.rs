@@ -19,8 +19,6 @@
 //! `Visuals`; egui's selected button is not used, so the guard
 //! `no_selectable_button_outside_a_menu` stays as it is.
 
-use egui;
-
 /// Width one label takes: its text and the padding of a button.
 fn part_width(ui: &egui::Ui, label: &str, font: &egui::FontId) -> f32 {
     ui.painter()

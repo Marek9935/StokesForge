@@ -20,8 +20,6 @@
 //! roles, one look. Ruled out: option B, rectangular tabs in the Origin/Excel
 //! style, busier with many sheets.
 
-use egui;
-
 use crate::icons::{icon_button, Icon, IconRole};
 use crate::theme;
 use stokesforge_app_state::tr;

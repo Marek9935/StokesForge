@@ -32,7 +32,7 @@ pub mod hover_help;
 pub mod icons;
 pub mod inplace_edit;
 pub mod keys;
-pub mod list_frame;
+pub(crate) mod list_frame;
 pub mod list_row;
 pub mod menu_sections;
 pub mod number_field;

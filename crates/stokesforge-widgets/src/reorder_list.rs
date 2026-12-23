@@ -17,8 +17,6 @@
 //! whether a dragged row hovers it; [`reorder_move`] turns that into a move;
 //! the caller applies it with [`move_before`].
 
-use egui;
-
 use crate::cursors::grab_handle;
 use crate::icons::{icon_image, Icon, IconRole};
 

@@ -20,8 +20,6 @@
 //! painted by [`menu_choice`]: a **lone check mark** in front of the current
 //! option, with no radio and no selection background (S-C3, #227).
 
-use egui;
-
 /// Counts the sections already painted in a menu to separate the next one.
 #[derive(Debug, Default)]
 pub struct MenuSections {

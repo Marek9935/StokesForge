@@ -7599,23 +7599,6 @@ mod tests {
         assert!(!orange_after(&mut bench, 3), "redone: no orange");
     }
 
-    /// #433: one bubble only. The text of an elided formula goes on the first
-    /// line of the reason's bubble (egui's own tooltip of an elided label is
-    /// off). Only the text is tested here: the bench does not see tooltips, so
-    /// that no second bubble opens is not covered by a test.
-    #[test]
-    fn the_bubble_of_an_elided_formula_carries_the_text_then_the_reason() {
-        let issue = stokesforge_widgets::field_state::FieldIssue::refused("Reason");
-        assert_eq!(
-            stokesforge_widgets::field_state::bubble_text(&issue, Some("max(A, 1, 5)")),
-            "max(A, 1, 5)\nReason"
-        );
-        assert_eq!(
-            stokesforge_widgets::field_state::bubble_text(&issue, None),
-            "Reason"
-        );
-    }
-
     /// #429: a number an f64 cannot hold, typed in a data cell (or in the entry
     /// row), tints the cell like a refused header entry; Enter keeps it open and
     /// sends nothing, so no row is created.

@@ -19,8 +19,6 @@
 //!   commit **once, when the focus leaves**, like the wheel of a number field
 //!   (`number_field.rs`, § History).
 
-use egui;
-
 use crate::keys;
 use crate::number_field::number_field;
 use stokesforge_app_state::quantities::Quantity;
@@ -42,10 +40,12 @@ pub enum SliderEvent {
 pub struct SliderFieldResponse {
     /// What happened this frame, in order.
     pub events: Vec<SliderEvent>,
-    /// The slider itself.
-    pub slider: egui::Response,
-    /// The text field of the number.
-    pub field: egui::Response,
+    /// The slider itself (read by the tests).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) slider: egui::Response,
+    /// The text field of the number (read by the tests).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) field: egui::Response,
 }
 
 /// The state kept between two frames, per slider.

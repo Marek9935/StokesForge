@@ -24,8 +24,6 @@
 //! **exclusive choice** in a dropdown list or a menu keeps egui's
 //! `selectable_label` (guard `no_selectable_button_outside_a_menu`).
 
-use egui;
-
 use crate::icons::ICON_SIZE;
 use crate::theme;
 
@@ -641,5 +639,28 @@ mod tests {
                 assert!(rects(&output, theme::accent()).is_empty());
             }
         }
+    }
+
+    /// A row that is only hovered has the light grey background and no bar;
+    /// a selected one has the pale accent background and the bar; a resting one
+    /// has nothing.
+    #[test]
+    fn the_hover_and_selection_backgrounds_are_distinct() {
+        let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(200.0, 24.0));
+        let fills = |selected, hovered| -> Vec<egui::Color32> {
+            list_row_background(rect, selected, hovered)
+                .into_iter()
+                .filter_map(|shape| match shape {
+                    egui::Shape::Rect(r) => Some(r.fill),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert!(fills(false, false).is_empty());
+        assert_eq!(fills(false, true), [theme::list_row_hover_fill()]);
+        assert_eq!(
+            fills(true, true),
+            [theme::list_row_selected_fill(), theme::accent()]
+        );
     }
 }

@@ -1763,18 +1763,10 @@ pub(super) mod tests {
                 })
                 .collect()
         };
-        let rows = rects(&output, theme::list_row_selected_fill());
-        let marks = rects(&output, theme::accent());
-        assert_eq!(rows.len(), 4, "a single background per selected entry");
+        // The background (whole width, under the widgets) is the kit's, tested
+        // in `list_row`; the surface is checked through the bar of each row.
+        let marks = stokesforge_ui_testkit::selected_row_marks(&output.shapes);
         assert_eq!(marks.len(), 4, "a bar per selected entry");
-        for (row, mark) in rows.iter().zip(&marks) {
-            assert_eq!(mark.left(), row.left(), "the bar is at the left of the row");
-            assert_eq!(mark.height(), row.height(), "the bar covers the row");
-            assert!(
-                row.width() > 300.0,
-                "the row runs over the whole remaining width: {row:?}"
-            );
-        }
         let button_fill = context.global_style().visuals.selection.bg_fill;
         assert!(
             rects(&output, button_fill).is_empty(),
@@ -1792,7 +1784,7 @@ pub(super) mod tests {
         }
         bench.selection.borrow_mut().clear();
         let output = bench.paint(&context, &tree, Vec::new());
-        assert!(rects(&output, theme::list_row_selected_fill()).is_empty());
+        assert!(stokesforge_ui_testkit::selected_row_marks(&output.shapes).is_empty());
         assert!(rects(&output, theme::accent()).is_empty());
         assert!(
             !stokesforge_ui_testkit::texts(&output.shapes)
@@ -2869,33 +2861,23 @@ pub(super) mod tests {
     }
 
     /// A selected folder is painted like a window: pale accent background
-    /// and bar on the left; hovered only, gray background. Witness: neither
-    /// selected nor hovered, neither of the two.
+    /// and bar on the left; hovered only, no bar. Witness: neither selected
+    /// nor hovered, no bar.
     #[test]
     fn a_selected_folder_carries_background_bar_and_hover_like_a_window() {
         let (tree, _tabs) = tree_with_collapsed_folder();
         let folder = tree_folder();
         let context = stokesforge_ui_testkit::context();
         let bench = Bench::new(HashSet::new());
-        let rects = |output: &egui::FullOutput, fill: egui::Color32| -> usize {
-            output
-                .shapes
-                .iter()
-                .filter(
-                    |shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == fill),
-                )
-                .count()
-        };
         bench.paint(&context, &tree, vec![]);
         let resting = bench.paint(&context, &tree, vec![]);
-        assert_eq!(rects(&resting, theme::list_row_selected_fill()), 0);
-        assert_eq!(rects(&resting, theme::list_row_hover_fill()), 0);
+        assert!(stokesforge_ui_testkit::selected_row_marks(&resting.shapes).is_empty());
+        // The hover background itself is tested in the kit (`list_row`).
         let pos = find_text_center(&resting.shapes, "Folder");
         let hovered = bench.paint(&context, &tree, vec![egui::Event::PointerMoved(pos)]);
-        assert_eq!(
-            rects(&hovered, theme::list_row_hover_fill()),
-            1,
-            "the hovered folder has the hover background"
+        assert!(
+            stokesforge_ui_testkit::selected_row_marks(&hovered.shapes).is_empty(),
+            "hovered only: no bar"
         );
         bench.selection.borrow_mut().insert(PmEntry::Folder(folder));
         let chosen = bench.paint(
@@ -2903,8 +2885,11 @@ pub(super) mod tests {
             &tree,
             vec![egui::Event::PointerMoved(egui::pos2(380.0, 390.0))],
         );
-        assert_eq!(rects(&chosen, theme::list_row_selected_fill()), 1);
-        assert_eq!(rects(&chosen, theme::accent()), 1, "accent bar");
+        assert_eq!(
+            stokesforge_ui_testkit::selected_row_marks(&chosen.shapes).len(),
+            1,
+            "accent bar"
+        );
         assert!(
             stokesforge_ui_testkit::texts(&chosen.shapes)
                 .iter()

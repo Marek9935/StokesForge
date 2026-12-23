@@ -214,7 +214,7 @@ entry) too (S-N9).
 - **Look of a list field** (S-N1, S-N9; in place, #234): a single frame,
   solid arrow inside on the right, like the drop-down list; **white
   background** if the field is editable by keyboard, **grey background** if only the list
-  chooses. Fills taken from the theme (`list_frame::editable_fill` / `list_only_fill`).
+  chooses. Fills taken from the theme.
   The number field applies it, including the editable text size list of
   the format bar.
 - **Application** (S-N3): on Enter or when leaving the field; Esc gives back

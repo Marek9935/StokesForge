@@ -225,3 +225,20 @@ pub fn xy_columns(project: &mut Project) -> (NodeId, NodeId) {
         .unwrap();
     (x, y)
 }
+
+/// The accent bars of the selected list rows painted in `shapes` (width of
+/// `list_row::LIST_ROW_MARK`, 3 pt, in the accent color): one per selected row,
+/// as tall as the row, at its left edge. The tests of the surfaces count them
+/// instead of reading the row backgrounds, which the kit keeps to itself.
+pub fn selected_row_marks(shapes: &[egui::epaint::ClippedShape]) -> Vec<egui::Rect> {
+    let accent = stokesforge_widgets::theme::accent();
+    shapes
+        .iter()
+        .filter_map(|painted| match &painted.shape {
+            egui::Shape::Rect(rect) if rect.fill == accent && rect.rect.width() == 3.0 => {
+                Some(rect.rect)
+            }
+            _ => None,
+        })
+        .collect()
+}

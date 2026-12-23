@@ -12,8 +12,6 @@
 //! (the shell): a new shortcut is added there, otherwise it stays invisible to
 //! the user.
 
-use egui;
-
 /// Escape — cancels the current input, closes the list or the dialog.
 pub const KEY_ESCAPE: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::Escape);

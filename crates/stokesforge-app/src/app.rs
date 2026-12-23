@@ -2641,15 +2641,9 @@ mod tests {
         }
         assert_eq!(app.pm_selection, project_manager::tests::windows([book]));
         let row = title(&output, "Book1", true).expect("workbook row").y;
-        let highlighted: Vec<f32> = output
-            .shapes
+        let highlighted: Vec<f32> = stokesforge_ui_testkit::selected_row_marks(&output.shapes)
             .iter()
-            .filter_map(|sh| match &sh.shape {
-                egui::Shape::Rect(r) if r.fill == theme::list_row_selected_fill() => {
-                    Some(r.rect.center().y)
-                }
-                _ => None,
-            })
+            .map(|mark| mark.center().y)
             .collect();
         assert!(
             matches!(highlighted.as_slice(), [y] if (y - row).abs() < 15.0),
@@ -2725,15 +2719,9 @@ mod tests {
         // A single click only selects (#423): the active window stays the graph.
         assert_eq!(app.floating_tabs.last(), Some(&tab));
         assert_eq!(app.pm_selection, project_manager::tests::windows([book]));
-        let highlighted: Vec<f32> = output
-            .shapes
+        let highlighted: Vec<f32> = stokesforge_ui_testkit::selected_row_marks(&output.shapes)
             .iter()
-            .filter_map(|sh| match &sh.shape {
-                egui::Shape::Rect(r) if r.fill == theme::list_row_selected_fill() => {
-                    Some(r.rect.center().y)
-                }
-                _ => None,
-            })
+            .map(|mark| mark.center().y)
             .collect();
         assert!(
             matches!(highlighted.as_slice(), [y] if (y - row.y).abs() < 15.0),

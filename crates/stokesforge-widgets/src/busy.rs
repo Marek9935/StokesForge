@@ -14,8 +14,6 @@
 
 use std::time::Duration;
 
-use egui;
-
 use stokesforge_app_state::state::Action;
 use stokesforge_app_state::tr;
 

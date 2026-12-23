@@ -96,11 +96,11 @@ pub const SPACE_SECTION: f32 = 6.0;
 /// Width of a field **of a few digits** (S-L2, #237): an integer whose bound
 /// is known and fits in three digits (color channel, percent, degree…),
 /// without a value list (~38 px).
-pub const FIELD_WIDTH_DIGITS: f32 = 38.0;
+pub(crate) const FIELD_WIDTH_DIGITS: f32 = 38.0;
 
 /// Width of a signed real field with three digits and one decimal, without a
 /// list (rotation, "-180.5", #246).
-pub const FIELD_WIDTH_SIGNED_DIGITS: f32 = 54.0;
+pub(crate) const FIELD_WIDTH_SIGNED_DIGITS: f32 = 54.0;
 
 /// Width of a field that shows **six significant digits** ("705.556",
 /// "16.9333"): the size of a graph in any unit (~104 px).
@@ -166,7 +166,7 @@ pub const SECONDARY_TEXT_SIZE: f32 = 11.0;
 
 /// Size of the value shown in a format chip (delimiter, decimal, thousands,
 /// encoding): a little above the body text (half the step it had at 17 pt).
-pub const FORMAT_CHIP_TEXT_SIZE: f32 = 14.5;
+pub(crate) const FORMAT_CHIP_TEXT_SIZE: f32 = 14.5;
 
 /// The value of a format chip: bold, a little larger than the body.
 pub fn format_chip_text(text: impl Into<String>) -> egui::RichText {
@@ -237,7 +237,7 @@ pub fn text_on_accent() -> Color32 {
 }
 
 /// Rule that separates a tab band from its content (#169).
-pub fn tab_rule_color() -> Color32 {
+pub(crate) fn tab_rule_color() -> Color32 {
     Color32::from_gray(0xD6)
 }
 
@@ -248,14 +248,14 @@ pub fn help_icon_tint() -> Color32 {
 }
 
 /// Stroke of a hovered tab, in place of that of the active tab (#169).
-pub fn tab_hover_mark_color() -> Color32 {
+pub(crate) fn tab_hover_mark_color() -> Color32 {
     Color32::from_gray(0xC4)
 }
 
 /// Background of the selected row of a list (Project Manager, #169): paler
 /// than `selection.bg_fill`, the [`ACCENT`] rule on the left carries the
 /// selection.
-pub fn list_row_selected_fill() -> Color32 {
+pub(crate) fn list_row_selected_fill() -> Color32 {
     ACCENT.gamma_multiply(0.14)
 }
 
@@ -268,7 +268,7 @@ pub fn results_pane_fill(ui: &egui::Ui) -> Color32 {
 }
 
 /// Background of the hovered row of a list (#169).
-pub fn list_row_hover_fill() -> Color32 {
+pub(crate) fn list_row_hover_fill() -> Color32 {
     Color32::from_gray(0xEC)
 }
 
@@ -308,17 +308,6 @@ pub fn drop_edge_band_stroke() -> egui::Stroke {
 /// Fill of the edge band under the pointer, see [`drop_edge_band_stroke`].
 pub fn drop_edge_band_fill() -> Color32 {
     stokesforge_render_egui::edge_band::edge_band_fill()
-}
-
-/// Import preview: recognized header line (name, sub-header, unit),
-/// in the spirit of the color code of OriginLab's ASCII wizard.
-pub fn import_header_line_color() -> Color32 {
-    Color32::from_rgb(80, 140, 220)
-}
-
-/// Import preview: comment or x' sub-header.
-pub fn import_comment_line_color() -> Color32 {
-    Color32::from_rgb(200, 80, 200)
 }
 
 /// Import wizard palette (#488 mockup): one colour per role, readable on the
@@ -366,12 +355,6 @@ pub fn import_sure_color(dark: bool) -> Color32 {
 /// the [`warning_color`] border.
 pub fn import_warning_fill(dark: bool) -> Color32 {
     warning_color(dark).gamma_multiply(if dark { 0.16 } else { 0.10 })
-}
-
-/// Import window (#488): the focus of the left panel on the grid (the line
-/// or the cell a sentence comes from): a see-through tint of the accent.
-pub fn import_focus_fill() -> Color32 {
-    accent().gamma_multiply(0.20)
 }
 
 /// Tint of a computed column that is no longer up to date (header letter and
@@ -476,7 +459,7 @@ pub fn r_squared_color(
 
 /// Frame of a field whose value was **clamped** to a bound (#219): warning
 /// tint, distinct from the refusal red.
-pub fn field_clamped_color() -> Color32 {
+pub(crate) fn field_clamped_color() -> Color32 {
     Color32::from_rgb(220, 120, 0)
 }
 
@@ -591,7 +574,7 @@ pub fn page_scroll_area() -> egui::ScrollArea {
 /// lets one set the handle opacity; in "solid" mode, it is
 /// always opaque and of the buttons' background color, which cannot be
 /// darkened without darkening all the buttons too.
-pub fn scroll_style() -> egui::style::ScrollStyle {
+pub(crate) fn scroll_style() -> egui::style::ScrollStyle {
     egui::style::ScrollStyle {
         floating: true,
         bar_width: SCROLL_BAR_WIDTH,

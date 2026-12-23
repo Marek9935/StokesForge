@@ -29,8 +29,6 @@
 
 use std::hash::Hash;
 
-use egui;
-
 use crate::color_picker::{color_button, ColorUsage, PickerEnv};
 use crate::theme;
 
@@ -558,7 +556,6 @@ pub fn toggle_texts<T: Clone + PartialEq>(
 
 #[cfg(test)]
 mod tests {
-    use egui;
 
     use super::{choice, choice_layout, form, toggle_texts, ChoiceLayout, ChoiceOption};
     use crate::theme;

@@ -46,7 +46,6 @@
 //! what it kept. Without an editor, the field keeps the focus, so that Delete
 //! or a letter never reaches the graph or the grid.
 
-use egui;
 use stokesforge_app_state::font_search::{self, Direction, Row, Section};
 use stokesforge_app_state::tr;
 use stokesforge_render_egui::FamilyEntry;
@@ -138,7 +137,7 @@ pub fn font_field(
 }
 
 /// [`font_field`] over an explicit list of families (the tests').
-pub fn font_field_in(
+pub(crate) fn font_field_in(
     ui: &mut egui::Ui,
     id_salt: impl std::hash::Hash + std::fmt::Debug,
     width: f32,

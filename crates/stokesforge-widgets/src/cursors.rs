@@ -10,8 +10,6 @@
 //!
 //! Guard `no_cursor_outside_the_cursors_module` (`tests/guards.rs`).
 
-use egui;
-
 /// Open hand: the grip can be grabbed.
 pub fn grab(ctx: &egui::Context) {
     ctx.set_cursor_icon(egui::CursorIcon::Grab);

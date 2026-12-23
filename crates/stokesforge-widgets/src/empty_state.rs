@@ -3,8 +3,6 @@
 //! this sheet. Use Workbook › Add Column"). An empty surface is never silent
 //! and never places its own `ui.weak`.
 
-use egui;
-
 use crate::theme;
 
 /// Paints the sentence `text` at the center of the available space.

@@ -44,7 +44,6 @@
 //! The formatter of the displayed numbers is provisional (#222): decimals of
 //! the quantity, trailing zeros removed. The decimal comma arrives with #223.
 
-use egui;
 use stokesforge_core::number_format::{format_exact, format_grid};
 
 use crate::field_state::{self, Bound, Verdict};

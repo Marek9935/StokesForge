@@ -6065,8 +6065,6 @@ mod tests {
     fn the_notation_list_offers_four_notations_and_writes_the_axis() {
         use stokesforge_plot::TickNotation;
         let options = super::notation_options();
-        // Four notations; their order and values are checked by the picks below,
-        // which write each one into the axis.
         assert_eq!(options.len(), 4);
         let context = stokesforge_ui_testkit::context();
         let mut harness = harness(|_| {});
@@ -6082,15 +6080,41 @@ mod tests {
             is_painted(&opened, &tr!("plot-axes-notation-engineering")),
             "the four notations are offered"
         );
-        click_label(
-            &context,
-            &mut harness.state,
-            &tr!("plot-axes-notation-engineering"),
-        );
-        assert_eq!(
-            harness.model().panels[0].bottom.tick_label_notation,
-            TickNotation::Engineering
-        );
+        // Each label, picked in turn from the one before, writes its own
+        // notation: this checks the order and the values of the list.
+        let picks = [
+            (
+                tr!("plot-axes-notation-automatic"),
+                tr!("plot-axes-notation-decimal"),
+                TickNotation::Decimal,
+            ),
+            (
+                tr!("plot-axes-notation-decimal"),
+                tr!("plot-axes-notation-scientific"),
+                TickNotation::Scientific,
+            ),
+            (
+                tr!("plot-axes-notation-scientific"),
+                tr!("plot-axes-notation-engineering"),
+                TickNotation::Engineering,
+            ),
+            (
+                tr!("plot-axes-notation-engineering"),
+                tr!("plot-axes-notation-automatic"),
+                TickNotation::Automatic,
+            ),
+        ];
+        for (index, (current, label, expected)) in picks.iter().enumerate() {
+            if index > 0 {
+                click_label(&context, &mut harness.state, current);
+            }
+            click_label(&context, &mut harness.state, label);
+            assert_eq!(
+                harness.model().panels[0].bottom.tick_label_notation,
+                *expected,
+                "picking {label}"
+            );
+        }
     }
 
     /// #676: a reference line is shown and typed in displayed numbers; the file
@@ -7443,9 +7467,10 @@ mod tests {
             frames(
                 &context,
                 &mut harness,
-                stokesforge_widgets::theme::field_clamped_color()
+                stokesforge_widgets::theme::field_refused_color()
             ),
-            1
+            0,
+            "a clamp is not a refusal (its orange frame is tested in `field_state`)"
         );
 
         let context = stokesforge_ui_testkit::context();
@@ -7456,9 +7481,10 @@ mod tests {
             frames(
                 &context,
                 &mut harness,
-                stokesforge_widgets::theme::field_clamped_color()
+                stokesforge_widgets::theme::field_refused_color()
             ),
-            1
+            0,
+            "a clamp is not a refusal (its orange frame is tested in `field_state`)"
         );
     }
 

@@ -64,19 +64,19 @@ use stokesforge_app_state::tr;
 
 /// A named row of swatches.
 #[derive(Debug, Clone, PartialEq)]
-pub struct PaletteSection {
+pub(crate) struct PaletteSection {
     /// Title of the row.
-    pub title: String,
+    pub(crate) title: String,
     /// Colors, as RGBA (opacity included: "No color" is
     /// transparent).
-    pub colors: Vec<[u8; 4]>,
+    pub(crate) colors: Vec<[u8; 4]>,
 }
 
 /// The displayed name of the curve palette at `index` in [`CURVE_PALETTES`]
 /// (clamped to the bounds). The ids of `stokesforge-plot` belong to the
 /// renderer-neutral graph description: the interface writes the names through
 /// the catalog (`color-palette-*` keys, in the order of the table).
-pub fn curve_palette_name(index: usize) -> String {
+pub(crate) fn curve_palette_name(index: usize) -> String {
     let index = index.min(CURVE_PALETTES.len() - 1);
     match index {
         0 => tr!("color-palette-stokesforge"),
@@ -112,7 +112,7 @@ const DARK_BACKGROUNDS: [&str; 6] = [
 
 /// The string of a background with no color: white with zero opacity — the
 /// default background of a graph (`stokesforge_plot::TRANSPARENT`).
-pub const NO_COLOR: &str = stokesforge_plot::TRANSPARENT;
+pub(crate) const NO_COLOR: &str = stokesforge_plot::TRANSPARENT;
 
 fn parse_all(colors: &[&str]) -> Vec<[u8; 4]> {
     colors.iter().filter_map(|hex| parse_hex(hex)).collect()
@@ -121,7 +121,7 @@ fn parse_all(colors: &[&str]) -> Vec<[u8; 4]> {
 /// The rows of the palette for `usage`. For curves, those of the named
 /// palette at index `curve_palette` in
 /// [`stokesforge_plot::CURVE_PALETTES`] (clamped into bounds).
-pub fn palette(usage: ColorUsage, curve_palette: usize) -> Vec<PaletteSection> {
+pub(crate) fn palette(usage: ColorUsage, curve_palette: usize) -> Vec<PaletteSection> {
     match usage {
         ColorUsage::Curves => {
             let named = CURVE_PALETTES[curve_palette.min(CURVE_PALETTES.len() - 1)];
@@ -177,7 +177,7 @@ pub fn parse_hex(text: &str) -> Option<[u8; 4]> {
 
 /// The string of a color: `#rrggbb` if it is opaque, `#rrggbbaa`
 /// otherwise.
-pub fn to_hex([r, g, b, a]: [u8; 4]) -> String {
+pub(crate) fn to_hex([r, g, b, a]: [u8; 4]) -> String {
     if a == 255 {
         format!("#{r:02x}{g:02x}{b:02x}")
     } else {
@@ -187,7 +187,7 @@ pub fn to_hex([r, g, b, a]: [u8; 4]) -> String {
 
 /// RGB → HSL: hue in degrees (0–360), saturation and lightness as a
 /// percentage (0–100).
-pub fn rgb_to_hsl([r, g, b]: [u8; 3]) -> (f32, f32, f32) {
+pub(crate) fn rgb_to_hsl([r, g, b]: [u8; 3]) -> (f32, f32, f32) {
     let (r, g, b) = (r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0);
     let max = r.max(g).max(b);
     let min = r.min(g).min(b);
@@ -202,7 +202,7 @@ pub fn rgb_to_hsl([r, g, b]: [u8; 3]) -> (f32, f32, f32) {
 
 /// HSL → RGB, inverse of [`rgb_to_hsl`]. Out-of-bounds inputs are
 /// clamped into their bounds.
-pub fn hsl_to_rgb(h: f32, s: f32, l: f32) -> [u8; 3] {
+pub(crate) fn hsl_to_rgb(h: f32, s: f32, l: f32) -> [u8; 3] {
     let h = h.rem_euclid(360.0);
     let s = (s / 100.0).clamp(0.0, 1.0);
     let l = (l / 100.0).clamp(0.0, 1.0);
@@ -211,7 +211,7 @@ pub fn hsl_to_rgb(h: f32, s: f32, l: f32) -> [u8; 3] {
 }
 
 /// RGB → HSV: hue, saturation and value, each between 0 and 1.
-pub fn rgb_to_hsv([r, g, b]: [u8; 3]) -> (f32, f32, f32) {
+pub(crate) fn rgb_to_hsv([r, g, b]: [u8; 3]) -> (f32, f32, f32) {
     let (r, g, b) = (r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0);
     let max = r.max(g).max(b);
     let min = r.min(g).min(b);
@@ -230,7 +230,7 @@ pub fn rgb_to_hsv([r, g, b]: [u8; 3]) -> (f32, f32, f32) {
 }
 
 /// HSV → RGB, inverse of [`rgb_to_hsv`].
-pub fn hsv_to_rgb(h: f32, s: f32, v: f32) -> [u8; 3] {
+pub(crate) fn hsv_to_rgb(h: f32, s: f32, v: f32) -> [u8; 3] {
     let h = (h * 360.0).rem_euclid(360.0);
     let s = s.clamp(0.0, 1.0);
     let v = v.clamp(0.0, 1.0);
@@ -266,13 +266,13 @@ fn from_chroma(h: f32, c: f32, m: f32) -> [u8; 3] {
 /// Point of a color wheel of radius 1 centered at the origin → (hue,
 /// saturation), each between 0 and 1; hue 0 (red) is on the right and
 /// turns counterclockwise, saturation grows toward the edge.
-pub fn wheel_to_hue_saturation(dx: f32, dy: f32) -> (f32, f32) {
+pub(crate) fn wheel_to_hue_saturation(dx: f32, dy: f32) -> (f32, f32) {
     let hue = (-dy).atan2(dx) / std::f32::consts::TAU;
     (hue.rem_euclid(1.0), (dx * dx + dy * dy).sqrt().min(1.0))
 }
 
 /// Inverse of [`wheel_to_hue_saturation`].
-pub fn hue_saturation_to_wheel(hue: f32, saturation: f32) -> (f32, f32) {
+pub(crate) fn hue_saturation_to_wheel(hue: f32, saturation: f32) -> (f32, f32) {
     let angle = hue * std::f32::consts::TAU;
     (saturation * angle.cos(), -saturation * angle.sin())
 }

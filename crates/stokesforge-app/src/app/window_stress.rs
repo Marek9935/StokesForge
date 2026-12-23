@@ -1387,14 +1387,7 @@ impl Rig {
         let Some(output) = self.panel_pass(PanelKind::Object, Pass::child()) else {
             return;
         };
-        let painted = output
-            .shapes
-            .iter()
-            .filter(|shape| {
-                matches!(&shape.shape,
-                    egui::Shape::Rect(rect) if rect.fill == stokesforge_widgets::theme::list_row_selected_fill())
-            })
-            .count();
+        let painted = stokesforge_ui_testkit::selected_row_marks(&output.shapes).len();
         let active = self.bench.app.current_content_tab_for_test();
         let selected = match active {
             Some(Tab::Graph(active)) => self

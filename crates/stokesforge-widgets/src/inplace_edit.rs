@@ -23,8 +23,6 @@
 //! the old value" is tested without a window; [`show`] is only the reading of
 //! keys and focus.
 
-use egui;
-
 use crate::field_state::{show_issue, FieldIssue};
 
 /// The keys the field keeps for itself: Tab must not make the focus leave for
