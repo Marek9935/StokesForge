@@ -2963,8 +2963,8 @@ fn the_panel_guard_sees_every_name_of_the_queue() {
 
 /// The panel files of `stokesforge-app` (paths relative to `src/`). Each takes
 /// `&mut AppState` and what the shell passes, never the central struct. The
-/// widget kit is covered by the stronger guard
-/// `the_widget_kit_never_reaches_into_the_shell` (#668).
+/// widget kit is covered by Cargo: `stokesforge-widgets` cannot depend on the
+/// shell (#669).
 const PANEL_FILES: [&str; 6] = [
     "app/plot_settings.rs",
     "app/curve_settings.rs",

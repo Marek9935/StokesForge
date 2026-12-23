@@ -3,7 +3,7 @@
 //! the values offered.
 //!
 //! A numeric field never rewrites `0.0..=20.0` or `speed(0.1)`: it names its
-//! quantity here and the building block `stokesforge_app::number_field` does the
+//! quantity here and the building block `stokesforge_widgets::number_field` does the
 //! rest. Changing the line width range means changing one line of this file,
 //! for all the width fields at once.
 //!

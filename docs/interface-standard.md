@@ -186,8 +186,8 @@ Already in place and reused by this standard: `modal_dialog_with`
 
 ## Numeric fields
 
-Building block: `stokesforge_app::number_field::number_field(ui, sel, &mut valeur,
-&quantities::GRANDEUR)` (`src/number_field.rs`), table: `src/quantities.rs`
+Building block: `stokesforge_widgets::number_field::number_field(ui, sel, &mut valeur,
+&quantities::GRANDEUR)` (`stokesforge-widgets/src/number_field.rs`), table: `src/quantities.rs`
 (`Quantity`: bounds, step, large step, decimals, integer or not, offered
 values). A new quantity is added to the table, never to the call; the 28
 `DragValue` and the opacity `Slider` are migrated, the object format bar
@@ -304,7 +304,7 @@ History: #221.
 
 ## Input refused or brought back
 
-Building block: `stokesforge_app::field_state` (`src/field_state.rs`, public module
+Building block: `stokesforge_widgets::field_state` (`stokesforge-widgets/src/field_state.rs`, public module
 like `color_picker`), three stages that the "number" (#220) and
 "text" (#224) building blocks reuse instead of repainting a frame:
 

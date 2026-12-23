@@ -20,7 +20,8 @@ Read for every feature before coding (decide where the user finds it), and whene
 - [ ] entry in a section (guard `no_raw_separator_in_a_menu`); absent (no object) or greyed with `.disabled`
 - [ ] test in the `mod tests` of `app/menus.rs` (greying read through the accessibility tree); toggles: two clicks in the same menu
 - [ ] grid menu: decision in `AppState::grid_menu`, tested in `stokesforge-app-state/tests/shell.rs`
-- [ ] shortcut collisions: `rg "SHORTCUT_" crates/stokesforge-app/src/keys.rs`; shortcut in the registry, a `HELP` row and `help-*` keys in en/fr
+- [ ] a new generic widget goes in `crates/stokesforge-widgets` (never in the shell); an item the shell names becomes `pub`, which raises the cap A5 of `PUB_CAPS` (`tests/guards.rs`): the new number shows in review
+- [ ] shortcut collisions: `rg "SHORTCUT_" crates/stokesforge-widgets/src/keys.rs`; shortcut in the registry, a `HELP` row and `help-*` keys in en/fr
 - [ ] menu entry with its `shortcut_text`; greying computed from `AppState`
 - [ ] label from `state` and a `tr!` key of the `en` catalogue
 - [ ] a *view* mode (Page Layout Mode, #426) is toggled by a menu entry and a toolbar button that send **no action** (`request_layout_mode_toggle`, run at the start of the next frame); only a control that changes the model sends an action, after a pending gesture is committed (`flush_layout_edit`); a strip control disabled by the placement says why (`.on_disabled_hover_text`), never `add_enabled_ui` alone

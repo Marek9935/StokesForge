@@ -1044,7 +1044,7 @@ impl Selection {
     /// — unlike [`Selection::is_column_selected`], which holds only for a direct
     /// click on the letter row, this also holds for a plain rectangle of data cells
     /// that `column` is part of. Used to tint the letter row with an intermediate
-    /// intensity (`stokesforge_app::theme::header_letter_row_touched_fill`) when a
+    /// intensity (`stokesforge_widgets::theme::header_letter_row_touched_fill`) when a
     /// cell of its column is selected without the column itself being so — the
     /// "your column is concerned" marker of a spreadsheet.
     pub fn touches_column(&self, tree: &Tree, sheet: NodeId, column: NodeId) -> bool {

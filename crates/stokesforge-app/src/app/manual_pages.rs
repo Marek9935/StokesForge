@@ -19,7 +19,7 @@
 //! The manual shows an icon inline with
 //! `<img class="icon" src="../images/icons/FILE.svg" alt="">`. The files of
 //! `manual/src/images/icons/` are byte-identical copies of
-//! `crates/stokesforge-app/assets/icons/FILE` (plus the `LICENSE` of the icons,
+//! `crates/stokesforge-widgets/assets/icons/FILE` (plus the `LICENSE` of the icons,
 //! which the MIT license requires next to the copies). The test
 //! `the_manual_icons_are_copies_of_the_application_icons` scans
 //! `manual/src/**/*.md` for `images/icons/<file>` and fails when a referenced

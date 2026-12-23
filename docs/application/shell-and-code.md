@@ -1,6 +1,6 @@
 # Application: the shell and the code split
 
-Continuation of the contents page [`README.md`](README.md). Contents: the bench principle, the two crates (`stokesforge-app-state` / `stokesforge-app`), the **widget kit** at the crate root (#668) and the module → role table of `src/app/`.
+Continuation of the contents page [`README.md`](README.md). Contents: the bench principle, the crates (`stokesforge-app-state`, `stokesforge-widgets` / `stokesforge-app`), the **widget kit** (#668, #669) and the module → role table of `src/app/`.
 
 ## `stokesforge-app` — the UI shell
 
@@ -20,33 +20,38 @@ windows** (`egui::Area`), and Save/Load go through a real native file picker
 Toolkit: `eframe` / `egui` (layout and rendering), `rfd` (native file
 picker).
 
-### Two crates: the state and the shell (#263)
+### Three crates: the state, the widget kit and the shell (#263, #669)
 
-The application is split into two crates, and the compiler holds the
-boundary. **`stokesforge-app-state`** (no egui) receives everything the
+The application is split into three crates, and the compiler holds the
+boundaries. **`stokesforge-app-state`** (no egui) receives everything the
 application decides without drawing it: `state.rs` + `state/` (`AppState`,
 `Action`), `selection.rs`, `preferences.rs`, `analysis.rs`,
 `analysis_recent.rs`, `object_manager.rs`, `object_drag.rs`,
 `history_text.rs`, `quantities.rs`, `user_colors.rs`, `object_format.rs`,
 `text_format.rs`, `errors.rs`, `i18n.rs` (with the `i18n/` catalogs) and
-`file_picker.rs`. **`stokesforge-app`** keeps `main.rs`, `app.rs`, `app/`,
-`app_logo.rs`, `toolbar.rs` and the **widget kit** (#668) at the root of `src/`:
-`theme.rs`, `icons.rs`, `keys.rs` (the single registry of keys), `cursors.rs`,
-`field_state.rs`, `number_field.rs`, `slider_field.rs`, `font_list.rs`,
-`color_picker.rs`, `form.rs`, `tab_strip.rs`, `list_row.rs`, `list_frame.rs`,
-`tree_lines.rs`, `reorder_list.rs`, `inplace_edit.rs`, `menu_sections.rs`,
-`state_toggle.rs`, `hover_help.rs`, `empty_state.rs` and `busy.rs`: everything
-that names an egui type, and the offer of the figure to the clipboard (`stokesforge-clipboard`
-pulls in winit, so it cannot move down). In the paths of this document, a module
-without a prefix is in `stokesforge-app/src/` if it is under `app/`, a kit file
-(listed above) or `toolbar`, `app_logo`, and in `stokesforge-app-state/src/`
+`file_picker.rs`. **`stokesforge-widgets`** (egui, no eframe, no winit) is the
+**widget kit** (#668, #669): `theme.rs`, `icons.rs` (with `assets/icons/`),
+`keys.rs` (the single registry of keys), `cursors.rs`, `field_state.rs`,
+`number_field.rs`, `slider_field.rs`, `font_list.rs`, `color_picker.rs`,
+`form.rs`, `tab_strip.rs`, `list_row.rs`, `list_frame.rs`, `tree_lines.rs`,
+`reorder_list.rs`, `inplace_edit.rs`, `menu_sections.rs`, `state_toggle.rs`,
+`hover_help.rs`, `empty_state.rs` and `busy.rs`. **`stokesforge-app`** keeps
+`main.rs`, `app.rs`, `app/`, `app_logo.rs` and `toolbar.rs`: the windows and the
+offer of the figure to the clipboard (`stokesforge-clipboard` pulls in winit, so
+it cannot move down). In the paths of this document, a module without a prefix
+is in `stokesforge-app/src/` if it is under `app/`, `toolbar` or `app_logo`, in
+`stokesforge-widgets/src/` if it is a kit file (listed above, written
+`widgets/<file>.rs` in the tables), and in `stokesforge-app-state/src/`
 otherwise.
 
 The kit is generic widgets only (no legend, graph or column knowledge) and sits
-**below** the shell: no production code of a kit file names `app::` (guard
-`the_widget_kit_never_reaches_into_the_shell`, `tests/guards.rs`; every root file
-of `src/` is classified, kit or not, in its two lists). Its tests may use
-`crate::app::test_support`.
+**below** the shell: `stokesforge-widgets` does not depend on `stokesforge-app`,
+and Cargo refuses the cycle. A new widget goes in `stokesforge-widgets`. Its
+`pub` surface is capped, like the shell's and that of `stokesforge-ui-testkit`
+(guard A5 `pub_items_stay_capped`, `tests/guards.rs`): an item the shell names
+is `pub`, an item only a test names stays `pub(crate)` and its assertion lives
+in the kit's own tests. The kit's tests use the helpers of
+`stokesforge-ui-testkit` (dev-dependency only, egui and core types in and out).
 
 ### Code split: `app.rs` and `src/app/` (#115)
 
@@ -55,8 +60,8 @@ is a real module of `src/app/` (work package #115, #116–#123): explicit
 imports, minimal visibility (`pub(super)` between `app` modules), no
 `use …::*` outside test code (guard `no_global_import_outside_tests`), a
 head doc per module. Direction of dependencies: `app.rs` → surface modules →
-shared building blocks, locked for the widget kit by
-`the_widget_kit_never_reaches_into_the_shell`. A panel never names
+shared building blocks, locked for the widget kit by Cargo
+(`stokesforge-widgets` cannot name the shell). A panel never names
 `StokesForgeApp` (guard `no_panel_names_the_central_app`). Internal tests follow the code they test: a test lives in
 the module of its surface, and the `tests` module of `app.rs` tests only the
 orchestration. The guards that read the code walk all of `src/`,
@@ -96,30 +101,30 @@ subfolders included, and look for their functions by name (#116): see
 | `app/graph_window.rs` | graph window: `graph_view_contents` (shared by floating/detached), `graph_drop_target`, context menu of the figure, `annotation_interactions`, order and properties of objects, `request_graph_export` |
 | `app/graph_text_edit.rs` | in-place editors (free text, title, legend name) and pending formatting requested by the format bar |
 | `app/file_drop.rs` | file drop: `begin_file_drop`, `claim_file_drop`, `finish_file_drop` (one slot per viewport), `open_project_in_new_window` |
-| `inplace_edit.rs` | **the** contract of in-place editing (#224): opening selected, Enter/Tab/click elsewhere confirm, Escape cancels; pure decision `resolve` |
+| `widgets/inplace_edit.rs` | **the** contract of in-place editing (#224): opening selected, Enter/Tab/click elsewhere confirm, Escape cancels; pure decision `resolve` |
 | `app/import_wizard.rs` | the one-screen import (#488): `import_window`; `import_wizard/grid.rs` (the file as a grid marked directly), `grid/panel.rs` (left panel: To check, What was found, Advanced), `grid/screen.rs` (file tabs, footer menus), `grid/guide.rs` (first-use guide), `import_wizard/templates.rs` (Save as Template, Manage Templates, Forget); `app/import_to.rs` (the To: and Folder: menus, shared with the Import from Origin window, #537); every decision lives in `stokesforge-app-state` (`state/import_*.rs`) |
 | `app/plot_settings.rs` | graph properties: `plot_settings_window`, its tabs, one editor per page, the formula syntax help (`formula_field`, `formula_help`); `column_metadata_window` |
-| `hover_help.rs` | shared building block of the hover help of a field (#197): `hover_help`, the greyed icon to the right of the field whose bubble shows the reminder |
-| `field_state.rs` (crate root, like `color_picker.rs`) | shared building block of the state of a field (#219): `FieldIssue` (refused red / brought back orange), `show_issue`, 2 s memory (`flag`, `active`), cycle of a validated text field (`edit_text`, `decide`, `Verdict`) |
-| `font_list.rs` (crate root) and `font_search.rs` (in `stokesforge-app-state`) | "font" building block (#554): `font_field` (typed field with a searchable list, same frame and arrow as the number list, list in an `egui::Area`, rows by `show_rows`, hand-back of the focus to the canvas text editor through `take_return_focus`), used by the Format bar and the General and Legend tabs of Graph Properties; `font_search` is the pure filter (`rows`, `step`, `first_selectable`, `current_index`) |
-| `number_field.rs` (crate root) and `quantities.rs` (in `stokesforge-app-state`) | "number" building block (#220): `number_field` (text field, full arrow in the frame if the quantity has values, keyboard arrows, hover wheel that follows the list, list in an `egui::Area`) and the table of quantities (`Quantity`); built on `field_state::edit_text_with_arrow`; `list_frame.rs`: arrow and backgrounds shared with the drop-down lists (#234) |
+| `widgets/hover_help.rs` | shared building block of the hover help of a field (#197): `hover_help`, the greyed icon to the right of the field whose bubble shows the reminder |
+| `widgets/field_state.rs` | shared building block of the state of a field (#219): `FieldIssue` (refused red / brought back orange), `show_issue`, 2 s memory (`flag`, `active`), cycle of a validated text field (`edit_text`, `decide`, `Verdict`) |
+| `widgets/font_list.rs` and `font_search.rs` (in `stokesforge-app-state`) | "font" building block (#554): `font_field` (typed field with a searchable list, same frame and arrow as the number list, list in an `egui::Area`, rows by `show_rows`, hand-back of the focus to the canvas text editor through `take_return_focus`), used by the Format bar and the General and Legend tabs of Graph Properties; `font_search` is the pure filter (`rows`, `step`, `first_selectable`, `current_index`) |
+| `widgets/number_field.rs` and `quantities.rs` (in `stokesforge-app-state`) | "number" building block (#220): `number_field` (text field, full arrow in the frame if the quantity has values, keyboard arrows, hover wheel that follows the list, list in an `egui::Area`) and the table of quantities (`Quantity`); built on `field_state::edit_text_with_arrow`; `list_frame.rs`: arrow and backgrounds shared with the drop-down lists (#234) |
 | `app/confirmations.rs` | blocking dialogs of the application (#229): "Discard Changes · Cancel · Save", serious failure (S-M8), overwriting an export, axis choice of a row drop; confirmation / choice classification at the top of the module |
 | `app/dialogs.rs` | shared building block of modal dialogs: `modal_dialog`, `modal_dialog_with`, `modal_wizard` (wizard), `modal_read_only` (Close only), `modal_confirm` (Cancel by default, destructive verb), `modal_save_changes` (trio, Enter = Save), `modal_alert` (S-M8), shared body `modal_frame`; ordered footer (S-F6), message area (error of `AppState::dialog_error`, otherwise reason for the greyed primary button), two-level Escape, geometry per kind of dialog in the preferences and initial focus on the first field (#228); `sync_dialogs`, called by `show_edit_dialogs`, links footer, preferences and state |
-| `form.rs` | shared building block of the form (#227): `form` and `Form` (two-column grid: `row`, `field`, `checkbox`, `color`, `note`, `section`, `enabled`), fixed exclusive choice `choice` / `choice_by` (radios for 2–3 options, list from 4, `choice_layout`) |
-| `tab_strip.rs` | shared building block of the tab strip: `tab_strip`, `tab_strip_with` (`TabOps`, `TabEvent`) |
-| `menu_sections.rs` | shared building block of menus: `MenuSections::section` (only separator line, #155), `menu_choice` (check mark alone for an exclusive choice, S-C3, #227) |
+| `widgets/form.rs` | shared building block of the form (#227): `form` and `Form` (two-column grid: `row`, `field`, `checkbox`, `color`, `note`, `section`, `enabled`), fixed exclusive choice `choice` / `choice_by` (radios for 2–3 options, list from 4, `choice_layout`) |
+| `widgets/tab_strip.rs` | shared building block of the tab strip: `tab_strip`, `tab_strip_with` (`TabOps`, `TabEvent`) |
+| `widgets/menu_sections.rs` | shared building block of menus: `MenuSections::section` (only separator line, #155), `menu_choice` (check mark alone for an exclusive choice, S-C3, #227) |
 | `app/extension_panel.rs` | the panel of an open extension (#617), **one drawing for two places**: `panel_contents` (Data row(s), the controls the extension declared, footer), the free window (`StokesForgeApp::show_extension_windows`, `show_floating_window`, a list of its own apart from the tabs) and the band of a graph (`paint_bands`, called by `graph_view_contents`); `publish` / `published` carry the views and the preview tree through the egui context to the windows that have no `AppState` (detached graphs) |
-| `slider_field.rs` (crate root) | the slider of the extensions (#617), the only `egui::Slider`, always beside `number_field`: `slider_field` and `number_events` return `SliderEvent`s (drag = preview, release = one write, typed value = one write, Esc = cancel) |
-| `state_toggle.rs` | shared building block of the two-state toggle button (#426): `state_toggle`, `state_toggle_width`, `paint_hover_outline`; ONE widget with one hit area, both labels always visible and fixed, the current state in the selection colour, a click anywhere switches, the whole button outlined on hover with the theme's hovered stroke; Page Layout Mode strip |
-| `list_row.rs` | shared building block of the selectable list row (#169): `list_row`, `ListRowBackground`, `list_row_label`, `list_row_text`, `LIST_ROW_MARK`, `LIST_ROW_HEIGHT` (single height, 24 pt, #170) and `with_list_row_height` / `raise_to_list_row_height` / `restore_row_height` (placing it in a `ui.horizontal` or around a `show_header`); Project Manager, Object Manager, series list of the properties |
-| `keys.rs` (crate root, kit) | **single registry of keys** (#231, #668): every `SHORTCUT_*` and `KEY_*` constant; the guard `no_consume_key_outside_the_registry` exempts only this file |
+| `widgets/slider_field.rs` | the slider of the extensions (#617), the only `egui::Slider`, always beside `number_field`: `slider_field` and `number_events` return `SliderEvent`s (drag = preview, release = one write, typed value = one write, Esc = cancel) |
+| `widgets/state_toggle.rs` | shared building block of the two-state toggle button (#426): `state_toggle`, `state_toggle_width`, `paint_hover_outline`; ONE widget with one hit area, both labels always visible and fixed, the current state in the selection colour, a click anywhere switches, the whole button outlined on hover with the theme's hovered stroke; Page Layout Mode strip |
+| `widgets/list_row.rs` | shared building block of the selectable list row (#169): `list_row`, `ListRowBackground`, `list_row_label`, `list_row_text`, `LIST_ROW_MARK`, `LIST_ROW_HEIGHT` (single height, 24 pt, #170) and `with_list_row_height` / `raise_to_list_row_height` / `restore_row_height` (placing it in a `ui.horizontal` or around a `show_header`); Project Manager, Object Manager, series list of the properties |
+| `widgets/keys.rs` | **single registry of keys** (#231, #668): every `SHORTCUT_*` and `KEY_*` constant; the guard `no_consume_key_outside_the_registry` exempts only this file |
 | `app/shortcuts.rs` | the global handling of the keys (#231): their reminders spelled out (`shortcut_text_*`), the `HELP` table that generates Help › Keyboard Shortcuts, consumption of undo/redo in the active viewport (`collect_undo_redo_shortcuts`), the keys of a detached window |
 | `app/preferences_window.rs` | File › Preferences (#148): General (language), Display (Metadata and x' rows of new workbooks, `Action::SetWorkbookHeaderDefaults`) and Export (Copy Graph formats: drag order, checkboxes, `Action::SetCopyFormats`, `copy_formats` preference) sections, applied immediately, `modal_read_only` |
 | `app/object_dnd.rs` | drag state of series, groups and free objects, shared by the Object Manager (preview, one action on release) and the series window (draft modified live); pure decisions in `stokesforge_app_state::object_drag` (`step`, `finish`): enter a group, leave it, swap single series, move a group as a block, reorder text or shape within its category; "end of list" zone during the drag |
-| `reorder_list.rs` | shared building block of a list reordered by dragging: `Grip` handle, row that follows the pointer, rows that move apart live (`reorder_row`, `reorder_move`, `move_before`); only the handle can be grabbed, so as not to steal the click of the checkboxes |
+| `widgets/reorder_list.rs` | shared building block of a list reordered by dragging: `Grip` handle, row that follows the pointer, rows that move apart live (`reorder_row`, `reorder_move`, `move_before`); only the handle can be grabbed, so as not to steal the click of the checkboxes |
 | `app/keyboard_shortcuts_window.rs` | Help › Keyboard Shortcuts (#231, S-K5): read-only window, generated from `HELP` |
-| `busy.rs`, `empty_state.rs` | "work in progress" building blocks (indicator after 0.5 s, progress, Stop after 3 s; #232; background import and formula recalculation #239) and "empty state" (centered greyed sentence that says the gesture) |
-| `cursors.rs` | only module that names a `CursorIcon` (#231, S-X2): open/closed hand, resize arrows, finger of clickable elements that are not buttons |
+| `widgets/busy.rs`, `widgets/empty_state.rs` | "work in progress" building blocks (indicator after 0.5 s, progress, Stop after 3 s; #232; background import and formula recalculation #239) and "empty state" (centered greyed sentence that says the gesture) |
+| `widgets/cursors.rs` | only module that names a `CursorIcon` (#231, S-X2): open/closed hand, resize arrows, finger of clickable elements that are not buttons |
 | `app/window_chrome.rs` | common frame of windows and panels: `window_header`, `panel_header`, `floating_window_frame`, active outline, handles, `show_window_in_layer`, `show_window_contents_bounded` |
 | `app/window_placement.rs` | placement: default sizes, cascade, workspace extent (`workspace_extent`, no fixed size), `clamp_to_workspace`, drag and resize bounds, logical → screen conversion |
 | `app/window_stack.rs` | stack of floating windows: `open_tab` (the only place that decides to open or focus), egui order and layers, hiding, collapsing, maximizing, `show_workspace` |
