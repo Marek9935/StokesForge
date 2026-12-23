@@ -37,12 +37,10 @@ use stokesforge_app_state::i18n;
 use stokesforge_app_state::state::{active_graph, Action};
 use stokesforge_app_state::tr;
 
-use super::busy::{work_in_progress, Work};
 use super::graph_text_edit::add_annotation_at;
 use super::graph_window::{
     graph_properties_menu, published_active_panel, published_figure_size, published_layer_selection,
 };
-use super::menu_sections::{menu_choice, MenuSections};
 use super::object_manager_ui::{
     object_manager_settings_menu, object_node_menu, selected_manager_target, ObjectManagerRequest,
 };
@@ -50,10 +48,12 @@ use super::tab::Tab;
 use super::tab::{active_tab_kind, tab_title};
 use super::workbook::workbook_menu;
 use super::StokesForgeApp;
+use crate::busy::{work_in_progress, Work};
 use crate::keys::{
     SHORTCUT_EXPORT_GRAPH, SHORTCUT_IMPORT_TEXT, SHORTCUT_NEW_PROJECT, SHORTCUT_OPEN,
     SHORTCUT_REDO_Y, SHORTCUT_SAVE, SHORTCUT_SAVE_AS, SHORTCUT_SELECT_ALL, SHORTCUT_UNDO,
 };
+use crate::menu_sections::{menu_choice, MenuSections};
 
 impl StokesForgeApp {
     /// Menu bar: "File", "Edit", "Workbook" (only when a workbook is in the
@@ -1016,7 +1016,7 @@ impl StokesForgeApp {
                     // button, which then opened the history (Windows trial of #628,
                     // the same for the Stop of the import and the recalculation).
                     if !line.inner {
-                        let response = super::cursors::clickable(
+                        let response = crate::cursors::clickable(
                             ui.interact(
                                 line.response.rect,
                                 egui::Id::new("stokesforge_status_history_click"),
@@ -1068,7 +1068,7 @@ fn low_r2_badge(ui: &mut egui::Ui, total: usize, actions: &mut Vec<Action>) {
             ui.label(crate::theme::bold(text).color(color));
         })
         .response;
-    let response = super::cursors::clickable(
+    let response = crate::cursors::clickable(
         ui.interact(
             response.rect,
             egui::Id::new("stokesforge_low_r2_badge"),

@@ -26,11 +26,11 @@ use eframe::egui;
 
 use super::dialogs::{modal_live_settings, DialogOutcome, InteractiveSize, SizeClass};
 use super::form::{choice, form, ChoiceOption};
-use super::hover_help::help_beside;
 use super::object_manager_ui::object_manager_group_label;
 use super::plot_settings::legend_template_field;
 use super::reorder_list::{move_before, reorder_move, reorder_row};
 use super::tab_strip::{tab_strip, TabStripSide};
+use crate::hover_help::help_beside;
 use crate::number_field::number_field;
 use crate::theme;
 use stokesforge_app_state::default_folders::FolderKind;

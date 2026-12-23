@@ -33,7 +33,6 @@ use stokesforge_app_state::preferences::{ObjectManagerGroup, ObjectManagerSettin
 use stokesforge_app_state::state::{active_graph, Action};
 use stokesforge_app_state::tr;
 
-use super::empty_state::empty_state;
 use super::graph_text_edit::{
     open_annotation_editor, open_legend_entry_editor, open_series_name_editor, open_text_editor,
     ContextText,
@@ -44,7 +43,6 @@ use super::list_row::{
     list_row_grip, list_row_text, list_row_text_color, neighbour, read_navigation,
     with_list_row_height, ListRowBackground, NavKey,
 };
-use super::menu_sections::MenuSections;
 use super::object_dnd::{self, Hover};
 use super::reorder_list::reorder_row_with;
 use super::shortcuts::shortcut_text_delete;
@@ -52,7 +50,9 @@ use super::tab::active_tab_kind;
 use super::tab::Tab;
 use super::window_chrome::{panel_header, PanelPlacement, PANEL_STRIP_THICKNESS};
 use super::StokesForgeApp;
+use crate::empty_state::empty_state;
 use crate::keys::{SHORTCUT_MOVE_SERIES_DOWN, SHORTCUT_MOVE_SERIES_UP, SHORTCUT_RENAME_OBJECT};
+use crate::menu_sections::MenuSections;
 
 #[derive(Clone, Copy)]
 pub(super) enum ObjectManagerRequest {

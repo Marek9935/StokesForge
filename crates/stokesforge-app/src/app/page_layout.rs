@@ -24,10 +24,10 @@ use stokesforge_render::{scaled_to_page, GraphBox, MIN_PAGE_EXTENT};
 use stokesforge_render_egui::{GraphEvent, GraphView};
 
 use super::grid::keyboard_focus_outside_grid;
-use super::state_toggle::{paint_hover_outline, state_toggle, state_toggle_width};
 use super::StokesForgeApp;
 use crate::icons::{icon_button, Icon, IconRole};
 use crate::number_field::number_field;
+use crate::state_toggle::{paint_hover_outline, state_toggle, state_toggle_width};
 
 /// Width of the rulers, in screen points.
 pub(super) const RULER_WIDTH: f32 = 18.0;

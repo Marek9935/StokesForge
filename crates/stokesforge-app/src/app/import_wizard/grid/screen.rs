@@ -17,12 +17,12 @@ use super::{
     action_bar, build_bands, build_rows, file_grid, fold_range, import_result_table, load_gs,
     make_geom, metrics, refused_card, store_gs, GridOut, GridUi, Sel, View, LETTER_H, SB,
 };
-use crate::app::cursors;
 use crate::app::import_to::{self, menu_button, to_menu, LayoutOptions, ToPick, WhereOption};
 use crate::app::import_wizard::ImportWizardRequests;
-use crate::app::menu_sections::{menu_choice, MenuSections};
 use crate::app::tab_strip::{tab_strip, TabStripSide, TAB_STRIP_HEIGHT};
+use crate::cursors;
 use crate::icons::{icon_button, icon_image, Icon, IconRole};
+use crate::menu_sections::{menu_choice, MenuSections};
 use crate::theme;
 
 /// The left panel takes 35 % of the width, but never less than this.
@@ -296,7 +296,7 @@ fn file_list(
                             IconRole::Neutral
                         };
                         ui.add(icon_image(icon, role));
-                        if crate::app::menu_sections::menu_choice(ui, *i == current, name.clone())
+                        if crate::menu_sections::menu_choice(ui, *i == current, name.clone())
                             .clicked()
                         {
                             picked = Some(*i);

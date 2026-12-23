@@ -17,11 +17,11 @@ use crate::app::dialogs::{
     modal_confirm, modal_dialog_with, modal_live_settings, ConfirmOutcome, DialogFooter,
     DialogNature, DialogOutcome, InteractiveSize, PlainSize,
 };
-use crate::app::empty_state::empty_state;
 use crate::app::form::{form, Form};
 use crate::app::list_row::{with_list_row_height, ListRowBackground};
-use crate::app::menu_sections::menu_choice;
+use crate::empty_state::empty_state;
 use crate::icons::{icon_button, Icon, IconRole};
+use crate::menu_sections::menu_choice;
 use crate::theme;
 
 /// Whether a template window is open over the import screen.
@@ -200,7 +200,7 @@ fn manage_window(ctx: &egui::Context, state: &mut AppState) {
                                         egui::Sense::click(),
                                     );
                                     background.paint(ui, rect, is_selected, response.has_focus());
-                                    if crate::app::cursors::clickable(response).clicked() {
+                                    if crate::cursors::clickable(response).clicked() {
                                         pick = Some(row.name.clone());
                                     }
                                 }
@@ -621,5 +621,5 @@ pub(super) fn caret_button(ui: &mut egui::Ui, text: String, caret: Icon) -> egui
         egui::vec2(size, size),
     );
     crate::icons::icon_image(caret, IconRole::Neutral).paint_at(ui, rect);
-    crate::app::cursors::clickable(response)
+    crate::cursors::clickable(response)
 }

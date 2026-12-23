@@ -19,7 +19,7 @@
 
 use eframe::egui;
 
-use super::cursors::grab_handle;
+use crate::cursors::grab_handle;
 use crate::icons::{icon_image, Icon, IconRole};
 
 /// The payload of a drag: the grabbed row.

@@ -210,7 +210,7 @@ pub(super) fn chip_popup(
                                     fit_text(&entry.value, 18),
                                     tr!("import-chip-line", line = entry.line.to_string())
                                 );
-                                let r = crate::app::menu_sections::menu_choice(ui, same, label);
+                                let r = crate::menu_sections::menu_choice(ui, same, label);
                                 if r.hovered() {
                                     gs.focus_next = Some(Focus {
                                         ev: vec![Evidence {
@@ -226,12 +226,9 @@ pub(super) fn chip_popup(
                                 }
                             }
                         });
-                    let nothing = crate::app::menu_sections::menu_choice(
-                        ui,
-                        false,
-                        tr!("import-chip-nothing"),
-                    )
-                    .clicked();
+                    let nothing =
+                        crate::menu_sections::menu_choice(ui, false, tr!("import-chip-nothing"))
+                            .clicked();
                     if let Some(key) = chosen {
                         state.import_set_prop_choice(&key, choice);
                         state.check_touch(which);

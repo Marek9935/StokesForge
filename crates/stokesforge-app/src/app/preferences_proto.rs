@@ -17,9 +17,9 @@ use super::dialogs::{
     modal_dialog_with, DialogFooter, DialogNature, DialogOutcome, InteractiveSize,
 };
 use super::form::{choice, form, ChoiceOption};
-use super::hover_help::help_beside;
 use super::reorder_list::{move_before, reorder_move, reorder_row};
 use super::tab_strip::{tab_strip, TabStripSide};
+use crate::hover_help::help_beside;
 use crate::number_field::number_field;
 use stokesforge_app_state::quantities::Quantity;
 

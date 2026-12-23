@@ -17,7 +17,6 @@ use crate::theme;
 use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_app_state::tr;
 
-use super::empty_state::empty_state;
 use super::file_drop::claim_file_drop;
 use super::graph_targets::{send_rows_to_graph_menu, send_to_graph_menu};
 use super::grid::{
@@ -25,12 +24,13 @@ use super::grid::{
     reset_sheet_widths_entry, show_grid_horizontal_bar, show_grid_vertical_bar,
     show_horizontally_scrollable_grid, take_follow_scroll, toggle_header_row_menu,
 };
-use super::menu_sections::MenuSections;
 use super::results_pane;
 use super::tab_strip::{
     tab_strip_with, TabEvent, TabOps, TabStripOutput, TabStripSide, TAB_STRIP_HEIGHT,
 };
+use crate::empty_state::empty_state;
 use crate::keys::SHORTCUT_DUPLICATE_SHEET;
+use crate::menu_sections::MenuSections;
 
 /// "Workbook" menu: the gestures on the displayed sheet, mirror of the tabs'
 /// context menu and of the Ctrl+D shortcut (F2 edits the cells, never the name

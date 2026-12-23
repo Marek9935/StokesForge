@@ -27,8 +27,8 @@ use crate::theme;
 use stokesforge_app_state::tr;
 
 use super::inplace_edit;
-use super::menu_sections::MenuSections;
 use crate::keys::SHORTCUT_DUPLICATE_SHEET;
+use crate::menu_sections::MenuSections;
 
 /// Fixed height of the sheet tabs panel under the grid. `book_contents`
 /// reserves it before building the table: the table's intrinsic height can no
@@ -586,7 +586,7 @@ fn tab_strip_label(
         .max(min_text_width);
     let size = egui::vec2(reserved + 2.0 * TAB_PADDING_X, TAB_STRIP_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-    let response = super::cursors::clickable(response);
+    let response = crate::cursors::clickable(response);
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::Button, ui.is_enabled(), selected, name)
     });

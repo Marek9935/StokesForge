@@ -32,15 +32,15 @@ use stokesforge_app_state::state::{
 };
 use stokesforge_app_state::tr;
 
-use super::empty_state::empty_state;
 use super::graph_targets::{send_rows_to_graph_menu, send_to_graph_menu};
 use super::inplace_edit;
-use super::menu_sections::{menu_choice, MenuSections};
 use super::shortcuts::{shortcut_text_backspace, shortcut_text_delete};
+use crate::empty_state::empty_state;
 use crate::keys::{
     SHORTCUT_COPY, SHORTCUT_COPY_FULL_COLUMNS, SHORTCUT_CUT, SHORTCUT_EDIT_CELL, SHORTCUT_PASTE,
     SHORTCUT_PASTE_ABSOLUTE, SHORTCUT_PASTE_TRANSPOSED, SHORTCUT_SELECT_ALL,
 };
+use crate::menu_sections::{menu_choice, MenuSections};
 
 /// Height of a grid row, in points.
 const ROW_HEIGHT: f32 = 20.0;
@@ -1759,7 +1759,7 @@ fn row_number_header_widget(
                 .rect_filled(rect, 0.0, gutter_fill(selected, false));
             header_row_separator(ui, rect);
             let id = ui.id().with("stokesforge_select_all");
-            let response = super::cursors::clickable(
+            let response = crate::cursors::clickable(
                 ui.interact(rect, id, egui::Sense::click())
                     .on_hover_text(tr!("action-select-all")),
             );
@@ -3146,7 +3146,7 @@ fn grid_column_drag_source(
         if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
             egui::DragAndDrop::clear_payload(&ctx);
         } else {
-            super::cursors::grabbing(&ctx);
+            crate::cursors::grabbing(&ctx);
             column_drag_marker(&ctx, sheet, payload.columns.len());
         }
         return;
@@ -3178,7 +3178,7 @@ fn grid_column_drag_source(
             egui::Sense::drag(),
         );
         if response.hovered() {
-            super::cursors::grab(&ctx);
+            crate::cursors::grab(&ctx);
         }
         if response.drag_started() {
             response.dnd_set_drag_payload(payload.clone());
@@ -3208,7 +3208,7 @@ fn grid_row_drag_source(
         if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
             egui::DragAndDrop::clear_payload(&ctx);
         } else {
-            super::cursors::grabbing(&ctx);
+            crate::cursors::grabbing(&ctx);
             row_drag_marker(&ctx, sheet, payload.rows.len());
         }
         return;
@@ -3229,7 +3229,7 @@ fn grid_row_drag_source(
             egui::Sense::drag(),
         );
         if response.hovered() {
-            super::cursors::grab(&ctx);
+            crate::cursors::grab(&ctx);
         }
         if response.drag_started() {
             response.dnd_set_drag_payload(payload.clone());
@@ -3688,7 +3688,7 @@ fn row_number_widget(
     ui.painter()
         .rect_filled(rect, 0.0, gutter_fill(selected, touched));
     let id = ui.id().with(("stokesforge_row_number", row));
-    let response = super::cursors::clickable(ui.interact(rect, id, egui::Sense::click_and_drag()));
+    let response = crate::cursors::clickable(ui.interact(rect, id, egui::Sense::click_and_drag()));
     ui.put(
         rect,
         egui::Label::new(

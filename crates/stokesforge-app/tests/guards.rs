@@ -35,7 +35,7 @@
 //!   a constant of `keys.rs`, never a `consume_key` nor a
 //!   `KeyboardShortcut::new` written elsewhere, no exemption;
 //! - `no_cursor_outside_the_cursors_module` (#231, S-X2): a
-//!   `CursorIcon::…` is written only in `app/cursors.rs`, no exemption;
+//!   `CursorIcon::…` is written only in `cursors.rs`, no exemption;
 //! - `no_rfd_picker_outside_the_module` (#192): an `rfd::…` is written only
 //!   in `file_picker.rs`, which lives in `stokesforge-app-state` (#263);
 //! - `no_tool_picker_outside_the_tools_bar` (#299, D1, D5): a choice
@@ -632,7 +632,7 @@ fn no_raw_separator_in_a_menu() {
     assert!(
         offenders.is_empty(),
         "a menu places a separator by hand: go through `MenuSections::section` \
-         (`app/menu_sections.rs`, `docs/menus.md`): {offenders:?}"
+         (`menu_sections.rs`, `docs/menus.md`): {offenders:?}"
     );
     // The building block exists, and it is what draws the rule.
     let building_block = unique_function(&sources, "section_separator");
@@ -1308,7 +1308,7 @@ fn tooltips_on_field(sources: &[SourceFile]) -> Vec<String> {
 
 /// Rule #225 (`docs/interface-standard.md`, § Messages and help, S-M2): a
 /// form field never has a bare tooltip; its reminder is the "?" icon
-/// (`app/hover_help.rs`), its effect or scope a plain text.
+/// (`hover_help.rs`), its effect or scope a plain text.
 #[test]
 fn no_bare_tooltip_on_a_form_field() {
     let sources = sources::sources();
@@ -1556,12 +1556,12 @@ fn the_key_registry_guard_sees_a_key_written_in_place() {
     .is_empty());
 }
 
-/// The `CursorIcon::` of the production code outside `app/cursors.rs`,
+/// The `CursorIcon::` of the production code outside `cursors.rs`,
 /// `path:line` (S-X2, #231). The type alone (`egui::CursorIcon,`) passes.
 fn cursors_outside_module(sources: &[SourceFile]) -> Vec<String> {
     let mut found = Vec::new();
     for file in sources {
-        if file.path == "app/cursors.rs" {
+        if file.path == "cursors.rs" {
             continue;
         }
         let source = file.production();
@@ -1586,7 +1586,7 @@ fn no_cursor_outside_the_cursors_module() {
     let offenders = cursors_outside_module(&sources);
     assert!(
         offenders.is_empty(),
-        "a cursor is chosen through `app/cursors.rs` (`grab`, `clickable`, `RESIZE_*`): {offenders:?}"
+        "a cursor is chosen through `cursors.rs` (`grab`, `clickable`, `RESIZE_*`): {offenders:?}"
     );
 }
 
@@ -1613,7 +1613,7 @@ fn the_cursors_guard_sees_a_cursor_written_in_place() {
         );
     }
     assert!(cursors_outside_module(&[file(
-        "app/cursors.rs",
+        "cursors.rs",
         "const R: egui::CursorIcon = egui::CursorIcon::ResizeNorth;"
     )])
     .is_empty());

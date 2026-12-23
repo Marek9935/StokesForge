@@ -13,9 +13,9 @@ use stokesforge_app_state::state::{ImportFolder, ImportFolderChoice};
 use stokesforge_app_state::tr;
 use stokesforge_import::FilesLayout;
 
-use super::cursors;
-use super::menu_sections::{menu_choice, MenuSections};
+use crate::cursors;
 use crate::icons::{icon_image, Icon, IconRole};
+use crate::menu_sections::{menu_choice, MenuSections};
 use crate::theme;
 
 /// One choice of "Where": a destination of the new workbooks.

@@ -390,7 +390,7 @@ fn groups_block(
                     let group = *group;
                     let on_bar = bar.segment_of(group).is_some();
                     let mut ticked = on_bar;
-                    let tick = super::hover_help::help_beside(
+                    let tick = crate::hover_help::help_beside(
                         ui,
                         tr!("plot-color-bar-group-on", "hint"),
                         |ui| ui.checkbox(&mut ticked, title.as_str()).changed(),
@@ -499,7 +499,7 @@ fn value_section(
             value_label,
             unknown.as_ref(),
         );
-        super::hover_help::help_text(ui, tr!("plot-color-bar-value-from", "hint"));
+        crate::hover_help::help_text(ui, tr!("plot-color-bar-value-from", "hint"));
         changed
     });
     if !row_columns.is_empty() {
@@ -563,7 +563,7 @@ fn value_section(
             },
             unknown.as_ref(),
         );
-        super::hover_help::help_text(ui, tr!("plot-color-bar-scale-log", "hint"));
+        crate::hover_help::help_text(ui, tr!("plot-color-bar-scale-log", "hint"));
         changed
     });
     if missing > 0 {

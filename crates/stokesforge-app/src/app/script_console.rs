@@ -16,11 +16,11 @@ use stokesforge_app_state::file_picker::PickRequest;
 use stokesforge_app_state::state::{Action, AppState, ScriptOutput};
 use stokesforge_app_state::tr;
 
-use super::empty_state::empty_state;
 use super::window_chrome::{
     panel_header, show_window_contents_bounded, PanelPlacement, WindowHeaderActions,
 };
 use super::StokesForgeApp;
+use crate::empty_state::empty_state;
 use crate::keys::SHORTCUT_RUN_SCRIPT;
 
 /// Height of the script output area, in points.
@@ -141,7 +141,7 @@ fn script_fields_contents(
             actions.push(Action::InterruptScript);
         }
         if running {
-            super::busy::indicator(ui, &tr!("script-running"));
+            crate::busy::indicator(ui, &tr!("script-running"));
         }
     });
 

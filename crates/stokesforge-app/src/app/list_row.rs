@@ -390,7 +390,7 @@ fn list_row_sensed(
     let natural = 2.0 * LIST_ROW_PADDING.x + icon_width + galley.size().x;
     let size = egui::vec2(ui.available_width().max(natural), LIST_ROW_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, sense);
-    let response = super::cursors::clickable(response);
+    let response = crate::cursors::clickable(response);
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::Button, ui.is_enabled(), selected, text)
     });

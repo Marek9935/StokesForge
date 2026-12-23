@@ -13,17 +13,17 @@
 use eframe::egui;
 
 /// Open hand: the grip can be grabbed.
-pub(super) fn grab(ctx: &egui::Context) {
+pub(crate) fn grab(ctx: &egui::Context) {
     ctx.set_cursor_icon(egui::CursorIcon::Grab);
 }
 
 /// Closed hand: the drag is in progress.
-pub(super) fn grabbing(ctx: &egui::Context) {
+pub(crate) fn grabbing(ctx: &egui::Context) {
     ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
 }
 
 /// A grip: open hand on hover, closed during the drag.
-pub(super) fn grab_handle(response: egui::Response) -> egui::Response {
+pub(crate) fn grab_handle(response: egui::Response) -> egui::Response {
     if response.dragged() {
         grabbing(&response.ctx);
     } else if response.hovered() {
@@ -41,15 +41,15 @@ pub(crate) fn button_in_field(response: &egui::Response) {
 }
 
 /// The finger on a clickable element that is not a button.
-pub(super) fn clickable(response: egui::Response) -> egui::Response {
+pub(crate) fn clickable(response: egui::Response) -> egui::Response {
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// Up and down together (a vertical splitter; mockup E, #488).
-pub(super) const RESIZE_VERTICAL: egui::CursorIcon = egui::CursorIcon::ResizeVertical;
-pub(super) const RESIZE_NORTH: egui::CursorIcon = egui::CursorIcon::ResizeNorth;
-pub(super) const RESIZE_SOUTH: egui::CursorIcon = egui::CursorIcon::ResizeSouth;
-pub(super) const RESIZE_WEST: egui::CursorIcon = egui::CursorIcon::ResizeWest;
-pub(super) const RESIZE_EAST: egui::CursorIcon = egui::CursorIcon::ResizeEast;
-pub(super) const RESIZE_NW_SE: egui::CursorIcon = egui::CursorIcon::ResizeNwSe;
-pub(super) const RESIZE_NE_SW: egui::CursorIcon = egui::CursorIcon::ResizeNeSw;
+pub(crate) const RESIZE_VERTICAL: egui::CursorIcon = egui::CursorIcon::ResizeVertical;
+pub(crate) const RESIZE_NORTH: egui::CursorIcon = egui::CursorIcon::ResizeNorth;
+pub(crate) const RESIZE_SOUTH: egui::CursorIcon = egui::CursorIcon::ResizeSouth;
+pub(crate) const RESIZE_WEST: egui::CursorIcon = egui::CursorIcon::ResizeWest;
+pub(crate) const RESIZE_EAST: egui::CursorIcon = egui::CursorIcon::ResizeEast;
+pub(crate) const RESIZE_NW_SE: egui::CursorIcon = egui::CursorIcon::ResizeNwSe;
+pub(crate) const RESIZE_NE_SW: egui::CursorIcon = egui::CursorIcon::ResizeNeSw;

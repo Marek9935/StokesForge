@@ -55,8 +55,8 @@ use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
 pub use stokesforge_plot::ColorUsage;
 use stokesforge_plot::{SavedColors, CURVE_PALETTES};
 
-use crate::app::hover_help::help_text;
 use crate::app::tab_strip::{tab_strip, TabStripSide};
+use crate::hover_help::help_text;
 use crate::number_field::number_field;
 use stokesforge_app_state::quantities;
 use stokesforge_app_state::state::{AppState, SaveTarget};
@@ -667,7 +667,7 @@ fn picker_contents(
             }
         }
         // A toggle is a checkbox, label on the right (S-C5, #227).
-        crate::app::hover_help::help_beside(ui, tr!("color-custom", "hint"), |ui| {
+        crate::hover_help::help_beside(ui, tr!("color-custom", "hint"), |ui| {
             ui.checkbox(&mut custom, tr!("color-custom"))
         });
     });

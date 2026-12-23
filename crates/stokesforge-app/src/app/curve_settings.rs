@@ -34,9 +34,7 @@ use stokesforge_app_state::object_manager::group_title;
 use stokesforge_app_state::state::{series_list_entry, Action, SaveTarget};
 use stokesforge_app_state::tr;
 
-use super::empty_state::empty_state;
 use super::form::{form, ChoiceOption, Form};
-use super::hover_help::help_text;
 use super::list_row::{
     list_row_draggable, list_row_draggable_dimmed, raise_to_list_row_height, restore_row_height,
     with_list_row_height,
@@ -44,6 +42,8 @@ use super::list_row::{
 use super::object_dnd::{self, Hover};
 use super::plot_settings::{series_curve_editor, series_group_editor, series_style_editor};
 use super::reorder_list::reorder_row_with;
+use crate::empty_state::empty_state;
+use crate::hover_help::help_text;
 
 /// Width of the series list, on the left.
 const LIST_WIDTH: f32 = 190.0;

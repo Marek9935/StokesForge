@@ -34,7 +34,7 @@ use eframe::egui;
 use crate::color_picker::{color_button, ColorUsage, PickerEnv};
 use crate::theme;
 
-use super::hover_help::help_beside;
+use crate::hover_help::help_beside;
 
 /// A form being painted: see [`form`].
 pub(super) struct Form<'a> {

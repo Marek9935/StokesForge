@@ -18,8 +18,8 @@ use stokesforge_analysis::peaks::{PeakBackground, PeakShape};
 use stokesforge_core::{NodeId, Tree};
 
 use super::form::{choice, choice_by, ChoiceOption, Form};
-use super::hover_help::{help_beside, help_text};
 use crate::field_state::{self, FieldIssue};
+use crate::hover_help::{help_beside, help_text};
 use crate::icons::{icon_button, Icon, IconRole};
 use crate::number_field::{number_field, NumberResponse};
 use crate::theme;

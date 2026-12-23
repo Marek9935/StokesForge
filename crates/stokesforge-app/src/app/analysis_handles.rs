@@ -185,7 +185,7 @@ pub(super) fn calculation_handles(
             egui::Sense::drag()
         };
         let response = ui.interact(hit, handle_id(graph, handle.slot), sense);
-        let response = super::cursors::grab_handle(response);
+        let response = crate::cursors::grab_handle(response);
         let hot = response.hovered() || response.dragged();
         painter.circle(
             at,

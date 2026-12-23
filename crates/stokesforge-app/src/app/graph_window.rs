@@ -38,13 +38,13 @@ use super::graph_text_edit::{
     open_text_editor, text_editor_id, text_editor_ui, AnnotationEditor, ContextText, TextEditor,
 };
 use super::grid::keyboard_focus_outside_grid;
-use super::menu_sections::MenuSections;
 use super::object_manager_ui::{
     apply_object_request, group_shortcuts, object_node_menu, select_manager_target,
     series_shortcuts, ObjectManagerRequest,
 };
 use crate::color_picker::{saved_colors_id, SavedColorRequest};
 use crate::keys::{SHORTCUT_COPY, SHORTCUT_COPY_GRAPH_WITH_DATA, SHORTCUT_EXPORT_GRAPH};
+use crate::menu_sections::MenuSections;
 
 /// Wraps [`graph_contents`] in a drop zone for dragging a
 /// selection of workbook columns — the counterpart, on the target side, of the

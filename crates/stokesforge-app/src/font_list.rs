@@ -293,7 +293,7 @@ pub fn font_field_in(
     let arrow = list_frame::arrow_rect(response.rect);
     let button = ui.interact(arrow, id.with("arrow"), egui::Sense::click());
     // The arrow is a button, not text (#553).
-    crate::app::cursors::button_in_field(&button);
+    crate::cursors::button_in_field(&button);
     list_frame::paint_arrow(ui, arrow, &button);
     if enabled && button.clicked() && exit.is_none() {
         if state.open {
@@ -543,7 +543,7 @@ fn font_popup_contents(
     ui.set_width(size.x);
     ui.set_height(size.y);
     if rows.is_empty() {
-        crate::app::empty_state::empty_state(ui, tr!("font-list-no-match", text = query.trim()));
+        crate::empty_state::empty_state(ui, tr!("font-list-no-match", text = query.trim()));
         return None;
     }
     // The height a `selectable_label` really takes, so that the rows the

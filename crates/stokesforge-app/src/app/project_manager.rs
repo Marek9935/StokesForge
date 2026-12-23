@@ -57,12 +57,12 @@ use super::list_row::{
     list_row_focused, neighbour, raise_to_list_row_height, read_tree_navigation,
     restore_row_height, with_list_row_height, TreeKey, LIST_ROW_HEIGHT,
 };
-use super::menu_sections::MenuSections;
 use super::shortcuts::shortcut_text_delete;
 use super::tab::{tab_for_window, tab_node, Tab};
 use super::window_chrome::{panel_header, PanelPlacement, PANEL_STRIP_THICKNESS};
 use super::StokesForgeApp;
 use crate::keys::{SHORTCUT_DUPLICATE_OBJECT, SHORTCUT_RENAME_OBJECT};
+use crate::menu_sections::MenuSections;
 
 /// What the Project Manager tree rendering accumulates or reads, through
 /// [`project_manager_contents_from_tree`]/[`project_tree_node_ui`] — one single
@@ -782,7 +782,7 @@ fn drive_drag(
         &is_open,
     );
     if area.contains(pos) {
-        super::cursors::grabbing(ctx);
+        crate::cursors::grabbing(ctx);
     }
     if ui.input(|input| input.pointer.any_released()) {
         if let Some(target) = frame.target {
