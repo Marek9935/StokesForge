@@ -338,6 +338,9 @@ pub struct StokesForgeApp {
     /// The toolbars: layout, visibility and drag in progress
     /// (issue #60).
     toolbars: ToolbarState,
+    /// The Object Manager / series window drag in progress, lent to both as a
+    /// parameter (#698); the shell owns it, egui memory does not.
+    drag_live: Option<stokesforge_shared_pieces::object_dnd::Live>,
     om_detached: bool,
     om_collapsed: bool,
     /// Visibility and collapse are view states, outside history and the .stf format.
@@ -576,6 +579,7 @@ impl StokesForgeApp {
             logo: None,
             about_logo_texture: None,
             toolbars: ToolbarState::default(),
+            drag_live: None,
             om_detached: false,
             om_collapsed: false,
             pm_open: true,
@@ -1698,7 +1702,12 @@ impl StokesForgeApp {
         // Graph properties window: same family of transient
         // dialog as the import window, painted as long as
         // `self.state.plot_settings()` is `Some`.
-        let window = plot_settings_window(ctx, &mut self.state, &mut self.theme_drawings);
+        let window = plot_settings_window(
+            ctx,
+            &mut self.state,
+            &mut self.theme_drawings,
+            &mut self.drag_live,
+        );
         self.drop_zoom_of_written_ranges(window.range_write);
         // A row chosen in the Series list selects it on the graph (#510).
         if let Some((graph, target)) = window.list_selection {

@@ -3658,9 +3658,7 @@ fn shared_memory_keys(sources: &[SourceFile]) -> Vec<String> {
 /// A3 (#670): what a panel crate keeps in egui memory is its own. A key that
 /// the shell, the kit or another panel also writes is a channel between the two
 /// sides, and a panel and the shell exchange through parameters and returns
-/// only. Not seen: a key reached through a function of a shared piece (the one
-/// of `shared-pieces/object_dnd.rs` is written by the Object Manager and the
-/// Series list through its functions).
+/// only. Not seen: a key reached through a function of a shared piece.
 #[test]
 fn no_egui_memory_key_is_shared_with_a_panel_crate() {
     let offenders = shared_memory_keys(&sources::sources());
@@ -3749,12 +3747,11 @@ fn the_memory_key_guard_sees_a_key_shared_with_a_panel_crate() {
     );
 }
 
-/// The egui memory keys the shared pieces may hold. `object_dnd_live` is the
-/// drag state of `object_dnd`, written by the Object Manager and the Series
-/// list: it leaves egui memory with #698, and the entry goes with it.
-/// `theme_group_open` is the fold state of a group in the theme picker, read
-/// and written by the picker alone (found by this guard, not tracked by #698).
-const SHARED_PIECES_KEYS: [&str; 2] = ["object_dnd_live", "theme_group_open"];
+/// The egui memory keys the shared pieces may hold. `theme_group_open` is the
+/// fold state of a group in the theme picker, read and written by the picker
+/// alone. The drag state of `object_dnd` is not here: the shell owns it and
+/// lends it as a parameter (#698).
+const SHARED_PIECES_KEYS: [&str; 1] = ["theme_group_open"];
 
 /// `(offenders, stale)`: `path:line` of every egui memory key (as the A3 guard
 /// reads them) in a `shared-pieces/` production source that `allowed` does not
@@ -3795,8 +3792,8 @@ fn no_egui_memory_key_lives_in_a_shared_piece() {
     );
     assert!(
         stale.is_empty(),
-        "SHARED_PIECES_KEYS lists a key no shared piece holds any more (#698 done? \
-         remove the entry): {stale:?}"
+        "SHARED_PIECES_KEYS lists a key no shared piece holds any more (remove \
+         the entry): {stale:?}"
     );
 }
 

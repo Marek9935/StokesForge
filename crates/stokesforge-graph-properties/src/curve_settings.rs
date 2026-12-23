@@ -36,7 +36,7 @@ use stokesforge_widgets::color_picker::{
 use stokesforge_widgets::theme;
 
 use super::plot_settings::{series_curve_editor, series_group_editor, series_style_editor};
-use stokesforge_shared_pieces::object_dnd::{self, Hover};
+use stokesforge_shared_pieces::object_dnd::{self, Hover, Live};
 use stokesforge_widgets::empty_state::empty_state;
 use stokesforge_widgets::form::{form, ChoiceOption, Form};
 use stokesforge_widgets::hover_help::help_text;
@@ -82,6 +82,7 @@ pub(super) fn curve_settings_page(
     selected: &mut usize,
     selected_group: &mut Option<u32>,
     env: &mut PickerEnv,
+    drag: &mut Option<Live>,
     actions: &mut Vec<Action>,
 ) -> bool {
     if panel.series.is_empty() {
@@ -108,6 +109,7 @@ pub(super) fn curve_settings_page(
                 tree,
                 (selected, selected_group),
                 &mut pick,
+                drag,
             );
         });
         ui.separator();
@@ -229,6 +231,7 @@ fn series_row(
     dnd: &ListDnd,
     commit: &mut bool,
     pick: &mut ListPick,
+    drag: &mut Option<Live>,
 ) -> f32 {
     // One highlight in the list: a row only on a curve page.
     let highlighted = selected_group.is_none() && *selected == index;
@@ -279,7 +282,7 @@ fn series_row(
         *selected = index;
         *selected_group = None;
         object_dnd::begin(
-            ui.ctx(),
+            drag,
             None,
             DragItem::Series {
                 panel: dnd.layer,
@@ -309,11 +312,12 @@ fn series_list(
     tree: &Tree,
     (selected, selected_group): (&mut usize, &mut Option<u32>),
     pick: &mut ListPick,
+    drag: &mut Option<Live>,
 ) -> bool {
     let mut commit = false;
     let dnd = ListDnd {
         layer,
-        item: object_dnd::live(ui.ctx())
+        item: object_dnd::live(ui.ctx(), drag)
             .filter(|live| live.graph.is_none())
             .map(|live| live.item),
         hover: Hover::default(),
@@ -338,6 +342,7 @@ fn series_list(
                             &dnd,
                             &mut commit,
                             pick,
+                            drag,
                         );
                     }
                     SeriesSlot::Group { id, members } => {
@@ -385,7 +390,7 @@ fn series_list(
                                 }
                                 if outcome.grabbed {
                                     object_dnd::begin(
-                                        ui.ctx(),
+                                        drag,
                                         None,
                                         DragItem::Group {
                                             panel: layer,
@@ -413,6 +418,7 @@ fn series_list(
                                             &dnd,
                                             &mut commit,
                                             pick,
+                                            drag,
                                         );
                                         branch.mark(y);
                                     }
@@ -433,7 +439,7 @@ fn series_list(
         });
     if let (Some(item), Some(over)) = (dnd.item, dnd.hover.take()) {
         if let Some((item, order)) = step_panel(panel, item, over) {
-            object_dnd::set_item(ui.ctx(), item);
+            object_dnd::set_item(ui.ctx(), drag, item);
             // The edited series follows its place in the new order.
             if let Some(rank) = order.iter().position(|old| old == selected) {
                 *selected = rank;
@@ -1238,6 +1244,7 @@ mod tests {
                     selected,
                     group,
                     &mut env,
+                    &mut None,
                     &mut actions,
                 );
             });
@@ -1859,6 +1866,7 @@ mod tests {
         selected: usize,
         group: Option<u32>,
         committed: bool,
+        drag: Option<Live>,
     }
 
     fn bench(panel: PanelSpec, selected: usize) -> egui_kittest::Harness<'static, Bench> {
@@ -1876,6 +1884,7 @@ mod tests {
                         &mut bench.selected,
                         &mut bench.group,
                         &mut env,
+                        &mut bench.drag,
                         &mut actions,
                     );
                 },
@@ -1885,6 +1894,7 @@ mod tests {
                     selected,
                     group: None,
                     committed: false,
+                    drag: None,
                 },
             );
         harness
@@ -1982,5 +1992,41 @@ mod tests {
         drag(&mut harness, "A", "C");
         assert_eq!(names(&harness.state().panel), ["B", "C", "A"]);
         assert_eq!(harness.state().selected, 2);
+    }
+
+    /// A drag state that belongs to the Object Manager (a graph) is not the
+    /// series window's: with a row drag in progress, the list shows no
+    /// end-of-list row and the draft stays as it was.
+    #[test]
+    fn the_object_manager_drag_state_does_not_drive_the_series_list() {
+        let mut harness = bench(layer_with_group(), 0);
+        let from = handle(&harness, "A").center();
+        harness.hover_at(from);
+        harness.step();
+        harness.drag_at(from);
+        harness.step();
+        harness.hover_at(from + egui::vec2(14.0, 0.0));
+        harness.step();
+        harness.state_mut().drag = Some(Live {
+            graph: Some(NodeId::from_raw(9)),
+            item: DragItem::Series {
+                panel: 0,
+                origin: 0,
+                current: 0,
+            },
+            preview: None,
+        });
+        let target = handle(&harness, "B");
+        for _ in 0..3 {
+            harness.hover_at(egui::pos2(target.center().x, target.top() + 1.0));
+            harness.step();
+        }
+        use egui_kittest::kittest::Queryable;
+        assert!(
+            harness.query_by_label(&tr!("object-drag-end")).is_none(),
+            "no end-of-list row for a state of the Object Manager"
+        );
+        assert_eq!(names(&harness.state().panel), ["A", "B", "C", "D"]);
+        assert!(!harness.state().committed);
     }
 }

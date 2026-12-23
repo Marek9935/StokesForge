@@ -14,9 +14,10 @@
 //! entry per gesture), computed by `object_drag::finish`. The series window
 //! works on a draft: it edits it directly.
 //!
-//! Only one drag at a time: a single key in egui's memory. The state is read
-//! only while a drag payload exists — Escape or a release outside the window
-//! abandon it without cleaning anything.
+//! Only one drag at a time: a single slot, owned by the shell and lent to the
+//! Object Manager and to the series window as a parameter (no egui memory).
+//! The state is read only while a drag payload exists — Escape or a release
+//! outside the window abandon it without cleaning anything.
 
 use std::cell::RefCell;
 
@@ -26,8 +27,6 @@ use stokesforge_plot::PlotSpec;
 use stokesforge_app_state::object_drag::{self, DragItem, Drop, DropOver};
 use stokesforge_app_state::state::Action;
 use stokesforge_widgets::reorder_list::dragging;
-
-const LIVE: &str = "object_dnd_live";
 
 /// The drag in progress.
 #[derive(Clone)]
@@ -42,33 +41,26 @@ pub struct Live {
 }
 
 /// The handle has just been grabbed.
-pub fn begin(ctx: &egui::Context, graph: Option<NodeId>, item: DragItem) {
-    store(
-        ctx,
-        Live {
-            graph,
-            item,
-            preview: None,
-        },
-    );
-}
-
-fn store(ctx: &egui::Context, live: Live) {
-    ctx.data_mut(|data| data.insert_temp(egui::Id::new(LIVE), live));
+pub fn begin(slot: &mut Option<Live>, graph: Option<NodeId>, item: DragItem) {
+    *slot = Some(Live {
+        graph,
+        item,
+        preview: None,
+    });
 }
 
 /// The drag in progress, if any.
-pub fn live(ctx: &egui::Context) -> Option<Live> {
+pub fn live(ctx: &egui::Context, slot: &Option<Live>) -> Option<Live> {
     if !dragging(ctx) {
         return None;
     }
-    ctx.data(|data| data.get_temp(egui::Id::new(LIVE)))
+    slot.clone()
 }
 
 /// The dragged item changes place (series window).
-pub fn set_item(ctx: &egui::Context, item: DragItem) {
-    if let Some(live) = live(ctx) {
-        store(ctx, Live { item, ..live });
+pub fn set_item(ctx: &egui::Context, slot: &mut Option<Live>, item: DragItem) {
+    if let Some(live) = live(ctx, slot) {
+        *slot = Some(Live { item, ..live });
     }
 }
 
@@ -105,12 +97,13 @@ impl Hover {
 /// release returns the gesture's single action. `base` is the real spec.
 pub fn end_of_frame(
     ctx: &egui::Context,
+    slot: &mut Option<Live>,
     graph: NodeId,
     base: &PlotSpec,
     hover: Option<DropOver>,
     actions: &mut Vec<Action>,
 ) {
-    let Some(mut live) = live(ctx).filter(|live| live.graph == Some(graph)) else {
+    let Some(mut live) = live(ctx, slot).filter(|live| live.graph == Some(graph)) else {
         return;
     };
     if released(ctx) {
@@ -121,7 +114,7 @@ pub fn end_of_frame(
         if let Some(drop) = drop {
             actions.push(action_of(graph, drop));
         }
-        ctx.data_mut(|data| data.remove::<Live>(egui::Id::new(LIVE)));
+        *slot = None;
         return;
     }
     let Some(over) = hover else {
@@ -131,7 +124,7 @@ pub fn end_of_frame(
     if let Some(item) = object_drag::step(&mut working, live.item, over) {
         live.item = item;
         live.preview = Some(working);
-        store(ctx, live);
+        *slot = Some(live);
         ctx.request_repaint();
     }
 }
@@ -159,5 +152,29 @@ fn action_of(graph: NodeId, drop: Drop) -> Action {
             target,
             index,
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The slot is read only while a row drag payload exists: a state left
+    /// behind with no drag in progress is not a live drag.
+    #[test]
+    fn a_filled_slot_is_not_live_without_a_drag_payload() {
+        let ctx = egui::Context::default();
+        let mut slot = None;
+        begin(
+            &mut slot,
+            None,
+            DragItem::Series {
+                panel: 0,
+                origin: 0,
+                current: 0,
+            },
+        );
+        assert!(slot.is_some());
+        assert!(live(&ctx, &slot).is_none());
     }
 }
