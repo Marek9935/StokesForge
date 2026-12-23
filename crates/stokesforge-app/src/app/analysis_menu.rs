@@ -356,19 +356,25 @@ fn last_preset_id(category: Category) -> egui::Id {
 pub(super) fn publish_last_presets(ctx: &egui::Context, state: &AppState) {
     ctx.data_mut(|data| {
         for category in Category::ALL {
-            let preset = state
-                .analysis_recent()
-                .iter()
-                .find(|recent| Category::of(recent.operation.kind()) == category)
-                .map_or_else(|| category.default_preset(), |recent| recent.preset());
-            data.insert_temp(last_preset_id(category), preset);
+            data.insert_temp(last_preset_id(category), category_preset(state, category));
         }
     });
 }
 
 /// The method preselected when opening the window of a category without
-/// choosing one: the last one run in that category, else its default.
-pub(super) fn category_preset(ctx: &egui::Context, category: Category) -> Preset {
+/// choosing one: the last one run in that category (taken from the recent
+/// analyses), else its default.
+pub(super) fn category_preset(state: &AppState, category: Category) -> Preset {
+    state
+        .analysis_recent()
+        .iter()
+        .find(|recent| Category::of(recent.operation.kind()) == category)
+        .map_or_else(|| category.default_preset(), |recent| recent.preset())
+}
+
+/// The same choice as [`category_preset`], read from what the shell published
+/// (for a menu that has no state at hand).
+pub(super) fn published_category_preset(ctx: &egui::Context, category: Category) -> Preset {
     ctx.data(|data| data.get_temp::<Preset>(last_preset_id(category)))
         .unwrap_or_else(|| category.default_preset())
 }
@@ -426,13 +432,12 @@ pub(super) fn analysis_entry(
     actions: &mut Vec<Action>,
     target: AnalysisTarget,
 ) {
-    let ctx = ui.ctx().clone();
     analysis_open_menu(
         ui,
         target.enabled(state),
         tr!("analysis-needs-y"),
         |category| {
-            let preset = category_preset(&ctx, category);
+            let preset = category_preset(state, category);
             actions.push(match target {
                 AnalysisTarget::Columns { sheet, columns } => Action::OpenAnalysis {
                     preset: preset.clone(),
@@ -549,7 +554,7 @@ mod tests {
         };
         publish_last_presets(&ctx, &state(&preferences));
         assert_eq!(
-            category_preset(&ctx, Category::DataManipulation),
+            published_category_preset(&ctx, Category::DataManipulation),
             Preset::BaselineLine
         );
         let recent = RecentAnalysis {
@@ -568,11 +573,16 @@ mod tests {
         preferences.save_analysis_recent(&[recent]).unwrap();
         publish_last_presets(&ctx, &state(&preferences));
         assert_eq!(
-            category_preset(&ctx, Category::DataManipulation),
+            published_category_preset(&ctx, Category::DataManipulation),
             Preset::BaselinePolynomial
         );
         assert_eq!(
-            category_preset(&ctx, Category::Integrate),
+            category_preset(&state(&preferences), Category::DataManipulation),
+            Preset::BaselinePolynomial,
+            "read from the state, no publication needed"
+        );
+        assert_eq!(
+            published_category_preset(&ctx, Category::Integrate),
             Preset::Integrate
         );
         session.shutdown().unwrap();

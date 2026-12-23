@@ -1327,13 +1327,6 @@ impl eframe::App for StokesForgeApp {
         }
         publish_saved_colors(&ctx, &self.state);
         extension_panel::publish(&ctx, &self.state);
-        let (metadata, x_prime) = self.state.workbook_header_defaults();
-        grid::publish_header_row_defaults(
-            &ctx,
-            metadata,
-            x_prime,
-            self.state.workbook_results_row_default(),
-        );
         analysis_menu::publish_last_presets(&ctx, &self.state);
         theme_menu::publish(&ctx, &self.state);
         graph_targets::publish(&ctx, &self.floating_tabs, self.detached_tab_list().iter());
@@ -3937,7 +3930,7 @@ mod tests {
         assert!(app.detached_books.is_empty());
         assert!(app.graph_views.is_empty());
         assert!(app.floating_rects.is_empty());
-        assert!(!header_rows(&context, Some(book)).metadata);
+        assert!(!header_rows(&context, &app.state, Some(book)).metadata);
         assert!(
             output.viewport_output[&egui::ViewportId::from_hash_of(Tab::Book(book))]
                 .commands

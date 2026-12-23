@@ -18,11 +18,11 @@ use stokesforge_app_state::tr;
 use stokesforge_widgets::theme;
 
 use super::file_drop::claim_file_drop;
-use super::graph_targets::{send_rows_to_graph_menu, send_to_graph_menu};
+use super::graph_targets::{send_rows_to_graph_menu, send_to_graph_menu, targets};
 use super::grid::{
     columns_menu_contents, forget_gutter_width, grid_contents, plot_menu, plot_rows_menu,
     reset_sheet_widths_entry, show_grid_horizontal_bar, show_grid_vertical_bar,
-    show_horizontally_scrollable_grid, take_follow_scroll, toggle_header_row_menu,
+    show_horizontally_scrollable_grid, toggle_header_row_menu, GraphTarget, GridInputs,
 };
 use super::results_pane;
 use stokesforge_widgets::empty_state::empty_state;
@@ -59,17 +59,62 @@ pub(super) fn workbook_menu(
         });
         // Whole rows on an x' sheet are plotted as rows (#166), not as the columns
         // they cross.
+        let graphs = targets(ctx, state.tree());
         if let Some(payload) = state.row_drag_payload(sheet) {
             plot_rows_menu(ui, actions, &payload);
-            send_rows_to_graph_menu(ui, state.tree(), actions, &payload);
+            send_rows_to_graph_menu(ui, &graphs, actions, &payload);
         } else {
             plot_menu(ui, actions, sheet, &columns);
-            send_to_graph_menu(ui, state.tree(), actions, sheet, &columns);
+            send_to_graph_menu(ui, &graphs, actions, sheet, &columns);
         }
     });
     sections.section(ui, true, |ui| {
-        toggle_header_row_menu(ui, book);
+        toggle_header_row_menu(ui, state, book);
     });
+}
+
+/// Contents of the **system** clipboard, read on demand — for "Paste" taken from
+/// a context menu, which has no `egui::Event::Paste` to rely on.
+///
+/// Ctrl+V works without this because `egui-winit` reads the clipboard itself and
+/// pushes the text into the event; egui exposes no **read** API (only
+/// `Context::copy_text`, for writing). Hence this direct read through `arboard`
+/// — the library `egui-winit` already uses internally, so already in the
+/// dependency tree.
+///
+/// A new handle on each call, rather than one kept alive: it is the **write**
+/// that requires, under X11, keeping the process that owns the clipboard alive,
+/// never the read, which is a single round trip. And a menu opens too rarely for
+/// this cost to matter — which is also why "Paste" is never grayed out: knowing
+/// whether there is something to paste would require this read on *every frame*
+/// the menu is open. We try, and say so if it yields nothing.
+///
+/// `None` if the clipboard is inaccessible (no display server, portal
+/// refused…) or if it holds no text (an image, for example).
+fn system_clipboard_text() -> Option<String> {
+    arboard::Clipboard::new().ok()?.get_text().ok()
+}
+
+/// The inputs record of the grid for this pass (#700): what the shell knows and
+/// the grid must not look up in egui memory. Called **inside** [`book_contents`],
+/// right before the grid, so that each term is the one of this frame:
+/// - another surface owns the keyboard: a modal painted this frame or the last
+///   (`dialogs::modal_shown`, #406), the Project Manager (`project_manager::
+///   has_focus`, painted before the workspace in the same pass), a field of a
+///   content window that had the keyboard a frame ago
+///   (`page_layout::field_had_focus`, #548);
+/// - a dialog is open in the main window, seen from a detached one
+///   (`window_band::main_dialog`, #471);
+/// - the open graphs (gathered by the caller) and the system clipboard.
+fn grid_inputs<'a>(ctx: &egui::Context, graph_targets: &'a [GraphTarget]) -> GridInputs<'a> {
+    GridInputs {
+        keyboard_elsewhere: super::dialogs::modal_shown(ctx)
+            || super::project_manager::has_focus(ctx)
+            || super::page_layout::field_had_focus(ctx),
+        main_window_blocked: super::window_band::main_dialog(ctx).is_some(),
+        graph_targets,
+        clipboard_text: &system_clipboard_text,
+    }
 }
 
 /// Contents of the Sheet menu: Add Worksheet ─ Rename · Duplicate ─ Delete, in
@@ -295,13 +340,28 @@ pub(super) fn book_contents(
             grid_ui.memory_mut(|memory| memory.data.remove_temp(vertical_bar_id));
         let pending_horizontal_offset: Option<f32> =
             grid_ui.memory_mut(|memory| memory.data.remove_temp(horizontal_bar_id));
+        // The shell's side of the grid's contract (#700): the record is filled here,
+        // right before the grid is painted, so that nothing it carries lags a frame
+        // behind (the Project Manager, painted earlier in this pass, has already
+        // taken the keyboard if it did).
+        let open_graphs = targets(&ctx, state.tree());
+        let inputs = grid_inputs(&ctx, &open_graphs);
+        let mut reply = None;
         let scroll =
             show_horizontally_scrollable_grid(&mut grid_ui, pending_horizontal_offset, |ui| {
-                grid_contents(ui, state, actions, selected, pending_offset)
+                let grid = grid_contents(ui, state, actions, selected, pending_offset, &inputs);
+                let table = grid.table;
+                reply = Some((grid.follow_scroll, grid.entry_refused));
+                table
             });
+        let ((follow_horizontal, follow_vertical), entry_refused) = reply.unwrap_or_default();
+        // The refusal the grid reports is noted once, in this same pass: only the
+        // root reads the list, at the start of its own pass.
+        if entry_refused {
+            super::window_band::note_refusal(&ctx);
+        }
         // #534: the grid asked to follow its keyboard cursor: the offsets go through
         // the on-hold slots of the mirrored bars, applied by the next frame.
-        let (follow_horizontal, follow_vertical) = take_follow_scroll(grid_ui.ctx(), selected);
         grid_ui.memory_mut(|memory| {
             if let Some(offset) = follow_horizontal {
                 memory.data.insert_temp(horizontal_bar_id, offset);

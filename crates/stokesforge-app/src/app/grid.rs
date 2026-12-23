@@ -13,6 +13,21 @@
 //! (`workbook.rs`); [`role_label`] also serves the detached workbook test
 //! (`window_detach.rs`).
 //!
+//! **Contract with the shell (#700).** The grid reads and writes no egui memory
+//! the shell shares with it. [`grid_contents`] takes a [`GridInputs`] (another
+//! surface owns the keyboard, a dialog blocks the main window, the open graphs as
+//! [`GraphTarget`]s, the system clipboard as a closure), filled by
+//! `workbook::grid_inputs` right before the call, and returns a [`GridReply`]
+//! (table output, follow scroll, entry refused: the shell notes the refusal).
+//! Kept as grid-owned keys behind grid functions, written by the grid alone: the
+//! focus owner ([`keyboard_focus_outside_grid`]), the per-workbook header-row
+//! choice ([`header_rows`], [`set_header_rows`]), the gutter width
+//! ([`forget_gutter_width`]) and the held paste modifiers
+//! ([`held_paste_modifiers`]). Column and row drag to a graph goes through egui
+//! drag and drop (`ColumnDragPayload`, `RowDragPayload`), which no key guard
+//! sees. Guards: `the_grid_calls_only_listed_shell_modules`,
+//! `no_grid_memory_key_is_written_elsewhere`.
+//!
 //! The tests are at the end of the file: they paint the workbook without a
 //! window, inject keyboard and mouse, and read what is painted (texts,
 //! positions) or the pushed actions, never the source text.
@@ -32,7 +47,9 @@ use stokesforge_app_state::state::{
 use stokesforge_app_state::tr;
 use stokesforge_widgets::icons;
 
-use super::graph_targets::{send_rows_to_graph_menu, send_to_graph_menu};
+use super::graph_targets::{
+    send_rows_to_graph_disabled, send_rows_to_graph_menu, send_to_graph_menu,
+};
 use super::shortcuts::{shortcut_text_backspace, shortcut_text_delete};
 use stokesforge_widgets::empty_state::empty_state;
 use stokesforge_widgets::inplace_edit;
@@ -78,13 +95,60 @@ pub(super) struct HeaderRows {
     pub(super) x_prime: bool,
 }
 
-impl HeaderRows {
-    /// Without a stored preference: Metadata and Results shown, x' hidden.
-    const DEFAULT: Self = Self {
-        metadata: true,
-        results: true,
-        x_prime: false,
-    };
+/// What the grid receives from the shell for one pass, filled by
+/// `workbook::grid_inputs` just before the grid is painted (so no value lags a
+/// frame behind): the grid reads no egui memory the shell writes (#700).
+pub(super) struct GridInputs<'a> {
+    /// Another surface owns the keyboard: a modal window, the Project Manager,
+    /// a content-window field that had the keyboard last frame (#406, #548).
+    pub(super) keyboard_elsewhere: bool,
+    /// A dialog is open in the main window and this pass cannot write an entry
+    /// (`window_band::refuse_entry`, #471).
+    pub(super) main_window_blocked: bool,
+    /// The open graphs "Send to Graph" offers, in menu order.
+    pub(super) graph_targets: &'a [GraphTarget],
+    /// The system clipboard, read on demand by the menu "Paste".
+    pub(super) clipboard_text: &'a dyn Fn() -> Option<String>,
+}
+
+/// An open graph that "Send to Graph" offers: its menu title and its active layer.
+pub(super) struct GraphTarget {
+    pub(super) graph: NodeId,
+    pub(super) title: String,
+    pub(super) panel: usize,
+}
+
+/// What the grid hands back to the shell after a pass.
+pub(super) struct GridReply {
+    /// The scroll area output of the table (`None` for a sheet with no column).
+    pub(super) table: Option<egui::scroll_area::ScrollAreaOutput<()>>,
+    /// The offsets `(horizontal, vertical)` the grid asks the mirrored bars to
+    /// take next frame, to follow its keyboard cursor (#534).
+    pub(super) follow_scroll: (Option<f32>, Option<f32>),
+    /// An entry was refused because a dialog is open in the main window: the
+    /// shell notes it (`window_band::note_refusal`) once the grid returned.
+    pub(super) entry_refused: bool,
+}
+
+/// The values every function of one grid pass shares: the sheet, what the shell
+/// handed in, and the refusal the pass reports back.
+#[derive(Clone, Copy)]
+struct GridPass<'a> {
+    sheet: NodeId,
+    inputs: &'a GridInputs<'a>,
+    refused: &'a std::cell::Cell<bool>,
+}
+
+impl GridPass<'_> {
+    /// Whether an entry write is refused (a dialog is open in the main window):
+    /// remembered for the reply.
+    fn refuses_entry(self) -> bool {
+        let blocked = self.inputs.main_window_blocked;
+        if blocked {
+            self.refused.set(true);
+        }
+        blocked
+    }
 }
 
 /// Height of the stacked header according to the displayed rows.
@@ -101,46 +165,31 @@ pub(super) fn painted_header_rows(
     state: &AppState,
     sheet: NodeId,
 ) -> HeaderRows {
-    let mut rows = header_rows(ctx, book_of(state.tree(), sheet));
+    let mut rows = header_rows(ctx, state, book_of(state.tree(), sheet));
     rows.results = rows.results && state.sheet_has_results(sheet);
     rows
-}
-
-fn header_rows_default_id() -> egui::Id {
-    egui::Id::new("stokesforge_header_rows_default")
-}
-
-/// Publishes the setting for **new** workbooks (preferences), every frame: the
-/// only channel shared by the viewports, which share the `Context`.
-pub(super) fn publish_header_row_defaults(
-    ctx: &egui::Context,
-    metadata: bool,
-    x_prime: bool,
-    results: bool,
-) {
-    ctx.data_mut(|data| {
-        data.insert_temp(
-            header_rows_default_id(),
-            HeaderRows {
-                metadata,
-                results,
-                x_prime,
-            },
-        );
-    });
 }
 
 /// The header rows of a workbook. A view setting **specific to the workbook**,
 /// kept in egui's memory (one `Context` for all viewports: floating and detached
 /// workbooks follow it together), never in the model or the history. As long as
 /// the user has not touched it, it is the preferences setting at the moment they
-/// look.
-pub(super) fn header_rows(ctx: &egui::Context, book: Option<NodeId>) -> HeaderRows {
-    ctx.data(|data| {
-        book.and_then(|book| data.get_temp::<HeaderRows>(header_rows_id(book)))
-            .or_else(|| data.get_temp::<HeaderRows>(header_rows_default_id()))
-    })
-    .unwrap_or(HeaderRows::DEFAULT)
+/// look: the default is read from the state's preferences, never from a channel
+/// the shell fills.
+pub(super) fn header_rows(
+    ctx: &egui::Context,
+    state: &AppState,
+    book: Option<NodeId>,
+) -> HeaderRows {
+    book.and_then(|book| ctx.data(|data| data.get_temp::<HeaderRows>(header_rows_id(book))))
+        .unwrap_or_else(|| {
+            let (metadata, x_prime) = state.workbook_header_defaults();
+            HeaderRows {
+                metadata,
+                results: state.workbook_results_row_default(),
+                x_prime,
+            }
+        })
 }
 
 fn header_rows_id(book: NodeId) -> egui::Id {
@@ -157,9 +206,9 @@ pub(super) fn book_of(tree: &stokesforge_core::Tree, sheet: NodeId) -> Option<No
 }
 
 /// Toggle of a row for the workbook `book` alone.
-pub(super) fn toggle_header_row_menu(ui: &mut egui::Ui, book: NodeId) {
+pub(super) fn toggle_header_row_menu(ui: &mut egui::Ui, state: &AppState, book: NodeId) {
     let ctx = ui.ctx().clone();
-    let mut rows = header_rows(&ctx, Some(book));
+    let mut rows = header_rows(&ctx, state, Some(book));
     let before = rows;
     ui.checkbox(&mut rows.metadata, tr!("menu-window-show-metadata-row"))
         .on_hover_text(tr!("menu-window-show-metadata-row", "hint"));
@@ -443,28 +492,6 @@ fn is_last_visible_column(state: &AppState, sheet: NodeId, column: NodeId) -> bo
         .is_some_and(|(last, ..)| *last == column)
 }
 
-/// Contents of the **system** clipboard, read on demand — for "Paste" taken from
-/// a context menu, which has no `egui::Event::Paste` to rely on.
-///
-/// Ctrl+V works without this because `egui-winit` reads the clipboard itself and
-/// pushes the text into the event; egui exposes no **read** API (only
-/// `Context::copy_text`, for writing). Hence this direct read through `arboard`
-/// — the library `egui-winit` already uses internally, so already in the
-/// dependency tree.
-///
-/// A new handle on each call, rather than one kept alive: it is the **write**
-/// that requires, under X11, keeping the process that owns the clipboard alive,
-/// never the read, which is a single round trip. And a menu opens too rarely for
-/// this cost to matter — which is also why "Paste" is never grayed out: knowing
-/// whether there is something to paste would require this read on *every frame*
-/// the menu is open. We try, and say so if it yields nothing.
-///
-/// `None` if the clipboard is inaccessible (no display server, portal
-/// refused…) or if it holds no text (an image, for example).
-fn system_clipboard_text() -> Option<String> {
-    arboard::Clipboard::new().ok()?.get_text().ok()
-}
-
 /// Edit block shared by all the grid's context menus: the keyboard shortcuts of
 /// [`grid_contents`], contextualized to what the current selection really
 /// touches (see [`AppState::grid_menu`] and [`GridMenu`]).
@@ -482,11 +509,12 @@ fn grid_edit_menu(
     ui: &mut egui::Ui,
     state: &mut AppState,
     actions: &mut Vec<Action>,
-    sheet: NodeId,
+    pass: GridPass<'_>,
     menu: &GridMenu,
 ) {
+    let sheet = pass.sheet;
     let mut sections = MenuSections::new();
-    grid_clipboard_section(ui, &mut sections, state, actions, sheet, menu);
+    grid_clipboard_section(ui, &mut sections, state, actions, pass, menu);
     grid_erase_section(ui, &mut sections, state, actions, sheet, menu);
 }
 
@@ -498,9 +526,10 @@ fn grid_clipboard_section(
     sections: &mut MenuSections,
     state: &mut AppState,
     actions: &mut Vec<Action>,
-    sheet: NodeId,
+    pass: GridPass<'_>,
     menu: &GridMenu,
 ) {
+    let sheet = pass.sheet;
     let ctx = ui.ctx().clone();
     sections.section(ui, true, |ui| {
         if ui
@@ -559,7 +588,7 @@ fn grid_clipboard_section(
             .clicked()
         {
             state.forget_delete_repeat(sheet);
-            match system_clipboard_text() {
+            match (pass.inputs.clipboard_text)() {
                 Some(text) => actions.push(Action::Paste { sheet, text }),
                 None => state.warn(tr!("status-clipboard-unreadable")),
             }
@@ -594,7 +623,7 @@ fn grid_clipboard_section(
             .clicked()
         {
             state.forget_delete_repeat(sheet);
-            match system_clipboard_text() {
+            match (pass.inputs.clipboard_text)() {
                 Some(text) => actions.push(Action::PasteTransposed { sheet, text }),
                 None => state.warn(tr!("status-clipboard-unreadable")),
             }
@@ -680,10 +709,11 @@ fn column_header_widget(
     ui: &mut egui::Ui,
     state: &mut AppState,
     actions: &mut Vec<Action>,
-    sheet: NodeId,
+    pass: GridPass<'_>,
     column: NodeId,
     column_index: usize,
 ) {
+    let sheet = pass.sheet;
     ui.vertical(|ui| {
         // Without this, egui's default spacing between children of a `vertical`
         // (`Spacing::item_spacing.y`) leaves a thin white line between each stacked
@@ -691,14 +721,14 @@ fn column_header_widget(
         // in it.
         ui.spacing_mut().item_spacing.y = 0.0;
         let is_column_selected =
-            column_letter_widget(ui, state, actions, sheet, column, column_index);
+            column_letter_widget(ui, state, actions, pass, column, column_index);
         let rows = painted_header_rows(ui.ctx(), state, sheet);
         if rows.x_prime {
             header_field_widget(
                 ui,
                 state,
                 actions,
-                sheet,
+                pass,
                 column,
                 HeaderField::XPrime,
                 HEADER_SUBROW_HEIGHT,
@@ -709,7 +739,7 @@ fn column_header_widget(
             ui,
             state,
             actions,
-            sheet,
+            pass,
             column,
             HeaderField::LongName,
             HEADER_LONGNAME_HEIGHT,
@@ -719,7 +749,7 @@ fn column_header_widget(
             ui,
             state,
             actions,
-            sheet,
+            pass,
             column,
             HeaderField::Unit,
             HEADER_SUBROW_HEIGHT,
@@ -729,7 +759,7 @@ fn column_header_widget(
             ui,
             state,
             actions,
-            sheet,
+            pass,
             column,
             HeaderField::Comment,
             HEADER_SUBROW_HEIGHT,
@@ -739,7 +769,7 @@ fn column_header_widget(
             ui,
             state,
             actions,
-            sheet,
+            pass,
             column,
             HeaderField::Formula,
             HEADER_SUBROW_HEIGHT,
@@ -759,10 +789,11 @@ fn column_letter_widget(
     ui: &mut egui::Ui,
     state: &mut AppState,
     actions: &mut Vec<Action>,
-    sheet: NodeId,
+    pass: GridPass<'_>,
     column: NodeId,
     column_index: usize,
 ) -> bool {
+    let sheet = pass.sheet;
     let letter = column_letter(column_index);
     let is_column_selected = state.is_column_selected(sheet, column);
     let touched = state.column_touched_by_selection(sheet, column);
@@ -883,7 +914,7 @@ fn column_letter_widget(
             .filter(|columns| columns.contains(&column))
             .unwrap_or_else(|| vec![column]);
         response.context_menu(|ui| {
-            column_properties_menu(ui, state, actions, sheet, &target_columns);
+            column_properties_menu(ui, state, actions, pass, &target_columns);
         });
     });
     is_column_selected
@@ -896,14 +927,21 @@ fn column_properties_menu(
     ui: &mut egui::Ui,
     state: &mut AppState,
     actions: &mut Vec<Action>,
-    sheet: NodeId,
+    pass: GridPass<'_>,
     target_columns: &[NodeId],
 ) {
+    let sheet = pass.sheet;
     let menu = state.grid_menu(sheet);
     let mut sections = MenuSections::new();
     sections.section(ui, true, |ui| {
         plot_menu(ui, actions, sheet, target_columns);
-        send_to_graph_menu(ui, state.tree(), actions, sheet, target_columns);
+        send_to_graph_menu(
+            ui,
+            pass.inputs.graph_targets,
+            actions,
+            sheet,
+            target_columns,
+        );
         add_column_entry(ui, sheet, actions);
         super::analysis_menu::analysis_entry(
             ui,
@@ -916,7 +954,7 @@ fn column_properties_menu(
         );
     });
     if let Some(menu) = &menu {
-        grid_clipboard_section(ui, &mut sections, state, actions, sheet, menu);
+        grid_clipboard_section(ui, &mut sections, state, actions, pass, menu);
     }
     sections.section(ui, true, |ui| {
         column_type_role_menus(ui, state, actions, target_columns);
@@ -951,6 +989,7 @@ fn row_properties_menu(
     ui: &mut egui::Ui,
     state: &mut AppState,
     actions: &mut Vec<Action>,
+    pass: GridPass<'_>,
     payload: &RowDragPayload,
     plottable: bool,
 ) {
@@ -960,11 +999,11 @@ fn row_properties_menu(
     sections.section(ui, true, |ui| {
         if plottable {
             plot_rows_menu(ui, actions, payload);
-            send_rows_to_graph_menu(ui, state.tree(), actions, payload);
+            send_rows_to_graph_menu(ui, pass.inputs.graph_targets, actions, payload);
         } else {
             ui.add_enabled(false, egui::Button::new(tr!("workbook-plot-menu")))
                 .on_disabled_hover_text(tr!("row-plot-needs-x-prime"));
-            super::graph_targets::send_rows_to_graph_disabled(ui, state.tree());
+            send_rows_to_graph_disabled(ui, pass.inputs.graph_targets);
         }
         let rows: Vec<(NodeId, usize)> = payload.rows.iter().map(|row| (sheet, *row)).collect();
         super::analysis_menu::analysis_entry(
@@ -975,7 +1014,7 @@ fn row_properties_menu(
         );
     });
     if let Some(menu) = &menu {
-        grid_clipboard_section(ui, &mut sections, state, actions, sheet, menu);
+        grid_clipboard_section(ui, &mut sections, state, actions, pass, menu);
         grid_erase_section(ui, &mut sections, state, actions, sheet, menu);
     }
 }
@@ -1014,8 +1053,9 @@ fn selection_context_menu(
     ui: &mut egui::Ui,
     state: &mut AppState,
     actions: &mut Vec<Action>,
-    sheet: NodeId,
+    pass: GridPass<'_>,
 ) {
+    let sheet = pass.sheet;
     let whole = state
         .selection(sheet)
         .filter(|selection| selection.is_columns() || selection.is_full_rows())
@@ -1023,21 +1063,21 @@ fn selection_context_menu(
     // Whole rows on an x' sheet (#166): plot the **rows**, not all the columns
     // they cross.
     if let Some(payload) = state.row_drag_payload(sheet) {
-        row_properties_menu(ui, state, actions, &payload, true);
+        row_properties_menu(ui, state, actions, pass, &payload, true);
         return;
     }
     // Whole rows with no x' (#493): the rows menu all the same, to analyze them.
     if let Some(payload) = state.analysis_rows_target(sheet) {
-        row_properties_menu(ui, state, actions, &payload, false);
+        row_properties_menu(ui, state, actions, pass, &payload, false);
         return;
     }
     match whole {
         Some(columns) if !columns.is_empty() => {
-            column_properties_menu(ui, state, actions, sheet, &columns);
+            column_properties_menu(ui, state, actions, pass, &columns);
         }
         _ => {
             if let Some(menu) = state.grid_menu(sheet) {
-                grid_edit_menu(ui, state, actions, sheet, &menu);
+                grid_edit_menu(ui, state, actions, pass, &menu);
             }
         }
     }
@@ -1531,12 +1571,13 @@ fn header_field_widget(
     ui: &mut egui::Ui,
     state: &mut AppState,
     actions: &mut Vec<Action>,
-    sheet: NodeId,
+    pass: GridPass<'_>,
     column: NodeId,
     field: HeaderField,
     height: f32,
     column_selected: bool,
 ) {
+    let sheet = pass.sheet;
     // `actions` is not used to validate the entry — that goes through
     // `AppState::commit_header_edit`, called directly (transient mutation, like
     // `commit_edit`) — but it is used by the context menu below, which pushes
@@ -1612,7 +1653,7 @@ fn header_field_widget(
                 Some(end) => {
                     // A dialog is open in the main window: the write would be
                     // refused, so the field stays open with its text (#471).
-                    if super::window_band::refuse_entry(ui.ctx()) {
+                    if pass.refuses_entry() {
                         inplace_edit::keep_open(ui.ctx(), id);
                         return;
                     }
@@ -1723,7 +1764,7 @@ fn header_field_widget(
             state.select_header_field(sheet, column, field);
         }
         // Lazy computation, for the same reason as in `cell_widget`.
-        response.context_menu(|ui| selection_context_menu(ui, state, actions, sheet));
+        response.context_menu(|ui| selection_context_menu(ui, state, actions, pass));
     });
 }
 
@@ -1747,8 +1788,9 @@ fn row_number_header_widget(
     ui: &mut egui::Ui,
     state: &mut AppState,
     actions: &mut Vec<Action>,
-    sheet: NodeId,
+    pass: GridPass<'_>,
 ) {
+    let sheet = pass.sheet;
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         ui.scope(|ui| {
@@ -1783,10 +1825,10 @@ fn row_number_header_widget(
             response.context_menu(|ui| {
                 let mut sections = MenuSections::new();
                 sections.section(ui, true, |ui| {
-                    selection_context_menu(ui, state, actions, sheet);
+                    selection_context_menu(ui, state, actions, pass);
                 });
                 if let Some(book) = book_of(state.tree(), sheet) {
-                    sections.section(ui, true, |ui| toggle_header_row_menu(ui, book));
+                    sections.section(ui, true, |ui| toggle_header_row_menu(ui, state, book));
                 }
             });
         });
@@ -1797,7 +1839,7 @@ fn row_number_header_widget(
                 ui,
                 state,
                 actions,
-                sheet,
+                pass,
                 HeaderField::XPrime,
                 HEADER_SUBROW_HEIGHT,
                 &tr!("column-x-prime"),
@@ -1807,7 +1849,7 @@ fn row_number_header_widget(
             ui,
             state,
             actions,
-            sheet,
+            pass,
             HeaderField::LongName,
             HEADER_LONGNAME_HEIGHT,
             &tr!("column-long-name"),
@@ -1816,7 +1858,7 @@ fn row_number_header_widget(
             ui,
             state,
             actions,
-            sheet,
+            pass,
             HeaderField::Unit,
             HEADER_SUBROW_HEIGHT,
             &tr!("column-units"),
@@ -1825,7 +1867,7 @@ fn row_number_header_widget(
             ui,
             state,
             actions,
-            sheet,
+            pass,
             HeaderField::Comment,
             HEADER_SUBROW_HEIGHT,
             &tr!("column-comments"),
@@ -1834,7 +1876,7 @@ fn row_number_header_widget(
             ui,
             state,
             actions,
-            sheet,
+            pass,
             HeaderField::Formula,
             HEADER_SUBROW_HEIGHT,
             &tr!("workbook-header-formula"),
@@ -1922,11 +1964,12 @@ fn header_row_label_widget(
     ui: &mut egui::Ui,
     state: &mut AppState,
     actions: &mut Vec<Action>,
-    sheet: NodeId,
+    pass: GridPass<'_>,
     field: HeaderField,
     height: f32,
     label: &str,
 ) {
+    let sheet = pass.sheet;
     ui.scope(|ui| {
         ui.set_min_height(height);
         ui.set_max_height(height);
@@ -1967,7 +2010,7 @@ fn header_row_label_widget(
         // `grid_menu` **inside** the closure, never before — same reason as in
         // `cell_widget`/`row_number_widget`: computed outside, it would be recomputed
         // on every frame for each of the 4 rows.
-        response.context_menu(|ui| selection_context_menu(ui, state, actions, sheet));
+        response.context_menu(|ui| selection_context_menu(ui, state, actions, pass));
     });
 }
 
@@ -2043,7 +2086,31 @@ pub(super) fn grid_contents(
     actions: &mut Vec<Action>,
     sheet: NodeId,
     pending_vertical_offset: Option<f32>,
+    inputs: &GridInputs<'_>,
+) -> GridReply {
+    let refused = std::cell::Cell::new(false);
+    let pass = GridPass {
+        sheet,
+        inputs,
+        refused: &refused,
+    };
+    let table = grid_pass(ui, state, actions, pass, pending_vertical_offset);
+    GridReply {
+        table,
+        follow_scroll: take_follow_scroll(ui.ctx(), sheet),
+        entry_refused: refused.get(),
+    }
+}
+
+/// The body of [`grid_contents`], up to the table output.
+fn grid_pass(
+    ui: &mut egui::Ui,
+    state: &mut AppState,
+    actions: &mut Vec<Action>,
+    pass: GridPass<'_>,
+    pending_vertical_offset: Option<f32>,
 ) -> Option<egui::scroll_area::ScrollAreaOutput<()>> {
+    let sheet = pass.sheet;
     let columns = state.visible_columns(sheet);
     let row_count = state.row_count(sheet);
     if columns.is_empty() {
@@ -2175,7 +2242,7 @@ pub(super) fn grid_contents(
                 header,
                 state,
                 actions,
-                sheet,
+                pass,
                 &columns[shown.clone()],
                 window,
                 &mut extents,
@@ -2186,7 +2253,7 @@ pub(super) fn grid_contents(
                 body,
                 state,
                 actions,
-                sheet,
+                pass,
                 (&columns[shown.clone()], window),
                 row_count,
                 &mut row_extents,
@@ -2195,7 +2262,7 @@ pub(super) fn grid_contents(
 
     // #534: an entry whose cell the table did not build (scrolled out of the
     // window, horizontally or vertically) is still typed in, before the keyboard.
-    paint_unpainted_edit(ui, state, actions, sheet, &column_ids);
+    paint_unpainted_edit(ui, state, actions, pass, &column_ids);
 
     // A width is pushed only at the **end of a resize done by hand**: pushing the
     // rendered width on every frame would mark the project modified on every
@@ -2244,7 +2311,7 @@ pub(super) fn grid_contents(
             ui,
             state,
             actions,
-            sheet,
+            pass,
             grid_rect,
             focus_anchor,
             was_editing,
@@ -2311,7 +2378,7 @@ fn paint_unpainted_edit(
     ui: &mut egui::Ui,
     state: &mut AppState,
     actions: &mut Vec<Action>,
-    sheet: NodeId,
+    pass: GridPass<'_>,
     column_ids: &[NodeId],
 ) {
     if edit_painted(ui.ctx()) {
@@ -2335,13 +2402,13 @@ fn paint_unpainted_edit(
     let mut hidden = ui.new_child(egui::UiBuilder::new().max_rect(rect));
     hidden.set_clip_rect(egui::Rect::NOTHING);
     if let Some((column, row)) = cell {
-        cell_widget(&mut hidden, state, actions, sheet, column, row);
+        cell_widget(&mut hidden, state, actions, pass, column, row);
     } else if let Some((column, field)) = header {
         header_field_widget(
             &mut hidden,
             state,
             actions,
-            sheet,
+            pass,
             column,
             field,
             HEADER_SUBROW_HEIGHT,
@@ -2661,7 +2728,7 @@ fn follow_cursor(ui: &egui::Ui, state: &AppState, sheet: NodeId, geometry: Follo
 
 /// The scroll `(horizontal, vertical)` the grid of `sheet` asked for to follow the
 /// keyboard cursor, taken once (#534).
-pub(super) fn take_follow_scroll(ctx: &egui::Context, sheet: NodeId) -> (Option<f32>, Option<f32>) {
+fn take_follow_scroll(ctx: &egui::Context, sheet: NodeId) -> (Option<f32>, Option<f32>) {
     ctx.data_mut(|data| data.remove_temp::<(Option<f32>, Option<f32>)>(follow_scroll_id(sheet)))
         .unwrap_or_default()
 }
@@ -3033,11 +3100,12 @@ fn grid_table_header(
     mut header: egui_extras::TableRow<'_, '_>,
     state: &mut AppState,
     actions: &mut Vec<Action>,
-    sheet: NodeId,
+    pass: GridPass<'_>,
     columns: &[(NodeId, String, ColumnType)],
     window: ColumnWindow,
     extents: &mut Vec<ColumnExtent>,
 ) {
+    let sheet = pass.sheet;
     header.col(|ui| {
         let width = ui.max_rect().width();
         // Not during a measuring pass (#337): its width is not the gutter's.
@@ -3045,7 +3113,7 @@ fn grid_table_header(
             ui.ctx()
                 .data_mut(|data| data.insert_temp(gutter_width_id(sheet), width));
         }
-        row_number_header_widget(ui, state, actions, sheet);
+        row_number_header_widget(ui, state, actions, pass);
     });
     if window.start > 0 {
         header.col(|_| {});
@@ -3054,7 +3122,7 @@ fn grid_table_header(
         header.col(|ui| {
             let rect = ui.max_rect();
             extents.push((*id, rect.left(), rect.right()));
-            column_header_widget(ui, state, actions, sheet, *id, window.start + offset);
+            column_header_widget(ui, state, actions, pass, *id, window.start + offset);
         });
     }
     if window.end < window.total {
@@ -3068,7 +3136,7 @@ fn grid_table_body(
     body: egui_extras::TableBody<'_>,
     state: &mut AppState,
     actions: &mut Vec<Action>,
-    sheet: NodeId,
+    pass: GridPass<'_>,
     (columns, window): (&[(NodeId, String, ColumnType)], ColumnWindow),
     row_count: usize,
     row_extents: &mut Vec<RowExtent>,
@@ -3083,14 +3151,14 @@ fn grid_table_body(
             }
             let rect = ui.max_rect();
             row_extents.push((index, rect.top(), rect.bottom()));
-            row_number_widget(ui, state, actions, sheet, index);
+            row_number_widget(ui, state, actions, pass, index);
         });
         if window.start > 0 {
             row.col(|_| {});
         }
         for (id, _, _) in columns {
             row.col(|ui| {
-                cell_widget(ui, state, actions, sheet, *id, index);
+                cell_widget(ui, state, actions, pass, *id, index);
             });
         }
         if window.end < window.total {
@@ -3294,11 +3362,12 @@ fn grid_keyboard(
     ui: &mut egui::Ui,
     state: &mut AppState,
     actions: &mut Vec<Action>,
-    sheet: NodeId,
+    pass: GridPass<'_>,
     grid_rect: egui::Rect,
     focus_anchor: egui::Id,
     was_editing: bool,
 ) {
+    let sheet = pass.sheet;
     // Taking keyboard focus (#38), **before** the shortcut block, so that the key
     // following a click is already the grid's. Two cases: a press in the grid's
     // rectangle (click, drag, context menu), unless it opens or continues an
@@ -3361,9 +3430,7 @@ fn grid_keyboard(
         && state.header_editing().is_none()
         && state.import_state().is_none()
         && focus_free
-        && !super::dialogs::modal_shown(ui.ctx())
-        && !super::project_manager::has_focus(ui.ctx())
-        && !super::page_layout::field_had_focus(ui.ctx())
+        && !pass.inputs.keyboard_elsewhere
     {
         // #143: F2 belongs only to the focused grid. The other shortcuts keep their
         // fallback without focus, but F2 must stay available for the managers. Reuse
@@ -3688,9 +3755,10 @@ fn row_number_widget(
     ui: &mut egui::Ui,
     state: &mut AppState,
     actions: &mut Vec<Action>,
-    sheet: NodeId,
+    pass: GridPass<'_>,
     row: usize,
 ) {
+    let sheet = pass.sheet;
     let selected = state.is_row_selected(sheet, row);
     let touched = state.row_touched_by_selection(sheet, row);
     let rect = ui.available_rect_before_wrap();
@@ -3743,7 +3811,7 @@ fn row_number_widget(
     // `grid_menu` **inside** the closure, never before — same reason as in
     // `cell_widget`: computed outside, it would be recomputed on every frame for
     // each visible row.
-    response.context_menu(|ui| selection_context_menu(ui, state, actions, sheet));
+    response.context_menu(|ui| selection_context_menu(ui, state, actions, pass));
 }
 
 /// Gutter cell of the entry row: a dimmed `*` and a tooltip, inert — no row
@@ -3792,7 +3860,7 @@ fn cell_widget(
     ui: &mut egui::Ui,
     state: &mut AppState,
     actions: &mut Vec<Action>,
-    sheet: NodeId,
+    pass: GridPass<'_>,
     column: NodeId,
     row: usize,
 ) {
@@ -3805,10 +3873,10 @@ fn cell_widget(
             .is_some_and(|edit| edit.column == column && edit.row == row);
 
         if editing_here {
-            edit_cell_widget(ui, state, actions, sheet, column, row);
+            edit_cell_widget(ui, state, actions, pass, column, row);
             return;
         }
-        display_cell_widget(ui, state, actions, sheet, column, row);
+        display_cell_widget(ui, state, actions, pass, column, row);
     });
 }
 
@@ -3817,10 +3885,11 @@ fn edit_cell_widget(
     ui: &mut egui::Ui,
     state: &mut AppState,
     actions: &mut Vec<Action>,
-    sheet: NodeId,
+    pass: GridPass<'_>,
     column: NodeId,
     row: usize,
 ) {
+    let sheet = pass.sheet;
     // A number that an f64 cannot hold (`1e400`, `1e-400`) is refused where it is
     // typed (#429): decided in `app-state`, the grid tints the cell and keeps it open.
     let rect = ui.available_rect_before_wrap();
@@ -3875,7 +3944,7 @@ fn edit_cell_widget(
     // A dialog is open in the main window (seen from a detached window only):
     // the write would be refused, so the cell stays open with its text and the
     // cursor where it was (#471).
-    if super::window_band::refuse_entry(ui.ctx()) {
+    if pass.refuses_entry() {
         inplace_edit::keep_open(ui.ctx(), shown.response.id);
         return;
     }
@@ -3937,10 +4006,11 @@ fn display_cell_widget(
     ui: &mut egui::Ui,
     state: &mut AppState,
     actions: &mut Vec<Action>,
-    sheet: NodeId,
+    pass: GridPass<'_>,
     column: NodeId,
     row: usize,
 ) {
+    let sheet = pass.sheet;
     let text = state.cell_display(column, row);
     let stale = state.column_staleness(column).is_some();
     let selected = state.is_selected(sheet, column, row);
@@ -4041,7 +4111,7 @@ fn display_cell_widget(
     // *every visible cell* — and it walks the tree (`Selection::columns`), which
     // would make it a cost quadratic in the number of columns on a grid that only
     // displays.
-    response.context_menu(|ui| selection_context_menu(ui, state, actions, sheet));
+    response.context_menu(|ui| selection_context_menu(ui, state, actions, pass));
 }
 
 /// Is a drag of columns or rows to a graph in progress? As long as it lasts,
@@ -4155,6 +4225,17 @@ mod tests {
         assert!(row_grip_bands(&extents, &[], 50.0, 400.0, 0.0, 1000.0).is_empty());
     }
 
+    /// The inputs of a pass where nothing keeps the keyboard elsewhere, no dialog
+    /// blocks the main window, no graph is open and the clipboard is empty.
+    fn quiet_inputs() -> GridInputs<'static> {
+        GridInputs {
+            keyboard_elsewhere: false,
+            main_window_blocked: false,
+            graph_targets: &[],
+            clipboard_text: &|| None,
+        }
+    }
+
     /// A neighboring button ("before", the first focusable widget of the frame, so
     /// the one egui would pick on a Tab) then a workbook of three columns of four
     /// rows, values 101..104, 201..204, 301..304.
@@ -4168,6 +4249,11 @@ mod tests {
         book: NodeId,
         sheet: NodeId,
         columns: Vec<NodeId>,
+        /// The graph of a [`Bench::with_graph`] project.
+        graph: Option<NodeId>,
+        /// Runs inside each frame, right before the workbook is painted: what a
+        /// surface painted earlier in the same pass (the Project Manager) does.
+        in_frame: Option<fn(&egui::Context)>,
         neighbor_focused: bool,
         last_frame: Option<egui::FullOutput>,
         /// How many `Action::SetColumnWidth` the grid emitted, all frames together
@@ -4283,6 +4369,20 @@ mod tests {
 
         /// Like `with_values`, with `column_count` columns.
         fn with_shape(column_count: u32, rows: u32, value: impl Fn(u32, u32) -> f64) -> Self {
+            Self::shaped(column_count, rows, value, false)
+        }
+
+        /// A bench whose project also holds an empty graph ([`Bench::graph`]).
+        fn with_graph() -> Self {
+            Self::shaped(3, 4, |c, r| f64::from(c * 100 + r), true)
+        }
+
+        fn shaped(
+            column_count: u32,
+            rows: u32,
+            value: impl Fn(u32, u32) -> f64,
+            with_graph: bool,
+        ) -> Self {
             let mut project = Project::new("Keyboard").unwrap();
             let root = project.root();
             let book = project.add_empty_workbook(root, None).unwrap();
@@ -4295,12 +4395,17 @@ mod tests {
                         .unwrap()
                 })
                 .collect();
+            let graph = with_graph.then(|| {
+                project
+                    .add_graph(root, None, stokesforge_plot::PlotSpec::empty("Plot A"))
+                    .unwrap()
+            });
             let session = Session::spawn(project, None).unwrap();
             let preferences_dir = tempfile::tempdir().unwrap();
             let preferences = stokesforge_app_state::preferences::Preferences::load_from(Some(
                 preferences_dir.path().join("preferences.json"),
             ));
-            let state = AppState::new_with_preferences(
+            let mut state = AppState::new_with_preferences(
                 session.handle(),
                 "test.stf".to_string(),
                 preferences,
@@ -4309,16 +4414,13 @@ mod tests {
             let context = egui::Context::default();
             context.set_fonts(stokesforge_render_egui::font_definitions());
             theme::install(&context);
-            // All the header rows: the layout under test is the full one.
-            set_header_rows(
-                &context,
-                book,
-                HeaderRows {
-                    metadata: true,
-                    results: true,
-                    x_prime: true,
-                },
-            );
+            // All the header rows, through the preferences new workbooks follow: the
+            // layout under test is the full one.
+            state.dispatch(Action::SetWorkbookHeaderDefaults {
+                metadata: true,
+                x_prime: true,
+            });
+            state.dispatch(Action::SetWorkbookResultsRowDefault(true));
             let mut bench = Bench {
                 _session: session,
                 _preferences_dir: preferences_dir,
@@ -4328,6 +4430,8 @@ mod tests {
                 book,
                 sheet,
                 columns,
+                graph,
+                in_frame: None,
                 neighbor_focused: false,
                 last_frame: None,
                 widths_sent: 0,
@@ -4349,6 +4453,7 @@ mod tests {
             self.actions.clear();
             let (state, actions, book) = (&mut self.state, &mut self.actions, self.book);
             let modal = self.modal;
+            let in_frame = self.in_frame;
             let mut neighbor = false;
             let mut cancelled = false;
             // Each viewport keeps its own clock: the bench's one is monotone.
@@ -4364,6 +4469,9 @@ mod tests {
                 time,
                 |ui| {
                     neighbor = ui.button("before").has_focus();
+                    if let Some(earlier) = in_frame {
+                        earlier(ui.ctx());
+                    }
                     book_contents(ui, state, actions, book);
                     if let Some(modal) = modal {
                         cancelled |= modal.paint(ui.ctx(), state, actions);
@@ -5289,7 +5397,7 @@ mod tests {
                         ui.ctx().memory_mut(|memory| memory.request_focus(field));
                     }
                     actions.clear();
-                    grid_contents(ui, &mut state, &mut actions, sheet, None);
+                    grid_contents(ui, &mut state, &mut actions, sheet, None, &quiet_inputs());
                 });
                 output.textures_delta.clear();
             }
@@ -5320,10 +5428,15 @@ mod tests {
     /// The stacked header loses a sub-row per hidden row.
     #[test]
     fn header_rows_are_set_per_workbook() {
-        let context = egui::Context::default();
-        let (a, b) = (NodeId::from_raw(1), NodeId::from_raw(2));
+        let mut bench = Bench::new();
+        let context = bench.context.clone();
+        let (a, b) = (bench.book, NodeId::from_raw(999));
+        bench.state.dispatch(Action::SetWorkbookHeaderDefaults {
+            metadata: true,
+            x_prime: false,
+        });
         assert_eq!(
-            header_rows(&context, Some(a)),
+            header_rows(&context, &bench.state, Some(a)),
             HeaderRows {
                 metadata: true,
                 results: true,
@@ -5331,9 +5444,12 @@ mod tests {
             }
         );
         // The preference applies to workbooks with no setting…
-        publish_header_row_defaults(&context, false, true, true);
+        bench.state.dispatch(Action::SetWorkbookHeaderDefaults {
+            metadata: false,
+            x_prime: true,
+        });
         assert_eq!(
-            header_rows(&context, Some(b)),
+            header_rows(&context, &bench.state, Some(b)),
             HeaderRows {
                 metadata: false,
                 results: true,
@@ -5347,9 +5463,12 @@ mod tests {
             x_prime: false,
         };
         set_header_rows(&context, a, own);
-        publish_header_row_defaults(&context, true, true, true);
-        assert_eq!(header_rows(&context, Some(a)), own);
-        assert!(header_rows(&context, Some(b)).x_prime);
+        bench.state.dispatch(Action::SetWorkbookHeaderDefaults {
+            metadata: true,
+            x_prime: true,
+        });
+        assert_eq!(header_rows(&context, &bench.state, Some(a)), own);
+        assert!(header_rows(&context, &bench.state, Some(b)).x_prime);
         let all = HeaderRows {
             metadata: true,
             results: true,
@@ -5523,6 +5642,13 @@ mod tests {
                 tr!(in loader; "workbook-header-formula"),
                 tr!(in loader; "common-metadata"),
             ];
+            let refused = std::cell::Cell::new(false);
+            let inputs = quiet_inputs();
+            let pass = GridPass {
+                sheet: bench.sheet,
+                inputs: &inputs,
+                refused: &refused,
+            };
             for width in [ROW_NUMBER_COLUMN_WIDTH, MIN_ROW_NUMBER_COLUMN_WIDTH] {
                 let mut output = bench.context.run_ui(
                     egui::RawInput {
@@ -5534,19 +5660,14 @@ mod tests {
                     },
                     |ui| {
                         ui.set_width(width);
-                        row_number_header_widget(
-                            ui,
-                            &mut bench.state,
-                            &mut Vec::new(),
-                            bench.sheet,
-                        );
+                        row_number_header_widget(ui, &mut bench.state, &mut Vec::new(), pass);
                         // The field labels go through exactly the same widget.
                         for label in &labels {
                             header_row_label_widget(
                                 ui,
                                 &mut bench.state,
                                 &mut Vec::new(),
-                                bench.sheet,
+                                pass,
                                 HeaderField::LongName,
                                 HEADER_LONGNAME_HEIGHT,
                                 label,
@@ -6163,6 +6284,104 @@ mod tests {
         bench.context.data_mut(|data| data.insert_temp(id, true));
         bench.press_key(egui::Key::Escape, egui::Modifiers::NONE);
         assert!(bench.state.selection(bench.sheet).is_some());
+    }
+
+    /// #700: the Project Manager, painted before the workbook in the same pass,
+    /// takes the keyboard in frame N: the grid ignores the key of frame N, not
+    /// only that of frame N+1. Witness: build the inputs record before the
+    /// Project Manager is painted (or from the last frame's value).
+    #[test]
+    fn a_project_manager_that_takes_focus_this_frame_stops_the_grid_this_frame() {
+        let mut bench = Bench::new();
+        bench.click_on("101");
+        bench.image(Vec::new());
+        bench.seen.clear();
+        bench.in_frame = Some(|ctx| {
+            super::super::project_manager::set_focus_for_test(ctx, true);
+        });
+        bench.image(vec![egui::Event::Paste("1\t2".into())]);
+        assert!(
+            !bench
+                .seen
+                .iter()
+                .any(|action| matches!(action, Action::Paste { .. })),
+            "the grid pasted in the frame the panel took the keyboard: {:?}",
+            bench.seen
+        );
+        bench.in_frame = Some(|ctx| {
+            super::super::project_manager::set_focus_for_test(ctx, false);
+        });
+        bench.image(vec![egui::Event::Paste("1\t2".into())]);
+        assert!(
+            bench
+                .seen
+                .iter()
+                .any(|action| matches!(action, Action::Paste { .. })),
+            "witness: once the panel gives the keyboard back the grid pastes"
+        );
+    }
+
+    /// #700: with no choice of the workbook, the x' row follows the preference in
+    /// the frame it changes (the default is read from the state, not from a value
+    /// published a frame earlier). Witness: `header_rows` ignoring the state.
+    #[test]
+    fn the_x_prime_row_follows_the_preference_in_the_same_frame() {
+        let mut bench = Bench::new();
+        bench.state.dispatch(Action::SetWorkbookHeaderDefaults {
+            metadata: true,
+            x_prime: false,
+        });
+        bench.image(Vec::new());
+        let label = tr!("column-x-prime");
+        assert!(
+            bench.center_of(&label).is_none(),
+            "x' hidden by the preference: {:?}",
+            bench.texts()
+        );
+        bench.state.dispatch(Action::SetWorkbookHeaderDefaults {
+            metadata: true,
+            x_prime: true,
+        });
+        bench.image(Vec::new());
+        assert!(
+            bench.center_of(&label).is_some(),
+            "x' shown in the frame after the change: {:?}",
+            bench.texts()
+        );
+    }
+
+    /// #700: "Send to" a graph whose active layer is the second one carries that
+    /// layer: the shell fills it into the target. Witness: `panel: 0` in
+    /// `graph_targets::targets`.
+    #[test]
+    fn send_to_graph_carries_the_active_layer_of_the_graph() {
+        let mut bench = Bench::with_graph();
+        let graph = bench.graph.expect("the bench holds a graph");
+        super::super::graph_targets::publish(
+            &bench.context,
+            &[super::super::tab::Tab::Graph(graph)],
+            [].iter(),
+        );
+        bench.context.data_mut(|data| {
+            data.insert_temp(super::super::graph_window::active_panel_id(graph), 1usize);
+        });
+        bench.image(Vec::new());
+        let letter = letter(&bench, 0);
+        bench.click_button(&letter, egui::PointerButton::Primary);
+        bench.click_button(&letter, egui::PointerButton::Secondary);
+        let title = super::super::graph_targets::targets(&bench.context, bench.state.tree())
+            .remove(0)
+            .title;
+        let entry = tr!("workbook-send-to-graph", graph = title);
+        bench.click_button(&entry, egui::PointerButton::Primary);
+        assert!(
+            bench.seen.iter().any(|action| matches!(
+                action,
+                Action::AddSeriesToGraph { graph: g, panel: 1, .. } if *g == graph
+            )),
+            "seen: {:?}",
+            bench.seen
+        );
     }
 
     #[test]
@@ -7911,15 +8130,13 @@ mod tests {
     fn wide_bench(columns: u32, all_header_rows: bool) -> Bench {
         let mut bench = Bench::with_shape(columns, 200, |c, r| f64::from(c * 100 + r));
         bench.size = egui::vec2(1920.0, 1080.0);
-        set_header_rows(
-            &bench.context,
-            bench.book,
-            HeaderRows {
-                metadata: all_header_rows,
-                results: all_header_rows,
-                x_prime: all_header_rows,
-            },
-        );
+        bench.state.dispatch(Action::SetWorkbookHeaderDefaults {
+            metadata: all_header_rows,
+            x_prime: all_header_rows,
+        });
+        bench
+            .state
+            .dispatch(Action::SetWorkbookResultsRowDefault(all_header_rows));
         bench.image(Vec::new());
         bench
     }

@@ -15,9 +15,10 @@ closes.
 The setting for **new** workbooks is a preference (Preferences › Display;
 `preferences.json`, `workbook_show_metadata` hidden by default since #565,
 `workbook_show_x_prime` hidden by default; `Action::SetWorkbookHeaderDefaults`).
-`app.rs` publishes it in the `Context` on every frame
-(`grid::publish_header_row_defaults`): a workbook the user has not set follows
-it, a workbook that was set keeps its own. The header height loses one
+`header_rows` reads it from the `AppState` (`workbook_header_defaults`,
+`workbook_results_row_default`), nothing is published (#700): a workbook the
+user has not set follows it in the same frame, a workbook that was set keeps
+its own. The header height loses one
 sub-row for each hidden row (`stacked_header_height`). The **Results** row
 (#564, shown by default, `Action::SetWorkbookResultsRowDefault`,
 `workbook_show_results`) exists only while a column of the sheet has a result:
@@ -38,6 +39,39 @@ the original header (not the import source, the extension notes or the free
 note); a paste replaces the target's with them, inside the one `PasteCells`
 entry. Ctrl+C on the letters stays values only and the system clipboard text is
 unchanged.
+
+### Contract with the shell (#700)
+
+The grid reads and writes no egui memory that the shell shares with it. Per
+pass it **receives** `grid::GridInputs`, filled by `workbook::grid_inputs` in
+`book_contents` right before the grid is painted (a value filled at the start of
+the frame would lag one frame behind the Project Manager), and **returns**
+`grid::GridReply`:
+
+- in: `keyboard_elsewhere` (a modal on screen, the Project Manager has the
+  keyboard, a content-window field had it a frame ago: the shell's
+  `dialogs::modal_shown`, `project_manager::has_focus`, `page_layout::
+  field_had_focus`, #406 and #548), `main_window_blocked` (a dialog is open in
+  the main window, seen from a detached one, #471), `graph_targets` (the open
+  graphs with title and active layer, for Send to Graph, #165), `clipboard_text`
+  (the system clipboard, read on demand by the menu Paste; the `arboard` call
+  lives in `workbook.rs`);
+- out: `table` (the scroll area output), `follow_scroll` (the offsets the grid
+  asks the mirrored bars to take, #534) and `entry_refused` (an entry was
+  refused because of `main_window_blocked`: the shell calls
+  `window_band::note_refusal` once the grid returned, in the same pass);
+- from the state, not a record: the Analysis menu's last method of a category
+  (`analysis_menu::category_preset`) and the default header rows.
+
+Left as **grid-owned keys behind grid functions**, written by the grid alone
+(the drawer rule): the keyboard focus owner (`keyboard_focus_outside_grid`, read
+at six places), the per-workbook header-row choice (`header_rows` /
+`set_header_rows`, `insert_temp`, lost at restart), the gutter width
+(`forget_gutter_width`) and the held paste modifiers (`held_paste_modifiers`).
+Column and row drag to a graph goes through egui drag and drop
+(`ColumnDragPayload` / `RowDragPayload`, taken by `graph_window.rs`): no key,
+so the guards cannot see it. Locked by `the_grid_calls_only_listed_shell_modules`
+and `no_grid_memory_key_is_written_elsewhere` (`tests/guards.rs`).
 
 ### Grid context menus
 

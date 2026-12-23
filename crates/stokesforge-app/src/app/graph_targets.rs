@@ -11,12 +11,16 @@
 //!
 //! The list of open graphs belongs to `StokesForgeApp`. It is published in the
 //! `Context` on every frame ([`publish`]), the only channel shared by the
-//! viewports and their duplicated states, like the saved colors.
+//! viewports and their duplicated states, like the saved colors. The shell
+//! gathers it with each graph's title and active layer ([`targets`]) and hands
+//! it to the grid in its inputs record (#700); the drawing functions below take
+//! that list and read no egui memory.
 
 use eframe::egui;
 use stokesforge_core::{NodeId, Tree};
 
 use super::graph_window::published_active_panel;
+use super::grid::GraphTarget;
 use super::tab::{tab_title_from_tree, Tab};
 use stokesforge_app_state::state::{
     drop_payload_action, drop_rows_action, Action, ColumnDragPayload, RowDragPayload,
@@ -58,14 +62,20 @@ pub(super) fn publish<'a>(
     ctx.data_mut(|data| data.insert_temp(open_graphs_id(), OpenGraphs(graphs)));
 }
 
-/// The open graphs that still exist in the tree.
-fn targets(ctx: &egui::Context, tree: &Tree) -> Vec<NodeId> {
+/// The open graphs that still exist in the tree, each with its title and the
+/// active layer its last painted view published (#161).
+pub(super) fn targets(ctx: &egui::Context, tree: &Tree) -> Vec<GraphTarget> {
     let open: OpenGraphs = ctx
         .data(|data| data.get_temp(open_graphs_id()))
         .unwrap_or_default();
     open.0
         .into_iter()
         .filter(|graph| tree.node(*graph).is_some())
+        .map(|graph| GraphTarget {
+            graph,
+            title: tab_title_from_tree(tree, Tab::Graph(graph)),
+            panel: published_active_panel(ctx, graph),
+        })
         .collect()
 }
 
@@ -73,7 +83,7 @@ fn targets(ctx: &egui::Context, tree: &Tree) -> Vec<NodeId> {
 /// without a target.
 pub(super) fn send_to_graph_menu(
     ui: &mut egui::Ui,
-    tree: &Tree,
+    targets: &[GraphTarget],
     actions: &mut Vec<Action>,
     sheet: NodeId,
     columns: &[NodeId],
@@ -81,7 +91,6 @@ pub(super) fn send_to_graph_menu(
     if columns.is_empty() {
         return;
     }
-    let targets = targets(ui.ctx(), tree);
     if targets.is_empty() {
         return;
     }
@@ -89,28 +98,24 @@ pub(super) fn send_to_graph_menu(
         sheet,
         columns: columns.to_vec(),
     };
-    let mut entry = |ui: &mut egui::Ui, graph: NodeId| {
-        let panel = published_active_panel(ui.ctx(), graph);
-        let name = tab_title_from_tree(tree, Tab::Graph(graph));
+    let mut entry = |ui: &mut egui::Ui, target: &GraphTarget| {
         if ui
-            .button(tr!("workbook-send-to-graph", graph = name))
+            .button(tr!("workbook-send-to-graph", graph = target.title.clone()))
             .clicked()
         {
-            actions.push(drop_payload_action(&payload, graph, panel));
+            actions.push(drop_payload_action(&payload, target.graph, target.panel));
             ui.close();
         }
     };
     if targets.len() < 3 {
-        for graph in targets {
-            entry(ui, graph);
+        for target in targets {
+            entry(ui, target);
         }
     } else {
         ui.menu_button(tr!("workbook-send-to-graph-menu"), |ui| {
-            for graph in targets {
-                let name = tab_title_from_tree(tree, Tab::Graph(graph));
-                if ui.button(name).clicked() {
-                    let panel = published_active_panel(ui.ctx(), graph);
-                    actions.push(drop_payload_action(&payload, graph, panel));
+            for target in targets {
+                if ui.button(target.title.clone()).clicked() {
+                    actions.push(drop_payload_action(&payload, target.graph, target.panel));
                     ui.close();
                 }
             }
@@ -123,30 +128,31 @@ pub(super) fn send_to_graph_menu(
 /// if the graph already has an X).
 pub(super) fn send_rows_to_graph_menu(
     ui: &mut egui::Ui,
-    tree: &Tree,
+    targets: &[GraphTarget],
     actions: &mut Vec<Action>,
     payload: &RowDragPayload,
 ) {
-    let targets = targets(ui.ctx(), tree);
     if targets.is_empty() {
         return;
     }
-    let mut send = |ui: &mut egui::Ui, graph: NodeId, label: String| {
+    let mut send = |ui: &mut egui::Ui, target: &GraphTarget, label: String| {
         if ui.button(label).clicked() {
-            let panel = published_active_panel(ui.ctx(), graph);
-            actions.push(drop_rows_action(payload, graph, panel));
+            actions.push(drop_rows_action(payload, target.graph, target.panel));
             ui.close();
         }
     };
     if targets.len() < 3 {
-        for graph in targets {
-            let name = tab_title_from_tree(tree, Tab::Graph(graph));
-            send(ui, graph, tr!("workbook-send-to-graph", graph = name));
+        for target in targets {
+            send(
+                ui,
+                target,
+                tr!("workbook-send-to-graph", graph = target.title.clone()),
+            );
         }
     } else {
         ui.menu_button(tr!("workbook-send-to-graph-menu"), |ui| {
-            for graph in targets {
-                send(ui, graph, tab_title_from_tree(tree, Tab::Graph(graph)));
+            for target in targets {
+                send(ui, target, target.title.clone());
             }
         });
     }
@@ -155,8 +161,8 @@ pub(super) fn send_rows_to_graph_menu(
 /// `Send to Graph` of a selection of rows that cannot be plotted (#493: no x'):
 /// the entry stays, grayed out, with its reason on hover. Nothing when there is
 /// no graph to send to, like [`send_rows_to_graph_menu`].
-pub(super) fn send_rows_to_graph_disabled(ui: &mut egui::Ui, tree: &Tree) {
-    if targets(ui.ctx(), tree).is_empty() {
+pub(super) fn send_rows_to_graph_disabled(ui: &mut egui::Ui, targets: &[GraphTarget]) {
+    if targets.is_empty() {
         return;
     }
     ui.add_enabled(false, egui::Button::new(tr!("workbook-send-to-graph-menu")))
@@ -182,19 +188,25 @@ mod tests {
         let ctx = egui::Context::default();
         let tree = project.tree();
 
+        let graphs = |ctx: &egui::Context| -> Vec<NodeId> {
+            targets(ctx, tree)
+                .iter()
+                .map(|target| target.graph)
+                .collect()
+        };
         publish(&ctx, &[Tab::Book(book)], [].iter());
-        assert!(targets(&ctx, tree).is_empty());
+        assert!(graphs(&ctx).is_empty());
 
         publish(
             &ctx,
             &[Tab::Graph(docked), Tab::Book(book)],
             [Tab::Graph(detached), Tab::Book(book)].iter(),
         );
-        assert_eq!(targets(&ctx, tree), vec![docked, detached]);
+        assert_eq!(graphs(&ctx), vec![docked, detached]);
 
         // A graph deleted from the tree stays open for a moment in the
         // published list: it is not offered.
         publish(&ctx, &[Tab::Graph(NodeId::from_raw(9999))], [].iter());
-        assert!(targets(&ctx, tree).is_empty());
+        assert!(graphs(&ctx).is_empty());
     }
 }
