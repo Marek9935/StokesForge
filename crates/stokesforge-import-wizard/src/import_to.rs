@@ -166,10 +166,12 @@ pub(super) fn folder_menu(
         }
         if let ImportFolder::New { parent, name } = current {
             let mut typed = name.clone();
-            let field = egui::TextEdit::singleline(&mut typed)
-                .hint_text(tr!("import-folder-name-hint"))
-                .desired_width(180.0);
-            let response = ui.add(field);
+            let response = stokesforge_widgets::text_in_view::add(
+                ui,
+                egui::TextEdit::singleline(&mut typed)
+                    .hint_text(tr!("import-folder-name-hint"))
+                    .desired_width(180.0),
+            );
             let asked = egui::Id::new("stokesforge_import_folder_name_focused");
             if !ui.data(|data| data.get_temp::<bool>(asked).unwrap_or(false)) {
                 response.request_focus();

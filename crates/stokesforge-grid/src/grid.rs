@@ -1690,7 +1690,7 @@ fn header_field_widget(
             // The icon never takes the focus whose loss ends the edit.
             let id = stable_edit_id(ui.ctx(), ("header_edit", column.raw(), field as u8));
             let mut paint = |ui: &mut egui::Ui, width: f32| {
-                inplace_edit::show(
+                inplace_edit::show_pinned(
                     ui,
                     id,
                     egui::TextEdit::singleline(&mut edit.buffer)
@@ -2404,6 +2404,8 @@ fn grid_pass(
     };
     // #534: after the keyboard, so that a move made in this very frame is seen.
     follow_cursor(ui, state, sheet, geometry);
+    // #681: an editor whose text or caret moved is brought into view too.
+    follow_edit(ui, state, sheet, geometry);
     // #535: last, so that a scroll asked by a drag wins over the keyboard's.
     grid_autoscroll(
         ui,
@@ -2448,8 +2450,9 @@ fn edit_painted(ctx: &egui::Context) -> bool {
 /// code, in a Ui whose clip is empty (#534): egui keeps the focus of a widget
 /// that is registered each frame, so typing, Backspace, Enter, Tab and Escape act
 /// as in a visible editor and nothing is lost. An empty clip draws nothing and
-/// makes the `TextEdit` skip its scroll-to-cursor, so typing never moves the grid;
-/// only the cursor that Enter or Tab moves does (`follow_cursor`).
+/// makes the `TextEdit` skip its scroll-to-cursor: the grid follows the editor
+/// itself, when its text or caret moves (`follow_edit`, #681), like the cursor
+/// that Enter or Tab moves (`follow_cursor`).
 fn paint_unpainted_edit(
     ui: &mut egui::Ui,
     state: &mut AppState,
@@ -2800,6 +2803,101 @@ fn follow_cursor(ui: &egui::Ui, state: &AppState, sheet: NodeId, geometry: Follo
         ui.data_mut(|data| data.insert_temp(follow_scroll_id(sheet), (horizontal, vertical)));
         ui.ctx().request_repaint();
     }
+}
+
+/// What the grid remembers of the open editor to see its text or caret move
+/// (#681): which editor it is, its buffer and its caret.
+#[derive(Clone, PartialEq)]
+struct EditSeen {
+    column: NodeId,
+    /// The row of a cell editor, `None` for a header field.
+    row: Option<usize>,
+    field: Option<u8>,
+    buffer: String,
+    caret: Option<egui::text::CCursorRange>,
+}
+
+/// Like Excel and LibreOffice: typing (or moving the caret) in an editor that
+/// is scrolled out of view brings it back with the smallest scroll, the same
+/// as the cursor moved by Enter or Tab ([`follow_cursor`]); a visible editor
+/// moves nothing. A header field follows on x only. The editor is a field of a
+/// table the grid scrolls itself, not of a scroll area of its own, so the text
+/// field helper does not follow here (`inplace_edit::show_pinned`): the scroll
+/// is asked of the grid, through the same on-hold offsets
+/// ([`take_follow_scroll`]). An editor just opened follows at once, however
+/// it opened (a keystroke, F2 on a cell scrolled out of view, a double click
+/// on a cell half hidden at an edge): the user sees where they will type
+/// (form 681-2).
+fn follow_edit(ui: &egui::Ui, state: &AppState, sheet: NodeId, geometry: FollowGeometry<'_>) {
+    let ctx = ui.ctx();
+    let current = if let Some(edit) = state.editing() {
+        let id = stable_edit_id(ctx, ("cell_edit", edit.column.raw(), edit.row));
+        Some(EditSeen {
+            column: edit.column,
+            row: Some(edit.row),
+            field: None,
+            buffer: edit.buffer.clone(),
+            caret: edit_caret(ctx, id),
+        })
+    } else {
+        state.header_editing().map(|edit| {
+            let id = stable_edit_id(ctx, ("header_edit", edit.column.raw(), edit.field as u8));
+            EditSeen {
+                column: edit.column,
+                row: None,
+                field: Some(edit.field as u8),
+                buffer: edit.buffer.clone(),
+                caret: edit_caret(ctx, id),
+            }
+        })
+    };
+    let memory_id = egui::Id::new(("stokesforge_grid_follow_edit", sheet.raw()));
+    let before = ctx.data(|data| data.get_temp::<Option<EditSeen>>(memory_id));
+    ctx.data_mut(|data| data.insert_temp(memory_id, current.clone()));
+    let Some(now) = current else {
+        return;
+    };
+    let moved = match before.flatten() {
+        Some(before) => {
+            (before.column, before.row, before.field) == (now.column, now.row, now.field)
+                && (before.buffer != now.buffer || before.caret != now.caret)
+        }
+        None => true,
+    };
+    if !moved {
+        return;
+    }
+    let Some(index) = geometry.column_ids.iter().position(|id| *id == now.column) else {
+        return;
+    };
+    let (left, right) = column_x_range(geometry.widths, geometry.spacing, geometry.gutter, index);
+    let horizontal = follow_offset(geometry.viewport.left, geometry.viewport.width, left, right);
+    let vertical = now.row.and_then(|row| {
+        follow_offset(
+            geometry.body_offset,
+            geometry.body_height,
+            row as f32 * ROW_HEIGHT,
+            (row + 1) as f32 * ROW_HEIGHT,
+        )
+    });
+    if horizontal.is_some() || vertical.is_some() {
+        // Keep each axis `follow_cursor` already asked for in this frame.
+        let asked = ctx
+            .data(|data| data.get_temp::<(Option<f32>, Option<f32>)>(follow_scroll_id(sheet)))
+            .unwrap_or_default();
+        ui.data_mut(|data| {
+            data.insert_temp(
+                follow_scroll_id(sheet),
+                (asked.0.or(horizontal), asked.1.or(vertical)),
+            );
+        });
+        ctx.request_repaint();
+    }
+}
+
+/// The caret and selection of the editor `id`, if egui has drawn it.
+fn edit_caret(ctx: &egui::Context, id: egui::Id) -> Option<egui::text::CCursorRange> {
+    egui::TextEdit::load_state(ctx, id).and_then(|state| state.cursor.char_range())
 }
 
 /// The scroll `(horizontal, vertical)` the grid of `sheet` asked for to follow the
@@ -3959,7 +4057,7 @@ fn edit_cell_widget(
     // time: Enter on row 2 landed on row 4). Escape closes without writing
     // anything; any other end validates, and Enter/Shift+Enter/Tab/Shift+Tab also
     // move the selection, as in any spreadsheet.
-    let shown = inplace_edit::show(
+    let shown = inplace_edit::show_pinned(
         ui,
         id,
         egui::TextEdit::singleline(&mut edit.buffer)

@@ -2506,7 +2506,7 @@ fn block_end(mask: &[char], from: usize) -> usize {
 /// The production `TextEdit::multiline(` whose enclosing `fn` also holds a
 /// scroll area and a `lost_focus(`, and that neither calls
 /// `keeps_edit_on_scroll_bar_press(` and adds the edit through
-/// `multiline_edit_in_scroll_area(` (the view follows the caret with the
+/// `text_in_view::add(` (the view follows the caret with the
 /// smallest scroll), nor carries a justified marker, `path:line: reason`. The enclosing `fn` is the nearest `fn ` before the
 /// call whose body spans it.
 fn multiline_edits_without_bar_protection(sources: &[SourceFile]) -> Vec<String> {
@@ -2526,16 +2526,14 @@ fn multiline_edits_without_bar_protection(sources: &[SourceFile]) -> Vec<String>
                 .collect();
             let scrolls = body.contains("page_scroll_area(") || body.contains("ScrollArea::");
             let bar = body.contains("keeps_edit_on_scroll_bar_press(");
-            let caret = body.contains("multiline_edit_in_scroll_area(");
+            let caret = body.contains("text_in_view::add(") || body.contains("text_in_view::show(");
             if !scrolls || !body.contains("lost_focus(") || (bar && caret) {
                 continue;
             }
             let missing = match (bar, caret) {
-                (false, false) => {
-                    "keeps_edit_on_scroll_bar_press and multiline_edit_in_scroll_area"
-                }
+                (false, false) => "keeps_edit_on_scroll_bar_press and text_in_view::add",
                 (false, true) => "keeps_edit_on_scroll_bar_press",
-                _ => "multiline_edit_in_scroll_area",
+                _ => "text_in_view::add",
             };
             let line = line_of(&source.original, i);
             let place = format!("src/{}:{line}", file.path);
@@ -2552,9 +2550,8 @@ fn multiline_edits_without_bar_protection(sources: &[SourceFile]) -> Vec<String>
 }
 
 /// S-T7 (#675): an editable multi-line field in a scroll area keeps its edit on
-/// a press of the scroll bar, through `keeps_edit_on_scroll_bar_press`, and
-/// brings the caret back into view with the smallest scroll when the user
-/// types, through `multiline_edit_in_scroll_area`.
+/// a press of the scroll bar, through `keeps_edit_on_scroll_bar_press`, and is
+/// added through `text_in_view::add` (the caret follow, S-T8).
 #[test]
 fn multiline_edit_in_a_scroll_area_keeps_its_edit_on_the_bar() {
     let sources = sources::sources();
@@ -2562,7 +2559,7 @@ fn multiline_edit_in_a_scroll_area_keeps_its_edit_on_the_bar() {
     assert!(
         offenders.is_empty(),
         "multi-line edit in a scroll area without `keeps_edit_on_scroll_bar_press` and \
-         `multiline_edit_in_scroll_area` — call them or write `// {BAR_EDIT_MARKER} <justification>` right before \
+         `text_in_view::add` — call them or write `// {BAR_EDIT_MARKER} <justification>` right before \
          (docs/interface-standard.md S-T7): {offenders:?}"
     );
 }
@@ -2608,17 +2605,13 @@ fn the_scroll_bar_edit_guard_sees_a_missing_helper() {
         "missing caret helper"
     );
     assert_eq!(
-        seen(body(
-            "if r.lost_focus() {}",
-            "multiline_edit_in_scroll_area(a);\n"
-        ))
-        .len(),
+        seen(body("if r.lost_focus() {}", "text_in_view::add(a);\n")).len(),
         1,
         "missing bar helper"
     );
     assert!(seen(body(
         "if r.lost_focus() { keeps_edit_on_scroll_bar_press(a); }",
-        "multiline_edit_in_scroll_area(a);\n"
+        "text_in_view::add(a);\n"
     ))
     .is_empty());
     assert!(seen(body(
@@ -2632,6 +2625,132 @@ fn the_scroll_bar_edit_guard_sees_a_missing_helper() {
     let in_test = "fn f() {}\n#[cfg(test)]\nmod tests { fn g() { page_scroll_area(); \
                    TextEdit::multiline(&mut b); r.lost_focus(); } }";
     assert!(seen(in_test.to_string()).is_empty(), "test code");
+}
+
+// ---------------------------------------------------------------------------
+// Every text edit keeps its caret in view (#681, S-T8)
+// ---------------------------------------------------------------------------
+
+/// The marker of a text edit that needs no caret follow:
+/// `// CARET-IN-VIEW(#681): <why>`.
+const CARET_MARKER: &str = "CARET-IN-VIEW(#681):";
+
+/// The calls whose argument a text edit must be: the helper of the widget kit
+/// (`text_in_view`) and the in-place edit block, which goes through it.
+const CARET_HELPERS: [&str; 4] = [
+    "inplace_edit::show_pinned",
+    "text_in_view::add",
+    "text_in_view::show",
+    "inplace_edit::show",
+];
+
+/// The name of the call whose argument list holds the position `at` of
+/// `mask`, `None` outside a call (a statement or a block comes first).
+fn enclosing_call(mask: &[char], at: usize) -> Option<String> {
+    let mut depth = 0usize;
+    for i in (0..at).rev() {
+        match mask[i] {
+            ')' | ']' => depth += 1,
+            '(' | '[' if depth > 0 => depth -= 1,
+            '(' => {
+                let mut start = i;
+                while start > 0 && (is_ident(mask[start - 1]) || mask[start - 1] == ':') {
+                    start -= 1;
+                }
+                return Some(mask[start..i].iter().collect());
+            }
+            ';' | '{' | '}' if depth == 0 => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The production `TextEdit::singleline(` / `::multiline(` that is neither an
+/// argument of a [`CARET_HELPERS`] call nor justified by a [`CARET_MARKER`],
+/// `path:line: reason`.
+fn text_edits_outside_the_in_view_helper(sources: &[SourceFile]) -> Vec<String> {
+    let mut found = Vec::new();
+    for file in sources {
+        let source = file.production();
+        let text: String = source.mask.iter().collect();
+        for call in ["TextEdit::singleline(", "TextEdit::multiline("] {
+            for (byte, _) in text.match_indices(call) {
+                let at = text[..byte].chars().count();
+                let through = enclosing_call(&source.mask, at)
+                    .is_some_and(|name| CARET_HELPERS.iter().any(|helper| name.ends_with(helper)));
+                if through {
+                    continue;
+                }
+                let line = line_of(&source.original, at);
+                let place = format!("src/{}:{line}", file.path);
+                match marker_justification(&source.original, line, CARET_MARKER) {
+                    None => found.push(format!("{place}: no helper, no marker")),
+                    Some(text) if text.chars().count() < MINIMUM_JUSTIFICATION => {
+                        found.push(format!("{place}: empty or too short justification"));
+                    }
+                    Some(_) => {}
+                }
+            }
+        }
+    }
+    found
+}
+
+/// #681: a text edit is added through `text_in_view::add` / `::show` (or
+/// `inplace_edit::show`, which calls it), so that a page scrolled away follows
+/// the caret; one outside any scrolling page carries
+/// `// CARET-IN-VIEW(#681): <why>`.
+#[test]
+fn every_text_edit_goes_through_the_in_view_helper() {
+    let sources = sources::sources();
+    for needed in [
+        "widgets/text_in_view.rs",
+        "graph-properties/plot_settings.rs",
+    ] {
+        assert!(
+            sources.iter().any(|f| f.path == needed),
+            "{needed} not read: the guard would see nothing"
+        );
+    }
+    let offenders = text_edits_outside_the_in_view_helper(&sources);
+    assert!(
+        offenders.is_empty(),
+        "a TextEdit outside `text_in_view::add` / `text_in_view::show` / `inplace_edit::show` — add it through \
+         the helper or write `// {CARET_MARKER} <why>` right before (docs/interface-standard.md S-T8): {offenders:?}"
+    );
+}
+
+/// The witnesses: a bare `ui.add(TextEdit)`, a short marker and a marker of
+/// another rule are seen; the helpers, the in-place block, a justified marker
+/// and test code pass.
+#[test]
+fn the_in_view_guard_sees_a_bare_text_edit() {
+    let seen = |code: &str| text_edits_outside_the_in_view_helper(&[file("app/w.rs", code)]);
+    let bare = "fn f() { ui.add(egui::TextEdit::singleline(&mut a)); }";
+    assert_eq!(seen(bare).len(), 1, "bare ui.add");
+    let multiline = "fn f() { ui.add(TextEdit::multiline(&mut a)); }";
+    assert_eq!(seen(multiline).len(), 1, "bare multiline");
+    let short = "fn f() {\n// CARET-IN-VIEW(#681): ok\nui.add(TextEdit::singleline(&mut a)); }";
+    assert_eq!(seen(short).len(), 1, "short marker");
+    let other = "fn f() {\n// SCROLL-BAR-EDIT(#675): another rule entirely\nui.add(TextEdit::singleline(&mut a)); }";
+    assert_eq!(seen(other).len(), 1, "marker of another rule");
+    let statement = "fn f() { text_in_view::add(ui, a); ui.add(TextEdit::singleline(&mut a)); }";
+    assert_eq!(seen(statement).len(), 1, "the helper is another statement");
+    let via = "fn f() { stokesforge_widgets::text_in_view::add(ui, egui::TextEdit::singleline(&mut a).id(x)); }";
+    assert!(seen(via).is_empty(), "through the helper");
+    let shown = "fn f() { crate::text_in_view::show(ui, TextEdit::multiline(&mut a)); }";
+    assert!(seen(shown).is_empty(), "through show");
+    let inplace =
+        "fn f() { inplace_edit::show(\nui,\nid,\negui::TextEdit::singleline(&mut a),\nx); }";
+    assert!(seen(inplace).is_empty(), "through the in-place block");
+    let pinned = "fn f() { inplace_edit::show_pinned(ui, id, egui::TextEdit::singleline(&mut a), o, l, None); }";
+    assert!(seen(pinned).is_empty(), "through the pinned in-place block");
+    let marked = "fn f() {\n// CARET-IN-VIEW(#681): a popup, no scrolling page\nui.add(TextEdit::singleline(&mut a)); }";
+    assert!(seen(marked).is_empty(), "justified marker");
+    let in_test =
+        "fn f() {}\n#[cfg(test)]\nmod tests { fn g() { ui.add(TextEdit::singleline(&mut a)); } }";
+    assert!(seen(in_test).is_empty(), "test code");
 }
 
 // ---------------------------------------------------------------------------
@@ -3358,13 +3477,13 @@ fn the_text_size_guard_sees_a_field_without_its_effective_size() {
 /// means a new door into the crate. A later UI crate adds its line here.
 const PUB_CAPS: [(&str, usize); 8] = [
     ("", 136),
-    ("widgets/", 299),
+    ("widgets/", 303),
     ("shared-pieces/", 44),
     ("graph-properties/", 16),
     ("analysis-forms/", 11),
     ("import-wizard/", 9),
     ("grid/", 25),
-    ("ui-testkit/", 18),
+    ("ui-testkit/", 19),
 ];
 
 /// The number of `pub` items (a `pub` not followed by `(`: `pub(crate)`,

@@ -70,7 +70,8 @@ fn save_window(ctx: &egui::Context, state: &mut AppState) {
                 .show(ui, |ui| {
                     form(ui, "stokesforge_import_template_save", |rows| {
                         rows.row(tr!("import-template-save-name"), |ui| {
-                            ui.add(
+                            stokesforge_widgets::text_in_view::add(
+                                ui,
                                 egui::TextEdit::singleline(&mut draft.name).desired_width(260.0),
                             );
                         });
@@ -218,7 +219,8 @@ fn manage_window(ctx: &egui::Context, state: &mut AppState) {
                             form(ui, "stokesforge_import_templates_editor", |f| {
                                 if let Some(current) = selected {
                                     f.row(tr!("import-template-save-name"), |ui| {
-                                        let r = ui.add(
+                                        let r = stokesforge_widgets::text_in_view::add(
+                                            ui,
                                             egui::TextEdit::singleline(&mut rename)
                                                 .desired_width(240.0),
                                         );
@@ -584,23 +586,29 @@ fn condition_row(ui: &mut egui::Ui, index: usize, cond: &mut Condition) -> bool 
                         .selectable_value(contains, true, tr!("import-condition-contains"))
                         .changed();
                 });
-            changed |= ui
-                .add(egui::TextEdit::singleline(value).desired_width(150.0))
-                .changed();
+            changed |= stokesforge_widgets::text_in_view::add(
+                ui,
+                egui::TextEdit::singleline(value).desired_width(150.0),
+            )
+            .changed();
         }
         Condition::FileName { text } => {
             ui.label(theme::bold(tr!("import-condition-name-is")));
-            changed |= ui
-                .add(egui::TextEdit::singleline(text).desired_width(180.0))
-                .changed();
+            changed |= stokesforge_widgets::text_in_view::add(
+                ui,
+                egui::TextEdit::singleline(text).desired_width(180.0),
+            )
+            .changed();
         }
         Condition::Extension { exts } => {
             ui.label(theme::bold(format!("{} .", tr!("import-condition-ext-is"))));
             // Several extensions are typed with commas: « csv, txt ».
             let mut text = exts.join(", ");
-            if ui
-                .add(egui::TextEdit::singleline(&mut text).desired_width(100.0))
-                .changed()
+            if stokesforge_widgets::text_in_view::add(
+                ui,
+                egui::TextEdit::singleline(&mut text).desired_width(100.0),
+            )
+            .changed()
             {
                 *exts = text
                     .split(',')
