@@ -3871,8 +3871,82 @@ const MEMORY_MARKERS: [&str; 9] = [
 struct DoorFunction {
     is_pub: bool,
     memory: bool,
+    /// Some function of this name is in an `impl` block (reached by `.name(`).
+    method: bool,
+    /// Some function of this name is outside any `impl` block (reached by `name(`).
+    free: bool,
     mentions: std::collections::BTreeSet<String>,
     at: String,
+}
+
+/// How a function name is written in a body: `.name(` reaches methods, `name(`
+/// free functions, `X::name` (call or value) both; `.name` without `(` is a
+/// field and a bare `name` is a variable or a value: neither reaches anything.
+fn door_mentions(
+    text: &str,
+    known: &std::collections::BTreeSet<String>,
+) -> Vec<(String, bool, bool)> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut found = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if !is_ident(chars[i]) || (i > 0 && is_ident(chars[i - 1])) {
+            i += 1;
+            continue;
+        }
+        let word = ident_at(&chars, i);
+        let start = i;
+        let end = i + word.chars().count();
+        i = end;
+        if !known.contains(&word) {
+            continue;
+        }
+        let mut after = end;
+        while chars.get(after).is_some_and(|c| c.is_whitespace()) {
+            after += 1;
+        }
+        if starts_with_at(&chars, after, "::<") {
+            if let Some(close) = chars[after..].iter().position(|c| *c == '>') {
+                after += close + 1;
+                while chars.get(after).is_some_and(|c| c.is_whitespace()) {
+                    after += 1;
+                }
+            }
+        }
+        let called = chars.get(after) == Some(&'(');
+        let (methods, free) = match before_kind(&chars, start) {
+            Before::Path => (true, true),
+            Before::Dot => (called, false),
+            Before::Plain => (false, called),
+        };
+        if methods || free {
+            found.push((word, methods, free));
+        }
+    }
+    found
+}
+
+enum Before {
+    Dot,
+    Path,
+    Plain,
+}
+
+/// What precedes the word at `start`, whitespace skipped: `.`, `::`, or neither.
+fn before_kind(chars: &[char], start: usize) -> Before {
+    let mut k = start;
+    while k > 0 && chars[k - 1].is_whitespace() {
+        k -= 1;
+    }
+    match (
+        k.checked_sub(1).map(|j| chars[j]),
+        k.checked_sub(2).map(|j| chars[j]),
+    ) {
+        (Some(':'), Some(':')) => Before::Path,
+        (Some('.'), Some('.')) => Before::Plain,
+        (Some('.'), _) => Before::Dot,
+        _ => Before::Plain,
+    }
 }
 
 /// Is the `fn` at `position` a bare `pub fn` (`pub const fn`, `pub async fn`,
@@ -3902,8 +3976,11 @@ fn is_bare_pub_fn(mask: &[char], position: usize) -> bool {
 /// (`prefixes`, production code only) whose same-crate call closure reaches
 /// egui memory. A function is its short name: a method counts under its own
 /// name, and two functions of one crate with the same name merge (a mention of
-/// one is a mention of both, and either being `pub` makes both a door); a
-/// function passed as a value counts as called. Sorted, one per name.
+/// one is a mention of both, and either being `pub` makes both a door). A
+/// mention follows the way the name is written: `.name(` reaches the functions
+/// of an `impl` block only, `name(` the ones outside, `X::name` both (called or
+/// passed as a value); `.name` without a call (a field) and a bare `name` (a
+/// variable) reach nothing. Sorted, one per name.
 fn memory_doors(
     sources: &[SourceFile],
     prefixes: &[&'static str],
@@ -3925,16 +4002,26 @@ fn memory_doors(
                     entry.at = format!("src/{}:{}", file.path, line_of(&source.original, position));
                 }
                 entry.is_pub |= is_bare_pub_fn(&source.mask, position);
+                if qualified.contains("::") {
+                    entry.method = true;
+                } else {
+                    entry.free = true;
+                }
                 entry.memory |= MEMORY_MARKERS.iter().any(|m| text.contains(m));
                 bodies.push((name, text));
             }
         }
         let names: std::collections::BTreeSet<String> = table.keys().cloned().collect();
         for (name, text) in &bodies {
-            let mentions: Vec<String> = text
-                .split(|c: char| !is_ident(c))
-                .filter(|word| *word != name && names.contains(*word))
-                .map(str::to_string)
+            let mentions: Vec<String> = door_mentions(text, &names)
+                .into_iter()
+                .filter(|(word, methods, free)| {
+                    word != name
+                        && table
+                            .get(word)
+                            .is_some_and(|f| (*methods && f.method) || (*free && f.free))
+                })
+                .map(|(word, _, _)| word)
                 .collect();
             if let Some(entry) = table.get_mut(name) {
                 entry.mentions.extend(mentions);
@@ -4102,8 +4189,11 @@ const MEMORY_DOORS: [(&str, &str, DoorKind, &str); 15] = [
 /// `insert_temp`, `remove_temp`, `get_persisted`, `insert_persisted`,
 /// `data_mut(` or `.data(`, `memory.data.`, `remove::<`.
 ///
-/// Its limits, on purpose: the closure goes by name, so two same-name functions
-/// of one crate (two `new`, a method and a free function) merge; a call through
+/// Its limits, on purpose: the closure goes by name and by the way the name is
+/// written (`.name(` a method, `name(` a free function, `X::name` either, a
+/// field or a bare variable nothing), so two same-name methods of one crate
+/// merge, and a function passed as a value is seen only through a path
+/// (`Self::hop`, never bare `hop`); a call through
 /// a trait object or a closure stored in a field is not followed; and it is a
 /// named allow list, not a proof that an `Entry` reaches nothing the shell reads.
 #[test]
@@ -4178,6 +4268,32 @@ fn the_memory_door_guard_sees_a_door_and_a_stale_entry() {
     }
     assert!(doors(&[file("widgets/a.rs", HOP)]).is_empty());
     assert!(doors(&[file("app/a.rs", HOP)]).is_empty());
+    // A name is reached the way it is written: a method call does not reach a
+    // free function of that name, a field reaches nothing.
+    const MEMORY_BODY: &str = "ctx.data(|d| d.get_temp::<u8>(Id::NULL));";
+    for code in [
+        format!("pub fn f(ui: &Ui) {{ ui.visuals(); }}\nfn visuals(ctx: &Context) {{ {MEMORY_BODY} }}"),
+        format!("pub fn f(s: S) {{ let _ = s.active; }}\nimpl S {{ fn active(&self, ctx: &Context) {{ {MEMORY_BODY} }} }}"),
+        format!("pub fn f(s: S) {{ let _ = s.active; }}\nfn active(ctx: &Context) {{ {MEMORY_BODY} }}"),
+        format!("pub fn f(v: &mut Vec<u8>) {{ v.clear(); }}\nfn clear(ctx: &Context) {{ {MEMORY_BODY} }}"),
+        format!("pub fn f(g: u8) {{ let _ = g; }}\nfn g(ctx: &Context) {{ {MEMORY_BODY} }}"),
+    ] {
+        assert!(doors(&[grid(&code)]).is_empty(), "false positive: {code}");
+    }
+    // `.clear(` reaches the method only: the free `pub fn clear` is its own door.
+    let offenders = doors(&[grid(&format!(
+        "pub fn f(v: &mut Vec<u8>) {{ v.clear(); }}\npub fn clear(ctx: &Context) {{ {MEMORY_BODY} }}"
+    ))]);
+    assert_eq!(offenders.len(), 1, "{offenders:?}");
+    assert!(offenders[0].contains("`clear`"), "{offenders:?}");
+    // Still seen: a method call on a method, a path call, a path as a value.
+    for code in [
+        format!("struct T;\nimpl T {{ pub fn f(&self, ctx: &Context) {{ self.hop(ctx) }}\nfn hop(&self, ctx: &Context) {{ {MEMORY_BODY} }} }}"),
+        format!("pub fn f(ctx: &Context) {{ m::hop(ctx) }}\nfn hop(ctx: &Context) {{ {MEMORY_BODY} }}"),
+        format!("struct T;\nimpl T {{ pub fn f(&self, xs: &[u8]) {{ xs.iter().map(Self::hop); }}\nfn hop(b: &u8) {{ ctx().{MEMORY_BODY} }} }}"),
+    ] {
+        assert_eq!(doors(&[grid(&code)]).len(), 1, "door missed: {code}");
+    }
     // The same name in two crates is two functions.
     assert!(doors(&[
         file("grid/a.rs", "pub fn f() { g(); }\nfn g() {}"),

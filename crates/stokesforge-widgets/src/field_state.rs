@@ -92,7 +92,7 @@ impl FieldIssue {
     }
 
     /// The color of the frame: red for a refusal, orange for a brought-back value.
-    pub(crate) fn color(&self) -> egui::Color32 {
+    pub(crate) fn frame_color(&self) -> egui::Color32 {
         match self {
             Self::Refused { .. } => theme::field_refused_color(),
             Self::Clamped { .. } => theme::field_clamped_color(),
@@ -107,7 +107,7 @@ pub fn show_issue(ui: &egui::Ui, response: &egui::Response, issue: &FieldIssue) 
     ui.painter().rect_stroke(
         response.rect.expand(1.0),
         corner,
-        egui::Stroke::new(FRAME_WIDTH, issue.color()),
+        egui::Stroke::new(FRAME_WIDTH, issue.frame_color()),
         egui::StrokeKind::Outside,
     );
     show_bubble(response, issue, None);
@@ -652,8 +652,8 @@ mod tests {
     #[test]
     fn red_and_orange_are_distinct() {
         assert_ne!(
-            FieldIssue::refused("x").color(),
-            FieldIssue::clamped(Bound::Min, "0").color()
+            FieldIssue::refused("x").frame_color(),
+            FieldIssue::clamped(Bound::Min, "0").frame_color()
         );
     }
 
