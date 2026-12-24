@@ -59,7 +59,7 @@ use crate::hover_help::help_text;
 use crate::number_field::number_field;
 use crate::tab_strip::{tab_strip, TabStripSide};
 use stokesforge_app_state::quantities;
-use stokesforge_app_state::state::{AppState, SaveTarget};
+use stokesforge_app_state::state::SaveTarget;
 use stokesforge_app_state::tr;
 
 /// A named row of swatches.
@@ -317,21 +317,6 @@ impl SavedColorRequest {
             },
         }
     }
-}
-
-/// The saved colors, published every frame by the root so that
-/// the color picker of the in-place editor also offers them from
-/// a detached window (which has no `AppState`).
-pub fn saved_colors_id() -> egui::Id {
-    egui::Id::new("stokesforge_saved_colors_for_graphs")
-}
-
-pub fn publish_saved_colors(ctx: &egui::Context, state: &AppState) {
-    let colors = (
-        state.saved_colors(SaveTarget::Project),
-        state.saved_colors(SaveTarget::User),
-    );
-    ctx.data_mut(|data| data.insert_temp(saved_colors_id(), colors));
 }
 
 /// What the picker reads and writes besides the edited color: the saved
@@ -1609,57 +1594,5 @@ mod tests {
                 .all(|&[r, g, b, _]| luminance([r, g, b]) < 0.2),
             "dark backgrounds"
         );
-    }
-
-    /// The saved colors published by the root into egui's memory
-    /// are read back, under [`saved_colors_id`], as the detached
-    /// windows read them (`(project, user)`): the project stays the
-    /// project, the user the user. The witness: the two sets
-    /// differ (one color each), a swap would show. A
-    /// new publication replaces the old one. The user's colors
-    /// go to a temporary file, never into the machine's
-    /// preferences.
-    #[test]
-    fn published_colors_read_back_with_project_and_user_in_place() {
-        use stokesforge_app_state::state::Action;
-        use stokesforge_core::Project;
-        use stokesforge_session::Session;
-
-        let dir = tempfile::tempdir().expect("temporary directory");
-        let session = Session::spawn(Project::new("Colors").unwrap(), None).unwrap();
-        let mut state = AppState::new(session.handle(), String::new()).unwrap();
-        state.use_user_colors_file(dir.path().join("colors.json"));
-        for (color, target) in [
-            ("#aa0000", SaveTarget::Project),
-            ("#00bb00", SaveTarget::User),
-        ] {
-            state.dispatch(Action::SaveColor {
-                usage: ColorUsage::Curves,
-                color: color.to_string(),
-                target,
-            });
-        }
-        let project = state.saved_colors(SaveTarget::Project);
-        let user = state.saved_colors(SaveTarget::User);
-        assert_eq!(project.get(ColorUsage::Curves), ["#aa0000"]);
-        assert_eq!(user.get(ColorUsage::Curves), ["#00bb00"]);
-
-        let context = egui::Context::default();
-        let read_back = |context: &egui::Context| -> Option<(SavedColors, SavedColors)> {
-            context.data(|data| data.get_temp(saved_colors_id()))
-        };
-        assert_eq!(read_back(&context), None, "nothing before the publication");
-        publish_saved_colors(&context, &state);
-        assert_eq!(read_back(&context), Some((project, user.clone())));
-
-        state.dispatch(Action::SaveColor {
-            usage: ColorUsage::Text,
-            color: "#0000cc".to_string(),
-            target: SaveTarget::Project,
-        });
-        publish_saved_colors(&context, &state);
-        let (project, read_user) = read_back(&context).expect("republished");
-        assert_eq!(project.get(ColorUsage::Text), ["#0000cc"], "republished");
-        assert_eq!(read_user, user);
     }
 }
