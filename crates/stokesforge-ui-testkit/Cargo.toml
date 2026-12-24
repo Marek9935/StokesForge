@@ -15,6 +15,6 @@ default = []
 [dependencies]
 stokesforge-core = { path = "../stokesforge-core" }
 stokesforge-render-egui = { path = "../stokesforge-render-egui" }
-# `theme::install` and `bold_variations` only: the helpers hand back egui types.
+# `theme::install`, `bold_variations` and `theme::page_scroll_area` only: the helpers hand back egui types.
 stokesforge-widgets = { path = "../stokesforge-widgets" }
 egui = "0.36.2"

@@ -227,7 +227,7 @@ pub fn column_metadata_contents(
     // a press on the page bar applies it like any form field (S-N3).
     let response = ui.add_sized(
         [ui.available_width(), 80.0],
-        // CARET-IN-VIEW(#681): fixed-size note field of a column, it keeps its own scroll
+        // CARET-IN-VIEW(#681): no scrolling parent: a fixed 80 pt field in a dialog that does not scroll
         egui::TextEdit::multiline(&mut text_draft),
     );
     if response.changed() {

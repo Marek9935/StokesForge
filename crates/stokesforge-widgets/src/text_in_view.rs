@@ -31,6 +31,27 @@ struct Memory {
 /// Adds `edit` and keeps the page on its caret; the output is
 /// `TextEdit::show`'s.
 pub fn show(ui: &mut egui::Ui, edit: egui::TextEdit<'_>) -> egui::text_edit::TextEditOutput {
+    show_with(ui, edit, true)
+}
+
+/// [`show`] without the follow: egui's own behaviour, for a field whose
+/// scrolling parent decides alone where to look (the worksheet grid, whose
+/// follow waits on a decision of #681).
+pub(crate) fn show_pinned(
+    ui: &mut egui::Ui,
+    edit: egui::TextEdit<'_>,
+) -> egui::text_edit::TextEditOutput {
+    show_with(ui, edit, false)
+}
+
+fn show_with(
+    ui: &mut egui::Ui,
+    edit: egui::TextEdit<'_>,
+    follow_caret: bool,
+) -> egui::text_edit::TextEditOutput {
+    if !follow_caret {
+        return edit.show(ui);
+    }
     ui.scope(|ui| {
         ui.style_mut().scroll_animation = egui::style::ScrollAnimation::none();
         let output = edit.show(ui);
@@ -48,10 +69,13 @@ pub fn add(ui: &mut egui::Ui, edit: egui::TextEdit<'_>) -> egui::Response {
 /// Scrolls to the caret when the field has focus, its text or caret moved, and
 /// egui will not do it itself (field out of view, in a positive clip).
 ///
-/// A scroll takes two frames to show: the offset is applied after the frame
-/// that asked, and the frame after it is still laid out at the old offset.
-/// A key typed in that frame would ask again from the stale layout and scroll
-/// twice (an overshoot, measured with keys one frame apart): the request is
+/// A scroll takes two frames to show. egui places the content of a scroll area
+/// at the old offset (`scroll_area.rs`, `content_max_rect`) and applies the
+/// target offset only afterwards, in the same `begin`: the frame after a
+/// request is still laid out at the old offset (logged in the tests: request
+/// at frame N, field still at its old place at N+1, moved at N+2). A key typed
+/// in that frame asks again from the stale layout and scrolls twice, an
+/// overshoot of one request (60 px, with keys one frame apart): the request is
 /// held back that once, and made in the next frame if the field is still out
 /// of view.
 fn follow(ui: &egui::Ui, output: &egui::text_edit::TextEditOutput) {
@@ -187,7 +211,10 @@ mod tests {
     /// field a few pixels past it.
     const EDGE: f32 = 6.0;
 
-    /// Field below the view: typing ends with it on the bottom edge.
+    /// Field below the view: typing ends with it on the bottom edge. Four keys
+    /// one frame apart are the witness of both the animation being off (a glide
+    /// re-aimed from half way overshoots, #675) and the hold-back (a second
+    /// request from the stale frame scrolls twice).
     #[test]
     fn typing_in_a_field_below_the_view_ends_on_the_bottom_edge() {
         let bench = Bench::new(16);
@@ -229,19 +256,6 @@ mod tests {
         let before = bench.offset();
         bench.type_keys(4);
         assert_eq!(bench.offset(), before);
-    }
-
-    /// Keys typed fast do not overshoot: the field ends on the edge, not near
-    /// the centre of the view.
-    #[test]
-    fn fast_keys_do_not_overshoot() {
-        let bench = Bench::new(16);
-        bench.type_keys(4);
-        let centre = bench.clip().center().y;
-        assert!(
-            bench.field().center().y > centre + 40.0,
-            "the field is near the edge, not the centre"
-        );
     }
 
     /// The arrow keys bring the caret back into view too.

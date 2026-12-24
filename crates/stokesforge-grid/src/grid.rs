@@ -1690,7 +1690,7 @@ fn header_field_widget(
             // The icon never takes the focus whose loss ends the edit.
             let id = stable_edit_id(ui.ctx(), ("header_edit", column.raw(), field as u8));
             let mut paint = |ui: &mut egui::Ui, width: f32| {
-                inplace_edit::show(
+                inplace_edit::show_pinned(
                     ui,
                     id,
                     egui::TextEdit::singleline(&mut edit.buffer)
@@ -3959,7 +3959,7 @@ fn edit_cell_widget(
     // time: Enter on row 2 landed on row 4). Escape closes without writing
     // anything; any other end validates, and Enter/Shift+Enter/Tab/Shift+Tab also
     // move the selection, as in any spreadsheet.
-    let shown = inplace_edit::show(
+    let shown = inplace_edit::show_pinned(
         ui,
         id,
         egui::TextEdit::singleline(&mut edit.buffer)

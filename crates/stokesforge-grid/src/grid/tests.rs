@@ -1960,6 +1960,45 @@ fn scroll_right_by(bench: &mut Bench, delta: f32) {
     }
 }
 
+/// #681: a header field edited one column beyond the visible ones (the grid
+/// paints that margin column under a positive clip, the field invisible) must
+/// not move the grid when typed into: the grid's editors go through
+/// `inplace_edit::show_pinned`, the follow waiting on a decision.
+/// Witness: `show_pinned` back to `show` in the header editor.
+#[test]
+fn typing_in_a_header_field_beyond_the_visible_columns_does_not_scroll_the_grid() {
+    let mut bench = wide_bench(1000, true);
+    scroll_right_by(&mut bench, 20000.0);
+    // The first painted column is the margin one: painted, never visible.
+    let margin = painted_letters(&bench)[0];
+    assert!(margin > 100, "scrolled: {margin}");
+    bench
+        .state
+        .begin_header_edit(bench.columns[margin], HeaderField::XPrime);
+    for _ in 0..4 {
+        bench.image(Vec::new());
+    }
+    assert!(bench.state.header_editing().is_some(), "the edit is open");
+    let letters = painted_letters(&bench);
+    assert_eq!(letters[0], margin, "the edit did not move the grid");
+    bench.image(vec![egui::Event::Text("abc".to_owned())]);
+    for _ in 0..4 {
+        bench.image(Vec::new());
+    }
+    let typed = bench.state.header_editing().map(|edit| edit.buffer.clone());
+    assert!(
+        typed
+            .as_deref()
+            .is_some_and(|buffer| buffer.contains("abc")),
+        "the keys reached the field: {typed:?}"
+    );
+    assert_eq!(
+        painted_letters(&bench),
+        letters,
+        "typing does not move the grid"
+    );
+}
+
 /// At offset 0 of a 1000-column worksheet only the visible columns (and one
 /// margin column) are painted: no letter of column 1000. Not a witness of the
 /// table's content (egui does not emit a text outside the clip rectangle, so

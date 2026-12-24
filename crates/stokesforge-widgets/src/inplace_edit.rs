@@ -272,6 +272,33 @@ pub fn show(
 ) -> Shown {
     let fresh = begin(ui.ctx(), id);
     let output = crate::text_in_view::show(ui, edit.id(id).event_filter(KEYS));
+    finished(ui, (id, fresh), output, opening, loss, refusal)
+}
+
+/// [`show`] for a field whose scrolling parent keeps its own view (the
+/// worksheet grid, whose editors may sit under a clip that is not theirs):
+/// the page does not follow the caret (#681, waiting on a decision).
+pub fn show_pinned(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    edit: egui::TextEdit<'_>,
+    opening: Opening,
+    loss: FocusLoss,
+    refusal: Option<&str>,
+) -> Shown {
+    let fresh = begin(ui.ctx(), id);
+    let output = crate::text_in_view::show_pinned(ui, edit.id(id).event_filter(KEYS));
+    finished(ui, (id, fresh), output, opening, loss, refusal)
+}
+
+fn finished(
+    ui: &mut egui::Ui,
+    (id, fresh): (egui::Id, bool),
+    output: egui::text_edit::TextEditOutput,
+    opening: Opening,
+    loss: FocusLoss,
+    refusal: Option<&str>,
+) -> Shown {
     measured(ui.ctx(), id, output.galley.text());
     let response = output.response.response;
     let end = finish(ui, &response, fresh, opening, loss, refusal);

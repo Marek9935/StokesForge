@@ -2638,7 +2638,8 @@ const CARET_MARKER: &str = "CARET-IN-VIEW(#681):";
 
 /// The calls whose argument a text edit must be: the helper of the widget kit
 /// (`text_in_view`) and the in-place edit block, which goes through it.
-const CARET_HELPERS: [&str; 3] = [
+const CARET_HELPERS: [&str; 4] = [
+    "inplace_edit::show_pinned",
     "text_in_view::add",
     "text_in_view::show",
     "inplace_edit::show",
@@ -2744,6 +2745,8 @@ fn the_in_view_guard_sees_a_bare_text_edit() {
     let inplace =
         "fn f() { inplace_edit::show(\nui,\nid,\negui::TextEdit::singleline(&mut a),\nx); }";
     assert!(seen(inplace).is_empty(), "through the in-place block");
+    let pinned = "fn f() { inplace_edit::show_pinned(ui, id, egui::TextEdit::singleline(&mut a), o, l, None); }";
+    assert!(seen(pinned).is_empty(), "through the pinned in-place block");
     let marked = "fn f() {\n// CARET-IN-VIEW(#681): a popup, no scrolling page\nui.add(TextEdit::singleline(&mut a)); }";
     assert!(seen(marked).is_empty(), "justified marker");
     let in_test =
@@ -3475,7 +3478,7 @@ fn the_text_size_guard_sees_a_field_without_its_effective_size() {
 /// means a new door into the crate. A later UI crate adds its line here.
 const PUB_CAPS: [(&str, usize); 8] = [
     ("", 136),
-    ("widgets/", 302),
+    ("widgets/", 303),
     ("shared-pieces/", 43),
     ("graph-properties/", 16),
     ("analysis-forms/", 11),
