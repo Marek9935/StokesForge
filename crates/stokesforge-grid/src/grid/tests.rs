@@ -1960,18 +1960,21 @@ fn scroll_right_by(bench: &mut Bench, delta: f32) {
     }
 }
 
-/// #681: a header field edited one column beyond the visible ones (the grid
-/// paints that margin column under a positive clip, the field invisible) must
-/// not move the grid when typed into: the grid's editors go through
+/// #681: a header field edited in the right margin column (painted one column
+/// beyond the viewport, under a positive clip, so out of sight) must not move
+/// the grid when typed into: the grid's editors go through
 /// `inplace_edit::show_pinned`, the follow waiting on a decision.
 /// Witness: `show_pinned` back to `show` in the header editor.
 #[test]
 fn typing_in_a_header_field_beyond_the_visible_columns_does_not_scroll_the_grid() {
     let mut bench = wide_bench(1000, true);
-    scroll_right_by(&mut bench, 20000.0);
-    // The first painted column is the margin one: painted, never visible.
-    let margin = painted_letters(&bench)[0];
-    assert!(margin > 100, "scrolled: {margin}");
+    scroll_right_by(&mut bench, 2000.0);
+    // The last column whose letter is painted straddles the right edge of the
+    // viewport; the next one is the right margin column, wholly out of sight.
+    let last = *painted_letters(&bench).last().expect("painted columns");
+    let edge = letter_fill(&bench, last);
+    assert!(edge.right() >= viewport_right(&bench), "{edge:?}");
+    let margin = last + 1;
     bench
         .state
         .begin_header_edit(bench.columns[margin], HeaderField::XPrime);
@@ -1979,8 +1982,8 @@ fn typing_in_a_header_field_beyond_the_visible_columns_does_not_scroll_the_grid(
         bench.image(Vec::new());
     }
     assert!(bench.state.header_editing().is_some(), "the edit is open");
-    let letters = painted_letters(&bench);
-    assert_eq!(letters[0], margin, "the edit did not move the grid");
+    let first = painted_letters(&bench)[0];
+    let anchor = letter_fill(&bench, first).left();
     bench.image(vec![egui::Event::Text("abc".to_owned())]);
     for _ in 0..4 {
         bench.image(Vec::new());
@@ -1993,8 +1996,8 @@ fn typing_in_a_header_field_beyond_the_visible_columns_does_not_scroll_the_grid(
         "the keys reached the field: {typed:?}"
     );
     assert_eq!(
-        painted_letters(&bench),
-        letters,
+        letter_fill(&bench, first).left(),
+        anchor,
         "typing does not move the grid"
     );
 }
