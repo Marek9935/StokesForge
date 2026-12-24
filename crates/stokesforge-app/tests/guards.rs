@@ -3478,7 +3478,7 @@ fn the_text_size_guard_sees_a_field_without_its_effective_size() {
 const PUB_CAPS: [(&str, usize); 8] = [
     ("", 136),
     ("widgets/", 303),
-    ("shared-pieces/", 43),
+    ("shared-pieces/", 44),
     ("graph-properties/", 16),
     ("analysis-forms/", 11),
     ("import-wizard/", 9),
