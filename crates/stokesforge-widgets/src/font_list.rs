@@ -235,7 +235,8 @@ pub(crate) fn font_field_in(
     } else {
         String::new()
     };
-    let response = ui.add(
+    let response = crate::text_in_view::add(
+        ui,
         egui::TextEdit::singleline(&mut buffer)
             .id(id)
             .hint_text(hint)

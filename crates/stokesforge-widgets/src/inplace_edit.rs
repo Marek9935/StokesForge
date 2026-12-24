@@ -271,7 +271,7 @@ pub fn show(
     refusal: Option<&str>,
 ) -> Shown {
     let fresh = begin(ui.ctx(), id);
-    let output = edit.id(id).event_filter(KEYS).show(ui);
+    let output = crate::text_in_view::show(ui, edit.id(id).event_filter(KEYS));
     measured(ui.ctx(), id, output.galley.text());
     let response = output.response.response;
     let end = finish(ui, &response, fresh, opening, loss, refusal);
@@ -492,5 +492,24 @@ mod tests {
             }
         }
         assert!(painted, "a red frame surrounds the refused field");
+    }
+
+    /// A rename field (tree, tab) in a scrolled page follows its caret (#681).
+    #[test]
+    fn a_rename_field_scrolled_out_of_view_follows_typing() {
+        let mut text = String::from("abc");
+        let (field, clip) = stokesforge_ui_testkit::typed_below_the_view(|ui| {
+            show(
+                ui,
+                egui::Id::new("rename"),
+                egui::TextEdit::singleline(&mut text),
+                Opening::SelectAll,
+                FocusLoss::Ends,
+                None,
+            )
+            .response
+        });
+        let gap = field.bottom() - clip.bottom();
+        assert!(gap.abs() <= 6.0, "the field ends on the bottom edge: {gap}");
     }
 }

@@ -86,6 +86,7 @@ fn script_fields_contents(
     let available = !running;
     ui.add_enabled(
         available,
+        // CARET-IN-VIEW(#681): console input: it owns its scroll area and follows its own caret
         egui::TextEdit::multiline(source)
             .code_editor()
             .desired_rows(6)

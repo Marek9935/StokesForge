@@ -425,6 +425,7 @@ pub(super) fn text_editor_ui(
                 let shown = inplace_edit::show(
                     ui,
                     field_id,
+                    // CARET-IN-VIEW(#681): canvas editor: a text on the graph canvas, no scroll area
                     egui::TextEdit::singleline(&mut editor.buffer)
                         .desired_width(field.width())
                         .hint_text(tr!("plot-text-placeholder")),
@@ -685,6 +686,7 @@ pub(super) fn annotation_editor_ui(
             let fresh = inplace_edit::begin(ui.ctx(), field_id);
             let response = ui.put(
                 field.rect,
+                // CARET-IN-VIEW(#681): canvas editor: a text on the graph canvas, no scroll area
                 egui::TextEdit::singleline(&mut editor.draft.text)
                     .id(field_id)
                     .event_filter(inplace_edit::KEYS)
@@ -1281,6 +1283,7 @@ mod selection_between_two_formats {
             let _ = inplace_edit::show(
                 ui,
                 field,
+                // CARET-IN-VIEW(#681): canvas editor: a text on the graph canvas, no scroll area
                 egui::TextEdit::singleline(buffer),
                 inplace_edit::Opening::SelectAll,
                 inplace_edit::FocusLoss::Ignored,
