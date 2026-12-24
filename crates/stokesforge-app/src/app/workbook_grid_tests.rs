@@ -2890,11 +2890,12 @@ fn type_text(bench: &mut Bench, text: &str) {
 }
 
 /// Typed characters and Backspace reach the buffer of a cell scrolled out of
-/// view, horizontally and vertically, and typing alone does not scroll the grid.
-/// Witness: drop the call to `paint_unpainted_edit` (the buffer stays "101"; a
-/// scroll_to_rect of the clipped editor would show as a moved window).
+/// view, horizontally and vertically, and the first key brings the cell back
+/// with the smallest scroll: it ends on the nearest edge (#681, like Excel).
+/// Witness: drop the call to `paint_unpainted_edit` (the buffer stays "101"),
+/// or the call to `follow_edit` (the cell stays out of the window).
 #[test]
-fn typing_in_a_cell_scrolled_out_of_view_reaches_its_buffer_without_scrolling() {
+fn typing_in_a_cell_scrolled_out_of_view_reaches_its_buffer_and_brings_it_back() {
     for down in [false, true] {
         let mut bench = if down {
             Bench::with_shape(3, 200, |c, r| f64::from(c * 1000 + r))
@@ -2903,18 +2904,57 @@ fn typing_in_a_cell_scrolled_out_of_view_reaches_its_buffer_without_scrolling() 
         };
         let text = if down { "1001" } else { "101" };
         edit_first_cell_then_scroll_away(&mut bench, down, text);
-        let before = bench.texts();
         type_text(&mut bench, "abc");
+        for _ in 0..6 {
+            bench.image(Vec::new());
+        }
         type_text(&mut bench, "d");
         bench.press_key(egui::Key::Backspace, egui::Modifiers::NONE);
         let edit = bench.state.editing().expect("still open");
         assert_eq!(edit.buffer, "abc", "down: {down}");
-        assert_eq!(
-            bench.texts(),
-            before,
-            "typing does not move the grid (down: {down})"
-        );
+        let at = bench
+            .center_of("abc")
+            .unwrap_or_else(|| panic!("the cell is painted again (down: {down})"));
+        // The cell was left of (or above) the view: it ends on that edge.
+        if down {
+            assert!(at.y > 0.0 && at.y < 220.0, "{at:?}");
+        } else {
+            assert!(at.x > 0.0 && at.x < 260.0, "{at:?}");
+        }
     }
+}
+
+/// An arrow key in the editor moves the caret: that alone brings the cell
+/// back (#681). Witness: arm the follow on a buffer change only.
+#[test]
+fn an_arrow_key_in_a_cell_scrolled_out_of_view_brings_it_back() {
+    let mut bench = wide_bench(1000, false);
+    edit_first_cell_then_scroll_away(&mut bench, false, "101");
+    bench.press_key(egui::Key::ArrowLeft, egui::Modifiers::NONE);
+    for _ in 0..6 {
+        bench.image(Vec::new());
+    }
+    assert!(
+        bench.center_of("101").is_some(),
+        "the cell is painted again"
+    );
+}
+
+/// A cell in view does not move the grid when typed into (#681). Witness:
+/// follow without the visible test.
+#[test]
+fn typing_in_a_visible_cell_does_not_move_the_grid() {
+    let mut bench = wide_bench(1000, false);
+    bench.click_on("101");
+    bench.click_on("101");
+    assert!(bench.state.editing().is_some());
+    let neighbour = bench.center_of("201");
+    assert!(neighbour.is_some(), "the next column is painted");
+    type_text(&mut bench, "abc");
+    for _ in 0..6 {
+        bench.image(Vec::new());
+    }
+    assert_eq!(bench.center_of("201"), neighbour, "nothing moved");
 }
 
 /// Enter in a cell scrolled out of view writes what was typed, goes down one
@@ -2995,7 +3035,11 @@ fn escape_in_a_cell_scrolled_out_of_view_cancels_without_scrolling() {
     let mut bench = wide_bench(1000, false);
     edit_first_cell_then_scroll_away(&mut bench, false, "101");
     type_text(&mut bench, "abc");
-    let before = bench.texts();
+    for _ in 0..6 {
+        bench.image(Vec::new());
+    }
+    let neighbour = bench.center_of("201");
+    assert!(neighbour.is_some(), "the cell was brought back");
     bench.press_key(egui::Key::Escape, egui::Modifiers::NONE);
     for _ in 0..4 {
         bench.image(Vec::new());
@@ -3009,7 +3053,7 @@ fn escape_in_a_cell_scrolled_out_of_view_cancels_without_scrolling() {
         "nothing is written: {:?}",
         bench.seen
     );
-    assert_eq!(bench.texts(), before, "the grid did not move");
+    assert_eq!(bench.center_of("201"), neighbour, "the grid did not move");
 }
 
 /// The entry comes back where it was when its cell scrolls back into view:
@@ -3027,8 +3071,8 @@ fn a_cell_scrolled_out_and_back_keeps_its_text_and_its_focus() {
 }
 
 /// A header field (Long Name) scrolled out of view behaves like a cell: typing
-/// reaches it, Tab writes it, moves to the next column and the grid follows.
-/// Witness: drop the call to `paint_unpainted_edit`.
+/// reaches it and brings it back (#681), Tab writes it, moves to the next
+/// column and the grid follows. Witness: drop the call to `paint_unpainted_edit`.
 #[test]
 fn a_header_field_scrolled_out_of_view_is_typed_in_and_tab_scrolls() {
     let mut bench = wide_bench(1000, false);
@@ -3042,10 +3086,15 @@ fn a_header_field_scrolled_out_of_view_is_typed_in_and_tab_scrolls() {
     }
     scroll_right_by(&mut bench, 1.0e7);
     assert!(!painted_letters(&bench).contains(&0));
-    let before = bench.texts();
     type_text(&mut bench, "Zed");
+    for _ in 0..6 {
+        bench.image(Vec::new());
+    }
     assert_eq!(bench.state.header_editing().unwrap().buffer, "Zed");
-    assert_eq!(bench.texts(), before, "typing does not move the grid");
+    assert!(
+        painted_letters(&bench).contains(&0),
+        "typing brought the field back (#681)"
+    );
     bench.tab();
     assert!(
         bench.state.header_editing().is_none(),

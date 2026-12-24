@@ -1960,13 +1960,13 @@ fn scroll_right_by(bench: &mut Bench, delta: f32) {
     }
 }
 
-/// #681: a header field edited in the right margin column (painted one column
-/// beyond the viewport, under a positive clip, so out of sight) must not move
-/// the grid when typed into: the grid's editors go through
-/// `inplace_edit::show_pinned`, the follow waiting on a decision.
-/// Witness: `show_pinned` back to `show` in the header editor.
+/// #681: a header field edited in the right margin column (one column beyond
+/// the viewport, under a positive clip, so out of sight) comes back when typed
+/// into: the grid scrolls horizontally to its column and does not move
+/// vertically. Witness: no `follow_edit`, or one that follows on a buffer
+/// change only (the keys of the next test).
 #[test]
-fn typing_in_a_header_field_beyond_the_visible_columns_does_not_scroll_the_grid() {
+fn typing_in_a_header_field_beyond_the_right_edge_brings_its_column_into_view() {
     let mut bench = wide_bench(1000, true);
     scroll_right_by(&mut bench, 2000.0);
     // The last column whose letter is painted straddles the right edge of the
@@ -1982,10 +1982,22 @@ fn typing_in_a_header_field_beyond_the_visible_columns_does_not_scroll_the_grid(
         bench.image(Vec::new());
     }
     assert!(bench.state.header_editing().is_some(), "the edit is open");
-    let first = painted_letters(&bench)[0];
-    let anchor = letter_fill(&bench, first).left();
+    // A cell near the middle of the view: it moves with any vertical scroll
+    // and stays painted after the small horizontal one.
+    let probe = bench
+        .texts()
+        .into_iter()
+        .filter(|text| text.len() >= 3 && text.chars().all(|c| c.is_ascii_digit()))
+        .find(|text| {
+            bench
+                .center_of(text)
+                .is_some_and(|at| at.x > 700.0 && at.x < 1000.0 && at.y > 100.0)
+        })
+        .expect("a cell near the middle of the view");
+    let rows = bench.center_of(&probe).map(|at| at.y);
+    assert!(rows.is_some(), "the probe cell is painted");
     bench.image(vec![egui::Event::Text("abc".to_owned())]);
-    for _ in 0..4 {
+    for _ in 0..10 {
         bench.image(Vec::new());
     }
     let typed = bench.state.header_editing().map(|edit| edit.buffer.clone());
@@ -1995,10 +2007,16 @@ fn typing_in_a_header_field_beyond_the_visible_columns_does_not_scroll_the_grid(
             .is_some_and(|buffer| buffer.contains("abc")),
         "the keys reached the field: {typed:?}"
     );
+    let cell = letter_fill(&bench, margin);
+    assert!(
+        cell.right() <= viewport_right(&bench) + 1.0
+            && cell.right() > viewport_right(&bench) - 12.0,
+        "the column ends on the right edge: {cell:?}"
+    );
     assert_eq!(
-        letter_fill(&bench, first).left(),
-        anchor,
-        "typing does not move the grid"
+        bench.center_of(&probe).map(|at| at.y),
+        rows,
+        "no vertical move"
     );
 }
 

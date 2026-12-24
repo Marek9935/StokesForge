@@ -182,7 +182,7 @@ window and follows its resizing. Long lines wrap at the window width, so there i
 no horizontal bar, and a short note shows no bar. A click in the blank area under
 the text puts the caret at the end; the wheel scrolls without starting an edit; typing (or moving the caret) brings a caret scrolled out of
 view back into it with the smallest scroll: below the view it ends on the bottom
-edge, above on the top edge, visible it changes nothing. egui follows the caret
+edge, above on the top edge, visible it changes nothing (S-T8). egui follows the caret
 with `scroll_to_rect`, whose glide re-aims from a half-way offset when a second key
 comes during it (overshoot, seen in the real application), so the edit is added by
 `text_in_view::add` (`stokesforge-widgets/src/text_in_view.rs`, #681), which turns the

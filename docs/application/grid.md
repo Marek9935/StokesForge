@@ -679,7 +679,12 @@ open editor anyway when the table did not (`mark_edit_painted` tells), by the
 **same** code (`cell_widget` / `header_field_widget`, so one text-editing
 implementation), in a child `Ui` whose clip is empty: nothing is drawn, no
 tint or bubble, and the `TextEdit` skips its scroll-to-cursor (it only does so
-for a visible rectangle), so **typing never moves the grid**. Characters,
+for a visible rectangle), so the editor itself never scrolls anything: the grid
+follows it (#681, S-T8, like Excel): `follow_edit`, next to `follow_cursor`, asks
+the same smallest scroll when the edit buffer or the caret of the open editor
+moves (an editor opened by a keystroke counts as moved), on both axes for a
+cell and on x only for a header field; a visible editor moves nothing, and
+scrolling without typing stays free. Characters,
 Backspace, Enter, Tab, Shift+Enter/Tab and Escape act as in a visible editor; Enter,
 Tab and the other cursor moves then scroll to the new cell through the follow
 above (Escape moves nothing and does not scroll). A click elsewhere ends the

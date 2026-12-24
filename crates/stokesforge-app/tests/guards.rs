@@ -2550,9 +2550,8 @@ fn multiline_edits_without_bar_protection(sources: &[SourceFile]) -> Vec<String>
 }
 
 /// S-T7 (#675): an editable multi-line field in a scroll area keeps its edit on
-/// a press of the scroll bar, through `keeps_edit_on_scroll_bar_press`, and
-/// brings the caret back into view with the smallest scroll when the user
-/// types, through `text_in_view::add`.
+/// a press of the scroll bar, through `keeps_edit_on_scroll_bar_press`, and is
+/// added through `text_in_view::add` (the caret follow, S-T8).
 #[test]
 fn multiline_edit_in_a_scroll_area_keeps_its_edit_on_the_bar() {
     let sources = sources::sources();
@@ -2629,7 +2628,7 @@ fn the_scroll_bar_edit_guard_sees_a_missing_helper() {
 }
 
 // ---------------------------------------------------------------------------
-// Every text edit keeps its caret in view (#681)
+// Every text edit keeps its caret in view (#681, S-T8)
 // ---------------------------------------------------------------------------
 
 /// The marker of a text edit that needs no caret follow:
@@ -2718,7 +2717,7 @@ fn every_text_edit_goes_through_the_in_view_helper() {
     assert!(
         offenders.is_empty(),
         "a TextEdit outside `text_in_view::add` / `text_in_view::show` / `inplace_edit::show` — add it through \
-         the helper or write `// {CARET_MARKER} <why>` right before: {offenders:?}"
+         the helper or write `// {CARET_MARKER} <why>` right before (docs/interface-standard.md S-T8): {offenders:?}"
     );
 }
 
