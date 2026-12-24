@@ -2824,43 +2824,37 @@ struct EditSeen {
 /// table the grid scrolls itself, not of a scroll area of its own, so the text
 /// field helper does not follow here (`inplace_edit::show_pinned`): the scroll
 /// is asked of the grid, through the same on-hold offsets
-/// ([`take_follow_scroll`]). An editor just opened by a keystroke counts as
-/// typed; one opened by a double click or F2 on a cell out of view does not
-/// move the grid until the first key or caret move (the current default).
+/// ([`take_follow_scroll`]). An editor just opened follows at once, however
+/// it opened (a keystroke, F2 on a cell scrolled out of view, a double click
+/// on a cell half hidden at an edge): the user sees where they will type
+/// (form 681-2).
 fn follow_edit(ui: &egui::Ui, state: &AppState, sheet: NodeId, geometry: FollowGeometry<'_>) {
     let ctx = ui.ctx();
     let current = if let Some(edit) = state.editing() {
         let id = stable_edit_id(ctx, ("cell_edit", edit.column.raw(), edit.row));
-        Some((
-            EditSeen {
-                column: edit.column,
-                row: Some(edit.row),
-                field: None,
-                buffer: edit.buffer.clone(),
-                caret: edit_caret(ctx, id),
-            },
-            edit.typed,
-        ))
+        Some(EditSeen {
+            column: edit.column,
+            row: Some(edit.row),
+            field: None,
+            buffer: edit.buffer.clone(),
+            caret: edit_caret(ctx, id),
+        })
     } else {
         state.header_editing().map(|edit| {
             let id = stable_edit_id(ctx, ("header_edit", edit.column.raw(), edit.field as u8));
-            (
-                EditSeen {
-                    column: edit.column,
-                    row: None,
-                    field: Some(edit.field as u8),
-                    buffer: edit.buffer.clone(),
-                    caret: edit_caret(ctx, id),
-                },
-                edit.typed,
-            )
+            EditSeen {
+                column: edit.column,
+                row: None,
+                field: Some(edit.field as u8),
+                buffer: edit.buffer.clone(),
+                caret: edit_caret(ctx, id),
+            }
         })
     };
     let memory_id = egui::Id::new(("stokesforge_grid_follow_edit", sheet.raw()));
     let before = ctx.data(|data| data.get_temp::<Option<EditSeen>>(memory_id));
-    let seen = current.as_ref().map(|(seen, _)| seen.clone());
-    ctx.data_mut(|data| data.insert_temp(memory_id, seen.clone()));
-    let Some((now, typed)) = current else {
+    ctx.data_mut(|data| data.insert_temp(memory_id, current.clone()));
+    let Some(now) = current else {
         return;
     };
     let moved = match before.flatten() {
@@ -2868,7 +2862,7 @@ fn follow_edit(ui: &egui::Ui, state: &AppState, sheet: NodeId, geometry: FollowG
             (before.column, before.row, before.field) == (now.column, now.row, now.field)
                 && (before.buffer != now.buffer || before.caret != now.caret)
         }
-        None => typed,
+        None => true,
     };
     if !moved {
         return;

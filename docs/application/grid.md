@@ -682,11 +682,10 @@ tint or bubble, and the `TextEdit` skips its scroll-to-cursor (it only does so
 for a visible rectangle), so the editor itself never scrolls anything: the grid
 follows it (#681, S-T8, like Excel): `follow_edit`, next to `follow_cursor`, asks
 the same smallest scroll when the edit buffer or the caret of the open editor
-moves (an editor opened by a keystroke counts as moved), on both axes for a
-cell and on x only for a header field; a visible editor moves nothing, and
-scrolling without typing stays free. An editor opened by F2 or a double click
-on a cell out of view does not move the grid until the first key or caret move
-(the current default). Characters,
+moves, and when an editor opens, however it opens (a keystroke, F2 on a cell
+scrolled out of view, a double click on a cell half hidden at an edge), on
+both axes for a cell and on x only for a header field; a visible editor moves
+nothing, and scrolling without typing stays free. Characters,
 Backspace, Enter, Tab, Shift+Enter/Tab and Escape act as in a visible editor; Enter,
 Tab and the other cursor moves then scroll to the new cell through the follow
 above (Escape moves nothing and does not scroll). A click elsewhere ends the

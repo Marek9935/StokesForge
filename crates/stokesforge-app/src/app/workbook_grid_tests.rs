@@ -3095,6 +3095,29 @@ fn escape_without_typing_in_a_cell_scrolled_out_of_view_does_not_scroll() {
     assert!(bench.center_of("101").is_none(), "the grid did not move");
 }
 
+/// F2 on a selected cell scrolled out of view opens its editor and brings the
+/// grid back to it at once, before any key is typed (#681, form 681-2, like
+/// Excel). Witness: follow a just-opened editor only when it was opened by a
+/// keystroke (`None => typed` in `follow_edit`).
+#[test]
+fn f2_on_a_cell_scrolled_out_of_view_brings_it_back() {
+    let mut bench = wide_bench(1000, false);
+    bench.click_on("101");
+    assert!(bench.state.editing().is_none(), "one click only selects");
+    scroll_right_by(&mut bench, 1.0e7);
+    assert!(bench.center_of("101").is_none(), "the cell is out of view");
+    bench.press_key(egui::Key::F2, egui::Modifiers::NONE);
+    for _ in 0..6 {
+        bench.image(Vec::new());
+    }
+    let edit = bench.state.editing().expect("F2 opens the editor");
+    assert_eq!((edit.column, edit.row), (bench.columns[0], 0));
+    let at = bench
+        .center_of("101")
+        .expect("the cell is painted again, before any key");
+    assert!(at.x > 0.0 && at.x < 260.0, "on the left edge: {at:?}");
+}
+
 /// The entry comes back where it was when its cell scrolls back into view:
 /// same text, same focus (the identifier does not depend on the position in
 /// the table). Witness: identifier taken from `ui.id()`.
