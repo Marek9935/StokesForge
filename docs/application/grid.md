@@ -684,7 +684,9 @@ follows it (#681, S-T8, like Excel): `follow_edit`, next to `follow_cursor`, ask
 the same smallest scroll when the edit buffer or the caret of the open editor
 moves (an editor opened by a keystroke counts as moved), on both axes for a
 cell and on x only for a header field; a visible editor moves nothing, and
-scrolling without typing stays free. Characters,
+scrolling without typing stays free. An editor opened by F2 or a double click
+on a cell out of view does not move the grid until the first key or caret move
+(the current default). Characters,
 Backspace, Enter, Tab, Shift+Enter/Tab and Escape act as in a visible editor; Enter,
 Tab and the other cursor moves then scroll to the new cell through the follow
 above (Escape moves nothing and does not scroll). A click elsewhere ends the

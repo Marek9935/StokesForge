@@ -2940,21 +2940,37 @@ fn an_arrow_key_in_a_cell_scrolled_out_of_view_brings_it_back() {
     );
 }
 
-/// A cell in view does not move the grid when typed into (#681). Witness:
-/// follow without the visible test.
+/// A cell in view does not move the grid when typed into (#681). The cell is
+/// in the middle of the view, so that a wrong left or top alignment would show
+/// (at the first column and row it is clamped to 0). Witness: `follow_edit`
+/// ignoring visibility (always `Some(left)` / `Some(row_top)`).
 #[test]
 fn typing_in_a_visible_cell_does_not_move_the_grid() {
     let mut bench = wide_bench(1000, false);
-    bench.click_on("101");
-    bench.click_on("101");
-    assert!(bench.state.editing().is_some());
-    let neighbour = bench.center_of("201");
-    assert!(neighbour.is_some(), "the next column is painted");
+    let numeric = |bench: &Bench, wanted: std::ops::Range<f32>| {
+        bench
+            .texts()
+            .into_iter()
+            .filter(|text| text.len() >= 3 && text.chars().all(|c| c.is_ascii_digit()))
+            .find(|text| {
+                bench
+                    .center_of(text)
+                    .is_some_and(|at| wanted.contains(&at.x) && at.y > 200.0 && at.y < 600.0)
+            })
+            .expect("a cell in that part of the view")
+    };
+    let cell = numeric(&bench, 700.0..1000.0);
+    let other = numeric(&bench, 1200.0..1500.0);
+    bench.click_on(&cell);
+    bench.click_on(&cell);
+    assert!(bench.state.editing().is_some(), "the cell is open");
+    let before = bench.center_of(&other);
+    assert!(before.is_some(), "another cell is painted");
     type_text(&mut bench, "abc");
     for _ in 0..6 {
         bench.image(Vec::new());
     }
-    assert_eq!(bench.center_of("201"), neighbour, "nothing moved");
+    assert_eq!(bench.center_of(&other), before, "nothing moved");
 }
 
 /// Enter in a cell scrolled out of view writes what was typed, goes down one
@@ -3054,6 +3070,29 @@ fn escape_in_a_cell_scrolled_out_of_view_cancels_without_scrolling() {
         bench.seen
     );
     assert_eq!(bench.center_of("201"), neighbour, "the grid did not move");
+}
+
+/// Escape in an editor scrolled out of view, with nothing typed, closes it,
+/// writes nothing and leaves the grid where it is: the cell stays unpainted
+/// (#681). Witness: `follow_edit` armed on the close.
+#[test]
+fn escape_without_typing_in_a_cell_scrolled_out_of_view_does_not_scroll() {
+    let mut bench = wide_bench(1000, false);
+    edit_first_cell_then_scroll_away(&mut bench, false, "101");
+    bench.press_key(egui::Key::Escape, egui::Modifiers::NONE);
+    for _ in 0..6 {
+        bench.image(Vec::new());
+    }
+    assert!(bench.state.editing().is_none(), "Escape closes the entry");
+    assert!(
+        !bench.seen.iter().any(|action| matches!(
+            action,
+            Action::CommitCell { .. } | Action::CommitCellAndAdvance { .. }
+        )),
+        "nothing is written: {:?}",
+        bench.seen
+    );
+    assert!(bench.center_of("101").is_none(), "the grid did not move");
 }
 
 /// The entry comes back where it was when its cell scrolls back into view:

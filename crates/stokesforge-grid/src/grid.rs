@@ -2825,7 +2825,8 @@ struct EditSeen {
 /// field helper does not follow here (`inplace_edit::show_pinned`): the scroll
 /// is asked of the grid, through the same on-hold offsets
 /// ([`take_follow_scroll`]). An editor just opened by a keystroke counts as
-/// typed; one opened by a double click or F2 does not move the grid.
+/// typed; one opened by a double click or F2 on a cell out of view does not
+/// move the grid until the first key or caret move (the current default).
 fn follow_edit(ui: &egui::Ui, state: &AppState, sheet: NodeId, geometry: FollowGeometry<'_>) {
     let ctx = ui.ctx();
     let current = if let Some(edit) = state.editing() {
@@ -2886,7 +2887,16 @@ fn follow_edit(ui: &egui::Ui, state: &AppState, sheet: NodeId, geometry: FollowG
         )
     });
     if horizontal.is_some() || vertical.is_some() {
-        ui.data_mut(|data| data.insert_temp(follow_scroll_id(sheet), (horizontal, vertical)));
+        // Keep each axis `follow_cursor` already asked for in this frame.
+        let asked = ctx
+            .data(|data| data.get_temp::<(Option<f32>, Option<f32>)>(follow_scroll_id(sheet)))
+            .unwrap_or_default();
+        ui.data_mut(|data| {
+            data.insert_temp(
+                follow_scroll_id(sheet),
+                (asked.0.or(horizontal), asked.1.or(vertical)),
+            );
+        });
         ctx.request_repaint();
     }
 }

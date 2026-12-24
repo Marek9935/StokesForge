@@ -35,8 +35,8 @@ pub fn show(ui: &mut egui::Ui, edit: egui::TextEdit<'_>) -> egui::text_edit::Tex
 }
 
 /// [`show`] without the follow: egui's own behaviour, for a field whose
-/// scrolling parent decides alone where to look (the worksheet grid, whose
-/// follow waits on a decision of #681).
+/// scrolling parent decides alone where to look (the worksheet grid, which
+/// follows its editors through its own `follow_edit`, S-T8).
 pub(crate) fn show_pinned(
     ui: &mut egui::Ui,
     edit: egui::TextEdit<'_>,
