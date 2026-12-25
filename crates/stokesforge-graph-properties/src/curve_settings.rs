@@ -2794,4 +2794,155 @@ mod tests {
         assert_eq!(bench.click.anchor, Some(rank));
         let _ = harness.query_by_label("A");
     }
+
+    /// The Series list under the gesture table of the multi-selection lists
+    /// (#705): the live list of `bench`, its rows clicked and dragged through
+    /// AccessKit. The Object Manager runs the same table.
+    struct SeriesListSurface {
+        kind: stokesforge_ui_testkit::list_gestures::Kind,
+        harness: Option<egui_kittest::Harness<'static, Bench>>,
+    }
+
+    impl SeriesListSurface {
+        fn harness(&mut self) -> &mut egui_kittest::Harness<'static, Bench> {
+            self.harness.as_mut().expect("opened")
+        }
+
+        fn label(&self, row: usize) -> String {
+            match self.kind {
+                stokesforge_ui_testkit::list_gestures::Kind::Curve => format!("S{row}"),
+                stokesforge_ui_testkit::list_gestures::Kind::Group => format!("G{row}"),
+            }
+        }
+
+        /// The number of a row, from its name ("S3", "G3").
+        fn row_of(name: &str) -> usize {
+            name[1..].parse().expect("a row name")
+        }
+
+        /// Frames that let egui forget the last click: two clicks in a row on
+        /// one spot would be a double-click.
+        fn settle(&mut self) {
+            for _ in 0..40 {
+                self.harness().step();
+            }
+        }
+    }
+
+    impl stokesforge_ui_testkit::list_gestures::ListSurface for SeriesListSurface {
+        fn name(&self) -> &'static str {
+            "Series list"
+        }
+
+        fn open(&mut self, kind: stokesforge_ui_testkit::list_gestures::Kind) {
+            use stokesforge_ui_testkit::list_gestures::{Kind, ROWS};
+            self.kind = kind;
+            let mut panel = PanelSpec::default();
+            for row in 0..ROWS {
+                match kind {
+                    Kind::Curve => {
+                        let mut series = SeriesSpec::new(NodeId::from_raw(row as u64 + 1));
+                        series.name = format!("S{row}");
+                        panel.series.push(series);
+                    }
+                    Kind::Group => {
+                        for member in ["a", "b"] {
+                            let mut series = SeriesSpec::new(NodeId::from_raw(2 * row as u64 + 1));
+                            series.name = format!("s{row}{member}");
+                            series.group = Some(row as u32 + 1);
+                            panel.series.push(series);
+                        }
+                    }
+                }
+            }
+            if kind == Kind::Group {
+                for row in 0..ROWS {
+                    assert!(panel.rename_group(row as u32 + 1, &format!("G{row}")));
+                }
+            }
+            self.harness = Some(bench(panel, 0));
+        }
+
+        fn act(&mut self, gesture: stokesforge_ui_testkit::list_gestures::Gesture) {
+            use egui_kittest::kittest::Queryable;
+            use stokesforge_ui_testkit::list_gestures::Gesture;
+            match gesture {
+                Gesture::Click { row, shift, ctrl } => {
+                    let modifiers = egui::Modifiers {
+                        shift,
+                        command: ctrl,
+                        ctrl,
+                        ..egui::Modifiers::NONE
+                    };
+                    let label = self.label(row);
+                    self.harness()
+                        .get_by_label(&label)
+                        .click_modifiers(modifiers);
+                    self.harness().run();
+                }
+                Gesture::Drag { row, onto } => {
+                    let (from, onto) = (self.label(row), self.label(onto));
+                    drag(self.harness(), &from, &onto);
+                }
+                Gesture::MoveUp | Gesture::MoveDown => {
+                    let label = if gesture == Gesture::MoveUp {
+                        tr!("action-move-series-up")
+                    } else {
+                        tr!("action-move-series-down")
+                    };
+                    self.harness().get_by_label(&label).click();
+                    self.harness().run();
+                }
+            }
+            self.settle();
+        }
+
+        fn selection(&mut self) -> Vec<usize> {
+            let bench = self.harness().state();
+            let mut rows: Vec<usize> = match bench.group {
+                Some(_) => {
+                    selected_group_set(&bench.group_click, bench.group, &group_order(&bench.panel))
+                        .into_iter()
+                        .map(|id| Self::row_of(&group_title(&bench.panel, id)))
+                        .collect()
+                }
+                None => selected_set(&bench.click, bench.selected, None)
+                    .into_iter()
+                    .map(|rank| Self::row_of(&bench.panel.series[rank].name))
+                    .collect(),
+            };
+            rows.sort_unstable();
+            rows
+        }
+
+        fn order(&mut self) -> Vec<usize> {
+            let kind = self.kind;
+            let bench = self.harness().state();
+            match kind {
+                stokesforge_ui_testkit::list_gestures::Kind::Curve => bench
+                    .panel
+                    .series
+                    .iter()
+                    .map(|series| Self::row_of(&series.name))
+                    .collect(),
+                stokesforge_ui_testkit::list_gestures::Kind::Group => group_order(&bench.panel)
+                    .into_iter()
+                    .map(|id| Self::row_of(&group_title(&bench.panel, id)))
+                    .collect(),
+            }
+        }
+    }
+
+    /// The whole gesture table on the Series list. Witness: the Shift branch of
+    /// the header click removed (a header click taken as a plain one): the
+    /// Shift and Ctrl rows of the groups fail here and not on the Object
+    /// Manager.
+    #[test]
+    fn the_series_list_answers_the_gesture_table() {
+        let mut surface = SeriesListSurface {
+            kind: stokesforge_ui_testkit::list_gestures::Kind::Curve,
+            harness: None,
+        };
+        stokesforge_ui_testkit::list_gestures::run_table(&mut surface);
+    }
 }

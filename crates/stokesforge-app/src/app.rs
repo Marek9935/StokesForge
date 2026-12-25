@@ -175,6 +175,8 @@ mod manual_pages;
 #[cfg(test)]
 mod manual_screenshots;
 mod menus;
+#[cfg(test)]
+mod object_manager_gestures;
 mod object_manager_ui;
 mod origin_formulas;
 mod origin_import;

@@ -3364,7 +3364,7 @@ const PUB_CAPS: [(&str, usize); 8] = [
     ("analysis-forms/", 11),
     ("import-wizard/", 9),
     ("grid/", 25),
-    ("ui-testkit/", 18),
+    ("ui-testkit/", 30),
 ];
 
 /// The number of `pub` items (a `pub` not followed by `(`: `pub(crate)`,
