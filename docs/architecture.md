@@ -28,7 +28,7 @@ stokesforge-commands  stokesforge-persistence  stokesforge-render ← stokesforg
 stokesforge-session       the actor: the session's &mut Project
 (commands, persistence, core)
    ↑            ↑
-stokesforge-script   stokesforge-render-egui (core, plot, render, session)
+stokesforge-script   stokesforge-render-egui (core, plot, render, session, ui-memory)
 (analysis, commands, core, extensions, import, importer, plot, render-svg, session)
 
 stokesforge-extensions (id, session) — the process of an extension (#616) and of

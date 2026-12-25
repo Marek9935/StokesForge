@@ -70,7 +70,6 @@
 //! differ from one path to the other), and the entry point of the tests that
 //! have no egui `Context` to lend.
 
-#![allow(clippy::disallowed_methods)] // #718: not migrated to stokesforge-ui-memory yet
 #![cfg_attr(
     not(test),
     warn(clippy::unwrap_used, clippy::expect_used, clippy::panic)
