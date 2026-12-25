@@ -176,10 +176,13 @@ pub enum NavKey {
     Up,
     Down,
     Enter,
+    /// Shift + ↑ / ↓: extends the selection by one row (#705).
+    ExtendUp,
+    ExtendDown,
 }
 
-/// Reads ↑, ↓ and Enter in the key registry. The Shift (↑ ↓) and
-/// Alt+↓ variants are consumed **first** and do nothing: `consume_shortcut`
+/// Reads ↑, ↓, Shift+↑, Shift+↓ and Enter in the key registry. The Shift
+/// variants are consumed **first** and Alt+↓ is swallowed: `consume_shortcut`
 /// ignores extra Shift and Alt and would take them for plain ↑ or ↓. Ctrl+↑ and
 /// Ctrl+↓ (move a series) do not match: the Ctrl modifier, for its part,
 /// must be exact.
@@ -188,13 +191,13 @@ pub fn read_navigation(input: &mut egui::InputState) -> Option<NavKey> {
         KEY_ALT_ARROW_DOWN, KEY_ARROW_DOWN, KEY_ARROW_UP, KEY_ENTER, KEY_SHIFT_ARROW_DOWN,
         KEY_SHIFT_ARROW_UP,
     };
-    let swallowed = [
-        input.consume_shortcut(&KEY_SHIFT_ARROW_UP),
-        input.consume_shortcut(&KEY_SHIFT_ARROW_DOWN),
-        input.consume_shortcut(&KEY_ALT_ARROW_DOWN),
-    ]
-    .contains(&true);
-    if swallowed {
+    if input.consume_shortcut(&KEY_SHIFT_ARROW_UP) {
+        return Some(NavKey::ExtendUp);
+    }
+    if input.consume_shortcut(&KEY_SHIFT_ARROW_DOWN) {
+        return Some(NavKey::ExtendDown);
+    }
+    if input.consume_shortcut(&KEY_ALT_ARROW_DOWN) {
         return None;
     }
     if input.consume_shortcut(&KEY_ARROW_UP) {

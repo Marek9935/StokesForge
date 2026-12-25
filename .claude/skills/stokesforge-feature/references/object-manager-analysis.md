@@ -12,6 +12,7 @@ Read when the task touches the Object Manager, a graph selection, object drag-an
 ## Check
 
 - [ ] no parallel selection in the panel: the selection stays in `GraphView`
-- [ ] one action on drag release (`PlaceSeries`, `PlaceSeriesGroup`, `ReorderObject`); the shell selects the moved item at its new place with `object_drag::moved_target` (replayed drop, not a match by content, #705)
+- [ ] one action on drag release (`PlaceSeries`, `PlaceSeriesGroup`, `ReorderObject`); the shell follows every selected target through the replayed drop (`object_drag::Replay::map`, not a match by content) and selects the moved item as the lead (#705)
+- [ ] several curves selected: a gesture on a curve of the set is **one** multi-target action (`PlaceSeries.also`, `MoveSeriesBlock`, `RemoveSeriesSet`, `SetSeriesSetVisibility`), the set and the anchor stay in `GraphView`, `object_node_menu` receives the set as a parameter (#705)
 - [ ] `AppState` test built with `new_with_preferences`, never the real configuration
 - [ ] correction: versions of every input required, trace undone with the values

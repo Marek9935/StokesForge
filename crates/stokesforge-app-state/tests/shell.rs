@@ -12987,6 +12987,7 @@ fn object_manager_series_rename_order_delete_undo_redo() {
     state.dispatch(Action::PlaceSeries {
         graph,
         source,
+        also: Vec::new(),
         group: None,
         position: 2,
     });
@@ -13015,12 +13016,14 @@ fn object_manager_series_rename_order_delete_undo_redo() {
     state.dispatch(Action::PlaceSeries {
         graph,
         source: SeriesRef::new(1, 2),
+        also: Vec::new(),
         group: None,
         position: 2,
     });
     state.dispatch(Action::PlaceSeries {
         graph,
         source: SeriesRef::new(9, 9),
+        also: Vec::new(),
         group: None,
         position: 0,
     });
@@ -13110,6 +13113,7 @@ fn object_manager_placement_of_series_groups_and_objects_is_undoable() {
     state.dispatch(Action::PlaceSeries {
         graph,
         source: SeriesRef::new(0, 0),
+        also: Vec::new(),
         group: Some(1),
         position: 1,
     });
@@ -13131,6 +13135,7 @@ fn object_manager_placement_of_series_groups_and_objects_is_undoable() {
     state.dispatch(Action::PlaceSeries {
         graph,
         source: SeriesRef::new(0, 2),
+        also: Vec::new(),
         group: None,
         position: 0,
     });
@@ -13180,6 +13185,7 @@ fn object_manager_placement_of_series_groups_and_objects_is_undoable() {
     state.dispatch(Action::PlaceSeries {
         graph,
         source: SeriesRef::new(0, 3),
+        also: Vec::new(),
         group: None,
         position: 3,
     });
@@ -23263,4 +23269,92 @@ fn a_dropped_image_with_data_is_opened_and_without_data_imported() {
         state.dialog_error(),
         Some(stokesforge_app_state::tr!("error-figure-drop-busy").as_str())
     );
+}
+
+/// A selection of curves acts as one history entry (#705): dropped as a block,
+/// moved one step, shown or hidden, deleted.
+#[test]
+fn several_curves_act_as_one_history_entry() {
+    use stokesforge_commands::PlotEditKind as K;
+    use stokesforge_plot::{PanelSpec, PlotSpec, SeriesRef, SeriesSpec};
+    let dir = tempfile::tempdir().unwrap();
+    let mut project = Project::new("Block").unwrap();
+    let mut panel = PanelSpec::at(0, 0);
+    for name in ["A", "B", "C", "D"] {
+        let mut series = SeriesSpec::new(NodeId::from_raw(900));
+        series.name = name.into();
+        panel.series.push(series);
+    }
+    let spec = PlotSpec::empty("Titre").with_panels(vec![panel]);
+    let root = project.root();
+    let graph = project.add_graph(root, None, spec).unwrap();
+    let (_session, mut state) = start(project, &dir.path().join("block.stf"));
+    let names = |state: &AppState| {
+        graph_spec(state, graph).panels[0]
+            .series
+            .iter()
+            .map(|s| s.name.clone())
+            .collect::<Vec<_>>()
+    };
+    let undo_depth = |state: &mut AppState| {
+        let mut depth = 0;
+        while state.snapshot().history.undo_label.is_some() {
+            state.dispatch(Action::Undo);
+            depth += 1;
+        }
+        depth
+    };
+
+    // Witness: `place_series_block` replaced by `place_series`: C stays.
+    state.dispatch(Action::PlaceSeries {
+        graph,
+        source: SeriesRef::new(0, 0),
+        also: vec![2],
+        group: None,
+        position: 3,
+    });
+    assert_eq!(names(&state), ["B", "D", "A", "C"]);
+    assert_eq!(
+        state.snapshot().history.undo_label,
+        Some(HistoryLabel::EditPlotSpec(K::ReorderSeries))
+    );
+
+    // Witness: `move_block` replaced by one `move_series`: only B moves.
+    state.dispatch(Action::MoveSeriesBlock {
+        graph,
+        panel: 0,
+        sources: vec![1, 2],
+        up: true,
+    });
+    assert_eq!(names(&state), ["D", "A", "B", "C"]);
+
+    // Witness: one `visible` set only on the first source.
+    state.dispatch(Action::SetSeriesSetVisibility {
+        graph,
+        panel: 0,
+        sources: vec![0, 3],
+        visible: false,
+    });
+    let hidden: Vec<bool> = graph_spec(&state, graph).panels[0]
+        .series
+        .iter()
+        .map(|s| s.visible)
+        .collect();
+    assert_eq!(hidden, [false, true, true, false]);
+
+    // Witness: the removal in ascending order: B is removed instead of C.
+    state.dispatch(Action::RemoveSeriesSet {
+        graph,
+        panel: 0,
+        sources: vec![1, 2],
+    });
+    assert_eq!(names(&state), ["D", "C"]);
+    assert_eq!(
+        state.snapshot().history.undo_label,
+        Some(HistoryLabel::EditPlotSpec(K::RemoveSeries))
+    );
+
+    // Four gestures, four entries: each Undo reverts one whole gesture.
+    assert_eq!(undo_depth(&mut state), 4);
+    assert_eq!(names(&state), ["A", "B", "C", "D"]);
 }

@@ -540,7 +540,16 @@ fn graph_figure_contents(
                         }
                     } else if let Some(series) = view.selected_series() {
                         let mut requests = Vec::new();
-                        series_shortcuts(ui.ctx(), graph_id, series, &spec, actions, &mut requests);
+                        let set = view.selected_series_set();
+                        series_shortcuts(
+                            ui.ctx(),
+                            graph_id,
+                            series,
+                            &set,
+                            &spec,
+                            actions,
+                            &mut requests,
+                        );
                         for request in requests {
                             if let ObjectManagerRequest::Rename(series) = request {
                                 open_series_name_editor(
@@ -555,12 +564,20 @@ fn graph_figure_contents(
                         if ui.input_mut(|i| {
                             i.consume_shortcut(&stokesforge_widgets::keys::KEY_DELETE)
                         }) {
-                            actions.push(Action::RemovePlotObject {
-                                graph: graph_id,
-                                target:
-                                    stokesforge_app_state::object_manager::VisibilityTarget::Series(
+                            // Delete removes every selected curve at once (#705).
+                            actions.push(if set.len() > 1 {
+                                Action::RemoveSeriesSet {
+                                    graph: graph_id,
+                                    panel: series.panel,
+                                    sources: set.iter().map(|s| s.index).collect(),
+                                }
+                            } else {
+                                Action::RemovePlotObject {
+                                    graph: graph_id,
+                                    target: stokesforge_app_state::object_manager::VisibilityTarget::Series(
                                         series,
                                     ),
+                                }
                             });
                         }
                     }
@@ -965,7 +982,15 @@ fn graph_context_menu(
             _ => None,
         };
         // A right-click on an object selects it, like a simple click.
-        if let (Some(spec), Some(object)) = (spec.as_ref(), object) {
+        // Inside a selection of several curves it keeps the selection (#705).
+        let inside = match object {
+            Some(VisibilityTarget::Series(series)) => {
+                let set = view.selected_series_set();
+                set.len() > 1 && set.contains(&series)
+            }
+            _ => false,
+        };
+        if let (Some(spec), Some(object), false) = (spec.as_ref(), object, inside) {
             select_manager_target(view, Some(object), spec);
         }
         let layer = match component {
@@ -1006,6 +1031,7 @@ fn graph_context_menu(
                 ui,
                 graph_id,
                 object,
+                &view.selected_series_set(),
                 spec,
                 stokesforge_app_state::object_manager::Shown::BASE,
                 actions,
@@ -3256,6 +3282,7 @@ pub(super) mod tests {
                     ui,
                     graph,
                     VisibilityTarget::Shape(object),
+                    &[],
                     &spec,
                     stokesforge_app_state::object_manager::Shown::BASE,
                     &mut actions,
@@ -3345,6 +3372,7 @@ pub(super) mod tests {
                         ui,
                         graph,
                         VisibilityTarget::Shape(object),
+                        &[],
                         &spec,
                         stokesforge_app_state::object_manager::Shown::BASE,
                         &mut Vec::new(),

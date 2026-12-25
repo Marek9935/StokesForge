@@ -2009,6 +2009,7 @@ mod tests {
         harness.step();
         harness.state_mut().drag = Some(Live {
             graph: Some(NodeId::from_raw(9)),
+            block: Default::default(),
             item: DragItem::Series {
                 panel: 0,
                 origin: 0,

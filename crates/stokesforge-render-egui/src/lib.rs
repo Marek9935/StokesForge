@@ -725,6 +725,13 @@ pub struct GraphView {
     selected_shape: Option<ShapeRef>,
     /// Selected series, shared by the graph and the Object Manager (#83).
     selected_series: Option<stokesforge_plot::SeriesRef>,
+    /// The other selected curves (#705), in selection order: the lead is
+    /// `selected_series`, never listed here. Same layer as the lead, none
+    /// while a group or another kind of object is selected. Interface state,
+    /// never in egui memory.
+    extra_series: Vec<stokesforge_plot::SeriesRef>,
+    /// The curve a Shift range of the Object Manager starts from (#705).
+    series_anchor: Option<stokesforge_plot::SeriesRef>,
     /// The selected series group (#197), with the series that designates it:
     /// it only holds as long as `selected_series` is that series, so a click
     /// on another curve lifts it with nothing to clean up elsewhere.
@@ -852,6 +859,8 @@ impl GraphView {
             shape_drag: None,
             selected_shape: None,
             selected_series: None,
+            extra_series: Vec::new(),
+            series_anchor: None,
             selected_group: None,
             nav_drag: None,
             active_panel: 0,
@@ -951,6 +960,8 @@ impl GraphView {
         self.selected_annotation = None;
         self.selected_shape = None;
         self.selected_series = None;
+        self.extra_series.clear();
+        self.series_anchor = None;
         self.selected_group = None;
         self.selected_text = None;
         self.seen_selection = (None, None, None, None);
@@ -1009,12 +1020,14 @@ impl GraphView {
                 .get(group.panel)
                 .map(|panel| panel.group_members(group.group))
         });
-        let targets = match members {
+        let targets: Vec<stokesforge_plot::SeriesRef> = match members {
             Some(members) => members
                 .into_iter()
                 .map(|index| stokesforge_plot::SeriesRef::new(selected.panel, index))
                 .collect(),
-            None => vec![selected],
+            None => std::iter::once(selected)
+                .chain(self.extra_series.iter().copied())
+                .collect(),
         };
         for target in targets {
             self.paint_series_handles(painter, spec, target);
@@ -1130,9 +1143,85 @@ impl GraphView {
         self.selected_series
     }
 
+    /// Every selected curve (#705), the lead included, in list order.
+    pub fn selected_series_set(&self) -> Vec<stokesforge_plot::SeriesRef> {
+        let mut set: Vec<_> = self
+            .selected_series
+            .into_iter()
+            .chain(self.extra_series.iter().copied())
+            .collect();
+        set.sort_by_key(|series| (series.panel, series.index));
+        set
+    }
+
+    /// The curve a Shift range starts from (#705).
+    pub fn series_anchor(&self) -> Option<stokesforge_plot::SeriesRef> {
+        self.series_anchor
+    }
+
+    /// Selects several curves of one layer (#705): `lead` is the one the
+    /// single-target readers see, `others` the rest; `anchor` the start of the
+    /// next Shift range. A curve outside the layer of `lead`, or that does not
+    /// exist, is left out.
+    pub fn select_series_set(
+        &mut self,
+        lead: stokesforge_plot::SeriesRef,
+        others: &[stokesforge_plot::SeriesRef],
+        anchor: Option<stokesforge_plot::SeriesRef>,
+        spec: &PlotSpec,
+    ) {
+        self.select_series(Some(lead), spec);
+        if self.selected_series.is_none() {
+            return;
+        }
+        for other in others {
+            if other.panel == lead.panel
+                && *other != lead
+                && spec.series_at(*other).is_some()
+                && !self.extra_series.contains(other)
+            {
+                self.extra_series.push(*other);
+            }
+        }
+        self.series_anchor = anchor.or(self.series_anchor);
+    }
+
+    /// Ctrl + click on a curve (#705): adds it to the selection, or removes it
+    /// if it is in it. The curve toggled in becomes the lead; when the lead is
+    /// toggled out, the last curve added before it takes over. Another layer, or
+    /// a selection that is not curves, is replaced by the curve alone.
+    pub fn toggle_series(&mut self, target: stokesforge_plot::SeriesRef, spec: &PlotSpec) {
+        if spec.series_at(target).is_none() {
+            return;
+        }
+        let curves_only = self.selected_annotation.is_none()
+            && self.selected_shape.is_none()
+            && self.selected_text.is_none()
+            && self.selected_group().is_none();
+        let lead = self
+            .selected_series
+            .filter(|lead| lead.panel == target.panel);
+        let (true, Some(lead)) = (curves_only, lead) else {
+            self.select_series(Some(target), spec);
+            self.series_anchor = Some(target);
+            return;
+        };
+        self.series_anchor = Some(target);
+        if let Some(rank) = self.extra_series.iter().position(|s| *s == target) {
+            self.extra_series.remove(rank);
+        } else if lead == target {
+            self.selected_series = self.extra_series.pop();
+        } else {
+            self.extra_series.push(lead);
+            self.selected_series = Some(target);
+        }
+    }
+
     /// Interface selection: it changes neither the model nor its history.
     pub fn select_series(&mut self, target: Option<stokesforge_plot::SeriesRef>, spec: &PlotSpec) {
         self.selected_group = None;
+        self.extra_series.clear();
+        self.series_anchor = target;
         self.selected_series = target.filter(|target| spec.series_at(*target).is_some());
         if self.selected_series.is_some() {
             self.selected_annotation = None;
@@ -1850,6 +1939,10 @@ impl GraphView {
         self.selected_series = self
             .selected_series
             .filter(|target| spec.series_at(*target).is_some());
+        let lead = self.selected_series;
+        self.extra_series.retain(|target| {
+            lead.is_some_and(|lead| lead.panel == target.panel) && spec.series_at(*target).is_some()
+        });
         self.selected_annotation = self.selected_annotation.filter(|t| t.get(&spec).is_some());
         self.selected_shape = self.selected_shape.filter(|t| t.get(&spec).is_some());
         self.selected_text = self.selected_text.filter(|t| t.visible(&spec).is_some());
@@ -2204,6 +2297,9 @@ impl GraphView {
             }
         }
         if response.clicked() {
+            // Ctrl + click on a curve toggles it in the selection (#705).
+            let (lead_before, extras_before) =
+                (self.selected_series, std::mem::take(&mut self.extra_series));
             self.selected_series = None;
             self.selected_annotation = pointer.and_then(|pos| self.annotation_at(pos));
             self.selected_shape = match self.selected_annotation {
@@ -2221,7 +2317,15 @@ impl GraphView {
                 && self.selected_shape.is_none()
                 && self.selected_text.is_none()
             {
-                self.selected_series = pointer.and_then(|pos| self.series_at(pos, spec));
+                let hit = pointer.and_then(|pos| self.series_at(pos, spec));
+                if let (true, Some(hit)) = (context.input(|i| i.modifiers.command), hit) {
+                    self.selected_series = lead_before;
+                    self.extra_series = extras_before;
+                    self.toggle_series(hit, spec);
+                } else {
+                    self.series_anchor = hit;
+                    self.selected_series = hit;
+                }
             }
         }
         if response.double_clicked() {

@@ -1591,3 +1591,127 @@ fn feathering_is_cut_only_during_a_real_gesture() {
         );
     }
 }
+
+/// Two crossing curves on one layer: `Y1 = x` and `Y2 = 100 - x`.
+fn two_curves() -> (Session, NodeId) {
+    let mut project = Project::new("Curves").expect("project");
+    let root = project.root();
+    let book = project.add_empty_workbook(root, None).expect("workbook");
+    let sheet = project.add_worksheet(book, None).expect("sheet");
+    let xs: Vec<f64> = (0..=100).map(|i| i as f64).collect();
+    let down: Vec<f64> = xs.iter().map(|x| 100.0 - x).collect();
+    let x = project
+        .add_column(sheet, None, Some("X"), numeric(&xs))
+        .expect("X");
+    let up = project
+        .add_column(sheet, None, Some("Y1"), numeric(&xs))
+        .expect("Y1");
+    let low = project
+        .add_column(sheet, None, Some("Y2"), numeric(&down))
+        .expect("Y2");
+    let mut panel = PanelSpec::at(0, 0);
+    panel.series.push(SeriesSpec::new_xy(x, up));
+    panel.series.push(SeriesSpec::new_xy(x, low));
+    let spec = PlotSpec::empty("Curves").with_panels(panel);
+    let graph = project.add_graph(root, None, spec).expect("graph");
+    (Session::spawn(project, None).expect("session"), graph)
+}
+
+/// A point of curve `index`, away from the crossing.
+fn curve_point(view: &GraphView, index: usize) -> Pos2 {
+    let panel = &view.last_drawn().expect("figure").panels[0];
+    let point = panel.series_geometry[index].paths[0][20];
+    Pos2::new(point.0 as f32, point.1 as f32)
+}
+
+/// A click at `pos`, Ctrl held down while it lasts if `with_ctrl`.
+fn click(
+    context: &egui::Context,
+    view: &mut GraphView,
+    snapshot: &Snapshot,
+    graph: NodeId,
+    pos: Pos2,
+    with_ctrl: bool,
+) {
+    let mut press = Vec::new();
+    if with_ctrl {
+        press.push(ctrl(true));
+    }
+    press.extend([
+        pointer_moved(pos),
+        pointer_button(pos, PointerButton::Primary, true),
+    ]);
+    paint_frame(context, view, snapshot, graph, press);
+    // Ctrl is let go in a frame of its own: the click is read on the release.
+    paint_frame(
+        context,
+        view,
+        snapshot,
+        graph,
+        vec![pointer_button(pos, PointerButton::Primary, false)],
+    );
+    paint_frame(
+        context,
+        view,
+        snapshot,
+        graph,
+        if with_ctrl { vec![ctrl(false)] } else { vec![] },
+    );
+}
+
+/// Ctrl + click on the curves of the figure builds a selection of several (#705):
+/// the curve toggled in leads, toggling it out gives the lead back.
+/// Witness: the `modifiers.command` test removed from the click branch: the
+/// second click replaces the selection, the set is [B] instead of [A, B].
+#[test]
+fn ctrl_click_toggles_curves_in_the_selection() {
+    use stokesforge_plot::SeriesRef;
+    let (session, graph) = two_curves();
+    let snapshot = session.handle().snapshot().unwrap();
+    let context = new_context();
+    let mut view = GraphView::new();
+    paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+    let (a, b) = (SeriesRef::new(0, 0), SeriesRef::new(0, 1));
+    let (pos_a, pos_b) = (curve_point(&view, 0), curve_point(&view, 1));
+    click(&context, &mut view, &snapshot, graph, pos_a, false);
+    assert_eq!(view.selected_series_set(), vec![a]);
+    click(&context, &mut view, &snapshot, graph, pos_b, true);
+    assert_eq!(view.selected_series_set(), vec![a, b]);
+    assert_eq!(view.selected_series(), Some(b), "the toggled curve leads");
+    click(&context, &mut view, &snapshot, graph, pos_b, true);
+    assert_eq!(view.selected_series_set(), vec![a]);
+    assert_eq!(view.selected_series(), Some(a));
+    // A plain click replaces the whole selection.
+    click(&context, &mut view, &snapshot, graph, pos_b, true);
+    click(&context, &mut view, &snapshot, graph, pos_b, false);
+    assert_eq!(view.selected_series_set(), vec![b]);
+}
+
+/// Ctrl + drag still pans (#318), also from a curve: the selection is not
+/// touched. Witness: the toggle done on `drag_started` instead of `clicked`:
+/// curve B joins the selection.
+#[test]
+fn ctrl_drag_from_a_curve_pans_and_keeps_the_selection() {
+    use stokesforge_plot::SeriesRef;
+    let (session, graph) = two_curves();
+    let snapshot = session.handle().snapshot().unwrap();
+    let context = new_context();
+    let mut view = GraphView::new();
+    paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+    let (pos_a, pos_b) = (curve_point(&view, 0), curve_point(&view, 1));
+    click(&context, &mut view, &snapshot, graph, pos_a, false);
+    let before = view.last_drawn().unwrap().x_range();
+    drag(
+        &context,
+        &mut view,
+        &snapshot,
+        graph,
+        pos_b,
+        pos_b + Vec2::new(200.0, 0.0),
+        PointerButton::Primary,
+        true,
+        true,
+    );
+    assert_ne!(view.last_drawn().unwrap().x_range(), before, "it panned");
+    assert_eq!(view.selected_series_set(), vec![SeriesRef::new(0, 0)]);
+}

@@ -2167,6 +2167,7 @@ impl StokesForgeApp {
             Action::Undo
                 | Action::Redo
                 | Action::MoveSeries { .. }
+                | Action::MoveSeriesBlock { .. }
                 | Action::MoveSeriesGroup { .. }
                 | Action::PlaceSeries { .. }
                 | Action::PlaceSeriesGroup { .. }
@@ -2187,9 +2188,19 @@ impl StokesForgeApp {
                     let target = self
                         .read_graph_view(graph, selected_manager_target)
                         .flatten()?;
+                    // The other selected curves (#705): they follow too.
+                    let extras: Vec<_> = self
+                        .read_graph_view(graph, |view| {
+                            let lead = view.selected_series();
+                            view.selected_series_set()
+                                .into_iter()
+                                .filter(|series| Some(*series) != lead)
+                                .collect()
+                        })
+                        .unwrap_or_default();
                     let previous =
                         stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)?;
-                    Some((graph, target, previous))
+                    Some((graph, target, previous, extras))
                 })
                 .collect()
         } else {
@@ -2216,6 +2227,11 @@ impl StokesForgeApp {
                 *graph,
                 stokesforge_app_state::object_manager::VisibilityTarget::Shape(*target),
             )),
+            _ => None,
+        };
+        // Several curves removed at once (#705): the selection was all of them.
+        let removed_set = match &action {
+            Action::RemoveSeriesSet { graph, .. } => Some(*graph),
             _ => None,
         };
         self.state.dispatch(action);
@@ -2266,6 +2282,13 @@ impl StokesForgeApp {
             if let Some((graph, removed)) = selection_change {
                 self.update_selection_after_action(graph, removed);
             }
+            if let Some(graph) = removed_set {
+                if let Some(spec) =
+                    stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
+                {
+                    self.with_graph_view(graph, |view| view.select_series(None, &spec));
+                }
+            }
         }
         let mut moved_layers = Vec::new();
         if self.state.revision() != revision_before {
@@ -2280,39 +2303,63 @@ impl StokesForgeApp {
                 }
             }
         }
-        history_selections.retain(|(graph, _, _)| !moved_layers.contains(graph));
+        history_selections.retain(|(graph, _, _, _)| !moved_layers.contains(graph));
         // A step move of identical series changes no spec, yet the selection
         // must follow the series that moved (#705).
         let changed = self.state.revision() != revision_before;
         if changed || moved_selection.is_some() {
-            for (graph, target, previous) in history_selections {
-                if !changed && moved_selection.is_none_or(|(moved, _, _)| moved != graph) {
+            for (graph, target, previous, extras) in history_selections {
+                let moved_here = moved_selection
+                    .as_ref()
+                    .filter(|(moved_graph, _, _)| *moved_graph == graph);
+                if !changed && moved_here.is_none() {
                     continue;
                 }
-                if let Some(next) =
+                let Some(next) =
                     stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
-                {
-                    let target = match moved_selection {
-                        Some((moved_graph, moved, only_if)) if moved_graph == graph => {
-                            // A step move only follows the selection it moved.
-                            if only_if.is_none_or(|source| source == target) {
-                                Some(moved)
-                            } else {
-                                stokesforge_app_state::object_manager::selection_after_history(
-                                    &previous,
-                                    &next,
-                                    Some(target),
-                                )
-                            }
-                        }
-                        _ => stokesforge_app_state::object_manager::selection_after_history(
-                            &previous,
-                            &next,
-                            Some(target),
-                        ),
-                    };
-                    self.with_graph_view(graph, |view| select_manager_target(view, target, &next));
+                else {
+                    continue;
+                };
+                // A drop or a step move replays its order on every selected
+                // element; the history finds them by content.
+                let follow = |target| match moved_here {
+                    Some((_, replay, _)) => replay.map(target),
+                    None => stokesforge_app_state::object_manager::selection_after_history(
+                        &previous,
+                        &next,
+                        Some(target),
+                    ),
+                };
+                let mut set: Vec<_> = std::iter::once(target)
+                    .chain(extras.iter().map(|series| {
+                        stokesforge_app_state::object_manager::VisibilityTarget::Series(*series)
+                    }))
+                    .filter_map(follow)
+                    .collect();
+                // A drop selects what it moved, as the lead (#705).
+                if let Some((_, replay, true)) = moved_here {
+                    set.retain(|t| *t != replay.moved);
+                    set.insert(0, replay.moved);
                 }
+                let mut set = set.into_iter();
+                let lead = set.next();
+                let others: Vec<_> = set
+                    .filter_map(|t| match t {
+                        stokesforge_app_state::object_manager::VisibilityTarget::Series(s) => {
+                            Some(s)
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                self.with_graph_view(graph, |view| {
+                    select_manager_target(view, lead, &next);
+                    if let Some(stokesforge_app_state::object_manager::VisibilityTarget::Series(
+                        lead,
+                    )) = lead
+                    {
+                        view.select_series_set(lead, &others, Some(lead), &next);
+                    }
+                });
             }
         }
         if replaces_project && self.state.snapshot().epoch != epoch_before {
@@ -2398,65 +2445,74 @@ impl StokesForgeApp {
         false
     }
 
-    /// The element a drop or a step move puts at a new place, at that place
-    /// (#705), with, for a step move, the selection it follows. Computed on the
-    /// spec before the action is dispatched.
+    /// What a drop or a step move does to the order of a list (#705), replayed
+    /// on the spec before the action is dispatched: the graph, the replay, and
+    /// whether the moved element becomes the selection (a drop does, a step move
+    /// only follows what was selected).
     fn moved_selection(
         &self,
         action: &Action,
-    ) -> Option<(
-        NodeId,
-        stokesforge_app_state::object_manager::VisibilityTarget,
-        Option<stokesforge_app_state::object_manager::VisibilityTarget>,
-    )> {
-        use stokesforge_app_state::object_drag::{moved_by_step, moved_target, Drop};
-        use stokesforge_app_state::object_manager::VisibilityTarget as T;
+    ) -> Option<(NodeId, stokesforge_app_state::object_drag::Replay, bool)> {
+        use stokesforge_app_state::object_drag::{replay, replay_step, Drop};
         let (graph, drop) = match action {
             Action::PlaceSeries {
                 graph,
                 source,
+                also,
                 group,
                 position,
-            } => {
-                let drop = Drop::Series {
+            } => (
+                *graph,
+                Drop::Series {
                     source: *source,
+                    also: also.clone(),
                     group: *group,
                     position: *position,
-                };
-                (*graph, drop)
-            }
+                },
+            ),
             Action::PlaceSeriesGroup {
                 graph,
                 group,
                 position,
-            } => {
-                let drop = Drop::Group {
+            } => (
+                *graph,
+                Drop::Group {
                     group: *group,
                     position: *position,
-                };
-                (*graph, drop)
-            }
+                },
+            ),
             Action::ReorderObject {
                 graph,
                 target,
                 index,
-            } => {
-                let drop = Drop::Object {
+            } => (
+                *graph,
+                Drop::Object {
                     target: *target,
                     index: *index,
-                };
-                (*graph, drop)
-            }
+                },
+            ),
             Action::MoveSeries { graph, series, up } => {
                 let previous =
                     stokesforge_core::compose::current_plot_spec(self.state.tree(), *graph)?;
-                let moved = moved_by_step(&previous, *series, *up)?;
-                return Some((*graph, moved, Some(T::Series(*series))));
+                let moved = replay_step(&previous, series.panel, series.index, &[], *up)?;
+                return Some((*graph, moved, false));
+            }
+            Action::MoveSeriesBlock {
+                graph,
+                panel,
+                sources,
+                up,
+            } => {
+                let previous =
+                    stokesforge_core::compose::current_plot_spec(self.state.tree(), *graph)?;
+                let moved = replay_step(&previous, *panel, *sources.first()?, sources, *up)?;
+                return Some((*graph, moved, false));
             }
             _ => return None,
         };
         let previous = stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)?;
-        Some((graph, moved_target(&previous, drop)?, None))
+        Some((graph, replay(&previous, drop)?, true))
     }
 
     /// What a layer-changing action may move, read before it runs (#357): the

@@ -1364,6 +1364,10 @@ pub enum Action {
     PlaceSeries {
         graph: NodeId,
         source: stokesforge_plot::SeriesRef,
+        /// The other series of the block dragged with `source` (#705), of
+        /// the same layer: all are gathered in list order at the same place,
+        /// `position` counted without any of them. Empty: `source` alone.
+        also: Vec<usize>,
         group: Option<u32>,
         position: usize,
     },
@@ -1381,6 +1385,28 @@ pub enum Action {
         graph: NodeId,
         target: crate::object_manager::VisibilityTarget,
         index: usize,
+    },
+    /// Moves several series of a layer up or down one step together (#705),
+    /// one history entry; nothing moves if one of them cannot.
+    MoveSeriesBlock {
+        graph: NodeId,
+        panel: usize,
+        sources: Vec<usize>,
+        up: bool,
+    },
+    /// Removes several series of a layer at once (#705): one history entry.
+    RemoveSeriesSet {
+        graph: NodeId,
+        panel: usize,
+        sources: Vec<usize>,
+    },
+    /// Shows or hides several series of a layer at once (#705): one history
+    /// entry, every series gets the same state.
+    SetSeriesSetVisibility {
+        graph: NodeId,
+        panel: usize,
+        sources: Vec<usize>,
+        visible: bool,
     },
     /// Moves a series up or down one step (#197): it stays in its
     /// group, or jumps over a whole group.
@@ -7866,13 +7892,66 @@ impl AppState {
             Action::PlaceSeries {
                 graph,
                 source,
+                also,
                 group,
                 position,
             } => self.edit_plot_object(graph, PlotEditKind::ReorderSeries, |spec| {
                 spec.panels.get_mut(source.panel).is_some_and(|panel| {
-                    panel.place_series(source.index, group, position).is_some()
+                    if also.is_empty() {
+                        panel.place_series(source.index, group, position).is_some()
+                    } else {
+                        let mut all = also.clone();
+                        all.push(source.index);
+                        panel.place_series_block(&all, group, position).is_some()
+                    }
                 })
             }),
+            Action::MoveSeriesBlock {
+                graph,
+                panel,
+                sources,
+                up,
+            } => self.edit_plot_object(graph, PlotEditKind::ReorderSeries, |spec| {
+                spec.panels.get_mut(panel).is_some_and(|panel| {
+                    crate::object_drag::move_block(panel, &sources, up).is_some()
+                })
+            }),
+            Action::RemoveSeriesSet {
+                graph,
+                panel,
+                sources,
+            } => self.edit_plot_object(graph, PlotEditKind::RemoveSeries, |spec| {
+                let mut sources = sources;
+                sources.sort_unstable();
+                sources.dedup();
+                spec.panels.get_mut(panel).is_some_and(|panel| {
+                    // From the last to the first: a removal never shifts a
+                    // series still to remove.
+                    let mut removed = false;
+                    for index in sources.iter().rev() {
+                        removed |= panel.remove_series(*index);
+                    }
+                    removed
+                })
+            }),
+            Action::SetSeriesSetVisibility {
+                graph,
+                panel,
+                sources,
+                visible,
+            } => {
+                let shown = crate::object_manager::Shown::from(self.object_manager_settings());
+                self.edit_plot_object(graph, PlotEditKind::Visibility, |spec| {
+                    let mut changed = false;
+                    for index in &sources {
+                        let target = crate::object_manager::VisibilityTarget::Series(
+                            stokesforge_plot::SeriesRef::new(panel, *index),
+                        );
+                        changed |= target.set_shown(spec, visible, shown);
+                    }
+                    changed
+                })
+            }
             Action::PlaceSeriesGroup {
                 graph,
                 group,

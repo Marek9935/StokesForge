@@ -1016,39 +1016,24 @@ fn select_gestures(
             .ctx()
             .data(|data| data.get_temp::<PmMemory>(memory_key))
             .unwrap_or_default();
-        if response.secondary_clicked() {
-            if !selected {
-                interaction.selection.clear();
-                interaction.selection.insert(entry);
-            }
-        } else if modifiers.shift {
-            let anchor = memory.anchor.unwrap_or(entry);
-            if let (Some(a), Some(b)) = (
-                memory.order.iter().position(|t| *t == anchor),
-                memory.order.iter().position(|t| *t == entry),
-            ) {
-                // The complete order of the previous frame stays available in
-                // the list of row ranks, including after the target.
-                if !modifiers.command {
-                    interaction.selection.clear();
-                }
-                interaction
-                    .selection
-                    .extend(memory.order[a.min(b)..=a.max(b)].iter().copied());
-                memory.lead = Some(entry);
-            }
-        } else if modifiers.command {
-            if !interaction.selection.remove(&entry) {
-                interaction.selection.insert(entry);
-            }
-            memory.anchor = Some(entry);
-            memory.lead = None;
-        } else {
-            interaction.selection.clear();
-            interaction.selection.insert(entry);
-            memory.anchor = Some(entry);
-            memory.lead = None;
-        }
+        let mut state = stokesforge_app_state::click_select::ClickState {
+            selection: std::mem::take(&mut *interaction.selection),
+            anchor: memory.anchor,
+            lead: memory.lead,
+        };
+        stokesforge_app_state::click_select::apply(
+            &mut state,
+            &memory.order,
+            entry,
+            stokesforge_app_state::click_select::Click {
+                secondary: response.secondary_clicked(),
+                shift: modifiers.shift,
+                command: modifiers.command,
+            },
+        );
+        *interaction.selection = state.selection;
+        memory.anchor = state.anchor;
+        memory.lead = state.lead;
         memory.focus = true;
         ui.ctx()
             .data_mut(|data| data.insert_temp(memory_key, memory));

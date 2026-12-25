@@ -22,7 +22,7 @@ tests read the AccessKit nodes actually published, as close to the surface as po
 
 Object Manager (#81–85): `object_manager.rs` projects the graph,
 `app/object_manager_ui.rs` draws the tree (#121), the selection
-stays in `GraphView` (same view in a detached window). Linked texts
+stays in `GraphView` (same view in a detached window); several curves of one layer can be selected (#705): the lead (`selected_series`) keeps feeding the single readers, the others and the Shift anchor live in `GraphView` (`selected_series_set`, `toggle_series`, `select_series_set`), never in egui memory; the click rule is `stokesforge_app_state::click_select`, shared with the Project Manager; `object_node_menu` takes the set and acts on it (one multi-target `Action` per gesture: `PlaceSeries.also`, `MoveSeriesBlock`, `RemoveSeriesSet`, `SetSeriesSetVisibility`, still one `EditPlotSpec`). Linked texts
 (titles, legend) are **never** listed there (#214): they are edited by
 double-click on the figure or in the properties; "Objects" contains only
 free objects (free text, shapes), collapsed by default, absent when empty.

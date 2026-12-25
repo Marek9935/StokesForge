@@ -20,15 +20,17 @@
 //! the slot at the start of each root pass when none exists
 //! ([`forget_abandoned`], #701): Escape or a release outside the window leave
 //! nothing for a later row drag elsewhere to pick up. After the release the
-//! shell selects the moved item at its new place (`object_drag::moved_target`,
-//! #705).
+//! shell follows every selected item through the replayed drop
+//! (`object_drag::Replay::map`) and selects the moved item at its new place
+//! (#705). A selected series grabbed with others takes them along (`Live::block`):
+//! one preview, one `PlaceSeries` with the other ranks in `also`.
 
 use std::cell::RefCell;
 
 use stokesforge_core::NodeId;
 use stokesforge_plot::PlotSpec;
 
-use stokesforge_app_state::object_drag::{self, DragItem, Drop, DropOver};
+use stokesforge_app_state::object_drag::{self, Block, DragItem, Drop, DropOver};
 use stokesforge_app_state::state::Action;
 use stokesforge_widgets::reorder_list::dragging;
 
@@ -39,6 +41,9 @@ pub struct Live {
     pub graph: Option<NodeId>,
     /// The grabbed item, at its current place.
     pub item: DragItem,
+    /// The selected series dragged along with a grabbed series (#705); empty
+    /// for a gesture on one element.
+    pub block: Block,
     /// The spec as the gesture left it (Object Manager), absent until
     /// something has moved.
     pub preview: Option<PlotSpec>,
@@ -46,9 +51,16 @@ pub struct Live {
 
 /// The handle has just been grabbed.
 pub fn begin(slot: &mut Option<Live>, graph: Option<NodeId>, item: DragItem) {
+    begin_block(slot, graph, item, Block::default());
+}
+
+/// A series has just been grabbed that takes `block`, the other selected
+/// series of its layer, along (#705).
+pub fn begin_block(slot: &mut Option<Live>, graph: Option<NodeId>, item: DragItem, block: Block) {
     *slot = Some(Live {
         graph,
         item,
+        block,
         preview: None,
     });
 }
@@ -122,7 +134,7 @@ pub fn end_of_frame(
         let drop = live
             .preview
             .as_ref()
-            .and_then(|preview| object_drag::finish(base, preview, live.item));
+            .and_then(|preview| object_drag::finish_block(base, preview, live.item, &live.block));
         if let Some(drop) = drop {
             actions.push(action_of(graph, drop));
         }
@@ -133,8 +145,14 @@ pub fn end_of_frame(
         return;
     };
     let mut working = live.preview.clone().unwrap_or_else(|| base.clone());
-    if let Some(item) = object_drag::step(&mut working, live.item, over) {
+    let stepped = if live.block.is_empty() {
+        object_drag::step(&mut working, live.item, over).map(|item| (item, live.block.clone()))
+    } else {
+        object_drag::step_block(&mut working, live.item, &live.block, over)
+    };
+    if let Some((item, block)) = stepped {
         live.item = item;
+        live.block = block;
         live.preview = Some(working);
         *slot = Some(live);
         ctx.request_repaint();
@@ -146,11 +164,13 @@ fn action_of(graph: NodeId, drop: Drop) -> Action {
     match drop {
         Drop::Series {
             source,
+            also,
             group,
             position,
         } => Action::PlaceSeries {
             graph,
             source,
+            also,
             group,
             position,
         },

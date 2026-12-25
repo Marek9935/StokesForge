@@ -230,6 +230,181 @@ fn shift<T>(list: &mut Vec<T>, from: usize, to: usize) -> bool {
     true
 }
 
+/// The series dragged along with the grabbed one (#705), in list order: their
+/// ranks at the start of the gesture (`origin`, those of the real spec) and in
+/// the preview (`current`), side by side. Empty for a gesture on one element.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Block {
+    pub origin: Vec<usize>,
+    pub current: Vec<usize>,
+}
+
+impl Block {
+    /// The companions of a grab: `origin` is also their current place.
+    pub fn new(origin: Vec<usize>) -> Self {
+        Self {
+            current: origin.clone(),
+            origin,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.origin.is_empty()
+    }
+}
+
+/// The slots of `panel` with the series `moved` removed, as
+/// `PanelSpec::place_series_block` sees them before inserting.
+fn slots_without(panel: &PanelSpec, moved: &[usize]) -> Vec<SeriesSlot> {
+    panel
+        .slots()
+        .into_iter()
+        .filter_map(|slot| match slot {
+            SeriesSlot::Single(i) => (!moved.contains(&i)).then_some(SeriesSlot::Single(i)),
+            SeriesSlot::Group { id, members } => {
+                let kept: Vec<usize> = members.into_iter().filter(|m| !moved.contains(m)).collect();
+                (!kept.is_empty()).then_some(SeriesSlot::Group { id, members: kept })
+            }
+        })
+        .collect()
+}
+
+/// Where the block `moved` (sorted) goes when the pointer hovers `over`, the
+/// grabbed series being `lead`: the container (`None`: alone) and the rank in
+/// it, both counted with **every** moved series removed. Same landing as
+/// [`series_destination`] for one series: inside its own container the block
+/// lands after the hovered row when it comes from above, before it when it
+/// comes from below; coming from another container, the pointer's half decides.
+fn block_destination(
+    panel: &PanelSpec,
+    moved: &[usize],
+    lead: usize,
+    over: DropOver,
+) -> Option<(Option<u32>, usize)> {
+    let own = panel.series.get(lead)?.group;
+    let before = panel.slots();
+    let remaining = slots_without(panel, moved);
+    match over {
+        DropOver::Series { index, after, .. } => {
+            if moved.contains(&index) {
+                return None;
+            }
+            match panel.series.get(index)?.group {
+                None => {
+                    let rank = remaining
+                        .iter()
+                        .position(|slot| matches!(slot, SeriesSlot::Single(i) if *i == index))?;
+                    let after = if own.is_none() {
+                        slot_rank(&before, lead)? < slot_rank(&before, index)?
+                    } else {
+                        after
+                    };
+                    Some((None, rank + usize::from(after)))
+                }
+                Some(group) => {
+                    let members = remaining.iter().find_map(|slot| match slot {
+                        SeriesSlot::Group { id, members } if *id == group => Some(members),
+                        _ => None,
+                    })?;
+                    let place = members.iter().position(|m| *m == index)?;
+                    let after = if own == Some(group) {
+                        let all = panel.group_members(group);
+                        all.iter().position(|m| *m == lead)?
+                            < all.iter().position(|m| *m == index)?
+                    } else {
+                        after
+                    };
+                    Some((Some(group), place + usize::from(after)))
+                }
+            }
+        }
+        DropOver::Header { group, after, .. } => {
+            let rank = remaining
+                .iter()
+                .position(|slot| matches!(slot, SeriesSlot::Group { id, .. } if *id == group))?;
+            if !after {
+                return Some((None, rank));
+            }
+            (own != Some(group)).then_some((Some(group), 0))
+        }
+        DropOver::End { .. } => Some((None, usize::MAX)),
+        DropOver::Text { .. } | DropOver::Shape { .. } => None,
+    }
+}
+
+/// [`step`] for a grabbed series that takes `block` along: the whole block is
+/// gathered, in list order, at the place the grabbed series would take alone.
+/// Returns the grabbed series and the companions at their new ranks.
+pub fn step_block(
+    spec: &mut PlotSpec,
+    item: DragItem,
+    block: &Block,
+    over: DropOver,
+) -> Option<(DragItem, Block)> {
+    let DragItem::Series {
+        panel: layer,
+        origin,
+        current,
+    } = item
+    else {
+        return None;
+    };
+    if layer != over.panel() {
+        return None;
+    }
+    let panel = spec.panels.get_mut(layer)?;
+    let mut moved = block.current.clone();
+    moved.push(current);
+    moved.sort_unstable();
+    moved.dedup();
+    let (group, position) = block_destination(panel, &moved, current, over)?;
+    let order = panel.place_series_block(&moved, group, position)?;
+    let rank = |old: usize| order.iter().position(|o| *o == old);
+    let next = Block {
+        origin: block.origin.clone(),
+        current: block
+            .current
+            .iter()
+            .map(|old| rank(*old))
+            .collect::<Option<Vec<_>>>()?,
+    };
+    Some((
+        DragItem::Series {
+            panel: layer,
+            origin,
+            current: rank(current)?,
+        },
+        next,
+    ))
+}
+
+/// Moves the series `sources` one step up or down together (#705): the series
+/// move one by one in the order that keeps them from jumping over one another,
+/// each as [`PanelSpec::move_series`] would. Nothing moves, and `None` is
+/// returned, if one of them cannot. Returns the order obtained
+/// (`order[new rank] = old rank`).
+pub fn move_block(panel: &mut PanelSpec, sources: &[usize], up: bool) -> Option<Vec<usize>> {
+    let mut sources = sources.to_vec();
+    sources.sort_unstable();
+    sources.dedup();
+    if !up {
+        sources.reverse();
+    }
+    if sources.is_empty() {
+        return None;
+    }
+    let mut work = panel.clone();
+    let mut order: Vec<usize> = (0..work.series.len()).collect();
+    for source in sources {
+        let from = order.iter().position(|old| *old == source)?;
+        let to = work.move_series(from, up)?;
+        let id = order.remove(from);
+        order.insert(to, id);
+    }
+    *panel = work;
+    Some(order)
+}
+
 /// Applies to `spec` what the hover `over` asks of the dragged element
 /// `item`. Returns the element at its new place, `None` if nothing changes
 /// (other layer, wrong category, element already there).
@@ -328,10 +503,13 @@ pub fn reorder_object(spec: &mut PlotSpec, target: VisibilityTarget, index: usiz
 }
 
 /// What the release asks of the model, deduced from the preview.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Drop {
+    /// `source` is the grabbed series, `also` the others of the block in
+    /// list order (#705); `position` is counted without any of them.
     Series {
         source: SeriesRef,
+        also: Vec<usize>,
         group: Option<u32>,
         position: usize,
     },
@@ -349,6 +527,17 @@ pub enum Drop {
 /// it, `item` the element at its final place. `None` if the preview changed
 /// nothing compared with `base`.
 pub fn finish(base: &PlotSpec, preview: &PlotSpec, item: DragItem) -> Option<Drop> {
+    finish_block(base, preview, item, &Block::default())
+}
+
+/// [`finish`] for a gesture that took `block` along: the block is gathered in
+/// the preview, so its destination is the place of its first series.
+pub fn finish_block(
+    base: &PlotSpec,
+    preview: &PlotSpec,
+    item: DragItem,
+    block: &Block,
+) -> Option<Drop> {
     if preview == base {
         return None;
     }
@@ -358,9 +547,11 @@ pub fn finish(base: &PlotSpec, preview: &PlotSpec, item: DragItem) -> Option<Dro
             origin,
             current,
         } => {
-            let (group, position) = preview.panels.get(panel)?.series_position(current)?;
+            let first = block.current.iter().copied().fold(current, usize::min);
+            let (group, position) = preview.panels.get(panel)?.series_position(first)?;
             Some(Drop::Series {
                 source: SeriesRef::new(panel, origin),
+                also: block.origin.clone(),
                 group,
                 position,
             })
@@ -462,11 +653,18 @@ pub fn replay(previous: &PlotSpec, drop: Drop) -> Option<Replay> {
     match drop {
         Drop::Series {
             source,
+            also,
             group,
             position,
         } => {
             let mut panel = previous.panels.get(source.panel)?.clone();
-            let order = panel.place_series(source.index, group, position)?;
+            let order = if also.is_empty() {
+                panel.place_series(source.index, group, position)?
+            } else {
+                let mut all = also.clone();
+                all.push(source.index);
+                panel.place_series_block(&all, group, position)?
+            };
             let index = order.iter().position(|old| *old == source.index)?;
             Some(Replay {
                 panel: source.panel,
@@ -528,15 +726,28 @@ pub fn moved_target(previous: &PlotSpec, drop: Drop) -> Option<VisibilityTarget>
     replay(previous, drop).map(|replay| replay.moved)
 }
 
-/// The series `series` after a one-step move (`up`), at its exact final rank:
-/// two identical series cannot be told apart by content.
-pub fn moved_by_step(previous: &PlotSpec, series: SeriesRef, up: bool) -> Option<VisibilityTarget> {
-    let mut panel = previous.panels.get(series.panel)?.clone();
-    let index = panel.move_series(series.index, up)?;
-    Some(VisibilityTarget::Series(SeriesRef::new(
-        series.panel,
-        index,
-    )))
+/// What a one-step move of the series `sources` (`up`) does to the order of
+/// the layer's series, the first of them being the lead (#705): the exact
+/// final ranks, since two identical series cannot be told apart by content.
+/// `None` if one of them cannot move.
+pub fn replay_step(
+    previous: &PlotSpec,
+    panel: usize,
+    lead: usize,
+    sources: &[usize],
+    up: bool,
+) -> Option<Replay> {
+    let mut layer = previous.panels.get(panel)?.clone();
+    let mut all = sources.to_vec();
+    all.push(lead);
+    let order = move_block(&mut layer, &all, up)?;
+    let index = order.iter().position(|old| *old == lead)?;
+    Some(Replay {
+        panel,
+        list: ReplayList::Series,
+        order,
+        moved: VisibilityTarget::Series(SeriesRef::new(panel, index)),
+    })
 }
 
 #[cfg(test)]
@@ -762,6 +973,7 @@ mod tests {
             drop,
             Drop::Series {
                 source: SeriesRef::new(0, 3),
+                also: Vec::new(),
                 group: Some(1),
                 position: 0
             }
@@ -813,6 +1025,7 @@ mod tests {
             &before,
             Drop::Series {
                 source: SeriesRef::new(0, 1),
+                also: Vec::new(),
                 group: Some(group),
                 position: 2,
             },
@@ -827,6 +1040,7 @@ mod tests {
         let group = before.panels[0].series[1].group.unwrap();
         let drop = Drop::Series {
             source: SeriesRef::new(0, 0),
+            also: Vec::new(),
             group: Some(group),
             position: 1,
         };
@@ -885,9 +1099,119 @@ mod tests {
             panel.push_series_batch(vec![SeriesSpec::new(NodeId::from_raw(7))]);
         }
         let before = PlotSpec::empty("T").with_panels(Panels::new(vec![panel]));
+        let replay = replay_step(&before, 0, 0, &[], false).unwrap();
+        assert_eq!(replay.moved, VisibilityTarget::Series(SeriesRef::new(0, 1)));
+    }
+
+    /// Five lone series 0..4 (columns 20..24), one layer.
+    fn lone_series(count: usize) -> PlotSpec {
+        let mut panel = PanelSpec::at(0, 0);
+        for n in 0..count {
+            panel.push_series_batch(vec![SeriesSpec::new(NodeId::from_raw(20 + n as u64))]);
+        }
+        PlotSpec::empty("T").with_panels(Panels::new(vec![panel]))
+    }
+
+    fn y_order(spec: &PlotSpec) -> Vec<u64> {
+        spec.panels[0].series.iter().map(|s| s.y.raw()).collect()
+    }
+
+    // Witness: `place_series_block` replaced by `place_series` of the grabbed
+    // series alone: the companion stays where it was.
+    #[test]
+    fn a_block_step_gathers_the_companions_at_the_grabbed_series_place() {
+        let base = lone_series(5);
+        let mut preview = base.clone();
+        let block = Block::new(vec![3]);
+        let (item, block) =
+            step_block(&mut preview, series_item(0), &block, over_series(2, true)).unwrap();
+        // 0 and 3 land after the hovered series 2, in list order.
+        assert_eq!(y_order(&preview), vec![21, 22, 20, 23, 24]);
         assert_eq!(
-            moved_by_step(&before, SeriesRef::new(0, 0), false),
-            Some(VisibilityTarget::Series(SeriesRef::new(0, 1)))
+            item,
+            DragItem::Series {
+                panel: 0,
+                origin: 0,
+                current: 2
+            }
         );
+        assert_eq!(block.current, vec![3]);
+        assert_eq!(block.origin, vec![3]);
+    }
+
+    // Witness: the hovered row allowed to be a companion: the step runs and
+    // the block jumps over itself.
+    #[test]
+    fn hovering_a_series_of_the_block_does_nothing() {
+        let mut preview = lone_series(5);
+        let block = Block::new(vec![1]);
+        assert!(step_block(&mut preview, series_item(0), &block, over_series(1, false)).is_none());
+    }
+
+    // Witness: `block.current.iter().fold(current, usize::min)` replaced by
+    // `current`: the destination is read from the lead, one rank too far.
+    #[test]
+    fn the_release_of_a_block_is_one_destination_that_replays_to_the_preview() {
+        let base = lone_series(5);
+        let mut preview = base.clone();
+        let block = Block::new(vec![3]);
+        let (item, block) =
+            step_block(&mut preview, series_item(0), &block, over_series(2, true)).unwrap();
+        let drop = finish_block(&base, &preview, item, &block).unwrap();
+        let Drop::Series {
+            also,
+            group,
+            position,
+            ..
+        } = drop.clone()
+        else {
+            panic!("a series drop");
+        };
+        assert_eq!(also, vec![3]);
+        let mut replayed = base.clone();
+        replayed
+            .panels
+            .get_mut(0)
+            .unwrap()
+            .place_series_block(&[0, 3], group, position)
+            .unwrap();
+        assert_eq!(replayed, preview);
+        // Every selected series is followed through the replay.
+        let replay = replay(&base, drop).unwrap();
+        assert_eq!(
+            replay.map(VisibilityTarget::Series(SeriesRef::new(3, 0))),
+            Some(VisibilityTarget::Series(SeriesRef::new(3, 0))),
+            "another layer is left alone"
+        );
+        assert_eq!(
+            replay.map(VisibilityTarget::Series(SeriesRef::new(0, 3))),
+            Some(VisibilityTarget::Series(SeriesRef::new(0, 3)))
+        );
+        assert_eq!(
+            replay.map(VisibilityTarget::Series(SeriesRef::new(0, 0))),
+            Some(VisibilityTarget::Series(SeriesRef::new(0, 2)))
+        );
+    }
+
+    // Witness: the ascending order used for a downward move: the first series
+    // jumps over the second and the two swap.
+    #[test]
+    fn a_block_moves_one_step_without_its_members_jumping_over_each_other() {
+        let mut panel = lone_series(5).panels[0].clone();
+        let order = move_block(&mut panel, &[1, 2], true).unwrap();
+        assert_eq!(order, vec![1, 2, 0, 3, 4]);
+        let order = move_block(&mut panel, &[0, 1], false).unwrap();
+        assert_eq!(order, vec![2, 0, 1, 3, 4]);
+    }
+
+    // Witness: the all-or-nothing check removed: the series that can move
+    // does, and the block is torn.
+    #[test]
+    fn a_block_that_touches_the_boundary_does_not_move() {
+        let mut panel = lone_series(4).panels[0].clone();
+        let before = panel.clone();
+        assert!(move_block(&mut panel, &[0, 2], true).is_none());
+        assert_eq!(panel, before);
+        assert!(move_block(&mut panel, &[1, 3], false).is_none());
     }
 }

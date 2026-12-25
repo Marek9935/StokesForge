@@ -580,6 +580,27 @@ pub struct ObjectTree {
     pub graph: NodeId,
     pub title: String,
     pub layers: Vec<LayerRow>,
+    /// Every selected curve, the lead included (#705): filled by
+    /// [`ObjectTree::mark_series`], empty when the selection is not curves.
+    pub series_set: Vec<SeriesRef>,
+    /// The lead of that set: the curve the single-target readers act on.
+    pub series_lead: Option<SeriesRef>,
+}
+
+impl ObjectTree {
+    /// Marks the curves of `set` as selected rows (the lead is already) and
+    /// remembers the set and its lead.
+    pub fn mark_series(&mut self, lead: SeriesRef, set: &[SeriesRef]) {
+        self.series_lead = Some(lead);
+        for layer in &mut self.layers {
+            for row in &mut layer.series {
+                if set.contains(&row.target) {
+                    row.selected = true;
+                }
+            }
+        }
+        self.series_set = set.to_vec();
+    }
 }
 
 /// The name of an axis **where it is displayed**: the X axis of an overlaid
@@ -660,6 +681,8 @@ pub fn object_tree_of_spec(
     ObjectTree {
         graph,
         title: title.to_string(),
+        series_set: Vec::new(),
+        series_lead: None,
         layers: spec
             .panels
             .iter()
