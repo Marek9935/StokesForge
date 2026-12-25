@@ -748,7 +748,13 @@ pub(super) fn object_manager_contents(
         }
         // Delete on a layer node (#357): the node last chosen in the tree, while
         // no object of the figure is selected.
-        if selected.is_some() {
+        // The frame of the click on a layer header still paints the selection
+        // the click is about to clear (#726): it does not make the tree forget
+        // the layer just chosen.
+        let chosen_now = requests
+            .iter()
+            .any(|r| matches!(r, ObjectManagerRequest::Select(T::Panel(_))));
+        if selected.is_some() && !chosen_now {
             Slot::<LayerChosenKey>::remove(ui.ctx(), layer_flag);
         } else if let Some(layer) = Slot::<LayerChosenKey>::get(ui.ctx(), layer_flag) {
             if T::Panel(layer).removable(spec)
@@ -1720,7 +1726,15 @@ pub(super) fn apply_object_request(
         return;
     };
     match request {
-        ObjectManagerRequest::Select(target) => select_manager_target(view, Some(target), &spec),
+        ObjectManagerRequest::Select(target) => {
+            select_manager_target(view, Some(target), &spec);
+            // A click on a layer, group or axes header leaves nothing selected
+            // in the figure: the layer is the target of Delete, Enter, F2 and
+            // Ctrl+arrows no longer act on the object selected before (#726).
+            if matches!(target, T::Panel(_) | T::Group(_) | T::Axes(_)) {
+                view.select_annotation(None, &spec);
+            }
+        }
         ObjectManagerRequest::Analysis(target, category) => {
             actions.push(Action::OpenGraphAnalysis {
                 preset: super::analysis_menu::published_category_preset(ctx, category),
@@ -3438,6 +3452,69 @@ mod tests {
     fn delete_after_a_click_on_the_only_layer_removes_nothing() {
         let (_, actions) = click_headers_then_delete(1, &[Header::Layer(1)], None);
         assert!(actions.is_empty(), "{actions:?}");
+    }
+
+    /// #726: a series selected in the figure, then a click on the "Layer 2"
+    /// header: the request is applied to the view as the app does, the selection
+    /// is gone, and Delete removes the layer, not the series. Witness: dropping
+    /// the clearing in `apply_object_request` makes Delete remove the series.
+    #[test]
+    fn a_layer_header_click_clears_the_selection_so_delete_removes_the_layer() {
+        let (project, graph, spec, _) = two_layers(None);
+        let view = std::cell::RefCell::new(GraphView::new());
+        view.borrow_mut()
+            .select_series(Some(SeriesRef::new(0, 0)), &spec);
+        let ctx = stokesforge_ui_testkit::context();
+        let paint = |events| {
+            let model = stokesforge_app_state::object_manager::object_tree_with_selection(
+                project.tree(),
+                graph,
+                selected_manager_target(&view.borrow()),
+                false,
+                true,
+            )
+            .unwrap();
+            let mut actions = Vec::new();
+            let mut requests = Vec::new();
+            let output = frame_of(&ctx, egui::vec2(600.0, 500.0), events, |ui| {
+                requests = object_manager_contents(
+                    ui,
+                    project.tree(),
+                    Some(&model),
+                    Some(&spec),
+                    ObjectManagerSettings::default(),
+                    &mut None,
+                    &mut actions,
+                );
+            });
+            (output, actions, requests)
+        };
+        paint(Vec::new());
+        let (output, _, _) = paint(Vec::new());
+        assert!(selected_manager_target(&view.borrow()).is_some());
+        let row = text_center(&output, &tr!("object-manager-layer", index = 2));
+        let (_, _, requests) = click_menu(&paint, row, egui::PointerButton::Primary);
+        for request in requests {
+            apply_object_request(
+                &ctx,
+                &mut view.borrow_mut(),
+                project.tree(),
+                graph,
+                request,
+                &mut Vec::new(),
+            );
+        }
+        assert_eq!(selected_manager_target(&view.borrow()), None);
+        assert_eq!(view.borrow().active_panel(&spec), 1);
+        paint(Vec::new());
+        let (_, actions, _) = paint(vec![key(egui::Key::Delete, egui::Modifiers::NONE)]);
+        assert_eq!(
+            actions,
+            vec![Action::RemovePlotObject {
+                graph,
+                target: T::Panel(1),
+            }]
+        );
     }
 
     #[test]

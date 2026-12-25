@@ -289,7 +289,9 @@ the same menu (`object_node_menu`, #152): Show Data (curve),
 Rename (F2), Move Up/Down (Ctrl+Up/Down), Show/Hide,
 Delete (Delete) and Properties… last, depending on the target. A single click on a row, or on a layer, group or axes header, gives
 keyboard focus to the panel (never the graph title header): F2, Ctrl+arrows and Delete act from this click,
-without a prior drag (#126, #726). The colored line and the name of the series offer
+without a prior drag (#126, #726). A click on a layer, group or axes header also clears
+the selection in the figure (the layer becomes active, nothing else is selected), so Delete
+removes that layer and Enter, F2 and Ctrl+arrows no longer act on the object selected before. The colored line and the name of the series offer
 the same gestures (selection, right-click, double-click and drag, #151).
 F2 on a group selected in the figure opens the editor of its name in the figure (on the legend), tree hidden or collapsed included (#206).
 Deleting a series deletes no data column and none of the other
