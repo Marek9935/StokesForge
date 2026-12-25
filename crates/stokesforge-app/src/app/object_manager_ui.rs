@@ -2251,7 +2251,7 @@ fn reading_order(
 /// (#705). The selection changes by the shared click rule over the rows of the
 /// same kind in the layer, in list order; Ctrl toggles as a Ctrl+click on the
 /// figure does. A selection of another kind or layer is replaced by the object
-/// alone (C1, one kind and one layer at a time).
+/// alone (one kind and one layer at a time).
 pub(super) fn select_by_click(
     view: &mut GraphView,
     target: stokesforge_render_egui::ObjectRef,
@@ -3315,7 +3315,7 @@ mod tests {
         );
     }
 
-    /// #705 (C5): a double-click on a curve of the selection opens Properties on
+    /// #705: a double-click on a curve of the selection opens Properties on
     /// it AND keeps the set: the first click of the double-click is a plain
     /// click, which replaces the set, and the double-click puts it back, the
     /// clicked curve leading. Enter does the same without any click. Witness:
@@ -5361,7 +5361,7 @@ mod tests {
     }
 
     /// Shift+↓ extends the selection of texts and shapes, which are one kind
-    /// (card K, recommended option), to the next row of the layer (#705).
+    /// (one kind of free objects), to the next row of the layer (#705).
     /// Witness: the filter on `same_selection` replaced by the series filter:
     /// no request.
     #[test]
@@ -5757,5 +5757,104 @@ mod tests {
             vec![ObjectRef::Shape(at(0)), ObjectRef::Shape(at(1))]
         );
         session.shutdown().unwrap();
+    }
+
+    /// The group ids of the first layer, in order.
+    fn group_ids(spec: &PlotSpec) -> Vec<u32> {
+        spec.panels[0]
+            .slots()
+            .iter()
+            .filter_map(|slot| match slot {
+                stokesforge_plot::SeriesSlot::Group { id, .. } => Some(*id),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The menu of a group inside a selection of two groups moves them as one
+    /// block, and Ctrl+Up on the focused row does the same (#705). Witness:
+    /// `many_groups` forced to false in the menu, or the `groups.len() > 1`
+    /// branch of `group_shortcuts` removed: a single `MoveSeriesGroup`.
+    #[test]
+    fn the_menu_and_the_shortcut_of_selected_groups_move_them_as_a_block() {
+        let (project, graph, spec, mut model) = texts_shapes_and_n_groups(3);
+        let ids = group_ids(&spec);
+        let group = |i: usize| stokesforge_plot::SeriesGroupRef::new(0, ids[i]);
+        model.mark(
+            T::SeriesGroup(group(1)),
+            &[T::SeriesGroup(group(1)), T::SeriesGroup(group(2))],
+        );
+        let ctx = stokesforge_ui_testkit::context();
+        let paint = |events| image_open(&ctx, project.tree(), Some(&model), Some(&spec), events);
+        paint(Vec::new());
+        let (output, _, _) = paint(Vec::new());
+        let row = text_center(&output, "Group 2");
+        click_menu(&paint, row, egui::PointerButton::Secondary);
+        let (output, _, _) = paint(Vec::new());
+        let at = text_center(&output, &tr!("action-move-series-up"));
+        let (_, actions, _) = click_menu(&paint, at, egui::PointerButton::Primary);
+        let block = Action::MoveGroupsBlock {
+            graph,
+            panel: 0,
+            groups: vec![ids[1], ids[2]],
+            up: true,
+        };
+        assert_eq!(actions, vec![block.clone()], "the menu");
+        // The shortcut, called as the focused tree does.
+        let mut actions = Vec::new();
+        let mut requests = Vec::new();
+        let set = [T::SeriesGroup(group(1)), T::SeriesGroup(group(2))];
+        frame_of(
+            &ctx,
+            egui::vec2(200.0, 100.0),
+            vec![key(egui::Key::ArrowUp, egui::Modifiers::CTRL)],
+            |_ui| {
+                group_shortcuts(
+                    &ctx,
+                    graph,
+                    group(1),
+                    &set,
+                    &spec,
+                    &mut actions,
+                    &mut requests,
+                );
+            },
+        );
+        assert_eq!(actions, vec![block], "the shortcut");
+    }
+
+    /// Analysis of several groups takes the union of their curves in plotting
+    /// order, and none when it mixes column curves and row curves, which greys
+    /// the menu entry (#705). Witness: the union replaced by the first group's
+    /// curves: the union assertion fails; the `rows` test of
+    /// `analysis_sources_of` removed: the mixed case returns curves.
+    #[test]
+    fn analysis_of_several_groups_is_the_union_and_refuses_mixed_rows() {
+        let (_project, _graph, mut spec, _model) = texts_shapes_and_n_groups(3);
+        let ids = group_ids(&spec);
+        let group = |i: usize| stokesforge_plot::SeriesGroupRef::new(0, ids[i]);
+        let members = |i: usize| -> Vec<SeriesRef> {
+            spec.panels[0]
+                .group_members(ids[i])
+                .into_iter()
+                .map(|index| SeriesRef::new(0, index))
+                .collect()
+        };
+        let mut union = members(2);
+        union.extend(members(0));
+        union.sort_by_key(|s| s.index);
+        assert_eq!(
+            analysis_sources_of_groups(&spec, &[group(2), group(0)]),
+            union
+        );
+        assert!(union.len() > members(0).len());
+        for member in members(1) {
+            spec.series_at_mut(member).unwrap().row = Some(0);
+        }
+        assert!(
+            analysis_sources_of_groups(&spec, &[group(0), group(1)]).is_empty(),
+            "a row group with a column group"
+        );
+        assert!(!analysis_sources_of_groups(&spec, &[group(1)]).is_empty());
     }
 }
