@@ -1,4 +1,4 @@
-//! Dragging a set of free texts and shapes together (#705, P5).
+//! Dragging a set of free texts and shapes together (#705).
 //!
 //! A primary drag that starts on a **member** of a selection of several texts
 //! and shapes moves the whole set; one that starts elsewhere keeps its single
@@ -110,6 +110,12 @@ impl GraphView {
             return self.set_drag.is_some();
         };
         if self.set_drag.is_none() {
+            // Only the first frame of a drag, and only when no other drag is
+            // running: a resize of the lead that passes over a member must
+            // stay a resize (#705).
+            if !response.drag_started_by(PointerButton::Primary) || self.another_drag_runs() {
+                return false;
+            }
             let origin = pos - response.drag_delta();
             if !self.starts_set_drag(origin) {
                 return false;
@@ -122,7 +128,9 @@ impl GraphView {
                 .into_iter()
                 .filter_map(|object| self.member_at_start(object, spec))
                 .collect();
-            if members.len() < 2 {
+            // A member that is not drawn (a hidden text) stays in the set but
+            // does not move; one drawn member is enough to drag it.
+            if members.is_empty() {
                 return false;
             }
             self.set_drag = Some(SetDrag { press, members });
@@ -146,9 +154,17 @@ impl GraphView {
         true
     }
 
+    /// True if a drag of a single object, of a title or of a bar is running.
+    fn another_drag_runs(&self) -> bool {
+        self.annotation_drag.is_some()
+            || self.shape_drag.is_some()
+            || self.text_drag.is_some()
+            || self.bar_drag.is_some()
+    }
+
     /// True if a press at `origin` (egui points) starts the drag of the set: a
     /// set of several, a press on one of its members, and not on a handle of
-    /// the lead (that one resizes the lead alone, card H).
+    /// the lead (that one resizes the lead alone, #705).
     fn starts_set_drag(&self, origin: Pos2) -> bool {
         if self.extra_objects.is_empty() {
             return false;
