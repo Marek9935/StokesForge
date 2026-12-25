@@ -77,7 +77,7 @@ const RETURN_PASSES: u64 = 3;
 
 /// Keeps the request of the font field: `editor` gets the focus back. One
 /// request for the whole shell, the last one wins.
-pub(crate) fn post_return_focus(ctx: &egui::Context, editor: egui::Id) {
+fn post_return_focus(ctx: &egui::Context, editor: egui::Id) {
     stokesforge_ui_memory::Mailbox::<ReturnFocusKey>::post(ctx, egui::Id::NULL, editor);
 }
 
@@ -1301,6 +1301,31 @@ fn remember_format_bar(ctx: &egui::Context, id: ToolbarId, rect: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #707: a request lives on the pass that posted it and the next three, and
+    /// is gone on the fourth after. Witness: a window of 2 passes.
+    #[test]
+    fn a_return_focus_request_lives_four_passes() {
+        let ctx = egui::Context::default();
+        let editor = egui::Id::new("an editor");
+        // One pass; says whether the request was readable inside it.
+        let pass = |post: bool| {
+            let mut asked = false;
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                if post {
+                    post_return_focus(ui.ctx(), editor);
+                }
+                asked = return_focus_asked(ui.ctx(), editor);
+            });
+            output.textures_delta.clear();
+            asked
+        };
+        assert!(pass(true), "readable in the pass that posted it");
+        for after in 1..=3 {
+            assert!(pass(false), "still there {after} passes after");
+        }
+        assert!(!pass(false), "gone on the fourth pass after");
+    }
 
     #[test]
     fn by_default_all_the_bars_are_visible_in_their_fixed_place() {

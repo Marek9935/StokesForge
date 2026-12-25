@@ -361,7 +361,7 @@ pub(crate) fn font_field_in(
                 picked = (Some(name.as_str()) != current).then_some(name);
             }
             state = State::default();
-            hand_back = give_focus_back(&response, return_to, &mut state);
+            hand_back = hand_back_request(&response, return_to, &mut state);
         }
     }
     // A closing and a selection of the text show a frame late.
@@ -430,7 +430,7 @@ fn open_whole(state: &mut State, whole: &[Row<'_>], current: Option<&str>) {
 /// After a pick or an Escape: the editor of the canvas is to get the focus back
 /// (the request is returned, the caller keeps it), otherwise the field keeps it
 /// with its text selected.
-fn give_focus_back(
+fn hand_back_request(
     response: &egui::Response,
     return_to: Option<egui::Id>,
     state: &mut State,
@@ -1017,6 +1017,24 @@ mod tests {
         assert!(!bench.open());
         assert!(bench.painted("Ubuntu"));
         assert!(bench.picks.is_empty());
+    }
+
+    /// #707: a click elsewhere or Tab asks nothing of the editor either, even
+    /// with one named. Witness: `return_to` returned on `Exit::Leave` too.
+    #[test]
+    fn a_click_elsewhere_or_tab_with_an_editor_returns_no_request() {
+        let mut bench = Bench::new("Ubuntu");
+        bench.return_to = Some(egui::Id::new("an editor"));
+        bench.focus();
+        bench.typed("fira");
+        bench.click(egui::pos2(550.0, 450.0));
+        assert!(!bench.open());
+        bench.focus();
+        bench.typed("fira");
+        bench.image(vec![plain(egui::Key::Tab)]);
+        bench.image(Vec::new());
+        assert!(!bench.open());
+        assert!(bench.hand_backs.iter().all(Option::is_none));
     }
 
     #[test]

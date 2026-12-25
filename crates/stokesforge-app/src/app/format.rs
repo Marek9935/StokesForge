@@ -1378,31 +1378,6 @@ mod tests {
         session.shutdown().unwrap();
     }
 
-    /// #707: a request lives on the pass that posted it and the next three, and
-    /// is gone on the fourth after. Witness: a window of 2 passes.
-    #[test]
-    fn a_return_focus_request_lives_four_passes() {
-        let ctx = egui::Context::default();
-        let editor = egui::Id::new("an editor");
-        // One pass; says whether the request was readable inside it.
-        let pass = |post: bool| {
-            let mut asked = false;
-            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-                if post {
-                    crate::toolbar::post_return_focus(ui.ctx(), editor);
-                }
-                asked = crate::toolbar::return_focus_asked(ui.ctx(), editor);
-            });
-            output.textures_delta.clear();
-            asked
-        };
-        assert!(pass(true), "readable in the pass that posted it");
-        for after in 1..=3 {
-            assert!(pass(false), "still there {after} passes after");
-        }
-        assert!(!pass(false), "gone on the fourth pass after");
-    }
-
     /// #554: the tooltip of the Font field shows while the list is closed and is
     /// absent while it is open (it would hide the first rows). Witness: a tooltip
     /// kept over the open list is painted there.
