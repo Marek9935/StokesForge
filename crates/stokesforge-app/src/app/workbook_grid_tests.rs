@@ -521,6 +521,112 @@ fn enter_typed_right_after_a_character_commits_and_advances() {
     }
 }
 
+fn tab_key() -> egui::Event {
+    egui::Event::Key {
+        key: egui::Key::Tab,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+/// Opens the long-name field of the first column by typing in the same batch as
+/// `key`; returns the column.
+fn type_in_long_name_with(bench: &mut Bench, key: egui::Event) -> NodeId {
+    let (sheet, column) = (bench.sheet, bench.columns[0]);
+    // The grid holds the focus (a click), or Tab would move it away.
+    bench.click_on("101");
+    bench
+        .state
+        .select_header_field(sheet, column, HeaderField::LongName);
+    bench.image(Vec::new());
+    bench.image(vec![egui::Event::Text("k".into()), key]);
+    bench.image(Vec::new());
+    bench.image(Vec::new());
+    column
+}
+
+/// A character and Tab in the same input batch on a data cell: the cell is
+/// written and the cursor moves to the next column (#708). Witness: drop the
+/// Tab arm in `start_grid_typing`.
+#[test]
+fn tab_typed_right_after_a_character_commits_a_cell_and_moves_on() {
+    let mut bench = Bench::new();
+    bench.click_on("101");
+    bench.image(vec![egui::Event::Text("7".into()), tab_key()]);
+    bench.image(Vec::new());
+    bench.image(Vec::new());
+    assert!(
+        bench.seen.iter().any(|action| matches!(action,
+        Action::CommitCell { column, row: 0, text } if *column == bench.columns[0] && text == "7"))
+    );
+    assert!(bench.state.editing().is_none());
+    assert_eq!(bench.cursor(), Some(GridCursor::Data(bench.columns[1], 0)));
+}
+
+/// Same batch on a header field: Enter writes the long name and closes the
+/// field (#708). Witness: the header painter passes `None`.
+#[test]
+fn enter_typed_right_after_a_character_ends_a_header_field() {
+    let mut bench = Bench::new();
+    let column = type_in_long_name_with(&mut bench, enter_key());
+    assert!(bench.state.header_editing().is_none());
+    assert_eq!(
+        bench
+            .state
+            .header_field_display_text(column, HeaderField::LongName),
+        "k"
+    );
+}
+
+/// Same batch on a header field: Tab writes it and selects the same field of the
+/// next column (#708). Witness: the header branch of `start_grid_typing` does
+/// not write the value.
+#[test]
+fn tab_typed_right_after_a_character_ends_a_header_field_and_moves_on() {
+    let mut bench = Bench::new();
+    let column = type_in_long_name_with(&mut bench, tab_key());
+    assert!(bench.state.header_editing().is_none());
+    assert_eq!(
+        bench
+            .state
+            .header_field_display_text(column, HeaderField::LongName),
+        "k"
+    );
+    assert_eq!(
+        bench.cursor(),
+        Some(GridCursor::Header(bench.columns[1], HeaderField::LongName))
+    );
+}
+
+/// #440 theft: an Enter kept by a cell edit is not taken by another field
+/// opened before the cell is painted. Witness: `begin_header_edit` carries the
+/// previous value over.
+#[test]
+fn a_kept_end_does_not_end_another_field_opened_before_the_paint() {
+    let mut bench = Bench::new();
+    bench.click_on("101");
+    // The same batch that opens the cell: the end is kept in the edit.
+    let column = bench.columns[0];
+    let before = bench.seen.len();
+    bench.image(vec![egui::Event::Text("7".into()), enter_key()]);
+    bench.state.begin_header_edit(column, HeaderField::LongName);
+    bench.image(Vec::new());
+    bench.image(Vec::new());
+    assert!(
+        bench.state.header_editing().is_some(),
+        "the header field is still open"
+    );
+    assert!(
+        !bench.seen[before..].iter().any(|action| matches!(
+            action,
+            Action::CommitCell { .. } | Action::CommitCellAndAdvance { .. }
+        )),
+        "nothing committed"
+    );
+}
+
 /// Shift+click on an entry cell, from a data row: the range stops at the last
 /// data row, the anchor stays and nothing is selected in the entry row (#440).
 #[test]
