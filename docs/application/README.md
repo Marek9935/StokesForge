@@ -7,7 +7,7 @@ the former `docs/application.md`, which the code and the skills cite as "file
 
 | I want… | Read | Main sections |
 |---|---|---|
-| to understand the bench principle, how the three crates share the work, the module → role table of `src/app/` | [`shell-and-code.md`](shell-and-code.md) | Three crates: the state, the widget kit and the shell; Code split |
+| to understand the bench principle, how the UI crates share the work, the module → role table of `src/app/` | [`shell-and-code.md`](shell-and-code.md) | The UI crates: the state, the kit, the pieces, the panels and the shell; Code split |
 | the analysis window, the Analysis menu, the Results panel | [`analysis.md`](analysis.md) | Analysis: window, menu, Results panel |
 | the menu bar menus, the toolbars, the status bar | [`menus-and-toolbars.md`](menus-and-toolbars.md) | Themed menus; Toolbars; Status bar |
 | floating windows, tabs, lists, geometry, detaching, panels | [`windows-and-panels.md`](windows-and-panels.md) | Confined floating windows; Overflow; Tabs, lists and selection; Window geometry and state; Maximizing and detaching; Collapsible and detached panels; Generic detaching |
