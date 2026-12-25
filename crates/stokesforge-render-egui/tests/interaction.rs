@@ -2412,8 +2412,8 @@ fn a_set_of_texts_has_no_width_handle() {
 
 /// A rectangle that leads a set has no corner handle: a drag from its corner
 /// moves the whole set, in one event, and resizes nothing (#705). Witness:
-/// the gate removed from the handle grab of `handle_shape_drag` and from
-/// `starts_set_drag`'s predecessor (`shape_handle_at`): a `ShapeChanged`.
+/// `starts_set_drag` returning false for a press on a member: no
+/// `FreeObjectsMoved` (the handle gate has its own test below).
 #[test]
 fn a_drag_from_the_corner_of_a_rectangle_in_a_set_moves_the_set() {
     use stokesforge_plot::ShapeRef;
@@ -2453,6 +2453,46 @@ fn a_drag_from_the_corner_of_a_rectangle_in_a_set_moves_the_set() {
             if annotations.len() == 1 && shapes.len() == 1),
         "one move of the set expected: {events:?}"
     );
+}
+
+/// A rectangle that leads a set has no corner handle: a press just outside its
+/// corner, inside the grab radius but off the rectangle, grabs nothing, so
+/// the drag moves and resizes nothing (#705). Witness: the
+/// `.filter(|_| self.lead_has_handles())` of `handle_shape_drag` removed: a
+/// `ShapeChanged`.
+#[test]
+fn a_press_just_outside_the_corner_of_a_rectangle_in_a_set_grabs_no_handle() {
+    use stokesforge_plot::ShapeRef;
+    let (session, graph) = free_objects_with_rectangle();
+    let snapshot = session.handle().snapshot().unwrap();
+    let context = new_context();
+    let mut view = GraphView::new();
+    paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+    let alpha = text_centre(&view, 0);
+    let drawn = *view.drawn_shape(ShapeRef { panel: 0, index: 1 }).unwrap();
+    let origin = view.display_rect().unwrap().min;
+    let scale = view.display_scale().unwrap();
+    let corner = origin + egui::vec2(drawn.p2.0 as f32 * scale, drawn.p2.1 as f32 * scale);
+    click(&context, &mut view, &snapshot, graph, alpha, false);
+    click(&context, &mut view, &snapshot, graph, corner, true);
+    settle(&context, &mut view, &snapshot, graph);
+    view.take_events();
+    assert_eq!(view.selected_object_set().len(), 2);
+    let outside = corner + Vec2::new(5.0, 5.0);
+    assert!(view.shape_at(outside).is_none(), "the press is off the rectangle");
+    drag(
+        &context,
+        &mut view,
+        &snapshot,
+        graph,
+        outside,
+        outside + Vec2::new(10.0, 12.0),
+        PointerButton::Primary,
+        false,
+        false,
+    );
+    let events = view.take_events();
+    assert!(events.is_empty(), "nothing grabbed: {events:?}");
 }
 
 /// A line that leads a set is marked at both endpoints like the other
@@ -2564,8 +2604,9 @@ fn a_drag_from_empty_space_across_a_member_does_not_move_the_set() {
     for events in frames {
         paint_frame(&context, &mut view, &snapshot, graph, events);
     }
-    // The single-text path (not this lot's) may still pick the text up once
-    // the pointer is over it; the set must not move.
+    // The single-object drag starts on any frame of a drag, as before #705
+    // (`handle_annotation_drag`, `handle_shape_drag`), so it may still pick
+    // the text up once the pointer is over it; the set must not move.
     let events = view.take_events();
     assert!(
         !events.iter().any(|event| matches!(
