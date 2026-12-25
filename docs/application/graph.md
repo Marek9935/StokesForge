@@ -1121,7 +1121,7 @@ in `stokesforge-plot` (read before writing, as requested):
   add, #177; entering a group places the series after its members), then its
   own line and symbol (`series_style_editor`), colors editable (they override the gradient, hover `curve-color-overrides-gradient`, #510 D4), greyed with their
   reason only while the bar gives them. The fields of a page carry a
-  `field_state::for_target` key that tells a group page from a curve page.
+  `TargetPage` key (`stokesforge_widgets::target_page`) that tells a group page from a curve page.
   Gradients:
   provided (`GRADIENT_PRESETS`), saved (project or user, suffix
   "(Project)" / "(User)", Delete button disabled outside a saved gradient) or
