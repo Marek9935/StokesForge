@@ -132,32 +132,13 @@ pub fn keep_open(ctx: &egui::Context, id: egui::Id) {
     ctx.data_mut(|data| data.insert_temp(id.with("inplace_seen"), Seen(pass)));
 }
 
-/// An end of entry (Enter, Tab) pressed in the very frame in which typing
-/// opened a field: the field is only painted the next frame, which applies it.
-#[derive(Clone, Copy)]
-struct Deferred(EditEnd, u64);
-
-/// Remembers `end` for the field that typing has just opened (see
-/// [`Deferred`]); [`finish`] applies it on the field's opening frame.
-pub fn defer_end(ctx: &egui::Context, end: EditEnd) {
-    let pass = ctx.cumulative_pass_nr();
-    ctx.data_mut(|data| data.insert_temp(egui::Id::new("inplace_deferred"), Deferred(end, pass)));
-}
-
-fn take_deferred(ctx: &egui::Context) -> Option<EditEnd> {
-    let id = egui::Id::new("inplace_deferred");
-    let pass = ctx.cumulative_pass_nr();
-    let taken = ctx.data(|data| data.get_temp::<Deferred>(id));
-    ctx.data_mut(|data| data.remove::<Deferred>(id));
-    let Deferred(end, at) = taken?;
-    (pass.saturating_sub(at) <= 2).then_some(end)
-}
-
 /// Reads the end of the entry of an already painted field (`response`): focus
 /// and selection on opening, Enter, Tab, Escape, loss of focus. `fresh` comes
 /// from [`begin`], the `TextEdit` carried [`KEYS`] and the identifier
 /// `response.id`. `refusal`: the sentence that says why the current text is
-/// refused, painted as a red frame.
+/// refused, painted as a red frame. `deferred`: an end of entry that the caller
+/// kept for this field (Enter or Tab pressed in the batch that opened it, #708);
+/// applied on the paint that receives it.
 pub fn finish(
     ui: &egui::Ui,
     response: &egui::Response,
@@ -165,6 +146,7 @@ pub fn finish(
     opening: Opening,
     loss: FocusLoss,
     refusal: Option<&str>,
+    deferred: Option<EditEnd>,
 ) -> Option<EditEnd> {
     let ctx = ui.ctx().clone();
     let id = response.id;
@@ -207,7 +189,6 @@ pub fn finish(
     // still end it: otherwise a fast typist loses the key and the next entry
     // overwrites the field (#440).
     let armed = !fresh || opening == Opening::KeepCursor;
-    let deferred = if fresh { take_deferred(&ctx) } else { None };
     let end = if let Some(end) = deferred {
         if end == EditEnd::Cancel {
             consume(&crate::keys::KEY_ESCAPE);
@@ -271,10 +252,40 @@ pub fn show(
     refusal: Option<&str>,
 ) -> Shown {
     let fresh = begin(ui.ctx(), id);
-    let output = edit.id(id).event_filter(KEYS).show(ui);
+    let output = crate::text_in_view::show(ui, edit.id(id).event_filter(KEYS));
+    finished(ui, (id, fresh), output, opening, loss, refusal, None)
+}
+
+/// [`show`] for a field whose scrolling parent keeps its own view (the
+/// worksheet grid, whose editors may sit under a clip that is not theirs):
+/// the page does not follow the caret here: the grid follows its editors
+/// through its own `follow_edit` (S-T8, #681). `deferred`: see [`finish`].
+pub fn show_pinned(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    edit: egui::TextEdit<'_>,
+    opening: Opening,
+    loss: FocusLoss,
+    refusal: Option<&str>,
+    deferred: Option<EditEnd>,
+) -> Shown {
+    let fresh = begin(ui.ctx(), id);
+    let output = crate::text_in_view::show_pinned(ui, edit.id(id).event_filter(KEYS));
+    finished(ui, (id, fresh), output, opening, loss, refusal, deferred)
+}
+
+fn finished(
+    ui: &mut egui::Ui,
+    (id, fresh): (egui::Id, bool),
+    output: egui::text_edit::TextEditOutput,
+    opening: Opening,
+    loss: FocusLoss,
+    refusal: Option<&str>,
+    deferred: Option<EditEnd>,
+) -> Shown {
     measured(ui.ctx(), id, output.galley.text());
     let response = output.response.response;
-    let end = finish(ui, &response, fresh, opening, loss, refusal);
+    let end = finish(ui, &response, fresh, opening, loss, refusal, deferred);
     Shown { response, end }
 }
 
@@ -347,6 +358,7 @@ mod tests {
         ends: Vec<EditEnd>,
         opening: Opening,
         refusal: Option<String>,
+        deferred: Option<EditEnd>,
     }
 
     impl Bench {
@@ -357,6 +369,7 @@ mod tests {
                 ends: Vec::new(),
                 opening,
                 refusal: None,
+                deferred: None,
             }
         }
 
@@ -367,16 +380,29 @@ mod tests {
                 ends,
                 opening,
                 refusal,
+                deferred,
             } = self;
             image(context, events, |ui| {
-                let shown = show(
-                    ui,
-                    egui::Id::new("field"),
-                    egui::TextEdit::singleline(text),
-                    *opening,
-                    FocusLoss::Ends,
-                    refusal.as_deref(),
-                );
+                let shown = if let Some(end) = deferred.take() {
+                    show_pinned(
+                        ui,
+                        egui::Id::new("field"),
+                        egui::TextEdit::singleline(text),
+                        *opening,
+                        FocusLoss::Ends,
+                        refusal.as_deref(),
+                        Some(end),
+                    )
+                } else {
+                    show(
+                        ui,
+                        egui::Id::new("field"),
+                        egui::TextEdit::singleline(text),
+                        *opening,
+                        FocusLoss::Ends,
+                        refusal.as_deref(),
+                    )
+                };
                 ends.extend(shown.end);
             });
         }
@@ -436,14 +462,20 @@ mod tests {
         assert!(bench.ends.is_empty());
     }
 
-    /// Enter given in the frame of the typing that opened the field is applied
-    /// on the field's opening frame.
+    /// The end the caller kept for the field is applied on the paint that receives it;
+    /// with none given and no key, nothing ends (#708). Witness: `finish`
+    /// ignores its parameter.
     #[test]
-    fn a_deferred_enter_ends_the_field_on_its_opening_frame() {
+    fn a_deferred_end_ends_the_field_on_its_opening_frame() {
+        for end in [ENTER, TAB] {
+            let mut bench = Bench::new(Opening::KeepCursor);
+            bench.deferred = Some(end);
+            bench.image(Vec::new());
+            assert_eq!(bench.ends, [end]);
+        }
         let mut bench = Bench::new(Opening::KeepCursor);
-        defer_end(&bench.context, ENTER);
         bench.image(Vec::new());
-        assert_eq!(bench.ends, [ENTER]);
+        assert!(bench.ends.is_empty());
     }
 
     #[test]
@@ -492,5 +524,24 @@ mod tests {
             }
         }
         assert!(painted, "a red frame surrounds the refused field");
+    }
+
+    /// A rename field (tree, tab) in a scrolled page follows its caret (#681).
+    #[test]
+    fn a_rename_field_scrolled_out_of_view_follows_typing() {
+        let mut text = String::from("abc");
+        let (field, clip) = stokesforge_ui_testkit::typed_below_the_view(|ui| {
+            show(
+                ui,
+                egui::Id::new("rename"),
+                egui::TextEdit::singleline(&mut text),
+                Opening::SelectAll,
+                FocusLoss::Ends,
+                None,
+            )
+            .response
+        });
+        let gap = field.bottom() - clip.bottom();
+        assert!(gap.abs() <= 6.0, "the field ends on the bottom edge: {gap}");
     }
 }

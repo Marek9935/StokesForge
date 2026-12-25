@@ -872,6 +872,7 @@ fn picker_contents(
     let hex_response = ui
         .horizontal(|ui| {
             ui.label(tr!("color-hex"));
+            // CARET-IN-VIEW(#681): popup field: a hex code in the colour popup, no scroll area
             let response = ui.add(egui::TextEdit::singleline(&mut hex_text).desired_width(90.0));
             help_text(ui, tr!("color-hex", "hint"));
             response
