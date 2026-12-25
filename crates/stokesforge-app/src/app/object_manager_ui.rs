@@ -275,11 +275,7 @@ pub(super) fn series_targets(
     set: &[stokesforge_plot::SeriesRef],
     series: stokesforge_plot::SeriesRef,
 ) -> Vec<stokesforge_plot::SeriesRef> {
-    if set.len() > 1 && set.contains(&series) {
-        set.to_vec()
-    } else {
-        vec![series]
-    }
+    stokesforge_app_state::click_select::grab_block(set, series)
 }
 
 /// The groups a menu or a key acts on (#705): the whole selection when `group`
@@ -295,11 +291,7 @@ pub(super) fn group_targets(
             _ => None,
         })
         .collect();
-    if groups.len() > 1 && groups.contains(&group) {
-        groups
-    } else {
-        vec![group]
-    }
+    stokesforge_app_state::click_select::grab_block(&groups, group)
 }
 
 /// Analyzable curves of several groups, in plotting order: the union of their
@@ -336,7 +328,7 @@ fn groups_can_move(
     let ids: Vec<u32> = groups.iter().map(|g| g.group).collect();
     spec.panels
         .get(first.panel)
-        .is_some_and(|panel| panel.clone().move_groups_block(&ids, up))
+        .is_some_and(|panel| stokesforge_app_state::object_drag::groups_can_move(panel, &ids, up))
 }
 
 /// Analyzable curves of a selection of curves, in plotting order: none if it
@@ -2031,9 +2023,9 @@ fn object_manager_object_row(
                     // with it (texts among texts, shapes among shapes), in the
                     // order of the list at the drop; an unselected row goes
                     // alone and becomes the selection (#705).
-                    let selected = dnd.set.len() > 1 && dnd.set.contains(&object.target);
-                    let others: Vec<usize> = dnd
-                        .set
+                    let block =
+                        stokesforge_app_state::click_select::grab_block(&dnd.set, object.target);
+                    let others: Vec<usize> = block
                         .iter()
                         .filter(|t| **t != object.target)
                         .filter_map(|t| match (t, object.target) {
@@ -2046,7 +2038,7 @@ fn object_manager_object_row(
                         dnd.grabbed_block
                             .replace(stokesforge_app_state::object_drag::Block::new(others));
                     }
-                    if !selected {
+                    if block.len() == 1 {
                         requests.push(ObjectManagerRequest::Select(object.target));
                     }
                     ui.memory_mut(|m| m.request_focus(focus));
@@ -2234,15 +2226,9 @@ fn reading_order(
                     .map(|index| ObjectRef::Shape(ShapeRef { panel: at, index })),
             )
             .collect(),
-        SelectionKind::SeriesGroup => panel
-            .slots()
+        SelectionKind::SeriesGroup => stokesforge_app_state::object_drag::group_order(panel)
             .into_iter()
-            .filter_map(|slot| match slot {
-                stokesforge_plot::SeriesSlot::Group { id, .. } => {
-                    Some(ObjectRef::Group(SeriesGroupRef::new(at, id)))
-                }
-                _ => None,
-            })
+            .map(|id| ObjectRef::Group(SeriesGroupRef::new(at, id)))
             .collect(),
     }
 }

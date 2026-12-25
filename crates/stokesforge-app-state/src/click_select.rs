@@ -128,6 +128,18 @@ pub fn apply<T: Copy + Eq + Hash>(state: &mut ClickState<T>, order: &[T], entry:
     }
 }
 
+/// The rows a grab takes along (#705): `selection` (in list order) when it
+/// holds several rows and `grabbed` is one of them, `grabbed` alone
+/// otherwise. A block of one means the grab is on an unselected row: the row
+/// goes alone and the caller makes it the selection.
+pub fn grab_block<T: Copy + PartialEq>(selection: &[T], grabbed: T) -> Vec<T> {
+    if selection.len() > 1 && selection.contains(&grabbed) {
+        selection.to_vec()
+    } else {
+        vec![grabbed]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,5 +248,16 @@ mod tests {
             },
         );
         assert_eq!(s.selection, set(&[1]));
+    }
+
+    // Witness: the `contains` test removed: a grab on an unselected row takes
+    // the selection along.
+    #[test]
+    fn a_grab_takes_the_selection_only_from_a_selected_row() {
+        assert_eq!(grab_block(&[1, 2, 4], 2), vec![1, 2, 4]);
+        assert_eq!(grab_block(&[1, 2, 4], 3), vec![3]);
+        // One selected row is not a block: the grab selects it.
+        assert_eq!(grab_block(&[2], 2), vec![2]);
+        assert_eq!(grab_block(&[], 2), vec![2]);
     }
 }

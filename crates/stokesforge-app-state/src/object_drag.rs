@@ -354,24 +354,8 @@ pub fn step_block(
     }
     let panel = spec.panels.get_mut(item.panel())?;
     match item {
-        DragItem::Series { .. } => step_block_panel(panel, item, block, over),
-        DragItem::Group {
-            panel: layer,
-            group,
-        } => {
-            let mut moved: Vec<u32> = block.current.iter().map(|id| *id as u32).collect();
-            moved.push(group);
-            moved.sort_unstable();
-            moved.dedup();
-            let position = groups_destination(panel, &moved, group, over)?;
-            panel.place_groups_block(&moved, position)?;
-            Some((
-                DragItem::Group {
-                    panel: layer,
-                    group,
-                },
-                block.clone(),
-            ))
+        DragItem::Series { .. } | DragItem::Group { .. } => {
+            step_block_panel(panel, item, block, over)
         }
         DragItem::Text {
             panel: layer,
@@ -505,37 +489,79 @@ pub fn step_block_panel(
     block: &Block,
     over: DropOver,
 ) -> Option<(DragItem, Block)> {
-    let DragItem::Series {
-        panel: layer,
-        origin,
-        current,
-    } = item
-    else {
-        return None;
-    };
-    let mut moved = block.current.clone();
-    moved.push(current);
-    moved.sort_unstable();
-    moved.dedup();
-    let (group, position) = block_destination(panel, &moved, current, over)?;
-    let order = panel.place_series_block(&moved, group, position)?;
-    let rank = |old: usize| order.iter().position(|o| *o == old);
-    let next = Block {
-        origin: block.origin.clone(),
-        current: block
-            .current
-            .iter()
-            .map(|old| rank(*old))
-            .collect::<Option<Vec<_>>>()?,
-    };
-    Some((
+    match item {
         DragItem::Series {
             panel: layer,
             origin,
-            current: rank(current)?,
-        },
-        next,
-    ))
+            current,
+        } => {
+            let mut moved = block.current.clone();
+            moved.push(current);
+            moved.sort_unstable();
+            moved.dedup();
+            let (group, position) = block_destination(panel, &moved, current, over)?;
+            let order = panel.place_series_block(&moved, group, position)?;
+            let rank = |old: usize| order.iter().position(|o| *o == old);
+            let next = Block {
+                origin: block.origin.clone(),
+                current: block
+                    .current
+                    .iter()
+                    .map(|old| rank(*old))
+                    .collect::<Option<Vec<_>>>()?,
+            };
+            Some((
+                DragItem::Series {
+                    panel: layer,
+                    origin,
+                    current: rank(current)?,
+                },
+                next,
+            ))
+        }
+        // The block holds group numbers: a group keeps its number whatever
+        // its rank, so the block does not change.
+        DragItem::Group {
+            panel: layer,
+            group,
+        } => {
+            let mut moved: Vec<u32> = block.current.iter().map(|id| *id as u32).collect();
+            moved.push(group);
+            moved.sort_unstable();
+            moved.dedup();
+            let position = groups_destination(panel, &moved, group, over)?;
+            panel.place_groups_block(&moved, position)?;
+            Some((
+                DragItem::Group {
+                    panel: layer,
+                    group,
+                },
+                block.clone(),
+            ))
+        }
+        DragItem::Text { .. } | DragItem::Shape { .. } => None,
+    }
+}
+
+/// True if the groups `ids` of `panel` can all move one step (Move Up / Move
+/// Down, Ctrl+Up / Ctrl+Down): nothing moves if one cannot. Shared by the
+/// Object Manager (on the model) and the series window (on its draft).
+pub fn groups_can_move(panel: &PanelSpec, ids: &[u32], up: bool) -> bool {
+    panel.clone().move_groups_block(ids, up)
+}
+
+/// The groups of `panel` in the order their headers are listed (the order a
+/// Shift range runs through), shared by the Object Manager and the series
+/// window.
+pub fn group_order(panel: &PanelSpec) -> Vec<u32> {
+    panel
+        .slots()
+        .into_iter()
+        .filter_map(|slot| match slot {
+            SeriesSlot::Group { id, .. } => Some(id),
+            SeriesSlot::Single(_) => None,
+        })
+        .collect()
 }
 
 /// Moves the series `sources` one step up or down together (#705): the series
@@ -1644,6 +1670,45 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    // Witness: the Group arm of `step_block_panel` removed (or left in
+    // `step_block` only): the draft of the series window gets `None`, and the
+    // panel is not reordered.
+    #[test]
+    fn step_block_panel_places_a_block_of_groups_like_step_block() {
+        let base = three_groups();
+        let ids = group_ids(&base);
+        let (g1, g3) = (ids[0], ids[2]);
+        let item = DragItem::Group {
+            panel: 0,
+            group: g1,
+        };
+        let block = Block::new(vec![g3 as usize]);
+        let over = DropOver::End { panel: 0 };
+        let mut spec = base.clone();
+        let through_spec = step_block(&mut spec, item, &block, over);
+        let mut panel = base.panels[0].clone();
+        let through_panel = step_block_panel(&mut panel, item, &block, over);
+        assert!(through_panel.is_some());
+        assert_eq!(through_panel, through_spec);
+        assert_eq!(panel, spec.panels[0]);
+        assert_eq!(group_order(&panel), vec![ids[1], g1, g3]);
+    }
+
+    // Witness: `move_groups_block` replaced by `true`: the first group "can"
+    // go up and the last one down.
+    #[test]
+    fn groups_can_move_refuses_a_step_that_one_group_cannot_take() {
+        let base = three_groups();
+        let ids = group_ids(&base);
+        let panel = &base.panels[0];
+        assert_eq!(group_order(panel), ids);
+        assert!(!groups_can_move(panel, &[ids[0]], true));
+        assert!(!groups_can_move(panel, &[ids[0], ids[1]], true));
+        assert!(groups_can_move(panel, &[ids[0], ids[1]], false));
+        assert!(!groups_can_move(panel, &[ids[1], ids[2]], false));
+        assert!(groups_can_move(panel, &[ids[1], ids[2]], true));
     }
 
     // Witness: `also` dropped in the `Drop::Group` of `finish_block`: only
