@@ -6829,11 +6829,7 @@ impl AppState {
         else {
             return;
         };
-        edit.series_click.reset_to(lead);
-        for other in others.iter().filter(|other| **other != lead) {
-            edit.series_click.selection.insert(*other);
-            edit.series_click.added.insert(0, *other);
-        }
+        seed_click(&mut edit.series_click, lead, others);
     }
 
     /// The Series list opens on the headers the graph has selected (#705): the
@@ -6847,11 +6843,7 @@ impl AppState {
         else {
             return;
         };
-        edit.group_click.reset_to(lead);
-        for other in others.iter().filter(|other| **other != lead) {
-            edit.group_click.selection.insert(*other);
-            edit.group_click.added.insert(0, *other);
-        }
+        seed_click(&mut edit.group_click, lead, others);
     }
 
     /// Opens (or keeps) the editing draft of graph `graph`. To be
@@ -15300,6 +15292,20 @@ fn unique_copy_name(
         .map(|n| template(base, &n.to_string()))
         .find(|name| is_free(name))
         .unwrap_or_else(|| origin.to_string())
+}
+
+/// Seeds a list's click state with the lead and the other selected rows, the
+/// others in the order they were added (#705).
+fn seed_click<T: Copy + Eq + std::hash::Hash>(
+    click: &mut crate::click_select::ClickState<T>,
+    lead: T,
+    others: &[T],
+) {
+    click.reset_to(lead);
+    for other in others.iter().filter(|other| **other != lead) {
+        click.selection.insert(*other);
+        click.added.insert(0, *other);
+    }
 }
 
 #[cfg(test)]
