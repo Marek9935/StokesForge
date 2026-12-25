@@ -78,6 +78,9 @@ pub struct Published<'a> {
 pub struct BodyOutcome {
     /// The target of the row the Series list shows, while that page is drawn.
     pub list_target: Option<stokesforge_app_state::object_manager::VisibilityTarget>,
+    /// The other curves selected with the lead `list_target` (#705), their
+    /// ranks in list order; empty on a group page or a single selection.
+    pub list_others: Vec<usize>,
     /// The layer and the field whose range was typed or asked for this frame.
     pub range_write: Option<(usize, AxisSide)>,
 }
@@ -450,6 +453,7 @@ pub fn plot_settings_contents(
                     tree,
                     &mut edit.selected_series,
                     &mut edit.selected_group,
+                    &mut edit.series_click,
                     &mut env,
                     drag,
                     &mut gradient_actions,
@@ -469,6 +473,14 @@ pub fn plot_settings_contents(
                 }),
             };
             outcome.list_target = Some(target);
+            outcome.list_others = super::curve_settings::selected_set(
+                &edit.series_click,
+                edit.selected_series,
+                edit.selected_group,
+            )
+            .into_iter()
+            .filter(|rank| *rank != edit.selected_series)
+            .collect();
         } else if chosen_tab == PlotSettingsTab::Theme {
             // The picker scrolls and the controls stay in view at the foot of
             // the page (#542): no common scrolling.

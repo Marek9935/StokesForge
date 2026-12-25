@@ -25,6 +25,12 @@ pub struct ClickState<T> {
     pub lead: Option<T>,
 }
 
+impl<T: Eq + Hash> PartialEq for ClickState<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.selection == other.selection && self.anchor == other.anchor && self.lead == other.lead
+    }
+}
+
 impl<T> Default for ClickState<T> {
     fn default() -> Self {
         Self {

@@ -341,6 +341,23 @@ pub fn step_block(
     block: &Block,
     over: DropOver,
 ) -> Option<(DragItem, Block)> {
+    let DragItem::Series { panel: layer, .. } = item else {
+        return None;
+    };
+    if layer != over.panel() {
+        return None;
+    }
+    step_block_panel(spec.panels.get_mut(layer)?, item, block, over)
+}
+
+/// [`step_block`] on a single layer (the series window's draft), without a
+/// layer check (#705).
+pub fn step_block_panel(
+    panel: &mut PanelSpec,
+    item: DragItem,
+    block: &Block,
+    over: DropOver,
+) -> Option<(DragItem, Block)> {
     let DragItem::Series {
         panel: layer,
         origin,
@@ -349,10 +366,6 @@ pub fn step_block(
     else {
         return None;
     };
-    if layer != over.panel() {
-        return None;
-    }
-    let panel = spec.panels.get_mut(layer)?;
     let mut moved = block.current.clone();
     moved.push(current);
     moved.sort_unstable();

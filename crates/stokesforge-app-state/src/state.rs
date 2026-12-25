@@ -3692,6 +3692,12 @@ pub struct PlotEdit {
     /// on a group header of the list, `None` on a curve. UI state, never sent
     /// to the model.
     pub selected_group: Option<u32>,
+    /// The curves selected together in the list (#705), their ranks in the
+    /// draft, with the anchor of the next Shift range. `selected_series` is the
+    /// lead (the last one clicked), which the pages edit alone. Meaningful on a
+    /// curve page only; the list keeps it consistent with the lead. UI state,
+    /// never sent to the model.
+    pub series_click: crate::click_select::ClickState<usize>,
     /// Layer shown by the properties; independent of its series rank.
     pub selected_panel: usize,
     /// True once `selected_panel` has been set from the graph's active layer
@@ -6779,6 +6785,7 @@ impl AppState {
             spec: model.clone(),
             selected_series: 0,
             selected_group: None,
+            series_click: Default::default(),
             selected_panel: 0,
             panel_initialized: false,
             base: model,

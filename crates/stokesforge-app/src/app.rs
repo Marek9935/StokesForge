@@ -1712,12 +1712,24 @@ impl StokesForgeApp {
         );
         self.drop_zoom_of_written_ranges(window.range_write);
         // A row chosen in the Series list selects it on the graph (#510).
-        if let Some((graph, target)) = window.list_selection {
+        if let Some((graph, target, others)) = window.list_selection {
             if let Some(spec) =
                 stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
             {
                 self.with_graph_view(graph, |view| {
-                    select_manager_target(view, Some(target), &spec)
+                    select_manager_target(view, Some(target), &spec);
+                    // Several curves chosen in the list are the graph's set too (#705).
+                    if let stokesforge_app_state::object_manager::VisibilityTarget::Series(lead) =
+                        target
+                    {
+                        let others: Vec<_> = others
+                            .iter()
+                            .map(|index| stokesforge_plot::SeriesRef::new(lead.panel, *index))
+                            .collect();
+                        if !others.is_empty() {
+                            view.select_series_set(lead, &others, Some(lead), &spec);
+                        }
+                    }
                 });
             }
         }
