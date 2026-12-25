@@ -254,3 +254,33 @@ fn only_scientific_changes_the_figure_size() {
     let scientific = size_of(Some(TickNotation::Scientific));
     assert!(scientific.0 > today.0 && scientific.1 == today.1);
 }
+
+/// #696: the room does not depend on the text of the axis title: a plain word
+/// and a formula with a superscript give the same figure size and the same
+/// frame x at the same digits (the height is measured on a fixed sample, as
+/// Typst measures it). Witness: the height measured on the label itself.
+#[test]
+fn the_room_does_not_depend_on_the_text_of_the_title() {
+    let layout_with = |title: &str| {
+        let mut sample = sample::minimal().expect("minimal graph");
+        sample.spec.frame_widths = vec![600.0];
+        sample.spec.frame_heights = vec![300.0];
+        let axis = &mut sample.spec.panels.get_mut(0).expect("panel").left;
+        axis.tick_label_notation = TickNotation::Scientific;
+        axis.tick_label_digits = 2;
+        axis.label = title.into();
+        axis.title_visible = true;
+        stokesforge_render_svg::figure_layout(
+            &sample.spec,
+            &TextMeasurer::default(),
+            &FontChoice::default(),
+        )
+        .expect("layout")
+    };
+    let (plain, formula) = (
+        layout_with("Time"),
+        layout_with("$integral_0^oo (a/b)^2 d x$ (a.u.)"),
+    );
+    assert_eq!(plain.size, formula.size);
+    assert_eq!(plain.frame_rect(0, 0), formula.frame_rect(0, 0));
+}

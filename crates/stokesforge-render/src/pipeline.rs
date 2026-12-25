@@ -3285,7 +3285,7 @@ fn scientific_width<DB: DrawingBackend>(
 }
 
 /// Height of the rotated title of `axis`, as the backend measures it (Typst
-/// included, invariant 4, on one line): 0 when the title is hidden or its label
+/// included, invariant 4) on a fixed one-line sample ([`TITLE_SAMPLE`]): 0 when the title is hidden or its label
 /// empty (nothing to keep clear of). A hand-dragged title counts as shown (its
 /// band grows anyway).
 fn title_height<DB: DrawingBackend>(
@@ -3307,9 +3307,14 @@ fn title_height<DB: DrawingBackend>(
         u32::MAX,
     );
     probe
-        .estimate_text_size(&label, &style)
+        .estimate_text_size(TITLE_SAMPLE, &style)
         .map_or(0, |size| size.1)
 }
+
+/// The text the title height is measured on: one line with an ascender and a
+/// descender, so that the room depends on the title's size and family, never
+/// on its text (a formula or a long title would otherwise move the band).
+const TITLE_SAMPLE: &str = "Hg";
 
 /// What a band needs for labels `width` wide (from [`scientific_width`]) beside
 /// a rotated title `title` high, which Plotters places flush against the outer
