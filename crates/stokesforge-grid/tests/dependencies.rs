@@ -13,6 +13,7 @@ const ALLOWED_DEPENDENCIES: &[&str] = &[
     "stokesforge-shared-pieces", // the Analysis menu, drawn by the grid and the menu bar
     "stokesforge-core",          // model types (ids, columns, roles)
     "stokesforge-plot",          // the plot types of the Plot menu
+    "stokesforge-ui-memory",     // typed access to egui memory (#713)
     "egui",                      // the drawing library (never eframe or winit)
     "egui_extras",               // the table builder
     "i18n-embed-fl",             // `tr!` expands to `fl!`

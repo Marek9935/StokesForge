@@ -6,6 +6,28 @@
 use stokesforge_app_state::analysis::aux_refusal_text;
 use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_core::NodeId;
+use stokesforge_ui_memory::{Key, Slot};
+
+// The layer's entries in egui memory (#713), private to this crate; the `Id`s
+// stay those of the layer (`id.with(..)`).
+
+/// The column a drag across the columns began on (#644).
+struct DragFromKey;
+impl Key for DragFromKey {
+    type Value = NodeId;
+}
+
+/// The last range the drag selected, so it is pushed only when it changes.
+struct DragLastKey;
+impl Key for DragLastKey {
+    type Value = (NodeId, NodeId);
+}
+
+/// The last click on the layer: the column and the time.
+struct LastClickKey;
+impl Key for LastClickKey {
+    type Value = (NodeId, f64);
+}
 
 /// The columns of a sheet, as the grid painted them: `(column, left, right)`.
 type Extents<'a> = &'a [(NodeId, f32, f32)];
@@ -40,21 +62,21 @@ pub(crate) fn grid_overlay(
             .input(|input| input.pointer.press_origin())
             .and_then(|pos| column_at(&spans, pos.x))
             .unwrap_or(column);
-        ui.data_mut(|data| data.insert_temp(id.with("drag_from"), start));
+        Slot::<DragFromKey>::set(ui.ctx(), id.with("drag_from"), start);
         actions.push(Action::SelectPickColumn(start));
     }
     if response.dragged_by(egui::PointerButton::Primary) {
-        let from = ui.data(|data| data.get_temp::<NodeId>(id.with("drag_from")));
+        let from = Slot::<DragFromKey>::get(ui.ctx(), id.with("drag_from"));
         if let Some(from) = from {
-            let last = ui.data(|data| data.get_temp::<(NodeId, NodeId)>(id.with("drag_last")));
+            let last = Slot::<DragLastKey>::get(ui.ctx(), id.with("drag_last"));
             if last != Some((from, column)) {
-                ui.data_mut(|data| data.insert_temp(id.with("drag_last"), (from, column)));
+                Slot::<DragLastKey>::set(ui.ctx(), id.with("drag_last"), (from, column));
                 actions.push(Action::SelectPickRange { from, to: column });
             }
         }
         return;
     }
-    ui.data_mut(|data| data.remove::<(NodeId, NodeId)>(id.with("drag_last")));
+    Slot::<DragLastKey>::remove(ui.ctx(), id.with("drag_last"));
     // Ctrl and Shift only mean something while picking references (#644); for
     // the other purpose they are a plain click.
     let references = state.picking_references();
@@ -101,16 +123,13 @@ fn clicked_again(ui: &egui::Ui, id: egui::Id, column: NodeId) -> bool {
         .ctx()
         .options(|options| options.input_options.max_double_click_delay);
     let memory = id.with("last_click");
-    let again = ui
-        .data(|data| data.get_temp::<(NodeId, f64)>(memory))
+    let again = Slot::<LastClickKey>::get(ui.ctx(), memory)
         .is_some_and(|(last, at)| last == column && now - at < delay);
-    ui.data_mut(|data| {
-        if again {
-            data.remove::<(NodeId, f64)>(memory);
-        } else {
-            data.insert_temp(memory, (column, now));
-        }
-    });
+    if again {
+        Slot::<LastClickKey>::remove(ui.ctx(), memory);
+    } else {
+        Slot::<LastClickKey>::set(ui.ctx(), memory, (column, now));
+    }
     again
 }
 

@@ -36,7 +36,6 @@ use std::path::Path;
 /// migrates it. Remove the entry in the commit that migrates the crate.
 const UNMIGRATED_MEMORY_CRATES: &[(&str, &str)] = &[
     ("stokesforge-app", "#719"),
-    ("stokesforge-grid", "#713"),
     ("stokesforge-graph-properties", "#715"),
 ];
 
