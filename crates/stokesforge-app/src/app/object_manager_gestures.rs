@@ -63,6 +63,8 @@ struct ObjectManagerSurface {
     kind: Kind,
     session: Option<stokesforge_session::Session>,
     harness: Option<egui_kittest::Harness<'static, Shell>>,
+    /// Where the pointer is held by a [`Gesture::Hold`], until the release.
+    holding: Option<egui::Pos2>,
 }
 
 impl ObjectManagerSurface {
@@ -71,6 +73,7 @@ impl ObjectManagerSurface {
             kind: Kind::Curve,
             session: None,
             harness: None,
+            holding: None,
         }
     }
 
@@ -111,6 +114,7 @@ impl ListSurface for ObjectManagerSurface {
 
     fn open(&mut self, kind: Kind) {
         self.kind = kind;
+        self.holding = None;
         if let Some(session) = self.session.take() {
             self.harness = None;
             session.shutdown().unwrap();
@@ -163,7 +167,7 @@ impl ListSurface for ObjectManagerSurface {
                     .click_modifiers(modifiers);
                 self.harness().run();
             }
-            Gesture::Drag { row, onto } => {
+            Gesture::Drag { row, onto } | Gesture::Hold { row, onto } => {
                 let (from, onto) = (self.label(row), self.label(onto));
                 let harness = self.harness();
                 let start = harness.get_by_label(&from).rect().center();
@@ -182,8 +186,17 @@ impl ListSurface for ObjectManagerSurface {
                     harness.hover_at(to);
                     harness.step();
                 }
+                if matches!(gesture, Gesture::Hold { .. }) {
+                    self.holding = Some(to);
+                    return;
+                }
                 harness.drop_at(to);
                 harness.run();
+            }
+            Gesture::Release => {
+                let to = self.holding.take().expect("a held pointer");
+                self.harness().drop_at(to);
+                self.harness().run();
             }
             Gesture::MoveUp | Gesture::MoveDown => {
                 let key = if gesture == Gesture::MoveUp {
@@ -220,6 +233,20 @@ impl ListSurface for ObjectManagerSurface {
     }
 
     fn order(&mut self) -> Vec<usize> {
+        if self.holding.is_some() {
+            // In the middle of a drag the model has not changed: the order is
+            // the one the rows are painted in, the floating row included and
+            // the rows grabbed along left out.
+            let mut rows: Vec<(f32, usize)> = (0..ROWS)
+                .filter_map(|row| {
+                    let label = self.label(row);
+                    let y = self.harness().query_by_label(&label)?.rect().center().y;
+                    Some((y, row))
+                })
+                .collect();
+            rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+            return rows.into_iter().map(|(_, row)| row).collect();
+        }
         let spec = self.spec();
         let panel = &spec.panels[0];
         match self.kind {
@@ -233,6 +260,13 @@ impl ListSurface for ObjectManagerSurface {
                 .map(|id| Self::row_of(&group_title(panel, id)))
                 .collect(),
         }
+    }
+
+    fn badge(&mut self) -> Option<String> {
+        use egui_kittest::kittest::Queryable;
+        (1..ROWS)
+            .map(|count| stokesforge_app_state::tr!("object-drag-badge", count = count))
+            .find(|text| self.harness().query_by_label(text).is_some())
     }
 }
 

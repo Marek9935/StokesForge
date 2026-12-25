@@ -3358,8 +3358,8 @@ fn the_text_size_guard_sees_a_field_without_its_effective_size() {
 /// means a new door into the crate. A later UI crate adds its line here.
 const PUB_CAPS: [(&str, usize); 8] = [
     ("", 136),
-    ("widgets/", 299),
-    ("shared-pieces/", 46),
+    ("widgets/", 300),
+    ("shared-pieces/", 49),
     ("graph-properties/", 18),
     ("analysis-forms/", 11),
     ("import-wizard/", 9),

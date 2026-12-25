@@ -30,6 +30,12 @@ pub enum Gesture {
     Click { row: usize, shift: bool, ctrl: bool },
     /// The row grabbed and dropped on the upper half of the row `onto`.
     Drag { row: usize, onto: usize },
+    /// The row grabbed and taken onto the upper half of the row `onto`, the
+    /// pointer then held there: the list is observed in the middle of the
+    /// drag.
+    Hold { row: usize, onto: usize },
+    /// The pointer held by [`Gesture::Hold`] is released where it is.
+    Release,
     /// Move Up of what is selected (a block moves one step together).
     MoveUp,
     /// Move Down of what is selected.
@@ -45,6 +51,9 @@ struct Case {
     selection: &'static [usize],
     /// The rows in list order, by number (`order[rank] = row`).
     order: &'static [usize],
+    /// The badge on the floating row at the end of the gestures ("+3" for a row
+    /// grabbed with three other selected ones), `None` for no badge.
+    badge: Option<&'static str>,
 }
 
 /// Number of rows of a list in the table.
@@ -86,72 +95,123 @@ const TABLE: &[Case] = &[
         gestures: &[click(2)],
         selection: &[2],
         order: SAME,
+        badge: None,
     },
     Case {
         name: "Ctrl+click adds a row",
         gestures: &[click(1), ctrl(3)],
         selection: &[1, 3],
         order: SAME,
+        badge: None,
     },
     Case {
         name: "Ctrl+click on a selected row takes it out",
         gestures: &[click(1), ctrl(3), ctrl(3)],
         selection: &[1],
         order: SAME,
+        badge: None,
     },
     Case {
         name: "Shift+click selects the range from the anchor",
         gestures: &[click(1), shift(3)],
         selection: &[1, 2, 3],
         order: SAME,
+        badge: None,
     },
     Case {
         name: "Shift+click upward selects the range too",
         gestures: &[click(3), shift(1)],
         selection: &[1, 2, 3],
         order: SAME,
+        badge: None,
     },
     Case {
         name: "a plain click replaces the selection",
         gestures: &[click(1), ctrl(3), click(2)],
         selection: &[2],
         order: SAME,
+        badge: None,
     },
     Case {
         name: "a selected row dragged takes the selection along",
         gestures: &[click(1), ctrl(3), Gesture::Drag { row: 1, onto: 0 }],
         selection: &[1, 3],
         order: &[1, 3, 0, 2, 4],
+        badge: None,
     },
     Case {
         name: "an unselected row dragged goes alone and is selected",
         gestures: &[click(1), ctrl(3), Gesture::Drag { row: 2, onto: 0 }],
         selection: &[2],
         order: &[2, 0, 1, 3, 4],
+        badge: None,
+    },
+    Case {
+        name: "during a block drag the others are not drawn, only the grabbed row has moved",
+        gestures: &[click(1), ctrl(3), Gesture::Hold { row: 1, onto: 0 }],
+        selection: &[1, 3],
+        order: &[1, 0, 2, 4],
+        badge: Some("+1"),
+    },
+    Case {
+        name: "four selected rows: the grabbed one carries +3, the three others are not drawn",
+        gestures: &[
+            click(0),
+            ctrl(1),
+            ctrl(2),
+            ctrl(3),
+            Gesture::Hold { row: 3, onto: 4 },
+        ],
+        selection: &[0, 1, 2, 3],
+        order: &[4, 3],
+        badge: Some("+3"),
+    },
+    Case {
+        name: "releasing a block drag brings the others back, gathered at the place of the grabbed row",
+        gestures: &[
+            click(1),
+            ctrl(3),
+            Gesture::Hold { row: 1, onto: 0 },
+            Gesture::Release,
+        ],
+        selection: &[1, 3],
+        order: &[1, 3, 0, 2, 4],
+        badge: None,
+    },
+    Case {
+        name: "a drag of one row carries no badge",
+        gestures: &[click(1), Gesture::Hold { row: 2, onto: 0 }],
+        selection: &[2],
+        order: &[2, 0, 1, 3, 4],
+        badge: None,
     },
     Case {
         name: "Move Down moves the selection one step together",
         gestures: &[click(1), ctrl(3), Gesture::MoveDown],
         selection: &[1, 3],
         order: &[0, 2, 1, 4, 3],
+        badge: None,
     },
     Case {
         name: "Move Up moves the selection one step together",
         gestures: &[click(1), ctrl(3), Gesture::MoveUp],
         selection: &[1, 3],
         order: &[1, 0, 3, 2, 4],
+        badge: None,
     },
     Case {
         name: "nothing moves up if the first row is in the selection",
         gestures: &[click(0), ctrl(1), Gesture::MoveUp],
         selection: &[0, 1],
         order: SAME,
+        badge: None,
     },
     Case {
         name: "nothing moves down if the last row is in the selection",
         gestures: &[click(3), ctrl(4), Gesture::MoveDown],
         selection: &[3, 4],
         order: SAME,
+        badge: None,
     },
 ];
 
@@ -165,8 +225,12 @@ pub trait ListSurface {
     fn act(&mut self, gesture: Gesture);
     /// The selected rows, by number, in increasing order.
     fn selection(&mut self) -> Vec<usize>;
-    /// The rows in list order, by number.
+    /// The rows in list order, by number; in the middle of a drag, the rows
+    /// that are drawn, in the order the list shows them (the row being dragged
+    /// at the place it will take, the rows grabbed along not drawn).
     fn order(&mut self) -> Vec<usize>;
+    /// The badge of the floating row, as painted ("+3"), `None` if there is none.
+    fn badge(&mut self) -> Option<String>;
 }
 
 /// Runs the whole table on `surface`, for curves and for groups.
@@ -197,6 +261,13 @@ pub fn run_table<S: ListSurface>(surface: &mut S) {
                 surface.name(),
                 case.name
             );
+            assert_eq!(
+                surface.badge().as_deref(),
+                case.badge,
+                "{} / {kind:?} / {}: the badge",
+                surface.name(),
+                case.name
+            );
         }
     }
 }
@@ -212,7 +283,14 @@ mod tests {
         for case in TABLE {
             let mut order = case.order.to_vec();
             order.sort_unstable();
-            assert_eq!(order, SAME, "{}", case.name);
+            if matches!(case.gestures.last(), Some(Gesture::Hold { .. })) {
+                // In the middle of a drag only the rows drawn are listed.
+                order.dedup();
+                assert_eq!(order.len(), case.order.len(), "{}", case.name);
+                assert!(order.iter().all(|row| *row < ROWS), "{}", case.name);
+            } else {
+                assert_eq!(order, SAME, "{}", case.name);
+            }
             assert!(
                 case.selection.iter().all(|row| *row < ROWS),
                 "{}",
@@ -229,7 +307,10 @@ mod tests {
                     Gesture::Drag { row, onto } => {
                         assert!(*row < ROWS && *onto < ROWS && row != onto, "{}", case.name)
                     }
-                    Gesture::MoveUp | Gesture::MoveDown => {}
+                    Gesture::Hold { row, onto } => {
+                        assert!(*row < ROWS && *onto < ROWS && row != onto, "{}", case.name)
+                    }
+                    Gesture::Release | Gesture::MoveUp | Gesture::MoveDown => {}
                 }
             }
         }

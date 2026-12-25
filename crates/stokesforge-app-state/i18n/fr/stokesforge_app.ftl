@@ -2768,6 +2768,8 @@ grid-column-modified = Données originales remplacées par une correction. Voir 
 
 # Glisser-déposer des séries, des groupes et des objets libres.
 object-drag-end = Fin de la liste
+# La pastille de la ligne saisie avec d'autres lignes sélectionnées, par ex. « +3 » (#705).
+object-drag-badge = +{ $count }
 
 # Colonne utilisée par un calcul (#306)
 column-use-title = Colonne utilisée

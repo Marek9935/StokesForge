@@ -55,7 +55,7 @@ use stokesforge_widgets::list_row::{
     with_list_row_height, ListRowBackground, NavKey,
 };
 use stokesforge_widgets::menu_sections::MenuSections;
-use stokesforge_widgets::reorder_list::reorder_row_with;
+use stokesforge_widgets::reorder_list::reorder_row_badged;
 
 #[derive(Clone, Copy)]
 pub(super) enum ObjectManagerRequest {
@@ -973,22 +973,12 @@ pub(super) fn object_manager_contents(
             // The block dragged along stays selected where the preview puts it.
             if let (Some(item), Some(live)) = (item, live.as_ref().filter(|l| !l.block.is_empty()))
             {
-                let panel = item.panel();
                 let lead = item.target();
-                let make = |index: usize| match item {
-                    DragItem::Series { .. } => {
-                        T::Series(stokesforge_plot::SeriesRef::new(panel, index))
-                    }
-                    DragItem::Group { .. } => {
-                        T::SeriesGroup(stokesforge_plot::SeriesGroupRef::new(panel, index as u32))
-                    }
-                    DragItem::Text { .. } => {
-                        T::Annotation(stokesforge_plot::AnnotationRef { panel, index })
-                    }
-                    DragItem::Shape { .. } => T::Shape(stokesforge_plot::ShapeRef { panel, index }),
-                };
                 let set: Vec<T> = std::iter::once(lead)
-                    .chain(live.block.current.iter().copied().map(make))
+                    .chain(stokesforge_app_state::object_drag::block_targets(
+                        item,
+                        &live.block,
+                    ))
                     .collect();
                 preview_model.mark(lead, &set);
             }
@@ -1018,6 +1008,16 @@ pub(super) fn object_manager_contents(
         grabbed: std::cell::Cell::new(None),
         grabbed_block: std::cell::RefCell::new(Default::default()),
         set: model.set.clone(),
+        hidden: match (item, live.as_ref()) {
+            (Some(item), Some(live)) => {
+                stokesforge_app_state::object_drag::block_targets(item, &live.block)
+            }
+            _ => Vec::new(),
+        },
+        badge: live
+            .as_ref()
+            .filter(|live| !live.block.is_empty())
+            .map(|live| tr!("object-drag-badge", count = live.block.origin.len())),
         visible: std::cell::RefCell::new(Vec::new()),
         has_focus: ui.memory(|m| m.focused()) == Some(focus),
     };
@@ -1184,6 +1184,11 @@ struct ObjectManagerPaint<'a> {
     /// The selected targets of the lead's kind, the lead included, in list
     /// order (#705); empty for a selection of one.
     set: Vec<T>,
+    /// The rows grabbed along with the floating one: not drawn during the
+    /// gesture, they come back gathered at the drop (#705).
+    hidden: Vec<T>,
+    /// The badge of the floating row ("+3"): how many rows come with it.
+    badge: Option<String>,
     /// The selectable rows **painted** this frame, in reading order: what ↑ and
     /// ↓ walk through (#170, point 6); a collapsed section is not in it.
     visible: std::cell::RefCell<Vec<T>>,
@@ -1342,12 +1347,18 @@ impl ObjectManagerPaint<'_> {
                         let y = match slot {
                             LayerSlot::Single(rank) => {
                                 let series = &layer.series[*rank];
+                                if self.hidden.contains(&T::Series(series.target)) {
+                                    continue;
+                                }
                                 if series.selected {
                                     *selected = Some(T::Series(series.target));
                                 }
                                 self.series_row(ui, series, actions, requests)
                             }
                             LayerSlot::Group(group) => {
+                                if self.hidden.contains(&T::SeriesGroup(group.target)) {
+                                    continue;
+                                }
                                 self.series_group(ui, layer, group, actions, requests, selected)
                             }
                         };
@@ -1408,6 +1419,9 @@ impl ObjectManagerPaint<'_> {
             stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
                 for rank in &group.members {
                     let series = &layer.series[*rank];
+                    if self.hidden.contains(&T::Series(series.target)) {
+                        continue;
+                    }
                     if series.selected {
                         *selected = Some(T::Series(series.target));
                     }
@@ -1448,10 +1462,11 @@ impl ObjectManagerPaint<'_> {
                     group_name_editor(ui, self.graph, group, rename, actions);
                     return;
                 }
-                let outcome = reorder_row_with(
+                let outcome = reorder_row_badged(
                     ui,
                     ui.id().with("row"),
                     self.item.is_some_and(|item| item.target() == target),
+                    self.badge.as_deref(),
                     |ui| {
                         object_visibility(
                             ui,
@@ -1601,6 +1616,9 @@ impl ObjectManagerPaint<'_> {
         selected: &mut Option<T>,
     ) {
         for object in objects {
+            if self.hidden.contains(&object.target) {
+                continue;
+            }
             let y = object_manager_object_row(
                 ui, self.graph, object, self.spec, self.focus, self, actions, requests,
             );
@@ -1627,11 +1645,12 @@ impl ObjectManagerPaint<'_> {
                 ui.horizontal(|ui| {
                     // The handle first (like the copy formats of the
                     // preferences): the row is dragged, the others move aside.
-                    let outcome = reorder_row_with(
+                    let outcome = reorder_row_badged(
                         ui,
                         ui.id().with("row"),
                         self.item
                             .is_some_and(|item| item.target() == T::Series(target)),
+                        self.badge.as_deref(),
                         |ui| {
                             object_visibility(
                                 ui,
@@ -2010,11 +2029,12 @@ fn object_manager_object_row(
                     body(ui);
                     return;
                 };
-                let outcome = reorder_row_with(
+                let outcome = reorder_row_badged(
                     ui,
                     ui.id().with("row"),
                     dnd.item
                         .is_some_and(|dragged| dragged.target() == object.target),
+                    dnd.badge.as_deref(),
                     |ui| Some(body(ui)),
                 );
                 if outcome.grabbed {
@@ -3245,6 +3265,123 @@ mod tests {
         std::mem::take(&mut harness.state_mut().actions)
     }
 
+    /// [`drag`] without the release: the pointer stays where the drop would
+    /// be, which is returned.
+    fn hold(
+        harness: &mut egui_kittest::Harness<'static, Bench>,
+        name: &str,
+        target_of: impl Fn(&egui_kittest::Harness<'static, Bench>) -> egui::Pos2,
+    ) -> egui::Pos2 {
+        let from = handle(harness, name).center();
+        harness.hover_at(from);
+        harness.step();
+        harness.drag_at(from);
+        harness.step();
+        harness.hover_at(from + egui::vec2(14.0, 0.0));
+        harness.step();
+        harness.hover_at(from + egui::vec2(20.0, 0.0));
+        harness.step();
+        let to = target_of(harness);
+        for _ in 0..3 {
+            harness.hover_at(to);
+            harness.step();
+        }
+        to
+    }
+
+    /// Five curves C0..C4 in one layer.
+    fn five_series() -> Fixture {
+        let mut project = Project::new("Objects").unwrap();
+        let root = project.root();
+        let mut panel = PanelSpec::default();
+        for name in ["C0", "C1", "C2", "C3", "C4"] {
+            let mut series = SeriesSpec::new(NodeId::from_raw(900));
+            series.name = name.into();
+            panel.series.push(series);
+        }
+        let spec = PlotSpec::default().with_panels(panel);
+        let graph = project.add_graph(root, None, spec.clone()).unwrap();
+        let model = stokesforge_app_state::object_manager::object_tree(
+            project.tree(),
+            graph,
+            Some(SeriesRef::new(0, 0)),
+        )
+        .unwrap();
+        (project, graph, spec, model)
+    }
+
+    /// The rows among C0..C4 that are painted, in the order they are painted,
+    /// the floating one at the place of the pointer.
+    fn painted_curves(harness: &egui_kittest::Harness<'static, Bench>) -> Vec<usize> {
+        use egui_kittest::kittest::Queryable;
+        let mut rows: Vec<(f32, usize)> = (0..5)
+            .filter_map(|row| {
+                let label = format!("C{row}");
+                let y = harness.query_by_label(&label)?.rect().center().y;
+                Some((y, row))
+            })
+            .collect();
+        rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+        rows.into_iter().map(|(_, row)| row).collect()
+    }
+
+    /// Four curves selected, one grabbed (#705, form 705-6): during the drag
+    /// only the grabbed row is drawn, floating with "+3", the three others
+    /// disappear from the list; on the release the block gathers where the
+    /// grabbed row is (one `PlaceSeries`). Witness: the `hidden` skip of
+    /// `layer.slots` removed: the three others are still drawn; or the `badge`
+    /// of the paint left `None`.
+    #[test]
+    fn a_block_drag_moves_only_the_grabbed_curve_and_carries_a_badge() {
+        use egui_kittest::kittest::Queryable;
+        let (project, graph, spec, mut model) = five_series();
+        let at = |index| T::Series(SeriesRef::new(0, index));
+        model.mark(at(3), &[at(0), at(1), at(2), at(3)]);
+        let settings = ObjectManagerSettings::default();
+        let mut harness = bench_with((project, graph, spec, model), settings);
+        let to = hold(&mut harness, "C3", top_of("C4"));
+        assert_eq!(painted_curves(&harness), vec![4, 3]);
+        assert!(
+            harness
+                .query_by_label(&tr!("object-drag-badge", count = 3))
+                .is_some(),
+            "the floating row carries +3"
+        );
+        harness.drop_at(to);
+        harness.run();
+        let actions = std::mem::take(&mut harness.state_mut().actions);
+        assert!(
+            matches!(
+                actions.as_slice(),
+                [Action::PlaceSeries { source, also, group: None, position: 1, .. }]
+                    if source.index == 3 && also == &vec![0, 1, 2]
+            ),
+            "{actions:?}"
+        );
+    }
+
+    /// A curve grabbed alone floats without a badge. Witness: the badge
+    /// painted whatever the block (a "+0").
+    #[test]
+    fn a_single_curve_drag_carries_no_badge() {
+        use egui_kittest::kittest::Queryable;
+        let (project, graph, spec, mut model) = five_series();
+        let at = |index| T::Series(SeriesRef::new(0, index));
+        model.mark(at(0), &[at(0), at(1)]);
+        let settings = ObjectManagerSettings::default();
+        let mut harness = bench_with((project, graph, spec, model), settings);
+        hold(&mut harness, "C3", top_of("C4"));
+        assert_eq!(painted_curves(&harness), vec![0, 1, 2, 4, 3]);
+        for count in 0..5 {
+            assert!(
+                harness
+                    .query_by_label(&tr!("object-drag-badge", count = count))
+                    .is_none(),
+                "no badge"
+            );
+        }
+    }
+
     /// The top of the row of `name` (upper half).
     fn top_of(name: &'static str) -> impl Fn(&egui_kittest::Harness<'static, Bench>) -> egui::Pos2 {
         move |harness| {
@@ -3428,6 +3565,7 @@ mod tests {
                 current: 0,
             },
             preview: None,
+            base: None,
         });
         let to = handle(&harness, "Last").center();
         for _ in 0..3 {
@@ -3926,6 +4064,7 @@ mod tests {
                 current: 0,
             },
             preview: Some(spec),
+            base: None,
         });
         bench.root(Pass::root());
         assert!(bench.app.drag_live.is_none(), "the stale slot is emptied");

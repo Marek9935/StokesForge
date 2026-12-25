@@ -42,8 +42,8 @@ use stokesforge_plot::{
 
 use stokesforge_app_state::click_select::{self, Click, ClickState};
 use stokesforge_app_state::object_drag::{
-    group_order, groups_can_move, move_block, step_block_panel, step_panel, Block, DragItem,
-    DropOver,
+    gather_block_panel, group_order, groups_can_move, move_block, step_block_panel, step_panel,
+    Block, DragItem, DropOver,
 };
 use stokesforge_app_state::object_manager::group_title;
 use stokesforge_app_state::state::{series_list_entry, Action, SaveTarget};
@@ -62,7 +62,7 @@ use stokesforge_widgets::list_row::{
     list_row_draggable, list_row_draggable_dimmed, raise_to_list_row_height, restore_row_height,
     with_list_row_height,
 };
-use stokesforge_widgets::reorder_list::reorder_row_with;
+use stokesforge_widgets::reorder_list::reorder_row_badged;
 
 /// Width of the series list, on the left.
 const LIST_WIDTH: f32 = 190.0;
@@ -398,6 +398,23 @@ struct ListDnd {
     /// The series dragged along with `item` (#705).
     block: Block,
     hover: Hover,
+    /// The badge of the floating row ("+3"), `None` for a row grabbed alone.
+    badge: Option<String>,
+}
+
+impl ListDnd {
+    /// The series is one of the rows grabbed along: not drawn during the drag
+    /// (#705).
+    fn hides_series(&self, index: usize) -> bool {
+        matches!(self.item, Some(DragItem::Series { .. })) && self.block.current.contains(&index)
+    }
+
+    /// The group is one of the headers grabbed along: not drawn during the drag
+    /// (#705).
+    fn hides_group(&self, id: u32) -> bool {
+        matches!(self.item, Some(DragItem::Group { .. }))
+            && self.block.current.contains(&(id as usize))
+    }
 }
 
 /// A series row of the list; returns the vertical center of the row. Its
@@ -424,13 +441,14 @@ fn series_row(
             with_list_row_height(ui, |ui| {
                 ui.horizontal(|ui| {
                     let mut clicked = false;
-                    let outcome = reorder_row_with(
+                    let outcome = reorder_row_badged(
                         ui,
                         ui.id().with("row"),
                         matches!(
                             dnd.item,
                             Some(DragItem::Series { current, .. }) if current == index
                         ),
+                        dnd.badge.as_deref(),
                         |ui| {
                             // "Show series": the series' box, at the head of the row.
                             let mut visible = panel.series[index].visible;
@@ -480,15 +498,15 @@ fn series_row(
         }
         *sel.lead = index;
         *sel.group = None;
-        object_dnd::begin_block(
+        object_dnd::begin_block_in_draft(
             drag,
-            None,
             DragItem::Series {
                 panel: dnd.layer,
                 origin: index,
                 current: index,
             },
             block,
+            panel,
         );
     }
     if let Some(rect) = outcome.hover {
@@ -499,6 +517,44 @@ fn series_row(
         });
     }
     row.response.rect.center().y
+}
+
+/// The edited series and the selection follow the dragged element to its new
+/// place in the draft (#705): `order` is the series order obtained
+/// (`order[new rank] = old rank`, empty if the series did not move).
+fn follow_block(
+    panel: &PanelSpec,
+    sel: &mut ListSel<'_>,
+    drag: &mut Option<Live>,
+    item: DragItem,
+    block: &Block,
+    order: &[usize],
+) {
+    if let Some(live) = drag.as_mut() {
+        live.item = item;
+        live.block = block.clone();
+    }
+    // The edited series and the set follow their places in the new order.
+    if !order.is_empty() {
+        let new_rank = |old: usize| order.iter().position(|o| *o == old);
+        sel.click.remap(new_rank);
+        if let Some(rank) = new_rank(*sel.lead) {
+            *sel.lead = rank;
+        }
+    }
+    // A block: the dragged series, wherever they went.
+    if !block.is_empty() {
+        if let DragItem::Series { current, .. } = item {
+            *sel.lead = current;
+            sel.click.selection = block.current.iter().copied().chain([current]).collect();
+            sel.click.added = block.current.iter().copied().chain([current]).collect();
+            sel.click.anchor = Some(current);
+        }
+    }
+    if let Some(first) = (*sel.group).and_then(|group| panel.group_members(group).first().copied())
+    {
+        *sel.lead = first;
+    }
 }
 
 /// The series list, arranged like the Object Manager (#197): a single series
@@ -519,6 +575,10 @@ fn series_list(
     let dnd = ListDnd {
         layer,
         item: live.as_ref().map(|live| live.item),
+        badge: live
+            .as_ref()
+            .filter(|live| !live.block.is_empty())
+            .map(|live| tr!("object-drag-badge", count = live.block.origin.len())),
         block: live.map(|live| live.block).unwrap_or_default(),
         hover: Hover::default(),
     };
@@ -532,6 +592,8 @@ fn series_list(
             // #169: a list, so list rows (`list_row`).
             for slot in panel.slots() {
                 match slot {
+                    SeriesSlot::Single(index) if dnd.hides_series(index) => {}
+                    SeriesSlot::Group { id, .. } if dnd.hides_group(id) => {}
                     SeriesSlot::Single(index) => {
                         series_row(
                             ui,
@@ -564,13 +626,14 @@ fn series_list(
                                         || sel.group_click.selection.contains(&id));
                                 let title = group_title(panel, id);
                                 let mut clicked = false;
-                                let outcome = reorder_row_with(
+                                let outcome = reorder_row_badged(
                                     ui,
                                     ui.id().with("row"),
                                     matches!(
                                         dnd.item,
                                         Some(DragItem::Group { group, .. }) if group == id
                                     ),
+                                    dnd.badge.as_deref(),
                                     |ui| {
                                         let response = list_row_draggable(ui, &title, on_group);
                                         clicked = response.clicked();
@@ -617,14 +680,14 @@ fn series_list(
                                     *pick = Some(PagePick::Group(id, gesture));
                                 }
                                 if outcome.grabbed {
-                                    object_dnd::begin_block(
+                                    object_dnd::begin_block_in_draft(
                                         drag,
-                                        None,
                                         DragItem::Group {
                                             panel: layer,
                                             group: id,
                                         },
                                         block,
+                                        panel,
                                     );
                                 }
                                 if let Some(rect) = outcome.hover {
@@ -637,7 +700,8 @@ fn series_list(
                             })
                             .body(|ui| {
                                 stokesforge_widgets::tree_lines::tree_children(ui, |ui, branch| {
-                                    for &member in &members {
+                                    for &member in members.iter().filter(|m| !dnd.hides_series(**m))
+                                    {
                                         let y = series_row(
                                             ui,
                                             panel,
@@ -675,33 +739,24 @@ fn series_list(
                 .map(|(item, block)| (item, block, Vec::new()))
         };
         if let Some((item, block, order)) = stepped {
-            if let Some(live) = drag.as_mut() {
-                live.item = item;
-                live.block = block.clone();
-            }
-            // The edited series and the set follow their places in the new order.
-            if !order.is_empty() {
-                let new_rank = |old: usize| order.iter().position(|o| *o == old);
-                sel.click.remap(new_rank);
-                if let Some(rank) = new_rank(*sel.lead) {
-                    *sel.lead = rank;
-                }
-            }
-            // A block: the dragged series, wherever they went.
-            if !block.is_empty() {
-                if let DragItem::Series { current, .. } = item {
-                    *sel.lead = current;
-                    sel.click.selection = block.current.iter().copied().chain([current]).collect();
-                    sel.click.added = block.current.iter().copied().chain([current]).collect();
-                    sel.click.anchor = Some(current);
-                }
-            }
-            if let Some(first) =
-                (*sel.group).and_then(|group| panel.group_members(group).first().copied())
-            {
-                *sel.lead = first;
-            }
+            follow_block(panel, sel, drag, item, &block, &order);
             commit = true;
+        }
+    }
+    // The release of a block: it gathers at the place of the grabbed row, as
+    // one more edit of the draft (#705).
+    if dnd.item.is_some() && object_dnd::released(ui.ctx()) {
+        let held = drag
+            .as_ref()
+            .filter(|live| live.graph.is_none() && !live.block.is_empty())
+            .and_then(|live| Some((live.item, live.block.clone(), live.base.clone()?)));
+        if let Some((item, block, base)) = held {
+            if let Some((item, block, _)) = gather_block_panel(panel, &base, item, &block) {
+                // The selection is rebuilt from the block's ranks (a curve
+                // page) or from the group numbers, which do not change.
+                follow_block(panel, sel, drag, item, &block, &[]);
+                commit = true;
+            }
         }
     }
     ui.horizontal(|ui| {
@@ -2492,9 +2547,19 @@ mod tests {
 
     /// Grabs the handle of `name` and leads it onto the top of the row of `onto`.
     fn drag(harness: &mut egui_kittest::Harness<'static, Bench>, name: &str, onto: &str) {
+        let to = hold(harness, name, onto);
+        harness.drop_at(to);
+        harness.run();
+    }
+
+    /// [`drag`] without the release: the pointer stays on the top of the row of
+    /// `onto`, whose place is returned.
+    fn hold(
+        harness: &mut egui_kittest::Harness<'static, Bench>,
+        name: &str,
+        onto: &str,
+    ) -> egui::Pos2 {
         let from = handle(harness, name).center();
-        let target = handle(harness, onto);
-        let to = egui::pos2(target.center().x, target.top() + 1.0);
         harness.hover_at(from);
         harness.step();
         harness.drag_at(from);
@@ -2503,12 +2568,14 @@ mod tests {
         harness.step();
         harness.hover_at(from + egui::vec2(20.0, 0.0));
         harness.step();
+        // The target is read once the list has closed up on the rows grabbed along.
+        let target = handle(harness, onto);
+        let to = egui::pos2(target.center().x, target.top() + 1.0);
         for _ in 0..3 {
             harness.hover_at(to);
             harness.step();
         }
-        harness.drop_at(to);
-        harness.run();
+        to
     }
 
     fn names(panel: &PanelSpec) -> Vec<&str> {
@@ -2596,6 +2663,7 @@ mod tests {
                 current: 0,
             },
             preview: None,
+            base: None,
         });
         let target = handle(&harness, "B");
         for _ in 0..3 {
@@ -2801,6 +2869,8 @@ mod tests {
     struct SeriesListSurface {
         kind: stokesforge_ui_testkit::list_gestures::Kind,
         harness: Option<egui_kittest::Harness<'static, Bench>>,
+        /// Where the pointer is held by a `Hold`, until the `Release`.
+        holding: Option<egui::Pos2>,
     }
 
     impl SeriesListSurface {
@@ -2837,6 +2907,7 @@ mod tests {
         fn open(&mut self, kind: stokesforge_ui_testkit::list_gestures::Kind) {
             use stokesforge_ui_testkit::list_gestures::{Kind, ROWS};
             self.kind = kind;
+            self.holding = None;
             let mut panel = PanelSpec::default();
             for row in 0..ROWS {
                 match kind {
@@ -2884,6 +2955,16 @@ mod tests {
                     let (from, onto) = (self.label(row), self.label(onto));
                     drag(self.harness(), &from, &onto);
                 }
+                Gesture::Hold { row, onto } => {
+                    let (from, onto) = (self.label(row), self.label(onto));
+                    self.holding = Some(hold(self.harness(), &from, &onto));
+                    return;
+                }
+                Gesture::Release => {
+                    let to = self.holding.take().expect("a held pointer");
+                    self.harness().drop_at(to);
+                    self.harness().run();
+                }
                 Gesture::MoveUp | Gesture::MoveDown => {
                     let label = if gesture == Gesture::MoveUp {
                         tr!("action-move-series-up")
@@ -2916,6 +2997,20 @@ mod tests {
         }
 
         fn order(&mut self) -> Vec<usize> {
+            use egui_kittest::kittest::Queryable;
+            if self.holding.is_some() {
+                // In the middle of a drag: the rows that are drawn, the floating
+                // one at the place of the pointer.
+                let mut rows: Vec<(f32, usize)> = (0..stokesforge_ui_testkit::list_gestures::ROWS)
+                    .filter_map(|row| {
+                        let label = self.label(row);
+                        let y = self.harness().query_by_label(&label)?.rect().center().y;
+                        Some((y, row))
+                    })
+                    .collect();
+                rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+                return rows.into_iter().map(|(_, row)| row).collect();
+            }
             let kind = self.kind;
             let bench = self.harness().state();
             match kind {
@@ -2931,6 +3026,13 @@ mod tests {
                     .collect(),
             }
         }
+
+        fn badge(&mut self) -> Option<String> {
+            use egui_kittest::kittest::Queryable;
+            (1..stokesforge_ui_testkit::list_gestures::ROWS)
+                .map(|count| tr!("object-drag-badge", count = count))
+                .find(|text| self.harness().query_by_label(text).is_some())
+        }
     }
 
     /// The whole gesture table on the Series list. Witness: the Shift branch of
@@ -2945,6 +3047,7 @@ mod tests {
         let mut surface = SeriesListSurface {
             kind: stokesforge_ui_testkit::list_gestures::Kind::Curve,
             harness: None,
+            holding: None,
         };
         stokesforge_ui_testkit::list_gestures::run_table(&mut surface);
     }

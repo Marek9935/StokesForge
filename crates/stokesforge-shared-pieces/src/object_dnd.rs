@@ -30,7 +30,7 @@
 use std::cell::RefCell;
 
 use stokesforge_core::NodeId;
-use stokesforge_plot::PlotSpec;
+use stokesforge_plot::{PanelSpec, PlotSpec};
 
 use stokesforge_app_state::object_drag::{self, Block, DragItem, Drop, DropOver};
 use stokesforge_app_state::state::Action;
@@ -50,6 +50,10 @@ pub struct Live {
     /// The spec as the gesture left it (Object Manager), absent until
     /// something has moved.
     pub preview: Option<PlotSpec>,
+    /// The series window's draft as it was when the row was grabbed with a
+    /// block: the block gathers from it at the release, in the list order of
+    /// the start of the gesture (#705). `None` for the Object Manager.
+    pub base: Option<PanelSpec>,
 }
 
 /// The handle has just been grabbed.
@@ -65,7 +69,21 @@ pub fn begin_block(slot: &mut Option<Live>, graph: Option<NodeId>, item: DragIte
         item,
         block,
         preview: None,
+        base: None,
     });
+}
+
+/// [`begin_block`] in the series window: `base` is the draft as it is grabbed.
+pub fn begin_block_in_draft(
+    slot: &mut Option<Live>,
+    item: DragItem,
+    block: Block,
+    base: &PanelSpec,
+) {
+    begin_block(slot, None, item, block);
+    if let Some(live) = slot.as_mut() {
+        live.base = Some(base.clone());
+    }
 }
 
 /// The drag in progress, if any.
@@ -92,7 +110,7 @@ pub fn set_item(ctx: &egui::Context, slot: &mut Option<Live>, item: DragItem) {
 }
 
 /// The release happens on this frame.
-fn released(ctx: &egui::Context) -> bool {
+pub fn released(ctx: &egui::Context) -> bool {
     ctx.input(|input| input.pointer.any_released())
 }
 

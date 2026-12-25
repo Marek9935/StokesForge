@@ -2769,6 +2769,8 @@ grid-column-modified = Original data replaced by a correction. See Results for t
 
 # Drag and drop of series, groups and free objects.
 object-drag-end = End of the list
+# The badge of the row grabbed with others selected, e.g. "+3" (#705).
+object-drag-badge = +{ $count }
 
 # Column in use by a calculation (#306)
 column-use-title = Column in use

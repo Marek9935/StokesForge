@@ -13296,7 +13296,7 @@ fn object_manager_properties_choose_the_group_page_or_the_curve_page() {
 #[test]
 fn a_block_drag_and_a_block_step_in_the_series_window_undo_in_one_entry() {
     use stokesforge_app_state::object_drag::{
-        move_block, step_block_panel, Block, DragItem, DropOver,
+        gather_block_panel, move_block, step_block_panel, Block, DragItem, DropOver,
     };
     use stokesforge_app_state::object_manager::VisibilityTarget as T;
     use stokesforge_plot::SeriesRef;
@@ -13322,6 +13322,7 @@ fn a_block_drag_and_a_block_step_in_the_series_window_undo_in_one_entry() {
         origin: 0,
         current: 0,
     };
+    let base = panel.clone();
     let (item, block) = step_block_panel(
         panel,
         item,
@@ -13333,6 +13334,12 @@ fn a_block_drag_and_a_block_step_in_the_series_window_undo_in_one_entry() {
         },
     )
     .unwrap();
+    state.commit_plot_edit();
+    // Only the grabbed row moved during the drag; the release gathers the block.
+    assert_eq!(names(&state), ["B", "C", "A"]);
+    let edit = state.plot_edit_mut().unwrap();
+    let panel = edit.spec.panels.get_mut(0).unwrap();
+    let (item, block, _) = gather_block_panel(panel, &base, item, &block).unwrap();
     state.commit_plot_edit();
     assert_eq!(names(&state), ["C", "A", "B"]);
     // Then the block {A, B} one step up with the arrows.

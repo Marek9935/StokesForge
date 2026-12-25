@@ -83,6 +83,19 @@ pub fn reorder_row_with(
     dragged: bool,
     body: impl FnOnce(&mut egui::Ui) -> Option<egui::Response>,
 ) -> RowOutcome {
+    reorder_row_badged(ui, id, dragged, None, body)
+}
+
+/// [`reorder_row_with`] whose floating row carries a small `badge` (the "+3"
+/// of a row grabbed with three other selected rows, #705); `None` for a row
+/// grabbed alone.
+pub fn reorder_row_badged(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    dragged: bool,
+    badge: Option<&str>,
+    body: impl FnOnce(&mut egui::Ui) -> Option<egui::Response>,
+) -> RowOutcome {
     let started = std::cell::Cell::new(false);
     let content = |ui: &mut egui::Ui| {
         if let Some(handle) = body(ui) {
@@ -93,7 +106,12 @@ pub fn reorder_row_with(
     if dragged {
         let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::new(FLOATING));
         let slot = ui
-            .scope_builder(egui::UiBuilder::new().layer_id(layer), content)
+            .scope_builder(egui::UiBuilder::new().layer_id(layer), |ui| {
+                content(ui);
+                if let Some(badge) = badge {
+                    paint_badge(ui, badge);
+                }
+            })
             .response
             .rect;
         ui.allocate_space(slot.size());
@@ -124,6 +142,22 @@ pub fn reorder_row_with(
             .then_some(row.rect),
         grabbed: started.get(),
     }
+}
+
+/// The small pill of the floating row: how many other rows come with it.
+fn paint_badge(ui: &mut egui::Ui, badge: &str) {
+    let visuals = ui.visuals().selection;
+    egui::Frame::new()
+        .fill(visuals.bg_fill)
+        .corner_radius(8.0)
+        .inner_margin(egui::Margin::symmetric(5, 1))
+        .show(ui, |ui| {
+            ui.label(
+                egui::RichText::new(badge)
+                    .small()
+                    .color(visuals.stroke.color),
+            );
+        });
 }
 
 /// The move to make this frame: `ids` are the identifiers of the rows in

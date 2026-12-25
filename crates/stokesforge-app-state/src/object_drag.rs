@@ -23,7 +23,9 @@
 //! - **a free object** (text, shape): it takes the place of the hovered
 //!   object **of its category**; a text never goes among the shapes;
 //! - **a block** (#705): a selected row grabbed with the selected ones of its
-//!   kind (series, groups, texts or shapes, [`Block`]) gathers them all, in
+//!   kind (series, groups, texts or shapes, [`Block`]) moves alone during the
+//!   gesture (the others stay in the data but are not drawn, the grabbed row
+//!   carries "+N"), then gathers them all at the release, in
 //!   list order, at the place the grabbed one would take alone
 //!   ([`step_block`]); the release is one [`Drop`] with the others in `also`,
 //!   replayed by [`replay`] so every selected element is followed.
@@ -258,91 +260,14 @@ impl Block {
     }
 }
 
-/// The slots of `panel` with the series `moved` removed, as
-/// `PanelSpec::place_series_block` sees them before inserting.
-fn slots_without(panel: &PanelSpec, moved: &[usize]) -> Vec<SeriesSlot> {
-    panel
-        .slots()
-        .into_iter()
-        .filter_map(|slot| match slot {
-            SeriesSlot::Single(i) => (!moved.contains(&i)).then_some(SeriesSlot::Single(i)),
-            SeriesSlot::Group { id, members } => {
-                let kept: Vec<usize> = members.into_iter().filter(|m| !moved.contains(m)).collect();
-                (!kept.is_empty()).then_some(SeriesSlot::Group { id, members: kept })
-            }
-        })
-        .collect()
-}
-
-/// Where the block `moved` (sorted) goes when the pointer hovers `over`, the
-/// grabbed series being `lead`: the container (`None`: alone) and the rank in
-/// it, both counted with **every** moved series removed. Same landing as
-/// [`series_destination`] for one series: inside its own container the block
-/// lands after the hovered row when it comes from above, before it when it
-/// comes from below; coming from another container, the pointer's half decides.
-fn block_destination(
-    panel: &PanelSpec,
-    moved: &[usize],
-    lead: usize,
-    over: DropOver,
-) -> Option<(Option<u32>, usize)> {
-    let own = panel.series.get(lead)?.group;
-    let before = panel.slots();
-    let remaining = slots_without(panel, moved);
-    match over {
-        DropOver::Series { index, after, .. } => {
-            if moved.contains(&index) {
-                return None;
-            }
-            match panel.series.get(index)?.group {
-                None => {
-                    let rank = remaining
-                        .iter()
-                        .position(|slot| matches!(slot, SeriesSlot::Single(i) if *i == index))?;
-                    let after = if own.is_none() {
-                        slot_rank(&before, lead)? < slot_rank(&before, index)?
-                    } else {
-                        after
-                    };
-                    Some((None, rank + usize::from(after)))
-                }
-                Some(group) => {
-                    let members = remaining.iter().find_map(|slot| match slot {
-                        SeriesSlot::Group { id, members } if *id == group => Some(members),
-                        _ => None,
-                    })?;
-                    let place = members.iter().position(|m| *m == index)?;
-                    let after = if own == Some(group) {
-                        let all = panel.group_members(group);
-                        all.iter().position(|m| *m == lead)?
-                            < all.iter().position(|m| *m == index)?
-                    } else {
-                        after
-                    };
-                    Some((Some(group), place + usize::from(after)))
-                }
-            }
-        }
-        DropOver::Header { group, after, .. } => {
-            let rank = remaining
-                .iter()
-                .position(|slot| matches!(slot, SeriesSlot::Group { id, .. } if *id == group))?;
-            if !after {
-                return Some((None, rank));
-            }
-            (own != Some(group)).then_some((Some(group), 0))
-        }
-        DropOver::End { .. } => Some((None, usize::MAX)),
-        DropOver::Text { .. } | DropOver::Shape { .. } => None,
-    }
-}
-
-/// [`step`] for a grabbed element that takes `block` along: the whole block
-/// is gathered, in list order, at the place the grabbed element would take
-/// alone. Returns the grabbed element and the companions at their new places.
-/// The block holds series ranks, group numbers, text ranks or shape ranks,
-/// following the grabbed element; a text and a shape are never mixed (one
-/// category at a time, as for a single object).
+/// [`step`] for a grabbed element that takes `block` along (#705): only the
+/// grabbed element moves, the rows of the block stay at their own place (they
+/// are drawn dimmed, and the grabbed row carries a "+N" badge). The block is
+/// gathered at the release only ([`finish_block`], [`gather_block_panel`]).
+/// Returns the grabbed element and the companions at their ranks in the
+/// preview. The block holds series ranks, group numbers, text ranks or shape
+/// ranks, following the grabbed element; a row of the block hovered does
+/// nothing.
 pub fn step_block(
     spec: &mut PlotSpec,
     item: DragItem,
@@ -353,132 +278,39 @@ pub fn step_block(
         return None;
     }
     let panel = spec.panels.get_mut(item.panel())?;
-    match item {
-        DragItem::Series { .. } | DragItem::Group { .. } => {
-            step_block_panel(panel, item, block, over)
+    step_block_panel(panel, item, block, over)
+}
+
+/// True if the hovered row is one of the block: it stays where it is.
+fn hovers_the_block(panel: &PanelSpec, item: DragItem, block: &Block, over: DropOver) -> bool {
+    match (item, over) {
+        (DragItem::Series { .. }, DropOver::Series { index, .. })
+        | (DragItem::Text { .. }, DropOver::Text { index, .. })
+        | (DragItem::Shape { .. }, DropOver::Shape { index, .. }) => block.current.contains(&index),
+        (DragItem::Group { .. }, DropOver::Header { group, .. }) => {
+            block.current.contains(&(group as usize))
         }
-        DragItem::Text {
-            panel: layer,
-            origin,
-            current,
-        } => {
-            let DropOver::Text { index, .. } = over else {
-                return None;
-            };
-            let (_, rank, next) = gather_list(&mut panel.annotations, block, current, index)?;
-            Some((
-                DragItem::Text {
-                    panel: layer,
-                    origin,
-                    current: rank,
-                },
-                Block {
-                    origin: block.origin.clone(),
-                    current: next,
-                },
-            ))
-        }
-        DragItem::Shape {
-            panel: layer,
-            origin,
-            current,
-        } => {
-            let DropOver::Shape { index, .. } = over else {
-                return None;
-            };
-            let (_, rank, next) = gather_list(&mut panel.shapes, block, current, index)?;
-            Some((
-                DragItem::Shape {
-                    panel: layer,
-                    origin,
-                    current: rank,
-                },
-                Block {
-                    origin: block.origin.clone(),
-                    current: next,
-                },
-            ))
-        }
+        (DragItem::Group { .. }, DropOver::Series { index, .. }) => panel
+            .series
+            .get(index)
+            .and_then(|series| series.group)
+            .is_some_and(|group| block.current.contains(&(group as usize))),
+        _ => false,
     }
 }
 
-/// Where the groups `moved` (sorted ids) go when the pointer hovers `over`,
-/// the grabbed group being `lead`: the slot rank counted with **every** moved
-/// group removed. As for one group, a block coming from above lands after the
-/// hovered slot, from below before it.
-fn groups_destination(
-    panel: &PanelSpec,
-    moved: &[u32],
-    lead: u32,
-    over: DropOver,
-) -> Option<usize> {
-    let before = panel.slots();
-    let remaining: Vec<SeriesSlot> = before
-        .iter()
-        .filter(|slot| !matches!(slot, SeriesSlot::Group { id, .. } if moved.contains(id)))
-        .cloned()
-        .collect();
-    let own = before
-        .iter()
-        .position(|slot| matches!(slot, SeriesSlot::Group { id, .. } if *id == lead))?;
-    let (hovered, rank) = match over {
-        DropOver::Series { index, .. } => (
-            slot_rank(&before, index)?,
-            remaining.iter().position(|slot| slot.contains(index))?,
-        ),
-        DropOver::Header { group, .. } => {
-            let is =
-                |slot: &SeriesSlot| matches!(slot, SeriesSlot::Group { id, .. } if *id == group);
-            (before.iter().position(is)?, remaining.iter().position(is)?)
-        }
-        DropOver::End { .. } => return Some(usize::MAX),
-        DropOver::Text { .. } | DropOver::Shape { .. } => return None,
-    };
-    Some(rank + usize::from(own < hovered))
-}
-
-/// The order (`order[new rank] = old rank`) of a list of `len` elements once
-/// the ranks `moved` (sorted) are gathered, in list order, at `position`,
-/// counted with all of them removed.
-fn gather_order(len: usize, moved: &[usize], position: usize) -> Vec<usize> {
-    let mut rest: Vec<usize> = (0..len).filter(|rank| !moved.contains(rank)).collect();
-    let at = position.min(rest.len());
-    rest.splice(at..at, moved.iter().copied());
-    rest
-}
-
-/// Gathers the block of a grabbed free object (`lead`, with `block.current`) in
-/// `list`, at the place the lead would take hovering the rank `hovered`:
-/// returns the order, the new rank of the lead and those of the companions.
-/// `None` if nothing moves or the hovered one is in the block.
-fn gather_list<T: Clone>(
-    list: &mut Vec<T>,
-    block: &Block,
-    lead: usize,
-    hovered: usize,
-) -> Option<(Vec<usize>, usize, Vec<usize>)> {
-    let mut moved = block.current.clone();
-    moved.push(lead);
-    moved.sort_unstable();
-    moved.dedup();
-    if moved.contains(&hovered) || hovered >= list.len() {
-        return None;
+/// The new rank of the element at `rank` once the element at `from` was
+/// moved to `to` ([`shift`]).
+fn shifted_rank(from: usize, to: usize, rank: usize) -> usize {
+    if rank == from {
+        to
+    } else if from < to && rank > from && rank <= to {
+        rank - 1
+    } else if to < from && rank >= to && rank < from {
+        rank + 1
+    } else {
+        rank
     }
-    let before_hovered = moved.iter().filter(|rank| **rank < hovered).count();
-    let rank = hovered - before_hovered + usize::from(lead < hovered);
-    let order = gather_order(list.len(), &moved, rank);
-    if order.iter().enumerate().all(|(new, old)| new == *old) {
-        return None;
-    }
-    let reordered: Vec<T> = order.iter().map(|old| list[*old].clone()).collect();
-    *list = reordered;
-    let at = |old: usize| order.iter().position(|o| *o == old);
-    let companions = block
-        .current
-        .iter()
-        .map(|old| at(*old))
-        .collect::<Option<Vec<_>>>()?;
-    Some((order.clone(), at(lead)?, companions))
 }
 
 /// [`step_block`] on a single layer (the series window's draft), without a
@@ -489,58 +321,175 @@ pub fn step_block_panel(
     block: &Block,
     over: DropOver,
 ) -> Option<(DragItem, Block)> {
-    match item {
-        DragItem::Series {
-            panel: layer,
-            origin,
+    if hovers_the_block(panel, item, block, over) {
+        return None;
+    }
+    let (next, order) = step_panel(panel, item, over)?;
+    let current = match (item, next) {
+        (DragItem::Series { .. }, _) => block
+            .current
+            .iter()
+            .map(|old| order.iter().position(|o| o == old))
+            .collect::<Option<Vec<_>>>()?,
+        (DragItem::Text { current: from, .. }, DragItem::Text { current: to, .. })
+        | (DragItem::Shape { current: from, .. }, DragItem::Shape { current: to, .. }) => block
+            .current
+            .iter()
+            .map(|rank| shifted_rank(from, to, *rank))
+            .collect(),
+        // A group keeps its number whatever its rank.
+        _ => block.current.clone(),
+    };
+    Some((
+        next,
+        Block {
+            origin: block.origin.clone(),
             current,
-        } => {
-            let mut moved = block.current.clone();
-            moved.push(current);
-            moved.sort_unstable();
-            moved.dedup();
-            let (group, position) = block_destination(panel, &moved, current, over)?;
-            let order = panel.place_series_block(&moved, group, position)?;
+        },
+    ))
+}
+
+/// The rows of the block, at their place in the preview: what the lists do not
+/// draw during the gesture (#705).
+pub fn block_targets(item: DragItem, block: &Block) -> Vec<VisibilityTarget> {
+    use stokesforge_plot::{AnnotationRef, ShapeRef};
+    let panel = item.panel();
+    block
+        .current
+        .iter()
+        .map(|rank| match item {
+            DragItem::Series { .. } => VisibilityTarget::Series(SeriesRef::new(panel, *rank)),
+            DragItem::Group { .. } => {
+                VisibilityTarget::SeriesGroup(SeriesGroupRef::new(panel, *rank as u32))
+            }
+            DragItem::Text { .. } => VisibilityTarget::Annotation(AnnotationRef {
+                panel,
+                index: *rank,
+            }),
+            DragItem::Shape { .. } => VisibilityTarget::Shape(ShapeRef {
+                panel,
+                index: *rank,
+            }),
+        })
+        .collect()
+}
+
+/// Where the block lands once released: the place of the grabbed element among
+/// the rows that are not in the block, counted with the whole block removed.
+enum Landing {
+    Series { group: Option<u32>, position: usize },
+    Groups { position: usize },
+    Objects { index: usize },
+}
+
+fn landing(panel: &PanelSpec, item: DragItem, block: &Block) -> Option<Landing> {
+    match item {
+        DragItem::Series { current, .. } => {
+            let moved: Vec<usize> = block.current.iter().copied().chain([current]).collect();
+            let gone = |slot: &SeriesSlot| match slot {
+                SeriesSlot::Single(i) => moved.contains(i),
+                SeriesSlot::Group { members, .. } => members.iter().all(|m| moved.contains(m)),
+            };
+            let (group, rank) = panel.series_position(current)?;
+            let position = match group {
+                None => panel.slots()[..rank].iter().filter(|s| !gone(s)).count(),
+                Some(id) => panel.group_members(id)[..rank]
+                    .iter()
+                    .filter(|m| !moved.contains(m))
+                    .count(),
+            };
+            Some(Landing::Series { group, position })
+        }
+        DragItem::Group { group, .. } => {
+            let slots = panel.slots();
+            let own = slots
+                .iter()
+                .position(|slot| matches!(slot, SeriesSlot::Group { id, .. } if *id == group))?;
+            let position = slots[..own]
+                .iter()
+                .filter(|slot| {
+                    !matches!(slot, SeriesSlot::Group { id, .. }
+                        if block.current.contains(&(*id as usize)))
+                })
+                .count();
+            Some(Landing::Groups { position })
+        }
+        DragItem::Text { current, .. } | DragItem::Shape { current, .. } => {
+            Some(Landing::Objects {
+                index: (0..current)
+                    .filter(|rank| !block.current.contains(rank))
+                    .count(),
+            })
+        }
+    }
+}
+
+/// The release of a block in the series window, whose draft the gesture edits
+/// directly (#705): the block is gathered at the grabbed element's place
+/// (`panel` holds the grabbed element alone at its final place), in the list
+/// order of the start of the gesture (`base`, the draft as it was grabbed).
+/// `panel` becomes the gathered draft. Returns the grabbed element and the
+/// block at their new ranks, and the series order obtained from `base`
+/// (`order[new rank] = old rank`). `None` if nothing moves.
+pub fn gather_block_panel(
+    panel: &mut PanelSpec,
+    base: &PanelSpec,
+    item: DragItem,
+    block: &Block,
+) -> Option<(DragItem, Block, Vec<usize>)> {
+    match (item, landing(panel, item, block)?) {
+        (
+            DragItem::Series {
+                panel: layer,
+                origin,
+                ..
+            },
+            Landing::Series { group, position },
+        ) => {
+            let mut all = block.origin.clone();
+            all.push(origin);
+            let mut gathered = base.clone();
+            let order = gathered.place_series_block(&all, group, position)?;
             let rank = |old: usize| order.iter().position(|o| *o == old);
             let next = Block {
                 origin: block.origin.clone(),
                 current: block
-                    .current
+                    .origin
                     .iter()
                     .map(|old| rank(*old))
                     .collect::<Option<Vec<_>>>()?,
             };
+            *panel = gathered;
             Some((
                 DragItem::Series {
                     panel: layer,
                     origin,
-                    current: rank(current)?,
+                    current: rank(origin)?,
                 },
                 next,
+                order,
             ))
         }
-        // The block holds group numbers: a group keeps its number whatever
-        // its rank, so the block does not change.
-        DragItem::Group {
-            panel: layer,
-            group,
-        } => {
-            let mut moved: Vec<u32> = block.current.iter().map(|id| *id as u32).collect();
-            moved.push(group);
-            moved.sort_unstable();
-            moved.dedup();
-            let position = groups_destination(panel, &moved, group, over)?;
-            panel.place_groups_block(&moved, position)?;
-            Some((
-                DragItem::Group {
-                    panel: layer,
-                    group,
-                },
-                block.clone(),
-            ))
+        (DragItem::Group { group, .. }, Landing::Groups { position }) => {
+            let mut all: Vec<u32> = block.current.iter().map(|id| *id as u32).collect();
+            all.push(group);
+            let mut gathered = base.clone();
+            let order = gathered.place_groups_block(&all, position)?;
+            *panel = gathered;
+            Some((item, block.clone(), order))
         }
-        DragItem::Text { .. } | DragItem::Shape { .. } => None,
+        _ => None,
     }
+}
+
+/// The order (`order[new rank] = old rank`) of a list of `len` elements once
+/// the ranks `moved` (sorted) are gathered, in list order, at `position`,
+/// counted with all of them removed.
+fn gather_order(len: usize, moved: &[usize], position: usize) -> Vec<usize> {
+    let mut rest: Vec<usize> = (0..len).filter(|rank| !moved.contains(rank)).collect();
+    let at = position.min(rest.len());
+    rest.splice(at..at, moved.iter().copied());
+    rest
 }
 
 /// True if the groups `ids` of `panel` can all move one step (Move Up / Move
@@ -751,17 +700,10 @@ pub enum Drop {
 /// it, `item` the element at its final place. `None` if the preview changed
 /// nothing compared with `base`.
 pub fn finish(base: &PlotSpec, preview: &PlotSpec, item: DragItem) -> Option<Drop> {
-    finish_block(base, preview, item, &Block::default())
+    finish_alone(base, preview, item)
 }
 
-/// [`finish`] for a gesture that took `block` along: the block is gathered in
-/// the preview, so its destination is the place of its first series.
-pub fn finish_block(
-    base: &PlotSpec,
-    preview: &PlotSpec,
-    item: DragItem,
-    block: &Block,
-) -> Option<Drop> {
+fn finish_alone(base: &PlotSpec, preview: &PlotSpec, item: DragItem) -> Option<Drop> {
     if preview == base {
         return None;
     }
@@ -771,24 +713,22 @@ pub fn finish_block(
             origin,
             current,
         } => {
-            let first = block.current.iter().copied().fold(current, usize::min);
-            let (group, position) = preview.panels.get(panel)?.series_position(first)?;
+            let (group, position) = preview.panels.get(panel)?.series_position(current)?;
             Some(Drop::Series {
                 source: SeriesRef::new(panel, origin),
-                also: block.origin.clone(),
+                also: Vec::new(),
                 group,
                 position,
             })
         }
         DragItem::Group { panel, group } => {
             let slots = preview.panels.get(panel)?.slots();
-            let position = slots.iter().position(|slot| {
-                matches!(slot, SeriesSlot::Group { id, .. }
-                        if *id == group || block.current.contains(&(*id as usize)))
-            })?;
+            let position = slots
+                .iter()
+                .position(|slot| matches!(slot, SeriesSlot::Group { id, .. } if *id == group))?;
             Some(Drop::Group {
                 group: SeriesGroupRef::new(panel, group),
-                also: block.origin.iter().map(|id| *id as u32).collect(),
+                also: Vec::new(),
                 position,
             })
         }
@@ -801,8 +741,8 @@ pub fn finish_block(
                 panel,
                 index: origin,
             }),
-            also: block.origin.clone(),
-            index: block.current.iter().copied().fold(current, usize::min),
+            also: Vec::new(),
+            index: current,
         }),
         DragItem::Shape {
             panel,
@@ -813,10 +753,59 @@ pub fn finish_block(
                 panel,
                 index: origin,
             }),
-            also: block.origin.clone(),
-            index: block.current.iter().copied().fold(current, usize::min),
+            also: Vec::new(),
+            index: current,
         }),
     }
+}
+
+/// [`finish`] for a gesture that took `block` along (#705): the preview holds
+/// the grabbed element alone at its final place and the block at its own, so
+/// the destination is the place of the grabbed element among the rows that are
+/// not in the block. `None` if the gathering changes nothing.
+pub fn finish_block(
+    base: &PlotSpec,
+    preview: &PlotSpec,
+    item: DragItem,
+    block: &Block,
+) -> Option<Drop> {
+    if block.is_empty() {
+        return finish_alone(base, preview, item);
+    }
+    let landing = landing(preview.panels.get(item.panel())?, item, block)?;
+    let drop = match (item, landing) {
+        (DragItem::Series { panel, origin, .. }, Landing::Series { group, position }) => {
+            Drop::Series {
+                source: SeriesRef::new(panel, origin),
+                also: block.origin.clone(),
+                group,
+                position,
+            }
+        }
+        (DragItem::Group { panel, group }, Landing::Groups { position }) => Drop::Group {
+            group: SeriesGroupRef::new(panel, group),
+            also: block.origin.iter().map(|id| *id as u32).collect(),
+            position,
+        },
+        (DragItem::Text { panel, origin, .. }, Landing::Objects { index }) => Drop::Object {
+            target: VisibilityTarget::Annotation(stokesforge_plot::AnnotationRef {
+                panel,
+                index: origin,
+            }),
+            also: block.origin.clone(),
+            index,
+        },
+        (DragItem::Shape { panel, origin, .. }, Landing::Objects { index }) => Drop::Object {
+            target: VisibilityTarget::Shape(stokesforge_plot::ShapeRef {
+                panel,
+                index: origin,
+            }),
+            also: block.origin.clone(),
+            index,
+        },
+        _ => return None,
+    };
+    replay(base, drop.clone()).map(|_| drop)
 }
 
 /// What a release did to the order of a list, replayed on a clone of the
@@ -1459,18 +1448,17 @@ mod tests {
         spec.panels[0].series.iter().map(|s| s.y.raw()).collect()
     }
 
-    // Witness: `place_series_block` of `step_block` given the grabbed series
-    // alone: the companion 0 stays at the top.
+    // Witness: `step_panel` replaced by a gathering placement of the block:
+    // the companion leaves the top during the drag.
     #[test]
-    fn a_block_step_gathers_the_companions_at_the_grabbed_series_place() {
+    fn a_block_step_moves_only_the_grabbed_series() {
         let base = lone_series(5);
         let mut preview = base.clone();
         let block = Block::new(vec![0]);
         let (item, block) =
             step_block(&mut preview, series_item(4), &block, over_series(3, false)).unwrap();
-        // 0 and 4 land before the hovered series 3, in list order: the
-        // companion leaves the top.
-        assert_eq!(y_order(&preview), vec![21, 22, 20, 24, 23]);
+        // 4 lands before the hovered series 3; 0 stays at the top.
+        assert_eq!(y_order(&preview), vec![20, 21, 22, 24, 23]);
         assert_eq!(
             item,
             DragItem::Series {
@@ -1479,8 +1467,115 @@ mod tests {
                 current: 3
             }
         );
-        assert_eq!(block.current, vec![2]);
+        assert_eq!(block.current, vec![0]);
         assert_eq!(block.origin, vec![0]);
+        // The companions are followed through the shifts of the grabbed one.
+        let mut preview = base.clone();
+        let (_, block) = step_block(
+            &mut preview,
+            series_item(0),
+            &Block::new(vec![2]),
+            over_series(4, true),
+        )
+        .unwrap();
+        assert_eq!(y_order(&preview), vec![21, 22, 23, 24, 20]);
+        assert_eq!(block.current, vec![1], "series 2 is now at rank 1");
+    }
+
+    // Witness: `block_targets` built from `block.origin`: the dimmed rows are
+    // the ranks of the start, not those of the preview.
+    #[test]
+    fn the_rows_of_the_block_are_listed_at_their_preview_ranks() {
+        let mut preview = lone_series(5);
+        let (item, block) = step_block(
+            &mut preview,
+            series_item(0),
+            &Block::new(vec![2, 3]),
+            over_series(4, true),
+        )
+        .unwrap();
+        assert_eq!(block.origin, vec![2, 3]);
+        assert_eq!(
+            block_targets(item, &block),
+            vec![
+                VisibilityTarget::Series(SeriesRef::new(0, 1)),
+                VisibilityTarget::Series(SeriesRef::new(0, 2)),
+            ]
+        );
+    }
+
+    // Witness: `landing` counting the block's own rows before the grabbed
+    // series: the block is gathered one rank too far.
+    #[test]
+    fn the_release_gathers_the_block_at_the_place_of_the_grabbed_series() {
+        let base = lone_series(5);
+        let mut preview = base.clone();
+        let (item, block) = step_block(
+            &mut preview,
+            series_item(1),
+            &Block::new(vec![3]),
+            over_series(0, false),
+        )
+        .unwrap();
+        assert_eq!(y_order(&preview), vec![21, 20, 22, 23, 24]);
+        let drop = finish_block(&base, &preview, item, &block).unwrap();
+        let replay = replay(&base, drop).unwrap();
+        let at = |index| VisibilityTarget::Series(SeriesRef::new(0, index));
+        // Order after the gathering: 1, 3, 0, 2, 4.
+        assert_eq!(replay.map(at(1)), Some(at(0)));
+        assert_eq!(replay.map(at(3)), Some(at(1)));
+        assert_eq!(replay.map(at(0)), Some(at(2)));
+        // The same gathering applied to the draft of the series window.
+        let mut draft = preview.panels[0].clone();
+        let (item, block, order) =
+            gather_block_panel(&mut draft, &base.panels[0], item, &block).unwrap();
+        assert_eq!(order, vec![1, 3, 0, 2, 4]);
+        assert_eq!(
+            draft.series.iter().map(|s| s.y.raw()).collect::<Vec<_>>(),
+            vec![21, 23, 20, 22, 24]
+        );
+        assert_eq!(
+            item,
+            DragItem::Series {
+                panel: 0,
+                origin: 1,
+                current: 0
+            }
+        );
+        assert_eq!(block.current, vec![1]);
+    }
+
+    // Witness: `gather_block_panel` gathering from the draft instead of `base`:
+    // the block comes out in the order the grabbed series left it in (C, A),
+    // not the order it had at the start (A, C).
+    #[test]
+    fn the_release_keeps_the_order_the_block_had_at_the_start() {
+        let base = lone_series(5);
+        let mut preview = base.clone();
+        let (item, block) = step_block(
+            &mut preview,
+            series_item(0),
+            &Block::new(vec![2]),
+            over_series(4, false),
+        )
+        .unwrap();
+        let mut draft = preview.panels[0].clone();
+        gather_block_panel(&mut draft, &base.panels[0], item, &block).unwrap();
+        // A (0) and C (2) land at the place of A (after B, D, E), A first.
+        assert_eq!(
+            draft.series.iter().map(|s| s.y.raw()).collect::<Vec<_>>(),
+            vec![21, 23, 24, 20, 22]
+        );
+    }
+
+    // Witness: the `replay` check of `finish_block` removed: a drop that
+    // changes nothing is asked of the model.
+    #[test]
+    fn a_block_dropped_where_it_gathers_nothing_asks_for_nothing() {
+        let base = lone_series(5);
+        let item = series_item(1);
+        let block = Block::new(vec![2]);
+        assert!(finish_block(&base, &base, item, &block).is_none());
     }
 
     // Witness: the hovered series looked up among the slots **before** the
@@ -1693,7 +1788,8 @@ mod tests {
         assert!(through_panel.is_some());
         assert_eq!(through_panel, through_spec);
         assert_eq!(panel, spec.panels[0]);
-        assert_eq!(group_order(&panel), vec![ids[1], g1, g3]);
+        // Only the grabbed group moved; the other waits for the release.
+        assert_eq!(group_order(&panel), vec![ids[1], g3, g1]);
     }
 
     // Witness: `move_groups_block` replaced by `true`: the first group "can"
@@ -1730,8 +1826,8 @@ mod tests {
             DropOver::End { panel: 0 },
         )
         .unwrap();
-        // G2 and the lone series come first, the two groups gathered last.
-        assert_eq!(group_ids(&preview), vec![ids[1], g1, g3]);
+        // During the gesture only G1 moved: G3 stays where it was.
+        assert_eq!(group_ids(&preview), vec![ids[1], g3, g1]);
         let drop = finish_block(&base, &preview, item, &block).unwrap();
         let Drop::Group { also, .. } = &drop else {
             panic!("a group drop");
@@ -1754,7 +1850,8 @@ mod tests {
             .unwrap()
             .place_groups_block(&all, position)
             .unwrap();
-        assert_eq!(replayed, preview);
+        // The release gathers G3 with G1: G2 and the lone series come first.
+        assert_eq!(group_ids(&replayed), vec![ids[1], g1, g3]);
         // The series of both groups follow, the others are shifted.
         let replay = replay(&base, drop).unwrap();
         let at = |index| VisibilityTarget::Series(SeriesRef::new(0, index));
