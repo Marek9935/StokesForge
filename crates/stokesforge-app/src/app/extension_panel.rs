@@ -33,6 +33,7 @@ use stokesforge_app_state::quantities;
 use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_app_state::tr;
 use stokesforge_core::{NodeId, Tree};
+use stokesforge_ui_memory::{Key, Slot};
 
 use super::window_chrome::{
     header_icon, show_floating_window, show_window_contents_bounded, window_header,
@@ -80,6 +81,12 @@ pub(super) struct Published {
     pub tree: Option<Arc<Tree>>,
 }
 
+/// Key of what the extensions published this pass (#724): private to this module.
+struct PublishedKey;
+impl Key for PublishedKey {
+    type Value = Published;
+}
+
 fn published_id() -> egui::Id {
     egui::Id::new("stokesforge_extensions_published")
 }
@@ -102,13 +109,12 @@ pub(super) fn publish(ctx: &egui::Context, state: &AppState) {
             tree: preview.tree,
         }
     };
-    ctx.data_mut(|data| data.insert_temp(published_id(), published));
+    Slot::<PublishedKey>::set(ctx, published_id(), published);
 }
 
 /// What [`publish`] published; nothing before the first pass of the root.
 pub(super) fn published(ctx: &egui::Context) -> Published {
-    ctx.data(|data| data.get_temp(published_id()))
-        .unwrap_or_default()
+    Slot::<PublishedKey>::get(ctx, published_id()).unwrap_or_default()
 }
 
 /// The views attached to `graph`, in the order they were opened.

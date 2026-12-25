@@ -23,7 +23,15 @@ use stokesforge_analysis_forms::analysis_body::{analysis_contents, BodyInputs};
 use stokesforge_app_state::analysis::{issue_message, kind_title, Category};
 use stokesforge_app_state::state::{Action, AppState, CalculationDelete};
 use stokesforge_app_state::tr;
+use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::theme;
+
+/// Key of "the last body pass failed", one per dialog (#724): private to this
+/// module.
+struct FailedKey;
+impl Key for FailedKey {
+    type Value = bool;
+}
 
 /// Height reserved for the computed values below the preview.
 const VALUES_HEIGHT: f32 = 170.0;
@@ -94,9 +102,7 @@ pub(super) fn analysis_window(
         tr!("analysis-apply-create", "hint")
     };
     let failed_id = id.with("failed");
-    let failed = ctx
-        .data(|data| data.get_temp::<bool>(failed_id))
-        .unwrap_or(false);
+    let failed = Slot::<FailedKey>::get(ctx, failed_id).unwrap_or(false);
     let issues = form.issues();
     let accept_enabled = issues.is_empty() && !failed;
     // Grayed out, the button says why (S-G1, S-F10): in the footer and in its
@@ -134,7 +140,7 @@ pub(super) fn analysis_window(
                 },
                 actions,
             );
-            ui.data_mut(|data| data.insert_temp(failed_id, body.failed));
+            Slot::<FailedKey>::set(ui.ctx(), failed_id, body.failed);
             pick = body.pick;
         },
     );

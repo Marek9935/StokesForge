@@ -61,6 +61,7 @@ use eframe::egui;
 use stokesforge_app_state::preferences::DialogGeometry as SavedGeometry;
 use stokesforge_app_state::state::{Action, AppState};
 use stokesforge_app_state::tr;
+use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::theme;
 
 use super::window_chrome::{
@@ -100,6 +101,65 @@ pub(super) fn flash_intensity(elapsed: f64) -> Option<f64> {
 /// Number of widgets the initial focus (S-F9) walks through at most before
 /// giving up.
 const FOCUS_WALK_STEPS: u8 = 32;
+
+// Keys of the dialogs' egui memory entries (#724): private to this module, one
+// per entry, each kept under the `Id` its doc names.
+
+/// The geometry of an open dialog, under `<dialog>/geometry`.
+struct GeometryKey;
+impl Key for GeometryKey {
+    type Value = DialogGeometry;
+}
+
+/// The remembered geometries, a singleton under [`remembered_id`].
+struct RememberedKey;
+impl Key for RememberedKey {
+    type Value = RememberedGeometries;
+}
+
+/// The geometries of the dialogs closed since the last sync, a singleton under
+/// [`closed_id`].
+struct ClosedKey;
+impl Key for ClosedKey {
+    type Value = ClosedGeometries;
+}
+
+/// The error of the open dialog, a singleton under [`dialog_error_id`].
+struct ErrorKey;
+impl Key for ErrorKey {
+    type Value = Option<String>;
+}
+
+/// The frame number in which a modal was painted, per viewport.
+struct ModalMark;
+impl Key for ModalMark {
+    type Value = u64;
+}
+
+/// A refused gesture waiting to flash the modal, per viewport.
+struct BlockedGesture;
+impl Key for BlockedGesture {
+    type Value = bool;
+}
+
+/// The time a dialog's flash started, under `<dialog>/flash_start`.
+struct FlashStart;
+impl Key for FlashStart {
+    type Value = f64;
+}
+
+/// The initial focus walk of a dialog, under `<dialog>/initial_focus`.
+struct WalkKey;
+impl Key for WalkKey {
+    type Value = FocusWalk;
+}
+
+/// Whether a text field of the dialog had the focus at the end of the previous
+/// frame, under `<dialog>/text_focus`.
+struct TextFocus;
+impl Key for TextFocus {
+    type Value = bool;
+}
 
 /// Position and size of a modal dialog, kept in egui memory for as long as it
 /// is open.
@@ -790,22 +850,29 @@ pub(super) fn set_dialog_size(ctx: &egui::Context, id: egui::Id, size: egui::Vec
     // Keep the resize border inside the screen: the bench crops the frame exactly.
     let size =
         size.min(screen.size() - egui::Vec2::splat(2.0 * super::window_chrome::RESIZE_BORDER));
-    ctx.data_mut(|data| {
-        data.insert_temp(
-            id.with("geometry"),
-            DialogGeometry {
-                pos: screen.center() - size / 2.0,
-                size,
-                clamped: false,
-            },
-        );
-    });
+    Slot::<GeometryKey>::set(
+        ctx,
+        id.with("geometry"),
+        DialogGeometry {
+            pos: screen.center() - size / 2.0,
+            size,
+            clamped: false,
+        },
+    );
+}
+
+/// The start time of the flash of the dialog `id`, the one reader of the entry
+/// outside this module (a test seam: the cross of the main window flashes the
+/// open dialog, #533).
+#[cfg(test)]
+pub(super) fn flash_start(ctx: &egui::Context, id: egui::Id) -> Option<f64> {
+    Slot::<FlashStart>::get(ctx, id.with("flash_start"))
 }
 
 /// The size remembered for the dialog `id` (a test seam, #457).
 #[cfg(test)]
 pub(super) fn remembered_size(ctx: &egui::Context, id: egui::Id) -> Option<egui::Vec2> {
-    ctx.data(|data| data.get_temp::<RememberedGeometries>(remembered_id()))
+    Slot::<RememberedKey>::get(ctx, remembered_id())
         .and_then(|remembered| remembered.0.get(&dialog_kind(id)).copied())
         .map(|saved| egui::vec2(saved.width, saved.height))
 }
@@ -837,19 +904,15 @@ fn dialog_error_id() -> egui::Id {
 /// dialogs that have just closed.
 pub(super) fn sync_dialogs(ctx: &egui::Context, state: &AppState, actions: &mut Vec<Action>) {
     let error = state.dialog_error().map(str::to_owned);
-    let closed = ctx.data_mut(|data| {
-        data.insert_temp(dialog_error_id(), error);
-        if data
-            .get_temp::<RememberedGeometries>(remembered_id())
-            .is_none()
-        {
-            data.insert_temp(
-                remembered_id(),
-                RememberedGeometries(state.dialog_geometries().clone()),
-            );
-        }
-        data.remove_temp::<ClosedGeometries>(closed_id())
-    });
+    Slot::<ErrorKey>::set(ctx, dialog_error_id(), error);
+    if Slot::<RememberedKey>::get(ctx, remembered_id()).is_none() {
+        Slot::<RememberedKey>::set(
+            ctx,
+            remembered_id(),
+            RememberedGeometries(state.dialog_geometries().clone()),
+        );
+    }
+    let closed = Slot::<ClosedKey>::take(ctx, closed_id());
     for (kind, geometry) in closed.map(|closed| closed.0).unwrap_or_default() {
         actions.push(Action::RememberDialogGeometry { kind, geometry });
     }
@@ -901,7 +964,7 @@ fn blocked_gesture_id(ctx: &egui::Context) -> egui::Id {
 /// exactly as for a blocked click.
 pub(super) fn flash_open_modal(ctx: &egui::Context) {
     let id = blocked_gesture_id(ctx);
-    ctx.data_mut(|data| data.insert_temp(id, true));
+    Slot::<BlockedGesture>::set(ctx, id, true);
     ctx.request_repaint();
 }
 
@@ -909,7 +972,7 @@ pub(super) fn flash_open_modal(ctx: &egui::Context) {
 pub(super) fn mark_modal_shown(ctx: &egui::Context) {
     // Ids read before the lock: `viewport_id` locks the context too.
     let (frame, mark) = (ctx.cumulative_frame_nr(), modal_mark_id(ctx));
-    ctx.data_mut(|data| data.insert_temp(mark, frame));
+    Slot::<ModalMark>::set(ctx, mark, frame);
 }
 
 /// Whether a modal window is open in this viewport (#406): painted in this frame
@@ -921,8 +984,7 @@ pub(super) fn mark_modal_shown(ctx: &egui::Context) {
 /// not the pass number: focus setup re-runs passes within one frame.
 pub(super) fn modal_shown(ctx: &egui::Context) -> bool {
     let (frame, mark) = (ctx.cumulative_frame_nr(), modal_mark_id(ctx));
-    ctx.data(|data| data.get_temp::<u64>(mark))
-        .is_some_and(|shown| shown + 1 >= frame)
+    Slot::<ModalMark>::get(ctx, mark).is_some_and(|shown| shown + 1 >= frame)
 }
 
 /// The common body of modal dialogs.
@@ -969,11 +1031,10 @@ fn dialog_frame(
     let walk_id = id.with("initial_focus");
     let anchor_id = id.with("focus_anchor");
     let kind = dialog_kind(id);
-    let stored = ctx.data(|data| data.get_temp::<DialogGeometry>(geometry_id));
+    let stored = Slot::<GeometryKey>::get(ctx, geometry_id);
     let just_opened = stored.is_none();
     let mut geometry = stored.unwrap_or_else(|| {
-        let remembered = ctx
-            .data(|data| data.get_temp::<RememberedGeometries>(remembered_id()))
+        let remembered = Slot::<RememberedKey>::get(ctx, remembered_id())
             .and_then(|remembered| remembered.0.get(&kind).copied())
             .filter(SavedGeometry::is_valid);
         match remembered {
@@ -1013,7 +1074,7 @@ fn dialog_frame(
     let focus = nature.initial_focus();
     if just_opened {
         if focus == InitialFocus::FirstField {
-            ctx.data_mut(|data| data.insert_temp(walk_id, FocusWalk::default()));
+            Slot::<WalkKey>::set(ctx, walk_id, FocusWalk::default());
         }
     } else {
         advance_initial_focus(ctx, walk_id, anchor_id, layer);
@@ -1022,9 +1083,7 @@ fn dialog_frame(
     // egui gives the focus back on Escape from the start of the pass: so we read
     // the one from the end of the previous frame.
     let text_focus_id = id.with("text_focus");
-    let editing_before = ctx
-        .data(|data| data.get_temp::<bool>(text_focus_id))
-        .unwrap_or(false);
+    let editing_before = Slot::<TextFocus>::get(ctx, text_focus_id).unwrap_or(false);
 
     // The layer that captures clicks: everything else in the interface is under it.
     // It is **invisible**: no dark veil over the rest of the application,
@@ -1042,26 +1101,23 @@ fn dialog_frame(
     });
     // A gesture refused elsewhere (the window's cross, #533) flashes the same way.
     let blocked_gesture_id = blocked_gesture_id(ctx);
-    let blocked_gesture = ctx.data_mut(|data| data.remove_temp::<bool>(blocked_gesture_id));
+    let blocked_gesture = Slot::<BlockedGesture>::take(ctx, blocked_gesture_id);
     let blocked_click = blocked_gesture.unwrap_or(false)
         || backdrop.is_some_and(|backdrop| backdrop.response.contains_pointer())
             && ctx.input(|input| input.pointer.any_pressed());
     let now = ctx.input(|input| input.time);
     if blocked_click {
-        ctx.data_mut(|data| data.insert_temp(flash_id, now));
+        Slot::<FlashStart>::set(ctx, flash_id, now);
     }
     if blocked_click || just_opened {
         ctx.move_to_top(layer);
     }
-    let flash = ctx
-        .data(|data| data.get_temp::<f64>(flash_id))
+    let flash = Slot::<FlashStart>::get(ctx, flash_id)
         .map(|start| now - start)
         .and_then(flash_intensity)
         .inspect(|_| ctx.request_repaint());
 
-    let error = ctx
-        .data(|data| data.get_temp::<Option<String>>(dialog_error_id()))
-        .flatten();
+    let error = Slot::<ErrorKey>::get(ctx, dialog_error_id()).flatten();
     let popup_open = egui::Popup::is_any_open(ctx);
     let window_rect = egui::Rect::from_min_size(geometry.pos, geometry.size);
     let mut header_actions = WindowHeaderActions::default();
@@ -1153,17 +1209,15 @@ fn dialog_frame(
     let editing_now = ctx
         .memory(|memory| memory.focused())
         .is_some_and(|focused| text_field_in(ctx, focused, layer));
-    ctx.data_mut(|data| {
-        data.insert_temp(geometry_id, geometry);
-        data.insert_temp(text_focus_id, editing_now);
-    });
-    if let Some(mut walk) = ctx.data(|data| data.get_temp::<FocusWalk>(walk_id)) {
+    Slot::<GeometryKey>::set(ctx, geometry_id, geometry);
+    Slot::<TextFocus>::set(ctx, text_focus_id, editing_now);
+    if let Some(mut walk) = Slot::<WalkKey>::get(ctx, walk_id) {
         // The anchor takes the focus on opening; the footer bounds the search.
         if just_opened {
             ctx.memory_mut(|memory| memory.request_focus(anchor_id));
         }
         walk.footer = clicks.ids.clone();
-        ctx.data_mut(|data| data.insert_temp(walk_id, walk));
+        Slot::<WalkKey>::set(ctx, walk_id, walk);
         // The focus steps follow one another in the same frame: egui redoes the
         // pass (without painting it) instead of showing the focus jumping from
         // widget to widget. The cap on passes is raised accordingly.
@@ -1208,20 +1262,19 @@ fn dialog_frame(
             width: geometry.size.x,
             height: geometry.size.y,
         };
-        ctx.data_mut(|data| {
-            data.remove::<DialogGeometry>(geometry_id);
-            data.remove::<f64>(flash_id);
-            data.remove::<FocusWalk>(walk_id);
-            data.remove::<bool>(text_focus_id);
-            if geometry.clamped {
-                return;
-            }
-            let remembered = data.get_temp_mut_or_default::<RememberedGeometries>(remembered_id());
-            remembered.0.insert(kind.clone(), saved);
-            data.get_temp_mut_or_default::<ClosedGeometries>(closed_id())
-                .0
-                .push((kind, saved));
-        });
+        Slot::<GeometryKey>::remove(ctx, geometry_id);
+        Slot::<FlashStart>::remove(ctx, flash_id);
+        Slot::<WalkKey>::remove(ctx, walk_id);
+        Slot::<TextFocus>::remove(ctx, text_focus_id);
+        // A dialog squeezed by a small screen is never remembered (#457).
+        if !geometry.clamped {
+            Slot::<RememberedKey>::update(ctx, remembered_id(), Default::default, |remembered| {
+                remembered.0.insert(kind.clone(), saved);
+            });
+            Slot::<ClosedKey>::update(ctx, closed_id(), Default::default, |closed| {
+                closed.0.push((kind, saved));
+            });
+        }
     }
     outcome
 }
@@ -1374,7 +1427,7 @@ fn advance_initial_focus(
     anchor_id: egui::Id,
     layer: egui::LayerId,
 ) {
-    let Some(walk) = ctx.data(|data| data.get_temp::<FocusWalk>(walk_id)) else {
+    let Some(walk) = Slot::<WalkKey>::get(ctx, walk_id) else {
         return;
     };
     let focused = ctx.memory(|memory| memory.focused());
@@ -1382,7 +1435,7 @@ fn advance_initial_focus(
         if let Some(focused) = release {
             ctx.memory_mut(|memory| memory.surrender_focus(focused));
         }
-        ctx.data_mut(|data| data.remove::<FocusWalk>(walk_id));
+        Slot::<WalkKey>::remove(ctx, walk_id);
     };
     match focused {
         Some(focused) if text_field_in(ctx, focused, layer) => stop(ctx, None),
@@ -1396,15 +1449,14 @@ fn advance_initial_focus(
                             .is_some_and(|response| response.layer_id == layer))) =>
         {
             ctx.memory_mut(|memory| memory.move_focus(egui::FocusDirection::Next));
-            ctx.data_mut(|data| {
-                data.insert_temp(
-                    walk_id,
-                    FocusWalk {
-                        steps: walk.steps + 1,
-                        ..walk
-                    },
-                );
-            });
+            Slot::<WalkKey>::set(
+                ctx,
+                walk_id,
+                FocusWalk {
+                    steps: walk.steps + 1,
+                    ..walk
+                },
+            );
         }
         other => stop(ctx, other),
     }
@@ -1564,13 +1616,15 @@ mod tests {
             painted = footer_frame(&context, draft(), false, Vec::new(), |_| {}).1;
         }
         assert!(painted.iter().any(|t| t.text == "Reason"));
-        context.data_mut(|data| {
-            data.insert_temp(dialog_error_id(), Some("Computation failed".to_string()));
-        });
+        Slot::<ErrorKey>::set(
+            &context,
+            dialog_error_id(),
+            Some("Computation failed".to_string()),
+        );
         painted = footer_frame(&context, draft(), false, Vec::new(), |_| {}).1;
         assert!(painted.iter().any(|t| t.text == "Computation failed"));
         assert!(!painted.iter().any(|t| t.text == "Reason"));
-        context.data_mut(|data| data.insert_temp(dialog_error_id(), None::<String>));
+        Slot::<ErrorKey>::set(&context, dialog_error_id(), None);
         painted = footer_frame(&context, draft(), false, Vec::new(), |_| {}).1;
         assert!(
             painted.iter().any(|t| t.text == "Reason"),
@@ -1685,8 +1739,7 @@ mod tests {
             open(vec![key(egui::Key::Escape)], size),
             DialogOutcome::Cancel
         );
-        let closed_geometries = context
-            .data(|data| data.get_temp::<ClosedGeometries>(closed_id()))
+        let closed_geometries = Slot::<ClosedKey>::get(&context, closed_id())
             .unwrap_or_default()
             .0;
         assert_eq!(closed_geometries.len(), 1);
@@ -1702,17 +1755,14 @@ mod tests {
             width: 420.0,
             height: 260.0,
         };
-        context.data_mut(|data| {
-            data.insert_temp(
-                remembered_id(),
-                RememberedGeometries(BTreeMap::from([(dialog_kind(id), remembered)])),
-            );
-        });
+        Slot::<RememberedKey>::set(
+            &context,
+            remembered_id(),
+            RememberedGeometries(BTreeMap::from([(dialog_kind(id), remembered)])),
+        );
         size = egui::vec2(500.0, 500.0);
         open(Vec::new(), size);
-        let opened = context
-            .data(|data| data.get_temp::<DialogGeometry>(id.with("geometry")))
-            .expect("open");
+        let opened = Slot::<GeometryKey>::get(&context, id.with("geometry")).expect("open");
         assert_eq!(opened.pos, egui::pos2(40.0, 50.0));
         assert_eq!(opened.size, egui::vec2(420.0, 260.0));
     }
@@ -1743,18 +1793,15 @@ mod tests {
     }
 
     fn remember(context: &egui::Context, id: egui::Id, saved: SavedGeometry) {
-        context.data_mut(|data| {
-            data.insert_temp(
-                remembered_id(),
-                RememberedGeometries(BTreeMap::from([(dialog_kind(id), saved)])),
-            );
-        });
+        Slot::<RememberedKey>::set(
+            context,
+            remembered_id(),
+            RememberedGeometries(BTreeMap::from([(dialog_kind(id), saved)])),
+        );
     }
 
     fn open_geometry(context: &egui::Context, id: egui::Id) -> DialogGeometry {
-        context
-            .data(|data| data.get_temp::<DialogGeometry>(id.with("geometry")))
-            .expect("open dialog")
+        Slot::<GeometryKey>::get(context, id.with("geometry")).expect("open dialog")
     }
 
     fn centre_of(geometry: DialogGeometry) -> egui::Pos2 {
@@ -1839,7 +1886,7 @@ mod tests {
         natured_frame(&context, id, small_save(), window, Vec::new());
         let mut moved = open_geometry(&context, id);
         moved.pos = egui::pos2(100.0, 120.0);
-        context.data_mut(|data| data.insert_temp(id.with("geometry"), moved));
+        Slot::<GeometryKey>::set(&context, id.with("geometry"), moved);
         natured_frame(&context, id, small_save(), window, Vec::new());
         assert_eq!(open_geometry(&context, id).pos, egui::pos2(100.0, 120.0));
     }
@@ -1918,8 +1965,7 @@ mod tests {
             egui::vec2(1600.0, 1000.0),
             vec![key(egui::Key::Escape)],
         );
-        let closed = context
-            .data(|data| data.get_temp::<ClosedGeometries>(closed_id()))
+        let closed = Slot::<ClosedKey>::get(&context, closed_id())
             .unwrap_or_default()
             .0;
         assert_eq!(closed.len(), 1);
@@ -2384,9 +2430,7 @@ mod tests {
             run(context, modal, vec![button(false)]);
         };
         let background = egui::pos2(20.0, 14.0);
-        let flash = |context: &egui::Context| {
-            context.data(|data| data.get_temp::<f64>(id.with("flash_start")))
-        };
+        let flash = |context: &egui::Context| flash_start(context, id);
 
         let free = egui::Context::default();
         run(&free, false, vec![]);
