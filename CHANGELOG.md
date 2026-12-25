@@ -30,6 +30,7 @@ without a message, see `docs/persistence.md`).
 
 ### Fixed
 
+- In the Object Manager, a click on a layer, group or axes header gives the tree the keyboard focus like a row, so Delete right after a click on a layer header removes that layer (#726).
 - A logarithmic axis (Log10, Ln, Log2) that covers less than two decades (or less than two powers of e, or of 2) shows round values (2, 5, 10…) instead of a single raw 17-digit number (#680), and an axis under two decades no longer writes half decades with fifteen decimals such as 0.0316227766 (#685).
 
 ### Added

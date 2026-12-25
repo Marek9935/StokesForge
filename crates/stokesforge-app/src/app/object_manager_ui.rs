@@ -78,10 +78,13 @@ fn manager_header_label(
     ui: &mut egui::Ui,
     text: &str,
     target: stokesforge_app_state::object_manager::VisibilityTarget,
+    focus: egui::Id,
     requests: &mut Vec<ObjectManagerRequest>,
 ) -> egui::Response {
     let response = ui.add(egui::Label::new(text).sense(egui::Sense::click()));
-    // A click on a layer's node (or its group) makes it active (#161).
+    // A click on a layer's node (or its group) makes it active (#161) and gives
+    // the tree the keyboard focus, like a row, so Delete reads (#726). The graph
+    // header sends no Select and takes no focus.
     if response.clicked()
         && matches!(
             target,
@@ -91,6 +94,7 @@ fn manager_header_label(
         )
     {
         requests.push(ObjectManagerRequest::Select(target));
+        ui.memory_mut(|m| m.request_focus(focus));
     }
     if response.double_clicked() {
         requests.push(ObjectManagerRequest::Properties(target));
@@ -821,7 +825,7 @@ impl ObjectManagerPaint<'_> {
             Shown::from(self.settings),
             actions,
         );
-        let response = manager_header_label(ui, text, target, requests);
+        let response = manager_header_label(ui, text, target, self.focus, requests);
         response.context_menu(|ui| {
             object_node_menu(
                 ui,
@@ -3254,6 +3258,19 @@ mod tests {
         PlotSpec,
         stokesforge_app_state::object_manager::ObjectTree,
     ) {
+        layers(2, selected)
+    }
+
+    /// A graph of `count` layers, each with one series "Curve <column>".
+    fn layers(
+        count: usize,
+        selected: Option<SeriesRef>,
+    ) -> (
+        Project,
+        NodeId,
+        PlotSpec,
+        stokesforge_app_state::object_manager::ObjectTree,
+    ) {
         let mut project = Project::new("Objects").unwrap();
         let root = project.root();
         let layer = |column: usize| {
@@ -3263,7 +3280,7 @@ mod tests {
             panel.series.push(series);
             panel
         };
-        let spec = PlotSpec::default().with_panels(Panels::new([layer(0), layer(1)]));
+        let spec = PlotSpec::default().with_panels(Panels::new((0..count).map(layer)));
         let graph = project.add_graph(root, None, spec.clone()).unwrap();
         let model =
             stokesforge_app_state::object_manager::object_tree(project.tree(), graph, selected)
@@ -3271,25 +3288,48 @@ mod tests {
         (project, graph, spec, model)
     }
 
-    /// Clicks the row of layer 2 in the tree, optionally shows a frame where
-    /// `selected_meanwhile` is selected in the figure, then presses Delete with
-    /// nothing selected (#357, #723). The focus is planted by the test before
-    /// the frames after the click: a click on a layer header does not give the
-    /// tree the focus (bug #726), so without it Delete would never be read.
-    fn click_layer_then_delete(selected_meanwhile: Option<SeriesRef>) -> (NodeId, Vec<Action>) {
-        let (project, graph, spec, model) = two_layers(None);
-        let (_, _, _, selected_model) = two_layers(selected_meanwhile);
+    /// A header of the Object Manager tree that a test clicks.
+    #[derive(Clone, Copy)]
+    enum Header {
+        /// The layer node, numbered from 1.
+        Layer(usize),
+        /// The graph title node.
+        Graph,
+        /// The first "Series" group node (layer 1).
+        Group,
+        /// The first "Axes" node (layer 1).
+        Axes,
+    }
+
+    /// Left-clicks each header of `clicks` in turn with a real pointer, optionally
+    /// shows a frame where `selected_meanwhile` is selected in the figure after
+    /// the first click, then presses Delete with nothing selected (#357, #723,
+    /// #726). Nothing plants the focus: only the clicks give it.
+    fn click_headers_then_delete(
+        count: usize,
+        clicks: &[Header],
+        selected_meanwhile: Option<SeriesRef>,
+    ) -> (NodeId, Vec<Action>) {
+        let (project, graph, spec, _) = layers(count, None);
+        // With the scales listed, so that the "Axes" header exists.
+        let tree = |selected: Option<SeriesRef>| {
+            stokesforge_app_state::object_manager::object_tree_with_selection(
+                project.tree(),
+                graph,
+                selected.map(T::Series),
+                true,
+                true,
+            )
+            .unwrap()
+        };
+        let model = tree(None);
+        let selected_model = tree(selected_meanwhile);
         let ctx = stokesforge_ui_testkit::context();
-        let refocus = std::cell::Cell::new(false);
         let with_selection = std::cell::Cell::new(false);
         let paint = |events| {
             let mut actions = Vec::new();
             let mut requests = Vec::new();
             let output = frame_of(&ctx, egui::vec2(600.0, 500.0), events, |ui| {
-                if refocus.get() {
-                    let anchor = ui.make_persistent_id(("object_manager_keys", graph));
-                    ui.memory_mut(|memory| memory.request_focus(anchor));
-                }
                 let shown = if with_selection.get() {
                     &selected_model
                 } else {
@@ -3308,25 +3348,43 @@ mod tests {
             (output, actions, requests)
         };
         paint(Vec::new());
-        let (output, _, _) = paint(Vec::new());
-        let row = text_center(&output, &tr!("object-manager-layer", index = 2));
-        let (_, _, requests) = click_menu(&paint, row, egui::PointerButton::Primary);
-        assert!(
-            requests
-                .iter()
-                .any(|r| matches!(r, ObjectManagerRequest::Select(T::Panel(1)))),
-            "the click chooses the layer node"
-        );
-        refocus.set(true);
-        if selected_meanwhile.is_some() {
-            with_selection.set(true);
-            paint(Vec::new());
-            with_selection.set(false);
+        for (n, header) in clicks.iter().enumerate() {
+            let (output, _, _) = paint(Vec::new());
+            let text = match header {
+                Header::Layer(index) => tr!("object-manager-layer", index = (*index)),
+                Header::Graph => model.title.clone(),
+                Header::Group => tr!("object-manager-group"),
+                Header::Axes => tr!("object-manager-axes"),
+            };
+            let (_, _, requests) = click_menu(
+                &paint,
+                text_center(&output, &text),
+                egui::PointerButton::Primary,
+            );
+            if matches!(header, Header::Layer(_)) {
+                assert!(
+                    requests
+                        .iter()
+                        .any(|r| matches!(r, ObjectManagerRequest::Select(T::Panel(_)))),
+                    "the click chooses the layer node"
+                );
+            }
+            if n == 0 && selected_meanwhile.is_some() {
+                with_selection.set(true);
+                paint(Vec::new());
+                with_selection.set(false);
+            }
         }
         paint(Vec::new());
-        refocus.set(false);
         let (_, actions, _) = paint(vec![key(egui::Key::Delete, egui::Modifiers::NONE)]);
         (graph, actions)
+    }
+
+    /// Clicks the header of layer 2, optionally shows a frame where
+    /// `selected_meanwhile` is selected in the figure, then presses Delete with
+    /// nothing selected (#357, #723, #726).
+    fn click_layer_then_delete(selected_meanwhile: Option<SeriesRef>) -> (NodeId, Vec<Action>) {
+        click_headers_then_delete(2, &[Header::Layer(2)], selected_meanwhile)
     }
 
     /// #357: Delete after a click on a layer row, with nothing selected in the
@@ -3351,6 +3409,34 @@ mod tests {
     #[test]
     fn a_series_selected_for_a_frame_makes_the_tree_forget_the_layer_chosen() {
         let (_, actions) = click_layer_then_delete(Some(SeriesRef::new(0, 0)));
+        assert!(actions.is_empty(), "{actions:?}");
+    }
+
+    /// #726: the graph title header gives no focus and chooses no layer, so the
+    /// layer chosen earlier cannot be removed by Delete from there. Witness:
+    /// focusing for every header (`T::Graph` included) makes Delete remove layer 2.
+    #[test]
+    fn delete_after_the_graph_header_removes_nothing() {
+        let (_, actions) = click_headers_then_delete(2, &[Header::Layer(2), Header::Graph], None);
+        assert!(actions.is_empty(), "{actions:?}");
+    }
+
+    /// #726: a click on a group or axes header after a layer header replaces the
+    /// layer chosen, Delete removes nothing. Witness: Group and Axes no longer
+    /// clear the layer chosen makes Delete remove layer 2.
+    #[test]
+    fn delete_after_a_group_or_axes_header_removes_nothing() {
+        for header in [Header::Group, Header::Axes] {
+            let (_, actions) = click_headers_then_delete(2, &[Header::Layer(2), header], None);
+            assert!(actions.is_empty(), "{actions:?}");
+        }
+    }
+
+    /// #357, #726: the last layer cannot be removed. Witness: dropping the
+    /// `removable` check makes Delete remove layer 1.
+    #[test]
+    fn delete_after_a_click_on_the_only_layer_removes_nothing() {
+        let (_, actions) = click_headers_then_delete(1, &[Header::Layer(1)], None);
         assert!(actions.is_empty(), "{actions:?}");
     }
 
