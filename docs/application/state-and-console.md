@@ -178,7 +178,7 @@ compile): `shell.rs` (the complete loop), `script_panel.rs`,
 `language_switch.rs` and the boundary guard `no_ui_dependency.rs`. In
 `stokesforge-app/tests/`: `labels.rs` (the translation guard and the dead
 keys, see "Multilingual interface" in `theme-i18n-system.md`), `guards.rs` (text guards on the
-sources of both crates), `preferences_isolation.rs`, `wayland_{uri,bridge}.rs`.
+sources of all the UI crates), `preferences_isolation.rs`, `wayland_{uri,bridge}.rs`.
 
 ## `stokesforge-cli`
 
