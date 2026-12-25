@@ -53,7 +53,7 @@ stokesforge-app-state (analysis, commands, core, import, importer, persistence, 
 stokesforge-ui-memory (egui only, no workspace dependency) — the typed door to egui memory
                (#702): `Slot`, `Mailbox`, `PassLocal`; the only crate allowed to touch the
                `IdTypeMap` (clippy `disallowed-methods`, root `clippy.toml`)
-stokesforge-widgets (app-state, core, plot, render-egui, ui-memory; egui, no eframe/winit; dev: session,
+stokesforge-widgets (app-state, core, plot, render-egui, ui-memory; egui, no eframe/winit; dev:
                analysis, render, ui-testkit) — the widget kit (#669): theme, fields,
                lists, tabs, icons, the registry of keys; never the shell
 stokesforge-shared-pieces (app-state, widgets, analysis, core, plot, render, render-egui; egui, no

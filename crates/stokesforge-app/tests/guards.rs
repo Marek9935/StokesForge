@@ -3836,29 +3836,32 @@ fn the_shared_piece_key_guard_sees_a_key_and_a_stale_entry() {
 // The doors of a panel crate into egui memory, the drag payloads it sets (#698)
 // ---------------------------------------------------------------------------
 
-/// The source prefixes the door guards cover (#698, D3): the panel crates and
-/// the shared pieces. The widget kit is not covered (#702).
+/// The source prefixes the door guards cover (#698, D3; #702): the panel crates,
+/// the shared pieces and the widget kit.
 fn door_prefixes() -> Vec<&'static str> {
     let mut prefixes = PANEL_PREFIXES.to_vec();
     prefixes.push(sources::SHARED_PIECES_PREFIX);
+    prefixes.push(sources::WIDGETS_PREFIX);
     prefixes
 }
 
 /// What a listed door is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DoorKind {
-    /// A drawing entry or body of the panel: reaches the panel's own private
-    /// keys, which nothing else reads.
+    /// A drawing entry or body of a panel, a shared piece or the widget kit:
+    /// reaches the crate's own state, keyed privately or derived from the id the
+    /// caller gives, which nothing else reads. Listed in [`OWN_STATE_DOORS`].
     Entry,
-    /// Reads a key the panel owns, for the shell.
+    /// Reads a key the crate owns, for another crate. Listed in [`MEMORY_DOORS`].
     Read,
-    /// Writes a key the panel owns, for the shell.
+    /// Writes a key the crate owns, for another crate. Listed in [`MEMORY_DOORS`].
     Write,
-    /// Removes a key the panel owns, for the shell.
+    /// Removes a key the crate owns, for another crate. Listed in [`MEMORY_DOORS`].
     Clear,
 }
 
-/// The egui-memory calls the door guard looks for in a function body.
+/// The egui-memory calls the door guard looks for in a function body, as text:
+/// the direct accesses of the crates not migrated yet (#702).
 const MEMORY_MARKERS: [&str; 9] = [
     "get_temp",
     "insert_temp",
@@ -3870,6 +3873,30 @@ const MEMORY_MARKERS: [&str; 9] = [
     ".data.",
     "remove::<",
 ];
+
+/// The words that reach egui memory through `stokesforge-ui-memory` (#702), as
+/// whole identifiers: the three storage types and the two functions on egui's
+/// own state. `SlotKey` or `slot` alone is no marker. A file never renames them
+/// (`every_ui_memory_import_keeps_its_names`).
+const MEMORY_WORDS: [&str; 5] = [
+    "Slot",
+    "Mailbox",
+    "PassLocal",
+    "forget_scroll_areas",
+    "set_panel_state",
+];
+
+/// Does `text` hold `word` as a whole identifier?
+fn has_word(text: &str, word: &str) -> bool {
+    let chars: Vec<char> = text.chars().collect();
+    (0..chars.len()).any(|i| word_at(&chars, i, word))
+}
+
+/// Does the text of a function reach egui memory directly?
+fn reaches_memory(text: &str) -> bool {
+    MEMORY_MARKERS.iter().any(|m| text.contains(m))
+        || MEMORY_WORDS.iter().any(|w| has_word(text, w))
+}
 
 /// A function of a covered crate, merged by name within the crate.
 #[derive(Default)]
@@ -3911,8 +3938,19 @@ fn door_mentions(
             after += 1;
         }
         if starts_with_at(&chars, after, "::<") {
-            if let Some(close) = chars[after..].iter().position(|c| *c == '>') {
-                after += close + 1;
+            // Skip a balanced `<…>`: `hop::<Vec<u8>>(ctx)` closes at the second `>`.
+            let mut depth = 0usize;
+            let close = chars[after + 3..].iter().position(|c| {
+                match c {
+                    '<' => depth += 1,
+                    '>' if depth == 0 => return true,
+                    '>' => depth -= 1,
+                    _ => {}
+                }
+                false
+            });
+            if let Some(close) = close {
+                after += 3 + close + 1;
                 while chars.get(after).is_some_and(|c| c.is_whitespace()) {
                     after += 1;
                 }
@@ -4012,7 +4050,7 @@ fn memory_doors(
                 } else {
                     entry.free = true;
                 }
-                entry.memory |= MEMORY_MARKERS.iter().any(|m| text.contains(m));
+                entry.memory |= reaches_memory(&text);
                 bodies.push((name, text));
             }
         }
@@ -4084,54 +4122,21 @@ fn door_offenders(
     (offenders, stale)
 }
 
-/// The doors of the covered crates into egui memory (#698): `(crate prefix,
-/// function, kind, reason)`. A door is a bare `pub fn` of a panel crate or of
-/// the shared pieces whose call closure reaches egui memory. The A3 guards read
-/// the keys (`Id::new`); this one sees a key reached through a function another
-/// crate can call. An `Entry` reaches its own keys only; the others are
-/// exchanges the shell makes through a counted function, each named here.
-const MEMORY_DOORS: [(&str, &str, DoorKind, &str); 15] = [
-    (
-        "graph-properties/",
-        "plot_settings_contents",
-        DoorKind::Entry,
-        "the panel's own state, never read elsewhere: tab, page and editor state under keys private to the crate",
-    ),
-    (
-        "analysis-forms/",
-        "analysis_contents",
-        DoorKind::Entry,
-        "the panel's own state, never read elsewhere: form, preview and values-zone state under keys private to the crate",
-    ),
+/// The exceptions to the rule of #702 "state crossing crates goes through the
+/// signature of a `pub fn`" (#698): `(crate prefix, function, kind, reason)`, each
+/// a `Read`, `Write` or `Clear` of a key the crate owns for another crate, or a
+/// function that hands the caller's id to such a key. A door is a bare `pub fn`
+/// of a panel crate, a shared piece or the widget kit whose call closure reaches
+/// egui memory. The A3 guards read the keys (`Id::new`); this one sees a key
+/// reached through a function another crate can call. Each entry names what is
+/// kept, who writes it, who reads it, and the issue that removes it when there is
+/// one. The functions that keep only their own state are in [`OWN_STATE_DOORS`].
+const MEMORY_DOORS: &[(&str, &str, DoorKind, &str)] = &[
     (
         "import-wizard/",
         "escape_first",
         DoorKind::Write,
         "the shell triggers it before the dialog sees Escape; it clears the body's own selection, which nothing else reads",
-    ),
-    (
-        "import-wizard/",
-        "import_contents",
-        DoorKind::Entry,
-        "the panel's own state, never read elsewhere: grid, panels and screen state under keys private to the crate",
-    ),
-    (
-        "import-wizard/",
-        "import_footer_buttons",
-        DoorKind::Entry,
-        "the panel's own state, never read elsewhere: the footer reads the body's private state",
-    ),
-    (
-        "import-wizard/",
-        "origin_import_contents",
-        DoorKind::Entry,
-        "the panel's own state, never read elsewhere: tree and chooser state under keys private to the crate",
-    ),
-    (
-        "grid/",
-        "grid_area",
-        DoorKind::Entry,
-        "the panel's own state, never read elsewhere: scroll, selection follow, entry row and mirrored bars under keys private to the crate",
     ),
     (
         "grid/",
@@ -4165,12 +4170,6 @@ const MEMORY_DOORS: [(&str, &str, DoorKind, &str); 15] = [
     ),
     (
         "shared-pieces/",
-        "theme_picker",
-        DoorKind::Entry,
-        "the piece's own state, never read elsewhere: the fold state of a group (`theme_group_open`)",
-    ),
-    (
-        "shared-pieces/",
         "result_table",
         DoorKind::Write,
         "writes the width of the grid under a key derived from the id the caller gives; `table_title_row` reads it, and the caller hands both the same id",
@@ -4181,6 +4180,249 @@ const MEMORY_DOORS: [(&str, &str, DoorKind, &str); 15] = [
         DoorKind::Read,
         "reads the grid width `result_table` wrote under the id the caller gives, to size the title row above the table",
     ),
+    (
+        "widgets/",
+        "pick_pending",
+        DoorKind::Write,
+        "#706: sets the pick frame (a pass-local value in the kit) that `pick_allowed` and the fields' refusal read; graph-properties calls it where a tab or row reports its click, the fields read it in the same pass",
+    ),
+    (
+        "widgets/",
+        "pick_allowed",
+        DoorKind::Read,
+        "#706: reads the pick frame `pick_pending` sets, to know whether a field refused its draft this pass; graph-properties and the shell call it before applying a target pick",
+    ),
+    (
+        "widgets/",
+        "for_target",
+        DoorKind::Write,
+        "#706: sets the target scope key (read by `field_id`) for the duration of the closure; the shell and graph-properties wrap a page in it so every draft field's id holds its target",
+    ),
+    (
+        "widgets/",
+        "field_id",
+        DoorKind::Read,
+        "#706: reads the target scope key `for_target` sets, to build the id of a draft field; analysis-forms, graph-properties and the shell call it to name a field's id",
+    ),
+    (
+        "widgets/",
+        "take_return_focus",
+        DoorKind::Read,
+        "#707: reads the return-focus mailbox the font field posts after a pick or an Escape (global key, three passes); the shell's text editor (graph_text_edit.rs) calls it to take the focus back",
+    ),
+    (
+        "widgets/",
+        "defer_end",
+        DoorKind::Write,
+        "#708, removed by it: the grid writes the end of an entry (Enter, Tab) pressed in the frame that opened a field; `finish` consumes it in the next two passes",
+    ),
+    (
+        "widgets/",
+        "flag",
+        DoorKind::Write,
+        "#711: writes the remembered issue of a field under the field's id; the grid and graph-properties write their own refusals, `active` reads them",
+    ),
+    (
+        "widgets/",
+        "active",
+        DoorKind::Read,
+        "#711: reads the issue `flag` remembered for a field id; the grid reads it to paint a red frame",
+    ),
+    (
+        "widgets/",
+        "clear",
+        DoorKind::Clear,
+        "#711: removes the issue `flag` remembered for a field id; the grid calls it when its cell commits",
+    ),
+    (
+        "widgets/",
+        "begin",
+        DoorKind::Write,
+        "#711: posts the 'seen' stamp of an in-place field under the id the caller gives; the shell's graph text editor calls it before painting, `finish` removes it",
+    ),
+    (
+        "widgets/",
+        "keep_open",
+        DoorKind::Write,
+        "#711: posts the same stamp for a field the caller keeps open after an end; the grid calls it, `begin` reads it on the next frame",
+    ),
+    (
+        "widgets/",
+        "measured",
+        DoorKind::Write,
+        "#711: stores the text length of a field placed outside `show`, which `finish` reads to select everything on opening; the shell's graph text editor calls it",
+    ),
+    (
+        "widgets/",
+        "finish",
+        DoorKind::Clear,
+        "#711: reads the text length `measured` stored, consumes the deferred end that `defer_end` wrote (the grid writes it, #708) and removes the 'seen' stamp at the end; the shell's graph text editor and the grid call it",
+    ),
+    (
+        "widgets/",
+        "show",
+        DoorKind::Clear,
+        "#708: draws an in-place edit field and calls `finish`, which consumes the deferred end the grid wrote with `defer_end` (grid.rs, three sites); the 'seen' stamp and text length it keeps are its own",
+    ),
+];
+
+/// The functions that keep only the state of their own crate (#702): `(crate
+/// prefix, function, kind, reason)`, every kind `Entry`. A drawing entry or a
+/// widget that stores its own state under a key private to the crate, or derived
+/// from the id the caller gives, and that nobody else reads. By text, such a
+/// function cannot be told from an exchange: the list says which are which, and
+/// the kind check of the test keeps the two lists apart.
+const OWN_STATE_DOORS: &[(&str, &str, DoorKind, &str)] = &[
+    (
+        "graph-properties/",
+        "plot_settings_contents",
+        DoorKind::Entry,
+        "the panel's own state, never read elsewhere: tab, page and editor state under keys private to the crate",
+    ),
+    (
+        "analysis-forms/",
+        "analysis_contents",
+        DoorKind::Entry,
+        "the panel's own state, never read elsewhere: form, preview and values-zone state under keys private to the crate",
+    ),
+    (
+        "import-wizard/",
+        "import_contents",
+        DoorKind::Entry,
+        "the panel's own state, never read elsewhere: grid, panels and screen state under keys private to the crate",
+    ),
+    (
+        "import-wizard/",
+        "import_footer_buttons",
+        DoorKind::Entry,
+        "the panel's own state, never read elsewhere: the footer reads the body's private state",
+    ),
+    (
+        "import-wizard/",
+        "origin_import_contents",
+        DoorKind::Entry,
+        "the panel's own state, never read elsewhere: tree and chooser state under keys private to the crate",
+    ),
+    (
+        "grid/",
+        "grid_area",
+        DoorKind::Entry,
+        "the panel's own state, never read elsewhere: scroll, selection follow, entry row and mirrored bars under keys private to the crate",
+    ),
+    (
+        "shared-pieces/",
+        "theme_picker",
+        DoorKind::Entry,
+        "the piece's own state, never read elsewhere: the fold state of a group (`theme_group_open`)",
+    ),
+    (
+        "widgets/",
+        "auto_number_field",
+        DoorKind::Entry,
+        "the kit's own state, never read elsewhere: a number field with an Auto: keeps its list of values (presets) under a key private to the kit derived from the caller's id, read by nothing else",
+    ),
+    (
+        "widgets/",
+        "auto_number_field_effective",
+        DoorKind::Entry,
+        "the kit's own state, never read elsewhere: same as `auto_number_field`, with the effective value shown: the kit's presets and draft state under the caller's id",
+    ),
+    (
+        "widgets/",
+        "color",
+        DoorKind::Entry,
+        "the kit's own state, never read elsewhere: the form row of a colour: opens the picker, whose open, custom, HSV and hex state live under keys private to the kit, derived from the id the caller gives",
+    ),
+    (
+        "widgets/",
+        "color_button",
+        DoorKind::Entry,
+        "the kit's own state, never read elsewhere: a colour swatch: the picker's open state and its HSV and hex state under keys private to the kit, derived from the caller's id; the palette, save target and shape keys are global to the kit",
+    ),
+    (
+        "widgets/",
+        "color_field",
+        DoorKind::Entry,
+        "the kit's own state, never read elsewhere: label and colour swatch: the picker state of `color_button`, private to the kit",
+    ),
+    (
+        "widgets/",
+        "color_icon_button",
+        DoorKind::Entry,
+        "the kit's own state, never read elsewhere: icon and colour swatch of a toolbar: the picker state of `color_button`, private to the kit",
+    ),
+    (
+        "widgets/",
+        "edit_text",
+        DoorKind::Entry,
+        "own draft state, plus its part in the #706 target-pick exchange (it reads the target scope through `field_id` and writes the pick frame that graph-properties reads through `pick_allowed`): a text field with a draft: the draft and refocus state under the id `field_id` gives, private to the kit",
+    ),
+    (
+        "widgets/",
+        "edit_text_hinted",
+        DoorKind::Entry,
+        "own draft state, plus its part in the #706 target-pick exchange (it reads the target scope through `field_id` and writes the pick frame that graph-properties reads through `pick_allowed`): `edit_text` with a hint: the same draft and refocus state",
+    ),
+    (
+        "widgets/",
+        "font_field",
+        DoorKind::Entry,
+        "the kit's own state, never read elsewhere: the font list: its open state, draft and cursor under a key private to the kit derived from the caller's id; the return-focus mailbox is `take_return_focus`'s",
+    ),
+    (
+        "widgets/",
+        "form",
+        DoorKind::Entry,
+        "the kit's own state, never read elsewhere: a two-column form: the width of the labels column under a key private to the kit, derived from the caller's id",
+    ),
+    (
+        "widgets/",
+        "number_events",
+        DoorKind::Entry,
+        "own draft state, plus its part in the #706 target-pick exchange (it reads the target scope through `field_id` and writes the pick frame that graph-properties reads through `pick_allowed`): the number field of a range with the slider's commit rule: the pending-preview flag under a key private to the kit, derived from the caller's id",
+    ),
+    (
+        "widgets/",
+        "number_field",
+        DoorKind::Entry,
+        "own draft state, plus its part in the #706 target-pick exchange (it reads the target scope through `field_id` and writes the pick frame that graph-properties reads through `pick_allowed`): a number field: the list of values (presets) under a key private to the kit derived from the caller's id, and the draft state of `field_state`",
+    ),
+    (
+        "widgets/",
+        "number_field_checked",
+        DoorKind::Entry,
+        "own draft state, plus its part in the #706 target-pick exchange (it reads the target scope through `field_id` and writes the pick frame that graph-properties reads through `pick_allowed`): `number_field` with a check: the same private state",
+    ),
+    (
+        "widgets/",
+        "reorder_row",
+        DoorKind::Entry,
+        "the kit's own state, never read elsewhere: a row of a reorderable list: the grabbed point of the dragged row under one key private to the kit; the drag payload is `RowDrag`",
+    ),
+    (
+        "widgets/",
+        "reorder_row_with",
+        DoorKind::Entry,
+        "the kit's own state, never read elsewhere: `reorder_row` with a handle: the same private grab key",
+    ),
+    (
+        "widgets/",
+        "slider_field",
+        DoorKind::Entry,
+        "own draft state, plus its part in the #706 target-pick exchange (it reads the target scope through `field_id` and writes the pick frame that graph-properties reads through `pick_allowed`): a slider and its number field: the gesture state under a key private to the kit, derived from the caller's id",
+    ),
+    (
+        "widgets/",
+        "tab_strip",
+        DoorKind::Entry,
+        "the kit's own state, never read elsewhere: a tab strip: the last selected tab, the overflow measure and the rename buffer under keys private to the kit, derived from the strip's id",
+    ),
+    (
+        "widgets/",
+        "tab_strip_with",
+        DoorKind::Entry,
+        "the kit's own state, never read elsewhere: `tab_strip` with its operations: the same private state",
+    ),
 ];
 
 /// A3, the doors (#698): every bare `pub fn` of a panel crate or of the shared
@@ -4188,8 +4430,7 @@ const MEMORY_DOORS: [(&str, &str, DoorKind, &str); 15] = [
 /// and a reason; an unlisted door and a listed function that is no longer a door
 /// both fail.
 ///
-/// What it reads: the production functions of [`door_prefixes`] (the widget kit
-/// is #702), each by its short name; a function reaches memory when its body, or
+/// What it reads: the production functions of [`door_prefixes`] (panel crates, shared pieces and the widget kit), each by its short name; a function reaches memory when its body, or
 /// the body of a same-crate function it mentions, holds `get_temp`,
 /// `insert_temp`, `remove_temp`, `get_persisted`, `insert_persisted`,
 /// `data_mut(` or `.data(`, `memory.data.`, `remove::<`.
@@ -4203,20 +4444,44 @@ const MEMORY_DOORS: [(&str, &str, DoorKind, &str); 15] = [
 /// named allow list, not a proof that an `Entry` reaches nothing the shell reads.
 #[test]
 fn every_memory_door_of_a_panel_crate_is_listed() {
-    let allowed: Vec<(&str, &str)> = MEMORY_DOORS.iter().map(|(p, n, _, _)| (*p, *n)).collect();
+    let allowed: Vec<(&str, &str)> = MEMORY_DOORS
+        .iter()
+        .chain(OWN_STATE_DOORS)
+        .map(|(p, n, _, _)| (*p, *n))
+        .collect();
     let (offenders, stale) = door_offenders(&sources::sources(), &door_prefixes(), &allowed);
     assert!(
         offenders.is_empty(),
-        "a `pub fn` of a panel crate or a shared piece reaches egui memory and is not in \
-         MEMORY_DOORS: list it with its kind and reason, or pass the state as a parameter \
-         or a return value: {offenders:?}"
+        "a `pub fn` of a panel crate, a shared piece or the widget kit reaches egui memory \
+         and is in neither list: put it in OWN_STATE_DOORS if it keeps only its own state, \
+         in MEMORY_DOORS if another crate reads or writes what it keeps (with the kind and \
+         the reason), or pass the state as a parameter or a return value: {offenders:?}"
     );
     assert!(
         stale.is_empty(),
-        "MEMORY_DOORS lists a function that is no longer a door (remove the entry): {stale:?}"
+        "MEMORY_DOORS or OWN_STATE_DOORS lists a function that is no longer a door (remove the entry from the list that holds it): {stale:?}"
     );
-    for (_, _, _, reason) in MEMORY_DOORS {
+    for (_, name, kind, reason) in MEMORY_DOORS {
         assert!(!reason.trim().is_empty(), "a door needs its reason");
+        assert!(
+            *kind != DoorKind::Entry,
+            "`{name}` keeps only its own state: it belongs in OWN_STATE_DOORS, not in the exceptions"
+        );
+    }
+    for (_, name, kind, reason) in OWN_STATE_DOORS {
+        assert!(!reason.trim().is_empty(), "a door needs its reason");
+        assert!(
+            *kind == DoorKind::Entry,
+            "`{name}` is a Read, Write or Clear exchange: it belongs in MEMORY_DOORS, not in OWN_STATE_DOORS"
+        );
+    }
+    for (prefix, name, _, _) in MEMORY_DOORS {
+        assert!(
+            !OWN_STATE_DOORS
+                .iter()
+                .any(|(p, n, _, _)| p == prefix && n == name),
+            "`{name}` is in both lists"
+        );
     }
 }
 
@@ -4271,7 +4536,7 @@ fn the_memory_door_guard_sees_a_door_and_a_stale_entry() {
     ] {
         assert!(doors(&[grid(code)]).is_empty(), "false positive: {code}");
     }
-    assert!(doors(&[file("widgets/a.rs", HOP)]).is_empty());
+    assert_eq!(doors(&[file("widgets/a.rs", HOP)]).len(), 1);
     assert!(doors(&[file("app/a.rs", HOP)]).is_empty());
     // A name is reached the way it is written: a method call does not reach a
     // free function of that name, a field reaches nothing.
@@ -4295,6 +4560,9 @@ fn the_memory_door_guard_sees_a_door_and_a_stale_entry() {
     for code in [
         format!("struct T;\nimpl T {{ pub fn f(&self, ctx: &Context) {{ self.hop(ctx) }}\nfn hop(&self, ctx: &Context) {{ {MEMORY_BODY} }} }}"),
         format!("pub fn f(ctx: &Context) {{ m::hop(ctx) }}\nfn hop(ctx: &Context) {{ {MEMORY_BODY} }}"),
+        format!("pub fn f(ctx: &Context) {{ hop::<u8>(ctx) }}\nfn hop<T>(ctx: &Context) {{ {MEMORY_BODY} }}"),
+        format!("pub fn f(ctx: &Context) {{ hop::<Vec<u8>>(ctx) }}\nfn hop<T>(ctx: &Context) {{ {MEMORY_BODY} }}"),
+        format!("struct T;\nimpl T {{ pub fn f(&self, ctx: &Context) {{ self.hop::<Vec<u8>>(ctx) }}\nfn hop<U>(&self, ctx: &Context) {{ {MEMORY_BODY} }} }}"),
         format!("struct T;\nimpl T {{ pub fn f(&self, xs: &[u8]) {{ xs.iter().map(Self::hop); }}\nfn hop(b: &u8) {{ ctx().{MEMORY_BODY} }} }}"),
     ] {
         assert_eq!(doors(&[grid(&code)]).len(), 1, "door missed: {code}");
@@ -4308,6 +4576,269 @@ fn the_memory_door_guard_sees_a_door_and_a_stale_entry() {
         ),
     ])
     .is_empty());
+}
+
+/// The names of the types that implement `stokesforge_ui_memory::Key` in the
+/// sources (the head of `impl Key for T`, `impl<K> Key for T<K>`, with or without
+/// the crate path), `(type, file index)`. Only the files that name the crate are
+/// read, so another trait called `Key` is no key.
+fn memory_key_types(sources: &[SourceFile]) -> Vec<String> {
+    let mut names = Vec::new();
+    for file in sources {
+        if !file.text.contains("stokesforge_ui_memory") {
+            continue;
+        }
+        let mask = mask_source(&file.text).mask;
+        for i in 0..mask.len() {
+            if !word_at(&mask, i, "Key") {
+                continue;
+            }
+            let mut after = i + 3;
+            while mask.get(after).is_some_and(|c| c.is_whitespace()) {
+                after += 1;
+            }
+            if !word_at(&mask, after, "for") {
+                continue;
+            }
+            after += 3;
+            while mask.get(after).is_some_and(|c| c.is_whitespace()) {
+                after += 1;
+            }
+            // The last segment of the path (`crate::keys::K<…>` is `K`).
+            let mut name = ident_at(&mask, after);
+            let mut end = after + name.chars().count();
+            while starts_with_at(&mask, end, "::") {
+                let next = ident_at(&mask, end + 2);
+                if next.is_empty() {
+                    break;
+                }
+                end += 2 + next.chars().count();
+                name = next;
+            }
+            if !name.is_empty() {
+                names.push(name);
+            }
+        }
+    }
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// `src/path:line (Type)` of every bare `pub struct` or `pub enum` of the read
+/// sources whose type implements `stokesforge_ui_memory::Key` (#702): a key is
+/// private to its crate (`pub(crate)` or no `pub`), which is what keeps another
+/// crate from naming the entry.
+fn bare_pub_key_offenders(sources: &[SourceFile]) -> Vec<String> {
+    let keys = memory_key_types(sources);
+    let mut offenders = Vec::new();
+    for file in sources {
+        let source = mask_source(&file.text);
+        let mask = &source.mask;
+        for i in 0..mask.len() {
+            let keyword = ["struct", "enum"].into_iter().find(|k| word_at(mask, i, k));
+            let Some(keyword) = keyword else {
+                continue;
+            };
+            let mut after = i + keyword.len();
+            while mask.get(after).is_some_and(|c| c.is_whitespace()) {
+                after += 1;
+            }
+            let name = ident_at(mask, after);
+            if !keys.contains(&name) {
+                continue;
+            }
+            let mut before = i;
+            while before > 0 && mask[before - 1].is_whitespace() {
+                before -= 1;
+            }
+            if before >= 3 && word_at(mask, before - 3, "pub") {
+                offenders.push(format!(
+                    "src/{}:{} ({name})",
+                    file.path,
+                    line_of(&source.original, i)
+                ));
+            }
+        }
+    }
+    offenders
+}
+
+/// `src/path:line` of every `use stokesforge_ui_memory::…` that renames something
+/// with `as`, and of every `type` alias over `Slot`, `Mailbox` or `PassLocal`
+/// (in a file that names the crate): the door guard looks for those and for
+/// `forget_scroll_areas` and `set_panel_state` by their names.
+///
+/// What it does not see, on purpose: a private wrapper `fn` that takes or
+/// returns a storage type by value and is called under another name (the
+/// wrapper's own body is a door, but a caller of it in another crate is not
+/// followed).
+fn memory_rename_offenders(sources: &[SourceFile]) -> Vec<String> {
+    let mut offenders = Vec::new();
+    for file in sources {
+        let source = mask_source(&file.text);
+        let mask = &source.mask;
+        for i in 0..mask.len() {
+            if !word_at(mask, i, "use") {
+                continue;
+            }
+            let end = mask[i..]
+                .iter()
+                .position(|c| *c == ';')
+                .map_or(mask.len(), |e| i + e);
+            let statement: String = mask[i..end].iter().collect();
+            let renames = statement
+                .split(|c: char| !is_ident(c))
+                .any(|word| word == "as");
+            if statement.contains("stokesforge_ui_memory") && renames {
+                offenders.push(format!(
+                    "src/{}:{}",
+                    file.path,
+                    line_of(&source.original, i)
+                ));
+            }
+        }
+        // A `type` alias over a storage type renames it as well.
+        if !file.text.contains("stokesforge_ui_memory") {
+            continue;
+        }
+        for i in 0..mask.len() {
+            if !word_at(mask, i, "type") {
+                continue;
+            }
+            let end = mask[i..]
+                .iter()
+                .position(|c| *c == ';')
+                .map_or(mask.len(), |e| i + e);
+            let statement: String = mask[i..end].iter().collect();
+            let aliases = statement.split_once('=').is_some_and(|(_, rhs)| {
+                rhs.split(|c: char| !is_ident(c))
+                    .any(|word| matches!(word, "Slot" | "Mailbox" | "PassLocal"))
+            });
+            if aliases {
+                offenders.push(format!(
+                    "src/{}:{}",
+                    file.path,
+                    line_of(&source.original, i)
+                ));
+            }
+        }
+    }
+    offenders
+}
+
+/// #702, the keys of `stokesforge-ui-memory` stay private: no bare `pub` type
+/// implements `Key` in any read source.
+#[test]
+fn no_memory_key_type_is_bare_pub() {
+    let offenders = bare_pub_key_offenders(&sources::sources());
+    assert!(
+        offenders.is_empty(),
+        "a type that implements stokesforge_ui_memory::Key is bare `pub`: make it private or \
+         `pub(crate)`, so no other crate can name the entry: {offenders:?}"
+    );
+}
+
+/// #702, the door guard looks for the storage types by name: nobody renames them.
+#[test]
+fn every_ui_memory_import_keeps_its_names() {
+    let offenders = memory_rename_offenders(&sources::sources());
+    assert!(
+        offenders.is_empty(),
+        "a `use stokesforge_ui_memory::…` renames an item with `as`; the door guard reads \
+         `Slot`, `Mailbox`, `PassLocal`, `forget_scroll_areas` and `set_panel_state` by \
+         their names: {offenders:?}"
+    );
+}
+
+/// The witnesses: a bare `pub` key is an offender, a private or `pub(crate)` one
+/// and a type that implements another trait are not; a rename is an offender, an
+/// import without `as` and a rename of another crate are not; the storage words
+/// are whole identifiers.
+#[test]
+fn the_key_and_import_guards_see_a_pub_key_and_a_rename() {
+    let widget = |code: &str| file("widgets/a.rs", code);
+    let key = "use stokesforge_ui_memory::Key;\n";
+    let offenders = bare_pub_key_offenders(&[widget(&format!(
+        "{key}pub struct K;\nimpl Key for K {{ type Value = u8; }}"
+    ))]);
+    assert_eq!(offenders.len(), 1, "{offenders:?}");
+    assert!(offenders[0].contains("(K)") && offenders[0].starts_with("src/widgets/a.rs:"));
+    // The impl may sit in another file, with generics or the crate path.
+    let offenders = bare_pub_key_offenders(&[
+        widget("pub enum K { A }"),
+        file(
+            "grid/b.rs",
+            "impl<T> stokesforge_ui_memory::Key for K { type Value = u8; }",
+        ),
+    ]);
+    assert_eq!(offenders.len(), 1, "{offenders:?}");
+    // A path in front of the type: the key is the last segment, not `crate`.
+    let offenders = bare_pub_key_offenders(&[
+        widget("pub struct K;"),
+        file(
+            "grid/b.rs",
+            "impl stokesforge_ui_memory::Key for crate::keys::K<u8> { type Value = u8; }",
+        ),
+    ]);
+    assert_eq!(offenders.len(), 1, "{offenders:?}");
+    for code in [
+        format!("{key}struct K;\nimpl Key for K {{ type Value = u8; }}"),
+        format!("{key}pub(crate) struct K;\nimpl Key for K {{ type Value = u8; }}"),
+        "use stokesforge_ui_memory::Key;\npub struct Other;\nstruct K;\nimpl Key for K { type Value = u8; }".to_string(),
+        // Another trait called `Key` in a file that does not name the crate.
+        "pub struct K;\nimpl Key for K {}".to_string(),
+        format!("{key}// pub struct K;\nstruct K;\nimpl Key for K {{ type Value = u8; }}"),
+    ] {
+        assert!(
+            bare_pub_key_offenders(&[widget(&code)]).is_empty(),
+            "false positive: {code}"
+        );
+    }
+    // Renames.
+    let offenders = memory_rename_offenders(&[widget(
+        "use stokesforge_ui_memory::{Key, Slot as Cell};\nfn f() {}",
+    )]);
+    assert_eq!(offenders.len(), 1, "{offenders:?}");
+    for code in [
+        "use stokesforge_ui_memory::Slot;\ntype Cell<K> = Slot<K>;",
+        "use stokesforge_ui_memory::*;\npub type Box2 = Mailbox<K>;",
+        "use stokesforge_ui_memory::PassLocal;\ntype P = (u8, PassLocal<K>);",
+    ] {
+        assert_eq!(
+            memory_rename_offenders(&[widget(code)]).len(),
+            1,
+            "alias missed: {code}"
+        );
+    }
+    for code in [
+        "use stokesforge_ui_memory::{Key, Slot};",
+        "use std::collections::HashMap as Map;",
+        "// use stokesforge_ui_memory::Slot as Cell;\nfn f() {}",
+        "use stokesforge_ui_memory::{Mailbox, PassLocal}; fn alias() {}",
+        "use stokesforge_ui_memory::Slot;\ntype Other = Vec<u8>;\ntrait T { type Value = u8; }",
+    ] {
+        assert!(
+            memory_rename_offenders(&[widget(code)]).is_empty(),
+            "false positive: {code}"
+        );
+    }
+    // The words are whole identifiers: `SlotKey` and `slot` reach nothing.
+    let door = |body: &str| {
+        door_offenders(
+            &[widget(&format!("pub fn f(ctx: &Context) {{ {body} }}"))],
+            &door_prefixes(),
+            &[],
+        )
+        .0
+        .len()
+    };
+    assert_eq!(door("Slot::<K>::get(ctx, Id::NULL);"), 1);
+    assert_eq!(door("Mailbox::<K>::post(ctx, Id::NULL, 1);"), 1);
+    assert_eq!(door("PassLocal::<K>::set(ctx, Id::NULL, 1);"), 1);
+    assert_eq!(door("stokesforge_ui_memory::forget_scroll_areas(ctx);"), 1);
+    assert_eq!(door("set_panel_state(ctx, Id::NULL, state);"), 1);
+    assert_eq!(door("SlotKey::new(); let slot = 1; MailboxId::get();"), 0);
 }
 
 /// The egui drag-and-drop calls the payload guard reads, with the position of
@@ -4471,10 +5002,10 @@ const UNREADABLE_PAYLOAD_SETS: [(&str, usize, &str); 1] = [(
      the payload the state built, a `ColumnDragPayload` and a `RowDragPayload`",
 )];
 
-/// The drag-and-drop payloads a panel crate or a shared piece sets or reads,
+/// The drag-and-drop payloads a panel crate, a shared piece or the widget kit sets or reads,
 /// which cross to the shell (#698): `(type, reason)`. A drag payload is an exchange through
 /// egui's own memory, with no key for the A3 guards to read.
-const PANEL_DRAG_PAYLOADS: [(&str, &str); 2] = [
+const PANEL_DRAG_PAYLOADS: [(&str, &str); 3] = [
     (
         "ColumnDragPayload",
         "S5: the grid sets it on the column grips; the shell takes it on a graph window \
@@ -4485,14 +5016,18 @@ const PANEL_DRAG_PAYLOADS: [(&str, &str); 2] = [
         "S5: the grid sets it on the row grips; the shell takes it on a graph window \
          (app/graph_window.rs) to plot the dragged rows",
     ),
+    (
+        "RowDrag",
+        "#702: the kit's row drag (`reorder_list.rs` sets it); `reorder_list::dragging` lets \
+         shared-pieces `object_dnd` know a row drag is under way",
+    ),
 ];
 
-/// A3, the drag payloads (#698): every egui drag-and-drop payload type a panel
-/// crate or a shared piece sets or reads is listed in [`PANEL_DRAG_PAYLOADS`]
+/// A3, the drag payloads (#698, #702): every egui drag-and-drop payload type a panel
+/// crate, a shared piece or the widget kit sets or reads is listed in [`PANEL_DRAG_PAYLOADS`]
 /// with the reason it crosses a crate boundary; an unlisted type and a listed
 /// type no covered source names both fail. How the type is read: see
-/// [`drag_payload_types`]. The widget kit's own payloads (`reorder_list`) are
-/// #702's.
+/// [`drag_payload_types`].
 #[test]
 fn every_drag_payload_of_a_panel_crate_is_listed() {
     let allowed: Vec<&str> = PANEL_DRAG_PAYLOADS.iter().map(|(t, _)| *t).collect();
@@ -4590,15 +5125,10 @@ fn the_drag_payload_guard_sees_a_payload_and_a_stale_entry() {
             "false positive: {text}"
         );
     }
-    assert!(check(
-        &[file(
-            "widgets/a.rs",
-            "fn f(c: &Context) { egui::DragAndDrop::payload::<Foo>(c); }"
-        )],
-        &[]
-    )
-    .0
-    .is_empty());
+    // The widget kit is covered since #702; the shell is not.
+    let payload = "fn f(c: &Context) { egui::DragAndDrop::payload::<Foo>(c); }";
+    assert_eq!(check(&[file("widgets/a.rs", payload)], &[]).0.len(), 1);
+    assert!(check(&[file("app/a.rs", payload)], &[]).0.is_empty());
 }
 
 /// `crate -> dependency` of every manifest in `manifests` (name, text) that
