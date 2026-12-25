@@ -4314,7 +4314,8 @@ enum DoorKind {
 }
 
 /// The egui-memory calls the door guard looks for in a function body, as text:
-/// the direct accesses of the crates not migrated yet (#702).
+/// the direct accesses of the crates not migrated yet (#702). The egui
+/// drag-and-drop state (#710) is read by `MEMORY_WORDS` and `has_drag_call`.
 const MEMORY_MARKERS: [&str; 9] = [
     "get_temp",
     "insert_temp",
@@ -4334,7 +4335,35 @@ const MEMORY_MARKERS: [&str; 9] = [
 /// identifiers. `SlotKey` or `slot` alone is no marker. A file never renames them
 /// (`every_ui_memory_import_keeps_its_names`).
 const MEMORY_TURBOFISH: [&str; 3] = ["Slot", "Mailbox", "PassLocal"];
-const MEMORY_WORDS: [&str; 2] = ["forget_scroll_areas", "set_panel_state"];
+const MEMORY_WORDS: [&str; 3] = ["forget_scroll_areas", "set_panel_state", "DragAndDrop"];
+
+/// Does `text` call an egui drag-and-drop function (#710): an identifier that
+/// starts with `dnd_` (`dnd_hover_payload`, `dnd_set_drag_payload`; the start of
+/// the identifier only, `object_dnd` and `project_dnd` are module names) or
+/// `dragged_id`, followed by `(` or `::<`? A variable of that name is no call.
+fn has_drag_call(text: &str) -> bool {
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if !is_ident(chars[i]) || (i > 0 && is_ident(chars[i - 1])) {
+            i += 1;
+            continue;
+        }
+        let word = ident_at(&chars, i);
+        let mut after = i + word.chars().count();
+        i = after;
+        if !(word.starts_with("dnd_") || word == "dragged_id") {
+            continue;
+        }
+        while chars.get(after).is_some_and(|c| c.is_whitespace()) {
+            after += 1;
+        }
+        if chars.get(after) == Some(&'(') || starts_with_at(&chars, after, "::<") {
+            return true;
+        }
+    }
+    false
+}
 
 /// Does `text` hold `word` as a whole identifier?
 fn has_word(text: &str, word: &str) -> bool {
@@ -4349,11 +4378,12 @@ fn has_turbofish(text: &str, word: &str) -> bool {
         .any(|i| word_at(&chars, i, word) && starts_with_at(&chars, i + word.len(), "::<"))
 }
 
-/// Does the text of a function reach egui memory directly?
+/// Does the text of a function reach egui memory or drag-and-drop state directly?
 fn reaches_memory(text: &str) -> bool {
     MEMORY_MARKERS.iter().any(|m| text.contains(m))
         || MEMORY_TURBOFISH.iter().any(|w| has_turbofish(text, w))
         || MEMORY_WORDS.iter().any(|w| has_word(text, w))
+        || has_drag_call(text)
 }
 
 /// A function of a covered crate, merged by name within the crate.
@@ -4659,7 +4689,7 @@ fn door_offenders(
 /// a `Read`, `Write` or `Clear` of a key the crate owns for another crate, or a
 /// function that hands the caller's id to such a key. A door is a bare `pub fn`
 /// of a panel crate, a shared piece or the widget kit whose call closure reaches
-/// egui memory. The A3 guards read the keys (`Id::new`); this one sees a key
+/// egui memory or drag-and-drop state. The A3 guards read the keys (`Id::new`); this one sees a key
 /// reached through a function another crate can call. Each entry names what is
 /// kept, who writes it, who reads it, and the issue that removes it when there is
 /// one. The functions that keep only their own state are in [`OWN_STATE_DOORS`].
@@ -4674,7 +4704,7 @@ const MEMORY_DOORS: &[(&str, &str, DoorKind, &str)] = &[
         "grid/",
         "keyboard_focus_outside_grid",
         DoorKind::Read,
-        "focus owner (S1): written by the grid alone, read by the shell at six places to know whether a text field outside the grid owns the keyboard",
+        "focus owner (S1): written by the grid alone, read by the shell at several places (dialogs, figure copy, graph window, page layout, app) to know whether a text field outside the grid owns the keyboard",
     ),
     (
         "grid/",
@@ -4754,6 +4784,18 @@ const MEMORY_DOORS: &[(&str, &str, DoorKind, &str)] = &[
         DoorKind::Clear,
         "#711: reads the text length `measured` stored and removes the 'seen' stamp at the end; the shell's graph text editor and the grid call it (an end the caller kept comes in as a parameter, #708)",
     ),
+    (
+        "widgets/",
+        "dragging",
+        DoorKind::Read,
+        "#710: reads the kit's `RowDrag` drag payload (egui drag-and-drop state, not memory) for shared-pieces `object_dnd::live`, to know a row drag is under way; the payload is set by `reorder_row_with` (also called directly by the Object Manager and the series window); `object_dnd::set_item` and `end_of_frame` reach it through `object_dnd::live` and are not listed, because the door closure stops at the crate boundary",
+    ),
+    (
+        "widgets/",
+        "reorder_move",
+        DoorKind::Read,
+        "#710: reads the kit's `RowDrag` drag payload to turn the hovered row into a `(from, to)` move; called by the shell (`preferences_window.rs`, `preferences_proto.rs`) on every frame of the drag, while a dragged row hovers another",
+    ),
 ];
 
 /// The functions that keep only the state of their own crate (#702): `(crate
@@ -4797,7 +4839,7 @@ const OWN_STATE_DOORS: &[(&str, &str, DoorKind, &str)] = &[
         "grid/",
         "grid_area",
         DoorKind::Entry,
-        "the panel's own state, never read elsewhere: scroll, selection follow, entry row and mirrored bars under keys private to the crate",
+        "the panel's own state, never read elsewhere: scroll, selection follow, entry row and mirrored bars under keys private to the crate; it also sets and clears the column and row drag payloads (`ColumnDragPayload`, `RowDragPayload`, listed in PANEL_DRAG_PAYLOADS for the shell that takes them) and reads `dragged_id` to follow a drag, which nothing else reads",
     ),
     (
         "shared-pieces/",
@@ -4887,13 +4929,13 @@ const OWN_STATE_DOORS: &[(&str, &str, DoorKind, &str)] = &[
         "widgets/",
         "reorder_row",
         DoorKind::Entry,
-        "the kit's own state, never read elsewhere: a row of a reorderable list: the grabbed point of the dragged row under one key private to the kit; the drag payload is `RowDrag`",
+        "the kit's own state, never read elsewhere: a row of a reorderable list: the grabbed point of the dragged row under one key private to the kit; it sets the `RowDrag` drag payload and reads it while hovering, which only `dragging` and `reorder_move` (listed doors) expose to other crates",
     ),
     (
         "widgets/",
         "reorder_row_with",
         DoorKind::Entry,
-        "the kit's own state, never read elsewhere: `reorder_row` with a handle: the same private grab key",
+        "the kit's own state, never read elsewhere: `reorder_row` with a handle: the same private grab key and the same `RowDrag` payload, exposed only through `dragging` and `reorder_move`",
     ),
     (
         "widgets/",
@@ -4934,14 +4976,16 @@ const OWN_STATE_DOORS: &[(&str, &str, DoorKind, &str)] = &[
 ];
 
 /// A3, the doors (#698): every bare `pub fn` of a panel crate or of the shared
-/// pieces that reaches egui memory is listed in [`MEMORY_DOORS`] with a kind
+/// pieces that reaches egui memory or drag-and-drop state is listed in [`MEMORY_DOORS`] with a kind
 /// and a reason; an unlisted door and a listed function that is no longer a door
 /// both fail.
 ///
 /// What it reads: the production functions of [`door_prefixes`] (panel crates, shared pieces and the widget kit), each by its short name; a function reaches memory when its body, or
 /// the body of a same-crate function it mentions, holds `get_temp`,
 /// `insert_temp`, `remove_temp`, `get_persisted`, `insert_persisted`,
-/// `data_mut(` or `.data(`, `memory.data.`, `remove::<`.
+/// `data_mut(` or `.data(`, `memory.data.`, `remove::<`, or, for the egui
+/// drag-and-drop state (#710), the word `DragAndDrop`, a call to an identifier
+/// that starts with `dnd_`, or a call to `dragged_id`.
 ///
 /// Its limits, on purpose: the closure goes by name and by the way the name is
 /// written (`.name(` a method, `name(` a free function, `X::name` either, a
@@ -4961,7 +5005,7 @@ fn every_memory_door_of_a_panel_crate_is_listed() {
     assert!(
         offenders.is_empty(),
         "a `pub fn` of a panel crate, a shared piece or the widget kit reaches egui memory \
-         and is in neither list: put it in OWN_STATE_DOORS if it keeps only its own state, \
+         or drag-and-drop state and is in neither list: put it in OWN_STATE_DOORS if it keeps only its own state, \
          in MEMORY_DOORS if another crate reads or writes what it keeps (with the kind and \
          the reason), or pass the state as a parameter or a return value: {offenders:?}"
     );
@@ -5191,8 +5235,8 @@ fn bare_pub_key_offenders(sources: &[SourceFile]) -> Vec<String> {
     offenders
 }
 
-/// `src/path:line` of every `use stokesforge_ui_memory::…` that renames something
-/// with `as`, and of every `type` alias over `Slot`, `Mailbox` or `PassLocal`
+/// `src/path:line` of every `use stokesforge_ui_memory::…` or `use egui::DragAndDrop`
+/// that renames something with `as`, and of every `type` alias over `Slot`, `Mailbox` or `PassLocal`
 /// (in a file that names the crate): the door guard looks for those and for
 /// `forget_scroll_areas` and `set_panel_state` by their names.
 ///
@@ -5217,7 +5261,9 @@ fn memory_rename_offenders(sources: &[SourceFile]) -> Vec<String> {
             let renames = statement
                 .split(|c: char| !is_ident(c))
                 .any(|word| word == "as");
-            if statement.contains("stokesforge_ui_memory") && renames {
+            // `use egui::DragAndDrop as D;` hides the word the door guard reads (#710).
+            let drag_rename = renames && has_word(&statement, "DragAndDrop");
+            if (statement.contains("stokesforge_ui_memory") && renames) || drag_rename {
                 offenders.push(format!(
                     "src/{}:{}",
                     file.path,
@@ -5226,9 +5272,7 @@ fn memory_rename_offenders(sources: &[SourceFile]) -> Vec<String> {
             }
         }
         // A `type` alias over a storage type renames it as well.
-        if !file.text.contains("stokesforge_ui_memory") {
-            continue;
-        }
+        let names_memory = file.text.contains("stokesforge_ui_memory");
         for i in 0..mask.len() {
             if !word_at(mask, i, "type") {
                 continue;
@@ -5239,8 +5283,10 @@ fn memory_rename_offenders(sources: &[SourceFile]) -> Vec<String> {
                 .map_or(mask.len(), |e| i + e);
             let statement: String = mask[i..end].iter().collect();
             let aliases = statement.split_once('=').is_some_and(|(_, rhs)| {
-                rhs.split(|c: char| !is_ident(c))
-                    .any(|word| matches!(word, "Slot" | "Mailbox" | "PassLocal"))
+                rhs.split(|c: char| !is_ident(c)).any(|word| {
+                    word == "DragAndDrop"
+                        || (names_memory && matches!(word, "Slot" | "Mailbox" | "PassLocal"))
+                })
             });
             if aliases {
                 offenders.push(format!(
@@ -5273,9 +5319,9 @@ fn every_ui_memory_import_keeps_its_names() {
     assert!(
         offenders.is_empty(),
         "a `use stokesforge_ui_memory::…` renames an item with `as`, or a `type` alias \
-         names `Slot`, `Mailbox` or `PassLocal`; the door guard reads \
-         `Slot`, `Mailbox`, `PassLocal`, `forget_scroll_areas` and `set_panel_state` by \
-         their names: {offenders:?}"
+         names `Slot`, `Mailbox` or `PassLocal`, or `DragAndDrop` is renamed; the door guard reads \
+         `Slot`, `Mailbox`, `PassLocal`, `forget_scroll_areas`, `set_panel_state` and \
+         `DragAndDrop` by their names: {offenders:?}"
     );
 }
 
@@ -5339,6 +5385,15 @@ fn the_key_and_import_guards_see_a_pub_key_and_a_rename() {
             "alias missed: {code}"
         );
     }
+    assert_eq!(
+        memory_rename_offenders(&[widget("use egui::DragAndDrop as D;")]).len(),
+        1
+    );
+    assert!(memory_rename_offenders(&[widget("use egui::DragAndDrop;")]).is_empty());
+    assert_eq!(
+        memory_rename_offenders(&[widget("type D = egui::DragAndDrop;")]).len(),
+        1
+    );
     for code in [
         "use stokesforge_ui_memory::{Key, Slot};",
         "use std::collections::HashMap as Map;",
@@ -5373,6 +5428,47 @@ fn the_key_and_import_guards_see_a_pub_key_and_a_rename() {
         0
     );
     assert_eq!(door("Slot::<K>::set(ctx, Id::NULL, 1);"), 1);
+}
+
+/// The witness of #710: the door guard sees egui drag-and-drop state. A `pub fn`
+/// of the kit that calls `DragAndDrop`, directly or through one private hop, or a
+/// `dnd_*` or `dragged_id` call, is a door; a module path `object_dnd::`, a
+/// variable of those names, a comment, test code and a `pub(crate)` function are
+/// not.
+#[test]
+fn the_door_guard_sees_drag_state() {
+    let doors = |code: &str| {
+        door_offenders(&[file("widgets/a.rs", code)], &door_prefixes(), &[])
+            .0
+            .len()
+    };
+    let body = |body: &str| format!("pub fn f(r: &Response, ctx: &Context) {{ {body} }}");
+    assert_eq!(
+        doors(&body("egui::DragAndDrop::has_payload_of_type::<P>(ctx);")),
+        1
+    );
+    assert_eq!(
+        doors("pub fn f(ctx: &Context) { hop(ctx); }\nfn hop(ctx: &Context) { egui::DragAndDrop::has_payload_of_type::<P>(ctx); }"),
+        1
+    );
+    assert_eq!(doors(&body("r.dnd_hover_payload::<P>();")), 1);
+    // `DragAndDrop` is a whole identifier.
+    assert_eq!(doors(&body("MyDragAndDropState::new();")), 0);
+    assert_eq!(doors(&body("r.dnd_set_drag_payload(P {});")), 1);
+    assert_eq!(doors(&body("ctx.dragged_id();")), 1);
+    for code in [
+        body("object_dnd::begin(slot);"),
+        body("project_dnd::end(slot);"),
+        body("let dnd_state = 1;"),
+        // `dnd_` inside an identifier is no drag call: the start only counts.
+        body("pre_dnd_hover(r); r.my_dnd_set(1);"),
+        body("let dragged_id = x;"),
+        body("// ctx.dragged_id(); egui::DragAndDrop::clear_payload(ctx);"),
+        "#[cfg(test)]\nmod tests { pub fn f(ctx: &Context) { ctx.dragged_id(); } }".to_string(),
+        "pub(crate) fn f(ctx: &Context) { ctx.dragged_id(); }".to_string(),
+    ] {
+        assert_eq!(doors(&code), 0, "false positive: {code}");
+    }
 }
 
 /// The egui drag-and-drop calls the payload guard reads, with the position of
@@ -5552,8 +5648,9 @@ const PANEL_DRAG_PAYLOADS: [(&str, &str); 3] = [
     ),
     (
         "RowDrag",
-        "#702: the kit's row drag (`reorder_list.rs` sets it); `reorder_list::dragging` lets \
-         shared-pieces `object_dnd` know a row drag is under way",
+        "#702: the kit's row drag (`reorder_list.rs` sets it); two listed doors let others read it: \
+         `dragging` (shared-pieces `object_dnd` knows a row drag is under way) and \
+         `reorder_move` (the shell turns the hovered row into a move)",
     ),
 ];
 
