@@ -15,8 +15,21 @@
 //! `no_weak_outside_the_theme`…) and the cap on the `pub` items (`A5`) live in
 //! `stokesforge-app/tests/guards.rs`; the allow list of dependencies in
 //! `tests/dependencies.rs`.
+//!
+//! # Memory
+//!
+//! The state a widget keeps between two frames lives in egui memory through the
+//! crate `stokesforge-ui-memory` (`Slot`, `Mailbox`, `PassLocal`), under a key type
+//! private to this crate (#702). A bare `pub fn` of the kit that reaches it is a
+//! door: the guard `every_memory_door_of_a_panel_crate_is_listed`
+//! (`stokesforge-app/tests/guards.rs`) lists the exchanges with another crate
+//! (`MEMORY_DOORS`) apart from the functions that keep only their own state
+//! (`OWN_STATE_DOORS`).
+//!
+//! Two functions still reach egui memory directly, each under an item-level
+//! `#[allow(clippy::disallowed_methods)]` listed in `stokesforge-arch-guard/tests/memory_allow.rs`:
+//! `inplace_edit::{defer_end, take_deferred}` (#708) and `keys::held_paste_modifiers` (#709).
 
-#![allow(clippy::disallowed_methods)] // #708 (inplace_edit::Deferred), #709 (keys::Held): the two entries left
 #![cfg_attr(
     not(test),
     warn(clippy::unwrap_used, clippy::expect_used, clippy::panic)

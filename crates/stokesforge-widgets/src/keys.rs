@@ -225,6 +225,7 @@ pub fn shortcut_text_delete() -> String {
 /// releases to land in the same pass, so the end-of-pass modifiers alone would
 /// turn Ctrl+Alt+V into a plain paste. The value is remembered once per pass,
 /// so a second grid painted in the same pass reads the same answer.
+#[allow(clippy::disallowed_methods)] // #709
 pub fn held_paste_modifiers(ctx: &egui::Context) -> egui::Modifiers {
     #[derive(Clone, Copy, Default)]
     struct Held {
