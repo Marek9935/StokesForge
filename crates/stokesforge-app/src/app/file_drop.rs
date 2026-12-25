@@ -41,8 +41,8 @@ impl Key for DropSlot {
 }
 
 /// Key of the window layer lit as the drop target of the frame.
-struct DropTarget;
-impl Key for DropTarget {
+struct FileDropTarget;
+impl Key for FileDropTarget {
     type Value = egui::LayerId;
 }
 
@@ -68,13 +68,13 @@ fn file_drop_target_id(ctx: &egui::Context) -> egui::Id {
 /// ([`claim_file_drop`]) and for columns over a graph (`graph_drop_target`).
 pub(super) fn set_drop_target(ctx: &egui::Context, layer: egui::LayerId) {
     let id = file_drop_target_id(ctx);
-    Slot::<DropTarget>::set(ctx, id, layer);
+    Slot::<FileDropTarget>::set(ctx, id, layer);
 }
 
 /// The window layer recorded by [`set_drop_target`] this frame, if any.
 pub(super) fn drop_target(ctx: &egui::Context) -> Option<egui::LayerId> {
     let id = file_drop_target_id(ctx);
-    Slot::<DropTarget>::get(ctx, id)
+    Slot::<FileDropTarget>::get(ctx, id)
 }
 
 /// Whether `layer` is this frame's drop target.
@@ -172,7 +172,7 @@ fn begin_file_drop_with(ctx: &egui::Context, cursor: Option<egui::Pos2>) {
     }
     let cursor_id = file_drop_cursor_id(ctx);
     let target_id = file_drop_target_id(ctx);
-    Slot::<DropTarget>::remove(ctx, target_id);
+    Slot::<FileDropTarget>::remove(ctx, target_id);
     match cursor {
         Some(pos) => Slot::<DropCursor>::set(ctx, cursor_id, pos),
         None => Slot::<DropCursor>::remove(ctx, cursor_id),
