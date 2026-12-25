@@ -327,15 +327,52 @@ impl StokesForgeApp {
                 return;
             }
         }
-        let Some((graph, target, mut shape)) = self.selected_object(active_tab) else {
+        let Some((graph, lead, _)) = self.selected_object(active_tab) else {
             return;
         };
-        if format.apply(&mut shape) {
-            actions.push(Action::SetShape {
+        // Every selected shape takes the format, the lead first, in one
+        // history entry (#705).
+        let mut targets: Vec<stokesforge_plot::ShapeRef> = self
+            .read_graph_view(graph, |view| {
+                view.selected_object_set()
+                    .into_iter()
+                    .filter_map(|object| match object {
+                        stokesforge_render_egui::ObjectRef::Shape(shape) => Some(shape),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !targets.contains(&lead) {
+            targets.push(lead);
+        }
+        targets.sort_by_key(|target| *target != lead);
+        let Some(spec) = stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
+        else {
+            return;
+        };
+        let mut changed: Vec<_> = targets
+            .into_iter()
+            .filter_map(|target| {
+                let mut shape = target.get(&spec).cloned()?;
+                format.apply(&mut shape).then(|| (target, Box::new(shape)))
+            })
+            .collect();
+        match changed.len() {
+            0 => {}
+            1 => {
+                let (target, shape) = changed.remove(0);
+                actions.push(Action::SetShape {
+                    graph,
+                    target,
+                    shape,
+                });
+            }
+            _ => actions.push(Action::SetFreeObjects {
                 graph,
-                target,
-                shape: Box::new(shape),
-            });
+                annotations: Vec::new(),
+                shapes: changed,
+            }),
         }
     }
 
@@ -2639,6 +2676,64 @@ mod tests {
             }
             other => panic!("a single SetShape expected, not {other:?}"),
         }
+        session.shutdown().unwrap();
+    }
+
+    /// With several shapes selected the line and fill formats apply to all of
+    /// them, in one history entry (#705, coded as the natural extension of
+    /// the text bar; pending the user's confirmation at the trial). Witness:
+    /// `format_object` acting on the lead alone: a single `SetShape`.
+    #[test]
+    fn the_object_format_applies_to_every_selected_shape_in_one_entry() {
+        let mut project = Project::new("Objects").unwrap();
+        let mut spec = PlotSpec::empty("Objects");
+        for i in 0..2 {
+            spec.panels.get_mut(0).unwrap().shapes.push(ShapeSpec::new(
+                ShapeKind::Rectangle,
+                f64::from(i),
+                0.0,
+                f64::from(i) + 1.0,
+                1.0,
+            ));
+        }
+        let graph = project.add_graph(project.root(), None, spec).unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let state = AppState::new(session.handle(), String::new()).unwrap();
+        let mut app = StokesForgeApp::new(state);
+        let tab = Some(Tab::Graph(graph));
+        let (first, second) = (
+            ShapeRef { panel: 0, index: 0 },
+            ShapeRef { panel: 0, index: 1 },
+        );
+        let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+        app.with_graph_view(graph, |view| {
+            view.select_object_set(
+                stokesforge_render_egui::ObjectRef::Shape(second),
+                &[stokesforge_render_egui::ObjectRef::Shape(first)],
+                None,
+                &spec,
+            )
+        });
+        let mut actions = Vec::new();
+        app.format_object(&ObjectFormat::LineWidth(3.0), tab, &mut actions);
+        let [Action::SetFreeObjects {
+            annotations,
+            shapes,
+            ..
+        }] = actions.as_slice()
+        else {
+            panic!("one SetFreeObjects expected, not {actions:?}");
+        };
+        assert!(annotations.is_empty());
+        assert_eq!(shapes.len(), 2);
+        assert!(shapes.iter().all(|(_, shape)| shape.line_width == 3.0));
+        assert_eq!(shapes[0].0, second, "the lead first");
+        app.state.dispatch(actions.into_iter().next().unwrap());
+        let now = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+        assert!(now.panels[0].shapes.iter().all(|s| s.line_width == 3.0));
+        app.state.dispatch(Action::Undo);
+        let back = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
+        assert!(back.panels[0].shapes.iter().all(|s| s.line_width != 3.0));
         session.shutdown().unwrap();
     }
 }
