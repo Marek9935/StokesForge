@@ -288,7 +288,7 @@ The right-click in the tree or on the figure and Graph › Selection share
 the same menu (`object_node_menu`, #152): Show Data (curve),
 Rename (F2), Move Up/Down (Ctrl+Up/Down), Show/Hide,
 Delete (Delete) and Properties… last, depending on the target. A single click on a row, or on a layer, group or axes header, gives
-keyboard focus to the panel (never the graph title header): F2, Ctrl+arrows and Delete act from this click,
+keyboard focus to the panel (left or right click, never the graph title header): F2, Ctrl+arrows and Delete act from this click,
 without a prior drag (#126, #726). A click on a layer, group or axes header also clears
 the selection in the figure (the layer becomes active, nothing else is selected), so Delete
 removes that layer and Enter, F2 and Ctrl+arrows no longer act on the object selected before. The colored line and the name of the series offer

@@ -83,9 +83,10 @@ fn manager_header_label(
 ) -> egui::Response {
     let response = ui.add(egui::Label::new(text).sense(egui::Sense::click()));
     // A click on a layer's node (or its group) makes it active (#161) and gives
-    // the tree the keyboard focus, like a row, so Delete reads (#726). The graph
-    // header sends no Select and takes no focus.
-    if response.clicked()
+    // the tree the keyboard focus, like a row, so Delete reads (#726); so does a
+    // right-click, which then opens the menu. The graph header sends no Select
+    // and takes no focus.
+    if (response.clicked() || response.secondary_clicked())
         && matches!(
             target,
             stokesforge_app_state::object_manager::VisibilityTarget::Panel(_)
@@ -3514,6 +3515,53 @@ mod tests {
                 graph,
                 target: T::Panel(1),
             }]
+        );
+    }
+
+    /// #726: a right-click on a layer header chooses the layer and gives the tree
+    /// the keyboard focus, like the rows, and still opens the menu. Witness:
+    /// dropping the right-click branch of `manager_header_label` sends no Select
+    /// and leaves the tree without focus.
+    #[test]
+    fn a_right_click_on_a_layer_header_chooses_it_and_takes_the_focus() {
+        let (project, graph, spec, model) = two_layers(None);
+        let ctx = stokesforge_ui_testkit::context();
+        ctx.all_styles_mut(|style| style.animation_time = 0.0);
+        let focused = std::cell::Cell::new(false);
+        let paint = |events| {
+            let mut actions = Vec::new();
+            let mut requests = Vec::new();
+            let output = frame_of(&ctx, egui::vec2(600.0, 500.0), events, |ui| {
+                let anchor = ui.make_persistent_id(("object_manager_keys", graph));
+                requests = object_manager_contents(
+                    ui,
+                    project.tree(),
+                    Some(&model),
+                    Some(&spec),
+                    ObjectManagerSettings::default(),
+                    &mut None,
+                    &mut actions,
+                );
+                focused.set(ui.memory(|m| m.focused()) == Some(anchor));
+            });
+            (output, actions, requests)
+        };
+        paint(Vec::new());
+        let (output, _, _) = paint(Vec::new());
+        assert!(!focused.get());
+        let row = text_center(&output, &tr!("object-manager-layer", index = 2));
+        let (_, _, requests) = click_menu(&paint, row, egui::PointerButton::Secondary);
+        assert!(
+            requests
+                .iter()
+                .any(|r| matches!(r, ObjectManagerRequest::Select(T::Panel(1)))),
+            "the right-click chooses the layer node"
+        );
+        let output = paint(Vec::new()).0;
+        assert!(focused.get(), "the tree has the keyboard focus");
+        assert!(
+            stokesforge_ui_testkit::painted(&output, &tr!("action-properties")),
+            "the menu is open"
         );
     }
 
