@@ -1137,18 +1137,19 @@ mod tests {
         let mut preview = base.clone();
         let block = Block::new(vec![0]);
         let (item, block) =
-            step_block(&mut preview, series_item(4), &block, over_series(1, false)).unwrap();
-        // 0 and 4 land before the hovered series 1, in list order.
-        assert_eq!(y_order(&preview), vec![20, 24, 21, 22, 23]);
+            step_block(&mut preview, series_item(4), &block, over_series(3, false)).unwrap();
+        // 0 and 4 land before the hovered series 3, in list order: the
+        // companion leaves the top.
+        assert_eq!(y_order(&preview), vec![21, 22, 20, 24, 23]);
         assert_eq!(
             item,
             DragItem::Series {
                 panel: 0,
                 origin: 4,
-                current: 1
+                current: 3
             }
         );
-        assert_eq!(block.current, vec![0]);
+        assert_eq!(block.current, vec![2]);
         assert_eq!(block.origin, vec![0]);
     }
 
