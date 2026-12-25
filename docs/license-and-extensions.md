@@ -63,7 +63,7 @@ parties) is unchanged and is decided with a lawyer, not in code.
 
 ## Cargo metadata
 
-The workspace declares `GPL-3.0-or-later`; the twenty-four crates inherit
+The workspace declares `GPL-3.0-or-later`; the workspace crates inherit
 `license`. The text is `LICENSE`.
 
 The Apache-2.0 licenses of `vendor/winit` and MIT of

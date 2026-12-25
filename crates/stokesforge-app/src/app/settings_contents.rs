@@ -41,7 +41,7 @@ use stokesforge_widgets::field_state::{self, Bound, FieldIssue, Verdict};
 use stokesforge_widgets::icons::{icon_button, Icon, IconRole};
 use stokesforge_widgets::theme::{self, FieldWidth};
 
-use super::contents::{keeps_edit_on_scroll_bar_press, multiline_edit_in_scroll_area};
+use super::contents::keeps_edit_on_scroll_bar_press;
 use stokesforge_widgets::form::{form, Form};
 use stokesforge_widgets::tab_strip::{tab_strip, TabStripSide};
 
@@ -124,7 +124,7 @@ fn text_page(
     let scrolled = theme::page_scroll_area()
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            let response = multiline_edit_in_scroll_area(
+            let response = stokesforge_widgets::text_in_view::add(
                 ui,
                 egui::TextEdit::multiline(&mut buffer)
                     .font(egui::TextStyle::Monospace)

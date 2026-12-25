@@ -35,9 +35,12 @@ mutate, one must go through `SessionHandle::execute(Command)`, and therefore
 through the history stack — and so be undoable.
 
 Corollary: adding a mutating `pub` method to `stokesforge-core` without a
-matching command in `stokesforge-commands` opens a non-undoable write path. No
-test checks this today (`b21` measures the cost and identity on the write path,
-not this corollary): review is what holds it.
+matching command in `stokesforge-commands` opens a non-undoable write path.
+`stokesforge-arch-guard/tests/core_mutation.rs` holds it: it lists every
+`pub fn …(&mut self` of `stokesforge-core/src` against a frozen, reviewed list,
+exact both ways, so a new one fails until its command exists and it is listed.
+Not seen: a free `pub fn f(tree: &mut Tree)` and a `pub(crate)` method (review).
+`b21` measures the cost and identity on the write path, not this corollary.
 
 A second load exception (#529): `Request::Load` may carry an opaque **normaliser**
 (`SessionHandle::load_normalised`, a closure built by the application state, so the

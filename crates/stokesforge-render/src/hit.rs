@@ -429,6 +429,33 @@ mod tests {
         assert_eq!(component_at(&plot, 40.0, 320.0), None);
     }
 
+    /// #696: a left band widened by the room of Scientific labels (77 px
+    /// instead of 64, the plot area pushed right by the room) keeps its title
+    /// in the outer `AXIS_TITLE_BAND` pixels; a click over the labels, even
+    /// where the old band ended, is the axis.
+    #[test]
+    fn a_band_widened_by_the_scientific_room_keeps_its_title_at_the_outer_edge() {
+        let room = 13;
+        let mut plot = figure();
+        let panel = &mut plot.panels[0];
+        panel.pixel_origin.0 += room;
+        panel.axis_areas.left.size += room as u32;
+        let (title, axis) = (
+            PlotComponent::AxisTitle {
+                panel: 0,
+                side: AxisSide::Left,
+            },
+            PlotComponent::Axis {
+                panel: 0,
+                side: AxisSide::Left,
+            },
+        );
+        // The band runs from x = 16 to the plot area at 93.
+        assert_eq!(component_at(&plot, 30.0, 150.0), Some(title));
+        assert_eq!(component_at(&plot, 60.0, 150.0), Some(axis));
+        assert_eq!(component_at(&plot, 85.0, 150.0), Some(axis));
+    }
+
     /// #168: the axis of an overlaid layer stacked in a second band is only
     /// reached in that band, not in that of the older layer.
     #[test]
