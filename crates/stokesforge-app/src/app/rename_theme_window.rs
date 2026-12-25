@@ -40,6 +40,7 @@ pub(super) fn rename_theme_window(
             form(ui, "rename_theme", |form| {
                 form.row(tr!("theme-save-name"), |ui| {
                     ui.add(
+                        // CARET-IN-VIEW(#681): small dialog that does not scroll
                         egui::TextEdit::singleline(&mut window.name)
                             .hint_text(tr!("theme-save-name-hint"))
                             .desired_width(theme::FieldWidth::Medium.points(ui)),

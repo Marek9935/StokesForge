@@ -1960,6 +1960,66 @@ fn scroll_right_by(bench: &mut Bench, delta: f32) {
     }
 }
 
+/// #681: a header field edited in the right margin column (one column beyond
+/// the viewport, under a positive clip, so out of sight) comes back when typed
+/// into: the grid scrolls horizontally to its column and does not move
+/// vertically. Witness: no `follow_edit`, or one that follows on a buffer
+/// change only (the keys of the next test).
+#[test]
+fn typing_in_a_header_field_beyond_the_right_edge_brings_its_column_into_view() {
+    let mut bench = wide_bench(1000, true);
+    scroll_right_by(&mut bench, 2000.0);
+    // The last column whose letter is painted straddles the right edge of the
+    // viewport; the next one is the right margin column, wholly out of sight.
+    let last = *painted_letters(&bench).last().expect("painted columns");
+    let edge = letter_fill(&bench, last);
+    assert!(edge.right() >= viewport_right(&bench), "{edge:?}");
+    let margin = last + 1;
+    bench
+        .state
+        .begin_header_edit(bench.columns[margin], HeaderField::XPrime);
+    for _ in 0..4 {
+        bench.image(Vec::new());
+    }
+    assert!(bench.state.header_editing().is_some(), "the edit is open");
+    // A cell near the middle of the view: it moves with any vertical scroll
+    // and stays painted after the small horizontal one.
+    let probe = bench
+        .texts()
+        .into_iter()
+        .filter(|text| text.len() >= 3 && text.chars().all(|c| c.is_ascii_digit()))
+        .find(|text| {
+            bench
+                .center_of(text)
+                .is_some_and(|at| at.x > 700.0 && at.x < 1000.0 && at.y > 100.0)
+        })
+        .expect("a cell near the middle of the view");
+    let rows = bench.center_of(&probe).map(|at| at.y);
+    assert!(rows.is_some(), "the probe cell is painted");
+    bench.image(vec![egui::Event::Text("abc".to_owned())]);
+    for _ in 0..10 {
+        bench.image(Vec::new());
+    }
+    let typed = bench.state.header_editing().map(|edit| edit.buffer.clone());
+    assert!(
+        typed
+            .as_deref()
+            .is_some_and(|buffer| buffer.contains("abc")),
+        "the keys reached the field: {typed:?}"
+    );
+    let cell = letter_fill(&bench, margin);
+    assert!(
+        cell.right() <= viewport_right(&bench) + 1.0
+            && cell.right() > viewport_right(&bench) - 12.0,
+        "the column ends on the right edge: {cell:?}"
+    );
+    assert_eq!(
+        bench.center_of(&probe).map(|at| at.y),
+        rows,
+        "no vertical move"
+    );
+}
+
 /// At offset 0 of a 1000-column worksheet only the visible columns (and one
 /// margin column) are painted: no letter of column 1000. Not a witness of the
 /// table's content (egui does not emit a text outside the clip rectangle, so

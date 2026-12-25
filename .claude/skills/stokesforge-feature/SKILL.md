@@ -39,7 +39,7 @@ A work note (`docs/*-work-package.md`, `docs/work-packages/`) proves nothing: th
 | reorders columns (#319) | `stokesforge-app-state::column_move` + `Action::MoveColumns` | `Move` index counted after removal; one macro |
 | changes zoom or pan | `ViewState` on `GraphView` | not a model mutation |
 | is a UI decision (offer, grey out, name) | `stokesforge-app-state/src/state.rs` (no egui, #263) | must stay testable without a window |
-| is egui drawing or events | the surface's module in `stokesforge-app/src/app/` | `app.rs` only orchestrates |
+| is egui drawing or events | a panel body: its panel crate; a generic widget: `stokesforge-widgets`; a piece two surfaces draw: `stokesforge-shared-pieces`; a window or the frame: `stokesforge-app/src/app/` | `app.rs` only orchestrates |
 | is a plotting feature | `stokesforge-render` (`stokesforge-rendering`) | never one backend (invariant 5) |
 | reads a data file | `stokesforge-import` (`stokesforge-import`) | independent of UI, core, commands, session |
 
