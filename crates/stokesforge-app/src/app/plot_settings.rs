@@ -14,7 +14,7 @@ use stokesforge_app_state::state::{Action, AppState, PlotSettingsTab};
 use stokesforge_app_state::tr;
 use stokesforge_core::NodeId;
 use stokesforge_graph_properties::plot_settings::{
-    column_metadata_contents, plot_settings_contents, BodyOutcome, Published,
+    column_metadata_contents, plot_settings_contents, BodyInputs, BodyOutcome,
 };
 use stokesforge_plot::AxisSide;
 use stokesforge_shared_pieces::object_dnd::Live;
@@ -168,12 +168,12 @@ pub(super) fn plot_settings_window(
             state,
             &tree,
             settings,
-            drawings,
-            drag,
-            Published {
+            BodyInputs {
                 layout: published_layout,
                 bounds: &bounds,
                 formula_help_hidden: help_hidden,
+                drawings,
+                drag,
             },
         );
     });

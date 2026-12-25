@@ -5,8 +5,9 @@
 //! The window around it (the modal dialog, its footer, the memory of the Series
 //! list row) is the shell's: `plot_settings_window` and `column_metadata_window`
 //! in `stokesforge-app`. What the shell reads (the layout and the axis bounds
-//! the graph published, the formula help preference) comes in as arguments
-//! ([`Published`]); what the shell acts on (the row of the Series list, the range
+//! the graph published, the formula help preference) and the two slots it
+//! keeps for the body (the drawings, the Series list drag) come in as one
+//! record ([`BodyInputs`]); what the shell acts on (the row of the Series list, the range
 //! written) goes out in the returned [`BodyOutcome`].
 //!
 //! Moved out of `app.rs` (#119), then split by page (#124). The page
@@ -65,12 +66,16 @@ fn formula_help_hidden_in_body(ctx: &egui::Context) -> bool {
         .unwrap_or(false)
 }
 
-/// What the window reads and hands to its body (#670): the layout and the
-/// axis bounds the graph last published, and the formula help preference.
-pub struct Published<'a> {
+/// What the window hands to its body (#670, #703): the layout and the axis
+/// bounds the graph last published, the formula help preference, and the two
+/// slots the shell keeps alive between frames (the drawings of the theme
+/// pages, the live drag of the Series list).
+pub struct BodyInputs<'a> {
     pub layout: Option<FigureLayout>,
     pub bounds: &'a [PanelBounds],
     pub formula_help_hidden: bool,
+    pub drawings: &'a mut Option<Drawings>,
+    pub drag: &'a mut Option<Live>,
 }
 
 /// What the body hands back to the window each frame.
@@ -313,21 +318,21 @@ fn metadata_text(lines: &[stokesforge_core::MetaLine]) -> String {
 }
 
 /// Body of `plot_settings_window`: the tab strip, then the page of the
-/// chosen tab. What the graph published (`published` layout, `bounds` of its
-/// layers) and the formula help preference come in as arguments; the Series
+/// chosen tab. What the graph published (layout, `bounds` of its layers), the
+/// formula help preference and the shell's slots come in as one [`BodyInputs`]; the Series
 /// list row and the written range go out in the returned [`BodyOutcome`].
 pub fn plot_settings_contents(
     ui: &mut egui::Ui,
     state: &mut AppState,
     tree: &Tree,
     settings: PlotSettings,
-    drawings: &mut Option<Drawings>,
-    drag: &mut Option<Live>,
-    Published {
+    BodyInputs {
         layout: published,
         bounds,
         formula_help_hidden,
-    }: Published<'_>,
+        drawings,
+        drag,
+    }: BodyInputs<'_>,
 ) -> BodyOutcome {
     // The preference of the formula help icon, read by `formula_field` (the
     // fields are painted far from this function's arguments).
@@ -4118,6 +4123,22 @@ mod tests {
         }
     }
 
+    /// The record the shell would fill: nothing published, the slots handed in.
+    fn inputs<'a>(
+        bounds: &'a [PanelBounds],
+        formula_help_hidden: bool,
+        drawings: &'a mut Option<Drawings>,
+        drag: &'a mut Option<Live>,
+    ) -> BodyInputs<'a> {
+        BodyInputs {
+            layout: None,
+            bounds,
+            formula_help_hidden,
+            drawings,
+            drag,
+        }
+    }
+
     /// One frame of the body in a bare frame (no dialog around it), from what
     /// the shell would have read: no published layout, `bounds` for the graph.
     fn paint_body(
@@ -4130,6 +4151,7 @@ mod tests {
         harness.state.begin_plot_edit(settings.graph);
         harness.state.init_plot_edit_panel(settings.graph, 0);
         let tree = harness.state.tree().clone();
+        let (mut drawings, mut drag) = (None, None);
         let mut outcome = BodyOutcome::default();
         let shapes = image(context, Vec::new(), |ui| {
             outcome = plot_settings_contents(
@@ -4137,13 +4159,7 @@ mod tests {
                 &mut harness.state,
                 &tree,
                 settings,
-                &mut None,
-                &mut None,
-                Published {
-                    layout: None,
-                    bounds,
-                    formula_help_hidden,
-                },
+                inputs(bounds, formula_help_hidden, &mut drawings, &mut drag),
             );
         });
         (outcome, shapes)
@@ -4196,6 +4212,7 @@ mod tests {
         let settings = harness.state.plot_settings().expect("the window is open");
         harness.state.begin_plot_edit(settings.graph);
         let tree = harness.state.tree().clone();
+        let (mut drawings, mut drag) = (None, None);
         texts(&image(
             context,
             vec![egui::Event::PointerMoved(pointer)],
@@ -4205,16 +4222,109 @@ mod tests {
                     &mut harness.state,
                     &tree,
                     settings,
-                    &mut None,
-                    &mut None,
-                    Published {
-                        layout: None,
-                        bounds: &[],
-                        formula_help_hidden: hidden,
-                    },
+                    inputs(&[], hidden, &mut drawings, &mut drag),
                 );
             },
         ))
+    }
+
+    /// The body and the slots the shell keeps between its frames.
+    struct Frames {
+        harness: Harness,
+        drawings: Option<Drawings>,
+        drag: Option<Live>,
+    }
+
+    /// The draft order of the series of the first layer.
+    fn draft_order(frames: &mut Frames) -> Vec<String> {
+        let graph = frames.harness.graph;
+        let edit = frames
+            .harness
+            .state
+            .plot_edit_mut()
+            .filter(|e| e.graph == graph);
+        edit.expect("a draft is open").spec.panels[0]
+            .series
+            .iter()
+            .map(|series| series.name.clone())
+            .collect()
+    }
+
+    /// #703: the drag slot handed in the record lives across the frames of one
+    /// gesture, so a row of the Series list dragged onto another reorders the
+    /// draft. Witness: the body handing `&mut None` to the Series page instead
+    /// of the record's `drag` leaves the order as it was.
+    #[test]
+    fn the_drag_slot_of_the_record_carries_a_series_row_drag_across_frames() {
+        use egui_kittest::kittest::{NodeT, Queryable};
+        let mut harness = harness_with(|spec| {
+            let panel = first_panel(spec);
+            let mut second = panel.series[0].clone();
+            panel.series[0].name = "A".into();
+            second.name = "B".into();
+            panel.series.push(second);
+        });
+        harness.state.dispatch(Action::OpenPlotSettings {
+            graph: harness.graph,
+            tab: PlotSettingsTab::Series,
+            axis: None,
+        });
+        let mut kit = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(900.0, 600.0))
+            .build_ui_state(
+                |ui, frames: &mut Frames| {
+                    let settings = frames.harness.state.plot_settings().expect("open");
+                    frames.harness.state.begin_plot_edit(settings.graph);
+                    let tree = frames.harness.state.tree().clone();
+                    let Frames {
+                        harness,
+                        drawings,
+                        drag,
+                    } = frames;
+                    plot_settings_contents(
+                        ui,
+                        &mut harness.state,
+                        &tree,
+                        settings,
+                        inputs(&[], false, drawings, drag),
+                    );
+                },
+                Frames {
+                    harness,
+                    drawings: None,
+                    drag: None,
+                },
+            );
+        kit.ctx
+            .set_fonts(stokesforge_render_egui::font_definitions());
+        stokesforge_widgets::theme::install(&kit.ctx);
+        kit.run();
+        // The handle of a row of the Series list: the button of its name.
+        fn row(kit: &egui_kittest::Harness<'_, Frames>, name: &str) -> egui::Rect {
+            kit.query_all_by_label(name)
+                .find(|node| format!("{:?}", node.accesskit_node().role()) == "Button")
+                .expect("the row is in the list")
+                .rect()
+        }
+        assert_eq!(draft_order(kit.state_mut()), ["A", "B"]);
+        let from = row(&kit, "A").center();
+        let target = row(&kit, "B");
+        let to = egui::pos2(target.center().x, target.top() + 1.0);
+        kit.hover_at(from);
+        kit.step();
+        kit.drag_at(from);
+        kit.step();
+        kit.hover_at(from + egui::vec2(14.0, 0.0));
+        kit.step();
+        kit.hover_at(from + egui::vec2(20.0, 0.0));
+        kit.step();
+        for _ in 0..3 {
+            kit.hover_at(to);
+            kit.step();
+        }
+        kit.drop_at(to);
+        kit.run();
+        assert_eq!(draft_order(kit.state_mut()), ["B", "A"]);
     }
 
     /// W6 (#148): the preference the shell hands in reaches the formula fields
