@@ -1996,10 +1996,6 @@ pub(super) fn select_series_by_click(
     }
 }
 
-/// How long after a plain click on a curve row a double-click may still put
-/// the replaced set back (seconds).
-const DOUBLE_CLICK_WINDOW: f64 = 0.6;
-
 /// Runs an object request on the graph view: the same for the panel,
 /// Graph › Selection and the right click in the figure (#152).
 pub(super) fn apply_object_request(
@@ -2018,16 +2014,12 @@ pub(super) fn apply_object_request(
             // The click may be the first of a double-click: keep the set it
             // replaces for `OpenSeries` (#705).
             if let T::Series(series) = target {
-                view.remember_set_before_click(series, ctx.input(|i| i.time));
+                view.remember_set_before_click(series, ctx);
             }
             select_manager_target(view, Some(target), &spec)
         }
         ObjectManagerRequest::OpenSeries(series) => {
-            if let Some((set, anchor)) =
-                view.take_set_before_click(series, ctx.input(|i| i.time), DOUBLE_CLICK_WINDOW)
-            {
-                view.select_series_set(series, &set, anchor, &spec);
-            }
+            view.restore_set_before_click(series, ctx, &spec);
             apply_object_request(
                 ctx,
                 view,

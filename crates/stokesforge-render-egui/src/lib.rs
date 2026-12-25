@@ -971,6 +971,7 @@ impl GraphView {
         self.selected_shape = None;
         self.selected_series = None;
         self.extra_series.clear();
+        self.set_before_click = None;
         self.series_anchor = None;
         self.selected_group = None;
         self.selected_text = None;
@@ -1165,30 +1166,42 @@ impl GraphView {
     }
 
     /// Keeps the set of several curves a plain click on `target` is about to
-    /// replace, at time `now` (seconds). Nothing is kept when `target` is not in
-    /// a set of several.
-    pub fn remember_set_before_click(&mut self, target: stokesforge_plot::SeriesRef, now: f64) {
+    /// replace: the click may be the first of a double-click. Nothing is kept
+    /// when `target` is not in a set of several.
+    pub fn remember_set_before_click(
+        &mut self,
+        target: stokesforge_plot::SeriesRef,
+        context: &egui::Context,
+    ) {
         let set = self.selected_series_set();
         if set.len() > 1 && set.contains(&target) {
+            let now = context.input(|i| i.time);
             self.set_before_click = Some((target, set, self.series_anchor, now));
         }
     }
 
-    /// The set remembered by [`remember_set_before_click`] for `target`, if the
-    /// click was less than `within` seconds ago; it is forgotten either way.
+    /// Puts back the set remembered by [`remember_set_before_click`] when the
+    /// double-click lands on the same curve within egui's own double-click
+    /// delay, `target` leading; the memory is dropped either way. Returns
+    /// whether a set was restored.
     ///
     /// [`remember_set_before_click`]: GraphView::remember_set_before_click
-    pub fn take_set_before_click(
+    pub fn restore_set_before_click(
         &mut self,
         target: stokesforge_plot::SeriesRef,
-        now: f64,
-        within: f64,
-    ) -> Option<(
-        Vec<stokesforge_plot::SeriesRef>,
-        Option<stokesforge_plot::SeriesRef>,
-    )> {
-        let (clicked, set, anchor, at) = self.set_before_click.take()?;
-        (clicked == target && now - at <= within).then_some((set, anchor))
+        context: &egui::Context,
+        spec: &PlotSpec,
+    ) -> bool {
+        let Some((clicked, set, anchor, at)) = self.set_before_click.take() else {
+            return false;
+        };
+        let now = context.input(|i| i.time);
+        let within = context.options(|o| o.input_options.max_double_click_delay);
+        if clicked != target || now - at > within {
+            return false;
+        }
+        self.select_series_set(target, &set, anchor, spec);
+        true
     }
 
     /// The curve a Shift range starts from (#705).
@@ -2340,6 +2353,12 @@ impl GraphView {
         }
         if response.clicked() {
             // Ctrl + click on a curve toggles it in the selection (#705).
+            let command = context.input(|i| i.modifiers.command);
+            if !command {
+                if let Some(hit) = pointer.and_then(|pos| self.series_at(pos, spec)) {
+                    self.remember_set_before_click(hit, context);
+                }
+            }
             let (lead_before, extras_before) =
                 (self.selected_series, std::mem::take(&mut self.extra_series));
             self.selected_series = None;
@@ -2421,7 +2440,11 @@ impl GraphView {
                     if let Some(shape) = shape {
                         self.events.push(GraphEvent::OpenShapeProperties(shape));
                     } else if let Some(series) = series {
-                        self.selected_series = Some(series);
+                        // The first click of the double-click replaced a set of
+                        // several curves: it comes back, `series` leading (#705).
+                        if !self.restore_set_before_click(series, context, spec) {
+                            self.selected_series = Some(series);
+                        }
                         self.events.push(GraphEvent::OpenSeriesProperties(series));
                     } else if let Some(PlotComponent::Axis { panel, side }) = component {
                         self.events

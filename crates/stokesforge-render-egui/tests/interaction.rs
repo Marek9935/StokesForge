@@ -1687,6 +1687,81 @@ fn ctrl_click_toggles_curves_in_the_selection() {
     assert_eq!(view.selected_series_set(), vec![b]);
 }
 
+/// Empty frames until egui forgets the last click: the next one starts a new
+/// double-click count.
+fn settle(context: &egui::Context, view: &mut GraphView, snapshot: &Snapshot, graph: NodeId) {
+    for _ in 0..40 {
+        paint_frame(context, view, snapshot, graph, vec![]);
+    }
+}
+
+/// Both clicks of a double-click at `pos`, in one frame.
+fn double_click(
+    context: &egui::Context,
+    view: &mut GraphView,
+    snapshot: &Snapshot,
+    graph: NodeId,
+    pos: Pos2,
+) {
+    let press = |pressed| pointer_button(pos, PointerButton::Primary, pressed);
+    let events = vec![
+        pointer_moved(pos),
+        press(true),
+        press(false),
+        press(true),
+        press(false),
+    ];
+    paint_frame(context, view, snapshot, graph, events);
+    paint_frame(context, view, snapshot, graph, vec![]);
+}
+
+/// A double-click on a curve of a selection of two keeps the set, the curve
+/// double-clicked leading, and asks for its Properties (#705, C5): the first click
+/// of the double-click is a plain click, which replaces the set. Witness: the
+/// restore removed from the double-click branch: the set is [A] alone. The second
+/// part: a selection reset between the two clicks (`remap_layers`) must not
+/// bring the stale set back; witness: `set_before_click` kept by `remap_layers`.
+#[test]
+fn a_double_click_on_a_curve_of_the_set_keeps_the_set() {
+    use stokesforge_plot::SeriesRef;
+    let (session, graph) = two_curves();
+    let snapshot = session.handle().snapshot().unwrap();
+    let context = new_context();
+    let mut view = GraphView::new();
+    paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+    let (a, b) = (SeriesRef::new(0, 0), SeriesRef::new(0, 1));
+    let (pos_a, pos_b) = (curve_point(&view, 0), curve_point(&view, 1));
+    click(&context, &mut view, &snapshot, graph, pos_b, false);
+    click(&context, &mut view, &snapshot, graph, pos_a, true);
+    assert_eq!(view.selected_series_set(), vec![a, b]);
+    view.take_events();
+    // The two clicks of a double-click, in one frame as `double_click_resets_the_zoom`.
+    settle(&context, &mut view, &snapshot, graph);
+    double_click(&context, &mut view, &snapshot, graph, pos_b);
+    assert_eq!(view.selected_series_set(), vec![a, b], "the set is kept");
+    assert_eq!(
+        view.selected_series(),
+        Some(b),
+        "the double-clicked curve leads"
+    );
+    assert!(
+        view.take_events().iter().any(
+            |e| matches!(e, stokesforge_render_egui::GraphEvent::OpenSeriesProperties(s) if *s == b)
+        ),
+        "Properties asked for"
+    );
+    // A reset after the first click forgets the set it kept.
+    settle(&context, &mut view, &snapshot, graph);
+    click(&context, &mut view, &snapshot, graph, pos_b, false);
+    click(&context, &mut view, &snapshot, graph, pos_a, true);
+    assert_eq!(view.selected_series_set(), vec![a, b]);
+    settle(&context, &mut view, &snapshot, graph);
+    click(&context, &mut view, &snapshot, graph, pos_b, false);
+    view.remap_layers(&[Some(0)]);
+    click(&context, &mut view, &snapshot, graph, pos_b, false);
+    assert_eq!(view.selected_series_set(), vec![b], "no stale set");
+}
+
 /// Ctrl + drag still pans (#318), also from a curve: the selection is not
 /// touched. Witness: the toggle done on `drag_started` instead of `clicked`:
 /// curve B joins the selection.
