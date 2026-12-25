@@ -421,6 +421,12 @@ pub fn selection_after_remove(
     })
 }
 
+/// Two series plot the same data: same columns and row, whatever their group
+/// or colour (#705).
+fn same_data(a: &stokesforge_plot::SeriesSpec, b: &stokesforge_plot::SeriesSpec) -> bool {
+    (a.y, a.x, a.x_error, a.y_error, a.row) == (b.y, b.x, b.x_error, b.y_error, b.row)
+}
+
 /// Undo/redo can change ranks without going through the interface gesture.
 /// Finding the exact content makes it possible to follow a permutation; a
 /// style or text edit keeps the address when the number of contents stays the
@@ -436,11 +442,16 @@ pub fn selection_after_history(
                  old_len: usize,
                  same_at_index: bool,
                  matches: Vec<usize>,
+                 by_data: Vec<usize>,
                  new_len: usize| {
         if same_at_index {
             Some(old_index)
         } else if matches.len() == 1 {
             matches.first().copied()
+        } else if matches.is_empty() && by_data.len() == 1 {
+            // The element itself changed (its group, its colour): its data
+            // identity is what stays (#705).
+            by_data.first().copied()
         } else if old_len == new_len && old_index < new_len {
             Some(old_index)
         } else {
@@ -461,6 +472,11 @@ pub fn selection_after_history(
                     .enumerate()
                     .filter_map(|(i, s)| (s == value).then_some(i))
                     .collect(),
+                new.series
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, s)| same_data(s, value).then_some(i))
+                    .collect(),
                 new.series.len(),
             )
             .map(|index| T::Series(SeriesRef { index, ..t }))
@@ -478,6 +494,7 @@ pub fn selection_after_history(
                     .enumerate()
                     .filter_map(|(i, a)| (a == value).then_some(i))
                     .collect(),
+                Vec::new(),
                 new.annotations.len(),
             )
             .map(|index| T::Annotation(AnnotationRef { index, ..t }))
@@ -495,6 +512,7 @@ pub fn selection_after_history(
                     .enumerate()
                     .filter_map(|(i, a)| (a == value).then_some(i))
                     .collect(),
+                Vec::new(),
                 new.shapes.len(),
             )
             .map(|index| T::Shape(ShapeRef { index, ..t }))
@@ -1003,6 +1021,31 @@ mod tests {
         assert_eq!(
             selection_after_history(&formatted, &after, Some(T::Series(SeriesRef::new(0, 2)))),
             Some(T::Series(SeriesRef::new(0, 2)))
+        );
+    }
+
+    /// Undo of a drop that changed the series' group and colour: no exact
+    /// match, so the data identity finds it (#705).
+    #[test]
+    fn undo_finds_a_series_whose_group_and_colour_changed() {
+        use crate::object_manager::{selection_after_history, VisibilityTarget as T};
+        let mut before = PlotSpec::default();
+        for n in [901, 902, 903] {
+            before
+                .panels
+                .get_mut(0)
+                .unwrap()
+                .series
+                .push(SeriesSpec::new(NodeId::from_raw(n)));
+        }
+        let mut moved = before.clone();
+        let m = moved.panels.get_mut(0).unwrap();
+        m.place_series(0, None, 2).unwrap();
+        m.series[2].line.color = "#123456".into();
+        m.series[2].group = Some(5);
+        assert_eq!(
+            selection_after_history(&moved, &before, Some(T::Series(SeriesRef::new(0, 2)))),
+            Some(T::Series(SeriesRef::new(0, 0)))
         );
     }
 }

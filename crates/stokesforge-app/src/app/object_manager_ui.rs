@@ -2442,6 +2442,8 @@ mod tests {
         /// Foreign reorderable rows painted under the Object Manager (like
         /// Preferences), 0 for none.
         foreign: usize,
+        /// Every request the Object Manager asked for, in order.
+        requests: Vec<ObjectManagerRequest>,
     }
 
     type Fixture = (
@@ -2465,7 +2467,7 @@ mod tests {
                 |ui, bench: &mut Bench| {
                     object_dnd::forget_abandoned(ui.ctx(), &mut bench.drag);
                     let paint = |ui: &mut egui::Ui, bench: &mut Bench| {
-                        object_manager_contents(
+                        let requests = object_manager_contents(
                             ui,
                             bench.project.tree(),
                             Some(&bench.model),
@@ -2474,6 +2476,7 @@ mod tests {
                             &mut bench.drag,
                             &mut bench.actions,
                         );
+                        bench.requests.extend(requests);
                     };
                     if bench.foreign == 0 {
                         paint(ui, bench);
@@ -2500,6 +2503,7 @@ mod tests {
                     drag: None,
                     actions: Vec::new(),
                     foreign: 0,
+                    requests: Vec::new(),
                 },
             );
         harness
@@ -2563,6 +2567,30 @@ mod tests {
         harness.step();
         harness.hover_at(from + egui::vec2(14.0, 0.0));
         harness.step();
+    }
+
+    /// The grab selects the row on its own frame (#705): the drop then keeps
+    /// the moved item selected. Witness: remove the `requests.push` of the
+    /// series grab.
+    #[test]
+    fn a_grab_returns_select_on_the_grab_frame() {
+        let mut harness = bench(three_series());
+        let from = handle(&harness, "First").center();
+        harness.hover_at(from);
+        harness.step();
+        harness.drag_at(from);
+        harness.step();
+        harness.state_mut().requests.clear();
+        // The drag starts with the first move.
+        harness.hover_at(from + egui::vec2(14.0, 0.0));
+        harness.step();
+        assert!(
+            harness.state().requests.iter().any(|request| matches!(
+                request,
+                ObjectManagerRequest::Select(T::Series(target)) if *target == SeriesRef::new(0, 0)
+            )),
+            "the grab selects the grabbed series"
+        );
     }
 
     /// A grab and a hovered row in the same frame: the preview exists at the
@@ -2675,6 +2703,116 @@ mod tests {
             "the abandoned drag pushes nothing: {:?}",
             harness.state().actions
         );
+    }
+
+    /// A shell on a graph with the series `columns` (all in one panel); the
+    /// first `grouped` of them form a group with a colour gradient.
+    fn shell_with_series(
+        columns: &[u64],
+        grouped: usize,
+    ) -> (
+        stokesforge_session::Session,
+        crate::app::StokesForgeApp,
+        NodeId,
+        egui::Context,
+    ) {
+        let mut project = Project::new("Objects").unwrap();
+        let root = project.root();
+        let mut panel = PanelSpec::default();
+        if grouped > 0 {
+            panel.push_series_batch(
+                columns[..grouped]
+                    .iter()
+                    .map(|n| SeriesSpec::new(NodeId::from_raw(*n)))
+                    .collect(),
+            );
+            let group = panel.series[0].group.unwrap();
+            assert!(panel.set_group_gradient(group, &["#ff0000", "#0000ff"]));
+        }
+        for n in &columns[grouped..] {
+            panel.push_series_batch(vec![SeriesSpec::new(NodeId::from_raw(*n))]);
+        }
+        let spec = PlotSpec::default().with_panels(panel);
+        let graph = project.add_graph(root, None, spec).unwrap();
+        let session = stokesforge_session::Session::spawn(project, None).unwrap();
+        let state =
+            stokesforge_app_state::state::AppState::new(session.handle(), String::new()).unwrap();
+        let app = crate::app::StokesForgeApp::new(state);
+        (session, app, graph, egui::Context::default())
+    }
+
+    fn spec_of(app: &crate::app::StokesForgeApp, graph: NodeId) -> PlotSpec {
+        stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap()
+    }
+
+    fn select(app: &mut crate::app::StokesForgeApp, graph: NodeId, target: SeriesRef) {
+        let spec = spec_of(app, graph);
+        app.with_graph_view(graph, |view| view.select_series(Some(target), &spec));
+    }
+
+    /// B, selected, dropped last into a gradient group: it changes colour and
+    /// rank, and stays selected at its new rank (#705). Witness: remove the
+    /// `moved_selection` branch of `dispatch_action`.
+    #[test]
+    fn a_series_dropped_into_a_gradient_group_stays_selected() {
+        let (session, mut app, graph, ctx) = shell_with_series(&[11, 12, 13], 3);
+        select(&mut app, graph, SeriesRef::new(0, 1));
+        let group = spec_of(&app, graph).panels[0].series[0].group;
+        app.dispatch_action(
+            &ctx,
+            Action::PlaceSeries {
+                graph,
+                source: SeriesRef::new(0, 1),
+                group,
+                position: 2,
+            },
+        );
+        assert_eq!(app.selected_series(graph), Some(SeriesRef::new(0, 2)));
+        assert_eq!(spec_of(&app, graph).panels[0].series[2].y.raw(), 12);
+        // Undo: the series is still B, at its old rank.
+        app.dispatch_action(&ctx, Action::Undo);
+        assert_eq!(app.selected_series(graph), Some(SeriesRef::new(0, 1)));
+        assert_eq!(spec_of(&app, graph).panels[0].series[1].y.raw(), 12);
+        app.dispatch_action(&ctx, Action::Redo);
+        assert_eq!(app.selected_series(graph), Some(SeriesRef::new(0, 2)));
+        session.shutdown().unwrap();
+    }
+
+    /// The dropped series has an identical twin in its group: no content
+    /// match can tell them apart, only the replayed drop does (#705).
+    #[test]
+    fn a_dropped_series_with_an_identical_twin_stays_selected_at_its_rank() {
+        let (session, mut app, graph, ctx) = shell_with_series(&[11, 12, 12], 3);
+        select(&mut app, graph, SeriesRef::new(0, 1));
+        let group = spec_of(&app, graph).panels[0].series[0].group;
+        app.dispatch_action(
+            &ctx,
+            Action::PlaceSeries {
+                graph,
+                source: SeriesRef::new(0, 1),
+                group,
+                position: 2,
+            },
+        );
+        assert_eq!(app.selected_series(graph), Some(SeriesRef::new(0, 2)));
+        session.shutdown().unwrap();
+    }
+
+    /// Ctrl+Down on one of two identical series selects the exact final rank.
+    #[test]
+    fn a_step_move_of_two_identical_series_keeps_the_moved_one_selected() {
+        let (session, mut app, graph, ctx) = shell_with_series(&[7, 7, 8], 0);
+        select(&mut app, graph, SeriesRef::new(0, 0));
+        app.dispatch_action(
+            &ctx,
+            Action::MoveSeries {
+                graph,
+                series: SeriesRef::new(0, 0),
+                up: false,
+            },
+        );
+        assert_eq!(app.selected_series(graph), Some(SeriesRef::new(0, 1)));
+        session.shutdown().unwrap();
     }
 
     /// The shell empties a stale slot at the start of a root pass when no row

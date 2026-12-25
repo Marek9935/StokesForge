@@ -400,11 +400,63 @@ pub fn finish(base: &PlotSpec, preview: &PlotSpec, item: DragItem) -> Option<Dro
     }
 }
 
+/// The element a release moved, at its new place: what the selection must
+/// designate after the drop (#705). `previous` is the spec before the drop.
+/// The drop is replayed on a clone, so the answer is exact whatever the drop
+/// does to the element itself (its group, its colour). `None` if the drop
+/// changes nothing.
+pub fn moved_target(previous: &PlotSpec, drop: Drop) -> Option<VisibilityTarget> {
+    match drop {
+        Drop::Series {
+            source,
+            group,
+            position,
+        } => {
+            let mut panel = previous.panels.get(source.panel)?.clone();
+            let order = panel.place_series(source.index, group, position)?;
+            let index = order.iter().position(|old| *old == source.index)?;
+            Some(VisibilityTarget::Series(SeriesRef::new(
+                source.panel,
+                index,
+            )))
+        }
+        Drop::Group { group, position } => {
+            let mut panel = previous.panels.get(group.panel)?.clone();
+            panel.place_group(group.group, position)?;
+            Some(VisibilityTarget::SeriesGroup(group))
+        }
+        Drop::Object { target, index } => {
+            let mut spec = previous.clone();
+            reorder_object(&mut spec, target, index).then_some(())?;
+            Some(match target {
+                VisibilityTarget::Annotation(t) => {
+                    VisibilityTarget::Annotation(stokesforge_plot::AnnotationRef { index, ..t })
+                }
+                VisibilityTarget::Shape(t) => {
+                    VisibilityTarget::Shape(stokesforge_plot::ShapeRef { index, ..t })
+                }
+                other => other,
+            })
+        }
+    }
+}
+
+/// The series `series` after a one-step move (`up`), at its exact final rank:
+/// two identical series cannot be told apart by content.
+pub fn moved_by_step(previous: &PlotSpec, series: SeriesRef, up: bool) -> Option<VisibilityTarget> {
+    let mut panel = previous.panels.get(series.panel)?.clone();
+    let index = panel.move_series(series.index, up)?;
+    Some(VisibilityTarget::Series(SeriesRef::new(
+        series.panel,
+        index,
+    )))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use stokesforge_core::NodeId;
-    use stokesforge_plot::{Panels, SeriesSpec};
+    use stokesforge_plot::{AnnotationSpec, Panels, SeriesSpec};
 
     /// A, [B C], D, [E F] — columns 1 to 6.
     fn spec() -> PlotSpec {
@@ -655,5 +707,100 @@ mod tests {
             1
         ));
         assert!(!reorder_object(&mut spec, VisibilityTarget::Panel(0), 0));
+    }
+
+    /// A gradient group [A B C] (columns 11-13): placing B last recolours it
+    /// and changes its group rank; the selection lands on the exact rank.
+    #[test]
+    fn a_series_placed_in_a_gradient_group_is_found_at_its_new_rank() {
+        let mut panel = PanelSpec::at(0, 0);
+        panel.push_series_batch(
+            (11..=13)
+                .map(|n| SeriesSpec::new(NodeId::from_raw(n)))
+                .collect(),
+        );
+        let group = panel.series[0].group.unwrap();
+        assert!(panel.set_group_gradient(group, &["#ff0000", "#0000ff"]));
+        let before = PlotSpec::empty("T").with_panels(Panels::new(vec![panel]));
+        let target = moved_target(
+            &before,
+            Drop::Series {
+                source: SeriesRef::new(0, 1),
+                group: Some(group),
+                position: 2,
+            },
+        );
+        assert_eq!(target, Some(VisibilityTarget::Series(SeriesRef::new(0, 2))));
+    }
+
+    /// A single series dropped into a group: found at its rank in the group.
+    #[test]
+    fn a_single_series_dropped_into_a_group_is_found_at_its_new_rank() {
+        let before = spec();
+        let group = before.panels[0].series[1].group.unwrap();
+        let drop = Drop::Series {
+            source: SeriesRef::new(0, 0),
+            group: Some(group),
+            position: 1,
+        };
+        let mut after = before.clone();
+        after
+            .panels
+            .get_mut(0)
+            .unwrap()
+            .place_series(0, Some(group), 1)
+            .unwrap();
+        let Some(VisibilityTarget::Series(found)) = moved_target(&before, drop) else {
+            panic!("a series target");
+        };
+        assert_eq!(after.panels[0].series[found.index].y.raw(), 1);
+    }
+
+    #[test]
+    fn a_placed_group_keeps_its_reference() {
+        let before = spec();
+        let group = SeriesGroupRef::new(0, before.panels[0].series[1].group.unwrap());
+        let target = moved_target(&before, Drop::Group { group, position: 3 });
+        assert_eq!(target, Some(VisibilityTarget::SeriesGroup(group)));
+    }
+
+    /// Two identical texts: only the replayed move says which one moved.
+    #[test]
+    fn two_identical_texts_reordered_give_the_new_index() {
+        let mut panel = PanelSpec::at(0, 0);
+        for _ in 0..2 {
+            panel
+                .annotations
+                .push(AnnotationSpec::new("same", 0.0, 0.0));
+        }
+        let before = PlotSpec::empty("T").with_panels(Panels::new(vec![panel]));
+        let t = stokesforge_plot::AnnotationRef { panel: 0, index: 0 };
+        let target = moved_target(
+            &before,
+            Drop::Object {
+                target: VisibilityTarget::Annotation(t),
+                index: 1,
+            },
+        );
+        assert_eq!(
+            target,
+            Some(VisibilityTarget::Annotation(
+                stokesforge_plot::AnnotationRef { panel: 0, index: 1 }
+            ))
+        );
+    }
+
+    /// Two identical series: a one-step move gives the exact final rank.
+    #[test]
+    fn a_step_move_of_two_identical_series_gives_the_exact_rank() {
+        let mut panel = PanelSpec::at(0, 0);
+        for _ in 0..2 {
+            panel.push_series_batch(vec![SeriesSpec::new(NodeId::from_raw(7))]);
+        }
+        let before = PlotSpec::empty("T").with_panels(Panels::new(vec![panel]));
+        assert_eq!(
+            moved_by_step(&before, SeriesRef::new(0, 0), false),
+            Some(VisibilityTarget::Series(SeriesRef::new(0, 1)))
+        );
     }
 }

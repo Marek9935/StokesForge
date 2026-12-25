@@ -12,6 +12,6 @@ Read when the task touches the Object Manager, a graph selection, object drag-an
 ## Check
 
 - [ ] no parallel selection in the panel: the selection stays in `GraphView`
-- [ ] one action on drag release (`PlaceSeries`, `PlaceSeriesGroup`, `ReorderObject`)
+- [ ] one action on drag release (`PlaceSeries`, `PlaceSeriesGroup`, `ReorderObject`); the shell selects the moved item at its new place with `object_drag::moved_target` (replayed drop, not a match by content, #705)
 - [ ] `AppState` test built with `new_with_preferences`, never the real configuration
 - [ ] correction: versions of every input required, trace undone with the values

@@ -19,7 +19,9 @@
 //! The state is read only while a drag payload exists, and the shell empties
 //! the slot at the start of each root pass when none exists
 //! ([`forget_abandoned`], #701): Escape or a release outside the window leave
-//! nothing for a later row drag elsewhere to pick up.
+//! nothing for a later row drag elsewhere to pick up. After the release the
+//! shell selects the moved item at its new place (`object_drag::moved_target`,
+//! #705).
 
 use std::cell::RefCell;
 
