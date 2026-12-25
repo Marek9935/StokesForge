@@ -272,26 +272,45 @@ mod tests {
         (title, grid)
     }
 
-    /// The title row (Copy All at its right) is no wider than the grid.
+    /// The title row (Copy All at its right) is as wide as the grid. Both are
+    /// laid out from the same pixel snapped rects, so the tolerance is only
+    /// float rounding. Witness: the title row reading the width under another
+    /// suffix.
     #[test]
     fn the_title_row_is_as_wide_as_the_grid() {
         let ctx = kit::context();
         let (title, grid) = widths(&ctx, egui::Id::new("t"));
         assert!(title > 1.0, "title row {title}");
-        assert!((title - grid).abs() < 1.5, "title {title}, grid {grid}");
+        assert!((title - grid).abs() < 0.01, "title {title}, grid {grid}");
     }
 
-    /// A change under half a point is not stored; a bigger one is.
+    /// A change under half a point is neither stored nor repainted; a bigger
+    /// one is stored and asks for a repaint. The repaint is read with
+    /// `has_requested_repaint` inside a pass after a warm-up pass, so the
+    /// request of the call alone is seen (egui offers no finer reading: the
+    /// cause is not exposed). Witness: the `> 0.5` test removed.
     #[test]
     fn a_width_change_under_half_a_point_is_ignored() {
         let ctx = kit::context();
         let id = egui::Id::new("w");
         let key = grid_width_id(id);
-        remember_grid_width(&ctx, id, 100.0);
+        let mut call = |width: f32| {
+            let mut asked = false;
+            // The first pass of a frame may itself ask for one: settle it.
+            kit::image(&ctx, vec![], |_| {});
+            kit::image(&ctx, vec![], |_| {});
+            kit::image(&ctx, vec![], |_| {
+                assert!(!ctx.has_requested_repaint(), "not settled");
+                remember_grid_width(&ctx, id, width);
+                asked = ctx.has_requested_repaint();
+            });
+            asked
+        };
+        assert!(call(100.0), "a first width asks for a repaint");
         assert_eq!(Slot::<GridWidthKey>::get(&ctx, key), Some(100.0));
-        remember_grid_width(&ctx, id, 100.4);
+        assert!(!call(100.4), "under the threshold: no repaint");
         assert_eq!(Slot::<GridWidthKey>::get(&ctx, key), Some(100.0));
-        remember_grid_width(&ctx, id, 100.6);
+        assert!(call(100.6), "over the threshold: repaint");
         assert_eq!(Slot::<GridWidthKey>::get(&ctx, key), Some(100.6));
     }
 }

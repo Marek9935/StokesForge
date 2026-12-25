@@ -455,16 +455,18 @@ mod tests {
         texts.iter().filter(|t| t.text == none).count()
     }
 
-    /// A group never clicked is open.
+    /// A group never clicked is open (read through what is painted: the
+    /// production key literal stays inline). Witness: `unwrap_or(false)` in
+    /// `group_open`.
     #[test]
     fn a_group_never_clicked_is_open() {
         let ctx = kit::context();
         let texts = draw(&ctx, "a");
         assert_eq!(empty_groups(&texts), ThemeGroup::ALL.len());
-        assert!(group_open(&ctx, egui::Id::new(("theme_group_open", 0u8))));
     }
 
-    /// The fold state is shared by every picker, whatever its `salt`.
+    /// The fold state is shared by every picker, whatever its `salt`. Witness:
+    /// the slot keyed with `salt`.
     #[test]
     fn a_folded_group_is_folded_in_a_picker_with_another_salt() {
         let ctx = kit::context();
@@ -478,7 +480,6 @@ mod tests {
         kit::click(&ctx, heading, egui::PointerButton::Primary, |ui| {
             pickers(ui, "a");
         });
-        assert!(!group_open(&ctx, egui::Id::new(("theme_group_open", 0u8))));
         // The fold animation runs for a few frames.
         for _ in 0..5 {
             draw(&ctx, "a");
