@@ -2213,13 +2213,14 @@ impl StokesForgeApp {
                     let target = self
                         .read_graph_view(graph, selected_manager_target)
                         .flatten()?;
-                    // The other selected curves (#705): they follow too.
+                    // The other selected objects, of any kind (#705): they
+                    // follow too.
                     let extras: Vec<_> = self
                         .read_graph_view(graph, |view| {
-                            let lead = view.selected_series();
-                            view.selected_series_set()
+                            let lead = selected_manager_target(view);
+                            object_manager_ui::selected_manager_set(view)
                                 .into_iter()
-                                .filter(|series| Some(*series) != lead)
+                                .filter(|target| Some(*target) != lead)
                                 .collect()
                         })
                         .unwrap_or_default();
@@ -2254,9 +2255,11 @@ impl StokesForgeApp {
             )),
             _ => None,
         };
-        // Several curves removed at once (#705): the selection was all of them.
+        // Several contents removed at once (#705): the selection was all of them.
         let removed_set = match &action {
-            Action::RemoveSeriesSet { graph, .. } => Some(*graph),
+            Action::RemoveSeriesSet { graph, .. } | Action::RemovePlotObjects { graph, .. } => {
+                Some(*graph)
+            }
             _ => None,
         };
         // Properties of a curve of a selection: the window lists the set (#705).
@@ -2331,7 +2334,9 @@ impl StokesForgeApp {
                 if let Some(spec) =
                     stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
                 {
-                    self.with_graph_view(graph, |view| view.select_series(None, &spec));
+                    // Texts, shapes and groups too: `select_annotation(None)`
+                    // clears every kind of lead and every extra.
+                    self.with_graph_view(graph, |view| view.select_annotation(None, &spec));
                 }
             }
         }
@@ -2376,9 +2381,7 @@ impl StokesForgeApp {
                     ),
                 };
                 let mut set: Vec<_> = std::iter::once(target)
-                    .chain(extras.iter().map(|series| {
-                        stokesforge_app_state::object_manager::VisibilityTarget::Series(*series)
-                    }))
+                    .chain(extras.iter().copied())
                     .filter_map(follow)
                     .collect();
                 // A drop selects what it moved, as the lead (#705).
@@ -2389,20 +2392,14 @@ impl StokesForgeApp {
                 let mut set = set.into_iter();
                 let lead = set.next();
                 let others: Vec<_> = set
-                    .filter_map(|t| match t {
-                        stokesforge_app_state::object_manager::VisibilityTarget::Series(s) => {
-                            Some(s)
-                        }
-                        _ => None,
-                    })
+                    .filter_map(stokesforge_app_state::object_manager::object_ref_of)
                     .collect();
                 self.with_graph_view(graph, |view| {
                     select_manager_target(view, lead, &next);
-                    if let Some(stokesforge_app_state::object_manager::VisibilityTarget::Series(
-                        lead,
-                    )) = lead
+                    if let Some(lead) =
+                        lead.and_then(stokesforge_app_state::object_manager::object_ref_of)
                     {
-                        view.select_series_set(lead, &others, Some(lead), &next);
+                        view.select_object_set(lead, &others, Some(lead), &next);
                     }
                 });
             }
