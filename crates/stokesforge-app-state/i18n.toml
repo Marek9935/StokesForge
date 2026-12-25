@@ -5,8 +5,8 @@
 #
 # The catalog lives here (`i18n/`) but also serves `stokesforge-app`, whose
 # `tr!` calls expand inside this crate: `fl!` reads the `i18n.toml` of the
-# CALLING crate and takes the domain from the package name. Both files
-# therefore set the same domain, `stokesforge_app` (the `.ftl` file name,
+# CALLING crate and takes the domain from the package name. Every
+# `i18n.toml` therefore sets the same domain, `stokesforge_app` (the `.ftl` file name,
 # unchanged).
 fallback_language = "en"
 

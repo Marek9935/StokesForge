@@ -104,7 +104,7 @@ pub(super) fn note_contents(
         .id_salt(("stokesforge_note_text", note))
         .auto_shrink([false, false])
         .show_viewport(ui, |ui, viewport| {
-            multiline_edit_in_scroll_area(
+            stokesforge_widgets::text_in_view::add(
                 ui,
                 egui::TextEdit::multiline(&mut buffer)
                     .desired_width(f32::INFINITY)
@@ -140,30 +140,6 @@ pub(super) fn note_contents(
             }
         }
     }
-}
-
-/// Adds a multi-line text edit that sits in a scroll area, and keeps the view
-/// on its caret: when the caret is out of view and the user types or moves it,
-/// the view scrolls the least it can (a caret below ends on the bottom edge, a
-/// caret above on the top edge, a visible caret changes nothing). Shared by
-/// the note and Script Settings; pair it with [`keeps_edit_on_scroll_bar_press`].
-///
-/// Why the animation is off: egui follows the caret with `scroll_to_rect`,
-/// which by default glides to its target over a few frames. A second key
-/// pressed during the glide re-aims the glide from the half-way offset, and
-/// the view overshoots (measured in the real application at the trial of
-/// #675: two characters typed 40 ms apart put the caret 87 px short of the
-/// edge instead of on it; a longer word ends near the centre). Without the
-/// animation, each key's move is final and the minimum.
-pub(super) fn multiline_edit_in_scroll_area(
-    ui: &mut egui::Ui,
-    edit: egui::TextEdit<'_>,
-) -> egui::Response {
-    ui.scope(|ui| {
-        ui.style_mut().scroll_animation = egui::style::ScrollAnimation::none();
-        ui.add(edit)
-    })
-    .inner
 }
 
 /// Keeps a text edit open when the pointer works the scroll bar of the
