@@ -1205,7 +1205,7 @@ fn every_font_list_goes_through_the_font_field_block() {
     let sources = sources::sources();
     assert!(unique_function(&sources, "text_format_contents")
         .body
-        .contains("font_list::font_field("));
+        .contains("page.font_field("));
     assert!(unique_function(&sources, "font_row")
         .body
         .contains("font_list::font_field("));
@@ -3464,6 +3464,343 @@ fn the_text_size_guard_sees_a_field_without_its_effective_size() {
 }
 
 // ---------------------------------------------------------------------------
+// No ordinary draft field in a function that holds a target page (#706)
+// ---------------------------------------------------------------------------
+
+/// The draft fields a target page draws through its own methods
+/// (`stokesforge_widgets::target_page::DraftFields`): called as a free function
+/// they would give the field an identifier without the target (#498).
+/// `slider_field` is absent on purpose: it is the extension parameter slider,
+/// whose number field is `number_field` (listed) and which no target page draws.
+const ORDINARY_DRAFT_FIELDS: [&str; 7] = [
+    "number_field",
+    "number_field_checked",
+    "auto_number_field",
+    "auto_number_field_effective",
+    "font_field",
+    "edit_text",
+    "edit_text_hinted",
+];
+
+/// The names that make a function a **holder** when its signature carries them:
+/// the page, or the kit trait a helper shared with ordinary pages is generic over.
+const PAGE_NAMES: [&str; 2] = ["TargetPage", "DraftFields"];
+
+/// The unit type an ordinary page hands to such a shared helper.
+const PLAIN_PAGE: &str = "Plain";
+
+fn names_word(text: &str, word: &str) -> bool {
+    let chars: Vec<char> = text.chars().collect();
+    (0..chars.len()).any(|i| word_at(&chars, i, word))
+}
+
+/// The ordinary draft fields called as free functions in `text` (a body of the
+/// mask): `name(` or `path::name(`, a turbofish allowed. A method call
+/// (`page.number_field(`) and a module segment (`number_field::format_value(`)
+/// are not.
+fn ordinary_draft_calls(text: &str) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut found = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if !is_ident(chars[i]) || (i > 0 && is_ident(chars[i - 1])) {
+            i += 1;
+            continue;
+        }
+        let word = ident_at(&chars, i);
+        let start = i;
+        i += word.chars().count();
+        if !ORDINARY_DRAFT_FIELDS.contains(&word.as_str()) {
+            continue;
+        }
+        let mut after = i;
+        while chars.get(after).is_some_and(|c| c.is_whitespace()) {
+            after += 1;
+        }
+        if starts_with_at(&chars, after, "::<") {
+            if let Some(close) = chars[after..].iter().position(|c| *c == '>') {
+                after += close + 1;
+                while chars.get(after).is_some_and(|c| c.is_whitespace()) {
+                    after += 1;
+                }
+            }
+        }
+        if chars.get(after) == Some(&'(') && !matches!(before_kind(&chars, start), Before::Dot) {
+            found.push(word);
+        }
+    }
+    found
+}
+
+/// One production function of a crate, for the target page guard.
+struct PageFunction {
+    name: String,
+    at: String,
+    /// The signature names the page or the kit trait.
+    page_in_signature: bool,
+    holder: bool,
+    plain: bool,
+    ordinary: Vec<String>,
+    text: String,
+}
+
+/// The crate a source belongs to, for "same-crate": the longest prefix, the shell
+/// has none.
+fn crate_of(path: &str) -> &'static str {
+    [
+        sources::WIDGETS_PREFIX,
+        sources::UI_MEMORY_PREFIX,
+        sources::SHARED_PIECES_PREFIX,
+        sources::GRAPH_PROPERTIES_PREFIX,
+        sources::ANALYSIS_FORMS_PREFIX,
+        sources::IMPORT_WIZARD_PREFIX,
+        sources::GRID_PREFIX,
+        sources::STATE_PREFIX,
+    ]
+    .into_iter()
+    .find(|prefix| path.starts_with(prefix))
+    .unwrap_or("")
+}
+
+/// #706: a function that **holds a target page** draws every draft field through
+/// it. A holder is a production function whose signature names `TargetPage` or
+/// `DraftFields`, or whose body holds `TargetPage::`. Rule 1: a holder calls no
+/// ordinary draft field as a free function and names no `Plain`. Rule 2: a
+/// holder calls no function of its crate that has no page in its signature and
+/// whose call closure reaches an ordinary draft field (a helper `rows(form)`
+/// that draws a field would hand the target page a field without its target).
+/// `src/path:line (fn name)` with the reason; short-name matches may overreach,
+/// never miss. Not seen: a page that never creates its `TargetPage`, a raw
+/// `TextEdit`, a closure handed to another crate, and a holder calling a
+/// function of another crate (the kit, the shared pieces) that draws an
+/// ordinary draft field: rule 2 stops at the crate boundary.
+fn ordinary_fields_in_target_pages(sources: &[SourceFile]) -> Vec<String> {
+    let mut by_crate: std::collections::BTreeMap<&'static str, Vec<PageFunction>> =
+        Default::default();
+    for file in sources {
+        let source = file.production();
+        for (position, qualified) in functions(&source.mask) {
+            let Some((start, end)) = body(&source.mask, position) else {
+                continue;
+            };
+            let signature: String = source.mask[position..start].iter().collect();
+            let text: String = source.mask[start..=end].iter().collect();
+            let page_in_signature = PAGE_NAMES.iter().any(|name| names_word(&signature, name));
+            by_crate
+                .entry(crate_of(&file.path))
+                .or_default()
+                .push(PageFunction {
+                    name: short_name(&qualified).to_string(),
+                    at: format!("src/{}:{}", file.path, line_of(&source.original, position)),
+                    page_in_signature,
+                    holder: page_in_signature || text.contains("TargetPage::"),
+                    plain: names_word(&signature, PLAIN_PAGE) || names_word(&text, PLAIN_PAGE),
+                    ordinary: ordinary_draft_calls(&text),
+                    text,
+                });
+        }
+    }
+    let mut found = Vec::new();
+    for functions in by_crate.values() {
+        let names: std::collections::BTreeSet<String> =
+            functions.iter().map(|f| f.name.clone()).collect();
+        // Name -> names it mentions, then the names whose closure reaches an
+        // ordinary draft field (merged by name, as the door guard does).
+        let mut mentions: std::collections::BTreeMap<&str, std::collections::BTreeSet<String>> =
+            Default::default();
+        let mut reaches: std::collections::BTreeSet<&str> = Default::default();
+        for function in functions {
+            let entry = mentions.entry(&function.name).or_default();
+            for (word, _, _) in door_mentions(&function.text, &names) {
+                if word != function.name {
+                    entry.insert(word);
+                }
+            }
+            if !function.ordinary.is_empty() {
+                reaches.insert(&function.name);
+            }
+        }
+        loop {
+            let before = reaches.len();
+            for (name, called) in &mentions {
+                if called.iter().any(|word| reaches.contains(word.as_str())) {
+                    reaches.insert(*name);
+                }
+            }
+            if reaches.len() == before {
+                break;
+            }
+        }
+        // A name is "pageless" when some definition of it has no page in its
+        // signature: a holder that calls it hands it no page.
+        let pageless: std::collections::BTreeSet<&str> = functions
+            .iter()
+            .filter(|f| !f.page_in_signature)
+            .map(|f| f.name.as_str())
+            .collect();
+        for function in functions.iter().filter(|f| f.holder) {
+            if let Some(call) = function.ordinary.first() {
+                found.push(format!(
+                    "{} (`{}`): free call to `{call}` in a function that holds a target page",
+                    function.at, function.name
+                ));
+            }
+            if function.plain {
+                found.push(format!(
+                    "{} (`{}`): `{PLAIN_PAGE}` in a function that holds a target page",
+                    function.at, function.name
+                ));
+            }
+            let called = &mentions[function.name.as_str()];
+            for word in called {
+                if pageless.contains(word.as_str()) && reaches.contains(word.as_str()) {
+                    found.push(format!(
+                        "{} (`{}`): calls `{word}`, which has no page and reaches an ordinary draft field",
+                        function.at, function.name
+                    ));
+                }
+            }
+        }
+    }
+    found
+}
+
+/// #706: no function that holds a target page draws an ordinary draft field.
+/// The page's methods have the free functions' names and arguments, so the fix
+/// is `page.number_field(…)`. Witness: one `page.number_field_checked` of
+/// `axis_editor` written back as the free function.
+#[test]
+fn no_ordinary_draft_field_in_a_function_that_holds_a_target_page() {
+    let sources = sources::sources();
+    let offenders = ordinary_fields_in_target_pages(&sources);
+    assert!(
+        offenders.is_empty(),
+        "a target page draws its draft fields through its `TargetPage` \
+         (`stokesforge_widgets::target_page::DraftFields`), never through the free \
+         function: {offenders:#?}"
+    );
+    // The guard has something to hold: the pages of Graph Properties, the bar
+    // and the Page Layout box are holders.
+    for (holder, call) in [
+        ("axis_editor", "page.number_field_checked("),
+        ("series_style_editor", "page.number_field("),
+        ("box_controls", "page.number_field("),
+        ("text_format_contents", "page.font_field("),
+    ] {
+        assert!(
+            unique_function(&sources, holder).body.contains(call),
+            "{holder}: expected to draw through its page (`{call}`)"
+        );
+    }
+}
+
+#[test]
+fn the_target_page_guard_sees_an_ordinary_field_in_a_holder() {
+    let holder =
+        |body: &str| format!("fn page_rows(page: &TargetPage<'_>, ui: &mut Ui) {{ {body} }}");
+    for (what, code) in [
+        ("a free call", holder("number_field(ui, \"a\", &mut v, &q);")),
+        (
+            "a free text field",
+            holder("edit_text(ui, \"a\", 80.0, \"1\", read);"),
+        ),
+        (
+            "a free hinted text field",
+            holder("edit_text_hinted(ui, \"a\", 80.0, \"1\", \"\", read);"),
+        ),
+        (
+            "a free call to the checked field",
+            holder("number_field_checked(ui, \"a\", &mut v, &q, &c);"),
+        ),
+        (
+            "a full path",
+            holder("stokesforge_widgets::number_field::number_field(ui, \"a\", &mut v, &q);"),
+        ),
+        ("a turbofish", holder("number_field::<f64>(ui, \"a\", &mut v, &q);")),
+        (
+            "the font field",
+            holder("stokesforge_widgets::font_list::font_field(ui, \"a\", 1.0, None, None);"),
+        ),
+        (
+            "a page made in the body, field in a closure",
+            "fn bar(ui: &mut Ui) { let page = TargetPage::keyed(1); \
+             row(|ui| { auto_number_field(ui, \"a\", &mut v, &q, \"\"); }); }"
+                .to_string(),
+        ),
+        (
+            "the trait, generic",
+            "fn shared(kit: &impl DraftFields, ui: &mut Ui) { auto_number_field(ui, \"a\", &mut v, &q, \"\"); }"
+                .to_string(),
+        ),
+        (
+            "Plain in a holder",
+            holder("shared(&Plain, ui);"),
+        ),
+    ] {
+        assert_eq!(
+            ordinary_fields_in_target_pages(&[file("app/a.rs", &code)]).len(),
+            1,
+            "not seen: {what}"
+        );
+    }
+}
+
+#[test]
+fn the_target_page_guard_sees_a_pageless_helper_that_draws_a_field() {
+    let sources = [
+        file(
+            "app/a.rs",
+            "fn page_rows(page: &TargetPage<'_>, ui: &mut Ui) { rows(ui); }\n\
+             fn rows(ui: &mut Ui) { number_field(ui, \"a\", &mut v, &q); }",
+        ),
+        file(
+            "app/b.rs",
+            "fn deep(ui: &mut Ui) { let page = TargetPage::keyed(1); outer(ui); }\n\
+             fn outer(ui: &mut Ui) { inner(ui); }\n\
+             fn inner(ui: &mut Ui) { auto_number_field(ui, \"a\", &mut v, &q, \"\"); }",
+        ),
+    ];
+    let offenders = ordinary_fields_in_target_pages(&sources);
+    assert_eq!(offenders.len(), 2, "{offenders:?}");
+    assert!(offenders[0].contains("calls `rows`"), "{offenders:?}");
+    assert!(offenders[1].contains("calls `outer`"), "{offenders:?}");
+}
+
+#[test]
+fn the_target_page_guard_lets_a_page_method_and_other_code_pass() {
+    for code in [
+        // the page's own methods, in a closure too
+        "fn page_rows(page: &TargetPage<'_>, ui: &mut Ui) { row(|ui| { page.number_field(ui, \"a\", &mut v, &q); }); }",
+        "fn shared(kit: &impl DraftFields, ui: &mut Ui) { kit.auto_number_field_effective(ui, \"a\", &mut v, &q, \"\", None); }",
+        // no page: an ordinary page draws the free function, and hands `Plain` on
+        "fn ordinary(ui: &mut Ui) { number_field(ui, \"a\", &mut v, &q); shared(&Plain, ui); }",
+        // a holder that formats, or names a module segment
+        "fn page_rows(page: &TargetPage<'_>) { format_value(1.0, 2); \
+         stokesforge_widgets::number_field::format_value(1.0, 2); }",
+        // a helper with the page in its signature may draw (it is a holder, judged itself)
+        "fn page_rows(page: &TargetPage<'_>, ui: &mut Ui) { rows(page, ui); }\n\
+         fn rows(page: &TargetPage<'_>, ui: &mut Ui) { page.number_field(ui, \"a\", &mut v, &q); }",
+        // test code is not production
+        "fn page_rows(page: &TargetPage<'_>) {}\n#[cfg(test)]\nmod tests { fn t(page: &TargetPage<'_>) { number_field(ui, \"a\", &mut v, &q); } }",
+    ] {
+        let offenders = ordinary_fields_in_target_pages(&[file("app/a.rs", code)]);
+        assert!(offenders.is_empty(), "false positive: {code}: {offenders:?}");
+    }
+    // Same name in another crate is not a same-crate call.
+    let sources = [
+        file(
+            "app/a.rs",
+            "fn page_rows(page: &TargetPage<'_>, ui: &mut Ui) { rows(ui); }",
+        ),
+        file(
+            "widgets/b.rs",
+            "fn rows(ui: &mut Ui) { number_field(ui, \"a\", &mut v, &q); }",
+        ),
+    ];
+    assert!(ordinary_fields_in_target_pages(&sources).is_empty());
+}
+
+// ---------------------------------------------------------------------------
 // A5: the `pub` items of each UI crate stay capped (#669)
 // ---------------------------------------------------------------------------
 
@@ -3474,9 +3811,9 @@ fn the_text_size_guard_sees_a_field_without_its_effective_size() {
 /// means a new door into the crate. A later UI crate adds its line here.
 const PUB_CAPS: [(&str, usize); 9] = [
     ("", 136),
-    ("widgets/", 299),
+    ("widgets/", 305),
     ("shared-pieces/", 44),
-    ("graph-properties/", 16),
+    ("graph-properties/", 18),
     ("analysis-forms/", 11),
     ("import-wizard/", 9),
     ("grid/", 25),
@@ -4407,30 +4744,6 @@ const MEMORY_DOORS: &[(&str, &str, DoorKind, &str)] = &[
     ),
     (
         "widgets/",
-        "pick_pending",
-        DoorKind::Write,
-        "#706: sets the pick frame (a pass-local value in the kit) that `pick_allowed` and the fields' refusal read; graph-properties calls it where a tab or row reports its click, the fields read it in the same pass",
-    ),
-    (
-        "widgets/",
-        "pick_allowed",
-        DoorKind::Read,
-        "#706: reads the pick frame `pick_pending` sets, to know whether a field refused its draft this pass; graph-properties calls it before applying a target pick",
-    ),
-    (
-        "widgets/",
-        "for_target",
-        DoorKind::Write,
-        "#706: sets the target scope key (read by `field_id`) for the duration of the closure; the shell and graph-properties wrap a page in it so every draft field's id holds its target",
-    ),
-    (
-        "widgets/",
-        "field_id",
-        DoorKind::Read,
-        "#706: reads the target scope key `for_target` sets, to build the id of a draft field; graph-properties calls it to name a field's id",
-    ),
-    (
-        "widgets/",
         "flag",
         DoorKind::Write,
         "#711: writes the remembered issue of a field under the field's id; the grid and graph-properties write their own refusals, `active` reads them",
@@ -4538,49 +4851,49 @@ const OWN_STATE_DOORS: &[(&str, &str, DoorKind, &str)] = &[
         "widgets/",
         "auto_number_field",
         DoorKind::Entry,
-        "a number field with an Auto: the kit's own draft state, plus its part in the #706 target-pick exchange (it reads the target scope through `field_id` and writes the pick frame that graph-properties reads through `pick_allowed`); its presets under a key private to the kit derived from the caller's id",
+        "a number field with an Auto: the kit's own draft state; its presets under a key private to the kit derived from the caller's id",
     ),
     (
         "widgets/",
         "auto_number_field_effective",
         DoorKind::Entry,
-        "`auto_number_field` with the effective value shown: the kit's own draft state, plus its part in the #706 target-pick exchange (it reads the target scope through `field_id` and writes the pick frame that graph-properties reads through `pick_allowed`)",
+        "`auto_number_field` with the effective value shown: the kit's own draft state",
     ),
     (
         "widgets/",
         "color",
         DoorKind::Entry,
-        "the form row of a colour, which opens the picker: the picker's open, custom, HSV and hex state live under keys private to the kit, derived from the caller's id; its number fields take part in the #706 target-pick exchange (target scope read through `field_id`, pick frame written for `pick_allowed`)",
+        "the form row of a colour, which opens the picker: the picker's open, custom, HSV and hex state live under keys private to the kit, derived from the caller's id",
     ),
     (
         "widgets/",
         "color_button",
         DoorKind::Entry,
-        "a colour swatch and its picker: the picker's open, custom, HSV and hex state live under keys private to the kit, derived from the caller's id; its number fields take part in the #706 target-pick exchange (target scope read through `field_id`, pick frame written for `pick_allowed`)",
+        "a colour swatch and its picker: the picker's open, custom, HSV and hex state live under keys private to the kit, derived from the caller's id",
     ),
     (
         "widgets/",
         "color_field",
         DoorKind::Entry,
-        "label and colour swatch: the picker's open, custom, HSV and hex state live under keys private to the kit, derived from the caller's id; its number fields take part in the #706 target-pick exchange (target scope read through `field_id`, pick frame written for `pick_allowed`)",
+        "label and colour swatch: the picker's open, custom, HSV and hex state live under keys private to the kit, derived from the caller's id",
     ),
     (
         "widgets/",
         "color_icon_button",
         DoorKind::Entry,
-        "icon and colour swatch of a toolbar: the picker's open, custom, HSV and hex state live under keys private to the kit, derived from the caller's id; its number fields take part in the #706 target-pick exchange (target scope read through `field_id`, pick frame written for `pick_allowed`)",
+        "icon and colour swatch of a toolbar: the picker's open, custom, HSV and hex state live under keys private to the kit, derived from the caller's id",
     ),
     (
         "widgets/",
         "edit_text",
         DoorKind::Entry,
-        "own draft state, plus its part in the #706 target-pick exchange (it reads the target scope through `field_id` and writes the pick frame that graph-properties reads through `pick_allowed`): a text field with a draft: the draft and refocus state under the id `field_id` gives, private to the kit",
+        "a text field with a draft: the draft and refocus state under the id `field_id` gives, private to the kit",
     ),
     (
         "widgets/",
         "edit_text_hinted",
         DoorKind::Entry,
-        "own draft state, plus its part in the #706 target-pick exchange (it reads the target scope through `field_id` and writes the pick frame that graph-properties reads through `pick_allowed`): `edit_text` with a hint: the same draft and refocus state",
+        "`edit_text` with a hint: the same draft and refocus state",
     ),
     (
         "widgets/",
@@ -4598,19 +4911,19 @@ const OWN_STATE_DOORS: &[(&str, &str, DoorKind, &str)] = &[
         "widgets/",
         "number_events",
         DoorKind::Entry,
-        "own draft state, plus its part in the #706 target-pick exchange (it reads the target scope through `field_id` and writes the pick frame that graph-properties reads through `pick_allowed`): the number field of a range with the slider's commit rule: the pending-preview flag under a key private to the kit, derived from the caller's id",
+        "the number field of a range with the slider's commit rule: the pending-preview flag under a key private to the kit, derived from the caller's id",
     ),
     (
         "widgets/",
         "number_field",
         DoorKind::Entry,
-        "own draft state, plus its part in the #706 target-pick exchange (it reads the target scope through `field_id` and writes the pick frame that graph-properties reads through `pick_allowed`): a number field: the list of values (presets) under a key private to the kit derived from the caller's id, and the draft state of `field_state`",
+        "a number field: the list of values (presets) under a key private to the kit derived from the caller's id, and the draft state of `field_state`",
     ),
     (
         "widgets/",
         "number_field_checked",
         DoorKind::Entry,
-        "own draft state, plus its part in the #706 target-pick exchange (it reads the target scope through `field_id` and writes the pick frame that graph-properties reads through `pick_allowed`): `number_field` with a check: the same private state",
+        "`number_field` with a check: the same private state",
     ),
     (
         "widgets/",
@@ -4628,7 +4941,7 @@ const OWN_STATE_DOORS: &[(&str, &str, DoorKind, &str)] = &[
         "widgets/",
         "slider_field",
         DoorKind::Entry,
-        "own draft state, plus its part in the #706 target-pick exchange (it reads the target scope through `field_id` and writes the pick frame that graph-properties reads through `pick_allowed`): a slider and its number field: the gesture state under a key private to the kit, derived from the caller's id",
+        "a slider and its number field: the gesture state under a key private to the kit, derived from the caller's id",
     ),
     (
         "widgets/",
