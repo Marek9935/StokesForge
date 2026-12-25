@@ -2214,3 +2214,50 @@ fn dragging_a_text_outside_the_set_moves_it_alone() {
         vec![ObjectRef::Annotation(AnnotationRef { panel: 0, index: 2 })]
     );
 }
+
+/// A line of a set of texts and shapes that is not the lead is marked along
+/// its stroke, at both endpoints, never by a box from end to end (#705).
+/// Witness: the branch of `paint_shape_selection` that draws every member as a
+/// rectangle: no mark of side 8 at the endpoints, one big rectangle instead.
+#[test]
+fn a_line_in_a_set_is_marked_at_its_endpoints() {
+    use stokesforge_plot::ShapeRef;
+    let (session, graph) = free_objects();
+    let snapshot = session.handle().snapshot().unwrap();
+    let context = new_context();
+    let mut view = GraphView::new();
+    paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+    let at = line_middle(&view);
+    click(&context, &mut view, &snapshot, graph, at, false);
+    let alpha = text_centre(&view, 0);
+    click(&context, &mut view, &snapshot, graph, alpha, true);
+    assert_eq!(view.selected_object_set().len(), 2);
+    assert_eq!(view.selected_shape(), None, "the text leads");
+    let (shapes, _) = painted_shapes(&context, &mut view, &snapshot, graph);
+    let blue = egui::Color32::from_rgb(90, 150, 255);
+    let strokes: Vec<Rect> = shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Rect(rect) if rect.stroke.color == blue => Some(rect.rect),
+            _ => None,
+        })
+        .collect();
+    let drawn = view.drawn_shape(ShapeRef { panel: 0, index: 0 }).unwrap();
+    let origin = view.display_rect().unwrap().min;
+    let scale = view.display_scale().unwrap();
+    for end in [drawn.p1, drawn.p2] {
+        let centre = origin + egui::vec2(end.0 as f32 * scale, end.1 as f32 * scale);
+        assert!(
+            strokes.iter().any(|rect| {
+                (rect.center() - centre).length() < 0.6 && (rect.width() - 8.0).abs() < 0.6
+            }),
+            "a mark at {centre:?} among {strokes:?}"
+        );
+    }
+    assert!(
+        strokes
+            .iter()
+            .all(|rect| rect.width() < 40.0 || rect.height() < 40.0),
+        "no box from end to end of the line: {strokes:?}"
+    );
+}

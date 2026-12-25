@@ -524,7 +524,15 @@ fn graph_figure_contents(
                         // in the graph (#206), as the tree may be hidden
                         // or folded.
                         let mut requests = Vec::new();
-                        group_shortcuts(ui.ctx(), graph_id, group, &spec, actions, &mut requests);
+                        group_shortcuts(
+                            ui.ctx(),
+                            graph_id,
+                            group,
+                            &selected_manager_set(view),
+                            &spec,
+                            actions,
+                            &mut requests,
+                        );
                         for request in requests {
                             if let ObjectManagerRequest::RenameGroup(group) = request {
                                 open_group_name_editor_in_graph(ui.ctx(), view, &spec, group);

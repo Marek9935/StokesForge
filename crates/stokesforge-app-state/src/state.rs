@@ -1425,6 +1425,11 @@ pub enum Action {
     ReorderObject {
         graph: NodeId,
         target: crate::object_manager::VisibilityTarget,
+        /// The other objects of the block dragged with `target` (#705), of
+        /// the same category and layer: all are gathered in list order at
+        /// `index`, counted without any of them. Empty: `target` alone, at
+        /// its final rank `index`.
+        also: Vec<usize>,
         index: usize,
     },
     /// Moves several series of a layer up or down one step together (#705),
@@ -1983,6 +1988,17 @@ pub enum Action {
         /// Address of the object.
         target: ShapeRef,
         /// Where to put it.
+        order: ShapeOrder,
+    },
+    /// Changes the stacking rank of several graphic objects of one layer at
+    /// once (#705): they go to the front or to the back together, their
+    /// relative order kept, one history entry.
+    ReorderShapes {
+        /// Target graph.
+        graph: NodeId,
+        /// Addresses of the objects, all in the same layer.
+        targets: Vec<ShapeRef>,
+        /// Where to put them.
         order: ShapeOrder,
     },
     /// Sets the position of a title or of the legend (issue #53): the drag
@@ -8089,9 +8105,10 @@ impl AppState {
             Action::ReorderObject {
                 graph,
                 target,
+                also,
                 index,
             } => self.edit_plot_object(graph, PlotEditKind::ReorderObject, |spec| {
-                crate::object_drag::reorder_object(spec, target, index)
+                crate::object_drag::reorder_objects(spec, target, &also, index)
             }),
             Action::MoveSeries { graph, series, up } => {
                 self.edit_plot_object(graph, PlotEditKind::ReorderSeries, |spec| {
@@ -8348,6 +8365,30 @@ impl AppState {
             } => self.edit_plot_object(graph, PlotEditKind::ReorderObject, |spec| match order {
                 ShapeOrder::ToFront => target.bring_to_front(spec).is_some(),
                 ShapeOrder::ToBack => target.send_to_back(spec).is_some(),
+            }),
+            Action::ReorderShapes {
+                graph,
+                targets,
+                order,
+            } => self.edit_plot_object(graph, PlotEditKind::ReorderObject, |spec| {
+                let Some((first, rest)) = targets.split_first() else {
+                    return false;
+                };
+                let also: Vec<usize> = rest
+                    .iter()
+                    .filter(|shape| shape.panel == first.panel)
+                    .map(|shape| shape.index)
+                    .collect();
+                let index = match order {
+                    ShapeOrder::ToFront => usize::MAX,
+                    ShapeOrder::ToBack => 0,
+                };
+                crate::object_drag::reorder_objects(
+                    spec,
+                    crate::object_manager::VisibilityTarget::Shape(*first),
+                    &also,
+                    index,
+                )
             }),
             Action::SetTextAnchor {
                 graph,

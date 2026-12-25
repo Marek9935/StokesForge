@@ -22,8 +22,10 @@
 //! nothing for a later row drag elsewhere to pick up. After the release the
 //! shell follows every selected item through the replayed drop
 //! (`object_drag::Replay::map`) and selects the moved item at its new place
-//! (#705). A selected series grabbed with others takes them along (`Live::block`):
-//! one preview, one `PlaceSeries` with the other ranks in `also`.
+//! (#705). A selected row grabbed with others of its kind takes them along
+//! (`Live::block`): curves, series groups, texts or shapes, one category at a
+//! time. One preview, one action with the other ranks (or group numbers) in
+//! `also`: `PlaceSeries`, `PlaceSeriesGroup` or `ReorderObject`.
 
 use std::cell::RefCell;
 
@@ -41,8 +43,9 @@ pub struct Live {
     pub graph: Option<NodeId>,
     /// The grabbed item, at its current place.
     pub item: DragItem,
-    /// The selected series dragged along with a grabbed series (#705); empty
-    /// for a gesture on one element.
+    /// The selected elements of the same kind dragged along with the grabbed
+    /// one (#705): series ranks, group numbers, text ranks or shape ranks;
+    /// empty for a gesture on one element.
     pub block: Block,
     /// The spec as the gesture left it (Object Manager), absent until
     /// something has moved.
@@ -174,15 +177,24 @@ fn action_of(graph: NodeId, drop: Drop) -> Action {
             group,
             position,
         },
-        Drop::Group { group, position } => Action::PlaceSeriesGroup {
+        Drop::Group {
+            group,
+            also,
+            position,
+        } => Action::PlaceSeriesGroup {
             graph,
             group,
-            also: Vec::new(),
+            also,
             position,
         },
-        Drop::Object { target, index } => Action::ReorderObject {
+        Drop::Object {
+            target,
+            also,
+            index,
+        } => Action::ReorderObject {
             graph,
             target,
+            also,
             index,
         },
     }

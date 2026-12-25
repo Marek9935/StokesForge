@@ -2194,6 +2194,8 @@ impl StokesForgeApp {
                 | Action::MoveSeries { .. }
                 | Action::MoveSeriesBlock { .. }
                 | Action::MoveSeriesGroup { .. }
+                | Action::MoveGroupsBlock { .. }
+                | Action::ReorderShapes { .. }
                 | Action::PlaceSeries { .. }
                 | Action::PlaceSeriesGroup { .. }
                 | Action::ReorderObject { .. }
@@ -2495,7 +2497,9 @@ impl StokesForgeApp {
         &self,
         action: &Action,
     ) -> Option<(NodeId, stokesforge_app_state::object_drag::Replay, bool)> {
-        use stokesforge_app_state::object_drag::{replay, replay_step, Drop};
+        use stokesforge_app_state::object_drag::{
+            replay, replay_groups_step, replay_shapes_stack, replay_step, Drop,
+        };
         let (graph, drop) = match action {
             Action::PlaceSeries {
                 graph,
@@ -2515,23 +2519,26 @@ impl StokesForgeApp {
             Action::PlaceSeriesGroup {
                 graph,
                 group,
+                also,
                 position,
-                ..
             } => (
                 *graph,
                 Drop::Group {
                     group: *group,
+                    also: also.clone(),
                     position: *position,
                 },
             ),
             Action::ReorderObject {
                 graph,
                 target,
+                also,
                 index,
             } => (
                 *graph,
                 Drop::Object {
                     target: *target,
+                    also: also.clone(),
                     index: *index,
                 },
             ),
@@ -2556,6 +2563,45 @@ impl StokesForgeApp {
                     .map(|lead| lead.index)
                     .or_else(|| sources.first().copied())?;
                 let moved = replay_step(&previous, *panel, lead, sources, *up)?;
+                return Some((*graph, moved, false));
+            }
+            Action::ReorderShapes {
+                graph,
+                targets,
+                order,
+            } => {
+                let previous =
+                    stokesforge_core::compose::current_plot_spec(self.state.tree(), *graph)?;
+                let first = targets.first()?;
+                let also: Vec<usize> = targets.iter().skip(1).map(|s| s.index).collect();
+                let moved = replay_shapes_stack(
+                    &previous,
+                    first.panel,
+                    first.index,
+                    &also,
+                    matches!(order, stokesforge_app_state::state::ShapeOrder::ToFront),
+                )?;
+                return Some((*graph, moved, false));
+            }
+            Action::MoveGroupsBlock {
+                graph,
+                panel,
+                groups,
+                up,
+            } => {
+                let previous =
+                    stokesforge_core::compose::current_plot_spec(self.state.tree(), *graph)?;
+                // The lead is the view's, so the page and the Properties stay on it.
+                let lead = match self
+                    .read_graph_view(*graph, selected_manager_target)
+                    .flatten()
+                {
+                    Some(stokesforge_app_state::object_manager::VisibilityTarget::SeriesGroup(
+                        lead,
+                    )) if lead.panel == *panel && groups.contains(&lead.group) => lead.group,
+                    _ => *groups.first()?,
+                };
+                let moved = replay_groups_step(&previous, *panel, lead, groups, *up)?;
                 return Some((*graph, moved, false));
             }
             _ => return None,

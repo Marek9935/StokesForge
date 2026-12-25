@@ -12192,6 +12192,55 @@ fn a_free_text_is_added_moved_and_removed_in_one_step_each() {
     assert!(graph_spec(&state, graph).panels[0].annotations.is_empty());
 }
 
+/// Several shapes brought to the front or sent to the back together are one
+/// history entry, the relative order kept (#705). Witness: `ReorderShapes`
+/// applied shape by shape from the clicked one: the two swap (order 1, 0).
+#[test]
+fn several_shapes_go_to_the_front_or_the_back_in_one_entry() {
+    use stokesforge_app_state::state::ShapeOrder;
+    use stokesforge_plot::{ShapeKind, ShapeRef, ShapeSpec};
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let (_session, mut state, graph) = demo_with_graph(dir.path());
+    let at = |index| ShapeRef { panel: 0, index };
+    let order = |state: &AppState| -> Vec<f64> {
+        graph_spec(state, graph).panels[0]
+            .shapes
+            .iter()
+            .map(|s| s.x1)
+            .collect()
+    };
+    for index in 0..4 {
+        let x = index as f64;
+        state.dispatch(Action::SetShape {
+            graph,
+            target: at(index),
+            shape: Box::new(ShapeSpec::new(ShapeKind::Rectangle, x, 0.0, x + 1.0, 1.0)),
+        });
+    }
+    state.dispatch(Action::ReorderShapes {
+        graph,
+        targets: vec![at(1), at(0)],
+        order: ShapeOrder::ToFront,
+    });
+    assert_eq!(order(&state), [2.0, 3.0, 0.0, 1.0]);
+    state.dispatch(Action::Undo);
+    assert_eq!(order(&state), [0.0, 1.0, 2.0, 3.0], "one Undo");
+    state.dispatch(Action::ReorderShapes {
+        graph,
+        targets: vec![at(3), at(2)],
+        order: ShapeOrder::ToBack,
+    });
+    assert_eq!(order(&state), [2.0, 3.0, 0.0, 1.0]);
+    // Already there: nothing is stacked.
+    let revision = state.snapshot().revision;
+    state.dispatch(Action::ReorderShapes {
+        graph,
+        targets: vec![at(0), at(1)],
+        order: ShapeOrder::ToBack,
+    });
+    assert_eq!(state.snapshot().revision, revision);
+}
+
 // -- Issue #76: graphic objects --
 
 /// Add, move, stack and remove an object: each gesture is **one**
@@ -13162,6 +13211,7 @@ fn object_manager_placement_of_series_groups_and_objects_is_undoable() {
     state.dispatch(Action::ReorderObject {
         graph,
         target: T::Annotation(AnnotationRef { panel: 0, index: 1 }),
+        also: Vec::new(),
         index: 0,
     });
     let texts = graph_spec(&state, graph);
@@ -13174,6 +13224,7 @@ fn object_manager_placement_of_series_groups_and_objects_is_undoable() {
     state.dispatch(Action::ReorderObject {
         graph,
         target: T::Shape(ShapeRef { panel: 0, index: 0 }),
+        also: Vec::new(),
         index: 1,
     });
     assert_eq!(
@@ -13199,6 +13250,7 @@ fn object_manager_placement_of_series_groups_and_objects_is_undoable() {
     state.dispatch(Action::ReorderObject {
         graph,
         target: T::Series(SeriesRef::new(0, 0)),
+        also: Vec::new(),
         index: 1,
     });
     assert_eq!(state.revision(), revision);

@@ -249,6 +249,63 @@ pub(super) fn series_targets(
     }
 }
 
+/// The groups a menu or a key acts on (#705): the whole selection when `group`
+/// is in a selection of several groups, `group` alone otherwise.
+pub(super) fn group_targets(
+    set: &[T],
+    group: stokesforge_plot::SeriesGroupRef,
+) -> Vec<stokesforge_plot::SeriesGroupRef> {
+    let groups: Vec<_> = set
+        .iter()
+        .filter_map(|t| match t {
+            T::SeriesGroup(g) => Some(*g),
+            _ => None,
+        })
+        .collect();
+    if groups.len() > 1 && groups.contains(&group) {
+        groups
+    } else {
+        vec![group]
+    }
+}
+
+/// Analyzable curves of several groups, in plotting order: the union of their
+/// members; none if it mixes column curves and row curves.
+pub(super) fn analysis_sources_of_groups(
+    spec: &stokesforge_plot::PlotSpec,
+    groups: &[stokesforge_plot::SeriesGroupRef],
+) -> Vec<stokesforge_plot::SeriesRef> {
+    let mut members: Vec<stokesforge_plot::SeriesRef> = groups
+        .iter()
+        .filter_map(|group| {
+            spec.panels.get(group.panel).map(|panel| {
+                panel
+                    .group_members(group.group)
+                    .into_iter()
+                    .map(|index| stokesforge_plot::SeriesRef::new(group.panel, index))
+                    .collect::<Vec<_>>()
+            })
+        })
+        .flatten()
+        .collect();
+    members.sort_by_key(|s| (s.panel, s.index));
+    analysis_sources_of(spec, &members)
+}
+
+fn groups_can_move(
+    spec: &stokesforge_plot::PlotSpec,
+    groups: &[stokesforge_plot::SeriesGroupRef],
+    up: bool,
+) -> bool {
+    let Some(first) = groups.first() else {
+        return false;
+    };
+    let ids: Vec<u32> = groups.iter().map(|g| g.group).collect();
+    spec.panels
+        .get(first.panel)
+        .is_some_and(|panel| panel.clone().move_groups_block(&ids, up))
+}
+
 /// Analyzable curves of a selection of curves, in plotting order: none if it
 /// mixes column curves and row curves (`analysis-needs-same-curves`).
 pub(super) fn analysis_sources_of(
@@ -326,6 +383,11 @@ pub(super) fn object_node_menu(
         _ => Vec::new(),
     };
     let several = chosen.len() > 1;
+    let groups = match target {
+        T::SeriesGroup(group) => group_targets(&chosen, group),
+        _ => Vec::new(),
+    };
+    let many_groups = groups.len() > 1;
     let many = curves.len() > 1;
     let sources: Vec<usize> = curves.iter().map(|s| s.index).collect();
     let exists = target.exists(spec);
@@ -382,7 +444,9 @@ pub(super) fn object_node_menu(
             if matches!(target, T::Series(_) | T::SeriesGroup(_)) {
                 analysis_open_menu(
                     ui,
-                    !if many {
+                    !if many_groups {
+                        analysis_sources_of_groups(spec, &groups)
+                    } else if many {
                         analysis_sources_of(spec, &curves)
                     } else {
                         analysis_sources(spec, target)
@@ -502,7 +566,11 @@ pub(super) fn object_node_menu(
                     ),
                 ];
                 for (label, shortcut, up) in moves {
-                    let movable = panel.is_some_and(|p| p.can_move_group(group.group, up));
+                    let movable = if many_groups {
+                        groups_can_move(spec, &groups, up)
+                    } else {
+                        panel.is_some_and(|p| p.can_move_group(group.group, up))
+                    };
                     if ui
                         .add_enabled(
                             movable,
@@ -512,7 +580,16 @@ pub(super) fn object_node_menu(
                         .on_disabled_hover_text(move_reason(up))
                         .clicked()
                     {
-                        actions.push(Action::MoveSeriesGroup { graph, group, up });
+                        actions.push(if many_groups {
+                            Action::MoveGroupsBlock {
+                                graph,
+                                panel: group.panel,
+                                groups: groups.iter().map(|g| g.group).collect(),
+                                up,
+                            }
+                        } else {
+                            Action::MoveSeriesGroup { graph, group, up }
+                        });
                         ui.close();
                     }
                 }
@@ -527,6 +604,17 @@ pub(super) fn object_node_menu(
                 }
             }
             if let T::Shape(object) = target {
+                // Several shapes selected: they go to the front or the back
+                // together (#705).
+                let mut shapes: Vec<stokesforge_plot::ShapeRef> = chosen
+                    .iter()
+                    .filter_map(|t| match t {
+                        T::Shape(s) if s.panel == object.panel => Some(*s),
+                        _ => None,
+                    })
+                    .collect();
+                // The clicked one leads the replay.
+                shapes.sort_by_key(|s| *s != object);
                 let count = spec
                     .panels
                     .get(object.panel)
@@ -553,15 +641,24 @@ pub(super) fn object_node_menu(
                         .on_disabled_hover_text(tr!("disabled-object-gone"))
                         .clicked()
                     {
-                        actions.push(Action::ReorderShape {
-                            graph,
-                            target: object,
-                            order,
-                        });
-                        // The rank changes: the selection follows the object.
-                        requests.push(ObjectManagerRequest::Select(T::Shape(
-                            stokesforge_plot::ShapeRef { index, ..object },
-                        )));
+                        if shapes.len() > 1 {
+                            // The selection follows by the replayed order.
+                            actions.push(Action::ReorderShapes {
+                                graph,
+                                targets: shapes.clone(),
+                                order,
+                            });
+                        } else {
+                            actions.push(Action::ReorderShape {
+                                graph,
+                                target: object,
+                                order,
+                            });
+                            // The rank changes: the selection follows the object.
+                            requests.push(ObjectManagerRequest::Select(T::Shape(
+                                stokesforge_plot::ShapeRef { index, ..object },
+                            )));
+                        }
                         ui.close();
                     }
                 }
@@ -849,18 +946,26 @@ pub(super) fn object_manager_contents(
                 settings.show_objects,
             );
             // The block dragged along stays selected where the preview puts it.
-            if let Some(DragItem::Series { panel, current, .. }) = item {
-                if let Some(live) = live.as_ref().filter(|live| !live.block.is_empty()) {
-                    let set: Vec<_> = std::iter::once(current)
-                        .chain(live.block.current.iter().copied())
-                        .map(|index| stokesforge_plot::SeriesRef::new(panel, index))
-                        .collect();
-                    let set: Vec<T> = set.into_iter().map(T::Series).collect();
-                    preview_model.mark(
-                        T::Series(stokesforge_plot::SeriesRef::new(panel, current)),
-                        &set,
-                    );
-                }
+            if let (Some(item), Some(live)) = (item, live.as_ref().filter(|l| !l.block.is_empty()))
+            {
+                let panel = item.panel();
+                let lead = item.target();
+                let make = |index: usize| match item {
+                    DragItem::Series { .. } => {
+                        T::Series(stokesforge_plot::SeriesRef::new(panel, index))
+                    }
+                    DragItem::Group { .. } => {
+                        T::SeriesGroup(stokesforge_plot::SeriesGroupRef::new(panel, index as u32))
+                    }
+                    DragItem::Text { .. } => {
+                        T::Annotation(stokesforge_plot::AnnotationRef { panel, index })
+                    }
+                    DragItem::Shape { .. } => T::Shape(stokesforge_plot::ShapeRef { panel, index }),
+                };
+                let set: Vec<T> = std::iter::once(lead)
+                    .chain(live.block.current.iter().copied().map(make))
+                    .collect();
+                preview_model.mark(lead, &set);
             }
             (&preview_model, preview)
         }
@@ -1019,9 +1124,15 @@ pub(super) fn object_manager_contents(
                     actions,
                     &mut requests,
                 ),
-                T::SeriesGroup(group) => {
-                    group_shortcuts(ui.ctx(), model.graph, group, spec, actions, &mut requests)
-                }
+                T::SeriesGroup(group) => group_shortcuts(
+                    ui.ctx(),
+                    model.graph,
+                    group,
+                    &paint.set,
+                    spec,
+                    actions,
+                    &mut requests,
+                ),
                 _ => {}
             }
         }
@@ -1361,7 +1472,22 @@ impl ObjectManagerPaint<'_> {
                         panel: group.target.panel,
                         group: group.target.group,
                     }));
-                    requests.push(ObjectManagerRequest::Select(target));
+                    // A selected header takes the whole selection of groups
+                    // with it, an unselected one goes alone and becomes the
+                    // selection (#705).
+                    let block = group_targets(&self.set, group.target);
+                    if block.len() > 1 {
+                        self.grabbed_block
+                            .replace(stokesforge_app_state::object_drag::Block::new(
+                                block
+                                    .iter()
+                                    .filter(|g| **g != group.target)
+                                    .map(|g| g.group as usize)
+                                    .collect(),
+                            ));
+                    } else {
+                        requests.push(ObjectManagerRequest::Select(target));
+                    }
                     ui.memory_mut(|memory| memory.request_focus(self.focus));
                 }
                 if let Some(rect) = outcome.hover {
@@ -1632,6 +1758,7 @@ pub(super) fn group_shortcuts(
     ctx: &egui::Context,
     graph: NodeId,
     group: stokesforge_plot::SeriesGroupRef,
+    set: &[T],
     spec: &stokesforge_plot::PlotSpec,
     actions: &mut Vec<Action>,
     requests: &mut Vec<ObjectManagerRequest>,
@@ -1639,11 +1766,22 @@ pub(super) fn group_shortcuts(
     if ctx.input_mut(|i| i.consume_shortcut(&stokesforge_widgets::keys::SHORTCUT_RENAME_OBJECT)) {
         requests.push(ObjectManagerRequest::RenameGroup(group));
     }
+    let groups = group_targets(set, group);
     for (shortcut, up) in [
         (&stokesforge_widgets::keys::SHORTCUT_MOVE_SERIES_UP, true),
         (&stokesforge_widgets::keys::SHORTCUT_MOVE_SERIES_DOWN, false),
     ] {
-        if ctx.input_mut(|i| i.consume_shortcut(shortcut))
+        if groups.len() > 1 {
+            if ctx.input_mut(|i| i.consume_shortcut(shortcut)) && groups_can_move(spec, &groups, up)
+            {
+                actions.push(Action::MoveGroupsBlock {
+                    graph,
+                    panel: group.panel,
+                    groups: groups.iter().map(|g| g.group).collect(),
+                    up,
+                });
+            }
+        } else if ctx.input_mut(|i| i.consume_shortcut(shortcut))
             && spec
                 .panels
                 .get(group.panel)
@@ -1858,7 +1996,28 @@ fn object_manager_object_row(
                 );
                 if outcome.grabbed {
                     dnd.grabbed.set(Some(item));
-                    requests.push(ObjectManagerRequest::Select(object.target));
+                    // A selected row takes the selected rows of its category
+                    // with it (texts among texts, shapes among shapes), in the
+                    // order of the list at the drop; an unselected row goes
+                    // alone and becomes the selection (#705).
+                    let selected = dnd.set.len() > 1 && dnd.set.contains(&object.target);
+                    let others: Vec<usize> = dnd
+                        .set
+                        .iter()
+                        .filter(|t| **t != object.target)
+                        .filter_map(|t| match (t, object.target) {
+                            (T::Annotation(a), T::Annotation(_)) => Some(a.index),
+                            (T::Shape(s), T::Shape(_)) => Some(s.index),
+                            _ => None,
+                        })
+                        .collect();
+                    if !others.is_empty() {
+                        dnd.grabbed_block
+                            .replace(stokesforge_app_state::object_drag::Block::new(others));
+                    }
+                    if !selected {
+                        requests.push(ObjectManagerRequest::Select(object.target));
+                    }
                     ui.memory_mut(|m| m.request_focus(focus));
                 }
                 if outcome.hover.is_some() {
@@ -2169,6 +2328,14 @@ pub(super) fn apply_object_request(
                         let curves = series_targets(&view.selected_series_set(), series);
                         if curves.len() > 1 {
                             analysis_sources_of(&spec, &curves)
+                        } else {
+                            analysis_sources(&spec, target)
+                        }
+                    }
+                    T::SeriesGroup(group) => {
+                        let groups = group_targets(&selected_manager_set(view), group);
+                        if groups.len() > 1 {
+                            analysis_sources_of_groups(&spec, &groups)
                         } else {
                             analysis_sources(&spec, target)
                         }
@@ -4987,6 +5154,17 @@ mod tests {
         PlotSpec,
         stokesforge_app_state::object_manager::ObjectTree,
     ) {
+        texts_shapes_and_n_groups(2)
+    }
+
+    fn texts_shapes_and_n_groups(
+        groups: u64,
+    ) -> (
+        Project,
+        NodeId,
+        PlotSpec,
+        stokesforge_app_state::object_manager::ObjectTree,
+    ) {
         let mut project = Project::new("Objects").unwrap();
         let root = project.root();
         let mut panel = PanelSpec::default();
@@ -4996,9 +5174,10 @@ mod tests {
         panel
             .shapes
             .push(ShapeSpec::new(ShapeKind::Rectangle, 0.0, 0.0, 1.0, 1.0));
-        for pair in [[900, 901], [902, 903]] {
+        for group in 0..groups {
             panel.push_series_batch(
-                pair.iter()
+                [900 + 2 * group, 901 + 2 * group]
+                    .iter()
                     .map(|n| SeriesSpec::new(NodeId::from_raw(*n)))
                     .collect(),
             );
@@ -5285,6 +5464,269 @@ mod tests {
         assert_eq!(spec_of(&app, graph).panels[0].annotations.len(), 1);
         app.dispatch_action(&ctx, Action::Undo);
         assert_eq!(spec_of(&app, graph).panels[0].annotations.len(), 3);
+        session.shutdown().unwrap();
+    }
+
+    /// The shell of a graph with three texts, a shape and three series groups.
+    fn shell_with_objects() -> (
+        stokesforge_session::Session,
+        crate::app::StokesForgeApp,
+        NodeId,
+        egui::Context,
+    ) {
+        let (project, graph, _spec, _model) = texts_shapes_and_n_groups(3);
+        let session = stokesforge_session::Session::spawn(project, None).unwrap();
+        let state =
+            stokesforge_app_state::state::AppState::new(session.handle(), String::new()).unwrap();
+        (
+            session,
+            crate::app::StokesForgeApp::new(state),
+            graph,
+            egui::Context::default(),
+        )
+    }
+
+    fn object_set(
+        app: &crate::app::StokesForgeApp,
+        graph: NodeId,
+    ) -> Vec<stokesforge_plot::ObjectRef> {
+        app.read_graph_view(graph, |view| view.selected_object_set())
+            .unwrap()
+    }
+
+    /// Two texts selected and dropped together: both stay selected at their new
+    /// ranks, through Undo and Redo (#705). Witness: `also` dropped from the
+    /// `ReorderObject` arm of `moved_selection`: the companion is not followed.
+    #[test]
+    fn a_dropped_block_of_texts_stays_selected_through_undo() {
+        use stokesforge_plot::ObjectRef;
+        let (session, mut app, graph, ctx) = shell_with_objects();
+        let spec = spec_of(&app, graph);
+        let at = |index| ObjectRef::Annotation(AnnotationRef { panel: 0, index });
+        app.with_graph_view(graph, |view| {
+            view.select_object_set(at(2), &[at(0)], None, &spec)
+        });
+        app.dispatch_action(
+            &ctx,
+            Action::ReorderObject {
+                graph,
+                target: text(2),
+                also: vec![0],
+                index: 0,
+            },
+        );
+        let names: Vec<_> = spec_of(&app, graph).panels[0]
+            .annotations
+            .iter()
+            .map(|a| a.text.clone())
+            .collect();
+        assert_eq!(names, ["Alpha", "Gamma", "Beta"]);
+        assert_eq!(object_set(&app, graph), vec![at(0), at(1)]);
+        app.dispatch_action(&ctx, Action::Undo);
+        assert_eq!(object_set(&app, graph), vec![at(0), at(2)]);
+        session.shutdown().unwrap();
+    }
+
+    /// Two texts moved together on the figure: Undo leaves both selected
+    /// (#705). Witness: the `extras` of `history_selections` not followed.
+    #[test]
+    fn undo_after_a_multi_move_keeps_both_texts_selected() {
+        use stokesforge_plot::ObjectRef;
+        let (session, mut app, graph, ctx) = shell_with_objects();
+        let spec = spec_of(&app, graph);
+        let at = |index| ObjectRef::Annotation(AnnotationRef { panel: 0, index });
+        app.with_graph_view(graph, |view| {
+            view.select_object_set(at(1), &[at(0)], None, &spec)
+        });
+        let moved = |index: usize| {
+            let mut annotation = spec.panels[0].annotations[index].clone();
+            annotation.x += 5.0;
+            (AnnotationRef { panel: 0, index }, Box::new(annotation))
+        };
+        app.dispatch_action(
+            &ctx,
+            Action::SetFreeObjects {
+                graph,
+                annotations: vec![moved(0), moved(1)],
+                shapes: Vec::new(),
+            },
+        );
+        assert_eq!(spec_of(&app, graph).panels[0].annotations[0].x, 5.0);
+        assert_eq!(object_set(&app, graph), vec![at(0), at(1)]);
+        app.dispatch_action(&ctx, Action::Undo);
+        assert_eq!(spec_of(&app, graph).panels[0].annotations[0].x, 0.0);
+        assert_eq!(object_set(&app, graph), vec![at(0), at(1)]);
+        session.shutdown().unwrap();
+    }
+
+    /// Two series groups moved one step together: both stay selected, through
+    /// Undo (#705). Witness: the `MoveGroupsBlock` arm removed from
+    /// `moved_selection` and the follow list: the lead (first member, id) is
+    /// lost or shifted.
+    #[test]
+    fn a_block_move_of_groups_keeps_both_selected_through_undo() {
+        use stokesforge_plot::{ObjectRef, SeriesGroupRef};
+        let (session, mut app, graph, ctx) = shell_with_objects();
+        let spec = spec_of(&app, graph);
+        let ids: Vec<u32> = spec.panels[0]
+            .slots()
+            .iter()
+            .filter_map(|slot| match slot {
+                stokesforge_plot::SeriesSlot::Group { id, .. } => Some(*id),
+                _ => None,
+            })
+            .collect();
+        let at = |i: usize| ObjectRef::Group(SeriesGroupRef::new(0, ids[i]));
+        app.with_graph_view(graph, |view| {
+            view.select_object_set(at(1), &[at(2)], None, &spec)
+        });
+        // G2 and G3 each swap with the group above them.
+        app.dispatch_action(
+            &ctx,
+            Action::MoveGroupsBlock {
+                graph,
+                panel: 0,
+                groups: vec![ids[1], ids[2]],
+                up: true,
+            },
+        );
+        let after = spec_of(&app, graph);
+        let order: Vec<u32> = after.panels[0]
+            .slots()
+            .iter()
+            .filter_map(|slot| match slot {
+                stokesforge_plot::SeriesSlot::Group { id, .. } => Some(*id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(order, vec![ids[1], ids[2], ids[0]]);
+        assert_eq!(object_set(&app, graph), vec![at(1), at(2)]);
+        assert_eq!(
+            app.read_graph_view(graph, |view| view.selected_group())
+                .flatten()
+                .map(|g| g.group),
+            Some(ids[1]),
+            "the lead keeps leading"
+        );
+        app.dispatch_action(&ctx, Action::Undo);
+        assert_eq!(object_set(&app, graph), vec![at(1), at(2)]);
+        session.shutdown().unwrap();
+    }
+
+    /// Grabbing a selected text takes the selected texts along: one
+    /// `ReorderObject` with the others in `also` (#705). Witness: the block of
+    /// `object_manager_object_row` not recorded: `also` is empty.
+    #[test]
+    fn dragging_a_selected_text_takes_the_selected_texts_along() {
+        let (project, graph, spec, mut model) = texts_shapes_and_groups();
+        model.mark(text(2), &[text(0), text(2)]);
+        let settings = ObjectManagerSettings {
+            objects_open: true,
+            ..ObjectManagerSettings::default()
+        };
+        let mut harness = bench_with((project, graph, spec, model), settings);
+        let actions = drag(&mut harness, "Gamma", top_of("Beta"));
+        assert!(
+            matches!(
+                actions.as_slice(),
+                [Action::ReorderObject {
+                    target: T::Annotation(AnnotationRef { panel: 0, index: 2 }),
+                    also,
+                    index: 0,
+                    ..
+                }] if also == &vec![0]
+            ),
+            "{actions:?}"
+        );
+    }
+
+    /// Grabbing a selected group header takes the selected groups along: one
+    /// `PlaceSeriesGroup` with the others in `also` (#705). Witness: the block
+    /// of the header grab not recorded: `also` is empty.
+    #[test]
+    fn dragging_a_selected_group_header_takes_the_selected_groups_along() {
+        let (project, graph, spec, mut model) = texts_shapes_and_n_groups(3);
+        let ids: Vec<u32> = spec.panels[0]
+            .slots()
+            .iter()
+            .filter_map(|slot| match slot {
+                stokesforge_plot::SeriesSlot::Group { id, .. } => Some(*id),
+                _ => None,
+            })
+            .collect();
+        let group = |i: usize| T::SeriesGroup(stokesforge_plot::SeriesGroupRef::new(0, ids[i]));
+        model.mark(group(0), &[group(0), group(2)]);
+        let settings = ObjectManagerSettings {
+            objects_open: true,
+            ..ObjectManagerSettings::default()
+        };
+        let mut harness = bench_with((project, graph, spec, model), settings);
+        let actions = drag(&mut harness, "Group 1", top_of("Group 2"));
+        assert!(
+            matches!(
+                actions.as_slice(),
+                [Action::PlaceSeriesGroup { group, also, .. }]
+                    if group.group == ids[0] && also == &vec![ids[2]]
+            ),
+            "{actions:?}"
+        );
+    }
+
+    /// Two shapes of three brought to the front together: one entry, the two
+    /// on top in their order, both still selected at their new ranks, through
+    /// Undo (#705). Witness: `ReorderShapes` leaving out the `ReorderShapes`
+    /// arm of `moved_selection`: the selection keeps the old ranks.
+    #[test]
+    fn bringing_two_shapes_to_the_front_keeps_them_selected() {
+        use stokesforge_plot::ObjectRef;
+        let (session, mut app, graph, ctx) = shell_with_objects();
+        let rect = |x: f64| ShapeSpec::new(ShapeKind::Rectangle, x, 0.0, x + 1.0, 1.0);
+        for (index, x) in [(1, 1.0), (2, 2.0)] {
+            app.dispatch_action(
+                &ctx,
+                Action::SetShape {
+                    graph,
+                    target: ShapeRef { panel: 0, index },
+                    shape: Box::new(rect(x)),
+                },
+            );
+        }
+        let at = |index| ShapeRef { panel: 0, index };
+        let spec = spec_of(&app, graph);
+        app.with_graph_view(graph, |view| {
+            view.select_object_set(
+                ObjectRef::Shape(at(0)),
+                &[ObjectRef::Shape(at(1))],
+                None,
+                &spec,
+            )
+        });
+        app.dispatch_action(
+            &ctx,
+            Action::ReorderShapes {
+                graph,
+                targets: vec![at(0), at(1)],
+                order: stokesforge_app_state::state::ShapeOrder::ToFront,
+            },
+        );
+        let xs = |app: &crate::app::StokesForgeApp| -> Vec<f64> {
+            spec_of(app, graph).panels[0]
+                .shapes
+                .iter()
+                .map(|s| s.x1)
+                .collect()
+        };
+        assert_eq!(xs(&app), [2.0, 0.0, 1.0]);
+        assert_eq!(
+            object_set(&app, graph),
+            vec![ObjectRef::Shape(at(1)), ObjectRef::Shape(at(2))]
+        );
+        app.dispatch_action(&ctx, Action::Undo);
+        assert_eq!(xs(&app), [0.0, 1.0, 2.0]);
+        assert_eq!(
+            object_set(&app, graph),
+            vec![ObjectRef::Shape(at(0)), ObjectRef::Shape(at(1))]
+        );
         session.shutdown().unwrap();
     }
 }

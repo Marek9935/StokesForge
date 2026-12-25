@@ -587,9 +587,21 @@ impl GraphView {
                 continue;
             };
             if let Some(drawn) = self.drawn_shape(*member) {
-                let rect =
-                    Rect::from_two_pos(to_screen(point(drawn.p1)), to_screen(point(drawn.p2)));
-                painter.add(Shape::rect_stroke(rect, 0.0, stroke, StrokeKind::Middle));
+                if drawn.kind.is_closed() {
+                    let rect =
+                        Rect::from_two_pos(to_screen(point(drawn.p1)), to_screen(point(drawn.p2)));
+                    painter.add(Shape::rect_stroke(rect, 0.0, stroke, StrokeKind::Middle));
+                } else {
+                    // A line or an arrow is marked along its stroke: both
+                    // endpoints, no handle to grab (they belong to the lead).
+                    for end in [drawn.p1, drawn.p2] {
+                        let mark = Rect::from_center_size(
+                            to_screen(point(end)),
+                            egui::vec2(HANDLE_HALF * 2.0, HANDLE_HALF * 2.0),
+                        );
+                        painter.rect_stroke(mark, 0.0, stroke, StrokeKind::Middle);
+                    }
+                }
             }
         }
         let Some(target) = self.selected_shape else {
