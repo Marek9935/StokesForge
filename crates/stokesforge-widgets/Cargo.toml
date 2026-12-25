@@ -17,6 +17,7 @@ stokesforge-app-state = { path = "../stokesforge-app-state" }
 stokesforge-core = { path = "../stokesforge-core" }
 stokesforge-plot = { path = "../stokesforge-plot" }
 stokesforge-render-egui = { path = "../stokesforge-render-egui" }
+stokesforge-ui-memory = { path = "../stokesforge-ui-memory" }
 # Same version as eframe (the shell's), which re-exports egui.
 egui = "0.36.2"
 # `svg`: loader of the embedded icons (`icons.rs`); resvg is already in the

@@ -3356,7 +3356,7 @@ fn the_text_size_guard_sees_a_field_without_its_effective_size() {
 /// panel, the Analysis body panel, the Import wizard panel, the worksheet grid and the test helpers. An exact number, so a
 /// crate that grows **or shrinks** changes it, visibly in review: going over
 /// means a new door into the crate. A later UI crate adds its line here.
-const PUB_CAPS: [(&str, usize); 8] = [
+const PUB_CAPS: [(&str, usize); 9] = [
     ("", 136),
     ("widgets/", 296),
     ("shared-pieces/", 43),
@@ -3365,6 +3365,7 @@ const PUB_CAPS: [(&str, usize); 8] = [
     ("import-wizard/", 9),
     ("grid/", 25),
     ("ui-testkit/", 18),
+    ("ui-memory/", 29),
 ];
 
 /// The number of `pub` items (a `pub` not followed by `(`: `pub(crate)`,
@@ -3438,63 +3439,67 @@ fn the_pub_cap_counts_pub_items_only() {
     };
     assert_eq!(
         counts(&[file("app/a.rs", "pub fn f() {}")]),
-        [1, 0, 0, 0, 0, 0, 0, 0]
+        [1, 0, 0, 0, 0, 0, 0, 0, 0]
     );
     assert_eq!(
         counts(&[file(
             "app/a.rs",
             "pub(crate) fn f() {}\npub(super) fn g() {}\npub(in crate::app) struct S;\n// pub fn h()\nconst T: &str = \"pub fn\";"
         )]),
-        [0, 0, 0, 0, 0, 0, 0, 0]
+        [0, 0, 0, 0, 0, 0, 0, 0, 0]
     );
     assert_eq!(
         counts(&[file(
             "widgets/a.rs",
             "#[cfg(test)]\nmod tests { pub fn f() {} }\npub struct S { pub x: u8, y: u8 }"
         )]),
-        [0, 2, 0, 0, 0, 0, 0, 0]
+        [0, 2, 0, 0, 0, 0, 0, 0, 0]
     );
     assert_eq!(
         counts(&[file(
             "shared-pieces/a.rs",
             "pub struct S { pub x: u8 }\npub(super) fn f() {}"
         )]),
-        [0, 0, 2, 0, 0, 0, 0, 0]
+        [0, 0, 2, 0, 0, 0, 0, 0, 0]
     );
     assert_eq!(
         counts(&[file(
             "graph-properties/a.rs",
             "pub fn f() {}\nfn g() {}\npub(super) fn h() {}"
         )]),
-        [0, 0, 0, 1, 0, 0, 0, 0]
+        [0, 0, 0, 1, 0, 0, 0, 0, 0]
     );
     assert_eq!(
         counts(&[file(
             "analysis-forms/a.rs",
             "pub fn f() {}\npub(crate) struct S { pub(crate) x: u8 }\nfn g() {}"
         )]),
-        [0, 0, 0, 0, 1, 0, 0, 0]
+        [0, 0, 0, 0, 1, 0, 0, 0, 0]
     );
     assert_eq!(
         counts(&[file(
             "import-wizard/a.rs",
             "pub fn f() {}\npub(crate) struct S { pub(crate) x: u8 }\nfn g() {}"
         )]),
-        [0, 0, 0, 0, 0, 1, 0, 0]
+        [0, 0, 0, 0, 0, 1, 0, 0, 0]
     );
     assert_eq!(
         counts(&[file(
             "grid/a.rs",
             "pub struct S { pub x: u8 }\npub(super) fn f() {}\nfn g() {}"
         )]),
-        [0, 0, 0, 0, 0, 0, 2, 0]
+        [0, 0, 0, 0, 0, 0, 2, 0, 0]
     );
     assert_eq!(
         counts(&[
             file("ui-testkit/lib.rs", "pub fn context() {}"),
             file("app-state/state.rs", "pub fn not_a_ui_crate() {}"),
         ]),
-        [0, 0, 0, 0, 0, 0, 0, 1]
+        [0, 0, 0, 0, 0, 0, 0, 1, 0]
+    );
+    assert_eq!(
+        counts(&[file("ui-memory/lib.rs", "pub struct Slot;")]),
+        [0, 0, 0, 0, 0, 0, 0, 0, 1]
     );
 }
 
