@@ -2,8 +2,9 @@
 //!
 //! A primary drag that starts on a **member** of a selection of several texts
 //! and shapes moves the whole set; one that starts elsewhere keeps its single
-//! path (the object alone moves and becomes the selection). The resize
-//! handles stay on the lead: a drag from one resizes the lead alone.
+//! path (the object alone moves and becomes the selection). While the set
+//! holds several objects there is no resize handle, painted or grabbable: a
+//! press on any member moves the set; the handles come back with one object.
 //!
 //! Same principle as one text (#35): the previews live in the view
 //! (`set_preview`), set on the clone of the spec when the figure is built, and
@@ -110,10 +111,9 @@ impl GraphView {
             return self.set_drag.is_some();
         };
         if self.set_drag.is_none() {
-            // Only the first frame of a drag, and only when no other drag is
-            // running: a resize of the lead that passes over a member must
-            // stay a resize (#705).
-            if !response.drag_started_by(PointerButton::Primary) || self.another_drag_runs() {
+            // Only the first frame of a drag: a drag that starts elsewhere and
+            // passes over a member stays what it is (#705).
+            if !response.drag_started_by(PointerButton::Primary) {
                 return false;
             }
             let origin = pos - response.drag_delta();
@@ -154,28 +154,11 @@ impl GraphView {
         true
     }
 
-    /// True if a drag of a single object, of a title or of a bar is running.
-    fn another_drag_runs(&self) -> bool {
-        self.annotation_drag.is_some()
-            || self.shape_drag.is_some()
-            || self.text_drag.is_some()
-            || self.bar_drag.is_some()
-    }
-
     /// True if a press at `origin` (egui points) starts the drag of the set: a
-    /// set of several, a press on one of its members, and not on a handle of
-    /// the lead (that one resizes the lead alone, #705).
+    /// set of several and a press on one of its members (the lead has no
+    /// handle then, #705).
     fn starts_set_drag(&self, origin: Pos2) -> bool {
         if self.extra_objects.is_empty() {
-            return false;
-        }
-        if self
-            .selected_annotation
-            .is_some_and(|lead| self.width_handle_at(lead, origin))
-        {
-            return false;
-        }
-        if self.shape_handle_at(origin) {
             return false;
         }
         let hit = self

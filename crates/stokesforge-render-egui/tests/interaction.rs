@@ -1838,6 +1838,21 @@ fn free_objects_on(log_x: bool) -> (Session, NodeId) {
 /// hidden and, when `right_beta`, a right Y axis ranging 0..1000 and the
 /// second text anchored to it (at 850, the height of the left 85).
 fn free_objects_figure(log_x: bool, hide_gamma: bool, right_beta: bool) -> (Session, NodeId) {
+    free_objects_build(log_x, hide_gamma, right_beta, false)
+}
+
+/// The figure of [`free_objects_on`] with a rectangle (shape 1) under the
+/// texts, away from the curve and the line.
+fn free_objects_with_rectangle() -> (Session, NodeId) {
+    free_objects_build(false, false, false, true)
+}
+
+fn free_objects_build(
+    log_x: bool,
+    hide_gamma: bool,
+    right_beta: bool,
+    rectangle: bool,
+) -> (Session, NodeId) {
     use stokesforge_plot::{AnnotationSpec, AxisScale, ShapeKind, ShapeSpec};
     let mut project = Project::new("Objects").expect("project");
     let root = project.root();
@@ -1879,6 +1894,11 @@ fn free_objects_figure(log_x: bool, hide_gamma: bool, right_beta: bool) -> (Sess
     panel
         .shapes
         .push(ShapeSpec::new(ShapeKind::Line, 5.0, 40.0, 30.0, 60.0));
+    if rectangle {
+        panel
+            .shapes
+            .push(ShapeSpec::new(ShapeKind::Rectangle, 45.0, 10.0, 70.0, 25.0));
+    }
     let spec = PlotSpec::empty("Objects").with_panels(panel);
     let graph = project.add_graph(root, None, spec).expect("graph");
     (Session::spawn(project, None).expect("session"), graph)
@@ -2337,57 +2357,145 @@ fn right_handle(view: &GraphView, index: usize) -> Pos2 {
     centre + Vec2::new(size.x / 2.0 + 3.0, 0.0)
 }
 
-/// The lead's width handle pulled over another member of the set (the handle
-/// follows the pointer along the text only, so the pointer leaves it) resizes
-/// the lead alone, in one event, and the set stays (#705): the set drag does
-/// not take the gesture over when the pointer passes over a member. Witness:
-/// `handle_set_drag` starting the set on any frame of a drag (no
-/// `drag_started` and no other-drag guard): two events, or the set lost.
+/// The white squares of the handles (width handles and shape handles), painted
+/// as filled rectangles.
+fn white_handles(shapes: &[egui::Shape]) -> usize {
+    shapes
+        .iter()
+        .filter(
+            |shape| matches!(shape, egui::Shape::Rect(rect) if rect.fill == egui::Color32::WHITE),
+        )
+        .count()
+}
+
+/// Two selected texts have no width handle, painted or grabbable (#705): a
+/// drag from the spot where the lead's handle was sends no width event.
+/// Witness: `lead_has_handles` answering true again: handles painted and a
+/// width event from the drag.
 #[test]
-fn the_lead_width_handle_pulled_over_a_member_resizes_the_lead_alone() {
-    use stokesforge_plot::AnnotationRef;
+fn a_set_of_texts_has_no_width_handle() {
     use stokesforge_render_egui::GraphEvent;
     let (session, graph) = free_objects();
     let snapshot = session.handle().snapshot().unwrap();
     let context = new_context();
     let mut view = GraphView::new();
     paint_frame(&context, &mut view, &snapshot, graph, vec![]);
-    let (alpha, gamma) = (text_centre(&view, 0), text_centre(&view, 2));
-    // Gamma first, Alpha leads.
-    click(&context, &mut view, &snapshot, graph, gamma, false);
+    let (alpha, beta) = (text_centre(&view, 0), text_centre(&view, 1));
+    click(&context, &mut view, &snapshot, graph, beta, false);
+    let (single, _) = painted_shapes(&context, &mut view, &snapshot, graph);
+    assert_eq!(white_handles(&single), 2, "one text: two width handles");
     click(&context, &mut view, &snapshot, graph, alpha, true);
     settle(&context, &mut view, &snapshot, graph);
     view.take_events();
     assert_eq!(view.selected_object_set().len(), 2);
+    let (set, _) = painted_shapes(&context, &mut view, &snapshot, graph);
+    assert_eq!(white_handles(&set), 0, "no handle on a set");
     let handle = right_handle(&view, 0);
-    // The handle follows the pointer along the text only: halfway through
-    // the gesture the pointer is on Gamma, below the handle's row.
-    let end = handle + (gamma - handle) * 2.0;
     drag(
         &context,
         &mut view,
         &snapshot,
         graph,
         handle,
-        end,
+        handle + Vec2::new(-12.0, 0.0),
         PointerButton::Primary,
         false,
         false,
     );
     let events = view.take_events();
-    let [GraphEvent::AnnotationMoved { target, annotation }] = events.as_slice() else {
-        panic!("one width event expected: {events:?}");
-    };
-    assert_eq!(*target, AnnotationRef { panel: 0, index: 0 });
-    assert!(annotation.width.is_some(), "{annotation:?}");
-    assert_eq!(view.selected_object_set().len(), 2, "the set stays");
+    assert!(
+        !events.iter().any(|event| matches!(event,
+            GraphEvent::AnnotationMoved { annotation, .. } if annotation.width.is_some())),
+        "no width event: {events:?}"
+    );
 }
 
-/// A resize of the lead's width handle that never meets a member resizes the
-/// lead alone and keeps the set (#705). Witness: `extra_objects` cleared when
-/// a handle starts the drag: the set is one text afterwards.
+/// A rectangle that leads a set has no corner handle: a drag from its corner
+/// moves the whole set, in one event, and resizes nothing (#705). Witness:
+/// the gate removed from the handle grab of `handle_shape_drag` and from
+/// `starts_set_drag`'s predecessor (`shape_handle_at`): a `ShapeChanged`.
 #[test]
-fn the_lead_width_handle_resizes_the_lead_alone_and_the_set_stays() {
+fn a_drag_from_the_corner_of_a_rectangle_in_a_set_moves_the_set() {
+    use stokesforge_plot::ShapeRef;
+    use stokesforge_render_egui::GraphEvent;
+    let (session, graph) = free_objects_with_rectangle();
+    let snapshot = session.handle().snapshot().unwrap();
+    let context = new_context();
+    let mut view = GraphView::new();
+    paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+    let alpha = text_centre(&view, 0);
+    let drawn = *view.drawn_shape(ShapeRef { panel: 0, index: 1 }).unwrap();
+    let origin = view.display_rect().unwrap().min;
+    let scale = view.display_scale().unwrap();
+    let corner = origin + egui::vec2(drawn.p2.0 as f32 * scale, drawn.p2.1 as f32 * scale);
+    click(&context, &mut view, &snapshot, graph, alpha, false);
+    click(&context, &mut view, &snapshot, graph, corner, true);
+    settle(&context, &mut view, &snapshot, graph);
+    view.take_events();
+    assert_eq!(view.selected_shape(), Some(ShapeRef { panel: 0, index: 1 }));
+    assert_eq!(view.selected_object_set().len(), 2);
+    let (set, _) = painted_shapes(&context, &mut view, &snapshot, graph);
+    assert_eq!(white_handles(&set), 0, "no handle on a set");
+    drag(
+        &context,
+        &mut view,
+        &snapshot,
+        graph,
+        corner,
+        corner + Vec2::new(10.0, 12.0),
+        PointerButton::Primary,
+        false,
+        false,
+    );
+    let events = view.take_events();
+    assert!(
+        matches!(events.as_slice(), [GraphEvent::FreeObjectsMoved { annotations, shapes }]
+            if annotations.len() == 1 && shapes.len() == 1),
+        "one move of the set expected: {events:?}"
+    );
+}
+
+/// A line that leads a set is marked at both endpoints like the other
+/// members, with no filled handle (#705). Witness: the lead's handle loop
+/// of `paint_shape_selection` left ungated: two white squares.
+#[test]
+fn a_line_leading_a_set_is_marked_at_its_endpoints_without_handles() {
+    use stokesforge_plot::ShapeRef;
+    let (session, graph) = free_objects();
+    let snapshot = session.handle().snapshot().unwrap();
+    let context = new_context();
+    let mut view = GraphView::new();
+    paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+    let alpha = text_centre(&view, 0);
+    click(&context, &mut view, &snapshot, graph, alpha, false);
+    let at = line_middle(&view);
+    click(&context, &mut view, &snapshot, graph, at, true);
+    assert_eq!(view.selected_shape(), Some(ShapeRef { panel: 0, index: 0 }));
+    assert_eq!(view.selected_object_set().len(), 2);
+    let (shapes, _) = painted_shapes(&context, &mut view, &snapshot, graph);
+    assert_eq!(white_handles(&shapes), 0);
+    let blue = egui::Color32::from_rgb(90, 150, 255);
+    let drawn = view.drawn_shape(ShapeRef { panel: 0, index: 0 }).unwrap();
+    let origin = view.display_rect().unwrap().min;
+    let scale = view.display_scale().unwrap();
+    for end in [drawn.p1, drawn.p2] {
+        let centre = origin + egui::vec2(end.0 as f32 * scale, end.1 as f32 * scale);
+        assert!(
+            shapes
+                .iter()
+                .any(|shape| matches!(shape, egui::Shape::Rect(rect)
+                if rect.stroke.color == blue
+                    && (rect.rect.center() - centre).length() < 0.6
+                    && (rect.rect.width() - 8.0).abs() < 0.6)),
+            "a mark at {centre:?}"
+        );
+    }
+}
+
+/// With one object left, the handles come back and resize (#705). Witness:
+/// `lead_has_handles` latched on false: no handle painted, no width event.
+#[test]
+fn the_handles_come_back_when_one_object_is_left() {
     use stokesforge_render_egui::GraphEvent;
     let (session, graph) = free_objects();
     let snapshot = session.handle().snapshot().unwrap();
@@ -2397,8 +2505,12 @@ fn the_lead_width_handle_resizes_the_lead_alone_and_the_set_stays() {
     let (alpha, beta) = (text_centre(&view, 0), text_centre(&view, 1));
     click(&context, &mut view, &snapshot, graph, beta, false);
     click(&context, &mut view, &snapshot, graph, alpha, true);
+    click(&context, &mut view, &snapshot, graph, beta, true);
     settle(&context, &mut view, &snapshot, graph);
     view.take_events();
+    assert_eq!(view.selected_object_set().len(), 1);
+    let (single, _) = painted_shapes(&context, &mut view, &snapshot, graph);
+    assert_eq!(white_handles(&single), 2);
     let handle = right_handle(&view, 0);
     drag(
         &context,
@@ -2416,7 +2528,52 @@ fn the_lead_width_handle_resizes_the_lead_alone_and_the_set_stays() {
         matches!(events.as_slice(), [GraphEvent::AnnotationMoved { annotation, .. }] if annotation.width.is_some()),
         "{events:?}"
     );
-    assert_eq!(view.selected_object_set().len(), 2, "the set stays");
+}
+
+/// A drag that starts on empty space and passes over a member does not move
+/// the set: the set drag starts only on the first frame of a drag (#705). Witness:
+/// the `drag_started_by` test removed from `handle_set_drag`: a move of the
+/// set once the pointer is over the member.
+#[test]
+fn a_drag_from_empty_space_across_a_member_does_not_move_the_set() {
+    let (session, graph) = free_objects();
+    let snapshot = session.handle().snapshot().unwrap();
+    let context = new_context();
+    let mut view = GraphView::new();
+    paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+    let (alpha, gamma) = (text_centre(&view, 0), text_centre(&view, 2));
+    click(&context, &mut view, &snapshot, graph, alpha, false);
+    click(&context, &mut view, &snapshot, graph, gamma, true);
+    settle(&context, &mut view, &snapshot, graph);
+    view.take_events();
+    let start = gamma + Vec2::new(90.0, 0.0);
+    let frames = [
+        vec![
+            pointer_moved(start),
+            pointer_button(start, PointerButton::Primary, true),
+        ],
+        vec![pointer_moved(gamma + Vec2::new(30.0, 0.0))],
+        vec![pointer_moved(gamma)],
+        vec![pointer_moved(gamma + Vec2::new(-4.0, 0.0))],
+        vec![pointer_button(
+            gamma + Vec2::new(-4.0, 0.0),
+            PointerButton::Primary,
+            false,
+        )],
+    ];
+    for events in frames {
+        paint_frame(&context, &mut view, &snapshot, graph, events);
+    }
+    // The single-text path (not this lot's) may still pick the text up once
+    // the pointer is over it; the set must not move.
+    let events = view.take_events();
+    assert!(
+        !events.iter().any(|event| matches!(
+            event,
+            stokesforge_render_egui::GraphEvent::FreeObjectsMoved { .. }
+        )),
+        "{events:?}"
+    );
 }
 
 /// A member that is not drawn (a hidden text) does not turn the drag of the

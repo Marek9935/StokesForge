@@ -1997,13 +1997,24 @@ impl GraphView {
         })
     }
 
+    /// False while several free objects are selected: the lead then has no
+    /// resize handle (painted or grabbable); a press on any member moves the
+    /// set. They come back when one object is left.
+    pub(crate) fn lead_has_handles(&self) -> bool {
+        !self
+            .extra_objects
+            .iter()
+            .any(|object| matches!(object, ObjectRef::Annotation(_) | ObjectRef::Shape(_)))
+    }
+
     /// True if `pos` (egui points) falls on a width handle.
     fn width_handle_at(&self, target: AnnotationRef, pos: Pos2) -> bool {
-        self.width_handles(target).is_some_and(|handles| {
-            handles
-                .iter()
-                .any(|handle| handle.distance(pos) <= WIDTH_HANDLE_RADIUS)
-        })
+        self.lead_has_handles()
+            && self.width_handles(target).is_some_and(|handles| {
+                handles
+                    .iter()
+                    .any(|handle| handle.distance(pos) <= WIDTH_HANDLE_RADIUS)
+            })
     }
 
     fn drawn_annotation(&self, target: AnnotationRef) -> Option<&DrawnAnnotation> {
@@ -2934,11 +2945,8 @@ impl GraphView {
             self.selected_annotation = Some(target);
             self.selected_text = None;
             self.selected_shape = None;
-            // A width handle resizes the lead and keeps the set (#705); a
-            // drag of a text outside the set selects it alone.
-            if handle.is_none() {
-                self.extra_objects.clear();
-            }
+            // A drag of a text outside the set selects it alone.
+            self.extra_objects.clear();
             self.annotation_drag = Some(AnnotationDrag {
                 target,
                 original,
@@ -3172,7 +3180,8 @@ impl GraphView {
 
         // The selected free texts: their rotated rectangles (issue #35), one per
         // member of a set (#705); the width handles (#244), at the middles of
-        // the left and right edges, on the lead only.
+        // the left and right edges, on the lead alone and only when it is the
+        // only selected object.
         let members =
             self.selected_annotation
                 .into_iter()
@@ -3195,7 +3204,7 @@ impl GraphView {
                 corners.to_vec(),
                 Stroke::new(1.0, Color32::from_rgb(90, 150, 255)),
             ));
-            if self.selected_annotation == Some(target) {
+            if self.selected_annotation == Some(target) && self.lead_has_handles() {
                 if let Some(handles) = self.width_handles(target) {
                     paint_width_handles(painter, handles);
                 }

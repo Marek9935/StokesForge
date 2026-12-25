@@ -494,13 +494,16 @@ impl GraphView {
                 return false;
             };
             let scale = self.display_scale().unwrap_or(1.0);
-            let grabbed = self.selected_shape.and_then(|selected| {
-                let drawn = self.drawn_shape(selected)?;
-                handles(drawn)
-                    .into_iter()
-                    .find(|(_, at)| (*at - press).length() * scale <= HANDLE_GRAB)
-                    .map(|(handle, _)| (selected, DragMode::Resize(handle)))
-            });
+            let grabbed = self
+                .selected_shape
+                .filter(|_| self.lead_has_handles())
+                .and_then(|selected| {
+                    let drawn = self.drawn_shape(selected)?;
+                    handles(drawn)
+                        .into_iter()
+                        .find(|(_, at)| (*at - press).length() * scale <= HANDLE_GRAB)
+                        .map(|(handle, _)| (selected, DragMode::Resize(handle)))
+                });
             let Some((target, mode)) =
                 grabbed.or_else(|| self.shape_at(origin).map(|t| (t, DragMode::Move)))
             else {
@@ -511,10 +514,7 @@ impl GraphView {
             else {
                 return false;
             };
-            // A handle resizes the lead and keeps the set (#705).
-            if !matches!(mode, DragMode::Resize(_)) {
-                self.select_shape(Some(target));
-            }
+            self.select_shape(Some(target));
             self.shape_drag = Some(ShapeDrag {
                 target,
                 original,
@@ -556,21 +556,6 @@ impl GraphView {
         true
     }
 
-    /// True if the egui point `origin` is on a handle of the selected shape.
-    pub(crate) fn shape_handle_at(&self, origin: Pos2) -> bool {
-        let (Some(press), Some(scale)) = (self.figure_position(origin), self.display_scale())
-        else {
-            return false;
-        };
-        self.selected_shape
-            .and_then(|selected| self.drawn_shape(selected))
-            .is_some_and(|drawn| {
-                handles(drawn)
-                    .into_iter()
-                    .any(|(_, at)| (at - press).length() * scale <= HANDLE_GRAB)
-            })
-    }
-
     /// The handles (and the box) of the selected object, over the figure.
     pub(crate) fn paint_shape_selection(&self, painter: &Painter) {
         let (Some(display), Some(scale)) = (self.display_rect, self.display_scale()) else {
@@ -578,8 +563,8 @@ impl GraphView {
         };
         let to_screen = |p: Pos2| display.min + p.to_vec2() * scale;
         let stroke = Stroke::new(1.0, SELECTION_BLUE);
-        // A box per other member of a set of texts and shapes (#705); the
-        // handles belong to the lead alone.
+        // A box per other member of a set of texts and shapes (#705); no
+        // handle while the set holds several objects.
         for object in &self.extra_objects {
             let ObjectRef::Shape(member) = object else {
                 continue;
@@ -591,7 +576,7 @@ impl GraphView {
                     painter.add(Shape::rect_stroke(rect, 0.0, stroke, StrokeKind::Middle));
                 } else {
                     // A line or an arrow is marked along its stroke: both
-                    // endpoints, no handle to grab (they belong to the lead).
+                    // endpoints, no handle to grab.
                     for end in [drawn.p1, drawn.p2] {
                         let mark = Rect::from_center_size(
                             to_screen(point(end)),
@@ -611,6 +596,19 @@ impl GraphView {
         if drawn.kind.is_closed() {
             let rect = Rect::from_two_pos(to_screen(point(drawn.p1)), to_screen(point(drawn.p2)));
             painter.add(Shape::rect_stroke(rect, 0.0, stroke, StrokeKind::Middle));
+        }
+        if !self.lead_has_handles() {
+            // Lead of a set: marked like the members, nothing to grab.
+            if !drawn.kind.is_closed() {
+                for end in [drawn.p1, drawn.p2] {
+                    let mark = Rect::from_center_size(
+                        to_screen(point(end)),
+                        egui::vec2(HANDLE_HALF * 2.0, HANDLE_HALF * 2.0),
+                    );
+                    painter.rect_stroke(mark, 0.0, stroke, StrokeKind::Middle);
+                }
+            }
+            return;
         }
         for (_, at) in handles(drawn) {
             let rect = Rect::from_center_size(
