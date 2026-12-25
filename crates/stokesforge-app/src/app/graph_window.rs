@@ -33,15 +33,15 @@ use stokesforge_widgets::number_field::number_field;
 use super::analysis_handles::calculation_handles;
 use super::dialogs::{modal_dialog, DialogOutcome, InteractiveSize};
 use super::graph_text_edit::{
-    add_annotation_at, annotation_editor_id, annotation_editor_ui, open_annotation_editor,
+    add_annotation_at, annotation_editor, annotation_editor_ui, open_annotation_editor,
     open_group_name_editor_in_graph, open_legend_entry_editor, open_series_name_editor,
-    open_text_editor, text_editor_id, text_editor_ui, AnnotationEditor, ContextText, TextEditor,
+    open_text_editor, text_editor, text_editor_ui, ContextText,
 };
 use super::object_manager_ui::{
     apply_object_request, group_shortcuts, object_node_menu, select_manager_target,
     series_shortcuts, ObjectManagerRequest,
 };
-use crate::toolbar::saved_colors_id;
+use crate::toolbar::saved_colors;
 use stokesforge_graph_properties::plot_settings::PanelBounds;
 use stokesforge_grid::grid::keyboard_focus_outside_grid;
 use stokesforge_widgets::color_picker::SavedColorRequest;
@@ -212,9 +212,8 @@ fn shape_properties_ui(
     let Some(mut edit) = ctx.data(|data| data.get_temp::<ShapeProperties>(id)) else {
         return;
     };
-    let (project, user): (stokesforge_plot::SavedColors, stokesforge_plot::SavedColors) = ctx
-        .data(|data| data.get_temp(saved_colors_id()))
-        .unwrap_or_default();
+    let (project, user): (stokesforge_plot::SavedColors, stokesforge_plot::SavedColors) =
+        saved_colors(ctx).unwrap_or_default();
     let mut env = PickerEnv {
         project,
         user,
@@ -1366,14 +1365,11 @@ fn annotation_interactions(
         }
     }
     // The editor of a title or a legend name, if one is open.
-    let text_editor: Option<TextEditor> = ui.ctx().data(|data| data.get_temp(text_editor_id(view)));
-    if let Some(editor) = text_editor {
+    if let Some(editor) = text_editor(ui.ctx(), view) {
         text_editor_ui(ui.ctx(), view, graph, editor, actions);
         return;
     }
-    let id = annotation_editor_id(view);
-    let editor: Option<AnnotationEditor> = ui.ctx().data(|data| data.get_temp(id));
-    match editor {
+    match annotation_editor(ui.ctx(), view) {
         Some(editor) => {
             let scale = stokesforge_core::compose::current_plot_spec(tree, graph)
                 .map_or(1.0, |spec| spec.graph_text().scale);
@@ -3632,8 +3628,7 @@ pub(super) mod tests {
         assert!(actions.is_empty(), "F2 does not act on the model");
         // #206: the editor opens in the graph, not in the tree.
         assert!(!group_rename_pending(&context, graph, group));
-        let editor: super::super::graph_text_edit::TextEditor = context
-            .data(|data| data.get_temp(text_editor_id(&f2_view)))
+        let editor = super::super::graph_text_edit::text_editor(&context, &f2_view)
             .expect("F2 opens the name editor in the graph");
         assert_eq!(
             editor.target,
@@ -3644,9 +3639,7 @@ pub(super) mod tests {
         view.select_series(Some(SeriesRef::new(0, 1)), &spec);
         let (_, context) = run(&mut view, key(egui::Key::F2, egui::Modifiers::NONE), false);
         assert!(!group_rename_pending(&context, graph, group));
-        assert!(context
-            .data(|data| data
-                .get_temp::<super::super::graph_text_edit::TextEditor>(text_editor_id(&view)))
+        assert!(super::super::graph_text_edit::text_editor(&context, &view)
             .is_some_and(|editor| editor.target
                 != super::super::graph_text_edit::TextEditTarget::GroupName(group)));
         session.shutdown().unwrap();

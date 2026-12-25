@@ -23,7 +23,9 @@ use stokesforge_app_state::tr;
 use stokesforge_widgets::color_picker::{ColorUsage, PickerEnv};
 use stokesforge_widgets::number_field::number_field;
 
-use crate::toolbar::saved_colors_id;
+use crate::toolbar::saved_colors;
+use stokesforge_app_state::text_format::TextFormat;
+use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::color_picker::SavedColorRequest;
 use stokesforge_widgets::inplace_edit;
 
@@ -78,28 +80,163 @@ pub(super) struct TextEditor {
     anchor: (egui::Pos2, egui::Vec2),
 }
 
-/// The formatting requested by the bar, waiting for the field being edited.
-pub(super) fn pending_format_id() -> egui::Id {
-    egui::Id::new("stokesforge_pending_text_format")
+// The keys of the egui memory this module owns (#721): private types, so no other
+// module can name the entries; the other modules go through the `pub(super)`
+// functions below.
+
+/// The title / legend name editor open on a view.
+struct TextEditorKey;
+impl Key for TextEditorKey {
+    type Value = TextEditor;
+}
+
+/// The free text editor open on a view.
+struct AnnotationEditorKey;
+impl Key for AnnotationEditorKey {
+    type Value = AnnotationEditor;
+}
+
+/// The formatting requested by the bar, waiting for the field being edited. The
+/// value is an `Option`: a pending `None` is taken and removed like a format.
+struct PendingFormatKey;
+impl Key for PendingFormatKey {
+    type Value = Option<TextFormat>;
 }
 
 /// The orange message about a face the font lacks, said once the command of
 /// the Bold or Italic click is done (#584).
-pub(super) fn pending_face_warning_id() -> egui::Id {
-    egui::Id::new("stokesforge_pending_face_warning")
+struct PendingFaceWarningKey;
+impl Key for PendingFaceWarningKey {
+    type Value = String;
 }
 
 /// The font requested by the bar for the free text being edited: it
 /// applies to the editor's draft, not to the content (issue #78).
-pub(super) fn pending_zone_font_id() -> egui::Id {
+struct PendingZoneFontKey;
+impl Key for PendingZoneFontKey {
+    type Value = Option<String>;
+}
+
+fn pending_format_id() -> egui::Id {
+    egui::Id::new("stokesforge_pending_text_format")
+}
+
+fn pending_face_warning_id() -> egui::Id {
+    egui::Id::new("stokesforge_pending_face_warning")
+}
+
+fn pending_zone_font_id() -> egui::Id {
     egui::Id::new("stokesforge_pending_zone_font")
+}
+
+/// Asks the field being edited to apply `format` at its next paint (a click on
+/// the format bar with an editor open; with none open it waits for the next one).
+pub(super) fn post_pending_format(ctx: &egui::Context, format: TextFormat) {
+    Slot::<PendingFormatKey>::set(ctx, pending_format_id(), Some(format));
+}
+
+/// The format waiting for the field, read and removed.
+fn take_pending_format(ctx: &egui::Context) -> Option<TextFormat> {
+    Slot::<PendingFormatKey>::take(ctx, pending_format_id()).flatten()
+}
+
+/// Asks the free text editor to take `name` as the font of its draft.
+pub(super) fn post_pending_zone_font(ctx: &egui::Context, name: String) {
+    Slot::<PendingZoneFontKey>::set(ctx, pending_zone_font_id(), Some(name));
+}
+
+/// Keeps the orange message of a click on Bold or Italic for after its command.
+pub(super) fn post_face_warning(ctx: &egui::Context, text: String) {
+    Slot::<PendingFaceWarningKey>::set(ctx, pending_face_warning_id(), text);
+}
+
+/// The message kept by [`post_face_warning`], read and removed.
+pub(super) fn take_face_warning(ctx: &egui::Context) -> Option<String> {
+    Slot::<PendingFaceWarningKey>::take(ctx, pending_face_warning_id())
+}
+
+/// The editor of a title or legend name open on `view`, if any.
+pub(super) fn text_editor(ctx: &egui::Context, view: &GraphView) -> Option<TextEditor> {
+    Slot::<TextEditorKey>::get(ctx, text_editor_id(view))
+}
+
+/// The free text editor open on `view`, if any.
+pub(super) fn annotation_editor(ctx: &egui::Context, view: &GraphView) -> Option<AnnotationEditor> {
+    Slot::<AnnotationEditorKey>::get(ctx, annotation_editor_id(view))
+}
+
+/// Is a text being typed on `view`, a title, a legend name or a free text?
+pub(super) fn is_editing_text(ctx: &egui::Context, view: &GraphView) -> bool {
+    text_editor(ctx, view).is_some() || annotation_editor(ctx, view).is_some()
+}
+
+/// Runs `change` on the free text editor open on `view`; nothing when none is open.
+pub(super) fn update_annotation_editor(
+    ctx: &egui::Context,
+    view: &GraphView,
+    change: impl FnOnce(&mut AnnotationEditor),
+) {
+    if let Some(mut editor) = annotation_editor(ctx, view) {
+        change(&mut editor);
+        Slot::<AnnotationEditorKey>::set(ctx, annotation_editor_id(view), editor);
+    }
+}
+
+/// Forgets every open editor and every pending format or font, of every view:
+/// they must not outlive the project they targeted.
+pub(super) fn forget_text_editing(ctx: &egui::Context) {
+    Slot::<TextEditorKey>::remove_all(ctx);
+    Slot::<AnnotationEditorKey>::remove_all(ctx);
+    Slot::<PendingFormatKey>::remove(ctx, pending_format_id());
+    Slot::<PendingZoneFontKey>::remove(ctx, pending_zone_font_id());
+}
+
+/// Test setup: the buffer of the editor open on `view`, as if it were typed.
+#[cfg(test)]
+pub(super) fn type_in_text_editor(ctx: &egui::Context, view: &GraphView, text: &str) {
+    let mut editor = text_editor(ctx, view).expect("a text editor is open");
+    editor.buffer = text.to_owned();
+    Slot::<TextEditorKey>::set(ctx, text_editor_id(view), editor);
+}
+
+/// Test setup: opens `editor` as the free text editor of `view`.
+#[cfg(test)]
+pub(super) fn set_annotation_editor(
+    ctx: &egui::Context,
+    view: &GraphView,
+    editor: AnnotationEditor,
+) {
+    Slot::<AnnotationEditorKey>::set(ctx, annotation_editor_id(view), editor);
+}
+
+/// Test setup: closes the free text editor of `view` without validating it.
+#[cfg(test)]
+pub(super) fn close_annotation_editor(ctx: &egui::Context, view: &GraphView) {
+    Slot::<AnnotationEditorKey>::remove(ctx, annotation_editor_id(view));
+}
+
+/// Test read: is a title editor open on the view whose identifier is `view_id`
+/// (the view itself may be gone, as after a new project)?
+#[cfg(test)]
+pub(super) fn text_editor_is_open_on(ctx: &egui::Context, view_id: egui::Id) -> bool {
+    Slot::<TextEditorKey>::get(ctx, text_editor_id_of(view_id)).is_some()
+}
+
+/// Test read: the pending format, without taking it.
+#[cfg(test)]
+pub(super) fn peek_pending_format(ctx: &egui::Context) -> Option<Option<TextFormat>> {
+    Slot::<PendingFormatKey>::get(ctx, pending_format_id())
+}
+
+/// Test read: the pending zone font, without taking it.
+#[cfg(test)]
+pub(super) fn peek_pending_zone_font(ctx: &egui::Context) -> Option<Option<String>> {
+    Slot::<PendingZoneFontKey>::get(ctx, pending_zone_font_id())
 }
 
 /// Sets on `font` the font requested by the format bar, if there is one.
 fn apply_pending_zone_font(ctx: &egui::Context, font: &mut String) {
-    if let Some(Some(name)) =
-        ctx.data_mut(|data| data.remove_temp::<Option<String>>(pending_zone_font_id()))
-    {
+    if let Some(Some(name)) = Slot::<PendingZoneFontKey>::take(ctx, pending_zone_font_id()) {
         *font = name;
     }
 }
@@ -114,7 +251,7 @@ pub(super) fn field_selection(
     field: egui::Id,
     length: usize,
 ) -> std::ops::Range<usize> {
-    let kept = ctx.data(|data| data.get_temp::<SelectionKept>(field.with("selection_kept")));
+    let kept = Slot::<SelectionKeptKey>::get(ctx, field.with("selection_kept"));
     let selection = kept.map(|SelectionKept(range)| range).unwrap_or_else(|| {
         egui::TextEdit::load_state(ctx, field)
             .and_then(|state| state.cursor.char_range())
@@ -139,11 +276,9 @@ fn apply_pending_format(ctx: &egui::Context, field: egui::Id, buffer: &mut Strin
     // A click on the bar applies its format in the frame of the click itself,
     // and the field, painted after, drops the focus it was just given because
     // that click is "elsewhere" for it (#587): ask again in the next frame.
-    let again = ctx
-        .data_mut(|data| data.remove_temp::<Refocus>(field.with("refocus")))
-        .is_some();
+    let again = Slot::<RefocusKey>::take(ctx, field.with("refocus")).is_some();
     if crate::toolbar::return_focus_asked(ctx, field) || again {
-        let kept = ctx.data(|data| data.get_temp::<SelectionKept>(field.with("selection_kept")));
+        let kept = Slot::<SelectionKeptKey>::get(ctx, field.with("selection_kept"));
         if let Some(SelectionKept(range)) = kept {
             let length = buffer.chars().count();
             let mut state = egui::TextEdit::load_state(ctx, field).unwrap_or_default();
@@ -155,14 +290,7 @@ fn apply_pending_format(ctx: &egui::Context, field: egui::Id, buffer: &mut Strin
         }
         ctx.memory_mut(|memory| memory.request_focus(field));
     }
-    let Some(format) = ctx
-        .data_mut(|data| {
-            data.remove_temp::<Option<stokesforge_app_state::text_format::TextFormat>>(
-                pending_format_id(),
-            )
-        })
-        .flatten()
-    else {
+    let Some(format) = take_pending_format(ctx) else {
         return;
     };
     let mut state = egui::TextEdit::load_state(ctx, field).unwrap_or_default();
@@ -175,14 +303,13 @@ fn apply_pending_format(ctx: &egui::Context, field: egui::Id, buffer: &mut Strin
         CCursor::new(done.selection.end),
     )));
     state.store(ctx, field);
-    ctx.data_mut(|data| {
-        data.insert_temp(
-            field.with("selection_kept"),
-            SelectionKept(done.selection.clone()),
-        )
-    });
+    Slot::<SelectionKeptKey>::set(
+        ctx,
+        field.with("selection_kept"),
+        SelectionKept(done.selection.clone()),
+    );
     ctx.memory_mut(|memory| memory.request_focus(field));
-    ctx.data_mut(|data| data.insert_temp(field.with("refocus"), Refocus));
+    Slot::<RefocusKey>::set(ctx, field.with("refocus"), Refocus);
     ctx.request_repaint();
 }
 
@@ -191,9 +318,19 @@ fn apply_pending_format(ctx: &egui::Context, field: egui::Id, buffer: &mut Strin
 #[derive(Clone, Default)]
 struct Refocus;
 
+struct RefocusKey;
+impl Key for RefocusKey {
+    type Value = Refocus;
+}
+
 /// The last selection of the field when it had focus, in characters.
 #[derive(Clone)]
 struct SelectionKept(std::ops::Range<usize>);
+
+struct SelectionKeptKey;
+impl Key for SelectionKeptKey {
+    type Value = SelectionKept;
+}
 
 /// Keeps the selection of field `field` if it has focus this frame, so
 /// that the next click on the format bar finds it again (see
@@ -207,16 +344,19 @@ fn keep_selection(ctx: &egui::Context, field: egui::Id) {
         return;
     };
     let [start, end] = range.sorted_cursors();
-    ctx.data_mut(|data| {
-        data.insert_temp(
-            field.with("selection_kept"),
-            SelectionKept(start.index.0..end.index.0),
-        )
-    });
+    Slot::<SelectionKeptKey>::set(
+        ctx,
+        field.with("selection_kept"),
+        SelectionKept(start.index.0..end.index.0),
+    );
 }
 
 pub(super) fn text_editor_id(view: &GraphView) -> egui::Id {
-    view.id().with("text_editor")
+    text_editor_id_of(view.id())
+}
+
+fn text_editor_id_of(view_id: egui::Id) -> egui::Id {
+    view_id.with("text_editor")
 }
 
 /// Opens the editor on the text of a title; no effect if the title is
@@ -348,7 +488,7 @@ pub(super) fn start_text_editor(
         focus: true,
         anchor,
     };
-    ctx.data_mut(|data| data.insert_temp(text_editor_id(view), editor));
+    Slot::<TextEditorKey>::set(ctx, text_editor_id(view), editor);
 }
 
 /// The action that validating `editor` sends, if its text changed.
@@ -382,14 +522,10 @@ pub(super) fn commit_open_text_editors(
     graph: NodeId,
     actions: &mut Vec<Action>,
 ) {
-    let text_id = text_editor_id(view);
-    if let Some(editor) = ctx.data(|data| data.get_temp::<TextEditor>(text_id)) {
-        ctx.data_mut(|data| data.remove::<TextEditor>(text_id));
+    if let Some(editor) = Slot::<TextEditorKey>::take(ctx, text_editor_id(view)) {
         actions.extend(text_editor_action(&editor, graph));
     }
-    let annotation_id = annotation_editor_id(view);
-    if let Some(editor) = ctx.data(|data| data.get_temp::<AnnotationEditor>(annotation_id)) {
-        ctx.data_mut(|data| data.remove::<AnnotationEditor>(annotation_id));
+    if let Some(editor) = Slot::<AnnotationEditorKey>::take(ctx, annotation_editor_id(view)) {
         commit_annotation_editor(view, graph, &editor, actions);
     }
 }
@@ -463,15 +599,15 @@ pub(super) fn text_editor_ui(
                     .is_none_or(|layer| layer.order != egui::Order::Foreground)
         });
     if cancel {
-        ctx.data_mut(|data| data.remove::<TextEditor>(id));
+        Slot::<TextEditorKey>::remove(ctx, id);
         return;
     }
     if accept || outside {
         actions.extend(text_editor_action(&editor, graph));
-        ctx.data_mut(|data| data.remove::<TextEditor>(id));
+        Slot::<TextEditorKey>::remove(ctx, id);
         return;
     }
-    ctx.data_mut(|data| data.insert_temp(id, editor));
+    Slot::<TextEditorKey>::set(ctx, id, editor);
 }
 
 pub(super) fn annotation_editor_id(view: &GraphView) -> egui::Id {
@@ -534,7 +670,7 @@ fn start_annotation_editor(
         focus: true,
         anchor,
     };
-    ctx.data_mut(|data| data.insert_temp(annotation_editor_id(view), editor));
+    Slot::<AnnotationEditorKey>::set(ctx, annotation_editor_id(view), editor);
 }
 
 /// Paints the in-place editor: the text field placed over the text, and
@@ -576,9 +712,8 @@ pub(super) fn annotation_editor_ui(
         view.display_scale().unwrap_or(1.0),
     );
 
-    let (project, user): (stokesforge_plot::SavedColors, stokesforge_plot::SavedColors) = ctx
-        .data(|data| data.get_temp(saved_colors_id()))
-        .unwrap_or_default();
+    let (project, user): (stokesforge_plot::SavedColors, stokesforge_plot::SavedColors) =
+        saved_colors(ctx).unwrap_or_default();
     let mut env = PickerEnv {
         project,
         user,
@@ -753,16 +888,16 @@ pub(super) fn annotation_editor_ui(
 
     if cancel {
         view.set_annotation_preview(None);
-        ctx.data_mut(|data| data.remove::<AnnotationEditor>(id));
+        Slot::<AnnotationEditorKey>::remove(ctx, id);
         return;
     }
     if accept || outside {
         commit_annotation_editor(view, graph, &editor, actions);
-        ctx.data_mut(|data| data.remove::<AnnotationEditor>(id));
+        Slot::<AnnotationEditorKey>::remove(ctx, id);
         return;
     }
     view.set_annotation_preview(Some((editor.target, editor.draft.clone())));
-    ctx.data_mut(|data| data.insert_temp(id, editor));
+    Slot::<AnnotationEditorKey>::set(ctx, id, editor);
 }
 
 /// The grayed text of the size field of the editor: "Auto (N)" with the size
@@ -854,7 +989,7 @@ mod tests {
     fn the_pending_formatting_applies_to_the_field_highlight() {
         let field = egui::Id::new("field");
         let ctx = context_with_selection(field, 4..7);
-        ctx.data_mut(|data| data.insert_temp(pending_format_id(), Some(TextFormat::Bold)));
+        post_pending_format(&ctx, TextFormat::Bold);
         let mut buffer = "Abs 280 nm".to_owned();
         apply_pending_format(&ctx, field, &mut buffer);
         assert_eq!(buffer, "Abs #strong[280] nm");
@@ -878,7 +1013,7 @@ mod tests {
     fn the_field_gets_its_focus_back_the_frame_after_the_format() {
         let field = egui::Id::new("field");
         let ctx = context_with_selection(field, 4..7);
-        ctx.data_mut(|data| data.insert_temp(pending_format_id(), Some(TextFormat::Bold)));
+        post_pending_format(&ctx, TextFormat::Bold);
         let mut buffer = "Abs 280 nm".to_owned();
         apply_pending_format(&ctx, field, &mut buffer);
         ctx.memory_mut(|memory| memory.surrender_focus(field));
@@ -899,7 +1034,7 @@ mod tests {
     fn without_a_highlight_the_cursor_receives_the_tags() {
         let field = egui::Id::new("field");
         let ctx = context_with_selection(field, 3..3);
-        ctx.data_mut(|data| data.insert_temp(pending_format_id(), Some(TextFormat::Subscript)));
+        post_pending_format(&ctx, TextFormat::Subscript);
         let mut buffer = "H2O".to_owned();
         apply_pending_format(&ctx, field, &mut buffer);
         assert_eq!(buffer, "H2O#sub[]");
@@ -914,9 +1049,45 @@ mod tests {
         let mut buffer = "H2O".to_owned();
         apply_pending_format(&ctx, field, &mut buffer);
         assert_eq!(buffer, "H2O");
-        ctx.data_mut(|data| data.insert_temp(pending_format_id(), None::<TextFormat>));
+        Slot::<PendingFormatKey>::set(&ctx, pending_format_id(), None);
         apply_pending_format(&ctx, field, &mut buffer);
         assert_eq!(buffer, "H2O");
+    }
+
+    /// #721: a format the bar asked for is applied by the field once, then gone:
+    /// a second field painted after it finds nothing to apply. Witness: read the
+    /// pending value with `get` instead of `take` (the second field would wrap too).
+    #[test]
+    fn a_pending_format_is_taken_once() {
+        let field = egui::Id::new("field");
+        let ctx = context_with_selection(field, 0..3);
+        post_pending_format(&ctx, TextFormat::Bold);
+        assert_eq!(take_pending_format(&ctx), Some(TextFormat::Bold));
+        assert_eq!(
+            take_pending_format(&ctx),
+            None,
+            "the second take finds nothing"
+        );
+        post_pending_format(&ctx, TextFormat::Bold);
+        let mut first = "H2O".to_owned();
+        apply_pending_format(&ctx, field, &mut first);
+        let mut second = "H2O".to_owned();
+        apply_pending_format(&ctx, field, &mut second);
+        assert_eq!(first, "#strong[H2O]");
+        assert_eq!(second, "H2O", "the request was consumed by the first field");
+    }
+
+    /// #721: a pending value written as `None` (the bar asked for nothing) gives
+    /// nothing and leaves no entry behind. Witness: flatten the value type of the
+    /// key to `TextFormat` (the `None` could not be stored, the entry check below
+    /// and the type of the `set` fail to compile or hold).
+    #[test]
+    fn a_pending_none_is_taken_and_removed() {
+        let ctx = egui::Context::default();
+        Slot::<PendingFormatKey>::set(&ctx, pending_format_id(), None);
+        assert_eq!(peek_pending_format(&ctx), Some(None), "the entry is there");
+        assert_eq!(take_pending_format(&ctx), None);
+        assert_eq!(peek_pending_format(&ctx), None, "and the take removed it");
     }
 
     /// #78: the font requested by the bar is set once on the draft
@@ -927,9 +1098,7 @@ mod tests {
         let mut font = "Fira Sans".to_owned();
         apply_pending_zone_font(&ctx, &mut font);
         assert_eq!(font, "Fira Sans", "nothing pending, nothing changes");
-        ctx.data_mut(|data| {
-            data.insert_temp(pending_zone_font_id(), Some("Libertinus Serif".to_owned()))
-        });
+        post_pending_zone_font(&ctx, "Libertinus Serif".to_owned());
         apply_pending_zone_font(&ctx, &mut font);
         assert_eq!(font, "Libertinus Serif");
         font = "Fira Sans".to_owned();
@@ -975,11 +1144,7 @@ mod tests {
         let title = TextEditTarget::Title(TextTarget::Title);
         let at = (egui::pos2(200.0, 200.0), egui::vec2(80.0, 20.0));
         start_text_editor(&ctx, &view, title, "Spectrum".to_owned(), at);
-        ctx.data_mut(|data| {
-            let mut editor: TextEditor = data.get_temp(text_editor_id(&view)).unwrap();
-            editor.buffer = "Other".to_owned();
-            data.insert_temp(text_editor_id(&view), editor);
-        });
+        type_in_text_editor(&ctx, &view, "Other");
         let target = AnnotationRef { panel: 0, index: 0 };
         let note = AnnotationSpec::new("Peak", 1.0, 2.0);
         start_annotation_editor(&ctx, &mut view, target, note, None, None);
@@ -991,12 +1156,8 @@ mod tests {
             Action::SetTextContent { text, .. } if text == "Other"
         ));
         assert!(matches!(actions[1], Action::SetAnnotation { .. }));
-        assert!(ctx
-            .data(|data| data.get_temp::<TextEditor>(text_editor_id(&view)))
-            .is_none());
-        assert!(ctx
-            .data(|data| data.get_temp::<AnnotationEditor>(annotation_editor_id(&view)))
-            .is_none());
+        assert!(text_editor(&ctx, &view).is_none());
+        assert!(annotation_editor(&ctx, &view).is_none());
         // Nothing open, nothing sent.
         commit_open_text_editors(&ctx, &mut view, graph, &mut actions);
         assert_eq!(actions.len(), 2);
@@ -1079,9 +1240,7 @@ mod tests {
             ..Default::default()
         };
         let mut output = ctx.run_ui(input, |ui| {
-            let editor: Option<TextEditor> =
-                ui.ctx().data(|data| data.get_temp(text_editor_id(view)));
-            if let Some(editor) = editor {
+            if let Some(editor) = text_editor(ui.ctx(), view) {
                 text_editor_ui(ui.ctx(), view, graph, editor, &mut actions);
             }
         });
@@ -1120,7 +1279,6 @@ mod tests {
     fn the_title_editor_validates_on_enter_or_a_click_elsewhere_and_cancels_on_escape() {
         let graph = NodeId::from_raw(5);
         let view = GraphView::new();
-        let id = text_editor_id(&view);
         let open = |ctx: &egui::Context, target: TextEditTarget, original: &str| {
             start_text_editor(
                 ctx,
@@ -1131,14 +1289,9 @@ mod tests {
             );
         };
         let type_text = |ctx: &egui::Context, text: &str| {
-            ctx.data_mut(|data| {
-                let mut editor: TextEditor = data.get_temp(id).unwrap();
-                editor.buffer = text.to_owned();
-                data.insert_temp(id, editor);
-            });
+            type_in_text_editor(ctx, &view, text);
         };
-        let open_now =
-            |ctx: &egui::Context| ctx.data(|data| data.get_temp::<TextEditor>(id)).is_some();
+        let open_now = |ctx: &egui::Context| text_editor(ctx, &view).is_some();
         let title = TextEditTarget::Title(TextTarget::Title);
 
         let ctx = egui::Context::default();
@@ -1222,20 +1375,15 @@ mod tests {
                 ..Default::default()
             };
             let mut output = ctx.run_ui(input, |ui| {
-                let editor: Option<AnnotationEditor> = ui
-                    .ctx()
-                    .data(|data| data.get_temp(annotation_editor_id(view)));
-                if let Some(editor) = editor {
+                if let Some(editor) = annotation_editor(ui.ctx(), view) {
                     annotation_editor_ui(ui.ctx(), view, graph, 1.0, editor, &mut actions);
                 }
             });
             output.textures_delta.clear();
             actions
         };
-        let open_now = |ctx: &egui::Context, view: &GraphView| {
-            ctx.data(|data| data.get_temp::<AnnotationEditor>(annotation_editor_id(view)))
-                .is_some()
-        };
+        let open_now =
+            |ctx: &egui::Context, view: &GraphView| annotation_editor(ctx, view).is_some();
 
         let ctx = egui::Context::default();
         let mut view = GraphView::new();
@@ -1308,7 +1456,7 @@ mod selection_between_two_formats {
         for format in [TextFormat::Bold, TextFormat::Italic] {
             // The click on the bar: the field loses focus, the request is set.
             image(&ctx, field, &mut buffer, true);
-            ctx.data_mut(|d| d.insert_temp(pending_format_id(), Some(format)));
+            post_pending_format(&ctx, format);
             image(&ctx, field, &mut buffer, false);
             image(&ctx, field, &mut buffer, false);
         }
