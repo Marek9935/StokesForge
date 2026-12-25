@@ -5079,6 +5079,7 @@ dependencies = [
  "stokesforge-render",
  "stokesforge-render-egui",
  "stokesforge-shared-pieces",
+ "stokesforge-ui-memory",
  "stokesforge-ui-testkit",
  "stokesforge-widgets",
 ]
@@ -5306,6 +5307,7 @@ dependencies = [
  "stokesforge-core",
  "stokesforge-import",
  "stokesforge-session",
+ "stokesforge-ui-memory",
  "stokesforge-ui-testkit",
  "stokesforge-widgets",
  "tempfile",
@@ -5397,6 +5399,7 @@ dependencies = [
  "stokesforge-render",
  "stokesforge-render-svg",
  "stokesforge-session",
+ "stokesforge-ui-memory",
  "typst",
  "typst-render",
 ]
@@ -5498,6 +5501,7 @@ dependencies = [
  "stokesforge-plot",
  "stokesforge-render",
  "stokesforge-render-egui",
+ "stokesforge-ui-memory",
  "stokesforge-ui-testkit",
  "stokesforge-widgets",
 ]
