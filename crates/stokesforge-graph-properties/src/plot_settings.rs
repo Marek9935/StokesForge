@@ -512,8 +512,6 @@ pub fn plot_settings_contents(
                 )
                 .into_iter()
                 .filter(|rank| *rank != edit.selected_series)
-                .collect::<Vec<_>>()
-                .into_iter()
                 .map(as_curve)
                 .collect();
                 // In the order of addition (not list order), so that the figure

@@ -2937,6 +2937,9 @@ mod tests {
     /// the header click removed (a header click taken as a plain one): the
     /// Shift and Ctrl rows of the groups fail here and not on the Object
     /// Manager.
+    /// Witness: `series_row`'s `grab_block` replaced by `vec![index]`: "a
+    /// selected row dragged takes the selection along" fails for the curves
+    /// here and not on the Object Manager.
     #[test]
     fn the_series_list_answers_the_gesture_table() {
         let mut surface = SeriesListSurface {
