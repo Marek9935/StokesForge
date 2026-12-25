@@ -2479,7 +2479,10 @@ fn a_press_just_outside_the_corner_of_a_rectangle_in_a_set_grabs_no_handle() {
     view.take_events();
     assert_eq!(view.selected_object_set().len(), 2);
     let outside = corner + Vec2::new(5.0, 5.0);
-    assert!(view.shape_at(outside).is_none(), "the press is off the rectangle");
+    assert!(
+        view.shape_at(outside).is_none(),
+        "the press is off the rectangle"
+    );
     drag(
         &context,
         &mut view,
