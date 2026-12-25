@@ -582,7 +582,7 @@ pub struct ObjectTree {
     pub layers: Vec<LayerRow>,
     /// Every selected target, the lead included (#705): filled by
     /// [`ObjectTree::mark`], empty for a selection of one. One kind and one
-    /// layer, one kind and one layer at a time.
+    /// layer at a time.
     pub set: Vec<VisibilityTarget>,
     /// The lead of that set: the target the single-target readers act on.
     pub lead: Option<VisibilityTarget>,

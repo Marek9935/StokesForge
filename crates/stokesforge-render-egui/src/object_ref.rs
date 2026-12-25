@@ -16,7 +16,7 @@ pub enum ObjectRef {
     Group(SeriesGroupRef),
 }
 
-/// The kinds of object a selection can gather (C1: one kind, one layer).
+/// The kinds of object a selection can gather (one kind, one layer).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SelectionKind {
     Curve,

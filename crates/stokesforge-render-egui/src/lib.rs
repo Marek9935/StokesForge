@@ -2934,7 +2934,7 @@ impl GraphView {
             self.selected_annotation = Some(target);
             self.selected_text = None;
             self.selected_shape = None;
-            // A width handle resizes the lead and keeps the set (card H); a
+            // A width handle resizes the lead and keeps the set (#705); a
             // drag of a text outside the set selects it alone.
             if handle.is_none() {
                 self.extra_objects.clear();

@@ -511,7 +511,7 @@ impl GraphView {
             else {
                 return false;
             };
-            // A handle resizes the lead and keeps the set (card H).
+            // A handle resizes the lead and keeps the set (#705).
             if !matches!(mode, DragMode::Resize(_)) {
                 self.select_shape(Some(target));
             }
