@@ -38,13 +38,13 @@ pub enum Gesture {
 
 /// One line of the table: the gestures from a fresh list, then what must hold.
 #[derive(Debug, Clone, Copy)]
-pub struct Case {
-    pub name: &'static str,
-    pub gestures: &'static [Gesture],
+struct Case {
+    name: &'static str,
+    gestures: &'static [Gesture],
     /// The selected rows, by number, in increasing order.
-    pub selection: &'static [usize],
+    selection: &'static [usize],
     /// The rows in list order, by number (`order[rank] = row`).
-    pub order: &'static [usize],
+    order: &'static [usize],
 }
 
 /// Number of rows of a list in the table.
@@ -80,7 +80,7 @@ const SAME: &[usize] = &[0, 1, 2, 3, 4];
 /// selected row dragged takes the selection with it, an unselected one goes
 /// alone and becomes the selection; the buttons move a block one step and
 /// nothing moves if one row cannot.
-pub const TABLE: &[Case] = &[
+const TABLE: &[Case] = &[
     Case {
         name: "a plain click selects the row",
         gestures: &[click(2)],
