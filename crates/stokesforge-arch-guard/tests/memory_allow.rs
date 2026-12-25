@@ -31,7 +31,7 @@ const UNMIGRATED_MEMORY_CRATES: &[(&str, &str)] = &[
     ("stokesforge-import-wizard", "#716"),
     ("stokesforge-shared-pieces", "#717"),
     ("stokesforge-render-egui", "#718"),
-    // Temporary: the kit is migrated in lot 2b of #702, which removes this entry.
+    // The kit keeps two accesses, `inplace_edit::Deferred` (#708) and `keys::Held` (#709); whichever lands last removes this entry.
     ("stokesforge-widgets", "#702"),
 ];
 
