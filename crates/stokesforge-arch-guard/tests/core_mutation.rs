@@ -9,7 +9,8 @@
 //! added here; a removed one fails until it is deleted from the list.
 //!
 //! Obvious limits, all stated:
-//! - only `&mut self` receivers are listed: a free function taking
+//! - only `&mut self` receivers are listed (also `&'a mut self`, `self: &mut Self`,
+//!   and the `const` / `unsafe` / `async` qualifiers of `pub fn`): a free function taking
 //!   `&mut Tree` (`pub fn f(tree: &mut Tree)`) is not seen, nor is `pub(crate) fn`
 //!   or a trait method (no `pub`);
 //! - an entry is `<file under src>::<impl type>::<method>`; the impl type is read
@@ -160,12 +161,12 @@ fn mutators(sources: &[(String, String)]) -> Vec<String> {
                 current = impl_type(line);
             }
             let trimmed = line.trim_start();
-            if let Some(after) = trimmed.strip_prefix("pub fn ") {
+            if let Some(after) = pub_fn_name_start(trimmed) {
                 let name: String = after
                     .chars()
                     .take_while(|c| c.is_alphanumeric() || *c == '_')
                     .collect();
-                let from = offset + (line.len() - trimmed.len()) + "pub fn ".len() + name.len();
+                let from = offset + (line.len() - after.len()) + name.len();
                 if receiver_is_mut_self(&text[from..]) {
                     found.push(format!("{path}::{current}::{name}"));
                 }
@@ -175,6 +176,20 @@ fn mutators(sources: &[(String, String)]) -> Vec<String> {
     }
     found.sort();
     found
+}
+
+/// For a line starting `pub [const] [unsafe] [async] fn `, the text from the
+/// function name on.
+fn pub_fn_name_start(trimmed: &str) -> Option<&str> {
+    let mut rest = trimmed.strip_prefix("pub ")?;
+    loop {
+        if let Some(r) = rest.strip_prefix("fn ") {
+            return Some(r);
+        }
+        rest = ["const ", "unsafe ", "async "]
+            .iter()
+            .find_map(|q| rest.strip_prefix(q))?;
+    }
 }
 
 /// Whether the text, which starts right after a function name, opens with
@@ -208,7 +223,17 @@ fn receiver_is_mut_self(after_name: &str) -> bool {
     let Some(rest) = rest.strip_prefix('(') else {
         return false;
     };
-    rest.trim_start().starts_with("&mut self")
+    let rest = rest.trim_start();
+    if rest.starts_with("&mut self") || rest.starts_with("self: &mut ") {
+        return true;
+    }
+    // `&'a mut self`
+    rest.strip_prefix("&'")
+        .and_then(|r| r.split_once(' '))
+        .is_some_and(|(lifetime, after)| {
+            lifetime.chars().all(|c| c.is_alphanumeric() || c == '_')
+                && after.starts_with("mut self")
+        })
 }
 
 /// The differences between the mutators found and the frozen list.
@@ -318,4 +343,21 @@ fn witness_an_entry_removed_from_the_sources_is_reported() {
 fn witness_impl_type_is_read_from_trait_impls_and_generics() {
     assert_eq!(impl_type("impl<T: Clone> Store<T> {"), "Store");
     assert_eq!(impl_type("impl Default for Tree {"), "Tree");
+}
+
+#[test]
+fn witness_qualified_and_spelled_out_receivers_are_reported() {
+    let sources = fake(
+        "impl Column {\n    pub const fn a(&mut self) {}\n    pub unsafe fn b(&mut self) {}\n    pub const unsafe fn c(&mut self) {}\n    pub fn d<'a>(&'a mut self) {}\n    pub fn e(self: &mut Self) {}\n    pub fn f(&'a self) {}\n    pub fn g(self: &Self) {}\n}\n",
+    );
+    assert_eq!(
+        mutators(&sources),
+        [
+            "column.rs::Column::a",
+            "column.rs::Column::b",
+            "column.rs::Column::c",
+            "column.rs::Column::d",
+            "column.rs::Column::e",
+        ]
+    );
 }
