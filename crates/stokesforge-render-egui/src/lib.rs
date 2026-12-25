@@ -730,6 +730,15 @@ pub struct GraphView {
     /// while a group or another kind of object is selected. Interface state,
     /// never in egui memory.
     extra_series: Vec<stokesforge_plot::SeriesRef>,
+    /// The set a plain click replaced, kept for a moment: the first click of a
+    /// double-click must not cost the set (#705). Clicked curve, set, anchor,
+    /// time of the click.
+    set_before_click: Option<(
+        stokesforge_plot::SeriesRef,
+        Vec<stokesforge_plot::SeriesRef>,
+        Option<stokesforge_plot::SeriesRef>,
+        f64,
+    )>,
     /// The curve a Shift range of the Object Manager starts from (#705).
     series_anchor: Option<stokesforge_plot::SeriesRef>,
     /// The selected series group (#197), with the series that designates it:
@@ -860,6 +869,7 @@ impl GraphView {
             selected_shape: None,
             selected_series: None,
             extra_series: Vec::new(),
+            set_before_click: None,
             series_anchor: None,
             selected_group: None,
             nav_drag: None,
@@ -1152,6 +1162,33 @@ impl GraphView {
             .collect();
         set.sort_by_key(|series| (series.panel, series.index));
         set
+    }
+
+    /// Keeps the set of several curves a plain click on `target` is about to
+    /// replace, at time `now` (seconds). Nothing is kept when `target` is not in
+    /// a set of several.
+    pub fn remember_set_before_click(&mut self, target: stokesforge_plot::SeriesRef, now: f64) {
+        let set = self.selected_series_set();
+        if set.len() > 1 && set.contains(&target) {
+            self.set_before_click = Some((target, set, self.series_anchor, now));
+        }
+    }
+
+    /// The set remembered by [`remember_set_before_click`] for `target`, if the
+    /// click was less than `within` seconds ago; it is forgotten either way.
+    ///
+    /// [`remember_set_before_click`]: GraphView::remember_set_before_click
+    pub fn take_set_before_click(
+        &mut self,
+        target: stokesforge_plot::SeriesRef,
+        now: f64,
+        within: f64,
+    ) -> Option<(
+        Vec<stokesforge_plot::SeriesRef>,
+        Option<stokesforge_plot::SeriesRef>,
+    )> {
+        let (clicked, set, anchor, at) = self.set_before_click.take()?;
+        (clicked == target && now - at <= within).then_some((set, anchor))
     }
 
     /// The curve a Shift range starts from (#705).

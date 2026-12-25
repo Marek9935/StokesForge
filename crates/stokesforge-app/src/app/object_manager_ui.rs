@@ -71,6 +71,9 @@ pub(super) enum ObjectManagerRequest {
         stokesforge_app_state::analysis::Category,
     ),
     Properties(stokesforge_app_state::object_manager::VisibilityTarget),
+    /// A double-click on a curve row (#705): Properties, with the set the first
+    /// click replaced put back (the clicked curve leads).
+    OpenSeries(stokesforge_plot::SeriesRef),
     Rename(stokesforge_plot::SeriesRef),
     /// Edits a series group's name in place (#197).
     RenameGroup(stokesforge_plot::SeriesGroupRef),
@@ -1446,7 +1449,7 @@ impl ObjectManagerPaint<'_> {
                                 ui.memory_mut(|memory| memory.request_focus(self.focus));
                             }
                             if response.double_clicked() {
-                                requests.push(ObjectManagerRequest::Properties(T::Series(target)));
+                                requests.push(ObjectManagerRequest::OpenSeries(target));
                             }
                             response.context_menu(|ui| {
                                 object_node_menu(
@@ -1993,6 +1996,10 @@ pub(super) fn select_series_by_click(
     }
 }
 
+/// How long after a plain click on a curve row a double-click may still put
+/// the replaced set back (seconds).
+const DOUBLE_CLICK_WINDOW: f64 = 0.6;
+
 /// Runs an object request on the graph view: the same for the panel,
 /// Graph › Selection and the right click in the figure (#152).
 pub(super) fn apply_object_request(
@@ -2007,7 +2014,29 @@ pub(super) fn apply_object_request(
         return;
     };
     match request {
-        ObjectManagerRequest::Select(target) => select_manager_target(view, Some(target), &spec),
+        ObjectManagerRequest::Select(target) => {
+            // The click may be the first of a double-click: keep the set it
+            // replaces for `OpenSeries` (#705).
+            if let T::Series(series) = target {
+                view.remember_set_before_click(series, ctx.input(|i| i.time));
+            }
+            select_manager_target(view, Some(target), &spec)
+        }
+        ObjectManagerRequest::OpenSeries(series) => {
+            if let Some((set, anchor)) =
+                view.take_set_before_click(series, ctx.input(|i| i.time), DOUBLE_CLICK_WINDOW)
+            {
+                view.select_series_set(series, &set, anchor, &spec);
+            }
+            apply_object_request(
+                ctx,
+                view,
+                tree,
+                graph,
+                ObjectManagerRequest::Properties(T::Series(series)),
+                actions,
+            );
+        }
         ObjectManagerRequest::SelectSeries(series, click) => {
             select_series_by_click(view, series, click, &spec)
         }
@@ -2782,10 +2811,21 @@ mod tests {
     }
 
     fn bench_with(
-        (project, _graph, spec, model): Fixture,
+        fixture: Fixture,
         settings: ObjectManagerSettings,
     ) -> egui_kittest::Harness<'static, Bench> {
+        bench_with_dt(fixture, settings, 0.25)
+    }
+
+    /// [`bench_with`] with `step_dt` seconds per frame: a double-click needs
+    /// frames shorter than egui's double-click delay.
+    fn bench_with_dt(
+        (project, _graph, spec, model): Fixture,
+        settings: ObjectManagerSettings,
+        step_dt: f32,
+    ) -> egui_kittest::Harness<'static, Bench> {
         let mut harness = egui_kittest::Harness::builder()
+            .with_step_dt(step_dt)
             .with_size(egui::vec2(420.0, 420.0))
             .build_ui_state(
                 |ui, bench: &mut Bench| {
@@ -2928,6 +2968,74 @@ mod tests {
                 target: T::Panel(1),
             }]
         );
+    }
+
+    /// #705 (C5): a double-click on a curve of the selection opens Properties on
+    /// it AND keeps the set: the first click of the double-click is a plain
+    /// click, which replaces the set, and the double-click puts it back, the
+    /// clicked curve leading. Enter does the same without any click. Witness:
+    /// `remember_set_before_click` not called by `Select` (or the restore of
+    /// `OpenSeries` removed): the set is {Fourth} alone.
+    #[test]
+    fn a_double_click_on_a_curve_of_the_set_keeps_the_set_for_properties() {
+        let mut project = Project::new("Objects").unwrap();
+        let root = project.root();
+        let mut panel = PanelSpec::default();
+        for name in ["First", "Second", "Third", "Fourth"] {
+            let mut series = SeriesSpec::new(NodeId::from_raw(900));
+            series.name = name.into();
+            panel.series.push(series);
+        }
+        let spec = PlotSpec::default().with_panels(panel);
+        let graph = project.add_graph(root, None, spec.clone()).unwrap();
+        let model = stokesforge_app_state::object_manager::object_tree(project.tree(), graph, None)
+            .unwrap();
+        let tree = project.tree().clone();
+        let (second, fourth) = (SeriesRef::new(0, 1), SeriesRef::new(0, 3));
+        let mut view = GraphView::new();
+        let mut harness = bench_with_dt(
+            (project, graph, spec.clone(), model),
+            ObjectManagerSettings::default(),
+            0.02,
+        );
+        let mut actions = Vec::new();
+        view.select_series_set(fourth, &[second], None, &spec);
+        // Two clicks in a row on the row: a double-click for egui.
+        let at = handle(&harness, "Fourth").center();
+        harness.hover_at(at);
+        harness.step();
+        for _ in 0..2 {
+            harness.drag_at(at);
+            harness.step();
+            harness.drop_at(at);
+            harness.step();
+        }
+        harness.run();
+        for request in std::mem::take(&mut harness.state_mut().requests) {
+            apply_object_request(&harness.ctx, &mut view, &tree, graph, request, &mut actions);
+        }
+        assert_eq!(view.selected_series_set(), vec![second, fourth]);
+        assert_eq!(
+            view.selected_series(),
+            Some(fourth),
+            "the clicked curve leads"
+        );
+        assert!(actions.contains(&Action::OpenObjectProperties {
+            graph,
+            target: T::Series(fourth),
+        }));
+        // Enter asks for the Properties of the lead, which keeps the set.
+        actions.clear();
+        apply_object_request(
+            &harness.ctx,
+            &mut view,
+            &tree,
+            graph,
+            ObjectManagerRequest::Properties(T::Series(fourth)),
+            &mut actions,
+        );
+        assert_eq!(view.selected_series_set(), vec![second, fourth]);
+        assert_eq!(actions.len(), 1);
     }
 
     /// The grab selects the row on its own frame (#705): the drop then keeps
@@ -4152,7 +4260,7 @@ mod tests {
             let (_, _, requests) = click_menu(&paint, swatch, egui::PointerButton::Primary);
             properties |= requests.iter().any(|r| {
                 matches!(r,
-                    ObjectManagerRequest::Properties(T::Series(s)) if *s == SeriesRef::new(0, 0)
+                    ObjectManagerRequest::OpenSeries(s) if *s == SeriesRef::new(0, 0)
                 )
             });
         }
@@ -4506,9 +4614,9 @@ mod tests {
         for _ in 0..2 {
             image(vec![pointer(row, true)]);
             let (_, _, requests) = image(vec![pointer(row, false)]);
-            properties |= requests.iter().any(|r| {
-                matches!(r, ObjectManagerRequest::Properties(T::Series(s)) if *s == SeriesRef::new(0, 0))
-            });
+            properties |= requests.iter().any(
+                |r| matches!(r, ObjectManagerRequest::OpenSeries(s) if *s == SeriesRef::new(0, 0)),
+            );
         }
         assert!(
             properties,
