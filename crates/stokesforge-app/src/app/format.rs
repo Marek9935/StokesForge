@@ -697,7 +697,7 @@ impl StokesForgeApp {
                 .selected_object_set()
                 .into_iter()
                 .filter_map(|object| match object {
-                    stokesforge_plot::ObjectRef::Annotation(a) => Some(a),
+                    stokesforge_render_egui::ObjectRef::Annotation(a) => Some(a),
                     _ => None,
                 })
                 .collect();
@@ -1981,8 +1981,8 @@ mod tests {
         let spec = stokesforge_core::compose::current_plot_spec(app.state.tree(), graph).unwrap();
         app.with_graph_view(graph, |view| {
             view.select_object_set(
-                stokesforge_plot::ObjectRef::Annotation(other),
-                &[stokesforge_plot::ObjectRef::Annotation(FREE_TEXT)],
+                stokesforge_render_egui::ObjectRef::Annotation(other),
+                &[stokesforge_render_egui::ObjectRef::Annotation(FREE_TEXT)],
                 None,
                 &spec,
             )

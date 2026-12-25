@@ -2393,14 +2393,10 @@ impl StokesForgeApp {
                 }
                 let mut set = set.into_iter();
                 let lead = set.next();
-                let others: Vec<_> = set
-                    .filter_map(stokesforge_app_state::object_manager::object_ref_of)
-                    .collect();
+                let others: Vec<_> = set.filter_map(object_manager_ui::object_ref_of).collect();
                 self.with_graph_view(graph, |view| {
                     select_manager_target(view, lead, &next);
-                    if let Some(lead) =
-                        lead.and_then(stokesforge_app_state::object_manager::object_ref_of)
-                    {
+                    if let Some(lead) = lead.and_then(object_manager_ui::object_ref_of) {
                         view.select_object_set(lead, &others, Some(lead), &next);
                     }
                 });

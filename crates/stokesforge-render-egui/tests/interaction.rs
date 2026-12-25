@@ -1895,7 +1895,8 @@ fn line_middle(view: &GraphView) -> Pos2 {
 /// selection in the click branch: the set is [Beta] instead of [Alpha, Beta].
 #[test]
 fn ctrl_click_toggles_texts_and_shapes_in_the_selection() {
-    use stokesforge_plot::{AnnotationRef, ObjectRef, ShapeRef};
+    use stokesforge_plot::{AnnotationRef, ShapeRef};
+    use stokesforge_render_egui::ObjectRef;
     let (session, graph) = free_objects();
     let snapshot = session.handle().snapshot().unwrap();
     let context = new_context();
@@ -1947,7 +1948,8 @@ fn ctrl_click_toggles_texts_and_shapes_in_the_selection() {
 /// text joins the set (or moves).
 #[test]
 fn ctrl_drag_over_a_text_pans_and_keeps_the_selection() {
-    use stokesforge_plot::{AnnotationRef, ObjectRef};
+    use stokesforge_plot::AnnotationRef;
+    use stokesforge_render_egui::ObjectRef;
     let (session, graph) = free_objects();
     let snapshot = session.handle().snapshot().unwrap();
     let context = new_context();
@@ -2003,7 +2005,8 @@ fn ctrl_click_on_empty_space_keeps_a_set_of_texts() {
 /// restore removed from the double-click branch: the set is [Beta] alone.
 #[test]
 fn a_double_click_on_a_text_of_the_set_keeps_the_set() {
-    use stokesforge_plot::{AnnotationRef, ObjectRef};
+    use stokesforge_plot::AnnotationRef;
+    use stokesforge_render_egui::ObjectRef;
     let (session, graph) = free_objects();
     let snapshot = session.handle().snapshot().unwrap();
     let context = new_context();
@@ -2034,7 +2037,8 @@ fn a_double_click_on_a_text_of_the_set_keeps_the_set() {
 /// `extra_objects`.
 #[test]
 fn every_selection_call_clears_the_extra_objects() {
-    use stokesforge_plot::{AnnotationRef, ObjectRef};
+    use stokesforge_plot::AnnotationRef;
+    use stokesforge_render_egui::ObjectRef;
     let (session, graph) = free_objects();
     let snapshot = session.handle().snapshot().unwrap();
     let spec = session
@@ -2127,8 +2131,9 @@ fn dragging_a_member_of_a_set_moves_all_by_the_same_pixels_on_a_log_axis() {
 /// the rounded drawn points: its size drifts by a fraction of a pixel.
 #[test]
 fn a_shape_moved_with_a_text_keeps_its_size() {
-    use stokesforge_plot::{ObjectRef, ShapeRef};
+    use stokesforge_plot::ShapeRef;
     use stokesforge_render_egui::GraphEvent;
+    use stokesforge_render_egui::ObjectRef;
     let (session, graph) = free_objects();
     let snapshot = session.handle().snapshot().unwrap();
     let context = new_context();
@@ -2177,8 +2182,9 @@ fn a_shape_moved_with_a_text_keeps_its_size() {
 /// of texts, or the old set still selected.
 #[test]
 fn dragging_a_text_outside_the_set_moves_it_alone() {
-    use stokesforge_plot::{AnnotationRef, ObjectRef};
+    use stokesforge_plot::AnnotationRef;
     use stokesforge_render_egui::GraphEvent;
+    use stokesforge_render_egui::ObjectRef;
     let (session, graph) = free_objects();
     let snapshot = session.handle().snapshot().unwrap();
     let context = new_context();

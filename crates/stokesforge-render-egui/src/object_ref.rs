@@ -1,8 +1,10 @@
 //! The objects a multi-selection can gather (#705), seen from the figure and
 //! from the Object Manager alike: one address enum over the plot refs, and
-//! the ONE rule that decides which of them can be selected together.
+//! the ONE rule that decides which of them can be selected together. It lives
+//! here, with the set it serves, not in the graph description: which objects
+//! go together is interface policy.
 
-use crate::{AnnotationRef, SeriesGroupRef, SeriesRef, ShapeRef};
+use stokesforge_plot::{AnnotationRef, PlotSpec, SeriesGroupRef, SeriesRef, ShapeRef};
 
 /// An object of a graph that can be part of a selection: a curve, a free
 /// text, a shape or a series group.
@@ -18,9 +20,8 @@ pub enum ObjectRef {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SelectionKind {
     Curve,
-    /// Free texts and shapes together (card K of form 705-4, coded on the
-    /// recommended option, pending the user's answer): a text and a shape
-    /// can be selected together.
+    /// Free texts and shapes together: a text and a shape of a layer can be
+    /// selected together.
     FreeObject,
     SeriesGroup,
 }
@@ -37,7 +38,7 @@ impl ObjectRef {
         }
     }
 
-    /// The layer (index in [`crate::PlotSpec::panels`]) the object lives in.
+    /// The layer (index in [`PlotSpec::panels`]) the object lives in.
     pub fn panel(self) -> usize {
         match self {
             Self::Series(s) => s.panel,
@@ -59,7 +60,7 @@ impl ObjectRef {
     }
 
     /// True if the object still exists in `spec`.
-    pub fn exists(self, spec: &crate::PlotSpec) -> bool {
+    pub fn exists(self, spec: &PlotSpec) -> bool {
         match self {
             Self::Series(s) => spec.series_at(s).is_some(),
             Self::Annotation(a) => a.get(spec).is_some(),

@@ -19,13 +19,11 @@
 //! These gestures go through the same view in both window types.
 
 use egui::{Color32, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, StrokeKind};
-use stokesforge_plot::{
-    AxisScale, ObjectRef, PlotSpec, SeriesAxis, ShapeKind, ShapeRef, ShapeSpec,
-};
+use stokesforge_plot::{AxisScale, PlotSpec, SeriesAxis, ShapeKind, ShapeRef, ShapeSpec};
 use stokesforge_render::shapes::DrawnShape;
 use stokesforge_render::{PanelTransform, PlotComponent};
 
-use crate::{GraphEvent, GraphTool, GraphView};
+use crate::{GraphEvent, GraphTool, GraphView, ObjectRef};
 
 /// Distance, in screen pixels, below which a drawing gesture is only a hand
 /// tremor and creates nothing.

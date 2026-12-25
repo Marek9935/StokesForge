@@ -83,6 +83,7 @@ pub mod edge_band;
 pub mod feathering;
 mod handle_follow;
 mod layout_mode;
+mod object_ref;
 pub mod scaled;
 mod set_drag;
 mod shape_tools;
@@ -98,7 +99,9 @@ use plotters::drawing::IntoDrawingArea;
 use stokesforge_core::node::NodeKind;
 use stokesforge_core::resolve::{resolve_spec, ResolvedPlot};
 use stokesforge_core::{NodeId, Tree};
-use stokesforge_plot::{FreeFrame, ObjectRef, PlotSpec, SeriesAxis};
+use stokesforge_plot::{FreeFrame, PlotSpec, SeriesAxis};
+
+pub use object_ref::{same_selection, ObjectRef, SelectionKind};
 use stokesforge_render::formula::FormulaCache;
 use stokesforge_render::interact;
 use stokesforge_render::pipeline::{self};
@@ -1306,7 +1309,7 @@ impl GraphView {
     /// start of the next Shift range. An object outside the layer of `lead`, one
     /// that does not exist, a curve with a lead that is not a curve and a group
     /// with a lead that is not a group are left out. Which kinds the caller puts
-    /// together is its rule ([`stokesforge_plot::same_selection`]).
+    /// together is its rule ([`same_selection`]).
     pub fn select_object_set(
         &mut self,
         lead: ObjectRef,
@@ -1352,7 +1355,7 @@ impl GraphView {
     /// (#705): adds the object to the selection, or removes it if it is in it.
     /// The object toggled in becomes the lead; when the lead is toggled out,
     /// the last object added before it takes over. Another layer, another kind
-    /// ([`stokesforge_plot::same_selection`]) or a selection of curves is
+    /// ([`same_selection`]) or a selection of curves is
     /// replaced by the object alone.
     pub fn toggle_object(&mut self, target: ObjectRef, spec: &PlotSpec) {
         if let ObjectRef::Series(series) = target {
@@ -1365,7 +1368,7 @@ impl GraphView {
         let lead = self.selected_object().filter(|lead| {
             !matches!(lead, ObjectRef::Series(_))
                 && self.selected_text.is_none()
-                && stokesforge_plot::same_selection(*lead, target)
+                && same_selection(*lead, target)
         });
         let Some(lead) = lead else {
             self.select_lead(target, spec);

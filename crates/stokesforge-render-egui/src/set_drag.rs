@@ -14,12 +14,10 @@
 //! the gap in data instead, to keep its exact size.
 
 use egui::{PointerButton, Pos2, Response};
-use stokesforge_plot::{
-    AnnotationRef, AnnotationSpec, ObjectRef, PlotSpec, SeriesAxis, ShapeRef, ShapeSpec,
-};
+use stokesforge_plot::{AnnotationRef, AnnotationSpec, PlotSpec, SeriesAxis, ShapeRef, ShapeSpec};
 use stokesforge_render::PanelTransform;
 
-use crate::{GraphEvent, GraphView};
+use crate::{GraphEvent, GraphView, ObjectRef};
 
 /// A moved member, as the figure previews it and the event carries it.
 #[derive(Debug, Clone, PartialEq)]

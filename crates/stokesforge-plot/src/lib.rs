@@ -94,7 +94,6 @@ pub mod palettes;
 pub mod panel;
 pub mod raw;
 pub mod saved;
-pub mod selection;
 pub mod series;
 pub mod shape;
 pub mod spec;
@@ -128,7 +127,6 @@ pub use palettes::{
 pub use panel::{FreeFrame, FreePage, OverlaySpec, PanelSpec, SeriesSlot};
 pub use raw::RawVariant;
 pub use saved::{ColorUsage, SavedColors, SavedGradient, MAX_SAVED_COLORS};
-pub use selection::{same_selection, ObjectRef, SelectionKind};
 pub use series::{
     BinCount, CurveColorSource, PlotType, SeriesAxis, SeriesSpec, DEFAULT_HISTOGRAM_BINS,
     MAX_HISTOGRAM_BINS,

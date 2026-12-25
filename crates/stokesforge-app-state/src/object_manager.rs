@@ -28,7 +28,7 @@
 use crate::cell_sides::{displayed_place, place_of, side_use, SideUse};
 use stokesforge_core::{NodeId, Tree};
 use stokesforge_plot::{
-    AnnotationRef, AxisSide, ObjectRef, PanelSpec, PlotSpec, SeriesGroupRef, SeriesRef, SeriesSlot,
+    AnnotationRef, AxisSide, PanelSpec, PlotSpec, SeriesGroupRef, SeriesRef, SeriesSlot,
     SeriesSpec, ShapeKind, ShapeRef, TextTarget,
 };
 
@@ -48,38 +48,6 @@ pub enum VisibilityTarget {
     Axis(AxisRef),
     /// The group of a layer's four axes: it controls only those axes.
     Axes(usize),
-}
-
-/// The object of a multi-selection a target stands for, `None` for what is
-/// never multi-selected (graph, layer, axes, linked texts). The kind rule
-/// itself (one kind, one layer; texts and shapes together, card K) is the one
-/// of [`stokesforge_plot::ObjectRef::kind`].
-pub fn object_ref_of(target: VisibilityTarget) -> Option<ObjectRef> {
-    match target {
-        VisibilityTarget::Series(s) => Some(ObjectRef::Series(s)),
-        VisibilityTarget::Annotation(a) => Some(ObjectRef::Annotation(a)),
-        VisibilityTarget::Shape(s) => Some(ObjectRef::Shape(s)),
-        VisibilityTarget::SeriesGroup(g) => Some(ObjectRef::Group(g)),
-        _ => None,
-    }
-}
-
-/// The target of an object of a selection.
-pub fn target_of(object: ObjectRef) -> VisibilityTarget {
-    match object {
-        ObjectRef::Series(s) => VisibilityTarget::Series(s),
-        ObjectRef::Annotation(a) => VisibilityTarget::Annotation(a),
-        ObjectRef::Shape(s) => VisibilityTarget::Shape(s),
-        ObjectRef::Group(g) => VisibilityTarget::SeriesGroup(g),
-    }
-}
-
-/// True if `a` and `b` can sit in one selection (same kind, same layer).
-pub fn same_selection(a: VisibilityTarget, b: VisibilityTarget) -> bool {
-    match (object_ref_of(a), object_ref_of(b)) {
-        (Some(a), Some(b)) => stokesforge_plot::same_selection(a, b),
-        _ => false,
-    }
 }
 
 /// An axis of a layer, addressed by the layer's index in `PlotSpec::panels`.
@@ -614,7 +582,7 @@ pub struct ObjectTree {
     pub layers: Vec<LayerRow>,
     /// Every selected target, the lead included (#705): filled by
     /// [`ObjectTree::mark`], empty for a selection of one. One kind and one
-    /// layer, see [`same_selection`].
+    /// layer, one kind and one layer at a time.
     pub set: Vec<VisibilityTarget>,
     /// The lead of that set: the target the single-target readers act on.
     pub lead: Option<VisibilityTarget>,

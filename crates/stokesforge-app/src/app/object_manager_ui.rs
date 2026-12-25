@@ -185,13 +185,46 @@ pub(super) fn analysis_sources(
     }
 }
 
+/// The object of a multi-selection a target stands for, `None` for what is
+/// never multi-selected (graph, layer, axes, linked texts). Which objects can
+/// be selected together is the rule of [`stokesforge_render_egui::ObjectRef::kind`].
+pub(super) fn object_ref_of(target: T) -> Option<stokesforge_render_egui::ObjectRef> {
+    use stokesforge_render_egui::ObjectRef;
+    match target {
+        T::Series(s) => Some(ObjectRef::Series(s)),
+        T::Annotation(a) => Some(ObjectRef::Annotation(a)),
+        T::Shape(s) => Some(ObjectRef::Shape(s)),
+        T::SeriesGroup(g) => Some(ObjectRef::Group(g)),
+        _ => None,
+    }
+}
+
+/// The target of an object of a selection.
+pub(super) fn target_of(object: stokesforge_render_egui::ObjectRef) -> T {
+    use stokesforge_render_egui::ObjectRef;
+    match object {
+        ObjectRef::Series(s) => T::Series(s),
+        ObjectRef::Annotation(a) => T::Annotation(a),
+        ObjectRef::Shape(s) => T::Shape(s),
+        ObjectRef::Group(g) => T::SeriesGroup(g),
+    }
+}
+
+/// True if `a` and `b` can sit in one selection (same kind, same layer).
+pub(super) fn same_selection(a: T, b: T) -> bool {
+    match (object_ref_of(a), object_ref_of(b)) {
+        (Some(a), Some(b)) => stokesforge_render_egui::same_selection(a, b),
+        _ => false,
+    }
+}
+
 /// The selection as targets, lead included, in reading order (#705): what the
 /// menus and Delete act on. Empty when the selection is none of the
 /// multi-selectable kinds.
 pub(super) fn selected_manager_set(view: &GraphView) -> Vec<T> {
     view.selected_object_set()
         .into_iter()
-        .map(stokesforge_app_state::object_manager::target_of)
+        .map(target_of)
         .collect()
 }
 
@@ -216,7 +249,7 @@ fn click_request(
     let inside = set.len() > 1 && set.contains(&target);
     let replaces = click == Default::default()
         || (click.secondary && !inside && !click.shift && !click.command);
-    if replaces || stokesforge_app_state::object_manager::object_ref_of(target).is_none() {
+    if replaces || object_ref_of(target).is_none() {
         ObjectManagerRequest::Select(target)
     } else {
         ObjectManagerRequest::SelectSet(target, click)
@@ -1060,9 +1093,7 @@ pub(super) fn object_manager_contents(
                         .visible
                         .borrow()
                         .iter()
-                        .filter(|row| {
-                            stokesforge_app_state::object_manager::same_selection(lead, **row)
-                        })
+                        .filter(|row| same_selection(lead, **row))
                         .copied()
                         .collect();
                     if let Some(next) = neighbour(&rows, selected, step) {
@@ -2178,9 +2209,10 @@ impl StokesForgeApp {
 /// order a Shift range runs through).
 fn reading_order(
     spec: &stokesforge_plot::PlotSpec,
-    target: stokesforge_plot::ObjectRef,
-) -> Vec<stokesforge_plot::ObjectRef> {
-    use stokesforge_plot::{AnnotationRef, ObjectRef, SelectionKind, SeriesGroupRef, ShapeRef};
+    target: stokesforge_render_egui::ObjectRef,
+) -> Vec<stokesforge_render_egui::ObjectRef> {
+    use stokesforge_plot::{AnnotationRef, SeriesGroupRef, ShapeRef};
+    use stokesforge_render_egui::{ObjectRef, SelectionKind};
     let Some(panel) = spec.panels.get(target.panel()) else {
         return Vec::new();
     };
@@ -2222,7 +2254,7 @@ fn reading_order(
 /// alone (C1, one kind and one layer at a time).
 pub(super) fn select_by_click(
     view: &mut GraphView,
-    target: stokesforge_plot::ObjectRef,
+    target: stokesforge_render_egui::ObjectRef,
     click: stokesforge_app_state::click_select::Click,
     spec: &stokesforge_plot::PlotSpec,
 ) {
@@ -2231,7 +2263,7 @@ pub(super) fn select_by_click(
     let same_kind = view.selected_text().is_none()
         && set
             .iter()
-            .all(|o| stokesforge_plot::same_selection(*o, target));
+            .all(|o| stokesforge_render_egui::same_selection(*o, target));
     if !same_kind || set.is_empty() {
         replace_selection(view, target, spec);
         return;
@@ -2243,7 +2275,7 @@ pub(super) fn select_by_click(
     let order = reading_order(spec, target);
     let anchor = view
         .selected_anchor()
-        .filter(|a| stokesforge_plot::same_selection(*a, target));
+        .filter(|a| stokesforge_render_egui::same_selection(*a, target));
     let mut state = ClickState {
         selection: set.iter().copied().collect(),
         anchor,
@@ -2271,14 +2303,10 @@ pub(super) fn select_by_click(
 /// The selection becomes `target` alone.
 fn replace_selection(
     view: &mut GraphView,
-    target: stokesforge_plot::ObjectRef,
+    target: stokesforge_render_egui::ObjectRef,
     spec: &stokesforge_plot::PlotSpec,
 ) {
-    select_manager_target(
-        view,
-        Some(stokesforge_app_state::object_manager::target_of(target)),
-        spec,
-    );
+    select_manager_target(view, Some(target_of(target)), spec);
 }
 
 /// Runs an object request on the graph view: the same for the panel,
@@ -2298,7 +2326,7 @@ pub(super) fn apply_object_request(
         ObjectManagerRequest::Select(target) => {
             // The click may be the first of a double-click: keep the set it
             // replaces for `OpenSeries` and Properties (#705).
-            if let Some(object) = stokesforge_app_state::object_manager::object_ref_of(target) {
+            if let Some(object) = object_ref_of(target) {
                 view.remember_object_set_before_click(object, ctx);
             }
             select_manager_target(view, Some(target), &spec)
@@ -2315,7 +2343,7 @@ pub(super) fn apply_object_request(
             );
         }
         ObjectManagerRequest::SelectSet(target, click) => {
-            if let Some(object) = stokesforge_app_state::object_manager::object_ref_of(target) {
+            if let Some(object) = object_ref_of(target) {
                 select_by_click(view, object, click, &spec)
             }
         }
@@ -2361,7 +2389,7 @@ pub(super) fn apply_object_request(
             // Inside a selection of its kind the set is kept, the object becomes
             // its lead: the window opens on it (and lists the set, for curves).
             // The first click of a double-click replaced the set: it comes back.
-            match stokesforge_app_state::object_manager::object_ref_of(target) {
+            match object_ref_of(target) {
                 Some(object) => {
                     view.restore_object_set_before_click(object, ctx, &spec);
                     select_by_click(
@@ -5205,7 +5233,7 @@ mod tests {
     ) {
         select_by_click(
             view,
-            stokesforge_plot::ObjectRef::Series(series),
+            stokesforge_render_egui::ObjectRef::Series(series),
             click,
             spec,
         )
@@ -5416,11 +5444,11 @@ mod tests {
             stokesforge_app_state::state::AppState::new(session.handle(), String::new()).unwrap();
         let mut app = crate::app::StokesForgeApp::new(state);
         let ctx = egui::Context::default();
-        let refs = |ranks: &[usize]| -> Vec<stokesforge_plot::ObjectRef> {
+        let refs = |ranks: &[usize]| -> Vec<stokesforge_render_egui::ObjectRef> {
             ranks
                 .iter()
                 .map(|index| {
-                    stokesforge_plot::ObjectRef::Annotation(AnnotationRef {
+                    stokesforge_render_egui::ObjectRef::Annotation(AnnotationRef {
                         panel: 0,
                         index: *index,
                     })
@@ -5489,7 +5517,7 @@ mod tests {
     fn object_set(
         app: &crate::app::StokesForgeApp,
         graph: NodeId,
-    ) -> Vec<stokesforge_plot::ObjectRef> {
+    ) -> Vec<stokesforge_render_egui::ObjectRef> {
         app.read_graph_view(graph, |view| view.selected_object_set())
             .unwrap()
     }
@@ -5499,7 +5527,7 @@ mod tests {
     /// `ReorderObject` arm of `moved_selection`: the companion is not followed.
     #[test]
     fn a_dropped_block_of_texts_stays_selected_through_undo() {
-        use stokesforge_plot::ObjectRef;
+        use stokesforge_render_egui::ObjectRef;
         let (session, mut app, graph, ctx) = shell_with_objects();
         let spec = spec_of(&app, graph);
         let at = |index| ObjectRef::Annotation(AnnotationRef { panel: 0, index });
@@ -5531,7 +5559,7 @@ mod tests {
     /// (#705). Witness: the `extras` of `history_selections` not followed.
     #[test]
     fn undo_after_a_multi_move_keeps_both_texts_selected() {
-        use stokesforge_plot::ObjectRef;
+        use stokesforge_render_egui::ObjectRef;
         let (session, mut app, graph, ctx) = shell_with_objects();
         let spec = spec_of(&app, graph);
         let at = |index| ObjectRef::Annotation(AnnotationRef { panel: 0, index });
@@ -5565,7 +5593,8 @@ mod tests {
     /// lost or shifted.
     #[test]
     fn a_block_move_of_groups_keeps_both_selected_through_undo() {
-        use stokesforge_plot::{ObjectRef, SeriesGroupRef};
+        use stokesforge_plot::SeriesGroupRef;
+        use stokesforge_render_egui::ObjectRef;
         let (session, mut app, graph, ctx) = shell_with_objects();
         let spec = spec_of(&app, graph);
         let ids: Vec<u32> = spec.panels[0]
@@ -5678,7 +5707,7 @@ mod tests {
     /// arm of `moved_selection`: the selection keeps the old ranks.
     #[test]
     fn bringing_two_shapes_to_the_front_keeps_them_selected() {
-        use stokesforge_plot::ObjectRef;
+        use stokesforge_render_egui::ObjectRef;
         let (session, mut app, graph, ctx) = shell_with_objects();
         let rect = |x: f64| ShapeSpec::new(ShapeKind::Rectangle, x, 0.0, x + 1.0, 1.0);
         for (index, x) in [(1, 1.0), (2, 2.0)] {

@@ -1004,7 +1004,7 @@ fn graph_context_menu(
             set.len() > 1 && set.contains(&object)
         });
         if let (Some(spec), Some(object)) = (spec.as_ref(), object) {
-            match stokesforge_app_state::object_manager::object_ref_of(object) {
+            match super::object_manager_ui::object_ref_of(object) {
                 // The set is kept, the object pointed at becomes its lead.
                 Some(reference) if inside => super::object_manager_ui::select_by_click(
                     view,
@@ -3201,7 +3201,8 @@ pub(super) mod tests {
     /// curves only: the set is {Beta} after the first click.
     #[test]
     fn a_right_click_on_a_text_keeps_the_set_inside_and_replaces_it_outside() {
-        use stokesforge_plot::{AnnotationRef, ObjectRef};
+        use stokesforge_plot::AnnotationRef;
+        use stokesforge_render_egui::ObjectRef;
         use stokesforge_ui_testkit::{context as new_context, frame_of};
         let mut project = Project::new("Graph").unwrap();
         let root = project.root();
@@ -3781,7 +3782,8 @@ pub(super) mod tests {
     #[test]
     fn delete_removes_every_selected_text_in_one_action() {
         use stokesforge_app_state::object_manager::VisibilityTarget as T;
-        use stokesforge_plot::{AnnotationRef, ObjectRef};
+        use stokesforge_plot::AnnotationRef;
+        use stokesforge_render_egui::ObjectRef;
         let mut project = Project::new("Objects").unwrap();
         let root = project.root();
         let mut spec = PlotSpec::empty("Objects");
