@@ -44,7 +44,7 @@ use stokesforge_app_state::quantities;
 use stokesforge_app_state::state::{AppState, SaveTarget};
 use stokesforge_app_state::text_format::TextFormat;
 use stokesforge_widgets::color_picker::{ColorUsage, PickerEnv};
-use stokesforge_widgets::number_field::{auto_number_field_effective, number_field};
+use stokesforge_widgets::target_page::{DraftFields, TargetPage};
 
 /// The saved colors, published every frame by the root so that
 /// the color picker of the in-place editor also offers them from
@@ -910,14 +910,12 @@ fn object_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<To
         // Thickness: an editable numeric field with its current values
         // (pick 3 or type 2.5), S-N9.
         let mut width = state.line_width;
-        let field = stokesforge_widgets::field_state::for_target(ui, state.target, |ui| {
-            number_field(
-                ui,
-                "stokesforge_object_line_width",
-                &mut width,
-                &quantities::SHAPE_LINE_WIDTH,
-            )
-        });
+        let field = TargetPage::keyed(state.target).number_field(
+            ui,
+            "stokesforge_object_line_width",
+            &mut width,
+            &quantities::SHAPE_LINE_WIDTH,
+        );
         on_hover(
             field.response.clone(),
             tr!("format-object-line-width"),
@@ -1016,15 +1014,16 @@ fn text_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<Tool
         } else {
             env.text_style.family.as_deref()
         };
-        let font = stokesforge_widgets::field_state::for_target(ui, env.text_style.source, |ui| {
-            stokesforge_widgets::font_list::font_field(
-                ui,
-                "stokesforge_format_font",
-                110.0,
-                current_font,
-                env.text_style.edit_field,
-            )
-        });
+        // The font and the size are fields of the same target: the one the
+        // bar is aimed at (#498).
+        let page = TargetPage::keyed(env.text_style.source);
+        let font = page.font_field(
+            ui,
+            "stokesforge_format_font",
+            110.0,
+            current_font,
+            env.text_style.edit_field,
+        );
         // No tooltip over an open list: it would hide the first rows.
         if !font.open {
             on_hover(
@@ -1060,19 +1059,17 @@ fn text_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<Tool
         } else {
             tr!("format-size")
         };
-        let field = stokesforge_widgets::field_state::for_target(ui, env.text_style.source, |ui| {
-            auto_number_field_effective(
-                ui,
-                "stokesforge_format_size",
-                &mut size,
-                &quantities::TEXT_FORMAT_SIZE,
-                &hint,
-                env.text_style
-                    .auto_size
-                    .then_some(env.text_style.size)
-                    .flatten(),
-            )
-        });
+        let field = page.auto_number_field_effective(
+            ui,
+            "stokesforge_format_size",
+            &mut size,
+            &quantities::TEXT_FORMAT_SIZE,
+            &hint,
+            env.text_style
+                .auto_size
+                .then_some(env.text_style.size)
+                .flatten(),
+        );
         on_hover(
             field.response.clone(),
             tr!("format-size"),
@@ -1621,7 +1618,8 @@ mod tests {
     /// selection moved under it, the typed text is never committed (nothing
     /// is pushed when it is unreadable, nothing at all once the other target
     /// is shown) and the other target shows its own value.
-    /// Witness: the `for_target` of one of the three fields removed.
+    /// Witness: one of the three fields drawn through the free function
+    /// (no page key) instead of the page.
     #[test]
     fn a_draft_typed_in_the_bar_for_one_target_never_reaches_the_next() {
         let bars: [(ToolbarId, BarEnv, BarEnv); 2] = [

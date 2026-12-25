@@ -28,6 +28,7 @@ use stokesforge_grid::grid::keyboard_focus_outside_grid;
 use stokesforge_widgets::icons::{icon_button, Icon, IconRole};
 use stokesforge_widgets::number_field::number_field;
 use stokesforge_widgets::state_toggle::{paint_hover_outline, state_toggle, state_toggle_width};
+use stokesforge_widgets::target_page::{DraftFields, TargetPage};
 
 /// Width of the rulers, in screen points.
 pub(super) const RULER_WIDTH: f32 = 18.0;
@@ -765,10 +766,7 @@ fn measures_row(
     figure_size_controls(ui, view, spec, graph, image, unit, model, session);
     ui.separator();
     if let Some(selected) = selected {
-        // The box is the target of the number fields (#498).
-        stokesforge_widgets::field_state::for_target(ui, (graph, selected.base), |ui| {
-            box_controls(ui, spec, layout, graph, image, &selected, unit, model);
-        });
+        box_controls(ui, spec, layout, graph, image, &selected, unit, model);
     }
 }
 
@@ -903,6 +901,8 @@ fn box_controls(
     unit: LengthUnit,
     model: &mut Vec<Action>,
 ) {
+    // The box is the target of the number fields (#498).
+    let page = TargetPage::keyed((graph, selected.base));
     let free = spec.layer_placement == LayerPlacement::Free;
     let trade = layout
         .and_then(|layout| regular_cell(layout, spec, selected))
@@ -950,11 +950,13 @@ fn box_controls(
         }
         ui.label(label);
         if enabled {
-            edited[index] =
-                number_field(ui, ("layout_box", index), &mut fields[index], quantity).changed;
+            edited[index] = page
+                .number_field(ui, ("layout_box", index), &mut fields[index], quantity)
+                .changed;
         } else {
             ui.add_enabled_ui(false, |ui| {
-                number_field(ui, ("layout_box", index), &mut fields[index], quantity).response
+                page.number_field(ui, ("layout_box", index), &mut fields[index], quantity)
+                    .response
             })
             .inner
             .on_disabled_hover_text(reason);
@@ -2051,7 +2053,7 @@ mod tests {
     /// open): an unreadable text writes nothing anywhere, a readable number
     /// typed in a box field is written into the box it was typed for, never
     /// into the other one, and the other box shows its own numbers.
-    /// Witness: the `for_target` of `measures_row` removed (two boxes share
+    /// Witness: the page key of `box_controls` removed (two boxes share
     /// one field identifier, the other box inherits the open field).
     #[test]
     fn a_draft_typed_for_one_box_never_reaches_the_next_box() {

@@ -3653,7 +3653,7 @@ mod tests {
 
     /// An unreadable draft and a click on another axis: the switch is
     /// cancelled, the field stays open with its text and the red rule.
-    /// Witness: drop the cancel (`pick_allowed`).
+    /// Witness: drop the cancel (`Pick::refused`).
     #[test]
     fn an_unreadable_draft_blocks_the_switch_to_another_axis() {
         let mut harness = two_fixed_axes();
@@ -3709,7 +3709,7 @@ mod tests {
         );
     }
 
-    /// The layer combo is a target pick outside any `for_target` scope (#521):
+    /// The layer combo is a target pick outside any target page (#521):
     /// a number typed in the Legend page of layer 1 (no Enter), then layer 2
     /// picked in the combo. Layer 2 must stay untouched; the typed number is
     /// committed into layer 1 (opening the combo takes the focus away from the
@@ -6050,7 +6050,7 @@ mod tests {
     /// typed in any field, then another axis or another main tab clicked: the
     /// pick is dropped with the draft kept, or applied with the old axis
     /// taking the value, never the new one and never silently lost.
-    /// Witness: `pick_allowed` always true, or `refuse_pick` doing nothing.
+    /// Witness: `Pick::refused` always false, or a refused draft not marking the pick.
     #[test]
     fn an_unreadable_draft_never_leaks_through_a_pick_on_the_axis_pages() {
         let linear: fn(&mut PlotSpec) = |spec| {
@@ -6161,8 +6161,8 @@ mod tests {
     /// #498, #706: the same on the Series window: an unreadable value typed
     /// in a curve page or a group page, then another series row or another
     /// group row clicked. Covers the series/group row case #498 never
-    /// tested. Witness: `pick_allowed` always true, or `refuse_pick` doing
-    /// nothing.
+    /// tested. Witness: `Pick::refused` always false, or a refused
+    /// draft not marking the pick.
     #[test]
     fn an_unreadable_draft_never_leaks_through_a_pick_on_the_series_pages() {
         let pages = [

@@ -42,8 +42,8 @@ use stokesforge_widgets::field_state::{self, FieldIssue};
 use stokesforge_widgets::icons::{icon_button, Icon, IconRole, ICON_SIZE};
 use stokesforge_widgets::number_field::{
     auto_number_field, auto_number_field_effective, format_value, number_field,
-    number_field_checked,
 };
+use stokesforge_widgets::target_page::{DraftFields, Pick, Plain, TargetPage};
 use stokesforge_widgets::theme::FieldWidth;
 
 use super::curve_settings::curve_settings_page;
@@ -345,6 +345,10 @@ pub fn plot_settings_contents(
     let mut outcome = BodyOutcome::default();
     let mut chosen_tab = settings.tab;
     let mut chosen_axis = settings.axis;
+    // The target picks of this pass (#706): a click is noted where it is
+    // reported, a field of a target page that refuses its draft on leaving
+    // marks it, and the pick is applied only if none did (#498).
+    let pick = Pick::default();
     // A tab click is applied after the page it leaves is drawn (#498): the
     // draft in progress is validated on its own page first.
     let mut picked_tab = None;
@@ -357,7 +361,6 @@ pub fn plot_settings_contents(
             .collect();
         // The strip draws its own rule under the tabs (#169): no
         // separator in addition, only the space it used to leave.
-        let ui_ctx = &ui.ctx().clone();
         tab_strip(
             ui,
             TabStripSide::Top,
@@ -365,7 +368,7 @@ pub fn plot_settings_contents(
             settings.tab,
             |tab| {
                 if tab != settings.tab {
-                    stokesforge_widgets::field_state::pick_pending(ui_ctx);
+                    pick.note();
                     picked_tab = Some(tab);
                 }
             },
@@ -456,6 +459,7 @@ pub fn plot_settings_contents(
                     &mut edit.selected_series,
                     &mut edit.selected_group,
                     &mut env,
+                    &pick,
                     drag,
                     &mut gradient_actions,
                 );
@@ -499,12 +503,11 @@ pub fn plot_settings_contents(
                     .find(|bounds| bounds.index == edit.selected_panel)
                     .copied(),
                 &mut env,
+                &pick,
             );
             // A range typed or asked for removes the zoom of that axis (#583),
             // unless a field refused its draft this pass (#498).
-            if take_range_touched(ui.ctx())
-                && stokesforge_widgets::field_state::pick_allowed(ui.ctx())
-            {
+            if take_range_touched(ui.ctx()) && !pick.refused() {
                 if let Some(field) = range_field(spec, edit.selected_panel, chosen_axis) {
                     outcome.range_write = Some((edit.selected_panel, field));
                 }
@@ -584,7 +587,7 @@ pub fn plot_settings_contents(
         state.commit_plot_edit();
     }
     if let Some(tab) = picked_tab {
-        if stokesforge_widgets::field_state::pick_allowed(ui.ctx()) {
+        if !pick.refused() {
             chosen_tab = tab;
             ui.ctx().request_repaint();
         }
@@ -885,9 +888,9 @@ impl TextBasis {
 /// scale), a typed size is absolute (#545).
 fn text_size_row(
     form: &mut Form<'_>,
+    kit: &impl DraftFields,
     (label, hint): (String, String),
-    id: &'static str,
-    size: &mut Option<f64>,
+    (id, size): (&'static str, &mut Option<f64>),
     role: stokesforge_plot::TextRole,
     scale: TextBasis,
     enabled: bool,
@@ -902,7 +905,7 @@ fn text_size_row(
     );
     form.row(label, |ui| {
         ui.add_enabled_ui(enabled, |ui| {
-            let field = auto_number_field_effective(
+            let field = kit.auto_number_field_effective(
                 ui,
                 id,
                 size,
@@ -963,9 +966,9 @@ fn graph_settings_page(
         let scale = TextBasis::of(spec);
         commit |= text_size_row(
             form,
+            &Plain,
             (tr!("plot-title-size"), tr!("plot-title-size", "hint")),
-            "plot_title_size",
-            &mut spec.title_font.size,
+            ("plot_title_size", &mut spec.title_font.size),
             stokesforge_plot::TextRole::Title,
             scale,
             true,
@@ -1550,12 +1553,12 @@ fn plot_area_settings_page(ui: &mut egui::Ui, panel: &mut PanelSpec, scale: Text
         );
         commit |= text_size_row(
             form,
+            &Plain,
             (
                 tr!("plot-layer-title-size"),
                 tr!("plot-layer-title-size", "hint"),
             ),
-            "plot_layer_title_size",
-            &mut panel.title_font.size,
+            ("plot_layer_title_size", &mut panel.title_font.size),
             stokesforge_plot::TextRole::PanelTitle,
             scale,
             true,
@@ -1590,6 +1593,7 @@ pub(super) fn axes_settings_page(
     chosen_axis: &mut PlotAxis,
     bounds: Option<PanelBounds>,
     env: &mut PickerEnv,
+    pick: &Pick,
 ) -> bool {
     let sides = cell_sides::sides(spec, panel_index);
     *chosen_axis = PlotAxis::from_side(cell_sides::usable_place(
@@ -1624,7 +1628,7 @@ pub(super) fn axes_settings_page(
                 &|axis| side_of(axis).and_then(|side| side.reason()),
                 |axis| {
                     if axis != *chosen_axis {
-                        stokesforge_widgets::field_state::pick_pending(ui_ctx);
+                        pick.note();
                         picked = Some(axis);
                     }
                 },
@@ -1666,65 +1670,60 @@ pub(super) fn axes_settings_page(
                 stokesforge_widgets::theme::page_scroll_area()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        stokesforge_widgets::field_state::for_target(
-                            ui,
-                            (panel_index, field),
-                            |ui| {
-                                form(ui, "plot_axis_page", |form| {
-                                    let mut commit = if side.mirror {
-                                        let unit = panel.top.derived;
-                                        let commit = mirror_axis_editor(
-                                            form,
-                                            panel.axis_mut(field),
-                                            env,
-                                            (field == AxisSide::Top).then_some(bottom_scale),
-                                        );
-                                        // The unit goes through the one rule of
-                                        // the panel (#657), as in pyst.
-                                        if field == AxisSide::Top && panel.top.derived != unit {
-                                            let chosen =
-                                                std::mem::replace(&mut panel.top.derived, unit);
-                                            panel.set_top_unit(chosen);
-                                        }
-                                        commit
-                                    } else if side.own_scale {
-                                        // An overlaid layer's top / right: the axis
-                                        // fields plus the "Own scale" of the layer.
-                                        let own = panel.overlay.as_mut().map(|overlay| {
-                                            if field == AxisSide::Bottom {
-                                                &mut overlay.x_top
-                                            } else {
-                                                &mut overlay.y_right
-                                            }
-                                        });
-                                        let axis = if field == AxisSide::Bottom {
-                                            &mut panel.bottom
-                                        } else {
-                                            &mut panel.left
-                                        };
-                                        axis_editor(form, axis, computed, hidden, own, scale, env)
+                        let page = TargetPage::new((panel_index, field), pick);
+                        form(ui, "plot_axis_page", |form| {
+                            let mut commit = if side.mirror {
+                                let unit = panel.top.derived;
+                                let commit = mirror_axis_editor(
+                                    form,
+                                    &page,
+                                    panel.axis_mut(field),
+                                    env,
+                                    (field == AxisSide::Top).then_some(bottom_scale),
+                                );
+                                // The unit goes through the one rule of
+                                // the panel (#657), as in pyst.
+                                if field == AxisSide::Top && panel.top.derived != unit {
+                                    let chosen = std::mem::replace(&mut panel.top.derived, unit);
+                                    panel.set_top_unit(chosen);
+                                }
+                                commit
+                            } else if side.own_scale {
+                                // An overlaid layer's top / right: the axis
+                                // fields plus the "Own scale" of the layer.
+                                let own = panel.overlay.as_mut().map(|overlay| {
+                                    if field == AxisSide::Bottom {
+                                        &mut overlay.x_top
                                     } else {
-                                        axis_editor(
-                                            form,
-                                            panel.axis_mut(field),
-                                            computed,
-                                            hidden,
-                                            None,
-                                            scale,
-                                            env,
-                                        )
-                                    };
-                                    // Setting of the whole graph (#223), put under the
-                                    // axes display.
-                                    commit |= form.checkbox(
-                                        decimal_comma,
-                                        tr!("plot-axes-decimal-comma"),
-                                        Some(tr!("plot-axes-decimal-comma", "hint")),
-                                    );
-                                    commit
-                                })
-                            },
-                        )
+                                        &mut overlay.y_right
+                                    }
+                                });
+                                let axis = if field == AxisSide::Bottom {
+                                    &mut panel.bottom
+                                } else {
+                                    &mut panel.left
+                                };
+                                axis_editor(form, &page, axis, (computed, hidden), own, scale, env)
+                            } else {
+                                axis_editor(
+                                    form,
+                                    &page,
+                                    panel.axis_mut(field),
+                                    (computed, hidden),
+                                    None,
+                                    scale,
+                                    env,
+                                )
+                            };
+                            // Setting of the whole graph (#223), put under the
+                            // axes display.
+                            commit |= form.checkbox(
+                                decimal_comma,
+                                tr!("plot-axes-decimal-comma"),
+                                Some(tr!("plot-axes-decimal-comma", "hint")),
+                            );
+                            commit
+                        })
                     })
                     .inner
             })
@@ -1732,7 +1731,7 @@ pub(super) fn axes_settings_page(
         })
         .inner;
     if let Some(axis) = picked {
-        if stokesforge_widgets::field_state::pick_allowed(ui_ctx) {
+        if !pick.refused() {
             *chosen_axis = axis;
             ui_ctx.request_repaint();
         }
@@ -1778,6 +1777,7 @@ pub(super) fn formula_field(
 /// the unit derived from the bottom axis and its title (#657).
 fn mirror_axis_editor(
     form: &mut Form<'_>,
+    page: &TargetPage<'_>,
     axis: &mut AxisSpec,
     env: &mut PickerEnv,
     bottom_scale: Option<AxisScale>,
@@ -1792,7 +1792,7 @@ fn mirror_axis_editor(
         .on_disabled_hover_text(tr!("disabled-mirror-off"))
         .changed()
     });
-    commit |= label_every_row(form, axis, axis.mirror);
+    commit |= label_every_row(form, page, axis, axis.mirror);
     // A derived top axis writes its own numbers (#657), so its notation and
     // digits are its own too (#689); the bottom's factor never applies there.
     let derived = axis.mirror
@@ -1800,7 +1800,7 @@ fn mirror_axis_editor(
         && bottom_scale.is_some_and(|scale| scale.allows_derived_top());
     if derived {
         commit |= label_notation_row(form, axis, true);
-        commit |= label_digits_row(form, axis, true);
+        commit |= label_digits_row(form, page, axis, true);
     }
     form.note(tr!("plot-axes-mirror-note"));
     form.section(tr!("plot-axes-ticks-section"));
@@ -1813,9 +1813,10 @@ fn mirror_axis_editor(
         .changed()
     });
     commit |= tick_direction_row(form, axis, axis.mirror, tr!("disabled-mirror-off"));
-    commit |= minor_ticks_rows(form, axis, axis.mirror, tr!("disabled-mirror-off"));
+    commit |= minor_ticks_rows(form, page, axis, axis.mirror, tr!("disabled-mirror-off"));
     commit |= advanced_ticks_block(
         form,
+        page,
         axis,
         axis.mirror,
         tr!("disabled-mirror-off"),
@@ -1912,6 +1913,7 @@ fn derived_unit_rows(
 /// `reason`.
 fn minor_ticks_rows(
     form: &mut Form<'_>,
+    page: &TargetPage<'_>,
     axis: &mut AxisSpec,
     enabled: bool,
     reason: String,
@@ -1924,7 +1926,7 @@ fn minor_ticks_rows(
         .on_disabled_hover_text(&reason)
         .changed()
     });
-    commit |= scale_parameter_rows(form, axis, enabled && axis.minor_ticks, reason);
+    commit |= scale_parameter_rows(form, page, axis, enabled && axis.minor_ticks, reason);
     commit
 }
 
@@ -1935,6 +1937,7 @@ fn minor_ticks_rows(
 /// `reason` carry the state of the Ticks block the rows sit in.
 fn scale_parameter_rows(
     form: &mut Form<'_>,
+    page: &TargetPage<'_>,
     axis: &mut AxisSpec,
     enabled: bool,
     reason: String,
@@ -1945,7 +1948,7 @@ fn scale_parameter_rows(
         // logarithmic scales place theirs by themselves, so they have no row.
         AxisScale::Linear => form.row(tr!("plot-axes-minor-tick-count"), |ui| {
             let shown = ui.add_enabled_ui(enabled, |ui| {
-                auto_number_field(
+                page.auto_number_field(
                     ui,
                     "axis_minor_tick_count",
                     &mut axis.minor_tick_count,
@@ -2075,7 +2078,7 @@ fn displayed_bound_quantity(
 /// The Offset row of an Offset Reciprocal axis, under the Type list: shown
 /// only while that scale is selected (#656). A value that would put a frozen
 /// range across the new pole is refused.
-fn scale_offset_row(form: &mut Form<'_>, axis: &mut AxisSpec) -> bool {
+fn scale_offset_row(form: &mut Form<'_>, page: &TargetPage<'_>, axis: &mut AxisSpec) -> bool {
     if axis.scale != stokesforge_plot::AxisScale::OffsetReciprocal {
         return false;
     }
@@ -2086,7 +2089,7 @@ fn scale_offset_row(form: &mut Form<'_>, axis: &mut AxisSpec) -> bool {
     // The pole is told in the numbers From / To show (#676).
     let shown = axis.tick_label_multiplier();
     form.row(tr!("plot-axes-scale-offset"), |ui| {
-        let response = number_field_checked(
+        let response = page.number_field_checked(
             ui,
             "axis_scale_offset",
             &mut axis.scale_offset,
@@ -2110,7 +2113,7 @@ fn scale_offset_row(form: &mut Form<'_>, axis: &mut AxisSpec) -> bool {
 /// cannot place (0 on a logarithmic axis) stays in the list, greyed, with the
 /// reason on hover: it is not drawn, and it draws again under a scale that
 /// holds it.
-fn reference_lines_rows(form: &mut Form<'_>, axis: &mut AxisSpec) -> bool {
+fn reference_lines_rows(form: &mut Form<'_>, page: &TargetPage<'_>, axis: &mut AxisSpec) -> bool {
     let transform = axis.transform();
     // The values are typed and shown in the numbers of the tick labels (#676);
     // the stored ones stay data values.
@@ -2136,7 +2139,7 @@ fn reference_lines_rows(form: &mut Form<'_>, axis: &mut AxisSpec) -> bool {
                     ui.visuals_mut().override_text_color = Some(dim);
                 }
                 let mut typed = displayed(line.value, m);
-                let response = number_field(
+                let response = page.number_field(
                     ui,
                     ("axis_reference_line", index),
                     &mut typed,
@@ -2179,10 +2182,15 @@ fn reference_lines_rows(form: &mut Form<'_>, axis: &mut AxisSpec) -> bool {
 }
 
 /// "Label every" (#344): grayed out when the labels are hidden.
-fn label_every_row(form: &mut Form<'_>, axis: &mut AxisSpec, enabled: bool) -> bool {
+fn label_every_row(
+    form: &mut Form<'_>,
+    page: &TargetPage<'_>,
+    axis: &mut AxisSpec,
+    enabled: bool,
+) -> bool {
     form.row(tr!("plot-axes-label-every"), |ui| {
         let shown = ui.add_enabled_ui(enabled && axis.tick_labels, |ui| {
-            number_field(
+            page.number_field(
                 ui,
                 "axis_label_every",
                 &mut axis.label_every,
@@ -2199,7 +2207,12 @@ fn label_every_row(form: &mut Form<'_>, axis: &mut AxisSpec, enabled: bool) -> b
 /// greyed on the scales that write powers or probits, with the tick labels off,
 /// and while an overlaid layer has no scale of its own). It moves no data; the
 /// From / To fields and the reference lines are typed in the same numbers.
-fn label_factor_rows(form: &mut Form<'_>, axis: &mut AxisSpec, scale_enabled: bool) -> bool {
+fn label_factor_rows(
+    form: &mut Form<'_>,
+    page: &TargetPage<'_>,
+    axis: &mut AxisSpec,
+    scale_enabled: bool,
+) -> bool {
     let takes = axis.scale.takes_label_factor();
     let labels = axis.tick_labels;
     let reason = if !scale_enabled {
@@ -2212,7 +2225,7 @@ fn label_factor_rows(form: &mut Form<'_>, axis: &mut AxisSpec, scale_enabled: bo
     form.row(tr!("plot-axes-label-factor"), |ui| {
         let enabled = scale_enabled && takes && labels;
         let shown = ui.add_enabled_ui(enabled, |ui| {
-            let response = number_field(
+            let response = page.number_field(
                 ui,
                 "axis_label_factor",
                 &mut axis.tick_label_factor,
@@ -2295,7 +2308,12 @@ fn label_notation_row(form: &mut Form<'_>, axis: &mut AxisSpec, scale_enabled: b
 /// written in Scientific or Engineering notation. Greyed with the tick labels
 /// off, while an overlaid layer has no scale of its own, on the scales with
 /// no notation, and in the notations that do not read it (Automatic, Decimal).
-fn label_digits_row(form: &mut Form<'_>, axis: &mut AxisSpec, scale_enabled: bool) -> bool {
+fn label_digits_row(
+    form: &mut Form<'_>,
+    page: &TargetPage<'_>,
+    axis: &mut AxisSpec,
+    scale_enabled: bool,
+) -> bool {
     use stokesforge_plot::TickNotation;
     let labels = axis.tick_labels;
     let takes = takes_label_notation(axis);
@@ -2315,7 +2333,7 @@ fn label_digits_row(form: &mut Form<'_>, axis: &mut AxisSpec, scale_enabled: boo
     form.row(tr!("plot-axes-label-digits"), |ui| {
         let enabled = scale_enabled && labels && takes && reads;
         let shown = ui.add_enabled_ui(enabled, |ui| {
-            number_field(
+            page.number_field(
                 ui,
                 "axis_label_digits",
                 &mut axis.tick_label_digits,
@@ -2336,16 +2354,17 @@ fn label_digits_row(form: &mut Form<'_>, axis: &mut AxisSpec, scale_enabled: boo
 /// when `enabled` is false (S-G4).
 fn auto_value_row(
     form: &mut Form<'_>,
+    kit: &impl DraftFields,
     label: String,
     id_salt: &'static str,
     value: &mut Option<f64>,
     quantity: &quantities::Quantity,
-    enabled: bool,
-    reason: String,
+    (enabled, reason): (bool, String),
 ) -> bool {
     form.row(label, |ui| {
         let shown = ui.add_enabled_ui(enabled, |ui| {
-            auto_number_field(ui, id_salt, value, quantity, &tr!("common-auto")).changed
+            kit.auto_number_field(ui, id_salt, value, quantity, &tr!("common-auto"))
+                .changed
         });
         shown.response.on_disabled_hover_text(reason);
         shown.inner
@@ -2358,6 +2377,7 @@ fn auto_value_row(
 /// `enabled` false (mirror off) grays out everything, with `reason`.
 fn advanced_ticks_block(
     form: &mut Form<'_>,
+    page: &TargetPage<'_>,
     axis: &mut AxisSpec,
     enabled: bool,
     reason: String,
@@ -2380,21 +2400,21 @@ fn advanced_ticks_block(
         };
         let mut commit = auto_value_row(
             form,
+            page,
             tr!("plot-axes-tick-length"),
             "axis_tick_length",
             &mut axis.tick_length,
             &quantities::TICK_LENGTH,
-            major,
-            major_reason.clone(),
+            (major, major_reason.clone()),
         );
         commit |= auto_value_row(
             form,
+            page,
             tr!("plot-axes-minor-tick-length"),
             "axis_minor_tick_length",
             &mut axis.minor_tick_length,
             &quantities::TICK_LENGTH,
-            minor,
-            minor_reason,
+            (minor, minor_reason),
         );
         let any = major || minor;
         let any_reason = if enabled {
@@ -2404,12 +2424,12 @@ fn advanced_ticks_block(
         };
         commit |= auto_value_row(
             form,
+            page,
             tr!("plot-axes-tick-width"),
             "axis_tick_width",
             &mut axis.tick_width,
             &quantities::TICK_WIDTH,
-            any,
-            any_reason,
+            (any, any_reason),
         );
         commit |= form
             .enabled(any, |form| {
@@ -2535,9 +2555,9 @@ fn set_scale(axis: &mut AxisSpec, scale: stokesforge_plot::AxisScale) {
 /// of `plot_settings_window`.
 fn axis_editor(
     form: &mut Form<'_>,
+    page: &TargetPage<'_>,
     axis: &mut AxisSpec,
-    computed: Option<(f64, f64)>,
-    hidden: (usize, usize),
+    (computed, hidden): (Option<(f64, f64)>, (usize, usize)),
     own_scale: Option<&mut bool>,
     scale: TextBasis,
     env: &mut PickerEnv,
@@ -2560,12 +2580,12 @@ fn axis_editor(
     );
     commit |= text_size_row(
         form,
+        page,
         (
             tr!("plot-axes-title-size"),
             tr!("plot-axes-title-size", "hint"),
         ),
-        "plot_axis_title_size",
-        &mut axis.title_font.size,
+        ("plot_axis_title_size", &mut axis.title_font.size),
         stokesforge_plot::TextRole::AxisTitle,
         scale,
         true,
@@ -2603,7 +2623,7 @@ fn axis_editor(
                 of = hidden.1
             ));
         }
-        commit |= scale_offset_row(form, axis);
+        commit |= scale_offset_row(form, page, axis);
         // From and To: always editable (#344). Under Auto, they show the computed
         // bounds, in display order; typing in one freezes both bounds
         // (the other is taken from the computation) and the direction follows the order: From > To = inverted
@@ -2645,7 +2665,7 @@ fn axis_editor(
                 ui.set_max_width(ui.available_width() + 1.0);
                 // A bound that would put the range across the pole of a
                 // reciprocal scale is refused on the field just left (#656).
-                let first = number_field_checked(
+                let first = page.number_field_checked(
                     ui,
                     "axis_min",
                     &mut shown_min,
@@ -2653,7 +2673,7 @@ fn axis_editor(
                     &|value| displayed_bound_check(transform, value, partner_max, m),
                 );
                 ui.label(tr!("analysis-field-to"));
-                let second = number_field_checked(
+                let second = page.number_field_checked(
                     ui,
                     "axis_max",
                     &mut shown_max,
@@ -2718,20 +2738,20 @@ fn axis_editor(
     );
     commit |= text_size_row(
         form,
+        page,
         (
             tr!("plot-axes-tick-label-size"),
             tr!("plot-axes-tick-label-size", "hint"),
         ),
-        "plot_axis_tick_label_size",
-        &mut axis.tick_label_size,
+        ("plot_axis_tick_label_size", &mut axis.tick_label_size),
         stokesforge_plot::TextRole::Label,
         scale,
         axis.tick_labels,
     );
-    commit |= label_every_row(form, axis, true);
-    commit |= label_factor_rows(form, axis, scale_enabled);
+    commit |= label_every_row(form, page, axis, true);
+    commit |= label_factor_rows(form, page, axis, scale_enabled);
     commit |= label_notation_row(form, axis, scale_enabled);
-    commit |= label_digits_row(form, axis, scale_enabled);
+    commit |= label_digits_row(form, page, axis, scale_enabled);
     commit |= form.checkbox(&mut axis.grid, tr!("plot-axes-show-gridlines"), None);
     commit |= form.color(
         &tr!("plot-axes-color"),
@@ -2748,7 +2768,7 @@ fn axis_editor(
     // colour and a dash per line (#686, not planned). Never on a mirror axis
     // (`mirror_axis_editor`), which has none.
     form.section(tr!("plot-axes-reference-section"));
-    let reference_rows = form.enabled(scale_enabled, |form| reference_lines_rows(form, axis));
+    let reference_rows = form.enabled(scale_enabled, |form| reference_lines_rows(form, page, axis));
     if !scale_enabled {
         reference_rows
             .response
@@ -2759,8 +2779,8 @@ fn axis_editor(
     form.section(tr!("plot-axes-ticks-section"));
     commit |= form.checkbox(&mut axis.ticks, tr!("plot-axes-show-ticks"), None);
     commit |= tick_direction_row(form, axis, true, String::new());
-    commit |= minor_ticks_rows(form, axis, true, String::new());
-    commit |= advanced_ticks_block(form, axis, true, String::new(), env, None);
+    commit |= minor_ticks_rows(form, page, axis, true, String::new());
+    commit |= advanced_ticks_block(form, page, axis, true, String::new(), env, None);
     commit
 }
 
@@ -2781,6 +2801,7 @@ fn axis_editor(
 /// `PanelSpec::set_series_axis`.
 pub(super) fn series_curve_editor(
     ui: &mut egui::Ui,
+    page: &TargetPage<'_>,
     series: &mut stokesforge_plot::SeriesSpec,
     auto_bar_width: f64,
     overlay: bool,
@@ -2821,8 +2842,8 @@ pub(super) fn series_curve_editor(
         });
         // Bins and width (#359): only for the type they concern.
         match series.plot_type {
-            PlotType::Histogram => commit |= bins_row(form, series),
-            PlotType::Bar => commit |= width_row(form, series, auto_bar_width),
+            PlotType::Histogram => commit |= bins_row(form, page, series),
+            PlotType::Bar => commit |= width_row(form, page, series, auto_bar_width),
             _ => {}
         }
         commit |= axis_row(form, series, overlay);
@@ -2870,6 +2891,7 @@ pub(super) fn series_curve_editor(
 /// of the layer provides them.
 pub(super) fn series_style_editor(
     ui: &mut egui::Ui,
+    page: &TargetPage<'_>,
     series: &mut stokesforge_plot::SeriesSpec,
     env: &mut PickerEnv,
     (color_reason, color_hint): (Option<String>, Option<String>),
@@ -2936,7 +2958,7 @@ pub(super) fn series_style_editor(
             )
         });
         commit |= form.row(tr!("plot-series-line-width"), |ui| {
-            number_field(
+            page.number_field(
                 ui,
                 "series_line_width",
                 &mut series.line.width,
@@ -2969,7 +2991,7 @@ pub(super) fn series_style_editor(
             )
         });
         commit |= form.row(tr!("plot-series-symbol-size"), |ui| {
-            number_field(
+            page.number_field(
                 ui,
                 "series_symbol_size",
                 &mut series.symbol.size,
@@ -2981,13 +3003,14 @@ pub(super) fn series_style_editor(
         let every = form.enabled(has_shape, |form| {
             form.row(tr!("plot-series-symbol-every"), |ui| {
                 let mut value = f64::from(series.symbol.every.get());
-                let changed = number_field(
-                    ui,
-                    "series_symbol_every",
-                    &mut value,
-                    &quantities::SYMBOL_EVERY,
-                )
-                .changed;
+                let changed = page
+                    .number_field(
+                        ui,
+                        "series_symbol_every",
+                        &mut value,
+                        &quantities::SYMBOL_EVERY,
+                    )
+                    .changed;
                 if changed {
                     series.symbol.every = stokesforge_plot::SymbolEvery::from_stored(value as u32);
                 }
@@ -3029,16 +3052,21 @@ pub(super) fn series_style_editor(
 }
 
 /// The Bins row of a Histogram series (#359).
-fn bins_row(form: &mut Form<'_>, series: &mut stokesforge_plot::SeriesSpec) -> bool {
+fn bins_row(
+    form: &mut Form<'_>,
+    page: &TargetPage<'_>,
+    series: &mut stokesforge_plot::SeriesSpec,
+) -> bool {
     form.row(tr!("plot-series-bins"), |ui| {
         let mut bins = series.histogram_bins.get();
-        let changed = number_field(
-            ui,
-            "series_histogram_bins",
-            &mut bins,
-            &quantities::HISTOGRAM_BINS,
-        )
-        .changed;
+        let changed = page
+            .number_field(
+                ui,
+                "series_histogram_bins",
+                &mut bins,
+                &quantities::HISTOGRAM_BINS,
+            )
+            .changed;
         match stokesforge_plot::BinCount::new(bins) {
             Some(count) if changed => {
                 series.histogram_bins = count;
@@ -3052,6 +3080,7 @@ fn bins_row(form: &mut Form<'_>, series: &mut stokesforge_plot::SeriesSpec) -> b
 /// The Width row of a Bar series (#359).
 fn width_row(
     form: &mut Form<'_>,
+    page: &TargetPage<'_>,
     series: &mut stokesforge_plot::SeriesSpec,
     auto_bar_width: f64,
 ) -> bool {
@@ -3071,7 +3100,7 @@ fn width_row(
         series.bar_width
     };
     let changed = form.row(tr!("plot-series-bar-width"), |ui| {
-        auto_number_field_effective(
+        page.auto_number_field_effective(
             ui,
             "series_bar_width",
             &mut shown,
@@ -3125,6 +3154,7 @@ fn axis_row(form: &mut Form<'_>, series: &mut stokesforge_plot::SeriesSpec, over
 /// that type. The first member is edited; the page copies what changed.
 pub(super) fn series_group_editor(
     ui: &mut egui::Ui,
+    page: &TargetPage<'_>,
     series: &mut stokesforge_plot::SeriesSpec,
     (bins, width): (bool, bool),
     auto_bar_width: f64,
@@ -3134,10 +3164,10 @@ pub(super) fn series_group_editor(
         let mut commit = false;
         form.section(tr!("curve-group-curves-section"));
         if bins {
-            commit |= bins_row(form, series);
+            commit |= bins_row(form, page, series);
         }
         if width {
-            commit |= width_row(form, series, auto_bar_width);
+            commit |= width_row(form, page, series, auto_bar_width);
         }
         commit |= axis_row(form, series, overlay);
         commit
@@ -3281,12 +3311,12 @@ fn legend_frame_section(
         .inner;
     commit |= auto_value_row(
         form,
+        &Plain,
         tr!("plot-legend-frame-width"),
         "plot_legend_frame_width",
         &mut legend.frame_width,
         &quantities::LEGEND_FRAME_WIDTH,
-        shown,
-        tr!("disabled-legend-frame-off"),
+        (shown, tr!("disabled-legend-frame-off")),
     );
     commit |= form.color(
         &tr!("plot-general-background"),
@@ -3951,9 +3981,9 @@ mod tests {
             commit = form(ui, "trial", |form| {
                 super::axis_editor(
                     form,
+                    &TargetPage::keyed("trial"),
                     axis,
-                    computed,
-                    hidden,
+                    (computed, hidden),
                     None,
                     super::TextBasis::of(&PlotSpec::empty("")),
                     &mut env,
@@ -4431,7 +4461,15 @@ mod tests {
                 .with_panels(stokesforge_plot::Panels::new(vec![panel.clone()]));
             let events = pointer.map(egui::Event::PointerMoved).into_iter().collect();
             let shapes = image(&context, events, |ui| {
-                axes_settings_page(ui, &mut spec, 0, &mut axis, Some(bounds), &mut env);
+                axes_settings_page(
+                    ui,
+                    &mut spec,
+                    0,
+                    &mut axis,
+                    Some(bounds),
+                    &mut env,
+                    &Pick::default(),
+                );
             });
             if let Some(edited) = spec.panels.first() {
                 *panel = edited.clone();

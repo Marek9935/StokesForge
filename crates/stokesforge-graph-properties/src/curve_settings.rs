@@ -33,6 +33,7 @@ use stokesforge_app_state::tr;
 use stokesforge_widgets::color_picker::{
     color_field, gradient_strip, gradient_swatch, ColorUsage, PickerEnv,
 };
+use stokesforge_widgets::target_page::{Pick, TargetPage};
 use stokesforge_widgets::theme;
 
 use super::plot_settings::{series_curve_editor, series_group_editor, series_style_editor};
@@ -82,6 +83,7 @@ pub(super) fn curve_settings_page(
     selected: &mut usize,
     selected_group: &mut Option<u32>,
     env: &mut PickerEnv,
+    pick: &Pick,
     drag: &mut Option<Live>,
     actions: &mut Vec<Action>,
 ) -> bool {
@@ -98,7 +100,7 @@ pub(super) fn curve_settings_page(
     let mut commit = false;
     // A click in the list is applied after the page is drawn (#498): a
     // draft being typed is validated on the series it was typed for.
-    let mut pick: ListPick = None;
+    let mut picked: ListPick = None;
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
             ui.set_width(LIST_WIDTH);
@@ -108,7 +110,7 @@ pub(super) fn curve_settings_page(
                 layer,
                 tree,
                 (selected, selected_group),
-                &mut pick,
+                (pick, &mut picked),
                 drag,
             );
         });
@@ -128,15 +130,16 @@ pub(super) fn curve_settings_page(
                             (selected, selected_group),
                             env,
                             actions,
+                            pick,
                         ),
-                        None => curve_page(ui, panel, layer, tree, selected, env),
+                        None => curve_page(ui, panel, layer, tree, selected, env, pick),
                     };
                 });
         });
     });
-    if let Some(pick) = pick {
-        if stokesforge_widgets::field_state::pick_allowed(ui.ctx()) {
-            match pick {
+    if let Some(picked) = picked {
+        if !pick.refused() {
+            match picked {
                 PagePick::Curve(index) => {
                     *selected = index;
                     *selected_group = None;
@@ -230,7 +233,7 @@ fn series_row(
     (selected, selected_group): (&mut usize, &mut Option<u32>),
     dnd: &ListDnd,
     commit: &mut bool,
-    pick: &mut ListPick,
+    (target_pick, pick): (&Pick, &mut ListPick),
     drag: &mut Option<Live>,
 ) -> f32 {
     // One highlight in the list: a row only on a curve page.
@@ -274,7 +277,7 @@ fn series_row(
     let (outcome, clicked) = row.inner;
     if clicked {
         if !highlighted {
-            stokesforge_widgets::field_state::pick_pending(ui.ctx());
+            target_pick.note();
         }
         *pick = Some(PagePick::Curve(index));
     }
@@ -311,7 +314,7 @@ fn series_list(
     layer: usize,
     tree: &Tree,
     (selected, selected_group): (&mut usize, &mut Option<u32>),
-    pick: &mut ListPick,
+    (target_pick, pick): (&Pick, &mut ListPick),
     drag: &mut Option<Live>,
 ) -> bool {
     let mut commit = false;
@@ -341,7 +344,7 @@ fn series_list(
                             (&mut *selected, &mut *selected_group),
                             &dnd,
                             &mut commit,
-                            pick,
+                            (target_pick, &mut *pick),
                             drag,
                         );
                     }
@@ -384,7 +387,7 @@ fn series_list(
                                     *selected_group = Some(id);
                                 } else if clicked {
                                     if !on_group {
-                                        stokesforge_widgets::field_state::pick_pending(ui.ctx());
+                                        target_pick.note();
                                     }
                                     *pick = Some(PagePick::Group(id));
                                 }
@@ -417,7 +420,7 @@ fn series_list(
                                             (&mut *selected, &mut *selected_group),
                                             &dnd,
                                             &mut commit,
-                                            pick,
+                                            (target_pick, &mut *pick),
                                             drag,
                                         );
                                         branch.mark(y);
@@ -504,6 +507,7 @@ fn curve_page(
     tree: &Tree,
     index: &mut usize,
     env: &mut PickerEnv,
+    pick: &Pick,
 ) -> bool {
     let mut commit = false;
     let before = panel.series[*index].clone();
@@ -522,15 +526,14 @@ fn curve_page(
     };
     let has_overlay = panel.overlay.is_some();
     // The key tells a curve page from a group page: group ids can equal ranks.
-    commit |= stokesforge_widgets::field_state::for_target(ui, (layer, false, *index), |ui| {
-        series_curve_editor(
-            ui,
-            &mut panel.series[*index],
-            auto_bar_width,
-            has_overlay,
-            &error_columns,
-        )
-    });
+    commit |= series_curve_editor(
+        ui,
+        &TargetPage::new((layer, false, *index), pick),
+        &mut panel.series[*index],
+        auto_bar_width,
+        has_overlay,
+        &error_columns,
+    );
     // The Y axis (#358) goes through the panel, which makes the right axis
     // visible. It is this curve's only (#510 D1: a group page would copy it).
     let axis = panel.series[*index].axis;
@@ -549,20 +552,20 @@ fn curve_page(
         })
         .map(|_| tr!("curve-color-by-bar"));
     let symbols = panel.series[*index].plot_type.draws_symbols();
-    commit |= stokesforge_widgets::field_state::for_target(ui, (layer, false, *index), |ui| {
-        // A color set here overrides the gradient of the group (#510 D4).
-        let hint = (color_reason.is_none()
-            && group.is_some_and(|group| panel.group_gradient(group).is_some()))
-        .then(|| tr!("curve-color-overrides-gradient"));
-        series_style_editor(
-            ui,
-            &mut panel.series[*index],
-            env,
-            (color_reason, hint),
-            true,
-            symbols,
-        )
-    });
+    // A color set here overrides the gradient of the group (#510 D4).
+    let hint = (color_reason.is_none()
+        && group.is_some_and(|group| panel.group_gradient(group).is_some()))
+    .then(|| tr!("curve-color-overrides-gradient"));
+    // The membership page may have moved the series: the key is read again.
+    commit |= series_style_editor(
+        ui,
+        &TargetPage::new((layer, false, *index), pick),
+        &mut panel.series[*index],
+        env,
+        (color_reason, hint),
+        true,
+        symbols,
+    );
     commit
 }
 
@@ -580,6 +583,7 @@ fn group_page(
     (selected, selected_group): (&mut usize, &mut Option<u32>),
     env: &mut PickerEnv,
     actions: &mut Vec<Action>,
+    pick: &Pick,
 ) -> bool {
     let Some(first) = panel.group_members(group).first().copied() else {
         *selected_group = None;
@@ -624,15 +628,15 @@ fn group_page(
         panel.series[first].symbol = panel.series[source].symbol.clone();
     }
     let before = panel.series[first].clone();
-    commit |= stokesforge_widgets::field_state::for_target(ui, (layer, true, group), |ui| {
-        series_group_editor(
-            ui,
-            &mut panel.series[first],
-            shared,
-            auto_bar_width,
-            has_overlay,
-        )
-    });
+    let page = TargetPage::new((layer, true, group), pick);
+    commit |= series_group_editor(
+        ui,
+        &page,
+        &mut panel.series[first],
+        shared,
+        auto_bar_width,
+        has_overlay,
+    );
     // The Y axis goes through the panel, which makes the right axis visible.
     let axis = panel.series[first].axis;
     if axis != before.axis {
@@ -640,16 +644,15 @@ fn group_page(
             panel.set_series_axis(member, axis);
         }
     }
-    commit |= stokesforge_widgets::field_state::for_target(ui, (layer, true, group), |ui| {
-        series_style_editor(
-            ui,
-            &mut panel.series[first],
-            env,
-            (None, None),
-            false,
-            symbol_source.is_some(),
-        )
-    });
+    commit |= series_style_editor(
+        ui,
+        &page,
+        &mut panel.series[first],
+        env,
+        (None, None),
+        false,
+        symbol_source.is_some(),
+    );
     propagate_style(panel, group, &before, first);
     if !panel.series[first].plot_type.draws_symbols() {
         panel.series[first].symbol = own_symbol;
@@ -1244,6 +1247,7 @@ mod tests {
                     selected,
                     group,
                     &mut env,
+                    &Pick::default(),
                     &mut None,
                     &mut actions,
                 );
@@ -1884,6 +1888,7 @@ mod tests {
                         &mut bench.selected,
                         &mut bench.group,
                         &mut env,
+                        &Pick::default(),
                         &mut bench.drag,
                         &mut actions,
                     );
