@@ -138,7 +138,7 @@ pub fn keep_open(ctx: &egui::Context, id: egui::Id) {
 /// `response.id`. `refusal`: the sentence that says why the current text is
 /// refused, painted as a red frame. `deferred`: an end of entry that the caller
 /// kept for this field (Enter or Tab pressed in the batch that opened it, #708);
-/// applied on the field's opening frame.
+/// applied on the paint that receives it.
 pub fn finish(
     ui: &egui::Ui,
     response: &egui::Response,
@@ -383,15 +383,26 @@ mod tests {
                 deferred,
             } = self;
             image(context, events, |ui| {
-                let shown = show_pinned(
-                    ui,
-                    egui::Id::new("field"),
-                    egui::TextEdit::singleline(text),
-                    *opening,
-                    FocusLoss::Ends,
-                    refusal.as_deref(),
-                    deferred.take(),
-                );
+                let shown = if let Some(end) = deferred.take() {
+                    show_pinned(
+                        ui,
+                        egui::Id::new("field"),
+                        egui::TextEdit::singleline(text),
+                        *opening,
+                        FocusLoss::Ends,
+                        refusal.as_deref(),
+                        Some(end),
+                    )
+                } else {
+                    show(
+                        ui,
+                        egui::Id::new("field"),
+                        egui::TextEdit::singleline(text),
+                        *opening,
+                        FocusLoss::Ends,
+                        refusal.as_deref(),
+                    )
+                };
                 ends.extend(shown.end);
             });
         }
@@ -451,7 +462,7 @@ mod tests {
         assert!(bench.ends.is_empty());
     }
 
-    /// The end the caller kept for the field is applied on its opening frame;
+    /// The end the caller kept for the field is applied on the paint that receives it;
     /// with none given and no key, nothing ends (#708). Witness: `finish`
     /// ignores its parameter.
     #[test]

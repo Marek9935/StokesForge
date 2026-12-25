@@ -535,7 +535,8 @@ fn tab_key() -> egui::Event {
 /// `key`; returns the column.
 fn type_in_long_name_with(bench: &mut Bench, key: egui::Event) -> NodeId {
     let (sheet, column) = (bench.sheet, bench.columns[0]);
-    // The grid holds the focus (a click), or Tab would move it away.
+    // The grid holds the focus (a click), or Tab would move it away. The header
+    // selection is set through the state: the bench has no header-click helper.
     bench.click_on("101");
     bench
         .state

@@ -573,7 +573,7 @@ columns keeps its "No columns" empty state and has no entry row.
   just opened (`CellEdit::deferred_end`, `HeaderEdit::deferred_end`; the grid
   shortcuts of that frame are skipped, #708); the grid takes it out of the edit
   when it paints the field and passes it to `inplace_edit::show_pinned`, whose
-  `finish` applies it on the opening frame. It dies with the edit: another field
+  `finish` applies it on the paint that receives it. It dies with the edit: another field
   never receives it. For a field opened by
   typing (`Opening::KeepCursor`) that frame also reads Enter/Tab/Escape directly.
   Other fields (`SelectAll`) still ignore keys on the opening frame, so the Enter
