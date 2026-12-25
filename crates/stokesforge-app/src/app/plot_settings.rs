@@ -23,6 +23,7 @@ use stokesforge_shared_pieces::theme_picker::Drawings;
 use super::dialogs::{
     modal_dialog, modal_live_settings, DialogOutcome, InteractiveSize, SizeClass,
 };
+use stokesforge_ui_memory::{Key, Slot};
 
 /// Key, in the egui context, of "the formula help icon is hidden" (#148), kept
 /// by the window: the Preferences read it (`formula_help_hidden`).
@@ -31,8 +32,24 @@ const FORMULA_HELP_HIDDEN: &str = "stokesforge_formula_help_hidden";
 /// Is the formula help icon hidden, as Graph Properties last left it? The
 /// Preferences hand it to the legend Template field (#148).
 pub(super) fn formula_help_hidden(ctx: &egui::Context) -> bool {
-    ctx.data(|data| data.get_temp::<bool>(egui::Id::new(FORMULA_HELP_HIDDEN)))
-        .unwrap_or(false)
+    Slot::<FormulaHelpHiddenKey>::get(ctx, egui::Id::new(FORMULA_HELP_HIDDEN)).unwrap_or(false)
+}
+
+struct FormulaHelpHiddenKey;
+impl Key for FormulaHelpHiddenKey {
+    type Value = bool;
+}
+
+/// The last row the Series list chose (`None`: none), to let it through once.
+struct LastListSelectionKey;
+impl Key for LastListSelectionKey {
+    type Value = Option<ListSelection>;
+}
+
+/// The note of a column being typed in the metadata window.
+struct NoteDraftKey;
+impl Key for NoteDraftKey {
+    type Value = String;
 }
 
 /// The row of the Series list, as a selection of its graph (#510).
@@ -58,14 +75,10 @@ fn dedup_list_selection(
     selection: Option<ListSelection>,
 ) -> Option<ListSelection> {
     let last = egui::Id::new("series_list_selection_last");
-    if ctx
-        .data(|d| d.get_temp::<Option<ListSelection>>(last))
-        .flatten()
-        == selection
-    {
+    if Slot::<LastListSelectionKey>::get(ctx, last).flatten() == selection {
         return None;
     }
-    ctx.data_mut(|d| d.insert_temp(last, selection));
+    Slot::<LastListSelectionKey>::set(ctx, last, selection);
     selection
 }
 
@@ -118,12 +131,11 @@ pub(super) fn plot_settings_window(
     };
     // The preference of the formula help icon, kept for the Preferences
     // (`formula_help_hidden`) and handed to the body below.
-    ctx.data_mut(|data| {
-        data.insert_temp(
-            egui::Id::new(FORMULA_HELP_HIDDEN),
-            !state.show_formula_help(),
-        );
-    });
+    Slot::<FormulaHelpHiddenKey>::set(
+        ctx,
+        egui::Id::new(FORMULA_HELP_HIDDEN),
+        !state.show_formula_help(),
+    );
     // Cloned before borrowing `state` mutably for the draft: a cloned
     // `Arc<Tree>` is a reference counter, not a copy.
     let tree = state.tree().clone();
@@ -220,7 +232,7 @@ pub(super) fn column_metadata_window(
     // The note being typed lives in the egui memory, kept here (not by the
     // body), until the field loses the focus.
     let draft_id = egui::Id::new(("stokesforge_column_note_draft", column.raw()));
-    let mut draft: Option<String> = ctx.data(|data| data.get_temp::<String>(draft_id));
+    let mut draft: Option<String> = Slot::<NoteDraftKey>::get(ctx, draft_id);
     let outcome = modal_live_settings(
         ctx,
         egui::Id::new("stokesforge_column_metadata"),
@@ -228,17 +240,15 @@ pub(super) fn column_metadata_window(
         InteractiveSize::Class(SizeClass::Medium),
         |ui| column_metadata_contents(ui, state, column, &mut draft, actions),
     );
-    ctx.data_mut(|data| {
-        if let Some(text) = &draft {
-            data.insert_temp(draft_id, text.clone());
-        } else {
-            data.remove_temp::<String>(draft_id);
-        }
-    });
+    if let Some(text) = &draft {
+        Slot::<NoteDraftKey>::set(ctx, draft_id, text.clone());
+    } else {
+        Slot::<NoteDraftKey>::remove(ctx, draft_id);
+    }
     if outcome != DialogOutcome::Open {
         // A note still being typed is written when the window closes.
         if let Some(draft) = draft.take() {
-            ctx.data_mut(|data| data.remove_temp::<String>(draft_id));
+            Slot::<NoteDraftKey>::remove(ctx, draft_id);
             actions.push(Action::SetColumnNote {
                 column,
                 note: draft,
@@ -258,7 +268,10 @@ mod tests {
     };
     use stokesforge_session::Session;
 
-    use super::{column_metadata_window, plot_settings_window, Drawings, FORMULA_HELP_HIDDEN};
+    use super::{
+        column_metadata_window, plot_settings_window, Drawings, FormulaHelpHiddenKey, NoteDraftKey,
+        FORMULA_HELP_HIDDEN,
+    };
     use stokesforge_app_state::i18n::{self, pseudo, Language, LANGUAGE_VARIABLE};
     use stokesforge_app_state::state::{
         series_list_label, Action, AppState, PlotAxis, PlotSettingsTab,
@@ -266,6 +279,7 @@ mod tests {
     use stokesforge_app_state::tr;
     use stokesforge_graph_properties::plot_settings::PanelBounds;
     use stokesforge_plot::TickDirection;
+    use stokesforge_ui_memory::Slot;
     use stokesforge_widgets::number_field::format_value;
 
     use stokesforge_ui_testkit::{click, image, key, text_exact, texts, xy_columns, Text};
@@ -2090,9 +2104,7 @@ mod tests {
                 ]));
             });
             let graph = harness.graph;
-            context.data_mut(|data| {
-                data.insert_temp(super::super::graph_window::active_panel_id(graph), 2usize)
-            });
+            super::super::graph_window::set_published_active_panel(&context, graph, 2);
             harness.open(tab, None);
             paint_window(&context, &mut harness.state, Vec::new());
             assert_eq!(harness.state.plot_edit().unwrap().selected_panel, 2);
@@ -5117,7 +5129,7 @@ mod tests {
         let mut h = harness(|_| {});
         h.open(PlotSettingsTab::Axes, Some(PlotAxis::Bottom));
         let hidden = |context: &egui::Context| {
-            context.data(|data| data.get_temp::<bool>(egui::Id::new(FORMULA_HELP_HIDDEN)))
+            Slot::<FormulaHelpHiddenKey>::get(context, egui::Id::new(FORMULA_HELP_HIDDEN))
         };
         paint_window(&context, &mut h.state, Vec::new());
         assert_eq!(hidden(&context), Some(false));
@@ -5429,7 +5441,7 @@ mod tests {
         // The first Escape leaves the focused Note field.
         paint_metadata(&context, &state, &mut actions, vec![key(egui::Key::Escape)]);
         let draft_id = egui::Id::new(("stokesforge_column_note_draft", column.raw()));
-        context.data_mut(|data| data.insert_temp(draft_id, "typed note".to_string()));
+        Slot::<NoteDraftKey>::set(&context, draft_id, "typed note".to_string());
         actions.clear();
         paint_metadata(&context, &state, &mut actions, vec![key(egui::Key::Escape)]);
         assert_eq!(
@@ -5443,7 +5455,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            context.data(|data| data.get_temp::<String>(draft_id)),
+            Slot::<NoteDraftKey>::get(&context, draft_id),
             None,
             "nothing left in memory"
         );

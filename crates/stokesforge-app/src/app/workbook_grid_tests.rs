@@ -1622,8 +1622,7 @@ fn escape_that_gives_a_field_back_keeps_the_selection() {
     let mut bench = Bench::new();
     bench.click_on("101");
     bench.image(Vec::new());
-    let id = super::page_layout::field_focus_id(&bench.context);
-    bench.context.data_mut(|data| data.insert_temp(id, true));
+    super::page_layout::set_field_had_focus(&bench.context, true);
     bench.press_key(egui::Key::Escape, egui::Modifiers::NONE);
     assert!(bench.state.selection(bench.sheet).is_some());
 }
@@ -1700,9 +1699,7 @@ fn send_to_graph_carries_the_active_layer_of_the_graph() {
     let mut bench = Bench::with_graph();
     let graph = bench.graph.expect("the bench holds a graph");
     super::graph_targets::publish(&bench.context, &[super::tab::Tab::Graph(graph)], [].iter());
-    bench.context.data_mut(|data| {
-        data.insert_temp(super::graph_window::active_panel_id(graph), 1usize);
-    });
+    super::graph_window::set_published_active_panel(&bench.context, graph, 1);
     bench.image(Vec::new());
     let letter = letter(&bench, 0);
     bench.click_button(&letter, egui::PointerButton::Primary);
@@ -4130,6 +4127,37 @@ fn while_picking_an_earlier_selection_keeps_the_accent() {
         count_of(&bench, theme::header_letter_row_selected_fill()),
         1
     );
+}
+
+/// #722: the first paint of a window while picking only learns the refusal count,
+/// it does not flash (a refusal counted before this window existed was not made in it).
+/// Witness: flash on first sight (`seen.is_some_and(..)` replaced by "no `seen`, or a
+/// different count"): the first paint then has a second stroke.
+#[test]
+fn the_first_paint_while_picking_learns_the_refusal_count_without_flashing() {
+    let mut bench = picking_bench();
+    bench.state.dispatch(Action::Undo);
+    let context = bench.context.clone();
+    let state = &bench.state;
+    let output = frame_in_after(
+        &context,
+        bench.viewport,
+        bench.size,
+        Vec::new(),
+        None,
+        |ui| {
+            crate::app::pick_mode::paint_frame(ui.ctx(), state);
+        },
+    );
+    let strokes = output
+        .shapes
+        .iter()
+        .filter(|painted| {
+            matches!(&painted.shape, egui::Shape::Rect(rect)
+                if rect.stroke.width == theme::pick_mode_stroke().width)
+        })
+        .count();
+    assert_eq!(strokes, 1, "the frame alone, no flash");
 }
 
 /// The frame of the mode is painted in `pick_mode_stroke` while picking and

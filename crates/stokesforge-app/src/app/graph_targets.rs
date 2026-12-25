@@ -11,6 +11,7 @@
 
 use eframe::egui;
 use stokesforge_core::{NodeId, Tree};
+use stokesforge_ui_memory::{Key, Slot};
 
 use super::graph_window::published_active_panel;
 use super::tab::{tab_title_from_tree, Tab};
@@ -19,6 +20,11 @@ use stokesforge_grid::grid::GraphTarget;
 /// The open graphs, in order: docked first, then detached.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct OpenGraphs(Vec<NodeId>);
+
+struct OpenGraphsKey;
+impl Key for OpenGraphsKey {
+    type Value = OpenGraphs;
+}
 
 fn open_graphs_id() -> egui::Id {
     egui::Id::new("stokesforge_open_graphs_for_send_to_graph")
@@ -48,15 +54,13 @@ pub(super) fn publish<'a>(
     // changing from one frame to the next.
     detached.sort();
     graphs.extend(detached);
-    ctx.data_mut(|data| data.insert_temp(open_graphs_id(), OpenGraphs(graphs)));
+    Slot::<OpenGraphsKey>::set(ctx, open_graphs_id(), OpenGraphs(graphs));
 }
 
 /// The open graphs that still exist in the tree, each with its title and the
 /// active layer its last painted view published (#161).
 pub(super) fn targets(ctx: &egui::Context, tree: &Tree) -> Vec<GraphTarget> {
-    let open: OpenGraphs = ctx
-        .data(|data| data.get_temp(open_graphs_id()))
-        .unwrap_or_default();
+    let open: OpenGraphs = Slot::<OpenGraphsKey>::get(ctx, open_graphs_id()).unwrap_or_default();
     open.0
         .into_iter()
         .filter(|graph| tree.node(*graph).is_some())

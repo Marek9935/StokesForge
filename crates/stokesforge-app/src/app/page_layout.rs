@@ -25,6 +25,7 @@ use stokesforge_render_egui::{GraphEvent, GraphView};
 
 use super::StokesForgeApp;
 use stokesforge_grid::grid::keyboard_focus_outside_grid;
+use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::icons::{icon_button, Icon, IconRole};
 use stokesforge_widgets::number_field::number_field;
 use stokesforge_widgets::state_toggle::{paint_hover_outline, state_toggle, state_toggle_width};
@@ -44,6 +45,54 @@ const MIN_LABEL_GAP: f32 = 40.0;
 // Published state and requests
 // ---------------------------------------------------------------------------
 
+/// Whether the Page Layout Mode is on in a graph.
+struct LayoutModeKey;
+impl Key for LayoutModeKey {
+    type Value = bool;
+}
+
+/// The graphs whose mode the menus asked to toggle, until the root runs them.
+struct ToggleRequestsKey;
+impl Key for ToggleRequestsKey {
+    type Value = Vec<NodeId>;
+}
+
+/// The foreground graph, as the root published it.
+struct ForegroundKey;
+impl Key for ForegroundKey {
+    type Value = Option<NodeId>;
+}
+
+/// The length unit of the application, as the root published it.
+struct UnitKey;
+impl Key for UnitKey {
+    type Value = LengthUnit;
+}
+
+/// The ratio locks of the application, as the root published them.
+struct SizeLocksKey;
+impl Key for SizeLocksKey {
+    type Value = HashMap<NodeId, SizeLock>;
+}
+
+/// The height the strip of a graph used at the last frame.
+struct InspectorHeightKey;
+impl Key for InspectorHeightKey {
+    type Value = f32;
+}
+
+/// The snap state of a graph.
+struct SnapKey;
+impl Key for SnapKey {
+    type Value = SnapState;
+}
+
+/// Whether a text field of a viewport had the keyboard at the end of the last frame.
+struct FieldFocusKey;
+impl Key for FieldFocusKey {
+    type Value = bool;
+}
+
 fn layout_mode_id(graph: NodeId) -> egui::Id {
     egui::Id::new(("stokesforge_layout_mode", graph))
 }
@@ -51,12 +100,11 @@ fn layout_mode_id(graph: NodeId) -> egui::Id {
 /// Whether the Page Layout Mode is on in `graph`, as its last painted view
 /// published it: read by the Layout menu, which has no `GraphView`.
 pub(super) fn published_layout_mode(ctx: &egui::Context, graph: NodeId) -> bool {
-    ctx.data(|data| data.get_temp(layout_mode_id(graph)))
-        .unwrap_or(false)
+    Slot::<LayoutModeKey>::get(ctx, layout_mode_id(graph)).unwrap_or(false)
 }
 
 pub(super) fn publish_layout_mode(ctx: &egui::Context, graph: NodeId, on: bool) {
-    ctx.data_mut(|data| data.insert_temp(layout_mode_id(graph), on));
+    Slot::<LayoutModeKey>::set(ctx, layout_mode_id(graph), on);
 }
 
 fn toggle_requests_id() -> egui::Id {
@@ -66,9 +114,8 @@ fn toggle_requests_id() -> egui::Id {
 /// Asks, from a menu, for the mode of `graph` to be toggled; the application
 /// runs it at the start of the next frame ([`StokesForgeApp::run_layout_mode_requests`]).
 pub(super) fn request_layout_mode_toggle(ctx: &egui::Context, graph: NodeId) {
-    ctx.data_mut(|data| {
-        data.get_temp_mut_or_default::<Vec<NodeId>>(toggle_requests_id())
-            .push(graph)
+    Slot::<ToggleRequestsKey>::update(ctx, toggle_requests_id(), Default::default, |requests| {
+        requests.push(graph)
     });
     // The root runs the request. A detached window asks from its own
     // viewport, where a plain `request_repaint` would wake only that one and
@@ -90,20 +137,17 @@ fn size_locks_id() -> egui::Id {
 }
 
 fn foreground_graph(ctx: &egui::Context) -> Option<NodeId> {
-    ctx.data(|data| data.get_temp::<Option<NodeId>>(foreground_id()))
-        .flatten()
+    Slot::<ForegroundKey>::get(ctx, foreground_id()).flatten()
 }
 
 pub(super) fn length_unit(ctx: &egui::Context) -> LengthUnit {
-    ctx.data(|data| data.get_temp(unit_id()))
-        .unwrap_or_default()
+    Slot::<UnitKey>::get(ctx, unit_id()).unwrap_or_default()
 }
 
 /// The ratio locks of the application, as the root published them this frame:
 /// the strip of a detached graph window has no `AppState` of its own for them.
 pub(super) fn published_size_lock(ctx: &egui::Context, graph: NodeId) -> Option<SizeLock> {
-    ctx.data(|data| data.get_temp::<HashMap<NodeId, SizeLock>>(size_locks_id()))
-        .and_then(|locks| locks.get(&graph).copied())
+    Slot::<SizeLocksKey>::get(ctx, size_locks_id()).and_then(|locks| locks.get(&graph).copied())
 }
 
 /// Snap and its step for a graph window in the mode: on by default, coarse.
@@ -128,15 +172,14 @@ fn inspector_height_id(graph: NodeId) -> egui::Id {
 
 /// The height the strip used at the last frame, in whole points.
 fn inspector_height(ctx: &egui::Context, graph: NodeId) -> f32 {
-    ctx.data(|data| data.get_temp(inspector_height_id(graph)))
-        .unwrap_or(0.0)
+    Slot::<InspectorHeightKey>::get(ctx, inspector_height_id(graph)).unwrap_or(0.0)
 }
 
 /// Stores the measured height; true if it changed.
 fn set_inspector_height(ctx: &egui::Context, graph: NodeId, height: f32) -> bool {
     let changed = inspector_height(ctx, graph) != height;
     if changed {
-        ctx.data_mut(|data| data.insert_temp(inspector_height_id(graph), height));
+        Slot::<InspectorHeightKey>::set(ctx, inspector_height_id(graph), height);
     }
     changed
 }
@@ -153,8 +196,7 @@ fn snap_id(graph: NodeId) -> egui::Id {
 }
 
 fn snap_state(ctx: &egui::Context, graph: NodeId) -> SnapState {
-    ctx.data(|data| data.get_temp(snap_id(graph)))
-        .unwrap_or_default()
+    Slot::<SnapKey>::get(ctx, snap_id(graph)).unwrap_or_default()
 }
 
 /// The snap state as the strip left it (read by tests).
@@ -164,7 +206,7 @@ pub(super) fn published_snap(ctx: &egui::Context, graph: NodeId) -> SnapState {
 }
 
 fn set_snap_state(ctx: &egui::Context, graph: NodeId, state: SnapState) {
-    ctx.data_mut(|data| data.insert_temp(snap_id(graph), state));
+    Slot::<SnapKey>::set(ctx, snap_id(graph), state);
 }
 
 /// The grid step in points: coarse / fine = 5 mm / 1 mm (cm, mm), 10 pt /
@@ -200,11 +242,15 @@ fn publish_app_state(
     unit: LengthUnit,
     locks: HashMap<NodeId, SizeLock>,
 ) {
-    ctx.data_mut(|data| {
-        data.insert_temp(foreground_id(), foreground);
-        data.insert_temp(unit_id(), unit);
-        data.insert_temp(size_locks_id(), locks);
-    });
+    Slot::<ForegroundKey>::set(ctx, foreground_id(), foreground);
+    Slot::<UnitKey>::set(ctx, unit_id(), unit);
+    Slot::<SizeLocksKey>::set(ctx, size_locks_id(), locks);
+}
+
+/// The graphs whose toggle the menus asked for since the last drain, in the
+/// order they asked; the list is emptied.
+fn take_layout_mode_requests(ctx: &egui::Context) -> Vec<NodeId> {
+    Slot::<ToggleRequestsKey>::update(ctx, toggle_requests_id(), Default::default, std::mem::take)
 }
 
 impl StokesForgeApp {
@@ -219,9 +265,7 @@ impl StokesForgeApp {
             self.state.size_locks().clone(),
         );
         super::graph_window::publish_auto_margins(ctx, self.state.auto_margins());
-        let requests: Vec<NodeId> = ctx.data_mut(|data| {
-            std::mem::take(data.get_temp_mut_or_default::<Vec<NodeId>>(toggle_requests_id()))
-        });
+        let requests = take_layout_mode_requests(ctx);
         for graph in requests {
             self.toggle_layout_mode(graph, None);
         }
@@ -232,7 +276,7 @@ impl StokesForgeApp {
 // Keys
 // ---------------------------------------------------------------------------
 
-pub(super) fn field_focus_id(ctx: &egui::Context) -> egui::Id {
+fn field_focus_id(ctx: &egui::Context) -> egui::Id {
     egui::Id::new(("stokesforge_layout_field_focus", ctx.viewport_id()))
 }
 
@@ -245,12 +289,19 @@ pub(super) fn field_focus_id(ctx: &egui::Context) -> egui::Id {
 pub(super) fn note_field_focus(ctx: &egui::Context) {
     let focused = ctx.text_edit_focused();
     let id = field_focus_id(ctx);
-    ctx.data_mut(|data| data.insert_temp(id, focused));
+    Slot::<FieldFocusKey>::set(ctx, id, focused);
 }
 
 pub(super) fn field_had_focus(ctx: &egui::Context) -> bool {
     let id = field_focus_id(ctx);
-    ctx.data(|data| data.get_temp(id)).unwrap_or(false)
+    Slot::<FieldFocusKey>::get(ctx, id).unwrap_or(false)
+}
+
+/// Marks by hand that a text field of this viewport had the keyboard at the end
+/// of the last frame (tests of the keys read it through [`field_had_focus`]).
+#[cfg(test)]
+pub(super) fn set_field_had_focus(ctx: &egui::Context, had: bool) {
+    Slot::<FieldFocusKey>::set(ctx, field_focus_id(ctx), had);
 }
 
 /// Esc leaves the mode, `G` turns Snap on or off, the arrows nudge (Shift: ten
@@ -1156,6 +1207,20 @@ mod tests {
     use stokesforge_session::Session;
     use stokesforge_ui_testkit::painted;
 
+    /// #722: two toggles asked in one pass are both handed over on the drain, in
+    /// order, and none is left for the next pass.
+    /// Witness: drain without clearing (`mem::take` replaced by a clone): the
+    /// second drain gives the requests again.
+    #[test]
+    fn two_toggles_asked_in_one_pass_are_drained_once_and_in_order() {
+        let ctx = egui::Context::default();
+        let (first, second) = (NodeId::from_raw(1), NodeId::from_raw(2));
+        request_layout_mode_toggle(&ctx, first);
+        request_layout_mode_toggle(&ctx, second);
+        assert_eq!(take_layout_mode_requests(&ctx), vec![first, second]);
+        assert_eq!(take_layout_mode_requests(&ctx), Vec::<NodeId>::new());
+    }
+
     #[test]
     fn grid_steps_follow_the_unit() {
         assert!(
@@ -1975,9 +2040,7 @@ mod tests {
     #[test]
     fn escape_leaves_the_mode_of_the_foreground_graph_only() {
         let mut bench = Bench::new(1, false);
-        bench
-            .ctx
-            .data_mut(|d| d.insert_temp(foreground_id(), None::<NodeId>));
+        Slot::<ForegroundKey>::set(&bench.ctx, foreground_id(), None);
         // `frame` republishes the foreground: paint by hand with it unset.
         let snapshot = bench.state.snapshot().clone();
         let input = egui::RawInput {
