@@ -650,6 +650,53 @@ mod tests {
         session.shutdown().unwrap();
     }
 
+    /// A preview whose computation fails while the form has no missing item
+    /// (a column of nothing but NaN): the body reports it in one frame, and the
+    /// next frame's footer greys Create with its reason (#724: the flag lives in
+    /// one `Slot` between the two frames). Witness: the body's flag never set.
+    #[test]
+    fn a_failed_preview_greys_create_in_the_next_frame() {
+        let ctx = context();
+        let mut project = Project::new("Failing").unwrap();
+        let book = project.add_workbook(project.root(), Some("Book")).unwrap();
+        let sheet = project.tree().children(book).unwrap()[0];
+        let xs: Vec<f64> = (0..21).map(f64::from).collect();
+        let nothing = vec![f64::NAN; 21];
+        let mut ids = Vec::new();
+        for (name, data) in [("A", &xs), ("B", &nothing)] {
+            ids.push(
+                project
+                    .add_column(sheet, None, Some(name), Column::from_f64(data))
+                    .unwrap(),
+            );
+        }
+        project
+            .set_column_meta(
+                ids[0],
+                ColumnMeta {
+                    role: ColumnRole::X,
+                    ..ColumnMeta::default()
+                },
+            )
+            .unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let mut state = AppState::new(session.handle(), "test.stf".into()).unwrap();
+        state.dispatch(Action::OpenAnalysis {
+            preset: Preset::Fit(Model::Linear),
+            sheet,
+            columns: vec![ids[0], ids[1]],
+        });
+        let mut output = frame(&ctx, &mut state).0;
+        for _ in 0..4 {
+            output = frame(&ctx, &mut state).0;
+        }
+        assert!(
+            painted(&output, &tr!("disabled-analysis-issues")),
+            "the footer says why Create is greyed"
+        );
+        session.shutdown().unwrap();
+    }
+
     #[test]
     fn a_click_on_the_preview_places_an_anchor_point() {
         let ctx = context();
