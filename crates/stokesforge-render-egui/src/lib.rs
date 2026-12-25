@@ -2318,10 +2318,15 @@ impl GraphView {
                 && self.selected_text.is_none()
             {
                 let hit = pointer.and_then(|pos| self.series_at(pos, spec));
-                if let (true, Some(hit)) = (context.input(|i| i.modifiers.command), hit) {
+                let command = context.input(|i| i.modifiers.command);
+                if let (true, Some(hit)) = (command, hit) {
                     self.selected_series = lead_before;
                     self.extra_series = extras_before;
                     self.toggle_series(hit, spec);
+                } else if command {
+                    // Ctrl + click on empty space leaves the selection alone.
+                    self.selected_series = lead_before;
+                    self.extra_series = extras_before;
                 } else {
                     self.series_anchor = hit;
                     self.selected_series = hit;

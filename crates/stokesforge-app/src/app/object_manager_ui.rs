@@ -301,9 +301,14 @@ pub(super) fn object_node_menu(
                     .on_disabled_hover_text(tr!("disabled-object-gone"))
                     .clicked()
                 {
-                    for series in if many { curves.clone() } else { vec![series] } {
-                        actions.push(Action::ShowSeriesData { graph, series });
-                    }
+                    actions.push(if many {
+                        Action::ShowSeriesSetData {
+                            graph,
+                            series: curves.clone(),
+                        }
+                    } else {
+                        Action::ShowSeriesData { graph, series }
+                    });
                     ui.close();
                 }
             }
@@ -864,11 +869,17 @@ pub(super) fn object_manager_contents(
             // Shift + ↑ / ↓ extends the selection of curves by one row (#705).
             Some(key @ (NavKey::ExtendUp | NavKey::ExtendDown)) => {
                 let step = if key == NavKey::ExtendUp { -1 } else { 1 };
+                // The curves of the lead's layer only: the range stops at its edge,
+                // as the Shift+click does.
+                let layer = match selected {
+                    Some(T::Series(lead)) => Some(lead.panel),
+                    _ => None,
+                };
                 let curves: Vec<_> = paint
                     .visible
                     .borrow()
                     .iter()
-                    .filter(|row| matches!(row, T::Series(_)))
+                    .filter(|row| matches!(row, T::Series(s) if Some(s.panel) == layer))
                     .copied()
                     .collect();
                 if let (Some(T::Series(_)), Some(T::Series(next))) =
@@ -1921,7 +1932,7 @@ impl StokesForgeApp {
 /// in list order; Ctrl toggles as a Ctrl+click on the figure does. A selection
 /// that is not curves, or those of another layer, is replaced by the curve
 /// alone (one kind and one layer at a time).
-fn select_series_by_click(
+pub(super) fn select_series_by_click(
     view: &mut GraphView,
     series: stokesforge_plot::SeriesRef,
     click: stokesforge_app_state::click_select::Click,
@@ -1959,9 +1970,15 @@ fn select_series_by_click(
         selection: set.iter().copied().collect(),
         anchor,
         lead: None,
+        added: set.clone().into_iter().collect(),
     };
     apply(&mut state, &order, series, click);
     if state.selection == set.iter().copied().collect() {
+        // A right click inside the set keeps it and makes the curve clicked the
+        // lead: Properties and Rename then act on it (#705).
+        if click.secondary && set.contains(&series) {
+            view.select_series_set(series, &set, anchor, spec);
+        }
         return;
     }
     let mut chosen: Vec<_> = state.selection.into_iter().collect();
@@ -2022,7 +2039,20 @@ pub(super) fn apply_object_request(
             open_legend_entry_editor(ctx, view, tree, graph, panel, series)
         }
         ObjectManagerRequest::Properties(target) => {
-            select_manager_target(view, Some(target), &spec);
+            match target {
+                // Inside a selection of curves the set is kept, the curve
+                // becomes its lead: the window opens on it and lists the set.
+                T::Series(series) => select_series_by_click(
+                    view,
+                    series,
+                    stokesforge_app_state::click_select::Click {
+                        secondary: true,
+                        ..Default::default()
+                    },
+                    &spec,
+                ),
+                _ => select_manager_target(view, Some(target), &spec),
+            }
             match target {
                 T::Annotation(t) => open_annotation_editor(ctx, view, tree, graph, t),
                 T::Shape(t) => open_shape_properties(ctx, view, &spec, t),
@@ -3189,6 +3219,105 @@ mod tests {
         session.shutdown().unwrap();
     }
 
+    /// The curves chosen in the Series list become the graph's set, lead and
+    /// anchor included (#705). Witness: the `select_series_set` call removed
+    /// from `select_from_series_list`: the set is the lead alone.
+    #[test]
+    fn the_series_list_set_becomes_the_selection_of_the_graph() {
+        let (session, mut app, graph, _ctx) = shell_with_series(&[11, 12, 13], 0);
+        app.select_from_series_list((graph, T::Series(SeriesRef::new(0, 2)), vec![0], Some(0)));
+        assert_eq!(
+            selection_set(&app, graph),
+            vec![SeriesRef::new(0, 0), SeriesRef::new(0, 2)]
+        );
+        assert_eq!(app.selected_series(graph), Some(SeriesRef::new(0, 2)));
+        let anchor = app
+            .read_graph_view(graph, |view| view.series_anchor())
+            .unwrap();
+        assert_eq!(anchor, Some(SeriesRef::new(0, 0)), "the list's own anchor");
+        session.shutdown().unwrap();
+    }
+
+    /// Properties of a curve of a selection opens the Series window on that
+    /// curve with the whole set selected in its list, and the graph keeps the
+    /// set (#705). Witness: `seed_series_selection` not called after the
+    /// dispatch: the list holds the lead alone.
+    #[test]
+    fn properties_inside_a_selection_open_the_window_with_the_set() {
+        let (session, mut app, graph, ctx) = shell_with_series(&[11, 12, 13], 0);
+        let spec = spec_of(&app, graph);
+        app.with_graph_view(graph, |view| {
+            view.select_series_set(SeriesRef::new(0, 0), &[SeriesRef::new(0, 1)], None, &spec)
+        });
+        let tree = app.state.tree().clone();
+        let mut actions = Vec::new();
+        app.with_graph_view(graph, |view| {
+            apply_object_request(
+                &ctx,
+                view,
+                &tree,
+                graph,
+                ObjectManagerRequest::Properties(T::Series(SeriesRef::new(0, 1))),
+                &mut actions,
+            )
+        });
+        assert_eq!(
+            selection_set(&app, graph),
+            vec![SeriesRef::new(0, 0), SeriesRef::new(0, 1)],
+            "the graph keeps the set"
+        );
+        for action in actions {
+            app.dispatch_action(&ctx, action);
+        }
+        let edit = app.state.plot_edit().unwrap();
+        assert_eq!(edit.selected_series, 1, "the window opens on the lead");
+        let mut set: Vec<usize> = edit.series_click.selection.iter().copied().collect();
+        set.sort_unstable();
+        assert_eq!(set, [0, 1], "the list shows the set");
+        session.shutdown().unwrap();
+    }
+
+    /// Ctrl+click taking the lead out gives it to the curve added last before it
+    /// (#705), as the Series list does. Witness: `toggle_series` taking another
+    /// curve (the first of the list): the lead is A.
+    #[test]
+    fn taking_the_lead_out_of_the_set_gives_it_to_the_last_added() {
+        let (_project, _graph, spec, _model) = three_series();
+        let (a, b, c) = (
+            SeriesRef::new(0, 0),
+            SeriesRef::new(0, 1),
+            SeriesRef::new(0, 2),
+        );
+        let mut view = GraphView::new();
+        view.select_series(Some(a), &spec);
+        view.toggle_series(c, &spec);
+        view.toggle_series(b, &spec);
+        view.toggle_series(b, &spec);
+        assert_eq!(view.selected_series_set(), vec![a, c]);
+        assert_eq!(view.selected_series(), Some(c));
+    }
+
+    /// A block move replays with the view's lead, not the first source (#705).
+    /// Witness: `sources.first()` passed as the lead: the moved item is rank 2.
+    #[test]
+    fn a_block_step_move_replays_with_the_lead_of_the_view() {
+        let (session, mut app, graph, _ctx) = shell_with_series(&[11, 12, 13, 14], 0);
+        let spec = spec_of(&app, graph);
+        app.with_graph_view(graph, |view| {
+            view.select_series_set(SeriesRef::new(0, 2), &[SeriesRef::new(0, 1)], None, &spec)
+        });
+        let (_, replay, _) = app
+            .moved_selection(&Action::MoveSeriesBlock {
+                graph,
+                panel: 0,
+                sources: vec![1, 2],
+                up: false,
+            })
+            .unwrap();
+        assert_eq!(replay.moved, T::Series(SeriesRef::new(0, 3)));
+        session.shutdown().unwrap();
+    }
+
     /// The shell empties a stale slot at the start of a root pass when no row
     /// drag payload exists (#701). Witness: remove the call from `ui`.
     #[test]
@@ -3486,16 +3615,10 @@ mod tests {
         click_menu(&paint, row, egui::PointerButton::Secondary);
         assert_eq!(
             entry(tr!("action-show-graph-data")),
-            vec![
-                Action::ShowSeriesData {
-                    graph,
-                    series: SeriesRef::new(0, 0)
-                },
-                Action::ShowSeriesData {
-                    graph,
-                    series: SeriesRef::new(0, 1)
-                },
-            ]
+            vec![Action::ShowSeriesSetData {
+                graph,
+                series: vec![SeriesRef::new(0, 0), SeriesRef::new(0, 1)],
+            }]
         );
         click_menu(&paint, row, egui::PointerButton::Secondary);
         assert_eq!(
@@ -3535,9 +3658,38 @@ mod tests {
         assert_eq!(analysis_sources_of(&spec, &[b]), vec![b], "rows alone");
     }
 
-    /// A right click inside the selection keeps it, outside it replaces it
-    /// by the curve pointed at (#705, the rule of the Project Manager). Witness:
-    /// the secondary branch of `apply` always replacing: the first assertion fails.
+    /// Analysis with {A, B} selected opens the analysis of both, in plotting
+    /// order (#705). Witness: `series_targets` removed from the `Analysis` arm
+    /// of `apply_object_request`: the series is [A] alone.
+    #[test]
+    fn analysis_with_two_curves_selected_takes_both() {
+        let (project, graph, spec, _model) = three_series();
+        let (a, b) = (SeriesRef::new(0, 0), SeriesRef::new(0, 1));
+        let ctx = egui::Context::default();
+        let mut view = GraphView::default();
+        view.select_series_set(b, &[a], None, &spec);
+        let mut actions = Vec::new();
+        apply_object_request(
+            &ctx,
+            &mut view,
+            project.tree(),
+            graph,
+            ObjectManagerRequest::Analysis(
+                T::Series(a),
+                stokesforge_app_state::analysis::Category::DataManipulation,
+            ),
+            &mut actions,
+        );
+        assert!(
+            matches!(actions.as_slice(), [Action::OpenGraphAnalysis { series, .. }] if series == &[a, b]),
+            "{actions:?}"
+        );
+    }
+
+    /// A right click inside the selection keeps it and makes the curve pointed
+    /// at the lead, outside it replaces it by that curve (#705, the rule of the
+    /// Project Manager). Witness: the secondary branch of `apply` always
+    /// replacing, or the lead not moved: the first assertions fail.
     #[test]
     fn a_right_click_keeps_a_selection_it_is_inside_and_replaces_it_outside() {
         let (_project, _graph, spec, _model) = three_series();
@@ -3554,7 +3706,11 @@ mod tests {
         };
         select_series_by_click(&mut view, b, right, &spec);
         assert_eq!(view.selected_series_set(), vec![a, b]);
-        assert_eq!(view.selected_series(), Some(a), "the lead stays");
+        assert_eq!(
+            view.selected_series(),
+            Some(b),
+            "the lead is the curve clicked"
+        );
         select_series_by_click(&mut view, c, right, &spec);
         assert_eq!(view.selected_series_set(), vec![c]);
     }
@@ -4025,6 +4181,58 @@ mod tests {
             request,
             ObjectManagerRequest::Properties(T::Series(series)) if *series == SeriesRef::new(0, 1)
         )));
+    }
+
+    /// Shift+↓ on the last curve of a layer does not reach the next layer: the
+    /// range stops at the edge of the lead's layer, as the Shift+click does
+    /// (#705). Witness: the `layer` filter removed from the curves of the Shift
+    /// arrow: the request reaches the first curve of the next layer.
+    #[test]
+    fn shift_arrow_stops_at_the_edge_of_the_layer() {
+        let mut project = Project::new("Objects").unwrap();
+        let root = project.root();
+        let layers: Vec<PanelSpec> = [
+            (0, 0, ["L1 first", "L1 last"]),
+            (1, 2, ["L2 first", "L2 last"]),
+        ]
+        .into_iter()
+        .map(|(row, column, names)| {
+            let mut panel = PanelSpec::at(row, column);
+            for name in names {
+                let mut series = SeriesSpec::new(NodeId::from_raw(900));
+                series.name = name.into();
+                panel.series.push(series);
+            }
+            panel
+        })
+        .collect();
+        let spec = PlotSpec::default().with_panels(layers);
+        let graph = project.add_graph(root, None, spec.clone()).unwrap();
+        let model = stokesforge_app_state::object_manager::object_tree(
+            project.tree(),
+            graph,
+            Some(SeriesRef::new(0, 1)),
+        )
+        .unwrap();
+        let ctx = egui::Context::default();
+        stokesforge_widgets::theme::install(&ctx);
+        let image = |events| image(&ctx, project.tree(), Some(&model), Some(&spec), events);
+        image(Vec::new());
+        let (output, _, _) = image(Vec::new());
+        let row = text_center(&output, "L1 last");
+        image(vec![egui::Event::PointerMoved(row)]);
+        image(vec![pointer(row, true)]);
+        image(vec![pointer(row, false)]);
+        image(Vec::new());
+        let (_, _, requests) = image(vec![key(egui::Key::ArrowDown, egui::Modifiers::SHIFT)]);
+        // At the edge the cursor stays on the last curve of the layer.
+        assert!(
+            !requests.iter().any(|request| matches!(
+                request,
+                ObjectManagerRequest::SelectSeries(series, _) if series.panel != 0
+            )),
+            "no extension to the next layer"
+        );
     }
 
     /// A click on a curve row asks the shared click rule for what its modifiers

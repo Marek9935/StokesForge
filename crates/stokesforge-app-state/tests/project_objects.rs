@@ -1390,3 +1390,67 @@ fn a_batch_reads_the_names_it_just_gave() {
     });
     assert_eq!(names_in(&state, empty), vec!["X", "X copy 1"]);
 }
+
+/// #705: Show Data of two curves from two hidden workbooks, and a third curve
+/// on the first one, reveals each book once, in one history entry. Witness:
+/// `reveal_books` called once per curve (two entries, the shared book twice).
+#[test]
+fn show_data_of_several_curves_reveals_each_book_once_in_one_entry() {
+    let mut project = Project::new("Test").unwrap();
+    let root = project.root();
+    let mut panel = PanelSpec::default();
+    let mut books = Vec::new();
+    for name in ["Book1", "Book2"] {
+        let book = project.add_workbook(root, Some(name)).unwrap();
+        let sheet = project.tree().children(book).unwrap()[0];
+        let x = project
+            .add_column(sheet, None, Some("A"), Column::from_f64(&[1., 2.]))
+            .unwrap();
+        let y = project
+            .add_column(sheet, None, Some("B"), Column::from_f64(&[3., 4.]))
+            .unwrap();
+        panel.series.push(SeriesSpec::new_xy(x, y));
+        if books.is_empty() {
+            // A second curve on the first book: the book is shared.
+            panel.series.push(SeriesSpec::new_xy(x, y));
+        }
+        let mut meta = match project.tree().node(book).unwrap().kind() {
+            NodeKind::Workbook { meta, .. } => meta.clone(),
+            _ => unreachable!(),
+        };
+        meta.hidden = true;
+        project.set_window_meta(book, meta).unwrap();
+        books.push(book);
+    }
+    let graph = project
+        .add_graph(
+            root,
+            Some("Graph1"),
+            PlotSpec::default().with_panels(stokesforge_plot::Panels::one(panel)),
+        )
+        .unwrap();
+    let session = Session::spawn(project, None).unwrap();
+    let mut state = AppState::new_with_preferences(
+        session.handle(),
+        String::new(),
+        stokesforge_app_state::preferences::Preferences::load_from(None),
+    )
+    .unwrap();
+    let before = state.tree().clone();
+    state.dispatch(Action::ShowSeriesSetData {
+        graph,
+        series: (0..3)
+            .map(|i| stokesforge_plot::SeriesRef::new(0, i))
+            .collect(),
+    });
+    for book in &books {
+        assert!(matches!(
+            state.tree().node(*book).unwrap().kind(),
+            NodeKind::Workbook { meta, .. } if !meta.hidden
+        ));
+    }
+    let revealed = state.take_copied_objects();
+    assert_eq!(revealed.len(), 2, "each book once: {revealed:?}");
+    state.dispatch(Action::Undo);
+    assert_eq!(state.tree(), &before, "one Undo hides both books again");
+}

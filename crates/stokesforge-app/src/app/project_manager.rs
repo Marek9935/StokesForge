@@ -1020,6 +1020,7 @@ fn select_gestures(
             selection: std::mem::take(&mut *interaction.selection),
             anchor: memory.anchor,
             lead: memory.lead,
+            ..Default::default()
         };
         stokesforge_app_state::click_select::apply(
             &mut state,

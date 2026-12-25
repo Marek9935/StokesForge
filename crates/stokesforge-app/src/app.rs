@@ -1106,6 +1106,37 @@ impl StokesForgeApp {
         }
     }
 
+    /// The curves chosen in the Series list are the graph's selection (#510),
+    /// the whole set with the list's own anchor (#705).
+    fn select_from_series_list(
+        &mut self,
+        (graph, target, others, anchor): (
+            NodeId,
+            stokesforge_app_state::object_manager::VisibilityTarget,
+            Vec<usize>,
+            Option<usize>,
+        ),
+    ) {
+        let Some(spec) = stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
+        else {
+            return;
+        };
+        self.with_graph_view(graph, |view| {
+            select_manager_target(view, Some(target), &spec);
+            if let stokesforge_app_state::object_manager::VisibilityTarget::Series(lead) = target {
+                let others: Vec<_> = others
+                    .iter()
+                    .map(|index| stokesforge_plot::SeriesRef::new(lead.panel, *index))
+                    .collect();
+                if !others.is_empty() {
+                    let anchor =
+                        anchor.map(|index| stokesforge_plot::SeriesRef::new(lead.panel, index));
+                    view.select_series_set(lead, &others, anchor, &spec);
+                }
+            }
+        });
+    }
+
     fn selected_series(&self, graph: NodeId) -> Option<stokesforge_plot::SeriesRef> {
         self.read_graph_view(graph, GraphView::selected_series)
             .flatten()
@@ -1712,26 +1743,8 @@ impl StokesForgeApp {
         );
         self.drop_zoom_of_written_ranges(window.range_write);
         // A row chosen in the Series list selects it on the graph (#510).
-        if let Some((graph, target, others)) = window.list_selection {
-            if let Some(spec) =
-                stokesforge_core::compose::current_plot_spec(self.state.tree(), graph)
-            {
-                self.with_graph_view(graph, |view| {
-                    select_manager_target(view, Some(target), &spec);
-                    // Several curves chosen in the list are the graph's set too (#705).
-                    if let stokesforge_app_state::object_manager::VisibilityTarget::Series(lead) =
-                        target
-                    {
-                        let others: Vec<_> = others
-                            .iter()
-                            .map(|index| stokesforge_plot::SeriesRef::new(lead.panel, *index))
-                            .collect();
-                        if !others.is_empty() {
-                            view.select_series_set(lead, &others, Some(lead), &spec);
-                        }
-                    }
-                });
-            }
+        if let Some(selection) = window.list_selection {
+            self.select_from_series_list(selection);
         }
         column_metadata_window(ctx, &self.state, actions);
         window_column_results::column_results_window(ctx, &self.state, actions);
@@ -2246,7 +2259,27 @@ impl StokesForgeApp {
             Action::RemoveSeriesSet { graph, .. } => Some(*graph),
             _ => None,
         };
+        // Properties of a curve of a selection: the window lists the set (#705).
+        let opened_on_curve = match &action {
+            Action::OpenObjectProperties {
+                graph,
+                target: stokesforge_app_state::object_manager::VisibilityTarget::Series(lead),
+            } => Some((*graph, *lead)),
+            _ => None,
+        };
         self.state.dispatch(action);
+        if let Some((graph, lead)) = opened_on_curve {
+            let others: Vec<usize> = self
+                .read_graph_view(graph, GraphView::selected_series_set)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|series| series.panel == lead.panel && *series != lead)
+                .map(|series| series.index)
+                .collect();
+            if !others.is_empty() {
+                self.state.seed_series_selection(graph, lead.index, &others);
+            }
+        }
         self.say_pending_face_warning(ctx);
         if let Some(text) = self.state.take_object_clipboard_text() {
             ctx.copy_text(text);
@@ -2518,7 +2551,13 @@ impl StokesForgeApp {
             } => {
                 let previous =
                     stokesforge_core::compose::current_plot_spec(self.state.tree(), *graph)?;
-                let moved = replay_step(&previous, *panel, *sources.first()?, sources, *up)?;
+                // The lead is the view's, so the page and the Properties stay on it.
+                let lead = self
+                    .selected_series(*graph)
+                    .filter(|lead| lead.panel == *panel && sources.contains(&lead.index))
+                    .map(|lead| lead.index)
+                    .or_else(|| sources.first().copied())?;
+                let moved = replay_step(&previous, *panel, lead, sources, *up)?;
                 return Some((*graph, moved, false));
             }
             _ => return None,

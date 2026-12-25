@@ -23,6 +23,12 @@ pub struct ClickState<T> {
     pub anchor: Option<T>,
     /// The row the last Shift range reached.
     pub lead: Option<T>,
+    /// The selected rows in the order they were added, the last one last (#705):
+    /// when Ctrl takes the lead out of the selection, the row added last
+    /// before it takes over. Kept by [`apply`]; a list that rebuilds its
+    /// selection by hand keeps it in step ([`ClickState::reset_to`],
+    /// [`ClickState::remap`]).
+    pub added: Vec<T>,
 }
 
 impl<T: Eq + Hash> PartialEq for ClickState<T> {
@@ -37,7 +43,36 @@ impl<T> Default for ClickState<T> {
             selection: HashSet::new(),
             anchor: None,
             lead: None,
+            added: Vec::new(),
         }
+    }
+}
+
+impl<T: Copy + Eq + Hash> ClickState<T> {
+    /// The selection is `row` alone, which is also the anchor.
+    pub fn reset_to(&mut self, row: T) {
+        self.selection.clear();
+        self.selection.insert(row);
+        self.anchor = Some(row);
+        self.added = vec![row];
+    }
+
+    /// The row that leads once `gone` is out: the one added last before it.
+    pub fn last_added(&self) -> Option<T> {
+        self.added
+            .iter()
+            .rev()
+            .find(|row| self.selection.contains(row))
+            .copied()
+    }
+
+    /// Renames every row through `map` (the rows moved: `None` drops one), the
+    /// selection, the anchor and the order of addition together.
+    pub fn remap(&mut self, map: impl Fn(T) -> Option<T>) {
+        self.selection = self.selection.iter().filter_map(|row| map(*row)).collect();
+        self.anchor = self.anchor.and_then(&map);
+        self.lead = self.lead.and_then(&map);
+        self.added = self.added.iter().filter_map(|row| map(*row)).collect();
     }
 }
 
@@ -56,6 +91,7 @@ pub fn apply<T: Copy + Eq + Hash>(state: &mut ClickState<T>, order: &[T], entry:
         if !state.selection.contains(&entry) {
             state.selection.clear();
             state.selection.insert(entry);
+            state.added = vec![entry];
         }
     } else if click.shift {
         let anchor = state.anchor.unwrap_or(entry);
@@ -65,22 +101,29 @@ pub fn apply<T: Copy + Eq + Hash>(state: &mut ClickState<T>, order: &[T], entry:
         ) {
             if !click.command {
                 state.selection.clear();
+                state.added.clear();
             }
-            state
-                .selection
-                .extend(order[a.min(b)..=a.max(b)].iter().copied());
+            for row in order[a.min(b)..=a.max(b)].iter().copied() {
+                if state.selection.insert(row) && row != entry {
+                    state.added.push(row);
+                }
+            }
+            state.added.retain(|row| *row != entry);
+            state.added.push(entry);
             state.lead = Some(entry);
         }
     } else if click.command {
-        if !state.selection.remove(&entry) {
+        if state.selection.remove(&entry) {
+            state.added.retain(|row| *row != entry);
+        } else {
             state.selection.insert(entry);
+            state.added.retain(|row| *row != entry);
+            state.added.push(entry);
         }
         state.anchor = Some(entry);
         state.lead = None;
     } else {
-        state.selection.clear();
-        state.selection.insert(entry);
-        state.anchor = Some(entry);
+        state.reset_to(entry);
         state.lead = None;
     }
 }
@@ -96,6 +139,7 @@ mod tests {
             selection: selected.iter().copied().collect(),
             anchor,
             lead: None,
+            added: Vec::new(),
         }
     }
 

@@ -328,6 +328,12 @@ pub enum Action {
         graph: NodeId,
         series: stokesforge_plot::SeriesRef,
     },
+    /// Show Data of several curves selected together (#705): the workbooks
+    /// of all of them, each once, in one history entry.
+    ShowSeriesSetData {
+        graph: NodeId,
+        series: Vec<stokesforge_plot::SeriesRef>,
+    },
     /// Deletes the selection, without confirmation: a single Ctrl+Z gives it
     /// back (S-F3, #229); the message names the graphs that used its data.
     DeleteObjects(Vec<NodeId>),
@@ -6755,6 +6761,25 @@ impl AppState {
         self.plot_edit.as_mut()
     }
 
+    /// The Series list opens on the curves the graph has selected (#705): the
+    /// lead `lead` and the `others` of its layer, as when they are chosen in the
+    /// list. Nothing if the draft is not that graph's, or not on that curve.
+    pub fn seed_series_selection(&mut self, graph: NodeId, lead: usize, others: &[usize]) {
+        let Some(edit) = self
+            .plot_edit
+            .as_mut()
+            .filter(|edit| edit.graph == graph && edit.selected_group.is_none())
+            .filter(|edit| edit.selected_series == lead)
+        else {
+            return;
+        };
+        edit.series_click.reset_to(lead);
+        for other in others.iter().filter(|other| **other != lead) {
+            edit.series_click.selection.insert(*other);
+            edit.series_click.added.insert(0, *other);
+        }
+    }
+
     /// Opens (or keeps) the editing draft of graph `graph`. To be
     /// called every frame by the properties window, *before* painting
     /// anything: resets the draft only if there is none yet,
@@ -7438,6 +7463,13 @@ impl AppState {
             }
             Action::ShowSeriesData { graph, series } => {
                 self.reveal_books(series_data_books(self.tree(), graph, series));
+            }
+            Action::ShowSeriesSetData { graph, series } => {
+                let books = series
+                    .into_iter()
+                    .flat_map(|series| series_data_books(self.tree(), graph, series))
+                    .collect();
+                self.reveal_books(books);
             }
             Action::DeleteObjects(ids) => self.delete_objects(&ids),
             Action::MoveObjects { ids, parent, place } => {
@@ -11472,19 +11504,31 @@ impl AppState {
         NodeCopy::capture_all(self.tree(), &self.object_targets(ids)).unwrap_or_default()
     }
 
-    /// Makes the given data workbooks visible and opens them.
+    /// Makes the given data workbooks visible and opens them: each book once,
+    /// and several books revealed together are one history entry (#705).
     fn reveal_books(&mut self, books: Vec<NodeId>) {
+        let mut seen = Vec::new();
+        let mut commands = Vec::new();
         for book in books {
+            if seen.contains(&book) {
+                continue;
+            }
+            seen.push(book);
             let Some(NodeKind::Workbook { meta, .. }) = self.tree().node(book).map(Node::kind)
             else {
                 continue;
             };
-            let mut meta = meta.clone();
             if meta.hidden {
+                let mut meta = meta.clone();
                 meta.hidden = false;
-                self.execute(Command::SetWindowMeta { id: book, meta });
+                commands.push(Command::SetWindowMeta { id: book, meta });
             }
             self.copied_objects.push((book, book, false));
+        }
+        match commands.len() {
+            0 => {}
+            1 => self.execute(commands.remove(0)),
+            _ => self.execute_object_group(MacroKind::ShowData, commands),
         }
     }
 

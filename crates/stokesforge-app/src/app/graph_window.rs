@@ -990,8 +990,22 @@ fn graph_context_menu(
             }
             _ => false,
         };
-        if let (Some(spec), Some(object), false) = (spec.as_ref(), object, inside) {
-            select_manager_target(view, Some(object), spec);
+        if let (Some(spec), Some(object)) = (spec.as_ref(), object) {
+            match object {
+                // The set is kept, the curve pointed at becomes its lead.
+                VisibilityTarget::Series(series) if inside => {
+                    super::object_manager_ui::select_series_by_click(
+                        view,
+                        series,
+                        stokesforge_app_state::click_select::Click {
+                            secondary: true,
+                            ..Default::default()
+                        },
+                        spec,
+                    )
+                }
+                _ => select_manager_target(view, Some(object), spec),
+            }
         }
         let layer = match component {
             Some(PlotComponent::PlotArea { panel }) => view
@@ -3032,6 +3046,108 @@ pub(super) mod tests {
             }
             assert!(!egui::Popup::is_any_open(&context));
         }
+        session.shutdown().unwrap();
+    }
+
+    /// #705: a right click on the figure inside the selection of curves {A, B}
+    /// keeps it and makes the curve pointed at the lead; outside it, the curve
+    /// pointed at replaces it. Witness: `inside` forced to false: the set is
+    /// {B} after the first click.
+    #[test]
+    fn a_right_click_on_the_figure_keeps_the_set_inside_and_replaces_it_outside() {
+        use stokesforge_plot::SeriesRef;
+        use stokesforge_ui_testkit::{context as new_context, frame_of};
+        let mut project = Project::new("Graph").unwrap();
+        let root = project.root();
+        let book = project.add_workbook(root, Some("Book1")).unwrap();
+        let sheet = project.tree().children(book).unwrap()[0];
+        let xs: Vec<f64> = (0..=100).map(f64::from).collect();
+        let mut add = |name: &str, values: Vec<f64>| {
+            project
+                .add_column(
+                    sheet,
+                    None,
+                    Some(name),
+                    stokesforge_core::Column::from_f64(&values),
+                )
+                .unwrap()
+        };
+        let x = add("X", xs.clone());
+        let up = add("Y1", xs.clone());
+        let down = add("Y2", xs.iter().map(|v| 100.0 - v).collect());
+        let flat = add("Y3", vec![50.0; 101]);
+        let mut panel = PanelSpec::at(0, 0);
+        for y in [up, down, flat] {
+            panel.series.push(SeriesSpec::new_xy(x, y));
+        }
+        let graph = project
+            .add_graph(root, None, PlotSpec::empty("Figure").with_panels(panel))
+            .unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let state = AppState::new(session.handle(), "test.stf".into()).unwrap();
+        let spec = stokesforge_core::compose::current_plot_spec(state.tree(), graph).unwrap();
+        let (a, b, c) = (
+            SeriesRef::new(0, 0),
+            SeriesRef::new(0, 1),
+            SeriesRef::new(0, 2),
+        );
+        let context = new_context();
+        context.all_styles_mut(|style| style.animation_time = 0.0);
+        let view = std::cell::RefCell::new(GraphView::new());
+        let actions = std::cell::RefCell::new(Vec::new());
+        let paint = |events| {
+            frame_of(&context, egui::vec2(1200.0, 900.0), events, |ui| {
+                graph_view_contents(
+                    ui,
+                    &mut view.borrow_mut(),
+                    state.snapshot(),
+                    graph,
+                    &mut actions.borrow_mut(),
+                );
+            })
+        };
+        paint(Vec::new());
+        paint(Vec::new());
+        let on = |wanted: SeriesRef| {
+            let view = view.borrow();
+            let display = view.display_rect().unwrap();
+            (0..120)
+                .flat_map(|iy| (0..160).map(move |ix| (ix, iy)))
+                .map(|(ix, iy)| {
+                    display.min
+                        + egui::vec2(
+                            display.width() * ix as f32 / 160.0,
+                            display.height() * iy as f32 / 120.0,
+                        )
+                })
+                .find(|pos| {
+                    view.series_at(*pos, &spec) == Some(wanted)
+                        && matches!(
+                            view.component_at(*pos),
+                            Some(PlotComponent::PlotArea { .. })
+                        )
+                })
+                .expect("a pixel of the curve")
+        };
+        let right_click = |pos: egui::Pos2| {
+            paint(vec![egui::Event::PointerMoved(pos)]);
+            for pressed in [true, false] {
+                paint(vec![egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Secondary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }]);
+            }
+            paint(Vec::new());
+        };
+        view.borrow_mut().select_series_set(a, &[b], None, &spec);
+        right_click(on(b));
+        assert_eq!(view.borrow().selected_series_set(), vec![a, b]);
+        assert_eq!(view.borrow().selected_series(), Some(b), "the lead moved");
+        paint(vec![stokesforge_ui_testkit::key(egui::Key::Escape)]);
+        right_click(on(c));
+        assert_eq!(view.borrow().selected_series_set(), vec![c]);
         session.shutdown().unwrap();
     }
 

@@ -634,6 +634,7 @@ history-macro-set-columns-type = Change Column Types
 history-macro-set-columns-role = Change Column Roles
 history-macro-analysis-to-graph = Analyze and Plot
 history-macro-analysis-to-workbook = Analyze into New Workbook
+history-macro-show-data = Show Data
 history-macro-remove-formula = Remove Formula
 history-macro-delete-columns = Delete Columns
 history-macro-move-columns = Move Columns

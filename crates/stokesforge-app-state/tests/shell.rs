@@ -13235,6 +13235,73 @@ fn object_manager_properties_choose_the_group_page_or_the_curve_page() {
     assert_eq!(edit.selected_series, 2);
 }
 
+/// #705: the several steps of a block drag in the Series window, then a block
+/// moved with the arrows, are one history entry each window: one Undo gives
+/// back the order from before the window. Witness: the `gesture` wrapper of
+/// `commit_plot_edit` removed.
+#[test]
+fn a_block_drag_and_a_block_step_in_the_series_window_undo_in_one_entry() {
+    use stokesforge_app_state::object_drag::{
+        move_block, step_block_panel, Block, DragItem, DropOver,
+    };
+    use stokesforge_app_state::object_manager::VisibilityTarget as T;
+    use stokesforge_plot::SeriesRef;
+    let dir = tempfile::tempdir().unwrap();
+    let (project, graph, before) = object_manager_project();
+    let (_session, mut state) = start(project, &dir.path().join("bloc.stf"));
+    let names = |state: &AppState| -> Vec<String> {
+        graph_spec(state, graph).panels[0]
+            .series
+            .iter()
+            .map(|s| s.name.clone())
+            .collect()
+    };
+    state.dispatch(Action::OpenObjectProperties {
+        graph,
+        target: T::Series(SeriesRef::new(0, 0)),
+    });
+    // A and B dragged together over C, in two steps committed live.
+    let edit = state.plot_edit_mut().unwrap();
+    let panel = edit.spec.panels.get_mut(0).unwrap();
+    let item = DragItem::Series {
+        panel: 0,
+        origin: 0,
+        current: 0,
+    };
+    let (item, block) = step_block_panel(
+        panel,
+        item,
+        &Block::new(vec![1]),
+        DropOver::Series {
+            panel: 0,
+            index: 2,
+            after: true,
+        },
+    )
+    .unwrap();
+    state.commit_plot_edit();
+    assert_eq!(names(&state), ["C", "A", "B"]);
+    // Then the block {A, B} one step up with the arrows.
+    let edit = state.plot_edit_mut().unwrap();
+    let panel = edit.spec.panels.get_mut(0).unwrap();
+    let DragItem::Series { current, .. } = item else {
+        unreachable!()
+    };
+    let mut ranks = block.current.clone();
+    ranks.push(current);
+    assert!(move_block(panel, &ranks, true).is_some());
+    state.commit_plot_edit();
+    assert_eq!(names(&state), ["A", "B", "C"]);
+    let edit = state.plot_edit_mut().unwrap();
+    let panel = edit.spec.panels.get_mut(0).unwrap();
+    assert!(move_block(panel, &[0, 1], false).is_some());
+    state.commit_plot_edit();
+    assert_eq!(names(&state), ["C", "A", "B"]);
+    state.close_plot_settings();
+    state.dispatch(Action::Undo);
+    assert_eq!(graph_spec(&state, graph), before, "one Undo for the window");
+}
+
 #[test]
 fn object_manager_properties_open_the_series_of_the_right_layer_and_undo() {
     use stokesforge_app_state::object_manager::VisibilityTarget as T;

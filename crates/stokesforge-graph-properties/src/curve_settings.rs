@@ -120,8 +120,11 @@ pub(super) fn curve_settings_page(
                 panel,
                 layer,
                 tree,
-                (selected, selected_group),
-                click,
+                &mut ListSel {
+                    lead: &mut *selected,
+                    group: &mut *selected_group,
+                    click: &mut *click,
+                },
                 &mut pick,
                 drag,
             );
@@ -143,7 +146,7 @@ pub(super) fn curve_settings_page(
                             env,
                             actions,
                         ),
-                        None => curve_page(ui, panel, layer, tree, selected, env),
+                        None => curve_page(ui, panel, layer, tree, (selected, click), env),
                     };
                 });
         });
@@ -177,6 +180,14 @@ enum PagePick {
     Group(u32),
 }
 
+/// What the list selects: the lead (`selected`), the group page if any and the
+/// curves selected together (#705).
+struct ListSel<'a> {
+    lead: &'a mut usize,
+    group: &'a mut Option<u32>,
+    click: &'a mut ClickState<usize>,
+}
+
 /// A row clicked in the list, applied once the page is drawn (#498).
 type ListPick = Option<PagePick>;
 
@@ -187,14 +198,14 @@ type ListPick = Option<PagePick>;
 fn normalise_selection(click: &mut ClickState<usize>, lead: usize, group: Option<u32>, len: usize) {
     if group.is_some() {
         click.selection.clear();
+        click.added.clear();
         click.anchor = None;
         return;
     }
     click.selection.retain(|rank| *rank < len);
+    click.added.retain(|rank| click.selection.contains(rank));
     if !click.selection.contains(&lead) {
-        click.selection.clear();
-        click.selection.insert(lead);
-        click.anchor = Some(lead);
+        click.reset_to(lead);
     }
     click.anchor = click.anchor.filter(|anchor| *anchor < len);
 }
@@ -219,8 +230,8 @@ pub(super) fn selected_set(
 /// A click on the row `index` (#705): the shared rule of the Project Manager
 /// decides the set (plain: alone; Ctrl: toggles; Shift: range from the anchor,
 /// over the rows as the list shows them). The lead is the row clicked; when
-/// Ctrl takes the lead out of the set, the first curve left takes over, and the
-/// set is never empty.
+/// Ctrl takes the lead out of the set, the curve added last before it takes
+/// over, and the set is never empty.
 fn pick_curve(
     panel: &PanelSpec,
     click: &mut ClickState<usize>,
@@ -238,13 +249,15 @@ fn pick_curve(
         .collect();
     click_select::apply(click, &order, index, gesture);
     if click.selection.is_empty() {
-        click.selection.insert(index);
+        click.reset_to(index);
     }
     if click.selection.contains(&index) {
         *selected = index;
     } else if !click.selection.contains(selected) {
-        if let Some(first) = order.iter().find(|rank| click.selection.contains(rank)) {
-            *selected = *first;
+        // The curve added last before the one taken out leads, as on the figure
+        // and in the Object Manager (`GraphView::toggle_series`).
+        if let Some(next) = click.last_added() {
+            *selected = next;
         }
     }
 }
@@ -312,8 +325,7 @@ fn series_row(
     panel: &mut PanelSpec,
     tree: &Tree,
     index: usize,
-    (selected, selected_group): (&mut usize, &mut Option<u32>),
-    click: &mut ClickState<usize>,
+    sel: &mut ListSel<'_>,
     dnd: &ListDnd,
     commit: &mut bool,
     pick: &mut ListPick,
@@ -321,7 +333,7 @@ fn series_row(
 ) -> f32 {
     // One highlight in the list: a row only on a curve page.
     let highlighted =
-        selected_group.is_none() && (*selected == index || click.selection.contains(&index));
+        sel.group.is_none() && (*sel.lead == index || sel.click.selection.contains(&index));
     let (label, fallback) = series_list_entry(tree, &panel.series[index], &panel.legend.text);
     let row = ui
         .push_id(index, |ui| {
@@ -366,7 +378,7 @@ fn series_row(
             command: input.modifiers.command,
         });
         let plain = !gesture.shift && !gesture.command;
-        if !(plain && selected_group.is_none() && *selected == index) {
+        if !(plain && sel.group.is_none() && *sel.lead == index) {
             stokesforge_widgets::field_state::pick_pending(ui.ctx());
         }
         *pick = Some(PagePick::Curve(index, gesture));
@@ -374,12 +386,13 @@ fn series_row(
     if outcome.grabbed {
         // A selected row takes the whole selection with it, an unselected one
         // goes alone and becomes the selection (#705).
-        let together = selected_group.is_none()
-            && click.selection.len() > 1
-            && click.selection.contains(&index);
+        let together = sel.group.is_none()
+            && sel.click.selection.len() > 1
+            && sel.click.selection.contains(&index);
         let mut block = Block::default();
         if together {
-            let mut others: Vec<usize> = click
+            let mut others: Vec<usize> = sel
+                .click
                 .selection
                 .iter()
                 .copied()
@@ -388,12 +401,10 @@ fn series_row(
             others.sort_unstable();
             block = Block::new(others);
         } else {
-            click.selection.clear();
-            click.selection.insert(index);
-            click.anchor = Some(index);
+            sel.click.reset_to(index);
         }
-        *selected = index;
-        *selected_group = None;
+        *sel.lead = index;
+        *sel.group = None;
         object_dnd::begin_block(
             drag,
             None,
@@ -419,14 +430,12 @@ fn series_row(
 /// is a row, a group is a collapsible node (collapsing hides no curve) whose
 /// members are in a branch. Below, the row that changes the order. Returns
 /// `true` if the order changed.
-#[allow(clippy::too_many_arguments)]
 fn series_list(
     ui: &mut egui::Ui,
     panel: &mut PanelSpec,
     layer: usize,
     tree: &Tree,
-    (selected, selected_group): (&mut usize, &mut Option<u32>),
-    click: &mut ClickState<usize>,
+    sel: &mut ListSel<'_>,
     pick: &mut ListPick,
     drag: &mut Option<Live>,
 ) -> bool {
@@ -454,8 +463,7 @@ fn series_list(
                             panel,
                             tree,
                             index,
-                            (&mut *selected, &mut *selected_group),
-                            &mut *click,
+                            &mut *sel,
                             &dnd,
                             &mut commit,
                             pick,
@@ -476,7 +484,7 @@ fn series_list(
                                 // As in the Object Manager (#208): the header is
                                 // highlighted when the group page is shown, and a
                                 // click chooses that page.
-                                let on_group = *selected_group == Some(id);
+                                let on_group = *sel.group == Some(id);
                                 let title = group_title(panel, id);
                                 let mut clicked = false;
                                 let outcome = reorder_row_with(
@@ -496,9 +504,9 @@ fn series_list(
                                 // a drag, the draft is let go.
                                 if outcome.grabbed {
                                     if let Some(first) = members.first() {
-                                        *selected = *first;
+                                        *sel.lead = *first;
                                     }
-                                    *selected_group = Some(id);
+                                    *sel.group = Some(id);
                                 } else if clicked {
                                     if !on_group {
                                         stokesforge_widgets::field_state::pick_pending(ui.ctx());
@@ -531,8 +539,7 @@ fn series_list(
                                             panel,
                                             tree,
                                             member,
-                                            (&mut *selected, &mut *selected_group),
-                                            &mut *click,
+                                            &mut *sel,
                                             &dnd,
                                             &mut commit,
                                             pick,
@@ -568,22 +575,27 @@ fn series_list(
                 live.item = item;
                 live.block = block.clone();
             }
-            // The edited series follows its place in the new order.
-            if let Some(rank) = order.iter().position(|old| old == selected) {
-                *selected = rank;
+            // The edited series and the set follow their places in the new order.
+            if !order.is_empty() {
+                let new_rank = |old: usize| order.iter().position(|o| *o == old);
+                sel.click.remap(new_rank);
+                if let Some(rank) = new_rank(*sel.lead) {
+                    *sel.lead = rank;
+                }
             }
-            // The set follows the ranks: the dragged series, wherever they went.
+            // A block: the dragged series, wherever they went.
             if !block.is_empty() {
                 if let DragItem::Series { current, .. } = item {
-                    *selected = current;
-                    click.selection = block.current.iter().copied().chain([current]).collect();
-                    click.anchor = Some(current);
+                    *sel.lead = current;
+                    sel.click.selection = block.current.iter().copied().chain([current]).collect();
+                    sel.click.added = block.current.iter().copied().chain([current]).collect();
+                    sel.click.anchor = Some(current);
                 }
             }
             if let Some(first) =
-                selected_group.and_then(|group| panel.group_members(group).first().copied())
+                (*sel.group).and_then(|group| panel.group_members(group).first().copied())
             {
-                *selected = first;
+                *sel.lead = first;
             }
             commit = true;
         }
@@ -596,11 +608,11 @@ fn series_list(
             // The buttons move what is selected: the group on a group page,
             // the series on a curve page.
             // Several curves selected move together, one step (#705).
-            let set = selected_set(click, *selected, *selected_group);
-            let movable = match *selected_group {
+            let set = selected_set(sel.click, *sel.lead, *sel.group);
+            let movable = match *sel.group {
                 Some(group) => panel.can_move_group(group, up),
                 None if set.len() > 1 => move_block(&mut panel.clone(), &set, up).is_some(),
-                None => panel.can_move_series(*selected, up),
+                None => panel.can_move_series(*sel.lead, up),
             };
             if ui
                 .add_enabled(movable, egui::Button::new(label))
@@ -611,11 +623,11 @@ fn series_list(
                 })
                 .clicked()
             {
-                match *selected_group {
+                match *sel.group {
                     Some(group) => {
                         if panel.move_group(group, up) {
                             if let Some(first) = panel.group_members(group).first() {
-                                *selected = *first;
+                                *sel.lead = *first;
                             }
                             commit = true;
                         }
@@ -623,17 +635,17 @@ fn series_list(
                     None if set.len() > 1 => {
                         if let Some(order) = move_block(panel, &set, up) {
                             let rank = |old: usize| order.iter().position(|o| *o == old);
-                            if let Some(lead) = rank(*selected) {
-                                *selected = lead;
+                            if let Some(lead) = rank(*sel.lead) {
+                                *sel.lead = lead;
                             }
-                            click.selection = set.iter().filter_map(|old| rank(*old)).collect();
-                            click.anchor = click.anchor.and_then(rank);
+                            sel.click.remap(rank);
                             commit = true;
                         }
                     }
                     None => {
-                        if let Some(index) = panel.move_series(*selected, up) {
-                            *selected = index;
+                        if let Some(index) = panel.move_series(*sel.lead, up) {
+                            *sel.lead = index;
+                            sel.click.reset_to(index);
                             commit = true;
                         }
                     }
@@ -652,7 +664,7 @@ fn curve_page(
     panel: &mut PanelSpec,
     layer: usize,
     tree: &Tree,
-    index: &mut usize,
+    (index, click): (&mut usize, &mut ClickState<usize>),
     env: &mut PickerEnv,
 ) -> bool {
     let mut commit = false;
@@ -687,7 +699,7 @@ fn curve_page(
     if axis != before.axis {
         panel.set_series_axis(*index, axis);
     }
-    commit |= membership_editor(ui, panel, index);
+    commit |= membership_editor(ui, panel, index, click);
     // The curves of a group on a visible bar take their color from it (#499).
     let group = panel.series[*index].group;
     let color_reason = group
@@ -810,7 +822,12 @@ fn group_page(
 /// Membership of the series `index`: dropdown and « Leave Group ». A group
 /// stays contiguous (#197): changing membership moves the series, `index`
 /// follows it.
-fn membership_editor(ui: &mut egui::Ui, panel: &mut PanelSpec, index: &mut usize) -> bool {
+fn membership_editor(
+    ui: &mut egui::Ui,
+    panel: &mut PanelSpec,
+    index: &mut usize,
+    click: &mut ClickState<usize>,
+) -> bool {
     let mut commit = false;
     let group = panel.series[*index].group;
     let mut chosen = group;
@@ -851,8 +868,11 @@ fn membership_editor(ui: &mut egui::Ui, panel: &mut PanelSpec, index: &mut usize
             chosen = Some(panel.next_group_id());
         }
         if chosen != group {
-            if let Some(moved) = panel.set_series_group(*index, chosen) {
-                *index = moved;
+            // The other selected curves follow the new order with the edited one.
+            if let Some(order) = panel.set_series_group_order(*index, chosen) {
+                let new_rank = |old: usize| order.iter().position(|o| *o == old);
+                click.remap(new_rank);
+                *index = new_rank(*index).unwrap_or(*index);
                 commit = true;
             }
         }
@@ -1771,6 +1791,100 @@ mod tests {
         );
     }
 
+    /// #705: the dropdown that moves the lead into a group keeps the other
+    /// curves selected, mapped through the new order. Witness: `click.remap`
+    /// removed from `membership_editor`: the set is reset to the lead alone.
+    #[test]
+    fn the_dropdown_keeps_the_set_through_the_new_order() {
+        let ctx = stokesforge_ui_testkit::context();
+        let mut panel = layer_with_group();
+        let (mut selected, mut group) = (0, None); // "A", outside a group
+        let mut click = ClickState {
+            selection: [0, 2].into_iter().collect(), // A and C
+            added: vec![2, 0],
+            anchor: Some(0),
+            ..Default::default()
+        };
+        page_with(
+            &ctx,
+            &mut panel,
+            (&mut selected, &mut group),
+            &mut click,
+            vec![],
+        );
+        let (output, _) = page_with(
+            &ctx,
+            &mut panel,
+            (&mut selected, &mut group),
+            &mut click,
+            vec![],
+        );
+        let row_y = center_of(&output, &tr!("curve-group-field")).y;
+        let list = stokesforge_ui_testkit::texts(&output.shapes)
+            .into_iter()
+            .find(|t| t.text == tr!("curve-group-none") && (t.center.y - row_y).abs() < 4.0)
+            .expect("the Group dropdown")
+            .center;
+        click_with(
+            &ctx,
+            &mut panel,
+            (&mut selected, &mut group),
+            &mut click,
+            list,
+            egui::Modifiers::NONE,
+        );
+        let (output, _) = page_with(
+            &ctx,
+            &mut panel,
+            (&mut selected, &mut group),
+            &mut click,
+            vec![],
+        );
+        let pos = center_of(
+            &output,
+            &tr!("curve-group-entry", group = "Batch", count = 3),
+        );
+        click_with(
+            &ctx,
+            &mut panel,
+            (&mut selected, &mut group),
+            &mut click,
+            pos,
+            egui::Modifiers::NONE,
+        );
+        assert_eq!(names(&panel), ["B", "C", "D", "A"]);
+        assert_eq!(selected, 3, "the lead follows");
+        assert_eq!(sorted(&click), [1, 3], "A and C, at their new ranks");
+    }
+
+    /// #705: Ctrl+click on the lead gives the lead to the curve added last
+    /// before it, not to the first one in list order (the rule of
+    /// `GraphView::toggle_series`). Witness: the first curve of the list taken
+    /// instead of `last_added`: the lead is A.
+    #[test]
+    fn taking_the_lead_out_gives_it_to_the_curve_added_last_before() {
+        let ctx = stokesforge_ui_testkit::context();
+        let mut panel = five_singles();
+        let (mut selected, mut group, mut click) = (0, None, ClickState::default());
+        for (name, modifiers) in [
+            ("A", egui::Modifiers::NONE),
+            ("D", egui::Modifiers::COMMAND),
+            ("B", egui::Modifiers::COMMAND),
+            ("B", egui::Modifiers::COMMAND),
+        ] {
+            click_row(
+                &ctx,
+                &mut panel,
+                (&mut selected, &mut group),
+                &mut click,
+                name,
+                modifiers,
+            );
+        }
+        assert_eq!(sorted(&click), [0, 3]);
+        assert_eq!(selected, 3, "D was added just before B");
+    }
+
     /// The texts painted at the left of the list (its header and rows).
     fn bold_in_the_list(output: &egui::FullOutput, text: &str) -> Option<bool> {
         stokesforge_ui_testkit::texts(&output.shapes)
@@ -2393,5 +2507,44 @@ mod tests {
         assert_eq!(names(&bench.panel), ["A", "C", "D", "E", "B"]);
         assert_eq!(sorted(&bench.click), [4]);
         assert_eq!(bench.selected, 4);
+    }
+
+    /// #705: a single-row drag moves the set with the row at once, not one
+    /// frame later: right after the step the set holds the new rank. Witness:
+    /// the `remap` of the set removed from the step: the old rank stays.
+    #[test]
+    fn a_single_row_drag_remaps_the_set_in_the_same_frame() {
+        use egui_kittest::kittest::Queryable;
+        let mut harness = bench(five_singles(), 0);
+        harness.run();
+        let from = handle(&harness, "A").center();
+        let target = handle(&harness, "C");
+        let to = egui::pos2(target.center().x, target.top() + 1.0);
+        harness.hover_at(from);
+        harness.step();
+        harness.drag_at(from);
+        harness.step();
+        harness.hover_at(from + egui::vec2(14.0, 0.0));
+        harness.step();
+        harness.hover_at(from + egui::vec2(20.0, 0.0));
+        harness.step();
+        for _ in 0..3 {
+            harness.hover_at(to);
+            harness.step();
+            if names(&harness.state().panel)[0] != "A" {
+                break;
+            }
+        }
+        let bench = harness.state();
+        assert_ne!(names(&bench.panel)[0], "A", "the row moved");
+        let rank = bench
+            .panel
+            .series
+            .iter()
+            .position(|s| s.name == "A")
+            .unwrap();
+        assert_eq!(sorted(&bench.click), [rank], "the set follows at once");
+        assert_eq!(bench.click.anchor, Some(rank));
+        let _ = harness.query_by_label("A");
     }
 }

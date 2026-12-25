@@ -1715,3 +1715,34 @@ fn ctrl_drag_from_a_curve_pans_and_keeps_the_selection() {
     assert_ne!(view.last_drawn().unwrap().x_range(), before, "it panned");
     assert_eq!(view.selected_series_set(), vec![SeriesRef::new(0, 0)]);
 }
+
+/// Ctrl + click on empty space leaves the selection of curves alone (#705); a
+/// plain click there clears it. Witness: the `else if command` branch of the
+/// click removed: the Ctrl + click clears the set.
+#[test]
+fn ctrl_click_on_empty_space_keeps_the_selection() {
+    use stokesforge_plot::SeriesRef;
+    let (session, graph) = two_curves();
+    let snapshot = session.handle().snapshot().unwrap();
+    let context = new_context();
+    let mut view = GraphView::new();
+    paint_frame(&context, &mut view, &snapshot, graph, vec![]);
+    let (a, b) = (SeriesRef::new(0, 0), SeriesRef::new(0, 1));
+    let (pos_a, pos_b) = (curve_point(&view, 0), curve_point(&view, 1));
+    click(&context, &mut view, &snapshot, graph, pos_a, false);
+    click(&context, &mut view, &snapshot, graph, pos_b, true);
+    let panel = view.last_drawn().unwrap().panels[0].clone();
+    // Top middle of the plot area: the curves cross at the centre, far away.
+    let empty = Pos2::new(
+        panel.pixel_origin.0 as f32 + panel.pixel_size.0 as f32 / 2.0,
+        panel.pixel_origin.1 as f32 + panel.pixel_size.1 as f32 * 0.04,
+    );
+    click(&context, &mut view, &snapshot, graph, empty, true);
+    assert_eq!(view.selected_series_set(), vec![a, b]);
+    assert_eq!(view.selected_series(), Some(b));
+    click(&context, &mut view, &snapshot, graph, empty, false);
+    assert!(
+        view.selected_series_set().is_empty(),
+        "a plain click clears"
+    );
+}

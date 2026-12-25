@@ -81,6 +81,8 @@ pub struct BodyOutcome {
     /// The other curves selected with the lead `list_target` (#705), their
     /// ranks in list order; empty on a group page or a single selection.
     pub list_others: Vec<usize>,
+    /// The start of the next Shift range in the list (#705).
+    pub list_anchor: Option<usize>,
     /// The layer and the field whose range was typed or asked for this frame.
     pub range_write: Option<(usize, AxisSide)>,
 }
@@ -481,6 +483,7 @@ pub fn plot_settings_contents(
             .into_iter()
             .filter(|rank| *rank != edit.selected_series)
             .collect();
+            outcome.list_anchor = edit.series_click.anchor;
         } else if chosen_tab == PlotSettingsTab::Theme {
             // The picker scrolls and the controls stay in view at the foot of
             // the page (#542): no common scrolling.

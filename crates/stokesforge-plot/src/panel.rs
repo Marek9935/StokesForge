@@ -589,6 +589,18 @@ impl PanelSpec {
     /// group, right behind it. A number no one carries creates the
     /// group. Returns the final rank of the series, `None` if nothing changes.
     pub fn set_series_group(&mut self, index: usize, group: Option<u32>) -> Option<usize> {
+        let order = self.set_series_group_order(index, group)?;
+        Some(order.iter().position(|i| *i == index).unwrap_or(index))
+    }
+
+    /// [`PanelSpec::set_series_group`] that returns the order obtained instead
+    /// of the rank of the series (`order[new rank] = old rank`), to follow
+    /// several selected series (#705).
+    pub fn set_series_group_order(
+        &mut self,
+        index: usize,
+        group: Option<u32>,
+    ) -> Option<Vec<usize>> {
         if index >= self.series.len() || self.series[index].group == group {
             return None;
         }
@@ -627,7 +639,7 @@ impl PanelSpec {
             (None, _) => slots.insert(here, SeriesSlot::Single(index)),
         }
         self.series[index].group = group;
-        let rank = self.apply_slots(&slots, index);
+        let order = self.reorder_by_slots(&slots);
         // Dynamic (#213): a series that joins a group with a color gradient
         // gets its color, and the color gradient is spread again.
         if let Some(stops) = group.and_then(|id| self.group_gradients.get(&id).cloned()) {
@@ -635,7 +647,7 @@ impl PanelSpec {
                 self.apply_group_gradient(id, &stops);
             }
         }
-        Some(rank)
+        Some(order)
     }
 
     /// Where the series `index` is: its group and its rank in that

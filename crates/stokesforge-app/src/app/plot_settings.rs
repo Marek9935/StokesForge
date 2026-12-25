@@ -36,11 +36,13 @@ pub(super) fn formula_help_hidden(ctx: &egui::Context) -> bool {
 }
 
 /// The row of the Series list, as a selection of its graph (#510), with the
-/// ranks of the other curves selected with it (#705).
+/// ranks of the other curves selected with it and the anchor of its Shift
+/// range (#705).
 type ListSelection = (
     NodeId,
     stokesforge_app_state::object_manager::VisibilityTarget,
     Vec<usize>,
+    Option<usize>,
 );
 
 /// What the window hands back to the app each frame (#670).
@@ -54,7 +56,10 @@ pub(super) struct WindowOutcome {
 
 /// Lets the row chosen in the Series list through once per change, so the
 /// graph selects it as the Object Manager does (#510). `None` (window
-/// closed) forgets it: reopening selects the row again.
+/// closed) forgets it: reopening selects the row again. What egui memory keeps
+/// here is a **record of what was last sent** to the graph, to send it once per
+/// change; it is not the selection, which lives in `PlotEdit::series_click`
+/// (#705, never egui memory).
 fn dedup_list_selection(
     ctx: &egui::Context,
     selection: Option<ListSelection>,
@@ -186,7 +191,10 @@ pub(super) fn plot_settings_window(
     }
     // The row of the Series list is handed back once per change.
     let list_selection = match body.list_target {
-        Some(target) => dedup_list_selection(ctx, Some((graph, target, body.list_others))),
+        Some(target) => dedup_list_selection(
+            ctx,
+            Some((graph, target, body.list_others, body.list_anchor)),
+        ),
         None => None,
     };
     WindowOutcome {
@@ -3309,7 +3317,7 @@ mod tests {
         let group = stokesforge_plot::SeriesGroupRef { panel: 0, group: 1 };
         assert_eq!(
             take_list_selection(),
-            Some((graph, T::SeriesGroup(group), Vec::new()))
+            Some((graph, T::SeriesGroup(group), Vec::new(), None))
         );
         paint_window(&context, &mut harness.state, Vec::new());
         assert_eq!(take_list_selection(), None, "once per change");
@@ -3322,7 +3330,7 @@ mod tests {
         let curve = stokesforge_plot::SeriesRef { panel: 0, index: 1 };
         assert_eq!(
             take_list_selection(),
-            Some((graph, T::Series(curve), Vec::new()))
+            Some((graph, T::Series(curve), Vec::new(), Some(1)))
         );
         harness.state.close_plot_settings();
         paint_window(&context, &mut harness.state, Vec::new());
@@ -3335,7 +3343,7 @@ mod tests {
         paint_window(&context, &mut harness.state, Vec::new());
         assert_eq!(
             take_list_selection(),
-            Some((graph, T::Series(curve), Vec::new())),
+            Some((graph, T::Series(curve), Vec::new(), Some(1))),
             "reopening selects the row again"
         );
     }
@@ -3360,12 +3368,13 @@ mod tests {
             edit.selected_series = 2;
             edit.selected_group = None;
             edit.series_click.selection = [0, 2].into_iter().collect();
+            edit.series_click.anchor = Some(0);
         }
         paint_window(&context, &mut harness.state, Vec::new());
         let lead = stokesforge_plot::SeriesRef { panel: 0, index: 2 };
         assert_eq!(
             take_list_selection(),
-            Some((graph, T::Series(lead), vec![0]))
+            Some((graph, T::Series(lead), vec![0], Some(0)))
         );
     }
 
