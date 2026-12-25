@@ -20,8 +20,9 @@ use crate::toolbar::ToolbarRequest;
 use stokesforge_app_state::state::{active_graph, Action, ActiveTabKind};
 
 use super::graph_text_edit::{
-    annotation_editor_id, field_selection, pending_face_warning_id, pending_format_id,
-    pending_zone_font_id, text_editor_id, AnnotationEditor, TextEditTarget, TextEditor,
+    annotation_editor, annotation_editor_id, field_selection, is_editing_text, post_face_warning,
+    post_pending_format, post_pending_zone_font, take_face_warning, text_editor, text_editor_id,
+    update_annotation_editor, TextEditTarget,
 };
 use super::tab::active_tab_kind;
 use super::tab::Tab;
@@ -90,13 +91,7 @@ impl StokesForgeApp {
             return FormatTarget::None;
         };
         self.read_graph_view(graph, |view| {
-            let editing = ctx.data(|data| {
-                data.get_temp::<TextEditor>(text_editor_id(view)).is_some()
-                    || data
-                        .get_temp::<AnnotationEditor>(annotation_editor_id(view))
-                        .is_some()
-            });
-            if editing {
+            if is_editing_text(ctx, view) {
                 FormatTarget::Field
             } else if view.selected_annotation().is_some() {
                 FormatTarget::Block
@@ -130,8 +125,7 @@ impl StokesForgeApp {
         let detached = self.detached_graphs.contains_key(&graph);
         let state = self
             .read_graph_view(graph, |view| {
-                let annotation_editor =
-                    ctx.data(|data| data.get_temp::<AnnotationEditor>(annotation_editor_id(view)));
+                let annotation_editor = annotation_editor(ctx, view);
                 let annotation = annotation_editor
                     .as_ref()
                     .map(|editor| &editor.draft)
@@ -183,7 +177,7 @@ impl StokesForgeApp {
                         ),
                     );
                 }
-                let editor = ctx.data(|data| data.get_temp::<TextEditor>(text_editor_id(view)));
+                let editor = text_editor(ctx, view);
                 let target = editor
                     .as_ref()
                     .map(|editor| match editor.target {
@@ -366,11 +360,8 @@ impl StokesForgeApp {
         let Some((annotation_editing, title_editing, selected_text, selected_annotation)) = self
             .read_graph_view(graph, |view| {
                 (
-                    ctx.data(|data| {
-                        data.get_temp::<AnnotationEditor>(annotation_editor_id(view))
-                            .is_some()
-                    }),
-                    ctx.data(|data| data.get_temp::<TextEditor>(text_editor_id(view))),
+                    annotation_editor(ctx, view).is_some(),
+                    text_editor(ctx, view),
                     view.selected_text(),
                     view.selected_annotation(),
                 )
@@ -395,13 +386,9 @@ impl StokesForgeApp {
         if matches!(format, TextFormat::AutoSize) {
             if annotation_editing {
                 self.read_graph_view(graph, |view| {
-                    let id = annotation_editor_id(view);
-                    ctx.data_mut(|data| {
-                        if let Some(mut editor) = data.get_temp::<AnnotationEditor>(id) {
-                            editor.draft.size = stokesforge_plot::AnnotationSpec::DEFAULT_SIZE;
-                            editor.draft.follows_graph_size = true;
-                            data.insert_temp(id, editor);
-                        }
+                    update_annotation_editor(ctx, view, |editor| {
+                        editor.draft.size = stokesforge_plot::AnnotationSpec::DEFAULT_SIZE;
+                        editor.draft.follows_graph_size = true;
                     });
                 });
                 return true;
@@ -416,13 +403,7 @@ impl StokesForgeApp {
         if let TextFormat::Align(align) = *format {
             if annotation_editing {
                 self.read_graph_view(graph, |view| {
-                    let id = annotation_editor_id(view);
-                    ctx.data_mut(|data| {
-                        if let Some(mut editor) = data.get_temp::<AnnotationEditor>(id) {
-                            editor.draft.align = align;
-                            data.insert_temp(id, editor);
-                        }
-                    });
+                    update_annotation_editor(ctx, view, |editor| editor.draft.align = align);
                 });
                 return true;
             }
@@ -449,7 +430,7 @@ impl StokesForgeApp {
         if let TextFormat::Font(name) = format {
             let name = name.trim().to_owned();
             if annotation_editing {
-                ctx.data_mut(|data| data.insert_temp(pending_zone_font_id(), Some(name)));
+                post_pending_zone_font(ctx, name);
                 return true;
             }
             if let Some(target) = zone {
@@ -548,12 +529,11 @@ impl StokesForgeApp {
     fn editing_field(&self, ctx: &egui::Context, graph: NodeId) -> Option<(String, egui::Id)> {
         self.read_graph_view(graph, |view| {
             let annotation = annotation_editor_id(view);
-            if let Some(editor) = ctx.data(|data| data.get_temp::<AnnotationEditor>(annotation)) {
+            if let Some(editor) = annotation_editor(ctx, view) {
                 return Some((editor.draft.text, annotation.with("field")));
             }
             let title = text_editor_id(view);
-            ctx.data(|data| data.get_temp::<TextEditor>(title))
-                .map(|editor| (editor.buffer, title.with("field")))
+            text_editor(ctx, view).map(|editor| (editor.buffer, title.with("field")))
         })
         .flatten()
     }
@@ -609,7 +589,7 @@ impl StokesForgeApp {
             // The command of the click comes next and says its own plain line
             // (`Edit Graph`), which would replace this orange one: it is said
             // once the command is done (`say_pending_face_warning`).
-            ctx.data_mut(|data| data.insert_temp(pending_face_warning_id(), text));
+            post_face_warning(ctx, text);
         } else {
             self.state.warn(text);
         }
@@ -618,9 +598,7 @@ impl StokesForgeApp {
     /// Says the orange message a click on B or I left for after its command
     /// (see `warn_if_face_missing`), if there is one.
     pub(super) fn say_pending_face_warning(&mut self, ctx: &egui::Context) {
-        if let Some(text) =
-            ctx.data_mut(|data| data.remove_temp::<String>(pending_face_warning_id()))
-        {
+        if let Some(text) = take_face_warning(ctx) {
             self.state.warn(text);
         }
     }
@@ -654,7 +632,7 @@ impl StokesForgeApp {
                         );
                     }
                 }
-                ctx.data_mut(|data| data.insert_temp(pending_format_id(), Some(format)));
+                post_pending_format(ctx, format);
             }
             crate::toolbar::FormatTarget::Block => {
                 let Some(graph) = active_graph(active_tab_kind(active_tab)) else {
@@ -752,7 +730,10 @@ impl StokesForgeApp {
 
 #[cfg(test)]
 mod tests {
-    use super::super::graph_text_edit::{open_annotation_editor, open_text_editor};
+    use super::super::graph_text_edit::{
+        close_annotation_editor, open_annotation_editor, open_text_editor, set_annotation_editor,
+        type_in_text_editor, AnnotationEditor,
+    };
     use super::super::graph_window::graph_drop_target;
     use super::super::graph_window::tests::plotted_graph;
     use super::super::object_manager_ui::{selected_manager_target, ObjectManagerRequest};
@@ -787,13 +768,11 @@ mod tests {
     }
 
     fn pending_format(ctx: &egui::Context) -> Option<TextFormat> {
-        ctx.data(|data| data.get_temp::<Option<TextFormat>>(pending_format_id()))
-            .flatten()
+        super::super::graph_text_edit::peek_pending_format(ctx).flatten()
     }
 
     fn pending_font(ctx: &egui::Context) -> Option<String> {
-        ctx.data(|data| data.get_temp::<Option<String>>(pending_zone_font_id()))
-            .flatten()
+        super::super::graph_text_edit::peek_pending_zone_font(ctx).flatten()
     }
 
     /// Opens the title's in-place editor, like a double-click: the graph is
@@ -1210,8 +1189,8 @@ mod tests {
         app: &StokesForgeApp,
         graph: NodeId,
     ) -> Option<String> {
-        let id = app.read_graph_view(graph, annotation_editor_id)?;
-        ctx.data(|data| data.get_temp::<AnnotationEditor>(id))
+        app.read_graph_view(graph, |view| annotation_editor(ctx, view))
+            .flatten()
             .map(|editor| editor.draft.text)
     }
 
@@ -1277,7 +1256,7 @@ mod tests {
     /// #554: a font picked by a CLICK on a row (the press takes the focus away
     /// from the editor, and egui lets go of the vanished row) gives the editor
     /// its focus and selection back, so that typing goes on in the text.
-    /// Witness: a hand-back asked for one pass only (`RETURN_PASSES` 0) loses the
+    /// Witness: a hand-back read within 0 passes (instead of 3) loses the
     /// focus to nothing, and the typed letter lands in no field.
     #[test]
     fn a_font_picked_by_a_click_on_a_row_gives_the_editor_its_focus_back() {
@@ -1300,8 +1279,9 @@ mod tests {
 
     /// #554: the hand-back is asked only by a pick or an Escape, and expires: Tab
     /// or a click elsewhere ask nothing, and an ask nobody took (editor closed
-    /// meanwhile) never reaches a field painted later. Witness: an ask that never
-    /// expires is still there after many passes.
+    /// meanwhile) never reaches a field painted later. Witnesses: the request
+    /// also posted on a click elsewhere or Tab (the closing `Leave`); an ask that
+    /// never expires is still there after many passes.
     #[test]
     fn the_hand_back_is_asked_by_a_pick_or_escape_only_and_expires() {
         for route in ["Tab", "click elsewhere", "Escape"] {
@@ -1333,17 +1313,48 @@ mod tests {
                     screen.paint(&mut app, vec![button(true)]);
                 }
             }
-            let asked = stokesforge_widgets::font_list::take_return_focus(&ctx, field);
+            let asked = crate::toolbar::return_focus_asked(&ctx, field);
             assert_eq!(asked, route == "Escape", "{route}");
             for _ in 0..8 {
                 screen.paint(&mut app, Vec::new());
             }
             assert!(
-                !stokesforge_widgets::font_list::take_return_focus(&ctx, field),
+                !crate::toolbar::return_focus_asked(&ctx, field),
                 "{route}: nothing asked, or the ask expired"
             );
             session.shutdown().unwrap();
         }
+    }
+
+    /// #707: the request of the font field is kept in the very pass of the pick,
+    /// so the editor painted after the bar in that same pass reads it without
+    /// waiting. Witness: the request posted when the `ToolbarRequest` is handled
+    /// (after the pass) is not stamped with the pass of the pick.
+    #[test]
+    fn the_request_of_a_pick_is_readable_in_the_pass_of_the_pick() {
+        let (session, mut app, _graph, mut screen, field) = editing_the_free_text();
+        let wanted = first_embedded_font();
+        screen.click_font_field(&mut app);
+        screen.type_text(&mut app, &wanted);
+        assert!(!crate::toolbar::return_focus_asked(&screen.ctx, field));
+        screen.paint(
+            &mut app,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        // No settling pass: the editor, painted after the bar in the very pass
+        // of the pick, already took the request and asked for the focus.
+        assert!(
+            screen.has_focus(field),
+            "the editor read the request in the pass of the pick"
+        );
+        assert!(crate::toolbar::return_focus_asked(&screen.ctx, field));
+        session.shutdown().unwrap();
     }
 
     /// #554: the tooltip of the Font field shows while the list is closed and is
@@ -1564,15 +1575,11 @@ mod tests {
         draft.font = "Libertinus Sans".into();
         draft.size = 36.0;
         draft.follows_graph_size = false;
-        let id = app
-            .with_graph_view(graph, |view| {
-                view.select_annotation(Some(target), &spec);
-                annotation_editor_id(view)
-            })
-            .unwrap();
-        ctx.data_mut(|data| {
-            data.insert_temp(
-                id,
+        app.with_graph_view(graph, |view| {
+            view.select_annotation(Some(target), &spec);
+            set_annotation_editor(
+                &ctx,
+                view,
                 AnnotationEditor {
                     target,
                     draft,
@@ -1580,8 +1587,9 @@ mod tests {
                     focus: false,
                     anchor: None,
                 },
-            )
-        });
+            );
+        })
+        .unwrap();
         let style = app.text_format_state(&ctx, Some(Tab::Graph(graph)));
         assert_eq!(style.family.as_deref(), Some("Libertinus Sans"));
         assert_eq!(style.size, Some(36.0));
@@ -1601,7 +1609,8 @@ mod tests {
             app.text_format_state(&ctx, Some(Tab::Graph(graph))).size,
             Some(AnnotationSpec::DEFAULT_SIZE)
         );
-        ctx.data_mut(|data| data.remove::<AnnotationEditor>(id));
+        app.read_graph_view(graph, |view| close_annotation_editor(&ctx, view))
+            .unwrap();
         assert!(
             app.text_format_state(&ctx, Some(Tab::Graph(graph)))
                 .auto_family
@@ -1771,11 +1780,10 @@ mod tests {
             set_title_family(&mut app, graph, "Libertinus Sans");
             edit_the_title(&mut app, &ctx, graph);
             let editor_id = app.read_graph_view(graph, text_editor_id).unwrap();
-            let mut editor = ctx
-                .data(|data| data.get_temp::<TextEditor>(editor_id))
-                .expect("editor");
-            editor.buffer = "#emph[abc] def".into();
-            ctx.data_mut(|data| data.insert_temp(editor_id, editor));
+            app.read_graph_view(graph, |view| {
+                type_in_text_editor(&ctx, view, "#emph[abc] def")
+            })
+            .unwrap();
             let field = editor_id.with("field");
             let mut state = egui::TextEdit::load_state(&ctx, field).unwrap_or_default();
             state
@@ -1927,11 +1935,10 @@ mod tests {
             let (session, mut app, graph, ctx) = setup();
             edit_the_title(&mut app, &ctx, graph);
             let editor_id = app.read_graph_view(graph, text_editor_id).unwrap();
-            let mut editor = ctx
-                .data(|data| data.get_temp::<TextEditor>(editor_id))
-                .expect("editor");
-            editor.buffer = "#emph[abc] def".into();
-            ctx.data_mut(|data| data.insert_temp(editor_id, editor));
+            app.read_graph_view(graph, |view| {
+                type_in_text_editor(&ctx, view, "#emph[abc] def")
+            })
+            .unwrap();
             let field = editor_id.with("field");
             let mut state = egui::TextEdit::load_state(&ctx, field).unwrap_or_default();
             state
@@ -1984,11 +1991,10 @@ mod tests {
         // Editing: a word out of a bold-italic passage, a split.
         edit_the_title(&mut app, &ctx, graph);
         let editor_id = app.read_graph_view(graph, text_editor_id).unwrap();
-        let mut editor = ctx
-            .data(|data| data.get_temp::<TextEditor>(editor_id))
-            .expect("editor");
-        editor.buffer = "#strong[#emph[abc def]]".into();
-        ctx.data_mut(|data| data.insert_temp(editor_id, editor));
+        app.read_graph_view(graph, |view| {
+            type_in_text_editor(&ctx, view, "#strong[#emph[abc def]]")
+        })
+        .unwrap();
         let field = editor_id.with("field");
         let mut state = egui::TextEdit::load_state(&ctx, field).unwrap_or_default();
         state
@@ -2316,12 +2322,10 @@ mod tests {
         }
 
         // Free text being edited: the draft will receive the font.
-        let id = app
-            .with_graph_view(graph, |view| annotation_editor_id(view))
-            .unwrap();
-        ctx.data_mut(|data| {
-            data.insert_temp(
-                id,
+        app.with_graph_view(graph, |view| {
+            set_annotation_editor(
+                &ctx,
+                view,
                 AnnotationEditor {
                     target: FREE_TEXT,
                     draft: FREE_TEXT.get(&spec).unwrap().clone(),
@@ -2329,8 +2333,9 @@ mod tests {
                     focus: false,
                     anchor: None,
                 },
-            )
-        });
+            );
+        })
+        .unwrap();
         assert!(request_format(&mut app, &ctx, graph, font_format()).is_empty());
         assert_eq!(pending_font(&ctx).as_deref(), Some("Fira Sans"));
         assert_eq!(pending_format(&ctx), None, "no tag pending");

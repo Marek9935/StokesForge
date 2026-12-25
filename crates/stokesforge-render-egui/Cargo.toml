@@ -14,6 +14,7 @@ stokesforge-core = { path = "../stokesforge-core" }
 stokesforge-plot = { path = "../stokesforge-plot" }
 stokesforge-session = { path = "../stokesforge-session" }
 stokesforge-render = { path = "../stokesforge-render" }
+stokesforge-ui-memory = { path = "../stokesforge-ui-memory" }
 plotters = { version = "0.3", default-features = false, features = [
     "all_series",
     "all_elements",

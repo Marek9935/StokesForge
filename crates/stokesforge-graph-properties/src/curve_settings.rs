@@ -30,9 +30,11 @@ use stokesforge_app_state::object_drag::{step_panel, DragItem, DropOver};
 use stokesforge_app_state::object_manager::group_title;
 use stokesforge_app_state::state::{series_list_entry, Action, SaveTarget};
 use stokesforge_app_state::tr;
+use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::color_picker::{
     color_field, gradient_strip, gradient_swatch, ColorUsage, PickerEnv,
 };
+use stokesforge_widgets::target_page::{Pick, TargetPage};
 use stokesforge_widgets::theme;
 
 use super::plot_settings::{series_curve_editor, series_group_editor, series_style_editor};
@@ -56,6 +58,29 @@ const CUSTOM_STOPS: [&str; 2] = ["#0000ff", "#ff0000"];
 const PREVIEW_STEPS: usize = 24;
 /// Number of samples in the swatch of a list entry.
 const ENTRY_STEPS: usize = 12;
+
+/// The entries of egui memory this page keeps (#715), each under its own private
+/// key: the group name being typed and the four of the gradient editor.
+struct GroupNameKey;
+impl Key for GroupNameKey {
+    type Value = String;
+}
+struct GradientChoiceKey;
+impl Key for GradientChoiceKey {
+    type Value = GradientChoice;
+}
+struct GradientStopsKey;
+impl Key for GradientStopsKey {
+    type Value = Vec<String>;
+}
+struct GradientNameKey;
+impl Key for GradientNameKey {
+    type Value = String;
+}
+struct GradientTargetKey;
+impl Key for GradientTargetKey {
+    type Value = SaveTarget;
+}
 
 /// The color gradient chosen in the list (window state, never written to the model).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,6 +107,7 @@ pub(super) fn curve_settings_page(
     selected: &mut usize,
     selected_group: &mut Option<u32>,
     env: &mut PickerEnv,
+    pick: &Pick,
     drag: &mut Option<Live>,
     actions: &mut Vec<Action>,
 ) -> bool {
@@ -98,7 +124,7 @@ pub(super) fn curve_settings_page(
     let mut commit = false;
     // A click in the list is applied after the page is drawn (#498): a
     // draft being typed is validated on the series it was typed for.
-    let mut pick: ListPick = None;
+    let mut picked: ListPick = None;
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
             ui.set_width(LIST_WIDTH);
@@ -108,7 +134,7 @@ pub(super) fn curve_settings_page(
                 layer,
                 tree,
                 (selected, selected_group),
-                &mut pick,
+                (pick, &mut picked),
                 drag,
             );
         });
@@ -128,15 +154,16 @@ pub(super) fn curve_settings_page(
                             (selected, selected_group),
                             env,
                             actions,
+                            pick,
                         ),
-                        None => curve_page(ui, panel, layer, tree, selected, env),
+                        None => curve_page(ui, panel, layer, tree, selected, env, pick),
                     };
                 });
         });
     });
-    if let Some(pick) = pick {
-        if stokesforge_widgets::field_state::pick_allowed(ui.ctx()) {
-            match pick {
+    if let Some(picked) = picked {
+        if !pick.refused() {
+            match picked {
                 PagePick::Curve(index) => {
                     *selected = index;
                     *selected_group = None;
@@ -230,7 +257,7 @@ fn series_row(
     (selected, selected_group): (&mut usize, &mut Option<u32>),
     dnd: &ListDnd,
     commit: &mut bool,
-    pick: &mut ListPick,
+    (target_pick, pick): (&Pick, &mut ListPick),
     drag: &mut Option<Live>,
 ) -> f32 {
     // One highlight in the list: a row only on a curve page.
@@ -274,7 +301,7 @@ fn series_row(
     let (outcome, clicked) = row.inner;
     if clicked {
         if !highlighted {
-            stokesforge_widgets::field_state::pick_pending(ui.ctx());
+            target_pick.note();
         }
         *pick = Some(PagePick::Curve(index));
     }
@@ -311,7 +338,7 @@ fn series_list(
     layer: usize,
     tree: &Tree,
     (selected, selected_group): (&mut usize, &mut Option<u32>),
-    pick: &mut ListPick,
+    (target_pick, pick): (&Pick, &mut ListPick),
     drag: &mut Option<Live>,
 ) -> bool {
     let mut commit = false;
@@ -341,7 +368,7 @@ fn series_list(
                             (&mut *selected, &mut *selected_group),
                             &dnd,
                             &mut commit,
-                            pick,
+                            (target_pick, &mut *pick),
                             drag,
                         );
                     }
@@ -384,7 +411,7 @@ fn series_list(
                                     *selected_group = Some(id);
                                 } else if clicked {
                                     if !on_group {
-                                        stokesforge_widgets::field_state::pick_pending(ui.ctx());
+                                        target_pick.note();
                                     }
                                     *pick = Some(PagePick::Group(id));
                                 }
@@ -417,7 +444,7 @@ fn series_list(
                                             (&mut *selected, &mut *selected_group),
                                             &dnd,
                                             &mut commit,
-                                            pick,
+                                            (target_pick, &mut *pick),
                                             drag,
                                         );
                                         branch.mark(y);
@@ -504,6 +531,7 @@ fn curve_page(
     tree: &Tree,
     index: &mut usize,
     env: &mut PickerEnv,
+    pick: &Pick,
 ) -> bool {
     let mut commit = false;
     let before = panel.series[*index].clone();
@@ -522,15 +550,14 @@ fn curve_page(
     };
     let has_overlay = panel.overlay.is_some();
     // The key tells a curve page from a group page: group ids can equal ranks.
-    commit |= stokesforge_widgets::field_state::for_target(ui, (layer, false, *index), |ui| {
-        series_curve_editor(
-            ui,
-            &mut panel.series[*index],
-            auto_bar_width,
-            has_overlay,
-            &error_columns,
-        )
-    });
+    commit |= series_curve_editor(
+        ui,
+        &TargetPage::new((layer, false, *index), pick),
+        &mut panel.series[*index],
+        auto_bar_width,
+        has_overlay,
+        &error_columns,
+    );
     // The Y axis (#358) goes through the panel, which makes the right axis
     // visible. It is this curve's only (#510 D1: a group page would copy it).
     let axis = panel.series[*index].axis;
@@ -549,20 +576,20 @@ fn curve_page(
         })
         .map(|_| tr!("curve-color-by-bar"));
     let symbols = panel.series[*index].plot_type.draws_symbols();
-    commit |= stokesforge_widgets::field_state::for_target(ui, (layer, false, *index), |ui| {
-        // A color set here overrides the gradient of the group (#510 D4).
-        let hint = (color_reason.is_none()
-            && group.is_some_and(|group| panel.group_gradient(group).is_some()))
-        .then(|| tr!("curve-color-overrides-gradient"));
-        series_style_editor(
-            ui,
-            &mut panel.series[*index],
-            env,
-            (color_reason, hint),
-            true,
-            symbols,
-        )
-    });
+    // A color set here overrides the gradient of the group (#510 D4).
+    let hint = (color_reason.is_none()
+        && group.is_some_and(|group| panel.group_gradient(group).is_some()))
+    .then(|| tr!("curve-color-overrides-gradient"));
+    commit |= series_style_editor(
+        ui,
+        // The membership page may have moved the series: the key is read again.
+        &TargetPage::new((layer, false, *index), pick),
+        &mut panel.series[*index],
+        env,
+        (color_reason, hint),
+        true,
+        symbols,
+    );
     commit
 }
 
@@ -580,6 +607,7 @@ fn group_page(
     (selected, selected_group): (&mut usize, &mut Option<u32>),
     env: &mut PickerEnv,
     actions: &mut Vec<Action>,
+    pick: &Pick,
 ) -> bool {
     let Some(first) = panel.group_members(group).first().copied() else {
         *selected_group = None;
@@ -624,15 +652,15 @@ fn group_page(
         panel.series[first].symbol = panel.series[source].symbol.clone();
     }
     let before = panel.series[first].clone();
-    commit |= stokesforge_widgets::field_state::for_target(ui, (layer, true, group), |ui| {
-        series_group_editor(
-            ui,
-            &mut panel.series[first],
-            shared,
-            auto_bar_width,
-            has_overlay,
-        )
-    });
+    let page = TargetPage::new((layer, true, group), pick);
+    commit |= series_group_editor(
+        ui,
+        &page,
+        &mut panel.series[first],
+        shared,
+        auto_bar_width,
+        has_overlay,
+    );
     // The Y axis goes through the panel, which makes the right axis visible.
     let axis = panel.series[first].axis;
     if axis != before.axis {
@@ -640,16 +668,15 @@ fn group_page(
             panel.set_series_axis(member, axis);
         }
     }
-    commit |= stokesforge_widgets::field_state::for_target(ui, (layer, true, group), |ui| {
-        series_style_editor(
-            ui,
-            &mut panel.series[first],
-            env,
-            (None, None),
-            false,
-            symbol_source.is_some(),
-        )
-    });
+    commit |= series_style_editor(
+        ui,
+        &page,
+        &mut panel.series[first],
+        env,
+        (None, None),
+        false,
+        symbol_source.is_some(),
+    );
     propagate_style(panel, group, &before, first);
     if !panel.series[first].plot_type.draws_symbols() {
         panel.series[first].symbol = own_symbol;
@@ -730,9 +757,7 @@ fn group_editor(
     // another group is applied after this page, so the name is validated
     // on the group it was typed for (#498).
     let name_field_id = egui::Id::new(("curve_group_name_field", layer, group));
-    let mut name: String = f
-        .ui()
-        .data(|d| d.get_temp(name_id))
+    let mut name: String = Slot::<GroupNameKey>::get(f.ui().ctx(), name_id)
         .unwrap_or_else(|| panel.group_label(group).unwrap_or_default().to_string());
     f.row(tr!("curve-group-name-field"), |ui| {
         let field = stokesforge_widgets::text_in_view::add(
@@ -747,9 +772,9 @@ fn group_editor(
             commit = true;
         }
         if field.has_focus() {
-            ui.data_mut(|d| d.insert_temp(name_id, name.clone()));
+            Slot::<GroupNameKey>::set(ui.ctx(), name_id, name.clone());
         } else {
-            ui.data_mut(|d| d.remove::<String>(name_id));
+            Slot::<GroupNameKey>::remove(ui.ctx(), name_id);
         }
     });
     f.field(|ui| {
@@ -894,12 +919,12 @@ fn gradient_editor(
     let stops_id = egui::Id::new("curve_gradient_stops");
     let name_id = egui::Id::new("curve_gradient_name");
     let target_id = egui::Id::new("curve_gradient_target");
-    let remembered: Option<GradientChoice> = ui.data(|d| d.get_temp(choice_id));
-    let mut custom: Vec<String> = ui
-        .data(|d| d.get_temp(stops_id))
+    let remembered: Option<GradientChoice> = Slot::<GradientChoiceKey>::get(ui.ctx(), choice_id);
+    let mut custom: Vec<String> = Slot::<GradientStopsKey>::get(ui.ctx(), stops_id)
         .unwrap_or_else(|| CUSTOM_STOPS.iter().map(|s| (*s).to_string()).collect());
-    let mut name: String = ui.data(|d| d.get_temp(name_id)).unwrap_or_default();
-    let mut target: SaveTarget = ui.data(|d| d.get_temp(target_id)).unwrap_or_default();
+    let mut name: String = Slot::<GradientNameKey>::get(ui.ctx(), name_id).unwrap_or_default();
+    let mut target: SaveTarget =
+        Slot::<GradientTargetKey>::get(ui.ctx(), target_id).unwrap_or_default();
 
     // What the list shows comes from the group, not from the window: empty if
     // it has received no color gradient.
@@ -1075,16 +1100,15 @@ fn gradient_editor(
             gradient_strip(f.ui(), &strip);
         });
     }
-    ui.data_mut(|d| {
-        if let Some(choice) = choice {
-            d.insert_temp(choice_id, choice);
-        } else {
-            d.remove::<GradientChoice>(choice_id);
-        }
-        d.insert_temp(stops_id, custom);
-        d.insert_temp(name_id, name);
-        d.insert_temp(target_id, target);
-    });
+    let ctx = ui.ctx();
+    if let Some(choice) = choice {
+        Slot::<GradientChoiceKey>::set(ctx, choice_id, choice);
+    } else {
+        Slot::<GradientChoiceKey>::remove(ctx, choice_id);
+    }
+    Slot::<GradientStopsKey>::set(ctx, stops_id, custom);
+    Slot::<GradientNameKey>::set(ctx, name_id, name);
+    Slot::<GradientTargetKey>::set(ctx, target_id, target);
     commit
 }
 
@@ -1246,6 +1270,7 @@ mod tests {
                     selected,
                     group,
                     &mut env,
+                    &Pick::default(),
                     &mut None,
                     &mut actions,
                 );
@@ -1497,6 +1522,74 @@ mod tests {
             "the second is untouched"
         );
         assert_eq!(group, Some(2), "the clicked group's page is open");
+    }
+
+    /// #715: the name typed for a color gradient to save is still in its field
+    /// on the next pass. Witness: the write of the name at the end of
+    /// `gradient_editor` removed empties the field.
+    #[test]
+    fn a_gradient_save_name_typed_is_still_shown_on_the_next_pass() {
+        let ctx = stokesforge_ui_testkit::context();
+        let mut panel = layer_with_group();
+        // Two stops no preset has: the list reads them as a custom gradient,
+        // which offers the name field.
+        assert!(panel.set_group_gradient(1, &["#102030".to_owned(), "#a0b0c0".to_owned()]));
+        let mut selected = 1;
+        let mut group: Option<u32> = Some(1);
+        page(&ctx, &mut panel, (&mut selected, &mut group), Vec::new());
+        let (output, _) = page(&ctx, &mut panel, (&mut selected, &mut group), Vec::new());
+        let field = center_of(&output, &tr!("curve-gradient-name-field", "hint"));
+        click_at(&ctx, &mut panel, (&mut selected, &mut group), field);
+        page(
+            &ctx,
+            &mut panel,
+            (&mut selected, &mut group),
+            vec![egui::Event::Text("Mine".into())],
+        );
+        let (output, _) = page(&ctx, &mut panel, (&mut selected, &mut group), Vec::new());
+        assert!(
+            stokesforge_ui_testkit::texts(&output.shapes)
+                .iter()
+                .any(|t| t.text == "Mine"),
+            "the typed name is kept"
+        );
+    }
+
+    /// #715: the custom stops kept while a preset is the group's gradient come
+    /// back when "Custom" is picked again. Witness: the write of the stops at the
+    /// end of `gradient_editor` removed gives the group the default custom stops.
+    #[test]
+    fn the_custom_stops_come_back_when_custom_is_picked_after_a_preset() {
+        let ctx = stokesforge_ui_testkit::context();
+        let mut panel = layer_with_group();
+        let mine = vec!["#102030".to_owned(), "#a0b0c0".to_owned()];
+        assert!(panel.set_group_gradient(1, &mine));
+        let mut selected = 1;
+        let mut group: Option<u32> = Some(1);
+        // Two passes on the custom gradient: its stops are remembered.
+        page(&ctx, &mut panel, (&mut selected, &mut group), Vec::new());
+        page(&ctx, &mut panel, (&mut selected, &mut group), Vec::new());
+        // A preset becomes the group's gradient (as picking it would do).
+        let preset: Vec<String> = GRADIENT_PRESETS[0]
+            .stops
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect();
+        assert!(panel.set_group_gradient(1, &preset));
+        page(&ctx, &mut panel, (&mut selected, &mut group), Vec::new());
+        let (output, _) = page(&ctx, &mut panel, (&mut selected, &mut group), Vec::new());
+        let combo = center_of(&output, &tr!("curve-gradient-blue-red"));
+        click_at(&ctx, &mut panel, (&mut selected, &mut group), combo);
+        page(&ctx, &mut panel, (&mut selected, &mut group), Vec::new());
+        let (output, _) = page(&ctx, &mut panel, (&mut selected, &mut group), Vec::new());
+        let custom = center_of(&output, &tr!("curve-gradient-custom"));
+        click_at(&ctx, &mut panel, (&mut selected, &mut group), custom);
+        page(&ctx, &mut panel, (&mut selected, &mut group), Vec::new());
+        assert_eq!(
+            panel.group_gradient(1).map(<[String]>::to_vec),
+            Some(mine),
+            "Custom gives back the stops kept before the preset"
+        );
     }
 
     /// #197: joining a group places the series after its members, and
@@ -1886,6 +1979,7 @@ mod tests {
                         &mut bench.selected,
                         &mut bench.group,
                         &mut env,
+                        &Pick::default(),
                         &mut bench.drag,
                         &mut actions,
                     );

@@ -50,6 +50,7 @@ use stokesforge_app_state::file_picker::PickRequest;
 use stokesforge_app_state::state::{Action, ProjectTreeNode, WindowKind};
 use stokesforge_app_state::tr;
 use stokesforge_core::NodeId;
+use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::icons::{icon_image, Icon, IconRole};
 
 use super::tab::{tab_for_window, tab_node, Tab};
@@ -131,6 +132,28 @@ struct PmMemory {
     open_since: Option<(NodeId, f64)>,
 }
 
+/// Key of the panel's gesture memory, one per viewport (#723): private to this
+/// module, so nothing else can reach the entry.
+struct PmMemoryKey;
+impl Key for PmMemoryKey {
+    type Value = PmMemory;
+}
+
+/// Key of the folder a right-click Paste targets, one per viewport (#723).
+struct PasteParentKey;
+impl Key for PasteParentKey {
+    type Value = NodeId;
+}
+
+/// Changes the gesture memory under `memory_key`, created empty when absent.
+fn edit_memory<R>(
+    ctx: &egui::Context,
+    memory_key: egui::Id,
+    f: impl FnOnce(&mut PmMemory) -> R,
+) -> R {
+    Slot::<PmMemoryKey>::update(ctx, memory_key, Default::default, f)
+}
+
 /// A selectable entry of the Project Manager tree (#170, point 4): a folder,
 /// or a window (its tab).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -207,20 +230,14 @@ fn cursor_of(selection: &HashSet<PmEntry>, memory: &PmMemory) -> Option<PmEntry>
 
 /// Notes where a row is painted this frame: what a drag reads (#425).
 fn note_rect(ctx: &egui::Context, memory_key: egui::Id, id: NodeId, rect: egui::Rect) {
-    ctx.data_mut(|data| {
-        data.get_temp_mut_or_default::<PmMemory>(memory_key)
-            .rects
-            .insert(id, rect);
+    edit_memory(ctx, memory_key, |memory| {
+        memory.rects.insert(id, rect);
     });
 }
 
 /// Notes that a row is visible in this frame (see `PmMemory::visible`).
 fn note_visible(ctx: &egui::Context, memory_key: egui::Id, entry: PmEntry) {
-    ctx.data_mut(|data| {
-        data.get_temp_mut_or_default::<PmMemory>(memory_key)
-            .visible
-            .push(entry);
-    });
+    edit_memory(ctx, memory_key, |memory| memory.visible.push(entry));
 }
 
 pub(super) fn viewport_id() -> egui::ViewportId {
@@ -229,14 +246,8 @@ pub(super) fn viewport_id() -> egui::ViewportId {
 
 /// No editor can survive a replacement of the project's identity.
 pub(super) fn forget_views(ctx: &egui::Context) {
-    let paste_keys = [egui::ViewportId::ROOT, viewport_id()]
-        .map(|viewport| egui::Id::new(("project_paste_parent", viewport)));
-    ctx.data_mut(|data| {
-        data.remove_by_type::<PmMemory>();
-        for key in paste_keys {
-            data.remove::<NodeId>(key);
-        }
-    });
+    Slot::<PmMemoryKey>::remove_all(ctx);
+    Slot::<PasteParentKey>::remove_all(ctx);
 }
 
 fn memory_id(ctx: &egui::Context) -> egui::Id {
@@ -248,15 +259,13 @@ fn memory_id(ctx: &egui::Context) -> egui::Id {
 /// Shift range comes back to a single entry.
 pub(super) fn follow_selection_anchor(ctx: &egui::Context, tab: Option<Tab>) {
     let anchor = tab.map(PmEntry::Window);
-    ctx.data_mut(|data| {
-        for viewport in [egui::ViewportId::ROOT, viewport_id()] {
-            let key = egui::Id::new(("project_manager_gestures", viewport));
-            let mut memory = data.get_temp::<PmMemory>(key).unwrap_or_default();
+    for viewport in [egui::ViewportId::ROOT, viewport_id()] {
+        let key = egui::Id::new(("project_manager_gestures", viewport));
+        edit_memory(ctx, key, |memory| {
             memory.anchor = anchor;
             memory.lead = None;
-            data.insert_temp(key, memory);
-        }
-    });
+        });
+    }
 }
 
 /// After *Add Folder* (#326): expands `parent` and opens the name field on
@@ -268,14 +277,12 @@ pub(super) fn begin_rename_of_new_folder(
     parent: NodeId,
 ) {
     let key = egui::Id::new(("project_manager_gestures", viewport));
-    ctx.data_mut(|data| {
-        let mut memory = data.get_temp::<PmMemory>(key).unwrap_or_default();
+    edit_memory(ctx, key, |memory| {
         memory.rename = vec![folder];
         memory.renamed.clear();
         memory.text = None;
         memory.focus = true;
         memory.reveal.push(parent);
-        data.insert_temp(key, memory);
     });
     ctx.request_repaint_of(viewport);
 }
@@ -284,11 +291,7 @@ pub(super) fn begin_rename_of_new_folder(
 /// that has just received a new window shows it (#425).
 pub(super) fn reveal_folder(ctx: &egui::Context, viewport: egui::ViewportId, folder: NodeId) {
     let key = egui::Id::new(("project_manager_gestures", viewport));
-    ctx.data_mut(|data| {
-        let mut memory = data.get_temp::<PmMemory>(key).unwrap_or_default();
-        memory.reveal.push(folder);
-        data.insert_temp(key, memory);
-    });
+    edit_memory(ctx, key, |memory| memory.reveal.push(folder));
     ctx.request_repaint_of(viewport);
 }
 
@@ -296,15 +299,14 @@ pub(super) fn reveal_folder(ctx: &egui::Context, viewport: egui::ViewportId, fol
 #[cfg(test)]
 pub(super) fn rename_text_in(ctx: &egui::Context, viewport: egui::ViewportId) -> Option<String> {
     let key = egui::Id::new(("project_manager_gestures", viewport));
-    ctx.data(|data| data.get_temp::<PmMemory>(key))
-        .and_then(|memory| memory.text)
+    Slot::<PmMemoryKey>::get(ctx, key).and_then(|memory| memory.text)
 }
 
 /// The names being edited in the panel of `viewport` (tests).
 #[cfg(test)]
 pub(super) fn renaming_in(ctx: &egui::Context, viewport: egui::ViewportId) -> Vec<NodeId> {
     let key = egui::Id::new(("project_manager_gestures", viewport));
-    ctx.data(|data| data.get_temp::<PmMemory>(key))
+    Slot::<PmMemoryKey>::get(ctx, key)
         .map(|memory| memory.rename)
         .unwrap_or_default()
 }
@@ -323,15 +325,12 @@ pub(super) fn owns_keyboard(ctx: &egui::Context) -> bool {
 #[cfg(test)]
 pub(super) fn set_focus_for_test(ctx: &egui::Context, focus: bool) {
     let key = memory_id(ctx);
-    ctx.data_mut(|data| data.get_temp_mut_or_default::<PmMemory>(key).focus = focus);
+    edit_memory(ctx, key, |memory| memory.focus = focus);
 }
 
 pub(super) fn has_focus(ctx: &egui::Context) -> bool {
     let memory_key = memory_id(ctx);
-    ctx.data(|data| {
-        data.get_temp::<PmMemory>(memory_key)
-            .is_some_and(|m| m.focus || !m.rename.is_empty())
-    })
+    Slot::<PmMemoryKey>::get(ctx, memory_key).is_some_and(|m| m.focus || !m.rename.is_empty())
 }
 
 fn selected_ids(selection: &HashSet<PmEntry>, order: &[PmEntry]) -> Vec<NodeId> {
@@ -430,13 +429,11 @@ pub(super) fn object_menu(
             .on_disabled_hover_text(tr!("project-manager-selection-needed"))
             .clicked()
         {
-            ui.ctx().data_mut(|data| {
-                let mut memory = data.get_temp::<PmMemory>(memory_key).unwrap_or_default();
+            edit_memory(ui.ctx(), memory_key, |memory| {
                 memory.rename = ids.to_vec();
                 memory.renamed.clear();
                 memory.text = None;
                 memory.focus = true;
-                data.insert_temp(memory_key, memory);
             });
             ui.ctx().request_repaint_of(rename_viewport);
             if rename_viewport != ui.ctx().viewport_id() {
@@ -481,15 +478,8 @@ fn object_shortcuts(ui: &egui::Ui, interaction: &mut PmInteraction) {
     let ctx = ui.ctx();
     let memory_key = memory_id(ctx);
     let paste_key = egui::Id::new(("project_paste_parent", ctx.viewport_id()));
-    let mut memory = ctx
-        .data(|data| data.get_temp::<PmMemory>(memory_key))
-        .unwrap_or_default();
-    let pending = ctx.data_mut(|data| {
-        let id = paste_key;
-        let value = data.get_temp::<NodeId>(id);
-        data.remove::<NodeId>(id);
-        value
-    });
+    let mut memory = Slot::<PmMemoryKey>::get(ctx, memory_key).unwrap_or_default();
+    let pending = Slot::<PasteParentKey>::take(ctx, paste_key);
     let ids = selected_ids(interaction.selection, &memory.order);
     // #406: under a modal window the tree keys (Del, F2, Enter, arrows,
     // clipboard) belong to the modal.
@@ -545,13 +535,13 @@ fn object_shortcuts(ui: &egui::Ui, interaction: &mut PmInteraction) {
                 .actions
                 .push(Action::PasteObjects { parent, text });
         } else if let Some(parent) = pending {
-            ctx.data_mut(|data| data.insert_temp(paste_key, parent));
+            Slot::<PasteParentKey>::set(ctx, paste_key, parent);
         }
         if let Some(key) = navigation {
             handle_tree_key(ctx, interaction, &mut memory, key);
         }
     }
-    ctx.data_mut(|data| data.insert_temp(memory_key, memory));
+    Slot::<PmMemoryKey>::set(ctx, memory_key, memory);
 }
 
 /// Moves the selection to `entry` alone (a plain arrow, ←, →).
@@ -663,14 +653,13 @@ pub(super) fn project_manager_contents_from_tree(
 ) {
     let memory_key = memory_id(ui.ctx());
     object_shortcuts(ui, interaction);
-    ui.ctx().data_mut(|data| {
-        let mut memory = data.get_temp::<PmMemory>(memory_key).unwrap_or_default();
+    edit_memory(ui.ctx(), memory_key, |memory| {
         memory.order.clear();
         memory.visible.clear();
         memory.parents.clear();
         memory.open_folders.clear();
         memory.rects.clear();
-        let PmMemory { order, parents, .. } = &mut memory;
+        let PmMemory { order, parents, .. } = &mut *memory;
         tree_order(tree, None, order, parents);
         // A deleted folder does not stay selected (a script, Ctrl+Z).
         interaction
@@ -688,7 +677,6 @@ pub(super) fn project_manager_contents_from_tree(
         if first_gone {
             memory.text = None;
         }
-        data.insert_temp(memory_key, memory);
     });
     // RAW-SCROLL(#347): tree: the area under the last row is the drop target of a
     // Project Manager drag (`drive_drag`, #425) and carries the root's right-click
@@ -710,8 +698,7 @@ pub(super) fn project_manager_contents_from_tree(
         // row back until the active tab changes.
         if empty.clicked() || empty.secondary_clicked() {
             interaction.selection.clear();
-            ui.ctx().data_mut(|data| {
-                let memory = data.get_temp_mut_or_default::<PmMemory>(memory_key);
+            edit_memory(ui.ctx(), memory_key, |memory| {
                 memory.anchor = None;
                 memory.lead = None;
             });
@@ -721,27 +708,20 @@ pub(super) fn project_manager_contents_from_tree(
     drive_drag(ui, tree, interaction, memory_key, response.inner_rect);
     // A keyboard request is valid only for the next frame: a hidden folder
     // (collapsed under another) must not keep it in reserve.
-    ui.ctx().data_mut(|data| {
-        let memory = data.get_temp_mut_or_default::<PmMemory>(memory_key);
+    edit_memory(ui.ctx(), memory_key, |memory| {
         memory.toggle.clear();
         memory.scroll_to = None;
     });
     // A window that stops being the active one of the system keeps no
     // keyboard focus in the panel (a detached graph clicked, #423).
     if ui.input(|input| input.viewport().focused) == Some(false) {
-        ui.ctx().data_mut(|data| {
-            data.get_temp_mut_or_default::<PmMemory>(memory_key).focus = false;
-        });
+        edit_memory(ui.ctx(), memory_key, |memory| memory.focus = false);
     }
     if ui.input(|input| input.pointer.any_pressed()) {
         let inside = ui
             .input(|input| input.pointer.interact_pos())
             .is_some_and(|pos| response.inner_rect.contains(pos));
-        ui.ctx().data_mut(|data| {
-            let mut memory = data.get_temp::<PmMemory>(memory_key).unwrap_or_default();
-            memory.focus = inside;
-            data.insert_temp(memory_key, memory);
-        });
+        edit_memory(ui.ctx(), memory_key, |memory| memory.focus = inside);
     }
 }
 
@@ -758,21 +738,16 @@ fn drive_drag(
 ) {
     let ctx = ui.ctx();
     let Some(drag) = super::project_dnd::dragged(ctx) else {
-        ctx.data_mut(|data| {
-            data.get_temp_mut_or_default::<PmMemory>(memory_key)
-                .open_since = None;
-        });
+        edit_memory(ctx, memory_key, |memory| memory.open_since = None);
         return;
     };
     let Some(pos) = ui.input(|input| input.pointer.hover_pos().or(input.pointer.interact_pos()))
     else {
         return;
     };
-    let (rects, open_folders) = ctx.data(|data| {
-        data.get_temp::<PmMemory>(memory_key)
-            .map(|memory| (memory.rects, memory.open_folders))
-            .unwrap_or_default()
-    });
+    let (rects, open_folders) = Slot::<PmMemoryKey>::get(ctx, memory_key)
+        .map(|memory| (memory.rects, memory.open_folders))
+        .unwrap_or_default();
     let is_open = |id: NodeId| open_folders.contains(&id);
     let slack = ui.spacing().item_spacing.y;
     let frame = super::project_dnd::frame(
@@ -795,11 +770,7 @@ fn drive_drag(
                 .push(super::project_dnd::drop_action(&drag.ids, target));
             // The folder that received rows shows them.
             if target.parent != interaction.root {
-                ctx.data_mut(|data| {
-                    data.get_temp_mut_or_default::<PmMemory>(memory_key)
-                        .reveal
-                        .push(target.parent);
-                });
+                edit_memory(ctx, memory_key, |memory| memory.reveal.push(target.parent));
             }
         }
         egui::DragAndDrop::clear_payload(ctx);
@@ -816,8 +787,7 @@ fn drive_drag(
         );
     }
     let now = ctx.input(|input| input.time);
-    let opened = ctx.data_mut(|data| {
-        let memory = data.get_temp_mut_or_default::<PmMemory>(memory_key);
+    let opened = edit_memory(ctx, memory_key, |memory| {
         let opened =
             super::project_dnd::hover_open(&mut memory.open_since, frame.closed_folder, now);
         if let Some(folder) = opened {
@@ -876,9 +846,7 @@ fn paste_entry(ui: &mut egui::Ui, parent: NodeId) {
         )
         .clicked()
     {
-        ui.ctx().data_mut(|data| {
-            data.insert_temp(paste_key, parent);
-        });
+        Slot::<PasteParentKey>::set(ui.ctx(), paste_key, parent);
         ui.ctx()
             .send_viewport_cmd(egui::ViewportCommand::RequestPaste);
         ui.close();
@@ -904,8 +872,7 @@ fn sort_entry(ui: &mut egui::Ui, folder: NodeId, already_sorted: bool, actions: 
 
 /// True if `id` is being renamed in this panel.
 fn is_renaming(ctx: &egui::Context, memory_key: egui::Id, id: NodeId) -> bool {
-    ctx.data(|data| data.get_temp::<PmMemory>(memory_key))
-        .is_some_and(|m| m.rename.first() == Some(&id))
+    Slot::<PmMemoryKey>::get(ctx, memory_key).is_some_and(|m| m.rename.first() == Some(&id))
 }
 
 /// Why this name is refused (S-T4, red frame): empty, or already taken by
@@ -941,10 +908,7 @@ fn rename_editor(
     name: &str,
     siblings: &[ProjectTreeNode],
 ) -> egui::Response {
-    let mut memory = ui
-        .ctx()
-        .data(|data| data.get_temp::<PmMemory>(memory_key))
-        .unwrap_or_default();
+    let mut memory = Slot::<PmMemoryKey>::get(ui.ctx(), memory_key).unwrap_or_default();
     let text = memory.text.get_or_insert_with(|| name.to_string());
     let refusal = rename_refusal(siblings, id, text);
     let shown = inplace_edit::show(
@@ -981,8 +945,7 @@ fn rename_editor(
             }
         }
     }
-    ui.ctx()
-        .data_mut(|data| data.insert_temp(memory_key, memory));
+    Slot::<PmMemoryKey>::set(ui.ctx(), memory_key, memory);
     shown.response
 }
 
@@ -1012,10 +975,7 @@ fn select_gestures(
     }
     if response.clicked() || response.secondary_clicked() {
         let modifiers = ui.input(|input| input.modifiers);
-        let mut memory = ui
-            .ctx()
-            .data(|data| data.get_temp::<PmMemory>(memory_key))
-            .unwrap_or_default();
+        let mut memory = Slot::<PmMemoryKey>::get(ui.ctx(), memory_key).unwrap_or_default();
         if response.secondary_clicked() {
             if !selected {
                 interaction.selection.clear();
@@ -1050,8 +1010,7 @@ fn select_gestures(
             memory.lead = None;
         }
         memory.focus = true;
-        ui.ctx()
-            .data_mut(|data| data.insert_temp(memory_key, memory));
+        Slot::<PmMemoryKey>::set(ui.ctx(), memory_key, memory);
         // Without a frame claimed here, the highlight would appear only on
         // the next mouse move.
         ui.ctx().request_repaint();
@@ -1071,10 +1030,7 @@ fn begin_drag(
     entry: PmEntry,
     selected: bool,
 ) {
-    let mut memory = ui
-        .ctx()
-        .data(|data| data.get_temp::<PmMemory>(memory_key))
-        .unwrap_or_default();
+    let mut memory = Slot::<PmMemoryKey>::get(ui.ctx(), memory_key).unwrap_or_default();
     let ids = if selected {
         selected_ids(interaction.selection, &memory.order)
     } else {
@@ -1085,8 +1041,7 @@ fn begin_drag(
         vec![entry.node()]
     };
     memory.focus = true;
-    ui.ctx()
-        .data_mut(|data| data.insert_temp(memory_key, memory));
+    Slot::<PmMemoryKey>::set(ui.ctx(), memory_key, memory);
     super::project_dnd::begin(ui.ctx(), ids);
 }
 
@@ -1098,7 +1053,7 @@ fn keyboard_cursor(
     memory_key: egui::Id,
     selection: &HashSet<PmEntry>,
 ) -> Option<PmEntry> {
-    let memory = ctx.data(|data| data.get_temp::<PmMemory>(memory_key))?;
+    let memory = Slot::<PmMemoryKey>::get(ctx, memory_key)?;
     (memory.focus && memory.rename.is_empty())
         .then(|| cursor_of(selection, &memory))
         .flatten()
@@ -1111,8 +1066,7 @@ fn reveal_if_reached(
     entry: PmEntry,
     response: &egui::Response,
 ) {
-    let reached = ctx.data_mut(|data| {
-        let memory = data.get_temp_mut_or_default::<PmMemory>(memory_key);
+    let reached = edit_memory(ctx, memory_key, |memory| {
         (memory.scroll_to == Some(entry)).then(|| memory.scroll_to.take())
     });
     if reached.is_some() {
@@ -1139,8 +1093,7 @@ fn project_tree_node_ui(
                 state_id,
                 false,
             );
-            let (revealed, toggled) = ui.ctx().data_mut(|data| {
-                let memory = data.get_temp_mut_or_default::<PmMemory>(memory_key);
+            let (revealed, toggled) = edit_memory(ui.ctx(), memory_key, |memory| {
                 let before = memory.reveal.len();
                 memory.reveal.retain(|folder| folder != id);
                 let toggles = memory.toggle.len();
@@ -1187,10 +1140,7 @@ fn project_tree_node_ui(
                 gestures = select_gestures(ui, interaction, memory_key, entry, &response, selected);
                 response.context_menu(|ui| {
                     let viewport = ui.ctx().viewport_id();
-                    let memory = ui
-                        .ctx()
-                        .data(|data| data.get_temp::<PmMemory>(memory_key))
-                        .unwrap_or_default();
+                    let memory = Slot::<PmMemoryKey>::get(ui.ctx(), memory_key).unwrap_or_default();
                     let ids = selected_ids(interaction.selection, &memory.order);
                     let mut sections = MenuSections::new();
                     object_menu(
@@ -1212,10 +1162,8 @@ fn project_tree_node_ui(
                 header.set_open(!header.is_open());
             }
             if header.is_open() {
-                ctx.data_mut(|data| {
-                    data.get_temp_mut_or_default::<PmMemory>(memory_key)
-                        .open_folders
-                        .insert(*id);
+                edit_memory(&ctx, memory_key, |memory| {
+                    memory.open_folders.insert(*id);
                 });
             }
             let (toggle, _, _) = header.body(|ui| {
@@ -1301,10 +1249,7 @@ fn project_tree_node_ui(
                         ui.close();
                     }
                 });
-                let memory = ui
-                    .ctx()
-                    .data(|data| data.get_temp::<PmMemory>(memory_key))
-                    .unwrap_or_default();
+                let memory = Slot::<PmMemoryKey>::get(ui.ctx(), memory_key).unwrap_or_default();
                 let ids = selected_ids(interaction.selection, &memory.order);
                 // Graph themes (#541): the graphs of the selection only (a
                 // folder's contents are not included).
@@ -1809,22 +1754,22 @@ pub(super) mod tests {
         let mut app = StokesForgeApp::new(state);
         let context = egui::Context::default();
         let detached_key = egui::Id::new(("project_manager_gestures", viewport_id()));
-        context.data_mut(|data| {
-            data.insert_temp(
-                detached_key,
-                PmMemory {
-                    focus: true,
-                    rename: vec![tab_node(book)],
-                    ..Default::default()
-                },
-            )
-        });
+        Slot::<PmMemoryKey>::set(
+            &context,
+            detached_key,
+            PmMemory {
+                focus: true,
+                rename: vec![tab_node(book)],
+                ..Default::default()
+            },
+        );
         let assert_anchor = |anchor| {
             for viewport in [egui::ViewportId::ROOT, viewport_id()] {
                 let key = egui::Id::new(("project_manager_gestures", viewport));
-                context.data(|data| {
-                    assert_eq!(data.get_temp::<PmMemory>(key).unwrap().anchor, anchor)
-                });
+                assert_eq!(
+                    Slot::<PmMemoryKey>::get(&context, key).unwrap().anchor,
+                    anchor
+                );
             }
         };
         app.follow_project_manager_active_tab(&context, Some(book));
@@ -1849,11 +1794,9 @@ pub(super) mod tests {
         app.follow_project_manager_active_tab(&context, None);
         assert!(app.pm_selection.is_empty());
         assert_anchor(None);
-        context.data(|data| {
-            let memory = data.get_temp::<PmMemory>(detached_key).unwrap();
-            assert!(memory.focus, "the other viewport's focus is kept");
-            assert_eq!(memory.rename, vec![tab_node(book)], "the editor is kept");
-        });
+        let memory = Slot::<PmMemoryKey>::get(&context, detached_key).unwrap();
+        assert!(memory.focus, "the other viewport's focus is kept");
+        assert_eq!(memory.rename, vec![tab_node(book)], "the editor is kept");
     }
 
     #[test]
@@ -1925,13 +1868,13 @@ pub(super) mod tests {
             );
             assert_eq!(app.borrow().pm_selection, windows([graph]));
             let detached_key = egui::Id::new(("project_manager_gestures", viewport_id()));
-            context.data(|data| {
-                assert_eq!(
-                    data.get_temp::<PmMemory>(detached_key).unwrap().anchor,
-                    Some(PmEntry::Window(graph)),
-                    "the workspace click also moves the detached panel's anchor"
-                )
-            });
+            assert_eq!(
+                Slot::<PmMemoryKey>::get(&context, detached_key)
+                    .unwrap()
+                    .anchor,
+                Some(PmEntry::Window(graph)),
+                "the workspace click also moves the detached panel's anchor"
+            );
             click_at(
                 &context,
                 if same_target { graph_pos } else { book_pos },
@@ -2013,11 +1956,7 @@ pub(super) mod tests {
         let paint = |ctx: &egui::Context, events| bench.paint(ctx, &tree, events);
         paint(&context, vec![]);
         let memory_key = memory_id(&context);
-        context.data_mut(|data| {
-            let mut memory = data.get_temp::<PmMemory>(memory_key).unwrap();
-            memory.focus = true;
-            data.insert_temp(memory_key, memory);
-        });
+        edit_memory(&context, memory_key, |memory| memory.focus = true);
         let key = |key| egui::Event::Key {
             key,
             physical_key: None,
@@ -2670,9 +2609,7 @@ pub(super) mod tests {
         bench.paint(&context, &tree, Vec::new());
         let output = bench.paint(&context, &tree, Vec::new());
         assert!(painted(&output, "Folder1"), "the parent is expanded");
-        let memory = context
-            .data(|data| data.get_temp::<PmMemory>(memory_id(&context)))
-            .expect("panel memory");
+        let memory = Slot::<PmMemoryKey>::get(&context, memory_id(&context)).expect("panel memory");
         assert_eq!(memory.rename, vec![fresh], "the name is being edited");
         assert!(memory.reveal.is_empty(), "the request is consumed");
     }
@@ -2785,11 +2722,7 @@ pub(super) mod tests {
         let paint = |ctx: &egui::Context, events| bench.paint(ctx, &tree, events);
         paint(&context, vec![]);
         let memory_key = memory_id(&context);
-        context.data_mut(|data| {
-            let mut memory = data.get_temp::<PmMemory>(memory_key).unwrap();
-            memory.focus = true;
-            data.insert_temp(memory_key, memory);
-        });
+        edit_memory(&context, memory_key, |memory| memory.focus = true);
         let key = |key| egui::Event::Key {
             key,
             physical_key: None,
@@ -2832,11 +2765,7 @@ pub(super) mod tests {
     /// Opens the folder on the next draw (as after *Add Folder*).
     fn expand(context: &egui::Context, folder: NodeId) {
         let key = memory_id(context);
-        context.data_mut(|data| {
-            data.get_temp_mut_or_default::<PmMemory>(key)
-                .reveal
-                .push(folder);
-        });
+        edit_memory(context, key, |memory| memory.reveal.push(folder));
     }
 
     /// A click on a folder only selects it (#423): it neither expands it nor
@@ -3134,6 +3063,65 @@ pub(super) mod tests {
                 text: "data".into()
             }]
         );
+        click_at(&context, alpha_pos, egui::Modifiers::NONE, paint);
+        assert_eq!(*bench.selection.borrow(), windows([alpha]));
+        bench.actions.borrow_mut().clear();
+        paint(&context, vec![egui::Event::Paste("data".into())]);
+        assert_eq!(
+            bench.actions.take(),
+            vec![Action::PasteObjects {
+                parent: root,
+                text: "data".into()
+            }]
+        );
+    }
+
+    /// A replaced project leaves no name field open in either panel: the fixed
+    /// one (root viewport) and the detached one, and no keyboard focus (#723).
+    /// Witness: dropping the removal of `PmMemory` in `forget_views` leaves both
+    /// editors open and the focus set.
+    #[test]
+    fn forget_views_closes_the_name_fields_of_both_panels() {
+        let context = egui::Context::default();
+        let (fixed, detached) = (egui::ViewportId::ROOT, viewport_id());
+        for viewport in [fixed, detached] {
+            begin_rename_of_new_folder(
+                &context,
+                viewport,
+                NodeId::from_raw(10),
+                NodeId::from_raw(1),
+            );
+        }
+        assert_eq!(renaming_in(&context, fixed).len(), 1);
+        assert_eq!(renaming_in(&context, detached).len(), 1);
+        assert!(has_focus(&context));
+        forget_views(&context);
+        assert!(renaming_in(&context, fixed).is_empty());
+        assert!(renaming_in(&context, detached).is_empty());
+        assert!(!has_focus(&context), "the focus goes with the memory");
+    }
+
+    /// A right-click Paste on folder A, then the project is replaced: the next
+    /// Paste follows the selection rule, not the stale folder (#723). Witness:
+    /// dropping the paste-parent removal in `forget_views` pastes into A.
+    #[test]
+    fn a_paste_after_forget_views_follows_the_selection_rule() {
+        let (tree, [alpha, ..]) = tree_with_collapsed_folder();
+        let folder = tree_folder();
+        let root = NodeId::from_raw(1);
+        let context = egui::Context::default();
+        let bench = Bench::new(HashSet::new());
+        let paint = |ctx: &egui::Context, events| bench.paint(ctx, &tree, events);
+        paint(&context, vec![]);
+        let first = paint(&context, vec![]);
+        let alpha_pos = find_text_center(&first.shapes, "Alpha");
+        // What the Paste entry of the folder's menu stores.
+        Slot::<PasteParentKey>::set(
+            &context,
+            egui::Id::new(("project_paste_parent", context.viewport_id())),
+            folder,
+        );
+        forget_views(&context);
         click_at(&context, alpha_pos, egui::Modifiers::NONE, paint);
         assert_eq!(*bench.selection.borrow(), windows([alpha]));
         bench.actions.borrow_mut().clear();

@@ -17,6 +17,7 @@ stokesforge-app-state = { path = "../stokesforge-app-state" }
 stokesforge-core = { path = "../stokesforge-core" }
 stokesforge-plot = { path = "../stokesforge-plot" }
 stokesforge-render-egui = { path = "../stokesforge-render-egui" }
+stokesforge-ui-memory = { path = "../stokesforge-ui-memory" }
 # Same version as eframe (the shell's), which re-exports egui.
 egui = "0.36.2"
 # `svg`: loader of the embedded icons (`icons.rs`); resvg is already in the
@@ -30,11 +31,9 @@ i18n-embed-fl = "0.10.1"
 stokesforge-app-state = { path = "../stokesforge-app-state", features = ["test-support"] }
 stokesforge-analysis = { path = "../stokesforge-analysis" }
 stokesforge-render = { path = "../stokesforge-render" }
-stokesforge-session = { path = "../stokesforge-session" }
 # Test helpers (#669): takes and returns only egui and core types.
 stokesforge-ui-testkit = { path = "../stokesforge-ui-testkit" }
 stokesforge-arch-guard = { path = "../stokesforge-arch-guard" }
-tempfile = "3"
 
 # One test file, its own binary (#683).
 [[test]]

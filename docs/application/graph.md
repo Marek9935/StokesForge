@@ -327,7 +327,7 @@ code for the floating window and the detached window, nothing in
 `AppState`. Each confirmed gesture is **one** `Action::SetAnnotation` or
 `RemoveAnnotation`, so one `SetPlotSpec` or `EditPlotSpec`, one history entry. The saved
 colors are published every frame in egui's memory
-(`color_picker::publish_saved_colors`, read through `color_picker::saved_colors_id`) so that the editor's picker offers them too
+(`toolbar::publish_saved_colors`, read through `toolbar::saved_colors`) so that the editor's picker offers them too
 in a detached window.
 
 **Graphic objects** (issue #76): four tools of the "Tools" bar
@@ -431,7 +431,7 @@ select a graph in the foreground with nothing selected in it, Ctrl+C, then
 after "Copy Graph"; both entries show their shortcut (Ctrl+C, and Ctrl+Shift+C
 for this one, #661, `SHORTCUT_COPY_GRAPH_WITH_DATA`, decorative). Ctrl+Shift+C
 on a graph (docked or detached) is this copy: `egui-winit` sends the same
-`Event::Copy`, the Shift is read like the grid does (`held_paste_modifiers`);
+`Event::Copy`, the Shift is the one held in this pass **or** at the end of the previous pass of the viewport (`held_figure_copy_shift`, #709: it forgives a Shift released a hair early, the same in the root with or without a workbook and in every detached graph; its key is private to figure copy and written on every pass, the grid's paste memo is another key);
 in a workbook it stays the grid's Copy Full Columns.
 `Action::CopyGraphWithData { graph, spec }`
 runs the same chain, including the question about an out-of-date calculation,
@@ -1121,7 +1121,7 @@ in `stokesforge-plot` (read before writing, as requested):
   add, #177; entering a group places the series after its members), then its
   own line and symbol (`series_style_editor`), colors editable (they override the gradient, hover `curve-color-overrides-gradient`, #510 D4), greyed with their
   reason only while the bar gives them. The fields of a page carry a
-  `field_state::for_target` key that tells a group page from a curve page.
+  `TargetPage` key (`stokesforge_widgets::target_page`) that tells a group page from a curve page.
   Gradients:
   provided (`GRADIENT_PRESETS`), saved (project or user, suffix
   "(Project)" / "(User)", Delete button disabled outside a saved gradient) or

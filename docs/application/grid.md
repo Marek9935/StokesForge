@@ -69,12 +69,11 @@ start of the frame would lag one frame behind the Project Manager), and
   (`shared_pieces::analysis_menu::category_preset`) and the default header rows.
 
 Left as **grid-owned keys behind grid functions**, written by the grid alone
-(the drawer rule): the keyboard focus owner (`keyboard_focus_outside_grid`, read
+(the drawer rule; every one is a `stokesforge-ui-memory` `Slot` under a key type private to the crate since #713): the keyboard focus owner (`keyboard_focus_outside_grid`, read
 at six places), the per-workbook header-row choice (`header_rows` /
-`set_header_rows`, `insert_temp`, lost at restart), the gutter width
+`set_header_rows`, temporary memory, lost at restart), the gutter width
 (`forget_gutter_width`), the "horizontal bar reserved" flag read by the workbook to size the bar's strip
-(`horizontal_bar_reserved`) and the held paste modifiers (`held_paste_modifiers`, in the widget kit's `keys.rs`
-since #700, with its key).
+(`horizontal_bar_reserved`) and the held paste modifiers (`held_paste_modifiers`, private to the grid since #709, with its key).
 Column and row drag to a graph goes through egui drag and drop
 (`ColumnDragPayload` / `RowDragPayload`, taken by `graph_window.rs`): no key, so
 `every_drag_payload_of_a_panel_crate_is_listed` (`PANEL_DRAG_PAYLOADS`) names it,

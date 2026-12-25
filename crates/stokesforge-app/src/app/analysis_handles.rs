@@ -17,6 +17,7 @@ use eframe::egui;
 use stokesforge_core::{NodeId, Tree};
 use stokesforge_plot::PlotSpec;
 use stokesforge_render_egui::GraphView;
+use stokesforge_ui_memory::{Key, Slot};
 
 use stokesforge_app_state::analysis::{series_rows, AnalysisForm, Edge, Handle, HandleSlot};
 use stokesforge_app_state::state::Action;
@@ -27,6 +28,12 @@ const GRAB_RADIUS: f32 = 7.0;
 /// Maximum number of points of the baseline preview while dragging.
 const PREVIEW_POINTS: usize = 1500;
 
+/// The calculation chosen in the Results pane.
+struct SelectionKey;
+impl Key for SelectionKey {
+    type Value = NodeId;
+}
+
 fn selection_id() -> egui::Id {
     egui::Id::new("stokesforge_selected_calculation")
 }
@@ -34,16 +41,20 @@ fn selection_id() -> egui::Id {
 /// The calculation chosen in the Results pane (egui memory: interface state,
 /// neither `.stf` nor history).
 pub(super) fn select_calculation(ctx: &egui::Context, calculation: Option<NodeId>) {
-    ctx.data_mut(|d| match calculation {
-        Some(id) => {
-            d.insert_temp(selection_id(), id);
-        }
-        None => d.remove::<NodeId>(selection_id()),
-    });
+    match calculation {
+        Some(id) => Slot::<SelectionKey>::set(ctx, selection_id(), id),
+        None => Slot::<SelectionKey>::remove(ctx, selection_id()),
+    }
 }
 
 fn chosen_calculation(ctx: &egui::Context) -> Option<NodeId> {
-    ctx.data(|d| d.get_temp::<NodeId>(selection_id()))
+    Slot::<SelectionKey>::get(ctx, selection_id())
+}
+
+/// The drag in progress on a handle of a graph.
+struct DragKey;
+impl Key for DragKey {
+    type Value = Drag;
 }
 
 /// A drag in progress: where the handle is held, in data coordinates.
@@ -130,7 +141,7 @@ pub(super) fn calculation_handles(
     // Where each handle is held: its place, or the point where it is dragged.
     let drags: Vec<Option<Drag>> = handles
         .iter()
-        .map(|h| ui.data(|d| d.get_temp::<Drag>(handle_id(graph, h.slot))))
+        .map(|h| Slot::<DragKey>::get(ui.ctx(), handle_id(graph, h.slot)))
         .collect();
     let place = |h: &Handle, drag: Option<Drag>| -> (f64, Option<f64>) {
         match drag {
@@ -199,9 +210,11 @@ pub(super) fn calculation_handles(
                 .and_then(|pos| view.data_at(pos))
             {
                 if p == panel {
-                    ui.data_mut(|d| {
-                        d.insert_temp(handle_id(graph, handle.slot), Drag { x: nx, y: ny })
-                    });
+                    Slot::<DragKey>::set(
+                        ui.ctx(),
+                        handle_id(graph, handle.slot),
+                        Drag { x: nx, y: ny },
+                    );
                 }
             }
         }
@@ -209,7 +222,7 @@ pub(super) fn calculation_handles(
             if let Some(d) = drag {
                 moved = Some((handle.slot, d.x, d.y));
             }
-            ui.data_mut(|d| d.remove::<Drag>(handle_id(graph, handle.slot)));
+            Slot::<DragKey>::remove(ui.ctx(), handle_id(graph, handle.slot));
         }
     }
 
@@ -274,5 +287,130 @@ fn paint_helper(
             .filter_map(|(x, y)| view.data_to_screen(panel, *x, *y))
             .collect();
         painter.add(egui::Shape::line(points, stroke));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stokesforge_app_state::analysis::Preset;
+    use stokesforge_app_state::state::AppState;
+
+    /// #722: a drag keeps the handle under the pointer between passes, and the
+    /// release forgets it and sends the one move.
+    /// Witness: the `Drag` removed at every pass (`drag_stopped` condition
+    /// replaced by `true`): the handle is no longer held after the first pass.
+    #[test]
+    fn a_drag_is_kept_between_passes_and_forgotten_on_release() {
+        let mut project = stokesforge_core::Project::new("Handles").unwrap();
+        let root = project.root();
+        let (x, y) = stokesforge_ui_testkit::xy_columns(&mut project);
+        project
+            .set_column_meta(
+                x,
+                stokesforge_core::ColumnMeta {
+                    role: stokesforge_core::ColumnRole::X,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let mut panel = stokesforge_plot::PanelSpec::at(0, 0);
+        panel
+            .series
+            .push(stokesforge_plot::SeriesSpec::new_xy(x, y));
+        let graph = project
+            .add_graph(root, None, PlotSpec::empty("Figure").with_panels(panel))
+            .unwrap();
+        let session = stokesforge_session::Session::spawn(project, None).unwrap();
+        let mut state = AppState::new(session.handle(), "t.stf".into()).unwrap();
+        let sheet = state.tree().parent(x).unwrap().unwrap();
+        state.dispatch(Action::OpenAnalysis {
+            preset: Preset::Integrate,
+            sheet,
+            columns: vec![x, y],
+        });
+        state.analysis_form_mut().unwrap().setup.integrate.ranges = vec![(0.2, 0.8)];
+        state.dispatch(Action::ApplyAnalysis);
+        let calculation = *session
+            .handle()
+            .snapshot()
+            .unwrap()
+            .tree
+            .calculations()
+            .keys()
+            .next()
+            .expect("calculation");
+
+        let context = stokesforge_ui_testkit::context();
+        select_calculation(&context, Some(calculation));
+        let mut view = GraphView::new();
+        let actions = std::cell::RefCell::new(Vec::new());
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 700.0));
+        let pass = |events: Vec<egui::Event>, view: &mut GraphView| {
+            let snapshot = session.handle().snapshot().unwrap();
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                super::super::graph_window::graph_view_contents(
+                    ui,
+                    view,
+                    &snapshot,
+                    graph,
+                    &mut actions.borrow_mut(),
+                );
+            });
+            output.textures_delta.clear();
+        };
+        pass(Vec::new(), &mut view);
+        pass(Vec::new(), &mut view);
+        let slot = HandleSlot::Edge(
+            stokesforge_app_state::analysis::RangeSet::Integrate,
+            0,
+            Edge::Lo,
+        );
+        let held = || Slot::<DragKey>::get(&context, handle_id(graph, slot));
+        assert!(held().is_none(), "nothing is held at rest");
+        let plot = view.plot_rect_screen(0).expect("painted view");
+        let at = egui::pos2(
+            view.data_to_screen(0, 0.2, 0.0).unwrap().x,
+            plot.top() + GRAB_RADIUS + 2.0,
+        );
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        pass(vec![egui::Event::PointerMoved(at)], &mut view);
+        pass(vec![button(true)], &mut view);
+        let moved = at + egui::vec2(40.0, 0.0);
+        pass(vec![egui::Event::PointerMoved(moved)], &mut view);
+        let first = held().expect("held while dragged");
+        pass(Vec::new(), &mut view);
+        let second = held().expect("still held on the next pass");
+        assert_eq!(first.x, second.x);
+        assert!(first.x > 0.2, "the handle follows the pointer: {}", first.x);
+        assert!(
+            actions.borrow().is_empty(),
+            "nothing is sent before the release"
+        );
+        pass(
+            vec![egui::Event::PointerButton {
+                pos: moved,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            &mut view,
+        );
+        assert!(held().is_none(), "the release forgets the drag");
+        assert!(matches!(
+            actions.borrow().as_slice(),
+            [Action::MoveCalculationHandle { .. }]
+        ));
+        session.shutdown().unwrap();
     }
 }

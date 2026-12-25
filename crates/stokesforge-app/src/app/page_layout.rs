@@ -25,9 +25,11 @@ use stokesforge_render_egui::{GraphEvent, GraphView};
 
 use super::StokesForgeApp;
 use stokesforge_grid::grid::keyboard_focus_outside_grid;
+use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::icons::{icon_button, Icon, IconRole};
 use stokesforge_widgets::number_field::number_field;
 use stokesforge_widgets::state_toggle::{paint_hover_outline, state_toggle, state_toggle_width};
+use stokesforge_widgets::target_page::{DraftFields, TargetPage};
 
 /// Width of the rulers, in screen points.
 pub(super) const RULER_WIDTH: f32 = 18.0;
@@ -43,6 +45,54 @@ const MIN_LABEL_GAP: f32 = 40.0;
 // Published state and requests
 // ---------------------------------------------------------------------------
 
+/// Whether the Page Layout Mode is on in a graph.
+struct LayoutModeKey;
+impl Key for LayoutModeKey {
+    type Value = bool;
+}
+
+/// The graphs whose mode the menus asked to toggle, until the root runs them.
+struct ToggleRequestsKey;
+impl Key for ToggleRequestsKey {
+    type Value = Vec<NodeId>;
+}
+
+/// The foreground graph, as the root published it.
+struct ForegroundKey;
+impl Key for ForegroundKey {
+    type Value = Option<NodeId>;
+}
+
+/// The length unit of the application, as the root published it.
+struct UnitKey;
+impl Key for UnitKey {
+    type Value = LengthUnit;
+}
+
+/// The ratio locks of the application, as the root published them.
+struct SizeLocksKey;
+impl Key for SizeLocksKey {
+    type Value = HashMap<NodeId, SizeLock>;
+}
+
+/// The height the strip of a graph used at the last frame.
+struct InspectorHeightKey;
+impl Key for InspectorHeightKey {
+    type Value = f32;
+}
+
+/// The snap state of a graph.
+struct SnapKey;
+impl Key for SnapKey {
+    type Value = SnapState;
+}
+
+/// Whether a text field of a viewport had the keyboard at the end of the last frame.
+struct FieldFocusKey;
+impl Key for FieldFocusKey {
+    type Value = bool;
+}
+
 fn layout_mode_id(graph: NodeId) -> egui::Id {
     egui::Id::new(("stokesforge_layout_mode", graph))
 }
@@ -50,12 +100,11 @@ fn layout_mode_id(graph: NodeId) -> egui::Id {
 /// Whether the Page Layout Mode is on in `graph`, as its last painted view
 /// published it: read by the Layout menu, which has no `GraphView`.
 pub(super) fn published_layout_mode(ctx: &egui::Context, graph: NodeId) -> bool {
-    ctx.data(|data| data.get_temp(layout_mode_id(graph)))
-        .unwrap_or(false)
+    Slot::<LayoutModeKey>::get(ctx, layout_mode_id(graph)).unwrap_or(false)
 }
 
 pub(super) fn publish_layout_mode(ctx: &egui::Context, graph: NodeId, on: bool) {
-    ctx.data_mut(|data| data.insert_temp(layout_mode_id(graph), on));
+    Slot::<LayoutModeKey>::set(ctx, layout_mode_id(graph), on);
 }
 
 fn toggle_requests_id() -> egui::Id {
@@ -65,9 +114,8 @@ fn toggle_requests_id() -> egui::Id {
 /// Asks, from a menu, for the mode of `graph` to be toggled; the application
 /// runs it at the start of the next frame ([`StokesForgeApp::run_layout_mode_requests`]).
 pub(super) fn request_layout_mode_toggle(ctx: &egui::Context, graph: NodeId) {
-    ctx.data_mut(|data| {
-        data.get_temp_mut_or_default::<Vec<NodeId>>(toggle_requests_id())
-            .push(graph)
+    Slot::<ToggleRequestsKey>::update(ctx, toggle_requests_id(), Default::default, |requests| {
+        requests.push(graph)
     });
     // The root runs the request. A detached window asks from its own
     // viewport, where a plain `request_repaint` would wake only that one and
@@ -89,20 +137,17 @@ fn size_locks_id() -> egui::Id {
 }
 
 fn foreground_graph(ctx: &egui::Context) -> Option<NodeId> {
-    ctx.data(|data| data.get_temp::<Option<NodeId>>(foreground_id()))
-        .flatten()
+    Slot::<ForegroundKey>::get(ctx, foreground_id()).flatten()
 }
 
 pub(super) fn length_unit(ctx: &egui::Context) -> LengthUnit {
-    ctx.data(|data| data.get_temp(unit_id()))
-        .unwrap_or_default()
+    Slot::<UnitKey>::get(ctx, unit_id()).unwrap_or_default()
 }
 
 /// The ratio locks of the application, as the root published them this frame:
 /// the strip of a detached graph window has no `AppState` of its own for them.
 pub(super) fn published_size_lock(ctx: &egui::Context, graph: NodeId) -> Option<SizeLock> {
-    ctx.data(|data| data.get_temp::<HashMap<NodeId, SizeLock>>(size_locks_id()))
-        .and_then(|locks| locks.get(&graph).copied())
+    Slot::<SizeLocksKey>::get(ctx, size_locks_id()).and_then(|locks| locks.get(&graph).copied())
 }
 
 /// Snap and its step for a graph window in the mode: on by default, coarse.
@@ -127,15 +172,14 @@ fn inspector_height_id(graph: NodeId) -> egui::Id {
 
 /// The height the strip used at the last frame, in whole points.
 fn inspector_height(ctx: &egui::Context, graph: NodeId) -> f32 {
-    ctx.data(|data| data.get_temp(inspector_height_id(graph)))
-        .unwrap_or(0.0)
+    Slot::<InspectorHeightKey>::get(ctx, inspector_height_id(graph)).unwrap_or(0.0)
 }
 
 /// Stores the measured height; true if it changed.
 fn set_inspector_height(ctx: &egui::Context, graph: NodeId, height: f32) -> bool {
     let changed = inspector_height(ctx, graph) != height;
     if changed {
-        ctx.data_mut(|data| data.insert_temp(inspector_height_id(graph), height));
+        Slot::<InspectorHeightKey>::set(ctx, inspector_height_id(graph), height);
     }
     changed
 }
@@ -152,8 +196,7 @@ fn snap_id(graph: NodeId) -> egui::Id {
 }
 
 fn snap_state(ctx: &egui::Context, graph: NodeId) -> SnapState {
-    ctx.data(|data| data.get_temp(snap_id(graph)))
-        .unwrap_or_default()
+    Slot::<SnapKey>::get(ctx, snap_id(graph)).unwrap_or_default()
 }
 
 /// The snap state as the strip left it (read by tests).
@@ -163,7 +206,7 @@ pub(super) fn published_snap(ctx: &egui::Context, graph: NodeId) -> SnapState {
 }
 
 fn set_snap_state(ctx: &egui::Context, graph: NodeId, state: SnapState) {
-    ctx.data_mut(|data| data.insert_temp(snap_id(graph), state));
+    Slot::<SnapKey>::set(ctx, snap_id(graph), state);
 }
 
 /// The grid step in points: coarse / fine = 5 mm / 1 mm (cm, mm), 10 pt /
@@ -199,11 +242,15 @@ fn publish_app_state(
     unit: LengthUnit,
     locks: HashMap<NodeId, SizeLock>,
 ) {
-    ctx.data_mut(|data| {
-        data.insert_temp(foreground_id(), foreground);
-        data.insert_temp(unit_id(), unit);
-        data.insert_temp(size_locks_id(), locks);
-    });
+    Slot::<ForegroundKey>::set(ctx, foreground_id(), foreground);
+    Slot::<UnitKey>::set(ctx, unit_id(), unit);
+    Slot::<SizeLocksKey>::set(ctx, size_locks_id(), locks);
+}
+
+/// The graphs whose toggle the menus asked for since the last drain, in the
+/// order they asked; the list is emptied.
+fn take_layout_mode_requests(ctx: &egui::Context) -> Vec<NodeId> {
+    Slot::<ToggleRequestsKey>::update(ctx, toggle_requests_id(), Default::default, std::mem::take)
 }
 
 impl StokesForgeApp {
@@ -218,9 +265,7 @@ impl StokesForgeApp {
             self.state.size_locks().clone(),
         );
         super::graph_window::publish_auto_margins(ctx, self.state.auto_margins());
-        let requests: Vec<NodeId> = ctx.data_mut(|data| {
-            std::mem::take(data.get_temp_mut_or_default::<Vec<NodeId>>(toggle_requests_id()))
-        });
+        let requests = take_layout_mode_requests(ctx);
         for graph in requests {
             self.toggle_layout_mode(graph, None);
         }
@@ -231,7 +276,7 @@ impl StokesForgeApp {
 // Keys
 // ---------------------------------------------------------------------------
 
-pub(super) fn field_focus_id(ctx: &egui::Context) -> egui::Id {
+fn field_focus_id(ctx: &egui::Context) -> egui::Id {
     egui::Id::new(("stokesforge_layout_field_focus", ctx.viewport_id()))
 }
 
@@ -244,12 +289,19 @@ pub(super) fn field_focus_id(ctx: &egui::Context) -> egui::Id {
 pub(super) fn note_field_focus(ctx: &egui::Context) {
     let focused = ctx.text_edit_focused();
     let id = field_focus_id(ctx);
-    ctx.data_mut(|data| data.insert_temp(id, focused));
+    Slot::<FieldFocusKey>::set(ctx, id, focused);
 }
 
 pub(super) fn field_had_focus(ctx: &egui::Context) -> bool {
     let id = field_focus_id(ctx);
-    ctx.data(|data| data.get_temp(id)).unwrap_or(false)
+    Slot::<FieldFocusKey>::get(ctx, id).unwrap_or(false)
+}
+
+/// Marks by hand that a text field of this viewport had the keyboard at the end
+/// of the last frame (tests of the keys read it through [`field_had_focus`]).
+#[cfg(test)]
+pub(super) fn set_field_had_focus(ctx: &egui::Context, had: bool) {
+    Slot::<FieldFocusKey>::set(ctx, field_focus_id(ctx), had);
 }
 
 /// Esc leaves the mode, `G` turns Snap on or off, the arrows nudge (Shift: ten
@@ -765,10 +817,7 @@ fn measures_row(
     figure_size_controls(ui, view, spec, graph, image, unit, model, session);
     ui.separator();
     if let Some(selected) = selected {
-        // The box is the target of the number fields (#498).
-        stokesforge_widgets::field_state::for_target(ui, (graph, selected.base), |ui| {
-            box_controls(ui, spec, layout, graph, image, &selected, unit, model);
-        });
+        box_controls(ui, spec, layout, graph, image, &selected, unit, model);
     }
 }
 
@@ -903,6 +952,8 @@ fn box_controls(
     unit: LengthUnit,
     model: &mut Vec<Action>,
 ) {
+    // The box is the target of the number fields (#498).
+    let page = TargetPage::keyed((graph, selected.base));
     let free = spec.layer_placement == LayerPlacement::Free;
     let trade = layout
         .and_then(|layout| regular_cell(layout, spec, selected))
@@ -950,11 +1001,13 @@ fn box_controls(
         }
         ui.label(label);
         if enabled {
-            edited[index] =
-                number_field(ui, ("layout_box", index), &mut fields[index], quantity).changed;
+            edited[index] = page
+                .number_field(ui, ("layout_box", index), &mut fields[index], quantity)
+                .changed;
         } else {
             ui.add_enabled_ui(false, |ui| {
-                number_field(ui, ("layout_box", index), &mut fields[index], quantity).response
+                page.number_field(ui, ("layout_box", index), &mut fields[index], quantity)
+                    .response
             })
             .inner
             .on_disabled_hover_text(reason);
@@ -1153,6 +1206,20 @@ mod tests {
     use stokesforge_core::compose::CellSide;
     use stokesforge_session::Session;
     use stokesforge_ui_testkit::painted;
+
+    /// #722: two toggles asked in one pass are both handed over on the drain, in
+    /// order, and none is left for the next pass.
+    /// Witness: drain without clearing (`mem::take` replaced by a clone): the
+    /// second drain gives the requests again.
+    #[test]
+    fn two_toggles_asked_in_one_pass_are_drained_once_and_in_order() {
+        let ctx = egui::Context::default();
+        let (first, second) = (NodeId::from_raw(1), NodeId::from_raw(2));
+        request_layout_mode_toggle(&ctx, first);
+        request_layout_mode_toggle(&ctx, second);
+        assert_eq!(take_layout_mode_requests(&ctx), vec![first, second]);
+        assert_eq!(take_layout_mode_requests(&ctx), Vec::<NodeId>::new());
+    }
 
     #[test]
     fn grid_steps_follow_the_unit() {
@@ -1973,9 +2040,7 @@ mod tests {
     #[test]
     fn escape_leaves_the_mode_of_the_foreground_graph_only() {
         let mut bench = Bench::new(1, false);
-        bench
-            .ctx
-            .data_mut(|d| d.insert_temp(foreground_id(), None::<NodeId>));
+        Slot::<ForegroundKey>::set(&bench.ctx, foreground_id(), None);
         // `frame` republishes the foreground: paint by hand with it unset.
         let snapshot = bench.state.snapshot().clone();
         let input = egui::RawInput {
@@ -2043,5 +2108,159 @@ mod tests {
         bench.frame(vec![key(egui::Key::Escape)]);
         assert!(!bench.view.layout_mode(), "the second Esc leaves the mode");
         bench.session.shutdown().unwrap();
+    }
+
+    /// #498, #706: in every number field of the strip (the page size and the
+    /// four of the selected box), a text typed and another box taking over
+    /// (clicked on the canvas, or made the active layer while the field is
+    /// open): an unreadable text writes nothing anywhere, a readable number
+    /// typed in a box field is written into the box it was typed for, never
+    /// into the other one, and the other box shows its own numbers.
+    /// Witness: the page key of `box_controls` removed (two boxes share
+    /// one field identifier, the other box inherits the open field).
+    #[test]
+    fn a_draft_typed_for_one_box_never_reaches_the_next_box() {
+        let fields_of = |bench: &mut Bench| {
+            let (output, _) = bench.frame(Vec::new());
+            let texts = stokesforge_ui_testkit::texts(&output.shapes);
+            let label = texts
+                .iter()
+                .find(|t| t.text == tr!("layout-mode-left"))
+                .expect("the label")
+                .center;
+            let update = output
+                .platform_output
+                .accesskit_update
+                .expect("accesskit enabled");
+            let mut found: Vec<(egui::accesskit::NodeId, egui::Rect)> = update
+                .nodes
+                .iter()
+                .filter(|(_, node)| node.role() == egui::accesskit::Role::TextInput)
+                .filter(|(_, node)| !node.is_disabled())
+                .filter_map(|(id, node)| {
+                    let b = node.bounds()?;
+                    Some((
+                        *id,
+                        egui::Rect::from_min_max(
+                            egui::pos2(b.x0 as f32, b.y0 as f32),
+                            egui::pos2(b.x1 as f32, b.y1 as f32),
+                        ),
+                    ))
+                })
+                .collect();
+            found.sort_by(|a, b| {
+                (a.1.min.y, a.1.min.x)
+                    .partial_cmp(&(b.1.min.y, b.1.min.x))
+                    .unwrap()
+            });
+            // The box fields follow the "Left" label, the page size precedes it.
+            let boxed: Vec<bool> = found
+                .iter()
+                .map(|(_, rect)| rect.min.y > label.y + 8.0 || rect.min.x > label.x)
+                .collect();
+            (found, boxed)
+        };
+        let mut bench = Bench::new(2, true);
+        bench.ctx.enable_accesskit();
+        let (fields, boxed) = fields_of(&mut bench);
+        bench.session.shutdown().unwrap();
+        assert_eq!(fields.len(), 6, "two for the page, four for the box");
+        assert_eq!(boxed.iter().filter(|boxed| **boxed).count(), 4);
+        let mut visited = 0;
+        for (index, (node, _)) in fields.iter().enumerate() {
+            for typed in ["abc", "3"] {
+                for by_click in [true, false] {
+                    if typed == "3" && !boxed[index] {
+                        continue;
+                    }
+                    let who = format!("field #{index} typed {typed:?} by click {by_click}");
+                    let mut bench = Bench::new(2, true);
+                    bench.ctx.enable_accesskit();
+                    let selected = bench.view.selected_box().expect("selected");
+                    let other = bench
+                        .view
+                        .layout_boxes()
+                        .into_iter()
+                        .find(|candidate| candidate.base != selected.base)
+                        .expect("a second box");
+                    bench.frame(vec![egui::Event::AccessKitActionRequest(
+                        egui::accesskit::ActionRequest {
+                            action: egui::accesskit::Action::Focus,
+                            target_tree: egui::accesskit::TreeId::ROOT,
+                            target_node: *node,
+                            data: None,
+                        },
+                    )]);
+                    bench.frame(Vec::new());
+                    assert_eq!(
+                        bench
+                            .ctx
+                            .memory(|m| m.focused())
+                            .map(|id| id.accesskit_id()),
+                        Some(*node),
+                        "{who}: focus"
+                    );
+                    bench.frame(vec![egui::Event::Text(typed.into())]);
+                    bench.frame(Vec::new());
+                    let mut sent = Vec::new();
+                    if by_click {
+                        let o = other.outer;
+                        let at = bench
+                            .view
+                            .stored_to_screen(o.left + o.width / 2.0, o.top + o.height / 2.0)
+                            .expect("on screen");
+                        sent.extend(bench.click_text_at(at));
+                    } else {
+                        // The other layer becomes the active one under the open field.
+                        let spec = bench.spec();
+                        bench.view.set_active_panel(other.base, &spec);
+                    }
+                    for _ in 0..3 {
+                        sent.extend(bench.frame(Vec::new()).1);
+                    }
+                    assert_eq!(
+                        bench.view.selected_box().map(|b| b.base),
+                        Some(other.base),
+                        "{who}: the other box is selected"
+                    );
+                    let (output, _) = bench.frame(Vec::new());
+                    // A page size field is no box's: it stays open under a change of box.
+                    assert!(
+                        !boxed[index] && !by_click || !painted(&output, "abc"),
+                        "{who}: the other box shows the draft"
+                    );
+                    // Leaving the field now, if it is still open, writes nothing
+                    // into the other box either.
+                    let away = egui::pos2(bench.width - 8.0, 690.0);
+                    sent.extend(bench.click_text_at(away));
+                    let written: Vec<usize> = sent
+                        .iter()
+                        .filter_map(|action| match action {
+                            Action::SetFreeLayout { frames, .. } => {
+                                Some(frames.iter().map(|f| f.0))
+                            }
+                            _ => None,
+                        })
+                        .flatten()
+                        .collect();
+                    assert!(
+                        !written.contains(&other.base),
+                        "{who}: the other box was written {written:?}"
+                    );
+                    if typed == "abc" {
+                        assert!(
+                            written.is_empty(),
+                            "{who}: an unreadable text wrote {written:?}"
+                        );
+                    }
+                    visited += 1;
+                    bench.session.shutdown().unwrap();
+                }
+            }
+        }
+        assert_eq!(
+            visited, 20,
+            "6 fields with an unreadable text, 4 with a number, twice"
+        );
     }
 }

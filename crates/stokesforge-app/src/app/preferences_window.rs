@@ -43,12 +43,55 @@ use stokesforge_app_state::tr;
 use stokesforge_plot::LegendTextFrom;
 use stokesforge_render_svg::SvgTextMode;
 use stokesforge_shared_pieces::legend_template::legend_template_field;
+use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::form::{choice, form, ChoiceOption};
 use stokesforge_widgets::hover_help::help_beside;
 use stokesforge_widgets::number_field::number_field;
 use stokesforge_widgets::reorder_list::{move_before, reorder_move, reorder_row};
 use stokesforge_widgets::tab_strip::{tab_strip, TabStripSide};
 use stokesforge_widgets::theme;
+
+/// Key of the open rubric (#724): the keys of this module are private to it.
+struct PageKey;
+impl Key for PageKey {
+    type Value = Page;
+}
+
+/// Key of the open sub-tab of the Display rubric.
+struct DisplayTabKey;
+impl Key for DisplayTabKey {
+    type Value = DisplayTab;
+}
+
+/// Key of the count of Python-tab requests already seen.
+struct PythonRequests;
+impl Key for PythonRequests {
+    type Value = u64;
+}
+
+/// Key of the pass in which a page was last painted ([`page_newly_shown`]).
+struct PageLastPass;
+impl Key for PageLastPass {
+    type Value = u64;
+}
+
+/// Key of the look at a default folder ([`folder_exists`]).
+struct ProbeKey;
+impl Key for ProbeKey {
+    type Value = FolderProbe;
+}
+
+/// Key of the cached file names of the configuration folder.
+struct ConfigFilesKey;
+impl Key for ConfigFilesKey {
+    type Value = (std::time::Instant, Vec<String>);
+}
+
+/// Key of the text being typed in a default folder field.
+struct FolderBuffer;
+impl Key for FolderBuffer {
+    type Value = String;
+}
 
 /// The rubrics, in the order of #148, already delivered.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -86,19 +129,19 @@ pub(super) fn preferences_window(
     // `AppState` nor the preferences file.
     let page_id = egui::Id::new("stokesforge_preferences_page");
     let display_id = egui::Id::new("stokesforge_preferences_display_tab");
-    let mut page: Page = ctx.data(|data| data.get_temp(page_id)).unwrap_or_default();
+    let mut page: Page = Slot::<PageKey>::get(ctx, page_id).unwrap_or_default();
     // Extensions ▸ Python Environments… opens the window on the Python tab.
     let requests_id = egui::Id::new("stokesforge_preferences_python_requests");
     let requests = state.python_tab_requests();
-    if ctx.data(|data| data.get_temp::<u64>(requests_id)) != Some(requests) {
-        if ctx.data(|data| data.get_temp::<u64>(requests_id)).is_some() || requests > 0 {
+    let seen = Slot::<PythonRequests>::get(ctx, requests_id);
+    if seen != Some(requests) {
+        if seen.is_some() || requests > 0 {
             page = Page::Python;
         }
-        ctx.data_mut(|data| data.insert_temp(requests_id, requests));
+        Slot::<PythonRequests>::set(ctx, requests_id, requests);
     }
-    let mut display_tab: DisplayTab = ctx
-        .data(|data| data.get_temp(display_id))
-        .unwrap_or_default();
+    let mut display_tab: DisplayTab =
+        Slot::<DisplayTabKey>::get(ctx, display_id).unwrap_or_default();
     let outcome = modal_live_settings(
         ctx,
         // A new identifier since the rubrics moved to the left (#148, kept
@@ -134,10 +177,8 @@ pub(super) fn preferences_window(
             }
         },
     );
-    ctx.data_mut(|data| {
-        data.insert_temp(page_id, page);
-        data.insert_temp(display_id, display_tab);
-    });
+    Slot::<PageKey>::set(ctx, page_id, page);
+    Slot::<DisplayTabKey>::set(ctx, display_id, display_tab);
     if outcome != DialogOutcome::Open {
         actions.push(Action::ClosePreferences);
     }
@@ -786,8 +827,8 @@ fn python_row(
 /// The passes numbered one after another are one continuous stay on the page.
 fn page_newly_shown(ctx: &egui::Context, id: egui::Id) -> bool {
     let now = ctx.cumulative_pass_nr();
-    let last: Option<u64> = ctx.data(|data| data.get_temp(id));
-    ctx.data_mut(|data| data.insert_temp(id, now));
+    let last = Slot::<PageLastPass>::get(ctx, id);
+    Slot::<PageLastPass>::set(ctx, id, now);
     last.is_none_or(|last| now > last + 1)
 }
 
@@ -871,7 +912,7 @@ fn folder_exists(ctx: &egui::Context, id: egui::Id, text: &str) -> Option<bool> 
     if text.is_empty() {
         return None;
     }
-    let mut probe: Option<FolderProbe> = ctx.data(|data| data.get_temp(id));
+    let mut probe: Option<FolderProbe> = Slot::<ProbeKey>::get(ctx, id);
     if let Some(probe) = probe.as_mut() {
         if let Some(answer) = *probe.answer.lock().unwrap_or_else(|err| err.into_inner()) {
             probe.shown = Some(answer);
@@ -901,7 +942,7 @@ fn folder_exists(ctx: &egui::Context, id: egui::Id, text: &str) -> Option<bool> 
     }
     let probe = probe?;
     let shown = probe.shown;
-    ctx.data_mut(|data| data.insert_temp(id, probe));
+    Slot::<ProbeKey>::set(ctx, id, probe);
     ctx.request_repaint_after(FOLDERS_REFRESH);
     shown
 }
@@ -910,7 +951,7 @@ fn folder_exists(ctx: &egui::Context, id: egui::Id, text: &str) -> Option<bool> 
 /// every few seconds (a local folder of a few small files).
 fn config_files(ctx: &egui::Context, folder: &std::path::Path) -> Vec<String> {
     let id = egui::Id::new(("preferences_config_files", folder));
-    let cached: Option<(std::time::Instant, Vec<String>)> = ctx.data(|data| data.get_temp(id));
+    let cached = Slot::<ConfigFilesKey>::get(ctx, id);
     if let Some((at, names)) = cached {
         if at.elapsed() < FOLDERS_REFRESH {
             return names;
@@ -926,7 +967,7 @@ fn config_files(ctx: &egui::Context, folder: &std::path::Path) -> Vec<String> {
         })
         .unwrap_or_default();
     names.sort();
-    ctx.data_mut(|data| data.insert_temp(id, (std::time::Instant::now(), names.clone())));
+    Slot::<ConfigFilesKey>::set(ctx, id, (std::time::Instant::now(), names.clone()));
     ctx.request_repaint_after(FOLDERS_REFRESH);
     names
 }
@@ -1026,9 +1067,8 @@ fn default_folder_field(
     actions: &mut Vec<Action>,
 ) -> bool {
     let buffer_id = egui::Id::new(("preferences_folder_buffer", kind));
-    let mut text: String = ctx
-        .data(|data| data.get_temp(buffer_id))
-        .unwrap_or_else(|| saved.to_owned());
+    let mut text: String =
+        Slot::<FolderBuffer>::get(ctx, buffer_id).unwrap_or_else(|| saved.to_owned());
     let response = stokesforge_widgets::text_in_view::add(
         ui,
         egui::TextEdit::singleline(&mut text)
@@ -1036,9 +1076,9 @@ fn default_folder_field(
             .desired_width(220.0),
     );
     if response.has_focus() {
-        ctx.data_mut(|data| data.insert_temp(buffer_id, text.clone()));
+        Slot::<FolderBuffer>::set(ctx, buffer_id, text.clone());
     } else {
-        ctx.data_mut(|data| data.remove::<String>(buffer_id));
+        Slot::<FolderBuffer>::remove(ctx, buffer_id);
         if response.lost_focus() && text != saved {
             actions.push(Action::SetDefaultFolder {
                 kind,
@@ -2064,7 +2104,7 @@ mod tests {
         frames: u32,
     ) -> String {
         let id = egui::Id::new(("preferences_folder_buffer", FolderKind::Import)).with("probe");
-        let probe: Option<FolderProbe> = harness.ctx.data(|data| data.get_temp(id));
+        let probe: Option<FolderProbe> = Slot::<ProbeKey>::get(&harness.ctx, id);
         let probe = match probe {
             Some(probe) => format!(
                 "text={:?} shown={:?} answer={:?} age={:?}",

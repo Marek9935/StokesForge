@@ -8,6 +8,7 @@
 mod config_dir;
 mod core_mutation;
 mod line_endings;
+mod memory_allow;
 mod no_python_binding;
 mod rule_paths;
 mod skill_references;

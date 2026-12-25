@@ -41,9 +41,75 @@ use stokesforge_widgets::icons::{icon_image, Icon, IconRole};
 
 use stokesforge_app_state::object_format::ObjectFormat;
 use stokesforge_app_state::quantities;
+use stokesforge_app_state::state::{AppState, SaveTarget};
 use stokesforge_app_state::text_format::TextFormat;
 use stokesforge_widgets::color_picker::{ColorUsage, PickerEnv};
-use stokesforge_widgets::number_field::{auto_number_field_effective, number_field};
+use stokesforge_widgets::target_page::{DraftFields, TargetPage};
+
+/// The saved colors, published every frame by the root so that
+/// the color picker of the in-place editor also offers them from
+/// a detached window (which has no `AppState`).
+struct SavedColorsKey;
+impl stokesforge_ui_memory::Key for SavedColorsKey {
+    type Value = (stokesforge_plot::SavedColors, stokesforge_plot::SavedColors);
+}
+
+fn saved_colors_id() -> egui::Id {
+    egui::Id::new("stokesforge_saved_colors_for_graphs")
+}
+
+/// Publishes `(project, user)` saved colors into egui's memory, under the key
+/// [`saved_colors`] reads.
+pub(crate) fn publish_saved_colors(ctx: &egui::Context, state: &AppState) {
+    let colors = (
+        state.saved_colors(SaveTarget::Project),
+        state.saved_colors(SaveTarget::User),
+    );
+    stokesforge_ui_memory::Slot::<SavedColorsKey>::set(ctx, saved_colors_id(), colors);
+}
+
+/// The `(project, user)` saved colors the root published, if it did.
+pub(crate) fn saved_colors(
+    ctx: &egui::Context,
+) -> Option<(stokesforge_plot::SavedColors, stokesforge_plot::SavedColors)> {
+    stokesforge_ui_memory::Slot::<SavedColorsKey>::get(ctx, saved_colors_id())
+}
+
+/// The color draft of the Format bar while a field is edited (until the end of
+/// the gesture): the source it belongs to and the color.
+struct ColorDraftKey;
+impl stokesforge_ui_memory::Key for ColorDraftKey {
+    type Value = (Option<egui::Id>, String);
+}
+
+/// The editor that gets the focus back after a pick or an Escape in the font
+/// field of the Format bar (#554, #707): kept by the shell, not by the kit.
+struct ReturnFocusKey;
+impl stokesforge_ui_memory::Key for ReturnFocusKey {
+    type Value = egui::Id;
+}
+
+/// Passes during which a painted editor takes the focus back: a row clicked took
+/// the focus at its press, and egui lets go of that vanished widget after the first
+/// request, so one request is not enough. An editor that is gone (closed meanwhile)
+/// never receives a request: the ask expires (#554).
+const RETURN_PASSES: u64 = 3;
+
+/// Keeps the request of the font field: `editor` gets the focus back. One
+/// request for the whole shell, the last one wins.
+fn post_return_focus(ctx: &egui::Context, editor: egui::Id) {
+    stokesforge_ui_memory::Mailbox::<ReturnFocusKey>::post(ctx, egui::Id::NULL, editor);
+}
+
+/// Whether the font field asked for the focus to go back to the text editor
+/// `field` (the request expires after a few passes, and is read, never taken: the
+/// editor needs it on several passes). Read by the editor when it is painted,
+/// which is after the bar: it then restores the selection it kept (#242) and
+/// takes the focus.
+pub(crate) fn return_focus_asked(ctx: &egui::Context, field: egui::Id) -> bool {
+    stokesforge_ui_memory::Mailbox::<ReturnFocusKey>::peek(ctx, egui::Id::NULL, RETURN_PASSES)
+        == Some(field)
+}
 
 /// The existing bars — a closed enum: adding a bar means adding a
 /// variant, its name (`toolbar-*`) and its content in [`bar_contents`].
@@ -826,9 +892,7 @@ fn object_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<To
             }
             response.on_hover_text(tooltip)
         };
-        let (project, user) = ctx
-            .data(|data| data.get_temp(stokesforge_widgets::color_picker::saved_colors_id()))
-            .unwrap_or_default();
+        let (project, user) = saved_colors(&ctx).unwrap_or_default();
         let mut picker = PickerEnv {
             project,
             user,
@@ -893,14 +957,12 @@ fn object_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<To
         // Thickness: an editable numeric field with its current values
         // (pick 3 or type 2.5), S-N9.
         let mut width = state.line_width;
-        let field = stokesforge_widgets::field_state::for_target(ui, state.target, |ui| {
-            number_field(
-                ui,
-                "stokesforge_object_line_width",
-                &mut width,
-                &quantities::SHAPE_LINE_WIDTH,
-            )
-        });
+        let field = TargetPage::keyed(state.target).number_field(
+            ui,
+            "stokesforge_object_line_width",
+            &mut width,
+            &quantities::SHAPE_LINE_WIDTH,
+        );
         on_hover(
             field.response.clone(),
             tr!("format-object-line-width"),
@@ -912,6 +974,11 @@ fn object_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<To
     });
 }
 
+struct FormatBarRectKey;
+impl stokesforge_ui_memory::Key for FormatBarRectKey {
+    type Value = Rect;
+}
+
 /// Where the format bar was painted on the previous frame: a click on it does not
 /// close the in-place editor, otherwise the button would never act.
 fn format_bar_id() -> egui::Id {
@@ -920,7 +987,7 @@ fn format_bar_id() -> egui::Id {
 
 /// Is the pointer on the format bar? (frame rectangle of the previous frame)
 pub fn over_format_bar(ctx: &egui::Context, pos: Pos2) -> bool {
-    ctx.data(|data| data.get_temp::<Rect>(format_bar_id()))
+    stokesforge_ui_memory::Slot::<FormatBarRectKey>::get(ctx, format_bar_id())
         .is_some_and(|rect| rect.contains(pos))
 }
 
@@ -999,15 +1066,19 @@ fn text_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<Tool
         } else {
             env.text_style.family.as_deref()
         };
-        let font = stokesforge_widgets::field_state::for_target(ui, env.text_style.source, |ui| {
-            stokesforge_widgets::font_list::font_field(
-                ui,
-                "stokesforge_format_font",
-                110.0,
-                current_font,
-                env.text_style.edit_field,
-            )
-        });
+        // The font and the size are fields of the same target: the one the
+        // bar is aimed at (#498).
+        let page = TargetPage::keyed(env.text_style.source);
+        let font = page.font_field(
+            ui,
+            "stokesforge_format_font",
+            110.0,
+            current_font,
+            env.text_style.edit_field,
+        );
+        if let Some(editor) = font.hand_back {
+            post_return_focus(ui.ctx(), editor);
+        }
         // No tooltip over an open list: it would hide the first rows.
         if !font.open {
             on_hover(
@@ -1043,19 +1114,17 @@ fn text_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<Tool
         } else {
             tr!("format-size")
         };
-        let field = stokesforge_widgets::field_state::for_target(ui, env.text_style.source, |ui| {
-            auto_number_field_effective(
-                ui,
-                "stokesforge_format_size",
-                &mut size,
-                &quantities::TEXT_FORMAT_SIZE,
-                &hint,
-                env.text_style
-                    .auto_size
-                    .then_some(env.text_style.size)
-                    .flatten(),
-            )
-        });
+        let field = page.auto_number_field_effective(
+            ui,
+            "stokesforge_format_size",
+            &mut size,
+            &quantities::TEXT_FORMAT_SIZE,
+            &hint,
+            env.text_style
+                .auto_size
+                .then_some(env.text_style.size)
+                .flatten(),
+        );
         on_hover(
             field.response.clone(),
             tr!("format-size"),
@@ -1075,19 +1144,17 @@ fn text_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<Tool
         let mut color = env.text_style.color.clone().unwrap_or_default();
         if env.text_format == FormatTarget::Field {
             if let Some((source, draft)) =
-                ctx.data(|data| data.get_temp::<(Option<egui::Id>, String)>(draft_id))
+                stokesforge_ui_memory::Slot::<ColorDraftKey>::get(&ctx, draft_id)
             {
                 if source == env.text_style.source {
                     color = draft;
                 }
             }
         } else {
-            ctx.data_mut(|data| data.remove::<(Option<egui::Id>, String)>(draft_id));
+            stokesforge_ui_memory::Slot::<ColorDraftKey>::remove(&ctx, draft_id);
         }
         let before = color.clone();
-        let (project, user) = ctx
-            .data(|data| data.get_temp(stokesforge_widgets::color_picker::saved_colors_id()))
-            .unwrap_or_default();
+        let (project, user) = saved_colors(&ctx).unwrap_or_default();
         let mut picker = PickerEnv {
             project,
             user,
@@ -1113,13 +1180,15 @@ fn text_format_contents(ui: &mut egui::Ui, env: &BarEnv, requests: &mut Vec<Tool
         }
         let field = env.text_format == FormatTarget::Field;
         if field {
-            ctx.data_mut(|data| {
-                if committed {
-                    data.remove::<(Option<egui::Id>, String)>(draft_id);
-                } else {
-                    data.insert_temp(draft_id, (env.text_style.source, color.clone()));
-                }
-            });
+            if committed {
+                stokesforge_ui_memory::Slot::<ColorDraftKey>::remove(&ctx, draft_id);
+            } else {
+                stokesforge_ui_memory::Slot::<ColorDraftKey>::set(
+                    &ctx,
+                    draft_id,
+                    (env.text_style.source, color.clone()),
+                );
+            }
         }
         if (field && committed)
             || (!field && (color != before || (committed && env.text_style.color.is_none())))
@@ -1245,13 +1314,38 @@ impl ToolbarState {
 
 fn remember_format_bar(ctx: &egui::Context, id: ToolbarId, rect: Rect) {
     if id == ToolbarId::Text {
-        ctx.data_mut(|data| data.insert_temp(format_bar_id(), rect));
+        stokesforge_ui_memory::Slot::<FormatBarRectKey>::set(ctx, format_bar_id(), rect);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #707: a request lives on the pass that posted it and the next three, and
+    /// is gone on the fourth after. Witness: a window of 2 passes.
+    #[test]
+    fn a_return_focus_request_lives_four_passes() {
+        let ctx = egui::Context::default();
+        let editor = egui::Id::new("an editor");
+        // One pass; says whether the request was readable inside it.
+        let pass = |post: bool| {
+            let mut asked = false;
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                if post {
+                    post_return_focus(ui.ctx(), editor);
+                }
+                asked = return_focus_asked(ui.ctx(), editor);
+            });
+            output.textures_delta.clear();
+            asked
+        };
+        assert!(pass(true), "readable in the pass that posted it");
+        for after in 1..=3 {
+            assert!(pass(false), "still there {after} passes after");
+        }
+        assert!(!pass(false), "gone on the fourth pass after");
+    }
 
     #[test]
     fn by_default_all_the_bars_are_visible_in_their_fixed_place() {
@@ -1284,8 +1378,7 @@ mod tests {
             );
             output.textures_delta.clear();
         }
-        let rect = ctx
-            .data(|data| data.get_temp::<Rect>(format_bar_id()))
+        let rect = stokesforge_ui_memory::Slot::<FormatBarRectKey>::get(&ctx, format_bar_id())
             .expect("the Text bar was not painted");
         assert!(rect.width() > 0.0 && rect.height() > 0.0);
         assert!(over_format_bar(&ctx, rect.center()));
@@ -1459,5 +1552,234 @@ mod tests {
         state.set_visible(ToolbarId::Text, false);
         assert!(state.take_changed());
         assert!(!state.take_changed());
+    }
+
+    /// The saved colors published by the root into egui's memory
+    /// are read back, by [`saved_colors`], as the detached
+    /// windows read them (`(project, user)`): the project stays the
+    /// project, the user the user. The witness: the two sets
+    /// differ (one color each), a swap would show. A
+    /// new publication replaces the old one. The user's colors
+    /// go to a temporary file, never into the machine's
+    /// preferences.
+    #[test]
+    fn published_colors_read_back_with_project_and_user_in_place() {
+        use stokesforge_app_state::state::Action;
+        use stokesforge_core::Project;
+        use stokesforge_session::Session;
+
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let session = Session::spawn(Project::new("Colors").unwrap(), None).unwrap();
+        let mut state = AppState::new(session.handle(), String::new()).unwrap();
+        state.use_user_colors_file(dir.path().join("colors.json"));
+        for (color, target) in [
+            ("#aa0000", SaveTarget::Project),
+            ("#00bb00", SaveTarget::User),
+        ] {
+            state.dispatch(Action::SaveColor {
+                usage: ColorUsage::Curves,
+                color: color.to_string(),
+                target,
+            });
+        }
+        let project = state.saved_colors(SaveTarget::Project);
+        let user = state.saved_colors(SaveTarget::User);
+        assert_eq!(project.get(ColorUsage::Curves), ["#aa0000"]);
+        assert_eq!(user.get(ColorUsage::Curves), ["#00bb00"]);
+
+        let context = egui::Context::default();
+        let read_back = |context: &egui::Context| -> Option<(
+            stokesforge_plot::SavedColors,
+            stokesforge_plot::SavedColors,
+        )> { saved_colors(context) };
+        assert_eq!(read_back(&context), None, "nothing before the publication");
+        publish_saved_colors(&context, &state);
+        assert_eq!(read_back(&context), Some((project, user.clone())));
+
+        state.dispatch(Action::SaveColor {
+            usage: ColorUsage::Text,
+            color: "#0000cc".to_string(),
+            target: SaveTarget::Project,
+        });
+        publish_saved_colors(&context, &state);
+        let (project, read_user) = read_back(&context).expect("republished");
+        assert_eq!(project.get(ColorUsage::Text), ["#0000cc"], "republished");
+        assert_eq!(read_user, user);
+    }
+
+    /// What the bar `bar` draws in one frame for `env`, with the requests it
+    /// pushed and the painted texts.
+    fn bar_frame(
+        ctx: &egui::Context,
+        bar: ToolbarId,
+        env: &BarEnv,
+        events: Vec<egui::Event>,
+    ) -> (egui::FullOutput, usize) {
+        let mut requests = Vec::new();
+        let output =
+            stokesforge_ui_testkit::frame_of(ctx, egui::vec2(1400.0, 900.0), events, |ui| {
+                ui.horizontal(|ui| bar_contents(ui, bar, env, &mut requests));
+            });
+        (output, requests.len())
+    }
+
+    /// A click of the first button at `pos`, spread over three frames; the
+    /// requests pushed over them.
+    fn click_away(ctx: &egui::Context, bar: ToolbarId, env: &BarEnv, pos: Pos2) -> usize {
+        let mut count = 0;
+        for event in [
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ] {
+            count += bar_frame(ctx, bar, env, vec![event]).1;
+        }
+        count
+    }
+
+    fn text_bar_env(source: &str, size: f64) -> BarEnv {
+        BarEnv {
+            text_format: FormatTarget::Block,
+            text_style: TextFormatState {
+                source: Some(egui::Id::new(source)),
+                family: Some("DejaVu Sans".into()),
+                size: Some(size),
+                color: Some(String::new()),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    fn object_bar_env(rank: usize, width: f64) -> BarEnv {
+        BarEnv {
+            object_format: Some(ObjectFormatState {
+                target: (1, 0, rank),
+                closed: true,
+                line_color: "#000000".into(),
+                fill_color: String::new(),
+                line_width: width,
+            }),
+            ..Default::default()
+        }
+    }
+
+    fn bar_inputs(output: &egui::FullOutput) -> Vec<egui::accesskit::NodeId> {
+        let update = output
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .expect("accesskit enabled");
+        let mut found: Vec<_> = update
+            .nodes
+            .iter()
+            .filter(|(_, node)| node.role() == egui::accesskit::Role::TextInput)
+            .filter(|(_, node)| !node.is_disabled())
+            .filter_map(|(id, node)| Some((*id, node.bounds()?)))
+            .collect();
+        found.sort_by(|a, b| a.1.x0.total_cmp(&b.1.x0));
+        found.into_iter().map(|(id, _)| id).collect()
+    }
+
+    /// #498, #706: a text typed in a field of the text format bar (font, size)
+    /// or of the Tools bar (thickness of the selected object), then another
+    /// text or object selected: whether the field was left first or the
+    /// selection moved under it, the typed text is never committed (nothing
+    /// is pushed when it is unreadable, nothing at all once the other target
+    /// is shown) and the other target shows its own value.
+    /// Witness: one of the three fields drawn through the free function
+    /// (no page key) instead of the page.
+    #[test]
+    fn a_draft_typed_in_the_bar_for_one_target_never_reaches_the_next() {
+        let bars: [(ToolbarId, BarEnv, BarEnv); 2] = [
+            (
+                ToolbarId::Text,
+                text_bar_env("a", 12.0),
+                text_bar_env("b", 20.0),
+            ),
+            (
+                ToolbarId::Tools,
+                object_bar_env(0, 1.5),
+                object_bar_env(1, 4.0),
+            ),
+        ];
+        let context = || {
+            let ctx = stokesforge_ui_testkit::context();
+            egui_extras::install_image_loaders(&ctx);
+            ctx.enable_accesskit();
+            ctx
+        };
+        let mut visited = 0;
+        // The Text bar draws the font and the size, the Tools bar the thickness.
+        for ((bar, first, second), expected) in bars.iter().zip([2, 1]) {
+            let probe = context();
+            for _ in 0..3 {
+                bar_frame(&probe, *bar, first, Vec::new());
+            }
+            let fields = bar_inputs(&bar_frame(&probe, *bar, first, Vec::new()).0);
+            assert_eq!(fields.len(), expected, "{bar:?}: fields found");
+            for index in 0..fields.len() {
+                for typed in ["abc", "15"] {
+                    for leave_first in [true, false] {
+                        let who = format!(
+                            "{bar:?} field #{index} typed {typed:?} leave first {leave_first}"
+                        );
+                        let ctx = context();
+                        for _ in 0..3 {
+                            bar_frame(&ctx, *bar, first, Vec::new());
+                        }
+                        let node = bar_inputs(&bar_frame(&ctx, *bar, first, Vec::new()).0)[index];
+                        let focus =
+                            egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest {
+                                action: egui::accesskit::Action::Focus,
+                                target_tree: egui::accesskit::TreeId::ROOT,
+                                target_node: node,
+                                data: None,
+                            });
+                        bar_frame(&ctx, *bar, first, vec![focus]);
+                        bar_frame(&ctx, *bar, first, Vec::new());
+                        assert_eq!(
+                            ctx.memory(|m| m.focused()).map(|id| id.accesskit_id()),
+                            Some(node),
+                            "{who}: focus"
+                        );
+                        bar_frame(&ctx, *bar, first, vec![egui::Event::Text(typed.into())]);
+                        bar_frame(&ctx, *bar, first, Vec::new());
+                        let away = Pos2::new(1200.0, 700.0);
+                        let mut pushed_for_first = 0;
+                        if leave_first {
+                            pushed_for_first += click_away(&ctx, *bar, first, away);
+                        }
+                        // The other target is shown from here on.
+                        let mut pushed_for_second = 0;
+                        for _ in 0..3 {
+                            let (output, count) = bar_frame(&ctx, *bar, second, Vec::new());
+                            pushed_for_second += count;
+                            assert!(
+                                !stokesforge_ui_testkit::painted(&output, typed),
+                                "{who}: the other target shows the draft"
+                            );
+                        }
+                        pushed_for_second += click_away(&ctx, *bar, second, away);
+                        assert_eq!(pushed_for_second, 0, "{who}: the other target was written");
+                        if typed == "abc" {
+                            assert_eq!(pushed_for_first, 0, "{who}: an unreadable text was pushed");
+                        }
+                        visited += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(visited, 12, "cases visited");
     }
 }
