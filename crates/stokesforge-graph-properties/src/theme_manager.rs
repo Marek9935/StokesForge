@@ -15,8 +15,15 @@ use stokesforge_plot::{ThemePart, ThemeParts};
 use stokesforge_shared_pieces::theme_picker::{
     curve_swatches, theme_picker, Drawings, PickerData, ThemePicker,
 };
+use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::cursors;
 use stokesforge_widgets::theme;
+
+/// The height the controls under the picker took last pass (#715).
+struct ControlsHeightKey;
+impl Key for ControlsHeightKey {
+    type Value = f32;
+}
 
 /// What the page needs from the state, read before the draft is borrowed.
 pub(super) struct ThemeTab {
@@ -113,7 +120,7 @@ pub(super) fn theme_manager(
     });
     ui.add_space(theme::SPACE_ITEM);
     let height_id = ui.id().with("theme_controls_height");
-    let controls_height: f32 = ui.data(|data| data.get_temp(height_id)).unwrap_or(70.0);
+    let controls_height: f32 = Slot::<ControlsHeightKey>::get(ui.ctx(), height_id).unwrap_or(70.0);
     let gaps = theme::SPACE_ITEM + 3.0 * ui.spacing().item_spacing.y;
     let picker_height = (ui.available_height() - controls_height - gaps).max(80.0);
     let before = tab.selected;
@@ -171,7 +178,7 @@ pub(super) fn theme_manager(
         .response
         .rect;
     if (controls.height() - controls_height).abs() > 0.5 {
-        ui.data_mut(|data| data.insert_temp(height_id, controls.height()));
+        Slot::<ControlsHeightKey>::set(ui.ctx(), height_id, controls.height());
         ui.ctx().request_repaint();
     }
     if tab.selected != before {

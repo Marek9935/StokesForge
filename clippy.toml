@@ -1,7 +1,7 @@
 # #702: egui's per-context memory (the IdTypeMap) is reached only through the
-# crate `stokesforge-ui-memory` (Slot, Mailbox, PassLocal). A crate that has not
-# been migrated yet carries `#![allow(clippy::disallowed_methods)] // #7xx` at its
-# root (the list is checked by `stokesforge-arch-guard`, `UNMIGRATED_MEMORY_CRATES`).
+# crate `stokesforge-ui-memory` (Slot, Mailbox, PassLocal). Every crate is
+# migrated (#715): `UNMIGRATED_MEMORY_CRATES` of `stokesforge-arch-guard` is empty
+# and a crate-root `#![allow(clippy::disallowed_methods)]` fails its guard.
 # `Context::memory` / `memory_mut` are not listed: they also give access to focus,
 # areas and popups, which are not the map; its `.data` field is reached through
 # the methods below.

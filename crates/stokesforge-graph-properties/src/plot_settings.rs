@@ -50,18 +50,47 @@ use super::theme_manager::{theme_manager, ThemeTab};
 use stokesforge_shared_pieces::legend_template::{formula_help, legend_template_field};
 use stokesforge_shared_pieces::object_dnd::Live;
 use stokesforge_shared_pieces::theme_picker::Drawings;
+use stokesforge_ui_memory::{Key, Slot};
 use stokesforge_widgets::form::{choice, form, ChoiceOption, Form};
 use stokesforge_widgets::hover_help::help_text;
 use stokesforge_widgets::tab_strip::{tab_strip, tab_strip_left_with_reasons, TabStripSide};
 
-/// Key, in the egui context, of the same preference as the panel body paints
-/// it: written at the head of [`plot_settings_contents`] from the value the
-/// window hands in, read by [`formula_field`].
+/// The entries of egui memory this page keeps (#715), each under its own private
+/// key: the formula help preference as the body paints it, the two flags the
+/// axis pages raise for the window, and the memo of the size layout.
+struct FormulaHelpHiddenKey;
+impl Key for FormulaHelpHiddenKey {
+    type Value = bool;
+}
+struct RangeTouchedKey;
+impl Key for RangeTouchedKey {
+    type Value = bool;
+}
+struct AutoAskedKey;
+impl Key for AutoAskedKey {
+    type Value = bool;
+}
+/// What `dialog_layout` last measured: the draft, the revision and the language
+/// it was measured for, and the layout.
+type LayoutMemo = (
+    PlotSpec,
+    stokesforge_session::Revision,
+    &'static str,
+    FigureLayout,
+);
+struct LayoutMemoKey;
+impl Key for LayoutMemoKey {
+    type Value = LayoutMemo;
+}
+
+/// The Id of the formula help preference: written at the head of
+/// [`plot_settings_contents`] from the value the window hands in, read by
+/// [`formula_field`].
 const FORMULA_HELP_HIDDEN_IN_BODY: &str = "stokesforge_formula_help_hidden_in_body";
 
 /// The preference the body of the window handed in this frame.
 fn formula_help_hidden_in_body(ctx: &egui::Context) -> bool {
-    ctx.data(|data| data.get_temp::<bool>(egui::Id::new(FORMULA_HELP_HIDDEN_IN_BODY)))
+    Slot::<FormulaHelpHiddenKey>::get(ctx, egui::Id::new(FORMULA_HELP_HIDDEN_IN_BODY))
         .unwrap_or(false)
 }
 
@@ -103,8 +132,7 @@ fn range_touched_id() -> egui::Id {
 
 /// Did From, To or Auto of an axis page act since the last call?
 fn take_range_touched(ctx: &egui::Context) -> bool {
-    ctx.data_mut(|data| data.remove_temp::<bool>(range_touched_id()))
-        .unwrap_or(false)
+    Slot::<RangeTouchedKey>::take(ctx, range_touched_id()).unwrap_or(false)
 }
 
 /// The label of an original header line in the interface language: the
@@ -331,12 +359,11 @@ pub fn plot_settings_contents(
 ) -> BodyOutcome {
     // The preference of the formula help icon, read by `formula_field` (the
     // fields are painted far from this function's arguments).
-    ui.ctx().data_mut(|data| {
-        data.insert_temp(
-            egui::Id::new(FORMULA_HELP_HIDDEN_IN_BODY),
-            formula_help_hidden,
-        );
-    });
+    Slot::<FormulaHelpHiddenKey>::set(
+        ui.ctx(),
+        egui::Id::new(FORMULA_HELP_HIDDEN_IN_BODY),
+        formula_help_hidden,
+    );
     let mut outcome = BodyOutcome::default();
     let mut chosen_tab = settings.tab;
     let mut chosen_axis = settings.axis;
@@ -621,8 +648,7 @@ fn auto_asked_id() -> egui::Id {
 /// Did the Auto button of an axis page get clicked since the last call? The
 /// editor only says so; the page that owns the whole draft computes (#529).
 fn take_auto_asked(ctx: &egui::Context) -> bool {
-    ctx.data_mut(|data| data.remove_temp::<bool>(auto_asked_id()))
-        .unwrap_or(false)
+    Slot::<AutoAskedKey>::take(ctx, auto_asked_id()).unwrap_or(false)
 }
 
 /// The axis of the draft the page of `place` edits, with the rule of
@@ -714,21 +740,13 @@ fn dialog_layout(
     // The revision and the language are in the memo: a renamed column changes
     // the bound texts, and the language the text of a broken reference.
     let language = stokesforge_app_state::i18n::language().tag();
-    type Memo = (
-        PlotSpec,
-        stokesforge_session::Revision,
-        &'static str,
-        FigureLayout,
-    );
-    if let Some((cached, at, tag, layout)) = ctx.data(|data| data.get_temp::<Memo>(id)) {
+    if let Some((cached, at, tag, layout)) = Slot::<LayoutMemoKey>::get(ctx, id) {
         if cached == *draft && at == revision && tag == language {
             return Some(layout);
         }
     }
     let layout = stokesforge_app_state::frame_sizes::figure_layout_in(tree, draft)?;
-    ctx.data_mut(|data| {
-        data.insert_temp::<Memo>(id, (draft.clone(), revision, language, layout.clone()))
-    });
+    Slot::<LayoutMemoKey>::set(ctx, id, (draft.clone(), revision, language, layout.clone()));
     Some(layout)
 }
 
@@ -2669,10 +2687,10 @@ fn axis_editor(
                     .clicked()
                 {
                     auto_asked = true;
-                    ui.data_mut(|data| data.insert_temp(auto_asked_id(), true));
+                    Slot::<AutoAskedKey>::set(ui.ctx(), auto_asked_id(), true);
                 }
                 if changed || auto_asked {
-                    ui.data_mut(|data| data.insert_temp(range_touched_id(), true));
+                    Slot::<RangeTouchedKey>::set(ui.ctx(), range_touched_id(), true);
                 }
             });
         });
@@ -3714,6 +3732,40 @@ mod tests {
         assert_eq!(super::stored(30.0, 100.0), 0.3);
     }
 
+    /// #715: a color bar made visible while the Legend tab is up opens its
+    /// section on the next pass, though the header was already drawn closed.
+    /// Witness: the write of "was shown" removed in `color_bar_section` leaves
+    /// the section closed.
+    #[test]
+    fn the_color_bar_section_opens_when_the_bar_becomes_visible() {
+        use super::super::color_bar_settings::color_bar_section;
+        use stokesforge_plot::ColorBarSpec;
+        let context = stokesforge_ui_testkit::context();
+        let project = Project::new("Bar").unwrap();
+        let mut panel = PanelSpec::at(0, 0);
+        panel.color_bar = Some(ColorBarSpec {
+            visible: false,
+            ..ColorBarSpec::default()
+        });
+        let basis = TextBasis::of(&PlotSpec::default());
+        let pass = |panel: &mut PanelSpec| {
+            texts(&image(&context, Vec::new(), |ui| {
+                color_bar_section(ui, panel, project.tree(), &[], false, basis);
+            }))
+        };
+        let shown = tr!("plot-color-bar-show");
+        pass(&mut panel);
+        assert!(!is_painted(&pass(&mut panel), &shown), "hidden: closed");
+        if let Some(bar) = panel.color_bar.as_mut() {
+            bar.visible = true;
+        }
+        pass(&mut panel);
+        assert!(
+            is_painted(&pass(&mut panel), &shown),
+            "visible: the section opened by itself"
+        );
+    }
+
     /// #499: the break label sits between two ticked groups only (none after
     /// the last). Witness: a break on every group fails.
     #[test]
@@ -4217,6 +4269,42 @@ mod tests {
         ))
     }
 
+    /// #715: the size layout is measured again when the draft moves, and when
+    /// the model's revision moves under the same draft; a call that changes
+    /// nothing hands back the memo. Witness: the `cached == *draft` test dropped
+    /// from the memo check leaves the first layout for the second draft; the
+    /// `at == revision` test dropped leaves revision 1 in the memo.
+    #[test]
+    fn the_size_layout_is_measured_again_when_the_draft_or_the_revision_moves() {
+        use stokesforge_core::compose::FreeField;
+        let context = egui::Context::default();
+        let project = Project::new("Layout").unwrap();
+        let graph = project.root();
+        let tree = project.tree();
+        let mut draft = PlotSpec::default().with_panels(PanelSpec::at(0, 0));
+        draft.layer_placement = LayerPlacement::Free;
+        let memo = |context: &egui::Context| {
+            Slot::<LayoutMemoKey>::get(context, egui::Id::new(("graph_size_layout", graph)))
+                .expect("the memo")
+        };
+
+        let first = dialog_layout(&context, graph, &draft, None, (tree, 1)).expect("a layout");
+        assert_eq!(memo(&context).3, first);
+        let mut wider = draft.clone();
+        assert!(stokesforge_app_state::frame_sizes::set_free_field_in_draft(
+            &mut wider,
+            0,
+            FreeField::Width,
+            300.0
+        ));
+        let second = dialog_layout(&context, graph, &wider, None, (tree, 1)).expect("a layout");
+        assert_ne!(second, first, "another draft, another layout");
+        assert_eq!(memo(&context).0, wider, "the memo follows the draft");
+
+        dialog_layout(&context, graph, &wider, None, (tree, 2)).expect("a layout");
+        assert_eq!(memo(&context).1, 2, "another revision measures again");
+    }
+
     /// W6 (#148): the preference the shell hands in reaches the formula fields
     /// (an axis title) and the legend Template row: shown, the bubble of the
     /// "?" holds the syntax reminder; hidden, the icon stays as a plain "?"
@@ -4238,6 +4326,29 @@ mod tests {
                 "{tab:?}: hidden, no reminder"
             );
         }
+    }
+
+    /// #715: the Theme tab asks for one more pass while the height of its
+    /// controls row is not the remembered one, and no more once it is. Witness:
+    /// the write of the height at the end of the page removed asks for a repaint
+    /// on every pass.
+    #[test]
+    fn the_theme_tab_asks_for_no_repaint_once_its_controls_height_is_stable() {
+        let context = stokesforge_ui_testkit::context();
+        let mut harness = harness();
+        harness.state.dispatch(Action::OpenPlotSettings {
+            graph: harness.graph,
+            tab: PlotSettingsTab::Theme,
+            axis: None,
+        });
+        for _ in 0..4 {
+            paint_body(&context, &mut harness, &[], false);
+        }
+        paint_body(&context, &mut harness, &[], false);
+        assert!(
+            !context.has_requested_repaint(),
+            "stable: no repaint asked on the following pass"
+        );
     }
 
     /// The body draws each tab from literal inputs, with the shell nowhere in
