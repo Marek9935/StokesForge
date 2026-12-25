@@ -11,6 +11,7 @@
 
 use eframe::egui;
 use stokesforge_core::NodeId;
+use stokesforge_ui_memory::{Key, Slot};
 
 use super::analysis_dialog::format_value;
 use super::analysis_handles::select_calculation;
@@ -39,6 +40,19 @@ struct PaneState {
     selected: Option<NodeId>,
 }
 
+/// Key of a workbook's results pane state, one per workbook (#723): private to
+/// this module.
+struct PaneKey;
+impl Key for PaneKey {
+    type Value = PaneState;
+}
+
+/// Key of the "Details" flag of a kept result, one per workbook and result.
+struct DetailsKey;
+impl Key for DetailsKey {
+    type Value = bool;
+}
+
 fn pane_id(book: NodeId) -> egui::Id {
     egui::Id::new(("stokesforge_results_pane", book.raw()))
 }
@@ -50,8 +64,7 @@ pub(super) fn pane_height(ui: &egui::Ui, state: &AppState, book: NodeId) -> f32 
     {
         return 0.0;
     }
-    let open = ui
-        .data(|d| d.get_temp::<PaneState>(pane_id(book)))
+    let open = Slot::<PaneKey>::get(ui.ctx(), pane_id(book))
         .unwrap_or_default()
         .open;
     if open {
@@ -70,7 +83,7 @@ pub(super) fn results_pane(
     sheet: NodeId,
 ) {
     let id = pane_id(book);
-    let mut pane = ui.data(|d| d.get_temp::<PaneState>(id)).unwrap_or_default();
+    let mut pane = Slot::<PaneKey>::get(ui.ctx(), id).unwrap_or_default();
     let total =
         state.kept_calculations(book, None).len() + state.correction_traces(book, None).len();
     let rect = ui.max_rect();
@@ -165,7 +178,7 @@ pub(super) fn results_pane(
             });
         }
     }
-    ui.data_mut(|d| d.insert_temp(id, pane));
+    Slot::<PaneKey>::set(ui.ctx(), id, pane);
 }
 
 /// The list row, short enough to fit in the list: "Baseline · Spectrum/B"
@@ -298,7 +311,7 @@ fn detail(
     // Brief by default; Details shows every value (form 564-6). Copy All copies
     // the table as shown.
     let details_id = id.with(("details", calc_id.raw()));
-    let mut details: bool = ui.data(|d| d.get_temp(details_id)).unwrap_or(false);
+    let mut details = Slot::<DetailsKey>::get(ui.ctx(), details_id).unwrap_or(false);
     let table = if details {
         series_table(state.tree(), &calc.series, &calc.results)
     } else {
@@ -312,7 +325,7 @@ fn detail(
     if stokesforge_widgets::hover_help::help_beside(ui, tr!("results-details", "hint"), |ui| {
         ui.checkbox(&mut details, tr!("results-details")).changed()
     }) {
-        ui.data_mut(|d| d.insert_temp(details_id, details));
+        Slot::<DetailsKey>::set(ui.ctx(), details_id, details);
     }
     table_title_row(ui, id.with(("grid", calc_id.raw())), None, &table, actions);
     // RAW-SCROLL(#347): table, rows are the content: no end margin
@@ -487,15 +500,7 @@ mod tests {
         let ctx = context();
         let (session, state, book, sheet) = bench();
         let mut actions = Vec::new();
-        ctx.data_mut(|d| {
-            d.insert_temp(
-                pane_id(book),
-                PaneState {
-                    open: true,
-                    ..PaneState::default()
-                },
-            )
-        });
+        open_pane(&ctx, book);
         frame(&ctx, &state, book, sheet, &mut actions);
         let output = frame(&ctx, &state, book, sheet, &mut actions);
         let calc = *state.tree().calculations().keys().next().unwrap();
@@ -509,15 +514,7 @@ mod tests {
         let ctx = context();
         let (session, state, book, sheet) = bench();
         let mut actions = Vec::new();
-        ctx.data_mut(|d| {
-            d.insert_temp(
-                pane_id(book),
-                PaneState {
-                    open: true,
-                    ..PaneState::default()
-                },
-            )
-        });
+        open_pane(&ctx, book);
         frame(&ctx, &state, book, sheet, &mut actions);
         let output = frame(&ctx, &state, book, sheet, &mut actions);
         let sheet_label = text_exact(&texts(&output.shapes), &tr!("results-scope-sheet")).center;
@@ -526,23 +523,20 @@ mod tests {
         click(&ctx, book_label, egui::PointerButton::Primary, |ui| {
             results_pane(ui, &state, &mut actions, book, sheet)
         });
-        let pane = ctx
-            .data(|d| d.get_temp::<PaneState>(pane_id(book)))
-            .unwrap();
+        let pane = Slot::<PaneKey>::get(&ctx, pane_id(book)).unwrap();
         assert!(pane.whole_book);
         session.shutdown().unwrap();
     }
 
     fn open_pane(ctx: &egui::Context, book: NodeId) {
-        ctx.data_mut(|d| {
-            d.insert_temp(
-                pane_id(book),
-                PaneState {
-                    open: true,
-                    ..PaneState::default()
-                },
-            )
-        });
+        Slot::<PaneKey>::set(
+            ctx,
+            pane_id(book),
+            PaneState {
+                open: true,
+                ..PaneState::default()
+            },
+        );
     }
 
     /// #564: the table is the shared one; Copy All offers its text and HTML,
@@ -641,6 +635,104 @@ mod tests {
         assert!(
             actions.contains(&Action::RecalculateCalculations(vec![id])),
             "{actions:?}"
+        );
+        session.shutdown().unwrap();
+    }
+    /// #564 (form 564-6), #723: the Details checkbox switches the table from the
+    /// brief version to every value, and the choice stays for the next frames.
+    /// Witness: never storing the flag keeps the brief table, so Copy All lacks
+    /// the point count.
+    #[test]
+    fn the_details_checkbox_shows_every_value_in_the_next_frames() {
+        use stokesforge_analysis::integrate::{IntegrateSpec, Under};
+        use stokesforge_analysis::ops::Operation;
+        use stokesforge_core::{CalculationDraft, ResultValue, SeriesRef, SeriesResult};
+        let mut project = Project::new("Results").unwrap();
+        let book = project.add_workbook(project.root(), Some("Book")).unwrap();
+        let sheet = project.tree().children(book).unwrap()[0];
+        let xs: Vec<f64> = (0..5).map(f64::from).collect();
+        let x = project
+            .add_column(sheet, None, Some("A"), Column::from_f64(&xs))
+            .unwrap();
+        let y = project
+            .add_column(sheet, None, Some("B"), Column::from_f64(&xs))
+            .unwrap();
+        let value = |key: &str| ResultValue {
+            key: key.into(),
+            index: None,
+            value: 5.0,
+            error: None,
+        };
+        project
+            .add_calculation(CalculationDraft {
+                destination: None,
+                operation: Operation::Integrate {
+                    spec: IntegrateSpec {
+                        ranges: vec![],
+                        under: Under::Zero,
+                        cumulative: false,
+                        normalize: false,
+                    },
+                },
+                series: vec![SeriesRef {
+                    x: Some(x),
+                    y,
+                    sigma: None,
+                }],
+                aux: None,
+                references: Vec::new(),
+                outputs: vec![],
+                results: vec![SeriesResult {
+                    values: vec![value("area.total"), value("stat.points")],
+                    skipped: 0,
+                    warnings: Vec::new(),
+                }],
+                auto_recalc: false,
+                low_r2_dialog: false,
+            })
+            .unwrap();
+        let session = Session::spawn(project, None).unwrap();
+        let state = AppState::new(session.handle(), "test.stf".into()).unwrap();
+        let ctx = context();
+        let mut actions = Vec::new();
+        open_pane(&ctx, book);
+        let mut shapes = Vec::new();
+        for _ in 0..2 {
+            shapes = image(&ctx, Vec::new(), |ui| {
+                results_pane(ui, &state, &mut actions, book, sheet)
+            });
+        }
+        let copied = |ctx: &egui::Context, actions: &mut Vec<Action>, shapes: &[_]| {
+            actions.clear();
+            let copy = text_exact(&texts(shapes), &tr!("results-copy-all")).center;
+            click(ctx, copy, egui::PointerButton::Primary, |ui| {
+                results_pane(ui, &state, actions, book, sheet)
+            });
+            actions
+                .iter()
+                .find_map(|a| match a {
+                    Action::CopyResultTable { text, .. } => Some(text.clone()),
+                    _ => None,
+                })
+                .expect("Copy All asks for the table")
+        };
+        let points = value_label("stat.points", None);
+        assert!(
+            !copied(&ctx, &mut actions, &shapes).contains(&points),
+            "brief by default"
+        );
+        let details = text_exact(&texts(&shapes), &tr!("results-details")).center;
+        click(&ctx, details, egui::PointerButton::Primary, |ui| {
+            results_pane(ui, &state, &mut actions, book, sheet)
+        });
+        for _ in 0..2 {
+            shapes = image(&ctx, Vec::new(), |ui| {
+                results_pane(ui, &state, &mut actions, book, sheet)
+            });
+        }
+        assert!(
+            copied(&ctx, &mut actions, &shapes).contains(&points),
+            "the details stay on in the next frames"
         );
         session.shutdown().unwrap();
     }
